@@ -45,6 +45,11 @@ export interface QueuedPromptsBandProps {
   className?: string;
 }
 
+/** Several waiting in a row say it once, at the top; the rest keep its room. */
+function repeatedClassAt(prompts: ComposerQueuedPrompt[], index: number): string | undefined {
+  return index > 0 && !prompts[index]!.awaitingReceipt && !prompts[index - 1]!.awaitingReceipt ? styles.repeated : undefined;
+}
+
 export function QueuedPromptsBand({
   prompts,
   renderPromptText,
@@ -142,6 +147,7 @@ export function QueuedPromptsBand({
           const label = labels(index, !!prompt.sendNowSteers);
           const leadingLabel = prompt.awaitingReceipt ? awaitingReceipt : label.queued;
           const text = prompt.text.trim();
+          const repeated = repeatedClassAt(prompts, index);
           const textClass = cx(styles.promptText, !text && styles.emptyText);
           const content = text ? renderPromptText?.(prompt.text) ?? text : label.imageOnly;
           return (
@@ -159,8 +165,8 @@ export function QueuedPromptsBand({
             >
               {/* The row says it is waiting in words, not with a list glyph: read alone, 原文 + 现在插入 looks sent (UX 复审 B5-F05). */}
               <span className={styles.leadingSlot} title={leadingLabel}>
-                <span className={prompt.awaitingReceipt ? styles.receiptLabel : styles.queueLabel}>{leadingLabel}</span>
-                {!prompt.awaitingReceipt && <ListTree className={styles.queueIcon} aria-hidden />}
+                <span className={prompt.awaitingReceipt ? styles.receiptLabel : cx(styles.queueLabel, repeated)}>{leadingLabel}</span>
+                {!prompt.awaitingReceipt && <ListTree className={cx(styles.queueIcon, repeated)} aria-hidden />}
                 {canAct && ids.length > 1 && (
                   <button
                     type="button"

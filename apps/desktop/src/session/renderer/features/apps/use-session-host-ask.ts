@@ -37,8 +37,8 @@ export function useSessionHostAsk(
   const following = held == null;
   const heldAsk = useMemo(() => held && sessionId ? askOf(held, sources, includeDiscussion) : null,
     [sessionId, held, sources, includeDiscussion]);
+  useEffect(() => setAsk(null), [sessionId, following]);
   useEffect(() => {
-    setAsk(null);
     if (!sessionId || !following) return;
     let settlements: Readonly<Record<string, Settlement>> = {};
     const take = (next: Readonly<Record<string, Settlement>>) => {

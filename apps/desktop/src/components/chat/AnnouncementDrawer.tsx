@@ -1,4 +1,6 @@
 import { groupPanelError } from './groupPanelError'
+import { shownAs } from '../../lib/contactDisplayName'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import { useCallback, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { GroupAnnouncement } from '@gugu/core/shared/types/chat'
@@ -36,6 +38,7 @@ export function AnnouncementDrawer({
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
   const { identitiesById } = useChatStore('identitiesById')
+  const aliases = useContactAliases()
   // One reading per group: unknown draws the loading line (❌「暂无公告」first), and an action re-reads behind the list.
   const reading = useReplica(groupAnnouncements, [chatId])
   const announcements = reading.state === 'value' ? reading.value : null
@@ -186,7 +189,7 @@ export function AnnouncementDrawer({
             <AnnouncementCard
               key={ann.id}
               announcement={ann}
-              displayName={resolveOrLoud(identitiesById[ann.authorId]?.display_name, `announcement author ${ann.authorId}`)}
+              displayName={shownAs(resolveOrLoud(identitiesById[ann.authorId]?.display_name, `announcement author ${ann.authorId}`), aliases[ann.authorId])}
               displayAvatar={identitiesById[ann.authorId]?.avatar ?? null}
               authorId={ann.authorId}
               isAdmin={isAdmin}

@@ -672,6 +672,24 @@ describe('ProjectSessionsStore session lifecycle', () => {
     manager.dispose();
   });
 
+  it('a session the host told of keeps its data when the answer to its creation is lost', async () => {
+    const manager = makeSessionManager();
+    let lose!: (error: Error) => void;
+    mocks.createAndProvisionSession.mockReturnValueOnce(new Promise((_resolve, reject) => { lose = reject; }));
+    const creating = manager.createSession({ projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'New task', initialSession: { id: 'new-task', provider: 'claude', initialPrompt: 'Start' } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never);
+    await vi.waitFor(() => expect(manager.sessions.get('new-task')?.phase).toBe('creating'));
+    manager.acceptCreatedSession(makeSession({ id: 'new-task', projectId: 'project-1' }));
+    manager.sessions.get('new-task')!.phase = 'idle';
+    mocks.sessionRelease.mockClear();
+    lose(new Error('link lost'));
+    await expect(creating).rejects.toThrow('link lost');
+    expect(mocks.sessionRelease).not.toHaveBeenCalled();
+    manager.dispose();
+  });
+
   it('a creation call that throws before the host made the row is still a create failure', async () => {
     const manager = makeSessionManager();
     mocks.createAndProvisionSession.mockRejectedValueOnce(new Error('host gone'));

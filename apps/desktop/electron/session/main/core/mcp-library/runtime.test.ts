@@ -10,7 +10,7 @@ vi.stubEnv('HOME', home);
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
 const exec = vi.fn();
-vi.mock('@gugu/session-core/exec', () => ({ execInProcessGroup: (...args: unknown[]) => exec(...args) }));
+vi.mock('../../../../foundation/run-program', () => ({ runProgram: (...args: unknown[]) => exec(...args) }));
 const mise = vi.fn();
 vi.mock('../../../../foundation/mise-process', async (original) => ({ ...await original<object>(), runMiseProcess: (...args: unknown[]) => mise(...args) }));
 const sample = vi.fn();

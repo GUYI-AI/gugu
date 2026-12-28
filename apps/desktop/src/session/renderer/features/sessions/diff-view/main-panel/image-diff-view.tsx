@@ -2,7 +2,7 @@ import type { Result } from '@gugu/session-shared';
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import { ReadingSlot } from '@/components/ui/ReadingSlot';
-import { replica, useReplica, valueOf, type Reading } from '@/lib/replica';
+import { ofMachine, replica, useReplica, valueOf, type Reading } from '@/lib/replica';
 import { useWorkspace } from '@renderer/features/sessions/session-view-context';
 import { MicroLabel } from '@renderer/lib/ui/label';
 import { formatBytes } from '@renderer/utils/formatBytes';
@@ -117,7 +117,7 @@ async function loadModified(
 /** Keyed by what names its bytes; bytes that change in place add the worktree's status revision. */
 const imageDiffSide = replica({
   name: 'imageDiffSide',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner, projectId: string, workspaceId: string, side: Side, activeFile: ImageFile, _revision: number): Promise<SideState> =>
     side === 'original' ? loadOriginal(projectId, workspaceId, activeFile) : loadModified(projectId, workspaceId, activeFile),
   fresh: Infinity,
@@ -136,7 +136,7 @@ function ImageSidePanel({ label, reading, side }: { label: string; reading: Read
   const state = valueOf(reading);
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-baseline gap-2 border-b border-border px-3 py-2">
+      <div className="flex shrink-0 items-baseline gap-2 border-b border-border px-4 py-2">
         <span className="font-sans text-xs text-foreground-muted">{label}</span>
         {state?.status === 'ready' && (
           // 一次性 10px caption → MicroLabel(design.md Reject:tiny muted prose);
@@ -160,13 +160,13 @@ function ImageSideContent({ state, side }: { state: SideState; side: Side }) {
   switch (state.status) {
     case 'missing':
       return (
-        <div className="text-xs text-foreground-passive">
+        <div className="text-center text-xs text-foreground-muted">
           {translate(side === 'original' ? 'diff.fileAdded' : 'diff.fileDeleted')}
         </div>
       );
     case 'unavailable':
       return (
-        <div className="text-xs text-foreground-passive">{translate(unavailableMessageKey(state.reason))}</div>
+        <div className="text-center text-xs text-foreground-muted">{translate(unavailableMessageKey(state.reason))}</div>
       );
     case 'ready':
       return <PreviewImage state={state} alt={side} />;
@@ -184,7 +184,7 @@ function PreviewImage({
   const [decodeFailed, setDecodeFailed] = useState(false);
 
   if (decodeFailed) {
-    return <div className="text-xs text-foreground-passive">{translate('diff.imageDecodeFailed')}</div>;
+    return <div className="text-center text-xs text-foreground-muted">{translate('diff.imageDecodeFailed')}</div>;
   }
 
   return (

@@ -12,20 +12,7 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
   };
 }
 
-it('old host: ignores an idle adapter exit after success and reports exits with pending work', () => {
-  const ready = summary();
-  const lost = summary({ lifecycle: 'lost', failure: { kind: 'adapter-exit', exitCode: 1, message: 'Provider closed' } });
-  expect(deriveAcpAgentStatusActions(ready, lost)).toEqual([]);
-
-  const potentiallyUnfinished = summary({
-    ...lost, pendingPermissionCount: 1, pendingPermissionWaits: [{ requestId: 'waiting', waitKind: 'approval' }],
-  });
-  expect(deriveAcpAgentStatusActions(ready, potentiallyUnfinished)).toMatchObject([
-    { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
-  ]);
-});
-
-it('new host: ignores an idle adapter exit after success and reports exits with pending work', () => {
+it('ignores an idle adapter exit after success and reports exits with pending work', () => {
   const ready = summary();
   const lost = summary({
     lifecycle: 'lost',

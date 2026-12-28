@@ -2,7 +2,7 @@ import type { ModalPosition, ModalSize } from '@/components/ui/modal-registry';
 
 /** Width per registry size. Shared by the global ModalRenderer and the surface modal (modal-surface.tsx). */
 export const MODAL_SIZE_CLASSES: Record<ModalSize, string> = {
-  xs: 'sm:max-w-xs',
+  xs: 'sm:max-w-[400px]',
   sm: 'sm:max-w-sm',
   md: 'sm:max-w-lg',
   lg: 'sm:max-w-2xl',

@@ -75,6 +75,12 @@ export const chatSummaryOf = memoizeByReference((chat: SummarySource, name: stri
     activityAt: chat.created_at ? chatActivityAt({ last_message_at: chat.last_message_at ?? null, created_at: chat.created_at }) : chat.last_message_at ?? null,
   }))
 
+/** The conversation a topic came from, whose face it wears; null for anything that is not a topic. */
+export function topicSourceOf(summaries: Summaries, chatId: string): string | null {
+  const chat = summaries.get(chatId)
+  return chat?.kind === 'topic' ? chat.sourceChatId : null
+}
+
 /** A summary as the chat-list row it was made from, for the list's unread rule (chatLineUnread): the session page draws a line's mark with it. */
 export function summaryLineRow(id: string, summary: ChatSummary): LineRow {
   return { id, kind: summary.kind as LineRow['kind'], source_chat_id: summary.sourceChatId, first_unread: summary.firstUnread, calls: summary.calls, hidden: summary.hidden }
@@ -217,4 +223,18 @@ export function useContactSummaries(): readonly ContactSummary[] {
   return useSyncExternalStore(subscribeChatSummaries,
     () => (window as unknown as Record<string, unknown>)[CONTACT_KEY] as readonly ContactSummary[] ?? NO_CONTACTS,
     () => NO_CONTACTS)
+}
+
+type ContactAliases = Readonly<Record<string, string | null>>
+const ALIAS_KEY = '__GUGU_CONTACT_ALIASES__'
+const NO_ALIASES: ContactAliases = {}
+export function publishContactAliases(aliases: ContactAliases): void {
+  (window as unknown as Record<string, unknown>)[ALIAS_KEY] = aliases
+  window.dispatchEvent(new Event(EVENT))
+}
+/** My aliases for people, by their id; none until read. Contacts or not: a sender in a search hit may be neither. */
+export function useContactAliasMap(): ContactAliases {
+  return useSyncExternalStore(subscribeChatSummaries,
+    () => (window as unknown as Record<string, unknown>)[ALIAS_KEY] as ContactAliases ?? NO_ALIASES,
+    () => NO_ALIASES)
 }

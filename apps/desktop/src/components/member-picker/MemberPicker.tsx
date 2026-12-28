@@ -40,6 +40,7 @@ import { Chip } from '../ui/Chip'
 import { MemberPickerSources } from './MemberPickerSources'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 
 /** 新建群聊与添加成员共用这一个外壳尺寸:桌面左栏来源 + 右栏列表,手机整屏。 */
@@ -66,8 +67,10 @@ type MemberPickerProps = PickerSelection & {
   lockedIds?: ReadonlySet<string>
   /** 不能拉人进来时「人」那一页说的话(没有邀请权限);给了就只能选 Agent。 */
   peopleDenied?: string
-  /** Agent 行上替换任务那一句的话(添加成员时的审批状态)。 */
-  agentNote?: (id: string) => ReactNode | undefined
+  /** 行上替换任务那一句的话(添加成员时的审批状态、邀请进话题时的「先进群」)。 */
+  note?: (contact: ContactUser) => ReactNode | undefined
+  /** 邀请进话题:话题所在群的成员,「本群」来源(pickerModel)。 */
+  group?: readonly ContactUser[]
   busy?: boolean
   busyLabel?: string
   /** 提交后的说明 / 错误,画在确认按钮上方。 */
@@ -86,7 +89,7 @@ type MemberPickerProps = PickerSelection & {
   returningBots?: ReadonlyMap<string, string | null>
 }
 
-export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, agentNote, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false, returningBots }: MemberPickerProps) {
+export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, onClose, initialSelectedIds = [], lockedIds, peopleDenied, note, group, busy = false, busyLabel, footer, actions, empty, onBack, allowEmptySelection = false, underlineMobileSources = false, phoneCreateGroup = false, returningBots }: MemberPickerProps) {
   usePhoneSessionDirectory()
   const { t } = useTranslation('contacts')
   const mobile = useMobileShell()
@@ -105,9 +108,9 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
   const myBots = valueOf(useReplica(myBotList, []))
   const bots = useMemo(() => ({ mine: new Set((myBots ?? []).map((bot) => bot.id)), returning: new Set(returningBots?.keys()) }), [myBots, returningBots])
 
-  const model = useMemo(() => pickerModel({ contacts, currentUserId, retiredAssistantId, devices, live,
+  const model = useMemo(() => pickerModel({ contacts, group, currentUserId, retiredAssistantId, devices, live,
     recentChats: recentChatActivity(chats), now: openedAt, withPeople: !peopleDenied, bots }),
-  [contacts, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied, bots])
+  [contacts, group, currentUserId, retiredAssistantId, devices, live, chats, openedAt, peopleDenied, bots])
   const { sources } = model
   const labelOf = (source: PickerSource) => pickerSourceLabel(source, t)
   const deviceLabelOf = (id: string): string | null => {
@@ -257,7 +260,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
         const id = row.entry.contact.id
         return (
           <PickerOption row={row} index={index} mobile={mobile} checkAtEnd={mobile && phoneCreateGroup} active={index === activeIndex} checked={isLocked(id) || selected.includes(id)} locked={isLocked(id)}
-            where={showWhere ? deviceLabelOf(id) : null} note={agentNote?.(id)} tag={inOrganization.has(id) ? members.section?.title ?? null : null} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
+            where={showWhere ? deviceLabelOf(id) : null} note={note?.(row.entry.contact)} tag={inOrganization.has(id) ? members.section?.title ?? null : null} bot={bots.returning.has(id) ? { origin: returningBots?.get(id) ?? null } : null} onToggle={() => { setActive(index); activate(index) }} onKeyDown={onRowKeyDown(index)} />
         )
       }}
     />
@@ -270,7 +273,7 @@ export function MemberPicker({ title, heading, confirmLabel, onConfirm, onPick, 
 
   const renderRows = () => {
     if (contacts.length === 0 && (loadingContacts || contactsStatus === 'loading')) return <AwaitingNetwork><p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loading')}</p></AwaitingNetwork>
-    if (contacts.length === 0 && contactsStatus === 'error') return <div className="!p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t('common.loadFailed')} <Button variant="ghost" size="sm" onClick={() => void refreshContacts()}>{t('common.retry')}</Button></div>
+    if (contacts.length === 0 && contactsStatus === 'error') return <ReadFailed kind="page" className="justify-center p-8" message={t('panel.contactsUnread')} onRetry={() => refreshContacts()} />
     if (showPeopleDenied) return <p data-testid={AUTOMATION_TEST_IDS.groupMembersPickerHumanDenied} className="!m-0 !p-6 text-center text-[length:var(--font-body)] leading-relaxed text-[var(--muted-fg)]">{peopleDenied}</p>
     return visibleRows.length === 0 ? <p className="!m-0 !p-8 text-center text-[length:var(--font-body)] text-[var(--muted-fg)]">{t(contacts.length === 0 ? 'createGroup.emptyContacts' : 'createGroup.noResults')}</p> : list
   }

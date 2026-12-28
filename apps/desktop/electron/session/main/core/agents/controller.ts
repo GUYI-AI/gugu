@@ -18,6 +18,7 @@ import { hostDependencyStore } from '../dependencies/host-dependency-store';
 import { providerOverrideSettings } from '../settings/provider-settings-service';
 import {
   buildAgentIconMap,
+  buildAgentMetadataList,
   buildManagementAgentPayloads,
   buildAgentPayload,
   buildAgentPayloads,
@@ -67,6 +68,9 @@ export const agentsController = createRPCController({
     await ensureAgentDependenciesProbed(mgr);
     return buildAgentPayloads(mgr.platform, mgr, enrichHostDep);
   },
+
+  /** The agents offered and what each can do, without looking for their CLIs: whether one is installed is `list`'s. */
+  listOffered: async () => buildAgentMetadataList(),
 
   /** 全量图标表 —— 每个注册过的家都有一份,与上架闸无关(见 buildAgentIconMap)。 */
   listIcons: async () => buildAgentIconMap(),
@@ -130,16 +134,7 @@ export const agentsController = createRPCController({
   cancelInstall: cancelAgentInstall,
   update: updateAgent,
 
-  uninstall: async (id: AgentProviderId, method?: InstallMethod) => {
-    const mgr = await getDependencyManager();
-    const result = await mgr.uninstall(id, method);
-    if (!result.success) return result;
-    const previous = await hostDependencyStore.getSelection('local', id);
-    await hostDependencyStore.setSelection('local', id,
-      previous?.registry ? { kind: 'auto', registry: previous.registry } : null);
-    await mgr.probe(id);
-    return result;
-  },
+  uninstall: async (id: AgentProviderId, method?: InstallMethod) => (await getDependencyManager()).uninstall(id, method),
 
   // ── Settings ─────────────────────────────────────────────────────────────────
 

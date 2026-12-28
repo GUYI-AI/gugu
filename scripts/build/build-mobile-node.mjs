@@ -104,6 +104,6 @@ for (const pkg of notices) {
   if (pkg.artifacts.length && !pkg.files.length) throw new Error(`${pkg.name}@${pkg.version}: embedded native package has no license/notice body`)
 }
 await writeFile(join(assets, 'licenses/native-packages.json'), `${JSON.stringify(notices, null, 2)}\n`)
-await writeFile(join(assets, 'runtime.json'), JSON.stringify({ node: '24.18.0', architecture: lock.architecture, packages: lock.packages.map(({ name, version }) => ({ name, version })) }))
+await writeFile(join(assets, 'runtime.json'), JSON.stringify({ node: lock.packages.find((pkg) => pkg.name === 'nodejs-lts').version.split('-')[0], architecture: lock.architecture, packages: lock.packages.map(({ name, version }) => ({ name, version })) }))
 await writeFile(join(assets, 'library-aliases.json'), JSON.stringify(closure.aliases))
 for (const name of ['intl-smoke.mjs', 'intl-smoke-cli.mjs']) await cp(join(root, 'apps/mobile/runtime', name), join(assets, name))

@@ -10,14 +10,14 @@ import type { ComposerModelOption } from '@gugu/session-ui/react/components'
 import { assembleComposerModelOptions, composerModelSelection } from '@/session/renderer/features/sessions/session-config/use-composer-model-options'
 import { ownModelTag } from '@/session/renderer/features/sessions/session-config/custom-model-options'
 import { getAgentPresenceSnapshot } from '../../../lib/agentPresenceStore'
-import { fetchPlatformModelCatalog, fetchSessionCreateModels, platformProtocolForAgentType, readAgentModelSelection, setAgentModelSelection } from '../../../lib/agentModelSelection'
+import { fetchPlatformModelCatalog, fetchSessionCreateModels, platformProtocolForAgentType, readAgentModelSelection, setAgentModelSelection, type SessionCreateVia } from '../../../lib/agentModelSelection'
 import { agentModelSelection } from '../../../lib/agentModelReplicas'
 
-export type BatchModelAgent = { id: string; name: string; deviceId: string; local: boolean }
+export type BatchModelAgent = { id: string; name: string; deviceId: string; via: SessionCreateVia }
 export type BatchModelChoice = { id: string; name: string; tag?: string; selection: AgentModelSelection }
 type AgentChoices = { agent: BatchModelAgent; agentType: AgentType; choices: BatchModelChoice[]; signedOut: boolean }
 /** `signedOut`: the agents whose harness is not signed in on their machine, said when the group has nothing to pick. */
-export type BatchModelGroup = { agentType: AgentType; agents: BatchModelAgent[]; choices: BatchModelChoice[]; signedOut: BatchModelAgent[] }
+type BatchModelGroup = { agentType: AgentType; agents: BatchModelAgent[]; choices: BatchModelChoice[]; signedOut: BatchModelAgent[] }
 export type BatchModelMenuData = { groups: BatchModelGroup[]; unread: BatchModelAgent[] }
 
 /** One opening's reads: a machine's list once per harness, the platform catalog once, however many agents ask. */
@@ -27,7 +27,7 @@ function openingReads() {
   return {
     harness(agent: BatchModelAgent, engine: Parameters<typeof fetchSessionCreateModels>[1]) {
       const key = `${agent.deviceId}\n${engine}`
-      const read = harnesses.get(key) ?? fetchSessionCreateModels(agent.deviceId, engine, 'general', null, agent.local ? 'local' : 'machine')
+      const read = harnesses.get(key) ?? fetchSessionCreateModels(agent.deviceId, engine, 'general', null, agent.via)
       harnesses.set(key, read)
       return read
     },

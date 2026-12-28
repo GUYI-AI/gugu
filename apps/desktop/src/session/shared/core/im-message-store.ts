@@ -283,8 +283,24 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     throw new Error('deleteChat is what the store applied, not a write it takes')
   }
 
+  // Another window may already have applied the same server view to a cold or outdated chat.
+  // An actual departure or a different view still rejects the whole reply, including its coverage.
+  function checkOpening({ openedFrom: base, writes }: ImMessageBatch): void {
+    if (!base) return
+    const { chatId, viewV } = base
+    const left = departed(chatId)
+    if (left === !!base.departed) {
+      const current = store.access(chatId)?.viewV ?? null
+      if (current === viewV) return
+      const first = writes[0]
+      if (!left && first?.type === 'chatAccess' && first.access.chatId === chatId && first.access.viewV === current) return
+    }
+    throw new Error('Conversation access changed while opening')
+  }
+
   function ingest(batch: ImMessageBatch): ImMessageWrite[] {
     return store.transaction(() => {
+      checkOpening(batch)
       const applied: ImMessageWrite[] = []
       const channel = batch.channel
       if (channel) {
@@ -358,7 +374,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     },
     coverage(chatId: string): ImMessageCoverage {
       requireId(chatId)
-      return { viewV: store.access(chatId)?.viewV ?? null, ranges: store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
+      return { viewV: store.access(chatId)?.viewV ?? null, ...(departed(chatId) ? { departed: true as const } : {}), ranges: store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
         .map(range => ({ chatId, threadRootId: root || null, fromSeq: range.fromSeq, toSeq: range.toSeq, ev: range.ev }))) }
     },
     clear: () => store.transaction(() => store.clear()),

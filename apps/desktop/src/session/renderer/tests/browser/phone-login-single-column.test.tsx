@@ -21,7 +21,11 @@ vi.mock('@capacitor/core', async (original) => {
   return { ...actual, Capacitor: { ...actual.Capacitor, isNativePlatform: () => native.on, getPlatform: () => native.on ? 'ios' : 'web' } }
 })
 vi.mock('@/lib/auth', () => ({ authService: { requestLoginOtp: vi.fn(), verifyLoginOtp: vi.fn() } }))
-vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: {} }))
+// The account whose sign-in ended, and the accounts this device keeps: what the page names it from.
+const kept = vi.hoisted(() => ({ lost: null as string | null }))
+vi.mock('@/lib/sessionCoordinator', () => ({ sessionCoordinator: { takeLostAccount: () => { const id = kept.lost; kept.lost = null; return id } } }))
+vi.mock('@/features/accounts/spaces', () => ({ useSpaces: () => [
+  { accountId: 'team-account', kind: 'organization', name: '明川研究院', email: 'lin@example.test', signedOut: true }] }))
 const googleIdle = { phase: 'idle', busy: false }
 vi.mock('@/lib/googleLogin', () => ({ googleLogin: { available: false, subscribe: () => () => {}, getSnapshot: () => googleIdle } }))
 const { LoginPage } = await import('@/pages/LoginPage')
@@ -72,6 +76,27 @@ it('retains the desktop login layout at the same wide size', async () => {
 })
 
 
+it('says on the computer too that an expired sign-in has expired', async () => {
+  hostState.kind = 'electron'
+  await page.viewport(1180, 820)
+  await i18n.changeLanguage('zh-CN')
+  root.render(<AuthContext.Provider value={{ user: null, loading: false, status: 'expired', updateUser: vi.fn(), logout: vi.fn() }}>
+    <LoginPage />
+  </AuthContext.Provider>)
+  await expect.element(page.getByRole('alert')).toHaveTextContent(i18n.t('auth.sessionExpired', { ns: 'main' }))
+})
+
+it('names the account whose sign-in ended, by what the account rows call it', async () => {
+  hostState.kind = 'electron'
+  kept.lost = 'team-account'
+  await page.viewport(1180, 820)
+  await i18n.changeLanguage('zh-CN')
+  root.render(<AuthContext.Provider value={{ user: null, loading: false, status: 'expired', updateUser: vi.fn(), logout: vi.fn() }}>
+    <LoginPage />
+  </AuthContext.Provider>)
+  await expect.element(page.getByRole('alert')).toHaveTextContent('明川研究院 的登录已失效，请重新登录')
+})
+
 it('shows an expired personal login at the F69 viewport', async () => {
   hostState.kind = 'capacitor'
   document.documentElement.setAttribute('data-theme', 'light')
@@ -103,15 +128,15 @@ it('shows an expired personal login at the F69 viewport', async () => {
   }
   expect(form.getBoundingClientRect().left).toBe(24)
   expect(form.getBoundingClientRect().top).toBe(32)
-  expect(typography(title)).toEqual(['15px', '20px'])
-  expect(getComputedStyle(title).letterSpacing).toBe('-0.375px')
-  expect(typography(subtitle)).toEqual(['12px', '16px'])
+  expect(typography(title)).toEqual(['24px', '32px'])
+  expect(typography(subtitle)).toEqual(['14px', '20px'])
   expect(typography(label)).toEqual(['15px', '20px'])
   expect(getComputedStyle(label).fontWeight).toBe('500')
   expect(getComputedStyle(form.querySelector('input[type="email"]')!).fontSize).toBe('16px')
-  expect(getComputedStyle(submit).opacity).toBe('0.42')
+  expect(getComputedStyle(submit).opacity).toBe('0.58')
+  expect(getComputedStyle(submit).justifyContent).toBe('center')
   expect(getComputedStyle(form.querySelector('.gugu-auth-legal')!).lineHeight).toBe('16px')
-  expect(typography(submit)).toEqual(['12px', '16px'])
+  expect(typography(submit)).toEqual(['16px', '24px'])
   const ink = getComputedStyle(title).color
   for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
     const { color, fontWeight, textDecorationLine } = getComputedStyle(link)

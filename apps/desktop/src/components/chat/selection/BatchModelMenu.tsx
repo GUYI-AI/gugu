@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactElement } from 'react'
 import { useTranslation } from 'react-i18next'
+import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { useDevicesStore } from '../../../store/devicesContext'
 import { useChatStore } from '../../../store/chatContext'
 import { useToast } from '../../toastContext'
@@ -35,7 +36,11 @@ export function BatchModelMenu({ agents, trigger, disabled }: {
     setMenu(null)
     const targets: BatchModelAgent[] = agents.flatMap(({ id, name }) => {
       const deviceId = profilesById[id]?.device_id
-      return deviceId ? [{ id, name, deviceId, local: devices.some((device) => device.device_id === deviceId && device.is_current_device) }] : []
+      if (!deviceId) return []
+      const device = devices.find((one) => one.device_id === deviceId)
+      // A phone's models are its task host's to list: it answers no computer link.
+      const via = device && isPhoneDevice(device) ? 'phone' : device?.is_current_device ? 'local' : 'machine'
+      return [{ id, name, deviceId, via }]
     })
     void readBatchModelMenu(targets).then(show, (error: unknown) => {
       log.error({ error: String(error) }, 'batch model menu read failed')
@@ -69,12 +74,19 @@ export function BatchModelMenu({ agents, trigger, disabled }: {
 /** The models by group, under a search field once the list is long. It mounts with the menu, so a search starts empty. */
 function BatchModelList({ menu, onPick }: { menu: BatchModelMenuData; onPick: (targets: readonly BatchModelAgent[], choice: BatchModelChoice) => void }) {
   const { t } = useTranslation('messaging')
-  const rows = menu.groups.flatMap((group) => group.choices.map((choice) => ({ group, choice })))
+  // Going back to the configuration an agent was set up with needs no model list, so it covers every agent picked.
+  const everyone = [...menu.groups.flatMap((group) => group.agents), ...menu.unread]
+  const original: BatchModelChoice = { id: '__original__', name: t('chatList.modelOriginal'), selection: { source: 'default' } }
+  const rows = [
+    ...(everyone.length > 0 ? [{ group: null, choice: original }] : []),
+    ...menu.groups.flatMap((group) => group.choices.map((choice) => ({ group, choice }))),
+  ]
   const { search, shown } = useMenuSearch(rows, (row) => row.choice.name)
   const names = (agents: readonly BatchModelAgent[]) => shortNameList(agents.map((agent) => agent.name)).join(t('chatList.nameSeparator'))
 
   return <>
     {search ? <MenuSearch {...search} /> : null}
+    {shown.some((row) => row.group === null) ? <DropdownMenuItem onClick={() => onPick(everyone, original)}>{original.name}</DropdownMenuItem> : null}
     {menu.groups.map((group) => {
       const choices = shown.filter((row) => row.group === group)
       // Nothing to pick in this group at all (not merely filtered out by the search): say why, never an empty menu.

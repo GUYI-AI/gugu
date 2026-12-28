@@ -30,8 +30,8 @@ async function builtinsReached(entry: string): Promise<string[]> {
   const reached: string[] = []
   await build({
     entryPoints: [join(root, entry)], bundle: true, write: false, platform: 'browser', format: 'esm', logLevel: 'silent',
-    // Nothing is written: a stylesheet a component imports only needs somewhere it would go.
-    outdir: join(root, 'out'),
+    // Nothing is written: a stylesheet or a picture a component imports only needs somewhere it would go.
+    outdir: join(root, 'out'), loader: { '.svg': 'file' },
     tsconfig: join(root, 'tsconfig.json'), absWorkingDir: root,
     plugins: [{
       name: 'node-builtins',

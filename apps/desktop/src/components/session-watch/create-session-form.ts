@@ -6,8 +6,6 @@ import type {
   SessionpageSessionCreateModels,
   SessionpageSessionCreateOptions,
   SessionpageSessionCreateRequest,
-  SessionpageSessionCreateResult,
-  SessionpageSessionSummary,
 } from '@gugu/session-core/session-record/contract'
 import { createModelName } from './session-model-menu'
 import { canUseOwnCreateModels, defaultCreateModel, offeredInCreateMenu } from '../../../shared/create-model-default'
@@ -34,12 +32,14 @@ export type CreateSelection = {
   /** 推理档 id(目录 efforts 里的);null = 引擎默认。换 harness 必清。 */
   effort: string | null
   fastMode?: boolean
+  /** Absent = not in the sandbox; never carried over from the last session. */
+  sandbox?: boolean
 }
 
 /** An unconfirmed task keeps its submitted options; a new default/catalog cannot rewrite that intent. */
 export function submittedCreationSelection(request: SessionpageSessionCreateRequest): CreateSelection {
   return { harness: request.harness, model: request.model ?? null, permissionMode: request.permissionMode ?? null,
-    effort: request.effort ?? null, ...(request.fastMode !== undefined ? { fastMode: request.fastMode } : {}) }
+    effort: request.effort ?? null, ...(request.fastMode !== undefined ? { fastMode: request.fastMode } : {}), ...(request.sandbox ? { sandbox: true } : {}) }
 }
 
 /**
@@ -141,7 +141,7 @@ export function selectHarness(
     selection.permissionMode && option?.permissionModes.includes(selection.permissionMode)
       ? selection.permissionMode
       : null
-  return { ...selection, harness, permissionMode, model: null, effort: null, ...(selection.fastMode !== undefined ? { fastMode: false } : {}) }
+  return { ...selection, harness, permissionMode, sandbox: undefined, model: null, effort: null, ...(selection.fastMode !== undefined ? { fastMode: false } : {}) }
 }
 
 /**
@@ -201,29 +201,6 @@ export function createBlocker(
   if (!harness || !harnessUsable(harness)) return 'pick_harness'
   return null
 }
-
-/**
- * 老宿主(建会话不交回摘要)建成了 → 手机直接跳进时间线。列表页平时给时间线页的是 `listSessions` 回的那份摘要,
- * 这里按同一形状自己攒一份:时间线页只用 conversationId 与 title,其余字段如实标「不知道」
- * (runtime 'unknown'、agentStatus null),❌ 不编一个「在跑」—— 那台机器还没报过。
- */
-export function toSessionSummary(
-  result: SessionpageSessionCreateResult,
-  harness: string,
-  now: string,
-): SessionpageSessionSummary {
-  return {
-    conversationId: result.conversationId,
-    projectId: result.projectId,
-    title: result.title,
-    harness,
-    runtime: 'unknown',
-    agentStatus: null,
-    lastInteractedAt: now,
-    supported: true,
-  }
-}
-
 
 /** Never infer review support from a harness name or a model list for a previous selection. */
 export function createPermissionModes(

@@ -15,8 +15,8 @@ import { isLegacyLayoutKey } from '@/lib/workspace/workspace-migration';
  * - the web page and the phone have no such process: localStorage, one key per entry, stamped for the order, all here at once.
  */
 interface ViewStateStorage {
-  /** Every entry, oldest write first: here at once, or read when an account is shown. */
-  entries: Record<string, unknown> | (() => Promise<Record<string, unknown>>);
+  /** Every entry, oldest write first: here at once, or read when an account is shown (null: the host has another's data open). */
+  entries: Record<string, unknown> | ((account: string) => Promise<Record<string, unknown> | null>);
   save(key: string, value: unknown): void;
   del(key: string): void;
 }
@@ -33,7 +33,7 @@ function sessionHostStorage(): ViewStateStorage {
     }
   };
   return {
-    entries: () => rpc.viewState.getAll(),
+    entries: (account) => rpc.viewState.getAll(account),
     save: (key, value) => send(key, () => rpc.viewState.save(key, value)),
     del: (key) => send(key, () => rpc.viewState.del(key)),
   };
@@ -137,27 +137,30 @@ class ViewStateCache {
 
   /**
    * Reads the entries of `account`, the one now shown, in place of those of the one before. Rejects when they could not
-   * be read; one overtaken by a later call changes nothing.
+   * be read; one overtaken by a later call changes nothing. False, with nothing held: the app has yet to start again on
+   * this account's data.
    */
-  async load(account: string): Promise<void> {
-    if (typeof this.storage.entries !== 'function') return;
+  async load(account: string): Promise<boolean> {
+    if (typeof this.storage.entries !== 'function') return true;
     const run = this.loading = Symbol(account);
     this.held = null;
     this.told = undefined;
-    let entries: Record<string, unknown>;
+    let entries: Record<string, unknown> | null;
     try {
-      entries = await this.storage.entries();
+      entries = await this.storage.entries(account);
     } catch (error) {
-      if (this.loading !== run) return;
+      if (this.loading !== run) return true;
       throw error;
     }
-    if (this.loading !== run) return;
+    if (this.loading !== run) return true;
+    if (!entries) return false;
     this.take(entries);
     this.held = { account };
     // What waited moves old values in; the followers told next read them with the rest.
     for (const waiting of this.waiting.splice(0)) waiting();
     this.tellAccount();
     this.changed();
+    return true;
   }
 
   /** Runs once stored entries are here: at once, or when the first account's are read. */

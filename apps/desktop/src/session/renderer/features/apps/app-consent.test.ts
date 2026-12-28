@@ -149,13 +149,13 @@ describe('agents:tools: the plain sentence, then what runs word for word', () =>
     const reading = { version: '0.9.0', permissions: { network: ['api.github.com'] } };
     const zh = (installed: typeof reading | undefined, candidate: ReturnType<typeof confined>) => consentPrompt(installed, [], candidate, say(zhCNMessages), 'zh-CN').description;
     // It declares none.
-    expect(zh(undefined, confined())).toMatch(/改文件只能通过咕咕；咕咕不让它联网$/);
+    expect(zh(undefined, confined())).toMatch(/改文件只能通过\{brand\}；\{brand\}不让它联网$/);
     // It declares some, and this sheet lists them.
-    expect(zh(undefined, confined(['api.github.com']))).toMatch(/改文件只能通过咕咕\n通过网络与 api\.github\.com 收发数据/);
+    expect(zh(undefined, confined(['api.github.com']))).toMatch(/改文件只能通过\{brand\}\n通过网络与 api\.github\.com 收发数据/);
     // It declares some the installed version already had: this sheet has no line for them.
-    expect(zh(reading, confined(['api.github.com']))).toMatch(/改文件只能通过咕咕；联网只能连 api\.github\.com$/);
+    expect(zh(reading, confined(['api.github.com']))).toMatch(/改文件只能通过\{brand\}；联网只能连 api\.github\.com$/);
     expect(consentPrompt(reading, [], confined(['api.github.com']), say(enUSMessages), 'en-US').description)
-      .toMatch(/only through Gugu\. On the internet it can reach only api\.github\.com$/);
+      .toMatch(/only through \{brand\}\. On the internet it can reach only api\.github\.com$/);
   });
 
   it('skills ride along in the sentence; skills alone run nothing and have no details', () => {

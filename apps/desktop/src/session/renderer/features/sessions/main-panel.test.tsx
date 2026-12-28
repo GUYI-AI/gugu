@@ -37,6 +37,10 @@ vi.mock('@renderer/lib/ui/button', () => ({ Button: ({ children, onClick }: { ch
 vi.mock('@renderer/features/sessions/leave-session-view', () => ({ leaveSessionView: vi.fn() }));
 vi.mock('@/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: ({ label }: { label: string }) => <span>{label}</span> }));
 vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ info: vi.fn() }) }));
+const agent = vi.hoisted(() => ({ mine: false }));
+vi.mock('./session-details-tab-view', () => ({ SessionDetails: ({ sessionId }: { sessionId: string }) => <span>details of {sessionId}</span> }));
+vi.mock('./stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => ({ agentUserId: 'a1' }) } }));
+vi.mock('@/lib/ownedAgentConversation', () => ({ isOwnedAgentPeer: () => agent.mine, useOwnedAgentEntries: () => true }));
 
 import { SessionContentGate } from './main-panel';
 
@@ -45,7 +49,7 @@ let container: HTMLDivElement;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
   state.kind = 'project-error'; state.reach = 'Lab Mac is offline'; state.link = 'closed'; state.cloud = false; state.deviceId = 'mac-1'; state.presence = 'present'; state.connection = 'offline'; state.bornHere = false; fill.mockClear(); ensureMounted.mockClear();
-  wake.code = null; wake.billingAllowed = true; wake.retry.mockClear(); wake.recharge.mockClear();
+  agent.mine = false; wake.code = null; wake.billingAllowed = true; wake.retry.mockClear(); wake.recharge.mockClear();
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
 });
@@ -70,12 +74,22 @@ describe('a session whose machine does not answer', () => {
     expect(fill).toHaveBeenCalledOnce();
   });
 
-  it.each(['project-mounting', 'project-error'])('names the offline computer and explains where to sign in after migration: %s', kind => {
+  it.each(['project-mounting', 'project-error'])('names the offline computer and says what to check there: %s', kind => {
     state.kind = kind;
     render();
-    expect(body()).toContain('connection.checkDeviceAfterMigration: Lab Mac');
+    expect(body()).toContain('connection.checkDevice: Lab Mac');
     expect(stripState()).toBe('device_offline');
     expect(container.querySelector('button')).toBeNull();
+  });
+
+  it("keeps my own agent's details beside what it says of the computer", () => {
+    render();
+    expect(container.textContent).not.toContain('details of');
+    agent.mine = true;
+    state.kind = 'project-mounting';
+    render();
+    expect(body()).toContain('connection.checkDevice: Lab Mac');
+    expect(container.querySelector('[data-slot="cold-session-details"]')?.textContent).toBe('details of s');
   });
 
   it('asks for SSH when the link needs it, and for Gugu only when the account there is gone', () => {
@@ -192,7 +206,7 @@ describe('a project of another machine that is not in the table yet', () => {
   it('says the machine is away for an unmounted project', () => {
     state.kind = 'missing'; state.presence = 'unknown';
     render();
-    expect(body()).toContain('connection.checkDeviceAfterMigration: Lab Mac');
+    expect(body()).toContain('connection.checkDevice: Lab Mac');
     expect(stripState()).toBe('device_offline');
     expect(container.querySelector('button')).toBeNull();
   });

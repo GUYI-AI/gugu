@@ -1,5 +1,5 @@
 /** #7233 客户端 ↔ 库:设备 RPC「一个发问端一条线」的 topic 要被 realtime.messages 的 RLS 放行。
- * 真相源在客户端(deviceRpcAskerChannelName 造出来的 `gugu:<dev>:rpc:<asker>`),被判的一半在 gugu-supabase
+ * 真相源在客户端(deviceRpcAskerChannelName 造出来的 `gugu:<dev>:rpc:<asker>`),被判的一半在 gugu-backend
  * (gugu_rpc_events_select / gugu_rpc_events_insert:只看前三段 —— gugu、本账号名下的设备、rpc)。这里取迁移完的库里**真的**
  * 那两条策略的表达式,以 authenticated 角色、带上 JWT,对客户端造出来的 topic 求值:主人能读能写,别的账号、别人的设备不能。
  * 库那边要是把策略收紧成只认三段,这里当场红。每个用例回滚,只连 loopback。

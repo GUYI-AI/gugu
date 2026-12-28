@@ -36,6 +36,12 @@ final class GuguIOSAppRuntime {
         return created
     }
 
+    /// The next open() reads the backend again. Only for the signed-out sign-in screen switching servers.
+    static func forget() {
+        singletonLock.lock(); defer { singletonLock.unlock() }
+        singleton = nil
+    }
+
     private init() throws {
         guard let identifier = Bundle.main.bundleIdentifier else {
             throw GuguHostFailure(code: "installation_unavailable", message: "Native application identity is missing")
@@ -85,6 +91,8 @@ final class GuguIOSAppRuntime {
         self.retirementQueue.async {
             do {
                 try self.lifecycle.stopAll()
+                self.hostServiceLock.lock(); let service = self.hostServiceStorage; self.hostServiceLock.unlock()
+                service?.abandonForLocalExit()
                 Task { @MainActor in
                     self.pushPlatform.unregister(); self.pushPlatform.clearDelivered(); self.pushCleanupClient.invalidate()
                     completion(.success(()))

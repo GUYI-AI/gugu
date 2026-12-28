@@ -1,14 +1,13 @@
 import { createLogger } from '../lib/logger'
 
 export function createDesktopSessionLifeHost(deps: {
-  serverMode: boolean
-  accountId: () => string | null
+  /** main.ts `const ACCOUNT_HELD`. */
+  accountHeld: boolean
   readAuth: () => Promise<{ userId: string } | null>
   loadEmdashBridge: () => Pick<typeof import('./emdash-main-bridge'), 'sessionLife'> | null
-  desktopClosureHost: () => { isPaused(ownerId: string): Promise<boolean> }
   state: { sessionLifeBooted: boolean }
 }) {
-  const { serverMode, accountId, readAuth, loadEmdashBridge, desktopClosureHost, state } = deps
+  const { accountHeld, readAuth, loadEmdashBridge, state } = deps
 
   /** Booted ⇒ the bridge is loaded; a missing bridge here is a broken boot, said loudly. */
   function bootedSessionLife() {
@@ -17,24 +16,14 @@ export function createDesktopSessionLifeHost(deps: {
     return bridge.sessionLife()
   }
 
-  async function sessionLifeLeaveIfChanging(nextUserId: string | null): Promise<void> {
-    const current = accountId()
-    if (state.sessionLifeBooted && current && current !== nextUserId) await bootedSessionLife().signOut()
-  }
-
-  async function sessionLifeEnter(): Promise<void> {
-    const userId = accountId()
-    if (state.sessionLifeBooted && userId && (serverMode || !await desktopClosureHost().isPaused(userId))) await bootedSessionLife().signIn(userId)
-  }
-
-  // Session-life first signs in once the backend that owns it is up. Later account changes come through the auth IPC.
+  // Session-life signs in once the backend that owns it is up. A change of account ends this process.
   function watchSessionLifeBoot(boot: Promise<void>): void {
     void boot.then(async () => {
       state.sessionLifeBooted = true
       const auth = await readAuth()
-      if (auth?.userId && (serverMode || !await desktopClosureHost().isPaused(auth.userId))) await bootedSessionLife().signIn(auth.userId)
+      if (auth?.userId && !accountHeld) await bootedSessionLife().signIn(auth.userId)
     }).catch((error: unknown) => createLogger('session-life').error({ error: String(error) }, 'session-life could not sign in at boot'))
   }
 
-  return { bootedSessionLife, sessionLifeLeaveIfChanging, sessionLifeEnter, watchSessionLifeBoot }
+  return { bootedSessionLife, watchSessionLifeBoot }
 }

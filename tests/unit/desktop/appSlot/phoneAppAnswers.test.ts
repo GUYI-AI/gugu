@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { rpcQuery } from '../../../support/rpcQuery'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { followRendererSession } from '../../../../apps/desktop/src/lib/replica'
 import { hostAppFrame } from '../../../../apps/desktop/src/components/appSlot/phoneAppHost'
 import { phoneApps } from '../../../../apps/desktop/src/components/appSlot/phoneApps'
 import { files } from '../../../../apps/desktop/src/components/appSlot/phoneHostState'
@@ -38,6 +39,7 @@ let host: ReturnType<typeof hostAppFrame>
 const openWith = vi.fn()
 const peek = vi.fn()
 beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'me')
   applyHostAction.mockReset()
   openWith.mockReset()
   peek.mockReset()
@@ -133,7 +135,7 @@ describe('file actions from an App page in a phone chat', () => {
 
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: true })
     expect(source).toHaveBeenCalledWith({ pageId: host.pageId, extensionId: 'notes', itemId: null }, { ref: REF })
-    expect(save).toHaveBeenCalledWith(new Blob(['hello'], { type: 'text/plain;charset=utf-8' }), 'notes.txt')
+    expect(save).toHaveBeenCalledWith(new Blob(['hello'], { type: 'text/plain;charset=utf-8' }), 'notes.txt', expect.any(AbortSignal), expect.any(Function))
     expect(await call('filesDownload', { ref: REF }, true)).toMatchObject({ ok: true, value: false })
   })
 

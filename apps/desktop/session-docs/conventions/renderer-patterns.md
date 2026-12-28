@@ -9,7 +9,7 @@ All modals use a registry-based system. Only one modal can be active at a time.
 - `apps/desktop/src/session/renderer/app/modal-registry.ts` — central registry mapping modal IDs to components
   (`createModal`, `modalRegistry`)
 - `apps/desktop/src/session/renderer/lib/modal/modal-provider.tsx` — React context managing active modal state
-  (`useModalContext`, `showModal`, `BaseModalProps`)
+  (`useShowModal`, `showModal`, `BaseModalProps`)
 - `apps/desktop/src/session/renderer/lib/modal/modal-renderer.tsx` — renders the currently active modal
 - `apps/desktop/src/session/renderer/lib/modal/modal-store.ts` — modal state store
 
@@ -19,14 +19,13 @@ All modals use a registry-based system. Only one modal can be active at a time.
 3. Open it via the hook:
 
 ```tsx
-const { showModal } = useModalContext();
-showModal('myModal', { projectId: '123', onSuccess: (result) => {...} });
+const showMyModal = useShowModal('myModal');
+showMyModal({ projectId: '123', onSuccess: (result) => {...} });
 ```
 
 **Rules:**
 - All modals must be registered in `apps/desktop/src/session/renderer/app/modal-registry.ts`
 - `showModal` is type-safe — TypeScript infers required args from the registry
-- `hasActiveCloseGuard` prevents dismissal during critical operations
 
 ## View System
 

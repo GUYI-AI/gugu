@@ -6,7 +6,6 @@ export {
   watchKeySchema,
   watchReadySchema,
   watchResyncSchema,
-  type FsWatchEvent,
   type FsWatchKey,
   type FsWatchStreamEvent,
 } from './contract';

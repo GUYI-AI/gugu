@@ -6,7 +6,6 @@ import {
   // @@@5747 Electron 自带的那个 autoUpdater(Squirrel 的直接封装),与 electron-updater 的同名导出
   // 不是一个东西。停机跑完之后要的正是它:它才会走 Squirrel 的「装完并重新打开」。
   autoUpdater as nativeAutoUpdater,
-  dialog,
   shell,
   type BrowserWindow,
 } from 'electron'
@@ -32,10 +31,15 @@ import { createUpdateState, type VersionedUpdateState } from '../shared/update-s
 import { createSquirrelHandoff, createUpdateQuit } from './update-quit'
 import { createUpdateFlow, offersPackage } from './update-flow'
 import { createUpdateChecks } from './update-check'
+import { createClientLimit } from './update-limit'
+import { readMaxClientVersion } from '@gugu/core/cloud/optionalServices'
+import { egress } from '@gugu/core/shared/egress'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
 import { hostCopy } from './host-locale-store'
-import { hostText, updateRestartCopy } from '../shared/host-localization'
+import { hostText, interruptCopy } from '../shared/host-localization'
+import { confirmInterrupt } from './confirm-interrupt'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 type UpdateCheckResult = {
   success: boolean
@@ -105,7 +109,7 @@ export function configureAutoUpdater(deps: { tier: string }) {
     try {
       const count = reportInstallerFailures({
         logPath: installerFailureLogPath(process.env.LOCALAPPDATA, process.execPath),
-        seenPath: join(app.getPath('userData'), 'installer-failures-reported'),
+        seenPath: dataPath(app.getPath('userData'), 'installer-failures-reported'),
         report: (entry) => updaterLogger.error({ entry }, '[updater] 上一次 Windows 安装没有完成(安装器记录)'),
       })
       if (count) updaterLogger.warn({ count }, '[updater] 已记下安装器留下的失败记录')
@@ -164,7 +168,6 @@ interface UpdateHostDeps {
   focusMainWindow: () => void
   noteQuitIntent: () => void
   sendUiEvent: <T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]) => void
-  /** The sessions a restart would interrupt, wherever they run; null when this host cannot count them. */
   busyAgents: () => Promise<number | null>
 }
 
@@ -174,7 +177,7 @@ interface UpdateHostDeps {
  */
 export function createUpdateHost(deps: UpdateHostDeps) {
   const { updaterLogger, updateChannel, updateFeed, updateFeedConfig, localSigning } = deps.setup
-  const { buildDistribution, isTestMode, focusMainWindow, noteQuitIntent, sendUiEvent, busyAgents } = deps
+  const { buildDistribution, isTestMode, focusMainWindow, noteQuitIntent, sendUiEvent } = deps
 
   const updaterPolicy = resolveUpdaterPolicy({
     isPackaged: app.isPackaged,
@@ -244,7 +247,27 @@ export function createUpdateHost(deps: UpdateHostDeps) {
     return true
   }
 
-  const query = () => autoUpdater.checkForUpdates()
+  const clientLimit = createClientLimit({
+    channel: updateChannel,
+    platform: process.platform,
+    installed: () => app.getVersion(),
+    read: () => readMaxClientVersion((error) => updaterLogger.warn({ error: String(error) },
+      '[updater] the server did not say which client version it supports; checking without a limit')),
+    fetch: (url, init) => egress.fetch(url, init),
+  })
+  // Also covers what the usual feed offers to a client at or past the limit.
+  const supportedHere = autoUpdater.isUpdateSupported
+  autoUpdater.isUpdateSupported = async (info) => !clientLimit.holds(info.version) && await supportedHere(info)
+  /** The feed the running check reads: the mac dmg path downloads from the same place. */
+  let feedRead = updateFeed
+  const query = async () => {
+    const feed = await clientLimit.feed()
+    if (feed) {
+      feedRead = feed.url
+      autoUpdater.setFeedURL(feed)
+    }
+    return autoUpdater.checkForUpdates()
+  }
   const updateChecks = createUpdateChecks({
     policy: () => updaterPolicy,
     blocked: (policy) => {
@@ -298,15 +321,16 @@ export function createUpdateHost(deps: UpdateHostDeps) {
   async function downloadMacDmgUpdate(): Promise<void> {
     // 快照:30min 周期 check 可能在下载中途覆写 lastUpdateInfo,完成事件必须报实际下的那个版本
     const info = updateFlow.lastUpdateInfo
+    const base = feedRead ?? ''
     if (!info?.files?.length) throw new Error(hostCopy().hostErrors.updateFilesMissing)
     const file = pickMacDmgFile(info.files, process.arch)
     // @@@2177 base 必须与 setFeedURL 覆盖后的源同一个:feed yml 里的 url 是相对文件名,拿打包内
-    // app-update.yml 的 base(beta 包=beta 目录)去拼稳定包名只会 404。改读同一常量,两者不可能错位。
+    // app-update.yml 的 base(beta 包=beta 目录)去拼稳定包名只会 404。用这次检查读的那一个(feedRead)。
     if (!info.version || !file.sha512?.trim()) throw new Error('Cannot verify the selected DMG and SHA-512 digest')
     const candidate = { version: info.version, file }
     const dmgPath = await downloadDmg({
       // dmg 的 base 必须与 setFeedURL 用的同一个 —— feed yml 里的 url 是相对文件名。
-      fileUrl: new URL(file.url, updateFeed ?? '').toString(),
+      fileUrl: new URL(file.url, base).toString(),
       expectedSha512: file.sha512,
       destDir: app.getPath('temp'),
       // @@@1961 dmg 手动下载也报进度(原生路径靠 autoUpdater download-progress)。
@@ -376,28 +400,16 @@ export function createUpdateHost(deps: UpdateHostDeps) {
     emit: emitUpdateStatus,
     onReady: () => sendUiEvent(MAIN_UI_EVENTS.updateReady),
     rejectTarget: (info) => rejectPrereleaseTarget(info, 'update-available'),
+    nothingNewerKey: (info) => info.version ? clientLimit.nothingNewerKey(info.version) : 'about.updateUpToDate',
     dmg: {
       applies: (info) => process.platform === 'darwin' && shouldUseDmgPath(info?.files, localSigning()),
       start: startMacDmgDownload,
     },
     updateQuit,
-    busyAgents,
-    confirmInterrupt: async (count) => {
+    busyAgents: deps.busyAgents,
+    confirmInterrupt: (count) => {
       focusMainWindow()
-      const copy = updateRestartCopy(hostCopy(), count)
-      const options = {
-        type: 'question' as const,
-        message: copy.title,
-        detail: copy.detail,
-        buttons: [copy.restart, copy.later],
-        defaultId: 1,
-        cancelId: 1,
-      }
-      const mainWindow = deps.mainWindow()
-      const { response } = await (mainWindow && !mainWindow.isDestroyed()
-        ? dialog.showMessageBox(mainWindow, options)
-        : dialog.showMessageBox(options))
-      return response === 0
+      return confirmInterrupt(deps.mainWindow(), interruptCopy(hostCopy(), 'updateRestart', count))
     },
     logInfo: (message, detail) => updaterLogger.info(detail ?? {}, message),
     logWarn: (message, detail) => updaterLogger.warn(detail ?? {}, message),

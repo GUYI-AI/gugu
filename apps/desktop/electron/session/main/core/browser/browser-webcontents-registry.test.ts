@@ -49,10 +49,11 @@ let nextWebContentsId = 1;
 
 const PAGE_WINDOW = { id: 'host-window', isDestroyed: () => false, webContents: { focus: vi.fn() } };
 /** #7274 页签的网页由主进程建好后交给登记表(browser-page-views.ts);网页左上角在窗口内容区 (40, 90)。 */
-function adopt(registry: BrowserWebContentsRegistry, browserId: string, webContents: WebContents): void {
+function adopt(registry: BrowserWebContentsRegistry, browserId: string, webContents: WebContents, drawnInApp = () => false): void {
   registry.adoptPageWebContents(browserId, webContents, {
     window: () => PAGE_WINDOW as never,
     origin: () => ({ x: 40, y: 90 }),
+    drawnInApp,
   });
 }
 
@@ -217,6 +218,19 @@ describe('BrowserWebContentsRegistry', () => {
     PAGE_WINDOW.webContents.focus.mockClear();
     page.emitEvent('before-mouse-event', event, { type: 'mouseDown' });
     expect(PAGE_WINDOW.webContents.focus).not.toHaveBeenCalled();
+  });
+
+  it('leaves the side panel alone for a click on a page an App is drawing', () => {
+    vi.mocked(events.emit).mockClear();
+    const registry = new BrowserWebContentsRegistry();
+    const page = fakeWebContents();
+    let mounted = true;
+    adopt(registry, 'page', page, () => mounted);
+    page.emitEvent('before-mouse-event', {}, { type: 'mouseDown' });
+    expect(events.emit).not.toHaveBeenCalledWith(browserFocusedChannel, { browserId: 'page' });
+    mounted = false;
+    page.emitEvent('before-mouse-event', {}, { type: 'mouseDown' });
+    expect(events.emit).toHaveBeenCalledWith(browserFocusedChannel, { browserId: 'page' });
   });
 
   it.each(['unregister', 'destroy'] as const)('clears held annotation focus when the page is removed by %s', removal => {
@@ -599,13 +613,20 @@ describe('BrowserWebContentsRegistry', () => {
   it('clears storage for a named profile without requiring an open browser', async () => {
     const registry = new BrowserWebContentsRegistry();
 
-    await expect(registry.clearProfileStorage('work')).resolves.toBe(true);
-    await expect(registry.clearProfileStorage('isolated-per-session')).resolves.toBe(false);
+    await expect(registry.clearProfileStorage('work', null)).resolves.toBe(true);
+    await expect(registry.clearProfileStorage('isolated-per-session', null)).resolves.toBe(false);
 
     const profileSession = sessionsByPartition.get('persist:gugu-browser-profile-work') as
       | { clearData: ReturnType<typeof vi.fn> }
       | undefined;
     expect(profileSession?.clearData).toHaveBeenCalled();
+  });
+
+  it('clears the profile of the account it is asked for, and no other', async () => {
+    const cleared = (account: string) => (sessionsByPartition.get(`persist:gugu-browser-account-${account}-profile-own`) as { clearData: ReturnType<typeof vi.fn> } | undefined)?.clearData;
+    await expect(new BrowserWebContentsRegistry().clearProfileStorage('own', 'a')).resolves.toBe(true);
+    expect(cleared('a')).toHaveBeenCalledOnce();
+    expect([cleared('b'), sessionsByPartition.get('persist:gugu-browser-profile-own')]).toEqual([undefined, undefined]);
   });
 
   it('clears the requested browsing data category across every passed partition', async () => {

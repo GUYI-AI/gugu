@@ -19,6 +19,7 @@ import { FileMark, MentionAtIcon, MentionIssueIcon, MentionSymbolIcon } from '@s
 import { defineBlock } from '@session-chat/components/rows/markdown/block-def';
 import { highlightCodeBlocks } from '@session-chat/core/highlight/highlighter';
 import { drawFigures } from '@session-chat/core/markdown/figures';
+import { copyCodeOnClick } from '@session-chat/core/markdown/code-copy';
 import type { Measured, MeasureCtx } from '@session-chat/core/define';
 import type { HtmlLeafLayout } from '@session-chat/core/layout/layout-types';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
@@ -158,15 +159,8 @@ function HtmlBlockView(props: { node: Measured<HtmlLeafLayout> }) {
       commands().onUnopenableLink?.();
       return;
     }
-    const copy = target.closest('[data-gg-copy]');
-    if (copy) {
-      const write = commands().writeClipboardText;
-      void Promise.resolve(write?.((copy.closest('.gg-md-code')?.querySelector('pre')?.textContent ?? '').replace(/\n$/, '')) ?? Promise.reject(new Error('The transcript host does not provide clipboard writing'))).then(
-        () => { copy.setAttribute('data-copied', ''); setTimeout(() => copy.removeAttribute('data-copied'), 1500); },
-        (error: unknown) => commands().onCopyError?.(error),
-      );
-      return;
-    }
+    const write = (code: string) => Promise.resolve(commands().writeClipboardText?.(code) ?? Promise.reject(new Error('The transcript host does not provide clipboard writing')));
+    if (copyCodeOnClick(target, write, (error) => commands().onCopyError?.(error))) return;
     const link = target.closest<HTMLAnchorElement>('a[href]');
     if (!link) return;
     event.preventDefault();

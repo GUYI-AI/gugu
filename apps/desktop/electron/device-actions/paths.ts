@@ -7,6 +7,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { requireAgentFileAccess } from '@gugu/core/local/state/agentFileBoundary'
+import { localPath } from '@gugu/session-core/files'
 
 export const FILE_ROOTS = ['files.desktop', 'files.documents', 'files.downloads', 'files.other'] as const
 export type FileRoot = (typeof FILE_ROOTS)[number]
@@ -22,7 +23,7 @@ export function grantedRootTitles(granted: ReadonlySet<string>): string[] {
 }
 
 export function expandHome(raw: string, home = os.homedir()): string {
-  return raw === '~' ? home : raw.startsWith('~/') ? path.join(home, raw.slice(2)) : raw
+  return raw === '~' ? home : raw.startsWith('~/') ? path.join(home, raw.slice(2)) : localPath(raw)
 }
 
 type Resolved = { ok: true; path: string } | { ok: false; message: string }

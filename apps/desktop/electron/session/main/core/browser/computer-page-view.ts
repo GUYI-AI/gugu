@@ -2,6 +2,7 @@ import type { WebContents } from 'electron'
 import { z } from 'zod'
 import { ariaLines, centreOf, readNodes, type AXNode } from './page-outline'
 import { leasePageProtocol } from './leased-page-protocol'
+import { dialogWords, type PageDialogs } from './browser-page-dialogs'
 import { cssPixelScreenshot } from './css-pixel-screenshot'
 
 const index = z.number().int().positive()
@@ -76,6 +77,16 @@ function valueOf(reply: unknown): unknown {
   return result.value
 }
 
+/** `work`, waited for no longer than `signal`. */
+function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason)
+    signal.addEventListener('abort', stop, { once: true })
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+    if (signal.aborted) stop()
+  })
+}
+
 /**
  * One borrowed page, worked by fixed commands. The page protocol stays in here: a script gets numbers, text and
  * pictures, never the debugger, and cannot name a command of its own. `allows` is what the page may show while it is held.
@@ -84,6 +95,8 @@ export function computerPageView(page: WebContents, options: {
   ready: Promise<void>; capture(params: Record<string, unknown>): Promise<unknown>; allows?(url: string): boolean
   /** A phone's page: a click is a finger's tap. */
   touch?: boolean
+  /** Who holds the dialogs of a page a person may be looking at (browser-page-dialogs.ts). Without it, the page protocol does. */
+  dialogs?: Pick<PageDialogs, 'waiting' | 'answer'>
 }) {
   const { protocol, cleanup } = leasePageProtocol(page, options)
   let counter = 0
@@ -98,13 +111,15 @@ export function computerPageView(page: WebContents, options: {
 
   /** The sessions of the documents from other sites, by frame. */
   const apart = new Map<string, string>()
-  /** A dialog the page waits on: nothing else of the page answers until it is answered. */
-  let dialog: string | undefined
+  /** The dialog the page waits on, which can be older than this loan: nothing else of the page answers until it is answered. */
+  let told: string | undefined
+  const waiting = () => options.dialogs ? options.dialogs.waiting() : told
   let interrupt: ((error: Error) => void) | undefined
-  const asks = () => new Error(`The page now waits on a dialog, ${dialog}. Answer it with answerDialog(true) or answerDialog(false).`)
+  const asks = (dialog: string) => new Error(`The page now waits on a dialog, ${dialog}. Answer it with answerDialog(true) or answerDialog(false).`)
   let prepared: Promise<unknown> | undefined
-  const prepare = async (signal: AbortSignal) => {
-    const reach = (session?: string) => protocol.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session, signal)
+  /** Sent at once and in this order, for as long as the page is held: no action's own end takes it away from the next. */
+  const prepare = () => {
+    const reach = (session?: string) => protocol.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session)
     protocol.onMessage((method, params) => {
       if (method === 'Target.attachedToTarget') {
         const session = params.sessionId as string
@@ -112,32 +127,42 @@ export function computerPageView(page: WebContents, options: {
         void reach(session).catch(() => { /* It went away again. */ })
       } else if (method === 'Target.detachedFromTarget') {
         for (const [frame, session] of apart) if (session === params.sessionId) apart.delete(frame)
-      } else if (method === 'Page.javascriptDialogClosed') dialog = undefined
+      } else if (method === 'Page.javascriptDialogClosed') told = undefined
       // A prompt is cancelled by the browser itself.
       else if (method === 'Page.javascriptDialogOpening' && params.type !== 'prompt') {
-        dialog = `${String(params.type)} ${JSON.stringify(params.message)}`
-        interrupt?.(asks())
+        told = dialogWords(String(params.type), String(params.message))
+        interrupt?.(asks(told))
       }
     })
-    await protocol.send('Page.enable', {}, undefined, signal)
-    await reach()
-    if (options.touch) await protocol.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, undefined, signal)
+    return Promise.all([protocol.send('Page.enable'), reach(),
+      ...(options.touch ? [protocol.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })] : [])])
   }
 
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
-    await (prepared ??= prepare(signal))
+    if (!prepared) { prepared = prepare(); prepared.catch(() => { /* Told to each action that waits for it. */ }) }
+    // While an address does not answer, Chrome does not answer Page.enable either. A goto is what leaves such an address,
+    // so it goes out behind the preparation without waiting for its answers, and waits for them before it says it opened.
+    // Nor does it while the page waits on a dialog.
+    if (action.kind !== 'navigate' && !waiting()) await until(prepared, signal)
     if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || NO_LOGS }
     if (action.kind === 'dialog') {
-      if (!dialog) throw new Error('The page shows no dialog')
-      await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
-      dialog = undefined
+      if (!waiting()) throw new Error('The page shows no dialog')
+      // A call stopped by now answers nothing, and the page still waits.
+      signal.throwIfAborted()
+      if (options.dialogs) options.dialogs.answer(action.accept)
+      else await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
       await settle(signal)
     }
-    if (dialog) throw asks()
+    const dialog = waiting()
+    if (dialog) throw asks(dialog)
     if (action.kind === 'dialog') return undefined
     const work = perform(action, signal)
     work.catch(() => { /* Told through the race, or cut short by a dialog. */ })
-    try { return await Promise.race([work, new Promise<never>((_, reject) => { interrupt = reject })]) } finally { interrupt = undefined }
+    try { return await Promise.race([work, new Promise<never>((_, reject) => { interrupt = reject })]) } finally {
+      interrupt = undefined
+      // The browser holds a dialog later in the turn that told of it: a call that ended before would let the next one miss it.
+      await new Promise(resolve => setImmediate(resolve))
+    }
   }
 
   async function perform(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
@@ -283,6 +308,7 @@ export function computerPageView(page: WebContents, options: {
       navigate: async action => {
         const { errorText } = await cdp('Page.navigate', { url: action.url }) as { errorText?: string }
         if (errorText) throw new Error(`The page did not open: ${errorText}`)
+        await until(prepared!, signal)
       },
       history: async action => {
         if (action.go === 'reload') { await cdp('Page.reload'); return }

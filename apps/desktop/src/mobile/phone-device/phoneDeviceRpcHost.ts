@@ -3,6 +3,10 @@ import type { JoinDeviceTopic, DeviceTopic } from '@gugu/core/cloud/deviceRpcAtt
 import { createDeviceRpcReplyEnvelope, deviceRpcAskerChannelName, parseDeviceRpcRequest, DEVICE_RPC_ATTACH, DEVICE_RPC_ASKER_ID, DEVICE_RPC_ALIVE, DEVICE_RPC_DETACHED } from '@gugu/core/cloud/deviceRpcProtocol'
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { deviceScopeError } from '@gugu/core/shared/deviceActions'
+import { getLocaleSnapshot } from '@/i18n'
+import { hostCatalog, hostText } from '../../../shared/host-localization'
+
+const copy = () => hostCatalog(getLocaleSnapshot().resolvedLocale)
 
 /** Phones use the same protocol-9 attach handshake as computers. A result only goes to its asking endpoint. */
 export function createPhoneDeviceRpcHost(input: {
@@ -47,7 +51,7 @@ export function createPhoneDeviceRpcHost(input: {
       const id = args.asker
       let peer = peers.get(id)
       if (!peer) {
-        const host = createDeviceActionHost({ provider: input.provider, publishEvent: async (event) => {
+        const host = createDeviceActionHost({ provider: input.provider, say: (text, values = {}) => hostText(copy().deviceActionHost[text], values), publishEvent: async (event) => {
           const current = peers.get(id)
           if (!alive || !current || current.host !== host) throw new Error('手机设备频道已关闭')
           current.lastAsked = Date.now()
@@ -60,7 +64,7 @@ export function createPhoneDeviceRpcHost(input: {
             if (!alive || !current || current.host !== host || !call || call.user_id !== input.userId || call.type.endsWith(':reply')) return
             current.lastAsked = Date.now()
             const result = Promise.resolve({ error: call.type === 'device.action' || call.type === 'device.action.result_ack'
-              ? deviceScopeError(input.deviceId)
+              ? deviceScopeError(hostText(copy().deviceActionCaller.otherDevice, { id: input.deviceId }))
               : { code: 'unknown_method', message: '手机只执行已登记的设备动作' } })
             void result.then(async (reply) => {
               if (alive && peers.get(id) === current) await send(await current.topic, createDeviceRpcReplyEnvelope(call.type, call.request_id, reply))

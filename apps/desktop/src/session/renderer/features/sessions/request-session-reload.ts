@@ -4,6 +4,7 @@ import { invokeOnMachine } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import {
   SESSIONPAGE_SESSION_RELOAD_CHANNEL,
+  type ReplyContinuation,
   type SessionReloadReasonCode,
   type SessionReloadResponse,
 } from '@/session/shared/core/agents/session-reload';
@@ -34,6 +35,8 @@ export async function requestSessionReload(input: {
   contextChoice?: SessionContextChoice;
   /** 换成这一档权限(咕咕四档);只给权限一维声明 `reload-session` 的家(见契约)。 */
   permissionMode?: GuguPermissionMode;
+  /** 打断了正在写的回答时,由宿主接着说的那一句(见契约)。 */
+  continueWith?: ReplyContinuation;
 }): Promise<SessionReloadResponse> {
   const machine = machineRegistry.machineOf(input.sessionId);
   const response = (await invokeOnMachine(machine, SESSIONPAGE_SESSION_RELOAD_CHANNEL, {
@@ -50,6 +53,7 @@ export async function requestSessionReload(input: {
       ? { mcpDisabledServers: input.mcpDisabledServers }
       : {}),
     ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+    ...(input.continueWith ? { continueWith: input.continueWith } : {}),
   })) as unknown;
   // 形状不对当成失败,并把拿到的东西说出来 —— ❌ 不默认成功:一个读不懂的回包被当成 ok,
   // 就是「界面说重开完了、实际什么都没发生」。

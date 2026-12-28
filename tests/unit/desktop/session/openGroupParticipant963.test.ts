@@ -5,6 +5,8 @@ const state = vi.hoisted(() => ({
   tabs: ['conversation', 'file', 'browser', 'app'], open: vi.fn(),
 }));
 const ready = observable.box(false);
+// The chat tabs' faces can read a topic's record; nothing here draws one, and the client behind it needs a window.
+vi.mock('@/lib/readableTopic', () => ({ readableTopic: {} }));
 vi.mock('@renderer/features/sessions/session-pane-ready', () => ({ sessionPaneReady: () => () => ready.get() }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', async (importOriginal) => ({
   ...await importOriginal<typeof import('@renderer/features/sessions/stores/session-selectors')>(),

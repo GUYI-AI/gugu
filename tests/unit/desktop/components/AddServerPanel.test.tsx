@@ -9,6 +9,7 @@ import { followRendererSession, queryClient } from '../../../../apps/desktop/src
 // The replica follows the signed-in account; every case starts from an empty cache.
 beforeEach(() => { readModelNotify.setScheduler((callback) => { callback() }); queryClient.clear(); followRendererSession('SIGNED_IN', 'u-1') })
 import type { Device } from '@gugu/core/shared/types/chat'
+import type { MachineLimitRefusal } from '@gugu/core/cloud/machineLimit'
 // 远程隧道暂不开放(packages/core/src/cloud/remoteTunnel.ts)。它那套界面留着等开放,下面带「远程隧道」的几条照旧守着它,
 // 所以这里把开关做成可拨的、默认拨到「开」;关着时的样子单独一组(「远程隧道暂不开放」)。
 const tunnel = vi.hoisted(() => ({ open: true }))
@@ -22,10 +23,14 @@ const approval = vi.hoisted(() => ({ read: vi.fn(async (code: string) => ({
   code, state: 'pending', machine: { hostname: 'build-box', platform: 'linux', arch: 'x64', user: 'ops' }, requesterIp: null,
 })) }))
 vi.mock('../../../../apps/desktop/src/mobile/server-login/serverLoginApproval', () => ({ readServerLoginRequest: approval.read, decideServerLogin: vi.fn() }))
-const limits = vi.hoisted(() => ({ recent: vi.fn(async (_since: string): Promise<{ limit: 'tunnel'; used: number; max: number; hostname: string | null } | null> => null) }))
+const limits = vi.hoisted(() => ({
+  recent: vi.fn(async (_since: string): Promise<(MachineLimitRefusal & { hostname: string | null }) | null> => null),
+  current: vi.fn(async (_request: { machine_id: string; via: 'ssh' | 'tunnel' }): Promise<MachineLimitRefusal | null> => null),
+}))
 vi.mock('../../../../apps/desktop/src/lib/device-labels', async (original) => ({
   ...await original<object>(),
   recentMachineLimitRefusal: limits.recent,
+  currentMachineLimitRefusal: limits.current,
 }))
 import { AddServerPanel, LANDING_SLOW_MS } from '../../../../apps/desktop/src/components/settings/AddServerPanel'
 import { DevicesSection } from '../../../../apps/desktop/src/components/settings/DevicesSection'
@@ -55,6 +60,7 @@ import {
 } from '../../../../apps/desktop/src/lib/sessionpageNewSessionBridge'
 import { DevicesContext, type DevicesContextValue } from '../../../../apps/desktop/src/store/devicesContext'
 import { AuthContext } from '../../../../apps/desktop/src/store/auth'
+import { platform } from '../../../../apps/desktop/src/platform'
 import { createReactHarness } from '../../../support/testHarness'
 import zhSettings from '../../../../apps/desktop/src/i18n/locales/zh-CN/settings'
 import enSettings from '../../../../apps/desktop/src/i18n/locales/en-US/settings'
@@ -268,6 +274,39 @@ describe('AddServerPanel · 一个输入框', () => {
 })
 
 describe('AddServerPanel · 连接后原地变成进度', () => {
+  it('「取消」只有头上那一颗:装着时停下安装、这一块不收起;装好了就不再有', async () => {
+    const { invoke, emit } = installApi()
+    const onClose = vi.fn()
+    const harness = createReactHarness()
+    await harness.render(panel({ onClose }))
+    await act(async () => undefined)
+    await type(target(), 'gpu')
+    await click(buttonNamed('连接'))
+    expect([...document.querySelectorAll('button')].filter((button) => button.textContent === '取消')).toHaveLength(1)
+    await click(document.querySelector('[data-testid="add-server-close"]'))
+    expect(invoke).toHaveBeenCalledWith(SERVER_SSH_INSTALL_CHANNELS.cancel, 'run-1')
+    expect(onClose).not.toHaveBeenCalled()
+
+    // 人自己停下的:说「已取消」,不标红。
+    emit(state({ finished: true, steps: steps({ connect: 'failed' }), failure: { step: 'connect', reason: 'cancelled' } }))
+    const stopped = document.querySelector('[data-testid="add-server-failure"]')!
+    expect(stopped.textContent).toContain('已取消。')
+    expect(stopped.innerHTML + stopped.className).not.toContain('danger')
+    // 双击「取消」的第二下落在同一颗按钮上:「已取消」和「重试」还没看到,不收起。
+    await act(async () => { document.querySelector('[data-testid="add-server-close"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })) })
+    expect(onClose).not.toHaveBeenCalled()
+    await click(document.querySelector('[data-testid="add-server-close"]'))
+    expect(onClose).toHaveBeenCalledOnce()
+
+    emit(state({
+      finished: true, steps: steps({ connect: 'done', detect: 'done', download: 'done', service: 'done', login: 'done' }),
+      result: { email: 'a@example.com', others: [], hostname: 'box', userId: 'u-1', deviceId: 'new', alreadySignedIn: false },
+    }))
+    expect(buttonNamed('取消')).toBeUndefined()
+    expect(buttonNamed('完成')).toBeTruthy()
+    harness.cleanup()
+  })
+
   it('五步、系统识别、下载进度、指纹确认、密码提问(遮挡切换 + 大写锁定 + 重试提示)照快照画', async () => {
     const { invoke, emit } = installApi()
     const harness = createReactHarness()
@@ -276,7 +315,7 @@ describe('AddServerPanel · 连接后原地变成进度', () => {
     await type(target(), 'gpu')
     await click(buttonNamed('连接'))
     expect(invoke).toHaveBeenCalledWith(SERVER_SSH_INSTALL_CHANNELS.start, { target: 'gpu' })
-    expect(body()).toContain('正在添加 alice@box:2222')
+    expect(body()).toContain('连接 alice@box:2222')
     expect(body()).toContain('识别系统')
 
     emit(state({ prompt: { id: 'p2', kind: 'hostKey', message: 'x', hostKey: { host: '[box]:2222', keyType: 'ED25519', fingerprint: 'SHA256:abc' } } }))
@@ -311,6 +350,14 @@ describe('AddServerPanel · 连接后原地变成进度', () => {
     expect(document.querySelector('progress')?.getAttribute('value')).toBe('52428800')
     await click(buttonContaining('查看详情'))
     expect(document.querySelector('[data-testid="add-server-log"]')?.textContent).toContain('Authenticated to box')
+    // The log button says so itself once the clipboard took it, and only then.
+    const copy = vi.spyOn(platform, 'writeClipboardText').mockRejectedValueOnce(new Error('denied')).mockResolvedValue()
+    await click(buttonContaining('复制日志'))
+    expect(body()).toContain('复制日志')
+    await click(buttonContaining('复制日志'))
+    expect(body()).toContain('已复制')
+    expect(copy).toHaveBeenCalledTimes(2)
+    copy.mockRestore()
     harness.cleanup()
   })
 
@@ -525,6 +572,18 @@ describe('AddServerPanel · 连接后原地变成进度', () => {
 })
 
 describe('OneLineInstall · 一行命令添加', () => {
+  it('等着的时候头上有「取消」;机器一上线就没有了,只剩「完成」', async () => {
+    installApi()
+    const harness = createReactHarness()
+    await harness.render(withDevices([])(panel({ method: 'tunnel' })))
+    await act(async () => undefined)
+    expect(buttonNamed('取消')).toBeTruthy()
+    await harness.render(withDevices([device('new-1', 'Linux 2')])(panel({ method: 'tunnel' })))
+    expect(buttonNamed('取消')).toBeUndefined()
+    expect(buttonNamed('完成')).toBeTruthy()
+    harness.cleanup()
+  })
+
   it('an unconfigured self-hosted desktop shows the guide without a command or a wait for a machine', async () => {
     installApi({ missingDownloadSite: true })
     limits.recent.mockClear()
@@ -918,6 +977,8 @@ describe('#6264 机器上限:平时不披露,碰到了就地停下说清楚', ()
     const { emit } = installApi()
     const onUpgrade = vi.fn()
     const onClose = vi.fn()
+    const refusal: MachineLimitRefusal = { limit: 'total', used: 10, max: 10, machine_id: 'gpu-machine', via: 'ssh', machines: [] }
+    limits.current.mockResolvedValue(refusal)
     const harness = createReactHarness()
     await harness.render(panel({ onUpgrade, onClose }))
     await act(async () => undefined)
@@ -925,7 +986,7 @@ describe('#6264 机器上限:平时不披露,碰到了就地停下说清楚', ()
     await click(buttonNamed('连接'))
     emit(state({
       steps: steps({ connect: 'done', detect: 'done', download: 'done', service: 'done', login: 'failed' }),
-      failure: { step: 'login', reason: 'machineLimit', machineLimit: { limit: 'total', used: 10, max: 10 } },
+      failure: { step: 'login', reason: 'machineLimit', machineLimit: refusal },
       finished: true,
     }))
     const notice = document.querySelector('[data-testid="add-server-machine-limit"]')
@@ -943,7 +1004,7 @@ describe('#6264 机器上限:平时不披露,碰到了就地停下说清楚', ()
     installApi()
     const onUpgrade = vi.fn()
     const onRemoveMachine = vi.fn()
-    let answer: { limit: 'tunnel'; used: number; max: number; hostname: string | null } | null = null
+    let answer: (MachineLimitRefusal & { hostname: string | null }) | null = null
     const recentMachineLimitRefusal = limits.recent
     recentMachineLimitRefusal.mockReset()
     recentMachineLimitRefusal.mockImplementation(async () => answer)
@@ -965,7 +1026,8 @@ describe('#6264 机器上限:平时不披露,碰到了就地停下说清楚', ()
       expect(body()).not.toMatch(/\d+ 台/)
       expect(recentMachineLimitRefusal).toHaveBeenCalledTimes(1)
 
-      answer = { limit: 'tunnel', used: 3, max: 3, hostname: 'gpu-9' }
+      answer = { limit: 'tunnel', used: 3, max: 3, machine_id: 'gpu-9-machine', via: 'tunnel', machines: [], hostname: 'gpu-9' }
+      limits.current.mockResolvedValue(answer)
       await act(async () => { vi.advanceTimersByTime(5_000) })
       await act(async () => undefined)
       expect(status()).toContain('远程隧道已达上限（3/3），未添加。')

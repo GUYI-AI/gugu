@@ -1,5 +1,6 @@
-import { gitErrorMessage, type DiffTarget, type GitObjectRef } from '@gugu/session-core/git';
+import { gitErrorMessage, type BranchAction, type DiffTarget, type GitObjectRef } from '@gugu/session-core/git';
 import { err, ok } from '@gugu/session-shared';
+import { tellSessionsInFolder } from '@main/core/sessions/branch-notice';
 import { log } from '@main/lib/logger';
 import type {
   GitWorktreeCommitResult,
@@ -172,6 +173,33 @@ export const gitWorktreeController = createRPCController({
     const worktree = await worktreeOf(projectId, workspaceId);
     if (!worktree) return err({ type: 'not_found' as const });
     const result = await worktree.pull();
+    return result;
+  },
+
+  getBranchState: async (projectId: string, workspaceId: string, base: string) => {
+    try {
+      const worktree = await worktreeOf(projectId, workspaceId);
+      if (!worktree) return err({ type: 'not_found' as const });
+      return ok(await worktree.readBranchState(base));
+    } catch (error) {
+      log.error('gitCtrl.getBranchState failed', { projectId, workspaceId, base, error });
+      return err({ type: 'git_error' as const, message: gitErrorMessage(error) });
+    }
+  },
+
+  /** `notice` is the sentence for the agents in this folder, in the window's language; sent only if the folder moved. */
+  changeBranch: async (projectId: string, workspaceId: string, action: BranchAction, notice: string) => {
+    const worktree = await worktreeOf(projectId, workspaceId);
+    if (!worktree) return err({ type: 'git_error' as const, message: 'This workspace is gone' });
+    const result = await worktree.changeBranch(action);
+    if (result.success && result.data.switchedTo) {
+      try {
+        tellSessionsInFolder(worktree.worktree, await worktree.listWorktreeRoots(), notice);
+      } catch (error) {
+        // The branch has changed all the same: the action is not reported as failed.
+        log.error('gitCtrl.changeBranch: agents not told', { projectId, workspaceId, error });
+      }
+    }
     return result;
   },
 

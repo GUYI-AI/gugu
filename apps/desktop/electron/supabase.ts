@@ -1,8 +1,6 @@
-import { egress } from '@gugu/core/shared/egress'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { pauseElectronRealtimeChannels, reconnectElectronRealtimeChannels } from './realtime-channel'
 import { createLogger } from './lib/logger'
-import { wrapDataClient } from '@gugu/edition/shared'
 
 /** Observes the egress fetch of the main process's cloud clients: an answer is a transport fact. */
 const observeCloudAnswers = (next: typeof globalThis.fetch) => (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -109,17 +107,15 @@ export function resumeElectronSupabaseRealtime(): Promise<void> {
 }
 
 let cachedSupabase: ElectronSupabaseClient | null = null
-// Team publish is a cloud request like the clients': the same egress fetch, the same observer.
-const cloudFetch = observeCloudAnswers((input, init) => egress.fetch(input as string | URL | Request, init))
 const currentToken = async () => {
   if (!currentAccessToken) throw new Error('Electron Supabase account provider is not bound')
   return currentAccessToken()
 }
 function resolveSupabase(): ElectronSupabaseClient {
-  return (cachedSupabase ??= wrapDataClient(createGuguSupabaseClient({
+  return (cachedSupabase ??= createGuguSupabaseClient({
     accessToken: currentToken,
     wrapFetch: observeCloudAnswers
-  }), currentToken, cloudFetch))
+  }))
 }
 
 export const supabase = new Proxy({} as ElectronSupabaseClient, {
@@ -129,11 +125,6 @@ export const supabase = new Proxy({} as ElectronSupabaseClient, {
     return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(client) : value
   }
 }) as ElectronSupabaseClient
-
-/** A host-owned short-lived connection, with no stored GoTrue session or shared channel objects. */
-export function createElectronRealtimeClient(accessToken: () => Promise<string | null>) {
-  return wrapDataClient(createGuguSupabaseClient({ accessToken, wrapFetch: observeCloudAnswers }), accessToken, cloudFetch)
-}
 
 // Returns an authenticated identity-schema client using the caller's access token.
 export function makeIdentityClient(accessToken: string) {

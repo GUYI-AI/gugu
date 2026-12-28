@@ -105,7 +105,7 @@ export function WorkspaceFileView({ root, tabId, projectId, workspaceId, session
         // The local system cannot open a path on another machine. Offer downloading its bytes instead.
         ...(elsewhere ? {} : localOpenActions()),
         unreadableAction: elsewhere
-          ? <Button size="sm" variant="outline" className="mt-4" onClick={download}>{translate('file.downloadInstead')}</Button>
+          ? <Button size="sm" variant="outline" onClick={download}>{translate('file.downloadInstead')}</Button>
           : <OpenWithSystemButton absolutePath={absolutePath} {...(workspace ? { workspace } : {})} />,
         folders,
         // A file outside the working copy is only read (`@@@outside-file`): no edit.

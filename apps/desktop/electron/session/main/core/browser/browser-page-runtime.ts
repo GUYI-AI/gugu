@@ -1,5 +1,6 @@
 import type { BrowserWindow, NativeImage, Rectangle, WebContents, WebContentsView, WebContentsDidStartNavigationEventParams } from 'electron';
 import { anySignal } from '@gugu/core/shared/anySignal';
+import { leavePage } from './page-leaving';
 
 export type BrowserPageLease = {
   ready: Promise<void>;
@@ -109,7 +110,7 @@ export class BrowserPageRuntime {
     this.assertLive();
     if (revision !== this.navigation) return;
     this.destinationStarted = true;
-    const loading = this.contents.loadURL(url);
+    const loading = leavePage(this.contents, () => this.contents.loadURL(url));
     // Chromium creates its initial frame when navigation starts. A queued stop must abort
     // that native navigation, rather than leave a target with no renderer to reconnect to.
     if (this.stoppedStartup === revision) this.contents.stop();
@@ -142,7 +143,7 @@ export class BrowserPageRuntime {
       this.destination = url;
       this.navigation += 1;
       this.destinationStarted = true;
-      return this.contents.loadURL(url);
+      return leavePage(this.contents, () => this.contents.loadURL(url));
     } };
   }
 
@@ -150,20 +151,19 @@ export class BrowserPageRuntime {
     this.preparedNavigation += 1;
     if (this.state !== 'ready' || !this.destinationStarted) return this.navigate(this.destination);
     this.assertLive();
-    if (ignoringCache) this.contents.reloadIgnoringCache();
-    else this.contents.reload();
+    leavePage(this.contents, () => { if (ignoringCache) this.contents.reloadIgnoringCache(); else this.contents.reload(); });
   }
 
   goBack(): void {
     this.preparedNavigation += 1;
     this.assertLive();
-    if (this.contents.navigationHistory.canGoBack()) this.contents.navigationHistory.goBack();
+    if (this.contents.navigationHistory.canGoBack()) leavePage(this.contents, () => this.contents.navigationHistory.goBack());
   }
 
   goForward(): void {
     this.preparedNavigation += 1;
     this.assertLive();
-    if (this.contents.navigationHistory.canGoForward()) this.contents.navigationHistory.goForward();
+    if (this.contents.navigationHistory.canGoForward()) leavePage(this.contents, () => this.contents.navigationHistory.goForward());
   }
 
   raise(): void {

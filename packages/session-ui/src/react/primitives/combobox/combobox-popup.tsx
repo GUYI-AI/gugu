@@ -21,6 +21,7 @@ import { createPortal } from 'react-dom';
 import * as styles from './combobox-popup.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
 import { GrowingList, type GrowingListWindow } from '../growing-list/growing-list';
+import { keyboardInset } from '../keyboard-inset';
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -135,9 +136,8 @@ interface ComboboxPopupProps {
 function popupPlacement(anchorRect: DOMRect, docked: boolean, doc: Document): React.CSSProperties {
   const view = doc.defaultView;
   const viewportHeight = view?.innerHeight ?? 0;
-  const keyboardInset = view ? parseFloat(view.getComputedStyle(doc.documentElement).getPropertyValue('--phone-keyboard-inset')) || 0 : 0;
   const visual = view?.visualViewport;
-  const pageBottom = Math.min(viewportHeight - keyboardInset, visual ? visual.offsetTop + visual.height : viewportHeight);
+  const pageBottom = Math.min(viewportHeight - keyboardInset(), visual ? visual.offsetTop + visual.height : viewportHeight);
   const spaceBelow = pageBottom - anchorRect.bottom;
   const spaceAbove = anchorRect.top;
   const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;

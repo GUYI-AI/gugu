@@ -1,4 +1,5 @@
 import { parseGroupFileLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink';
+import { dropDriveSlash } from '@gugu/session-shared/canonical-path';
 /**
  * agent 用 `session_open_in_tab` 给人打开过的文件与网页 —— 这一轮的「产出」(#7193)。
  *
@@ -129,9 +130,8 @@ export function openedFilePath(output: OpenedOutput): string | null {
   }
   if (parsed.protocol !== 'file:') return null;
   try {
-    const path = decodeURIComponent(parsed.pathname);
     // Windows 的 `file:///C:/x` → `C:/x`。
-    return /^\/[A-Za-z]:\//.test(path) ? path.slice(1) : path;
+    return dropDriveSlash(decodeURIComponent(parsed.pathname));
   } catch {
     return null;
   }

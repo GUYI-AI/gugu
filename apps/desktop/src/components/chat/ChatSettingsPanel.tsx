@@ -1,3 +1,4 @@
+import { shownAs } from '../../lib/contactDisplayName'
 import type { PeerControls } from '@/lib/messages/conversationPeer'
 import { useGroupDetailsEntryHintCompletion } from '@/lib/messages/groupDetailsEntryHint'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -24,7 +25,7 @@ import { useCloseTopic } from './useCloseTopic'
 import { useFocusedFieldAboveKeyboard } from './useFocusedFieldAboveKeyboard'
 import { ChatDetailsQuickActions } from './ChatDetailsQuickActions'
 import { AgentDmWebhookPages } from './AgentDmWebhookPages'
-import { DmWebhookEntry } from './DmWebhookEntry'
+import { WebhookEntry } from './WebhookEntry'
 import { ownAgentPeer } from './dmWebhookPeer'
 import { DetailsGroupTitle, DetailsPage } from '../details/DetailsParts'
 import { TopicDetailsMain } from './TopicDetailsMain'
@@ -49,7 +50,7 @@ export function ChatSettingsPanel({ mobile = false, visible = true, peerControls
       <AgentDmWebhookPages key={activeChat.id} chatId={activeChat.id} agentName={ownAgent.displayName} onBack={() => setWebhooksFor(null)} />
     </DetailsPage>
   )
-  const webhookEntry = ownAgent && <DmWebhookEntry chatId={activeChat.id} onOpen={() => setWebhooksFor(activeChat.id)} />
+  const webhookEntry = ownAgent && <WebhookEntry chatId={activeChat.id} phone={mobile} onOpen={() => setWebhooksFor(activeChat.id)} testId="dm-settings-webhooks" />
   // Topics open on details unless the phone explicitly requested the roster.
   if (activeChat.kind === 'topic' && activeChat.source_chat_id) {
     const sourceChatId = activeChat.source_chat_id
@@ -180,7 +181,7 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
                   profile={{ handle: profileCard, payload: { member: m, preferredSide: 'left' } }}
                 />
                 <span style={{ fontSize: 'var(--font-caption)', color: mobile ? 'var(--fg)' : COLOR_MUTED, maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {names[index]}
+                  {shownAs(names[index]!, m.alias)}
                 </span>
               </div>
             ))}

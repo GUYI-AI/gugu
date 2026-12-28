@@ -32,7 +32,7 @@ describe('desktop closure uses the existing protected database store', () => {
       decryptString: () => { throw new Error('Unexpected decrypt') } } as unknown as typeof import('electron').safeStorage
     const store = new EncryptedAppSecretsStore(fixture.db, safe, 'linux')
     const host = createDesktopClosureService({ profileBinding: '/isolated/profile', secrets: store, currentOwner: async () => scope.ownerId,
-      stopOwner: async () => {}, steps: [], retained: async () => [] })
+      stopOwner: async () => {}, restart: () => {}, steps: [], retained: async () => [] })
     await expect(host.native.receipt.put(scope, 'private-receipt')).rejects.toMatchObject({ code: 'closure_storage_unavailable' })
     expect(fixture.sqlite.prepare('SELECT * FROM app_secrets').all()).toEqual([])
     expect(encrypt).not.toHaveBeenCalled()
@@ -46,7 +46,7 @@ describe('desktop closure uses the existing protected database store', () => {
     } as unknown as typeof import('electron').safeStorage
     const store = new EncryptedAppSecretsStore(fixture.db, safe, 'darwin')
     const host = createDesktopClosureService({ profileBinding: '/isolated/profile', secrets: store, currentOwner: async () => scope.ownerId,
-      stopOwner: async () => {}, steps: [], retained: async () => [] })
+      stopOwner: async () => {}, restart: () => {}, steps: [], retained: async () => [] })
     await host.native.receipt.put(scope, 'private-receipt')
     const rows = fixture.sqlite.prepare('SELECT secret FROM app_secrets').all() as { secret: string }[]
     expect(rows).toHaveLength(2)

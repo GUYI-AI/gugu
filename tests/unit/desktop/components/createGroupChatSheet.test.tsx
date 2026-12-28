@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { groupAvatarColorIndex } from '@gugu/core/shared/ui/groupAvatar'
+import { groupAvatarColors } from '@gugu/core/shared/ui/groupAvatar'
 import { TOUR_GROUP_CREATED } from '../../../../apps/desktop/src/lib/productTourTask'
 import { CreateGroupChatSheet } from '../../../../apps/desktop/src/components/CreateGroupChatModal'
 import { pressSystemBack } from '../../../support/systemBack'
@@ -36,7 +36,7 @@ it('names the group first, keeps the picks across back, and creates a group of o
   expect(q('create-group-next').disabled).toBe(true)
   await typeInto(name(), '杭州出行')
   expect(q('create-group-next').disabled).toBe(false)
-  expect(q('create-group-modal').querySelector('[data-group-face]')!.innerHTML).toContain(`--avatar-group-text-${groupAvatarColorIndex(id) + 1}`)
+  expect(q('create-group-modal').querySelector('[data-group-face]')!.innerHTML).toContain(`stroke="${groupAvatarColors(id, 'light').strokeColor}"`)
 
   await clickElement(q('create-group-next'))
   await clickElement(await alice())

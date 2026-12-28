@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionSummary } from '@gugu/session-core/acp';
+import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import type { SessionWriteTarget } from './write-bridge';
 
 /**
@@ -24,7 +25,10 @@ const state = vi.hoisted(() => ({
   warnings: [] as unknown[],
   /** session-life's queue entry: what an ACP reply hands over. */
   enqueued: [] as unknown[],
+  /** Sessions whose harness question cards were closed by the person's words. */
+  withdrawn: [] as string[],
 }));
+vi.mock('@main/core/asks', () => ({ withdrawHarnessQuestions: (sessionId: string) => state.withdrawn.push(sessionId) }));
 vi.mock('@main/core/sessions/session-life', () => ({
   sessionLife: () => ({ stopTurn: (id: string) => state.calls.push(`stop:${id}`), enqueue: (input: unknown) => { state.enqueued.push(input); return { seq: 1, state: 'queued' }; } }),
 }));
@@ -215,17 +219,24 @@ describe('终端提问:取消键 + 把回答当消息发回', () => {
     };
   }
 
-  it('回答写成一句话:每题一行,多选用顿号,自己写的标出来', () => {
-    expect(bridge.questionAnswerText(questions, [{ selected: [], other: ' 紫禁城 ' }, { selected: ['猫', '鸟'] }])).toBe(
-      '我在咕咕的提问卡里回答了你刚才的提问(终端里的选择框已经替我关掉了):\n'
-        + '- 去哪? → (我自己写的)紫禁城\n'
-        + '- 带谁? → 猫、鸟'
-    );
+  /** 记录与列表认得这一块,才会按读者的语言画回执;认不得就整段原样露出来。 */
+  const answerBlock = (text: string) => {
+    expect(readQuestionAnswerDelivery(text)).toBeDefined();
+    return JSON.parse(text.split('\n')[1]!) as unknown;
+  };
+
+  it('回答写成和聊天会话同一种回答块', () => {
+    const answers = [{ selected: [], other: ' 紫禁城 ' }, { selected: ['猫', '鸟'] }];
+    const text = bridge.questionAnswerText(questions, answers);
+    expect(answerBlock(text)).toEqual({ state: 'answered', questions: ['去哪?', '带谁?'], answers });
+    expect(text).not.toContain('咕咕的提问卡');
   });
 
-  it('多选一项都不勾是合法回答;多选也能自己写', () => {
-    expect(bridge.questionAnswerText(questions, [{ selected: ['上海'] }, { selected: [] }])).toContain('- 带谁? → (一项都没选)');
-    expect(bridge.questionAnswerText(questions, [{ selected: ['上海'] }, { selected: ['猫'], other: '还有仓鼠' }])).toContain('- 带谁? → 猫;(我自己写的)还有仓鼠');
+  it('多选一项都不勾是合法回答,也能跳过', () => {
+    for (const second of [{ selected: [] }, { selected: [], skipped: true as const }]) {
+      const answers = [{ selected: ['上海'] }, second];
+      expect(answerBlock(bridge.questionAnswerText(questions, answers))).toMatchObject({ answers });
+    }
   });
 
   it('回答与题目对不上 ⇒ answer_invalid,❌ 猜着补', () => {
@@ -253,7 +264,7 @@ describe('终端提问:取消键 + 把回答当消息发回', () => {
     const result = await bridge.deliverQuestionAnswer(claudeTarget, prepared, { askedAt: 1, stillOpen: closesAfter(2) });
     expect(result).toEqual({ ok: true });
     expect(state.calls).toEqual(['key:["\\u001b"]', 'poll', 'poll', 'poll', 'send']);
-    expect(state.sentTexts[0]).toContain('- 去哪? → 北京');
+    expect(state.sentTexts[0]).toContain('"answers":[{"selected":["北京"]},{"selected":["狗"]}]');
   });
 
   it('拒答:只关选择器,不发消息', async () => {
@@ -300,6 +311,21 @@ it('ACP custody keeps the caption as sent until Life admits it', async () => {
     expect.objectContaining({ text: 'original caption', delivery: { queue: true, origin: 'manual' } }),
     expect.objectContaining({ text: 'following text' }),
   ]);
+});
+
+describe('words typed for a terminal session close the question its harness is asking', () => {
+  it.each([
+    ['sent at once', {}, 'accepted', ['conv-1']],
+    ['queued by the router', {}, 'queued', ['conv-1']],
+    // Marked as the person's, so it closes the card when it is accepted after the turn.
+    ['held until the turn ends', { afterTurn: true }, 'queued', []],
+    ['with no receipt', {}, 'outcome-unknown', []],
+  ] as const)('%s', async (_name, extra, status, closed) => {
+    state.withdrawn.length = 0;
+    state.sendStatus = status;
+    await bridge.deliverSessionText(ptyTarget, { text: 'words', ...extra }).catch(() => {});
+    expect(state.withdrawn).toEqual(closed);
+  });
 });
 
 describe('session text admission fencing', () => {

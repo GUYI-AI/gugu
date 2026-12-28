@@ -4,10 +4,6 @@
     "count": 2,
     "reason": "Debug build tag; must stay above every layer including toasts and image preview. Not shown in release builds."
   },
-  "apps/desktop/src/components/agentsettings/agentSettingsStyles.ts": {
-    "count": 1,
-    "reason": "Agent settings share scrim at 500, deliberately under window chrome (--z-chrome 1000). Moving it to --z-modal covers the Windows title-bar controls; needs its own check on Windows before it moves."
-  },
   "apps/desktop/src/session/renderer/features/sidebar/sidebar-primitives.tsx": {
     "count": 1,
     "reason": "Sidebar root lifted above the main panel inside the task page; page layout, below every overlay token."

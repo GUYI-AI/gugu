@@ -35,5 +35,8 @@ async function createAgentConfigRuntimeClient(): Promise<AgentConfigRuntimeRpcCl
 
 function createAgentConfigClientForPort(port: DomPortLike) {
   const transport = domPortTransport(port);
+  // @@@port-ends-with-its-host - the port ends with the host that opened it (another account's process after a switch),
+  // and a call posted on an ended port never settles: the next call opens a port to the host serving then.
+  transport.onDisconnect(() => { localClient = undefined; });
   return client(agentConfigContract, connect(transport));
 }

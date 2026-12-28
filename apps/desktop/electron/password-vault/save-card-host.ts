@@ -35,6 +35,7 @@ type SaveCardAccount = { saves: BetaPasswordSaves; items(): Promise<PasswordItem
  * Person card endpoint, separate from the Agent tools. Every command is scoped to one still-pending request.
  * `within`: one operation for the asking account only (the vault's admission, beta-host accounts.use); refused for any other.
  */
+export const passwordCardUnavailable = () => ({ error: { code: 'PASSWORD_CARD_UNAVAILABLE', message: '保存卡暂时无法读取，请稍后重试。' } })
 type SaveCardReply = { result: { sealed: string }; error?: undefined } | { result?: undefined; error: { code: string; message: string } }
 export function passwordSaveCardHandler(within: <R>(owner: string, operation: (value: SaveCardAccount) => Promise<R>) => Promise<R>) {
   return async (payload: unknown, ctx: { request: { user_id: string } }): Promise<SaveCardReply> => {
@@ -56,6 +57,6 @@ export function passwordSaveCardHandler(within: <R>(owner: string, operation: (v
         const scoped = scopedSaveReply(reply, pending, input.requestId)
         return { result: { sealed: await sealPasswordCard(opened.replyKey, { requestId: input.requestId, nonce: opened.nonce, reply: scoped }) } }
       })
-    } catch { return { error: { code: 'PASSWORD_CARD_UNAVAILABLE', message: '保存卡暂时无法读取，请稍后重试。' } } }
+    } catch { return passwordCardUnavailable() }
   }
 }

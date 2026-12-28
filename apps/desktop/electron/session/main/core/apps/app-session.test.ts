@@ -117,7 +117,7 @@ function bundle(networkHosts: readonly string[], rootDir = '/bundles/v1', declar
 }
 
 function fakeSessionFor(appId: string): FakeSession {
-  const found = sessions.get(appPartition(appId));
+  const found = sessions.get(appPartition(appId, null));
   if (!found) throw new Error('the extension was never configured');
   return found;
 }
@@ -323,6 +323,21 @@ describe('configureExtensionSession', () => {
     const csp = response.headers.get('Content-Security-Policy');
     expect(csp).toContain('https://second.example.com');
     expect(csp).not.toContain('first.example.com');
+  });
+
+  it('gives an App another session for another account', () => {
+    try {
+      const used = ['a', 'b'].map((account) => {
+        vi.stubEnv('GUGU_SERVER_ACCOUNT', account);
+        configureAppSession(bundle(['export.arxiv.org']));
+        releaseAppSession(APP_ID);
+        return sessions.get(`persist:gugu-extension-${account}.${APP_ID}`);
+      });
+      expect(used).toEqual([expect.any(FakeSession), expect.any(FakeSession)]);
+      expect(used[0]).not.toBe(used[1]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('stops serving the old bundle after an uninstall and reinstall', async () => {

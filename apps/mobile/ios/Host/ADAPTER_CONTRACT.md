@@ -163,6 +163,7 @@ existing string-part stable-ID namespace for project/input/initial-task IDs.
 settle/complete phases. It retains operationId/provisionId/member_key, resolves
 models against the real catalog, validates birth-group access, and admits the
 initial task using the original Android stable ID before acknowledging creation.
+A creation with `fileNames` admits none: its caller sends that turn once the files are in the agent's DM.
 Its required `executeCreate` and `admit` closures are native backend dependencies,
 not success defaults. The command executor must claim/recheck/settle the actual
 cloud command and persist a real local session; admission must persist the actual

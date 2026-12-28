@@ -99,7 +99,6 @@ const hooks = vi.hoisted(() => ({
   isThisDevice: vi.fn<(deviceId: string) => Promise<boolean>>(),
   approved: [] as string[],
   runScript: vi.fn(),
-  projection: { acquire: vi.fn(), answer: vi.fn(), sign: vi.fn(), release: vi.fn() },
   screens: vi.fn(),
   surfaces: { open: vi.fn(), update: vi.fn(), release: vi.fn(), post: vi.fn() },
   sessionAppPages: {
@@ -154,6 +153,7 @@ vi.mock('./app-workspace-location', async (load) => ({
 }));
 vi.mock('./apps-root', () => ({
   windowAppSelection: () => null,
+  pageStorageAccount: () => null,
   appsService: () => ({
     get: () => ({ manifest: { name: 'Notebook', ...(hooks.preview.fixture ? { contributes: { tabs: [{ name: 'card', entry: 'card.html', widget: { height: 120 } }] } } : {}), apiVersion: hooks.apiVersion, ...(hooks.appRoot ? { defaultLocale: 'en' } : {}) }, rootDir: hooks.appRoot }),
     grantedCapabilities: () => [...hooks.capabilities],
@@ -204,7 +204,7 @@ vi.mock('./app-agents', () => ({
   readAgentHistoryForApp: hooks.agents.readHistory,
   stopAgentForApp: hooks.agents.stop,
 }));
-vi.mock('./app-notifications', () => ({ showAppNotification: hooks.notify }));
+vi.mock('./app-notification-window', () => ({ showAppNotification: hooks.notify }));
 vi.mock('./app-context-menu', () => ({ showAppContextMenu: hooks.contextMenu }));
 vi.mock('@main/core/sessionpage/sessionpage-session-agent', () => ({
   agentIdsBySession: async () => new Map([[SESSION, `user:${AGENT}`]]),
@@ -213,10 +213,6 @@ vi.mock('./app-agent-context', () => ({ agentSessionContext: hooks.agentSessionC
 vi.mock('./app-prompts', () => ({ promptsForApp: hooks.prompts }));
 vi.mock('@main/core/sessions/session-birth-group', () => ({ sessionBirthGroup: hooks.birthGroup }));
 vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: hooks.isThisDevice, runScript: hooks.runScript }) }));
-vi.mock('./projection-viewer-host', async (load) => ({
-  ...await load<typeof import('./projection-viewer-host')>(),
-  appProjectionViewers: hooks.projection,
-}));
 vi.mock('./app-surface-host', async (load) => ({
   ...await load<typeof import('./app-surface-host')>(),
   appSurfaceScreen: hooks.screens,
@@ -716,6 +712,15 @@ describe('dispatch at the App host boundary', () => {
     expect(hooks.pick).toHaveBeenCalledExactlyOnceWith(WINDOW, ask);
   });
 
+  it('answers in the account\'s process what a page asks of its program\'s picture and small window', async () => {
+    hooks.capabilities.add('agents:tools');
+    await bind(PAGE, { workspace: `session:${SESSION}` });
+    const page = appSurfaceBindingForTests(PAGE)!, ask = (method: string, args: Record<string, unknown>) => answerBoundPage(page, true, method, args, vi.fn());
+    expect(await ask('appSurfacePost', { message: { action: 'stop' } })).toMatchObject({ ok: true });
+    expect(hooks.surfaces.post).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'page', pageId: PAGE }), { action: 'stop' });
+    expect(await ask('projectionWatch', { id: 'none', watchId: 'v' })).toMatchObject({ ok: false, message: expect.stringContaining('not in this App session') });
+  });
+
   it('keeps the group and members supplied by the drawing window for account-side dispatch', async () => {
     await bind(PAGE, { conversation: TOPIC, resourceChat: CHAT });
     const chat = { id: CHAT, name: 'On screen', kind: 'group' as const, groupId: CHAT };
@@ -823,7 +828,7 @@ describe('extension host method routing', () => {
     hooks.openSessionAppPages.mockResolvedValueOnce(['notes']);
     expect(await answerCall(caller, 'showTaskPages', {})).toEqual(ok(['notes']));
     expect(hooks.sessionProject).toHaveBeenCalledExactlyOnceWith(SESSION);
-    expect(hooks.openSessionAppPages).toHaveBeenCalledExactlyOnceWith({ projectId: 'notes-project', sessionId: SESSION }, APP, signal);
+    expect(hooks.openSessionAppPages).toHaveBeenCalledExactlyOnceWith({ projectId: 'notes-project', sessionId: SESSION }, APP);
 
     hooks.sessionProject.mockImplementationOnce(async () => {
       hooks.enabled = false;
@@ -1068,10 +1073,6 @@ describe('extension host method routing', () => {
   });
 
   it.each([
-    ['projectionMediaOpen', { sourceId: 'source' }, hooks.projection.acquire, ['source']],
-    ['projectionMediaAnswer', { id: 'projection', sdp: 'answer' }, hooks.projection.answer, [{ id: 'projection', sdp: 'answer' }]],
-    ['projectionMediaSign', { id: 'projection', frame: 5 }, hooks.projection.sign, [{ id: 'projection', frame: 5 }]],
-    ['projectionMediaClose', { id: 'projection' }, hooks.projection.release, ['projection']],
     ['appSurfacePost', { message: { selected: 3 } }, hooks.surfaces.post, [{ selected: 3 }]],
     ['taskPageMount', { id: 'task-page' }, hooks.sessionAppPages.mount, [{ id: 'task-page' }]],
     ['taskPageUnmount', { id: 'task-page' }, hooks.sessionAppPages.unmount, ['task-page']],

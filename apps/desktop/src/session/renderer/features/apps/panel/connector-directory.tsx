@@ -21,7 +21,7 @@ import { MarketAppIcon } from './market-app-icon';
 import { MarketDetailCard, MarketDetailDialog, useMarketDetailConfirmation } from './market-detail-dialog';
 import { MarketDevicePicker, useMarketDevicePicker } from './market-detail-devices';
 
-export const DirectoryIcon = ({ entry }: { entry: DirectoryEntry }) => <MarketAppIcon name={entry.name} iconUrl={entry.icon} />;
+export const DirectoryIcon = ({ entry }: { entry: DirectoryEntry }) => <MarketAppIcon name={entry.name} iconUrl={entry.icon} kept />;
 
 export function DirectoryDetail({ entry, onClose }: { entry: DirectoryEntry; onClose: () => void }) {
   const titleId = useId();
@@ -167,7 +167,7 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
         </Button>
       )}
       // A sign-in belongs to the computer it was made on, so it is not copied to the others.
-      devices={entry.login ? undefined : <MarketDevicePicker {...picker} submitLabel={translate('apps.directory.add')} />}
+      devices={entry.login ? undefined : <MarketDevicePicker {...picker} action="add" />}
     >
       {!added && fields.length > 0 && (
         <div className="space-y-3">

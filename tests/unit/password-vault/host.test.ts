@@ -7,7 +7,6 @@ import { createVaultStorage, type VaultFeatureGuardProvider, type VaultStorageDe
 import { VaultError, type VaultBrowserSink } from '../../../apps/desktop/electron/password-vault/contracts'
 import type { LocalPasswordVault } from '../../../apps/desktop/electron/password-vault/service'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
-import { PasswordFeatureReadiness, PASSWORD_PROTECTIONS } from '../../../apps/desktop/electron/permissions/password-readiness'
 
 
 const roots: string[] = [], vaults: LocalPasswordVault[] = []
@@ -53,19 +52,11 @@ describe('fixed host construction of vault storage', () => {
     await expect(vault.list(f.person)).rejects.toMatchObject({ code: mode === 'missing' ? 'DATA_MISSING' : 'DATA_DAMAGED' })
   })
   it('prepares one pending installation without writes and persists exactly that UUID through a live save guard', async () => {
-    const f = await fixture(), deviceId = randomUUID()
-    const fact = <T>(value: T) => ({ value, generation: randomUUID(), signal: new AbortController().signal, assertCurrent() {} })
-    const readiness = new PasswordFeatureReadiness({ readInstallation: async () => {
-      const identity = await vault.prepareInstallationIdentity()
-      return { ...identity, value: { accountId: f.host.accountId, installationId: identity.value.installationId, deviceId } }
-    }, readMode: async () => fact('enforce' as const),
-    readProtections: async () => Object.fromEntries(PASSWORD_PROTECTIONS.map(kind => [kind, fact('ready' as const)])) })
-    const vault: LocalPasswordVault = f.construct(f.host, f.browser, async (operation, signal) => {
+    const f = await fixture()
+    const vault: LocalPasswordVault = f.construct(f.host, f.browser, async operation => {
       const identity = await vault.prepareInstallationIdentity()
       if (operation === 'use' && identity.value.status !== 'persisted') throw new VaultError('UNAVAILABLE')
-      const guard = await readiness.check(operation, signal)
-      if (guard.status !== 'ready') throw new VaultError('UNAVAILABLE')
-      return guard
+      return { status: 'ready', signal: identity.signal, assertCurrent: identity.assertCurrent }
     }).vault
     const [first, concurrent] = await Promise.all([vault.prepareInstallationIdentity(), vault.prepareInstallationIdentity()])
     expect(first.value.status).toBe('pending_setup'); expect(first.value.installationId === concurrent.value.installationId).toBe(true)

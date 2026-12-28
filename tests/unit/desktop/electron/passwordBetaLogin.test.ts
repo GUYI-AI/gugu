@@ -1,5 +1,4 @@
 import { expect, it, vi } from 'vitest'
-import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 import type { LocalPasswordVault } from '../../../../apps/desktop/electron/password-vault/service'
 import { BetaPasswordLogin } from '../../../../apps/desktop/electron/password-vault/beta-login'
 
@@ -7,13 +6,10 @@ const fixture = vi.hoisted(() => ({ review: vi.fn(), showRequest: vi.fn() }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/password-vault-log', () => ({ log: {} }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/host-api/password-vault', () => ({
   browserWebContentsRegistry: {
-    browsersOfSession: () => [{ browserId: 'browser', webContents: { getURL: () => 'https://login.example.com/form' } }],
+    browsersOfSession: () => [{ browserId: 'browser', webContents: { getURL: () => 'https://login.example.com/form', isDestroyed: () => false, once() {} } }],
     registeredPartitions: new Set(['test']),
     isRegisteredForSession: () => true,
   },
-}))
-vi.mock('../../../../apps/desktop/electron/mcp/password-native-identity', () => ({
-  passwordNativeMcpIdentity: () => ({ ownerId: 'owner', sessionId: 'session', subjectId: 'agent' }),
 }))
 vi.mock('../../../../apps/desktop/electron/password-vault/credential/vault-agent-page-fill', () => ({
   AgentPageFill: class { review = fixture.review },
@@ -23,7 +19,7 @@ vi.mock('../../../../apps/desktop/electron/password-vault/credential/credential-
     request: async () => ({ requestId: 'request', useId: 'use', requestExpiresAt: Date.now() + 60_000 }),
   }),
 }))
-vi.mock('../../../../apps/desktop/electron/password-vault/beta-messages', () => ({ openPasswordRequest: fixture.showRequest }))
+vi.mock('../../../../apps/desktop/electron/password-vault/beta-messages', () => ({ unlessStopping: async () => {}, openPasswordRequest: fixture.showRequest }))
 
 it.each([
   { subjects: ['agent'], hidden: true, remember: 'auto' },
@@ -49,7 +45,7 @@ it.each([
     state: () => ({ epoch: 'epoch' }),
   } as unknown as LocalPasswordVault)
 
-  expect(await login.request({} as GuguMcpContext, signal, undefined, {
+  expect(await login.request(() => ({ ownerId: 'owner', sessionId: 'session', subjectId: 'agent', toolScope: 'gugu' }), signal, undefined, {
     url: 'https://login.example.com/form', fill: [{ field: 'password', into: '#password' }],
   })).toEqual({ requestId: 'request', status: 'pending' })
   const view = fixture.showRequest.mock.calls[0]![0]

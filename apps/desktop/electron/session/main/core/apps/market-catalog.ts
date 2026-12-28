@@ -21,6 +21,7 @@ import { appSearchText, marketCategoryOf, marketCategoryRank } from '@shared/ext
 import { queryScore, queryWords } from '@shared/extensions/query-score';
 import { archiveRefusal, unpackedTooMuch } from '@shared/extensions/bundle-checks';
 import { marketEntriesFrom, marketHistoryFrom, marketListingFrom, marketMetaPath, marketUpdatesFrom, type InvalidMarketRow, type MarketListing } from '@shared/extensions/market-entries';
+import { marketExpertsFrom, readMarketExpert, type MarketExpert, type MarketExpertDocument } from '@shared/extensions/market-experts';
 import {
   marketSnapshotSource,
   type MarketIndexRead,
@@ -317,6 +318,17 @@ export class CloudAppMarket {
       throw new Error(`Not a market media path: ${relativePath}`);
     }
     return this.backend.download(relativePath, { expectedBytes: maxBytes });
+  }
+
+  // ── Experts ────────────────────────────────────────────────────────────
+
+  async experts(): Promise<{ experts: MarketExpert[]; invalid: string[] }> {
+    return marketExpertsFrom((await this.index(false)).index, (relativePath) => this.backend.urlOf(relativePath));
+  }
+
+  /** One expert whole, of the version the download site offers now: what is read before it is used, and what is installed. */
+  async expert(id: string): Promise<MarketExpertDocument> {
+    return readMarketExpert((await this.index(true)).index, id, (relativePath, bytes) => this.backend.download(relativePath, { expectedBytes: bytes }), (relativePath) => this.backend.urlOf(relativePath));
   }
 
   // ── 启动时那一趟检查 ───────────────────────────────────────────────────

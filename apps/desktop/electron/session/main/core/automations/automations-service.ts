@@ -83,7 +83,8 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
     if (this.lifecycleOffs.length === 0) {
       this.lifecycleOffs.push(
         sessionEvents.on('session:archived', (id) => this.notifyAgentSchedules(id)),
-        sessionEvents.on('session:created', (session) => this.notifyAgentSchedules(session.id))
+        sessionEvents.on('session:created', (session) => this.notifyAgentSchedules(session.id)),
+        sessionEvents.on('session:message-accepted', (id) => this.scheduler.sessionAccepted(id))
       );
     }
     this.scheduler.start();

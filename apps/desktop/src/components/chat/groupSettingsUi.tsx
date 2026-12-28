@@ -4,10 +4,11 @@ import { motion } from 'framer-motion'
 import { DUR_FAST_MS, tween } from '@/styles/motion'
 import { ChevronLeft, ChevronRight, PhoneChatChevronLeft } from '@/lib/icons'
 import { IconButton } from '../ui/IconButton'
+import { PhoneOwnServerButton } from '@/pages/login/OwnServer'
 import { useBackLayer } from '../ui/sheetStack'
 import './phone-details.css'
 import { Switch } from '../ui/Switch'
-import { SettingsSelect } from '../settings/SettingsSelect'
+import { NativeSelect } from '../settings/SettingsSelect'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import {
   settingsRowStyle,
@@ -94,6 +95,7 @@ export function SettingsPageHead({ title, onBack, onClose, action, mobile, phone
       <div className={mobile ? 'gg-room-page-title' : undefined} style={mobile ? mobileHeadTitleStyle : headTitleStyle}>
         {back ? <IconButton size={mobile ? 'lg' : 'sm'} aria-label={t('common.back')} data-phone-page-back={mobile ? '' : undefined} data-phone-header-round={mobile ? '' : undefined} onClick={back}>{mobile ? <PhoneChatChevronLeft /> : <ChevronLeft />}</IconButton> : null}
         {typeof title === 'string' ? <span style={headTitleTextStyle}>{title}</span> : title}
+        <PhoneOwnServerButton when={!!mobile} />
       </div>
       <div className="gg-room-head-actions" style={headActionsStyle}>
         {action}
@@ -150,7 +152,7 @@ export function SettingsSelectRow<T extends string>({ title, description, value,
       {mobile ? <>
         <span className="gg-room-manage-policy-value" aria-hidden="true"><span className="min-w-0 truncate">{options.find(([id]) => id === value)?.[1]}</span><ChevronRight className="gg-room-chevron" size={16} style={chevronStyle} /></span>
         <select className="gg-room-manage-policy-control" {...control}>{items}</select>
-      </> : <span className="shrink-0"><SettingsSelect {...control}>{items}</SettingsSelect></span>}
+      </> : <span className="shrink-0"><NativeSelect {...control}>{items}</NativeSelect></span>}
     </div>
   )
 }

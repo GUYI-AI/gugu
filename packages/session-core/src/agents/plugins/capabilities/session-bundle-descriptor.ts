@@ -4,6 +4,7 @@ import type {
   AgentInjectionMode,
   HarnessSkills,
   NativeHome,
+  HarnessSandbox,
   ShellEnv,
 } from './session-bundle-agent-home';
 import type { HarnessSelfUpdateControl } from './session-bundle-self-update';
@@ -212,6 +213,8 @@ export interface SessionBundleDescriptor {
   skills?: HarnessSkills;
   /** 见 `ShellEnv`。 */
   shellEnv?: ShellEnv;
+  /** Declared once this harness has been run inside the sandbox; absent = the switch stays off for it. */
+  sandbox?: HarnessSandbox;
   /**
    * 这家怎么在**会话级**关掉一台 MCP server(spec `mcp-session-toggle`,`/mcp` 面板用)。
    *

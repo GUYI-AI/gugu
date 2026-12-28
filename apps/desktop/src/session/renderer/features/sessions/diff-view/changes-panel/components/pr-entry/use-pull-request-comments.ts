@@ -1,8 +1,8 @@
-import { replica, useReplica, type Reading } from '@/lib/replica';
+import { prErrorText } from '@renderer/features/sessions/diff-view/pr-error-text';
+import { ofMachine, replica, useReplica, type Reading } from '@/lib/replica';
 import { rpc } from '@renderer/lib/ipc';
 import {
   getPrNumber,
-  pullRequestErrorMessage,
   type PullRequest,
   type PullRequestComment,
 } from '@shared/core/pull-requests/pull-requests';
@@ -10,10 +10,10 @@ import {
 /** A pull request's comments on its host (GitHub): no push, so read when shown and when asked for. */
 const pullRequestComments = replica({
   name: 'pullRequestComments',
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner, projectId: string, repositoryUrl: string, prNumber: number): Promise<PullRequestComment[]> => {
     const response = await rpc.pullRequests.getPullRequestComments(projectId, repositoryUrl, prNumber);
-    if (!response.success) throw new Error(pullRequestErrorMessage(response.error));
+    if (!response.success) throw new Error(prErrorText(response.error));
     return response.data.comments;
   },
   fresh: 30_000,

@@ -56,7 +56,7 @@ const Conversation = observer(({ withWork = true }: { withWork?: boolean }) => {
   const sidebar = usePhoneSessionSidebar({ sessionId: 'room-task', entry: 'chat:room' })
   return <AgentWatchScreen title="权限验收任务" testId="permission-phone-work" bodyFill><SessionConversation
     timeline={emptyAgentWatchTimeline()} deviceId="qa-permission-device" sessionId="room-task" agentName={host.selected === 'plan' ? 'Claude' : 'Codex'} harness={host.selected === 'plan' ? 'claude' : 'codex'} nativeRecord sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} permissionsInWork
     composerControls={withWork && sidebar.anchor ? (modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} /> : undefined}
   /></AgentWatchScreen>

@@ -33,6 +33,8 @@ function loadFileWiring() {
     },
     BrowserWindow: { getAllWindows: () => [liveWindow, closedWindow] },
     join,
+    dataPath: join,
+    homePath: join,
     createDesktopFileAccess: createDesktopFiles,
     chatFileActions: vi.fn(() => vi.fn()),
     setFolderFileActions: vi.fn(),

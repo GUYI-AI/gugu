@@ -6,8 +6,12 @@ import { isNeedsYou } from '@gugu/core/shared/agentStatusPresentation'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { sessionPresentation, sessionReading } from '@/lib/agent-wait/watch-status'
 import { followLink } from '@/lib/guguLinks'
+import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link'
 import { Bell, ChevronLeft } from '@/lib/icons'
 import { useAuth } from '@/store/auth'
+import { useDevicesStore } from '@/store/devicesContext'
+import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { platform } from '@/platform'
 import { addEntry, batchEntries, markAllEntriesRead, markEntryRead, readEntries, setNotificationAccount, subscribeEntries, unreadCount, type NotificationEntry } from '@/lib/notification-center'
 import { installShellSlots, readShellSlots } from '@/lib/shellSlots'
 import { setSidebarNotificationsOpen, useSidebarNotificationsOpen } from '@/lib/sidebarChatsBridge'
@@ -32,13 +36,12 @@ import { readShellIdentityBridge } from '@/lib/shellIdentity'
 import { markNeedsYouSessionSeen, useNeedsYouSessions, type NeedsYouHostList, type NeedsYouSession } from './useNeedsYouSessions'
 import { journalFailures, refreshAgentEvents } from './agentEventFeed'
 import { machineRpc } from '@/components/session-watch/sessionpage-rpc'
-import { invokePhoneHost } from '@/mobile/local-agent/phoneHostRpc'
-import type { AttentionPage } from '@/session/shared/core/sessions/attentionEvents'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
-import { passwordNotifications, usePasswordVault, openPasswordRequest, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
+import { passwordNotifications, passwordRequestDetail, usePasswordVault, openPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
 import type { PasswordRequestView, PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { promptedRequests } from '../password/passwordModel'
 import { persistentNotices } from '@/lib/notices'
+import { UI_EVENTS } from '@/lib/uiEvents'
 
 const entryRowEstimate = () => 50
 const mobileEntryRowEstimate = () => 64
@@ -50,11 +53,11 @@ const bellOrder = (a: NotificationEntry, b: NotificationEntry) => b.at - a.at
 
 /**
  * Whether the host says this very occurrence is over (the only way it changes an entry: unread to read). An error: its
- * session was seen there and is still that failure (the same time). A wait: its session has done something since. A
- * session not listed says nothing.
+ * session was seen there and is still that failure (the same time). A wait: its session has done something since. Either:
+ * its session was archived or deleted, so a list newer than the entry (`relisted`) does not have it.
  */
-function overOnHost(entry: NotificationEntry, session: SessionpageSessionSummary | undefined): boolean {
-  if (!session) return false
+function overOnHost(entry: NotificationEntry, session: SessionpageSessionSummary | undefined, relisted: boolean): boolean {
+  if (!session) return relisted
   const status = sessionReading(session)?.status
   const at = Date.parse(session.lastInteractedAt ?? '') || 0
   return entry.tone === 'error' ? session.unseen === false && status === 'error' && at === entry.at : at > entry.at
@@ -67,44 +70,37 @@ function overOnHost(entry: NotificationEntry, session: SessionpageSessionSummary
 function useAgentEntries(hosts: readonly NeedsYouHostList[]): string | null {
   const seen = useRef(new Map<string, readonly SessionpageSessionSummary[]>())
   useEffect(() => {
+    const relisted = new Set<string>()
     for (const host of hosts) {
       if (!host.journal || seen.current.get(host.deviceId) === host.sessions) continue
       seen.current.set(host.deviceId, host.sessions)
-      refreshAgentEvents(host.deviceId, host.machine, after => host.phoneHost
-        ? invokePhoneHost<AttentionPage>(host.deviceId, 'sessions.attentionEvents', [after])
-        : machineRpc(host.deviceId, host.local).sessions.attentionEvents(after))
+      relisted.add(host.deviceId)
+      refreshAgentEvents(host.deviceId, host.machine, after => machineRpc(host.deviceId, host.local, host.phoneHost).sessions.attentionEvents(after))
     }
     const byKey = new Map(hosts.flatMap(host => host.sessions.map(session => [`${host.deviceId}/${session.conversationId}`, session] as const)))
     const listed = new Set(hosts.map(host => host.deviceId))
     batchEntries(() => {
       for (const entry of readEntries()) {
         if (entry.kind !== 'agent' || entry.read || !entry.agent || !listed.has(entry.agent.deviceId)) continue
-        if (overOnHost(entry, byKey.get(`${entry.agent.deviceId}/${entry.agent.sessionId}`))) markEntryRead(entry.key)
+        if (overOnHost(entry, byKey.get(`${entry.agent.deviceId}/${entry.agent.sessionId}`), relisted.has(entry.agent.deviceId))) markEntryRead(entry.key)
       }
     })
   })
   return useSyncExternalStore(journalFailures.subscribe, journalFailures.read, journalFailures.read)
 }
 
-/** Password requests and new devices: one entry each time the vault asks. */
-function usePasswordEntries(passwords: readonly PasswordRequestView[], devices: readonly PasswordSyncRequest[], known: boolean) {
+/** New devices asking for the passwords: one entry each time the vault asks. An Agent's request is its session's wait. */
+function usePasswordDeviceEntries(devices: readonly PasswordSyncRequest[], known: boolean) {
   const { t } = useTranslation('settings')
   useEffect(() => batchEntries(() => {
     if (!known) return
     const now = Date.now()
-    for (const request of passwords) {
-      addEntry({ key: `password:${request.requestId}`, kind: 'password', at: now, title: request.agentName,
-        agent: { userId: request.agent.replace(/^user:/, ''), deviceId: request.deviceId, sessionId: request.sessionId },
-        detail: t(request.kind === 'save' ? 'passwords.bellSave' : 'passwords.bellUse', { site: siteOf(request.origin) }) })
-    }
     for (const device of devices) {
       addEntry({ key: passwordDeviceKey(device), kind: 'password', at: now, title: device.label || t('passwords.newDevice'),
         detail: t('passwords.bellDevice') })
     }
-  }), [passwords, devices, known, t])
+  }), [devices, known, t])
 }
-/** An origin as a person reads a site: without the secure scheme every one of them has. */
-const siteOf = (origin: string) => origin.replace(/^https:\/\//, '')
 /** A device asking for the passwords: one pairing attempt per code (its prompt carries no request id). */
 const passwordDeviceKey = (device: PasswordSyncRequest) => `password-device:${device.deviceId}${device.code ? `/${device.code}` : ''}`
 
@@ -112,9 +108,10 @@ const passwordDeviceKey = (device: PasswordSyncRequest) => `password-device:${de
  * One line with what it can be answered with (@@@bell-actions). `onToggle` opens it in place, `onOpen` goes to what it
  * is about.
  */
-function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }: {
+function EntryLine({ item, hosts, passwords, mobile, open, done, onDone, onToggle, onOpen }: {
   item: Extract<BellItem, { kind: 'entry' }>
   hosts: readonly NeedsYouHostList[]
+  passwords: readonly PasswordRequestView[]
   mobile: boolean
   open: boolean
   done: BellDone | undefined
@@ -123,14 +120,19 @@ function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }
   onOpen: () => void
 }) {
   const { entry, folded, member } = item
+  const { t } = useTranslation('settings')
   const row = listedSession(entry, hosts)
   const remember = useCallback((next: BellDone) => onDone(entry.key, next), [entry.key, onDone])
   const line = { entry, folded, member: !!member, mobile, waiting: waitingOn(entry, row) }
+  // A session waiting on a password request says which, while it waits. The request's device is the vault's, not the session's.
+  const request = line.waiting ? passwords.find(item => item.sessionId === entry.agent?.sessionId) : undefined
+  const asking = request ? { ...line, entry: { ...entry, detail: passwordRequestDetail(request, t) } } : line
   // Once asked while this list is open, the line keeps its opened part whatever the session does next.
   if (row && (done !== undefined || waitsForApproval(entry, row))) {
     return <Approval row={row} mobile={mobile} open={open} done={done} onDone={remember} onOpenSession={onOpen}>
       {({ openable, answered, trailing, fold }) => <>
-        <NotificationRow {...line} answered={answered} trailing={trailing} expanded={openable ? open : undefined} onOpen={openable ? onToggle : onOpen} />
+        {/* An openable line is about the runtime's own permission, and says that. */}
+        <NotificationRow {...(openable ? line : asking)} answered={answered} trailing={trailing} expanded={openable ? open : undefined} onOpen={openable ? onToggle : onOpen} />
         {fold}
       </>}
     </Approval>
@@ -139,7 +141,18 @@ function EntryLine({ item, hosts, mobile, open, done, onDone, onToggle, onOpen }
   const cell = isRequest(entry) ? <RequestCell entry={entry} />
     : program ? <UpdateCell program={program} started={done === 'updating'} onStart={() => remember('updating')} />
       : undefined
-  return <NotificationRow {...line} trailing={cell} onOpen={onOpen} />
+  return <NotificationRow {...asking} trailing={cell} onOpen={onOpen} />
+}
+
+/** A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
+ *  Cancel), or whose action must be read first (`onCard`: a restart): its row puts the card back in front of the person. A card that is gone still opens its web page. */
+function openCardRow(entry: NotificationEntry): void {
+  const noticeKey = entry.key.slice('card:'.length, entry.key.lastIndexOf('@'))
+  const notice = persistentNotices.read().find(card => card.key === noticeKey)
+  markEntryRead(entry.key)
+  if (notice?.action && !notice.action.onCard) notice.action.onClick()
+  else if (!notice && entry.link) openExternalLinkInBrowser(entry.link)
+  else persistentNotices.reopen(noticeKey)
 }
 
 /** One account-owned notification list, shared by the desktop workspace and phone Messages header. */
@@ -149,12 +162,13 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const { user } = useAuth()
   useEffect(() => { setNotificationAccount(user?.id ?? null) }, [user?.id])
   const { rows: sessions, error: listError, hosts } = useNeedsYouSessions()
+  const { devices: machines } = useDevicesStore()
   const vault = usePasswordVault()
   const passwords = passwordNotifications(vault.snapshot)
   const devices = promptedRequests(vault.snapshot?.sync)
   const eventsError = useAgentEntries(hosts)
   const error = [listError, eventsError].filter(Boolean).join('\n') || null
-  usePasswordEntries(passwords, devices, vault.snapshot != null)
+  usePasswordDeviceEntries(devices, vault.snapshot != null)
   const all = useSyncExternalStore(subscribeEntries, readEntries, readEntries)
   const shown = useMemo(() => [...all].sort(bellOrder), [all])
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
@@ -171,7 +185,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
   const remember = useCallback((key: string, next: BellDone) => setDone(previous => previous.get(key) === next ? previous : new Map(previous).set(key, next)), [])
   // What was answered here is said while the list stays open; next time the line is as the centre holds it.
   useEffect(() => { setReadError(null); setDone(new Map()) }, [open])
-  const readOnHosts = useCallback(async (items: NeedsYouSession[]) => {
+  const readOnHosts = useCallback(async (items: Parameters<typeof markNeedsYouSessionSeen>[0][]) => {
     setMarking(count => count + 1)
     const results = await Promise.allSettled(items.map(markNeedsYouSessionSeen))
     const errors = results.flatMap(result => result.status === 'rejected' ? [String(result.reason instanceof Error ? result.reason.message : result.reason)] : [])
@@ -179,15 +193,25 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
     setMarking(count => count - 1)
   }, [])
   const unreadFailure = (session: NeedsYouSession) => unread(session) && sessionPresentation(session.session, true)?.tone === 'error'
+  // A machine whose list is not read right now (a phone's is read only while something asks for it) has no rows here:
+  // the failures being read name their sessions. One that is offline cannot be told.
+  const unlistedFailures = (entries: readonly NotificationEntry[]) => [...new Map(entries.flatMap(({ kind, tone, read, agent }) => {
+    if (kind !== 'agent' || tone !== 'error' || read || !agent || hosts.some(host => host.deviceId === agent.deviceId)) return []
+    const device = machines.find(row => row.device_id === agent.deviceId && row.is_online)
+    return device ? [[`${device.device_id}/${agent.sessionId}`, { deviceId: device.device_id, local: platform.capabilities.sessionHost && !!device.is_current_device,
+      phoneHost: isPhoneDevice(device), session: { conversationId: agent.sessionId } }] as const] : []
+  })).values()]
   // Opening the list reads nothing. Mark all read reads every entry, and the failures on their hosts (their read bit).
   const markAll = () => {
+    const unlisted = unlistedFailures(readEntries())
     markAllEntriesRead()
-    void readOnHosts(sessions.filter(unreadFailure))
+    void readOnHosts([...sessions.filter(unreadFailure), ...unlisted])
   }
   // A line opens what it is about and reads it there.
   const openEntry = (entry: NotificationEntry) => {
     if (!mobile || entry.kind === 'group-join-request') setSidebarNotificationsOpen(false)
     markEntryRead(entry.key)
+    if (entry.section) return void window.dispatchEvent(new CustomEvent(UI_EVENTS.openOrganization, { detail: { section: entry.section } }))
     if (entry.kind === 'group-join-request') return onOpenContactRequests?.()
     // A message that was not delivered: its chat, where it is sent again.
     if (entry.chatId) return followLink({ kind: 'chat', chatId: entry.chatId })
@@ -195,6 +219,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       const { deviceId, sessionId, userId } = entry.agent
       const session = sessions.find(row => row.deviceId === deviceId && row.session.conversationId === sessionId)
       if (session && sessionPresentation(session.session, true)?.tone === 'error') void readOnHosts([session])
+      if (!session) void readOnHosts(unlistedFailures([entry]))
       // The retired assistant's own session is not a task: its row opens its chat as any chat (lib/retiredAssistantRoutes.ts).
       const chatId = retiredAssistantChatId()
       // Its chat does not set the task view's read bit, so this click does.
@@ -205,28 +230,19 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       return followLink({ kind: 'session', sessionId, deviceId })
     }
     if (entry.kind === 'password') {
-      const request = passwords.find(item => `password:${item.requestId}` === entry.key)
-      if (request) return openPasswordRequest(request)
       const device = devices.find(item => passwordDeviceKey(item) === entry.key)
       if (device) return openPasswordDevicePrompt(device.deviceId)
       return
     }
-    if (entry.kind === 'card') {
-      const noticeKey = entry.key.slice('card:'.length, entry.key.lastIndexOf('@'))
-      const notice = persistentNotices.read().find(card => card.key === noticeKey)
-      markEntryRead(entry.key)
-      // A card that acts: its row is that action. A card whose body is the thing to do (a question, a form, with its own
-      // Cancel): its row puts the card back in front of the person.
-      if (notice?.action) notice.action.onClick()
-      else persistentNotices.reopen(noticeKey)
-    }
+    if (entry.kind === 'card') openCardRow(entry)
   }
   // What one line holds is read as one (@@@bell-lines, and a group's, @@@bell-error-groups): opening it reads all of it,
   // here and on the hosts, as Mark all read does.
   const readGroup = (entries: readonly NotificationEntry[]) => {
+    const unlisted = unlistedFailures(entries)
     batchEntries(() => { for (const entry of entries) markEntryRead(entry.key) })
     const ids = new Set(entries.map(entry => `${entry.agent?.deviceId}/${entry.agent?.sessionId}`))
-    void readOnHosts(sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unreadFailure(session)))
+    void readOnHosts([...sessions.filter(session => ids.has(`${session.deviceId}/${session.session.conversationId}`) && unreadFailure(session)), ...unlisted])
   }
   // A line or a group opens in place; opening it reads it.
   const toggleOpen = (key: string, entries: readonly NotificationEntry[]) => {
@@ -260,7 +276,7 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
         const item = items[index]!
         if (item.kind === 'group') return <NotificationGroupRow groupKey={item.key} entries={item.entries} agents={item.agents} open={expanded.has(item.key)} mobile={mobile} onToggle={() => toggleOpen(item.key, item.entries)} />
         const { entry, folded } = item
-        return <EntryLine item={item} hosts={hosts} mobile={mobile} open={expanded.has(entry.key)} done={done.get(entry.key)} onDone={remember}
+        return <EntryLine item={item} hosts={hosts} passwords={passwords} mobile={mobile} open={expanded.has(entry.key)} done={done.get(entry.key)} onDone={remember}
           onToggle={() => toggleOpen(entry.key, readOnOpen(item))} onOpen={() => { if (folded.length) readGroup(readOnOpen(item)); openEntry(entry) }} />
       }} />
     </div>}

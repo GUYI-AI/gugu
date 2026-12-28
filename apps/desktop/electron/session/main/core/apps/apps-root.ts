@@ -1,11 +1,11 @@
 import { APP_INSTALL_DIRECTORY } from '../../migrations/app-install-directory';
-import * as path from 'node:path';
 import { app } from 'electron';
 import { resetWindowApps } from './app-window-state';
 import { AppsService } from './apps-service';
 import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 import { sessionDataDirFor } from '../../../../../shared/session-layout';
 import { appDataDir } from './app-data';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /**
  * Where installed Apps live on this machine, and the app-wide
@@ -33,6 +33,11 @@ export function selectWindowApps(accountId: string | null): boolean {
   return true;
 }
 
+/** Whose the pages' storage is, of the browser and of Apps: the account shown here, or the one this process runs for. */
+export function pageStorageAccount(): string | null {
+  return windowAccount === undefined ? process.env.GUGU_SERVER_ACCOUNT ?? null : windowAccount?.accountId ?? null;
+}
+
 function appUserData(): string {
   const data = app.getPath('userData');
   if (windowAccount === null) throw new Error('No account is showing Apps in this window');
@@ -40,7 +45,7 @@ function appUserData(): string {
 }
 
 export function appsRoot(): string {
-  return path.join(appUserData(), APP_INSTALL_DIRECTORY);
+  return dataPath(appUserData(), APP_INSTALL_DIRECTORY);
 }
 
 /**
@@ -50,7 +55,7 @@ export function appsRoot(): string {
 const APP_SOURCES_DIR_NAME = 'app-sources';
 
 export function appSourcesRoot(): string {
-  return path.join(appUserData(), APP_SOURCES_DIR_NAME);
+  return dataPath(appUserData(), APP_SOURCES_DIR_NAME);
 }
 
 /** #6387 The folder an extension's pages and its MCP programs share. */

@@ -25,9 +25,9 @@ export function AnnotateNotes({ markers, selected, hovered, noteFocus, onHover, 
   if (!markers.length) return null
   const noteField = (marker: Marker, index: number) => <div key={marker.id} className="ia-note-row" data-active={selected === marker.id || hovered === marker.id || undefined}
     onMouseEnter={() => onHover(marker.id)} onMouseLeave={() => onHover(null)}>
+    <span className="ia-note-number" data-swatch={marker.color} aria-hidden="true">{index + 1}</span>
     <Field.Root>
-      <Field.Label>{markerLabel(index)} {t('note')}</Field.Label>
-      <Field.Input data-marker-note={marker.id} value={marker.note} autoFocus={mobile} placeholder={t('notePlaceholder')} disabled={disabled}
+      <Field.Input aria-label={`${markerLabel(index)} ${t('note')}`} data-marker-note={marker.id} value={marker.note} autoFocus={mobile} placeholder={t('notePlaceholder')} disabled={disabled}
         onFocus={() => onSelect(marker.id)} onValueChange={value => onChange(marker.id, value)} />
     </Field.Root>
     <IconButton disabled={disabled} aria-label={t('deleteMarker', { number: index + 1 })} onClick={() => onDelete(marker.id)}><Trash2 /></IconButton>

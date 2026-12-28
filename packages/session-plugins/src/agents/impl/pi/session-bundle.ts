@@ -210,7 +210,7 @@ export const piSessionBundleDescriptor = {
      *
      * ⚠️ ❌ 不许拿 `pi-acp` 的 `session/set_mode` 顶这一维:它回报的 `availableModes` 是
      *    **思考强度**(off/minimal/…/xhigh),不是权限档;拿咕咕的档名去 set 会被当场
-     *    `Unknown modeId` 拒绝。同理本家**不声明** `autoApprove.modes`。
+     *    `Unknown modeId` 拒绝。`autoApprove.modes` 里的 id 是这个环境变量的值,不是 pi 报的档。
      * ⚠️ 终端腿如实留 `none`:同一个事件模块在那条腿上也在,但那条腿的 confirm 往返咕咕
      *    没有量过(没有等价的权限 UI 读数)。❌ 不许让 ACP 腿替它背书。
      */
@@ -353,7 +353,7 @@ function childEnv(
     };
   });
   if (mcpServers.length > 0) {
-    env[GUGU_PI_MCP_SERVERS_ENV] = JSON.stringify(mcpServers);
+    env[GUGU_PI_MCP_SERVERS_ENV] = JSON.stringify(mcpServers.map((server, index) => ({ ...server, fromGugu: bundle.mcpServers[index]!.owner !== 'user' })));
   }
   if (promptValue) env[GUGU_PI_SYSTEM_PROMPT_ENV] = promptValue;
   return env;
@@ -594,7 +594,8 @@ function materializeSessionAcp(
   const modelConfig = materializePiModelConfig('acp', bundle);
   const env = { ...childEnv(bundle, promptValue), ...modelConfig.env };
   const autonomy = bundle.autonomy;
-  if (autonomy) env[GUGU_PI_AUTONOMY_ENV] = autonomy.permissionMode === 'full-access' ? 'full-access' : 'approval-required';
+  // `own` sets nothing: Pi runs as its own settings say.
+  if (autonomy && autonomy.permissionMode !== 'own') env[GUGU_PI_AUTONOMY_ENV] = autonomy.permissionMode === 'full-access' ? 'full-access' : 'approval-required';
   const base = report(ctx, promptValue, bundle);
   return {
     // ❌ 这条腿不发 argv:`buildAcpSpawn` 只从 `behavior.acp.buildSpawn` 造 args,

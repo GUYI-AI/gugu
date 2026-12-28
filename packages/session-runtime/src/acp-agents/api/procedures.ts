@@ -151,8 +151,8 @@ export function createAcpProcedures(runtime: AcpRuntime) {
     }): Promise<Result<void, AcpSteerQueuedPromptError>> {
       return runtime.steerQueuedPrompt(input.sessionId, input.id);
     },
-    cancelTurn(input: { sessionId: string; turnId?: string; personStop?: true; forMessage?: true }): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
-      return runtime.cancelTurn(input.sessionId, input.turnId, input.personStop, input.forMessage);
+    cancelTurn(input: { sessionId: string; turnId?: string; personStop?: true; forMessage?: true; beforeStop?: true }): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+      return runtime.cancelTurn(input.sessionId, input.turnId, input.personStop, input.forMessage, input.beforeStop);
     },
     finishHistoryRevert(input: { sessionId: string }): void { runtime.finishHistoryRevert(input.sessionId); },
     revertSession(input: { sessionId: string; anchor: string; restoreFiles?: boolean }) {
@@ -270,10 +270,10 @@ export function createAcpProcedures(runtime: AcpRuntime) {
 
 function detachedPromptError(error: AcpSendPromptError): Error {
   const cause = 'cause' in error ? error.cause : undefined;
+  // The runtime's own finding rides on the cause, not in the words (see SessionCell.foregroundWorkResult).
+  if (cause?.code === 'credits_exhausted') return new WireError('HANDLER_ERROR', cause.message, { cause });
   // The provider's quota or rejection text can be in the JSON-RPC cause's details.
   const message = error.message || (cause ? errorDetail(cause) ?? cause.message : `ACP prompt failed (${error.type})`);
   return cause?.name === 'AcpPromptCancelled' && cause.code === 'CANCELLED'
     ? new WireError('CANCELLED', message, { cause }) : new Error(message);
 }
-
-export type AcpProcedures = ReturnType<typeof createAcpProcedures>;

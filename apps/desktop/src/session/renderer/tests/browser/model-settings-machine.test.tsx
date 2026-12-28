@@ -29,7 +29,7 @@ vi.mock('@/components/settings/HelpSection', () => ({ HelpSection: () => null })
 vi.mock('@/components/settings/AccountSection', () => ({ AccountSection: () => null }));
 vi.mock('@/components/settings/DevicesSection', () => ({ DevicesSection: () => null }));
 vi.mock('@/components/settings/FileStorageSection', () => ({ FileStorageSection: () => null }));
-vi.mock('@/components/settings/GeneralSection', () => ({ GeneralSection: () => null }));
+vi.mock('@/components/settings/GeneralSection', () => ({ GeneralSection: () => null, NotificationsSection: () => null }));
 vi.mock('@/components/usage/UsageSection', () => ({ UsageSection: () => null }));
 vi.mock('@/components/settings/PermissionsSection', () => ({ PermissionsSection: () => null }));
 vi.mock('@/mobile/phone-device/PhoneDeviceActionsPage', () => ({ PhoneDeviceActionsPage: () => null }));

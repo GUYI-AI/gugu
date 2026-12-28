@@ -7,13 +7,15 @@ import { edition } from '@gugu/edition/renderer'
 import { useToast } from '@/components/toastContext'
 
 /** Whether a friend request can be offered for this person, and sending it. Friends not read, or a read that failed,
- * prove nothing; a managed account's peer may be a member of its organization, who needs no request (a refused send still says why). */
+ * prove nothing, and neither does an organization directory not yet read: someone in it needs no request. */
 export function useFriendRequest(peerId: string | null, currentUserId: string | null) {
   const { t } = useTranslation('contacts')
   const { toast } = useToast()
   const { sendRequest, sentRequests } = useContactsStore()
-  const managed = edition.account.useManaged()
-  const asks = !managed && !!currentUserId && !!peerId && peerId !== currentUserId
+  const directory = edition.directory.useMembers()
+  // No section: there is no organization to read. A section without a count has not been read.
+  const needsNone = (!!directory.section && directory.section.count === undefined) || directory.people.some(person => person.id === peerId)
+  const asks = !!currentUserId && !!peerId && peerId !== currentUserId
   const friends = useReplica(friendIds, asks ? [] : null)
   const reading = useReplicaFetching(friendIds, [])
   // The send in progress is kept with whom it is for: another person on the same card is not "sending".
@@ -22,7 +24,7 @@ export function useFriendRequest(peerId: string | null, currentUserId: string | 
   const sending = sendingFor === subject
   const inFlight = useRef<string | null>(null), mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  const offered = asks && !reading && friends.state === 'value' && !friends.error && !friends.value.includes(peerId)
+  const offered = asks && !needsNone && !reading && friends.state === 'value' && !friends.error && !friends.value.includes(peerId)
   const pending = sentRequests.some(request => request.receiver_id === peerId && request.status === 'pending')
   /** Rejects when the send failed: the note's sheet says so and keeps the note. A request that became waiting while the
    * note was written is one such failure, answered by the server: returning quietly here would close the sheet as if the

@@ -1,7 +1,7 @@
 // gugu-dev#2745 The group bot tool: the agent manages its owner's group bots as its owner, with the owner's JWT and no
 // p_as_user_id, through the same database functions as the app. create and rotate write the token to a 0600 file under
 // the app's data directory and return its path; the token is never in a result, and nothing logs it.
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -171,6 +171,28 @@ describe('group_bot', () => {
     await expect(h.call('rotate', { bot: `user:${BOT}` }, homeless)).rejects.toThrow(/no app data directory/)
     await expect(h.call('delete', { bot: `user:${BOT}` }, homeless)).rejects.toThrow(/no app data directory/)
     expect(h.calls).toEqual([])
+  })
+
+  it('an account with a home of its own: a new bot\'s token is in the computer\'s, a rotated one wherever the bot\'s was', async () => {
+    const machineHome = mkdtempSync(join(tmpdir(), 'gugu-group-bot-machine-'))
+    try {
+      const context = { ...CONTEXT, machineHome }
+      const [computer, own] = [machineHome, guguHome].map(home => join(home, 'bots', `${BOT}.token`)) as [string, string]
+      rmSync(join(guguHome, 'bots'), { recursive: true, force: true })
+      const h = harness()
+      expect(await h.call('create', { chat_id: GROUP, name: 'Muse' }, context)).toEqual({ bot: `user:${BOT}`, token_file: computer })
+      expect(existsSync(own)).toBe(false)
+      // One an earlier version kept in the account's home, with its copy left in the computer's; then in the account's only.
+      mkdirSync(join(guguHome, 'bots')); writeFileSync(own, 'old')
+      expect(await h.call('rotate', { bot: `user:${BOT}` }, context)).toEqual({ token_file: computer })
+      expect([computer, own].map(file => readFileSync(file, 'utf8'))).toEqual([ROTATED, ROTATED])
+      rmSync(computer); writeFileSync(own, 'old')
+      expect(await h.call('rotate', { bot: `user:${BOT}` }, context)).toEqual({ token_file: own })
+      expect([existsSync(computer), readFileSync(own, 'utf8'), statSync(own).mode & 0o777]).toEqual([false, ROTATED, 0o600])
+      writeFileSync(computer, 'old')
+      await h.call('delete', { bot: `user:${BOT}` }, context)
+      expect([computer, own].map(file => existsSync(file))).toEqual([false, false])
+    } finally { rmSync(machineHome, { recursive: true, force: true }) }
   })
 
   it('delete removes the token file, and succeeds when there is none', async () => {

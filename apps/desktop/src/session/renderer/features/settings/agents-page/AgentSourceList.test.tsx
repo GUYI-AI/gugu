@@ -50,7 +50,7 @@ function vm(overrides: Partial<HostDependencyInstallation> = {}): HostDependency
     installingRegistry: undefined,
     updatingMethod: undefined,
     uninstallingMethod: undefined,
-    install: vi.fn(async () => {}),
+    install: vi.fn(async () => true),
     update: vi.fn(async () => {}),
     uninstall: vi.fn(async () => {}),
     setUsed: vi.fn(async () => {}),
@@ -75,6 +75,9 @@ async function render(model = vm(), local?: Installation, onUpdate?: () => void)
           busy={model.isInstalling || model.isUpdating || model.isUninstalling}
           hasUpdate={!!local?.updateAvailable}
           onSelect={vi.fn()}
+          named={null}
+          replaces={!!local}
+          managedOffered
           install={install}
           upgrade={onUpdate ?? (local?.updateAvailable ? install : undefined)}
         />
@@ -127,7 +130,7 @@ it('shows both versions and installs a managed copy instead of updating a user-o
   const row = container.querySelector('[data-testid="agent-installation-row"]');
   expect(row?.textContent).toContain('0.160.0');
   expect(row?.textContent).toContain('0.167.0');
-  await act(async () => button('Upgrade').click());
+  await act(async () => button('Install and switch').click());
   expect(install).toHaveBeenCalledOnce();
   expect(model.update).not.toHaveBeenCalled();
   expect(model.uninstall).not.toHaveBeenCalled();

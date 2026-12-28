@@ -10,10 +10,8 @@ import { useChatStore } from '../../store/chatContext'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
-/* 三个分区的空态 CTA 竖着排在一列窄边栏里，各自按文字长度收缩就是三种宽度。
-   用共享 <Button> 拿到统一的高度/字号/圆角，再给一个共同的最小宽度让三者对齐。 */
-const ctaStyle: React.CSSProperties = { minWidth: 104 }
 /* 无框文本动作。padding 撑到 44px 命中区、再用等量负 margin 抵消占位 ——
    移动壳（<720px）要求触控目标 ≥44px，而这里视觉上必须仍是「一行字」，不能真占 44px 高。
    ❌ 别写成 padding:0：那样命中区只有文字本身那 18px，手指点不中。 */
@@ -77,13 +75,14 @@ function ContactsSectionEmpty({ caption, actionLabel, onAction, testId, actionTe
  * 分区加载真值渲染。返回 null = 「ready 且非空」→ 由调用方渲染列表行。其余:
  *  idle/loading → 加载态(不出空态 CTA,防首帧闪假空);
  *  error → 失败态 + 可选重试(fail-loud,不冒充空);
- *  ready + 空 → 空态 CTA(有 cta 时)或纯文案(emptyLabel)。搜索无结果不走这里(ContactSearch 自己给一行)。
+ *  ready + 空 → 空态 CTA(有 cta 时)或纯文案(emptyLabel)。
  */
 export function ContactsSectionState({
   status,
   isEmpty,
   cta,
   emptyLabel,
+  failed = '',
   onRetry,
   align = 'start',
 }: {
@@ -91,6 +90,8 @@ export function ContactsSectionState({
   isEmpty: boolean
   cta?: ContactsSectionCta | null
   emptyLabel?: string
+  /** What could not be read, by name: two of these can stand under each other. */
+  failed?: string
   onRetry?: () => void
   align?: 'start' | 'center'
 }): React.ReactElement | null {
@@ -100,12 +101,7 @@ export function ContactsSectionState({
   }
   if (status === 'error') {
     return (
-      <StateWrap align={align}>
-        <span style={captionStyle}>{t('common.loadFailed')}</span>
-        {onRetry ? (
-          <Button variant="secondary" size="sm" onClick={onRetry} style={ctaStyle}>{t('common.retry')}</Button>
-        ) : null}
-      </StateWrap>
+      <StateWrap align={align}><ReadFailed kind={align === 'center' ? 'page' : 'block'} message={failed} onRetry={onRetry} /></StateWrap>
     )
   }
   // status === 'ready'(权威快照)
@@ -115,12 +111,10 @@ export function ContactsSectionState({
   return null
 }
 
-// 预接线:个人分区加载真值(从 store 读 contactsStatus + 重试),ContactsPanel 只传 isEmpty/onAddContact,
-// 不再 prop-drill 状态(冻结 god 文件不可增行)。onAddContact 缺省(标签过滤视图)→ 回退纯文案「暂无联系人」。
-export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'start', page = false }: {
+// 个人分区加载真值(从 store 读 contactsStatus + 重试)。
+export function ContactsPersonSectionState({ isEmpty, onAddContact, page = false }: {
   isEmpty: boolean
-  onAddContact?: () => void
-  align?: 'start' | 'center'
+  onAddContact: () => void
   /** The page itself is empty (as ContactsAgentSectionState). */
   page?: boolean
 }) {
@@ -130,11 +124,10 @@ export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'sta
     <ContactsSectionState
       status={contactsStatus}
       isEmpty={isEmpty}
-      onRetry={() => { void refreshContacts() }}
-      align={align}
-      emptyLabel={t('panel.noContacts')}
-      cta={onAddContact ? { caption: t('panel.noContactsYet'), actionLabel: t('panel.addContact'), onAction: onAddContact, testId: AUTOMATION_TEST_IDS.contactsPersonEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsPersonEmptyAction,
-        ...(page ? { art: <Illustration name="add-contact" />, hint: t('panel.noContactsPageHint') } : {}) } : null}
+      onRetry={() => refreshContacts()}
+      failed={t('panel.contactsUnread')}
+      cta={{ caption: t('panel.noContactsYet'), actionLabel: t('panel.addContact'), onAction: onAddContact, testId: AUTOMATION_TEST_IDS.contactsPersonEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsPersonEmptyAction,
+        ...(page ? { art: <Illustration name="add-contact" />, hint: t('panel.noContactsPageHint') } : {}) }}
     />
   )
 }
@@ -142,10 +135,9 @@ export function ContactsPersonSectionState({ isEmpty, onAddContact, align = 'sta
 // Agent 分区。与个人分区同源(agentContacts 是 contacts 里 type==='agent' 的子集)→ 复用 contactsStatus。
 // 补这个分区的理由:改之前它空着时**什么都不渲染** —— 另外两个分区都有「还没有 X + 下一步」,
 // 唯独 Agent 留一片白。用户看不出是「还没建」还是「没加载出来」,而 Agent 恰恰是这个产品的主角。
-export function ContactsAgentSectionState({ isEmpty, onCreateAgent, align = 'start', page = false }: {
+export function ContactsAgentSectionState({ isEmpty, onCreateAgent, page = false }: {
   isEmpty: boolean
   onCreateAgent?: () => void
-  align?: 'start' | 'center'
   /** The device page itself is empty: draw it as a page, not as one line in a column. */
   page?: boolean
 }) {
@@ -155,9 +147,9 @@ export function ContactsAgentSectionState({ isEmpty, onCreateAgent, align = 'sta
     <ContactsSectionState
       status={contactsStatus}
       isEmpty={isEmpty}
-      onRetry={() => { void refreshContacts() }}
-      align={align}
+      onRetry={() => refreshContacts()}
       emptyLabel={t('panel.noAgents')}
+      failed={t('panel.agentsUnread')}
       cta={onCreateAgent ? { caption: t(page ? 'panel.noAgentsPage' : 'panel.noAgentsYet'), actionLabel: t('panel.createAgent'), onAction: onCreateAgent, testId: AUTOMATION_TEST_IDS.contactsAgentEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsAgentEmptyAction,
         ...(page ? { art: <Illustration name="no-agents" />, hint: t('panel.noAgentsPageHint') } : {}) } : null}
     />
@@ -165,10 +157,9 @@ export function ContactsAgentSectionState({ isEmpty, onCreateAgent, align = 'sta
 }
 
 // 预接线:群组分区加载真值(群来自会话投影:从 store 读 groupChatsStatus,重试 = 重读投影)。
-export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'start', page = false }: {
+export function ContactsGroupSectionState({ isEmpty, onCreateGroup, page = false }: {
   isEmpty: boolean
   onCreateGroup?: () => void
-  align?: 'start' | 'center'
   page?: boolean
 }) {
   const { t } = useTranslation('contacts')
@@ -178,9 +169,9 @@ export function ContactsGroupSectionState({ isEmpty, onCreateGroup, align = 'sta
     <ContactsSectionState
       status={groupChatsStatus}
       isEmpty={isEmpty}
-      onRetry={() => { void refreshChats() }}
-      align={align}
+      onRetry={() => refreshChats()}
       emptyLabel={t('panel.noGroups')}
+      failed={t('panel.groupsUnread')}
       cta={onCreateGroup ? { caption: t('panel.noGroupsYet'), actionLabel: t('panel.createGroup'), onAction: onCreateGroup, testId: AUTOMATION_TEST_IDS.contactsGroupEmpty, actionTestId: AUTOMATION_TEST_IDS.contactsGroupEmptyAction,
         ...(page ? { art: <Illustration name="join-group" />, hint: t('panel.noGroupsPageHint') } : {}) } : null}
     />

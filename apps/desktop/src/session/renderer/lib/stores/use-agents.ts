@@ -1,7 +1,7 @@
 import { useReplica, type Reading } from '@/lib/replica';
-import type { AgentPayload } from '@shared/core/agents/agent-payload';
+import type { AgentPayload, OfferedAgent } from '@shared/core/agents/agent-payload';
 import { useHostMachine, useHostReplica } from './host-replica';
-import { agentMetadata, agentsMetadata, managementAgent, managementAgents } from './agent-replicas';
+import { agentMetadata, agentsMetadata, managementAgent, managementAgents, offeredAgents } from './agent-replicas';
 
 /**
  * The agents offered for new tasks on the host's machine (name, description, capabilities).
@@ -9,6 +9,11 @@ import { agentMetadata, agentsMetadata, managementAgent, managementAgents } from
  */
 export function useAgents(): Reading<AgentPayload[]> {
   return useHostReplica(agentsMetadata, []);
+}
+
+/** Who they are, before their CLIs are looked for; read on this computer only. */
+export function useOfferedAgents(): Reading<OfferedAgent[]> {
+  return useReplica(offeredAgents, useHostMachine().machine === null ? [null] : null);
 }
 
 /**

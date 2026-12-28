@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { projectMessagePreview, type MessagePreviewPayload, type MessagePreviewProjection } from '@gugu/session-core/session-record/message-preview'
+import { i18n } from '../../../../apps/desktop/src/i18n'
 import { createReactHarness } from '../../../support/testHarness'
 import { foldedPreviewTurn } from '../../../support/foldedPreviewFixture'
 import { activityPreviewSources } from '@gugu/session-chat-ui/activity-preview'
@@ -18,11 +19,11 @@ let h: ReturnType<typeof createReactHarness>
 beforeEach(() => { h = createReactHarness(); fixture.retracted = false; fixture.row = {} })
 afterEach(() => h.cleanup())
 
-const renderPreview = async (projection: MessagePreviewProjection, version = true) => {
+const renderPreview = async (projection: MessagePreviewProjection & Partial<Pick<MessagePreviewPayload, 'toolCalls' | 'activeAt'>>, version = true) => {
   fixture.preview = { ...projection, chatId: 'group', agentId: 'agent', rev: 1, epoch: 'fixture', at: 1,
     ...(version ? {} : { activityVersion: undefined }),
   }
-  await h.render(<MessagePreviewCard chatId="group" token={{ id: 'agent', name: 'Worker', avatarUrl: null, avatarSeed: 'worker', stateKey: 'running', toolCount: 1, lastActiveAt: null }} displayName="Worker" open />)
+  await h.render(<MessagePreviewCard chatId="group" token={{ id: 'agent', name: 'Worker', avatarUrl: null, avatarSeed: 'worker' }} displayName="Worker" open />)
 }
 const render = (kind: 'received' | 'group' | 'owner', version = true) =>
   renderPreview(projectMessagePreview([foldedPreviewTurn(kind)], activityPreviewSources), version)
@@ -110,4 +111,30 @@ it('says a reply that is only a picture is one, without its address', async () =
   })
   expect(h.container.querySelector('.mp-text')?.textContent).not.toContain('example.test')
   expect(h.container.querySelector('.mp-text')?.textContent).toMatch(/\[图片\]|\[Image\]|quoteLine\.image/)
+})
+
+const filed = '[附件] list.docx (application/octet-stream)\n[URL] https://example.com/list.docx\n[Size] 3516\n[Kind] file'
+it.each([
+  ['a voice message', '[附件] voice.m4a (audio/mp4)\n[语音] durationMs=2100\n[转写] see you at three', 'see you at three'],
+  ['files sent with words', `${filed}\n[Caption]\nrelease checklist`, 'release checklist'],
+  ['a file sent without words', filed, '[文件] list.docx'],
+])('shows what %s says instead of how its row is stored', async (_, content, words) => {
+  fixture.row = { content_type: 'attachment', content }
+  await renderPreview({
+    running: true, now: null, ended: null, activityVersion: 1,
+    entries: [{ kind: 'prompt', id: 'prompt', messageId: 'msg:6417511d-8f36-4cbc-8cbb-81ce9f97df72', activityVersion: 1, activity: null }],
+  })
+  expect(h.container.querySelector('.mp-prompt-body')?.textContent).toBe(words)
+})
+
+it('says on its top line what the live preview says: the calls and how long ago the agent last did something', async () => {
+  const running = { running: true, now: null, ended: null, activityVersion: 1 as const, entries: [] }
+  await renderPreview({ ...running, toolCalls: 3, activeAt: Date.now() - 19 * 60_000 })
+  expect(h.container.querySelector('.mp-meta')?.textContent).toMatch(/3.*19/)
+  // Nothing done that the host knows of: no time is made up.
+  await renderPreview({ ...running, toolCalls: 0, activeAt: null })
+  expect(h.container.querySelector('.mp-meta')?.textContent).toBe(i18n.t('runtime.stateWord.running', { ns: 'agents' }))
+  // An older host sends neither.
+  await renderPreview(running)
+  expect(h.container.querySelector('.mp-meta')?.textContent).toBe(i18n.t('runtime.stateWord.running', { ns: 'agents' }))
 })

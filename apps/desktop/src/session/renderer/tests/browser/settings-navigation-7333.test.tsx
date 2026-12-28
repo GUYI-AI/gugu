@@ -59,10 +59,8 @@ vi.mock('@/lib/accountLinkingAdapter', async original => ({
 // File storage is a key of the account's own settings row (lib/ownSettings): an empty row = the defaults.
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }));
 vi.mock('@/lib/fileStorage', async (original) => {
-  const { DEFAULT_FILE_STORAGE } = await import('@gugu/core/shared/fileStorage');
   return {
     ...await original<object>(),
-    readFileStorage: async () => ({ ...DEFAULT_FILE_STORAGE }),
     readFileStorageOverview: async () => tourFixture.storage ?? ({
       total_bytes: 0, count: 0, expiring_7d_bytes: 0,
       classes: { temporary: { bytes: 0, count: 0 }, image: { bytes: 0, count: 0 }, kept: { bytes: 0, count: 0 } },
@@ -76,7 +74,7 @@ const { ChatListPanel } = await import('@/components/ChatListPanel');
 await import('@renderer/lib/stores/app-state');
 
 // Apps and Phone are specific to the phone shell.
-const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps' && section !== 'phone' && section !== 'connectors');
+const desktopSections = SETTINGS_SECTIONS.filter((section) => section !== 'apps' && section !== 'phone' && section !== 'connectors' && section !== 'notifications');
 const personalDesktopRows = [
   'settings-nav-account', 'settings-nav-subscriptions', 'settings-nav-usage',
   'settings-nav-general', 'settings-nav-data-import', 'settings-nav-interface', 'settings-nav-model', 'settings-nav-permissions', 'settings-nav-passwords',
@@ -87,8 +85,6 @@ const nickname = '一个名称很长但仍能完整访问的验收账号';
 const user: AuthUser = { id: 'settings-7333', nickname, gugu_number: 7333, email: 'settings@example.com' };
 let harness: ReturnType<typeof createReactHarness>;
 let previousTheme: string | undefined;
-const batteryGuidanceMarker = 'gugu.android.chat-notifications.battery-guidance-v1';
-let previousBatteryGuidance: string | null;
 function NavHost() {
   const [section, setSection] = useState<ActiveSection>('general');
   return <SettingsNav user={user} sections={desktopSections} activeSection={section} onSelect={setSection} />;
@@ -101,7 +97,6 @@ beforeEach(async () => {
   tourFixture.value = null;
   tourFixture.storage = null;
   tourFixture.phone = false;
-  previousBatteryGuidance = localStorage.getItem(batteryGuidanceMarker);
   await page.viewport(1200, 900);
   await i18n.changeLanguage('zh-CN');
   // Production Vite supplies this build constant; keep the real About section in this test.
@@ -113,8 +108,6 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness.cleanup();
-  if (previousBatteryGuidance === null) localStorage.removeItem(batteryGuidanceMarker);
-  else localStorage.setItem(batteryGuidanceMarker, previousBatteryGuidance);
   vi.unstubAllGlobals();
   if (previousTheme) document.documentElement.dataset.theme = previousTheme;
   else delete document.documentElement.dataset.theme;
@@ -133,6 +126,18 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     const title = root.querySelector('.gg-pane-header h2')!;
     await expect.element(page.getByRole('heading', { name: label, exact: true })).toBeVisible();
     expect(tier(title)).toEqual([15, 20, '600']);
+  });
+
+  it('the phone Me page stands on two left edges, those of the message list', async () => {
+    await page.viewport(390, 844);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
+    const at = (selector: string) => [...harness.container.querySelectorAll<HTMLElement>(selector)].map(e => Math.round(e.getBoundingClientRect().left));
+    const edges = (selector: string) => [...new Set(at(selector))];
+    expect(edges('.gg-settings-identity-avatar, .gg-settings-nav-caption')).toEqual([16]);
+    expect(edges('.gg-settings-identity-name, .gg-settings-nav-item .gg-list-row-title')).toEqual([68]);
+    const row = harness.container.querySelector<HTMLElement>('.gg-settings-nav-item')!.getBoundingClientRect();
+    expect([row.left, row.right]).toEqual([0, 390]);
   });
 
   it('the last Me row scrolls fully above the floating tab bar at 348×694', async () => {

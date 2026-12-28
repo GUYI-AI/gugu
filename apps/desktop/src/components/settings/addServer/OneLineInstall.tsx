@@ -10,13 +10,13 @@ import { Button } from '../../ui/Button'
 import { ApproveLinkField } from './ApproveLinkField'
 import { CommandBlock } from './CommandBlock'
 import { MissingDownloadSite } from './SelfHostingGuide'
-import { InlineAction } from './InlineAction'
-import { messageForUser } from '@/lib/userFacingError'
 import { MachineLimitNotice } from './MachineLimitNotice'
 import { recentMachineLimitRefusals } from './machineLimitReplicas'
 import { newlyAppearedDevices } from './addServerFormat'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { desktopIpc } from '../../../platform/desktopIpc'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { messageForUser } from '@/lib/userFacingError'
 
 // #6264 远程隧道(SSH 连不上的机器):「添加一台机器」菜单里的第二种装法,选了它就在那块里展开这一段。
 // 照 Tailscale「Add device → Linux server」:那一行 + 复制 → 执行后终端打出链接和短码 → 网页上允许 → 几秒后上线;
@@ -43,6 +43,8 @@ const MACHINE_LIMIT_CHECK_SLACK_MS = 60_000
 type OneLineInstallProps = {
   /** 新机器上线后点「完成」(或「在这台机器上新建任务」)。还在等时的「取消」在外面那块的头上。 */
   onAdded: (deviceId: string) => void
+  /** 那台机器出现了没有:出现之后外面那块的头上就不再有「取消」。 */
+  onAppeared?: (appeared: boolean) => void
   /** #6264 机器数到上限时句尾的「升级会员」。 */
   onUpgrade?: () => void
   /** #6264 机器数到上限时句尾的「移除一台机器」(收起这块,回到设备列表)。 */
@@ -50,14 +52,10 @@ type OneLineInstallProps = {
 }
 
 export function OneLineInstall(props: OneLineInstallProps) {
-  const { t } = useTranslation('settings')
   const infoReading = useReplica(sshInstallInfo, desktopIpc() ? [] : null)
   if (infoReading.state === 'unknown') return <LoadingIndicator size="inline" />
   if (infoReading.state === 'error') {
-    return <div className={text} role="alert">
-      {messageForUser(infoReading.error)}{' '}
-      {infoReading.retry && <InlineAction onClick={infoReading.retry}>{t('devices.retry')}</InlineAction>}
-    </div>
+    return <ReadFailed kind="block" message={messageForUser(infoReading.error)} onRetry={infoReading.retry} />
   }
   if (!infoReading.value) {
     return <div className={text} data-testid="add-server-one-line">
@@ -67,7 +65,7 @@ export function OneLineInstall(props: OneLineInstallProps) {
   return <InstallCommand {...props} info={infoReading.value} />
 }
 
-function InstallCommand({ info, onAdded, onUpgrade, onRemoveMachine }: OneLineInstallProps & { info: NonNullable<ServerSshInstallInfo> }) {
+function InstallCommand({ info, onAdded, onAppeared, onUpgrade, onRemoveMachine }: OneLineInstallProps & { info: NonNullable<ServerSshInstallInfo> }) {
   const { t } = useTranslation('settings')
   const { devices } = useDevicesStore()
   const since = useRef<string | null>(null)
@@ -77,6 +75,8 @@ function InstallCommand({ info, onAdded, onUpgrade, onRemoveMachine }: OneLineIn
   const known = useRef<Set<string> | null>(null)
   if (known.current === null) known.current = new Set(devices.map((d) => d.device_id))
   const appeared = newlyAppearedDevices(known.current, devices).at(0)
+  const hasAppeared = Boolean(appeared)
+  useEffect(() => onAppeared?.(hasAppeared), [hasAppeared, onAppeared])
   // #6264 那台机器在确认页点「允许」时、或领取登录结果时,库因为机器上限拒了它:这里就地停下说清楚,❌ 一直转圈等。
   const check = useReplica(recentMachineLimitRefusals, appeared ? null : [since.current])
   const refusal = check.state === 'value' ? check.value : null
@@ -110,7 +110,7 @@ function InstallCommand({ info, onAdded, onUpgrade, onRemoveMachine }: OneLineIn
           <ApproveLinkField />
         </>
       )}
-      <Button size="sm" variant="ghost" className={cn('-ml-2 self-start', caption)} onClick={() => setUseWget((v) => !v)}>
+      <Button size="sm" variant="ghost" className={cn('-ml-[9px] self-start px-2', caption)} onClick={() => setUseWget((v) => !v)}>
         {useWget ? t('devices.addServer.oneLine.curlToggle') : t('devices.addServer.oneLine.wgetToggle')}
       </Button>
 

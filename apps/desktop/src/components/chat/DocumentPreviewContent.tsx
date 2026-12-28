@@ -1,5 +1,4 @@
 import { messageForUser } from '@/lib/userFacingError'
-import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePinchZoom } from '../../hooks/usePinchZoom'
@@ -13,6 +12,7 @@ import {
 } from '@/session/shared/preview/pinch-zoom'
 import { toExternalUrl } from '@/session/shared/preview/preview-link-script'
 import { HtmlPreviewFrame } from '../preview/HtmlPreviewFrame'
+import { PreviewNotice } from '../preview/PreviewNotice'
 import { registerHtmlPreview } from '../preview/html-preview-registration'
 import type { HtmlPreviewAnnotationContext } from '../preview/use-html-preview-annotations'
 import type { HtmlPreviewRegistration } from '../preview/HtmlPreviewFrame'
@@ -101,29 +101,20 @@ export function DocumentPreviewContent({ kind, content, title, onOpenExternally,
   if (kind === 'html' && typeof content === 'string') return <HtmlPreviewFrame fileName={title} rawContent={content} register={registerHtml} onLink={openHtmlLink} anchor={anchor} annotation={htmlAnnotation} />
   if (typeof content === 'string') return null
   if (!content) return null
-  if (kind === 'docx') return <DocxPreview data={content} onOpenExternally={onOpenExternally} />
-  if (kind === 'pdf') return <PdfPreview data={content} at={at} />
-  if (kind === 'pptx') return <PptxPreview data={content} onOpenExternally={onOpenExternally} />
-  if (kind === 'xlsx') return <XlsxPreview data={content} onOpenExternally={onOpenExternally} />
+  if (kind === 'docx') return <DocxPreview title={title} data={content} onOpenExternally={onOpenExternally} />
+  if (kind === 'pdf') return <PdfPreview title={title} data={content} at={at} />
+  if (kind === 'pptx') return <PptxPreview title={title} data={content} onOpenExternally={onOpenExternally} />
+  if (kind === 'xlsx') return <XlsxPreview title={title} data={content} onOpenExternally={onOpenExternally} />
   return null
 }
 
-function PreviewStatus({ children, error = false }: { children: React.ReactNode; error?: boolean }) {
-  return <div className={error ? 'document-preview-status document-preview-status-error' : 'document-preview-status'}>{children}</div>
-}
-
 /** 渲染失败:说清原因,并给下一步(交给 Office / 默认程序)—— ❌ 只留一句报错的死路(#7191)。 */
-function PreviewFailure({ message, onOpenExternally }: { message: string; onOpenExternally?: () => void }) {
+function PreviewFailure({ name, message, onOpenExternally }: { name: string; message: string; onOpenExternally?: () => void }) {
   const { t } = useTranslation('messaging')
-  return (
-    <PreviewStatus error>
-      <span>{message}</span>
-      {onOpenExternally ? <Button variant="secondary" size="sm" onClick={onOpenExternally}>{t('chatArea.filePreview.openInOffice')}</Button> : null}
-    </PreviewStatus>
-  )
+  return <PreviewNotice alert name={name} action={onOpenExternally ? <Button size="sm" onClick={onOpenExternally}>{t('chatArea.filePreview.openInOffice')}</Button> : undefined}>{message}</PreviewNotice>
 }
 
-function DocxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExternally?: () => void }) {
+function DocxPreview({ title, data, onOpenExternally }: { title: string; data: ArrayBuffer; onOpenExternally?: () => void }) {
   const { t } = useTranslation('messaging')
   const rootRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -168,13 +159,13 @@ function DocxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
   return (
     <div ref={rootRef} className="document-preview-office" data-testid="docx-preview">
       <div ref={styleRef} />
-      {error ? <PreviewFailure message={error} onOpenExternally={onOpenExternally} /> : null}
+      {error ? <PreviewFailure name={title} message={error} onOpenExternally={onOpenExternally} /> : null}
       <div ref={bodyRef} className="document-preview-docx-body" />
     </div>
   )
 }
 
-function PptxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExternally?: () => void }) {
+function PptxPreview({ title, data, onOpenExternally }: { title: string; data: ArrayBuffer; onOpenExternally?: () => void }) {
   const { t } = useTranslation('messaging')
   const containerRef = useRef<HTMLDivElement>(null)
   const [rendering, setRendering] = useState(true)
@@ -223,8 +214,8 @@ function PptxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
 
   return (
     <div className="document-preview-pptx-shell">
-      {rendering ? <PreviewStatus><LoadingIndicator size="inline" />{t('chatArea.filePreview.rendering')}</PreviewStatus> : null}
-      {error ? <PreviewFailure message={error} onOpenExternally={onOpenExternally} /> : null}
+      {rendering ? <PreviewNotice busy name={title}>{t('chatArea.filePreview.rendering')}</PreviewNotice> : null}
+      {error ? <PreviewFailure name={title} message={error} onOpenExternally={onOpenExternally} /> : null}
       <div ref={containerRef} className="document-preview-pptx" />
     </div>
   )
@@ -236,7 +227,7 @@ function PptxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
  * 表格太大时只显示前面一部分,并在顶上明说、给出「用 Office 打开」(owner 同日:「超出的部分显示不全,
  * 建议 Office 软件打开就好了,这样可以预览」)。
  */
-function XlsxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExternally?: () => void }) {
+function XlsxPreview({ title, data, onOpenExternally }: { title: string; data: ArrayBuffer; onOpenExternally?: () => void }) {
   const { t } = useTranslation('messaging')
   const containerRef = useRef<HTMLDivElement>(null)
   const [rendering, setRendering] = useState(true)
@@ -284,8 +275,8 @@ function XlsxPreview({ data, onOpenExternally }: { data: ArrayBuffer; onOpenExte
           ) : null}
         </div>
       ) : null}
-      {rendering ? <PreviewStatus><LoadingIndicator size="inline" />{t('chatArea.filePreview.rendering')}</PreviewStatus> : null}
-      {error ? <PreviewFailure message={error} onOpenExternally={onOpenExternally} /> : null}
+      {rendering ? <PreviewNotice busy name={title}>{t('chatArea.filePreview.rendering')}</PreviewNotice> : null}
+      {error ? <PreviewFailure name={title} message={error} onOpenExternally={onOpenExternally} /> : null}
       <div ref={containerRef} className="document-preview-xlsx" />
     </div>
   )

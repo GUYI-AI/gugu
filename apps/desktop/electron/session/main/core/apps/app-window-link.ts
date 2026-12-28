@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readdirSync, rmdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { dataPath } from '@gugu/core/local/state/localData';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { isValidExtensionId } from '@shared/extensions/manifest';
-import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
+import { absent, windowAsker } from '../../../../foundation/server/window-calls';
 import { appsRoot } from './apps-root';
 import { log } from '@main/lib/logger';
 import type { MemberChange } from '@shared/extensions/app-files-core';
@@ -18,25 +19,16 @@ export type AppPageRequest = {
   kind: 'activate' | 'permissions' | 'installed' | 'disable' | 'unbind' | 'remove' | 'clear' | 'bytes' | 'isOpen' | 'untilClosed';
   appId: string;
 };
-type WindowRequest = AppPageRequest | AppRevision;
-type WindowCall = (request: WindowRequest) => Promise<unknown>;
+export type AppWindowRequest = AppPageRequest | AppRevision;
+type WindowCall = (request: AppWindowRequest) => Promise<unknown>;
 
 // Only a desktop account process has a different owner of its Electron sessions.
-let remote: WindowCall | null = null;
-export function setAppWindowCall(call: WindowCall | null): void {
-  remote = call;
-}
+const appWindow = () => windowAsker('appPage');
 
 export const APP_WINDOW_ABSENT = Symbol('no matching App window');
 
 /** An account's process of this computer: its App background pages are run by the window (app-background.ts). */
-export const windowRunsBackgrounds = (): boolean => remote !== null;
-
-/** No window of this computer to ask, or one that shows another account. */
-export function absent(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  return code === 'window_absent' || code === WINDOW_ACCOUNT_NOT_SHOWN;
-}
+export const windowRunsBackgrounds = (): boolean => appWindow() !== null;
 
 async function ifShown<T>(work: () => Promise<T>): Promise<T | typeof APP_WINDOW_ABSENT> {
   try { return await work(); }
@@ -49,7 +41,7 @@ async function ifShown<T>(work: () => Promise<T>): Promise<T | typeof APP_WINDOW
 // @@@pending-app-storage - Only an uninstall can leave a request to reclaim an orphan partition. An explicit
 // clear is for the device as it is now. Replaying it after an account switch could erase another person's edits.
 const storage = new KeyedMutex();
-const pendingRoot = () => join(dirname(appsRoot()), 'pending-app-storage');
+const pendingRoot = () => dataPath(dirname(appsRoot()), 'pending-app-storage');
 
 function marker(appId: string): string {
   if (!isValidExtensionId(appId)) throw new Error('Invalid App id');
@@ -65,7 +57,7 @@ async function drain(send: WindowCall, appId: string): Promise<void> {
 
 /** Also called when the account gets its window back. Opening an App never relies on this notification winning a race. */
 export async function flushPendingAppStorage(): Promise<void> {
-  const send = remote;
+  const send = appWindow();
   if (!send) return;
   const dir = pendingRoot();
   if (!statSync(dir, { throwIfNoEntry: false })) return;
@@ -73,7 +65,7 @@ export async function flushPendingAppStorage(): Promise<void> {
 }
 
 export async function onAppWindow(request: AppPageRequest, beforeClear?: () => Promise<void>): Promise<unknown> {
-  const send = remote;
+  const send = appWindow();
   if (!send) {
     if (beforeClear) await beforeClear();
     return (await import('./app-window')).applyPageRequest(request);
@@ -106,7 +98,7 @@ export async function onAppWindow(request: AppPageRequest, beforeClear?: () => P
 // Programs in the account process and pages in the window can both be watching the same chat.
 export async function notifyAppWatchers(change: AppRevision): Promise<void> {
   const { applyRevision } = await import('./app-window');
-  const send = remote;
+  const send = appWindow();
   await Promise.all([applyRevision(change), send && ifShown(() => send(change))]);
 }
 
@@ -115,7 +107,7 @@ const thisProcess = randomUUID();
 
 /** Every one that should run now, not a change: a window that missed one is set right by the next. */
 export async function tellWindowBackgrounds(appIds: string[]): Promise<void> {
-  const send = remote;
+  const send = appWindow();
   if (send) await ifShown(() => send({ kind: 'backgrounds', appIds, from: thisProcess }));
 }
 
@@ -125,7 +117,7 @@ export function refreshAppLists(): void {
 }
 
 export async function appPageOpen(appId: string, closed: (id: string) => void, failed: (error: unknown) => void): Promise<boolean> {
-  const send = remote;
+  const send = appWindow();
   if (!send) return (await import('./app-bridge')).hasOpenPage(appId);
   const open = await ifShown(() => send({ kind: 'isOpen', appId }));
   if (open === APP_WINDOW_ABSENT) return false;

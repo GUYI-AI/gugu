@@ -24,6 +24,7 @@ export function ScheduledBand() {
 export type FrameOptions = {
   theme?: 'light' | 'dark'
   band?: ReactNode
+  syncLabel?: string
   scheduled?: boolean
   phone?: boolean
   atBottom?: boolean
@@ -32,7 +33,7 @@ export type FrameOptions = {
 }
 
 /** Two independent portals into the real composer column, in the task page's paint order. No task identity or service. */
-export function Frame({ theme = 'light', band, scheduled, phone, atBottom = false, composerProps, onScrollToBottom = () => {} }: FrameOptions) {
+export function Frame({ theme = 'light', band, scheduled, syncLabel, phone, atBottom = false, composerProps, onScrollToBottom = () => {} }: FrameOptions) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   const translate = i18n.getFixedT('en-US', 'session')
   return <ThemeProvider theme={theme}><SessionLocalizationProvider>
@@ -44,7 +45,7 @@ export function Frame({ theme = 'light', band, scheduled, phone, atBottom = fals
             <div ref={setSlot} className={composerSlotInnerClass} />
           </div>
         </div>
-        {slot ? createPortal(<ThreadScrollToBottom atBottom={atBottom} label="Return to bottom" onScrollToBottom={onScrollToBottom} />, slot, 'recovery') : null}
+        {slot ? createPortal(<ThreadScrollToBottom atBottom={atBottom} syncLabel={syncLabel} label="Return to bottom" onScrollToBottom={onScrollToBottom} />, slot, 'recovery') : null}
         {slot ? createPortal(<>{band}<ChatComposer onSubmit={() => {}} mobile={phone} className={scheduled ? sessionComposerFrameLiftClassName : undefined} {...composerProps} /></>, slot, 'composer') : null}
       </div>
     </MessageProvider>

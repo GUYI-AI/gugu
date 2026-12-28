@@ -1,3 +1,4 @@
+import { connectionDriftAdmission } from '@main/core/agents/connection-launches';
 import { declaredInjectionTiming } from '@gugu/session-core/agents/plugins';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import type {
@@ -6,13 +7,14 @@ import type {
 } from '@gugu/core/local/session-life/types';
 import { isAgentActive } from '@gugu/core/shared/agentStatus';
 import { persistedWorkspacePath, resolveSession } from '@main/core/projects/utils';
-import { provisionStartIdentity, readSessionInjectionFacts } from '@main/core/acp/runtime-process/host';
+import { provisionStartIdentity } from '@main/core/acp/runtime-process/host';
 import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { hasStatusSource } from '@shared/core/sessions/initial-agent-status';
 import { getSessions } from './getSessions';
-import { spawnPtySession } from './hydrateSession';
+import { sessionAgentDisplayName } from './agent-display-name';
+import { releaseUnreportedClaim, releaseUnusedClaim, spawnPtySession } from './hydrateSession';
 import { claimPtyEngine, onPtyEngineExit, releasePtyEngine } from './pty-engine-life';
 import { isDeliveryRejectedBeforeAdmission } from './delivery-rejection';
 import { isNoLocalMessageEncodingError } from './impl/keystroke-injection';
@@ -21,6 +23,7 @@ import { getSessionMessageRouter } from './session-message-router';
 import { withDeferredMessagesBeforeAdmission } from './session-deferred-messages';
 import { sessionService } from './session-service';
 import type { LegAdapter, PendingRow } from './session-life-adapter';
+import { endSessionSandbox, recordSessionSandbox } from '../../../../foundation/session-sandbox';
 
 /**
  * The terminal leg: a PTY engine (Claude TUI, Codex TUI, the other terminal harnesses). The provider prepares and
@@ -48,15 +51,22 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
   let row: Row | null = null;
   // The terminal's working/idle, from the status writer: a waiting row is written only to an idle terminal.
   let agentBusy = false;
+  /** A first start whose channel has not come up yet. */
+  let opening = false;
+  /** A first start, and whether its engine ended by itself: a person's stop leaves the claim. */
+  let first = false;
+  let ended = false;
   const known = () => { if (!row) throw new Error('terminal leg stage ran before identity'); return row; };
   const stages: { [K in StageName]: (have: Have<K>, signal: AbortSignal, gen: Gen) => Promise<StageOut[K]> } = {
     async identity(): Promise<BoundIdentity> {
       const current = row = await sessionRow(sessionId);
       const cwd = current.workspaceId ? persistedWorkspacePath(current.workspaceId) : null;
       if (!cwd) throw new Error(RETIRED_REMOTE_WORKSPACE_MESSAGE);
+      opening = first = !current.providerSessionId;
+      ended = false;
       const identity = await provisionStartIdentity(
-        { sessionId, sourceSessionId: current.forkedFrom?.sessionId, providerId: current.providerId, projectId: current.projectId, cwd, surface: 'tui' },
-        current.providerSessionId ? 'resume' : 'fresh', await readSessionInjectionFacts({ sessionId }));
+        { sessionId, providerId: current.providerId, projectId: current.projectId, cwd, surface: 'tui' },
+        current.providerSessionId ? 'resume' : 'fresh', { agentDisplayName: await sessionAgentDisplayName(sessionId) });
       return identity ? { kind: 'bound', agentUserId: identity.guguAgentUserId } : { kind: 'private' };
     },
     async workspace(): Promise<WorkspaceLease> {
@@ -69,6 +79,8 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
     async process(): Promise<ProcessLease> {
       clearDeliveryLive(sessionId);
       claimPtyEngine(sessionId);
+      // A terminal never runs in the sandbox; one that should is refused at spawn (local-session.ts).
+      recordSessionSandbox(sessionId, 'open', stages);
       if (!(await spawnPtySession(known().projectId, sessionId))) {
         throw Object.assign(new Error('The agent no longer has this conversation; start it again or start a new task'),
           { name: 'ProviderSessionMissing', awaitsPerson: true, recheckOnInput: true });
@@ -78,6 +90,7 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
     async channel(_have, signal, gen): Promise<AdmittedChannel> {
       // A harness without a message transport never comes up for delivery and is never handed a row (sendMessage refuses).
       if (transportOf(known()).messageTransport !== 'none') await untilDeliveryLive(sessionId, signal);
+      opening = false;
       // A harness without status hooks never says when it is idle (the status writer publishes nothing for it).
       const signalsIdle = hasStatusSource({ runtime: 'pty', hooksKind: getPlugin(known().providerId).capabilities.hooks.kind });
       return lease({ gen, timing: declaredInjectionTiming(transportOf(known())), nativeSession: null, ...(signalsIdle ? {} : { noIdleSignal: true }) }) as AdmittedChannel;
@@ -91,8 +104,9 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
       ctx.signal.throwIfAborted();
       return (stages[at] as (have: unknown, signal: AbortSignal, gen: Gen) => Promise<StageOut[typeof at]>)(have, ctx.signal, ctx.gen);
     },
+    // A harness that never says it is idle may be in a turn now: its process is not replaced under it.
     dispatch: async (have, pending, ctx) => !ctx.steer && agentBusy ? { result: 'agent-busy' }
-      : dispatchPty(sessionId, read<Spawned>(have.process), known(), pending),
+      : (!ctx.steer && !have.channel.noIdleSignal && connectionDriftAdmission(sessionId)) || dispatchPty(sessionId, read<Spawned>(have.process), known(), pending),
     onAgent: (_have, cb) => {
       agentBusy = false;
       return agentStatusWriter.on('agent:status', change => {
@@ -109,9 +123,13 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
         if (mount?.sessions.ownsSession(sessionId)) await mount.sessions.stopSession(sessionId);
       } finally {
         releasePtyEngine(sessionId);
+        endSessionSandbox(sessionId, stages);
+        if (opening) await releaseUnusedClaim(sessionId);
+        if (first && ended) await releaseUnreportedClaim(sessionId);
       }
     },
     onExit: (_have, cb) => onPtyEngineExit(sessionId, (exit): void => {
+      ended = true;
       clearDeliveryLive(sessionId);
       const fact: ExitFact = { processExited: true, cause: { name: exit.cause.name, message: exit.cause.message }, code: exit.code, signal: exit.signal };
       cb(fact);

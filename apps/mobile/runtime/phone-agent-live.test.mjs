@@ -1,3 +1,4 @@
+import { setPhoneLocale } from './phone-text.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -72,6 +73,19 @@ test('SDK observation resolves commit by message identity and emits only safe re
     [{ id: 'phone-compaction:job:1', status: 'in_progress', trigger: 'automatic' }, { id: 'phone-compaction:job:1', status: 'completed', trigger: undefined }])
   assert.equal(JSON.stringify(events).includes('private-provider-error-body'), false)
   assert.equal(JSON.stringify(events).includes('private-context-summary'), false)
+})
+
+test('retry notices follow the App language', () => {
+  const said = (locale) => {
+    setPhoneLocale(locale)
+    const events = []
+    const observe = createPhonePiObserver({ jobId: randomUUID(), sessionManager: {}, emit: (event) => events.push(event) })
+    observe({ type: 'auto_retry_start', attempt: 1, maxAttempts: 3, delayMs: 2000 })
+    observe({ type: 'auto_retry_end', attempt: 1, success: true })
+    return events.map(({ title, description }) => [title, description])
+  }
+  assert.deepEqual(said('en-US'), [['Retrying the model request', 'Attempt 1 of 3, waiting 2000 ms.'], ['The model request went through', 'Pi finished retry 1.']])
+  assert.deepEqual(said('zh-CN'), [['模型请求正在重试', '第 1/3 次，等待 2000 毫秒。'], ['模型请求已恢复', 'Pi 已结束第 1 次重试。']])
 })
 
 test('a live compaction is drawn until Pi records it, and a failed one until its run finishes', () => {

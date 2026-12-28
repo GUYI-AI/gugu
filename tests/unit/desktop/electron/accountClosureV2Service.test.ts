@@ -46,10 +46,10 @@ function fixture() {
  const restart=()=>{
   const local=createDesktopClosureService({profileBinding:'test-profile',secrets,currentOwner:async()=>auth===undefined?undefined:auth?.ownerId??null,
    recheckStopped:async()=>{if(blocked)throw new ClosureFailure('closure_not_prepared')},
-   stopOwner:async()=>{effects.push('stop')},steps:[{name:'first',run:async()=>{effects.push('first');return true}},{name:'second',run:async()=>{effects.push('second');return finish}}],
+   stopOwner:async()=>{effects.push('stop')},restart:()=>{effects.push('restart')},steps:[{name:'first',run:async()=>{effects.push('first');return true}},{name:'second',run:async()=>{effects.push('second');return finish}}],
    retained:async()=>['workspace-files']})
   const records=createClosureOperationRecords({profileBinding:'test-profile',secrets,underAuth:local.underAuth,identity:async()=>auth&&{ownerId:auth.ownerId,sessionId:auth.sessionId}})
-  const native=createDesktopClosureV2Service({local,records,http,auth:async()=>auth,deviceId:async()=>A,retireMessages:async(owner)=>{if(retirementFails)throw new ClosureFailure('closure_storage_unavailable');expect(owner).toBe(A);effects.push('retire')},resumeOwner:async(owner)=>{if(auth?.ownerId!==owner)throw new ClosureFailure('wrong_local_owner');effects.push('resume')}})
+  const native=createDesktopClosureV2Service({local,records,http,auth:async()=>auth,deviceId:async()=>A,retireMessages:async(owner)=>{if(retirementFails)throw new ClosureFailure('closure_storage_unavailable');expect(owner).toBe(A);effects.push('retire')}})
   return {native,local,records}
  }
  const original=restart()
@@ -96,14 +96,14 @@ describe('native V2 custody and trusted receiver',()=>{
   expect(closed.phase).toBe('cancelled')
   expect(f.http.post.mock.calls.map(c=>c[0])).toEqual(['register','result','result','cancel'])
  })
- it('recovers lost preparation generation under closed policy, then cancels and stays paused',async()=>{
+ it('recovers lost preparation generation under closed policy, then cancels and lifts the pause',async()=>{
   const f=fixture(),cap=await f.native.capture(),code=await f.native.sendCode(cap.handle)
   f.lost.add('prepare_device');await expect(f.native.prepare(code.handle)).rejects.toThrow()
   expect(await f.local.isSealed(A)).toBe(true)
   f.http.policy.mockRejectedValue(new ClosureV2HttpFailure('closure_unavailable'))
   const n=f.restart().native,pending=(await n.discover())!
   const closed=await n.cancel(pending.handle)
-  expect(closed).toMatchObject({phase:'cancelled',agentsPaused:true})
+  expect(closed).toMatchObject({phase:'cancelled',agentsPaused:false})
   expect(f.http.post.mock.calls.slice(-2).map(c=>c[0])).toEqual(['result','cancel'])
   expect(f.http.post.mock.calls.at(-1)![2]).toMatchObject({server_generation:PREP})
   expect(await f.local.isSealed(A)).toBe(false)
@@ -199,12 +199,12 @@ describe('native V2 custody and trusted receiver',()=>{
   await expect(f.native.confirm(ready.handle,{code:'123456',acknowledgeForfeit:true})).rejects.toMatchObject({code:'outcome_unknown'})
   const pending=(await f.native.discover())!, original=await f.records.readNative({ownerId:A,localOperationId:pending.handle.localOperationId})
   const closed=await f.native.cancel(pending.handle)
-  expect(closed).toMatchObject({phase:'cancelled',agentsPaused:true})
+  expect(closed).toMatchObject({phase:'cancelled',agentsPaused:false})
   expect(await f.local.isSealed(A)).toBe(false)
   const cancel=f.http.post.mock.calls.find(c=>c[0]==='cancel')!
   expect(cancel[1]).toMatchObject({confirmationId:original.confirmationId,nativeGeneration:original.nativeGeneration,serverGeneration:PREP})
   expect(f.http.post.mock.calls.filter(c=>c[0]==='confirm')).toHaveLength(1)
-  expect(f.effects).toEqual(['stop'])
+  expect(f.effects).toEqual(['stop','restart'])
  })
  it('request_active cancellation retains original nonce/seal, blocks another cancel and reads original result',async()=>{
   const f=fixture(),ready=await prepared(f);f.before.add('confirm')
@@ -284,39 +284,11 @@ describe('native V2 custody and trusted receiver',()=>{
   f.blocked(false)
   expect((await f.native.confirm(ready.handle,{code:'123456',acknowledgeForfeit:true})).phase).toBe('local-complete')
  })
- it('permits normal manual enable without creating closure state or restarting the lifecycle',async()=>{
-  const f=fixture()
-  await f.native.resumePausedAgents(A)
-  expect(f.http.post).not.toHaveBeenCalled();expect(f.effects).toEqual([])
-  expect(await f.native.discover()).toBeNull();expect(await f.local.isPaused(A)).toBe(false)
- })
- it('binds the clicked owner before releasing a cancelled pause, including a later Auth switch',async()=>{
+ it('cancelling lifts the pause and starts the account again',async()=>{
   const f=fixture(),ready=await prepared(f)
-  await f.native.cancel(ready.handle)
-  await expect(f.native.resumePausedAgents(B)).rejects.toMatchObject({code:'wrong_local_owner'})
   expect(await f.local.isPaused(A)).toBe(true);expect(f.effects).toEqual(['stop'])
-  f.auth({ownerId:B,sessionId:B,accessToken:'B'})
-  await expect(f.native.resumePausedAgents(A)).rejects.toMatchObject({code:'wrong_local_owner'})
-  expect(await f.local.isPaused(A)).toBe(true);expect(f.effects).toEqual(['stop'])
- })
- it('keeps cancellation paused until separate explicit resume and refuses a newly pending operation',async()=>{
-  const f=fixture(), ready=await prepared(f)
-  expect((await f.native.cancel(ready.handle)).agentsPaused).toBe(true)
-  expect(f.effects).not.toContain('resume')
-  await f.native.resumePausedAgents(A)
-  expect(await f.local.isPaused(A)).toBe(false);expect(f.effects).toContain('resume')
-  await f.native.resumePausedAgents(A)
-  expect(f.effects.filter(value=>value==='resume')).toHaveLength(1)
-  await f.native.capture()
-  await expect(f.native.resumePausedAgents(A)).rejects.toMatchObject({code:'closure_not_complete'})
- })
- it('a new capture/cancel does not itself release an inherited pause',async()=>{
-  const f=fixture(),ready=await prepared(f)
-  await f.native.cancel(ready.handle)
-  const next=await f.native.capture()
-  await f.native.cancel(next.handle)
-  expect(await f.local.isPaused(A)).toBe(true)
-  await f.native.resumePausedAgents(A);expect(await f.local.isPaused(A)).toBe(false)
+  expect((await f.native.cancel(ready.handle)).agentsPaused).toBe(false)
+  expect(await f.local.isPaused(A)).toBe(false);expect(f.effects).toEqual(['stop','restart'])
  })
  it('serializes mutating native commands while a network effect is pending',async()=>{
   const f=fixture(),cap=await f.native.capture()

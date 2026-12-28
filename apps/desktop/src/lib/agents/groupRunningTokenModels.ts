@@ -1,37 +1,24 @@
 import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { isTransientAgentConversationStatus } from '@gugu/core/shared/ui/agentConversationStatusModels'
 import type { RunningToken } from '../runningToken'
-import { latestRecentAction } from '../agentRecentActionModel'
-import type { AgentRecentActivity } from '../../hooks/useAgentDisplayStatus'
-import { kindToRunningState } from './agentRunningVerb'
 import type { DisplayIdentity } from '../displayIdentity'
 import { isOwnedAgent } from './ownedAgentConversation'
 
-/**
- * 群的运行条 token。群聊页与从它长出来的话题页(手机)画的是同一份。
- * stateKey 由 presence recentActions 的最新 kind 派生;toolCount 近似用近 5 分钟 actions.length。
- */
+/** 群的运行条 token。群聊页与从它长出来的话题页(手机)画的是同一份。 */
 export function groupRunningTokens(input: {
   agents: readonly { id: string }[]
   statuses: Readonly<Record<string, AgentDisplayStatus>>
   identities: Readonly<Record<string, Pick<DisplayIdentity, 'type' | 'owner_user_id' | 'display_name' | 'avatar'> | undefined>>
   currentUserId: string | null | undefined
-  recentActivity: Readonly<Record<string, AgentRecentActivity | undefined>>
   spokeAt?: Readonly<Record<string, number>>
 }): RunningToken[] {
-  return selectGroupRunningAgents(input).map((agent) => {
-    const activity = input.recentActivity[agent.id]
-    return {
-      id: agent.id,
-      name: input.identities[agent.id]?.display_name ?? '',
-      avatarUrl: input.identities[agent.id]?.avatar ?? null,
-      avatarSeed: agent.id,
-      stateKey: kindToRunningState(latestRecentAction(activity?.actions ?? [], activity?.lastActiveAt ?? null)),
-      toolCount: activity?.actions.length ?? 0,
-      lastActiveAt: activity?.lastActiveAt ?? null,
-      mine: isOwnedAgent(input.identities[agent.id], input.currentUserId),
-    }
-  })
+  return selectGroupRunningAgents(input).map((agent) => ({
+    id: agent.id,
+    name: input.identities[agent.id]?.display_name ?? '',
+    avatarUrl: input.identities[agent.id]?.avatar ?? null,
+    avatarSeed: agent.id,
+    mine: isOwnedAgent(input.identities[agent.id], input.currentUserId),
+  }))
 }
 
 /**

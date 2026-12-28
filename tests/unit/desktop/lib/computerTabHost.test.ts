@@ -25,7 +25,9 @@ import { acquireBrowserPage } from '@main/core/browser/browser-page-runtime'
 import { liveWindowActivity } from '@main/core/apps/live-window-activity'
 import { observeLiveWindowSources } from '@main/core/app-pages/live-window-source-changes'
 import { bindComputerTabs } from '../../../../apps/desktop/electron/sessionpage/computer-tab-host'
-import { answerComputerPageRequest, giveBackAccountPages, setComputerPageWindow, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
+import { takeBack } from '@main/core/lent-to-account'
+import { windowOverLink } from '../../../support/windowOverLink'
+import { answerComputerPageRequest, browserOfTab } from '@main/core/browser/computer-tabs'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 
 const request = () => new AbortController().signal
@@ -91,6 +93,7 @@ describe('computer tabs on this computer', () => {
 
   it('keeps the one page a session has on a Gugu server, and closes its picture on the desktop with it', async () => {
     vi.stubEnv('GUGU_SERVER_MODE', '1')
+    vi.stubEnv('GUGU_DEVICE_KIND', 'server')
     try {
       const own = { ...page(0), getTitle: () => 'Order', getURL: () => 'https://shop.example/' }
       f.server.existingPage.mockResolvedValueOnce(null).mockResolvedValue(own)
@@ -108,16 +111,10 @@ describe('computer tabs on this computer', () => {
   })
 
   it('in an account’s own process, opens and works a web tab whose page only the window holds', async () => {
-    vi.stubEnv('GUGU_SERVER_MODE', '1')
     const dispose = vi.fn(), setActive = vi.fn()
     vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), capture: vi.fn(), setActive, dispose } as never)
-    const sent: ComputerPageRequest['op'][] = []
-    // The two processes in one: every request crosses as the link would carry it.
-    setComputerPageWindow(async request => {
-      sent.push(request.op)
-      const answer = await answerComputerPageRequest(JSON.parse(JSON.stringify(request)) as ComputerPageRequest, 'account-a')
-      return answer === undefined ? undefined : JSON.parse(JSON.stringify(answer))
-    })
+    const sent: string[] = []
+    windowOverLink({ computerPage: request => { sent.push(request.op === 'call' ? request.method : request.op); return answerComputerPageRequest(request, 'account-a') } })
     try {
       const web = { ...page(301), getURL: () => 'https://shop.example/' }
       f.browser.mockReturnValue(web)
@@ -149,7 +146,7 @@ describe('computer tabs on this computer', () => {
 
       await lease.release()
       expect([f.giveBack.mock.calls.length, dispose.mock.calls.length, web.listeners.size]).toEqual([1, 1, 0])
-      expect(sent).toEqual(expect.arrayContaining(['panes', 'pages', 'open', 'act', 'ended', 'release']))
+      expect(sent).toEqual(expect.arrayContaining(['panes', 'pages', 'open', 'act', 'stop', 'release']))
 
       // The person closes the tab while it is lent.
       const again = await api.borrow(link, request())
@@ -159,11 +156,19 @@ describe('computer tabs on this computer', () => {
 
       // The link to the account's process is gone: the window takes back what that account held, and no other's.
       await api.borrow(link, request())
-      giveBackAccountPages('account-b')
+      takeBack('account-b')
       expect(f.giveBack).toHaveBeenCalledTimes(2)
-      giveBackAccountPages('account-a')
+      takeBack('account-a')
       await vi.waitFor(() => expect(f.giveBack).toHaveBeenCalledTimes(3))
-    } finally { setComputerPageWindow(null); vi.unstubAllEnvs() }
+    } finally { windowOverLink(null) }
+  })
+
+  it('finds the browser of a session\'s own web tab by its link, and of nothing else', async () => {
+    f.read.mockResolvedValue([{ scope: 'session', scopeId: 'mine', kind: 'browser', title: 'Order', tabId: 'tab-1', browserId: 'web-1' },
+      { scope: 'session', scopeId: 'mine', kind: 'file', title: 'a.txt', tabId: 'tab-2' }])
+    expect(await browserOfTab('mine', 'gugu-session://mine/tab/tab-1', request())).toBe('web-1')
+    for (const link of ['gugu-session://mine/tab/tab-2', 'gugu-session://mine/tab/gone', 'gugu-session://other/tab/tab-1', 'gugu-chat://mine/tab/tab-1', 'web-1'])
+      expect(await browserOfTab('mine', link, request())).toBeUndefined()
   })
 
   it('has an App tab that is not shown drawn while it is lent, and says when its page does not come', async () => {

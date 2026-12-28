@@ -23,6 +23,7 @@ import {
   type WindowLayerContent,
 } from '../../../../foundation/window-layers';
 import { wirePageDialogs, type PageDialogs } from './browser-page-dialogs';
+import { watchLeaving } from './page-leaving';
 import { BrowserPageRuntime } from './browser-page-runtime';
 import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { isPreviewPageUrl } from '@shared/preview/preview-url';
@@ -79,8 +80,8 @@ type BrowserPage = {
   dialogs: PageDialogs | null;
   /** The Agent bar layers over this page (at most one per window). */
   badges: AgentBadge[];
-  /** An App's host-authorized presentation lease, independent of the browser tab's box. */
-  presentation?: { host: BrowserWindow; rect: Rect | null };
+  /** An App's host-authorized presentation lease: the place it last showed the page at, and whether it shows it now. */
+  presentation?: { host: BrowserWindow; rect: Rect | null; visible: boolean };
   presentationListeners: Set<() => void>;
 };
 
@@ -178,31 +179,49 @@ function contentRect(host: BrowserWindow): Rect {
   return { x: 0, y: 0, width, height };
 }
 
-function pageIsShown(page: BrowserPage): boolean {
-  if (page.presentation) return !!page.presentation.rect && page.presentation.rect.width > 0 && page.presentation.rect.height > 0;
-  const rect = page.rect;
-  return page.fullscreen || (page.mode === 'shown' && !!rect && rect.width > 0 && rect.height > 0);
+const hasSize = (rect: Rect | null): rect is Rect => !!rect && rect.width > 0 && rect.height > 0;
+
+/**
+ * The App that draws the page now: the one that has it mounted, unless that App is off screen and the page's own tab is
+ * asking for it. A page has one view, so whichever of the two is on screen draws it; with neither on screen it stays
+ * with the App, at the size the App last showed it at.
+ */
+function drawingApp(page: BrowserPage) {
+  const app = page.presentation;
+  return app && (app.visible || page.mode === 'background') ? app : null;
 }
 
-/** 页面始终留在所属宿主;只改变视口与显示状态。 */
+function pageIsShown(page: BrowserPage): boolean {
+  const app = drawingApp(page);
+  if (app) return app.visible;
+  return page.fullscreen || (page.mode === 'shown' && hasSize(page.rect));
+}
+
+/** 谁画这张网页,view 就在谁的窗上、按谁给的那一块摆(drawingApp)。 */
 function applyLayout(page: BrowserPage): void {
   if (page.webContents.isDestroyed()) return;
-  if (page.presentation) {
-    const { host, rect } = page.presentation;
-    if (host.isDestroyed()) return;
-    page.runtime.moveTo(host); page.runtime.layout(rect, !!rect && rect.width > 0 && rect.height > 0);
-    page.dialogs?.pageShown(); notifyPresentation(page); return;
+  const app = drawingApp(page);
+  const wanted = app ? app.host : resolveBrowserHostWindow(page.windowName);
+  const host = wanted && !wanted.isDestroyed() ? wanted : null;
+  const moved = page.runtime.host !== host;
+  if (moved) {
+    page.runtime.moveTo(host);
+    if (host) {
+      wireHost(host);
+      raiseWindowLayers(host);
+    }
+    // 换了窗:旧窗里的那几层收着(placeAgentBadges),由旧窗那边的页签按名字关;新窗那边页签会在新窗里开 ——
+    // ❌ 这里关:挪窗时两边的布局请求会来回交错几下,关了就把新窗刚开的也关了。
   }
-  const host = page.runtime.host;
-  if (!host || host.isDestroyed()) return;
-  const sized = page.rect !== null && page.rect.width > 0 && page.rect.height > 0;
-  let shown = pageIsShown(page);
-  if (page.webContents.isDestroyed()) shown = false;
-  // 先定大小再挂上去:挂上的那一帧就在新位置。
-  page.runtime.layout(page.fullscreen ? contentRect(host) : sized ? page.rect : null, shown);
-  placeAgentBadges(page);
-  page.dialogs?.pageShown();
-  notifyPresentation(page);
+  if (host) {
+    if (app) page.runtime.layout(app.rect, app.visible);
+    // 先定大小再挂上去:挂上的那一帧就在新位置。
+    else page.runtime.layout(page.fullscreen ? contentRect(host) : hasSize(page.rect) ? page.rect : null, pageIsShown(page));
+    placeAgentBadges(page);
+    page.dialogs?.pageShown();
+    notifyPresentation(page);
+  }
+  if (moved) page.dialogs?.hostChanged();
 }
 
 /** 人此刻看得见这张网页:挂在窗口上、那扇窗露着。 */
@@ -329,7 +348,9 @@ function createBrowserPage(args: { browserId: string; partition: string; windowN
 function installBrowserPage(page: BrowserPage): void {
   browserWebContentsRegistry.adoptPageWebContents(page.browserId, page.webContents, {
     window: () => (page.runtime.host && !page.runtime.host.isDestroyed() ? page.runtime.host : null),
-    origin: () => (page.fullscreen ? { x: 0, y: 0 } : { x: page.rect?.x ?? 0, y: page.rect?.y ?? 0 }),
+    // Where the view is drawn now (its tab, full screen, or inside an App), not where its tab last asked for it.
+    origin: () => { const { x, y } = page.runtime.view.getBounds(); return { x, y }; },
+    drawnInApp: () => drawingApp(page) !== null,
   });
   // A synchronous host callback during adoption can revoke/retire this very candidate.
   if (page.webContents.isDestroyed()) throw new Error('the browser tab was closed');
@@ -339,21 +360,8 @@ function installBrowserPage(page: BrowserPage): void {
 }
 
 function moveToHost(page: BrowserPage, windowName: string): void {
-  if (page.presentation) { page.windowName = windowName; return; }
-  const host = resolveBrowserHostWindow(windowName);
-  const moved = page.runtime.host !== host;
-  if (moved) {
-    page.runtime.moveTo(host);
-    if (host) {
-      wireHost(host);
-      raiseWindowLayers(host);
-    }
-    // 换了窗:旧窗里的那几层收着(applyLayout),由旧窗那边的页签按名字关;新窗那边页签会在新窗里开 ——
-    // ❌ 这里关:挪窗时两边的布局请求会来回交错几下,关了就把新窗刚开的也关了。
-  }
   page.windowName = windowName;
   applyLayout(page);
-  if (moved) page.dialogs?.hostChanged();
 }
 
 /** An agent's page comes back for it without mounting its whole session UI or moving a live page to another window. */
@@ -383,6 +391,9 @@ function wirePage(page: BrowserPage): void {
     host: () => (page.runtime.host && !page.runtime.host.isDestroyed() ? page.runtime.host : null),
   });
   webContents.on('dom-ready', () => {
+    watchLeaving(webContents).catch((error: unknown) => {
+      log.warn('could not watch how a browser page is left', { browserId: page.browserId, error: String(error) });
+    });
     notifyPresentation(page);
     if (page.runtime.initializing) return;
     page.ready = true;
@@ -485,20 +496,23 @@ export function leaseBrowserPagePresentation(browserId: string, host: BrowserWin
   const page = pages.get(browserId);
   if (!page || page.webContents.isDestroyed() || host.isDestroyed()) throw new Error('The task page cannot be mounted');
   if (page.presentation) throw new Error('The task page is already mounted by an App');
-  const presentation = { host, rect: null as Rect | null };
+  const presentation = { host, rect: null as Rect | null, visible: false };
   page.presentation = presentation; wireHost(host);
   let closed = false;
   return {
     layout(rect: Rect | null) {
       if (closed || page.presentation !== presentation || page.webContents.isDestroyed() || host.isDestroyed()) throw new Error('The task page mount closed');
-      presentation.rect = rect ? toDip(rect, host.webContents.getZoomFactor()) : null;
+      const next = rect ? toDip(rect, host.webContents.getZoomFactor()) : null;
+      // An App off screen keeps the place it last gave: the page goes back there, at that size, once its tab is left.
+      presentation.visible = hasSize(next);
+      if (presentation.visible) presentation.rect = next;
       applyLayout(page);
     },
     close() {
       if (closed) return; closed = true;
       if (page.presentation !== presentation) return;
       delete page.presentation;
-      if (!page.webContents.isDestroyed()) { moveToHost(page, page.windowName); applyLayout(page); }
+      applyLayout(page);
     },
   };
 }
@@ -640,8 +654,8 @@ export async function measureBrowserPage(browserId: string): Promise<BrowserPage
 /** 网页此刻的样子(JPEG data URL):页签被浮层盖住时,占位上换成这张。 */
 export async function snapshotBrowserPage(browserId: string): Promise<string | null> {
   const page = livePage(browserId);
-  // 从没摆好过的网页(视口 0×0)截不出图,Chromium 会一直等。
-  if (!page || !page.runtime.host || !page.rect) return null;
+  // 从没摆好过的网页(视口 0×0)截不出图,Chromium 会一直等。应用画着的时候是应用那一块的大小,不是页签的图。
+  if (!page || drawingApp(page) || !page.runtime.host || !page.rect) return null;
   try {
     const { width, height } = page.runtime.view.getBounds();
     const shaped = (image: { isEmpty(): boolean; getAspectRatio(): number }) =>
@@ -736,7 +750,7 @@ function removeAgentBadge(page: BrowserPage, badge: AgentBadge): void {
 /** The bar shows only while the page shows in the window that opened it (on its tab, not full screen), bottom centre. */
 function placeAgentBadges(page: BrowserPage): void {
   const rect = page.rect;
-  const shown = !page.presentation && page.runtime.host !== null && page.mode === 'shown' && !page.fullscreen && !!rect && rect.width > 0 && rect.height > 0;
+  const shown = !drawingApp(page) && page.runtime.host !== null && page.mode === 'shown' && !page.fullscreen && hasSize(rect);
   for (const badge of page.badges) {
     if (badge.contents.isDestroyed()) continue;
     const here = shown && badge.host === page.runtime.host;

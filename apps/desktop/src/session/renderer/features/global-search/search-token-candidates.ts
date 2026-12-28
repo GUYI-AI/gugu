@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import { useChatSummaries } from '@/lib/chatSummariesBridge'
+import { useChatSummaries, useContactAliasMap } from '@/lib/chatSummariesBridge'
+import { shownAs } from '@/lib/contactDisplayName'
 import { useAgentActivityMs } from '@/hooks/useAgentActivityMs'
 import { matchText } from '@/lib/mentionMatch'
 import { rankMentionCandidates } from '@/lib/mentionRanking'
@@ -31,6 +32,7 @@ export function scopeTokenAt(text: string): ScopeToken | null {
 export function useScopeCandidates(token: ScopeToken | null, inChatId: string | null): ScopeCandidate[] {
   const summaries = useChatSummaries()
   const identities = useIdentities()
+  const aliases = useContactAliasMap()
   const me = useSelfId()
   const summary = inChatId ? summaries.get(inChatId) : undefined
   // The panel is a session-page root: the identity cache reaches it through the directory bridge (❌ the chat store's
@@ -41,22 +43,25 @@ export function useScopeCandidates(token: ScopeToken | null, inChatId: string | 
   return useMemo(() => {
     if (!token) return []
     const { partial } = token
-    const person = (userId: string, name: string): ScopeCandidate => ({ id: `from:${userId}`, name, userId, chatId: null, chip: { kind: 'from', userId, name } })
+    // The row reads as I call them; the chip keeps their own name and is aliased where drawn, so it follows a changed alias.
+    const person = (userId: string, name: string): ScopeCandidate => ({ id: `from:${userId}`, name: shownAs(name, aliases[userId]), userId, chatId: null, chip: { kind: 'from', userId, name } })
     if (token.key === 'in') {
       return rankPickMatches([...summaries], partial, ([, chat]) => [chat.name, chat.alias]).slice(0, LIMIT)
         .map(([chatId, chat]) => ({ id: `in:${chatId}`, name: chat.alias || chat.name || '', userId: '', chatId, chip: { kind: 'in', chatId } }))
     }
     if (!inChatId) {
-      return rankPickMatches(Object.entries(identities), partial, ([, identity]) => [identity.display_name]).slice(0, LIMIT)
+      return rankPickMatches(Object.entries(identities), partial, ([id, identity]) => [identity.display_name, aliases[id]]).slice(0, LIMIT)
         .map(([userId, identity]) => person(userId, identity.display_name ?? ''))
     }
     const nameOf = (userId: string) => identities[userId]?.display_name ?? ''
+    // Found by my name for them or their own, as the composer's @ finds them.
+    const named = (userId: string) => !partial || [aliases[userId], identities[userId]?.display_name].some((name) => !!name && matchText(name, partial))
     const others = roster.length
-      ? rankMentionCandidates(roster.filter((member) => member.id !== me), partial, { chatId: inChatId, currentUserId: me, messages: [], activityMs, now: Date.now() })
+      ? rankMentionCandidates(roster.filter((member) => member.id !== me).map((member) => ({ ...member, alias: aliases[member.id] })), partial, { chatId: inChatId, currentUserId: me, messages: [], activityMs, now: Date.now() })
         .map((member) => person(member.id, member.name))
-      : summary?.peerUserId && summary.peerUserId !== me && (!partial || matchText(nameOf(summary.peerUserId), partial))
+      : summary?.peerUserId && summary.peerUserId !== me && named(summary.peerUserId)
         ? [person(summary.peerUserId, nameOf(summary.peerUserId))] : []
-    const self = me && (!partial || matchText(nameOf(me), partial)) ? [person(me, nameOf(me))] : []
+    const self = me && named(me) ? [person(me, nameOf(me))] : []
     return [...others.slice(0, LIMIT), ...self]
-  }, [token, inChatId, summaries, identities, me, roster, summary, activityMs])
+  }, [token, inChatId, summaries, identities, aliases, me, roster, summary, activityMs])
 }

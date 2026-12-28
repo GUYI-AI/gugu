@@ -34,7 +34,7 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   machineRpc: () => ({ projects: {} }),
   fetchCreateOptions: async () => ({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] }),
   fetchCreateModels: async () => ({ harness: 'codex', transport: 'acp', selected: 'm', selectedEffort: null, efforts: [], harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'credentialed', models: [{ id: 'm', name: 'Model', source: 'harness' }] }),
-  createSession: vi.fn(), ensureAgentChatOn: vi.fn(), fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: vi.fn(),
+  createSession: vi.fn(), ensureAgentChatOn: vi.fn(),
 }))
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(), mountFolder: vi.fn(),
   useAgentCreationMounts: () => ({ state: 'value', value: fixture.mounts, stale: false, error: null }) }))

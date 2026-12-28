@@ -15,7 +15,6 @@ import {
   handleAgentStopDeviceCommand,
   handleAgentSetModelDeviceCommand,
   createDeviceCommandHoldingResolver,
-  isDisclosedUndeliverableAgentCommand,
   resolveGuguIds,
   type AgentRuntimeBridgeOptions
 } from '../local/agent/deviceCommandRuntime'
@@ -159,7 +158,7 @@ export type DeviceSessionDigestEntry = {
 /** 摘要由宿主提供（会话在它手里）：最近动过的至多 `limit` 条，新的在前。缺省 = 这台机器不报摘要，列写 `[]`。 */
 export type DeviceSessionDigestSource = (limit: number) => DeviceSessionDigestEntry[]
 /** #7199 这台设备能被调用的动作清单(`capabilities.actions`);缺省 = 不登记(老设备 / 不支持)。 */
-export type DeviceActionsSource = () => DeviceActionsCapability | null
+export type DeviceActionsSource = () => DeviceActionsCapability | DeviceActionsReadFailure | null
 
 /** 一行写不下整台机器的历史：只带最近动过的这么多条。 */
 export const DEVICE_SESSION_DIGEST_LIMIT = 50
@@ -233,6 +232,7 @@ export {
   type AgentRuntimeStateRpcClient,
   type AgentRuntimeStateWrite,
 } from './agentRuntimeStateReporter'
+import { homePath } from '../local/state/localData'
 
 /**
  * 排空跟进的间隔:上一轮取到过命令、却没有一条落终态(全是 held / unheld 这类留在 pending 的行)时,
@@ -266,7 +266,7 @@ export function deviceFile(env: NodeJS.ProcessEnv = process.env, userId?: string
   const scope = createHash('sha256')
     .update(`gugu-device-cache-v1:${owner}:${resolveTier(env)}`)
     .digest('hex')
-  return join(stateDir(env), 'devices', scope, 'device.json')
+  return homePath(stateDir(env), 'devices', scope, 'device.json')
 }
 
 // @@@ device-identity-contract — see git history for full context.
@@ -483,7 +483,7 @@ function cachedMachineHardwareIdentifier(): Promise<string> {
 // 这条只管桌面;咕咕 server 根本不读硬件标识(见 @@@server-install-machine-id)。
 // 独占发布(link):两个进程同时首跑时只有一个写成,另一个读它写下的值,不会一台机器两个身份。
 async function persistedFallbackMachineId(signal: AbortSignal): Promise<string> {
-  return readOrCreateRandomId(join(stateDir(process.env), 'machine-id'), signal)
+  return readOrCreateRandomId(homePath(stateDir(process.env), 'machine-id'), signal)
 }
 
 /**
@@ -911,15 +911,6 @@ export async function runDeviceRuntimeTick(
         const payload = (command.payload ?? {}) as Record<string, unknown>
         const agentUserId = deviceCommandAgentUserId(command)
         const chatId = typeof payload.chat_id === 'string' ? payload.chat_id : ''
-        // #5041 — 无人持有的 agent:handler 已向来源 chat 落了用户可见的披露;不计入 #2175 的异常回合
-        // (agent 没在这台机器上跑,不是它的回合异常)。
-        if (isDisclosedUndeliverableAgentCommand(failure)) {
-          log.error(
-            { commandId: command.id, agentUserId, chatId },
-            'agent.deliver undeliverable: no live instance on this device holds the agent; disclosed in the source chat',
-          )
-          return
-        }
         // The command row keeps the failure (reason + error, `deviceCommands`).
         log.error(
           { commandId: command.id, agentUserId, chatId, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },

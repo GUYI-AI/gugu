@@ -38,6 +38,7 @@ vi.mock('../../../../apps/desktop/src/lib/sessionCoordinator', () => ({
     getSnapshot: () => probe.session,
     logout: vi.fn(async () => ({ success: true })),
     start: () => () => {},
+    takeLostAccount: () => null,
     subscribe: (listener: () => void) => {
       probe.listeners.add(listener)
       return () => probe.listeners.delete(listener)
@@ -49,7 +50,7 @@ vi.mock('../../../../apps/desktop/src/lib/sessionCoordinator', () => ({
 vi.mock('../../../../apps/desktop/src/platform', () => ({
   platform: {
     capabilities: { appUpdates: false, notifications: false, rendererCommandBridge: false },
-    documentTitle: 'Gugu',
+    documentTitleSuffix: '',
     installUpdate: vi.fn(),
     kind: 'electron',
     sendRendererCommandReady: vi.fn(),

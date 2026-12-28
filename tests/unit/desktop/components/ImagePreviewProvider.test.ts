@@ -175,7 +175,7 @@ describe('ImagePreviewProvider', () => {
     const { pswp, thumb } = await openAt(false)
     const slide = pswp.currSlide!
     const zoom = vi.spyOn(slide, 'zoomTo')
-    const center = { x: slide.panAreaSize.x / 2, y: 41 + slide.panAreaSize.y / 2 }
+    const center = { x: 56 + slide.panAreaSize.x / 2, y: 41 + slide.panAreaSize.y / 2 }
     const button = pswp.element!.querySelector<HTMLButtonElement>('button[aria-label="放大"]')!
     await clickElement(button)
     expect(zoom.mock.lastCall?.[1]).toEqual(center)
@@ -485,7 +485,7 @@ describe('ImagePreviewProvider', () => {
 
   it.each([
     [{}, 'Studio Mac 离线，上线后才能打开这个文件。'],
-    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，以使用这些功能。'],
+    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，才能使用全部功能。'],
   ])('says beside "Read again" why the machine that keeps the file cannot hand it over', async (reason, text) => {
     vi.spyOn(fileHost, 'unreadableHolder').mockResolvedValue({ machine: 'Studio Mac', deviceId: 'device', itemId: 'photo', ...reason })
     const toast = vi.fn()
@@ -507,6 +507,19 @@ describe('ImagePreviewProvider', () => {
     await waitForCondition(() => overlay.textContent?.includes('2 / 2') ?? false, 'ArrowRight did not advance')
     expect((byTestId(AUTOMATION_TEST_IDS.imagePreviewNext) as HTMLButtonElement).disabled).toBe(true)
     expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev)).not.toBeNull()
+  })
+
+  it('offers no paging for a picture on its own, and leaves room beside several for the arrows', async () => {
+    const instances = await capturePhotoSwipe()
+    await openViewer({ images: IMAGES.slice(0, 1) })
+    expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev)).toBeNull()
+    expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewNext)).toBeNull()
+    const sides = (padding: unknown) => { const { left, right } = padding as { left: number; right: number }; return [left, right] }
+    const padding = () => { const pswp = instances.at(-1)!; return pswp.options.paddingFn!(pswp.viewportSize, pswp.currSlide!.data, 0) }
+    expect(sides(padding())).toEqual([0, 0])
+    await act(async () => instances[0].destroy())
+    await openViewer()
+    expect(sides(padding())).toEqual([56, 56])
   })
 
   it('selects the last image from the thumbnail strip and updates both navigation controls', async () => {
@@ -901,7 +914,7 @@ describe('ImagePreviewProvider', () => {
     await openViewer({ images: [{ ...IMAGES[0]!, file }] })
     await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewDownload)!)
     await waitForCondition(() => saveFile.mock.calls.length > 0, 'the image was never saved')
-    expect(saveFile).toHaveBeenCalledWith(pngBlob, expected)
+    expect(saveFile).toHaveBeenCalledWith(pngBlob, expected, expect.any(AbortSignal), expect.any(Function))
     // credentials: 'include' 配 storage 的 Access-Control-Allow-Origin: * 会直接 CORS 失败
     expect(fetchMock).toHaveBeenCalledWith('https://example.test/one.png')
   })

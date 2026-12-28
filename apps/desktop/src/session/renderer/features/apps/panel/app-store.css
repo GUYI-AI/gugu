@@ -653,6 +653,7 @@
   align-self: start;
   gap: var(--spacing-md);
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-inline-end: 1px solid var(--border);
   padding: var(--spacing-lg) var(--spacing-lg) var(--spacing-lg) var(--spacing-2xl);
 }
@@ -699,6 +700,7 @@
   background: var(--screen-ground, var(--background));
 }
 .mk-shell-search { width: 320px; flex: none; margin-inline-end: auto; }
+.mk-shell-back:not(:empty) + .mk-shell-search { min-width: 0; flex-shrink: 1; }
 .mk-shell-tools { display: flex; flex: none; align-items: center; gap: var(--spacing-sm); }
 .mk-shell-add { display: flex; flex: none; }
 .mk-shell-tools:empty, .mk-shell-add:empty { display: none; }
@@ -734,7 +736,6 @@
     width: var(--mk-rail-width);
     height: auto;
     max-height: min(60vh, calc(var(--fit-height) - var(--mk-rail-offset) - var(--spacing-sm)));
-    overscroll-behavior: contain;
     border: 1px solid var(--border);
     border-radius: var(--radius-surface);
     background: var(--popover);
@@ -743,7 +744,8 @@
   }
   .mk-rail:not([data-open]) { display: none; }
   .mk-rail-button {
-    display: flex;
+    /* The forge has nothing to narrow: it puts the button away (expert-forge.css). */
+    display: var(--mk-rail-button, flex);
     width: var(--mk-rail-width);
     height: var(--control-h-md);
     flex: none;
@@ -816,9 +818,11 @@
 .mk-market-copy { display: grid; flex: 1; min-width: 0; line-height: var(--lh-body); }
 .mk-market-copy [data-deprecated] { text-decoration: line-through; color: var(--foreground-muted); }
 .mk-market-sub { color: var(--foreground-muted); font-size: var(--font-caption); line-height: var(--lh-caption); }
-.mk-market-extension-icon { grid-template: 'icon' / 1fr; }
-.mk-icon.mk-market-extension-icon > * { grid-area: icon; width: var(--icon-size, 36px); height: var(--icon-size, 36px); }
+.mk-market-extension-icon { display: grid; grid-template: 'icon' / 1fr; }
+.mk-market-extension-icon > * { grid-area: icon; }
+.mk-icon.mk-market-extension-icon > * { width: var(--icon-size, 36px); height: var(--icon-size, 36px); }
 .mk-market-extension-icon > img[data-loaded='false'] { visibility: hidden; }
+.mk-market-extension-icon[data-round] { border-radius: var(--radius-circle); }
 
 .mk-featured {
   display: grid;
@@ -907,7 +911,7 @@
   .mk-market-header { gap: 8px; }
 }
 
-/* ── 点开一项:清单收到左边,它的页在右边(照 Obsidian 的插件浏览)。「应用」的市场页和「专家」的卡片是同一套两栏,
+/* ── 点开一项:清单收到左边,它的页在右边(照 Obsidian 的插件浏览)。「应用」的市场页和「自定义专家」是同一套两栏,
    清单一栏的宽只有 --mk-browse-list-width 一个来源(@@@browse-columns);「应用」窄了只放市场页 ── */
 :is(.mk-browse, .mk-browse-pair)[data-browsing] {
   display: grid;

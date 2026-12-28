@@ -1,6 +1,7 @@
 import { inspectBrowserAnnotation } from './browser-annotation';
 import { cancelCookieImport, cookieImportStatus, defaultBrowser, importDefaultBrowserCookies } from './browser-cookie-import';
 import { listPersistedBrowserPartitions } from './browser-partition-cleanup';
+import { pageStorageAccount } from '@main/core/apps/apps-root';
 import { isAnnotationConversation, type AnnotationConversation } from '@shared/browser-annotation';
 import { configureBrowserProfileSession } from '@main/core/browser/browser-profile-session';
 import { agentBrowserStateOf } from '@main/core/browser/agent-browser-state';
@@ -24,6 +25,7 @@ import { controlRemoteSessionAppPage, sendRemoteSessionAppPage, unwatchRemoteSes
 import type { SessionAppPageControl } from '@shared/browser-session-app-page';
 import { isBrowserPartition } from '@main/core/browser/webview-security';
 import {
+  accountBrowserPrefix,
   browserProfilePartition,
   DEFAULT_BROWSER_PROFILE_ID,
   isBrowserDataClearKind,
@@ -117,7 +119,7 @@ export const browserController = createRPCController({
   /** #7191「从默认浏览器导入登录」:它的全部 cookie 一次导进这份浏览器配置。 */
   importDefaultBrowserCookies: async (profileId: string) => {
     try {
-      return await importDefaultBrowserCookies(profileId);
+      return await importDefaultBrowserCookies(profileId, pageStorageAccount());
     } catch (error) {
       return { ok: false as const, browser: defaultBrowser().name, reason: 'other' as const, detail: error instanceof Error ? error.message : String(error) };
     }
@@ -135,26 +137,28 @@ export const browserController = createRPCController({
   },
 
   clearProfileStorage: async (profileId: string) => ({
-    success: await browserWebContentsRegistry.clearProfileStorage(profileId),
+    success: await browserWebContentsRegistry.clearProfileStorage(profileId, pageStorageAccount()),
   }),
 
   /** `profileIds`: the account's profiles, which its settings page has; this window may hold no account's settings. */
   clearBrowsingData: async (kind: string, profileIds: readonly string[]) => {
     if (!isBrowsingDataKind(kind)) throw new Error('Invalid browsing data kind');
+    const accountId = pageStorageAccount();
+    const partitions = new Set(collectBrowserPartitions(profileIds, accountId));
     // Retired partitions that no profile owns any more are cleared with the rest.
-    const partitions = new Set(collectBrowserPartitions(profileIds));
-    for (const partition of await listPersistedBrowserPartitions()) partitions.add(partition);
+    for (const partition of await listPersistedBrowserPartitions(accountId)) partitions.add(partition);
     await browserWebContentsRegistry.clearBrowsingData(kind, [...partitions]);
   },
 });
 
 // Explicit browsing-data controls include legacy on-disk partitions too. Their
 // retirement never authorizes startup deletion of cookies or unsaved site data.
-function collectBrowserPartitions(profileIds: readonly string[]): string[] {
-  const partitions = new Set<string>([browserProfilePartition(DEFAULT_BROWSER_PROFILE_ID)]);
-  for (const id of profileIds) partitions.add(browserProfilePartition(id));
+function collectBrowserPartitions(profileIds: readonly string[], accountId: string | null): string[] {
+  const partitions = new Set<string>([browserProfilePartition(DEFAULT_BROWSER_PROFILE_ID, accountId)]);
+  for (const id of profileIds) partitions.add(browserProfilePartition(id, accountId));
+  // The account shown before can still have a page here: its removal is on the way, or was lost with a reload.
   for (const partition of browserWebContentsRegistry.registeredPartitions) {
-    partitions.add(partition);
+    if (accountId === null || partition.startsWith(accountBrowserPrefix(accountId))) partitions.add(partition);
   }
   return [...partitions];
 }

@@ -60,13 +60,6 @@ function machineAwareShellPort(local: SessionShellPort): SessionShellPort {
       return machine ? machinePort(machine).agentCard(sessionId) : local.agentCard(sessionId)
     },
     agentNames: () => local.agentNames(),
-    // 分享名片画在这台电脑上;名片(会话 → agent)取自会话所在的那台机器。
-    shareAgent: async (sessionId) => {
-      const machine = machineOf(sessionId)
-      if (!machine) return local.shareAgent(sessionId)
-      const card = await machinePort(machine).agentCard(sessionId)
-      return local.shareAgent(sessionId, card)
-    },
     openFeedback: (context) => local.openFeedback(context),
     ensureAgentAddress: (input) => {
       const machine = machineOf(input.sessionId)

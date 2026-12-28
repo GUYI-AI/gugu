@@ -2,7 +2,9 @@ import type { SerializedError } from '@gugu/session-shared/result';
 import type { Session } from '@shared/core/sessions/sessions';
 import { defineEvent } from '@shared/lib/ipc/events';
 import type { AgentStatusReading } from '@gugu/core/shared/agentStatus';
-export type TurnSettlement = { sessionId: string; referenceId: string } & (
+/** How a turn went, in categories and durations only: never its words. */
+export type TurnSummary = { result: 'completed' | 'failed' | 'stopped'; reason?: string; first_reply_ms?: number; duration_ms?: number };
+export type TurnSettlement = { sessionId: string; referenceId: string; summary: TurnSummary } & (
   { status: 'persisted' } | { status: 'failed'; cause: SerializedError }
 );
 /** A real terminal turn crossed the durable writer, or that write failed. Never inferred from lifecycle. */

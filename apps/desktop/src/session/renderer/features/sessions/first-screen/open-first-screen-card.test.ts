@@ -68,13 +68,6 @@ it.each(['while the folder is made ready', 'once the words are in'])('does not s
   expect(draft.handoff?.sendWhenReady).toBe(false);
 });
 
-it('leaves a team hand-off to go when the person adds a file', () => {
-  const draft = composerDrafts.forKey('team');
-  draft.setHandoff({ hiddenContext: '', sendWhenReady: true, picked: {} as never });
-  draft.setPending(note);
-  expect(draft.handoff?.sendWhenReady).toBe(true);
-});
-
 it('words the example in the language its files were made in, whatever the app turns to meanwhile', async () => {
   const { translateSessionMessage } = await import('@renderer/localization/locale-store');
   const { i18n } = await import('@/i18n/runtime');

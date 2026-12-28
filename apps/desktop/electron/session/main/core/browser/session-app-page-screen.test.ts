@@ -46,7 +46,7 @@ function fakePage(over: Pick<SessionAppPageScreenTarget, 'ordered' | 'surface'> 
     startScreen: vi.fn(async (listener: (frame: SessionAppPageScreenFrame) => void) => { onFrame = listener; }),
     stopScreen: vi.fn(async () => { onFrame = null; }),
     input: vi.fn(async () => ({})),
-    isDestroyed: () => false,
+    isDestroyed: (): boolean => false,
     once: (event: 'destroyed', listener: () => void) => emitter.once(event, listener),
     state: vi.fn(() => ({ url: 'https://example.com/', title: 'Example', isLoading: false, canGoBack: false, canGoForward: false })),
     control: vi.fn(async () => {}),
@@ -80,6 +80,22 @@ describe('a task page watched from another computer', () => {
     // The held button is released, and nobody watching means no painting.
     expect(page.input).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mouseReleased', button: 'left' }));
     expect(page.stopScreen).toHaveBeenCalled();
+  });
+
+  it('takes an ACK for the connection this one replaced as nothing to do, and still waits for its own', async () => {
+    const { page, paint } = fakePage();
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('task-screen-replaced', async () => page, packet => packets.push(packet));
+    paint();
+    await tick();
+    const generation = (packets[0] as { generation: string }).generation;
+    await viewer.receive({ type: 'ack', generation: 'the-replaced-one', frame: 1 });
+    paint('d29ybGQ=');
+    await tick();
+    expect(packets.filter(packet => packet.type === 'frame')).toHaveLength(1);
+    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    expect(packets.filter(packet => packet.type === 'frame')).toHaveLength(2);
+    viewer.close();
   });
 
   it('hands each input to Chrome before the one before it is answered, in order, on an older picture too', async () => {
@@ -142,6 +158,14 @@ describe('a task page watched from another computer', () => {
     const input = { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } as const;
     await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 1, input });
     await expect(two.receive({ type: 'input', generation: b!, frame: 1, sequence: 1, input })).rejects.toThrow('controlled by another viewer');
+    // The first one looks away: its button is let go, the other drives, and neither has to watch again.
+    await one.receive({ type: 'release', generation: a! });
+    expect(first.page.input).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mouseReleased', button: 'left' }));
+    await two.receive({ type: 'input', generation: b!, frame: 1, sequence: 2, input });
+    await expect(one.receive({ type: 'input', generation: a!, frame: 1, sequence: 2, input })).rejects.toThrow('controlled by another viewer');
+    await two.receive({ type: 'release', generation: b! });
+    await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 3, input });
+    for (const list of packets) expect(list.filter(packet => packet.type === 'state' && packet.state === 'connecting')).toHaveLength(1);
     one.close();
     two.close();
     await tick();
@@ -182,6 +206,35 @@ describe('a task page watched from another computer', () => {
     expect(second.page.stopScreen).toHaveBeenCalledOnce();
   });
 
+  it.each([['answers', () => Promise.resolve({})], ['is too busy to answer', () => new Promise<object>(() => {})]])(
+    'watching again at once keeps the picture coming, and releases what was held, when the page %s', async (_page, answer) => {
+      const { page, paint } = fakePage({ ordered: true });
+      page.input.mockImplementation(answer);
+      const packets: ProjectionHostPacket[] = [];
+      const first = await connectSessionAppPageScreen('task-screen-again', async () => page, packet => packets.push(packet));
+      paint();
+      await tick();
+      const generation = (packets[0] as { generation: string }).generation;
+      await first.receive({ type: 'ack', generation, frame: 1 });
+      first.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } }).catch(() => {});
+      first.receive({ type: 'input', generation, frame: 1, sequence: 2, input: { kind: 'key', action: 'down', key: 'Shift' } }).catch(() => {});
+      await tick();
+      // The picture lost the focus: the viewer leaves, and two watch again in the same moment.
+      first.close();
+      const again: ProjectionHostPacket[][] = [[], []];
+      const viewers = await Promise.all(again.map(list => connectSessionAppPageScreen('task-screen-again', async () => page, packet => list.push(packet))));
+      await tick();
+      expect(page.input).toHaveBeenCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mouseReleased', button: 'left' }));
+      expect(page.input).toHaveBeenLastCalledWith('Input.dispatchKeyEvent', expect.objectContaining({ type: 'keyUp', key: 'Shift' }));
+      expect(page.stopScreen).toHaveBeenCalledOnce();
+      paint();
+      await tick();
+      for (const list of again) expect(list.filter(packet => packet.type === 'frame')).toHaveLength(1);
+      for (const viewer of viewers) viewer.close();
+      await tick();
+      expect(page.stopScreen).toHaveBeenCalledTimes(2);
+    });
+
   it('watching never opens a page, and a closed page ends its viewers', async () => {
     await expect(connectSessionAppPageScreen('task-without-page', async () => null, () => {})).rejects.toMatchObject({ code: 'not-found' });
     const { page, destroy } = fakePage();
@@ -190,5 +243,7 @@ describe('a task page watched from another computer', () => {
     destroy();
     await tick();
     expect(packets.at(-1)).toMatchObject({ type: 'state', state: 'closed' });
+    page.isDestroyed = () => true;
+    await expect(connectSessionAppPageScreen('task-screen-2', async () => page, () => {})).rejects.toMatchObject({ code: 'not-found' });
   });
 });

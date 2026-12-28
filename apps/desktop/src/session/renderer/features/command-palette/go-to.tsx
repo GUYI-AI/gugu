@@ -5,7 +5,7 @@ import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { pickSections } from '@/lib/pick/pickSections';
 import { conversationSections, useOrderAtOpen } from '@/lib/pick/sources';
 import { useSidebarChatView } from '@/lib/sidebarChatsBridge';
-import { refreshFailure, replica, retryOf, useReplica } from '@/lib/replica';
+import { refreshFailure, ofMachine, replica, retryOf, useReplica } from '@/lib/replica';
 import { PickList } from '@/components/pick/PickList';
 import { usePickKeys } from '@/components/pick/usePickKeys';
 import { Unknown } from '@/components/ui/Unknown';
@@ -30,7 +30,7 @@ import { recentSessionIds } from './recent-sessions';
 
 const goToSearch = replica({
   name: 'commandPaletteSearch',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner, query: string): Promise<SearchItem[]> => rpc.search.commandPalette({ query }),
   fresh: 5_000,
   keep: 5_000,
@@ -129,7 +129,7 @@ export function GoTo({ initialText = '', onDone, onCommands }: { initialText?: s
         <PickList sections={sections} onMore={(id) => setExpanded((open) => new Set([...open, id]))} row={(row) => (
           // Only the read's rows are dimmed while stale: the names and the search-messages row are the current words'.
           <div className={stale && row.id.startsWith('task:') ? 'gg-stale' : undefined}>
-            <ResultRow id={row.id} testId="go-to-row" face={row.face()} title={row.id === 'search-messages' ? row.name : <Highlighted text={row.name} query={search} />} accessory={row.badge} subtitle={row.hint} selected={row.id === keys.active}
+            <ResultRow id={row.id} testId="go-to-row" face={(row.lead ?? row.face)()} title={row.id === 'search-messages' ? row.name : <Highlighted text={row.name} query={search} />} accessory={row.badge} subtitle={row.hint} selected={row.id === keys.active}
               onSelect={() => { if (row.id !== keys.active) keys.setActive(row.id); }} onOpen={(beside) => open(row, beside)} />
           </div>
         )} />

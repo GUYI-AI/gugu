@@ -53,7 +53,7 @@ vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ us
 // Each agent's session's last interaction (presence): the agent order the sheet falls back to (compareByRecentActivity).
 const lastInteractedAt: Record<string, string> = {}
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => ({
-  useAgentRecentActivity: (ids: readonly string[]) => Object.fromEntries(ids.map((id) => [id, { actions: [], lastActiveAt: null, lastInteractedAt: lastInteractedAt[id] ?? null }])),
+  useAgentRecentActivity: (ids: readonly string[]) => Object.fromEntries(ids.map((id) => [id, { lastInteractedAt: lastInteractedAt[id] ?? null }])),
 }))
 
 const { DispatchSheet } = await import('../../../../apps/desktop/src/components/chat/DispatchSheet')

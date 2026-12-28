@@ -18,6 +18,7 @@ export { Popover } from './popover';
 export { DropdownMenu } from './dropdown-menu';
 export { Combobox, useComboboxAnchor } from './combobox/combobox';
 export { OpenLayer } from './open-layer';
+export { keyboardInset, readsKeyboardInset, setKeyboardInset, useKeyboardInsetRef } from './keyboard-inset';
 export { menuShowsSearch } from './menu-search-rule';
 
 // ── Non-namespaced compound helpers (remain as named exports) ─────────────────

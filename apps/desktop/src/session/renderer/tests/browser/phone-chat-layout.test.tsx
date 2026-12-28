@@ -12,6 +12,7 @@ import { ReadReceiptPopover } from '@/components/ReadReceiptPopover'
 import { Popover } from '@/components/ui/Popover'
 import { PhoneMessageSearch } from '@/mobile/chat/PhoneMessageSearch'
 import { openImageViewer } from '@/lib/imageViewer'
+import { UI_EVENTS } from '@/lib/uiEvents'
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
 import { Download, Reply } from '@/lib/icons'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
@@ -61,6 +62,7 @@ vi.mock('@/lib/chat', async original => ({
   readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
     ? (await topicOriginFixture.arrives, message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' })) : null,
 }))
+vi.mock('@/lib/groups/groupWebhooks', async original => ({ ...await original<object>(), currentGroupWebhooks: async () => ({ list: async () => [] }) }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
@@ -213,7 +215,7 @@ const fixtureTopic = (group: Row, english: boolean, title?: string) => chat({
   ...(topicOriginFixture.enabled && { source_message_id: 'topic-source-fixture' }),
 })
 
-async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }, topicTitle?: string) {
+async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 'zh-CN' = 'en-US', theme: 'light' | 'dark' = 'light', members = false, source?: Row | null, dimensions?: { width: number; height: number }, topicTitle?: string, others: readonly Row[] = []) {
   const width = fixtureViewportWidth(view, mobile, dimensions?.width)
   await page.viewport(width, dimensions?.height ?? 812)
   const en = language === 'en-US'
@@ -253,7 +255,7 @@ async function mount(kind: Chat, view: View, mobile = true, language: 'en-US' | 
       contact({ id: 'person-b', display_name: '林北', avatar: null }),
     ] } : {},
     chat: { conversations: { ...state.conversations, read: () => settled },
-      activeChat: active, activeChatId: active.id, chats: listedChats(active, group, source),
+      activeChat: active, activeChatId: active.id, chats: [...listedChats(active, group, source), ...others],
       identitiesById: { 'user-1': displayIdentity('user-1', { display_name: 'Kai' }), reader: displayIdentity('reader', { display_name: 'Alex' }),
         ...(shownRoster === profileRoster ? { 'profile-fixture-agent': displayIdentity('profile-fixture-agent', {
           display_name: '布局验收智能体', type: 'agent', owner_user_id: 'reader',
@@ -293,6 +295,52 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
   expect(document.querySelector('[data-testid="phone-conversation-details"]')).toBeTruthy()
   await userEvent.keyboard('{Escape}')
   await until('quick settings closed', () => !document.querySelector('[data-testid="phone-conversation-details"]'))
+})
+
+const waiting = (id: string, calls: number, extra?: Partial<Row>) => chat({ id, kind: 'dm', name: id, calls, ...extra })
+
+const backArrow = (back: Element) => back.querySelector('svg')!.getBoundingClientRect().x
+
+it.each(['group', 'dm'] as const)('grows the %s back button around what waits in the other conversations', async kind => {
+  const others = [
+    waiting('other', 3),
+    waiting('other-topic', 4, { kind: 'topic', source_chat_id: 'other' }),
+    waiting('muted', 50, { is_muted: true }),
+    waiting('own-topic', 60, { kind: 'topic', source_chat_id: kind === 'dm' ? 'dm' : 'group' }),
+  ]
+  await mount(kind, 'empty')
+  const arrowAlone = backArrow(page.getByRole('button', { name: 'Back to chats', exact: true }).element())
+  harness.cleanup()
+  await mount(kind, 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, others)
+  const back = page.getByRole('button', { name: 'Back to chats, 7 unread elsewhere' })
+  await expect.element(back).toBeVisible()
+  const count = back.element().querySelector<HTMLElement>('.gg-phone-back-count')!
+  expect(count.textContent).toBe('7')
+  // One capsule: the button keeps its height and the arrow its place, and a single digit is a circle inside the glass.
+  const box = back.element().getBoundingClientRect()
+  const mark = count.getBoundingClientRect()
+  expect([box.height, mark.width, mark.height]).toEqual([44, 24, 24])
+  expect([mark.top - box.top, box.bottom - mark.bottom, box.right - mark.right]).toEqual([10, 10, 10])
+  expect(backArrow(back.element())).toBe(arrowAlone)
+})
+
+it('shows the arrow alone when nothing waits elsewhere', async () => {
+  const { host } = await mount('group', 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [waiting('muted', 5, { is_muted: true })])
+  const back = page.getByRole('button', { name: 'Back to chats', exact: true })
+  await expect.element(back).toBeVisible()
+  expect([back.element().getBoundingClientRect().width, back.element().getBoundingClientRect().height]).toEqual([44, 44])
+  expect(host.querySelector('.gg-phone-back-count')).toBeNull()
+})
+
+it('keeps a long title clear of 99+ in the back button at 347px', async () => {
+  f18.title = 'A group whose name is far too long for the head of a narrow phone'
+  const { host } = await mount('group', 'empty', true, 'en-US', 'light', false, undefined, undefined, undefined, [waiting('other', 120)])
+  await page.viewport(347, 754)
+  const count = host.querySelector<HTMLElement>('.gg-phone-back-count')!
+  expect(count.textContent).toBe('99+')
+  const back = count.closest('button')!.getBoundingClientRect()
+  expect(count.getBoundingClientRect().right).toBeLessThan(back.right)
+  expect(back.right).toBeLessThanOrEqual(host.querySelector('.gg-phone-conversation-heading')!.getBoundingClientRect().left)
 })
 
 it.each(['group', 'topic', 'dm'] as const)('shows the same phone detail controls for %s', async kind => {
@@ -379,8 +427,9 @@ it.each(['dm', 'topic', 'group'] as const)('shows Find and separates only visibl
   const header = host.querySelector('[data-chat-area-header]')!
   expect(header.querySelectorAll('span.border-s')).toHaveLength(kind === 'dm' ? 1 : 2)
   await page.getByTestId(ids.chatHeaderMoreButton).click()
-  const find = page.getByTestId(ids.chatHeaderSearchButton).element()
-  expect(find.querySelector('.gg-menu-item-shortcut')?.textContent).toMatch(/F$/)
+  const find = page.getByTestId(ids.chatHeaderSearchButton)
+  await expect.element(find).toBeVisible()
+  expect(find.element().querySelector('.gg-menu-item-shortcut')?.textContent).toMatch(/F$/)
 })
 
 const laneBViewport = { width: 348, height: 694 }
@@ -620,12 +669,22 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   expect(at('.gg-room-levels button'), 'first notification option').toBe(312)
   expect(at('.gg-room-pin > span'), 'pin label').toBe(366)
   expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(367)
-  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(416)
+  // External notifications: the page's own section heading and row, as the other rows are drawn.
+  const webhooks = page.getByTestId('topic-settings-webhooks').element()
+  await expect.element(webhooks).toHaveTextContent(i18n.t('messaging:group.webhooks.navNone'))
+  expect([...details.querySelectorAll('.gg-room-section-heading')].map(heading => heading.getBoundingClientRect().y - pageTop), 'section headings').toEqual([284, 424])
+  const webhookBox = webhooks.getBoundingClientRect()
+  expect([webhookBox.x, webhookBox.y - pageTop, webhookBox.width, webhookBox.height], 'webhook row').toEqual([20, 444, 308, 48])
+  expect(at('[data-testid=topic-settings-webhooks] .gg-room-row-label'), 'webhook label').toBe(458)
+  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(508)
   // The group page's members row: the label on the text line, the + beside the count, the chevron at the row's end.
   expect(row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x).toBe(20)
   const add = page.getByTestId('topic-add-members')
   const addRect = add.element().getBoundingClientRect()
-  expect([addRect.x, addRect.width, addRect.height, add.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([259.3125, 28, 28, 16])
+  // The + stands 12 before the count (its own 8 and the row's 4); where that is depends on how wide this machine draws the digit.
+  const count = document.createRange()
+  count.selectNodeContents(row.querySelector('.gg-room-row-end')!.lastChild!)
+  expect([count.getBoundingClientRect().x - addRect.right, addRect.width, addRect.height, add.element().querySelector('svg')!.getBoundingClientRect().width]).toEqual([12, 28, 28, 16])
   const pin = page.getByTestId(ids.chatDrawerPinSwitch)
   const trackElement = pin.element().querySelector('[data-slot=switch-track]')!
   const track = trackElement.getBoundingClientRect()
@@ -648,8 +707,10 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   await userEvent.keyboard('{Enter}')
   await expect.element(page.getByTestId('group-name-display')).toHaveTextContent('改名后的话题')
   expect(settings.write).toHaveBeenCalledWith('topic', { name: '改名后的话题' })
+  // The topic's「+」 opens the group's one member picker on this topic.
+  const opened = new Promise((resolve) => window.addEventListener(UI_EVENTS.addGroupMembers, (event) => resolve((event as CustomEvent).detail), { once: true }))
   await add.click()
-  await expect.element(page.getByTestId('topic-invite-picker')).toBeVisible()
+  expect(await opened).toEqual({ chatId: 'group', topicId: 'topic' })
 })
 
 it('Lane B F42: keeps the phone text document and its file actions visible at narrow width', async () => {

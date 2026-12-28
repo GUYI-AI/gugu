@@ -1,3 +1,4 @@
+import type { DraftCall, DraftReply } from '@shared/core/editor/draft';
 import type { WorkingCopyPart } from '@shared/extensions/working-copy-upload';
 import type { TabOpenIntent } from '@shared/view-state';
 import { fileRefOf, type AppFileChunk, type AppFileEntry, type AppFolderRules, type AppFileOpened, type AppFileSearch, type AppFileRef,
@@ -100,7 +101,7 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
     /** API 60, a page's (file-selection.ts): the person pressed Cite or Send on the menu the runtime drew; in their gesture. */
     selectionAction?(args: Record<string, unknown>): Promise<void>;
     exists?(args: { ref: AppFileRef }): Promise<boolean>;
-    draft(args: { ref: AppFileRef; text?: string | null }): Promise<string | null>;
+    draft(args: { ref: AppFileRef } & DraftCall): Promise<DraftReply>;
     writeText?(args: { ref: AppFileRef; text: string }): Promise<{ entry: AppFileEntry }>;
     /** Whether whoever reads may delete each file, in order: asked as a file's menu opens, never carried by a list. */
     canDelete(args: { refs: AppFileRef[] }): Promise<boolean[]>;

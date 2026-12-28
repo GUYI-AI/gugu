@@ -12,7 +12,6 @@ import { i18n } from '@/i18n'
 import { DISPLAY_IDENTITY_SELECT, readRequiredDisplayIdentities } from './identityReadAdapter'
 import type {
   AcceptFriendRequestResult,
-  ContactGroup,
   ContactUser,
   FriendRequest,
   PublicGroupInviteGroup,
@@ -39,25 +38,6 @@ function updateOwnedAgentRow(agentUserId: string, payload: Record<string, unknow
 type ContactOverrideRow = {
   target_id: string
   alias: string | null
-}
-
-type ContactGroupRow = {
-  id: string
-  owner_user_id: string
-  name: string
-  sort_order: number
-  created_at: string
-  updated_at: string
-}
-
-type ContactGroupMemberRow = {
-  group_id: string
-  contact_user_id: string
-}
-
-type ContactGroupPatch = {
-  name: string
-  updated_at: string
 }
 
 type FriendRequestInsert = {
@@ -361,27 +341,6 @@ export const contactsService = {
     return readRequiredDisplayIdentities((data ?? []).map(row => String(row.id ?? '')))
   },
 
-  async setAgentPublic(agentUserId: string, agentPublic: boolean): Promise<ContactUser> {
-    const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_public', {
-      p_agent_user_id: agentUserId,
-      p_agent_public: agentPublic,
-    })
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return data as ContactUser
-  },
-
-  /** Whether the agent answers the people it cannot reply to (its host reads the same column). */
-  async readAgentFailureAutoReply(agentUserId: string, signal: AbortSignal): Promise<boolean> {
-    const { data, error } = await identity().from('users').select('failure_auto_reply').eq('id', agentUserId).eq('type', 'agent').abortSignal(signal).single()
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    return (data as { failure_auto_reply: boolean }).failure_auto_reply
-  },
-
-  async setAgentFailureAutoReply(agentUserId: string, on: boolean): Promise<void> {
-    const { error } = await identity().from('users').update({ failure_auto_reply: on }).eq('id', agentUserId).eq('type', 'agent').select('id').single()
-    if (error) throw new Error(messageForUser(error), { cause: error })
-  },
-
   async setAgentDesiredStatus(agentUserId: string, desiredStatus: 'online' | 'offline'): Promise<ContactUser> {
     const { data, error }: PostgrestSingleResponse<ContactUser> = await identityDb.rpc('set_agent_desired_status', {
       p_agent_user_id: agentUserId,
@@ -480,74 +439,6 @@ export const contactsService = {
       },
       save: (avatar) => contactsService.updateOwnedAgentProfile(agentUserId, { ...profile, avatar }),
     }, await getCurrentAuthUserId(), agentUserId, file)
-  },
-
-  async getContactGroups(userId: string, signal: AbortSignal): Promise<ContactGroup[]> {
-    const [{ data: groups, error: groupsError }, { data: members, error: membersError }] = await Promise.all([
-      identity()
-        .from('contact_groups')
-        .select('id, owner_user_id, name, sort_order, created_at, updated_at')
-        .eq('owner_user_id', userId)
-        .order('sort_order', { ascending: true })
-        .order('created_at', { ascending: true }).abortSignal(signal),
-      identity()
-        .from('contact_group_members')
-        .select('group_id, contact_user_id').abortSignal(signal),
-    ])
-
-    if (groupsError) throw new Error(messageForUser(groupsError), { cause: groupsError })
-    if (membersError) throw new Error(messageForUser(membersError), { cause: membersError })
-
-    const memberMap = new Map<string, string[]>()
-    for (const row of (members ?? []) as ContactGroupMemberRow[]) {
-      const ids = memberMap.get(row.group_id) ?? []
-      ids.push(row.contact_user_id)
-      memberMap.set(row.group_id, ids)
-    }
-
-    return ((groups ?? []) as ContactGroupRow[]).map(({ id, name, sort_order }) => ({
-      id, name, sort_order,
-      contactIds: memberMap.get(id) ?? [],
-    }))
-  },
-
-  async createContactGroup(userId: string, name: string): Promise<ContactGroup> {
-    const id = crypto.randomUUID()
-    const now = new Date().toISOString()
-    const { data, error } = await identity()
-      .from('contact_groups')
-      .insert(dbPayload<ContactGroupRow>({
-        id,
-        owner_user_id: userId,
-        name: name.trim(),
-        sort_order: 0,
-        created_at: now,
-        updated_at: now,
-      }))
-      .select('id, owner_user_id, name, sort_order, created_at, updated_at')
-      .single()
-
-    if (error) throw new Error(messageForUser(error), { cause: error })
-    const { sort_order } = data as ContactGroupRow
-    return { id, name: name.trim(), sort_order, contactIds: [] }
-  },
-
-  async renameContactGroup(groupId: string, name: string): Promise<void> {
-    const { error } = await identity()
-      .from('contact_groups')
-      .update(dbPayload<ContactGroupPatch>({ name: name.trim(), updated_at: new Date().toISOString() }))
-      .eq('id', groupId)
-
-    if (error) throw new Error(messageForUser(error), { cause: error })
-  },
-
-  async deleteContactGroup(groupId: string): Promise<void> {
-    const { error } = await identity()
-      .from('contact_groups')
-      .delete()
-      .eq('id', groupId)
-
-    if (error) throw new Error(messageForUser(error), { cause: error })
   },
 
   /** Send a friend request. */

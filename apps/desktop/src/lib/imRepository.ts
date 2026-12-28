@@ -342,7 +342,7 @@ function createAccountRepository(
 
 const identityCells = memoizeByReference((rows: readonly IdentityRow[], _: undefined) => new Map(rows.map((row) => [row.id, row.value])))
 const profileCells = memoizeByReference((rows: readonly ProfileRow[], _: undefined) => new Map(rows.map((row) => [row.id, row.value])))
-const PROFILE_KEYS = ['bio', 'agent_public', 'desired_status', 'device_id', 'category', 'is_official', 'local_path', 'updated_at'] as const
+const PROFILE_KEYS = ['bio', 'desired_status', 'device_id', 'category', 'is_official', 'local_path', 'updated_at'] as const
 /** The profile cell a value carries: a full read has every profile field (null or not); people[] has none. */
 function profileFields(value: unknown): Profile | null {
   if (!value || typeof value !== 'object' || !PROFILE_KEYS.every((key) => key in value)) return null

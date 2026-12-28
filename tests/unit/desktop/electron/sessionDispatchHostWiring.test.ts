@@ -62,7 +62,7 @@ describe('local session dispatch readiness', () => {
       return transfer
     })
     const imports: Record<string, unknown> = {
-      path: { join: (...parts: string[]) => parts.join('/') },
+      '@gugu/core/local/state/localData': { homePath: (...parts: string[]) => parts.join('/') },
       '@gugu/core': { resolveGuguHome: () => '/data' },
       './activity-summary-query': { createActivitySummaryQuery: () => vi.fn() },
       './phone-device-file': { receivePhoneDeviceFile },
@@ -87,6 +87,25 @@ describe('local session dispatch readiness', () => {
     expect(receivePhoneDeviceFile).toHaveBeenCalledWith(expect.objectContaining({
       first, args: input, root: '/data/device-reads/session', signal,
     }))
+  })
+
+  it('starts no session of a sandboxed one on another computer; any other session\'s goes there as asked', async () => {
+    const imports: Record<string, unknown> = {
+      '@gugu/core/local/state/localData': { homePath: () => '' }, '@gugu/core': { resolveGuguHome: () => '/data' },
+      './activity-summary-query': { createActivitySummaryQuery: () => vi.fn() },
+      './foundation/session-sandbox': { sessionSandbox: (id: string) => id === 'boxed' ? {} : undefined, SANDBOX_SAME_FOLDER: 'its own folder' },
+    }
+    const helper = compile(readFileSync(new URL('local-session-actions.ts', electron), 'utf8'))
+    const runOnDevice = vi.fn(async () => 'started')
+    const dispatcher = runInNewContext(`${helper}\nexports.createLocalSessionActionDispatcher`, {
+      exports: {}, process: { env: {} }, require: (name: string) => imports[name] ?? {},
+    })({ remoteCaller: async () => 'caller', crossMachine: () => ({ isThisDevice: async () => false, runOnDevice }) }) as Action
+    const signal = new AbortController().signal
+    const spawn = { action: 'spawn', prompt: 'go', sandbox: true, device: 'device:b' }
+    await expect(dispatcher({}, { sessionId: 'boxed' }, spawn, signal)).rejects.toThrow('its own folder')
+    expect(runOnDevice).not.toHaveBeenCalled()
+    await expect(dispatcher({}, { sessionId: 'open' }, spawn, signal)).resolves.toBe('started')
+    expect(runOnDevice).toHaveBeenCalledWith('device:b', 'caller', { action: 'spawn', prompt: 'go', sandbox: true }, signal)
   })
 
   it('throws before wiring and after teardown, while passing all action inputs unchanged when installed', async () => {

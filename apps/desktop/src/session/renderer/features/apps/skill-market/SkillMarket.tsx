@@ -5,7 +5,7 @@ import { observer } from 'mobx-react-lite'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, CircleAlert, Download, ExternalLink } from '@/lib/icons'
 import { Markdown } from '@/components/markdown/Markdown'
-import { retryOf, useReplica, type Reading } from '@/lib/replica'
+import { replicaAccount, useReplica, type Reading } from '@/lib/replica'
 import { notify } from '@/lib/notices'
 import { messageForUser } from '@/lib/userFacingError'
 import { Button } from '@renderer/lib/ui/button'
@@ -14,80 +14,52 @@ import { openWebLink } from '@renderer/lib/open-web-link'
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
 import { LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host'
 import { librarySkills } from '@renderer/features/apps/installed/use-skill-library'
-import { AppMonogram } from '@renderer/features/apps/panel/app-monogram'
 import { AppProductBack, AppProductHeader } from '@renderer/features/apps/panel/app-product-header'
 import { AppLifecycleButton, type AppLifecycle } from '@renderer/features/apps/panel/app-lifecycle-button'
 import { MarketAppIcon } from '@renderer/features/apps/panel/market-app-icon'
-import { ShelfSkeleton } from '@renderer/features/apps/panel/app-skeletons'
-import { MarketCategoryBar, MarketList, MarketRow } from '@renderer/features/apps/panel/desktop-market-list'
+import { MarketRow } from '@renderer/features/apps/panel/desktop-market-list'
+import { MarketListingView } from '@renderer/features/apps/panel/market-listing'
 import { MarketDevicePicker, useMarketDevicePicker } from '@renderer/features/apps/panel/market-detail-devices'
 import { SKILL_FRONTMATTER, type LibrarySkill } from '@shared/skill-library'
 import {
   blocksInstall, checksPassed, highRisk, installedAs, installedRow, installFailure, installMarketSkill, marketSkillDetail,
-  removeLibrarySkill, SKILL_CATEGORIES, SkillMarketError, skillFace, useMoreOnScroll, useSkillCatalog,
+  removeLibrarySkill, SKILL_CATEGORIES, SkillMarketError, skillFace, skillPlace, useSkillMarket,
   type MarketSkill, type MarketSkillDetail,
 } from './skill-market'
 import './skill-market.css'
 
 type Translate = SessionTranslate
 
-export const SkillFace = ({ skill }: { skill: Pick<MarketSkill, 'name' | 'source'> }) => <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source)} />
-const HeroFace = ({ skill }: { skill: Pick<MarketSkill, 'name' | 'source'> }) =>
-  <span className="mk-icon is-hero"><AppMonogram name={skill.name} iconDataUrl={skillFace(skill.source)} /></span>
+export const SkillFace = ({ skill, hero }: { skill: Pick<MarketSkill, 'name' | 'source' | 'avatar'>; hero?: boolean }) =>
+  <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source, skill.avatar)} hero={hero} kept />
 
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
-export function InstallCount({ n }: { n: number }) {
+/** `atLeast`: `n` is the count rounded down. */
+export function InstallCount({ n, atLeast }: { n: number; atLeast?: boolean }) {
   const { translate, locale: language } = useSessionMessages()
-  return <span className="mk-market-count" title={translate('skillMarket.installs', { count: n.toLocaleString(language) })}>
-    <Download className="size-3" aria-hidden />{compact(n, language)}
+  return <span className="mk-market-count" title={translate('skillMarket.installs', { count: `${n.toLocaleString(language)}${atLeast ? '+' : ''}` })}>
+    <Download className="size-3" aria-hidden />{compact(n, language)}{atLeast && '+'}
   </span>
 }
 
 export const skillCategoryChoices = (translate: Translate) =>
   SKILL_CATEGORIES.map((value) => ({ value, label: translate(`skillMarket.category.${value}`) }))
 
-/** What a catalog read failed with, said with its retry. */
-export function catalogFailure(reading: Reading<unknown>, translate: Translate): string | null {
-  if (reading.state !== 'error') return null
-  return translate(reading.error instanceof SkillMarketError && reading.error.kind === 'busy' ? 'skillMarket.busy' : 'skillMarket.offline')
-}
-
-export const SkillMarket = observer(function SkillMarket({ query, category, onCategory, selected, onOpen, onBack }: {
-  query: string; category: string; onCategory: (category: string) => void; selected?: string; onOpen: (id: string) => void; onBack: () => void
-}) {
+export const SkillMarket = observer(function SkillMarket({ selected, onOpen, onBack }: { selected?: string; onOpen: (id: string) => void; onBack: () => void }) {
   const { translate } = useSessionMessages()
-  const catalog = useSkillCatalog(query, category)
+  const { listing, counts } = useSkillMarket(translate)
   const library = useReplica(librarySkills, [LOCAL_LIBRARY_HOST.key])
   const mine = library.state === 'value' ? library.value : undefined
-  const reading = catalog.reading
-  const page = reading.state === 'value' ? reading.value : null
-  const moreRef = useMoreOnScroll(catalog.more, catalog.rest === 'more')
-  const choices = skillCategoryChoices(translate)
-  const title = catalog.query ? translate('apps.searchResults') : choices.find((choice) => choice.value === category)?.label ?? ''
-  const failed = (what: Reading<unknown>, first = false) => {
-    const failure = catalogFailure(what, translate)
-    return failure && <div className="mk-status" role="alert" style={first ? { marginTop: 0 } : undefined}>
-      <CircleAlert className="size-4 shrink-0" /><span className="min-w-0">{failure}</span>
-      <Button type="button" variant="ghost" size="sm" onClick={retryOf(what)}>{translate('apps.retry')}</Button>
-    </div>
-  }
   return (
     <div className="pb-14 mk-browse" data-testid="skill-market-panel" data-browsing={selected ? '' : undefined}>
       <div className="mk-browse-list">
-        <MarketCategoryBar choices={choices} selected={category} onChange={onCategory} testIdPrefix="skill-market-chip" />
-        {reading.state === 'unknown' && <ShelfSkeleton label={translate('apps.loading')} />}
-        {failed(reading, true)}
-        {page && (page.items.length ? (
-          <MarketList title={title} heading={!!catalog.query} testId="skill-market-list">
-            {page.items.map((skill) => <MarketRow key={skill.id} testId={`skill-card-${skill.id}`} name={skill.name} detail={skill.id}
-              description={skill.source} icon={<SkillFace skill={skill} />} trailing={<InstallCount n={skill.installs} />}
-              status={installedAs(mine, skill) === 'same' ? translate('apps.installedMark') : undefined}
-              selected={skill.id === selected} onOpen={() => onOpen(skill.id)} />)}
-          </MarketList>
-        ) : <div className="mk-empty">{translate('skillMarket.noMatch', { query: catalog.query })}</div>)}
-        {catalog.rest && (typeof catalog.rest === 'object' ? failed(catalog.rest) : <div className="mk-foot" ref={moreRef} data-testid="skill-market-more">
-          <ShelfSkeleton more label={translate('apps.loading')} />
-        </div>)}
+        <MarketListingView place={skillPlace} listing={listing} name="skill-market" paused={!!selected}
+          choices={skillCategoryChoices(translate).map((choice) => ({ ...choice, count: counts?.[choice.value] }))}
+          empty={translate('skillMarket.noMatch', { query: listing.words })}
+          row={(skill) => <MarketRow key={skill.id} testId={`skill-card-${skill.id}`} name={skill.name} detail={skill.id}
+            description={skill.source} icon={<SkillFace skill={skill} />} trailing={<InstallCount n={skill.installs} />}
+            status={installedAs(mine, skill) === 'same' ? translate('apps.installedMark') : undefined}
+            selected={skill.id === selected} onOpen={() => onOpen(skill.id)} />} />
       </div>
       {selected && <div className="mk-browse-page" data-testid="skill-product">
         <SkillPage key={selected} id={selected} hostKey={LOCAL_LIBRARY_HOST.key} onBack={onBack} onOpen={onOpen} aside={(detail) => <OtherDevices detail={detail} />} />
@@ -100,7 +72,7 @@ export const SkillMarket = observer(function SkillMarket({ query, category, onCa
 type Stop = 'risk' | 'missing' | 'offline' | 'too_large' | 'name_taken'
 type Operation = { phase?: 'checking' | 'installing' | 'removing'; stop?: Stop; done?: boolean }
 const operations = observable.map<string, Operation>({}, { deep: false })
-const operationKey = (hostKey: string, id: string) => `${hostKey}\n${id}`
+const operationKey = (hostKey: string, id: string) => `${replicaAccount().id}\n${hostKey}\n${id}`
 const setOperation = action((key: string, next?: Operation) => { if (next) operations.set(key, next); else operations.delete(key) })
 
 /**
@@ -132,7 +104,7 @@ export async function checkAndInstall(hostKey: string, id: string, options: { fo
 }
 
 /** Shut, and leaves on the page what it said about the last try. */
-export function useSkillOperation(hostKey: string, id: string): Operation {
+function useSkillOperation(hostKey: string, id: string): Operation {
   const key = operationKey(hostKey, id)
   useEffect(() => () => { const now = operations.get(key); if (now && !now.phase) setOperation(key) }, [key])
   return operations.get(key) ?? {}
@@ -223,11 +195,19 @@ function StopBanner({ detail, stop }: { detail: MarketSkillDetail; stop: Operati
 function UnreadSkillPage({ id, reading, backLabel, onBack }: { id: string; reading: Reading<MarketSkillDetail>; backLabel?: string; onBack: () => void }) {
   const { translate } = useSessionMessages()
   const gone = reading.state === 'error' && reading.error instanceof SkillMarketError && reading.error.kind === 'missing'
+  const source = id.split('/').slice(0, 2).join('/')
   return <div className="mk" data-testid="skill-page" data-skill={id}>
     <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
-    {reading.state === 'unknown' ? <p className="mk-note">{translate('apps.loading')}</p>
+    {reading.state === 'unknown' ? <>
+      {/* What the row already said stands while the skill is read. */}
+      <header className="mk-dh">
+        <AppProductHeader name={id.split('/')[2]!} publisher={source} facts={[]} icon={<SkillFace hero skill={{ name: id.split('/')[2]!, source }} />}
+          links={<><Out href={`https://github.com/${source}`}>GitHub</Out><Out href={`https://skills.sh/${id}`}>skills.sh</Out></>}>{null}</AppProductHeader>
+      </header>
+      <p className="mk-note">{translate('skillMarket.reading')}</p>
+    </>
       : <div className="mk-banner is-warn" role="alert" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1">{gone ? translate('skillMarket.gone', { source: id.split('/').slice(0, 2).join('/') }) : translate('skillMarket.offline')}</span>
+        <span className="min-w-0 flex-1">{gone ? translate('skillMarket.gone', { source }) : translate('skillMarket.offline')}</span>
         {!gone && reading.state === 'error' && <Button type="button" variant="ghost" size="sm" onClick={() => void reading.retry?.()}>{translate('apps.retry')}</Button>}
       </div>}
   </div>
@@ -305,7 +285,7 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
     <div className="mk" data-testid="skill-page" data-skill={id}>
       <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
       <header className="mk-dh">
-        <AppProductHeader name={detail.name} publisher={detail.source} facts={skillFacts(detail, language, translate)} factsTestId="skill-facts" icon={<HeroFace skill={detail} />}
+        <AppProductHeader name={detail.name} publisher={detail.source} facts={skillFacts(detail, language, translate)} factsTestId="skill-facts" icon={<SkillFace hero skill={detail} />}
           links={<><Out href={`https://github.com/${detail.source}`}>GitHub</Out><Out href={`https://skills.sh/${detail.id}`}>skills.sh</Out></>}>
           <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
             {stop === 'risk' && !pending

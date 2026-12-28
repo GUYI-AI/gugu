@@ -12,9 +12,10 @@ import '@/styles/tokens.css'
 import '@renderer/index.css'
 
 const openSettings = vi.hoisted(() => vi.fn(async () => {}))
+const tidy = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('@/platform', async original => {
   const { platform, ...rest } = await original<typeof import('@/platform')>()
-  return { ...rest, platform: { ...platform, androidNotificationSettings: { read: async () => ({ enabled: true, importance: 2 }), open: openSettings } } }
+  return { ...rest, platform: { ...platform, androidNotificationSettings: { read: async () => ({ enabled: true, importance: 2 }), open: openSettings, tidy } } }
 })
 vi.mock('@/lib/devicePreferences', async original => ({
   ...await original<object>(),

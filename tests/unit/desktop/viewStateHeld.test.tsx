@@ -6,7 +6,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { createRoot } from 'react-dom/client'
 import { DEVICE_PREFERENCES_FACTORY } from '../../../apps/desktop/shared/device-preferences'
 
-vi.mock('../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ logout: vi.fn() }) }))
+const logout = vi.hoisted(() => vi.fn())
+vi.mock('../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ logout }) }))
 
 const ui = { 'workspace:acc/ui': { left: 300, inner: 290 }, 'view:acc/c1/draft': { text: 'unsent', mentions: [] } }
 type Link = (state: string) => void
@@ -35,7 +36,7 @@ async function desktop(answer: () => Promise<unknown>) {
     connection: { state: () => linkState, onStateChange: (listener: Link) => { links.add(listener); return () => links.delete(listener) } } })
   const workspace = await import('../../../apps/desktop/src/lib/workspace/workspace')
   const { viewStateCache } = await import('../../../apps/desktop/src/session/renderer/lib/stores/view-state-cache')
-  return { ...workspace, viewStateCache, saves: () => calls.filter(([channel]) => channel === 'viewState.save'), reads: () => calls.filter(([channel]) => channel === 'viewState.getAll').length,
+  return { ...workspace, viewStateCache, saves: () => calls.filter(([channel]) => channel === 'viewState.save'), reads: () => calls.filter(([channel]) => channel === 'viewState.getAll').length, asked: () => calls.filter(([channel]) => channel === 'viewState.getAll'),
     link: (state: string) => { linkState = state; for (const listener of [...links]) listener(state) }, setHome: (next: unknown) => { home = next; homeChanged(next) } }
 }
 
@@ -138,6 +139,17 @@ it('the account is drawn only once its entries are here, however long the proces
   unmount()
 })
 
+it('an account whose data is being moved says so while it waits, and nothing once it is done', async () => {
+  const started = await desktop(() => new Promise(() => {}))
+  const { box, act, unmount } = await gate(started)
+  expect(box.querySelector('p[role=status]')).toBeNull()
+  await act(async () => { started.setHome({ accountId: 'acc', deviceId: null, down: false, moving: true }) })
+  expect(box.querySelector('p[role=status]')?.textContent).toBeTruthy()
+  await act(async () => { started.setHome({ accountId: 'acc', deviceId: null, down: false }) })
+  expect(box.querySelector('p[role=status]')).toBeNull()
+  unmount()
+})
+
 it('a link that dropped keeps loading and asks again when it is back', async () => {
   const answers = [() => Promise.reject(unreachable()), () => Promise.resolve(ui)]
   const started = await desktop(() => answers.shift()!())
@@ -171,4 +183,53 @@ it('a database that could not be read shows the failure, and Try again reads aga
   await act(async () => { box.querySelector('button')!.click() })
   expect(box.textContent).toContain('the product')
   unmount()
+})
+
+it('while the host has another account\'s data open the page waits, then says it did not change; Try again and Sign out work', async () => {
+  const answers: unknown[] = [null, null, ui]
+  const started = await desktop(async () => answers.shift())
+  started.link('open')
+  const { ACCOUNT_SWITCH_LIMIT_MS } = await import('../../../apps/desktop/shared/account-switch')
+  expect(ACCOUNT_SWITCH_LIMIT_MS, 'terminals 5 s, then the exit 12 s').toBe(17_000)
+  vi.useFakeTimers()
+  try {
+    const { box, act, unmount } = await gate(started)
+    const shows = (id: string) => box.querySelector(`[data-testid=${id}]`) !== null
+    const [retry, signOut] = [0, 1].map((at) => () => act(async () => { box.querySelectorAll('button')[at].click() }))
+    expect(shows('account-switching')).toBe(true)
+    expect(box.textContent).not.toContain('the product')
+    await act(async () => { vi.advanceTimersByTime(ACCOUNT_SWITCH_LIMIT_MS - 1) })
+    expect(shows('account-switching'), 'the usual waits are not a failure').toBe(true)
+    await act(async () => { vi.advanceTimersByTime(1) })
+    expect(shows('account-not-switched')).toBe(true)
+    await signOut()
+    expect(logout).toHaveBeenCalledTimes(1)
+    await retry()
+    expect([shows('account-switching'), started.reads()]).toEqual([true, 2])
+    await act(async () => { vi.advanceTimersByTime(ACCOUNT_SWITCH_LIMIT_MS) })
+    await retry()
+    expect(box.textContent).toContain('the product')
+    unmount()
+  } finally { vi.useRealTimers() }
+})
+
+it('the host is asked for the account shown', async () => {
+  const started = await desktop(async () => ui)
+  await started.viewStateCache.load('acc')
+  expect(started.asked()).toEqual([['viewState.getAll', 'acc']])
+})
+
+it('a page with no session host of its own (web, phone) draws at once and asks nobody', async () => {
+  const started = await desktop(async () => null)
+  vi.stubGlobal('guguFirstFrame', undefined)
+  delete (window as { guguFirstFrame?: unknown }).guguFirstFrame
+  vi.resetModules()
+  const { ViewStateGate } = await import('../../../apps/desktop/src/components/ViewStateGate')
+  const { act } = await import('react')
+  const box = document.createElement('div')
+  const root = createRoot(box)
+  await act(async () => { root.render(<ViewStateGate account="acc"><p>the product</p></ViewStateGate>) })
+  expect(box.textContent).toBe('the product')
+  expect(started.reads()).toBe(0)
+  await act(async () => root.unmount())
 })

@@ -53,6 +53,38 @@ describe('automation runs read before, their read again failing', () => {
     expect(container.querySelector('[data-refresh-failed]')).toBeNull();
   });
 
+  it('the zone is said only when the rule is not in this computer\'s own', () => {
+    io.latest = { state: 'value', value: null, stale: false, error: null };
+    io.next = { state: 'value', value: { scheduledAt: '2026-11-17T09:00:00Z' }, stale: false, error: null };
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const away = here === 'Asia/Tokyo' ? 'Europe/Paris' : 'Asia/Tokyo';
+    const inZone = (tz: string) => ({ ...(automation as object), triggerConfig: { expr: '0 9 * * *', tz } }) as never;
+    act(() => root.render(<AutomationRow automation={inZone(here)} />));
+    expect(container.querySelector('time')?.dataset.showZone).toBe('false');
+    expect(container.textContent).not.toContain(here);
+    act(() => root.render(<AutomationRow automation={inZone(away)} />));
+    expect(container.querySelector('time')?.dataset.showZone).toBe('true');
+    expect(container.textContent).toContain(away);
+  });
+
+  it('Enter and Space open the row; on the switch they stay with the switch', () => {
+    const open = vi.fn();
+    act(() => root.render(<AutomationRow automation={automation} onClick={open} />));
+    const press = (on: Element, key: string) => act(() => { on.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
+    const row = container.querySelector('[role="button"]')!;
+    press(row, 'Enter');
+    press(row, ' ');
+    expect(open).toHaveBeenCalledTimes(2);
+    press(container.querySelector('[role="switch"]')!, 'Enter');
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('a run that failed says so in words', () => {
+    io.latest = { state: 'value', value: { status: 'failed', startedAt: 1, finishedAt: 2, triggerKind: 'schedule' }, stale: false, error: null };
+    act(() => root.render(<AutomationRow automation={automation} />));
+    expect(container.textContent).toContain('automations.statusFailed');
+  });
+
   it('the banner keeps the next run and says the failure with a retry', () => {
     io.next = { ...failedOver({ scheduledAt: '2026-11-17T09:00:00Z' }), retry: io.retry };
     act(() => root.render(<NextRunBanner automationId="a-1" />));

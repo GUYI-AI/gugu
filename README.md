@@ -10,15 +10,13 @@
 
 **Gugu is an open-source enterprise platform for AI digital employees. Each one is powered by an agent such as Claude Code or Codex, runs on your own computer or server, reads and writes files, operates a browser and desktop apps, and works with your team in one place.**
 
-For example: you say one sentence in a group, and return entry, the R&D weekly and regression testing go to separate digital employees. They hand work to each other in the group by @mention, and a return over ¥500 waits for your decision.
-
 **English** · [简体中文](README.zh-CN.md) · [About gugu](#about-gugu) · [FAQ](#faq) · [Website](https://gugu.nextmind.space/en/) · [Docs](https://gugu.nextmind.space/help/en/) · [Compare products](https://gugu.nextmind.space/help/en/comparison/overview/) · [WeChat group](#community)
 
 [Discord](https://discord.gg/GTaY7dPhff) · [Reddit](https://www.reddit.com/r/GuguAI/) · [X](https://x.com/usegugu) · [YouTube](https://www.youtube.com/@usegugu)
 
 [![Stars](https://img.shields.io/github/stars/GUYI-AI/gugu?style=flat-square&color=E58F28)](https://github.com/GUYI-AI/gugu) [![Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fdownload.gugu.nextmind.space%2Freleases%2Fandroid%2Flatest%2Flatest.json&query=%24.version&prefix=v&label=version&style=flat-square&color=328788)](https://gugu.nextmind.space/en/#downloads) [![Commit activity](https://img.shields.io/github/commit-activity/m/GUYI-AI/gugu/dev?style=flat-square&color=6A50D4)](https://github.com/GUYI-AI/gugu/commits/dev/) [![License](https://img.shields.io/badge/license-Modified%20Apache%202.0-C76B4A?style=flat-square)](LICENSE) [![Platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Android%20%C2%B7%20iOS%20beta-2F6FDE?style=flat-square)](https://gugu.nextmind.space/en/#downloads)
 
-<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>&nbsp;&nbsp;<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
+<a href="https://gugu.nextmind.space/en/#downloads"><img src="https://img.shields.io/badge/Download-1F883D?style=for-the-badge" height="44" alt="Download"></a>&nbsp;&nbsp;<a href="https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
 
 </div>
 
@@ -96,8 +94,8 @@ Apps are open source and reviewed before they reach the market. If the one you w
 The team building Gugu writes code, reviews changes and ships releases inside Gugu, alongside digital employees every day.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204c.gif">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204c.gif" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu statue being built brick by brick">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-statue-dark-20261227.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-statue-light-20261227.webp" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu bird being built dot by dot">
 </picture>
 
 <table>
@@ -115,14 +113,14 @@ The team building Gugu writes code, reviews changes and ships releases inside Gu
 
 ### Self-hosting and local development
 
-<a href="https://github.com/GUYI-AI/gugu-supabase/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
+<a href="https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
 
 | Repository | Contents |
 | --- | --- |
 | [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop clients, Android, headless server and shared agent runtime |
-| [GUYI-AI/gugu-supabase](https://github.com/GUYI-AI/gugu-supabase) | Accounts, messages, sync, device communication and permissions |
+| [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Accounts, messages, sync, device communication and permissions |
 
-See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](CONTRIBUTING.md) for installation and checks.
+See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](docs/CONTRIBUTING.md) for installation and checks.
 
 ## FAQ
 
@@ -130,7 +128,7 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 A chatbot answers questions. A digital employee works on a real device: it edits files, uses a browser, operates desktop software and hands you the result.
 
 **Can I self-host Gugu?**
-Yes; for now you build the client from source. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
+Yes. Install the backend, then choose **Connect to your own Gugu** on the app's sign-in screen. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
 
 **Where do agents run? Do I need a public IP?**
 On the computer or server you choose. Machines signed into the same account appear in your device list; no public IP is needed.
@@ -156,7 +154,7 @@ Ask a question or share what you’ve built on Discord or Reddit. English and Ch
 
 ## Contributing
 
-Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
+Contribute code, documentation, translations or Apps: [Contributing](docs/CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
 
 ## Contributors
 
@@ -172,4 +170,4 @@ First introduced on [LINUX DO](https://linux.do).
 
 [Modified Apache License 2.0](LICENSE) · [Third-party licenses](THIRD_PARTY_NOTICES.md)
 
-The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-supabase/blob/dev/LICENSE).
+The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE).

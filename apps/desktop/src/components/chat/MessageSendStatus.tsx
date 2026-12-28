@@ -4,6 +4,8 @@
 // 重试/丢弃 popover。重试/丢弃经 useChatStore 直连 outbox(无 props 钻孔,冻结调用方零增行)。
 // @@@1460 sent/delivered/read 仍归读回执圆环表达,本组件只管 sending/failed,返回 null 以外不重叠。
 
+import { useContactAliases } from '../../hooks/useContactAliases'
+import { shownAs } from '../../lib/contactDisplayName'
 import type { CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { MessageSendState, MessageItem } from '@gugu/core/shared/types/chat'
@@ -40,6 +42,7 @@ const NAMED_TEXT: Record<DeliveryReason, string> = {
 export function MessageDeliveryNotice({ blocks, undeliveredTo }: { blocks?: MessageItem['delivery_blocks']; undeliveredTo?: readonly string[] }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
+  const aliases = useContactAliases()
   const lines = new Map<DeliveryReason, string[]>()
   const add = (reason: DeliveryReason, agentId: string) => lines.set(reason, [...lines.get(reason) ?? [], agentId])
   for (const agentId of undeliveredTo ?? []) add('undelivered', agentId)
@@ -47,7 +50,7 @@ export function MessageDeliveryNotice({ blocks, undeliveredTo }: { blocks?: Mess
   if (lines.size === 0) return null
   return <div data-message-delivery-notice="" className="flex flex-col items-end text-end text-[length:var(--font-caption)] text-[var(--text-secondary)]">
     {[...lines].map(([reason, agentIds]) => {
-      const names = agentIds.map(agentId => identitiesById[agentId]?.display_name).filter(Boolean).join(t('shareIntake.listSeparator'))
+      const names = agentIds.map(agentId => shownAs(identitiesById[agentId]?.display_name ?? '', aliases[agentId])).filter(Boolean).join(t('shareIntake.listSeparator'))
       return <span key={reason} data-send-state={reason === 'undelivered' ? 'undelivered' : undefined} data-agent-delivery-block={reason === 'undelivered' ? undefined : reason}
         data-agent-ids={agentIds.join(',')} title={reason === 'undelivered' ? t('agent.turnFailure.undelivered') : undefined}>
         {names ? t(NAMED_TEXT[reason], { names }) : t(REASON_TEXT[reason])}

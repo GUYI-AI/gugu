@@ -11,7 +11,6 @@ import {
   sessionComposerFrameLiftClassName,
   sessionComposerTrayStyle,
   sessionComposerBox,
-  sessionComposerCardClassName,
   sessionComposerEmptyHeightPx,
   sessionComposerTrayClassName,
 } from '@renderer/features/sessions/session-composer-styles'
@@ -113,7 +112,7 @@ describe('the session composer\'s box', () => {
 
   it.each([false, true])('grows from its desktop or approved phone minimum to its height cap (mobile=%s)', async (mobile) => {
     const minimum = mobile ? 56 : sessionComposerBox.editorMinHeightPx
-    const maximum = mobile ? 128 : sessionComposerBox.editorMaxHeightPx
+    const maximum = mobile ? 128 : sessionComposerBox.editorMaxHeightPx(innerHeight)
     const editorApiRef: { current: PromptEditorRef | null } = { current: null }
     root!.render(<SessionLocalizationProvider><ChatComposer mobile={mobile} editorApiRef={editorApiRef} onSubmit={() => {}} /></SessionLocalizationProvider>)
     const area = () => container!.querySelector<HTMLElement>('[data-slot="composer-input"]')!
@@ -121,7 +120,7 @@ describe('the session composer\'s box', () => {
     await until('editor at its minimum', () => !!editorApiRef.current && area()?.offsetHeight === minimum)
     editorApiRef.current!.setText('One\nTwo\nThree\nFour')
     await until('four lines grow the input', () => area().offsetHeight > minimum)
-    expect(area().offsetHeight).toBeLessThan(sessionComposerBox.editorMaxHeightPx)
+    expect(area().offsetHeight).toBeLessThan(sessionComposerBox.editorMaxHeightPx(innerHeight))
     expect(area().scrollHeight).toBe(area().clientHeight)
     editorApiRef.current!.setText(Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`).join('\n'))
     await until('long text reaches the cap', () => area().offsetHeight === maximum)
@@ -149,6 +148,16 @@ describe('the session composer\'s box', () => {
     const border = 1
     expect(Math.round(box.height)).toBe(sessionComposerEmptyHeightPx)
 
+    // 静止着没有投影:鼠标停在框外(上一个用例可能把它留在这里)、没有焦点、过渡走完,不然读到的是过渡中间的值。
+    const rest = document.createElement('div')
+    rest.style.height = '24px'
+    container!.appendChild(rest)
+    await userEvent.hover(rest)
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    await until('输入框静止', () => !card()!.matches(':hover') && !card()!.matches(':focus-within') && card()!.getAnimations().length === 0)
+    expect(getComputedStyle(card()!).boxShadow).toBe('none')
+    rest.remove()
+
     const words = document.querySelector<HTMLElement>('[data-slot="composer-bar"] .ProseMirror')!.getBoundingClientRect()
     expect(Math.round(words.left - box.left - border)).toBe(sessionComposerBox.textInsetPx)
     expect(Math.round(box.right - border - words.right)).toBe(sessionComposerBox.textInsetPx)
@@ -163,27 +172,6 @@ describe('the session composer\'s box', () => {
     expect(Math.round(box.bottom - border - first.bottom)).toBe(sessionComposerBox.toolbarInsetPx)
     expect(Math.round(first.height)).toBe(sessionComposerBox.toolbarControlPx)
     expect(Math.round(second.left - first.right)).toBe(sessionComposerBox.toolbarGapPx)
-
-    // 卡面:群框在格子里挂的那组类,画出来和真的会话框一样 —— 同一圈描边、同一个底、没有投影。
-    // 两只框都静止着比:鼠标停在框外(上一个用例可能把它留在这里,`unhover` 停在 body 正中、可能正落在框上)、没有焦点、
-    // 描边的过渡走完 —— 不然读到的是过渡中间的颜色。
-    const probe = document.createElement('div')
-    probe.className = sessionComposerCardClassName
-    container!.appendChild(probe)
-    const rest = document.createElement('div')
-    rest.style.height = '24px'
-    container!.appendChild(rest)
-    await userEvent.hover(rest)
-    ;(document.activeElement as HTMLElement | null)?.blur()
-    const still = (el: HTMLElement) => !el.matches(':hover') && !el.matches(':focus-within') && el.getAnimations().length === 0
-    await until('两只框都静止', () => still(card()!) && still(probe))
-    const real = getComputedStyle(card()!)
-    const drawn = getComputedStyle(probe)
-    expect(drawn.borderTopWidth).toBe(real.borderTopWidth)
-    expect(drawn.borderTopColor).toBe(real.borderTopColor)
-    expect(drawn.backgroundColor).toBe(real.backgroundColor)
-    expect(real.boxShadow).toBe('none')
-    expect(drawn.boxShadow).toBe('none')
   })
 
   it.each([

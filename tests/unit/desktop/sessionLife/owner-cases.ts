@@ -19,7 +19,7 @@ const seq = (value: number) => value as Seq;
 const EXIT: ExitFact = { processExited: true, cause: { name: 'Lost', message: 'adapter exited' }, code: 1, signal: null };
 
 function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrowsOnce?: boolean; markReadFailsOnce?: boolean;
-  failAt?: StageName; failAwaitsPerson?: boolean; exitBeforeFail?: boolean; rejectDispatch?: boolean; holdTeardownOf?: { id: string; until: Promise<void>; entered?: () => void }; lateStartOf?: { id: string; until: Promise<void> }; channelLostTimes?: number; failOnceAt?: StageName; teardownThrowsOnce?: boolean; reportFailureThrowsOnce?: boolean; commitThrowsOnSignOutHold?: boolean; agentStaysBusy?: boolean } = {}) {
+  failAt?: StageName; failAwaitsPerson?: boolean; exitBeforeFail?: boolean; rejectDispatch?: boolean; holdTeardownOf?: { id: string; until: Promise<void> }; channelLostTimes?: number; failOnceAt?: StageName; teardownThrowsOnce?: boolean; reportFailureThrowsOnce?: boolean; commitThrowsOnSignOutHold?: boolean; agentStaysBusy?: boolean } = {}) {
   const records = new Map<string, { owner: string | null; hold: Hold | null; archived: boolean }>();
   const rows = new Map<Seq, PendingRow>();
   const settled = new Set<Seq>();
@@ -82,7 +82,6 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
         async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen; signal: AbortSignal }): Promise<StageOut[K]> {
           ctx.signal.throwIfAborted();
           trace.push(`stage:${ctx.gen.attempt}:${at}`);
-          if (at === 'process' && options.lateStartOf?.id === sessionId) await options.lateStartOf.until;
           if (failOnce === at) { failOnce = undefined; throw new Error(`${at} unavailable`); }
           if (options.failAt === at) {
             if (options.exitBeforeFail) exitCallbacks.at(-1)!(EXIT);
@@ -105,13 +104,13 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
           // The agent finishes what it took at once and is idle again, unless the case keeps it working.
           if (!options.agentStaysBusy) for (const idle of agentCallbacks) idle(false);
           return { result: 'accepted', nativeReceiptId: row.message.id }; },
-        async teardown(have) { trace.push('teardown'); if (options.holdTeardownOf?.id === sessionId) { options.holdTeardownOf.entered?.(); await options.holdTeardownOf.until; } if (teardownThrows) { teardownThrows = false; throw new Error('teardown failed'); } for (const lease of Object.values(have)) active.delete(lease); },
+        async teardown(have) { trace.push('teardown'); if (options.holdTeardownOf?.id === sessionId) await options.holdTeardownOf.until; if (teardownThrows) { teardownThrows = false; throw new Error('teardown failed'); } for (const lease of Object.values(have)) active.delete(lease); },
         onExit(_have, cb) { exitCallbacks.push(cb); return () => { trace.push('unlisten'); }; },
         onAgent(_have, cb) { agentCallbacks.push(cb); return () => {}; },
       } satisfies LegAdapter;
     },
     markRead: async row => { if (markFailOnce) { markFailOnce = false; throw new Error('read marker failed'); } marked.push(row.seq); }, letGo: async () => {}, reportFailure: async (_rows, cause) => { if (reportThrows) { reportThrows = false; throw new Error('report failed'); } trace.push(`failure:${cause.name}`); },
-    publish: view => { views.push(view); }, removed: id => { removed.push(id); trace.push(`removed:${id}`); }, failed: (_id, error) => { failures.push(error); }, refuseOutsideHome: () => {}, now: () => 1234,
+    publish: view => { views.push(view); }, removed: id => { removed.push(id); trace.push(`removed:${id}`); }, failed: (_id, error) => { failures.push(error); }, now: () => 1234,
   };
   const owner = new SessionLife(ports);
   function session(id = 's', account: string | null = 'A') { records.set(id, { owner: account, hold: null, archived: false }); }
@@ -122,37 +121,6 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
 }
 
 export const ownerCases: readonly { name: string; run: () => Promise<void> }[] = [
-  { name: 'a late A process keeps closure unconfirmed without blocking a later B identity transition', async run() {
-    const held = deferred<void>();
-    const r = rig({ lateStartOf: { id: 's', until: held.promise } }); r.session(); r.session('b', 'B'); await r.owner.signIn('A');
-    r.owner.start('s');
-    while (!r.trace.includes('stage:1:process')) await new Promise(resolve => setTimeout(resolve, 0));
-    let stopped = false;
-    const closing = r.owner.stopOwnerForClosure('A').then(() => { stopped = true; });
-    await r.owner.signIn('B'); r.owner.start('b'); await r.owner.quiescent('b');
-    assert.equal(stopped, false); assert.equal(r.owner.read('b').kind, 'ready');
-    held.resolve(); await closing;
-    assert.equal(r.owner.read('b').kind, 'ready');
-    await r.owner.signOut(); assert.equal(r.active.size, 0);
-  } },
-  { name: 'account closure refuses a stale A stop after B signed in and leaves B running', async run() {
-    const r = rig(); r.session('b', 'B'); await r.owner.signIn('B'); r.owner.start('b'); await r.owner.quiescent('b');
-    const active = r.active.size;
-    await assert.rejects(r.owner.stopOwnerForClosure('A'), /account changed/);
-    assert.equal(r.owner.read('b').kind, 'ready'); assert.equal(r.active.size, active);
-    await r.owner.signOut();
-  } },
-  { name: 'account closure waits for side-chat teardown before removal and before confirming that the account stopped', async run() {
-    const held = deferred<void>(), entered = deferred<void>();
-    const r = rig({ holdTeardownOf: { id: 'f', until: held.promise, entered: () => entered.resolve() } }); r.session(); r.fork('f'); await r.owner.signIn('A');
-    r.owner.start('f'); await r.owner.quiescent('f');
-    let stopped = false;
-    const closing = r.owner.stopOwnerForClosure('A').then(() => { stopped = true; });
-    await entered.promise;
-    assert.equal(stopped, false); assert.ok(r.active.size > 0); assert.equal(r.removed.includes('f'), false);
-    held.resolve(); await closing;
-    assert.equal(r.active.size, 0); assert.equal(r.removed.includes('f'), true);
-  } },
   { name: 'the person\'s own message sent while the agent works waits above the composer, whatever row kind its path writes', async run() {
     const r = rig({ agentStaysBusy: true }); r.session(); await r.owner.signIn('A');
     r.send(); await r.owner.quiescent('s');

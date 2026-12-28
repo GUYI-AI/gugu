@@ -209,7 +209,7 @@ function useScheduleItemActions(schedule: SessionSchedule, machine: string | nul
 
 function renderScheduleItemDetails(schedule: SessionSchedule, when: string | null, attention: ReturnType<typeof scheduleAttention>,
   { locale, translate }: ReturnType<typeof useSessionMessages>) {
-  const rule = scheduleRuleText(schedule.trigger, locale);
+  const rule = scheduleRuleText(schedule.trigger, locale, translate);
   const last = schedule.lastRun;
   const lastWhen = last?.at != null ? formatScheduleWhen(last.at, locale, translate) : null;
   return (

@@ -57,7 +57,7 @@ export function McpServerModal({ initial, existing, harnessNames, onSuccess, onC
       <DialogHeader>
         <DialogTitle>{initial ? translate('mcpLibrary.edit', { name: initial.name }) : translate('mcpLibrary.addTitle')}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="gap-3 pt-0">
+      <DialogContentArea>
         <FieldGroup>
           <Field>
             <span className="inline-flex items-center gap-1">
@@ -74,7 +74,7 @@ export function McpServerModal({ initial, existing, harnessNames, onSuccess, onC
             />
           </Field>
         </FieldGroup>
-        <div data-slot="mcp-server-json-problems" className="flex flex-col gap-1 text-xs">
+        <div data-slot="mcp-server-json-problems" className="flex flex-col gap-1 text-xs empty:hidden">
           {parsed?.problems.map((problem) => (
             <span key={`${problem.name}:${problem.code}`} className="text-foreground-destructive">{problemText(problem)}</span>
           ))}

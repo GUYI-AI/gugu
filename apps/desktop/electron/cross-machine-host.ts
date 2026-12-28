@@ -4,6 +4,8 @@ import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cl
 import { isCloudComputerNotOpen, wakeCloudComputerUntilOnline, type CloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { listMyMounts, mountsOf, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
+import { hostText } from '../shared/host-localization'
+import { hostCopy } from './foundation/host-locale-store'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
@@ -73,6 +75,7 @@ export function sharedDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
   const { crossMachine, desktopAuthProvider, localDeviceId, deviceActionsRuntime, state } = deps
   const machines = crossMachine()
   const caller = createDeviceActionCaller({
+    say: (text, values = {}) => hostText(hostCopy().deviceActionCaller[text], values),
     listDevices: async () => {
       const auth = await desktopAuthProvider().getAuth()
       if (!auth?.accessToken || !auth.userId) throw new Error('this machine is not signed in to 咕咕')

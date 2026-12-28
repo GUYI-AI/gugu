@@ -13,11 +13,12 @@ import { LeftSidebar } from '@renderer/features/sidebar/left-sidebar'
 import { ShellSidebarToggle } from '@renderer/lib/components/titlebar/shell-titlebar'
 import { installShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { installShellIdentityBridge, publishShellIdentity } from '../../../../apps/desktop/src/lib/shellIdentity'
+import { addEntry } from '../../../../apps/desktop/src/lib/notification-center'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 
 // `capabilities`: what the host's device row says; a host that keeps the bell's journal says `attention_events`.
 const state = vi.hoisted(() => ({ sessions: [] as SessionpageSessionSummary[], mobile: false, readError: null as Error | null,
-  capabilities: { attention_events: 1 } as Record<string, unknown> }))
+  capabilities: { attention_events: 1 } as Record<string, unknown>, phones: [] as { device_id: string; label: string; platform: string; capabilities: object; is_online: boolean }[] }))
 // Counts the conversation list's own renders: it reads the sidebar view once per render (ChatListPanel's body).
 const listRenders = vi.hoisted(() => ({ count: 0 }))
 vi.mock('@/lib/sidebarChatsBridge', async original => {
@@ -25,6 +26,10 @@ vi.mock('@/lib/sidebarChatsBridge', async original => {
   return { ...real, useSidebarChatView: () => { listRenders.count++; return real.useSidebarChatView() } }
 })
 const followLink = vi.hoisted(() => vi.fn())
+const invokePhone = vi.hoisted(() => vi.fn(async (..._call: unknown[]): Promise<unknown> => []))
+vi.mock('@/mobile/local-agent/phoneHostRpc', async original => ({ ...await original<object>(), invokePhoneHost: invokePhone }))
+const openWeb = vi.hoisted(() => vi.fn())
+vi.mock('@renderer/lib/open-web-link', async original => ({ ...await original<object>(), openExternalLinkInBrowser: openWeb }))
 // The session's timeline as the bell's opened line follows it (useTimelineSession).
 const asked = vi.hoisted(() => ({ settlements: {} as Record<string, unknown>, respond: vi.fn() }))
 vi.mock('@/components/session-watch/use-timeline-session', async original => ({ ...await original<object>(),
@@ -37,7 +42,7 @@ vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => state.mobile, r
 vi.mock('@/platform', () => import('../../../support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
-vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'server', label: 'Server', capabilities: state.capabilities, is_online: true }] }) }))
+vi.mock('@/store/devicesContext', () => ({ useDevicesStore: () => ({ devices: [{ device_id: 'server', label: 'Server', capabilities: state.capabilities, is_online: true }, ...state.phones] }) }))
 vi.mock('@/session/renderer/lib/remote-sessions/session-directory', async original => ({ ...await original<typeof import('@/session/renderer/lib/remote-sessions/session-directory')>(), useLiveDeviceSessions: () => ({ server: { cached: false, error: null, sessions: state.sessions } }) }))
 // The host's journal (activity/journal.ts `attention`): each failure or wait the listed sessions went into, once, in order.
 const journal = vi.hoisted(() => ({ events: [] as AttentionEvent[], recorded: new Set<string>() }))
@@ -59,7 +64,13 @@ const attentionEvents = vi.hoisted(() => vi.fn(async (after: number | null) => {
   record()
   return { events: journal.events.filter(event => event.seq > (after ?? 0)), cursor: journal.events.length, more: false }
 }))
-vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...await original<typeof import('@/components/session-watch/sessionpage-rpc')>(), machineRpc: () => ({ sessions: { markSessionSeen: markSeen, attentionEvents } }) }))
+vi.mock('@/components/session-watch/sessionpage-rpc', async original => {
+  const real = await original<typeof import('@/components/session-watch/sessionpage-rpc')>()
+  // A phone's line stays real (down to `invokePhoneHost`, faked above); every other machine answers from here.
+  const machineRpc: typeof real.machineRpc = (deviceId, local, phoneHost) => phoneHost ? real.machineRpc(deviceId, local, phoneHost)
+    : { sessions: { markSessionSeen: markSeen, attentionEvents } } as unknown as ReturnType<typeof real.machineRpc>
+  return { ...real, machineRpc }
+})
 vi.mock('@/lib/agentPresenceMobx', () => ({ observedAgentPresence: (id: string) => ({ presentation: presentAgentStatus({ reading: state.sessions.find(session => session.agent?.userId === id)?.status as never ?? null }) }) }))
 vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { start: () => {} } }))
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { start: () => {} } }))
@@ -278,6 +289,28 @@ it.each([false, true])('clicking an error acknowledges its host before opening t
   expect(rows().map(row => row.dataset.sessionLine), 'a read failure stays listed').toEqual(['failed'])
   expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
 })
+// A phone's session list is read only while something asks for it; its failures stay in the bell after that.
+it.each(['mark all read', 'opening its line'])('%s tells a phone whose list is not read right now, from the failure itself, and not one that is offline', async how => {
+  const phone = (device_id: string, is_online: boolean) => ({ device_id, label: device_id, platform: 'android', capabilities: { host_kind: 'phone' }, is_online })
+  state.phones = [phone('phone-here', true), phone('phone-gone', false)]
+  await mount()
+  await act(async () => {
+    // An hour apart: each has its own line, not one for failures at about the same time.
+    for (const [hour, deviceId] of ['phone-gone', 'phone-here'].entries()) addEntry({ key: `agent:${deviceId}/e`, kind: 'agent', title: deviceId, detail: 'Error', tone: 'error', at: Date.now() - hour * 3_600_000, read: false,
+      agent: { deviceId, sessionId: `task-on-${deviceId}` } })
+    // An earlier failure of the same session: the host is told once.
+    if (how === 'mark all read') addEntry({ key: 'agent:phone-here/earlier', kind: 'agent', title: 'phone-here', detail: 'Error', tone: 'error', at: Date.now() - 7_200_000, read: false,
+      agent: { deviceId: 'phone-here', sessionId: 'task-on-phone-here' } })
+  })
+  await open()
+  if (how === 'mark all read') await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="notification-mark-all-read"]')!.click())
+  else for (const title of ['phone-gone', 'phone-here']) {
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(line => line.textContent?.includes(title))!.click())
+    await open()
+  }
+  expect(invokePhone.mock.calls.filter(call => call[1] === 'sessions.markSessionSeen').map(call => [call[0], call[2]])).toEqual([['phone-here', ['task-on-phone-here']]])
+  state.phones = []
+})
 it('failed reads retain their item and display the original error', async () => {
   state.sessions = [sessionRow('error-a', 'error')]; state.readError = new Error('host write failed')
   await mount(); await open()
@@ -375,6 +408,29 @@ it('a wait is read once its task has moved on, and still says what it was', asyn
   expect(document.querySelector('[data-testid="notification-count"]')).toBeNull()
 })
 
+it('the wait and the failure of a session that was archived or deleted are read: its host no longer lists it', async () => {
+  const stays = sessionRow('stays')
+  state.sessions = [sessionRow('waits'), sessionRow('failed', 'error'), stays]
+  await mount(); await open()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('3')
+  state.sessions = [stays]
+  await mount()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+  expect(rows().map(line => line.dataset.sessionLine).sort()).toEqual(['failed', 'stays', 'waits'])
+})
+
+it('a wait the host recorded after the list it gave last stays unread: that list does not know its session yet', async () => {
+  journal.events = [{ event_id: 'new', seq: 1, at: Date.now(), session_id: 'new', status: 'needs_user', detail: 'approval', unseen: true, title: 'new', agentUserId: 'new' }]
+  state.sessions = []
+  await mount()
+  await mount()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+  state.sessions = [sessionRow('new')]
+  journal.recorded.add('new/needs_user/0')
+  await mount()
+  expect(document.querySelector('[data-testid="notification-count"]')?.textContent).toBe('1')
+})
+
 // The bell's opening and closing re-render the two slots that swap places, not the conversation list (it is the frame's
 // biggest component on a busy account); its keyboard walk reads the bell when a key comes.
 it('opening and closing the phone bell does not re-render the conversation list', async () => {
@@ -467,6 +523,38 @@ it('opening a card row: a card with an action runs it; a card whose body is the 
   }
 })
 
+it('opening the row of a card whose action must be read first (`onCard`, a restart) puts the card back; it never runs the action', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  const restarted = vi.fn()
+  notify({ key: 'restart-card', title: 'Update ready', ongoing: true, action: { label: 'Restart now', onClick: restarted, onCard: true } })
+  persistentNotices.defer('restart-card')
+  try {
+    await mount(); await open()
+    await act(async () => list()!.querySelector<HTMLElement>('[data-notification^="card:restart-card@"]')!.click())
+    expect(restarted).not.toHaveBeenCalled()
+    expect(persistentNotices.read().find(notice => notice.key === 'restart-card')).toMatchObject({ deferred: false })
+  } finally {
+    dismissNotice('restart-card')
+  }
+})
+
+it('the row of a remote machine card says which machine and what is wrong with it', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'ssh-link:box', title: 'studio-linux', ongoing: true, bell: { name: 'studio-linux', what: 'Gugu is not running there' } })
+  persistentNotices.defer('ssh-link:box')
+  try {
+    await mount(); await open()
+    const line = list()!.querySelector<HTMLElement>('[data-notification^="card:ssh-link:box@"]')!
+    expect(line.textContent).toContain('studio-linux')
+    expect(line.textContent).toContain('Gugu is not running there')
+    expect(line.querySelector('[data-gugu]'), 'it is the machine\'s line, not Gugu\'s').toBeNull()
+  } finally {
+    dismissNotice('ssh-link:box')
+  }
+})
+
 it('a deck card closed with ✕ is in the bell as read and not counted; one put off with Later stays unread and counted', async () => {
   const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
   state.sessions = []
@@ -524,11 +612,16 @@ it('an ask of the host, not of the agent, is not answered from the bell: its lin
 it('a request is answered on its line, which stays open; once decided it says so in place of the buttons', async () => {
   const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
   state.sessions = []
-  const acceptRequest = vi.fn(async () => ({ kind: 'group' as const, chatId: 'new-chat', name: 'Room' }))
+  const acceptRequest = vi.fn(async () => ({ kind: 'group' as const, chatId: 'new-chat', name: 'Room', created: true }))
   const refreshRequests = vi.fn(async () => {})
   const toast = vi.fn()
   decideInvitation.mockRejectedValue(new Error('member_limit_reached'))
-  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { acceptRequest, refreshRequests } as never, toast })
+  const sender = { id: 'ann', type: 'human' as const, display_name: 'Ann', avatar: null }
+  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { refreshRequests }, requests: {
+    acceptRequest,
+    friendRequests: [{ direction: 'received', request: { id: 'r1', sender_id: 'ann', receiver_id: 'user-1', sender, message: null, status: 'pending', created_at: new Date().toISOString() } }],
+    groupInvitations: [{ id: 'i1', chat_id: 'g1', group_name: 'Room', inviter_user_id: 'bo', inviter_type: 'human', inviter_name: 'Bo', inviter_owner_name: '', invitee_user_id: 'user-1', invitee_name: 'Me', invitee_type: 'human', decision_user_id: 'user-1', owner_will_join: false, message: '', status: 'pending', created_at: new Date().toISOString() }],
+  }, toast })
   state.mobile = false
   await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
   const requests = [
@@ -553,6 +646,42 @@ it('a request is answered on its line, which stays open; once decided it says so
   expect(line('friend-request:r1').querySelector('[data-bell-done]')?.textContent).toBe('Added')
 })
 
+it('a request of the organization has no answer on its line: the line opens its organization page', async () => {
+  const { setOrganizationRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  const { UI_EVENTS } = await import('../../../../apps/desktop/src/lib/uiEvents')
+  state.sessions = []
+  const asked: unknown[] = []
+  const listen = (event: Event) => asked.push((event as CustomEvent).detail)
+  window.addEventListener(UI_EVENTS.openOrganization, listen)
+  const contacts = vi.fn()
+  try {
+    await renderWithAppProviders(shell, <NeedsYouHost onOpenContactRequests={contacts} />)
+    state.mobile = false
+    await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+    await act(async () => setOrganizationRequestNotifications('user-1', [{ key: 'organization-request:a1', at: Date.now(), title: 'Ann',
+      detail: 'Asks for credits', from: { id: 'ann', isAgent: false }, outcome: null, section: 'approvals' }]))
+    await open()
+    const line = list()!.querySelector<HTMLElement>('[data-notification="organization-request:a1"]')!
+    expect(line.querySelector('[data-testid="notification-accept"]')).toBeNull()
+    await act(async () => line.click())
+    expect(asked).toEqual([{ section: 'approvals' }])
+    expect(contacts).not.toHaveBeenCalled()
+    expect(list(), 'the list closes over the page it opened').toBeNull()
+  } finally { window.removeEventListener(UI_EVENTS.openOrganization, listen) }
+})
+
+it('a request line names who asks as I call them', async () => {
+  const { setRequestNotifications } = await import('../../../../apps/desktop/src/lib/notification-center')
+  state.sessions = []
+  await renderWithAppProviders(shell, <NeedsYouHost />, { contacts: { contacts: [{ id: 'ann', display_name: 'Ann', avatar: null, alias: 'Annie from school' }] } as never })
+  state.mobile = false
+  await workspace.render(<><ShellSidebarToggle /><LeftSidebar /></>)
+  await act(async () => setRequestNotifications('user-1', [{ key: 'group-invitation:i1', at: Date.now(), title: 'Ann', detail: 'Invites you', from: { id: 'ann', isAgent: false }, outcome: null }]))
+  await open()
+  const line = list()!.querySelector('[data-notification="group-invitation:i1"]')!
+  expect(line.querySelector('.gg-list-row-title')?.textContent).toBe('Annie from school')
+})
+
 it('a program update is started from its line, which says where it got to', async () => {
   const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
   const { agentOperationNoticeKey } = await import('@renderer/lib/stores/use-agent-installation-statuses')
@@ -575,4 +704,15 @@ it('a program update is started from its line, which says where it got to', asyn
   } finally {
     dismissNotice(key)
   }
+})
+
+it('a card that is gone (as after a restart) still opens its web page from its row', async () => {
+  const { notify, dismissNotice, persistentNotices } = await import('../../../../apps/desktop/src/lib/notices')
+  state.sessions = []
+  notify({ key: 'link-card', title: 'If you like Gugu', ongoing: true, link: 'https://example.test/repo', action: { label: 'Star on GitHub', onClick() {} } })
+  persistentNotices.defer('link-card')
+  dismissNotice('link-card')
+  await mount(); await open()
+  await act(async () => list()!.querySelector<HTMLElement>('[data-notification^="card:link-card@"]')!.click())
+  expect(openWeb).toHaveBeenCalledWith('https://example.test/repo')
 })

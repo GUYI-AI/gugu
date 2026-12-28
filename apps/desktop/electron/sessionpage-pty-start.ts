@@ -119,6 +119,7 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
     /** gugu-dev#181 派任务:首句落成这个对话里的一张 Agent 卡(agent-card-first-turn.ts),❌ 进 agent 私聊。 */
     taskChatId?: string
     projectId: string
+    cwd: string
   }): Promise<{ chatId: string; render: FirstTurnRender }> => {
     const content = input.text.trim()
     if (!content) throw new Error(`chat-page first turn for ${input.sessionId} has no text`)
@@ -131,6 +132,7 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
         auth,
         sessionId: input.sessionId,
         projectId: input.projectId,
+        cwd: input.cwd,
         agentUserId: input.guguAgentUserId,
         chatId: input.taskChatId,
         messageId: input.messageId,
@@ -277,9 +279,10 @@ export function createEmdashPtyChatStartupEnvelope({ sessionpageProvisionDeps, l
       text: request.text,
       taskChatId: request.taskChatId,
       projectId: request.projectId,
+      cwd: request.cwd,
     })
     // The terminal leg is not in session-life yet (⑤): its first turn is rendered here, once.
-    return renderFirstTurn(request.text.trim(), delivered.render).text
+    return (text) => renderFirstTurn(text.trim(), delivered.render).text
   }
 }
 

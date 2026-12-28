@@ -51,15 +51,6 @@ export function withoutSignedOutSubscriptions(
   return subscriptionGroups.length === state.subscriptionGroups.length ? state : { ...state, subscriptionGroups };
 }
 
-/** 一整份 live state 里,哪几家此刻是「登录已失效」—— 给资源库图标网格一次读完,❌ 每格各订阅一份。 */
-export function expiredProviderIds(list: Record<string, { auth?: AuthStatusModelState } | undefined>): Set<string> {
-  const ids = new Set<string>();
-  for (const [providerId, entry] of Object.entries(list)) {
-    if (isAuthExpired(entry?.auth)) ids.add(providerId);
-  }
-  return ids;
-}
-
 export function lastTurnSignInReason(turns: readonly Pick<TranscriptTurn, 'outcome'>[]): 'required' | 'revoked' | null {
   const outcome = turns.at(-1)?.outcome;
   return outcome?.kind === 'error' && outcome.signInRequired

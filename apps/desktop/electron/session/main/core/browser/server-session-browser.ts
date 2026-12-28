@@ -7,9 +7,8 @@ import { mkdir } from 'node:fs/promises';
 import type { Readable, Writable } from 'node:stream';
 import { promisify } from 'node:util';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
-import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginStatus } from './server-private-login';
+import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginOutcome } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
-import { FALLBACK_LOCALE } from '../../../../../shared/locale';
 import { SessionAppPageCapture, type ScreencastFrame } from './server-session-app-page-capture';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
 import { isExternalHttpUrl } from './browser-window-open';
@@ -32,7 +31,7 @@ export type SessionAppPageScreenFrame = { data: string; width: number; height: n
   feedback?: ReturnType<typeof import('@shared/browser-page-feedback').browserFrameFeedback> };
 
 /** The subset of Electron's `WebContents` / `Debugger` that `createPageProtocol` uses. */
-export interface SessionAppPageContents {
+interface SessionAppPageContents {
   readonly debugger: {
     attach(protocolVersion?: string): void;
     detach(): void;
@@ -194,8 +193,7 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     return this.connection.send(method, params, this.watchSession);
   }
-  // A headless server has no person's language to read: its captions use the product default.
-  readonly feedback = browserPageFeedback(this, () => FALLBACK_LOCALE);
+  readonly feedback = browserPageFeedback(this);
   private session: string | null = null;
   private readonly children = new Set<string>();
   private readonly native = new EventEmitter();
@@ -325,9 +323,11 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
   }
 
   private onDocument(value: unknown): void {
-    const frame = value as { id?: string; parentId?: string; url?: string; urlFragment?: string } | undefined;
+    const frame = value as { id?: string; parentId?: string; url?: string; urlFragment?: string; unreachableUrl?: string } | undefined;
     if (!frame || frame.parentId || frame.id !== this.mainFrame) return;
-    this.url = (frame.url ?? '') + (frame.urlFragment ?? '');
+    // An address that did not open: Chrome shows its own error document and names the address apart. As in Electron, the
+    // page is at that address; taken for the error document's, the agent's lease was revoked and the tab stayed unusable.
+    this.url = frame.unreachableUrl ?? (frame.url ?? '') + (frame.urlFragment ?? '');
     this.feedback.invalidate();
     this.emit('did-navigate', {}, this.url);
     void this.readHistory();
@@ -514,7 +514,7 @@ export interface ServerSessionBrowser {
   /** The task ended: close its page. */
   closeSession(sessionId: string): Promise<void>;
   /** A password login in a private context (server-private-login.ts); on success the task's page opens the site. */
-  privateLogin(sessionId: string, input: Omit<PrivateLoginInput, 'website'>): Promise<{ status: PrivateLoginStatus; cookies: number }>;
+  privateLogin(sessionId: string, input: Omit<PrivateLoginInput, 'website'>): Promise<PrivateLoginOutcome>;
   dispose(): Promise<void>;
 }
 

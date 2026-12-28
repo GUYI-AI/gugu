@@ -1,8 +1,8 @@
 import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { firstRunRecordSchema, type FirstRunRecord } from '@shared/extensions/first-run';
 import { log } from '@main/lib/logger';
 import { hasInstalledAppDirectory } from '../../migrations/app-install-directory';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /**
  * 首启默认组在这台电脑上的那份记录(@shared/extensions/first-run.ts 说了每种状态是什么):userData 里的一个小文件。
@@ -10,7 +10,7 @@ import { hasInstalledAppDirectory } from '../../migrations/app-install-directory
  */
 const FIRST_RUN_RECORD_FILE = 'first-run-apps.json';
 
-const fileOf = (userData: string) => path.join(userData, FIRST_RUN_RECORD_FILE);
+const fileOf = (userData: string) => dataPath(userData, FIRST_RUN_RECORD_FILE);
 
 /** Call before noteFirstRunProfile writes this launch's record. */
 function hasPriorProfile(userData: string): boolean {
@@ -19,7 +19,7 @@ function hasPriorProfile(userData: string): boolean {
 
 /** Capture the profile's age before any first-run writer changes the evidence. */
 export function captureAgentHomeUpgradeProfile(userData: string): boolean {
-  const file = path.join(userData, 'agent-home-upgrade-profile');
+  const file = dataPath(userData, 'agent-home-upgrade-profile');
   if (!fs.existsSync(file)) {
     const prior = hasPriorProfile(userData);
     fs.mkdirSync(userData, { recursive: true });

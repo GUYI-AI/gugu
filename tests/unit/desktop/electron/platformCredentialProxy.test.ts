@@ -1,9 +1,12 @@
 import { createServer, request as httpRequest, type Server, type IncomingMessage, type ServerResponse } from 'node:http'
 import { gzipSync } from 'node:zlib'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { proxyPlatformCredentialRequest, withinCredentialDeadline } from '../../../../apps/desktop/electron/foundation/platform-credential/platform-credential-proxy'
 import { egress, EgressError } from '@gugu/core/shared/egress'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { deferred } from '../../../support/testHarness'
+
+beforeEach(() => installHostLocaleStore(new HostLocaleStore(() => ['en-US'])))
 
 const servers: Server[] = []
 async function serve(handler: (request: IncomingMessage, response: ServerResponse) => void) {
@@ -72,6 +75,31 @@ describe('the host credential relay', () => {
     expect(upstreamCall).toHaveBeenCalledTimes(1)
     expect(refresh).not.toHaveBeenCalled()
     expect(JSON.stringify(httpError.mock.calls)).not.toMatch(/private prompt|private-token/)
+  })
+
+  it('hands over a credits refusal before the harness has its answer, and no other 400', async () => {
+    const refusal = JSON.stringify({ type: 'error', error: { type: 'credits_exhausted', message: '咕咕积分不足。 (request id: a)' } })
+    let wire = refusal
+    const upstream = await serve((_request, response) => {
+      response.writeHead(400, { 'content-type': 'application/json' })
+      response.end(wire)
+    })
+    let release!: () => void
+    const creditsRefused = vi.fn(() => new Promise<void>(resolve => { release = resolve }))
+    const relay = await serve((request, response) => {
+      void proxyPlatformCredentialRequest(request, response, {
+        upstream: () => new URL(upstream), credential: async () => 'fresh', warn: vi.fn(), creditsRefused,
+      })
+    })
+    const answered = vi.fn()
+    const pending = fetch(relay, { method: 'POST', body: '{}' }).then(result => { answered(); return result })
+    await vi.waitFor(() => expect(creditsRefused).toHaveBeenCalledExactlyOnceWith(refusal))
+    expect(answered).not.toHaveBeenCalled()
+    release()
+    expect(await (await pending).text()).toBe(wire)
+    wire = JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'bad thinking' } })
+    expect(await (await fetch(relay, { method: 'POST', body: '{}' })).text()).toBe(wire)
+    expect(creditsRefused).toHaveBeenCalledTimes(1)
   })
 
   it('leaves successful JSON responses unchanged and never inspects them as errors', async () => {
@@ -242,6 +270,19 @@ describe('the host credential relay', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toMatch(/platform-first|platform-next/)
   })
 
+  it('answers a refused funded request with 402, which Claude Code does not retry', async () => {
+    const upstream = await serve((_request, response) => response.writeHead(403).end())
+    const relay = await serve((request, response) => {
+      void proxyPlatformCredentialRequest(request, response, {
+        upstream: () => new URL(upstream), credential: async () => 'platform-credential', refresh: vi.fn(), warn: vi.fn(),
+        refusal: async () => ({ code: 'credits_exhausted', message: 'the team is out of credits' }),
+      })
+    })
+    const response = await fetch(relay, { method: 'POST', body: '{}' })
+    expect(response.status).toBe(402)
+    expect(await response.json()).toMatchObject({ error: { code: 'credits_exhausted', message: 'the team is out of credits' } })
+  })
+
   it('streams the request body to the gateway before the harness has sent all of it', async () => {
     // A resumed long session sends a request body of hundreds of MB; read whole first, the host held several copies.
     const received: Buffer[] = []
@@ -384,7 +425,8 @@ describe('the host credential relay', () => {
     await expect(issued.promise).resolves.toBe('late-fresh')
   })
 
-  it('returns the same safe proxy message to harnesses without exposing cause or credentials', async () => {
+  it.each([['en-US', 'Your proxy requires a sign-in'], ['zh-CN', '代理要求登录']])('returns the same safe proxy message to harnesses in %s without exposing cause or credentials', async (language, sentence) => {
+    installHostLocaleStore(new HostLocaleStore(() => [language]))
     const cause = new Error('private-cause-password')
     const failure = new EgressError('proxy-auth', 'gateway.test', cause)
     const outbound = vi.spyOn(egress, 'fetch').mockRejectedValue(failure)
@@ -398,7 +440,7 @@ describe('the host credential relay', () => {
       const result = await fetch(relay)
       expect(result.status).toBe(502)
       const text = await result.text()
-      expect(JSON.parse(text).error.message).toContain('代理要求登录')
+      expect(JSON.parse(text).error.message).toContain(sentence)
       expect(text).not.toMatch(/private-cause-password|private-platform-token/)
     } finally { outbound.mockRestore() }
   })

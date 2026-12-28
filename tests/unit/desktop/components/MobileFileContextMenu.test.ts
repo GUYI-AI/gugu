@@ -73,7 +73,8 @@ it('does not apply a captured action to a replacement file', async () => {
 
 it('offers no new trigger on desktop or without a file binding', async () => {
   await render(false)
-  expect(more()).toBeNull()
+  // The desktop has its own ⋯ for the file's actions.
+  expect(more()?.dataset.slot).toBe('dropdown-menu-trigger')
   await render(true, false)
   expect(more()).toBeNull()
 })

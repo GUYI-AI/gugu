@@ -3,12 +3,12 @@ import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
 import { resolveParentPort } from '@gugu/session-wire/util/process-runtime';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
-import { ReadBounds, type FoldChange, type TurnFold } from '@gugu/session-core/session-record';
+import { JournalUnreachableError, ReadBounds, type FoldChange, type TurnFold } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { prepareFoldReceipts } from '../sessions/native-prompt-receipt-keys';
 import { openFold, type FoldRequest, type OpenedFold } from './fold';
 import { convertJournal, verifyConversion, type Conversion } from './journal-convert';
-import type { FeedCall, FeedPush, FoldMessage, FoldReply } from './fold-protocol';
+import type { FeedCall, FeedPush, FoldError, FoldMessage, FoldReply } from './fold-protocol';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
 import { FOLD_DATABASE_ENV } from './fold-protocol';
 
@@ -95,7 +95,8 @@ port.onMessage((received) => {
   else void call(message.id, message.feed, message.call);
 });
 
-const errorOf = (error: unknown) => ({ name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error) });
+const errorOf = (error: unknown): FoldError => ({ name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error),
+  ...(error instanceof JournalUnreachableError ? { link: error.link } : {}) });
 
 function fail(id: number, error: unknown): void {
   send({ id, error: errorOf(error) });
@@ -241,15 +242,18 @@ function changed(live: Live, change: FoldChange): void {
   const first = live.queued === null;
   live.queued = { ...live.queued, ...change, ...(live.queued?.questions || change.questions ? { questions: [...live.queued?.questions ?? [], ...change.questions ?? []] } : {}),
     ...(live.queued?.left || change.left ? { left: [...live.queued?.left ?? [], ...change.left ?? []] } : {}) };
-  if (first) setImmediate(() => {
-    const next = live.queued!;
-    live.queued = null;
-    for (const feed of live.feeds.keys()) send({ feed, push: pushOf(live, feed, next, !!next.reset) });
-  });
+  if (first) setImmediate(() => flush(live));
   live.timer ??= setTimeout(() => {
     live.timer = null;
     void live.opened.write().catch((error: unknown) => send({ warning: `checkpoint not written: ${String(error)}` }));
   }, CHECKPOINT_DELAY_MS);
+}
+
+function flush(live: Live): void {
+  const next = live.queued;
+  if (!next) return;
+  live.queued = null;
+  for (const feed of live.feeds.keys()) send({ feed, push: pushOf(live, feed, next, !!next.reset) });
 }
 
 function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): FeedPush {
@@ -336,7 +340,12 @@ async function call(id: number, feed: number, asked: FeedCall): Promise<void> {
     else if ('recordedPicture' in asked) {
       const { toolCallId, index } = asked.recordedPicture;
       result = await fold.readRecordedPicture({ kind: 'execute-tool-call', id: '', seq: 0, toolCallId } as unknown as TranscriptItem, index);
-    } else { await fold.catchUp(); result = null; }
+    } else {
+      await fold.catchUp();
+      // What this read found goes first: a caller answered reads the feed as of the catch-up (`journal-fill.ts`).
+      flush(live);
+      result = null;
+    }
     send({ id, result });
   } catch (error) {
     fail(id, error);

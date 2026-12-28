@@ -3,6 +3,7 @@ import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { appendFile, mkdir, open, readdir, readFile, rename, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
+import { plainCodexPath } from '@gugu/core/local/codex-rollout-path';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, identityKeys, journalFileMissing, journalV2Name, unreachableLink, journalV3Lines, journalV4Lines, journalV5Converter, parseJournalLine, turnLine, undoneFills, wholeNames, type JournalLine, type JournalSource, type JournalV2Line, type SessionRecordLocator } from '@gugu/session-core/session-record';
 import { eq } from 'drizzle-orm';
@@ -283,10 +284,14 @@ async function sourceSeq(sessionId: string, source: JournalSource, at: number): 
   return seq;
 }
 
-/** The record line naming `source`: by its path, else the agent session's latest. */
+/**
+ * The record line naming `source`: by its path, else the agent session's latest. An earlier version wrote a Codex path as
+ * reported (@@@one-file-one-path): it is compared plainly, and where such a journal names one file twice, the later line is it.
+ */
 function namedOf(known: { records: Map<string, Named[]> }, source: JournalSource): Named | undefined {
   const list = known.records.get(sourceName(source)) ?? [];
-  return source.path === undefined ? list.at(-1) : list.find((one) => one.path === source.path);
+  const { path } = source;
+  return path === undefined ? list.at(-1) : list.findLast((one) => one.path !== undefined && plainCodexPath(one.path) === plainCodexPath(path));
 }
 
 /** The `source` lines of the session's journal, read once a run (then kept as they are written). */
@@ -526,7 +531,7 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
       try {
         await write({ k: 'head', v: JOURNAL_VERSION, journalId: randomUUID(), sessionId, createdAt: Date.now() });
         for await (const turns of pages) {
-          for (const turn of turns) {
+          for (const { ahead: _drawnOnly, ...turn } of turns) {
             hasTurns = true;
             hasBoundary ||= turn.id === boundaryId;
             await write({ k: 'turn', key: turn.id, at: turn.startedAt ?? 0, turn: encodeJournalTurn(turn, false) });
@@ -582,35 +587,6 @@ export async function journalLinesOf(sessionId: string, wanted: (turnId: string)
 
 /** Owner notifications are journal turns under these ids (`owner-notifications.ts`). */
 export const OWNER_NOTIFICATION_ID = 'owner-notify:';
-
-/** A turn line's own `seq`, as its writer puts it: after the turn's id and reference, before its items' (`openTurn`). */
-const TURN_SEQ = /"turn":\{"id":"(?:[^"\\]|\\.)*",(?:"referenceId":"(?:[^"\\]|\\.)*",)?"seq":(\d+)[,}]/;
-
-/**
- * Where a resumed runtime numbers its turns from: past every turn the journal holds (its `seq`), and past every
- * runtime turn the journal names, its own turns and the turns its owner notifications came from. A notification joins
- * its turn by that id, so a new turn must not take it. A runtime turn is named by its reference (`source:<uuid>`), not
- * by its index (`:turn:<n>`), since #4190: only its seq says where it was. Counted from 0, a resumed
- * runtime's turns take the seq of the session's first turns, and a timeline keyed by seq loses them.
- */
-export async function journalTurnIndexBase(sessionId: string): Promise<number> {
-  let max = -1;
-  const take = (id: string) => {
-    const index = /:turn:(\d+)$/.exec(id)?.[1];
-    if (index !== undefined) max = Math.max(max, Number(index));
-  };
-  await eachTurnLine(sessionId, (lineId, read, raw) => {
-    const id = turnIdOf(lineId);
-    take(id);
-    const seq = TURN_SEQ.exec(raw)?.[1];
-    max = Math.max(max, seq !== undefined ? Number(seq) : read()?.turn.seq ?? -1);
-    if (!id.startsWith(OWNER_NOTIFICATION_ID)) return;
-    for (const item of read()?.turn.items ?? []) {
-      if (item.kind === 'message' && item.ownerNotification?.sourceTurnId) take(item.ownerNotification.sourceTurnId);
-    }
-  });
-  return max + 1;
-}
 
 /**
  * A revert to the person's message `anchor`, said in a line: the fold takes that turn and every turn after it out,

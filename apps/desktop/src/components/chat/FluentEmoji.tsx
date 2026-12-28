@@ -57,8 +57,14 @@ function PreviewGlyph({ url }: { url: string }) {
   return usePrefersReducedMotion() ? null : <AnimatedGlyph url={url} />
 }
 
+// An animation that could not be fetched (offline, not on the site) leaves the still in place and is not asked for again
+// until the app restarts: a glyph mounts this image every time it scrolls into view.
+const unavailable = new Set<string>()
+
 function AnimatedGlyph({ url }: { url: string }) {
   const [ready, setReady] = useState(false)
-  return <img className="gg-fluent-emoji-image" data-fluent-playing data-ready={ready || undefined}
-    src={url} alt="" aria-hidden="true" draggable={false} onLoad={() => setReady(true)} />
+  const [failed, setFailed] = useState(() => unavailable.has(url))
+  return failed ? null : <img className="gg-fluent-emoji-image" data-fluent-playing data-ready={ready || undefined}
+    src={url} alt="" aria-hidden="true" draggable={false} onLoad={() => setReady(true)}
+    onError={() => { unavailable.add(url); setFailed(true) }} />
 }

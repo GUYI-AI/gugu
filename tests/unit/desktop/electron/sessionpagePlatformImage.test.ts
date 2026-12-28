@@ -5,6 +5,13 @@ const { fetch, ticket, invoke } = vi.hoisted(() => ({
   ticket: vi.fn<(_auth: unknown, _signal: AbortSignal) => Promise<unknown>>(),
   invoke: vi.fn<(_auth: unknown, _body: Record<string, unknown>, _signal: AbortSignal) => Promise<Record<string, unknown>>>(),
 }))
+const { declared, label } = vi.hoisted(() => ({
+  declared: vi.fn<(_name: string) => Promise<boolean>>(),
+  label: vi.fn<(picture: { bytes: Uint8Array; contentType: string }, _producer: string, _draw: unknown) => Promise<unknown>>(),
+}))
+vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: declared }))
+vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://api.example.test' }))
+vi.mock('../../../../apps/desktop/electron/sessionpage/ai-image-label', () => ({ labelAiImage: label }))
 
 vi.mock('@gugu/core/shared/egress', () => ({ egress: { fetch } }))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({ invokeMediaModelAccess: invoke }))
@@ -18,7 +25,8 @@ const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 
 const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16])
 const signal = () => new AbortController().signal
 const auth = async () => ({ userId: 'owner', accessToken: 'test-token' })
-const tool = () => platformImageGeneration()
+const draw = vi.fn<(_bytes: Uint8Array, _type: string) => Promise<Uint8Array>>()
+const tool = () => platformImageGeneration(draw)
 const RELAY = 'https://staging.example.test/'
 /** The account tools ticket's routes: alphabetical, as the service writes them, so their first model is not the default. */
 const granting = (routes: Record<string, string[]>, spendBlocked?: string) => ticket.mockResolvedValue({
@@ -34,9 +42,61 @@ const picture = () => fetch.mockResolvedValue(Response.json({ data: [{ b64_json:
 
 beforeEach(() => {
   vi.resetAllMocks()
+  declared.mockResolvedValue(false)
+  draw.mockResolvedValue(new Uint8Array())
 })
 
 describe('platform image generation', () => {
+  test('labels the picture only where the installation declares it, naming the server as its maker', async () => {
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'] })
+    listing()
+    picture()
+    await tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())
+    expect(label).not.toHaveBeenCalled()
+    expect(draw).not.toHaveBeenCalled()
+
+    declared.mockImplementation(async name => name === 'ai_content_label')
+    label.mockResolvedValue({ bytes: JPEG, contentType: 'image/png' })
+    picture()
+    const result = await tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())
+    expect(label).toHaveBeenCalledWith({ bytes: PNG, contentType: 'image/png' }, 'api.example.test', draw)
+    expect(result).toEqual({ bytes: JPEG, contentType: 'image/png', model: 'MiniMax-H3-Image', price_cny: 0.16 })
+  })
+
+  test('a picture that cannot be marked is not saved, and the failure says it may be charged', async () => {
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'] })
+    listing()
+    picture()
+    declared.mockResolvedValue(true)
+    label.mockRejectedValue(new Error('No window of this computer is connected'))
+    await expect(tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())).rejects.toThrow(
+      'The picture was drawn but could not be marked as AI-generated, so it was not saved (No window of this computer is connected). This may still be charged. Try again.')
+  })
+
+  test('where the mark cannot be drawn, no picture is asked for and nothing is charged', async () => {
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'] })
+    listing()
+    declared.mockResolvedValue(true)
+    draw.mockRejectedValue(new Error('No window of this computer is connected'))
+    await expect(tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())).rejects.toThrow(
+      'No AI-generated mark can be drawn right now, so no picture was made (No window of this computer is connected).')
+    expect(fetch).not.toHaveBeenCalled()
+
+    // What it tries with is a picture the real drawing takes.
+    const { nodeDrawAiMark } = await vi.importActual<typeof import('../../../../apps/desktop/electron/sessionpage/ai-image-label')>(
+      '../../../../apps/desktop/electron/sessionpage/ai-image-label')
+    const [bytes, type] = draw.mock.calls[0]!
+    await expect(nodeDrawAiMark(bytes, type as 'image/png')).resolves.toBeInstanceOf(Uint8Array)
+  })
+
+  test('a server that cannot be asked about the label stops the call before anything is drawn or charged', async () => {
+    granting({ '/v1/images/generations': ['MiniMax-H3-Image'] })
+    listing()
+    declared.mockRejectedValue(new Error('capabilities() failed with HTTP 503'))
+    await expect(tool().run({ prompt: 'p', size: '1024x1024' }, auth, signal())).rejects.toThrow('HTTP 503')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
   test('draws with the service\'s default for this person, not the ticket\'s first model, and says the model and price', async () => {
     granting({ '/v1/images/generations': ['MiniMax-H3-Image', 'A-dear-image'].sort() })
     listing()

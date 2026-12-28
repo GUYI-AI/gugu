@@ -24,9 +24,8 @@ export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, dev
   if (draft.hasOwnInput) return false;
   if ('example' in card) {
     // The box is this press's while the folder is made ready: typing, attaching or a later press ends it.
-    const claim = { hiddenContext: '', sendWhenReady: false };
+    const claim = { sendWhenReady: false };
     draft.setPrompt(''); // the words of an earlier press
-    draft.setFailedCreationInput(null);
     draft.setDeliveryError(null);
     draft.setHandoff(claim);
     const { folder: path, file } = await rpc.app.prepareExample(card.example.id, locale);
@@ -36,7 +35,7 @@ export async function openFirstScreenCard(card: FirstScreenCard, { draftKey, dev
     const words = translate(card.example.prompt, { ...(file ? { file } : {}), lng: locale });
     draft.setFolderSelection({ deviceId, folder: { ...folder, deviceId, path } });
     draft.setPrompt(words);
-    draft.setHandoff({ hiddenContext: '', sendWhenReady: true, words });
+    draft.setHandoff({ sendWhenReady: true, words });
     return true;
   }
   const userId = getRendererSession()?.user.id;

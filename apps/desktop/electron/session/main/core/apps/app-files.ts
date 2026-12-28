@@ -19,6 +19,7 @@ import {
   type ChatFileRef,
   type FileSurface,
 } from '@shared/extensions/app-files-core';
+import type { DraftCall, DraftReply } from '@shared/core/editor/draft';
 import {
   APP_FILE_MAX_BYTES,
   workspaceAppFileChunk,
@@ -49,7 +50,7 @@ import {
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
 import { dialogWindowFor } from '@main/app/window';
-import { defaultDownloadPath } from '@main/core/download-path';
+import { askSaveTarget } from '@main/core/save-dialog';
 import { fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -556,19 +557,30 @@ export async function appFileExists(page: DesktopFilePage, args: { ref?: unknown
  * `files.draft`: a file's unsaved edits, on the machine the file is on, under the key its old editor used there too: its own
  * table, project and workspace, and its path in the working copy, so what that editor left is found.
  */
-export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown; text?: unknown }): Promise<string | null | void> {
+export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown } & DraftCall): Promise<DraftReply> {
   const ref = wholeFileRef(page, args.ref, 'files:read', 'draft');
   const window = windowWorkspaceRequest();
-  const there = await onItsMachine(page, ref, 'filesDraft', { ref, ...(args.text === undefined ? {} : { text: args.text }) });
-  if (there.there) return there.value as string | null;
-  if (window) return window.draft(ref.workspace, ref.id, args.text);
-  return draftHere(ref, args.text);
+  const call = draftCall(args);
+  const there = await onItsMachine(page, ref, 'filesDraft', { ref, ...call });
+  if (there.there) return there.value as DraftReply;
+  if (window) return window.draft(ref.workspace, ref.id, call);
+  return draftHere(ref, call);
+}
+
+/** What a page or another machine sent, as a `DraftCall`. */
+export function draftCall({ text, baseId, base, withBase }: DraftCall | Record<string, unknown>): DraftCall {
+  return {
+    ...(text === undefined ? {} : { text: text === null ? null : String(text) }),
+    ...(typeof baseId === 'string' ? { baseId } : {}),
+    ...(typeof base === 'string' ? { base } : {}),
+    ...(withBase === true ? { withBase } : {}),
+  };
 }
 
 /** On this machine: the page that named the file was let through where it is. */
-export async function draftHere(ref: WorkspaceFileRef & { id: string }, text: unknown): Promise<string | null | void> {
+export async function draftHere(ref: WorkspaceFileRef & { id: string }, call: DraftCall): Promise<DraftReply> {
   const { projectId, workspaceId, workspaceRoot } = await localRootOf({ workspace: ref.workspace });
-  return (await fileRuntime()).editorDraft(workspaceRoot, projectId, workspaceId ?? ref.workspace, ref.id, text);
+  return (await fileRuntime()).editorDraft(workspaceRoot, projectId, workspaceId ?? ref.workspace, ref.id, call);
 }
 
 /**
@@ -1233,14 +1245,6 @@ async function saveAsked(window: BrowserWindow | null, source: SaveSource, write
   if (!target) { if (source.kind === 'file') await source.file.dispose(); return null; }
   await write(target);
   return target;
-}
-
-/** The save dialog alone, for a file whose writer is elsewhere (a chat file's Download, `desktopFileAccess`): where, or `null`. */
-export async function askSaveTarget(owner: WebContents | null, name: string): Promise<string | null> {
-  const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
-  const options = { defaultPath: defaultDownloadPath(name) };
-  const target = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
-  return target.canceled || !target.filePath ? null : target.filePath;
 }
 
 /**

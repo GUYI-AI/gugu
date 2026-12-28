@@ -3,7 +3,7 @@ import type { MeasureCtx } from '@session-chat/core/define';
 import { conversationGaps } from '@session-chat/core/spacing';
 import { conversationShowsName } from '@session-chat/state/conversation-density';
 import { readableLabel } from '../readable-label';
-import { processButtonLayout, processRowHeight, backgroundPillLayout } from './process-row-layout';
+import { processButtonLayout, backgroundPillWidth } from './process-row-layout';
 
 // @@@sender-label-once — a sender line is laid out again for every measure of its row. Unwrapped, the label depends on its
 // text, the theme and the font epoch alone, so the most recently asked keep theirs.
@@ -23,8 +23,8 @@ function senderLabel(text: string, ctx: MeasureCtx): ReturnType<typeof readableL
 function processWithBackgroundWidth(itemId: string, process: ChatMessage['conversationProcess'], ctx: MeasureCtx, available = Infinity): number {
   if (!process) return 0;
   const button = processButtonLayout(process, ctx);
-  const background = backgroundPillLayout(itemId, ctx);
-  return Math.min(available, button.width + (background ? background.width + 19 : 0));
+  const background = backgroundPillWidth(itemId, ctx);
+  return Math.min(available, button.width + (background ? background + 19 : 0));
 }
 
 /** Hover only changes paint. The inline metadata has the same measured geometry at rest. */
@@ -46,7 +46,7 @@ export function conversationHeaderLayout(item: ChatMessage, ctx: MeasureCtx, sen
   const shown = wrap || nameWidth > 0 ? name : null;
   const processCtx = { ...ctx, width: Math.max(40, ctx.width - (wrap ? 0 : nameWidth) - gaps * gap) };
   const processWidth = processWithBackgroundWidth(item.id, process, processCtx, processCtx.width);
-  const lineHeight = process ? processRowHeight(item.id, process, processCtx) : 0;
+  const lineHeight = process ? processButtonLayout(process, processCtx).height : 0;
   const nameHeight = shown?.height ?? 0;
   const gapBelow = conversationGaps(ctx.theme.layout?.phone).header;
   return { name: shown, nameWidth, nameLimit, gap, gapBelow, wrap, processCtx, processWidth,

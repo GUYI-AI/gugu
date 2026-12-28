@@ -7,20 +7,25 @@ import { drawSelection, EditorView, keymap } from '@codemirror/view';
 import type { TextModel } from '@renderer/lib/text-model/text-model';
 import { codeTheme } from './theme';
 
+/** The library's own words (its find box, the folded lines of a diff) in the app's language, by the English it asks for. */
+export type CodePhrases = Readonly<Record<string, string>>;
+
 /**
  * What every code view of a file shares — the App's file editor and both diff sides: language, colours, find, completion
  * and the editing keys. Undo/redo are not here: a diff side's are its model's, the App's its own `history()`.
  */
-export function codeEditing({ language, dark, editable }: {
+export function codeEditing({ language, dark, editable, phrases }: {
   language: Extension;
   dark: boolean;
   editable: boolean;
+  phrases?: CodePhrases;
 }): Extension[] {
-  return editingWithTheme(language, codeTheme(dark), editable);
+  return editingWithTheme(language, codeTheme(dark), editable, phrases);
 }
 
-function editingWithTheme(language: Extension, theme: Extension, editable: boolean): Extension[] {
+function editingWithTheme(language: Extension, theme: Extension, editable: boolean, phrases: CodePhrases = {}): Extension[] {
   return [
+    EditorState.phrases.of(phrases),
     language, theme, drawSelection(), EditorView.lineWrapping,
     EditorState.allowMultipleSelections.of(true),
     EditorState.readOnly.of(!editable),
@@ -31,11 +36,12 @@ function editingWithTheme(language: Extension, theme: Extension, editable: boole
 }
 
 /** `codeEditing` with undo/redo on the model (one history per file, whichever view typed). */
-export function codeEditorExtensions({ model, language, theme, editable }: {
+export function codeEditorExtensions({ model, language, theme, editable, phrases }: {
   model: TextModel;
   language: Extension;
   theme: Extension;
   editable: boolean;
+  phrases?: CodePhrases;
 }): Extension[] {
   // The key's view is the origin, so the restored cursor lands where the key was pressed.
   const undo = (target: EditorView) => { if (editable) model.undo(target); return true; };
@@ -46,6 +52,6 @@ export function codeEditorExtensions({ model, language, theme, editable }: {
       { key: 'Mod-Shift-z', run: redo, preventDefault: true },
       { key: 'Mod-y', run: redo, preventDefault: true },
     ]),
-    ...editingWithTheme(language, theme, editable),
+    ...editingWithTheme(language, theme, editable, phrases),
   ];
 }

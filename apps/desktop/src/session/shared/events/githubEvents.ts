@@ -16,7 +16,3 @@ export const githubAuthErrorChannel = defineEvent<{
   error: string;
   message: string;
 }>('github:auth:error');
-
-export const githubAccountsChangedChannel = defineEvent<{
-  reason: 'startup-reconciliation' | 'account-updated';
-}>('github:accounts-changed');

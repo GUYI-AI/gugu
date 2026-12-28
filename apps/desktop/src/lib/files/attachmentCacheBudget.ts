@@ -28,9 +28,9 @@ export function budgetedCacheWriter(
 ) {
   const budget = byteBudget(maxBytes, async () => trimCacheToBytes(await open(), maxBytes, roleOf), onError)
   return {
-    async put(request: RequestInfo | URL, body: Blob): Promise<void> {
+    async put(request: RequestInfo | URL, body: Blob, headers?: Record<string, string>): Promise<void> {
       if (body.size > maxBytes) return
-      await (await open()).put(request, new Response(body))
+      await (await open()).put(request, new Response(body, { headers }))
       budget.wrote(body.size)
     },
     /** 等在跑的那一次裁剪(没有就立即返回);不新起。 */

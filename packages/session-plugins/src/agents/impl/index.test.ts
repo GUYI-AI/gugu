@@ -1030,6 +1030,31 @@ describe('pluginRegistry', () => {
     expect(remaining, '一家都没有 = 上面的逐格比对在对空集求值').toBeGreaterThan(0);
   });
 
+  it.each([
+    ['full-access', 'full-access'],
+    ['read-only', 'approval-required'],
+    // A session recorded with a tier Pi does not name still asks.
+    ['edit', 'approval-required'],
+    ['own', undefined],
+  ] as const)('starts Pi in the chat panel set to %s with %s', (permissionMode, value) => {
+    const { env } = pluginRegistry.get('pi')!.behavior.sessionBundle!.materialize(
+      { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
+      { ...channelProbeBundle('pi', 'autonomy', false), autonomy: { permissionMode } },
+    );
+    expect(env.GUGU_PI_AUTONOMY).toBe(value);
+  });
+
+  it('tells Pi which MCP servers come from Gugu', () => {
+    const { env } = pluginRegistry.get('pi')!.behavior.sessionBundle!.materialize(
+      { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
+      { ...channelProbeBundle('pi', 'autonomy', false), mcpServers: [
+        { name: 'gugu', transport: 'http', url: 'http://127.0.0.1:1/mcp' },
+        { name: 'mine', transport: 'http', url: 'http://127.0.0.1:2/mcp', owner: 'user' },
+      ] },
+    );
+    expect(JSON.parse(env.GUGU_PI_MCP_SERVERS!)).toMatchObject([{ name: 'gugu', fromGugu: true }, { name: 'mine', fromGugu: false }]);
+  });
+
   it('declares Pi from its 0.85.1 extension API reading', () => {
     const provider = pluginRegistry.get('pi')!;
     const { units, extension } = provider.capabilities.sessionBundle;
@@ -1088,7 +1113,7 @@ describe('pluginRegistry', () => {
   it('resumes the OpenCode chat session when its billing source changes', () => {
     const descriptor = pluginRegistry.get('opencode')!.capabilities.sessionBundle;
     expect(descriptor.credentialLifecycle?.acp?.sourceChangeSession).toBe('preserve');
-    expect(descriptor.credentialLifecycle?.tui?.sourceChangeSession).toBe('replace');
+    expect(descriptor.credentialLifecycle?.tui?.sourceChangeSession).toBe('preserve');
   });
 
   it('declares MiMo Code as an OpenCode-family serve/attach adapter without workspace plugin delivery', () => {

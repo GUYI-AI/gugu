@@ -94,6 +94,6 @@ it('several files sent with words select the words, which ride on the last file'
 
 it('a file sent alone has no text to select', async () => {
   await longPress(file('alone'));
-  expect(document.querySelector('[data-testid="message-action-copy"]'), 'the menu is the real one').not.toBeNull();
+  expect(document.querySelector('[data-testid="message-action-forward"]'), 'the menu is the real one').not.toBeNull();
   expect(document.querySelector('[data-testid="message-action-selectText"]')).toBeNull();
 });

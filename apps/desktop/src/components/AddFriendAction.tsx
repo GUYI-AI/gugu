@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useFriendRequest } from '@/hooks/useFriendRequest'
 import { UserPlus } from '@/lib/icons'
 import { FriendRequestSheet, type FriendRequestPeer } from './contacts/FriendRequestSheet'
-import { Button } from './ui/Button'
+import { ProfileCardAction } from './contacts/ProfileCardAction'
 
 /** A person's profile card: ask to be friends without leaving the group. The card keeps its shape; the note is written in
  * a sheet of its own. Nothing is drawn for a friend or for myself. */
@@ -15,11 +15,9 @@ export function AddFriendAction({ peer, currentUserId }: { peer: FriendRequestPe
   if (!offered && !writing) return null
   return (
     <>
-      <Button size="lg" variant="secondary" className="min-w-0 gap-2" disabled={pending}
-        data-testid="member-profile-add-friend-button" onClick={() => setWriting(true)}>
-        <UserPlus size={16} aria-hidden />
-        <span className="truncate">{pending ? t('friendSearch.sent', { ns: 'contacts' }) : t('humanDm.addFriend', { ns: 'messaging' })}</span>
-      </Button>
+      <ProfileCardAction stacked testId="member-profile-add-friend-button" icon={UserPlus} disabled={pending}
+        label={pending ? t('friendSearch.sent', { ns: 'contacts' }) : t('profile.addFriendShort', { ns: 'contacts' })}
+        title={pending ? undefined : t('humanDm.addFriend', { ns: 'messaging' })} onClick={() => setWriting(true)} />
       {writing ? <FriendRequestSheet peer={peer} onSend={request} onClose={() => setWriting(false)} /> : null}
     </>
   )

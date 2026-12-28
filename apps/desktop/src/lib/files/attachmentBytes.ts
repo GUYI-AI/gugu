@@ -11,6 +11,7 @@ import { openImageViewer, registerFullImage, type ImageViewerItem, type Size } f
 import type { ViewBox, ViewedImage } from '@/session/shared/extensions/app-runtime-protocol'
 import { rendererLogger } from '../log'
 import { withHandoverNotice } from '../handover'
+import { saveWithFeedback } from './saveFeedback'
 import { i18n } from '@/i18n'
 import { retainSentPreview, sentFileCopy, sentFileOf, sentFilePreview, THUMB_GC_MS } from '../sentFileCopies'
 import { resumingCopy } from '../attachmentUploads'
@@ -646,13 +647,17 @@ async function savedByMain(source: AttachmentSource, fileName: string, open?: { 
   return true
 }
 
-/** Save one attachment to this computer: main does it on the desktop (`nativeDownload`), the page elsewhere. A deleted entry throws. */
+/**
+ * Save one attachment to this device, said from the tap to the end (@@@save-feedback): main does it on the desktop
+ * (`nativeDownload`), the page elsewhere. A deleted entry throws.
+ */
 export async function downloadAttachment(source: AttachmentSource, fileName: string): Promise<void> {
-  if (await savedByMain(source, fileName)) return
-  const bytes = await attachmentBytes(source)
-  if (bytes.status !== 'ready') throw new Error(bytes.status)
-  const { downloadBlob } = await import('../download')
-  await downloadBlob(bytes.blob, fileName)
+  await saveWithFeedback(sourceKeyOf(source), fileName, async (task) => {
+    if (await savedByMain(source, fileName)) return { saved: true, announced: true }
+    const bytes = await attachmentBytes(source, 'full', undefined, undefined, task.progress)
+    if (bytes.status !== 'ready') throw new Error(bytes.status)
+    return task.save(bytes.blob, fileName)
+  })
 }
 
 /**

@@ -20,6 +20,7 @@ import { sessionSkinClassName } from './sessionSkin'
 import { markModalFrame } from './markModalFrame'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
+import { useFollowPageWait } from '@/lib/loading/pageWaitHold'
 import { hasStartupMotion, retainStartupMotion, subscribeStartupMotion } from '@/lib/startup-motion'
 import {
   createSessionHostWsClient,
@@ -182,15 +183,16 @@ const GUGU_SKIN_BRIDGE_CSS = `
 /* 兜底 + 实测必要(非仅"以防万一"):会话页用 Tailwind v4 preflight 的
    'html, :host { font-family: var(--default-font-family, ui-sans-serif…) }' 做基础字体
    ——它设在根上、走继承落到 mount 的每个后代,我们从没碰过
-   --default-font-family 这个变量。绝大多数组件(如 Home 的 ActionListItem)也没有任何
+   --default-font-family 这个变量。绝大多数组件也没有任何
    font-* 工具类去引用 --em-font-sans/--em-type-*,所以只改那些变量文字并不会真的变
    Sora——实测验证:同一条规则不带 !important 时 computed font-family 仍是 preflight 的
    default 栈,加 !important 才真正切到 Sora(回归探针见
    e2e/agent/taskpage-emdash-skin-shots.spec.ts(#6270 已删) 的 "Home ... label font-family" 诊断)。
    :where() 保零特异度,!important 只用来稳赢 preflight。
    .gg-md 的后代排除:共享 markdown 排版自己定字体(正文继承这里的 Sora、代码行 mono、公式 KaTeX),
-   被钉成 Sora 的是代码里的着色 span 和整棵 KaTeX 子树。 */
-.gugu-skin :where(:not(code):not(pre):not(kbd):not(samp):not([class*='mono']):not(.cm-editor):not(.cm-editor *):not(.xterm):not(.xterm *):not([class*='devicon']):not([class*='codicon']):not([data-chat-root], [data-chat-root] *, [data-chat-overlay], [data-chat-overlay] *):not(.gg-md *)) {
+   被钉成 Sora 的是代码里的着色 span 和整棵 KaTeX 子树。
+   [data-patch-row] 的后代同理:「本轮改动」页的代码行在 chat 根之外,钉成 Sora 就不是等宽了。 */
+.gugu-skin :where(:not(code):not(pre):not(kbd):not(samp):not([class*='mono']):not(.cm-editor):not(.cm-editor *):not(.xterm):not(.xterm *):not([class*='devicon']):not([class*='codicon']):not([data-chat-root], [data-chat-root] *, [data-chat-overlay], [data-chat-overlay] *):not(.gg-md *):not([data-patch-row] *)) {
   font-family: var(--em-font-sans) !important;
 }
 /* 图标字体排除(找茬 #8):会话页带 devicon(woff/ttf,element 级 font-family:'devicon')做技术/语言
@@ -208,7 +210,8 @@ const GUGU_SKIN_BRIDGE_CSS = `
 .gugu-skin samp,
 .gugu-skin [class*='mono'],
 .gugu-skin .cm-editor,
-.gugu-skin .cm-editor *,
+/* 编辑器里的两处是界面文字,留给 codemirror/theme 定字体:折叠行的灰条、查找框。 */
+.gugu-skin .cm-editor *:not(:where(.cm-collapsedLines, .cm-panels, .cm-panels *)),
 .gugu-skin .xterm {
   font-family: var(--em-font-mono) !important;
 }
@@ -226,17 +229,6 @@ const GUGU_SKIN_BRIDGE_CSS = `
    LeftSidebar 的根节点在用(已核实全仓唯一命中,含 /80 透明度变体走独立类名不受影响)。 */
 .gugu-skin .bg-background-tertiary {
   background-color: var(--sidebar);
-}
-
-/* Home 入口的「卡片式」行(ActionListItem:rounded-lg + bg-background + p-4)以及仓库里
-   同款「卡片行」惯用法(设置页各行、GitHub 连接卡等同一 rounded-lg+bg-background 组合)
-   统一放大到 gugu 的卡片圆角 + 1px 描边,读出「卡片」而不是「按钮」的质感。 */
-.gugu-skin .rounded-lg.bg-background {
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--border-color);
-}
-.gugu-skin .rounded-lg.bg-background:hover {
-  background-color: var(--hover);
 }
 `
 
@@ -318,6 +310,8 @@ export function EmdashSessionFrame() {
   const holdsStartup = startupShown && loadState === 'loading' && !disconnected && !startedBehind
   // Held in the commit that mounts it: the wordmark leaves right after the first commit unless something holds it.
   useLayoutEffect(() => holdsStartup ? retainStartupMotion() : undefined, [holdsStartup])
+  // Mounted out of a whole-window wait (sign-in, an account switch), it keeps that one up the same way.
+  const holdsPageWait = useFollowPageWait(loadState === 'loading' && !disconnected && !startedBehind)
   // MainLayout places the frame over its slot in its own layout effect, after this one; a hidden slot leaves it 0 × 0.
   useEffect(() => {
     const box = rootRef.current?.getBoundingClientRect()
@@ -390,7 +384,7 @@ export function EmdashSessionFrame() {
   return (
     <div ref={rootRef} className="gg-session-frame">
       <div ref={hostRef} className="gg-session-frame-host" />
-      {loadState === 'loading' && !holdsStartup && (
+      {loadState === 'loading' && !holdsStartup && !holdsPageWait && (
         <div
           className="gg-session-frame-placeholder gg-session-frame-loading"
         >

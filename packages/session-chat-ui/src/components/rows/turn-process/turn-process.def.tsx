@@ -20,23 +20,20 @@ import { useChatTranslator } from '@session-chat/localization';
 import type { TurnProcessItem } from '@session-chat/model';
 import { tickingHead, turnProcessExpanded, turnProcessLabel } from '@session-chat/state/turn-fold';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
-import { conversationHeader, conversationHeadBreak, conversationName, conversationTime } from '../message/conversation-message.css';
-import { UserMessageActions } from '../message/UserMessageActions';
-import { CONVERSATION_FOOTER_H } from '../message/conversation-body';
-import { processRowHeight } from '../message/process-row-layout';
+import { conversationHeader, conversationHeadBreak, conversationName, conversationProcessLine, conversationTime } from '../message/conversation-message.css';
+import { processButtonLayout } from '../message/process-row-layout';
 import { ConversationProcess } from '../message/ConversationProcess';
 import { ProcessBackgroundList, ProcessBackgroundPill, backgroundHeight } from '../message/ConversationMessage';
 import { conversationHeaderLayout } from '../message/conversation-header-layout';
 import { SenderName } from '../message/SenderName';
 import { conversationAgentTarget } from '@session-chat/lib/sender-target';
 import { Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
-import { turnProcessHeaderSlot, turnProcessLine, turnProcessRow, silentLine } from './turn-process.css';
+import { turnProcessHeaderSlot, turnProcessLine, turnProcessRow } from './turn-process.css';
 
 function headerLayout(data: TurnProcessItem, ctx: MeasureCtx) {
   return conversationHeaderLayout({ kind: 'message', role: 'assistant', text: '', id: data.id,
     conversationProcess: data, conversationPreviousSpeaker: data.conversationPreviousSpeaker }, ctx, ctx.commands?.conversationAgentName?.() ?? 'Agent');
 }
-function silentLayout(ctx: MeasureCtx) { return readableLabel(rowTranslator(ctx)('transcript.processSilent'), ctx, ctx.width, 12, 22); }
 function classicHeight(data: TurnProcessItem, ctx: MeasureCtx) {
   const sampleClock = (data.startedAt ?? 0) + 999 * 3600000 + 59 * 60000;
   const label = readableLabel(turnProcessLabel(data, sampleClock, rowTranslator(ctx), ctx.commands?.conversationAgentName?.()), ctx, ctx.width - 20, ctx.theme.config.roles.body.size, 18);
@@ -44,7 +41,7 @@ function classicHeight(data: TurnProcessItem, ctx: MeasureCtx) {
 }
 function conversationHeight(data: TurnProcessItem, ctx: MeasureCtx) {
   return headerLayout(data, ctx).height
-    + (data.silent ? silentLayout(ctx).height : 0) + backgroundHeight(data, ctx);
+    + backgroundHeight(data, ctx);
 }
 
 export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }>({
@@ -113,21 +110,13 @@ export const turnProcessUnitDef = defineUnit<TurnProcessItem, { extraH: number }
             <Show when={header().name}>{name => <SenderName class={conversationName} name={name().text}
               style={{ 'max-width': `${header().nameLimit}px` }} target={conversationAgentTarget({ sessionId: commands().conversationAgentSession?.(), userId: commands().conversationAgentUserId?.() })} />}</Show>
             <Show when={header().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
-            <div class={conversationTime} data-slot="tool-timeline-line" style={{ width: `${header().processWidth}px`, height: `${processRowHeight(props.data.id, props.data, header().processCtx)}px` }}>
+            <div class={`${conversationTime} ${conversationProcessLine}`} data-slot="tool-timeline-line" style={{ width: `${header().processWidth}px`, height: `${processButtonLayout(props.data, header().processCtx).height}px` }}>
               <ConversationProcess measureCtx={() => header().processCtx} process={props.data} anchorId={props.data.id} expanded={expanded()} />
               <ProcessBackgroundPill ownerId={props.data.id} ctx={{ ...props.ctx, measureCtx: () => header().processCtx }} />
             </div>
           </div>
         </Show>
         <Show when={theme().layout.agentConversation}><ProcessBackgroundList ownerId={props.data.id} ctx={props.ctx} /></Show>
-        <Show when={theme().layout.agentConversation && props.data.silent}>
-          <div data-slot="turn-silence" class={`${conversationTime} ${silentLine}`} style={{ height: `${silentLayout(props.ctx.measureCtx!()).height}px`, 'white-space': 'pre-wrap', 'line-height': '22px' }}>
-            <span>{silentLayout(props.ctx.measureCtx!()).text}</span>
-            <Show when={props.data.silentCopyText !== undefined}>
-              <UserMessageActions itemId={props.data.id} text={props.data.silentCopyText!} generating={false} readOnly vars={{ footerH: CONVERSATION_FOOTER_H }} />
-            </Show>
-          </div>
-        </Show>
       </div>
     );
   },
