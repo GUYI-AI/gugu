@@ -341,7 +341,7 @@ function TerminalGroup() {
             onChange={(next) => update({ enabled: next })}
             ariaLabel={t('settings.general.terminal')}
           />
-        ) : <Unknown className="h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />}
+        ) : <Unknown className="gg-settings-compact-placeholder h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />}
       />
     </SettingsGroup>
   )
