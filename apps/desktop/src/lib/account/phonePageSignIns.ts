@@ -1,4 +1,6 @@
 import { Capacitor } from '@capacitor/core'
+import { builtInSupabaseUrl } from '@gugu/core/cloud/config'
+import { ownServer } from '@gugu/core/cloud/ownServer'
 import type { Session } from '@supabase/supabase-js'
 import type { ListedPageSignIn, PageSpace } from '../../../shared/account-process-mode'
 import { androidPushReleaseEntry, iosPushReleaseEntry, phoneSignInsEntry } from '@/platform/mobileRuntimeRegistry'
@@ -15,18 +17,45 @@ import { releasePhoneHost } from './phoneHostAuth'
  * signed in again by the person, and only the account shown gets pushes and runs the phone's agent (`leave`).
  */
 const INDEX = 'gugu.phoneSignIns.v1'
-/** `email` is there once a sign-in is kept; a space can be said before that. */
-type Row = { email?: string | null; space?: PageSpace; signedOut?: true; disabled?: true }
+/**
+ * `email` is there once a sign-in is kept; a space can be said before that. `server`: the self-hosted server the account
+ * is on, null the official one; absent only on a row saved before rows said it.
+ */
+type Row = { email?: string | null; space?: PageSpace; signedOut?: true; disabled?: true; server?: string | null }
 const log = rendererLogger('accounts/phone-sign-ins')
 
 const rows = (): Record<string, Row> => JSON.parse(localStorage.getItem(INDEX) ?? '{}') as Record<string, Row>
 const save = (next: Record<string, Row>): void => localStorage.setItem(INDEX, JSON.stringify(next))
+const here = (): string | null => ownServer()?.url ?? null
+
+/**
+ * @@@row-server - A kept sign-in is used with its own server only, so what is listed is that server's accounts. A row
+ * saved before rows named their server is placed by who issued its sign-in: a server a person types is reached over
+ * HTTPS and names that address; the official one may name an internal one.
+ */
+function issuingServer(accessToken: string): string | null {
+  const { iss } = JSON.parse(atob(accessToken.split('.')[1]!.replace(/-/g, '+').replace(/_/g, '/'))) as { iss: string }
+  const issuer = new URL(iss), official = builtInSupabaseUrl()
+  return issuer.protocol === 'https:' && issuer.origin !== (official && new URL(official).origin) ? issuer.origin : null
+}
+
+async function placedRows(): Promise<Record<string, Row>> {
+  for (const [accountId, row] of Object.entries(rows())) {
+    if (row.server !== undefined) continue
+    const kept = await phonePageSignIns.open(accountId)
+    const server = kept ? issuingServer(kept.access_token) : null
+    // Read again: the list may have changed while the sign-in was read.
+    const next = rows()
+    if (next[accountId] && next[accountId].server === undefined) save({ ...next, [accountId]: { ...next[accountId], server } })
+  }
+  return rows()
+}
 
 async function keep(session: Session): Promise<void> {
   const id = session.user.id
   await phoneSignInSecrets.write(id, JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token }))
   const next = rows()
-  next[id] = { space: next[id]?.space, email: accountEmail(session.user.email) || null }
+  next[id] = { space: next[id]?.space, email: accountEmail(session.user.email) || null, server: here() }
   save(next)
 }
 
@@ -39,7 +68,8 @@ export const phonePageSignIns = {
     save(next)
   },
   async list(): Promise<ListedPageSignIn[]> {
-    return Object.entries(rows()).flatMap(([accountId, row]) => row.email === undefined ? [] : [{ accountId, email: row.email, space: row.space ?? null, signedOut: row.signedOut === true, ...(row.disabled ? { disabled: row.disabled } : {}) }])
+    const server = here()
+    return Object.entries(await placedRows()).flatMap(([accountId, row]) => row.email === undefined || row.server !== server ? [] : [{ accountId, email: row.email, space: row.space ?? null, signedOut: row.signedOut === true, ...(row.disabled ? { disabled: row.disabled } : {}) }])
   },
   /**
    * The server ended this account's sign-in: its tokens go, its row stays and says so, and says `disabled` when the server
@@ -49,12 +79,12 @@ export const phonePageSignIns = {
     await phoneSignInSecrets.remove(accountId)
     const next = rows()
     if (next[accountId]?.email === undefined) return
-    next[accountId] = { ...next[accountId], signedOut: true, ...(disabled ? { disabled } : {}) }
+    next[accountId] = { ...next[accountId], server: here(), signedOut: true, ...(disabled ? { disabled } : {}) }
     save(next)
   },
   async describe(accountId: string, space: PageSpace): Promise<void> {
     const next = rows()
-    next[accountId] = { ...next[accountId], space }
+    next[accountId] = { ...next[accountId], space, server: here() }
     save(next)
   },
   /** The sign-in of a kept account not shown was renewed (sessionCoordinator.enterThrough). */

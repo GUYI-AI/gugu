@@ -9,6 +9,7 @@ const test = vi.hoisted(() => ({
   iosRelease: vi.fn(async () => {}), androidRelease: vi.fn(async () => {}), error: vi.fn(),
 }))
 vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => test.platform } }))
+vi.mock('@gugu/core/cloud/config', () => ({ builtInSupabaseUrl: () => 'https://official.example' }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ phoneSignInSecrets: {
   get: async (id: string) => test.secrets.get(id) ?? null,
   write: async (id: string, value: string) => { test.secrets.set(id, value) },
@@ -24,7 +25,11 @@ androidPushReleaseEntry.register(test.androidRelease)
 
 const session = (id: string, refresh = `refresh-${id}`) =>
   ({ access_token: `access-${id}`, refresh_token: refresh, user: { id, email: `${id}@example.test` } }) as Session
-beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); test.secrets.clear(); test.order = []; test.platform = 'ios' })
+beforeEach(() => { vi.clearAllMocks(); useServer(null); localStorage.clear(); test.secrets.clear(); test.order = []; test.platform = 'ios' })
+
+const useServer = (url: string | null) => { (globalThis as { guguOwnServer?: unknown }).guguOwnServer = url && { url, anonKey: 'key' } }
+const ids = async () => (await phonePageSignIns.list()).map(row => row.accountId)
+const issuedBy = (iss: string) => `header.${btoa(JSON.stringify({ iss }))}.signature`
 
 it('lists each kept account with what it said it is, and hands back its latest tokens', async () => {
   await phonePageSignIns.describe('a', { kind: 'personal', name: null })
@@ -96,4 +101,28 @@ it('keeps a renewal of a kept account not shown, and none of one whose sign-in i
   await phonePageSignIns.renewed('never-kept', { access_token: 'access-3', refresh_token: 'refresh-3' })
   await expect(phonePageSignIns.open('a')).resolves.toBeNull()
   await expect(phonePageSignIns.open('never-kept')).resolves.toBeNull()
+})
+
+it('lists only the accounts of the server the app is on, and keeps the others', async () => {
+  await phonePageSignIns.keep(session('a'))
+  useServer('https://own.example')
+  await expect(ids()).resolves.toEqual([])
+  await phonePageSignIns.keep(session('b'))
+  await expect(ids()).resolves.toEqual(['b'])
+  useServer(null)
+  await expect(ids()).resolves.toEqual(['a'])
+  await expect(phonePageSignIns.open('b')).resolves.toEqual({ access_token: 'access-b', refresh_token: 'refresh-b' })
+})
+
+it('places an account saved without its server by who issued its sign-in, signing nobody out', async () => {
+  const old = { official: 'https://official.example/auth/v1', internal: 'http://127.0.0.1:54321/auth/v1', own: 'https://own.example:8443/auth/v1' }
+  localStorage.setItem('gugu.phoneSignIns.v1', JSON.stringify({ ...Object.fromEntries(Object.keys(old).map(id => [id, { email: `${id}@example.test` }])), ended: { email: 'ended@example.test', signedOut: true } }))
+  for (const [id, iss] of Object.entries(old)) test.secrets.set(id, JSON.stringify({ access_token: issuedBy(iss), refresh_token: id }))
+  useServer('https://own.example:8443')
+  await expect(ids()).resolves.toEqual(['own'])
+  useServer('https://other.example')
+  await expect(ids()).resolves.toEqual([])
+  useServer(null)
+  await expect(ids()).resolves.toEqual(['official', 'internal', 'ended'])
+  expect([...test.secrets.keys()]).toEqual(['official', 'internal', 'own'])
 })
