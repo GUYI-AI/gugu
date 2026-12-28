@@ -205,7 +205,7 @@ function videoLineFailed(video: HTMLVideoElement, signed: boolean, mark: { break
 const leaseExpired = (row: PreviewRead | null | undefined): row is PreviewRead & { renew: NonNullable<PreviewRead['renew']> } =>
   !!row?.renew && serverNow() >= (row.expiresAt ?? Infinity)
 
-async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress): Promise<PreviewRead> {
+async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, isLive: () => boolean, progress: FileProgress): Promise<PreviewRead> {
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
   if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source, revisionSha(file.fileMetadata))) {
@@ -213,6 +213,8 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
     if (address) return { content: null, ...address }
   }
   const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })
+  // Other previews may share the read. Only a view still showing this revision needs to decode its bytes.
+  if (!isLive()) return { content: null, acknowledged }
   if (kind === 'image' || kind === 'audio' || kind === 'video') {
     const url = URL.createObjectURL(blob), release = async () => URL.revokeObjectURL(url)
     return kind === 'video' ? { content: null, videoUrl: url, expiresAt: Infinity, acknowledged, release } : { content: url, acknowledged, release }
@@ -395,7 +397,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       // Sibling chunks can finish after a failed attempt, even while its replacement is reading.
       let reading = true
       try {
-        return await readPreview(readingFile, readingKind, (done, total, stalled) => {
+        return await readPreview(readingFile, readingKind, () => live, (done, total, stalled) => {
           if (live && reading) setProgress({ done, total, stalled })
         }).finally(() => { reading = false })
       } catch (error) {
