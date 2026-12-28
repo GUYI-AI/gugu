@@ -76,14 +76,27 @@ async function render({ api = listingOf(null), ...props }: Record<string, unknow
 }
 
 describe('App 的产品页 (#7059)', () => {
-  it('replaces only the exact earlier poster while keeping actual screenshots in order', async () => {
-    const coverUrl = 'https://download.example/cover.jpg';
-    const replacedPosterUrl = 'https://download.example/old.jpg';
-    const screenshots = ['https://download.example/first.png', replacedPosterUrl, 'https://download.example/last.png'];
-    const subject = { manifest: pomodoro, cloud: Object.assign({}, cloud('1.2.0'), { coverUrl, replacedPosterUrl }) };
-    await render({ subject, api: listingOf({ about: { en: 'Focus.' }, screenshots }) }, async document => {
-      const images = document.querySelectorAll<HTMLImageElement>('[data-testid="app-product-preview"] img');
-      expect(Array.from(images, image => image.src)).toEqual([coverUrl, screenshots[0], screenshots[2]]);
+  it.each([['zh-CN', '按周查看'], ['en', 'View a week']])('matches captions and poster exclusions by URL in %s', async (locale, title) => {
+    const screenshots = ['first.png', 'poster.jpg', 'last.png', 'new.png'];
+    const gallery = [
+      { src: 'last.png', zh: '按周查看', en: 'View a week' },
+      { src: 'another-version.png', zh: '旧版', en: 'Older version' },
+      { src: 'first.png' },
+      { src: 'poster.jpg', hide: true },
+    ];
+    const subject = { manifest: pomodoro, cloud: Object.assign({}, cloud('1.2.0'), { coverUrl: 'cover.jpg', gallery }) };
+    await render({ locale, subject, api: listingOf({ about: { en: 'Focus.' }, screenshots }) }, async document => {
+      const strip = document.querySelector('[data-testid="app-product-preview"]')!;
+      expect(Array.from(strip.querySelectorAll('img'), image => image.getAttribute('src'))).toEqual(['last.png', 'first.png', 'new.png']);
+      expect(Array.from(strip.querySelectorAll('figcaption'), caption => caption.textContent)).toEqual([title]);
+      expect(strip.querySelector('img')?.alt).toBe(title);
+    });
+  });
+
+  it('leaves a featured cover on the market home when the listing has no screenshots', async () => {
+    const subject = { manifest: pomodoro, cloud: Object.assign({}, cloud('1.2.0'), { coverUrl: 'cover.jpg' }) };
+    await render({ subject, api: listingOf({ about: { en: 'Focus.' }, screenshots: [] }) }, async document => {
+      expect(document.querySelector('[data-testid="app-product-preview"]')).toBeNull();
     });
   });
 

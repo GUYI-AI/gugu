@@ -344,9 +344,23 @@
   gap: 12px;
 }
 .mk-shot {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   flex: none;
   margin: 0;
   scroll-snap-align: start;
+}
+/* Let the full image set the width, even on a tall phone capture with a long caption. */
+.mk-shot figcaption {
+  width: 0;
+  min-width: 100%;
+  margin-bottom: 10px;
+  font-size: var(--font-body);
+  line-height: 1.4;
+  font-weight: 600;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .mk-shot img {
   display: block;
