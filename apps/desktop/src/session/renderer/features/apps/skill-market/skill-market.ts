@@ -72,7 +72,7 @@ export const marketSkillDetail = replica({
 export const skillPlace = new MarketPlace()
 
 /** What a catalog read failed with. */
-const failureText = (error: unknown, translate: SessionTranslate) =>
+export const failureText = (error: unknown, translate: SessionTranslate) =>
   translate(error instanceof SkillMarketError && error.kind === 'busy' ? 'skillMarket.busy' : 'skillMarket.offline')
 
 /** The skill market where `skillPlace` is, and how many each category holds. */
