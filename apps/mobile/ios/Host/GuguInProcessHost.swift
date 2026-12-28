@@ -86,17 +86,8 @@ final class GuguInProcessHost {
         return view
     }
 
-    /// The owner's own record of a task. Losing the calendar ends what an agent may read (`readTask`), not what its owner sees.
-    func viewTask(jobId: String) throws -> [String: Any] {
-        do { return try readTask(jobId: jobId) } catch { guard isPermissionFailure(error) else { throw error } }
-        var view = try journal.job(jobId)
-        guard let raw = view["context"] as? [String: Any] else { throw failure("invalid_journal", "Task binding is missing") }
-        try checkHistoricalIdentity(GuguHostJournal.context(raw))
-        view["nativeCalls"] = try journal.calls(jobId: jobId)
-        return view
-    }
-
-    /// The owner's record for one timeline read: `viewTask`'s rule, asked once for the read and not once per turn.
+    /// The owner's record of a session. Losing the calendar ends what an agent may read (`readTask`), not what its
+    /// owner sees. Asked once for the whole read, not once per turn.
     func timelineRecord(_ context: GuguHostContext) throws -> (jobs: [[String: Any]], confirmations: [[String: Any]]) {
         try checkHistoricalIdentity(context)
         let record = try journal.timelineRecord(in: context)
@@ -123,12 +114,11 @@ final class GuguInProcessHost {
     func readTimeline(context: GuguHostContext, method: String, cursor: [String: Any]? = nil,
                       limit: Int? = nil, beforeTurnId: String? = nil, trim: Bool = true,
                       pendingRequests: [[String: Any]] = [], queuedPrompts: [[String: Any]] = [], settlements: [[String: Any]] = [], retriedJobIds: [String] = [], interruptedInputs: [[String: Any]] = [], inputOrder: [String] = [],
-                      jobs: [[String: Any]]? = nil, completion: @escaping ([String: Any]) -> Void) throws {
+                      jobs: [[String: Any]], completion: @escaping ([String: Any]) -> Void) throws {
         try checkHistoricalIdentity(context)
         guard ["snapshot", "after", "older"].contains(method) else { throw failure("unknown_method", "Unsupported native timeline read") }
-        let views = try jobs ?? timelineRecord(context).jobs
         let key = [context.ownerId, context.installationId, context.agentUserId, context.sessionId, runtimeInstanceId].joined(separator: ":")
-        var input: [String: Any] = ["key": key, "sessionId": context.sessionId, "jobs": views, "accessChanged": GuguPhoneText.say("calendarAccessChanged"), "method": method, "trim": trim, "pendingRequests": pendingRequests, "queuedPrompts": queuedPrompts, "settlements": settlements]
+        var input: [String: Any] = ["key": key, "sessionId": context.sessionId, "jobs": jobs, "accessChanged": GuguPhoneText.say("calendarAccessChanged"), "method": method, "trim": trim, "pendingRequests": pendingRequests, "queuedPrompts": queuedPrompts, "settlements": settlements]
         input["retriedJobIds"] = retriedJobIds
         input["interruptedInputs"] = interruptedInputs
         input["inputOrder"] = inputOrder
