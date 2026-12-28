@@ -3,9 +3,7 @@ import type { CanonicalPath } from '@gugu/session-core/files';
 import type {
   FetchError,
   GitBranchRef,
-  GitHeadModel,
   GitSequences,
-  IGitRuntime,
 } from '@gugu/session-core/git';
 import { ok, type IDisposable, type IReleasable, type Result } from '@gugu/session-shared';
 import type { IExecutionContext } from '@gugu/session-core/exec';
@@ -76,7 +74,6 @@ export class ProjectProvider implements IReleasable, IDisposable {
     repoPath: CanonicalPath,
     transport: ProjectProviderTransport,
     git: DirectoryGit,
-    private readonly _gitRuntime: Pick<IGitRuntime, 'openWorktree'>,
     private readonly _releaseProjectLeases: () => void | Promise<void>
   ) {
     this.type = transport.kind;
@@ -107,17 +104,6 @@ export class ProjectProvider implements IReleasable, IDisposable {
   async fetch(): Promise<Result<{ sequences: GitSequences }, FetchError>> {
     // A directory without Git has nothing to fetch: an empty success.
     return (await this.git.open())?.fetch.fetch() ?? ok({ sequences: {} });
-  }
-
-  async getProjectRootHead(): Promise<GitHeadModel> {
-    // Non-Git directories have no HEAD.
-    if (!(await this.git.open())) return { kind: 'unborn', name: '' };
-    const lease = await this._gitRuntime.openWorktree(this.repoPath);
-    try {
-      return await lease.value.getHead();
-    } finally {
-      await lease.release();
-    }
   }
 
   async release(): Promise<void> {

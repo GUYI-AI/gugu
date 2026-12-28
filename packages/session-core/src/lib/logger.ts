@@ -5,14 +5,6 @@ export interface Logger {
   error(message: string, ...args: unknown[]): void;
 }
 
-/** No-op logger for tests or contexts without a log sink. */
-export const noopLogger: Logger = {
-  debug: () => {},
-  info: () => {},
-  warn: () => {},
-  error: () => {},
-};
-
 /** Console-backed logger used as the shared default. */
 export const consoleLogger: Logger = {
   debug: (message, ...args) => console.debug(message, ...args),

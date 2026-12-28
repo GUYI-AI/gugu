@@ -380,11 +380,6 @@ export function isCloudComputerNotOpen(error: unknown): boolean {
   return error instanceof CloudComputerError && error.code === 'not_open'
 }
 
-/** 管家报 state = error 的那份快照 → 给人看的那一类;没给或不认识的词 = failed。 */
-export function cloudComputerSnapshotFailureKind(snapshot: Pick<CloudComputerSnapshot, 'reason'>): CloudComputerFailureKind {
-  return failureKindOfCode(snapshot.reason ?? null)
-}
-
 /** 一次开通 / 叫醒 / 关掉 / 读状态没成 → 给人看的那一类。 */
 export function cloudComputerFailureKind(error: unknown): CloudComputerFailureKind {
   if (error instanceof CloudComputerWakeError) return cloudComputerFailureKindOf(error)

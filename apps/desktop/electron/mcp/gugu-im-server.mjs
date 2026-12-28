@@ -4219,9 +4219,6 @@ export async function callTool(context, name, args, deps = {}) {
 // 一条**会话**的状态跨调用活着(createGuguImServer 里就是这样),而 callTool 每次都现造一份。
 // 记忆化的缺陷(把一次读不到记成终身结论)只在跨调用复用同一份 state 时才显形,所以判官要拿得到它。
 export { createSessionState }
-export async function callToolWithState(context, name, args, deps, state) {
-  return dispatchTool(context, name, args, deps, state)
-}
 
 /** App widgets use the same message identity and group-rules boundaries as text sends, without recipients. */
 export async function sendWidgetOf(context, args, content, injected = {}, state = createSessionState()) {

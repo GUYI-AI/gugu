@@ -296,15 +296,6 @@ export interface UpdateGroupChatSettingsInput {
   agent_flood_threshold?: number | null
 }
 
-export interface GroupAgentAccount {
-  id: string
-  gugu_number?: number | null
-  display_name: string
-  avatar: string | null
-  email: string | null
-  created_at: string | null
-}
-
 export interface Device {
   device_id: string
   label: string
@@ -407,12 +398,6 @@ export interface DeviceCommand {
   status: DeviceCommandStatus
   result: unknown | null
   error: string | null
-}
-
-export interface CreateAgentOnDeviceResult {
-  agent: GroupAgentAccount
-  commandId: string
-  chatId: string
 }
 
 export interface AgentConversationActivity {

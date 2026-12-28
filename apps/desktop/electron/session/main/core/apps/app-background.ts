@@ -14,7 +14,6 @@ import { tellWindowBackgrounds, windowRunsBackgrounds } from './app-window-link'
 import { screenOf } from '../../../../../shared/device-kind';
 
 export type { BackgroundRuntime } from './app-background-registry';
-export { appBackgroundWebContentsId, runningAppBackgrounds } from './app-background-registry';
 
 /**
  * 一个扩展**一个**常驻后台实例 —— 「跨会话共享的活实例」的载体。

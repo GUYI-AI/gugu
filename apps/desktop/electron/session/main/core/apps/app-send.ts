@@ -24,8 +24,6 @@ const APP_SEND_CODES = ['denied', 'invalid', 'not-found', 'rate-limited', 'faile
  * started. The target is the call's or the person's, never where the page is (真源原则 13).
  */
 
-export { AppSendError };
-export { chatSelectionPillsForApp } from './app-account';
 
 /** `gugu.messages`: a chat's messages, read with the same account (the shared answer, `app-messages-core.ts`, the phone's too). */
 export const messagesForApp = createAppMessages({ account });
