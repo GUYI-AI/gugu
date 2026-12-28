@@ -23,21 +23,25 @@ export type TimelinePages = { readonly first?: number; readonly older?: number; 
 
 /** How a reader asks its machine for a page, whole (never folded): the newest turns, or the turns before one. */
 export type WholePages = {
-  snapshot(limit: number): Promise<Pick<TimelineSnapshot, 'turns'>>
-  older(beforeTurnId: string, limit: number): Promise<Pick<TimelineOlderResult, 'turns'>>
+  snapshot(limit: number): Promise<Pick<TimelineSnapshot, 'turns' | 'cursor'>>
+  older(beforeTurnId: string, limit: number): Promise<Pick<TimelineOlderResult, 'turns' | 'epoch'>>
 }
 
 /** Rows of a turn carry the turn's id before their own (`<turn>:<item>`). */
 const heldTurnOf = (turns: readonly TranscriptTurn[], itemId: string) =>
   turns.find((turn) => itemId.startsWith(`${turn.id}:`) && turnHeld(turn))
 
-/** One turn whole: the turn before the one after it, or the newest page's last turn. Null when it is no longer there. */
-async function wholeTurn(pages: WholePages, turns: readonly TranscriptTurn[], id: string): Promise<TranscriptTurn | null> {
-  const at = turns.findIndex((turn) => turn.id === id)
-  const next = turns.at(at + 1)
-  const page = next ? await pages.older(next.id, 1) : await pages.snapshot(1)
-  const turn = page.turns.at(-1)
-  return turn?.id === id ? turn : null
+type Scope = { run: number; epoch: string | null; closed: boolean }
+type Demand = { turn: TranscriptTurn; next?: string; scope: Scope }
+const currentScope = (asked: Scope, now: Scope) =>
+  !now.closed && asked.run === now.run && asked.epoch === now.epoch
+
+/** A whole read may already be on a different timeline before the reset reaches our subscription. */
+async function wholeTurn(pages: WholePages, { turn, next, scope }: Demand): Promise<TranscriptTurn | null> {
+  const page = next ? await pages.older(next, 1) : await pages.snapshot(1)
+  const epoch = 'cursor' in page ? page.cursor.epoch : page.epoch
+  const result = page.turns.at(-1)
+  return epoch === scope.epoch && result?.id === turn.id && result.startedAt === turn.startedAt ? result : null
 }
 
 /**
@@ -63,40 +67,58 @@ export function withWholeTurns(turns: readonly TranscriptTurn[], whole: Readonly
  */
 export function createHeldTurnReader(input: {
   pages: WholePages
+  scope: () => Scope
   turns: () => readonly TranscriptTurn[]
   land: (whole: ReadonlyMap<string, TranscriptTurn>) => void
   failed: (error: unknown) => void
 }): (itemId: string) => void {
-  const reading = new Set<string>()
-  let wanted = new Set<string>()
+  // A replacement page can reuse a turn id while its predecessor is still being read.
+  const reading = new Map<string, Demand>()
+  const wanted = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | null = null
   const read = async () => {
     timer = null
-    const ids = [...wanted]
-    wanted = new Set()
-    for (const id of ids) reading.add(id)
-    try {
-      const turns = input.turns()
-      const read = await Promise.all(ids.map((id) => wholeTurn(input.pages, turns, id)))
-      const latest = new Map(input.turns().map(turn => [turn.id, turn]))
-      const whole = new Map<string, TranscriptTurn>()
-      for (const turn of read) {
-        if (!turn) continue
-        const before = turns.find(t => t.id === turn.id)
-        const current = latest.get(turn.id)
-        const filled = before && current && fillUnchanged(before, current, turn)
-        if (filled) whole.set(turn.id, filled)
-      }
-      if (whole.size) input.land(whole)
-    } catch (error) {
-      input.failed(error)
-    } finally {
-      for (const id of ids) reading.delete(id)
+    const scope = input.scope()
+    const turns = input.turns()
+    const batch: Demand[] = []
+    for (const id of wanted) {
+      const index = turns.findIndex(turn => turn.id === id)
+      const turn = turns[index]
+      if (scope.closed || !turn || !turnHeld(turn)) continue
+      const next = turns[index + 1]?.id
+      const prior = reading.get(id)
+      if (prior && currentScope(prior.scope, scope) && prior.next === next &&
+          turn.items.every(item => !itemHeld(item) || prior.turn.items.includes(item))) continue
+      const demand = { turn, next, scope }
+      reading.set(id, demand)
+      batch.push(demand)
     }
+    wanted.clear()
+    if (!batch.length) return
+    const results = await Promise.allSettled(batch.map(demand => wholeTurn(input.pages, demand)))
+    const latest = new Map(input.turns().map(turn => [turn.id, turn]))
+    const whole = new Map<string, TranscriptTurn>()
+    const errors: unknown[] = []
+    for (const [index, demand] of batch.entries()) {
+      const { turn } = demand
+      if (reading.get(turn.id) !== demand) continue
+      reading.delete(turn.id)
+      const current = latest.get(turn.id)
+      if (!current || !currentScope(scope, input.scope())) continue
+      const result = results[index]!
+      if (result.status === 'rejected') {
+        errors.push(result.reason)
+        continue
+      }
+      const filled = result.value && fillUnchanged(turn, current, result.value)
+      if (filled) whole.set(turn.id, filled)
+    }
+    if (whole.size) input.land(whole)
+    for (const error of errors) input.failed(error)
   }
   return (itemId) => {
     const turn = heldTurnOf(input.turns(), itemId)
-    if (!turn || reading.has(turn.id)) return
+    if (!turn || input.scope().closed) return
     wanted.add(turn.id)
     timer ??= setTimeout(() => void read(), 30)
   }
