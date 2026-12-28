@@ -1,5 +1,5 @@
 // What runs once the session page backend has booted, split out of main.ts: the boot OK line, the server's account
-// socket and remote tunnel, the extension catalog and bridges, the library bridges, the agent status feed and the boot-owner naming facts.
+// socket and remote tunnel, the extension catalog and bridges, the library bridges, the agent status feed and the agent naming facts.
 // main.ts still writes `await emdashBoot.then(createSessionpageBootContinuation(deps), <onRejected>)` at the same
 // place; deps is built when `.then` is called, so every main.ts let is read through a getter when the body runs.
 import { app, type ipcMain } from 'electron'

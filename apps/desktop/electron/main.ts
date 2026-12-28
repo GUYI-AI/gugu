@@ -155,7 +155,6 @@ import {
 import './sessionpage/agent-rename-notice' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
-import './sessionpage/boot-owner' // load order only: used by ./sessionpage-ready-stages
 import './sessionpage/sessionpage-agent-archival' // load order only: used by ./sessionpage-ready-stages
 import type { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import './sessionpage/local-session-source' // load order only: used by ./sessionpage-ready-stages
@@ -416,7 +415,6 @@ const state = {
   mainRendererDocument: 0,
   // F33: Renderer-pushed identity. Undefined means the window has not reported; null means signed out.
   pushedHumanAuth: undefined as PushedRuntimeAuth,
-  humanAuthRevision: 0,
   sessionLifeBooted: false,
   desktopClosureBootReady: false,
   desktopClosureService: undefined as ReturnType<EmdashBridgeModule['createDesktopAccountClosureHost']> | undefined,
@@ -694,10 +692,7 @@ provideBrowserKeychainHelper(() => deviceActionsRuntime().macHelper())
 
 const restartForAccount = createAccountRestart({
   log: relaunchLogger,
-  serverMode: SERVER_MODE,
   exitForSupervisor: () => exitOnSignal('SIGTERM', EXIT_RESTART),
-  terminalsGivenTimeToStop,
-  relaunch: () => scheduleDesktopRelaunch(relaunchLogger),
 })
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
@@ -919,7 +914,6 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
   toAuth: runtimeAuthFromSupabaseTokens,
   set: (auth) => {
     state.pushedHumanAuth = auth
-    state.humanAuthRevision += 1
     errorSummaryConsent.identityChanged()
     // The account processes follow the window's identity the moment it changes, not once it is written to disk. Never
     // rejects: a start that fails is shown on the window by the host itself.
@@ -941,7 +935,8 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     desktopClosureHost,
   }),
 })
-const stopTerminals = async () => accountProcessHost ? accountProcessHost.stopTerminals() : sessionBridge().stopTerminalsBeforeLeaving()
+// Only the window’s own page asks (account-session-ipc.ts), and a window always has its account processes.
+const stopTerminals = () => accountProcessHost!.stopTerminals()
 /** Before an account is left: its Claude terminals stop. When they did not, the window says so and the account is not left. */
 async function terminalsStopped(): Promise<boolean> {
   try {

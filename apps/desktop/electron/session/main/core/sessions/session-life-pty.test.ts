@@ -42,7 +42,7 @@ import { connectionLaunches } from '../agents/connection-launches';
 import { createPtyLegAdapter } from './session-life-pty';
 import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
-const gen = { auth: 1, attempt: 1 } as unknown as Gen;
+const gen = { attempt: 1 } as unknown as Gen;
 const pending = (text: string): PendingRow => ({
   seq: 7 as PendingRow['seq'], sessionId: 's', sentAt: 0, kind: 'inbox-batch', state: 'dispatching', failure: null,
   message: { id: 'row-7', text } as PendingRow['message'], sources: [], turn: { kind: 'prompt', origin: 'communication' },
