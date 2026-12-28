@@ -40,8 +40,7 @@ async function sandboxPlan(): Promise<AgentSandboxPlan> {
   };
 }
 
-// Its command still runs, and holds a profile as srt's does: on macOS boxed() refuses one without.
-function fakeSrt(errors: string[] = [], wrapped = ['/usr/bin/env', `PROFILE='(version 1)'`]) {
+function fakeSrt(errors: string[] = [], wrapped = ['/usr/bin/env']) {
   const srt = {
     isSupportedPlatform: vi.fn(() => true),
     checkDependencies: vi.fn(() => ({ errors, warnings: [] })),
@@ -93,8 +92,6 @@ describe('boxed', () => {
     expect(result.command).toBe('/usr/bin/env');
     expect(result.cwd).toBe(spawn.cwd);
     expect(result.env).toBe(spawn.env);
-    // What a system leaves open is closed in the command that is launched.
-    expect(result.args.join(' ').includes('(deny process-info*)')).toBe(process.platform === 'darwin');
     const noProxy = process.platform === 'linux' ? "'NO_PROXY=' 'no_proxy=' " : '';
     expect(result.args.at(-1)).toBe(`exec env 'HOME=${root}/config' 'TMPDIR=${plan.tmp}' 'CLAUDE_CODE_TMPDIR=${plan.tmp}' ${noProxy}'NODE_USE_ENV_PROXY=1' 'ELECTRON_GET_USE_PROXY=1' 'GIT_CONFIG_GLOBAL=${plan.tmp}/gitconfig' `
       + `'${process.execPath}' '${root}/bridge.js' 'it'\\''s'`);

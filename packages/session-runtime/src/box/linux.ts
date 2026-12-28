@@ -22,7 +22,6 @@ export const linux: BoxSystem = {
   },
   bundle: () => undefined,
   prepare: async () => undefined,
-  closed: (argv) => argv,
   // srt's NO_PROXY sends local addresses past the proxy, but loopback inside is the box's own: the proxy is the only way to
   // Gugu's ports.
   env: ['NO_PROXY=', 'no_proxy='],
