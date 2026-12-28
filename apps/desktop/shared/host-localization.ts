@@ -186,12 +186,9 @@ const HOST_CATALOG = {
       /** 沙盒开不起来、会话不能进沙盒时给人看的话。 */
       sandbox: {
         untested: '{agent} 还没在沙盒里测过，所以不能在沙盒里运行。请换一个智能体，或者新建一个不开沙盒的聊天。',
-        root: '咕咕现在以 root 身份运行，沙盒拦不住智能体读只有 root 能读的系统文件，所以不能开。请用普通用户运行咕咕，或者新建一个不开沙盒的聊天。',
         account: '沙盒还不支持用账号登录的智能体。请让这个会话改用咕咕额度，或你自己添加的模型；不需要沙盒的话，新建一个不开沙盒的聊天。',
         homeFolder: '这个会话的文件夹包含你的整个主目录，所以不能在沙盒里运行。请换一个项目文件夹。',
-        movedFolder: '这个会话的文件夹现在指向了别处，不能在沙盒里运行：{folder}。请把真正的文件夹加进咕咕，再新建一个开沙盒的聊天。',
         chatOnly: '终端还不支持沙盒，所以开着沙盒的会话只能用聊天。',
-        repositoryOutside: '看不了这里的改动：这个文件夹里开过沙盒，而它的 git 仓库在文件夹外面。请在终端里用 git 查看：{folder}',
         /** 起沙盒的那个进程说的,随这一次的计划带过去。 */
         start: {
           missing: '沙盒没能启动：这台电脑缺少它要的东西（{missing}）。请装好再重试。',
@@ -741,12 +738,9 @@ const HOST_CATALOG = {
       },
       sandbox: {
         untested: '{agent} has not been tested in the sandbox, so it cannot run there. Choose another agent, or start a new chat without the sandbox.',
-        root: 'Gugu is running as root, and the sandbox cannot keep an agent away from system files that only root can read. Run Gugu as an ordinary user, or start a new chat without the sandbox.',
         account: 'The sandbox does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need the sandbox, start a new chat without it.',
         homeFolder: 'This session\'s folder contains your whole home folder, so it cannot run in the sandbox. Choose a project folder instead.',
-        movedFolder: 'This session\'s folder now leads somewhere else, so it cannot run in the sandbox: {folder}. Add the real folder to Gugu and start a new sandboxed chat.',
         chatOnly: 'Terminals do not support the sandbox yet, so a sandboxed session can only be a chat.',
-        repositoryOutside: 'Changes cannot be shown here: a sandbox has run in this folder, and its git repository is outside the folder. Use git in a terminal to see them: {folder}',
         start: {
           missing: 'The sandbox could not start: this computer is missing something it needs ({missing}). Install it, then try again.',
           ubuntu: 'The sandbox could not start: this Ubuntu does not let programs make a sandbox by default. Run the command below in a terminal (it asks for an administrator password), then try again. It allows only bwrap, which the sandbox uses, and the change is permanent. The cost is that other programs can then use bwrap to isolate themselves too.\n\n{command}\n\nIf this is a container, ask whoever manages it to allow this.',

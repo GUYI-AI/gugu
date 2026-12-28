@@ -3,7 +3,6 @@ import type { GitChange } from '@gugu/session-core/git';
 import { makeAutoObservable } from 'mobx';
 import type { GitRepositoryStore } from '@renderer/features/projects/stores/git-repository-store';
 import { rpc } from '@renderer/lib/ipc';
-import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { Resource } from '@renderer/lib/stores/resource';
 import { gitRepoUpdateChannel, gitWorktreeUpdateChannel } from '@shared/core/git/events';
 import { commitRef, mergeBaseRange } from '@shared/core/git/utils';
@@ -173,9 +172,6 @@ export class PrStore {
 
     const first = await tryRange();
     if (first) return first;
-    if (!(await rpc.gitRepository.fetchesByItself(this.projectId, this.workspaceId)))
-      throw new Error(translateSessionMessage('pr.filesNotFetched', { number: prNumberFromIdentifier(pr.identifier) ?? '' }));
-
     await rpc.gitRepository.fetch(this.projectId, this.workspaceId);
     const prNumber = prNumberFromIdentifier(pr.identifier);
     if (prNumber) {
