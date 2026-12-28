@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { classifyCreateFailure } from '@main/core/session-timeline/create-failure';
+import { sandboxAtBirth } from '@main/core/acp/sandbox-plan';
 import { beginCreatedSessionLaunch } from '@main/core/session-timeline/launch-created-session';
 import { recordStartFailure } from '@main/core/session-timeline/start-failures';
 import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
@@ -99,20 +100,22 @@ const refusalOf = (error: CreateSessionError): string =>
  * told (spawn-start-failure.ts).
  */
 /**
- * @@@sandbox-rule - Nobody is there to ask when an agent or an App starts one. So the group is asked first, as whoever
- * starts it, and only 'allow' goes on: the rule refuses an agent adding an agent, and what a person would have been asked
- * about waits until they add it themselves.
+ * @@@sandbox-rule - The rule is about an agent that is not sandboxed appearing before somebody else. A person is asked;
+ * here an agent or an App starts one and nobody is there to ask, so only 'allow' goes on. A sandboxed one is not the
+ * rule's business.
  */
-async function assertMayStartIn(chatId: string, { spawnedBySessionId, spawnedByRemote }: ChildSessionInput['relations']) {
+async function assertMayStartIn(chatId: string, { provider, transport, sandbox, relations }: ChildSessionInput) {
+  const { spawnedBySessionId, parentSessionId, spawnedByRemote } = relations;
+  // Whether this one starts sandboxed, decided as createSession will decide it: what is let in is what runs.
+  if (await sandboxAtBirth({ providerId: provider, runtime: transport, asked: sandbox, above: [spawnedBySessionId, parentSessionId] })) return;
   const local = spawnedBySessionId ? await localAgentForSession(spawnedBySessionId, process.env) : null;
-  const answer = await otherMachines().newAgentPolicy(chatId, spawnedByRemote?.agentUserId ?? local?.gugu_user_id ?? null);
-  if (answer === 'refuse') throw new Error('沙盒规则不允许智能体拉智能体 / The sandbox rule does not let an agent add another agent (invite_refused_agent_to_agent)');
-  if (answer === 'confirm') throw new Error('需要主人在咕咕里亲自添加 / Your owner has to add them in Gugu (invite_confirmation_required)');
+  if (await otherMachines().newAgentPolicy(chatId, spawnedByRemote?.agentUserId ?? local?.gugu_user_id ?? null) === 'allow') return;
+  throw new Error('沙盒规则：这个群里有别人，没开沙盒的智能体要主人在咕咕里亲自添加；开沙盒起的可以直接进（sandbox: true） / With others in this group, the sandbox rule has your owner add an agent that is not sandboxed in Gugu; a sandboxed one goes straight in (sandbox: true) (invite_confirmation_required)');
 }
 
 export async function createChildSession(input: ChildSessionInput): Promise<SessionRow> {
   const { ledger, projectId, provider, transport } = input;
-  if (input.birthGroup) await assertMayStartIn(input.birthGroup.chatId, input.relations);
+  if (input.birthGroup) await assertMayStartIn(input.birthGroup.chatId, input);
   const effort = input.thinking !== undefined ? await resolveChildEffort(input, input.thinking) : undefined;
   const prompt = withActivitySource(input.prompt, input.sourceLink);
   const sessionId = randomUUID();

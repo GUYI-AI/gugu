@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
   ownerAsked: vi.fn(async (_sessionId: string, _reads: unknown) => {}),
   db: undefined as AppDb | undefined,
   groupFolders: vi.fn(async (_chatId: string): Promise<string[]> => []),
-  newAgentPolicy: vi.fn(async (_chatId: string, _agentId: string | null): Promise<'allow' | 'confirm' | 'refuse'> => 'allow'),
+  newAgentPolicy: vi.fn(async (_chatId: string, _agentId: string | null): Promise<'allow' | 'confirm'> => 'allow'),
   startSession: vi.fn(),
   stopSession: vi.fn(),
   /** session-life (owner of ACP sessions): stops and archives are interrupts carrying a reason; restore hands it back. */
@@ -907,15 +907,15 @@ describe('session orchestration', () => {
     });
 
     it.each([
-      { operator: undefined, asked: null, answer: 'confirm' as const, says: 'invite_confirmation_required' },
-      { operator: 'caller', asked: 'operator-agent', answer: 'refuse' as const, says: 'invite_refused_agent_to_agent' },
-    ])('asks the group before an App starts an agent in it, as $asked: $answer starts nothing', async ({ operator, asked, answer, says }) => {
+      { operator: undefined, asked: null },
+      { operator: 'caller', asked: 'operator-agent' },
+    ])('asks the group before an App starts an agent in it, as $asked, and starts nothing unless allowed', async ({ operator, asked }) => {
       groupMounts('/other');
       project2Root();
       mocks.localAgentForSession.mockResolvedValue({ gugu_user_id: 'operator-agent' });
-      mocks.newAgentPolicy.mockResolvedValue(answer);
+      mocks.newAgentPolicy.mockResolvedValue('confirm');
       await expect(spawnSessionForApp({ extensionId: 'board', bySession: operator, envelope, prompt: 'inspect', chat: 'chat-7' }))
-        .rejects.toThrow(says);
+        .rejects.toThrow('invite_confirmation_required');
       expect(mocks.newAgentPolicy).toHaveBeenCalledExactlyOnceWith('chat-7', asked);
       expect(childRows()).toEqual([]);
     });
@@ -1128,9 +1128,9 @@ describe('session orchestration', () => {
 
     it('asks the group as the calling agent before starting a child from another machine, and starts nothing when refused', async () => {
       project2Root();
-      mocks.newAgentPolicy.mockResolvedValue('refuse');
+      mocks.newAgentPolicy.mockResolvedValue('confirm');
       await expect(runRemoteSessionAction(remoteCaller, { action: 'spawn', prompt: 'inspect', cwd: '/other' }))
-        .rejects.toThrow('invite_refused_agent_to_agent');
+        .rejects.toThrow('invite_confirmation_required');
       expect(mocks.newAgentPolicy).toHaveBeenCalledExactlyOnceWith('chat-7', 'agent-remote');
       expectNothingStarted();
     });
@@ -1775,11 +1775,11 @@ describe('session orchestration', () => {
   describe('a child born in a group works in one of its folders', () => {
     beforeEach(() => groupMounts());
 
-    it('asks the group as the agent starting a child, and starts nothing when the sandbox rule refuses', async () => {
+    it('asks the group as the agent starting a child, and starts nothing unless the sandbox rule allows it', async () => {
       mocks.localAgentForSession.mockResolvedValue({ gugu_user_id: 'caller-agent' });
-      mocks.newAgentPolicy.mockResolvedValue('refuse');
+      mocks.newAgentPolicy.mockResolvedValue('confirm');
       await expect(runSessionAction(context, { action: 'spawn', prompt: 'inspect', chat_id: 'chat-7' }))
-        .rejects.toThrow('invite_refused_agent_to_agent');
+        .rejects.toThrow('invite_confirmation_required');
       expect(mocks.newAgentPolicy).toHaveBeenCalledExactlyOnceWith('chat-7', 'caller-agent');
       expect(childRows()).toEqual([]);
     });
@@ -1873,6 +1873,12 @@ describe('session orchestration', () => {
           mocks.groupFolders.mockResolvedValue(['/repo/ws-1']);
         });
         const spawn = (ask: object) => runSessionAction(context, { action: 'spawn', prompt: 'inspect', ...ask }) as Promise<{ session_id: string }>;
+
+        it('the sandbox rule has nothing to say: the group is not asked, whatever it would answer', async () => {
+          mocks.newAgentPolicy.mockResolvedValue('confirm');
+          await spawn({});
+          expect(mocks.newAgentPolicy).not.toHaveBeenCalled();
+        });
 
         it.each([
           ['nothing said', {}],

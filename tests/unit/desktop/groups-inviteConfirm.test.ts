@@ -24,16 +24,10 @@ it.each([[true, { confirmed: true }], [false, null]])('waits for the person: agr
   expect(shownInviteQuestion()).toBeNull()
 })
 
-it('a new agent that starts sandboxed is asked about only for the agents already there', async () => {
-  admin.checkInvitePolicy.mockResolvedValue(ask)
+it('a new agent that starts sandboxed is nothing to ask about, whoever is in the group', async () => {
   await expect(confirmNewAgent('group', true)).resolves.toEqual({ confirmed: false })
-  expect(admin.checkInvitePolicy).toHaveBeenCalledWith('group', ['agent'])
+  expect(admin.checkInvitePolicy).not.toHaveBeenCalled()
   expect(shownInviteQuestion()).toBeNull()
-})
-
-it('a refusal stops the addition', async () => {
-  admin.checkInvitePolicy.mockResolvedValue({ answer: 'refuse' })
-  await expect(confirmInvite('group', ['a'], 'add')).rejects.toThrow('invite_refused_agent_to_agent')
 })
 
 const no = Object.assign(new Error('agent_archived'), { code: '42501' })

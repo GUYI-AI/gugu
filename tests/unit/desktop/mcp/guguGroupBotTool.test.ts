@@ -167,10 +167,14 @@ describe('group_bot', () => {
     expect(written.filter((line) => line.includes(TOKEN) || line.includes(ROTATED))).toEqual([])
   })
 
-  it('asks the group as the agent first, and makes no bot when the sandbox rule refuses', async () => {
+  // 'refuse' is what a server older than this client answers an agent: not 'allow', so nothing is made there either.
+  it.each([
+    [{ answer: 'confirm', own_agents: [], others_agents: false }, 'invite_confirmation_required'],
+    [{ answer: 'refuse' }, 'did not allow this (refuse)'],
+  ])('asks the group as the agent first, and makes no bot when the answer is %o', async (answer, says) => {
     rmSync(join(guguHome, 'bots'), { recursive: true, force: true })
-    const h = harness({ check_invite_policy_as: { answer: 'refuse' } })
-    await expect(h.call('create', { chat_id: GROUP, name: 'Muse' })).rejects.toThrow('invite_refused_agent_to_agent')
+    const h = harness({ check_invite_policy_as: answer })
+    await expect(h.call('create', { chat_id: GROUP, name: 'Muse' })).rejects.toThrow(says)
     expect(h.calls.map(([name]) => name)).toEqual(['check_invite_policy_as'])
     expect(existsSync(join(guguHome, 'bots', `${BOT}.token`))).toBe(false)
   })

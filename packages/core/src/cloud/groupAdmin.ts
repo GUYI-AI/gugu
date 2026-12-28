@@ -30,7 +30,7 @@ export interface GroupInvitationReceipt extends Record<string, unknown> {
  * first, told their own agents that are not sandboxed and only whether other people's are there too.
  */
 export type InvitePolicyAnswer =
-  | { answer: 'allow' | 'refuse' }
+  | { answer: 'allow' }
   | { answer: 'confirm'; ownAgents: { id: string; name: string }[]; othersAgents: boolean }
 /** Stands in for an agent about to be created, which has no id yet. */
 export const NEW_AGENT = 'agent'
@@ -123,8 +123,8 @@ export function createGroupAdmin(client: GroupAdminRpcClient, actor: string) {
     /** `chatId` null: a group about to be created. The addition is judged again; asking first puts one question to the person for everybody picked. */
     async checkInvitePolicy(chatId: string | null, invitees: readonly string[]): Promise<InvitePolicyAnswer> {
       const row = record(await call(client.rpc('check_invite_policy_as', { p_chat_id: chatId, p_invitees: invitees, p_as_user_id: actor })), 'check_invite_policy_as')
-      if (row.answer === 'allow' || row.answer === 'refuse') return { answer: row.answer }
-      if (row.answer !== 'confirm' || !Array.isArray(row.own_agents) || typeof row.others_agents !== 'boolean') throw new Error('check_invite_policy_as: database returned no answer')
+      if (row.answer === 'allow') return { answer: 'allow' }
+      if (row.answer !== 'confirm' || !Array.isArray(row.own_agents) || typeof row.others_agents !== 'boolean') throw new Error(`check_invite_policy_as: the database did not allow this (${String(row.answer)})`)
       return { answer: 'confirm', othersAgents: row.others_agents, ownAgents: row.own_agents.map((agent) => {
         const { id, display_name } = record(agent, 'check_invite_policy_as')
         return { id: String(id), name: String(display_name) }

@@ -13,19 +13,17 @@ export function InviteConfirmHost() {
 
 function InviteConfirm({ question }: { question: InviteQuestion }) {
   const { t } = useTranslation('messaging')
-  const { action, groupName, ownAgents, othersAgents, sandboxed, settle } = question
+  const { action, groupName, ownAgents, othersAgents, settle } = question
   const born = action === 'agent' || action === 'bot'
   const verb = born ? 'create' : action
-  // What is new and not sandboxed is what gets said; otherwise the agents already there.
-  const unsandboxedNew = born && !sandboxed
   const own = ownAgents[0] && (ownAgents.length === 1 ? t('group.inviteConfirm.own', { name: ownAgents[0].name })
     : t('group.inviteConfirm.owns', { name: ownAgents[0].name, total: ownAgents.length }))
-  const who = unsandboxedNew ? t(`group.inviteConfirm.new.${action}`)
+  // Something being created is what gets said; otherwise the agents already there.
+  const who = born ? t(`group.inviteConfirm.new.${action}`)
     : own && othersAgents ? t('group.inviteConfirm.ownAndOthers', { own })
     : own ?? t('group.inviteConfirm.others')
   const several = !born && ownAgents.length + (othersAgents ? 1 : 0) > 1
-  // 「创建后…它」 reads as the agent being created: with that one sandboxed, the sentence stops at who is not.
-  const then = born && sandboxed ? '' : t(`group.inviteConfirm.then.${verb}.${several ? 'many' : 'one'}`)
+  const then = t(`group.inviteConfirm.then.${verb}.${several ? 'many' : 'one'}`)
   return (
     <AskSheet onClose={() => settle(false)} testId="invite-confirm" zIndex="var(--z-settings-modal)"
       title={t(`group.inviteConfirm.title.${action}`, { group: groupName })}
@@ -35,7 +33,7 @@ function InviteConfirm({ question }: { question: InviteQuestion }) {
           {t(`group.inviteConfirm.go.${verb}`)}
         </Button>
       </>}>
-      <AskText>{then ? t('group.inviteConfirm.body', { who, then }) : who}</AskText>
+      <AskText>{t('group.inviteConfirm.body', { who, then })}</AskText>
     </AskSheet>
   )
 }
