@@ -9,13 +9,12 @@ declare const __GUGU_CLOUD_COMPUTER_URL__: string
 interface Window {
   electronAPI?: {
     // @@@task-fusion (#2802) — 任务页渲染层用的那几个成员。preload 早就暴露了它们
-    // (contextBridge 里的 invoke / eventSend / eventOn / getPathForFile / requestWirePort),
+    // (contextBridge 里的 invoke / eventSend / eventOn / getPathForFile),
     // 这里是它们的**唯一**声明。
     invoke: (channel: string, ...args: unknown[]) => Promise<unknown>
     eventSend: (channel: string, data: unknown) => void
     eventOn: (channel: string, cb: (data: unknown) => void) => () => void
     getPathForFile: (file: File) => string
-    requestWirePort: (channel: string) => Promise<void>
     selectDirectory: () => Promise<string | null>
     selectFile: () => Promise<string | null>
     checkForUpdates: () => Promise<unknown>

@@ -23,8 +23,7 @@ function windowBridge() {
     eventSend: vi.fn(),
     eventOn: vi.fn(() => () => undefined),
     getPathForFile: vi.fn(() => '/picked'),
-    requestWirePort: vi.fn(async () => undefined),
-  } satisfies SessionHostBridge
+  } satisfies Omit<SessionHostBridge, 'requestWirePort'>
 }
 
 /**
@@ -83,7 +82,7 @@ function pageAndHome(initialPage: string | null | undefined, initialHome: Home) 
   }
 }
 
-function bridgeWith(both: ReturnType<typeof pageAndHome>, openPipe: (deviceId: string) => SessionHostPipeOpener, window: SessionHostBridge = windowBridge()) {
+function bridgeWith(both: ReturnType<typeof pageAndHome>, openPipe: (deviceId: string) => SessionHostPipeOpener, window: Omit<SessionHostBridge, 'requestWirePort'> = windowBridge()) {
   return createAccountProcessHostBridge({ window, home: both.home, signedIn: both.page, openPipe, messages: () => ({}), deliverPortToPage: () => undefined })
 }
 
