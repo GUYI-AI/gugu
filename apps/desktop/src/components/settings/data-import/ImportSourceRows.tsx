@@ -8,7 +8,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, Clock } from '@/lib/icons'
 import { notify } from '@/lib/notices'
-import { useReplica, useReplicas, retryOf, type Reading } from '@/lib/replica'
+import { useReplica, useReplicas, refreshFailure, retryOf, valueOf, type Reading } from '@/lib/replica'
 import { importedSourceHistory, importSourceCounts } from './import-replicas'
 import { agentHomeUpgradeResults } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status'
@@ -24,6 +24,7 @@ import { machineUnavailableReason } from '@renderer/features/remote-hosts/connec
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store'
 import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice'
 import { importsAgents, type ImportedSession, type ImportProvider } from './import-providers'
+import { LOCAL_SESSION_ENGINE_PROVIDER } from '@shared/core/session-import/session-import'
 import type { BirthGroup } from '@shared/core/sessions/create-session'
 import { ImportGroupPrompt } from './ImportGroupPrompt'
 import { cancelImport, enqueueImport, isActiveImport, type ImportJob } from './import-queue'
@@ -99,8 +100,8 @@ function groupDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], tra
   settled: boolean; failed: boolean; warning?: unknown; total?: number; historyOnly?: boolean; sessions?: number; items: number; refused: number
 }) {
   if (group.verifying) return <span role="status">{translate('sessionImport.verifyingCodex', { count: group.verifying })}</span>
-  if (!group.settled) return t('settings.dataImport.reading')
   if (group.failed || group.warning) return importFailureDescription(group.warning) ?? t('settings.dataImport.sourceIncomplete')
+  if (!group.settled) return t('settings.dataImport.reading')
   if (group.total === undefined) return t('settings.dataImport.categoryUnavailable')
   const parts = [
     group.total > 0 && t(group.historyOnly ? 'settings.dataImport.readOnlyHistory' : 'settings.dataImport.environmentAvailable', { count: group.total }),
@@ -111,27 +112,36 @@ function groupDescription(t: ReturnType<typeof useTranslation<'main'>>['t'], tra
   return parts.join(t('settings.dataImport.separator')) || t('settings.dataImport.nothingToImport')
 }
 
-/** What an app's row can say of its sources: the kept history is one of them, so a failed read of it is not "none". */
-function groupReading(rows: readonly (SourceReading | undefined)[], kept: Reading<unknown> | undefined, upgraded: Reading<unknown> | undefined, modelCount: number) {
-  const ready = rows.every(reading => sourceCount(reading) !== undefined || (reading?.state === 'value' && reading.value === null))
+// The import button needs the available sources. The summary also needs the results of previous imports.
+function groupReading(rows: readonly (SourceReading | undefined)[], modelCount: number | undefined, inputs: readonly (Reading<unknown> | undefined)[]) {
+  const failed = inputs.some(reading => reading && refreshFailure(reading)) || rows.some(reading => reading?.state === 'error')
+  const ready = modelCount !== undefined && rows.every(reading => sourceCount(reading) !== undefined || (reading?.state === 'value' && reading.value === null))
   return {
     verifying: rows.map(reading => reading?.state === 'value' ? reading.value?.verifying : undefined).find(Boolean),
     ready, total: ready ? modelCount + rows.reduce((sum, reading) => sum + (sourceCount(reading) ?? 0), 0) : undefined,
-    failed: kept?.state === 'error' || rows.some(reading => reading?.state === 'error'),
+    failed,
+    absent: !failed && modelCount === 0 && rows.every(reading => reading?.state === 'value' && reading.value === null),
     // A source that could not be read says why (no permission, a refused file), not only that it is incomplete.
     warning: rows.map(reading => reading?.state === 'error' ? reading.error
       : reading?.state === 'value' ? reading.value?.warning : undefined).find(Boolean),
-    settled: upgraded?.state !== 'unknown' && kept?.state !== 'unknown' && rows.every(reading => reading?.state === 'error'
-      || sourceCount(reading) !== undefined || (reading?.state === 'value' && reading.value === null)),
+    settled: inputs.every(reading => reading?.state !== 'unknown')
+      && rows.every(reading => reading?.state === 'value' && !reading.value?.pending),
   }
 }
 
-function groupResult(results: readonly CategoryGroup[], history: readonly unknown[] | null, home?: AgentHomeScan) {
-  const outcomes = results.flatMap(({ items }) => items)
+function groupResult(providers: readonly ImportProvider[], results: RowsProps['results'], kept?: Reading<readonly ImportedSession[]>, upgraded?: Reading<readonly AgentHomeScan[]>) {
+  const history = kept?.state === 'value' ? kept.value : null
+  const upgrades = providers.some(provider => provider.agentHome) ? upgraded : undefined
+  const home = upgrades?.state === 'value' ? upgrades.value.find(({ providerId }) => providers.some(provider => provider.agentHome === providerId)) : undefined
+  const saved = valueOf(results)?.filter(({ providerId }) => providers.some(provider => provider.id === providerId)) ?? []
+  const inputs = [results, kept, upgrades]
+  const complete = inputs.every(reading => !reading || (reading.state === 'value' && !reading.error))
+  const outcomes = saved.flatMap(({ items }) => items)
   const refused = outcomes.filter(({ status }) => status && status !== 'imported' && status !== 'existing')
   return {
-    refused, items: outcomes.filter(({ status }) => status === 'imported'),
-    sessions: history?.length || [home?.historyImport?.imported, ...results.map(result => result.sessions)].reduce<number>((sum, count) => sum + (count ?? 0), 0),
+    inputs, history, home, refused, items: outcomes.filter(({ status }) => status === 'imported'),
+    // A nonempty list already enumerates the sessions. Otherwise wait for both parts of the sum.
+    sessions: history?.length || (complete ? saved.reduce((sum, result) => sum + (result.sessions ?? 0), home?.historyImport?.imported ?? 0) : undefined),
     missing: refused.length + (home?.upgradeIssues?.length ?? home?.oldSessionsSkipped ?? 0),
   }
 }
@@ -142,7 +152,7 @@ function migrationState(t: ReturnType<typeof useTranslation<'main'>>['t'], home?
   return home?.migrationSpace && t('agentHome.migrationSpaceNotice', { size: Math.ceil(home.migrationSpace.shortfallBytes / 100_000_000) / 10 })
 }
 
-function TasksResult({ sessions, home }: { sessions: number; home?: AgentHomeScan }) {
+function TasksResult({ sessions, home }: { sessions?: number; home?: AgentHomeScan }) {
   const { t } = useTranslation('main')
   return <>
     {!!sessions && <div>{t('settings.dataImport.importedSessions', { count: sessions })}</div>}
@@ -178,7 +188,7 @@ function KeptHistory({ provider, sessions }: { provider: ImportProvider; session
     onClick={() => { provider.openImportedSession!(session, null).catch(() => notify({ tier: 'error', title: t('settings.dataImport.openFailed') })) }} />)}</LongList>
 }
 
-type RowsProps = { providers: readonly ImportProvider[]; ownerId: string; jobs: readonly ImportJob[]; results: readonly CategoryGroup[] }
+type RowsProps = { providers: readonly ImportProvider[]; ownerId: string; jobs: readonly ImportJob[]; results: Reading<readonly CategoryGroup[]> }
 
 function SourceAction({ provider, reading, job, onImport }: {
   provider: ImportProvider; reading?: SourceReading; job?: ImportJob; onImport: (count: number) => void
@@ -231,7 +241,24 @@ function ImportRow({ job, ...row }: SettingsRowProps & { job?: ImportJob }) {
     data-cancellable={job?.state === 'running' || job?.state === 'queued' || undefined} data-kbd-scope="" className="gg-import-row" />
 }
 
-export type ModelImports = { count: (source: string) => number; hasSaved?: (source: string) => boolean; open: (source: string) => void; refresh?: () => void }
+export type ModelImports = Reading<{ count: (source: string) => number; hasSaved?: (source: string) => boolean; open: (source: string) => void }>
+
+function groupModels(id: string, models?: ModelImports) {
+  if (!models || (id !== 'codex' && id !== 'claude-code')) return { models: undefined, modelSource: id, modelCount: 0 }
+  const modelSource = LOCAL_SESSION_ENGINE_PROVIDER[id]
+  const modelCount = models.state === 'value' && !models.error ? models.value.count(modelSource) : undefined
+  return { models, modelSource, modelCount }
+}
+
+function ModelImportRow({ models, source, count, busy }: { models: ModelImports; source: string; count: number | undefined; busy: boolean }) {
+  const { t } = useTranslation('main')
+  const { translate } = useSessionMessages()
+  return <ImportRow title={<>{translate('customModels.modelConfiguration')}{!!count && <span className="gg-settings-row-value">{count}</span>}</>}
+    control={models.state === 'unknown' ? <span className="gg-import-progress" role="status">{t('settings.dataImport.reading')}</span>
+      : models.state === 'error' || models.error ? <Button variant="secondary" size="sm" onClick={retryOf(models)}>{t('settings.dataImport.refresh')}</Button>
+      : count ? <Button variant="secondary" size="sm" disabled={busy} onClick={() => models.value.open(source)}>{t('settings.dataImport.action')}</Button>
+      : <span className="gg-import-progress" role="status">{models.value.hasSaved?.(source) ? t('settings.dataImport.imported') : translate('customModels.noPendingImports')}<Check size={16} /></span>} />
+}
 
 /** The upgrade could not bring this sign-in along, and the agent is still signed out: gone once the person signs in. */
 function useNeedsSignIn(home: AgentHomeScan | undefined) {
@@ -288,7 +315,7 @@ function AppImportRows({ providers, ownerId, jobs, results, upgraded, modelImpor
     if (afterImports && afterImports.ownerId !== ownerId) { setAfterImports(null); return }
     if (!afterImports || importJobs.getSnapshot().some(job => afterImports.jobs.includes(job.id) && isActiveImport(job))) return
     setAfterImports(null)
-    modelImports?.open(afterImports.source)
+    if (modelImports?.state === 'value' && !modelImports.error) modelImports.value.open(afterImports.source)
   }, [afterImports, jobs, modelImports, ownerId])
   const sources = useSources(providers, deviceId)
   const keepers = providers.filter(provider => provider.listHistory)
@@ -311,16 +338,14 @@ function AppImportRows({ providers, ownerId, jobs, results, upgraded, modelImpor
     onClose={() => setAsking(null)} onPick={(group) => { setAsking(null); asking.run(group) }} />
   return [picker, ...groups.map(group => {
     const rows = group.providers.map(provider => sources.find(source => source.provider.id === provider.id)!)
-    const modelCount = modelImports?.count(group.id) ?? 0
+    const { models, modelSource, modelCount } = groupModels(group.id, modelImports)
     const first = group.providers[0]!
     const kept = histories[keepers.indexOf(first)]
-    const history = kept?.state === 'value' ? kept.value : null
-    if (!modelCount && !history?.length && kept?.state !== 'error' && rows.every(({ reading }) => reading?.state === 'value' && reading.value === null)) return null
-    const { ready, total, ...state } = groupReading(rows.map(({ reading }) => reading), kept, upgraded, modelCount)
+    const { inputs, history, home, items, refused, sessions, missing } = groupResult(group.providers, results, kept, upgraded)
+    const { ready, total, absent, ...state } = groupReading(rows.map(({ reading }) => reading), modelCount, [models, ...inputs])
     const active = jobs.filter(job => isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id)
       && job.devices.some(device => device.deviceId === deviceId))
-    const home = upgraded?.state === 'value' ? upgraded.value.find(({ providerId }) => group.providers.some(provider => provider.agentHome === providerId)) : undefined
-    const { items, refused, sessions, missing } = groupResult(results.filter(({ providerId }) => group.providers.some(provider => provider.id === providerId)), history, home)
+    if (absent && state.settled && !active.length && !sessions && !items.length && !missing) return null
     return (
       <FoldingRow key={group.id} label={group.label} title={group.label} className="gg-import-source"
         data-cancellable={active.length > 0 || undefined} data-kbd-scope=""
@@ -336,8 +361,8 @@ function AppImportRows({ providers, ownerId, jobs, results, upgraded, modelImpor
             }), () => {
               if (!modelCount) return
               const ids = importJobs.getSnapshot().filter(job => job.ownerId === ownerId && isActiveImport(job) && group.providers.some(provider => provider.id === job.provider.id)).map(job => job.id)
-              if (ids.length) setAfterImports({ source: group.id, jobs: ids, ownerId })
-              else modelImports?.open(group.id)
+              if (ids.length) setAfterImports({ source: modelSource, jobs: ids, ownerId })
+              else if (models?.state === 'value') models.value.open(modelSource)
             })}>{t('settings.dataImport.importAll')}</Button>}</>}>
         {first.exportMessage && <ExportMessageRow source={group.label} message={first.exportMessage} />}
         {groupCategories(group.providers).map(category => {
@@ -368,9 +393,7 @@ function AppImportRows({ providers, ownerId, jobs, results, upgraded, modelImpor
           ]
         })}
         <KeptHistory provider={first} sessions={history} />
-        {modelImports && (group.id === 'codex' || group.id === 'claude-code') && <ImportRow title={<>{translate('customModels.modelConfiguration')}{modelCount > 0 && <span className="gg-settings-row-value">{modelCount}</span>}</>}
-          control={modelCount > 0 ? <Button variant="secondary" size="sm" disabled={active.length > 0} onClick={() => modelImports.open(group.id)}>{t('settings.dataImport.action')}</Button>
-            : <span className="gg-import-progress" role="status">{modelImports.hasSaved?.(group.id) ? t('settings.dataImport.imported') : translate('customModels.noPendingImports')}<Check size={16} /></span>} />}
+        {models && <ModelImportRow models={models} source={modelSource} count={modelCount} busy={active.length > 0} />}
       </FoldingRow>
     )
   })]
