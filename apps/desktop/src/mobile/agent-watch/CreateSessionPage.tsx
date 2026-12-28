@@ -316,20 +316,27 @@ const CreateOnMachine = observer(function CreateOnMachine({
   // 展示不由手机选:那台电脑按自己的「终端」开关定。
   const harness = picked.harness
   const model = picked.model
-  // The list is the machine's for this agent. What depends on the model (its sign-in, efforts, speed, review) is a
-  // second read for the model picked: the list's own when none is named.
+  // The list is the machine's for this agent. What depends on a model (its sign-in, efforts, speed, review) is that
+  // model's own read: the list's own when none is named.
   const listReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, null, via] : null)
   const list = listReading.state === 'value' ? listReading.value : null
+  const pickedReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, model, via] : null)
+  const pickedRead = pickedReading.state === 'value' ? pickedReading.value : null
   // A submitted creation is sent as it was: its selection stays (the controls are locked meanwhile).
   const sentAsIs = !!submittedAttempt && !chosen
-  // The pick as the list settles it: no model named, or one no longer offered, becomes the default.
-  const settled = sentAsIs ? picked : reconcileModel(picked, list, modelTouched.current, options?.lastUsed)
-  const modelReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, sentAsIs ? model : settled.model, via] : null)
+  // Whether a model on the machine's own sign-in is still kept is its own read's answer: not read, it stays as picked.
+  const verdictOwed = !pickedRead && !!list && runsOnOwnSignIn(picked, list)
+  // The pick as the list settles it: no model named, or one that cannot run or is no longer offered, becomes the default.
+  const settled = sentAsIs || verdictOwed ? picked
+    : reconcileModel(picked, list && pickedRead ? withPickedModel(list, pickedRead) : pickedRead ?? list, modelTouched.current, options?.lastUsed)
+  // The default it fell back to has a read of its own.
+  const modelReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, settled.model, via] : null)
   const modelRead = modelReading.state === 'value' ? modelReading.value : null
   const models = list ? withPickedModel(list, modelRead) : modelRead
   const modelsState: 'idle' | 'loading' | 'ready' | 'failed' = !online || !harness ? 'idle' : models ? 'ready' : listReading.state === 'error' ? 'failed' : 'loading'
   // Until the model's own read is in, its efforts are unknown: the chosen one is kept, not checked against an empty list.
-  const selection = sentAsIs ? picked : modelRead ? reconcileModel(picked, models, modelTouched.current, options?.lastUsed) : { ...settled, effort: picked.effort }
+  const unchecked = { ...settled, effort: picked.effort }
+  const selection = sentAsIs ? picked : modelRead ? reconcileModel(unchecked, models, modelTouched.current, options?.lastUsed) : unchecked
   /** 正在建的那句话;建成或失败后清空。它同时也是线程里唯一那条(乐观显示的)用户消息。 */
   const [pendingText, setPendingText] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
