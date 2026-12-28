@@ -31,12 +31,19 @@ function attachPendingRequests(entry: TimelineEntry): void {
   entry.liveRead = read.promise;
   // The queue above the composer: the person's waiting messages (host rows), after what an older runtime still queues.
   let runtimeQueue: QueuedPrompt[] = [];
-  const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]);
+  // Life publishes a view after every write to a session's rows, so they are read when one arrives: ❌ on every state the
+  // runtime sends, which is every chunk of a reply.
+  let waiting = hostWaiting(entry.conversationId);
+  const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...waiting]);
   const syncInserts = () => entry.timeline.syncInserts(sessionInserts(entry.conversationId));
   // The host's feeds for this session, let go of when the entry is disposed (`stopLive`), not at their next event.
   const stops = [
     onSessionInserts((sessionId) => { if (sessionId === entry.conversationId) syncInserts(); }),
-    onSessionLifeView((view) => { if (view.sessionId === entry.conversationId) syncQueue(); }),
+    onSessionLifeView((view) => {
+      if (view.sessionId !== entry.conversationId) return;
+      waiting = hostWaiting(entry.conversationId);
+      syncQueue();
+    }),
     onTurnSettled((sessionId, turn) => { if (sessionId === entry.conversationId) entry.timeline.syncSettledTurn(turn); }),
   ];
   entry.stopLive = () => { for (const stop of stops) stop(); };

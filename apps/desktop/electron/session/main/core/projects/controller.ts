@@ -35,8 +35,6 @@ export const projectController = createRPCController({
     projectSettingsService.updateProjectSettings(projectId, settings),
   patchProjectSettings: (projectId: string, patch: Parameters<typeof projectSettingsService.patchProjectSettings>[1]) =>
     projectSettingsService.patchProjectSettings(projectId, patch),
-  shareProjectSettingsToConfig: (projectId: string, request: Parameters<typeof projectSettingsService.shareProjectSettingsToConfig>[1]) =>
-    projectSettingsService.shareProjectSettingsToConfig(projectId, request),
   countProjectsUsingGithubAccount,
   openProject,
   acquireProjectWorkspace,

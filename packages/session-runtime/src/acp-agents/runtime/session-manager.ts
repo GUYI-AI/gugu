@@ -526,6 +526,8 @@ export class SessionManager implements InboundRouter {
         capabilitySpawnEnv: input.capabilitySpawnEnv,
         capabilitySpawnArgs: input.capabilitySpawnArgs,
         buildClient: (_agent, context) => buildAgentClient(context, this, input.runContext.sandbox ? null : this.ports),
+        // A side chat has no conversation of its own to be asked in: its source's.
+        askSandboxHost: (host, signal) => this.deps.askSandboxHost(input.sourceSessionId ?? input.sessionId, host, signal),
         onStderrLine: (line: string) => {
           noteCodexPreparation(input.providerId, line, this.startProgress, input.sessionId, () => this.syncRecord(record));
           const failure = behavior.turnFailure?.fromStderrLine?.(line);

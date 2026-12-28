@@ -3,8 +3,6 @@ import type { DeviceRuntimeHost, RuntimeAuthProvider } from '@gugu/core'
 import type { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
 import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
-import { invokeRendererAuth } from './ipc-bridge'
-import { createBootOwnerReader } from './sessionpage/boot-owner'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
 import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
@@ -119,8 +117,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   bootRosterLog: Parameters<typeof startSessionBootRoster>[0]['log']
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
-    'emdash' | 'authProvider' |
-    'bootOwnerWithin' | 'getSessionpageAuth'>
+    'emdash' | 'authProvider' | 'getSessionpageAuth'>
 }
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
@@ -169,7 +166,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
     const localDelivery = getSessionpageLocalDelivery()
     installLocalSessionLiveHooks(emdash, onSessionpageSessionLive)
-    const bootOwnerWithin = createBootOwnerReader(() => state.serverAuth, invokeRendererAuth)
+    const bootOwnerWithin = async () => state.serverAuth!.signedInUserId() // only a server hosts sessions, and it holds its sign-in
     const sessionMessageRouter = createSessionMessageRouter({
       sessionpagePlatformRecovery: () => state.sessionpagePlatformRecovery,
       localDelivery,
@@ -414,7 +411,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        emdash, bootOwnerWithin, getSessionpageAuth,
+        emdash, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

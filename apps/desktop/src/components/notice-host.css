@@ -343,8 +343,23 @@
 [data-notification-popover] .gg-list-row { padding-block: 6px; }
 [data-notification-popover] :is(.gg-list-row-title, .gg-list-row-subtitle) { font-size: calc(13px * var(--text-scale, 1)); line-height: calc(18px * var(--text-scale, 1)); }
 [data-notification-popover] .gg-list-row-subtitle { min-height: calc(18px * var(--text-scale, 1)); }
-/* 名字永远是正文色,粗细分已读未读。 */
-[data-notification-scroll] .gg-list-row[data-read] .gg-list-row-title { font-weight: var(--font-weight-regular); }
+/* Only the idle read line recedes. Keep the row's focus ring, actions and weight when it gets attention. */
+[data-notification-scroll] .gg-list-row[data-read] {
+  & .gg-list-row-title { font-weight: var(--font-weight-regular); color: var(--bell-read-title, var(--fg)); }
+  & :is(.gg-list-row-subtitle, .gg-list-row-meta) { color: var(--bell-read-detail, var(--muted-fg)); }
+  & :is(.gg-list-row-title, .gg-list-row-subtitle, .gg-list-row-meta) { transition: color var(--dur-fast) var(--ease); }
+  /* Fade a pair as one image. On a single agent leave the still-waiting mark beside its portrait at full strength. */
+  & .gg-list-row-leading > :not([data-agent]),
+  & .gg-list-row-leading > [data-agent] [data-face] {
+    filter: var(--bell-read-filter, none);
+    transition: filter var(--dur-fast) var(--ease);
+  }
+  &:not(:hover:not([data-mobile]), :focus-visible:not([data-pointer-focus]), :has(:focus-visible:not([data-pointer-focus]))) {
+    --bell-read-filter: saturate(35%) opacity(72%);
+    --bell-read-title: var(--text-secondary);
+    --bell-read-detail: color-mix(in srgb, var(--muted-fg) 94%, transparent);
+  }
+}
 /* 「全部标为已读」的字右边和时间同一条线。 */
 [data-notification-popover] [data-testid='notification-mark-all-read'] { margin-inline-end: -9px; }
 /* An open group's agents sit one step in under its line (@@@bell-error-groups). Here, not as a utility class: .gg-list-row's

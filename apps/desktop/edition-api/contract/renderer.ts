@@ -117,7 +117,7 @@ export interface RendererEdition {
      * A link pasted into the server address box that says which server it is for (an invitation): that server, and the
      * app's own form of the link, which goes along with the connect. null: the text is an address.
      */
-    serverLink?: (text: string) => { server: string; link: string } | null
+    serverLink?: (text: string) => { server: string; link?: string } | null
   }
   account: {
     /** Whether an organization manages this account (sign-in, billing, peers), as the account itself says. */

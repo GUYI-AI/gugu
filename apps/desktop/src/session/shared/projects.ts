@@ -110,7 +110,6 @@ export type UpdateProjectSettingsError =
   | { type: 'project-not-found' }
   | { type: 'invalid-settings' }
   | { type: 'invalid-worktree-directory' }
-  | { type: 'write-config-failed'; message: string }
   | { type: 'error' };
 
 export type ProjectRemoteState = {

@@ -25,14 +25,6 @@ export class NodeIdAssigner {
     return id === undefined ? undefined : this.get(id);
   }
 
-  getIdByPath(path: string): NodeId | undefined {
-    return this.pathToId.get(path);
-  }
-
-  getDevIno(id: NodeId): DevIno | undefined {
-    return this.records.get(id)?.devIno;
-  }
-
   tombstoneForDevIno(devIno: DevIno): Tombstone | undefined {
     return this.tombstonesByDevIno.get(devIno);
   }

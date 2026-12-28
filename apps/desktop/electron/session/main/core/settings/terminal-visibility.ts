@@ -1,7 +1,25 @@
+import { hostname } from 'node:os';
 import { db } from '@main/db/client';
 import { terminals } from '@main/db/schema';
-import type { SessionView } from '@shared/core/sessions/sessions';
+import type { SessionRuntime, SessionView } from '@shared/core/sessions/sessions';
+import { screenOf } from '../../../../../shared/device-kind';
+import { hostText } from '../../../../../shared/host-localization';
+import { sessionHostCopy } from '../host-copy';
 import { appSettingsService } from './settings-service';
+
+/**
+ * Refuses a new terminal (TUI) session while this computer's「允许以终端（TUI）模式启动智能体」is off, whoever asks: a
+ * person, an agent, an App or a schedule. Asked where a session is created, and before a spawn leaves for another
+ * computer; sessions that already exist are not asked about.
+ *
+ * @@@terminal-switch-without-screen - a computer nobody has the screen of (a Gugu server) has no place to turn the switch
+ * on, so its stored value is nobody's choice and refuses nothing: the computer that sent the spawn has answered with its own.
+ */
+export async function assertTerminalModeAllowed(runtime: SessionRuntime): Promise<void> {
+  if (runtime !== 'pty' || screenOf() === 'none') return;
+  if ((await appSettingsService.get('terminal')).enabled === true) return;
+  throw new Error(hostText(sessionHostCopy().terminalModeOff, { computer: hostname() }));
+}
 
 /**
  * 老用户迁移:「终端」开关第一次被读到、还没定值时,按这台电脑过去的用法算一次。

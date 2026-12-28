@@ -77,7 +77,7 @@ interface DeviceRuntimeStartDeps {
   /** main.ts `let serverAuth`: read where the old code read it. */
   serverAuth: () => ServerAuthProvider | null
   serverDeviceRemovedHandler: (auth: ServerAuthProvider) => (message: string) => void
-  /** Start again on another account's session data: the desktop relaunches, the server exits for its supervisor. */
+  /** Start again on another account's session data: the server exits for its supervisor. */
   restartForAccount: () => void
 }
 

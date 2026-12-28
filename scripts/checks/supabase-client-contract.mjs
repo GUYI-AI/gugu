@@ -1,24 +1,14 @@
 // The client's backend contract, read from source: every PostgREST RPC the client calls with the exact
-// named arguments it passes, every Edge Function it invokes by name, and every table/column it selects.
+// named arguments it passes, and every table/column it selects. It is not a hand-kept allowlist: the
+// Source check (check-supabase-client-contract.mjs) reads it from the call sites on every PR.
 //
-// "What the client needs" is not a hand-kept allowlist; it is read from the call sites. Two callers
-// share this one reader: the Source check (check-supabase-client-contract.mjs) on every PR, and the
-// release backend-contract gate, which compares the result with the live backend before a client
-// ships ahead of its database. The release gate supplies what is not public source: a call-site
-// filter from the product entrypoints, reviewed non-literal call shapes, and the schema each data
-// client is bound to. Each is an optional hook below; without it the reader is pure source rules.
-//
-// Fail loud: a call site this reader cannot read exactly is an error, never a silent skip. A skipped
-// site would make the release gate quietly under-check the very release it guards.
+// Fail loud: a call site this reader cannot read exactly is an error, never a silent skip.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import ts from 'typescript'
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx'])
 const RPC_CALL = /\.rpc\(\s*(['"`])([A-Za-z0-9_]+)\1\s*(,|\))/g
-// Both ways the client selects a PostgREST profile: `.schema('x')` per call, `schema: 'x'` at
-// client construction. `public` is PostgREST's default profile and is always in play.
-const SCHEMA_SELECTOR = /(?:\.schema\(\s*|schema:\s*)(['"])([a-z_]+)\1/g
 
 function walk(dir, out) {
   if (statSync(dir).isFile()) { out.push(dir); return out }
@@ -303,84 +293,6 @@ export function extractClientRpcContract(rootDirs, repoRoot, includeSite = () =>
     entry.optionalArgs?.sort()
   }
   return new Map([...contract.entries()].sort((a, b) => a[0].localeCompare(b[0])))
-}
-
-// @@@edge-fn-contract — both ways the code reaches an Edge Function: the supabase-js helper
-// `.functions.invoke('<name>')`, and a hand-built `…/functions/v1/<name>` URL (the Electron main
-// process has no supabase-js client for this and fetches the route directly — model-access is
-// exactly that shape, which is why a helper-only scan saw nothing). Only literal names are a
-// contract we can prove; a computed name is invisible either way, so we do not pretend to cover it.
-// 函数名后面可以跟一段子路由(`attachments/urls`):要部署的是那个函数(`attachments`),子路由是它自己分的。
-const EDGE_FUNCTION_INVOKE = /\.functions\s*\.invoke\s*\(\s*['"`]([\w-]+)(?:\/[\w/-]*)?['"`]/g
-// 终止断言不能省:没有它,`${base}/functions/v1/pay-${kind}` 会被贪婪捕获成残名 `pay-`,门去探一个
-// 永远 404 的名字 → 拦死发版。要求名字后面紧跟引号/斜杠/查询符/空白/行尾,并拒收以 `-` 结尾的残名。
-const EDGE_FUNCTION_URL = /\/functions\/v1\/([\w-]*[\w])(?=["'`/?\s)]|$)/g
-// 命中了 invoke 但首参不是字面量 —— 用来 fail loud,而不是静默漏掉一个函数(见下方说明)。
-const EDGE_FUNCTION_INVOKE_ANY = /\.functions\s*\.invoke\s*\(/g
-
-/**
- * Every Edge Function the client actually calls by literal name.
- *
- * Same failure this gate already covers for RPCs, one layer over: a build shipped
- * `functions.invoke('model-access')` while production had never deployed that function, so the
- * quota panel and the platform model list both died on a 404 that surfaced only as
- * "Edge Function returned a non-2xx status code". RPCs had a gate; Edge Functions did not, and
- * nothing in CD deploys them — they go out by hand, which is exactly how one gets forgotten.
- * `reviewedNames(file, offset)` may name the functions a reviewed non-literal invoke reaches (null: not reviewed).
- * @returns {Set<string>}
- */
-export function extractClientEdgeFunctions(rootDirs, { reviewedNames } = {}) {
-  const files = []
-  for (const dir of rootDirs) walk(dir, files)
-
-  const names = new Set()
-  const unreadable = []
-  for (const file of files) {
-    const text = readFileSync(file, 'utf8')
-    for (const pattern of [EDGE_FUNCTION_INVOKE, EDGE_FUNCTION_URL]) {
-      pattern.lastIndex = 0
-      let match
-      while ((match = pattern.exec(text)) !== null) names.add(match[1])
-    }
-    // 与同文件 extractClientRpcContract 同一套标准:读不懂的调用点是错误,不是静默跳过。静默跳过
-    // 意味着谁把 invoke('model-access') 重构成常量引用,这个函数就悄悄退出契约、门从此永绿。
-    EDGE_FUNCTION_INVOKE_ANY.lastIndex = 0
-    let anyMatch
-    while ((anyMatch = EDGE_FUNCTION_INVOKE_ANY.exec(text)) !== null) {
-      const rest = text.slice(anyMatch.index + anyMatch[0].length).trimStart()
-      if (/^['"`][\w-]+(?:\/[\w/-]*)?['"`]/.test(rest)) continue
-      const reviewed = reviewedNames?.(file, anyMatch.index)
-      if (reviewed) { for (const name of reviewed) names.add(name); continue }
-      const line = text.slice(0, anyMatch.index).split('\n').length
-      unreadable.push(`${relative(rootDirs[0], file)}:${line} — 函数名不是字面量,无法纳入契约`)
-    }
-  }
-  if (unreadable.length > 0) {
-    throw new Error(
-      `supabase client contract cannot read ${unreadable.length} Edge Function call site(s) exactly; ` +
-        `the release contract gate refuses to under-check a release:\n  ${unreadable.join('\n  ')}`,
-    )
-  }
-  return names
-}
-
-/**
- * Derive which PostgREST profiles the client talks to, so the probe reads exactly those and a
- * newly-adopted schema is covered without editing the gate.
- * @returns {string[]}
- */
-export function extractClientSchemas(rootDirs) {
-  const files = []
-  for (const dir of rootDirs) walk(dir, files)
-
-  const schemas = new Set(['public'])
-  for (const file of files) {
-    const text = readFileSync(file, 'utf8')
-    SCHEMA_SELECTOR.lastIndex = 0
-    let match
-    while ((match = SCHEMA_SELECTOR.exec(text)) !== null) schemas.add(match[2])
-  }
-  return [...schemas].sort()
 }
 
 function readDelimited(text, start, open, close) {
