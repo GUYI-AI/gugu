@@ -10,6 +10,7 @@ import { accountProcessModeOn, type AccountProcessHome } from '../../shared/acco
 import { makeAccountDirectory, readDevicePreferencesDelta } from '../sessionpage/host-api/session-data'
 import { carryMachineHome } from './account-home-carry'
 import { carryKeptFiles } from './kept-files-carry'
+import { adoptAccountAgents } from '../sessionpage/host-api/managed-agents'
 import { carryWindowData, endWindowTerminals, usedBefore } from './window-data-carry'
 import type { WindowAppearance } from '../foundation/window-appearance'
 import { answerWindowKeys } from './window-keys-host'
@@ -380,6 +381,8 @@ export function createDesktopAccountProcessHost(options: {
       if (ended) log.info({ accountId, ended }, 'ended the terminals the window had started')
       const carried = await carryMachineHome(machineHome, path.join(accountData, 'home'), accountId, () => usedBefore(windowData, machineHome, accountId), left)
       if (carried) log.info({ accountId, ...carried }, 'carried the machine home into the account home')
+      const adopted = await adoptAccountAgents(path.join(accountData, 'home'), (message, detail) => log.warn({ accountId, ...detail }, message))
+      if (adopted.length) log.info({ accountId, adopted }, 'moved the account’s agents into the computer’s folder')
       if (!left) return
       const kept = await carryKeptFiles(machineHome, path.join(accountData, 'home'), accountId, detail => log.warn({ accountId, ...detail }, 'could not move a kept file into the account home'), left)
         .catch((error: unknown) => log.error({ accountId, error: String(error) }, 'could not move the kept files into the account home'))

@@ -218,6 +218,16 @@ describe('resolveWindowsHandoffLaunch:哪些壳能直接起 exe、要带上什�
   const lines = (...l: string[]) => [...l, ''].join('\r\n');
   const EXE_LINE = '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*';
 
+  it("folds the `..\\` Gugu's launchers climb with: unfolded the path is longer than the file's own", () => {
+    const launcher = 'C:\\Users\\u\\.gugu-beta\\agents\\mise-bin\\codex.cmd';
+    const exe = 'C:\\Users\\u\\.gugu-beta\\agents\\mise\\data\\installs\\http-gugu-codex\\1\\bin\\codex.exe';
+    expect(resolveWindowsHandoffLaunch(launcher, {
+      platform: 'win32',
+      readShim: () => lines('@echo off', '"%~dp0..\\mise\\data\\installs\\http-gugu-codex\\1\\bin\\codex.exe" %*'),
+      exists: (p) => p === exe,
+    })?.program).toBe(exe);
+  });
+
   it('npm cmd-shim 指向原生 exe 的那种壳:直接起 exe,不加环境', () => {
     expect(handoff(lines('@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', EXE_LINE)))
       .toEqual({ program: EXE, env: {} });
