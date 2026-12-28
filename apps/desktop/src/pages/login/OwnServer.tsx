@@ -234,6 +234,8 @@ const ServerAddress = ({ server }: { server: string }) => <>{server.split(/(?<=[
  * AuthContext — there its logout answered "failed" and did nothing. */
 function ServerExits({ size, close }: { size: 'md' | 'lg'; close: () => void }) {
   const { t } = useTranslation('main')
+  // Its words say whether it signs out.
+  const exit = ownServerHost()?.keepsSignIns ? 'ownServer.backToOfficial' : 'ownServer.leaveForOfficial'
   const signOut = async () => { close(); return (await logout()).success }
   const leave = async () => {
     const host = ownServerHost()!
@@ -243,7 +245,7 @@ function ServerExits({ size, close }: { size: 'md' | 'lg'; close: () => void }) 
   }
   return <>
     <Button variant="secondary" size={size} data-testid="own-server-signout" onClick={() => { void signOut() }}>{t('ownServer.signOut')}</Button>
-    <Button variant="ghost" size={size} data-testid="own-server-leave" onClick={() => { void leave() }}>{t('ownServer.leaveForOfficial')}</Button>
+    <Button variant="ghost" size={size} data-testid="own-server-leave" onClick={() => { void leave() }}>{t(exit)}</Button>
   </>
 }
 
