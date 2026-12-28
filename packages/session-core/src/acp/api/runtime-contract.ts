@@ -275,8 +275,6 @@ export const acpRuntimeApiContract = defineContract({
        * 同一轮里后来签出来了递 null 撤掉。见 SessionCell.noteCredentialRefusal。
        */
       credentialRefusal: z.object({ code: z.string().min(1), said: z.string().min(1) }).nullable().optional(),
-      /** The gateway's refusal body for a request of this turn, told before the harness was answered. See SessionCell.noteGatewayRefusal. */
-      gatewayRefusal: z.string().min(1).optional(),
       voiceCallId: z.uuid().optional(),
       voiceCallActive: z.boolean().optional(),
       voiceCallPrompt: z.string().trim().min(1).max(4_000).optional(),

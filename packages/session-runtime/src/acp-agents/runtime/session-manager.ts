@@ -1725,14 +1725,12 @@ export class SessionManager implements InboundRouter {
     voiceCallActive?: boolean;
     voiceCallPrompt?: string;
     credentialRefusal?: { code: string; said: string } | null;
-    gatewayRefusal?: string;
   }): { delivered: boolean } {
     const record = this.cells.get(input.sessionId);
     if (!record || record.phase === 'lost') return { delivered: false };
     if (input.voiceCallActive !== undefined) record.cell.setVoiceCallActive(input.voiceCallActive, input.voiceCallId, input.voiceCallPrompt);
     if (input.turnContext) record.cell.setTurnContext(input.turnContext.key, input.turnContext.text);
     if (input.credentialRefusal !== undefined) record.cell.noteCredentialRefusal(input.credentialRefusal);
-    if (input.gatewayRefusal) record.cell.noteGatewayRefusal(input.gatewayRefusal);
     if (input.notice) {
       if (record.phase === 'ready') this.pushSessionNotice(record, input.notice);
       else record.announcedNotices.push(input.notice);

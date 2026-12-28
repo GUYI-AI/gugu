@@ -34,8 +34,10 @@ export interface CredentialProxyOptions {
   warn: (event: { kind: 'connection' | 'stream'; status?: number; code?: string; headerNames?: string[] }) => void
   streamTiming?: (timing: PlatformStreamTiming) => void
   httpError?: (diagnostic: PlatformHttpErrorDiagnostic) => void
-  /** The gateway refused this request for credits: its body as it came, awaited before the harness is answered. */
-  creditsRefused?: (body: string) => Promise<void>
+  /** The gateway refused this request for credits: its sentence, awaited before the harness is answered. */
+  creditsRefused?: (said: string) => Promise<void>
+  /** The gateway took a request, awaited before the harness is answered. */
+  accepted?: () => Promise<void>
   /**
    * Reads the whole body once: a request another connection serves (the Auto mode reviewer the user picked on
    * their own connection) goes there instead — its upstream, key and headers, its body — with no refresh or refusal
@@ -46,13 +48,17 @@ export interface CredentialProxyOptions {
 
 export type CredentialProxyDivert = Pick<CredentialProxyOptions, 'upstream' | 'credential' | 'credentialHeaders' | 'body'>
 
-/** The gateway's `credits_exhausted`: `error.type` in its Anthropic shape, `error.code` in its OpenAI one. */
-function isCreditsRefusal(body: string): boolean {
+/**
+ * The sentence of the gateway's `credits_exhausted` (`error.type` in its Anthropic shape, `error.code` in its OpenAI one).
+ * A refusal that names its own reason is about an allowance, which topping up would not lift: null, like any other body.
+ */
+function creditsRefusalSaid(body: string): string | null {
   try {
-    const { error } = JSON.parse(body) as { error?: { type?: unknown; code?: unknown } }
-    return error?.type === 'credits_exhausted' || error?.code === 'credits_exhausted'
+    const { error } = JSON.parse(body) as { error?: { type?: unknown; code?: unknown; reason_code?: unknown; message?: unknown } }
+    const credits = error?.type === 'credits_exhausted' || error?.code === 'credits_exhausted'
+    return credits && !error.reason_code && typeof error.message === 'string' && error.message ? error.message : null
   } catch {
-    return false
+    return null
   }
 }
 
@@ -271,9 +277,10 @@ export async function proxyPlatformCredentialRequest(
       return send(next, true)
     }
     if (status === 400 && options.creditsRefused) {
-      const refused = await upstreamResponse.clone().text().catch(() => '')
-      if (isCreditsRefusal(refused)) await options.creditsRefused(refused)
+      const said = creditsRefusalSaid(await upstreamResponse.clone().text().catch(() => ''))
+      if (said) await options.creditsRefused(said)
     }
+    if (upstreamResponse.ok) await options.accepted?.()
     const headers: Record<string, string | string[]> = {}
     for (const [name, value] of upstreamResponse.headers) {
       const key = name.toLowerCase()

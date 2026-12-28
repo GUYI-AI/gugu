@@ -224,6 +224,36 @@ describe('#2503 session-page sessions carry the designated model', () => {
     revokePlatformModelAccess.mockResolvedValue(undefined)
     checkpointPlatformModelAccess.mockResolvedValue(undefined)
   })
+  // The gateway refuses a request for credits: the running turn is told, and untold once the gateway takes one again.
+  it('tells the session the gateway refused for credits before answering the harness, and withdraws it on the next request taken', async () => {
+    let status = 400
+    const upstream = createServer((_request, response) => {
+      response.writeHead(status, { 'content-type': 'application/json' })
+      response.end(status === 400 ? JSON.stringify({ type: 'error', error: { type: 'credits_exhausted', message: 'out of credits' } }) : '{}')
+    })
+    await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve))
+    const delivered: unknown[] = []
+    configurePlatformCredentialRefusalSink(async (_session, refusal) => { delivered.push(refusal) })
+    const sessionId = 'conv-credits'
+    try {
+      listAgents.mockResolvedValue([{ gugu_user_id: 'agent-1', cache: { emdash_session_id: sessionId } }])
+      platformLaunch('glm-5.2-codex', 900_000, 1_000_000, [], 'sess-1', `http://127.0.0.1:${(upstream.address() as { port: number }).port}`)
+      const { platformProvider: local } = await platformModelForSession({ surface: 'tui', sessionId, providerId: 'codex', authProvider })
+      const ask = () => fetch(`${local!.baseUrl}/responses`, { method: 'POST', headers: { authorization: `Bearer ${local!.apiKey}`, connection: 'close' }, body: '{}' })
+      expect((await ask()).status).toBe(400)
+      expect(delivered).toEqual([{ code: 'credits_exhausted', said: 'out of credits' }])
+      status = 200
+      expect((await ask()).status).toBe(200)
+      expect(delivered).toEqual([{ code: 'credits_exhausted', said: 'out of credits' }, null])
+      // Only what was told is withdrawn.
+      expect((await ask()).status).toBe(200)
+      expect(delivered).toHaveLength(2)
+    } finally {
+      configurePlatformCredentialRefusalSink(null)
+      await releasePlatformModelForSession(sessionId)
+      await new Promise(resolve => upstream.close(resolve))
+    }
+  })
   // A turn refused mid-turn: the cloud revokes the ticket, the gateway answers 401, and the relay asks the payer why.
   it('tells the session why a funded turn was refused mid-turn, before answering the harness', async () => {
     const upstream = createServer((_request, response) => { response.writeHead(401); response.end('{}') })

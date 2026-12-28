@@ -254,8 +254,6 @@ export class SessionCell {
   private providerTurnSignIn = false;
   /** 这一轮来要票、咕咕没签出来(见 `noteCredentialRefusal`)。 */
   private credentialRefusal: CredentialRefusal | null = null;
-  /** See `noteGatewayRefusal`. */
-  private gatewayRefusal: string | null = null;
   private turnHadAgentOutput = false;
   /** Live settings and prompt admission share this barrier. */
   private readonly liveSettings: LiveSettingsCapability | undefined;
@@ -762,7 +760,7 @@ export class SessionCell {
       && this.machine.phase.kind === 'ready') {
       const classified = classifyTurnFailure({ at: 'prompt', cause: event.error, providerId: this.deps.providerId,
         hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-        credentialRefusal: this.credentialRefusal, gatewayRefusal: this.gatewayRefusal });
+        credentialRefusal: this.credentialRefusal });
       this.rawLog.record({ kind: 'prompt_result', sessionId: this.acpSessionId, stopReason: null, error: event.error });
       this.endWork(classified.outcome, { dequeueQueuedPrompt: this.dequeueAfterFailure });
     }
@@ -796,7 +794,9 @@ export class SessionCell {
   }
 
   private ignoreProviderFailureText(event: NormalizedEvent): boolean {
-    if (!this.replayingHistory && this.credentialRefusal && event.kind === 'message' && event.role === 'assistant') {
+    // Only a refused ticket: a harness's words about a request refused for credits are the gateway's own sentence.
+    if (!this.replayingHistory && this.credentialRefusal && refusedTurnOutcome(this.credentialRefusal)
+      && event.kind === 'message' && event.role === 'assistant') {
       this.deps.logger.info('SessionCell: harness text after a gugu credential refusal kept out of the transcript', {
         sessionId: this.sessionId,
         providerId: this.deps.providerId,
@@ -1694,7 +1694,6 @@ export class SessionCell {
     this.providerStderrFailure = null;
     this.providerTurnSignIn = false;
     this.credentialRefusal = null;
-    this.gatewayRefusal = null;
     const resolve = this.resolveActiveTurnCompletion;
     this.dequeueAfterFailure = true;
     this.requeuedAfterTokenBoundary = false;
@@ -1883,7 +1882,7 @@ export class SessionCell {
     const classified = classifyTurnFailure({ at: 'prompt', providerId: this.deps.providerId,
       cause: toSerializedError(event.error ? Object.assign(new Error(event.error.message), event.error) : new Error('Foreground ended with an error')),
       hostCredentials: this.deps.hostCredentials, customModelKey: this.deps.customModelKey, closeRequested: this.closeRequested,
-      credentialRefusal: this.credentialRefusal, gatewayRefusal: this.gatewayRefusal, helpLink: helpLinkSchema.safeParse(helpLink).data });
+      credentialRefusal: this.credentialRefusal, helpLink: helpLinkSchema.safeParse(helpLink).data });
     if (classified.outcome.kind === 'error') this.deps.logger.error('SessionCell: prompt failed', { sessionId: this.sessionId, providerId: this.deps.providerId, acpSessionId: this.acpSessionId, cause: event.error });
     if (this.endWork(classified.outcome, { foreground, dequeueQueuedPrompt: requeued ? false : this.dequeueAfterFailure,
       ...(requeued ? { result: ok({ queued: true, requeuedAfterTokenBoundary: true }) } : {}) })) this.lastFailureProvisional = classified.provisional;
@@ -2148,13 +2147,6 @@ export class SessionCell {
     const phase = this.machine.phase.kind;
     if (phase !== 'working' && phase !== 'cancelling') return;
     this.credentialRefusal = refusal;
-  }
-
-  /** The host's relay saw the gateway refuse a request of this turn, and tells it before the harness gets the answer. */
-  noteGatewayRefusal(body: string): void {
-    const phase = this.machine.phase.kind;
-    if (phase !== 'working' && phase !== 'cancelling') return;
-    this.gatewayRefusal = body;
   }
 
   /** 见 `acp.turnFailure.fromStderrLine`:只在回合进行中认;记下,结算时这一轮一个字都没出才算(见 `providerStderrFailure`)。 */
