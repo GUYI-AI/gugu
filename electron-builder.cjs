@@ -414,7 +414,7 @@ module.exports = {
     if (context.electronPlatformName !== 'darwin') {
       const { checkWindowsStagePaths, windowsInstallDirName } = require('./scripts/build/windows-install-paths.cjs')
       const stagePaths = checkWindowsStagePaths({ appOutDir: context.appOutDir, installDirName: windowsInstallDirName(context.packager.appInfo) })
-      console.log(`[windows-stage-path] deepest extraction path ${stagePaths.length}/${stagePaths.budget}`)
+      console.log(`[windows-stage-path] deepest extraction path ${stagePaths.length}/${stagePaths.budget}: ${stagePaths.deepest}`)
       return
     }
     const fullIcns = path.join(__dirname, 'build-resources', 'icon.icns')

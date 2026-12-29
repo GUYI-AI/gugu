@@ -54,7 +54,8 @@ describe('Windows stage path budget', () => {
     const fixed = paths.INSTALL_PARENT.length + installDirName.length + Math.max(paths.STAGE_SUFFIX.length, paths.BACKUP_SUFFIX.length) + 1
     const fits = paths.MAX_PATH - paths.MARGIN - fixed
     expect(paths.checkWindowsStagePaths({ appOutDir: tree(fits), installDirName }).length).toBe(paths.MAX_PATH - paths.MARGIN)
-    expect(() => paths.checkWindowsStagePaths({ appOutDir: tree(fits + 1), installDirName })).toThrow(/windows-stage-path/)
+    const appOutDir = tree(fits + 1)
+    expect(() => paths.checkWindowsStagePaths({ appOutDir, installDirName })).toThrow(paths.deepestRelativePath(appOutDir))
   })
 
   it("keeps today's deepest packaged file (140 characters, 0.3.10) inside the budget for every tier", () => {
@@ -74,6 +75,7 @@ it('does not log a packaged application icon identifier in an over-budget path',
   const icons = join(appOutDir, 'resources', 'application-icons')
   mkdirSync(icons, { recursive: true })
   writeFileSync(join(icons, 'exampleid.ico'), 'sample')
+  expect(paths.checkWindowsStagePaths({ appOutDir, installDirName: 'test' }).deepest).toBe('resources\\application-icons\\[icon].ico')
   const measure = () => paths.checkWindowsStagePaths({ appOutDir, installDirName: 'x'.repeat(240) })
   expect(measure).toThrow(/windows-stage-path/)
   expect(measure).not.toThrow(/exampleid/)

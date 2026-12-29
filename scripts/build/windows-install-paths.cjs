@@ -32,13 +32,16 @@ function deepestRelativePath(root) {
 }
 
 function checkWindowsStagePaths({ appOutDir, installDirName }) {
-  const deepest = deepestRelativePath(appOutDir)
+  const relative = deepestRelativePath(appOutDir)
+  // Measure the real path and only redact a distributor's file name for diagnostics.
+  const deepest = relative.replace(/^(resources\\application-icons\\)[^\\]+(\.(?:png|ico))$/i, '$1[icon]$2')
   const suffix = BACKUP_SUFFIX.length > STAGE_SUFFIX.length ? BACKUP_SUFFIX : STAGE_SUFFIX
-  const longest = `${INSTALL_PARENT}${installDirName}${suffix}\\${deepest}`
+  const prefix = `${INSTALL_PARENT}${installDirName}${suffix}\\`
+  const longest = prefix + relative
   if (longest.length > MAX_PATH - MARGIN) {
     throw new Error(
       `[windows-stage-path] the installer would write or delete ${longest.length} characters deep (limit ${MAX_PATH}, ` +
-        `margin ${MARGIN}). Shorten the deepest packaged path or the installer's stage/backup names.`,
+        `margin ${MARGIN}): ${prefix}${deepest}. Shorten the deepest packaged path or the installer's stage/backup names.`,
     )
   }
   return { length: longest.length, budget: MAX_PATH - MARGIN, deepest }
