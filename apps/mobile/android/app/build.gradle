@@ -188,6 +188,7 @@ androidComponents {
             workingDir guguRepoRoot
             inputs.file(script)
             inputs.file(new File(guguRepoRoot, "apps/desktop/shared/application-icons.json"))
+            inputs.file(new File(guguRepoRoot, "scripts/build/application-icons.mts"))
             inputs.files(fileTree(new File(guguRepoRoot, ".local/application-icons")) { include "*.png" })
             commandLine guguNode, script
             doFirst {

@@ -46,16 +46,17 @@ function paintWindow(window: BrowserWindow, icon: WindowIcon): void {
   if (icon.appId) window.setAppDetails({ appId: icon.appId, appIconPath: icon.path, appIconIndex: 0 })
 }
 
-async function applyIcon(id: string, assetDirectory: string): Promise<void> {
-  if (id !== 'default' && !iconId(id)) throw new Error('Invalid Windows application icon')
+function installedApplication() {
   const local = process.env.LOCALAPPDATA
   const isolated = getArgValue('--user-data-dir') !== undefined || process.argv.includes('--user-data-dir')
     || process.env.GUGU_USER_DATA_DIR
   const packaged = app.isPackaged && !isolated
   if (packaged && (!local || !/^[a-z]:\\/i.test(local))) throw new Error('Missing Windows local application data directory')
   const install = packaged && local ? installation(local) : undefined
-  const path = id === 'default' ? install?.originalIcon ?? process.execPath : win32.join(assetDirectory, id + '.ico')
+  return { local, install }
+}
 
+async function applyWindowIcon(path: string, install?: WindowsInstallation) {
   const stock = path === process.execPath
   if (active?.path !== path && (active || !stock)) {
     const image = stock ? await app.getFileIcon(path, { size: 'large' }) : nativeImage.createFromPath(path)
@@ -71,7 +72,13 @@ async function applyIcon(id: string, assetDirectory: string): Promise<void> {
     }
     active = next
   }
+}
 
+async function applyIcon(id: string, assetDirectory: string): Promise<void> {
+  if (id !== 'default' && !iconId(id)) throw new Error('Invalid Windows application icon')
+  const { local, install } = installedApplication()
+  const path = id === 'default' ? install?.originalIcon ?? process.execPath : win32.join(assetDirectory, id + '.ico')
+  await applyWindowIcon(path, install)
   if (!install || !local) return
   // Install the first window's icon synchronously. Yield before touching
   // Explorer so the desktop does not wait for shortcut reconciliation.
