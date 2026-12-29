@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Button } from '@/components/ui/Button'
-import { ChevronLeft, Plug } from '@/lib/icons'
+import { Plug } from '@/lib/icons'
 import { useReplica, useReplicas } from '@/lib/replica'
 import { keepLibraryHost, useLibraryHost } from '@renderer/features/library/library-host'
+import { InstalledConnectorBack } from './InstalledConnectors'
 import { SkillFileView, skillIcon, useAgentNames } from './InstalledSkills'
 import { basenameFromAnyPath } from '@shared/path-name'
 import type { InstalledGroupLabel, InstalledItemsState } from './InstalledItems'
@@ -68,7 +68,7 @@ function DeviceFolderRows({ owners, hostKey, section, children, render }: Props 
         // Read only, like a folder skill: where it is, who reads it and what it runs. ❌ "Added by you": the folder's own
         // config file brought it, and its settings beyond the target (env values) stay in that file.
         open: () => setDetail(<div className="gg-installed-connector-detail" data-testid="folder-connector-detail">
-          <Button variant="ghost" size="sm" onClick={() => setDetail(null)}><ChevronLeft size={16} />{t('installedManager.sectionsBack')}</Button>
+          <InstalledConnectorBack onBack={() => setDetail(null)} />
           <h3>{server.name}</h3><p>{folder.path}</p><p>{version}</p><code>{connectorTarget(server)}</code>
         </div>),
       })

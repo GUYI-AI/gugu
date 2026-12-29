@@ -6,6 +6,7 @@ import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { createChatMembershipProjection } from '@/lib/chatRowDerivations'
 import { memoizeByReference } from '@/lib/memoizeByReference'
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
 import { MessageCircle, Plus } from '@/lib/icons'
@@ -61,7 +62,7 @@ import { chatIsAgent } from './chat/chatList/chatListRowModel'
 import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { useConversationSelection } from './chat/selection/useConversationSelection'
-import { ConversationSelectionBar, PhoneConversationSelectionActions } from './chat/selection/ConversationSelectionBar'
+import { ConversationSelectionBar, ConversationSelectionHeader, PhoneConversationSelectionActions } from './chat/selection/ConversationSelectionBar'
 import { PhoneSelectionHeader } from './chat/selection/PhoneSelectionHeader'
 
 
@@ -95,6 +96,9 @@ interface ChatListPanelProps {
    * 点一行在会话页这屏打开对话块(⌘ 点并排),高亮的是正看着的那块对话;新建群聊、添加联系人由侧栏那两行入口叫开。
    */
   placement?: 'page' | 'sidebar'
+  /** The shell's selection controls stay outside the session sidebar's single scroller. */
+  selectionHead?: HTMLElement
+  selectionFoot?: HTMLElement
   /** 手机「消息」置顶的第一行(咕咕,owner 10-26 #446):排在置顶会话之前,搜索时不出。 */
   lead?: ReactNode
   /** 第一行代表的那条对话(和咕咕的私聊):❌ 再按普通会话列一行。 */
@@ -157,6 +161,8 @@ export function ChatListPanel({
   onScan,
   onOpenSessionCreate,
   placement = 'page',
+  selectionHead,
+  selectionFoot,
   lead,
   leadChatId = null,
 }: ChatListPanelProps) {
@@ -620,7 +626,12 @@ export function ChatListPanel({
     </div>
   )
   const list = (
-    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} aria-multiselectable={selection.active || undefined} data-selecting={mobile && selection.active ? '' : undefined} onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave} data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined} style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
+    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} aria-multiselectable={selection.active || undefined}
+      {...(!mobile && selection.active ? selection.menuHandlers : {})}
+      data-selecting={mobile && selection.active ? '' : undefined}
+      onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave}
+      data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined}
+      style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
       {/* #6158 列表行不再按 tab 卸载:聊天面在别的 tab 上由 MainLayout 隐藏而非卸载,行留着滚动位置才在。 */}
       {reading && (
         <div style={LOADING_STATE_STYLE}>
@@ -675,12 +686,15 @@ export function ChatListPanel({
 
     </div>
   )
+  const selectionTitle = !selection.active ? null : mobile
+    ? <PhoneSelectionHeader count={selection.selected.length} onCancel={selection.exit} onSelectAll={selection.selectAll} />
+    : <ConversationSelectionHeader selection={selection} />
   const selectionActions = !selection.active || listAway ? null : mobile
     ? <PhoneConversationSelectionActions selectedIds={selection.selected} />
-    : <ConversationSelectionBar selectedIds={selection.selected} listRef={listboxRef} onSelectAll={selection.selectAll} onExit={selection.exit} />
+    : <ConversationSelectionBar selection={selection} />
   const dialogs = (
     <>
-      {selectionActions}
+      {selectionFoot ? createPortal(selectionActions, selectionFoot) : selectionActions}
       <Sheet open={showAddFriendModal} onClose={() => setShowAddFriendModal(false)} desktopWidth="360px" desktopMaxHeight="480px" ariaLabel={t('chatList.addContact')}>
         {showAddFriendModal ? <AddFriendContent onClose={() => setShowAddFriendModal(false)} /> : null}
       </Sheet>
@@ -689,12 +703,12 @@ export function ChatListPanel({
         onClosed={() => { if (typeof showGroupModal === 'string') { openCreatedGroup(showGroupModal); setShowGroupModal(false) } }} />
     </>
   )
-  if (inSidebar) return <>{list}{dialogs}</>
+  if (inSidebar) return <>{selectionHead ? createPortal(selectionTitle, selectionHead) : selectionTitle}{list}{dialogs}</>
 
   const runningFilter = mobile ? <PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : null
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
-      {mobile && selection.active ? <PhoneSelectionHeader count={selection.selected.length} onCancel={selection.exit} onSelectAll={selection.selectAll} /> : <PaneHeader
+      {selectionTitle ?? <PaneHeader
         title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}

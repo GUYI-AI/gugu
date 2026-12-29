@@ -8,7 +8,7 @@ import { engineLabel } from '../../../lib/usage/engineLabel'
 import { rendererLogger } from '../../../lib/log'
 import { messageForUser } from '../../../lib/userFacingError'
 import { shortNameList } from '../../../lib/archiveOwnedAgent'
-import { DropdownMenu, DropdownMenuGroup, DropdownMenuItem, MenuSearch, searchableMenuClassName, useMenuSearch } from '../../ui/Menu'
+import { DropdownMenu, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, MenuSearch, searchableMenuClassName, useMenuSearch } from '../../ui/Menu'
 import { readBatchModelMenu, setBatchModel, type BatchModelAgent, type BatchModelChoice, type BatchModelMenuData } from './batchAgentModels'
 
 const log = rendererLogger('chat/batch-model')
@@ -17,10 +17,11 @@ const log = rendererLogger('chat/batch-model')
  * 换模型 on the batch bar: one menu, a group per harness naming the agents it changes, each listing the models all of
  * them can take. The lists are read when the menu opens.
  */
-export function BatchModelMenu({ agents, trigger, disabled }: {
+export function BatchModelMenu({ agents, trigger, disabled, submenu }: {
   agents: readonly { id: string; name: string }[]
   trigger: ReactElement
   disabled: boolean
+  submenu?: boolean
 }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
@@ -60,13 +61,19 @@ export function BatchModelMenu({ agents, trigger, disabled }: {
       shortNameList(failed.map(({ agent, error }) => `· ${agent.name}: ${messageForUser(error)}`)).join('\n'))
   }
 
+  const content = menu === null ? <DropdownMenuItem disabled>{t('common.loading')}</DropdownMenuItem>
+    : <BatchModelList menu={menu} onPick={(targets, choice) => void pick(targets, choice)} />
+  const onOpenChange = (open: boolean) => { if (open) read() }
+  if (submenu) return (
+    <DropdownMenuSub onOpenChange={onOpenChange}>
+      <DropdownMenuSubTrigger className="gg-batch-model-item" data-testid="conversation-batch-menu-model">{trigger}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={searchableMenuClassName} data-testid="conversation-batch-model-menu">{content}</DropdownMenuSubContent>
+    </DropdownMenuSub>
+  )
   return (
-    <DropdownMenu.Root onOpenChange={(open) => { if (open) read() }}>
+    <DropdownMenu.Root onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger disabled={disabled} render={trigger} />
-      <DropdownMenu.Content side="top" align="center" className={searchableMenuClassName} data-testid="conversation-batch-model-menu">
-        {menu === null ? <DropdownMenuItem disabled>{t('common.loading')}</DropdownMenuItem>
-          : <BatchModelList menu={menu} onPick={(targets, choice) => void pick(targets, choice)} />}
-      </DropdownMenu.Content>
+      <DropdownMenu.Content side="top" align="center" className={searchableMenuClassName} data-testid="conversation-batch-model-menu">{content}</DropdownMenu.Content>
     </DropdownMenu.Root>
   )
 }
