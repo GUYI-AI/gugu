@@ -5,7 +5,7 @@ import { cliBinaryName, currentCliPlatform } from './cli-tools';
 
 /** Public software in the managed image; account credentials never live here.
  * The image builder verifies release hashes before writing both final markers.
- * Existing account installations are selected before this system-owned cache. */
+ * Gugu's own installations are selected before this system-owned cache. */
 function preinstallRoot(): string {
   const root = process.env.GUGU_CLI_PREINSTALL_ROOT || '/opt/gugu/integration-tools';
   if (!path.isAbsolute(root)) throw new Error('CLI preinstall root must be an absolute path');

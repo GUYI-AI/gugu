@@ -14,7 +14,14 @@ const messages = {
   'connection-refused': 'customModels.connectionRefused',
   redirect: 'customModels.redirect',
   proxy: 'customModels.proxy',
+  unavailable: 'customModels.unavailable',
 } as const satisfies Record<UnlistedReason, SessionMessageLookupKey>;
+
+/** Why a test failed on the model it asked about, though the address answered. */
+export const modelRefusedMessages = {
+  'model-not-found': 'customModels.modelNotServed',
+  refused: 'customModels.modelRefused',
+} as const satisfies Record<Extract<ConnectionModelList, { kind: 'model-refused' }>['reason'], SessionMessageLookupKey>;
 
 /** Reasons that send the person to check the address: a platform preset has no address field to check. */
 const addressReasons: ReadonlySet<UnlistedReason> = new Set(['unreachable', 'dns', 'certificate', 'connection-refused', 'redirect']);

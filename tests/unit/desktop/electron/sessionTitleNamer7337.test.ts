@@ -1,12 +1,29 @@
 // #7337 咕咕给新会话起名的主进程那一半:只给刚建的会话起、拿到身份才签票、模型回来的那一刻才落名;
 // 没积分 / 要会员 / 超时都安静地留着当前标题;用过的票一律结掉。
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { firstSentenceTitle } from '../../../../apps/desktop/src/session/shared/core/sessions/session-title-namer'
+import { INSTALLATION_DEFAULT_MODEL } from '../../../../apps/desktop/src/session/shared/core/app-settings'
 
 const issuePlatformModelAccess = vi.fn()
 const revokePlatformModelAccess = vi.fn(async (..._args: unknown[]) => undefined)
 const fetchMock = vi.fn()
 const log = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }
 let failureReason = 'membership-required'
+let guguModels = true
+type Target = { endpoint: string; apiKey: string; protocol: 'openai-chat-completions'; model: string } | null
+let sessionTarget: Target = null
+let pickedTarget: Target = null
+
+vi.mock('@gugu/core/cloud/optionalServices', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@gugu/core/cloud/optionalServices')>(),
+  capabilityOffered: async () => guguModels,
+}))
+vi.mock('../../../../apps/desktop/electron/session/main/core/agents/custom-models', () => ({
+  sessionConnectionTarget: async () => sessionTarget,
+  pickedConnectionTarget: async () => pickedTarget,
+}))
 
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({
   issuePlatformModelAccess: (...args: unknown[]) => issuePlatformModelAccess(...args),
@@ -35,9 +52,10 @@ let clock = Date.parse('2026-10-16T19:00:00Z')
 const applyTitle = vi.fn(async (..._args: unknown[]) => true)
 const awaitAgentIdentity = vi.fn(async (_agentUserId: string) => undefined)
 let state = { fallback: true, firstUtterance: LONG as string | undefined }
-let model: string | null = 'glm-5.3-flash'
+let model: string | null = INSTALLATION_DEFAULT_MODEL
 let instructions = ''
 let signedIn = true
+const wait = vi.fn(async (_ms: number) => undefined)
 
 function namer() {
   return createSessionTitleNamer({
@@ -47,16 +65,21 @@ function namer() {
     titleState: () => state,
     applyTitle,
     now: () => clock,
+    wait,
   })
 }
 
 beforeEach(() => {
   clock = Date.parse('2026-10-16T19:00:00Z')
   state = { fallback: true, firstUtterance: LONG }
-  model = 'glm-5.3-flash'
+  model = INSTALLATION_DEFAULT_MODEL
   instructions = ''
   signedIn = true
   failureReason = 'membership-required'
+  guguModels = true
+  sessionTarget = null
+  pickedTarget = null
+  wait.mockClear()
   Object.values(log).forEach(method => method.mockClear())
   applyTitle.mockReset().mockResolvedValue(true)
   awaitAgentIdentity.mockReset().mockResolvedValue(undefined)
@@ -165,7 +188,7 @@ describe('起名', () => {
       [() => { state = { fallback: false, firstUtterance: LONG } }, 'not-fallback'],
       [() => { state = { fallback: true, firstUtterance: '  ' } }, 'too-short'],
     ] as const) {
-      model = 'glm-5.3-flash'
+      model = INSTALLATION_DEFAULT_MODEL
       state = { fallback: true, firstUtterance: LONG }
       setup()
       const n = namer()
@@ -321,5 +344,100 @@ describe('起名', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(fetchMock).not.toHaveBeenCalled()
     expect(revokePlatformModelAccess).toHaveBeenCalledWith(expect.anything(), 'late')
+  })
+})
+
+describe('问的不是咕咕模型', () => {
+  const PICKED = 'custom:481825a8-60b9-4c83-8d1b-f104e3db0269:my-model'
+  const FIRST_SENTENCE = '帮我看看为什么登录之后又跳回首页了，应…'
+  let server: Server
+  let seen: Array<{ url?: string; body: { model: string; messages: Array<{ role: string; content: string }> } }>
+  let status = 200
+  let target: Target
+
+  beforeEach(async () => {
+    seen = []
+    status = 200
+    server = createServer((request, response) => {
+      const chunks: Buffer[] = []
+      request.on('data', (chunk: Buffer) => chunks.push(chunk))
+      request.on('end', () => {
+        seen.push({ url: request.url, body: JSON.parse(Buffer.concat(chunks).toString()) })
+        response.writeHead(status, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ choices: [{ message: { content: '{"title": "登录后跳回首页"}' } }] }))
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    target = { endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, apiKey: 'k', protocol: 'openai-chat-completions', model: 'my-model' }
+  })
+  afterEach(() => server.close())
+
+  async function run() {
+    const n = namer()
+    n.sessionCreated({ id: 's1' })
+    return n.agentProvisioned('s1', 'agent-1')
+  }
+
+  it('安装不提供咕咕模型时,用会话自己连接里的模型,不签票', async () => {
+    guguModels = false
+    sessionTarget = target
+    await expect(run()).resolves.toBe('named')
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.url).toBe('/chat/completions')
+    expect(seen[0]!.body.model).toBe('my-model')
+    expect(seen[0]!.body.messages[1]!.content).toContain(LONG)
+    expect(applyTitle).toHaveBeenCalledWith('s1', '登录后跳回首页')
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+    expect(wait).not.toHaveBeenCalled()
+  })
+
+  it('设置里选了自己连接的模型:有咕咕模型的安装上也用它', async () => {
+    model = PICKED
+    pickedTarget = target
+    await expect(run()).resolves.toBe('named')
+    expect(seen).toHaveLength(1)
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+  })
+
+  it('选的连接模型没了:回到默认的咕咕模型', async () => {
+    model = PICKED
+    await expect(run()).resolves.toBe('named')
+    expect(issuePlatformModelAccess).toHaveBeenCalledWith(expect.objectContaining({ modelId: 'glm-5.3-flash' }))
+    expect(seen).toHaveLength(0)
+  })
+
+  it('引擎自带登录没有可调的地址:等满起名预算后用首轮第一句', async () => {
+    guguModels = false
+    await expect(run()).resolves.toBe('first-sentence')
+    expect(wait).toHaveBeenCalledWith(30_000)
+    expect(applyTitle).toHaveBeenCalledWith('s1', FIRST_SENTENCE)
+    expect(issuePlatformModelAccess).not.toHaveBeenCalled()
+  })
+
+  it('连接拒绝请求时同样退到首轮第一句', async () => {
+    guguModels = false
+    sessionTarget = target
+    status = 401
+    await expect(run()).resolves.toBe('first-sentence')
+  })
+
+  it('等待期间引擎自己起了名:不覆盖', async () => {
+    guguModels = false
+    wait.mockImplementationOnce(async () => { state = { fallback: false, firstUtterance: LONG } })
+    await expect(run()).resolves.toBe('superseded')
+    expect(applyTitle).not.toHaveBeenCalled()
+  })
+})
+
+describe('首轮第一句', () => {
+  it.each([
+    ['修一下登录页。顺便看看注册页为什么也慢', '修一下登录页'],
+    ['Fix the login page. Then look at signup.', 'Fix the login page'],
+    ['看下 api/users.ts 的分页\n\n日志如下', '看下 api/users.ts 的分页'],
+    ['一二三四五六七八九十一二三四五六七八九十一二三四五', '一二三四五六七八九十一二三四五六七八九…'],
+    ['……\n真正的问题在这里', '真正的问题在这里'],
+    ['？！', null],
+  ])('%j → %j', (first, title) => {
+    expect(firstSentenceTitle(first)).toBe(title)
   })
 })

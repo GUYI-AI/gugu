@@ -1,5 +1,6 @@
 import { notifyCopied } from '@/lib/copyFeedback'
 import { billingLinksAvailable } from '../../lib/appLinks'
+import { useAccountCanPurchase } from '../../lib/billing/purchaseFact'
 import { refreshFailure, useReplica, type Reading, retryOf } from '../../lib/replica'
 import { Unknown } from '../ui/Unknown'
 import { messageForUser } from '@/lib/userFacingError';
@@ -59,10 +60,11 @@ import { withoutCloudComputer } from '../../lib/cloudComputerDevice'
 import { deviceMachineFor, deviceMachines } from '@gugu/core/shared/deviceMachines'
 import { useDeviceMachineSections } from '../../lib/deviceMachines'
 import { DeviceMachineArchive } from '../devices/DeviceMachineArchive'
-import { DeviceRenameField } from '../devices/DeviceRenameField'
-import { useDeviceRename } from '../../hooks/useDeviceRename'
+import { InlineNameInput } from '../ui/InlineNameInput'
 import { cloudSnapshotOf, useCloudComputer } from '../../lib/cloudComputer'
+import { metadataSeparator } from '@/i18n/format'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { OnComputer, OnPhone, ReadFailed } from '@/components/ui/ReadFailed'
 
 const log = rendererLogger('devices')
 
@@ -77,10 +79,12 @@ const deviceListPresentation = (mobile: boolean) => DEVICE_LIST_PRESENTATION[mob
 export function DevicesSection({
   onUpgrade,
 }: {
-  /** #6264 添加机器碰到机器上限时句尾的「升级会员」:切到「设置 → 会员与额度」。 */
+  /** #6264 添加机器碰到机器上限时句尾的「升级会员」:切到「设置 → 订阅」。 */
   onUpgrade?: () => void
 } = {}) {
   const { t } = useTranslation('settings')
+  // The upgrade offered at the machine limit follows it (billingLinksAvailable).
+  useAccountCanPurchase()
   const mobile = useMobileShell()
   const presentation = deviceListPresentation(mobile)
   const { toast } = useToast()
@@ -100,7 +104,7 @@ export function DevicesSection({
   const replaced = useMemo(() => supersededBy(devices), [devices])
   const { addressOf, openRemove, openUninstall, openVersions, configurationActions, dialogs } = useDeviceRemoval(machines)
 
-  const deviceRename = useDeviceRename()
+  const [renamingId, setRenamingId] = useState<string | null>(null)
   const canAddServer = desktopIpc() !== null
   // 从会话页新建框的「添加一台机器」进来时,直接把「选一种装法」的菜单打开(远程隧道没开放时只有一种,直接展开它)。
   const [addMenuFromIntent] = useState(() => consumeAddServerIntent() && canAddServer)
@@ -205,11 +209,11 @@ export function DevicesSection({
       device={device}
       configurationCount={deviceMachineFor(machines, device.device_id)!.configurations.length}
       model={deviceRowModel(device, address, cloudDeviceId)}
-      editing={deviceRename.editingId === device.device_id}
-      renameFailed={deviceRename.failedFor(device.device_id)}
-      onStartRename={() => deviceRename.start(device)}
-      onCommitRename={(next) => void deviceRename.save(device, next)}
-      onCancelRename={deviceRename.cancel}
+      editing={renamingId === device.device_id}
+      onStartRename={() => setRenamingId(device.device_id)}
+      onRename={(next) => rename(device.device_id, next)}
+      // A save can answer after another device's rename has begun: it ends only its own.
+      onEndRename={() => setRenamingId(current => current === device.device_id ? null : current)}
       onCopyAddress={(address) => void copyAddress(address)}
       onRemove={() => openRemove(device)}
       onRemoveVersions={() => openVersions(device)}
@@ -262,19 +266,8 @@ export function DevicesSection({
         />
       )}
 
-      {error && (
-        <SettingsNote tone="danger">
-          {t('devices.listFailed')}
-          <Button variant="ghost" size="sm" onClick={() => void refresh()} style={{ marginLeft: 'var(--spacing-sm)' }}>{t('devices.retry')}</Button>
-        </SettingsNote>
-      )}
-
-      {refreshFailure(sshMachines) && (
-        <SettingsNote tone="danger">
-          {t('devices.sshListFailed')}
-          <Button variant="ghost" size="sm" onClick={retryOf(sshMachines)} className="ml-2">{t('devices.retry')}</Button>
-        </SettingsNote>
-      )}
+      <DeviceListFailures listFailed={Boolean(error)} sshFailed={Boolean(refreshFailure(sshMachines))} listed={devices.length > 0}
+        onRetry={() => void refresh()} onRetrySsh={retryOf(sshMachines)} />
 
       {loading && devices.length === 0 && <AwaitingNetwork><SettingsNote>{t('devices.loading')}</SettingsNote></AwaitingNetwork>}
 
@@ -290,6 +283,26 @@ export function DevicesSection({
       {dialogs}
     </SettingsPage>
   )
+}
+
+/** A computer says each list that was not read; a phone says it once, one tap reading both. */
+function DeviceListFailures({ listFailed, sshFailed, listed, onRetry, onRetrySsh }: {
+  listFailed: boolean
+  sshFailed: boolean
+  listed: boolean
+  onRetry: () => void
+  onRetrySsh: (() => Promise<void>) | undefined
+}) {
+  const { t } = useTranslation('settings')
+  if (!listFailed && !sshFailed) return null
+  const message = t(listFailed ? 'devices.listFailed' : 'devices.sshListFailed')
+  return <>
+    <OnPhone><ReadFailed kind={listed ? 'block' : 'page'} message={message} onRetry={async () => { onRetry(); await onRetrySsh?.() }} /></OnPhone>
+    <OnComputer>
+      {listFailed && <ReadFailed kind="block" message={t('devices.listFailed')} onRetry={onRetry} />}
+      {sshFailed && <ReadFailed kind="block" message={t('devices.sshListFailed')} onRetry={onRetrySsh} />}
+    </OnComputer>
+  </>
 }
 
 function DeviceListMessages({ addingServer, mobile, showTools, visibleCount }: {
@@ -402,7 +415,7 @@ function ReplacedHint({ by, onRemove }: { by: Device; onRemove: () => void }) {
         title={why}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="inline h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 align-baseline text-left text-[length:inherit] leading-[inherit] font-[inherit] text-[var(--muted-fg)] underline decoration-dotted underline-offset-2 [&:hover:not([data-disabled])]:bg-transparent"
+        className="inline h-auto min-h-0 max-[719px]:min-h-0 border-0 p-0 align-baseline text-left text-[length:inherit] leading-[inherit] font-[inherit] text-[var(--muted-fg)] underline decoration-dotted underline-offset-2 hover:not-data-disabled:bg-transparent"
         data-testid="settings-device-replaced-hint"
       >
         {t('devices.replaced.hint', { name: by.label })}
@@ -415,7 +428,7 @@ function ReplacedHint({ by, onRemove }: { by: Device; onRemove: () => void }) {
 
 function DeviceRow({
   device, model, configurationCount, expanded, onExpand,
-  editing, renameFailed, onStartRename, onCommitRename, onCancelRename,
+  editing, onStartRename, onRename, onEndRename,
   onCopyAddress, onRemove, onRemoveVersions, replacedBy, onUninstall, onOpenActions,
   signIn, sshLink, upgradePercent, onRetryVersionMatch, onRestartVersionNow, onRelogin,
 }: {
@@ -425,10 +438,9 @@ function DeviceRow({
   model: DeviceRowModel
   configurationCount: number
   editing: boolean
-  renameFailed: string
   onStartRename: () => void
-  onCommitRename: (next: string) => void
-  onCancelRename: () => void
+  onRename: (next: string) => Promise<void>
+  onEndRename: () => void
   onCopyAddress: (address: string) => void
   onRemove: () => void
   /** ≥2 个版本时的「移除」:打开版本列表,逐个移除(当前这台除外)。 */
@@ -455,6 +467,7 @@ function DeviceRow({
   const { toast } = useToast()
   const { translate } = useSessionMessages()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [renameFailed, setRenameFailed] = useState('')
   // 「改名」同「添加一台机器」:选中后菜单入口随即卸掉、改名框自己接焦点,菜单关上时❌ 再归还焦点(理由见 AddServerButton)。
   const renamingRef = useRef(false)
   const lastSeen = formatRelativeTime(device.last_seen_at, { mode: 'elapsed', dateAfterDays: 30 })
@@ -535,6 +548,13 @@ function DeviceRow({
   const method = ssh || connection === 'sshElsewhere' ? t('devices.addServer.method.ssh')
     : model.kind === 'server' && connection === 'cloud' ? t('devices.via.tunnel') : null
   const bootNotice = useDeviceBootNotice(device)
+  // The row has one status. A failed start, a replacement, an update that runs or failed and a broken link come first; then
+  // the machine's own problem is named there, before an update that waits: that can wait for days with a full disk unseen.
+  // This computer being too old is not that machine's to fix: only "needs attention".
+  // An SSH machine that is still being retried counts as online for routing: only its heartbeat or its link says it is there.
+  const heardNow = isDeviceOnline(device.status) || (ssh ? recovery === 'connected' : device.is_online)
+  const reportedStatus = describeUpdateStatus()
+  const { problem, ownProblem } = describeOwnProblem()
   const closeDetails = () => {
     onExpand(false)
     summaryRef.current?.focus()
@@ -581,7 +601,7 @@ function DeviceRow({
           <MenuItem
             data-testid={AUTOMATION_TEST_IDS.settingsDeviceRenameButton}
             icon={<Pencil size={16} />}
-            onClick={() => { renamingRef.current = true; onStartRename() }}
+            onClick={() => { renamingRef.current = true; setRenameFailed(''); onStartRename() }}
           >
             {t('devices.menu.rename')}
           </MenuItem>
@@ -618,15 +638,15 @@ function DeviceRow({
         ? t(model.kind === 'server' ? 'devices.serverVersion' : 'devices.appVersion', { version: model.version })
         : t('devices.versionUnknown')
     return <>
-      {model.kind !== 'this' && <><dt>{t('devices.facts.connection')}</dt><dd>
-        {connection === 'sshElsewhere' ? t('devices.via.sshElsewhereHint') : (connection === 'cloud' && model.kind === 'server' ? t('devices.via.tunnelHint') : method) ?? (connection === 'unknown' ? <Unknown className="w-24" /> : kind)}
-        {sshAddress && <> · {sshAddress} <IconButton size="sm" aria-label={t('devices.menu.copyAddress')} onClick={() => onCopyAddress(sshAddress)}><Copy size={13} /></IconButton></>}
+      {(method || connection === 'unknown') && <><dt>{t('devices.facts.connection')}</dt><dd>
+        {connection === 'sshElsewhere' ? t('devices.via.sshElsewhereHint') : connection === 'cloud' && model.kind === 'server' ? t('devices.via.tunnelHint') : method ?? <Unknown className="w-24" />}
+        {sshAddress && <>{metadataSeparator()}{sshAddress} <IconButton size="sm" className="gg-device-copy" aria-label={t('devices.menu.copyAddress')} onClick={() => onCopyAddress(sshAddress)}><Copy size={13} /></IconButton></>}
       </dd></>}
       {version && <><dt>{t('devices.recovery.version')}</dt><dd>{version}</dd></>}
-      {lastSeen && <><dt>{t('devices.facts.lastOnline')}</dt><dd>{lastSeen}</dd></>}
+      {lastSeen && !heardNow && <><dt>{t('devices.facts.lastOnline')}</dt><dd>{lastSeen}</dd></>}
       {configurationCount > 1 && <><dt>{t('devices.configurations')}</dt><dd data-testid="settings-device-version-count">{t('devices.configurationCount', { count: configurationCount })}</dd></>}
       {device.capabilities.runs_as_root && <><dt>{t('devices.facts.runsAs')}</dt><dd title={t('devices.runsAsRootHint')} data-testid="settings-device-runs-as-root">{t('devices.runsAsRoot')}</dd></>}
-      {model.notices.length > 0 && <><dt>{t('devices.facts.notices')}</dt><dd>{model.notices.map(n => <DeviceNotice key={n.kind} notice={n} />)}</dd></>}
+      {model.notices.length > 0 && <><dt>{t('devices.facts.notices')}</dt><dd>{model.notices.map(n => <DeviceNotice key={n.kind} notice={n} named={n === problem} />)}</dd></>}
     </>
   }
 
@@ -684,7 +704,7 @@ function DeviceRow({
     }}>{t('devices.loginState.retryUpdate')}</Button>
   }
 
-  const describeUpdateStatus = () => {
+  function describeUpdateStatus() {
     if (restarting) return t('devices.update.restarting')
     if (!device.is_online) return null
     switch (update?.state) {
@@ -695,14 +715,25 @@ function DeviceRow({
       default: return null
     }
   }
+  function describeOwnProblem() {
+    const updateWaits = !restarting && update?.state === 'ready'
+    const linkUp = !ssh || recovery === 'connected' || recovery === 'waitingIdle'
+    if (!device.is_online || !linkUp || (reportedStatus && !updateWaits)) return { problem: null, ownProblem: null }
+    const problem = bootNotice || replacedBy ? undefined : model.notices.find(notice => notice.kind === 'disk-low' || notice.kind === 'server-too-old')
+    if (problem) return { problem, ownProblem: t(NOTICE_TEXT[problem.kind]) }
+    return { problem: null, ownProblem: model.notices.some(notice => notice.kind === 'desktop-too-old') ? t('devices.facts.attention') : null }
+  }
+  function describeAvailability() {
+    // Connected over SSH is online, before its heartbeat says so: the word every other row and the filter above use.
+    if (device.is_online || ssh) return { availability: 'connected', availabilityText: t('devices.online') }
+    return { availability: 'offline', availabilityText: lastSeen ? t('devices.lastSeen', { time: lastSeen }) : t('devices.offline') }
+  }
   const renderSummaryStatus = () => {
-    const reportedStatus = describeUpdateStatus()
-    const attention = bootNotice !== null || !!replacedBy
-    if (ssh && (!attention || recovery !== 'connected')) return <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} />
+    const attention = bootNotice !== null || !!replacedBy || ownProblem !== null
+    if (ssh && recovery !== 'connected' && !ownProblem) return <DeviceRecoveryStatus deviceId={device.device_id} state={recovery} />
     if (signInPending && !attention && !reportedStatus) return <Unknown className="w-24" />
-    const availability = device.is_online ? 'connected' : 'offline'
-    const rowStatus = reportedStatus ?? signedOutText ?? (attention ? t('devices.facts.attention')
-      : availability === 'connected' ? t('devices.online') : lastSeen ? t('devices.lastSeen', { time: lastSeen }) : t('devices.offline'))
+    const { availability, availabilityText } = describeAvailability()
+    const rowStatus = ownProblem ?? reportedStatus ?? signedOutText ?? (attention ? t('devices.facts.attention') : availabilityText)
     return <span role="status" className="gg-recovery-status"
       data-state={attention || signedOutText || failedUpdate ? 'attention' : availability}>
       <i aria-hidden="true" />{rowStatus}
@@ -712,14 +743,22 @@ function DeviceRow({
   const renderSummary = () => {
     const summaryMeta = method ? [model.system, method] : [model.kind === 'this' ? t('devices.current') : kind, model.system]
     const RowIcon = model.kind === 'phone' ? Smartphone : model.kind === 'server' ? Server : Monitor
-    return <Button ref={summaryRef} variant="ghost" className="gg-device-summary" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
-        onClick={() => onExpand(!expanded)} data-testid="settings-device-summary">
-        <RowIcon size={18} aria-hidden />
-        <span className="gg-device-identity"><strong>{device.label}</strong>
-          <small data-testid="settings-device-kind">{summaryMeta.filter(Boolean).join(' · ')}</small></span>
-        {renderSummaryStatus()}
-        <ChevronRight className="gg-device-chevron" size={14} aria-hidden />
-      </Button>
+    const failed = editing && renameFailed
+    const content = <>
+      <RowIcon size={18} aria-hidden />
+      <span className="gg-device-identity"><strong>{editing
+        ? <InlineNameInput name={device.label} label={t('devices.menu.rename')} testId="device-rename-input"
+            onCommit={onRename} onFailed={setRenameFailed} onClose={() => { setRenameFailed(''); onEndRename() }} />
+        : device.label}</strong>
+        {failed ? <small role="alert" title={failed}>{failed}</small>
+          : <small data-testid="settings-device-kind">{summaryMeta.filter(Boolean).join(metadataSeparator())}</small>}</span>
+      {renderSummaryStatus()}
+      <ChevronRight className="gg-device-chevron" size={14} aria-hidden />
+    </>
+    // The same row while its name is edited, only not a button: a field cannot live inside one.
+    return editing ? <div className="gg-device-summary" data-slot="device-rename" data-open={expanded || undefined}>{content}</div>
+      : <Button ref={summaryRef} variant="ghost" className="gg-device-summary" aria-expanded={expanded} aria-controls={expanded ? detailsId : undefined}
+          onClick={() => onExpand(!expanded)} data-testid="settings-device-summary">{content}</Button>
   }
 
   const renderDetails = () => (
@@ -759,24 +798,28 @@ function DeviceRow({
           closeDetails()
         }
       }}>
-      {editing ? <DeviceRenameField label={device.label} onSave={onCommitRename} onCancel={onCancelRename} /> : renderSummary()}
-      {expanded && !editing && renderDetails()}
-      {renameFailed && <p role="alert" className="text-[var(--danger-fg)]">{renameFailed}</p>}
+      {renderSummary()}
+      {expanded && renderDetails()}
     </div>
   )
 }
 
-/** Version and disk problems warn; an automatic rollback is informational. */
-function DeviceNotice({ notice }: { notice: ServerMachineNotice }) {
+const NOTICE_TEXT = {
+  'desktop-too-old': 'devices.notice.desktopTooOld',
+  'server-too-old': 'devices.notice.serverTooOld',
+  'disk-low': 'devices.notice.diskLow',
+  'rolled-back': 'devices.notice.rolledBack',
+} as const
+
+/** What it means, in words: a pointer resting on it is not the only way to read it. `named`: the row already says which. */
+function DeviceNotice({ notice, named }: { notice: ServerMachineNotice; named: boolean }) {
   const { t } = useTranslation('settings')
-  const content = () => {
-    switch (notice.kind) {
-      case 'desktop-too-old': return [t('devices.notice.desktopTooOld'), t('devices.notice.desktopTooOldHint')]
-      case 'server-too-old': return [t('devices.notice.serverTooOld'), t('devices.notice.serverTooOldHint')]
-      case 'disk-low': return [t('devices.notice.diskLow'), t('devices.notice.diskLowHint', { free: formatBytes(notice.freeBytes) })]
-      case 'rolled-back': return [t('devices.notice.rolledBack'), t('devices.notice.rolledBackHint', { version: notice.version, restored: notice.restored })]
-    }
-  }
-  const [label, title] = content()
-  return <span className={notice.kind === 'rolled-back' ? undefined : 'gg-device-notice'} title={title} data-testid="settings-device-notice">{label}</span>
+  const values = notice.kind === 'disk-low' ? { free: formatBytes(notice.freeBytes) }
+    : notice.kind === 'rolled-back' ? { version: notice.version, restored: notice.restored } : {}
+  const hint = t(`${NOTICE_TEXT[notice.kind]}Hint`, values)
+  // A rollback's sentence tells all of it.
+  return <div data-testid="settings-device-notice">
+    {!named && notice.kind !== 'rolled-back' && <div>{t(NOTICE_TEXT[notice.kind])}</div>}
+    <div>{hint}</div>
+  </div>
 }

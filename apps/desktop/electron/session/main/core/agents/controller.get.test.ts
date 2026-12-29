@@ -33,6 +33,7 @@ vi.mock('../settings/provider-settings-service', () => ({ providerOverrideSettin
 vi.mock('./harness-model-catalog', () => ({ lookupHarnessModelCatalog: mocks.defaultCatalog, probeHarnessModelCatalog: mocks.targetCatalog }));
 vi.mock('./harness-model-catalog-wiring', () => ({ wireHarnessModelCatalog: mocks.wireCatalog }));
 
+import { buildAgentMetadataList } from './agent-payload-builder';
 import { agentsController } from './controller';
 import { hasAgentInstallsInProgress } from './install-progress-ledger';
 import { lookupHarnessModelCatalog } from './harness-model-catalog';
@@ -53,6 +54,11 @@ describe('single registered harness queries', () => {
     expect(mocks.defaultCatalog).not.toHaveBeenCalled();
     expect(mocks.wireCatalog).toHaveBeenCalledOnce();
     expect(mocks.ensureProbed).toHaveBeenCalledWith(mocks.manager);
+  });
+  it('names the offered agents without looking for their CLIs', async () => {
+    vi.mocked(buildAgentMetadataList).mockReturnValue([{ id: 'claude' }] as never);
+    await expect(agentsController.listOffered()).resolves.toEqual([{ id: 'claude' }]);
+    expect(mocks.ensureProbed).not.toHaveBeenCalled();
   });
   it('rejects an empty target instead of probing the default model', async () => {
     await expect(agentsController.targetModelCatalog('codex', 'acp', '')).rejects.toThrow('A target model is required');

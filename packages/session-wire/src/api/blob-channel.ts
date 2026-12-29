@@ -173,7 +173,6 @@ export function createBlobConsumer(options: {
   channel: string;
   post: WireTransport['post'];
   maxSize?: number;
-  onMaxSizeExceeded?: () => void;
 }): BlobConsumer {
   const queue: Uint8Array[] = [];
   const waiters: Array<() => void> = [];
@@ -224,7 +223,6 @@ export function createBlobConsumer(options: {
     expectedSeq += 1;
     receivedBytes += data.byteLength;
     if (options.maxSize !== undefined && receivedBytes > options.maxSize) {
-      options.onMaxSizeExceeded?.();
       fail(new WireError('HANDLER_ERROR', 'Blob exceeded maximum size'));
       return;
     }

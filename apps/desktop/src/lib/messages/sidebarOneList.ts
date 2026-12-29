@@ -234,7 +234,7 @@ export function livingActivity(
 export function useAgentHomes(
   chats: readonly Pick<ChatItem, 'id' | 'kind' | 'source_chat_id'>[],
   pins: readonly Pick<SidebarPinnedAgent, 'agentUserId'>[],
-): AgentHomes & Pick<AgentSessionHomes, 'bornIn'> {
+): AgentHomes {
   const devices = useDirectoryDevices()
   const directory = useLiveDeviceSessions()
   // A group read as dissolved is gone before the chat list drops it (archivedGroupsRead): its agents get their own row.
@@ -245,7 +245,6 @@ export function useAgentHomes(
   )
   return useMemo(
     () => ({
-      bornIn: sessions.bornIn,
       withRowSession: sessions.withRowSession,
       onlyNested: sessions.onlyNested,
       inGroups: agentsInGroups(chats, sessions.bornIn, archivedGroups),
@@ -253,11 +252,6 @@ export function useAgentHomes(
     }),
     [sessions, chats, archivedGroups, pins],
   )
-}
-
-/** #2569 This group has a row in the one list right now: the chat list draws it. Before the chat list has loaded, none is drawn. */
-export function groupHasRow(chatId: string, listedGroups: ReadonlySet<string> | null): boolean {
-  return listedGroups !== null && listedGroups.has(chatId)
 }
 
 /**

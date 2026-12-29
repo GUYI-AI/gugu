@@ -1,13 +1,11 @@
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
 import { appState } from '@renderer/lib/stores/app-state-ref';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import type { LocalProject } from '@shared/projects';
 import type { GitRepositoryStore } from './git-repository-store';
 import type { PrSyncStore } from './pr-sync-store';
 import { isUnmountedProject, isUnregisteredProject } from './project-guards';
 import type { MountedProject, ProjectStore } from './project';
 import type { ProjectManagerStore } from './project-manager';
-import type { ProjectSettingsStore } from './project-settings-store';
 import type { ProjectViewStore } from './project-view';
 
 /** Returns the ProjectManagerStore from appState. Call only inside `observer` components (or other MobX reactions). */
@@ -64,12 +62,6 @@ export function firstMountedProjectId(machine: string | null = null): string | u
   return undefined;
 }
 
-export function mountedProjectData(
-  store: ProjectStore | undefined
-): LocalProject | null {
-  return store?.mountedProject?.data ?? null;
-}
-
 /** Returns the display name from any project store variant. */
 export function projectDisplayName(store: ProjectStore | undefined): string | undefined {
   return store?.name ?? undefined;
@@ -78,11 +70,6 @@ export function projectDisplayName(store: ProjectStore | undefined): string | un
 /** Returns the GitRepositoryStore for a mounted project, or undefined if not ready. */
 export function getGitRepositoryStore(projectId: string): GitRepositoryStore | undefined {
   return asMounted(getProjectStore(projectId))?.gitRepository;
-}
-
-/** Returns the ProjectSettingsStore for a mounted project, or undefined if not ready. */
-export function getProjectSettingsStore(projectId: string): ProjectSettingsStore | undefined {
-  return asMounted(getProjectStore(projectId))?.settings;
 }
 
 /** Returns the PrSyncStore for a mounted project, or undefined if not ready. */

@@ -1,6 +1,5 @@
 import { displayName } from './contactDisplayName'
 export { displayName } from './contactDisplayName'
-import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ContactGroupChat, ContactUser } from '@gugu/core/shared/types/contacts'
 
 export const PINNED_CONTACTS_SECTION = '__pinned__'
@@ -22,22 +21,24 @@ export function getPinyinInitial(name: string): string {
 }
 
 /** 同一段里按读音排(「陈」在「程」前),与字母索引用同一把尺。 */
-const byName = (a: ContactUser, b: ContactUser) => pinyinCollator.compare(displayName(a), displayName(b))
+export function groupContacts(contacts: ContactUser[], isPinned?: (contact: ContactUser) => boolean) {
+  return groupByInitial(contacts, displayName, isPinned)
+}
 
-export function groupContacts(
-  contacts: ContactUser[],
-  isPinned: (contact: ContactUser) => boolean = () => false,
-): { letter: string; items: ContactUser[] }[] {
-  const pinned: ContactUser[] = []
-  const unpinned: ContactUser[] = []
+export function groupByInitial<T>(
+  contacts: readonly T[], name: (row: T) => string, isPinned: (row: T) => boolean = () => false,
+): { letter: string; items: T[] }[] {
+  const byName = (a: T, b: T) => pinyinCollator.compare(name(a), name(b))
+  const pinned: T[] = []
+  const unpinned: T[] = []
   for (const contact of contacts) {
     (isPinned(contact) ? pinned : unpinned).push(contact)
   }
   pinned.sort(byName)
 
-  const map = new Map<string, ContactUser[]>()
+  const map = new Map<string, T[]>()
   for (const contact of unpinned) {
-    const letter = getPinyinInitial(displayName(contact))
+    const letter = getPinyinInitial(name(contact))
     const group = map.get(letter) ?? []
     group.push(contact)
     map.set(letter, group)
@@ -77,13 +78,6 @@ export function sortContactsPinnedFirst(
   isPinned: (contact: ContactUser) => boolean = () => false,
 ): ContactUser[] {
   return pinnedFirst(contacts, isPinned, displayName)
-}
-
-export function sortGroupChatsPinnedFirst(
-  groups: ContactGroupChat[],
-  isPinned: (group: ContactGroupChat) => boolean = () => false,
-): ContactGroupChat[] {
-  return pinnedFirst(groups, isPinned, groupDisplayName)
 }
 
 export function userPublicId(contact: Pick<ContactUser, 'gugu_number'>): string | null {

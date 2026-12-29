@@ -12,7 +12,6 @@ final class AndroidAccountClosureV2 {
     private final boolean enabled;
     AndroidAccountClosureV2(Context context) { this(context, false); }
     AndroidAccountClosureV2(Context context, boolean enabled) { this.context = context.getApplicationContext(); this.enabled = enabled; }
-    boolean available() { return enabled; }
     AccountClosureOperationV2.Metadata beginOrRestoreOperation(AccountClosureReceiptStore.Scope scope) throws Exception {
         return operation(scope.ownerId).beginOrRestoreOperation(scope);
     }

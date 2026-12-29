@@ -280,10 +280,10 @@ it.each([[390, true], [1100, false]])('at %ipx (phone: %s) a time on a line of i
     range.selectNodeContents(text)
     const at = { bubble: target.getBoundingClientRect(), text: range.getBoundingClientRect(), slot: time.querySelector('.msg-star-slot')!.getBoundingClientRect() }
     expect(at.bubble.width - at.text.width - at.slot.width, `${row.id}: room to tell the two ends apart`).toBeGreaterThan(80)
-    // The time, and the star's slot after it, end at the bubble's right, inside its padding. A phone hides an empty
-    // star slot (no room kept for a star): the time itself ends the row there.
-    const end = (at.slot.width ? at.slot.right : at.text.right)
-    const inset = at.bubble.right - end
+    // The time ends at the bubble's right, inside its padding, and the star's slot stands before it. A phone hides an
+    // empty star slot (no room kept for a star).
+    if (at.slot.width) expect(at.slot.right, `${row.id}: the star stands before the time`).toBeLessThanOrEqual(at.text.left)
+    const inset = at.bubble.right - at.text.right
     expect(inset, `${row.id}: the time ends at the right`).toBeGreaterThanOrEqual(0)
     expect(inset, `${row.id}: the time ends at the right`).toBeLessThan(20)
   }

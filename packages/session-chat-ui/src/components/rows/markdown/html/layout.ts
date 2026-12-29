@@ -17,13 +17,14 @@ import 'katex/dist/katex.min.css';
 import type { ResolvedTheme } from '@session-chat/core/config';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
 import { layFigures } from '@session-chat/core/markdown/figures';
+import { offscreenMeasureHost } from '../measure-host';
 
 type HtmlMetrics = { height: number; width: number };
 
 const MAX_CACHE_ENTRIES = 2000;
 const metricsCache = new Map<string, HtmlMetrics>();
 const proseLineCache = new Map<string, number>();
-let measureHost: HTMLElement | null = null;
+const measureHost = offscreenMeasureHost('data-chat-html-measure');
 
 export function htmlBlockClass(block: HtmlBlock): string {
   return `gg-md gg-md--compact gg-md--transcript${block.flat ? ' gg-md--flat' : ''}`;
@@ -41,19 +42,10 @@ export function applyBodyType(el: HTMLElement, theme: ResolvedTheme): void {
   el.style.setProperty('--font-family-mono', theme.themeVars.fontMono);
 }
 
-/**
- * Laid out, not displayed: `visibility: hidden` keeps boxes to read (display:none has none). Kept and reused
- * so a long transcript does not thrash the document; re-created if something removed it.
- */
-function getMeasureHost(): HTMLElement {
-  if (measureHost?.isConnected) return measureHost;
-  const host = document.createElement('div');
-  host.setAttribute('data-chat-html-measure', '');
-  host.style.cssText =
-    'position:absolute;top:0;left:-99999px;visibility:hidden;pointer-events:none;contain:layout style;';
-  document.body.appendChild(host);
-  measureHost = host;
-  return host;
+/** A paragraph of pictures at the height it was last drawn at; before that, the one its stylesheet holds for it. */
+export function holdPictures(root: HTMLElement, height: number | undefined): void {
+  const row = root.querySelector<HTMLElement>('.gg-md-pictures');
+  if (row && height !== undefined) row.style.height = `${height}px`;
 }
 
 function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight: number | undefined): HtmlMetrics {
@@ -61,10 +53,11 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeig
   el.className = htmlBlockClass(block);
   applyBodyType(el, theme);
   el.innerHTML = block.html;
-  const host = getMeasureHost();
+  const host = measureHost.get();
   host.appendChild(el);
   // A figure's box is sized as it is painted (a diagram's by `.gg-md--transcript` alone).
   if (block.figure) layFigures(el, () => pageHeight);
+  if (block.figure?.kind === 'pictures') holdPictures(el, pageHeight);
   el.style.width = 'max-content';
   el.style.maxWidth = `${width}px`;
   const natural = el.getBoundingClientRect().width;
@@ -117,7 +110,7 @@ export function proseLinesHeight(lines: number, theme: ResolvedTheme): number {
     const el = document.createElement('div');
     el.className = 'gg-md gg-md--compact gg-md--transcript';
     applyBodyType(el, theme);
-    getMeasureHost().appendChild(el);
+    measureHost.get().appendChild(el);
     lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
     el.remove();
     // Before the stylesheet applies, line-height reads `normal` (NaN): not kept, and the theme's line stands in.
@@ -131,6 +124,5 @@ export function proseLinesHeight(lines: number, theme: ResolvedTheme): number {
 export function clearHtmlMeasure(): void {
   metricsCache.clear();
   proseLineCache.clear();
-  if (measureHost?.isConnected) measureHost.remove();
-  measureHost = null;
+  measureHost.drop();
 }

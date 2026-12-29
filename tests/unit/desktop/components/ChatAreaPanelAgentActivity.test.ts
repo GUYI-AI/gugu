@@ -373,7 +373,7 @@ async function renderChatArea({ support = null, ...chatState }: {
 
 describe('direct message controls', () => {
   const activeChat = chat({ peer_user_id: 'agent-1' })
-  const support = { serviceId: 'agent-1', chatId: activeChat.id, questions: [] }
+  const support = { serviceId: 'agent-1', chatId: activeChat.id, questions: [], feedback: [] }
   const message = mineMessage({ wakes: ['agent-1'] })
 
   it.each([
@@ -440,8 +440,9 @@ describe('消息读失败', () => {
     const failure = harness.container.querySelector('[data-testid="chat-load-failed"]')
     expect(failure).not.toBeNull()
     expect(failure?.getAttribute('data-inline')).toBeNull()
-    expect(failure?.querySelector('[data-failure-word]')?.textContent).toBe('无法加载聊天记录')
-    expect(failure?.querySelector('[data-failure-raw]')?.textContent).toBe('column messages_view.sent_by_agent does not exist')
+    // This suite renders the phone (capacitor): the words centred, not the computer's one line (components/ui/ReadFailed).
+    expect(failure?.querySelector('.gg-read-failed-message')?.textContent).toBe('无法加载聊天记录')
+    expect(failure?.querySelector('.gg-read-failed-reason')?.textContent).toBe('column messages_view.sent_by_agent does not exist')
     expect(harness.container.querySelector('[data-testid="agent-first-conversation-empty"]')).toBeNull()
     await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="chat-load-retry"]')!)
     expect(refreshMessages).toHaveBeenCalledWith('chat-1')

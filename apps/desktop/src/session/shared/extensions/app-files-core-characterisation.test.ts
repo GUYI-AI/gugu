@@ -381,7 +381,7 @@ describe('App workspace file operations', () => {
   });
 
   // A file kept on its sender's device that this reader cannot reach: the read asks that device to upload it, and the
-  // upload is classified as any upload is (gugu-supabase file-upload-settle): Markdown within the live-text limit is a live
+  // upload is classified as any upload is (gugu-backend file-upload-settle): Markdown within the live-text limit is a live
   // document from then on. The page that asked opens it as one, not as the bytes the read went for.
   it('opens a kept text file live once the upload its read asked for made it a document', async () => {
     const KEPT = '44444444-4444-4444-8444-44444444444a';

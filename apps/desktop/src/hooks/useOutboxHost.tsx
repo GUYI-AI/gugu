@@ -15,11 +15,9 @@ import { getRendererSession } from '@/lib/sessionPublication'
 import { platform } from '@/platform'
 import { type SessionInput, SessionInputFailureError } from '@/lib/sessionInput'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { rendererLogger } from '@/lib/log'
 import { liveDeviceSessions, subscribeDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { ensureKind, outbox } from '@/lib/outbox'
 import { readOutboxKind } from '@/lib/outbox/kinds/read'
-import { importLegacyWrites } from '@/lib/outbox/legacy'
 import { nativeInputFailureNotice, runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { sessionInputFailureText } from '@/lib/pendingSessionInput'
 import { linkedPictureSizes } from '@/components/markdown/pictureBox'
@@ -62,8 +60,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
         if (!deviceId) return false
         const online = (list: Device[]) => list.some(row => row.device_id === deviceId && row.is_online)
         const connected = (entries: typeof directory) => entries[deviceId]?.connected === true
-        const advertised = (entries: typeof directory) => entries[deviceId]?.sessions.some(row =>
-          row.conversationId === sessionId && (row.nativeInputVersion === 1 || row.nativeInputVersion === 2))
+        const advertised = (entries: typeof directory) => entries[deviceId]?.sessions.some(row => row.conversationId === sessionId && row.nativeInputVersion)
         return online(hosts.current) && !online(priorDevices) || connected(directory) && !connected(priorDirectory)
           || item.failure?.code === 'host-not-ready' && !!advertised(directory) && !advertised(priorDirectory)
       })
@@ -104,15 +101,10 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           if (remoteId && device && !device.is_online) throw new SessionInputFailureError({ code: 'host-offline' })
           const phone = device && isPhoneDevice(device)
           if (remoteId && !phone) {
-            const version = nativeInputVersion(remoteId, sessionId)
-            if (![1, 2].some(supported => supported === version)) throw new SessionInputFailureError({ code: 'host-not-ready' })
+            if (!nativeInputVersion(remoteId, sessionId)) throw new SessionInputFailureError({ code: 'host-not-ready' })
           }
           const request = wireRequest(input)
-          if (phone) {
-            const { invokePhoneHost } = await import('@/mobile/local-agent/phoneHostRpc')
-            const result = await invokePhoneHost<{ accepted?: boolean }>(device.device_id, 'sessionTimeline.sessionSend', [{ ...request, clientRequestId: id }])
-            if (!result.accepted) throw new SessionInputFailureError({ code: 'phone-unconfirmed' })
-          } else if (platform.kind === 'electron') {
+          if (platform.kind === 'electron' && !phone) {
             const { rpcOn } = await import('@/session/renderer/lib/ipc')
             const result = await rpcOn(remoteId).sessionTimeline.sessionSend({ ...request, clientMessageId: id })
             if (!result.ok) throw new SessionInputAdmissionError(result.error.message, sessionInputAdmission(result.error), result.error.code)
@@ -120,7 +112,7 @@ export function OutboxHost({ accountId }: { accountId: string }) {
           } else {
             const { sendSessionInput } = await import('@/components/session-watch/sessionpage-rpc')
             if (!deviceId) throw new Error('Remote session input has no device')
-            await sendSessionInput(deviceId, { ...request, clientMessageId: id })
+            await sendSessionInput(deviceId, { ...request, clientMessageId: id }, phone)
           }
         },
       })),
@@ -140,8 +132,6 @@ export function OutboxHost({ accountId }: { accountId: string }) {
       box.subscribe(publishRows),
       subscribeDeviceSessions(checkHosts.current),
     ]
-    void importLegacyWrites(accountId).then(publishRows, error =>
-      rendererLogger('session/input-outbox').error({ error: String(error) }, 'Writes queued by the previous build could not be moved'))
     publishRows()
     return () => {
       active = false

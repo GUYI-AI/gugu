@@ -2,6 +2,8 @@ import { Emitter, type Unsubscribe } from '@gugu/session-shared';
 import type { LiveCursor, LiveSnapshot, LiveUpdate } from '../protocol';
 import { type Patch, produceWithPatches } from './immer-setup';
 
+export type Mutator<T> = (draft: T) => void;
+
 export type LiveStateProduceOptions = {
   mutationIds?: string[];
 };
@@ -80,18 +82,6 @@ export class LiveState<T> {
       mutationIds: options.mutationIds,
     });
     return this.cursor;
-  }
-
-  /**
-   * Resets the generation (and optionally the state) to force all connected
-   * clients to resync from scratch. Sequence resets to 0. Does NOT emit —
-   * clients learn of the new generation on the next delta or when they next
-   * call snapshot().
-   */
-  reseed(next?: T): void {
-    if (next !== undefined) this.current = next;
-    this.generation = Date.now();
-    this.sequence = 0;
   }
 
   subscribe(cb: (update: LiveUpdate) => void): Unsubscribe {

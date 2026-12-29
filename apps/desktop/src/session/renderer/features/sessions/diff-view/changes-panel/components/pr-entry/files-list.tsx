@@ -37,7 +37,7 @@ export const PrFilesList = observer(function PrFilesList({ pr }: { pr: PullReque
       ? _activeDiff.path
       : undefined;
 
-  const handleSelectChange = (change: GitChange) => {
+  const openChange = (change: GitChange, intent: 'navigate' | 'newTab') => {
     sessionView.activePane.open(
       'diff',
       {
@@ -53,27 +53,7 @@ export const PrFilesList = observer(function PrFilesList({ pr }: { pr: PullReque
         },
         status: change.status,
       },
-      { intent: 'navigate' }
-    );
-  };
-
-  const handleDoubleClickChange = (change: GitChange) => {
-    sessionView.activePane.open(
-      'diff',
-      {
-        activeFile: {
-          path: change.path,
-          type: 'git',
-          group: 'pr',
-          originalRef: baseRef,
-          modifiedRef,
-          prNumber,
-          prBaseOid: pr.baseRefOid,
-          prHeadOid: pr.headRefOid,
-        },
-        status: change.status,
-      },
-      { intent: 'newTab' }
+      { intent }
     );
   };
 
@@ -81,12 +61,12 @@ export const PrFilesList = observer(function PrFilesList({ pr }: { pr: PullReque
     <ChangesListOrTree
       foldKey="pr"
       viewMode={viewMode}
-      className="py-3"
+      className="py-2"
       changes={prFiles}
       rootPath={workspace.path}
       activePath={activePath}
-      onSelectChange={handleSelectChange}
-      onDoubleClickChange={handleDoubleClickChange}
+      onSelectChange={(change) => openChange(change, 'navigate')}
+      onDoubleClickChange={(change) => openChange(change, 'newTab')}
       onPrefetch={(change) => prefetchPrDiff(change.path)}
     />
   );

@@ -50,10 +50,6 @@ export class LiveCollection<K, V, E = unknown> implements IDisposable {
     this.isEqual = options.isEqual ?? isDeepEqual;
   }
 
-  get size(): number {
-    return this.entries.size;
-  }
-
   get subscriberCount(): number {
     return this.emitter.size;
   }
@@ -124,14 +120,6 @@ export class LiveCollection<K, V, E = unknown> implements IDisposable {
 
   put(key: K, value: V): number {
     return this.apply([{ op: 'put', key, value }]);
-  }
-
-  delete(key: K): number {
-    return this.apply([{ op: 'del', key }]);
-  }
-
-  reset(entries?: Iterable<readonly [K, V]>): number {
-    return this.resetInternal(entries);
   }
 
   resetWithNewGeneration(entries?: Iterable<readonly [K, V]>): number {

@@ -6,11 +6,9 @@ import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/d
 import { isRetiredAssistantAgent, pickAssistant } from '@gugu/core/shared/retiredAssistant'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { archiveTimestamp } from '@gugu/core/shared/sessionArchival'
-import type { ArchiveOutcome } from '@shared/core/sessions/sessions'
 import { rpcOn } from '@renderer/lib/ipc'
 import { confirmArchive } from '@renderer/features/sessions/archive-session-flow'
 import { machineRpc } from '../../components/session-watch/sessionpage-rpc'
-import { invokePhoneHost } from '../../mobile/local-agent/phoneHostRpc'
 import { platform } from '../../platform'
 import { chatService } from '../chat'
 import { assistantBindingQuery } from '../assistantBindingQuery'
@@ -22,6 +20,7 @@ type ArchiveToast = 'toast.archivedAgentIdentity' | 'toast.deletedAgent'
 export type AgentArchiveOptions = { removeSocialIdentity?: boolean }
 
 function host(device: Device) {
+  if (isPhoneDevice(device)) return machineRpc(device.device_id, false, true)
   return device.is_current_device ? rpcOn(null) : platform.kind === 'electron' ? rpcOn(device.device_id) : machineRpc(device.device_id)
 }
 
@@ -45,9 +44,7 @@ async function agentHostDevice(agentUserId: string): Promise<Device | null> {
 }
 
 async function sessionOnDevice(device: Device, agentUserId: string): Promise<SessionTarget | null> {
-  return isPhoneDevice(device)
-    ? await invokePhoneHost<SessionTarget | null>(device.device_id, 'sessionTimeline.sessionOfAgent', [agentUserId])
-    : await host(device).sessionTimeline.sessionOfAgent(agentUserId)
+  return host(device).sessionTimeline.sessionOfAgent(agentUserId)
 }
 
 async function ownsRetiredAssistant(agentUserId: string): Promise<boolean> {
@@ -101,9 +98,7 @@ async function archiveAgentOnDevice(agentUserId: string, device: Device, removeS
   const session = await sessionOnDevice(device, agentUserId)
   if (!session) return false
   const args = [session.projectId, session.sessionId, { withChildren: false, removeSocialIdentity }] as const
-  const outcome = isPhoneDevice(device)
-    ? await invokePhoneHost<ArchiveOutcome>(device.device_id, 'sessions.archiveSession', [...args])
-    : await host(device).sessions.archiveSession(...args)
+  const outcome = await host(device).sessions.archiveSession(...args)
   if (outcome.unreached.length) throw new Error('The task host could not be reached; reconnect and retry.')
   return true
 }
@@ -246,7 +241,6 @@ export async function renameOwnedAgent(agentUserId: string, name: string): Promi
   if (!device?.is_current_device) return null
   const session = await sessionOnDevice(device, agentUserId)
   if (!session) return null
-  if (isPhoneDevice(device)) await invokePhoneHost<void>(device.device_id, 'sessions.renameSession', [session.sessionId, name])
-  else await host(device).sessions.renameSession(session.sessionId, name)
+  await host(device).sessions.renameSession(session.sessionId, name)
   return { deviceId: device.device_id }
 }

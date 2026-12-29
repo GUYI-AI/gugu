@@ -42,7 +42,7 @@ export function codexPlatformProviderConfigArgs(input: {
   providerId: string;
   providerName: string;
   baseUrl: string;
-  /** 签发响应的 `callable_routes`;缺席 = 老服务端 = 不开联网搜索。 */
+  /** 签发响应的 `callable_routes`;缺席 = 不开联网搜索。 */
   callableRoutes?: PlatformCallableRoutes;
   /** 会话起步的模型(网关别名):它在搜索路由上,才留着联网搜索。 */
   model?: string;

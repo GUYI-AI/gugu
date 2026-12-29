@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 type MigrationLog = {
   info: (message: string, fields?: Record<string, unknown>) => void
@@ -14,7 +15,7 @@ type MigrationLog = {
  * The shared task-host-secret.key also protects server-session.enc and must be preserved.
  */
 export function removeLegacyBrowserLogins(dataDir: string, log: MigrationLog): { removed: number; failed: number } {
-  const directory = path.join(dataDir, 'cloud-browser')
+  const directory = dataPath(dataDir, 'cloud-browser')
   let names: string[]
   try {
     names = fs.readdirSync(directory)

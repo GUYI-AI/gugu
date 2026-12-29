@@ -17,7 +17,7 @@ import { dispatchCallOf, dispatchOffers, type DispatchAsk, type DispatchCall, ty
  *   The database judges a whisper (gugu-supabase #84); whoever it refuses is `not-found` (F78: the App drops them), with
  *   its words. Whoever receives it sees that this App sent it for the person (#6840).
  * - Written as the person (`sender_user_id`) — or as the person's own agent that works the page (owner 10-14), with the
- *   person's token, as the database lets them write for an agent of theirs in the chat (`chat.can_act_as`, gugu-supabase
+ *   person's token, as the database lets them write for an agent of theirs in the chat (`chat.can_act_as`, gugu-backend
  *   #116) — with `via_app` = the App: which App said it is a fact of the message, not a part of its text. The server
  *   limits it to 30 a minute per sender and App (`rate-limited`).
  * - `visible` (owner 10-25「允许」): not a whisper but a message the chat sees, `@` its member — the bubble says which App
@@ -239,10 +239,8 @@ async function sendToMember(
   });
   if (error) {
     if (error.code === 'PT429' || /rate-limited/.test(error.message)) throw new AppSendError('rate-limited', error.message);
-    // Only the whisper membership refusal means the App should drop this recipient (F78).
-    const legacyWhisper = !options.visible && error.code === '23514'
-      && /^A whisper goes to a member of this chat: \S+ is not a member of \S+$/.test(error.message);
-    if (error.code === 'GW001' || legacyWhisper) throw new AppSendError('not-found', error.message);
+    // Only the membership refusal means the App should drop this recipient (F78).
+    if (error.hint === 'recipient_not_member') throw new AppSendError('not-found', error.message);
     throw new AppSendError('failed', error.message);
   }
   return { id };

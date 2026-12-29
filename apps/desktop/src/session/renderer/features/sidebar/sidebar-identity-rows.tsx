@@ -1,4 +1,5 @@
 import { platform } from '@/platform';
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation';
 import { safeFailureLine } from '../sessions/gugu-reason';
 import { log } from '@renderer/utils/logger';
 import { useEffect, useRef, useState } from 'react';
@@ -10,8 +11,6 @@ import type { IdentityPlace } from './sidebar-identity-place';
 import { TailValue } from './sidebar-identity-tail';
 
 /** An identity card's rows: label and value, the whole row copies「label: value」(sidebar-identity-card.tsx). */
-
-const COPIED_MS = 1600;
 
 /** One row of an identity card: the session's name, its device or its folder. */
 type IdentityRowSpec = {
@@ -72,7 +71,7 @@ function IdentityRow({ row }: { row: IdentityRowSpec }) {
   const flash = (next: string) => {
     setState(next);
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setState(null), COPIED_MS);
+    timer.current = setTimeout(() => setState(null), COPY_CONFIRMATION_MS);
   };
 
   const copy = async () => {

@@ -26,6 +26,7 @@ interface BetaSaveHost {
 export class BetaPasswordSaves {
   private readonly requests = new Map<string, Pending>()
   constructor(private readonly host: BetaSaveHost) {}
+  has(requestId: string): boolean { return this.requests.has(requestId) }
   pending(): PasswordSaveRequest[] { return [...this.requests.values()].filter(value => value.result === 'pending').map(value => value.view) }
   /** context null: an Agent on one of the account's servers (「本机送」). That server opens the request in its session and polls the outcome. */
   async request(context: GuguMcpContext | null, caller: { agentId: string; sessionId: string }, origin: string, item: PasswordItem | undefined,

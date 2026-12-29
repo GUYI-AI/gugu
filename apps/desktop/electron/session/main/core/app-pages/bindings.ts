@@ -1,3 +1,4 @@
+import { webContents } from 'electron';
 import { workspaceSession, type AppWhere, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionOperator, ExtensionSurfaceMetrics } from '@shared/extensions/bridge-protocol';
 import type { AppHostAction, AppHostActionResult, PageExitCommand } from '@shared/extensions/host-actions';
@@ -75,6 +76,18 @@ export interface AppSurfaceCaller {
 
 export const bindings = new Map<number, SurfaceBinding>();
 const REPORTS_MAX = 50;
+
+/** Native embedding uses only the host's live binding and host-measured surface bounds. */
+export function appPagePresentation(caller: AppSurfaceCaller) {
+  const binding = bindings.get(caller.pageId);
+  const contents = webContents.fromId(caller.pageId);
+  if (caller.kind !== 'page' || !binding || caller.binding !== binding || !contents || contents.isDestroyed()
+    || binding.extensionId !== caller.extensionId || !workspaceSession(binding) || binding.embedderId === null
+    || !Number.isFinite(binding.metrics.x) || !Number.isFinite(binding.metrics.y)) throw new Error('The App has no current native task surface');
+  const embedder = webContents.fromId(binding.embedderId);
+  if (!embedder || embedder.isDestroyed()) throw new Error('The App host window closed');
+  return { embedder, metrics: binding.metrics, scale: contents.getZoomFactor() / embedder.getZoomFactor() };
+}
 
 /**
  * What a page says about itself (title / badge / error) goes to the window that draws it — a task's tab or a group's

@@ -17,9 +17,11 @@ const bus = vi.hoisted(() => {
   };
 });
 
+// This computer's disk, as the process drawing the page reads it.
+const disk = vi.hoisted(() => ({ readBytes: undefined as undefined | ((path: string, options?: unknown) => unknown) }));
+vi.mock('@gugu/session-core/files', () => ({ FileSystem: class { readBytes(path: string, options?: unknown) { return disk.readBytes!(path, options); } } }));
 vi.mock('electron', () => ({ protocol: { isProtocolHandled: () => false, handle: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
-vi.mock('../projects/utils', () => ({ resolveWorkspace: vi.fn(async () => null) }));
 // The chat folder a document is in, as the signed-in person reads it (app-files.ts): one document and the files beside it.
 const folder = vi.hoisted(() => ({
   files: new Map<string, { kind: 'file'; bytes: Uint8Array; type: string } | { kind: 'text'; text: string; type: string } | { kind: 'offline'; machine: string }>(),
@@ -61,8 +63,8 @@ vi.mock('@main/lib/events', () => ({
 
 import { remotePreviewReadChannel, remotePreviewReadResultChannel } from '@shared/events/appEvents';
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract';
-import { REMOTE_CHUNK_TIMEOUT_MS, previewRequestRefused, createBytesPreview, createDocumentPreview, createPreview, createRemotePreview, handlePreviewRequest, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles } from './preview-protocol';
-import { resolveWorkspace } from '../projects/utils';
+import { REMOTE_CHUNK_TIMEOUT_MS, previewRequestRefused, createBytesPreview, createDocumentPreview, createLocalPreview, createRemotePreview, handlePreviewRequest, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles } from './preview-protocol';
+import { channelSide } from '@shared/lib/ipc/account-process-routes';
 import { previewDocumentHtml } from '@shared/preview/preview-link-script';
 import { createRPCNamespace } from '@shared/lib/ipc/rpc';
 import { createWorkspaceFileSystemController } from './file-system/controller';
@@ -104,9 +106,18 @@ function register() {
 beforeEach(() => bus.reset());
 afterEach(() => vi.useRealTimers());
 
+// gugu-dev#3028: with accounts in their own processes a preview registered anywhere but in the window is a page the window
+// cannot serve. Every preview procedure of the workspace files router needs a `window` row in the routing table.
+describe('preview procedures and the account-process routing table', () => {
+  it('has every preview procedure answered by the window, which serves gugu-preview://', () => {
+    const procedures = Object.keys(createWorkspaceFileSystemController(async () => chatFiles)).filter((name) => /preview/i.test(name));
+    expect(procedures).toContain('createLocalPreview');
+    expect(procedures.filter((name) => channelSide(`workspace.files.${name}`) !== 'window')).toEqual([]);
+  });
+});
+
 describe('document-only group HTML transport', () => {
   it('serves and updates only the supplied document, then revokes access', async () => {
-    vi.mocked(resolveWorkspace).mockClear();
     const preview = createDocumentPreview('<h1>group</h1>');
     const response = await handlePreviewRequest(new Request(preview.url), 'pane');
     expect(await response.text()).toBe(previewDocumentHtml('<h1>group</h1>', true));
@@ -118,7 +129,6 @@ describe('document-only group HTML transport', () => {
       expect((await handlePreviewRequest(new Request(new URL(path, preview.url)), 'pane')).status).toBe(404);
     }
     expect((await handlePreviewRequest(new Request(preview.url), 'browser')).status).toBe(404);
-    expect(resolveWorkspace).not.toHaveBeenCalled();
     expect(bus.emitted).toEqual([]);
     releasePreview(preview.previewId);
     expect((await handlePreviewRequest(new Request(preview.url), 'pane')).status).toBe(404);
@@ -131,8 +141,8 @@ describe('loaded preview dependencies (#1117)', () => {
     const readBytes = vi.fn(async (path: string) => files[path] === undefined
       ? { success: false, error: { type: 'not_found' } }
       : { success: true, data: { bytes: Buffer.from(files[path]!), totalSize: files[path]!.length, truncated: false } });
-    vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-    const preview = (await createPreview('p', 'w', '/w/site/index.html', '<link rel="stylesheet" href="a.css">'))!;
+    disk.readBytes = readBytes;
+    const preview = createLocalPreview('/w', '/w/site/index.html', '<link rel="stylesheet" href="a.css">')!;
     try {
       await handlePreviewRequest(new Request(preview.url), 'pane');
       await handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane');
@@ -160,7 +170,7 @@ describe('loaded preview dependencies (#1117)', () => {
       expect(await previewAssetsChanged(preview.previewId)).toBe(false);
       files['/w/site/a.css'] = 'restored';
       expect(await previewAssetsChanged(preview.previewId)).toBe(true);
-    } finally { releasePreview(preview.previewId); vi.mocked(resolveWorkspace).mockResolvedValue(null); }
+    } finally { releasePreview(preview.previewId); disk.readBytes = undefined; }
     expect(await previewAssetsChanged(preview.previewId)).toBe(false);
   });
 
@@ -254,15 +264,15 @@ it('review: a timed-out first asset remains observable to recovery resync', asyn
   let finish!: (value: unknown) => void;
   const good = { success: true, data: { bytes: Buffer.from('body{color:blue}'), totalSize: 16, truncated: false } };
   const readBytes = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; })).mockResolvedValue(good);
-  vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-  const preview = (await createPreview('p', 'w', '/w/site/index.html', '<link rel="stylesheet" href="a.css">'))!;
+  disk.readBytes = readBytes;
+  const preview = createLocalPreview('/w', '/w/site/index.html', '<link rel="stylesheet" href="a.css">')!;
   try {
     const pending = handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane');
     await vi.advanceTimersByTimeAsync(PREVIEW_REQUEST_DEADLINE_MS + 1);
     expect((await pending).status).toBe(504);
     const changed = await previewAssetsChanged(preview.previewId);
     expect(changed, 'the timed-out requested CSS must be checked when storage recovers').toBe(true);
-  } finally { releasePreview(preview.previewId); finish?.(good); vi.mocked(resolveWorkspace).mockResolvedValue(null); }
+  } finally { releasePreview(preview.previewId); finish?.(good); disk.readBytes = undefined; }
 });
 
 it('review: a stalled dependency check cannot pin all later changes forever', async () => {
@@ -270,8 +280,8 @@ it('review: a stalled dependency check cannot pin all later changes forever', as
   let finish!: (value: unknown) => void;
   const good = { success: true, data: { bytes: Buffer.from('one'), totalSize: 3, truncated: false } };
   const readBytes = vi.fn().mockResolvedValue(good);
-  vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-  const preview = (await createPreview('p', 'w', '/w/site/index.html', '<link rel="stylesheet" href="a.css">'))!;
+  disk.readBytes = readBytes;
+  const preview = createLocalPreview('/w', '/w/site/index.html', '<link rel="stylesheet" href="a.css">')!;
   const reload = vi.fn(), error = vi.fn();
   const queue = previewReloadQueue(paths => previewAssetsChanged(preview.previewId, paths), reload, error);
   try {
@@ -283,7 +293,7 @@ it('review: a stalled dependency check cannot pin all later changes forever', as
     queue.changed();
     await vi.advanceTimersByTimeAsync(PREVIEW_REQUEST_DEADLINE_MS + 1);
     expect(reload.mock.calls.length + error.mock.calls.length, 'a full resync after the request deadline cannot remain silently pinned to the old page').toBeGreaterThan(0);
-  } finally { queue.dispose(); releasePreview(preview.previewId); finish?.(good); vi.mocked(resolveWorkspace).mockResolvedValue(null); }
+  } finally { queue.dispose(); releasePreview(preview.previewId); finish?.(good); disk.readBytes = undefined; }
 });
 
 it('review: the remote workspace fence refusal is excluded from fetched resources', async () => {
@@ -312,8 +322,8 @@ it('does not replace a served timeout with unserved late bytes', async () => {
   const good = { success: true, data: { bytes: Buffer.from('same'), totalSize: 4, truncated: false } };
   let finish!: (value: typeof good) => void;
   const readBytes = vi.fn().mockImplementationOnce(() => new Promise<typeof good>(resolve => { finish = resolve; })).mockResolvedValue(good);
-  vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-  const preview = (await createPreview('p', 'w', '/w/index.html', 'page'))!;
+  disk.readBytes = readBytes;
+  const preview = createLocalPreview('/w', '/w/index.html', 'page')!;
   try {
     const response = handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane');
     await vi.advanceTimersByTimeAsync(PREVIEW_REQUEST_DEADLINE_MS + 1);
@@ -323,15 +333,15 @@ it('does not replace a served timeout with unserved late bytes', async () => {
     expect(await previewAssetsChanged(preview.previewId)).toBe(true);
     await handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane');
     expect(await previewAssetsChanged(preview.previewId)).toBe(false);
-  } finally { releasePreview(preview.previewId); vi.mocked(resolveWorkspace).mockResolvedValue(null); }
+  } finally { releasePreview(preview.previewId); disk.readBytes = undefined; }
 });
 
 it('bounds a whole dependency scan and stops it after its pending read finishes late', async () => {
   vi.useFakeTimers();
   const good = { success: true, data: { bytes: Buffer.from('same'), totalSize: 4, truncated: false } };
   const readBytes = vi.fn().mockResolvedValue(good);
-  vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-  const preview = (await createPreview('p', 'w', '/w/index.html', 'page'))!;
+  disk.readBytes = readBytes;
+  const preview = createLocalPreview('/w', '/w/index.html', 'page')!;
   let finish!: (value: typeof good) => void;
   try {
     await handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane');
@@ -346,7 +356,7 @@ it('bounds a whole dependency scan and stops it after its pending read finishes 
     expect(readBytes).toHaveBeenCalledTimes(1); // The expired scan must not start b.css.
     expect(await previewAssetsChanged(preview.previewId)).toBe(false);
     expect(readBytes).toHaveBeenCalledTimes(3); // A fresh scan still checks both dependencies.
-  } finally { finish?.(good); releasePreview(preview.previewId); vi.mocked(resolveWorkspace).mockResolvedValue(null); }
+  } finally { finish?.(good); releasePreview(preview.previewId); disk.readBytes = undefined; }
 });
 
 it('does not let an older timeout overwrite a newer response for the same resource', async () => {
@@ -354,8 +364,8 @@ it('does not let an older timeout overwrite a newer response for the same resour
   const good = { success: true, data: { bytes: Buffer.from('new'), totalSize: 3, truncated: false } };
   let finish!: (value: typeof good) => void;
   const readBytes = vi.fn().mockImplementationOnce(() => new Promise<typeof good>(resolve => { finish = resolve; })).mockResolvedValue(good);
-  vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-  const preview = (await createPreview('p', 'w', '/w/index.html', 'page'))!;
+  disk.readBytes = readBytes;
+  const preview = createLocalPreview('/w', '/w/index.html', 'page')!;
   try {
     const stale = handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane');
     expect((await handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane')).status).toBe(200);
@@ -363,26 +373,26 @@ it('does not let an older timeout overwrite a newer response for the same resour
     expect((await stale).status).toBe(504);
     finish(good); await vi.advanceTimersByTimeAsync(0);
     expect(await previewAssetsChanged(preview.previewId)).toBe(false);
-  } finally { finish?.(good); releasePreview(preview.previewId); vi.mocked(resolveWorkspace).mockResolvedValue(null); }
+  } finally { finish?.(good); releasePreview(preview.previewId); disk.readBytes = undefined; }
 });
 
 it('keeps an unexpected failed read observable when storage recovers', async () => {
   const good = { success: true, data: { bytes: Buffer.from('ok'), totalSize: 2, truncated: false } };
   const readBytes = vi.fn().mockRejectedValueOnce(new Error('storage unavailable')).mockResolvedValue(good);
-  vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-  const preview = (await createPreview('p', 'w', '/w/index.html', 'page'))!;
+  disk.readBytes = readBytes;
+  const preview = createLocalPreview('/w', '/w/index.html', 'page')!;
   try {
     expect((await handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane')).status).toBe(500);
     expect(await previewAssetsChanged(preview.previewId)).toBe(true);
-  } finally { releasePreview(preview.previewId); vi.mocked(resolveWorkspace).mockResolvedValue(null); }
+  } finally { releasePreview(preview.previewId); disk.readBytes = undefined; }
 });
 
 it('review r2: an in-flight refetch cannot erase the last bytes supplied to the page', async () => {
   const old = { success: true, data: { bytes: Buffer.from('old'), totalSize: 3, truncated: false } };
   const next = { success: true, data: { bytes: Buffer.from('new'), totalSize: 3, truncated: false } };
   const readBytes = vi.fn().mockResolvedValue(old);
-  vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-  const preview = (await createPreview('p', 'w', '/w/index.html', 'page'))!;
+  disk.readBytes = readBytes;
+  const preview = createLocalPreview('/w', '/w/index.html', 'page')!;
   let finish!: (value: typeof old) => void;
   let refetch: Promise<Response> | undefined;
   try {
@@ -391,7 +401,7 @@ it('review r2: an in-flight refetch cannot erase the last bytes supplied to the 
     refetch = handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane');
     expect(await previewAssetsChanged(preview.previewId, ['/w/a.css']), 'the page already received old; a pending request cannot hide the disk change').toBe(true);
   } finally {
-    releasePreview(preview.previewId); finish?.(next); await refetch; vi.mocked(resolveWorkspace).mockResolvedValue(null);
+    releasePreview(preview.previewId); finish?.(next); await refetch; disk.readBytes = undefined;
   }
 });
 
@@ -433,8 +443,8 @@ it('keeps a served baseline when another request begins during a dependency chec
   const old = { success: true, data: { bytes: Buffer.from('old'), totalSize: 3, truncated: false } };
   const next = { ...old, data: { ...old.data, bytes: Buffer.from('new') } };
   const readBytes = vi.fn().mockResolvedValue(old);
-  vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-  const preview = (await createPreview('p', 'w', '/w/index.html', 'page'))!;
+  disk.readBytes = readBytes;
+  const preview = createLocalPreview('/w', '/w/index.html', 'page')!;
   let finishScan!: (value: typeof old) => void;
   let finishRefetch!: (value: typeof old) => void;
   let scanStarted!: () => void;
@@ -458,7 +468,7 @@ it('keeps a served baseline when another request begins during a dependency chec
     expect(await previewAssetsChanged(preview.previewId)).toBe(false);
   } finally {
     finishScan?.(next); finishRefetch?.(next); await refetch;
-    releasePreview(preview.previewId); vi.mocked(resolveWorkspace).mockResolvedValue(null);
+    releasePreview(preview.previewId); disk.readBytes = undefined;
   }
 });
 
@@ -466,8 +476,8 @@ it('does not compare an old disk read against a newly supplied response', async 
   const old = { success: true, data: { bytes: Buffer.from('old'), totalSize: 3, truncated: false } };
   const next = { ...old, data: { ...old.data, bytes: Buffer.from('new') } };
   const readBytes = vi.fn().mockResolvedValue(old);
-  vi.mocked(resolveWorkspace).mockResolvedValue({ path: '/w', fileSystem: { readBytes } } as never);
-  const preview = (await createPreview('p', 'w', '/w/index.html', 'page'))!;
+  disk.readBytes = readBytes;
+  const preview = createLocalPreview('/w', '/w/index.html', 'page')!;
   let finish!: (value: typeof old) => void;
   try {
     await handlePreviewRequest(new Request(new URL('a.css', preview.url)), 'pane');
@@ -477,7 +487,7 @@ it('does not compare an old disk read against a newly supplied response', async 
     finish(old);
     expect(await scan).toBe(false);
     expect(await previewAssetsChanged(preview.previewId)).toBe(false);
-  } finally { finish?.(old); releasePreview(preview.previewId); vi.mocked(resolveWorkspace).mockResolvedValue(null); }
+  } finally { finish?.(old); releasePreview(preview.previewId); disk.readBytes = undefined; }
 });
 
 it('cancels a timed-out served remote stream and removes its pending reply listener', async () => {

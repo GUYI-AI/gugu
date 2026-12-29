@@ -1,4 +1,4 @@
-// 用量页的云端读写(product spec)。表与函数定义在 gugu-supabase:
+// 用量页的云端读写(product spec)。表与函数定义在 gugu-backend:
 //   public.usage_daily            一台设备一天一引擎一行(本机汇总后 upsert,RLS 只见自己)
 //   public.my_usage_daily()       跨设备合并后的 UsageDay[](一次返回一个 jsonb,绕开 PostgREST 的行数上限)
 //   public.my_usage_devices()     有用量记录的设备

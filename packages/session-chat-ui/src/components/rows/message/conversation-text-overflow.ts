@@ -1,6 +1,7 @@
 import { measureNaturalWidth, prepareWithSegments } from '@chenglou/pretext';
 import { buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx } from '@session-chat/core/define';
+import { PROCESS_TEXT_X, surfaceOf } from './conversation-body-theme';
 import { measureSoftWrap } from '@session-chat/core/measure/soft-wrap';
 import { NARRATION_CODE_PAD_X, conversationNarrationText, narrationIsTruncated, narrationParts, runLogType } from './conversation-body';
 
@@ -25,7 +26,7 @@ export function narrationPreview(text: string, ctx: MeasureCtx): NarrationPrevie
   const natural = (value: string, font: string) => measureNaturalWidth(prepareWithSegments(value, font, { whiteSpace: 'pre-wrap' }));
   const codeGrowth = parts.reduce((total, part) => total + (part.code
     ? 2 * NARRATION_CODE_PAD_X + Math.max(0, natural(part.text, fonts.inlineCode.font) - natural(part.text, fonts.body.font)) : 0), 0);
-  const breaks = measureSoftWrap(plain, ctx.width - 20 - codeGrowth, fonts.body.font).softWrapOffsets;
+  const breaks = measureSoftWrap(plain, ctx.width - PROCESS_TEXT_X[surfaceOf(ctx)] - codeGrowth, fonts.body.font).softWrapOffsets;
   const kept = breaks.slice(0, type.narrationLines - 1);
   const lines = [...kept, plain.length].map((end, index) => {
     const start = index ? kept[index - 1] : 0;
@@ -42,11 +43,6 @@ export function narrationPreview(text: string, ctx: MeasureCtx): NarrationPrevie
 
 export function conversationTextWidth(text: string, ctx: MeasureCtx, size = 14): number {
   return measureNaturalWidth(prepareWithSegments(text.replace(/\s+/g, ' '), conversationTextTheme(ctx, size).fonts.body.font, { whiteSpace: 'pre-wrap' }));
-}
-
-/** The same width contract gates both the disclosure control and its measured body. */
-export function conversationTextOverflow(text: string, ctx: MeasureCtx, width: number, size = 14): boolean {
-  return !!text.trim() && conversationTextWidth(text, ctx, size) > Math.max(0, width);
 }
 
 export function narrationCanExpand(text: string, ctx: MeasureCtx): boolean {

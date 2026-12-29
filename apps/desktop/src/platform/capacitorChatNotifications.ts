@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import type { HostCatalog } from '../../shared/host-localization'
 import type { CardListed, ChatNotificationPresentation, NotificationTap } from './types'
+import { pluginSubscription } from './pluginSubscription'
 
 // #3416 Android shows an account's new messages as one card through our native presenter (GuguChatNotificationsPlugin.java):
 // one conversation is drawn as that conversation (the other person's or the group's face, the real author per message),
@@ -12,7 +13,8 @@ const native = registerPlugin<{
     body: string
     silent: boolean
     accountId: string
-    messageId: string
+    messageId?: string
+    noticeId?: string
     sentAt: number
     update: boolean
     conversation: ChatNotificationPresentation['conversation']
@@ -38,7 +40,7 @@ export async function showConversationNotification(
     body: payload.body ?? '',
     silent: payload.silent === true,
     accountId: presentation.accountId,
-    messageId: presentation.messageId,
+    ...(presentation.noticeId ? { noticeId: presentation.noticeId } : { messageId: presentation.messageId }),
     sentAt: presentation.sentAt,
     update: presentation.update === true,
     conversation: presentation.conversation,
@@ -59,26 +61,14 @@ export function listConversationNotifications(accountId: string, conversations: 
   return native.listed({ accountId, channelId, conversations, labels })
 }
 
-/** A tap on the message card: its one conversation, or the unread list for several (a cold-start tap is kept by the plugin
+/** A tap on the message card: the conversation and message the closed card shows (a cold-start tap is kept by the plugin
  * until the first listener). */
 export function subscribeConversationNotificationTaps(listener: (tap: NotificationTap) => void): () => void {
   if (!conversationNotificationsAvailable()) return () => undefined
-  let active = true
-  let handle: { remove: () => Promise<void> } | null = null
-  void native.addListener('opened', (data) => {
-    if (!active) return
-    if (data.unread === true) listener({ chatId: null, unread: true })
-    else if (typeof data.chatId === 'string' && data.chatId.length > 0) listener({ chatId: data.chatId })
-  }).then(
-    (registered) => {
-      handle = registered
-      if (!active) void registered.remove().catch(() => undefined)
-    },
-    () => undefined,
-  )
-  return () => {
-    if (!active) return
-    active = false
-    if (handle) void handle.remove().catch(() => undefined)
-  }
+  return pluginSubscription((live) => native.addListener('opened', (data) => {
+    if (!live()) return
+    const { chatId, messageId } = data
+    if (typeof chatId !== 'string' || chatId.length === 0) return
+    listener({ chatId, ...(typeof messageId === 'string' && messageId.length > 0 ? { messageId } : {}) })
+  }))
 }

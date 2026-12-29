@@ -1,10 +1,11 @@
+import { ownServer } from '@gugu/core/cloud/ownServer'
 import { CloudComputerError, cloudComputerBaseUrl } from '@gugu/core/cloud/cloudComputer'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
 import { cloudComputerEnabled } from '@gugu/core/cloud/optionalServices'
 import { getRendererAccessToken } from '../sessionPublication'
 
 function overrideUrl(): string {
-  return typeof __GUGU_CLOUD_COMPUTER_URL__ === 'string' ? __GUGU_CLOUD_COMPUTER_URL__ : ''
+  return !ownServer() && typeof __GUGU_CLOUD_COMPUTER_URL__ === 'string' ? __GUGU_CLOUD_COMPUTER_URL__ : ''
 }
 
 function supabaseUrlOrNull(): string | null {

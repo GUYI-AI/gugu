@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { isCreditExhaustion } from '@gugu/session-core/session-record/credit-exhaustion';
 import { classifyTurnFailure } from './turn-failure';
+
+describe('a gateway credits refusal whose code Claude Code drops', () => {
+  // What claude-agent-acp rejects the prompt with: a sentence, no code.
+  const cause = { name: 'RequestError', code: -32603, data: { errorKind: 'unknown' },
+    message: 'Internal error: API Error: 400 Credit balance is too low' };
+  const classify = (code?: string) => classifyTurnFailure({ at: 'prompt', providerId: 'claude', cause, hostCredentials: true,
+    credentialRefusal: code ? { code, said: '咕咕积分不足。充值或开通会员后再发一次。' } : null }).outcome;
+
+  it('marks the failure from what the host saw, whatever the words say, and leaves the words as they were', () => {
+    expect(isCreditExhaustion(classify())).toBe(false);
+    expect(isCreditExhaustion(classify('credits_exhausted'))).toBe(true);
+    expect(classify('credits_exhausted')).toEqual({ ...classify(), creditsExhausted: true });
+  });
+});
 
 describe('a missing DSH API key after send', () => {
   const cause = { name: 'RequestError', code: -32603, message: 'gugu-models:key-missing' };
@@ -17,5 +32,27 @@ describe('a missing DSH API key after send', () => {
     expect(result.outcome).not.toHaveProperty('guguReason');
     expect(result.outcome).not.toHaveProperty('signInRequired');
     expect(classifyTurnFailure({ at: 'prompt', providerId, cause }).outcome).not.toHaveProperty('guguReason');
+  });
+});
+
+it('keeps a refusal the harness recorded a page for from being reworded by a later process exit', () => {
+  const cause = { name: 'AntigravityExecutorError', message: 'Verify your account to continue.' };
+  const helpLink = { label: 'Verify your account', url: 'https://accounts.google.com/verify' };
+  expect(classifyTurnFailure({ at: 'prompt', cause, helpLink })).toMatchObject({ outcome: { helpLink }, provisional: false });
+  expect(classifyTurnFailure({ at: 'prompt', cause }).provisional).toBe(true);
+});
+
+describe('a model reply that stopped before its end', () => {
+  const pi = (words: string) => classifyTurnFailure({ at: 'prompt', providerId: 'pi', cause: { name: 'RequestError', code: -32603, message: words, data: { details: words } } }).outcome;
+
+  it.each(['Stream ended without finish_reason', 'Anthropic stream ended before message_stop', 'terminated',
+    'terminated: other side closed (UND_ERR_SOCKET)', 'terminated: read ECONNRESET'])('is marked while it is live: %s', (words) => {
+    const outcome = pi(words);
+    expect(outcome).toMatchObject({ kind: 'error', reason: 'prompt_failed', replyCut: true });
+    expect(outcome).toHaveProperty('detail', expect.stringContaining(words));
+  });
+
+  it.each(['402: {"error":{"message":"Your credits ran out"}}', 'Your account was terminated', 'Connection error.'])('leaves other failures in their own words: %s', (words) => {
+    expect(pi(words)).not.toHaveProperty('replyCut');
   });
 });

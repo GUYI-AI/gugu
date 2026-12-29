@@ -237,10 +237,6 @@ export class FrameSessionHost implements HostIpc {
     },
   };
 
-  get connectionCount(): number {
-    return this.connections.size;
-  }
-
   /**
    * 一问一答、不开窗口:窗口里同一张路由表、同一条 policy,跑一次就完。这一问的 sender 用完即弃 ——
    * 它名下若记了东西(订阅),当场按「线断了」收掉:推送只走窗口,❌ 留一条没人收的订阅。

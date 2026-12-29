@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clickElement, createNode, createReactHarness, waitForCondition } from '../../../support/testHarness'
+import { createNode, createReactHarness, waitForCondition } from '../../../support/testHarness'
 
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({
   getAgentConfigRuntimeClient: async () => ({ scanAgentHomes: async () => ({ success: true, data: [] }) }),
@@ -12,25 +12,9 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({
 const io = vi.hoisted(() => ({
   firstRunDoneHere: vi.fn((_userId: string) => false),
   rememberFirstRunDone: vi.fn(),
-  readFirstRunProgress: vi.fn(async () => ({
-    stage: 'intro', occupation: { key: 'research' }, harness: ['codex'], terminalSeen: true,
-    tour: { phase: 'features', index: 3 },
-  })),
-  finishFirstRun: vi.fn(async () => '2026-10-24T00:00:00Z'),
-  writeOccupation: vi.fn(),
-  writeFirstRunHarness: vi.fn(),
+  enterFirstRun: vi.fn(async (_userId: string) => ({ firstTime: true, newAccount: true })),
 }))
 vi.mock('../../../../apps/desktop/src/lib/firstRun', () => io)
-vi.mock('../../../../apps/desktop/src/lib/auth', () => ({ authService: {} }))
-// The terminal step's own content is not this file's subject: a stand-in drawn in the shared frame, as the real one is.
-vi.mock('../../../../apps/desktop/src/components/firstRun/FirstRunTerminal', async () => {
-  const { FirstRunFrame } = await import('../../../../apps/desktop/src/components/firstRun/FirstRunFrame')
-  return {
-    FirstRunTerminal: ({ onDone }: { onDone: () => void }) => createNode(FirstRunFrame, {
-      step: 'terminal', title: 'Terminal', footerEnd: createNode('button', { 'data-testid': 'terminal-continue', onClick: onDone }, 'Continue'),
-    }),
-  }
-})
 vi.mock('../../../../apps/desktop/src/lib/productTour', async (original) => ({
   ...await original<Record<string, unknown>>(), saveProductTourState: vi.fn(async () => {}),
 }))
@@ -56,7 +40,7 @@ import { chooseThemePack, DEFAULT_THEME_PACK_ID, readStoredThemePackSlots } from
 
 const sessionMount = () => (window as unknown as { __EMDASH_MOUNT__?: HTMLElement }).__EMDASH_MOUNT__
 
-describe('desktop product lifetime across the first-run tour', () => {
+describe('desktop product lifetime across entry and the tour', () => {
   let harness: ReturnType<typeof createReactHarness>
 
   beforeEach(async () => {
@@ -94,9 +78,7 @@ describe('desktop product lifetime across the first-run tour', () => {
     delete (window as unknown as Record<string, unknown>).__EMDASH_SESSION_PAGE__
   })
 
-  // Progress saved by an older build on its 「认识咕咕」 page (stage `intro`, agents picked, terminal seen) resumes on the
-  // next page that still exists: the tour choice, 4 / 4 (owner 11-12: no assistant step in the first run).
-  it('keeps the same connected task mount from a saved older-build progress through the tour choice and reopening the tour', async () => {
+  it('keeps the same connected task mount for a new account and through reopening the tour', async () => {
     await harness.render(createNode(FirstRunGate, {
       user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
     }, createNode(EmdashSessionFrame)))
@@ -104,26 +86,8 @@ describe('desktop product lifetime across the first-run tour', () => {
     const mount = sessionMount()!
     const content = mount.firstElementChild
     expect(mount.isConnected).toBe(true)
-    expect(content).not.toBeNull()
-    // Desktop asks once whether to take the feature-bar tour (onboarding spec §4.1).
-    await waitForCondition(() => !!document.querySelector('[data-testid="first-run-tour-choice"]'), 'tour choice shown')
-    expect(document.querySelector('[data-testid="first-run-step-count"]')?.textContent).toBe('4 / 4')
-    expect(document.querySelector('[data-testid^="assistant-intro-"]')).toBeNull()
-    expect(io.finishFirstRun).not.toHaveBeenCalled()
-    await clickElement(document.querySelector('[data-testid="first-run-tour-skip"]')!)
-    await waitForCondition(() => !document.querySelector('[data-testid="first-run-tour-choice"]'), 'choice dismissed')
-
-    expect(io.finishFirstRun).toHaveBeenCalledOnce()
-    expect(sessionMount()).toBe(mount)
-    expect(mount.isConnected).toBe(true)
-    expect(mount.firstElementChild).toBe(content)
-    expect(harness.container.querySelector('[data-testid="loading-indicator"]')).toBeNull()
-    expect(entry.mounts).toBe(1)
-
-    // Reopening from Help & tour crosses the same boundary in reverse and must preserve the root too.
-    await act(async () => {
-      window.dispatchEvent(new Event(UI_EVENTS.reopenProductTour))
-    })
+    expect(document.querySelector('[data-testid="first-run-frame"]')).toBeNull()
+    await act(async () => { window.dispatchEvent(new Event(UI_EVENTS.reopenProductTour)) })
     expect(sessionMount()).toBe(mount)
     expect(mount.isConnected).toBe(true)
     expect(mount.firstElementChild).toBe(content)
@@ -156,116 +120,30 @@ describe('desktop product lifetime across the first-run tour', () => {
     } finally { geometry.mockRestore(); publishSidebarChatSignals({ listedGroups: null, latestGroup: null }) }
   })
 
-  // Both exits keep the product mounted and record completion without sample content.
-  it.each(['first-run-tour-start', 'first-run-tour-skip'])('%s records first-run completion without enrolling sample content', async (choice) => {
-    await harness.render(createNode(FirstRunGate, {
-      user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
-    }, createNode(EmdashSessionFrame)))
-    await waitForCondition(() => !!document.querySelector('[data-testid="first-run-tour-choice"]'), 'tour choice shown')
-    await clickElement(document.querySelector(`[data-testid="${choice}"]`)!)
-    await waitForCondition(() => io.finishFirstRun.mock.calls.length === 1, 'finished')
-  })
-
-  // Every step is drawn in one frame (owner 12-05): the count, the title and the bottom row are the frame's, in the same
-  // places on every page; a page only fills the middle and says what its buttons are.
-  it('draws the terminal step and the tour choice in the same frame: count and title at its head, the buttons in its bottom row', async () => {
-    io.readFirstRunProgress.mockResolvedValueOnce({
-      stage: 'intro', occupation: { key: 'research' }, harness: ['codex'], terminalSeen: false,
-      tour: { phase: 'features', index: 3 },
-    })
-    await harness.render(createNode(FirstRunGate, {
-      user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
-    }, createNode(EmdashSessionFrame)))
-    const frame = () => document.querySelector<HTMLElement>('[data-testid="first-run-frame"]')!
-    const shape = () => ({
-      layout: frame().dataset.layout,
-      head: [...frame().querySelectorAll('.first-run-head-text > *')].map((part) => part.className),
-      parts: [...frame().querySelector('.first-run-column')!.children].map((part) => part.className),
-      count: frame().querySelector('.first-run-head [data-testid="first-run-step-count"]')?.textContent,
-    })
-    await waitForCondition(() => !!document.querySelector('[data-testid="terminal-continue"]'), 'terminal step shown')
-    const terminal = shape()
-    expect(terminal).toEqual({ layout: 'window', head: ['first-run-step-count', 'ta-onb-title'], parts: ['first-run-head', 'first-run-body', 'first-run-foot'], count: '3 / 4' })
-    expect(frame().querySelector('.first-run-foot-end [data-testid="terminal-continue"]')).not.toBeNull()
-
-    await clickElement(document.querySelector('[data-testid="terminal-continue"]')!)
-    await waitForCondition(() => !!document.querySelector('[data-testid="first-run-tour-choice"]'), 'tour choice shown')
-    expect(document.querySelectorAll('[data-testid="first-run-frame"]')).toHaveLength(1)
-    expect(shape()).toEqual({ ...terminal, head: ['first-run-step-count', 'ta-onb-title', 'ta-onb-sub'], count: '4 / 4' })
-    expect(frame().querySelector('.ta-onb-title')?.textContent).toBe(i18n.t('firstRun.tourChoiceTitle', { ns: 'main' }))
-    expect(frame().querySelector('.first-run-foot-start [data-testid="first-run-tour-back"]')).not.toBeNull()
-    expect([...frame().querySelectorAll('.first-run-foot-end [data-testid]')].map((button) => button.getAttribute('data-testid'))).toEqual(['first-run-tour-skip', 'first-run-tour-start'])
-  })
-
-  // No theme step (owner 12-05). The factory preference is still light; a new person ends on 「跟随系统」 as before, without
-  // being asked: written once when the first run completes on a computer where no theme was ever chosen.
-  it.each(['first-run-tour-start', 'first-run-tour-skip'])('%s leaves a computer that never chose a theme following the system, and one that chose alone', async (choice) => {
+  // No theme step (owner 12-05). The factory preference is still light; a new person ends on 「跟随系统」 without being
+  // asked: written once, on a computer where no theme was ever chosen.
+  it('puts a new account on 「跟随系统」 only where no theme was ever chosen, and leaves a returning account alone', async () => {
+    const enter = async (id: string) => {
+      await harness.render(createNode(FirstRunGate, { user: { id, email: `${id}@example.test`, nickname: id } }, createNode(EmdashSessionFrame)))
+      await waitForCondition(() => sessionMount()?.textContent === 'Task page ready', 'product')
+      harness.cleanup()
+      delete (window as unknown as { __EMDASH_MOUNT__?: HTMLElement }).__EMDASH_MOUNT__
+      entry.evaluated = false
+      harness = createReactHarness()
+    }
     localStorage.clear()
     writeThemePreference('light')
     expect(readStoredThemePackSlots()).toBeNull()
-    await harness.render(createNode(FirstRunGate, {
-      user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
-    }, createNode(EmdashSessionFrame)))
-    await waitForCondition(() => !!document.querySelector('[data-testid="first-run-tour-choice"]'), 'tour choice shown')
+    io.enterFirstRun.mockResolvedValueOnce({ firstTime: false, newAccount: false })
+    await enter('returning')
     expect(readThemePreference()).toBe('light')
-    await clickElement(document.querySelector(`[data-testid="${choice}"]`)!)
-    await waitForCondition(() => !document.querySelector('[data-testid="first-run-tour-choice"]'), 'choice dismissed')
+    await enter('new')
     expect(readThemePreference()).toBe('system')
-    expect(document.querySelector('[data-testid="first-run-theme"]')).toBeNull()
-    harness.cleanup()
 
     chooseThemePack(DEFAULT_THEME_PACK_ID)
     writeThemePreference('dark')
-    io.finishFirstRun.mockClear()
-    harness = createReactHarness()
-    await harness.render(createNode(FirstRunGate, {
-      user: { id: 'owner-2', email: 'second@example.test', nickname: 'Second' },
-    }, createNode(EmdashSessionFrame)))
-    await waitForCondition(() => !!document.querySelector('[data-testid="first-run-tour-choice"]'), 'tour choice shown again')
-    await clickElement(document.querySelector(`[data-testid="${choice}"]`)!)
-    await waitForCondition(() => io.finishFirstRun.mock.calls.length === 1, 'finished again')
+    await enter('chose')
     expect(readThemePreference()).toBe('dark')
     localStorage.clear()
   })
-
-  it('resumes an unseen terminal step before connecting the product', async () => {
-    io.readFirstRunProgress.mockResolvedValueOnce({
-      stage: 'intro', occupation: { key: 'research' }, harness: ['codex'], terminalSeen: false,
-      tour: { phase: 'features', index: 3 },
-    })
-    await harness.render(createNode(FirstRunGate, {
-      user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
-    }, createNode(EmdashSessionFrame)))
-
-    await waitForCondition(() => !!harness.container.querySelector('[data-testid="terminal-continue"]'), 'terminal step shown')
-    expect(harness.container.querySelector('[data-testid="first-run-step-count"]')?.textContent).toBe('3 / 4')
-    expect(entry.importSessionEntry).not.toHaveBeenCalled()
-    expect(harness.container.querySelector('[data-testid="first-run-tour-choice"]')).toBeNull()
-
-    await clickElement(harness.container.querySelector('[data-testid="terminal-continue"]')!)
-    await waitForCondition(() => sessionMount()?.textContent === 'Task page ready', 'product connected under tour choice')
-    expect(harness.container.querySelector('[data-testid="first-run-tour-choice"]')).not.toBeNull()
-    expect(entry.mounts).toBe(1)
-    expect(io.finishFirstRun).not.toHaveBeenCalled()
-  })
-
-  it('keeps the task page connected when going back from the tour choice to the terminal step', async () => {
-    await harness.render(createNode(FirstRunGate, {
-      user: { id: 'owner-1', email: 'owner@example.test', nickname: 'Owner' },
-    }, createNode(EmdashSessionFrame)))
-    await waitForCondition(() => sessionMount()?.textContent === 'Task page ready', 'embedded task page rendered')
-    const mount = sessionMount()!
-    const content = mount.firstElementChild
-    await waitForCondition(() => !!document.querySelector('[data-testid="first-run-tour-back"]'), 'tour choice shown')
-    await clickElement(document.querySelector('[data-testid="first-run-tour-back"]')!)
-    expect(mount.isConnected).toBe(true)
-    await clickElement(document.querySelector('[data-testid="terminal-continue"]')!)
-    await waitForCondition(() => !!document.querySelector('[data-testid="first-run-tour-choice"]'), 'tour choice shown again')
-    await clickElement(document.querySelector('[data-testid="first-run-tour-skip"]')!)
-    expect(sessionMount()).toBe(mount)
-    expect(mount.firstElementChild).toBe(content)
-    expect(entry.mounts).toBe(1)
-    expect(harness.container.querySelector('[data-testid="loading-indicator"]')).toBeNull()
-  })
-
 })

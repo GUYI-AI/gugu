@@ -181,6 +181,7 @@ export function materializeOpenCodeFamilySession(
     argsAppend: [],
     env,
     ...(createPatch ? { sessionCreatePatch: createPatch } : {}),
+    ...(typeof config.model === 'string' ? { promptModel: config.model } : {}),
     acp: { mcpServers: [] },
     configMerges: [],
     artifacts,

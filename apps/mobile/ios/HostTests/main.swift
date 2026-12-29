@@ -5,7 +5,7 @@ import CryptoKit
 // actual JSC/Pi/native callback behavior, never a real model or EventKit result.
 @main struct HostBridgeSmoke {
     static func main() throws {
-        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
         let hash = SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined()
         let done = DispatchSemaphore(value: 0)
         var modelCalls = 0

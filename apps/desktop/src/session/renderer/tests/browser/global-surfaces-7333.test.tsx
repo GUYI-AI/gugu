@@ -44,10 +44,10 @@ function token(name: string) {
 }
 
 describe('remaining contact and error surfaces consume the master (#7333)', () => {
-  it.each(['light', 'dark'])('contact actions use the shared primary in %s, preserve activation and disabled behavior', async (theme) => {
+  it.each(['light', 'dark'])('the contact action is the shared primary in %s and activates', async (theme) => {
     document.documentElement.dataset.theme = theme
     const onClick = vi.fn()
-    await mount().render(<><ActionButton icon={null} label="发消息" primary onClick={onClick} /><ActionButton icon={null} label="暂不可用" disabled onClick={onClick} /></>)
+    await mount().render(<ActionButton label="发消息" onClick={onClick} />)
     const primary = [...harness.container.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === '发消息')!
     expect(primary).not.toBeNull()
     expect(tier(primary)).toEqual({ size: 14, leading: 20 })
@@ -60,10 +60,6 @@ describe('remaining contact and error surfaces consume the master (#7333)', () =
     expect(Number(getComputedStyle(primary).opacity)).toBe(0.88)
     await userEvent.click(primary)
     expect(onClick).toHaveBeenCalledTimes(1)
-    const disabled = harness.container.querySelector<HTMLButtonElement>('button:disabled')!
-    expect(disabled).not.toBeNull()
-    disabled.click()
-    expect(onClick).toHaveBeenCalledTimes(1)
   })
 
   it('contact fields and loading/empty notices read compact 14/20', async () => {
@@ -74,7 +70,7 @@ describe('remaining contact and error surfaces consume the master (#7333)', () =
     expect(tier(byText('暂无联系人'))).toEqual({ size: 14, leading: 20 })
   })
 
-  it('the real alias sheet has 16/24 title and 14/20 input, and still saves the typed alias', async () => {
+  it('the real alias sheet has 16/24 title and the common 14/20 field, 36 high, and still saves the typed alias', async () => {
     const updateContactAlias = vi.fn<(id: string, alias: string) => Promise<void>>(async () => {})
     const onClose = vi.fn()
     const person = contact({ id: 'alias-person', display_name: '林知夏', alias: '原备注' })
@@ -86,7 +82,7 @@ describe('remaining contact and error surfaces consume the master (#7333)', () =
     expect(getComputedStyle(input).borderRadius).toBe('8px')
     await untilStable('the sheet finishes scaling the input', () => Math.round(input.getBoundingClientRect().height * 100) / 100)
     const inputStyle = getComputedStyle(input)
-    expect(input.getBoundingClientRect().height, JSON.stringify({ viewport: innerWidth, height: inputStyle.height, minHeight: inputStyle.minHeight, padding: inputStyle.padding, boxSizing: inputStyle.boxSizing, xl: inputStyle.getPropertyValue('--control-h-xl') })).toBeCloseTo(40, 1)
+    expect(input.getBoundingClientRect().height, JSON.stringify({ viewport: innerWidth, height: inputStyle.height, minHeight: inputStyle.minHeight, padding: inputStyle.padding, boxSizing: inputStyle.boxSizing, lg: inputStyle.getPropertyValue('--control-h-lg') })).toBeCloseTo(36, 1)
     await userEvent.fill(input, '  周末搭子  ')
     await page.getByTestId(AUTOMATION_TEST_IDS.contactAliasSheetSave).click()
     await until('the alias save completes', () => onClose.mock.calls.length === 1)

@@ -15,6 +15,7 @@ import type { TabCommand } from './tab-commands';
 import { TabContextMenu } from './tab-context-menu';
 import { ChatWorkspaceTabContext } from '../chat-workspace-context';
 import { Popover } from '@/components/ui/Popover';
+import { CapsuleHalo } from './capsule-halo';
 import { CONVERSATION_CAPSULE_CLASS, CONVERSATION_CAPSULE_LAYER_CLASS } from './conversation-capsule';
 
 /** Props for GenericTabItem — aligns with TabBarItemProps<any> for convenience. */
@@ -208,6 +209,7 @@ export const GenericTabItem = observer(function GenericTabItem({
             className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto`}
             onDoubleClick={renameOnDoubleClick && !isEditing && !card ? startRename : undefined}>
             {editableTitle ?? <span className="truncate">{label}</span>}
+            {card && <CapsuleHalo key={tab.tabId} />}
           </div>)}
         </div>
       </TabContextMenu>)

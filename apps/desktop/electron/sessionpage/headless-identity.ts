@@ -22,6 +22,7 @@ import {
   type SessionpageIdentityRpc,
 } from '../../src/session/shared/lib/ipc/sessionpage-identity-contract'
 import { onSessionpageAgentProvisioned } from './emdash-agent-provisioning'
+import { reportAgentSandboxes } from './agent-sandbox-report'
 import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpageBirthGroupJoin } from './sessionpage-birth-group-join'
 import { createSessionpageIdentityHost, type SessionpageIdentityAuthSnapshot } from './sessionpage-identity-host'
 import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
@@ -32,6 +33,8 @@ import { setSessionIdentityHost } from '../session/main/core/sessions/session-id
 import {
   setAccountToolModelsResolver, setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate,
 } from '../session/main/core/agents/platform-model-catalog-hook'
+import { setPlatformDraftResolver } from '../session/main/core/pull-requests/draft/platform-draft-hook'
+import { createPlatformDraftText } from './platform-draft-text'
 import { listAccountToolModels } from './account-tools-ticket'
 import { listCustomModelEffortFacts } from '../model-access'
 import {
@@ -141,6 +144,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   // 会话启动即开账号:ACP 与终端都在 session-life 的 identity 阶段经这一个 provisioner 开,只落身份、不改启动参数。
   // 供给失败按 fail-loud 抛出 —— 一条没有身份的会话在网页版就是一条坏会话(owner 定的产品预期:每个会话都是一个 agent)。
   setEmdashIdentityProvisioner(request => identity.provisionSessionStart({ surface: 'acp', ...request }))
+  reportAgentSandboxes(identity.provisionDeps)
   setEmdashMcpInjector(async () => ({ mcpServers: [] }))
   setEmdashPtySessionpageHook(async (info) => {
     // 选了咕咕自营模型 ⇒ 把中转声明叠到启动参数上;没选 ⇒ 返回 null,启动参数与从前逐字相同。
@@ -155,13 +159,12 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   setEmdashPlatformInjector((info) => platform.acpInjector(info),
     async (info) => (await platform.acpPlatformModel(info)).accessSessionId)
   setEmdashPlatformRelease((sessionId, expectedAccessSessionId) =>
-    platform.release(sessionId, expectedAccessSessionId),
-    (sessionId, generation) => platform.releaseForClosure?.(sessionId, generation)
-      ?? Promise.reject(new Error('Platform closure release unavailable')))
+    platform.release(sessionId, expectedAccessSessionId))
   setEmdashPlatformCheckpoint((sessionId) => platform.checkpoint(sessionId))
   // @@@4972 agent 自己用 `session_list_models` 查到的那一组。装进去的**就是**下面 composer 那条
   // 通道调的同一份实现 —— 只接下拉不接这一口,会让「用户看得到、agent 查不到」在网页版变成常态。
   setPlatformModelCatalogResolver((query) => platform.listModels(query))
+  setPlatformDraftResolver(createPlatformDraftText(() => headlessAuthProvider))
   setCustomModelEffortResolver((ids) => listCustomModelEffortFacts(headlessAuthProvider, ids))
   setAccountToolModelsResolver((modalities) => listAccountToolModels(headlessAuthProvider, modalities))
   setPlatformModelGate((query) => sessionpagePlatformGate({ ...query, authProvider: headlessAuthProvider }))
@@ -225,6 +228,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       setEmdashPlatformRelease(null)
       setEmdashPlatformCheckpoint(null)
       setPlatformModelCatalogResolver(null)
+      setPlatformDraftResolver(null)
       setCustomModelEffortResolver(null)
       setAccountToolModelsResolver(null)
       setPlatformModelGate(null)

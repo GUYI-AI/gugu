@@ -1,5 +1,9 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { forwardQuote, type ForwardQuoteItem } from '@gugu/core/shared/ui/forwardQuote'
+import { messageFileRefOf, parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
+import { attachmentWords } from '@gugu/core/shared/ui/voiceAttachmentModels'
+import { i18n } from '../../i18n'
+import { quoteLineText } from './quoteLineText'
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../store/auth'
@@ -57,6 +61,13 @@ export function pieceSender(piece: Extract<ForwardPiece, { kind: 'text' }>, name
   return (piece.senderId ? names.knownName(piece.senderId) : undefined) ?? piece.sender ?? nameOf(null, names)
 }
 
+/** A replied message as the forward writes it: an attachment by its words or its kind, never by how it is stored. */
+function repliedText(id: string, content: string): string {
+  const file = parseAttachmentContent(content, messageFileRefOf({ id }))
+  return markdownPlainText(attachmentWords(content, file?.caption)
+    ?? (file ? quoteLineText(i18n.getFixedT(null, 'messaging'), { id, content }).text : content))
+}
+
 function prepareForwardPieces(pieces: readonly ForwardPiece[], names: Names) {
   const words: ForwardQuoteItem[] = []
   const own: MessageItem[] = []
@@ -74,7 +85,7 @@ function prepareForwardPieces(pieces: readonly ForwardPiece[], names: Names) {
     words.push({
       sender: piece.sender ?? nameOf(message.sender_user_id, names),
       text: message.content,
-      replyTo: message.reply_to_content ? { sender: message.reply_to_sender_user_id ? nameOf(message.reply_to_sender_user_id, names) : names.unknownName, text: markdownPlainText(message.reply_to_content) } : null,
+      replyTo: message.reply_to_content ? { sender: message.reply_to_sender_user_id ? nameOf(message.reply_to_sender_user_id, names) : names.unknownName, text: repliedText(message.reply_to_message_id ?? message.id, message.reply_to_content) } : null,
     })
   }
   return { words, own, source }

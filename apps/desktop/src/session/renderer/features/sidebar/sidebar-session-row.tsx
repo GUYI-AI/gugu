@@ -301,7 +301,7 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
   lines.push(...scheduleLines);
   let glyph: React.ReactNode | null = null;
   if (marked) {
-    glyph = <span className="flex size-5 items-center justify-center"><AgentStatusGlyph presentation={marked} label={translate(`agentStatus.${marked.label}`)} /></span>;
+    glyph = <span className="flex size-[18px] items-center justify-center"><AgentStatusGlyph presentation={marked} label={translate(`agentStatus.${marked.label}`)} /></span>;
   } else if (runningPresentation) {
     // The running glyph as it is everywhere (#6448), at its count's size, in the clock's ink (design review 12-06).
     glyph = <span className="flex h-5 items-center justify-center gap-1 text-[length:var(--font-caption)] leading-none text-foreground-passive tabular-nums [&_.gg-running-glyph]:text-foreground-passive" data-row-running={folded?.count}>
@@ -310,7 +310,7 @@ function rowMark({ presentation, statusUnavailable, restSchedule, scheduleLines,
     </span>;
   } else if (statusUnavailable) {
     const label = translate('sidebar.statusUnavailable');
-    glyph = <span className="flex size-5 items-center justify-center"><span className="size-2 rounded-full border border-foreground-passive" aria-label={label} title={label} data-status-unavailable /></span>;
+    glyph = <span className="flex size-[18px] items-center justify-center"><span className="size-2 rounded-full border border-foreground-passive" aria-label={label} title={label} data-status-unavailable /></span>;
     lines.unshift(label);
   } else if (restSchedule) {
     glyph = <SidebarScheduleMark digest={restSchedule} emphasized={doneUnread} />;

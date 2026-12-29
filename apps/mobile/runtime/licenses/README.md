@@ -13,7 +13,7 @@ unchanged License section of its version's upstream README. standardwebhooks
 uses `libraries/LICENSE`, which covers its JavaScript library; the repository
 root's Apache license covers different material.
 
-The Node copyright file already contains OpenSSL 3.6.5's complete license body.
+The Node copyright file already contains OpenSSL 4.1.1's complete license body.
 The build verifies this against the vendored official text while ignoring
 indentation and whitespace, and records the existing packaged file instead of
 copying a second license body. OpenSSL's release has no separate root NOTICE.

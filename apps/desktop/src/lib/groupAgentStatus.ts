@@ -6,7 +6,7 @@ type GroupAgentStatusMember = string | {
 }
 
 // 一格里只能放一个 agent 时,放最需要人看的那个:需要你 > 出错 > 在跑 > 后台在跑 > 启动中(恢复中) > 在线 > 确认中 > 不在线 > 已移除。
-// 与会话页侧栏、手机的「最需要你」同一个次序(core agentStatusUrgency:needs_user > error > working > idle)。
+// 与会话页侧栏、手机的「最需要你」同一个次序(needs_user > error > working > idle)。
 const GROUP_AGENT_STATUS_RANK: Record<AgentDisplayStatus, number> = {
   removed: 0,
   offline: 1,

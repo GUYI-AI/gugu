@@ -19,18 +19,13 @@ export interface GitHubAccountSummary {
   isDefault: boolean;
 }
 
-export type GitHubAccountState = {
-  connected: boolean;
-  accounts: GitHubAccountSummary[];
-  defaultAccountId: string | null;
-};
-
 export type GitHubSetDefaultAccountResponse =
   | { success: true; account: GitHubAccountSummary }
   | { success: false; error: string };
 
 export type GitHubImportCliAccountsResponse =
-  | { success: true; accounts: GitHubAccountSummary[]; importedAccountIds: string[] }
+  // `cliOutdated`: that computer's gh is too old to be read, so nothing was imported.
+  | { success: true; accounts: GitHubAccountSummary[]; importedAccountIds: string[]; cliOutdated?: boolean }
   | { success: false; error: string };
 
 export type GitHubRemoveAccountResponse =

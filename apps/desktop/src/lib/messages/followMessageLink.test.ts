@@ -11,6 +11,8 @@ const { openIn, notify, extensionsOpenLink } = vi.hoisted(() => ({ openIn: vi.fn
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { app: { openIn, openPath: vi.fn(), showItemInFolder: vi.fn() }, extensions: { openLink: extensionsOpenLink } } }))
 vi.mock('@/lib/notices', () => ({ notify }))
 
+// Loaded before the clicks: imports of a mocked module that overlap its first load are handed the real one.
+await import('@renderer/lib/ipc')
 const { followLink } = await import('../guguLinks')
 const { followMessageLink } = await import('./followMessageLink')
 
@@ -37,7 +39,7 @@ it('says the file is not on this computer when it is not', async () => {
   openIn.mockResolvedValue({ success: false, error: 'ENOENT', missing: true })
   expect(followMessageLink('file:///Users/Shared/gone.txt')).toBe(true)
   await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1))
-  expect(notify.mock.calls[0]![0]).toMatchObject({ tier: 'error', title: expect.stringMatching(/isn't on this computer|这台电脑上没有这个文件/) })
+  expect(notify.mock.calls[0]![0]).toMatchObject({ tier: 'error', title: expect.stringMatching(/isn't on this device|这台设备上没有这个文件/) })
 })
 
 it('leaves a file: link that names no absolute path here to the other link openers', () => {
@@ -58,4 +60,29 @@ it('opens a login request for the configured backend in the desktop approval she
   expect(followMessageLink('http://supabase.test.local/functions/v1/server-login?code=ABCDEF')).toBe(true)
   await vi.waitFor(() => expect(extensionsOpenLink).toHaveBeenCalledTimes(1))
   expect(extensionsOpenLink).toHaveBeenCalledWith({ target: { kind: 'server-login', code: 'ABCDEF' } })
+})
+
+it('opens a group invite or contact link of this app where a scan of its code goes, and leaves another site\'s /j/ to the browser', async () => {
+  const { createGroupInviteQrPayload, createContactQrPayload, createGuguQrUrl } = await import('@gugu/core/shared/qrPayload')
+  const asked: unknown[] = []
+  const take = (event: Event) => {
+    const detail = (event as CustomEvent<{ target: unknown; resolve: () => void }>).detail
+    event.preventDefault()
+    asked.push(detail.target)
+    detail.resolve()
+  }
+  window.addEventListener('gugu:open-link-target', take)
+  try {
+    const token = '0123456789abcdef0123456789abcdef'
+    expect(followMessageLink(createGuguQrUrl(createGroupInviteQrPayload(200123, token)))).toBe(true)
+    expect(followMessageLink(createGuguQrUrl(createContactQrPayload(108369)))).toBe(true)
+    expect(followMessageLink('gugu-beta://open/j/?108369')).toBe(true)
+    expect(followMessageLink('https://example.com/j/?2024')).toBe(false)
+    expect(asked).toEqual([
+      { kind: 'share', route: { nav: 'group_join', publicId: 200123, joinToken: token } },
+      { kind: 'share', route: { nav: 'add_friend', query: '108369' } },
+      { kind: 'share', route: { nav: 'add_friend', query: '108369' } },
+    ])
+    expect(extensionsOpenLink).not.toHaveBeenCalled()
+  } finally { window.removeEventListener('gugu:open-link-target', take) }
 })

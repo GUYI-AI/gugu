@@ -43,7 +43,11 @@ export function computeMergeUiState(pr: PullRequest): MergeUiState {
       canBypassRequirements: false,
     };
   }
-  switch (pr.mergeStateStatus) {
+  // GitHub works out the merge state on its own clock, so a CLEAN read before a check finished says nothing
+  // about that check: the failed or running check we have since read wins.
+  const checkState = deriveMergeCheckState(pr.checks);
+  const behindChecks = pr.mergeStateStatus === 'CLEAN' && (checkState === 'failed' || checkState === 'pending');
+  switch (behindChecks ? 'UNSTABLE' : pr.mergeStateStatus) {
     case 'CLEAN':
       return {
         kind: 'ready',
@@ -90,7 +94,7 @@ export function computeMergeUiState(pr: PullRequest): MergeUiState {
         canBypassRequirements: true,
       };
     case 'UNSTABLE':
-      switch (deriveMergeCheckState(pr.checks)) {
+      switch (checkState) {
         case 'pending':
           return {
             kind: 'unstable',

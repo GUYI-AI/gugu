@@ -160,6 +160,11 @@ export function TrackCut({
   useLayoutEffect(() => {
     const first = placed.current !== track;
     placed.current = track;
+    // @@@placed-at-today's-length - shares can come before the observer above has told a new length: a tree unfolds on its
+    // own observer, told first. ❌ placed at the old one: a page shown again is measured at half the narrow width.
+    const root = rootRef.current!;
+    const length = horizontal ? root.clientWidth : root.clientHeight;
+    if (length !== extent.current) { extent.current = length; track.measure(length); }
     const byHand = moved.current || dragging.current;
     moved.current = false;
     const moves = animate && drawn.current && (!first || entering) && !byHand && extent.current > 0;

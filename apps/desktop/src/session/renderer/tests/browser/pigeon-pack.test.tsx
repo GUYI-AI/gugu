@@ -12,19 +12,22 @@ import { pigeonPackItems } from '@/components/chat/sticker-library/pigeonPack'
 import type { ChatMessageComposerProps } from '@/components/chat/chatComposerModels'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { ChatStoreProvider } from '@/store/chatContext'
+import { chatStore, displayIdentity } from '../../../../../../../tests/support/testHarness'
 
-const label = 'Pigeon stickers'
+const label = 'Gugu stickers'
 const item = pigeonPackItems[0]!
 const fileLabel = 'Send ' + item.name
 const picker = () => page.getByRole('dialog', { name: 'Emoji & stickers' })
 
 let mounted: ReturnType<typeof mount> | undefined
-function mount(props: Pick<ChatMessageComposerProps, 'onSendAttachments' | 'beforeSend' | 'whisperTarget'> = {}) {
+function mount({ whisperTo, ...props }: Pick<ChatMessageComposerProps, 'onSendAttachments' | 'beforeSend'> & { whisperTo?: string } = {}) {
   const holder = document.body.appendChild(document.createElement('div')), root = createRoot(holder)
   holder.style.cssText = 'position:absolute;bottom:16px;width:min(720px,100%)'
-  const draw = (chatId = 'pigeon-fixture') => root.render(<LocalizationProvider><TooltipProvider>
+  const store = chatStore(whisperTo ? { draftWhispers: { 'pigeon-fixture': whisperTo }, identitiesById: { [whisperTo]: displayIdentity(whisperTo, { display_name: 'Synthetic peer' }) } } : {})
+  const draw = (chatId = 'pigeon-fixture') => root.render(<LocalizationProvider><TooltipProvider><ChatStoreProvider value={store}>
     <ChatMessageComposer chatId={chatId} currentUserId="pigeon-test-user" isGroupChat onSend={async () => {}} {...props} />
-  </TooltipProvider></LocalizationProvider>)
+  </ChatStoreProvider></TooltipProvider></LocalizationProvider>)
   draw()
   return { draw, close: () => { root.unmount(); holder.remove() } }
 }
@@ -46,13 +49,14 @@ async function open() {
 it('offers the ordered, virtualized local pack without Favorites and sends exact image bytes with the sticker marker by keyboard', async () => {
   const send = vi.fn<NonNullable<ChatMessageComposerProps['onSendAttachments']>>(async () => 'queued-image')
   const original = await (await fetch(item.picture!)).arrayBuffer()
-  mounted = mount({ onSendAttachments: send, whisperTarget: { userId: 'pigeon-peer', displayName: 'Synthetic peer' } })
+  mounted = mount({ onSendAttachments: send, whisperTo: 'pigeon-peer' })
   await open()
   expect(picker().getByRole('tab').elements().map(tab => tab.getAttribute('aria-label'))).toEqual(['Emoji', label])
   expect(picker().getByRole('searchbox').elements()).toHaveLength(0)
   const emojiTab = picker().getByRole('tab', { name: 'Emoji', exact: true })
   const packTab = picker().getByRole('tab', { name: label })
-  expect(packTab.element().querySelector('img')?.getAttribute('src')).toBe(item.thumbnail)
+  expect(packTab.element().querySelector('img')).toBeNull()
+  expect(packTab.element().querySelector('svg')).not.toBeNull()
   ;(emojiTab.element() as HTMLButtonElement).focus()
   await userEvent.keyboard('{ArrowRight}')
   await expect.element(packTab).toHaveFocus()

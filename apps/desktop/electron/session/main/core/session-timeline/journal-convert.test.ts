@@ -52,7 +52,7 @@ const read = async (from: Parameters<typeof openFold>[0]) => {
     for await (const page of fold.pages()) turns.push(...page);
     await write();
     return turns;
-  } finally { fold.dispose(); }
+  } finally { await fold.dispose(); }
 };
 
 /**
@@ -263,7 +263,7 @@ it('keeps only the new turns of a v1 file a rolled-back build replaced with its 
   // 0.3.26 `keepHistoryAcrossRestart`: the history its runtime read back, each turn under its own id, then the boundary.
   const at = turns.at(-1)!.endedAt! + 1;
   const boundary = { id: 'restart@next', seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
-    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The session continued in a new engine session.' }] } as TranscriptTurn;
+    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The agent continued in a new session.' }] } as TranscriptTurn;
   await writeFile(join(dir(), 'S.jsonl'), [...before, ...turns, boundary].map((turn) => `${JSON.stringify({ id: turn.id, at: turn.startedAt ?? 0, turn })}\n`).join(''));
   expect(await journal.journalConversion('S')).toBeNull();
   const drawn = await read(request());
@@ -275,7 +275,7 @@ it('keeps only the new turns of a v1 file a rolled-back build replaced with its 
 const restartHistory = (turns: TranscriptTurn[]) => {
   const at = turns.at(-1)!.endedAt! + 1;
   const boundary = { id: 'restart@next', seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
-    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The session continued in a new engine session.' }] } as TranscriptTurn;
+    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The agent continued in a new session.' }] } as TranscriptTurn;
   return [...turns, boundary].map((turn) => `${JSON.stringify({ id: turn.id, at: turn.startedAt ?? 0, turn })}\n`).join('');
 };
 const withoutBoundary = (turns: TranscriptTurn[]) => turns.filter((turn) => !turn.id.startsWith('restart@'));
@@ -366,6 +366,9 @@ it('fails a fold whose v1 history is out of reach rather than drawing the sessio
   expect((await read(request())).length).toBeGreaterThan(0);
   await plug(false);
   await expect(read({ ...request(), checkpoint: join(mocks.userData, 'c2.json'), turns: join(mocks.userData, 'c2-turns') })).rejects.toThrow(UNREACHABLE);
+  // The link is said apart, for readers to say where to look.
+  await expect(read({ ...request(), checkpoint: join(mocks.userData, 'c3.json'), turns: join(mocks.userData, 'c3-turns') }))
+    .rejects.toMatchObject({ name: 'JournalUnreachableError', link: join(dir(), 'S.jsonl') });
 });
 
 it('opens no journal, and writes none, under a journal folder linked to a disk out of reach; once it is back, its history is whole', async () => {

@@ -31,9 +31,10 @@ const widenAtXl = { '@media': { [WIDE]: { maxWidth: CONTAINER_WIDTH_WIDE } } } a
 /**
  * Horizontal gutter applied to the scroll container and
  * composer slot so the centered content column keeps breathing room from the
- * viewport edge once the viewport is narrower than CONTAINER_WIDTH.
+ * viewport edge once the viewport is narrower than CONTAINER_WIDTH. A host may set its own
+ * (a phone puts messages, composer and header buttons on one edge).
  */
-const CONTENT_GUTTER = `${CHAT_CONTENT_GUTTER_PX}px`;
+const CONTENT_GUTTER = `var(--chat-content-gutter, ${CHAT_CONTENT_GUTTER_PX}px)`;
 
 /** Outer clip container. */
 export const outerClip = style({
@@ -200,10 +201,10 @@ export const composerSlotClass = style({
   // behind it); only the cards inside draw a background. Outside the inner column, pointer and
   // wheel events reach the messages.
   pointerEvents: 'none',
-  // Match the scroll container gutter so the composer column aligns with the
-  // message column when the viewport is narrower than CONTAINER_WIDTH.
+  // Match the scroll container's gutter and its scrollbar track (ChatRoot writes the track's width), so the composer
+  // stands on the message column's two edges.
   paddingLeft: CONTENT_GUTTER,
-  paddingRight: CONTENT_GUTTER,
+  paddingRight: `calc(${CONTENT_GUTTER} + var(--chat-scrollbar-w, 0px))`,
 });
 
 /**

@@ -4,6 +4,7 @@ import { isAbsolute } from 'node:path';
 import { canonicalPath, placeUnder, type CanonicalPath } from '@gugu/session-core/files';
 import type { IGitWorktree } from '@gugu/session-core/git';
 import { parseRepositoryRef } from '@shared/repository-ref';
+import type { DraftCall, DraftReply } from '@shared/core/editor/draft';
 import { AppFileError } from '@shared/extensions/app-files-core';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { log } from '../lib/logger';
@@ -11,15 +12,28 @@ import type { RuntimeManager } from './runtime/types';
 
 const acquireRuntime = async () => (await import('./runtime/runtime-manager')).runtimeManager.acquire();
 
-export async function editorDraft(root: CanonicalPath, projectId: string, workspace: string, path: string, text: unknown) {
+/** A file's draft, the one record every editor of it reads and writes (`@@@unsaved-draft`). */
+export async function editorDraft(root: CanonicalPath | null, projectId: string, workspace: string, path: string, { text, baseId, base, withBase }: DraftCall): Promise<DraftReply> {
   const { editorBufferService } = await import('./editor/editor-buffer-service');
   // The previous built-in editor also stored absolute paths, so reuse drafts saved under either form.
-  const relative = (name: string) => isAbsolute(name) ? placeUnder(root, canonicalPath(name)) ?? name : name;
+  const relative = (name: string) => root && isAbsolute(name) ? placeUnder(root, canonicalPath(name)) ?? name : name;
   const file = relative(path);
   const buffers = (await editorBufferService.listBuffers(projectId, workspace)).filter((buffer) => relative(buffer.filePath) === file);
-  if (text === undefined) return buffers[0]?.content ?? null;
-  await Promise.all(buffers.map((buffer) => editorBufferService.clearBuffer(projectId, workspace, buffer.filePath)));
-  if (text !== null) await editorBufferService.saveBuffer(projectId, workspace, file, String(text));
+  const held = buffers.find((buffer) => buffer.baseId === baseId)?.base ?? null;
+  if (text !== undefined) {
+    await Promise.all(buffers.map((buffer) => editorBufferService.clearBuffer(projectId, workspace, buffer.filePath)));
+    if (text === null) return null;
+    await editorBufferService.saveBuffer(projectId, workspace, file, String(text), baseId ?? null, baseId === undefined ? null : held);
+    return baseId === undefined ? null : held === null;
+  }
+  if (baseId !== undefined) {
+    if (base === undefined) return held;
+    // Only the text that names this base takes it: another editor may have written since.
+    await editorBufferService.saveBase(projectId, workspace, file, baseId, base);
+    return null;
+  }
+  const kept = buffers[0];
+  return !kept ? null : withBase ? { text: kept.content, baseId: kept.baseId } : kept.content;
 }
 
 async function openGit(manager: Pick<RuntimeManager, 'acquire'>, root: string): Promise<{ value: IGitWorktree; release: () => Promise<void> } | null> {

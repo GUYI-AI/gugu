@@ -6,6 +6,7 @@ import {
 import { getAcpRuntimeClient } from '../acp/runtime-process/host';
 import { SESSIONPAGE_SESSION_CACHE_KEY } from '@main/core/sessionpage/sessionpage-session-agent';
 import { buildSystemNoticeEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { nativePromptDigest } from '@gugu/session-core/acp/native-prompt';
 import { randomUUID } from 'node:crypto';
 import { log } from '@main/lib/logger';
 
@@ -26,10 +27,10 @@ export async function pushInstructionsToSession(agentUserId: string): Promise<vo
   if (!block) return;
   const sessionId = await sessionOf(agentUserId);
   if (!sessionId) return;
-  // From Gugu, as its notices to a session are: the timeline shows it as Gugu's, not as something the person typed.
+  // From Gugu, as its notices to a session are. It rides on the wire only: no timeline row shows it (`TURN_CONTEXT_SENT`).
   const text = buildSystemNoticeEnvelope({ messageId: randomUUID(), content: block, at: new Date().toISOString() });
   const { delivered } = await (await getAcpRuntimeClient()).announceSession({ sessionId, turnContext: { key: TURN_CONTEXT_KEY, text } });
-  if (delivered) recordInstructionsQueued(agentUserId, now.hash, text);
+  if (delivered) recordInstructionsQueued(agentUserId, now.hash, nativePromptDigest(text));
   log.info('Owner instructions: handed to the session for its next turn', { agentUserId, sessionId, delivered });
 }
 

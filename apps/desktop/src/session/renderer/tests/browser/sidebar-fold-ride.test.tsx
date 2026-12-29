@@ -1,8 +1,10 @@
 /**
- * @@@onto-rail — the controls the sidebar keeps on its rail (the bell) ride a fold from its first
+ * @@@onto-rail — the controls the sidebar keeps on its rail (the bell, and above my avatar the organization's entry and
+ * the update button) ride a fold from its first
  * frame to its last, either way: in every frame each is one element, fully opaque and inside the list's drawn edge, moving
  * one way toward where it lands, and the landing (where the rows take the other layout) moves none of them.
  */
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
@@ -23,7 +25,7 @@ vi.mock('@renderer/lib/components/titlebar/shell-titlebar', async (original) => 
 vi.mock('@renderer/features/settings/use-app-settings-key', () => ({ useAppSettingsKey: () => ({ settings: { state: 'loading' }, update: () => {} }) }));
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({ useNavigate: () => ({ navigate: () => {} }), useWorkspaceSlots: () => ({ pageView: 'home' }), isCurrentView: () => false }));
 vi.mock('@renderer/lib/stores/app-state', () => ({ appState: { history: { canGoBack: false } } }));
-vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: () => {} }));
+vi.mock('@renderer/lib/components/nav-buttons', () => ({ togglePage: () => {} }));
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => <button type="button" style={{ flexShrink: 0, width: 34, height: 34 }}>Search</button> }));
 
 let harness: ReturnType<typeof createReactHarness>;
@@ -46,16 +48,24 @@ function Column() {
   );
 }
 
-/** What the account shell draws into the foot's slots: my avatar's button (MeMenu) and the bell (an md IconButton). */
+/** What the account shell draws into the foot's slots: my avatar's button, the organization's entry and the update button
+ * (MeMenu), and the bell (an md IconButton). */
 function fillShellSlots(root: HTMLElement) {
   const bell = root.querySelector<HTMLElement>('[data-notification-slot]')!;
   bell.innerHTML = '<button class="gg-icon-btn" data-size="md" data-testid="notification-toggle" style="width:32px;height:32px">🔔</button>';
-  // 36 + 4 around it, open and on the rail (MeMenu.css).
+  // My avatar with 2 around it, open and on the rail; open it takes the row's free width (MeMenu.css).
   const me = root.querySelector<HTMLElement>('[data-me-slot]')!;
-  me.innerHTML = '<div data-fake-me="" style="height:44px;width:44px"></div>';
+  const rider = (testid: string) => `<button class="gg-icon-btn" data-testid="${testid}" data-sidebar-foot-rider="" style="width:28px;height:28px">·</button>`;
+  me.innerHTML = '<button class="gg-me-trigger" data-testid="me-menu-trigger" style="height:44px"><span style="width:40px;height:40px;flex:none"></span><span class="gg-me-trigger-name">A name long enough to reach the buttons beside it</span></button>'
+    + rider('sidebar-organization') + rider('update-rail');
 }
 
-const CONTROLS = { plus: '[data-testid="sidebar-create-menu"]', bell: '[data-testid="notification-toggle"]' } as const;
+const CONTROLS = {
+  plus: '[data-testid="sidebar-create-menu"]',
+  bell: '[data-testid="notification-toggle"]',
+  organization: '[data-testid="sidebar-organization"]',
+  update: '[data-testid="update-rail"]',
+} as const;
 type Name = keyof typeof CONTROLS;
 interface Sample { x: number; y: number; opacity: number; inside: boolean; node: number }
 
@@ -110,17 +120,60 @@ async function foldFrames(shell: HTMLElement) {
   return { before, frames };
 }
 
-it('the plus and bell ride a fold from the first frame, either way, and land without a jump', async () => {
+async function renderColumn(probe: ReactNode = null) {
   harness = createReactHarness();
   await harness.render(
     <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
       <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
-        <WorkspaceLayout leftSidebar={<Column />} mainContent={<WorkspaceContentLayout titlebarSlot={null} mainPanel={<TestToggle />} />} />
+        <WorkspaceLayout leftSidebar={<Column />} mainContent={<WorkspaceContentLayout titlebarSlot={null} mainPanel={<>{probe}<TestToggle /></>} />} />
       </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
     </div>
   );
   const shell = harness.container.querySelector<HTMLElement>('[data-workspace-shell]')!;
   fillShellSlots(shell);
+  return shell;
+}
+
+it('a held edge drag keeps every rail control on its way from the row to the rail', async () => {
+  let layout!: ReturnType<typeof useWorkspaceLayoutContext>;
+  function Probe() {
+    layout = useWorkspaceLayoutContext();
+    return null;
+  }
+  const shell = await renderColumn(<Probe />);
+  const foot = shell.querySelector<HTMLElement>('[data-sidebar-foot]')!;
+  const riders = ['bell', 'organization', 'update'] as const;
+  const read = () => {
+    const slot = shell.querySelector<HTMLElement>('[data-panel-slot]')!.getBoundingClientRect();
+    const at = riders.map((name) => {
+      const box = shell.querySelector<HTMLElement>(CONTROLS[name])!.getBoundingClientRect();
+      return { x: box.left + box.width / 2 - slot.left, y: slot.bottom - box.top - box.height / 2 };
+    });
+    return { at, height: foot.getBoundingClientRect().height };
+  };
+  const dragTo = (progress: number) => layout.dragLeftEdge(SIDEBAR_RAIL_PX + progress * (SIDEBAR_MIN_WIDTH_PX - SIDEBAR_RAIL_PX), 400);
+  dragTo(1);
+  const row = read();
+  dragTo(0.5);
+  const half = read();
+  dragTo(0);
+  const held = read();
+  layout.releaseLeftEdge();
+  await expect.poll(() => shell.querySelector('[data-me-slot]')!.getAttribute('data-me-slot')).toBe('rail');
+  const rail = read();
+  riders.forEach((name, i) => {
+    // The rail: a column on the avatars' axis, above my avatar.
+    expect(rail.at[i].x, `${name}: on the avatars' axis`).toBeCloseTo(SIDEBAR_RAIL_PX / 2, 0);
+    for (const axis of ['x', 'y'] as const) {
+      expect(half.at[i][axis], `${name} ${axis}: half way at half the drag`).toBeCloseTo((row.at[i][axis] + rail.at[i][axis]) / 2, 0);
+      expect(held.at[i][axis], `${name} ${axis}: on its rail place before the release`).toBeCloseTo(rail.at[i][axis], 0);
+    }
+  });
+  expect(held.height, 'the rows above do not move when the drag lands').toBeCloseTo(rail.height, 0);
+});
+
+it('the plus and the rail controls ride a fold from the first frame, either way, and land without a jump', async () => {
+  const shell = await renderColumn();
   const folds = [];
   for (const direction of ['collapse', 'expand'] as const) folds.push({ direction, ...(await foldFrames(shell)) });
   for (const { direction, before, frames } of folds) {
@@ -204,4 +257,35 @@ it('never paints the filter chips while their row is shorter than its intrinsic 
     if (rowHeight < fullHeight - 0.1 && opacity > 0) clippedWhileVisible.push(progress);
   }
   expect(clippedWhileVisible).toEqual([]);
+});
+
+it('a fold from a wide sidebar never draws my name under the rider that comes over it', async () => {
+  let layout!: ReturnType<typeof useWorkspaceLayoutContext>;
+  function Probe() {
+    layout = useWorkspaceLayoutContext();
+    return null;
+  }
+  const shell = await renderColumn(<Probe />);
+  layout.setLeftWidth(320);
+  const name = shell.querySelector<HTMLElement>('.gg-me-trigger-name')!;
+  const covered: number[] = [];
+  const read = () => {
+    const shown = shell.querySelector<HTMLElement>('.gg-me-trigger-name');
+    if (!shown || drawnOpacity(shown) === 0) return;
+    const box = shown.getBoundingClientRect();
+    const rider = shell.querySelector<HTMLElement>(CONTROLS.organization)!.getBoundingClientRect();
+    if (rider.top >= box.bottom || rider.bottom <= box.top) return;
+    // clip-path: inset(0 max(0px, calc(100% - <room>px)) 0 0) leaves the name's first <room> pixels.
+    const room = /100% - (-?[\d.]+)px/.exec(getComputedStyle(shown).clipPath);
+    const drawnRight = box.left + Math.min(box.width, room ? Math.max(0, Number(room[1])) : box.width);
+    covered.push(drawnRight - rider.left);
+  };
+  expect(name.getBoundingClientRect().width, 'the name has room beside the riders').toBeGreaterThan(40);
+  const drawn = new ResizeObserver(read);
+  drawn.observe(shell.querySelector<HTMLElement>('[data-panel-slot]')!);
+  await userEvent.click(shell.querySelector<HTMLElement>('[data-testid="test-toggle-sidebar"]')!);
+  await expect.poll(() => shell.querySelector('[data-me-slot]')!.getAttribute('data-me-slot')).toBe('rail');
+  drawn.disconnect();
+  expect(covered.length, 'the rider passed over the name row in some frames').toBeGreaterThan(0);
+  expect(Math.max(...covered), 'what is drawn of the name ends before the rider').toBeLessThanOrEqual(0.5);
 });

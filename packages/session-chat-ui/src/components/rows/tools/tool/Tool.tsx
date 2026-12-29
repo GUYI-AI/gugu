@@ -48,6 +48,7 @@ import type { ToolPayloadGeometry } from './tool.layout';
 import {
   toolChevronSlot,
   toolErrorIcon,
+  toolPanel,
   toolName,
   toolPayloadError,
   toolPayloadLine,
@@ -61,13 +62,21 @@ import {
 
 type ToolProps = {
   item: ChatToolCall;
+  summary?: string;
   /** True when the row has a payload and is therefore a disclosure control. */
   collapsible: boolean;
   expanded: boolean;
   /** Panel geometry for the current width; null while collapsed or empty. */
   payload: ToolPayloadGeometry | null;
   codeLineH: number;
+  panelPad?: number;
 };
+
+/** A capped section fades at the edge that hides lines. */
+function edges(el: HTMLElement) {
+  const top = el.scrollTop > 1, bottom = el.scrollHeight - el.scrollTop - el.clientHeight > 1;
+  el.style.maskImage = top || bottom ? `linear-gradient(to bottom, ${top ? 'transparent, black 24px' : 'black'}, ${bottom ? 'black calc(100% - 24px), transparent' : 'black'})` : '';
+}
 
 export function ToolPayloadPanel(props: { payload: ToolPayloadGeometry; codeLineH: number }) {
   return (
@@ -76,8 +85,11 @@ export function ToolPayloadPanel(props: { payload: ToolPayloadGeometry; codeLine
         <div
           class={toolPayloadSection}
           data-slot={`tool-call-${section.slot}`}
+          ref={el => { if (section.contentH > section.sectionH) queueMicrotask(() => { if (section.slot === 'error') el.scrollTop = el.scrollHeight; edges(el); }); }}
+          onScroll={event => edges(event.currentTarget)}
           style={{
             height: `${section.sectionH}px`,
+            'margin-top': section.gapBefore ? `${section.gapBefore}px` : undefined,
             'overflow-y': section.contentH > section.sectionH ? 'auto' : 'hidden',
           }}
         >
@@ -138,9 +150,9 @@ export function Tool(props: ToolProps) {
         <span class={toolName} classList={{ [runningText]: isRunning() }}>
           {props.item.name}
         </span>
-        <Show when={props.item.inputSummary}>
+        <Show when={props.summary}>
           <span class={toolSummary} data-slot="tool-call-query">
-            {props.item.inputSummary}
+            {props.summary}
           </span>
         </Show>
         {/* 右侧这一格只在出错时显示记号。
@@ -172,7 +184,9 @@ export function Tool(props: ToolProps) {
             </Show>
       </div>
       <Show when={props.payload}>
-        {(payload) => <ToolPayloadPanel payload={payload()} codeLineH={props.codeLineH} />}
+        {(payload) => <Show when={props.panelPad} fallback={<ToolPayloadPanel payload={payload()} codeLineH={props.codeLineH} />}>
+          <div class={toolPanel} style={{ padding: `${props.panelPad}px` }}><ToolPayloadPanel payload={payload()} codeLineH={props.codeLineH} /></div>
+        </Show>}
       </Show>
     </>
   );

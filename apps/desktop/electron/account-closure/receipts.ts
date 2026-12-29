@@ -15,7 +15,7 @@ export interface DesktopClosureReceiptPorts {
   beforeErase(scope: AccountClosureScope): Promise<void>
   /** Each effect is owner-scoped and safe to repeat after an interrupted checkpoint. */
   steps: readonly { name: string; run(scope: AccountClosureScope): Promise<boolean> }[]
-  retained(): Promise<string[]>
+  retained(ownerId: string): Promise<string[]>
 }
 interface Captured {
   version: 1
@@ -88,8 +88,8 @@ export function createDesktopClosureReceipts(ports: DesktopClosureReceiptPorts):
   }
   const required = async (scope: AccountClosureScope) => await read(scope) ?? fail('closure_context_missing')
   const save = (record: Captured) => ports.secrets.setSecret(record.key, JSON.stringify(record))
-  async function retained() {
-    const value = await ports.retained()
+  async function retained({ ownerId }: AccountClosureScope) {
+    const value = await ports.retained(ownerId)
     if (!names(value)) return fail('closure_storage_unavailable')
     return [...new Set(value)].sort()
   }
@@ -139,15 +139,15 @@ export function createDesktopClosureReceipts(ports: DesktopClosureReceiptPorts):
       const record = await required(scope)
       if (record.complete) return { status: 'complete', retainedUnattributed: record.retained }
       if (record.receipt === null) return fail('receipt_missing')
-      if (!(await proof(scope, record)).ready) return { status: 'pending', retainedUnattributed: await retained() }
+      if (!(await proof(scope, record)).ready) return { status: 'pending', retainedUnattributed: await retained(scope) }
       await ports.beforeErase(scope)
       while (record.next < ports.steps.length) {
         await owned(scope)
-        if (!(await ports.steps[record.next]!.run(scope))) return { status: 'pending', retainedUnattributed: await retained() }
+        if (!(await ports.steps[record.next]!.run(scope))) return { status: 'pending', retainedUnattributed: await retained(scope) }
         record.next += 1
         await save(record)
       }
-      record.retained = await retained()
+      record.retained = await retained(scope)
       record.complete = true
       await save(record)
       return { status: 'complete', retainedUnattributed: record.retained }

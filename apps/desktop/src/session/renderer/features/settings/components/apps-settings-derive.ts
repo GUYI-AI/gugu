@@ -29,7 +29,7 @@ export type ShelfState = DesktopMarketShelf | { status: 'loading' | 'error' };
  * 常驻的 App 页(apps-views `retained`)切走再回来不重挂,所以「打开这一页」= 每次重新看见。两次之间至少隔这么久:目录自己
  * `max-age=60`,隔不到一分钟再取,Chromium 的 HTTP 缓存答的还是同一份。
  */
-export const MARKET_REOPEN_MIN_MS = 60_000;
+export { MARKET_INDEX_MAX_AGE_MS as MARKET_REOPEN_MIN_MS } from '@shared/extensions/market-snapshot';
 
 /** The permissions taken back from one App, in a list read (an App it names none for has none taken back). */
 export function takenBack(byApp: Record<string, string[]>, appId: string): string[] {
@@ -196,11 +196,11 @@ export function marketRowsOf(shelf: ShelfState): MarketListItem[] {
 }
 
 /** The search box's placeholder for the tab (the experts tab: for the kind it shows). */
-export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate, expertKind: 'expert' | 'team' = 'expert'): string {
+export function searchPlaceholderOf(tab: AppsTab, translate: SessionTranslate): string {
   if (tab === 'skills') return translate('apps.searchSkills');
   return translate(tab === 'agents' ? 'apps.searchAgents'
     : tab === 'connectors' ? 'apps.searchConnectors'
-    : tab === 'experts' ? (expertKind === 'team' ? 'expert.searchTeams' : 'expert.searchExperts') : 'apps.searchApps');
+    : tab === 'experts' ? 'expert.searchExperts' : 'apps.searchApps');
 }
 
 /** One App's permission switches in flight, from the `<extensionId>\u0000<permission>` keys. */

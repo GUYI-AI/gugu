@@ -1,7 +1,5 @@
-import { performanceNow } from '../util/performance-now';
 import { toSerializedError, type Unsubscribe } from '@gugu/session-shared';
 import { getCurrentLogger, runWithLogger, type Logger } from '@gugu/session-shared/logger';
-import type { WireInstrumentation } from '../observability';
 import {
   createBlobConsumer,
   createBlobProducer,
@@ -13,7 +11,6 @@ import { isDownloadFileOpenResult, type Controller } from './controller';
 import { serializeWireError, WireError, type WireMessage, type WireTransport } from './protocol';
 
 export type ServeOptions = {
-  instrumentation?: WireInstrumentation;
   logger?: Logger;
 };
 
@@ -32,7 +29,6 @@ export function serve(
   const calls = new Map<string, AbortController>();
   const blobProducers = new Map<string, BlobProducer>();
   const blobConsumers = new Map<string, BlobConsumer>();
-  const instrumentation = options.instrumentation;
 
   function post(message: WireMessage): void {
     try {
@@ -44,18 +40,10 @@ export function serve(
 
   function replyRequest(
     id: string,
-    work: (signal: AbortSignal) => Promise<unknown> | unknown,
-    onEnd?: (event: {
-      durationMs: number;
-      ok: boolean;
-      value?: unknown;
-      errorCode?: string;
-      errorMessage?: string;
-    }) => void
+    work: (signal: AbortSignal) => Promise<unknown> | unknown
   ): void {
     const abort = new AbortController();
     calls.set(id, abort);
-    const start = performanceNow();
     let result: Promise<unknown>;
     try {
       result = Promise.resolve(work(abort.signal));
@@ -65,7 +53,6 @@ export function serve(
     result
       .then(
         (value) => {
-          onEnd?.({ durationMs: performanceNow() - start, ok: true, value });
           if (isDownloadFileOpenResult(value)) {
             const channel = createChannelId();
             blobProducers.set(
@@ -95,12 +82,6 @@ export function serve(
                 cause: error === undefined ? undefined : toSerializedError(error),
               }
             : serializeWireError(error);
-          onEnd?.({
-            durationMs: performanceNow() - start,
-            ok: false,
-            errorCode: serialized.code,
-            errorMessage: serialized.message,
-          });
           post({ kind: 'result', id, ok: false, ...serialized });
         }
       )
@@ -115,7 +96,6 @@ export function serve(
     input: unknown,
     upload?: { channel: string; meta: Record<string, unknown> }
   ): void {
-    instrumentation?.callStart?.({ callId: id, path, input, side: 'server' });
     const logger = options.logger ?? getCurrentLogger();
     const uploadConsumer = upload
       ? createBlobConsumer({ channel: upload.channel, post })
@@ -139,44 +119,12 @@ export function serve(
           signal.removeEventListener('abort', cancelUpload);
           if (uploadConsumer && blobConsumers.delete(uploadConsumer.channel)) uploadConsumer.cancel();
         }
-      },
-      (event) =>
-        instrumentation?.callEnd?.({
-          callId: id,
-          path,
-          side: 'server',
-          durationMs: event.durationMs,
-          ok: event.ok,
-          result: event.value,
-          errorCode: event.errorCode,
-          errorMessage: event.errorMessage,
-        })
+      }
     );
   }
 
   function replySnapshot(id: string, topic: string, capabilities?: readonly string[]): void {
-    const start = performanceNow();
-    replyRequest(id, async () => {
-      try {
-        const snapshot = await requireLiveSource(controller, topic, capabilities).snapshot();
-        instrumentation?.snapshot?.({
-          requestId: id,
-          topic,
-          durationMs: performanceNow() - start,
-          ok: true,
-        });
-        return snapshot;
-      } catch (error) {
-        instrumentation?.snapshot?.({
-          requestId: id,
-          topic,
-          durationMs: performanceNow() - start,
-          ok: false,
-          errorCode: error instanceof WireError ? error.code : 'HANDLER_ERROR',
-        });
-        throw error;
-      }
-    });
+    replyRequest(id, async () => requireLiveSource(controller, topic, capabilities).snapshot());
   }
 
   function detachAll(): void {
@@ -258,10 +206,6 @@ export function serve(
                 return;
               }
               attachment.unsubscribe = unsubscribe;
-              instrumentation?.topicAttach?.({
-                topic: message.topic,
-                attachmentCount: attached.size,
-              });
             })
             .catch((error) => {
               if (attached.get(message.topic) === attachment) attached.delete(message.topic);
@@ -280,13 +224,8 @@ export function serve(
             disposeAttachment(attachment);
           }
         }
-        instrumentation?.topicDetach?.({
-          topic: message.topic,
-          attachmentCount: attached.size,
-        });
         break;
       case 'cancel':
-        instrumentation?.cancel?.({ callId: message.id, side: 'server' });
         calls.get(message.id)?.abort();
         break;
       case 'blob-pull':

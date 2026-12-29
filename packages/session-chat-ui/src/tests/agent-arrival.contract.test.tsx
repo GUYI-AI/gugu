@@ -39,8 +39,8 @@ describe('incoming Agent activity first paint', () => {
       const ordinary = host.querySelector<HTMLElement>(`[data-agent-conversation-message="${ordinaryId}"]`);
       samples.push({ phase, plain: !!bubble && bubble.getBoundingClientRect().height > 0,
         ordinary: !!ordinary && ordinary.getBoundingClientRect().height > 0,
-        group: [...host.querySelectorAll<HTMLElement>('[data-activity-read-ids]')].some(row =>
-          (JSON.parse(row.dataset.activityReadIds ?? '[]') as string[]).includes(messageId)) });
+        group: [...host.querySelectorAll<HTMLElement>('[data-folded-read-ids]')].some(row =>
+          (JSON.parse(row.dataset.foldedReadIds ?? '[]') as string[]).includes(messageId)) });
     };
     // The same host-receipt projector is used by desktop and the mobile conversation.
     state.session.setPendingMessages(hostRowPrompts(life, []));

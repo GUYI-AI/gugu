@@ -50,6 +50,10 @@ type DiffLinesProps = {
   showMarkers?: boolean;
   /** Full recorded diffs use natural height; transcript previews retain measured rows. */
   wrapLines?: boolean;
+  /** The file's own line numbers before each row (its new ones; a removed line has none), in this many digits. */
+  numberWidth?: number;
+  /** A row's words when they are not its text; '' leaves the row out. */
+  rowLabel?: (row: DiffRow, index: number) => string;
   annotationSlots?: (row: DiffRow, index: number, control: HTMLElement, editor: HTMLElement) => void;
 };
 export function DiffLines(props: DiffLinesProps) {
@@ -70,11 +74,14 @@ export function DiffLines(props: DiffLinesProps) {
     <For each={props.layout.previewRows}>{(row, index) => {
       let control: HTMLElement | undefined;
       const annotate = props.annotationSlots && (row.oldIdx !== undefined || row.newIdx !== undefined);
+      const label = () => props.rowLabel ? props.rowLabel(row, index()) : row.text;
       return <>
-        <div class={css.diffRowClasses[row.type]} style={props.wrapLines ? { 'min-height': `${props.codeLineHeight()}px` } : { height: `${props.codeLineHeight()}px` }} data-patch-row={row.type} data-old-line={row.oldIdx === undefined ? undefined : row.oldIdx + 1} data-new-line={row.newIdx === undefined ? undefined : row.newIdx + 1}>
-          <Show when={annotate}><span class={css.annotationControl} style={{ height: `${props.codeLineHeight()}px` }} ref={el => { control = el; }} /></Show>
+        <div class={css.diffRowClasses[row.type]} classList={{ [css.diffRowLeftOut]: label() === '' && row.type === 'hunk' }} style={props.wrapLines ? { 'min-height': `${props.codeLineHeight()}px` } : { height: `${props.codeLineHeight()}px` }} data-patch-row={row.type} data-old-line={row.oldIdx === undefined ? undefined : row.oldIdx + 1} data-new-line={row.newIdx === undefined ? undefined : row.newIdx + 1}>
+          <Show when={props.numberWidth}><span aria-hidden="true" class={`${css.pdiffLine} ${css.diffLineNumber}`} style={{ 'line-height': `${props.codeLineHeight()}px`, width: `calc(${props.numberWidth}ch + 8px)` }}>{row.newIdx === undefined ? '' : row.newIdx + 1}</span></Show>
+          {/* Every row keeps the column, so a line that takes no comment starts where the others do. */}
+          <Show when={props.annotationSlots}><span class={css.annotationControl} style={{ height: `${props.codeLineHeight()}px` }} ref={el => { if (annotate) control = el; }} /></Show>
           <Show when={props.showMarkers}><span class={`${css.pdiffLine} ${css.diffMarker}`} style={{ 'line-height': `${props.codeLineHeight()}px` }}>{row.type === 'add' ? '+' : row.type === 'remove' ? '−' : ' '}</span></Show>
-          <span class={`${css.pdiffLine} ${css.diffLineContent}`} style={{ 'line-height': `${props.codeLineHeight()}px` }} ref={el => { elements.set(index(), el); onCleanup(() => elements.delete(index())); }}>{row.text}</span>
+          <span class={`${css.pdiffLine} ${css.diffLineContent}`} style={{ 'line-height': `${props.codeLineHeight()}px` }} ref={el => { elements.set(index(), el); onCleanup(() => elements.delete(index())); }}>{label()}</span>
         </div>
         <Show when={annotate}><div ref={editor => { if (control) props.annotationSlots?.(row, index(), control, editor); }} /></Show>
       </>;

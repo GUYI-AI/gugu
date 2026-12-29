@@ -1,8 +1,13 @@
 import { sessionContextChoiceSchema } from '@shared/core/sessions/session-config'
+import type { ReplyContinuation } from '@shared/core/agents/session-reload'
 import type { IpcMainInvokeEvent } from 'electron'
 import type { GuguPermissionMode } from '@gugu/session-core/acp'
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs'
+import { MIN_CLIENT_PROTOCOL } from '@gugu/core/cloud/serverMachineHealth'
 import { requiredIpcString } from './ipc-args'
+
+/** Desktops up to protocol 20 read `notStarted` and start the session themselves. Raising the floor past 20 fails here: delete `notStarted`. */
+MIN_CLIENT_PROTOCOL satisfies 18 | 19 | 20
 
 type ReloadBridge = Pick<typeof import('./sessionpage/emdash-main-bridge'), 'reloadEmdashSession'>
 
@@ -19,6 +24,7 @@ export function createSessionReloadHandler(loadEmdashBridge: () => ReloadBridge 
       mcpDisabledServers?: unknown
       contextChoice?: unknown
       permissionMode?: unknown
+      continueWith?: ReplyContinuation
     }
     const reason = row.reason === 'mcp-toggle' || row.reason === 'manual' || row.reason === 'permission-switch'
       ? row.reason : 'model-switch'
@@ -46,8 +52,8 @@ export function createSessionReloadHandler(loadEmdashBridge: () => ReloadBridge 
         // The reload path owns permission validation. Pass the requested mode through so an unknown mode fails there.
         ...(row.permissionMode !== undefined ? { permissionMode: row.permissionMode as GuguPermissionMode } : {}),
         ...(row.contextChoice !== undefined ? { contextChoice: sessionContextChoiceSchema.parse(row.contextChoice) } : {}),
+        ...(row.continueWith ? { continueWith: { text: requiredIpcString(row.continueWith.text, 'continueWith.text'), messageId: requiredIpcString(row.continueWith.messageId, 'continueWith.messageId') } } : {}),
       })
-      // #7092 A session that has never run keeps its next start on the ordinary path.
       return reloaded.nativeSession === 'not-started' ? { ok: true, notStarted: true } : { ok: true }
     } catch (error) {
       const startupReason = codexStartupKind(error)

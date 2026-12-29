@@ -5,6 +5,7 @@ import type { AgentAuthContext, AgentAuthStatus } from '@gugu/session-core/agent
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureExecutable } from '../../../../../../tests/support/fixtureExecutable';
 import { quotaFromStatusLine, readAntigravityStatusLineQuota } from './status-line-quota';
+import { REFUSED_QUOTA, VERIFY_LINK } from './refusal.fixture';
 import { readAntigravityUsage } from './subscription';
 import { rememberedAgyAccount } from './account-memory';
 import { antigravityCliAuthStatus } from './auth';
@@ -45,6 +46,12 @@ process.stdin.on('data', data => fs.appendFileSync(env.FAKE_AGY_TYPED, String(da
 if (env.FAKE_AGY_MODE === 'exit') { process.stderr.write('boom'); process.exit(3); }
 report({ agent_state: 'authenticating' });
 report({ agent_state: 'authenticating' });
+if (env.FAKE_AGY_MODE === 'refused') {
+  report({ agent_state: 'initializing', email: env.FAKE_AGY_EMAIL });
+  const at = process.argv.indexOf('--log-file');
+  if (at < 0) process.exit(4);
+  fs.writeFileSync(process.argv[at + 1], env.FAKE_AGY_REFUSAL);
+}
 if (env.FAKE_AGY_MODE === 'ok') {
   report({ agent_state: 'initializing', email: env.FAKE_AGY_EMAIL });
   report({ agent_state: 'initializing', email: env.FAKE_AGY_EMAIL, quota: JSON.parse(env.FAKE_AGY_QUOTA) });
@@ -68,7 +75,7 @@ async function fixture(options: { email?: string; mode?: string; quota?: unknown
     cli,
     env: {
       ...process.env, HOME: root, GEMINI_HOME: home, FAKE_AGY_LOG: log, FAKE_AGY_TYPED: typed, SSH_CONNECTION: options.ssh ? '127.0.0.1 1 127.0.0.1 2' : '',
-      FAKE_AGY_EMAIL: options.email ?? ROW, FAKE_AGY_MODE: options.mode ?? 'ok', FAKE_AGY_QUOTA: JSON.stringify(options.quota ?? QUOTA),
+      FAKE_AGY_EMAIL: options.email ?? ROW, FAKE_AGY_MODE: options.mode ?? 'ok', FAKE_AGY_QUOTA: JSON.stringify(options.quota ?? QUOTA), FAKE_AGY_REFUSAL: REFUSED_QUOTA,
     },
     fsFollowsConfigRoot: true,
     fs: { read: vi.fn().mockRejectedValue(new Error('credentials are agy’s to read')) },
@@ -131,6 +138,20 @@ describe.skipIf(process.platform === 'win32')('Antigravity quota comes from agy�
     await writeFile(token, JSON.stringify({ token: { refresh_token: 'someone-else' } }));
     await utimes(token, new Date(), new Date(Date.now() + 5_000));
     await expect(rememberedAgyAccount(ctx)).resolves.toBeUndefined();
+  });
+
+  it('says Google’s refusal and its page as soon as agy logs it, without waiting out the time', async () => {
+    const { ctx } = await fixture({ mode: 'refused' });
+    await expect(readAntigravityStatusLineQuota(ctx, signedIn(ROW))).resolves.toMatchObject({
+      kind: 'unavailable', reason: 'error', replacesPrevious: true, message: 'Verify your account to continue.', helpLink: VERIFY_LINK,
+    });
+  });
+
+  it('shows neither Google’s refusal nor its page on a row of another account', async () => {
+    const { ctx } = await fixture({ mode: 'refused', email: 'other@example.test' });
+    const reading = await readAntigravityStatusLineQuota(ctx, signedIn(ROW));
+    expect(reading).toMatchObject({ kind: 'unavailable', reason: 'account-mismatch' });
+    expect(reading).not.toHaveProperty('helpLink');
   });
 
   it('gives the reason and no stale figure when agy fails', async () => {

@@ -132,25 +132,23 @@ describe('AppService.saveTextFile', () => {
     const defaultPath = 'session-transcript.json';
     const filePath = join(testHome, 'cancelled.json');
     mocks.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath });
-    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeUndefined();
-    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, {
+    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeNull();
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith({
       title, defaultPath: join(testHome, 'downloads', defaultPath),
       filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }],
     });
     await expect(readFile(filePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('offers resource history in Downloads but streams to the chosen path', async () => {
-    const title = 'Export resource history';
-    const defaultPath = 'gugu-resource-history-123.json';
-    const filePath = join(testHome, 'chosen.json');
+  it('says where the person picked, in Downloads first, and leaves the writing to whoever holds the file', async () => {
+    const filePath = join(testHome, 'chosen.guguext');
     mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath });
-    async function* content() { yield '[1'; yield ',2]'; }
-    await expect(appService.saveTextFile({ title, defaultPath, content: content() })).resolves.toBe(filePath);
-    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, expect.objectContaining({
-      title, defaultPath: join(testHome, 'downloads', defaultPath),
-    }));
-    expect(await readFile(filePath, 'utf8')).toBe('[1,2]');
+    await expect(appService.askSavePath({ defaultPath: 'demo-1.0.0.guguext' })).resolves.toBe(filePath);
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith({
+      title: undefined, defaultPath: join(testHome, 'downloads', 'demo-1.0.0.guguext'),
+      filters: [{ name: 'GUGUEXT', extensions: ['guguext'] }, { name: 'All files', extensions: ['*'] }],
+    });
+    await expect(readFile(filePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 
@@ -211,6 +209,7 @@ describe('AppService.openIn', () => {
   });
 
   it('别的程序开文件:在文件所在目录里跑,拿到的是文件', async () => {
+    setPlatform('darwin');
     const dir = await makeTempDir();
     const file = join(dir, 'notes.json');
     mocks.exec.mockImplementation((_command: string, _options: unknown, done: (error: null) => void) => done(null));
@@ -226,6 +225,7 @@ describe('AppService.openIn', () => {
   });
 
   it('终端开文件:拿到的是所在目录,❌ 文件(macOS 的 open -a Terminal <文件> 会运行它)', async () => {
+    setPlatform('darwin');
     const dir = await makeTempDir();
     const file = join(dir, 'run-me.sh');
     mocks.exec.mockImplementation((_command: string, _options: unknown, done: (error: null) => void) => done(null));
@@ -238,6 +238,23 @@ describe('AppService.openIn', () => {
       expect(command).not.toContain('run-me.sh');
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('Windows: the command starts in the home folder, and the folder is only ever a quoted argument', async () => {
+    const root = await makeTempDir();
+    const dir = join(root, "a;b & $' %OS%");
+    const quoted = (path: string) => `"${path.replaceAll('%', '"^%"')}"`;
+    try {
+      await mkdir(dir);
+      for (const app of ['terminal', 'vscode'] as const) await appService.openIn({ app, path: dir });
+      const calls = mocks.exec.mock.calls as [string, { cwd: string }][];
+      expect(calls.map(([command, options]) => [command, options.cwd])).toEqual([
+        [`wt -d ${quoted(dir.replace(';', '\\;'))} || start "" /d ${quoted(dir)} "%ComSpec%"`, testHome],
+        [`code ${quoted(dir)} || code-insiders ${quoted(dir)}`, testHome],
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 

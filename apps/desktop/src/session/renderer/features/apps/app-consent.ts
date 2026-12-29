@@ -49,6 +49,7 @@ const CAPABILITY_MESSAGE = {
   'agents:read:all-machines': 'apps.permissionsAgentsReadAllMachines',
   'agents:history': 'apps.permissionsAgentsHistory',
   'agents:history:all': 'apps.permissionsAgentsHistoryAll',
+  'agents:history:all-machines': 'apps.permissionsAgentsHistoryAllMachines',
   'agents:control': 'apps.permissionsAgentsControl',
   'agents:control:all': 'apps.permissionsAgentsControlAll',
   'agents:control:all-machines': 'apps.permissionsAgentsControlAllMachines',

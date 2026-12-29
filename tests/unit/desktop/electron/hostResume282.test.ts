@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { createHostResumeHandler, installNativeSleepActivity } from '../../../../apps/desktop/electron/server/host-resume'
 import { createAccountResumeHandler, installNativeResumeSource } from '../../../../apps/desktop/electron/server/account-resume-wiring'
 import { runResume } from '../../../../apps/desktop/electron/server/resume-cli'
@@ -14,6 +14,9 @@ import type { ServerAccount } from '../../../../apps/desktop/electron/server/ser
 vi.mock('@gugu/core', () => ({ listAgents: async () => [{ gugu_user_id: 'a1' }, { gugu_user_id: 'a2' }, { gugu_user_id: '' }, { gugu_user_id: 'a3' }] }))
 
 afterEach(() => vi.useRealTimers())
+
+// These read the Chinese sentences; the language follows the shell (cli-text.ts).
+beforeEach(() => { vi.stubEnv('LC_ALL', 'zh_CN.UTF-8') })
 
 describe('retained account resume', () => {
   it('attests native suspend/resume only, never an unpaired resume or a wall-clock stall', () => {

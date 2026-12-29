@@ -37,6 +37,60 @@ interface AutomationDetailViewProps {
   readOnly?: boolean;
 }
 
+function AutomationTitleRow({
+  automation,
+  name,
+  onNameChange,
+  onNameBlur,
+  onDelete,
+  onToggleEnabled,
+  readOnly,
+  switchDisabled = false,
+}: Pick<AutomationDetailViewProps, 'automation' | 'onDelete' | 'onToggleEnabled'> & {
+  name: string;
+  onNameChange: (name: string) => void;
+  onNameBlur: () => void;
+  readOnly: boolean;
+  switchDisabled?: boolean;
+}) {
+  const { translate } = useSessionMessages();
+  return (
+    <div className="flex w-full items-center justify-between gap-2">
+      <div className="flex flex-1 flex-row items-center gap-3">
+        <EditableNameField
+          autoFocus={false}
+          value={name}
+          onChange={onNameChange}
+          onBlur={onNameBlur}
+          placeholder={translate('automations.namePlaceholder')}
+          className="flex-1"
+        />
+      </div>
+      <div className="flex items-center gap-2">
+        <DropdownMenu>
+          {/* data-testid 而不是靠图标 class 选:图标库换到 Solar 后 svg 不再带
+              `lucide-*` class,`button:has(svg.lucide-ellipsis)` 会静默选不中。 */}
+          <DropdownMenuTrigger disabled={readOnly} render={<Button variant="ghost" size="sm" />}>
+            <Ellipsis className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="bottom" align="end">
+            <DropdownMenuItem variant="destructive" disabled={readOnly} onClick={() => onDelete?.(automation)}>
+              <Trash2 />
+              {translate('automations.deleteTitle')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Switch
+          checked={automation.enabled}
+          disabled={readOnly || switchDisabled}
+          onCheckedChange={(checked) => onToggleEnabled?.(automation, checked)}
+          aria-label={automation.enabled ? translate('automations.pause') : translate('automations.enable')}
+        />
+      </div>
+    </div>
+  );
+}
+
 export const AutomationDetailView = observer(function AutomationDetailView(
   props: AutomationDetailViewProps
 ) {
@@ -100,53 +154,19 @@ const AutomationSettingsForm = observer(function AutomationSettingsForm({
     <div className="flex h-full flex-col">
       <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={onClose} />
       <div className="flex flex-col gap-2 px-4">
-        <div className="flex w-full items-center justify-between gap-2">
-          <div className="flex flex-1 flex-row items-center gap-3">
-            <EditableNameField
-              autoFocus={false}
-              value={name}
-              onChange={setName}
-              onBlur={handleNameBlur}
-              placeholder={translate('automations.namePlaceholder')}
-              className="flex-1"
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <DropdownMenu>
-              {/* data-testid 而不是靠图标 class 选:图标库换到 Solar 后 svg 不再带
-                  `lucide-*` class,`button:has(svg.lucide-ellipsis)` 会静默选不中。 */}
-              <DropdownMenuTrigger
-                disabled={readOnly}
-                render={<Button variant="ghost" size="sm" />}
-              >
-                <Ellipsis className="size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="bottom" align="end">
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={readOnly}
-                  onClick={() => onDelete?.(automation)}
-                >
-                  <Trash2 />
-                  {translate('automations.deleteTitle')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Switch
-              checked={automation.enabled}
-              disabled={readOnly}
-              onCheckedChange={(checked) => onToggleEnabled?.(automation, checked)}
-              aria-label={
-                automation.enabled
-                  ? translate('automations.pause')
-                  : translate('automations.enable')
-              }
-            />
-          </div>
-        </div>
+        <AutomationTitleRow
+          automation={automation}
+          name={name}
+          onNameChange={setName}
+          onNameBlur={handleNameBlur}
+          onDelete={onDelete}
+          onToggleEnabled={onToggleEnabled}
+          readOnly={readOnly}
+        />
         <NextRunBanner automationId={automation.id} />
-        <div className="flex items-center gap-2 py-2">
-          <PanelTabs compact value={activeTab} onChange={setActiveTab} tabs={automationTabs} />
+        {/* As high with the run button as without it, so the tabs stay where they are. */}
+        <div className="flex min-h-12 items-center gap-2">
+          <PanelTabs compact className="-ml-2" value={activeTab} onChange={setActiveTab} tabs={automationTabs} />
           {activeTab === 'runs' && (
             <div className="ml-auto flex items-center gap-1">
               <Tooltip>
@@ -155,6 +175,7 @@ const AutomationSettingsForm = observer(function AutomationSettingsForm({
                     <Button
                       variant="ghost"
                       size="icon-md"
+                      className="-mr-2"
                       disabled={!canRunNow}
                       onClick={() => void runNow.mutateAsync(automation.id)}
                     />
@@ -180,7 +201,7 @@ const AutomationSettingsForm = observer(function AutomationSettingsForm({
           // 看得到、改不了:fieldset 的 disabled 传给表单里每个控件(tab 切换、运行记录照常能看)。
           <fieldset
             disabled={readOnly}
-            className="contents"
+            className="m-0 border-0 p-0 pt-2"
             data-testid="automation-detail-settings"
           >
             <AutomationSettingsFields
@@ -226,52 +247,25 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
     <div className="flex h-full flex-col">
       <AutomationDrawerHeader title={translate('automations.detailsLabel')} onClose={onClose} />
       <div className="flex flex-col gap-2 px-4">
-        <div className="flex w-full items-center justify-between gap-2">
-          <div className="flex flex-1 flex-row items-center gap-3">
-            <EditableNameField
-              autoFocus={false}
-              value={name}
-              onChange={setName}
-              onBlur={handleNameBlur}
-              placeholder={translate('automations.namePlaceholder')}
-              className="flex-1"
-            />
-          </div>
-          <div className="flex items-center gap-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger disabled={readOnly} render={<Button variant="ghost" size="sm" />}>
-                <Ellipsis className="size-4" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent side="bottom" align="end">
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={readOnly}
-                  onClick={() => onDelete?.(automation)}
-                >
-                  <Trash2 />
-                  {translate('automations.deleteTitle')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-            <Switch
-              checked={automation.enabled}
-              disabled={readOnly || isSpentOneTimeAutomation(automation)}
-              onCheckedChange={(checked) => onToggleEnabled?.(automation, checked)}
-              aria-label={
-                automation.enabled ? translate('automations.pause') : translate('automations.enable')
-              }
-            />
-          </div>
-        </div>
+        <AutomationTitleRow
+          automation={automation}
+          name={name}
+          onNameChange={setName}
+          onNameBlur={handleNameBlur}
+          onDelete={onDelete}
+          onToggleEnabled={onToggleEnabled}
+          readOnly={readOnly}
+          switchDisabled={isSpentOneTimeAutomation(automation)}
+        />
         <NextRunBanner automationId={automation.id} />
-        <div className="flex flex-col gap-2 rounded-lg bg-background-1 p-2 text-sm">
+        <div className="flex flex-col gap-2 text-sm">
           <div className="flex items-start gap-2 text-foreground-muted">
-            <AutomationAgentAvatar sessionId={automation.agentSessionId} />
+            <span className="flex h-5 shrink-0 items-center"><AutomationAgentAvatar sessionId={automation.agentSessionId} /></span>
             {gone
               ? translate('automations.agentScheduleNoteGone')
               : translate('automations.agentScheduleNote', { name: agent?.name ?? '' })}
           </div>
-          <span className="text-xs text-foreground-passive">
+          <span className="mt-2 text-xs text-foreground-passive">
             {translate('automations.agentScheduleText')}
           </span>
           <p className="whitespace-pre-wrap break-words text-foreground">
@@ -287,6 +281,7 @@ const AgentScheduleDetailView = observer(function AgentScheduleDetailView({
                   <Button
                     variant="ghost"
                     size="icon-md"
+                    className="-mr-2"
                     disabled={!canRunNow}
                     onClick={() => void runNow.mutateAsync(automation.id)}
                   />

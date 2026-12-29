@@ -1,4 +1,3 @@
-import type { BrowserWindow } from 'electron'
 import { createLogger } from '../lib/logger'
 import { agentStatusFeed } from './agent-status-feed'
 import { claudeSessionDelivery } from './claude-session-delivery'
@@ -44,13 +43,13 @@ export function installLocalSessionLiveHooks(emdash: DeliveryBridge, onSessionpa
 }
 
 export function subscribeToLocalSessionStatus(
-  mainWindow: () => BrowserWindow | null,
+  publish: (change: { agentUserId: string; entry: unknown; version: number }) => void,
   kickInboxForAgent: InboxHost['kickInboxForAgent'],
 ): void {
   // 触发②(agent 停下):running→false 的转变事件踢一次读者(触发④开机扫在 boot 那里)。
   agentStatusFeed.subscribe((agentUserId, entry, previous, version) => {
     // 按 agent 的同一份条目,两个读者:聊天页的本机事件流与云端 presence(device-runtime 那条腿)。
-    mainWindow()?.webContents.send('agent-status-feed', { agentUserId, entry, version })
+    publish({ agentUserId, entry, version })
     // agent 停下(做完、被打断、进 park)= 又收得进投递了:排着的消息现在就拉进来。
     if (entry && previous?.reading?.running && !entry.reading?.running) kickInboxForAgent(agentUserId, 'agent-stopped')
   })

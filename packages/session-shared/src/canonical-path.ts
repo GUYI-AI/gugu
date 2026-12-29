@@ -17,6 +17,12 @@ export function receivedCanonicalPath(fromItsMachine: string): CanonicalPath {
   return fromItsMachine as CanonicalPath;
 }
 
+/**
+ * `/C:/…` is how a drive path reads inside a `file:` address, and agents write it as a plain path too. The slash is not
+ * part of the path: Windows reads it as the root of the current drive and resolves the whole to `C:\C:\…`.
+ */
+export const dropDriveSlash = (path: string): string => (/^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1) : path);
+
 const separatorOf = (p: string) => (/^[A-Za-z]:\\/.test(p) || p.startsWith('\\\\') ? '\\' : '/');
 
 /**

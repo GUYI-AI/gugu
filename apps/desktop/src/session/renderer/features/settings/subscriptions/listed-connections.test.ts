@@ -9,6 +9,7 @@ const host = vi.hoisted(() => ({
 
 vi.mock('./subscription-queries', () => ({ harnessConnections: 'connections', connectionDetails: 'details', connectionAvailability: 'availability' }));
 vi.mock('@/lib/replica', () => ({
+  useReplicaFetching: () => false,
   useReplica: (replica: string, key: unknown) => {
     if (key === null) return { state: 'unknown' };
     if (replica === 'connections') return { state: 'value', value: host.connections };

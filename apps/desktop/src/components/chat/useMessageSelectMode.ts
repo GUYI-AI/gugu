@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { useBackLayer } from '../ui/sheetStack'
 import { rendererLogger } from '../../lib/log'
+import { confirmDanger } from '../../lib/confirmDanger'
+import { useTranslation } from 'react-i18next'
 
 const selectLog = rendererLogger('chat/multi-select')
 
@@ -16,6 +18,7 @@ export function useMessageSelectMode({ activeChatId, mobile, messages, deleteMes
   deleteMessage: (messageId: string) => Promise<void>
   setForwardMessages: Dispatch<SetStateAction<MessageItem[]>>
 }) {
+  const { t } = useTranslation('messaging')
   const [selectMode, setSelectMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
@@ -45,17 +48,21 @@ export function useMessageSelectMode({ activeChatId, mobile, messages, deleteMes
     setForwardMessages(selected)
   }, [messages, selectedIds, setForwardMessages])
 
-  // 批量删除：循环复用单条 deleteMessage（无批量 RPC），与单条删除同语义（不加额外确认）。
-  const handleBatchDelete = useCallback(() => {
+  // 批量删除：循环复用单条 deleteMessage（无批量 RPC）。和单条删除一样先问一句(menu-table.ts:不可撤回的先确认)。
+  const handleBatchDelete = useCallback(async () => {
     const ids = Array.from(selectedIds)
     if (ids.length === 0) return
+    const ok = await confirmDanger({
+      title: t('chatArea.deleteSelectedTitle', { count: ids.length }), description: t('chatArea.deleteSelectedConfirm', { count: ids.length }), confirmLabel: t('message.actions.delete'),
+    })
+    if (!ok) return
     for (const id of ids) {
       deleteMessage(id).catch((err) => {
         selectLog.error({ messageId: id, error: String(err) }, 'batch deleteMessage failed')
       })
     }
     exitSelectMode()
-  }, [selectedIds, deleteMessage, exitSelectMode])
+  }, [selectedIds, deleteMessage, exitSelectMode, t])
 
   // 切换会话即退出多选 + 清空选中：否则上一个会话的选中集泄露到新会话，
   // 批量删除会对旧会话的消息 id 调用 deleteMessage（误删非当前会话的消息）、批量转发也会扇出错对象。

@@ -15,7 +15,7 @@ it.each(['zh-CN', 'en-US'] as const)('%s: the webhook warning identifies recipie
   setLocalePreference(locale)
   await renderWithAppProviders(h, <WebhookTargetsSummary ids={['left']} members={[]} onEdit={vi.fn()} />)
   const alert = h.container.querySelector('[role="alert"]')?.textContent
-  expect(alert).toContain(locale === 'zh-CN' ? '接收成员均已退出群聊' : 'All recipients have left the group')
+  expect(alert).toContain(locale === 'zh-CN' ? '接收成员均已退出' : 'All recipients have left')
   expect(alert).not.toContain('409')
 })
 

@@ -10,6 +10,7 @@ import {
   type DeviceActionsCapability,
 } from '@gugu/core/shared/deviceActions'
 import type { DeviceActionPermit, DeviceActionProvider, DeviceActionRunContext } from '@gugu/core/cloud/deviceActionHost'
+import { anySignal } from '@gugu/core/shared/anySignal'
 import { DEVICE_CONTROL, type ActionDef, type ActionFamily, type ActionGroupDef, type FamilyContext, type FamilyDeps, type Outcome } from './catalog'
 import type { DeviceActionGrantsStore } from './grants-store'
 import { MacScriptPermissionError } from './mac-scripts'
@@ -41,7 +42,8 @@ interface DeviceActionsProvider {
   unsupportedReason(action: string): string | null
   /** 一组现在为什么不能用:原生程序不在(unsupported),或上一次碰到系统权限没给(os_permission)。 */
   blocked(group: string): { reason: 'unsupported' | 'os_permission'; message: string } | null
-  connect(group: string): Promise<ConnectResult>
+  /** `stopped`: whoever asked for it is gone, so it connects nothing any more. */
+  connect(group: string, stopped?: AbortSignal): Promise<ConnectResult>
   disconnect(group: string): void
   /**
    * The group a person could connect for this action right now, when that is the only thing missing: not connected, no
@@ -74,6 +76,8 @@ export function createDeviceActionsProvider(input: {
   deps: FamilyDeps
   /** 给人看的分组名(不可用说明里用):缺省用 id。 */
   groupTitle?(group: string): string
+  /** The system refused a group, or allows it again: what `capability` says changed. */
+  onBlockedChanged?(): void
 }): DeviceActionsProvider {
   const { store, deps } = input
   const platform = deps.platform
@@ -111,10 +115,12 @@ export function createDeviceActionsProvider(input: {
 
   const permissionKeys = (def: ActionDef) => def.osPermissionScope === 'action' ? [def.name] : groupsOf(def.group)
   const markOs = (keys: readonly string[], outcome: Outcome): Outcome => {
+    const before = keys.map((g) => osBlocked.get(g))
     for (const g of keys) {
       if (outcome.ok) osBlocked.delete(g)
       else if (outcome.code === 'os_permission') osBlocked.set(g, outcome.message)
     }
+    if (keys.some((g, i) => osBlocked.get(g) !== before[i])) input.onBlockedChanged?.()
     return outcome
   }
 
@@ -238,7 +244,7 @@ export function createDeviceActionsProvider(input: {
       const os = osBlocked.get(group)
       return os ? { reason: 'os_permission', message: os } : null
     },
-    async connect(group) {
+    async connect(group, stopped) {
       const def = groupById.get(group)
       if (!def) return { ok: false, code: 'unknown_group', message: `No such group: ${group}` }
       const missing = nativeMissing(group)
@@ -246,7 +252,7 @@ export function createDeviceActionsProvider(input: {
       if (def.probe) {
         let outcome: Outcome
         try {
-          outcome = await def.probe(familyContext(AbortSignal.timeout(180_000), () => undefined))
+          outcome = await def.probe(familyContext(anySignal([AbortSignal.timeout(180_000), stopped]), () => undefined))
         } catch (error) {
           outcome = outcomeOfError(error, group)
         }
@@ -264,6 +270,8 @@ export function createDeviceActionsProvider(input: {
           }
         }
       }
+      // Read right before it is written: the system's own prompt may have been answered long after they were gone.
+      if (stopped?.aborted) return { ok: false, code: 'execution_failed', message: 'Whoever asked to connect this is gone, so it was not connected.' }
       store.setGroup(group, true)
       return { ok: true }
     },

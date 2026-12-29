@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
-import { Avatar, type AvatarProps } from '@/components/Avatar'
+import { Avatar, AVATAR_PX, type AvatarProps } from '@/components/Avatar'
 import type { ChatSummary } from '@/lib/chatSummariesBridge'
 import { useHeldOrder } from '@/lib/heldOrder'
-import { MessageSquare } from '@/lib/icons'
+import { TopicHash } from '@/components/chat/TopicHash'
 import type { SessionTranslate } from '@renderer/localization/use-session-messages'
 import { TOPICS_SHOWN, type PickItem, type PickSection } from './pickSections'
 
-/** A row's face at the size it is drawn; without an avatar, the topic mark. */
-export const avatarFace = (avatar?: AvatarProps): PickItem['face'] => (size) => avatar
-  ? <Avatar {...avatar} size={size} />
-  : <MessageSquare size={13} className="shrink-0 self-center" style={{ color: 'var(--faint-fg)' }} />
+/** A row's face at the size it is drawn. */
+export const avatarFace = (avatar: AvatarProps): PickItem['face'] => (size) => <Avatar {...avatar} size={size} />
+
+/** What leads a topic's row under its own group, in the column the other rows' faces stand in. */
+const underGroupLead: PickItem['face'] = (size = 'md') => <TopicHash box={typeof size === 'number' ? size : AVATAR_PX[size]} />
 
 /** Conversations and topics in the chat list's order: pinned first, then the latest. */
 export function conversationItems(chats: readonly (readonly [string, ChatSummary])[], face: (id: string, chat: ChatSummary, name: string) => PickItem['face']): PickItem[] {
@@ -28,7 +29,7 @@ export function conversationItems(chats: readonly (readonly [string, ChatSummary
 export function conversationSections<T extends PickItem>(items: readonly T[], here: { id: string; name: string } | null, typed: boolean, translate: SessionTranslate): PickSection<T>[] {
   return [
     ...(here ? [{ id: 'here', title: translate('palette.hereTopics', { name: here.name }), show: typed ? undefined : TOPICS_SHOWN,
-      items: items.filter((item) => item.parentId === here.id).map((item) => ({ ...item, hint: undefined })) }] : []),
+      items: items.filter((item) => item.parentId === here.id).map((item) => ({ ...item, hint: undefined, lead: underGroupLead })) }] : []),
     { id: 'chats', title: translate('palette.chats'), items: typed ? items.filter((item) => !item.parentId) : items },
     ...(typed ? [{ id: 'topics', title: translate('palette.topics'), items: items.filter((item) => item.parentId) }] : []),
   ]

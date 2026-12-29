@@ -127,8 +127,8 @@ export const cursorSessionBundleDescriptor = {
   /*
    * ❌ 没有 `sessionTuiInterrupt` —— 这是**取不到一手出处**,不是「cursor 做不到」。
    *
-   * 规则上它现在填得下(双腿家声明中断键不再要求同步 `pause`,判据见 tui-coexistence.ts 的
-   * `tuiInterruptSurfaceRequirement`),缺的是证据:
+   * 规则上它现在填得下(双腿家声明中断键不再要求同步 `pause`,判据见 core 的
+   * `declaresSessionTuiLeg`),缺的是证据:
    *  · https://cursor.com/docs/cli/overview 与 https://cursor.com/docs/reference/keyboard-shortcuts
    *    都**没有** cursor-agent 的中断键位(后者整页只讲编辑器);
    *  · 唯一流传的说法是「Enter 一下 steer、再一下 interrupt」,只见于第三方 cheatsheet,

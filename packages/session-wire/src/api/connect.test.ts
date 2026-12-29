@@ -1,18 +1,14 @@
 import { expect, it, vi } from 'vitest';
-import type { WireCallStartEvent } from '../observability';
 import { connect } from './connect';
 import type { WireMessage } from './protocol';
 import { memoryTransportPair } from './transports/memory';
 
-it.each(['before the call', 'after the call'])('cancels %s and records one terminal result', async (when) => {
+it.each(['before the call', 'after the call'])('cancels %s and tells the peer only about a sent call', async (when) => {
   const pair = memoryTransportPair();
   const messages: WireMessage[] = [];
   pair.right.onMessage(message => messages.push(message));
   const controller = new AbortController();
-  const callStart = vi.fn<(event: WireCallStartEvent) => void>();
-  const callEnd = vi.fn();
-  const cancel = vi.fn();
-  const connection = connect(pair.left, { instrumentation: { callStart, callEnd, cancel } });
+  const connection = connect(pair.left);
 
   if (when === 'before the call') controller.abort();
   const result = connection.call('session.start', { sessionId: 's1' }, { signal: controller.signal });
@@ -22,12 +18,7 @@ it.each(['before the call', 'after the call'])('cancels %s and records one termi
     code: 'CANCELLED', message: 'Wire call cancelled',
     context: { operation: 'call', path: 'session.start', sessionId: 's1' },
   });
-  const { callId } = callStart.mock.calls[0]![0];
-  expect(cancel).toHaveBeenCalledExactlyOnceWith({ callId, side: 'client' });
-  expect(callEnd).toHaveBeenCalledExactlyOnceWith({
-    callId, path: 'session.start', side: 'client', ok: false, errorCode: 'CANCELLED', errorMessage: 'Wire call cancelled',
-    durationMs: when === 'before the call' ? 0 : expect.any(Number),
-  });
+  const callId = (messages[0] as { id?: string } | undefined)?.id;
   expect(messages).toEqual(when === 'before the call' ? [] : [
     { kind: 'call', id: callId, path: 'session.start', input: { sessionId: 's1' } },
     { kind: 'cancel', id: callId },

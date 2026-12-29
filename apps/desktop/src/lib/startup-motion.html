@@ -14,10 +14,14 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   const ENTER_MS = 1200, WAVE_MS = 2000;
   let RGB = '__MOTION_RGB__';
   const attemptId = document.documentElement.dataset.attempt;
+  // The brand's word (WIDE: Chinese, Japanese or Korean, which Manrope has no glyphs for).
+  const WORD = __STARTUP_WORD__, WIDE = __STARTUP_WIDE__;
+  const font = size => WIDE ? `600 ${size}px "PingFang SC", "Microsoft YaHei", sans-serif` : `400 ${size}px Manrope, sans-serif`;
   let held = document.documentElement.dataset.held === 'true';
   const fail = event => parent.postMessage({ type: 'gugu-startup-error', attemptId, message: String(event.message || event.reason) }, '*');
   addEventListener('error', fail); addEventListener('unhandledrejection', fail);
   const canvas = document.getElementById('dot-logo'), ctx = canvas.getContext('2d');
+  canvas.setAttribute('aria-label', WORD);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const initialSettled = document.documentElement.dataset.initialPhase === 'settled';
   let points = [], width = 0, height = 0, base = 1, startedAt = 0, waveAt = 0, raf = 0, resizeRaf = 0, settled = false, initialized = false, fontReady = false;
@@ -31,19 +35,25 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
     canvas.width = width * dpr; canvas.height = height * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const mask = document.createElement('canvas'); mask.width = width; mask.height = height;
     const c = mask.getContext('2d', { willReadFrequently: true });
-    let size = height * 1.08;
-    c.font = `400 ${size}px Manrope, sans-serif`;
-    const textWidth = c.measureText('gugu').width;
+    let size = height * (WIDE ? .86 : 1.08);
+    c.font = font(size);
+    const textWidth = c.measureText(WORD).width;
     if (textWidth > width * .98) size *= width * .98 / textWidth;
-    c.font = `400 ${size}px Manrope, sans-serif`; c.fillStyle = '#000';
-    const metrics = c.measureText('gugu');
-    c.fillText('gugu', (width - metrics.width) / 2, height * .68);
-    const pixels = c.getImageData(0, 0, width, height).data, gap = Math.max(5, Math.round(height / 36));
+    c.font = font(size); c.fillStyle = '#000';
+    let metrics = c.measureText(WORD);
+    // Capitals, descenders and Chinese reach further than 'gugu' does: fit the height too.
+    const tall = metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent;
+    if (tall > height * .96) { size *= height * .96 / tall; c.font = font(size); metrics = c.measureText(WORD); }
+    // Every word's ink is centred where gugu's own is on its .68 baseline.
+    const baseline = height * .514375 + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+    c.fillText(WORD, (width - metrics.width) / 2, baseline);
+    // Chinese strokes are thinner and closer together, so their dots sit tighter.
+    const pixels = c.getImageData(0, 0, width, height).data, gap = WIDE ? Math.max(4, Math.round(height / 40)) : Math.max(5, Math.round(height / 36));
     points = [];
     for (let y = gap / 2; y < height; y += gap) for (let x = gap / 2; x < width; x += gap) {
       if (pixels[(Math.round(y) * width + Math.round(x)) * 4 + 3] > 140) points.push({ x, y, angle: (x * .73 + y * .37) % (Math.PI * 2) });
     }
-    base = gap * .23;
+    base = gap * (WIDE ? .29 : .23);
     return true;
   }
   function finishEntrance(now) {

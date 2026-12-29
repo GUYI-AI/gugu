@@ -5,7 +5,7 @@ import { hasRecordedAnswers, serializePayload, toolOutputText } from '../../acp/
 
 export type RecordContentBlock = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string };
 
-import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry, type RecordLineageNode } from '../contract';
+import { RECORD_KEY_BOUNDARY_SUFFIX, type RecordBoundary, type RecordEntry } from '../contract';
 import type { ReadBounds } from './tail-reader';
 
 /**
@@ -27,8 +27,6 @@ export type SessionRecordSourceOptions = {
   tailDriver?: 'external';
   /** A bounded historical read; compressed archives are never followed as live files. */
   readMode?: 'snapshot';
-  /** The parent's primary-file UUID chain. A fork snapshot emits only after its proven common prefix. */
-  parentLineage?: readonly RecordLineageNode[];
   /**
    * 轮询间隔（ms）。
    *
@@ -58,6 +56,9 @@ export type SessionRecordSourceOptions = {
 export type JournalSegment = { src: number; from: number | null; until: number | null };
 
 const DEFAULT_POLL_INTERVAL_MS = 500;
+
+/** `_meta` of a record's thinking item: the message it belongs to, where the record numbers it by something else. */
+export const REASONING_MESSAGE_ID = 'guguReasoningMessageId';
 
 /** How often a source polls its record (`pollIntervalMs`); 0 when the host drives the tail. */
 export function pollInterval(options: SessionRecordSourceOptions | undefined): number {
@@ -197,13 +198,6 @@ export class SessionRecordFirstLinePendingError extends Error {
   ) {
     super(message);
     this.name = 'SessionRecordFirstLinePendingError';
-  }
-}
-
-export class SessionRecordForkDivergedError extends Error {
-  constructor() {
-    super('Fork history has no provable common UUID prefix');
-    this.name = 'SessionRecordForkDivergedError';
   }
 }
 

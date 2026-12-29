@@ -33,6 +33,8 @@ export type SessionAction =
       /** A model id returned by session_list_models — `platform:<id>` for a Gugu model, otherwise harness-native. */
       model?: string;
       thinking?: string;
+      /** Run the child in the sandbox. A sandboxed caller's child always is; absent = that harness's default for new sessions. */
+      sandbox?: boolean;
       /** A group of the owner's the child is born in — joined once its identity is minted (persisted on the session row); absent = its parent's tree's group (spawnTreeHome). */
       chat_id?: string;
     }
@@ -60,6 +62,8 @@ export type SessionAction =
       then?: SessionMessageThen;
       /** `msg:<uuid>` of a delivery the sender is answering — shown on the envelope, not looked up. */
       reply_to_message_id?: string;
+      /** Host-owned, not a model tool argument: what the recipient's agent needs beside the text a person reads. */
+      context?: string;
     }
   /** `app_tab` with a path (摩擦单 F122): open the file with that App — the tab must claim it. */
   | { action: 'open_in_tab'; path: string; app_tab?: string; intent: 'preview' | 'pinned' }
@@ -107,6 +111,8 @@ export type SessionSnapshot = {
   model: SessionModel;
   /** 附属态(spec agent-status-vocabulary):在跑是一轮在飞还是只剩后台,在等你是等批准 / 回答 / 计划 / 对话框。 */
   detail: AgentStatusDetail | null;
+  /** Why its start failed: it stays, and what it was sent runs once it starts, so do not send that again or spawn another. */
+  start_failure?: string;
   /** 会话页侧栏里置顶了没有(本机任务库 `sessions.is_pinned`,侧栏读的同一列)。 */
   pinned: boolean;
   /** 最近一次交互(`last_interacted_at`,侧栏排序用的同一列);列表按它倒序。 */

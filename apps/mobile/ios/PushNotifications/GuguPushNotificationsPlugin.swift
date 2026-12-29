@@ -15,6 +15,7 @@ final class GuguPushNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "requestAuthorization", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "register", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "revoke", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "leave", returnType: CAPPluginReturnPromise),
     ]
     private let client: GuguPushClient
     private var selected = GuguPushPreferences(chatEnabled: false, taskEnabled: false, chatSoundEnabled: false, taskSoundEnabled: false)
@@ -122,6 +123,12 @@ final class GuguPushNotificationsPlugin: CAPPlugin, CAPBridgedPlugin {
     }
     @objc func revoke(_ call: CAPPluginCall) {
         run(call) { try await self.client.revoke(expectedBinding: $0) }
+    }
+    @objc func leave(_ call: CAPPluginCall) {
+        run(call) {
+            try await self.client.leave(expectedBinding: $0)
+            return try await self.client.status(expectedBinding: $0)
+        }
     }
 }
 /// AppDelegate forwards raw callbacks without logging sensitive token/error data.

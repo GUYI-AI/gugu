@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { useState } from 'react'
+import { act, useState } from 'react'
 import { SettingsDetailNavigation, type SettingsDetailState } from '../../../apps/desktop/src/components/settings/SettingsDetailNavigation'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { DeviceActionsPage, ThisDeviceActions } from '../../../apps/desktop/src/components/settings/DeviceActionsPage'
@@ -30,7 +30,7 @@ it('does not mark a cached available action as usable while the device is offlin
   const row = h.container.querySelector('[data-testid="settings-device-action-other-calendar"]')!
   expect(row.textContent).not.toContain('可用')
   expect(row.querySelector('button')).toBeNull()
-  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote离线')
   expect(h.container.querySelector('[data-testid="settings-device-actions-back"]')).toBeNull()
   expect(h.container.querySelector('[data-testid="settings-device-actions-rename"]')).toBeNull()
   await h.render(<DeviceActionsPage device={device(true)} isThisDevice={false} embedded />)
@@ -47,7 +47,7 @@ it('renames another machine (desktop or server alike) from its page header throu
   const input = h.container.querySelector<HTMLInputElement>('[data-testid="device-rename-input"]')!
   expect(input.value).toBe('Linux 3')
   await typeInto(input, ' juma2 ')
-  await clickElement([...h.container.querySelectorAll<HTMLElement>('button')].find(b => b.textContent === '保存')!)
+  await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
   expect(rename).toHaveBeenCalledWith('remote', 'juma2')
   expect(h.container.querySelector('[data-testid="device-rename-input"]')).toBeNull()
 })
@@ -218,9 +218,9 @@ it('shows the machine offline note only when every version is offline', async ()
   const old = { ...device(false), device_id: 'old' }
   const recent = { ...device(false), device_id: 'recent' }
   await h.render(<DeviceActionsPage device={recent} isThisDevice={false} configurations={[recent, old]} />)
-  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote离线')
   await clickElement(h.container.querySelector<HTMLElement>('[data-testid="device-configuration-old"]')!)
-  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote 离线')
+  expect(h.container.querySelector('[data-testid="machine-connection-notice"]')?.textContent).toContain('Remote离线')
 })
 
 it('shares permission purpose copy with settings and omits the remote management note', async () => {

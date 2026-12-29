@@ -165,8 +165,35 @@ it('keeps the Markdown context of multiline constructs while short lines stream 
     const source = start + '\n4'.repeat(160);
     caches.parseBlocksStreaming('m', source);
     const live = caches.parseBlocksStreaming('m', source + '\n5');
-    if (start === '**open') expect(live).toEqual([]);
+    if (start === '**open') expect(live).toMatchObject([{ html: (caches.parseBlocks('m', source + '\n5**')[0] as { html: string }).html }]);
     else expect(live).toEqual(caches.parseBlocks('m', source + '\n5'));
+  }
+});
+
+it('does not turn the line above a first list item into a heading while the item has no text', () => {
+  for (const next of ['\n-', '\n- ', '\n- *', '\n- **', '\n--']) {
+    expect(createParseCaches().parseBlocksStreaming('m', 'Points:' + next)).toEqual(createParseCaches().parseBlocksStreaming('m', 'Points:'));
+  }
+});
+
+it('keeps a list on screen while an item that opens in bold is being written', () => {
+  const caches = createParseCaches();
+  for (const next of ['\n- *', '\n- **', '\n- **Th', '\n- **Three*', '\n- **Three**']) {
+    const text = blocksPlainText(caches.parseBlocksStreaming('m', '- one\n- two' + next));
+    expect(text).toContain('one');
+    expect(text).toContain('two');
+    expect(text).not.toContain('*');
+  }
+});
+
+it('paints the stars of code as written while its fence is still open', () => {
+  for (const [written, drawn] of [
+    ['```sql\nSELECT *', 'SELECT *'],
+    ['```sql\nSELECT *\n``', 'SELECT *'],
+    ['~~~\nls src/ **', 'ls src/ **'],
+    ['- item\n\n  ```sql\n  SELECT *', 'SELECT *'],
+  ]) {
+    expect(blocksPlainText(createParseCaches().parseBlocksStreaming('m', written))).toContain(drawn);
   }
 });
 

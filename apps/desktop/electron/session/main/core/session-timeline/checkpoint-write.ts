@@ -4,6 +4,13 @@ import type { FoldCheckpoint } from '@gugu/session-core/session-record';
 import { lockLocalFile } from '../../lib/proper-lockfile';
 
 /**
+ * A checkpoint has two writers: the fold process saves it (`publishCheckpoint`), and the main process clears it to null
+ * when it replaces a journal (`replaceJournal` in `sessions/session-journal.ts`), under the same lock. A journal source
+ * resuming from a checkpoint relies on that clearing (`jsonl-tail-source.ts`: "The journal writer invalidates the
+ * checkpoint on rewrite"), so a change to where a checkpoint lives or what it holds changes `replaceJournal` too.
+ */
+
+/**
  * The fold worker checks the live reader's file identity while taking its checkpoint. Keep that check and
  * publication together so a pending save cannot put an old offset back after the journal writer invalidated it.
  */

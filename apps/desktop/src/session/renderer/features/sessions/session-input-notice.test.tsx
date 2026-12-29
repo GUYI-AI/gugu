@@ -58,3 +58,16 @@ it('shows one card per attempt: the same attempt again is the same card, a new a
     expect(outlet.dismiss).toHaveBeenCalledTimes(2);
   } finally { harness.cleanup(); }
 });
+
+// What a restart leaves: the card's closed state is kept, and nothing has been raised yet. Producers pass null before
+// their read has answered.
+it('a null before anything was raised keeps a card closed in an earlier run closed', async () => {
+  const harness = createReactHarness();
+  const resource = 'closed-in-an-earlier-run';
+  outlet.dismiss.mockClear();
+  try {
+    await harness.render(<Reader resource={resource} spec={null} />);
+    harness.cleanup();
+    expect(outlet.dismiss).not.toHaveBeenCalled();
+  } finally { harness.cleanup(); }
+});

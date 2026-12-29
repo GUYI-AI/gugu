@@ -57,6 +57,11 @@ export interface JsonOverlay {
    * 管理员自己的同名事件 hooks 与咕咕的并存,❌ 不因为「同一个事件也有人装了 hook」就拒绝起会话。
    */
   concatArraysUnder?: readonly string[];
+  /**
+   * Entries an earlier version wrote into a file every session shares and no version writes any more: those under `table`
+   * that run `program` and carry one of `names` are removed, unless this patch writes them.
+   */
+  retire?: { table: string; program: string; names: readonly string[] };
   mode: 0o600;
 }
 
@@ -86,15 +91,6 @@ export interface DirectorySymlinkOverlay {
   sourcePath: string;
   path: string;
   optionalSource: boolean;
-  /**
-   * 只接源目录里以这些后缀结尾的**顶层文件**;省略 = 接全部条目(既有行为)。
-   *
-   * 用于「源目录里只有一部分是跨-run 用户数据」的情形:overlay 的落点常常就是 run-scoped home
-   * 自己,把整个用户 home 接过来会和本次 run 要写的配置撞车。按后缀而不是按文件名,是因为
-   * 承载状态的文件名往往带 schema 版本号(`state_5.sqlite`);写死文件名的话,上游一升版就**静默**
-   * 退回「每次 run 重建一次状态」——没有任何判据会红,只有用户会变慢。
-   */
-  includeSuffixes?: readonly string[];
 }
 
 export interface CapabilityPackage {

@@ -109,6 +109,14 @@ describe('MessagePreview 宿主', () => {
     expect(JSON.stringify(sent)).not.toContain('私密思考');
   });
 
+  it('推出去的那份带卡片顶行:近几分钟的调用数与最近一次动静', async () => {
+    state.snapshot = vi.fn(async () => ({ ok: true, value: { turns: turns('207974', '进展'), recentActions: ['Bash', 'Read'], lastActionAt: 5_000 } }));
+    const { host, sent } = setup();
+    await host.handlers[MESSAGE_PREVIEW_RPC.subscribe]!(request('v1'), ctx);
+    await flush();
+    expect(sent[0]).toMatchObject({ toolCalls: 2, activeAt: 5_000 });
+  });
+
   it('别的群的活:不按 chat 过滤,同样推给这个群(#6573)', async () => {
     state.snapshot = vi.fn(async () => ({ ok: true, value: { turns: turns('999', 'A 群的进展') } }));
     const { host, sent } = setup();

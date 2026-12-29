@@ -98,8 +98,9 @@ function copy(
   );
 }
 
+/** An install's or an update's failure: the kinds they share read the same. */
 export function getAgentInstallErrorPresentation(
-  error: AgentInstallError,
+  error: AgentInstallError | AgentUpdateError,
   context?: InstallFailureContext,
 ): AgentInstallErrorPresentation {
   const t = context?.translate;
@@ -142,6 +143,25 @@ export function getAgentInstallErrorPresentation(
     .with({ type: 'not-detected-after-install' }, () => ({
       message: copy(t, 'agentsPage.errNotDetectedAfterInstall'),
       diagnostic: null,
+    }))
+    .with({ type: 'no-update-strategy' }, (e) => ({
+      message: copy(t, 'agentsPage.errNoUpdateStrategy', { id: e.id }),
+      diagnostic: null,
+    }))
+    .with({ type: 'not-detected-after-update' }, () => ({
+      message: copy(t, 'agentsPage.errNotDetectedAfterUpdate'),
+      diagnostic: null,
+    }))
+    .with({ type: 'not-newer' }, (e) => ({
+      message: copy(t, 'agentsPage.errNotNewer', { version: e.version, installed: e.installed }),
+      diagnostic: e.path ? `${e.path} (v${e.installed})` : null,
+    }))
+    .with({ type: 'version-unchanged' }, (e) => ({
+      message: copy(t, 'agentsPage.errVersionUnchanged', {
+        version: e.version ?? '?',
+        path: e.path ?? '?',
+      }),
+      diagnostic: e.path ? `${e.path} (v${e.version ?? '?'})` : null,
     }))
     .exhaustive();
 }
@@ -187,104 +207,21 @@ export function pickLastInstallSuccessAt(
   return last && !last.error && last.data?.success === true ? last.submittedAt : null;
 }
 
+/**
+ * 这个 agent 最近一次安装(或更新,#6101)失败的说法。更新失败从前只有一条 6 秒的 toast:用户走开一会儿回来,
+ * 界面显示「什么都没干过」,而日志里也一个字都没有。⇒ 同一格里留住它,直到下一次尝试。
+ */
 export function pickLastInstallError(
   entries: readonly SettledInstallEntry[],
   agentId: string,
-  isInstalling: boolean,
-  context?: InstallFailureContext,
-): AgentInstallErrorPresentation | null {
-  return pickLastFailure(entries, agentId, isInstalling, (error) =>
-    getAgentInstallErrorPresentation(error as AgentInstallError, context),
-  );
-}
-
-/**
- * 最近一次**更新**失败的说法(#6101)。
- *
- * 与安装那条同一个挑法、同一套残留 —— 更新失败从前只有一条 6 秒的 toast:用户走开一会儿
- * 回来,界面显示「什么都没干过」,而日志里也一个字都没有。⇒ 同一格里留住它,直到下一次尝试。
- */
-export function pickLastUpdateError(
-  entries: readonly SettledInstallEntry[],
-  agentId: string,
-  isUpdating: boolean,
-  context?: InstallFailureContext,
-): AgentInstallErrorPresentation | null {
-  return pickLastFailure(entries, agentId, isUpdating, (error) =>
-    getAgentUpdateErrorPresentation(error as AgentUpdateError, context),
-  );
-}
-
-function pickLastFailure(
-  entries: readonly SettledInstallEntry[],
-  agentId: string,
   busy: boolean,
-  present: (error: unknown) => AgentInstallErrorPresentation,
+  context?: InstallFailureContext,
 ): AgentInstallErrorPresentation | null {
   // 正在重试时不挂上一次的报错 —— 那会让用户以为新的这次已经失败了。
   if (busy) return null;
   const last = lastSettledFor(entries, agentId);
   if (!last) return null;
   if (last.error) return { message: last.error.message, diagnostic: null };
-  if (last.data && last.data.success === false) return present(last.data.error);
+  if (last.data && last.data.success === false) return getAgentInstallErrorPresentation(last.data.error, context);
   return null;
-}
-
-export function getAgentUpdateErrorPresentation(
-  error: AgentUpdateError,
-  context?: InstallFailureContext,
-): AgentInstallErrorPresentation {
-  const t = context?.translate;
-  return match(error)
-    .with({ type: 'permission-denied' }, (e) =>
-      commandFailurePresentation(copy(t, 'agentsPage.errPermissionDenied'), e),
-    )
-    .with({ type: 'command-failed' }, (e) =>
-      commandFailurePresentation(copy(t, 'agentsPage.errCommandFailed'), e),
-    )
-    .with({ type: 'cancelled' }, (e) =>
-      commandFailurePresentation(copy(t, 'agentsPage.errInstallCancelled'), e),
-    )
-    .with({ type: 'stalled' }, (e) =>
-      commandFailurePresentation(
-        copy(t, 'agentsPage.errInstallStalled', {
-          minutes: Math.round(e.idleMs / 60_000),
-        }),
-        e,
-      ),
-    )
-    .with({ type: 'pty-open-failed' }, (e) => ({
-      message: copy(t, 'agentsPage.errPtyOpenFailed', { detail: e.message }),
-      diagnostic: null,
-    }))
-    .with({ type: 'release-unavailable' }, (e) => releaseUnavailablePresentation(t, e))
-    // 这儿装不了 —— 一条命令都没跑,所以没有 diagnostic 可给(#6098)。
-    .with({ type: 'unsupported-host' }, () => ({
-      message: copy(t, 'agentsPage.errUnsupportedHost'),
-      diagnostic: null,
-    }))
-    .with({ type: 'unknown-dependency' }, (e) => ({
-      message: copy(t, 'agentsPage.errUnknownDependency', { id: e.id }),
-      diagnostic: null,
-    }))
-    .with({ type: 'no-update-strategy' }, (e) => ({
-      message: copy(t, 'agentsPage.errNoUpdateStrategy', { id: e.id }),
-      diagnostic: null,
-    }))
-    .with({ type: 'not-detected-after-update' }, () => ({
-      message: copy(t, 'agentsPage.errNotDetectedAfterUpdate'),
-      diagnostic: null,
-    }))
-    .with({ type: 'not-newer' }, (e) => ({
-      message: copy(t, 'agentsPage.errNotNewer', { version: e.version, installed: e.installed }),
-      diagnostic: e.path ? `${e.path} (v${e.installed})` : null,
-    }))
-    .with({ type: 'version-unchanged' }, (e) => ({
-      message: copy(t, 'agentsPage.errVersionUnchanged', {
-        version: e.version ?? '?',
-        path: e.path ?? '?',
-      }),
-      diagnostic: e.path ? `${e.path} (v${e.version ?? '?'})` : null,
-    }))
-    .exhaustive();
 }

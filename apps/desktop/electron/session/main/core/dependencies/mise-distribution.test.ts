@@ -132,15 +132,15 @@ describe('mise captured progress', () => {
     expect(miseProgress('  npm:@google/gemini-cli@0.60.0  checking package  3.0s', 3000))
       .toEqual({ phase: 'resolving', elapsedMs: 3000 });
     expect(miseProgress('  npm:@earendil-works/pi-coding-agent@0.87.0  resolving  9.0s  122/205 pkgs · 19.5 MiB', 9000))
-      .toEqual({ phase: 'resolving', elapsedMs: 9000 });
+      .toEqual({ phase: 'resolving', elapsedMs: 9000, bytesDone: 19.5 * 1024 ** 2 });
     expect(miseProgress('  node@24.21.0                   node -v  12.0s', 12000))
       .toEqual({ phase: 'installing', elapsedMs: 12000 });
   });
   it('❌ 不把「几个包」当字节,也不把「还没开始」当一个阶段', () => {
-    // `6/12 pkgs · 936.9 KiB` 里那一对数字是**包数**,后面那个才是总量 —— 分子分母凑一对
+    // `6/12 pkgs · 936.9 KiB` 里那一对数字是**包数**,后面那个是已经下到的量 —— 拿那一对当分子分母
     // 就是凭空造一个百分比。分母永远只从 `<已完成>/<总量> <单位>` 那种形状来。
     expect(miseProgress('  npm:@google/gemini-cli@0.60.0  fetching  6.0s  6/12 pkgs · 936.9 KiB', 6000))
-      .toEqual({ phase: 'downloading', elapsedMs: 6000 });
+      .toEqual({ phase: 'downloading', elapsedMs: 6000, bytesDone: 936.9 * 1024 });
     expect(miseProgress('  npm:@google/gemini-cli@0.60.0  waiting for node@24.21.0', 100)).toBeUndefined();
   });
 });

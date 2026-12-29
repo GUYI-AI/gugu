@@ -1,0 +1,10 @@
+.gg-csv { height: 100%; overflow: auto; background: var(--bg); }
+.gg-csv table { min-width: min(100%, 752px); border-collapse: separate; border-spacing: 0; font-size: var(--font-body); line-height: var(--lh-body); text-align: left; cursor: text; }
+.gg-csv :is(th, td) { max-width: 320px; padding: 6px 12px; border-bottom: 1px solid var(--border-subtle); color: var(--fg); vertical-align: top; }
+.gg-csv :is(th, td):first-child { padding-inline-start: 16px; }
+.gg-csv :is(th, td):last-child { padding-inline-end: 16px; }
+.gg-csv th { padding-block: 8px; position: sticky; top: 0; z-index: 1; overflow: hidden; background: var(--bg); color: var(--text-secondary); font-weight: var(--font-weight-medium); text-overflow: ellipsis; white-space: nowrap; }
+.gg-csv td { white-space: pre-wrap; }
+.gg-csv [data-number] { font-variant-numeric: tabular-nums; text-align: right; }
+.gg-csv-note { margin: 0; padding: 16px; color: var(--text-secondary); font-size: var(--font-body); line-height: var(--lh-body); }
+.gg-csv-note[data-cut] { position: sticky; inset-block-end: 0; inset-inline-start: 0; padding-block: 8px; border-top: 1px solid var(--border-subtle); background: var(--bg); font-size: var(--font-caption); line-height: var(--lh-caption); }

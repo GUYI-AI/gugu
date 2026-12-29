@@ -8,7 +8,6 @@ export const liveSettingChannelSchema = z.enum([
   'reload-session',
   'unsupported',
 ]);
-export type LiveSettingChannel = z.infer<typeof liveSettingChannelSchema>;
 
 /** Wire-safe result returned after a live setting intent reaches the runtime authority. */
 export const liveSettingResultSchema = z.discriminatedUnion('status', [
@@ -37,7 +36,6 @@ export const modelScoreSchema = z.object({
   value: z.number(),
   max: z.number(),
 });
-export type ModelScore = z.infer<typeof modelScoreSchema>;
 
 export const modelOptionSchema = configOptionBaseSchema.extend({
   /** Optional model metadata used for ranking/display; absent when provider does not report it. */
@@ -58,7 +56,6 @@ export type EffortOption = z.infer<typeof effortOptionSchema>;
 
 /** Who reviews Auto mode: a Gugu model (charged in credits) or a model on the user's own connection. */
 export const autoReviewerSchema = z.object({ label: z.string(), kind: z.enum(['platform', 'connection']) });
-export type AutoReviewer = z.infer<typeof autoReviewerSchema>;
 
 export const modeOptionSchema = configOptionBaseSchema.extend({
   disabled: z.boolean().optional(),

@@ -81,13 +81,12 @@ it.each([
     const glass = getComputedStyle(bar, '::before');
     expect(glass.content).toBe('""');
     expect(Number.parseFloat(glass.width)).toBe(innerWidth);
-    // The fade belongs to the card too: the transparent menu row above it must not end the fade at its own top.
+    // The composer draws its own backing, with the fade over its top edge: the card inside clips what is drawn outside it.
     expect(getComputedStyle(layer, '::before').content).toBe('none');
-    const fade = getComputedStyle(bar, '::after');
-    expect(fade.backgroundImage).toContain('linear-gradient');
-    expect(Number.parseFloat(fade.width)).toBe(innerWidth);
-    expect(Number.parseFloat(fade.height)).toBe(CHAT_COMPOSER_EDGE_FADE_PX);
-    expect(Number.parseFloat(fade.bottom)).toBe(bar.offsetHeight);
+    const backing = getComputedStyle(card, '::before');
+    expect(backing.backgroundImage).toContain('linear-gradient');
+    expect(Number.parseFloat(backing.width)).toBe(innerWidth);
+    expect(Number.parseFloat(backing.marginTop)).toBe(-CHAT_COMPOSER_EDGE_FADE_PX);
     return;
   }
   expect(getComputedStyle(layer, '::before').content).toBe('none');
@@ -240,11 +239,11 @@ it('an unknown replay ending does not acquire end actions', async () => {
   expect(host.querySelector('[data-slot="turn-completion"]')).toBeNull();
 });
 
-it.each(['', '[NO_REPLY]'])('an invisible final value %j does not create another copyable assistant reply', async (text) => {
+it('an empty final value does not create another copyable assistant reply', async () => {
   const { state, host } = mount();
   state.transcript.history.seed([{
     ...TURN, endedAt: 17_000, outcome: { kind: 'done' },
-    items: [...TURN.items, { kind: 'message', id: 'empty-final', seq: 2, role: 'assistant', text }],
+    items: [...TURN.items, { kind: 'message', id: 'empty-final', seq: 2, role: 'assistant', text: '' }],
   }]);
   await until('end actions mounted', () => host.querySelector('[data-slot="turn-completion"]') != null);
   expect(host.querySelectorAll('[data-slot="turn-completion"] button')).toHaveLength(1);

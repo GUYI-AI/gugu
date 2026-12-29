@@ -32,7 +32,7 @@ const finalClip = (command: ReturnType<typeof chrome>) => command.mock.calls.at(
 
 describe('an agent\'s picture of a page is in CSS pixels', () => {
   it('on a page whose 2x scale is emulated, where the layout metrics are in CSS pixels too', async () => {
-    // The standalone browser's pages: the layout viewport says 400 as the CSS one does, yet Chrome draws 2 pixels per CSS pixel.
+    // The layout viewport says 400 as the CSS one does, yet Chrome draws 2 pixels per CSS pixel.
     const command = chrome({ pixels: 2, layout: 1 });
     await cssPixelScreenshot(command, { format: 'png' });
     expect(finalClip(command)).toEqual({ x: 0, y: 500, width: 400, height: 800, scale: 0.5 });

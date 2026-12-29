@@ -31,13 +31,13 @@ import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/s
 import type { ElectronManagedRealtimeChannel, ElectronRealtimeSocket } from './realtime-channel'
 import { sendBroadcast, subscribeAuthenticatedElectronRealtimeChannel } from './realtime-channel'
 
-type RpcChannel = {
+export type RpcChannel = {
   on: (kind: 'broadcast', filter: { event: string }, callback: (payload: unknown) => void) => RpcChannel
   subscribe: (callback: (status: string, err?: Error) => void) => RpcChannel
   send: (message: { type: 'broadcast'; event: string; payload: unknown }) => Promise<unknown>
 }
 
-type RpcSupabaseClient<TChannel> = {
+export type RpcSupabaseClient<TChannel> = {
   realtime: ElectronRealtimeSocket
   channel: (topic: string, options: { config: { private: boolean; broadcast: { self: boolean; ack: boolean } } }) => TChannel
   removeChannel: (channel: TChannel) => unknown

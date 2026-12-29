@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type PointerEvent } from 'react';
 import { contextTierChoice } from '@gugu/session-core/models/context-threshold';
-import { INPUT_LIMITS, OUTPUT_LIMITS, capMaxContext, contextPresets, formatTokenLimit, leftForSave, maxContextOf, parseTokenLimit, type LimitKey } from './token-limits';
+import { INPUT_LIMITS, OUTPUT_LIMITS, capMaxContext, contextPresets, formatListedWindow, formatTokenLimit, leftForSave, maxContextOf, parseTokenLimit, type LimitKey } from './token-limits';
 import { CUSTOM_MODEL_EFFORT_LEVELS, customModelAcceptsImages, customModelCatalogLevels, customModelThinks, type CustomModelEffortLevel, type CustomModelEntry } from '@gugu/session-core/models/custom-model';
 import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, useComboboxAnchor } from '@renderer/lib/ui/combobox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
@@ -144,13 +144,13 @@ export function CustomModelCatalog({ list, available, enabled, entries, onChange
 }
 
 /** The same three token fields edit a single model or the selected catalog models. */
-export function ModelTokenLimits({ input, field, choose, settle, adjusted, catalog, hint }: {
+export function ModelTokenLimits({ input, field, choose, settle, adjusted, hint }: {
   input: number | undefined;
-  field: (key: LimitKey) => { value: number | undefined; text: string; placeholder?: string };
+  /** `listed`: the input window from the provider's list, which an empty input limit runs with. */
+  field: (key: LimitKey) => { value: number | undefined; text: string; placeholder?: string; listed?: number };
   choose: (key: LimitKey, text: string, value: number | undefined | null) => void;
   settle: (input?: number) => void;
   adjusted?: string;
-  catalog?: boolean;
   hint?: string;
 }) {
   const { translate } = useSessionMessages();
@@ -162,7 +162,7 @@ export function ModelTokenLimits({ input, field, choose, settle, adjusted, catal
       : translate('customModels.maxContextHint');
   };
   const limitField = (key: LimitKey, presets: readonly (readonly [string, number])[]) => {
-    const { value, text, placeholder = translate('customModels.limitDefault') } = field(key);
+    const { value, text, listed, placeholder = listed ? translate('customModels.limitListed', { value: formatListedWindow(listed) }) : translate('customModels.limitDefault') } = field(key);
     const help = description(key);
     return <label className="gg-model-field">
       <span className="gg-model-field-label">{translate(labels[key])}</span>
@@ -170,7 +170,7 @@ export function ModelTokenLimits({ input, field, choose, settle, adjusted, catal
         aria-invalid={parseTokenLimit(text) === null ? true : undefined} placeholder={placeholder}
         onChange={event => choose(key, event.target.value, parseTokenLimit(event.target.value))}
         onBlur={key === 'maxOutput' ? undefined : event => { if (!leftForSave(event)) settle(); }} />
-      <span className={catalog ? 'gg-model-limit-presets flex-wrap' : 'gg-model-limit-presets'}>
+      <span className="gg-model-limit-presets">
         {presets.map(([label, tokens]) => <Button key={tokens} type="button" size="sm" variant="ghost" aria-pressed={value === tokens}
           onClick={() => { choose(key, label, tokens); if (key === 'contextWindow') settle(tokens); }}>{label}</Button>)}
       </span>
@@ -186,10 +186,14 @@ export function ModelTokenLimits({ input, field, choose, settle, adjusted, catal
   </>;
 }
 
-export function CatalogModelFields({ entries, onChange, fastSupported, limitDrafts, onLimitDraft }: {
+export function CatalogModelFields({ entries, windows, onChange, fastSupported, persistentSupported, limitDrafts, onLimitDraft }: {
   entries: readonly (ModelSettings | undefined)[];
+  /** The listed input window of each of those models, in the same order. */
+  windows: readonly (number | undefined)[];
   /** Fast is a request field of the OpenAI protocols: off and disabled when the address speaks neither (as in one model's form). */
   fastSupported: boolean;
+  /** As `fastSupported`, for Persistent; absent = not offered on that computer. */
+  persistentSupported: boolean | undefined;
   onChange: (patch: ModelSettings | ModelSettingsUpdate) => void;
   /** What the person has typed into a limit field, until it is saved; the dialog refuses to save one it cannot read. */
   limitDrafts: Partial<Record<LimitKey, string>>;
@@ -243,7 +247,9 @@ export function CatalogModelFields({ entries, onChange, fastSupported, limitDraf
   };
   const field = (key: LimitKey) => {
     const { value, differs } = sameValue(entry => key === 'maxContext' ? maxContextOf(entry) : entry?.[key]);
-    return { value, text: limitDrafts[key] ?? formatTokenLimit(value), placeholder: differs && limitDrafts[key] === undefined ? mixed : undefined };
+    // Named only when every model these fields apply to states the same one.
+    const listed = key === 'contextWindow' && windows.every(window => window === windows[0]) ? windows[0] : undefined;
+    return { value, text: limitDrafts[key] ?? formatTokenLimit(value), listed, placeholder: differs && limitDrafts[key] === undefined ? mixed : undefined };
   };
 
   return <>
@@ -259,7 +265,7 @@ export function CatalogModelFields({ entries, onChange, fastSupported, limitDraf
     </div>
     {thinking.value !== false && <div className="gg-model-thinking" data-testid="custom-model-thinking-levels">
       {/* As one model's form says it: no level checked on any of them means a thinking switch without a level choice. */}
-      {levels.every(({ value }) => value === false) && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
+      {levels.every(({ value }) => value === false) && entries.every(entry => !entry?.persistent) && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
       <div className="gg-model-field">
         <span id={effortLabelId} className="gg-model-field-label">{translate('customModels.defaultEffort')}</span>
         <Select value={defaultEffort.differs ? null : defaultEffort.value ?? 'auto'} onValueChange={value => {
@@ -295,10 +301,13 @@ export function CatalogModelFields({ entries, onChange, fastSupported, limitDraf
               return { efforts: next, defaultEffort: selected && next.includes(selected) ? selected : undefined };
             });
           })}</div>)}
+          {persistentSupported !== undefined && (({ value, differs }) => <div><label className="gg-model-check" data-testid="custom-model-effort-persistent" data-disabled={persistentSupported ? undefined : ''}>
+            <Checkbox checked={persistentSupported && (value ?? false)} indeterminate={persistentSupported && differs} disabled={!persistentSupported}
+              onCheckedChange={persistent => onChange({ persistent })} />{translate('customModels.effort.persistent')}</label></div>)(sameValue(entry => entry?.persistent ?? false))}
         </div>
       </fieldset>
     </div>}
-    <ModelTokenLimits catalog input={sameValue(entry => entry?.contextWindow).value}
+    <ModelTokenLimits input={sameValue(entry => entry?.contextWindow).value}
       field={field} choose={choose} settle={settle} adjusted={adjusted.map(formatTokenLimit).join(' / ')} />
   </>;
 }

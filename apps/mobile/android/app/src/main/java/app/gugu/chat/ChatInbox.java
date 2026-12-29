@@ -23,6 +23,10 @@ final class ChatInbox {
     static final int MAX_MESSAGES = 5;
     /** Past this many conversations the oldest one is no longer counted. */
     static final int MAX_CONVERSATIONS = 100;
+    /** A line the app found at a cold start has no message id of its own; its id starts with this. */
+    static final String LISTED_ID_PREFIX = "listed:";
+    /** Session sends have a stable key for card refreshes but no IM message for a tap. */
+    static final String NOTICE_ID_PREFIX = "owner-notice:";
 
     static final class Message {
         final String id;
@@ -30,6 +34,10 @@ final class ChatInbox {
         final String authorName;
         final String body;
         final long sentAt;
+
+        boolean hasMessageId() {
+            return !id.startsWith(LISTED_ID_PREFIX) && !id.startsWith(NOTICE_ID_PREFIX);
+        }
 
         Message(String id, String personKey, String authorName, String body, long sentAt) {
             this.id = id;
@@ -173,7 +181,7 @@ final class ChatInbox {
             Conversation held = conversations.remove(l.chatId);
             ArrayDeque<Message> latest = new ArrayDeque<>();
             if (held != null) latest.addAll(held.latest);
-            latest.add(new Message("listed:" + l.chatId + ":" + l.sentAt, "", l.authorName, l.body, l.sentAt));
+            latest.add(new Message(LISTED_ID_PREFIX + l.chatId + ":" + l.sentAt, "", l.authorName, l.body, l.sentAt));
             while (latest.size() > MAX_MESSAGES) latest.removeFirst();
             put(new Conversation(l.chatId, l.title, l.group, l.shortcutId, held != null ? held.count : 1, false, new ArrayList<>(latest)));
         }
