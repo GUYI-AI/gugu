@@ -206,12 +206,11 @@ import {
   releaseBrowserPage,
   runBrowserPageCommand,
   snapshotBrowserPage,
-  toDip,
-  visibleHostOfPage,
   browserPagePresentation,
   onBrowserPagePresentation,
   setBrowserPageZoom,
 } from './browser-page-views';
+import { toDip, visibleHostOfPage } from './placed-page';
 import { acquireBrowserPage } from './browser-page-runtime';
 import { windowLayerResponse } from '../../../../foundation/window-layers';
 import { agentBadgeOfFrame, agentBadgeWindowName, buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
