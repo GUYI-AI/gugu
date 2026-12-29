@@ -2,10 +2,11 @@ import { act } from 'react';
 import { GroupWebhookDetail, GroupWebhookList } from '@/components/chat/GroupWebhookPages';
 import type { GroupWebhook } from '@/lib/groups/groupWebhooks';
 import type { GroupWebhooksState } from '@/components/chat/useGroupWebhooks';
-import { until } from '../../../../../../../tests/support/awaitCondition';
 import { clickElement, createReactHarness, typeInto } from '../../../../../../../tests/support/testHarness';
 import { expect, it, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
+import { i18n } from '@/i18n';
+import '@/i18n/registerMessagingCatalog';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
@@ -18,22 +19,31 @@ const hook: GroupWebhook = {
   createdAt: '2026-01-01T00:00:00.000Z', createdByName: null, disabledAt: null, lastUsedAt: null,
 };
 
-it('fits the entire address above the right-aligned copy button only on narrow screens', async () => {
+it.each([164, 390, 1200])('keeps Copy before Reset below the full URL in a %i px panel', async (width) => {
   const harness = createReactHarness();
   try {
-    await page.viewport(390, 844);
+    await i18n.changeLanguage('en-US');
+    await page.viewport(Math.max(390, width), 844);
+    harness.container.style.width = `${width}px`;
     await harness.render(<GroupWebhookDetail destination={{ agentName: 'Fixture' }} webhookId={hook.id}
       webhooks={{ hooks: [hook], error: null } as GroupWebhooksState} head={() => null} bodyStyle={{}} onDeleted={() => {}} />);
     const address = harness.container.querySelector('[data-testid="group-webhook-url"]')!;
-    const copy = harness.container.querySelector('[data-testid="group-webhook-copy"]')!;
+    const copy = harness.container.querySelector<HTMLElement>('[data-testid="group-webhook-copy"]')!;
     const rect = (element: Element) => element.getBoundingClientRect();
     expect(address.textContent).toContain(hook.token);
+    expect(copy.textContent).toContain('Copy URL');
     expect(rect(copy).top).toBeGreaterThanOrEqual(rect(address).bottom);
-    expect(rect(copy).right).toBeCloseTo(rect(address).right, 0);
-    await page.viewport(1200, 900);
-    // The viewport can already be wide while the page still renders the phone column from before the resize event.
-    await until('the webhook address switches to a row', () => getComputedStyle(address.parentElement!).flexDirection === 'row');
-    expect(rect(copy).left).toBeGreaterThan(rect(address).right);
+    const reset = harness.container.querySelector('[data-testid="group-webhook-reset"]')!;
+    expect(rect(reset).top).toBeGreaterThanOrEqual(rect(address).bottom);
+    expect(rect(address).width).toBeGreaterThan(0);
+    expect(rect(address).right).toBeLessThanOrEqual(width);
+    expect(rect(copy).left).toBeCloseTo(rect(address).left, 0);
+    expect(rect(copy).right).toBeLessThanOrEqual(rect(address).right);
+    expect(rect(reset).right).toBeCloseTo(rect(address).right, 0);
+    if (width === 164) expect(rect(reset).top).toBeGreaterThanOrEqual(rect(copy).bottom);
+    else expect(rect(copy).right).toBeLessThan(rect(reset).left);
+    await act(async () => { copy.focus(); await userEvent.tab(); });
+    expect(document.activeElement).toBe(reset);
   } finally {
     harness.cleanup();
   }
@@ -53,6 +63,7 @@ it.each(['create', 'rename'])('leaves IME Enter to the candidate picker when nam
       await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="group-webhook-add"]')!);
     } else {
       await harness.render(<GroupWebhookDetail {...props} webhookId={hook.id} onDeleted={() => {}} />);
+      await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="integration-edit"]')!);
     }
     const id = action === 'create' ? 'group-webhook-create-name' : 'group-webhook-name';
     const input = document.querySelector<HTMLInputElement>(`[data-testid="${id}"]`)!;

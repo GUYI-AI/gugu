@@ -142,7 +142,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         onDoubleClick={actions.openInWindow && !picking ? () => actions.openInWindow!(chat) : undefined}
         onFocus={() => actions.focus(chat.id)}
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
-        onContextMenu={picking ? preventMenu : menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
+        onContextMenu={picking ? (mobile ? preventMenu : undefined) : menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
         {...(mobile && !picking ? longPress : {})}
         onClickCapture={event => {
           if (mobile && !picking) longPress.onClickCapture(event)

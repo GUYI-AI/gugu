@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { InputEvent, WebContents } from 'electron';
 import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import { log } from '@main/lib/logger';
+import { borrowDebugger, endDebuggerBorrow } from './page-debugger';
 
 /**
  * @@@remote-hand - A tab a viewer on another computer is acting on: what it would open on this screen goes to that viewer,
@@ -13,7 +14,7 @@ type Question = ProjectionAsk extends infer Ask ? Ask extends ProjectionAsk ? Om
 type Hand = {
   ask(value: ProjectionAsk | null): boolean;
   theirs: boolean;
-  injecting: boolean;
+  injecting: number;
   /** The dialog or menu they have not answered; `null` back means nobody there will. */
   waiting: { id: string; answered(choice: string | null): void } | null;
 };
@@ -39,6 +40,9 @@ async function soon(work: Promise<unknown>): Promise<void> {
   clearTimeout(timer);
 }
 
+/** Whether the input Electron is reporting on this page is a viewer's, not this computer's. */
+export const remoteInputNow = (page: WebContents): boolean => !!hands.get(page)?.injecting;
+
 /** Whether this page is now acted on from another computer. */
 export const remotePersonActs = (page: WebContents): boolean => !!hands.get(page)?.theirs;
 
@@ -61,8 +65,11 @@ export function askRemotePerson(page: WebContents, question: Question, answered?
 
 /** While a tab is watched: `ask` sends a question to the viewer acting on it, false when there is none. */
 export function holdRemoteHand(page: WebContents, ask: (value: ProjectionAsk | null) => boolean) {
-  const hand: Hand = { ask, theirs: false, injecting: false, waiting: null };
+  const hand: Hand = { ask, theirs: false, injecting: 0, waiting: null };
   hands.set(page, hand);
+  // Once the watch is over, what was still on its way acts on nothing: nobody is left to let go of what it would hold.
+  let ended = false;
+  const watched = () => { if (ended) throw new Error('This tab is no longer watched'); };
   const back = () => {
     if (!hand.theirs) return;
     hand.theirs = false;
@@ -79,20 +86,36 @@ export function holdRemoteHand(page: WebContents, ask: (value: ProjectionAsk | n
   };
   const consoleSaid = (event: { message: string }) => { if (event.message === PRINT_ASKED) askRemotePerson(page, { kind: 'print' }); };
   const loaded = () => { if (hand.theirs) void inEveryFrame(page, HOLD_PRINT); };
+  // Whether the attached debugger was told to keep the file box off this screen; a new attachment has to be told again.
+  let armed = false;
+  const detached = () => { armed = false; };
   page.on('input-event', pressedHere).on('before-mouse-event', pressedHere).on('console-message', consoleSaid)
     .on('did-frame-finish-load', loaded);
-  page.debugger.on('message', debuggerSaid);
+  page.debugger.on('message', debuggerSaid).on('detach', detached);
   return {
     /** The viewer is about to act: whatever it sets off is theirs. */
     async take(): Promise<void> {
-      if (hand.theirs) return;
-      hand.theirs = true;
+      watched();
+      borrowDebugger(page.debugger);
+      if (hand.theirs && armed) return;
+      hand.theirs = armed = true;
       await soon(Promise.all([chooser(page, true), inEveryFrame(page, HOLD_PRINT)]));
+      watched();
     },
-    /** Hands the viewer's input to the page: what `send` puts in before it first waits is not this computer's person. */
-    inject<T>(send: () => T): T {
-      hand.injecting = true;
-      try { return send(); } finally { hand.injecting = false; }
+    /**
+     * Hands the viewer's input to the page: what Electron reports meanwhile is not this computer's person. It reports a
+     * key or a press as `send` puts it in (and answers only when the dialog that press opened is answered); a wheel it
+     * reports once the page has it, so `reportedLate` waits for that.
+     */
+    inject<T>(send: () => Promise<T>, reportedLate = false): Promise<T> {
+      watched();
+      const done = () => { hand.injecting -= 1; };
+      hand.injecting += 1;
+      let sent: Promise<T>;
+      try { sent = send(); } catch (error) { done(); throw error; }
+      if (reportedLate) return sent.finally(done);
+      done();
+      return sent;
     },
     answer(id: string, choice: string | null): void {
       const waiting = hand.waiting;
@@ -101,12 +124,14 @@ export function holdRemoteHand(page: WebContents, ask: (value: ProjectionAsk | n
       waiting.answered(choice);
     },
     end(): void {
+      ended = true;
       back();
       if (hands.get(page) === hand) hands.delete(page);
       if (page.isDestroyed()) return;
       page.removeListener('input-event', pressedHere).removeListener('before-mouse-event', pressedHere)
         .removeListener('console-message', consoleSaid).removeListener('did-frame-finish-load', loaded);
-      page.debugger.removeListener('message', debuggerSaid);
+      page.debugger.removeListener('message', debuggerSaid).removeListener('detach', detached);
+      endDebuggerBorrow(page.debugger);
     },
   };
 }

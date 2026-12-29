@@ -55,16 +55,19 @@ it('hands a viewer elsewhere what the window draws, until the watch ends', async
   expect(await viewer.control({ action: 'reload' })).toBe('done');
 });
 
-it('gives up the window watch of a viewer elsewhere once its page is gone', async () => {
-  const gone = { type: 'state', generation: 'g1', state: 'closed' };
-  const window = vi.fn(async (request: TaskPageRequest) => request.op === 'events' ? said([{ packet: gone }], true) : said([]));
+it('keeps the window watch of a viewer elsewhere after a page is gone, and watches with no page held', async () => {
+  const gone = { type: 'state', generation: 'g1', state: 'closed' }, next = { type: 'state', generation: 'g2', state: 'connecting' };
+  const answers = [said([{ packet: gone }]), said([{ packet: next }])];
+  const window = vi.fn(async (request: TaskPageRequest) => request.op === 'events' ? answers.shift() ?? await new Promise<never>(() => {}) : said([]));
   windowOverLink({ taskPage: window });
-  fake.task.mockReturnValue(lease);
+  fake.task.mockReturnValue(undefined);
   const send = vi.fn();
 
-  await watchTaskPageInWindow('ended', 'task', { presentation: false, send, state: vi.fn() });
-  await vi.waitFor(() => expect(window).toHaveBeenCalledWith({ op: 'release', id: 'ended' }));
-  expect(send).toHaveBeenCalledExactlyOnceWith(gone);
+  const viewer = (await watchTaskPageInWindow('kept', 'task', { presentation: false, send, state: vi.fn() }))!;
+  await vi.waitFor(() => expect(send.mock.calls).toEqual([[gone], [next]]));
+  expect(window).not.toHaveBeenCalledWith({ op: 'release', id: 'kept' });
+  viewer.close();
+  await vi.waitFor(() => expect(window).toHaveBeenCalledWith({ op: 'release', id: 'kept' }));
 });
 
 it('keeps whether a failed input may have acted, across the window', async () => {

@@ -1,6 +1,5 @@
 {
   "englishCatalogAllowed": [
-    { "text": "AI生成", "reason": "The AI-generated content mark China's standard GB 45438-2025 words in Chinese, on an agent's avatar where an installation declares it." },
     { "text": "简体中文", "reason": "A language's own name, shown in the language picker in every UI language." },
     { "text": "繁體中文", "reason": "A language's own name, shown in the voice input language picker in every UI language." },
     { "text": "日本語", "reason": "A language's own name, shown in the voice input language picker in every UI language." },

@@ -25,6 +25,7 @@ const files = vi.hoisted(() => ({
 vi.mock('@/lib/fileAccess', async original => ({
   ...await original<object>(),
   attachmentCache: async () => files.cache,
+  matchAttachment: files.cache.match,
   fileReader: files.reader,
   fileReadSignal: files.signal,
   mainKeepsFiles: false,

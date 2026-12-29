@@ -36,7 +36,7 @@ export const PhoneSessionBrowser = observer(function PhoneSessionBrowser({ devic
     let view: Awaited<ReturnType<typeof mountProjection>> | null = null;
     let gone = false;
     void mountProjection(transport.host, picture.current, `${deviceId}:${sessionId}`, {
-      state: next => { if (!gone) setState(next); }, painted: next => { if (!gone) setFrame(next); },
+      touch: 'page', state: next => { if (!gone) setState(next); }, painted: next => { if (!gone) setFrame(next); },
     }).then(value => { if (gone) void value.close(); else view = value; }, error => { if (!gone) { setState('closed'); setError(messageForUser(error)); } });
     return () => { gone = true; void view?.close(); };
   }, [transport, deviceId, sessionId, visibility.shown]);

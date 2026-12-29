@@ -9,7 +9,7 @@ test('a phone message that names no one is refused in the database\'s words once
   const cloud = { rpc: async () => {
     calls++
     // As phone-agent-cloud throws a database refusal: its prefix for the log, the hint and the words kept as they are.
-    throw Object.assign(new Error(`send_message_idempotent: ${words}`), { hint: 'recipients_required', dbMessage: words })
+    throw Object.assign(new Error(`send_message_idempotent: ${words}`, { cause: { code: '22023' } }), { hint: 'recipients_required', dbMessage: words })
   } }
   const message = { id: 'm-1', chatId: 'c-1', agentUserId: 'a-1', toUserIds: null, content: 'done', replyToMessageId: null, isWhisper: false, status: 'pending' }
   let saved = 0

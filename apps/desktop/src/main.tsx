@@ -18,6 +18,7 @@ import { notifyHostTheme } from '@renderer/lib/theme/host-theme'
 import { renderEntryRoot } from './lib/renderer-entry-root'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { installScrollbarAutoHide } from './lib/scrollbarAutoHide'
+import { installScrolledDragRegions } from './lib/platform/scrolledDragRegions'
 import {
   hasWindowTitlebarRow,
   rendererPlatformFor,
@@ -90,6 +91,8 @@ const rendererPlatform = rendererPlatformFor(detectHostOs(), window.desktopWindo
 document.documentElement.dataset.platform = rendererPlatform
 // Windows / Linux 的窗口按钮在独立的标题栏行里(WindowTitleBar)。CSS 只认这个属性,❌ 不再按平台名自己判一遍。
 if (hasWindowTitlebarRow(rendererPlatform)) document.documentElement.dataset.windowTitlebar = 'row'
+// Only a desktop window drags.
+if (rendererPlatform !== 'other') installScrolledDragRegions(document)
 document.documentElement.style.setProperty('--window-titlebar-height', `${windowTitlebarHeight(rendererPlatform)}px`)
 document.documentElement.style.setProperty('--titlebar-actions-lane', `${titlebarActionsLane(rendererPlatform)}px`)
 

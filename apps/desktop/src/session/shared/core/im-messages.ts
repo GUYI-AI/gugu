@@ -12,7 +12,7 @@ export interface ImChatAccess {
 }
 
 export type ImMessageWrite =
-  | { type: 'put'; message: MessageItem }
+  | { type: 'put'; message: MessageItem; sendConfirmation?: true }
   /** Overlay fields (receipts, reactions, blocks) applied to the stored row inside the write queue; absent row: nothing. */
   | { type: 'patch'; chatId: string; id: string; fields: Partial<MessageItem> }
   | { type: 'delete'; chatId: string; id: string }

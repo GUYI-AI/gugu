@@ -21,7 +21,7 @@ const HOST_CATALOG = {
       input: { notSent: '刚才的输入没有送到', unconfirmed: '不确定刚才的输入有没有送到，请看一下网页' },
       /** 网页在问什么的时候，看着它的那一端说的话（另一台电脑上的网页）。 */
       ask: {
-        file: '这个网页要选文件，只能在网页所在的电脑上选', print: '打印只能在网页所在的电脑上做', download: '已下载到网页所在的电脑：{name}',
+        file: '这个网页要选文件，只能在网页所在的电脑上选', print: '打印只能在网页所在的电脑上做', download: '已下载到网页所在的电脑：{name}', copyTooLarge: '内容太大，没有复制到这台设备',
         copy: '复制', copyLink: '复制链接', copyImage: '复制图片地址', openLink: '打开链接', openImage: '打开图片', reload: '重新加载', copyPicture: '复制画面截图',
       },
       running: {
@@ -36,6 +36,10 @@ const HOST_CATALOG = {
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
+      olderSessions: {
+        title: '发现旧版任务资料',
+        detail: '继续使用本账号原有的任务。如果你在旧版中新增或修改过任务，这些更改尚未导入。如需找回，请先退出咕咕，备份下方整个资料文件夹，再联系支持。\n\n{root}',
+      },
       previousRunning: { title: '上一个账号还没停下来', detail: '它一停，这个账号就会自动打开。如果一直没好，请重启电脑。' },
     },
     fatalBoot: {
@@ -600,7 +604,7 @@ const HOST_CATALOG = {
       input: { notSent: 'Your input was not sent.', unconfirmed: 'Your input may not have arrived. Check the page.' },
       ask: {
         file: 'This page wants a file. Choose it on the computer the page is on.', print: 'Printing works only on the computer the page is on.',
-        download: 'Downloaded to the computer the page is on: {name}',
+        download: 'Downloaded to the computer the page is on: {name}', copyTooLarge: 'Too much to copy to this device; nothing was copied.',
         copy: 'Copy', copyLink: 'Copy Link', copyImage: 'Copy Image Address', openLink: 'Open Link', openImage: 'Open Image', reload: 'Reload', copyPicture: 'Copy Screenshot',
       },
       running: {
@@ -614,6 +618,10 @@ const HOST_CATALOG = {
     },
     accountProcess: {
       title: "This account's tasks could not start",
+      olderSessions: {
+        title: 'Task data from an older version found',
+        detail: 'Gugu will use the tasks already stored for this account. If you added or edited tasks in the older version, those changes have not been imported. To recover them, quit Gugu, back up the entire folder below, and contact support.\n\n{root}',
+      },
       previousRunning: { title: 'The previous account is still stopping', detail: 'This account opens by itself once it has stopped. If that never happens, restart the computer.' },
     },
     fatalBoot: {

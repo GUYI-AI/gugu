@@ -25,7 +25,7 @@ import { createPhoneConversationPublisher, isPhoneOwnerInput, recordPhonePersona
 import { stopPhoneSession } from './phone-session-stop.mjs'
 import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
 import { createPhoneSessionHost } from './phone-session-host.mjs'
-import { phoneCommunicationTools, deliverPhoneOutbox } from './phone-agent-tools.mjs'
+import { phoneCommunicationTools, deliverPendingPhoneOutbox } from './phone-agent-tools.mjs'
 import { phoneActionByName, phoneConfirmation } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
 import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/phoneCalendarView.ts'
 import { phoneChatReadTools } from './phone-agent-chat.mjs'
@@ -339,7 +339,7 @@ async function connectPhoneHostRpc(host, rpcFactory, provider, tick, reconcileIn
 async function recoverPhoneHostAdmissions(host) {
   const { store } = host
   await scanPhoneRoster(host, host.agents())
-  for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply).catch((error) => host.warn(error.message))
+  await deliverPendingPhoneOutbox(host.cloud, store, host.authorizeReply, host.warn)
 }
 
 function startPhoneHostTimers(host, tick, reconcileInboxes) {
@@ -351,7 +351,7 @@ function startPhoneHostTimers(host, tick, reconcileInboxes) {
     void tick().then(async () => {
       void host.flushAskerNotices().catch(() => host.warn('给发起方的交代恢复失败'))
       await reconcileInboxes()
-      for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply)
+      await deliverPendingPhoneOutbox(host.cloud, store, host.authorizeReply, host.warn)
     }).catch((error) => host.warn(error.message))
   }, 30_000)
 }
@@ -405,9 +405,13 @@ async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick,
     await host.heartbeat()
     await host.models.recover()
     await restorePhoneHostAgents(host)
-    await connectPhoneHostRpc(host, rpcFactory, provider, tick, reconcileInboxes)
+    // A wake could otherwise claim a newer command while its predecessor is still marked running.
+    // The unconditional first tick covers earlier wakes. Wakes during that read must request a rerun.
+    let recovered = false
+    await connectPhoneHostRpc(host, rpcFactory, provider, () => recovered ? tick() : undefined, reconcileInboxes)
     await host.heartbeat(); host.publish()
     await recoverOrphanedDeviceCommands(host.cloud.identity, deviceId)
+    recovered = true
     await tick()
     await recoverPhoneHostAdmissions(host)
     host.startupComplete = true

@@ -1,20 +1,20 @@
-import { useLayoutEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { ChevronDown, X } from '@/lib/icons'
+import { ChevronDown, ListChecks, MoreHorizontal, Plus, X } from '@/lib/icons'
 import { Button } from '../../ui/Button'
-import { IconButton } from '../../ui/IconButton'
+import { DropdownMenu, Menu, MenuItem, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName } from '../../ui/Menu'
+import type { ConversationSelection } from './useConversationSelection'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { menuTableIcon } from '../../menuTablePresentation'
 import { BatchModelMenu } from './BatchModelMenu'
 import { partialCount } from './batchActions'
 import { useBatchConversationActions, type BatchConversationActions } from './useBatchConversationActions'
-import './selection-bar.css'
 import './conversation-selection.css'
 
 type BarAction = { id: string; label: string; icon: ReactNode; count?: number; disabled: boolean; run?: () => void }
 
-/** The bar's buttons in the draft's order; each is off when nothing selected takes it. */
+/** Both menus, the sidebar shortcuts and the phone grid share these labels, counts and commands. */
 function useBarActions(batch: BatchConversationActions, iconSize: number): BarAction[] {
   const { t } = useTranslation('messaging')
   const { actions, selected } = batch
@@ -44,79 +44,116 @@ function ActionButton({ action, batch, button }: { action: BarAction; batch: Bat
   return <BatchModelMenu agents={batch.actions.models} disabled={action.disabled} trigger={button} />
 }
 
-const COMPOSERS = '[data-slot="composer"], [data-chat-composer], [data-chat-composer-host], [data-testid="prompt-editor"]'
-const holdsComposer = (node: Node) => node instanceof Element && (node.matches(COMPOSERS) || node.querySelector(COMPOSERS) !== null)
-
-/** Where the desktop bar floats: centred over the pane right of the list, just above the composer there. */
-function useBarPlacement(listRef: RefObject<HTMLElement | null>) {
-  const frameRef = useRef<HTMLDivElement>(null)
+export function ConversationSelectionHeader({ selection }: { selection: ConversationSelection }) {
+  const { t } = useTranslation('messaging')
+  const count = selection.selected.length
+  const counter = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
-    let composers: HTMLElement[] = []
-    const update = () => {
-      const frame = frameRef.current
-      if (!frame) return
-      const left = listRef.current?.getBoundingClientRect().right ?? 0
-      const tops = composers.map((element) => element.getBoundingClientRect())
-        .filter((rect) => rect.height > 0 && rect.left >= left - 1)
-        .map((rect) => rect.top)
-      frame.style.left = `${Math.round(left)}px`
-      frame.style.bottom = `${tops.length ? Math.round(window.innerHeight - Math.min(...tops)) + 8 : 24}px`
-    }
-    // One read per frame.
-    let pending = 0
-    const schedule = () => { pending ||= requestAnimationFrame(() => { pending = 0; update() }) }
-    const resizes = new ResizeObserver(schedule)
-    const find = () => {
-      composers = [...document.querySelectorAll<HTMLElement>(COMPOSERS)]
-      for (const composer of composers) resizes.observe(composer)
-      schedule()
-    }
-    resizes.observe(document.body)
-    if (listRef.current) resizes.observe(listRef.current)
-    window.addEventListener('resize', schedule)
-    // The pane under the bar changes with what is open. ❌ A query per change: a streaming reply changes the DOM all the time.
-    const mutations = new MutationObserver((records) => {
-      if (records.some((record) => [...record.addedNodes, ...record.removedNodes].some(holdsComposer))) find()
-    })
-    mutations.observe(document.body, { childList: true, subtree: true })
-    find()
-    update()
-    return () => { cancelAnimationFrame(pending); resizes.disconnect(); mutations.disconnect(); window.removeEventListener('resize', schedule) }
-  }, [listRef])
-  return frameRef
+    const slot = counter.current!
+    const label = slot.firstElementChild!
+    const fit = () => slot.toggleAttribute('data-compact', label.getBoundingClientRect().width > slot.clientWidth)
+    const observer = new ResizeObserver(fit)
+    observer.observe(slot)
+    observer.observe(label)
+    fit()
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <div className="gg-batch-heading window-no-drag-region" data-testid="conversation-selection-header">
+      <span ref={counter} className="gg-batch-selected" role="status" aria-label={t('chatList.desktopSelectedCount', { count })}>
+        <span>{t('chatList.desktopSelectedCount', { count })}</span><b>{count}</b>
+      </span>
+      <Button variant="ghost" size="sm" aria-label={t('chatList.selectAll')} title={t('chatList.selectAll')} onClick={selection.selectAll}>
+        <span>{t('chatList.selectAll')}</span><ListChecks size={15} aria-hidden />
+      </Button>
+      <Button variant="ghost" size="sm" aria-label={t('common.cancel')} title={t('common.cancel')} onClick={selection.exit}>
+        <span>{t('common.cancel')}</span><X size={15} aria-hidden />
+      </Button>
+    </div>
+  )
 }
 
-/** The desktop bar: the count, 全选, the actions and ✕, floating above the composer. */
-export function ConversationSelectionBar({ selectedIds, listRef, onSelectAll, onExit }: {
-  selectedIds: readonly string[]
-  listRef: RefObject<HTMLElement | null>
-  onSelectAll: () => void
-  onExit: () => void
-}) {
+// Keep the two shortcuts measurable when they move into More. The labels, font and counts all change their width.
+function useFittingActions() {
+  const bar = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(2)
+  useLayoutEffect(() => {
+    const row = bar.current!
+    const shortcuts = Array.from(row.querySelectorAll('.gg-batch-shortcut'))
+    const more = row.lastElementChild!
+    const fit = () => {
+      let room = row.clientWidth - more.getBoundingClientRect().width
+      const overflow = shortcuts.findIndex(item => (room -= item.getBoundingClientRect().width) < 0)
+      setVisible(overflow < 0 ? shortcuts.length : overflow)
+    }
+    const observer = new ResizeObserver(fit)
+    for (const item of [row, ...shortcuts, more]) observer.observe(item)
+    fit()
+    return () => observer.disconnect()
+  }, [])
+  return { bar, visible }
+}
+
+function ActionItems({ batch, actions }: { batch: BatchConversationActions; actions: BarAction[] }) {
+  return actions.map(action => action.id === 'model'
+    ? <BatchModelMenu key={batch.actions.models.map(agent => agent.id).join(',')} agents={batch.actions.models} disabled={false} submenu
+        trigger={<>
+          <span className={menuRowIconClassName}>{action.icon}</span>
+          <span className={menuRowLabelClassName}>{action.label}</span>
+          {action.count && <span className={menuRowTrailingClassName}>{action.count}</span>}
+        </>} />
+    : <MenuItem key={action.id} icon={action.icon} data-testid={`conversation-batch-menu-${action.id}`} mark={action.count} onClick={action.run}>
+        {action.label}
+      </MenuItem>)
+}
+
+/** The current selection is the only target of a batch action. Right-clicking outside it offers a choice first. */
+export function ConversationSelectionBar({ selection }: { selection: ConversationSelection }) {
   const { t } = useTranslation('messaging')
-  const batch = useBatchConversationActions(selectedIds)
-  const actions = useBarActions(batch, 14)
-  const frameRef = useBarPlacement(listRef)
-  const container = useUiPortalContainer()
-  return createPortal(
-    <div ref={frameRef} className="gg-batch-bar-frame">
-      <div role="toolbar" aria-label={t('chatList.selectedCount', { count: batch.selected })} className="gg-selection-bar gg-batch-bar" data-testid="conversation-batch-bar" data-conversation-selection-bar="">
-        <span className="gg-batch-selected">{t('chatList.selectedCount', { count: batch.selected })}</span>
-        <Button variant="ghost" size="md" onClick={onSelectAll}>{t('chatList.selectAll')}</Button>
-        <span className="gg-selection-divider" aria-hidden="true" />
-        {actions.map((action) => (
-          <ActionButton key={action.id} action={action} batch={batch} button={
-            <Button variant="ghost" size="md" className="gg-batch-action" data-testid={`conversation-batch-${action.id}`} disabled={action.disabled} onClick={action.run}>
-              {action.icon}{action.label}{action.id === 'model' ? <ChevronDown size={12} aria-hidden="true" /> : null}
-              {badge(action.count)}
-            </Button>
-          } />
-        ))}
-        <span className="gg-selection-divider" aria-hidden="true" />
-        <IconButton size="md" aria-label={t('chatList.exitSelection')} title={t('chatList.exitSelection')} onClick={onExit}><X /></IconButton>
+  const batch = useBatchConversationActions(selection.selected)
+  const actions = useBarActions(batch, 15)
+  const applicable = actions.filter(action => !action.disabled)
+  const primary = [batch.actions.models.length ? 'model' : 'read', 'pin']
+  const { bar, visible } = useFittingActions()
+  const more = applicable.filter(action => !primary.slice(0, visible).includes(action.id))
+  const label = t('chatList.desktopSelectedCount', { count: batch.selected })
+  const menu = selection.menu
+  return (
+    <>
+      <div className="gg-batch-foot window-no-drag-region" data-conversation-selection-bar="">
+        <div ref={bar} className="gg-batch-actions" role="toolbar" aria-label={label} data-testid="conversation-batch-bar">
+          {primary.map((id, i) => {
+            const action = actions.find(item => item.id === id)!
+            return (
+              <div key={i} className="gg-batch-shortcut" inert={i >= visible}>
+                <ActionButton action={action} batch={batch} button={
+                  <Button variant="ghost" size="sm" data-testid={`conversation-batch-${id}`} disabled={action.disabled} onClick={action.run}>
+                    {action.label}{action.count && <span className="gg-batch-applies">({action.count})</span>}
+                    {id === 'model' && <ChevronDown size={12} aria-hidden />}
+                  </Button>
+                } />
+              </div>
+            )
+          })}
+          <DropdownMenu.Root modal={false}>
+            <DropdownMenu.Trigger disabled={!more.length} render={
+              <Button variant="ghost" size="sm" data-testid="conversation-batch-more" aria-label={t('message.actions.more')}>
+                <span>{t('message.actions.more')}</span><MoreHorizontal size={16} aria-hidden />
+              </Button>
+            } />
+            <DropdownMenu.Content side="top" align="end" aria-label={label}>
+              <ActionItems batch={batch} actions={more} />
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        </div>
       </div>
-    </div>,
-    container ?? document.body,
+      {menu && <Menu x={menu.x} y={menu.y} onClose={selection.closeMenu} ariaLabel={label}>
+        {selection.has(menu.id) ? <ActionItems batch={batch} actions={applicable} /> : <>
+          <MenuItem icon={<Plus size={15} />} data-testid="conversation-batch-add" onClick={() => selection.toggle(menu.id)}>{t('chatList.addToSelection')}</MenuItem>
+          <MenuItem icon={<ListChecks size={15} />} data-testid="conversation-batch-only" onClick={() => selection.enter(menu.id)}>{t('chatList.selectOnly')}</MenuItem>
+        </>}
+      </Menu>}
+    </>
   )
 }
 

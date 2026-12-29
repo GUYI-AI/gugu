@@ -5,6 +5,7 @@ import { pageNetworkEvent } from './page-network-events';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
 import { pageNavigationAccess } from './page-navigation-access';
 import { pageProtocolMaintenance, pageTreeHasFrame } from './page-protocol-maintenance';
+import { endDebuggerBorrow, isDebuggerBorrowed } from './page-debugger';
 
 type PageEvent = (method: string, params: Record<string, unknown>, sessionId?: string) => void;
 type PageProtocolOptions = {
@@ -118,9 +119,10 @@ export function createPageProtocol(contents: LeasablePage, options: PageProtocol
   function ensureAttached(): Promise<void> {
     attaching ??= bounded(ready).then(async () => {
       assertLive();
-      if (debuggerApi.isAttached()) throw new Error('the page debugger is already in use');
+      if (debuggerApi.isAttached() && !isDebuggerBorrowed(debuggerApi)) throw new Error('the page debugger is already in use');
       await navigation.waitForIdle(lifetime.signal);
       assertLive();
+      endDebuggerBorrow(debuggerApi);
       if (debuggerApi.isAttached()) throw new Error('the page debugger is already in use');
       navigation.prepare();
       // Native attach can emit synchronously, before the first command is sent.
@@ -154,10 +156,13 @@ export function createPageProtocol(contents: LeasablePage, options: PageProtocol
       };
       remove(params.sessionId);
     }
+    // The pictures of a viewer on another computer (@@@page-frames): no driver starts a screencast or wants its frames.
+    if (method === 'Page.screencastFrame' || method === 'Page.screencastVisibilityChanged') return;
     const visible = pageNetworkEvent(method, params);
     for (const listener of messages) listener(method, visible, sessionId);
   }
-  const onDetach = (_event: unknown, reason: string) => close(`debugger detached: ${reason}`);
+  // Before this connection attached, a detach is someone else's: a borrowed attachment ending.
+  const onDetach = (_event: unknown, reason: string) => { if (attached) close(`debugger detached: ${reason}`); };
   const onDestroyed = () => close('the browser tab was closed');
   const onAbort = () => close('the browser connection was cancelled');
 

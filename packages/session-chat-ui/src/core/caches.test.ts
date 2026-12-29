@@ -225,3 +225,19 @@ it('keeps a hard break inside the same paragraph when the next chunk starts on a
   const text = prefix + 'c';
   expect(caches.parseBlocksStreaming('m', text)).toEqual(caches.parseBlocks('m', text));
 });
+
+it('keeps disclosure keys stable when the live reply is split at different paragraph boundaries', () => {
+  const caches = conversation();
+  const first = '<details><summary>One</summary>\n\n~~~html\n</details>\n~~~\n\n</details>\n\n';
+  const second = '<details><summary>Two</summary>Body</details>';
+  const start = 'Intro\n\n';
+  const all = start + first + second;
+  caches.parseBlocksStreaming('a', start);
+  caches.parseBlocksStreaming('a', start + first.split('~~~')[0]);
+  const partial = caches.parseBlocksStreaming('a', start + first);
+  const live = caches.parseBlocksStreaming('a', all);
+  expect(live[1]).toBe(partial[1]);
+  const keys = (blocks: typeof live) => blocks.flatMap(block => block.kind === 'html' ? block.disclosures ?? [] : []);
+  expect(new Set(keys(live)).size).toBe(2);
+  expect(keys(live)).toEqual(keys(caches.parseBlocks('a', all)));
+});

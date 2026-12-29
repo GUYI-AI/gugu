@@ -198,38 +198,32 @@ function StopBanner({ detail, stop }: { detail: MarketSkillDetail; stop: Operati
     {stop === 'risk' && <Out href={`https://skills.sh/${detail.id}`}>{translate('skillMarket.seeChecks')}</Out>}</div>
 }
 
-/** Keep the identity visible and reserve the places that depend on the detail response. */
-function SkillPlaceholder({ id }: { id: string }) {
+/** The header links, action and body keep their places while the detail is arriving. */
+function SkillLayout({ id, detail, actions, notices, children }: {
+  id: string; detail?: MarketSkillDetail; actions?: ReactNode; notices?: ReactNode; children?: ReactNode
+}) {
   const { translate, locale } = useSessionMessages()
-  const source = id.split('/').slice(0, 2).join('/')
-  const name = id.split('/')[2]!
+  const skill = detail ?? { name: id.split('/')[2]!, source: id.split('/').slice(0, 2).join('/') }
   return <>
     <header className="mk-dh">
-      <AppProductHeader name={name} publisher={source} facts={skillFacts(undefined, locale, translate)} icon={<SkillFace hero skill={{ name, source }} />}
-        links={<><Out href={`https://github.com/${source}`}>GitHub</Out><Out href={`https://skills.sh/${id}`}>skills.sh</Out></>}>
-        <div className="mk-acts"><Unknown className="h-10 w-32" /></div>
+      <AppProductHeader name={skill.name} publisher={skill.source} facts={skillFacts(detail, locale, translate)}
+        factsTestId={detail && 'skill-facts'} icon={<SkillFace hero skill={skill} />}
+        links={<><Out href={`https://github.com/${skill.source}`}>GitHub</Out><Out href={`https://skills.sh/${id}`}>skills.sh</Out></>}>
+        {actions ?? <div className="mk-acts"><Unknown className="h-10 w-32" /></div>}
       </AppProductHeader>
     </header>
+    {notices}
+    <div className="skill-checks" role="status">
+      {detail?.audits === null && <p data-testid="skill-checks-unread">{translate('skillMarket.checksUnread')}</p>}
+    </div>
     <div className="mk-dbody">
-      <section className="mk-dsec flex flex-col gap-3">
+      {children ?? <section className="mk-dsec flex flex-col gap-3">
         <Unknown className="h-5 w-24" />
         <Unknown className="w-full" />
         <Unknown className="w-2/3" />
-      </section>
+      </section>}
     </div>
   </>
-}
-
-/** Below the header: the description, SKILL.md (not when the source is gone) and the repository's other skills. */
-function SkillBody({ detail, gone, library, onOpen }: {
-  detail: MarketSkillDetail; gone: boolean; library?: readonly LibrarySkill[]; onOpen?: (id: string) => void
-}) {
-  const { translate } = useSessionMessages()
-  return <div className="mk-dbody">
-    {detail.description && <section className="mk-dsec"><h3>{translate('skillMarket.about')}</h3><Fold>{detail.description}</Fold></section>}
-    {!gone && detail.skillMd && <SkillMd text={detail.skillMd} />}
-    {onOpen && <MoreFromRepo siblings={detail.siblings} library={library} onOpen={onOpen} />}
-  </div>
 }
 
 /** 「同一仓库的其他技能」: up to six, marked where this computer has them (`library`; none on the phone). */
@@ -260,7 +254,7 @@ export const SkillPage = observer(function SkillPage(props: SkillPageProps) {
   const source = id.split('/').slice(0, 2).join('/')
   return <div className="mk" data-testid="skill-page" data-skill={id}>
     <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
-    <ReadingSlot reading={reading} placeholder={<SkillPlaceholder id={id} />}
+    <ReadingSlot reading={reading} placeholder={<SkillContent {...props} />}
       failed={(error) => error instanceof SkillMarketError && error.kind === 'missing'
         ? <ReadFailed kind="block" message={translate('skillMarket.gone', { source })} />
         : failureText(error, translate)}>
@@ -270,14 +264,15 @@ export const SkillPage = observer(function SkillPage(props: SkillPageProps) {
 })
 
 const SkillContent = observer(function SkillContent({ id, hostKey, onOpen, aside, summary, pick, detail, mine }: SkillPageProps & {
-  detail: MarketSkillDetail; mine?: readonly LibrarySkill[]
+  detail?: MarketSkillDetail; mine?: readonly LibrarySkill[]
 }) {
-  const { translate, locale: language } = useSessionMessages()
+  const { translate } = useSessionMessages()
   const confirm = useConfirm()
   const operation = useSkillOperation(hostKey, id)
   // The phone's 「选择要安装的电脑」 sheet opens once the check let it through.
-  const checked = !!pick && !!operation.done
+  const checked = !!detail && !!pick && !!operation.done
   useEffect(() => { if (checked) { setOperation(operationKey(hostKey, id)); pick() } }, [checked])
+  if (!detail) return <SkillLayout id={id} />
   const had = pick ? null : installedAs(mine, detail)
   const row: LibrarySkill | undefined = installedRow(mine, id)
   const stop = operation.stop
@@ -304,27 +299,25 @@ const SkillContent = observer(function SkillContent({ id, hostKey, onOpen, aside
   const pending = operation.phase ? PENDING[operation.phase] : undefined
   const translateButton = ((key: string, values?: Record<string, unknown>) =>
     key === 'apps.inspecting' ? translate('skillMarket.checking') : translate(key as never, values as never)) as Translate
-  return (
-    <>
-      <header className="mk-dh">
-        <AppProductHeader name={detail.name} publisher={detail.source} facts={skillFacts(detail, language, translate)} factsTestId="skill-facts" icon={<SkillFace hero skill={detail} />}
-          links={<><Out href={`https://github.com/${detail.source}`}>GitHub</Out><Out href={`https://skills.sh/${detail.id}`}>skills.sh</Out></>}>
-          <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
-            {stop === 'risk' && !pending
-              ? <Button type="button" size="lg" variant="outline" className="mk-primary-action" onClick={() => go(true)} data-testid="skill-force">{translate('skillMarket.installAnyway')}</Button>
-              : <AppLifecycleButton primary state={life} pending={pending} retry={stop === 'offline'} translate={translateButton} onClick={() => go()} testId="skill-action" />}
-            {had === 'same' && <Button type="button" variant="outline" size="lg" disabled={!!pending} onClick={uninstall} data-testid="skill-uninstall">{translate('apps.uninstallAction')}</Button>}
-            {aside?.(detail)}
-            {summary}
-          </div>
-        </AppProductHeader>
-      </header>
-      {operation.done && had === 'same' && <div className="mk-banner" role="status" data-testid="skill-done"><Check className="size-3.5 shrink-0" />{translate('skillMarket.done')}</div>}
-      <StopBanner detail={detail} stop={had === 'taken' ? 'name_taken' : stop} />
-      {detail.audits === null && <p className="mk-note" data-testid="skill-checks-unread">{translate('skillMarket.checksUnread')}</p>}
-      <SkillBody detail={detail} gone={gone} library={pick ? undefined : mine} onOpen={onOpen} />
-    </>
+  const actions = (
+    <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
+      {stop === 'risk' && !pending
+        ? <Button type="button" size="lg" variant="outline" className="mk-primary-action" onClick={() => go(true)} data-testid="skill-force">{translate('skillMarket.installAnyway')}</Button>
+        : <AppLifecycleButton primary state={life} pending={pending} retry={stop === 'offline'} translate={translateButton} onClick={() => go()} testId="skill-action" />}
+      {had === 'same' && <Button type="button" variant="outline" size="lg" disabled={!!pending} onClick={uninstall} data-testid="skill-uninstall">{translate('apps.uninstallAction')}</Button>}
+      {aside?.(detail)}
+      {summary}
+    </div>
   )
+  const notices = <>
+    {operation.done && had === 'same' && <div className="mk-banner" role="status" data-testid="skill-done"><Check className="size-3.5 shrink-0" />{translate('skillMarket.done')}</div>}
+    <StopBanner detail={detail} stop={had === 'taken' ? 'name_taken' : stop} />
+  </>
+  return <SkillLayout id={id} detail={detail} actions={actions} notices={notices}>
+    {detail.description && <section className="mk-dsec"><h3>{translate('skillMarket.about')}</h3><Fold>{detail.description}</Fold></section>}
+    {!gone && detail.skillMd && <SkillMd text={detail.skillMd} />}
+    {onOpen && <MoreFromRepo siblings={detail.siblings} library={pick ? undefined : mine} onOpen={onOpen} />}
+  </SkillLayout>
 })
 
 /** 「其他设备」: the Apps picker, one row per other computer of this account. */

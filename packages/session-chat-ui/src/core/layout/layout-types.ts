@@ -30,6 +30,7 @@ export type HtmlLeafLayout = {
   contentWidth: number;
   html: string;
   raw: HtmlBlock;
+  details?: readonly { id: string; open: boolean }[];
 };
 
 /**

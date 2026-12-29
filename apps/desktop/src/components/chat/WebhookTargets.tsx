@@ -7,6 +7,7 @@ import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { useChatStore } from '../../store/chatContext'
 import { GROUP_WEBHOOK_TARGET_MAX, type WebhookMember } from '../../lib/groups/groupWebhooks'
+import { IntegrationLink } from './IntegrationDetails'
 import { ChatPickSheet } from './ChatPickSheet'
 import { personPickRow } from './forwardMessageUtils'
 import { pickSections } from '@/lib/pick/pickSections'
@@ -39,7 +40,7 @@ export function WebhookTargetSheet({ members, initial, actionLabel, busy = false
   const toggle = (id: string) => setPicked((ids) => ids.includes(id) ? ids.filter((entry) => entry !== id) : ids.length >= GROUP_WEBHOOK_TARGET_MAX ? ids : [...ids, id])
   return (
     <ChatPickSheet title={t('group.webhooks.targetsTitle')} testId="group-webhook-targets-picker" onClose={() => { if (!busy) onClose() }}
-      above={<p className={cn('!m-0', captionClass)}>{t('group.webhooks.targetsBody', { max: GROUP_WEBHOOK_TARGET_MAX })}</p>}
+      above={<p className={cn('!m-0', captionClass)}>{t('group.webhooks.targetsBody', { max: GROUP_WEBHOOK_TARGET_MAX })} {t('group.webhooks.targetsHint')}</p>}
       sections={pickSections([{ id: 'members', items: rows }], query)} selected={new Set(picked)} onToggle={toggle} query={query} onQuery={setQuery} placeholder={t('group.memberList.search')}
       empty={query ? t('group.memberList.noMatches', { query }) : t('group.webhooks.targetsNone')}
       picked={full ? t('group.webhooks.targetsLimit', { max: GROUP_WEBHOOK_TARGET_MAX }) : t('group.webhooks.targetsPicked', { count: picked.length, max: GROUP_WEBHOOK_TARGET_MAX })}
@@ -48,12 +49,30 @@ export function WebhookTargetSheet({ members, initial, actionLabel, busy = false
 }
 
 /** Who a webhook's messages point at (on its page, or while it is created), with the way to change it. */
-export function WebhookTargetsSummary({ ids, members, onEdit }: { ids: readonly string[]; members: readonly WebhookMember[]; onEdit: () => void }) {
+export function WebhookTargetsSummary({ ids, members, onEdit, compact }: { compact?: boolean; ids: readonly string[]; members: readonly WebhookMember[]; onEdit: () => void }) {
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
   const aliases = useContactAliases()
   const present = new Set(members.map((member) => member.id))
   const allLeft = ids.length > 0 && ids.every((id) => !present.has(id))
+  const warning = allLeft && <div role="alert" className={cn(captionClass, 'pb-2 text-[var(--danger-fg)]')}>{t('group.webhooks.targetsAllLeft')}</div>
+  if (compact) return (
+    <div data-testid="group-webhook-targets">
+      <IntegrationLink label={t('group.webhooks.notify')} testId="group-webhook-targets-edit" onClick={onEdit}>
+        <span className={cn(captionClass, 'min-w-0 flex-1 text-start font-normal [overflow-wrap:anywhere]')}>
+          {!ids.length && t('group.webhooks.targetsNone')}
+          {ids.map((id, index) => (
+            <span key={id} data-webhook-target={id} data-left={!present.has(id) || undefined}>
+              {index > 0 && t('group.webhooks.recipientSeparator')}
+              {shownAs(identitiesById[id]?.display_name ?? '', aliases[id])}
+              {!present.has(id) && <> ({t('group.webhooks.targetLeft')})</>}
+            </span>
+          ))}
+        </span>
+      </IntegrationLink>
+      {warning}
+    </div>
+  )
   return (
     <div data-testid="group-webhook-targets">
       <div className="flex items-start gap-3 py-2">
@@ -79,7 +98,7 @@ export function WebhookTargetsSummary({ ids, members, onEdit }: { ids: readonly 
         </div>
         <Button variant="secondary" size="sm" data-testid="group-webhook-targets-edit" onClick={onEdit}>{t('group.webhooks.targetsEdit')}</Button>
       </div>
-      {allLeft ? <div role="alert" className={cn(captionClass, 'mb-1 text-[var(--danger-fg)]')}>{t('group.webhooks.targetsAllLeft')}</div> : null}
+      {warning}
       <div className={captionClass}>{t('group.webhooks.targetsHint')}</div>
     </div>
   )

@@ -4,6 +4,7 @@ import { events } from '@main/lib/events';
 import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
 import { browserFocusedChannel, browserLinkCopiedChannel, browserOpenInNewTabChannel } from '@shared/events/browserEvents';
 import { BrowserWebContentsRegistry, isSamePreviewNavigation } from './browser-webcontents-registry';
+import { observeLiveWindowSources } from '../app-pages/live-window-source-changes';
 import { accountBrowserPrefix } from '@shared/browser';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { setSessionHostCopy } from '@main/core/host-copy';
@@ -52,6 +53,9 @@ vi.mock('@main/lib/events', () => ({
     emit: vi.fn(),
   },
 }));
+
+const remote = vi.hoisted(() => ({ input: false }));
+vi.mock('./page-remote-hand', () => ({ remoteInputNow: () => remote.input, askRemotePerson: () => null }));
 
 const PROFILE_PARTITION = 'persist:b-p';
 
@@ -234,6 +238,17 @@ describe('BrowserWebContentsRegistry', () => {
     PAGE_WINDOW.webContents.focus.mockClear();
     page.emitEvent('before-mouse-event', event, { type: 'mouseDown' });
     expect(PAGE_WINDOW.webContents.focus).not.toHaveBeenCalled();
+  });
+
+  it('leaves the side panel alone for a press that came from another computer', () => {
+    vi.mocked(events.emit).mockClear();
+    const registry = new BrowserWebContentsRegistry();
+    const page = fakeWebContents();
+    adopt(registry, 'page', page);
+    remote.input = true;
+    page.emitEvent('before-mouse-event', {}, { type: 'mouseDown' });
+    remote.input = false;
+    expect(events.emit).not.toHaveBeenCalledWith(browserFocusedChannel, { browserId: 'page' });
   });
 
   it('leaves the side panel alone for a click on a page an App is drawing', () => {
@@ -717,5 +732,16 @@ describe('isSamePreviewNavigation', () => {
     expect(isSamePreviewNavigation('https://example.com/', 'gugu-preview://abc/b.html')).toBe(false);
     expect(isSamePreviewNavigation('about:blank', 'gugu-preview://abc/b.html')).toBe(false);
     expect(isSamePreviewNavigation('', 'not a url')).toBe(false);
+  });
+
+  it("tells whoever watches a session's pages when a tab of it has a new page", () => {
+    const registry = new BrowserWebContentsRegistry(), changed = vi.fn();
+    const off = observeLiveWindowSources('task', changed);
+    registry.registerSession({ browserId: 'page', partition: PROFILE_PARTITION, conversation: { kind: 'session', sessionId: 'task' } });
+    // Nothing to show yet.
+    expect(changed).not.toHaveBeenCalled();
+    adopt(registry, 'page', fakeWebContents());
+    expect(changed).toHaveBeenCalledOnce();
+    off();
   });
 });

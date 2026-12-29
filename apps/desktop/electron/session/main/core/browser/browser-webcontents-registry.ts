@@ -17,6 +17,7 @@ import {
   type WebContents,
   type WebPreferences,
 } from 'electron';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { PREVIEW_SCHEME } from '@shared/preview/preview-url';
@@ -42,7 +43,7 @@ import { userAgentForBrowserUrl } from './browser-user-agent';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { decideWindowOpen, isExternalHttpUrl } from './browser-window-open';
 import { browserMenuTarget, copyTextThenNotify } from './browser-context-menu';
-import { askRemotePerson } from './page-remote-hand';
+import { askRemotePerson, remoteInputNow } from './page-remote-hand';
 import type { ProjectionMenuItem } from '@shared/extensions/projection-ask';
 
 type BrowserPlacement = {
@@ -130,6 +131,13 @@ export class BrowserWebContentsRegistry {
     const conversation = input.conversation ?? (input.sessionId ? { kind: 'session' as const, sessionId: input.sessionId } : undefined);
     const sessionId = conversation?.kind === 'session' ? conversation.sessionId : undefined;
     this.sessionsByBrowserId.set(input.browserId, Object.freeze({ ...input, sessionId, conversation }));
+    this.tabsChanged(input.browserId);
+  }
+
+  /** Whoever watches that session's pages looks again: a tab of it is new, or has a new page. */
+  private tabsChanged(browserId: string): void {
+    const sessionId = this.sessionsByBrowserId.get(browserId)?.sessionId;
+    if (sessionId && this.webContentsByBrowserId.has(browserId)) liveWindowSourcesChanged(sessionId);
   }
 
   browserForConversation(browserId: string, conversation: AnnotationConversation): WebContents | undefined {
@@ -214,7 +222,8 @@ export class BrowserWebContentsRegistry {
 
     // 用户在这一页里按下了鼠标 = 点进了这一页(两个网页并排时页签焦点跟过来;不据此暂停 agent)。
     webContents.on('before-mouse-event', (_event, mouse) => {
-      if (mouse.type !== 'mouseDown') return;
+      // A viewer's press on another computer moves nothing on this one.
+      if (mouse.type !== 'mouseDown' || remoteInputNow(webContents)) return;
       const boundBrowserId = this.browserIdByWebContentsId.get(webContentsId);
       if (!boundBrowserId) return;
       // macOS drops a keyUp in a native view that never received its keyDown.
@@ -241,6 +250,7 @@ export class BrowserWebContentsRegistry {
     const previous = this.webContentsByBrowserId.get(browserId);
     if (previous && previous.id !== webContentsId) this.browserIdByWebContentsId.delete(previous.id);
     this.webContentsByBrowserId.set(browserId, webContents);
+    this.tabsChanged(browserId);
     this.browserIdByWebContentsId.set(webContentsId, browserId);
     // Creating/restoring a background page is not the person selecting it.
   }

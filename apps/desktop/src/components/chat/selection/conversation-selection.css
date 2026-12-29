@@ -1,22 +1,42 @@
-/* @@@conversation-multi-select: the desktop bar floats over the pane, the phone grid stands where the tab bar was. */
-.gg-batch-bar-frame {
-  position: fixed;
-  right: 0;
-  bottom: 24px;
-  z-index: 30;
-  display: flex;
-  justify-content: center;
-  padding-inline: 8px;
-  pointer-events: none;
+/* The session sidebar has a filter row in place of the standalone conversation list's title. */
+[data-sidebar-selection-head]:not(:empty) + [data-sidebar-filters] { display: none; }
+.gg-batch-heading,
+.gg-batch-foot {
+  flex: none;
+  container-type: inline-size;
+  padding-inline: 6px;
+  font-size: var(--font-body);
+  color: var(--fg);
+  white-space: nowrap;
 }
-.gg-batch-bar {
-  flex-wrap: wrap;
-  justify-content: center;
-  min-height: 46px;
-  pointer-events: auto;
+.gg-batch-heading,
+.gg-batch-actions { display: flex; align-items: center; }
+.gg-batch-heading { padding-block: 3px; }
+.gg-batch-selected { flex: 1; min-width: 0; position: relative; overflow: hidden; margin-inline-start: 8px; font-variant-numeric: tabular-nums; font-weight: var(--font-weight-semibold); }
+.gg-batch-selected b,
+.gg-batch-heading button svg { display: none; }
+.gg-batch-heading button,
+.gg-batch-actions button { padding-inline: 7px; gap: 4px; }
+.gg-batch-foot { border-top: 1px solid var(--border); padding-block: 5px; }
+.gg-batch-actions { position: relative; justify-content: space-between; overflow: clip; }
+.gg-batch-actions > * { flex: none; }
+.gg-batch-shortcut { width: max-content; }
+.gg-batch-shortcut[inert] { position: absolute; inset-inline-end: 0; visibility: hidden; }
+.gg-batch-applies { font-variant-numeric: tabular-nums; color: var(--muted-fg); font-size: var(--font-caption); }
+.gg-batch-model-item > svg:last-child { margin-inline-start: 0; }
+.gg-batch-selected > span { display: inline-block; }
+.gg-batch-selected[data-compact] > span { visibility: hidden; }
+.gg-batch-selected[data-compact] b { position: absolute; inset: 0; display: block; }
+@container (width < 11em) {
+  .gg-batch-heading button span, .gg-batch-actions > button span { display: none; }
+  .gg-batch-heading button svg { display: inline; }
+  .gg-batch-heading button { padding-inline: 3px; }
+  .gg-batch-selected { margin-inline-start: 0; }
+  .gg-batch-actions > button { margin-inline: auto; }
 }
-.gg-batch-selected { padding-right: 8px; font-variant-numeric: tabular-nums; }
-.gg-batch-action { position: relative; }
+[data-sidebar-rail] .gg-batch-heading { padding-inline: 2px; }
+[data-sidebar-rail] .gg-batch-heading button { padding-inline: 1px; }
+[data-sidebar-rail] .gg-batch-selected { text-align: center; font-size: var(--font-caption); }
 .gg-batch-count {
   position: absolute;
   top: -8px;

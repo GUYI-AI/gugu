@@ -13,7 +13,9 @@ import { budgetedCacheWriter } from '../attachmentCacheBudget'
 import { rendererLogger } from '../log'
 import { getRendererSession, observeRendererSession } from '../sessionPublication'
 
-export const attachmentCache = () => caches.open('gugu-attachments-v1')
+const CACHE_NAME = 'gugu-attachments-v1'
+export const attachmentCache = () => caches.open(CACHE_NAME)
+export const matchAttachment = (request: string) => caches.match(request, { cacheName: CACHE_NAME })
 export const attachmentCacheOrigin = 'https://attachments.gugu.invalid'
 export const fullKey = (accountId: string, sha: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/sha256/${sha}`
 const log = rendererLogger('attachments')
@@ -52,7 +54,7 @@ const endpoint = async (context: FileContext) => {
 }
 const key = (id: string, index: number) => `${CHUNK_PREFIX}${id}/${index}`
 const chunks: FileChunkCache = {
-  async get(id, index) { const hit = await (await attachmentCache()).match(key(id, index)); return hit ? new Uint8Array(await hit.arrayBuffer()) : null },
+  async get(id, index) { const hit = await matchAttachment(key(id, index)); return hit ? new Uint8Array(await hit.arrayBuffer()) : null },
   async put(id, index, bytes) { requireFileRange(FILE_CHUNK_BYTES, 0, bytes.length); await (await attachmentCache()).put(key(id, index), new Response(new Uint8Array(bytes), { headers: { [CHUNK_WRITTEN_AT]: String(Date.now()) } })) },
   async clear(id) { const cache = await attachmentCache(); await Promise.all((await cache.keys()).filter(request => request.url.startsWith(`${attachmentCacheOrigin}/chunks/${id}/`)).map(request => cache.delete(request))) },
 }
@@ -93,15 +95,23 @@ const nativeBytes = (context: FileContext, file: { id: string; size: number }): 
   async read(offset, length) { context.signal?.throwIfAborted(); return new Uint8Array(await native('read', context, { id: file.id, offset, length }) as Uint8Array) },
   async dispose() { await native('dispose', context, { id: file.id }) },
 })
-/** This machine's bytes, at the address main serves them (`gugu-preview://<id>/<sha>`): read in ranges, never over IPC. */
+/** This machine's bytes, at the address main serves them (`gugu-preview://<id>/<sha>`): one response for a Blob, ranges for random access. */
 type ServedFile = { id: string; size: number; url: string }
 async function fetchServed(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init)
   if (!response.ok) throw new Error(`This machine's copy could not be read (${response.status})`)
   return response
 }
+async function servedBlob(file: ServedFile, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const blob = await (await fetchServed(file.url, { signal })).blob()
+  signal?.throwIfAborted()
+  if (blob.size !== file.size) throw new Error("This machine's copy changed while it was read")
+  return blob
+}
 const servedBytes = (context: FileContext, file: ServedFile): FileBytes => ({
   size: file.size,
+  verifiedBlob: () => servedBlob(file, context.signal),
   async read(offset, length) {
     context.signal?.throwIfAborted()
     requireFileRange(file.size, offset, length)
@@ -112,7 +122,7 @@ const servedBytes = (context: FileContext, file: ServedFile): FileBytes => ({
   },
   async dispose() { await native('dispose', context, { id: file.id }) },
 })
-const imageCache = { match: async (request: string) => (await attachmentCache()).match(request), put: async (request: string, response: Response) => putAttachment(request, await response.blob()) }
+const imageCache = { match: matchAttachment, put: async (request: string, response: Response) => putAttachment(request, await response.blob()) }
 type CloudProviders = Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview'>
 /**
  * On the desktop main reads and saves every cloud file (`files:read` ops `cloud`…, `download`): it signs, reads, verifies
@@ -194,7 +204,7 @@ export const resolveFile = createFileResolver({ ...cloud,
 /** Where there is no main process, the page's own kept copy, checked against the sha. On the desktop main keeps every copy. */
 export async function keptAttachmentCopy(sha256: string, contentType: string): Promise<Blob | null> {
   if (mainKeepsFiles) return null
-  const hit = await (await attachmentCache()).match(fullKey(fileReader().accountId, sha256))
+  const hit = await matchAttachment(fullKey(fileReader().accountId, sha256))
   if (!hit) return null
   const blob = await hit.blob()
   return await attachmentSha256(blob) === sha256 ? blob.slice(0, blob.size, contentType || blob.type) : null
@@ -225,7 +235,7 @@ export async function nativeLocalBytes(sha256: string, contentType = ''): Promis
   if (!file) return null
   return {
     url: file.url, size: file.size,
-    async blob() { const blob = await (await fetchServed(file.url, { signal: context.signal })).blob(); return contentType ? blob.slice(0, blob.size, contentType) : blob },
+    async blob() { const blob = await servedBlob(file, context.signal); return contentType ? blob.slice(0, blob.size, contentType) : blob },
     async release() { await native('dispose', context, { id: file.id }) },
   }
 }
