@@ -203,6 +203,19 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     expect(closed).toHaveBeenCalledOnce();
   });
 
+  it("asks a computer that started again for its task page watches, and leaves the news to others", async () => {
+    const calls: { type: string; payload: { watch: string } }[] = [];
+    setProjectionRemoteCaller({ call: async (_device, type, payload) => { calls.push({ type, payload: payload as { watch: string } }); return { result: {} } as never; } });
+    const viewer = await watchRemoteProjection('device-d22', { session: 'task', page: true }, () => {});
+    const app = await watchRemoteProjection('device-d22', { app: 'browser-use', version: '0.4.0', session: 'task', source: 'source' }, () => {});
+    const ready = { type: 'broadcast', event: 'broadcast', payload: { type: 'taskhost.ready' } };
+    expect(projectionRemoteEvent('device-other', ready)).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(projectionRemoteEvent('device-d22', ready)).toBe(false);
+    expect(calls.slice(2)).toEqual([calls[0]]);
+    viewer.close(); app.close();
+  });
+
   it('the asking connection going away ends its viewers there', async () => {
     const c = twoComputers();
     await watch([], c.resource.id);
