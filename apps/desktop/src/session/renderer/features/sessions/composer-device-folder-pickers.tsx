@@ -10,6 +10,7 @@ import { useThisDeviceId } from '@/store/thisDevice';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { hostAcceptsWork } from '@shared/remote-hosts';
 import { canBrowseFolders, machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status';
+import { computerListWidthClassName } from '@renderer/features/remote-hosts/machine-picker';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { sameFolder } from './agent-folder-default';
 import { AgentPlaceTriggerContent } from './agent-place';
@@ -187,7 +188,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
             picked here, and a computer is added here too (owner 12-03, one menu). Pinned under the list: however many
             folders there are, a new one is always one click away. */}
         <div className={cn('static shrink-0', folders.length > 0 && pinnedMenuFooterClassName)}>
-          <MenuSubmenu icon={folders.length ? <span aria-hidden /> : undefined} label={translate(folders.length ? 'groupAgent.otherFolder' : 'groupAgent.chooseFolderMenu')} data-testid="group-agent-other-folder">
+          <MenuSubmenu icon={folders.length ? <span aria-hidden /> : undefined} label={translate(folders.length ? 'groupAgent.otherFolder' : 'groupAgent.chooseFolderMenu')} data-testid="group-agent-other-folder" popupClassName={cn(computerListWidthClassName, 'min-w-[200px]')}>
             <ComposerMachineRows ids={composerDeviceIds(localDeviceId, locale)} unavailable={(id) => !canBrowse(machineOf(id))} onPick={(id) => onBrowse(machineOf(id))} onAdd={onAddMachine} />
           </MenuSubmenu>
         </div>
