@@ -34,11 +34,12 @@ draw()
 - `gugu.listData(dir?: string): { path: string; kind: 'file' | 'directory' }[]`: What is in a folder of it. A program has it from API 84.
 <!-- /table -->
 
+- Each computer has its own folder: the App is installed on all of the person's computers (`apps/publish/share`), this is not copied.
 - Up to 8 MB a file; 1 MB in the tab of a session on another computer.
 - Your program has the same folder as `GUGU_EXTENSION_DATA_DIR`. In the tab of a session on another computer, pages use the folder there, beside the program that runs there; the background
   page uses this computer's.
 - Nothing tells of a change in it: let your program say so (`apps/agents/follow`).
-- Uninstalling removes it. Switching the App off or upgrading keeps it.
+- Uninstalling removes it on the computer where the person did; their other computers keep theirs. Switching the App off or upgrading keeps it.
 - `localStorage` and IndexedDB work too, for this screen only: a width, an open section. There are no cookies on a phone.
 
 ## Common mistakes

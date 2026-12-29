@@ -69,7 +69,7 @@ await draw()
 
 - The answer is `{ status, data, headers }`. A 404 is an answer, not an error. `data` is parsed when it is JSON. `headers` has `content-type`, `link`, `etag`, `retry-after`, `x-ratelimit-*`. A redirect is not followed: its 3xx comes back.
 - You may set `Accept`, `Content-Type`, `If-None-Match` and `X-…-Api-Version`.
-- Which saved key is used is the person's choice, in your App's permissions on each computer. Until they chose: the connected GitHub account for `github.com`, else the only one saved for the site.
+- Which saved key is used is the person's choice, in your App's permissions; it holds on each computer of theirs that has that key. Until they chose: the connected GitHub account for `github.com`, else the only one saved for the site.
 - `unavailable` says why: none chosen, the chosen one deleted, the vault not readable here. Offer `choose`.
 - On a page an agent works, reading and choosing are `unavailable`, and a write is handed to the agent.
 

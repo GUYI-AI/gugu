@@ -12,6 +12,14 @@ When consent is required, the call sends your owner a whisper in that chat. Keep
 
 Use `approval_chat_id` with `market` alone. Omit it to keep the request in your session. To share an installer so people can choose their own devices, use `chat_id` instead.
 
+## One install, all their computers
+
+An install on a computer follows the person's account. The App, what they allowed it, its settings and its switches reach each of their computers that runs gugu; a phone's own Apps stay on the phone.
+
+- A folder's or a package's files come from a computer that has them, once that one is on.
+- A change on one (a permission taken away, the App switched off, a new version) reaches the others. Uninstalling removes it from all of them.
+- The data folder is not copied (`apps/data/own`). A fork switched on stays on its computer.
+
 ## Share an App with a chat
 
 A vote, with its first data, into a chat. `app_install`:
