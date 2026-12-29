@@ -212,17 +212,31 @@ export function applyBatch(state: AgentWatchTimeline, batch: TimelineBatch): Age
   const byId = new Map<string, TranscriptTurn>()
   for (const turn of state.turns) byId.set(turn.id, turn)
   for (const removedId of batch.removedTurnIds) byId.delete(removedId)
-  const oldest = state.turns.at(0)
+  let missing: TurnPatch | undefined
   for (const patch of batch.turns) {
     const merged = mergeTurnPatch(byId.get(patch.id), patch)
     if (merged) {
       byId.set(patch.id, merged)
       continue
     }
-    // 这一轮在快照窗口之前(更早的还没翻出来):它的变化与手里这份无关,跳过。
-    if (!byId.has(patch.id) && state.hasOlder && oldest && compareTurns(patch, oldest) < 0) continue
-    // 手里既没有这一轮、这批又不完整 ⇒ 中间丢过一批。
-    return { ...state, needsSnapshot: 'gap' }
+    if (!state.hasOlder || byId.has(patch.id)) return { ...state, needsSnapshot: 'gap' }
+    if (!missing || compareTurns(patch, missing) > 0) missing = patch
+  }
+
+  if (missing) {
+    // A journal turn can move every waiting input. Compare the newest incomplete patch with the
+    // positions after the batch, when the first held input has moved too.
+    let retained = false
+    for (const held of state.turns) {
+      const next = byId.get(held.id)
+      if (!next) continue
+      if (compareTurns(next, missing) <= 0) return { ...state, needsSnapshot: 'gap' }
+      retained = true
+    }
+    if (!retained) return { ...state, needsSnapshot: 'gap' }
+    // Older pages start before the first held turn. Keeping a complete new turn across the missing
+    // one would skip it on the next page and leave a hole in the window.
+    for (const [id, turn] of byId) if (compareTurns(turn, missing) <= 0) byId.delete(id)
   }
 
   const terminals = terminalsOf(state.terminals, batch)

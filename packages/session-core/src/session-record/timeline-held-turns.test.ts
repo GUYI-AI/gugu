@@ -4,7 +4,7 @@ import type { TranscriptTurn } from '../acp/models/turns/turn';
 import type { RecordEntry, SessionRecordSource, SessionTimeline } from './index';
 import type { TimelineAfterResult } from './contract';
 import { memoryTurnStore } from './test-support';
-import { createSessionTimeline, emptyRecordSource } from './index';
+import { createFeedTimeline, createSessionTimeline, emptyRecordSource, TurnFold } from './index';
 import { SessionRecordNotFoundError } from './sources/shared';
 import { decodeJournalTurn, shellOf } from './journal-v2';
 
@@ -343,4 +343,34 @@ describe('a journal turn arriving before waiting inputs', () => {
     await settle();
     expect(await timeline.getAfter(cursor)).toMatchObject({ ok: false, reset: 'gap_too_large' });
   });
+});
+
+it('reads the page at one store boundary when a live turn moves into the segment being read', async () => {
+  const journal = fedJournal();
+  for (let i = 1; i <= 4; i++) journal.append(turn(i, true));
+  const feed = new TurnFold(unwrittenRecord(), {
+    sessionId: 'S', journal, journalPrimary: true, turnStore: memoryStore(),
+    reopen: () => ({ source: unwrittenRecord(), journal }),
+  });
+  await feed.begin();
+  const timeline = createFeedTimeline(feed, { sessionId: 'S' });
+  disposers.push(() => timeline.dispose());
+  timeline.syncInserts([{ place: null, insert: { id: 'waiting', text: 'waiting', sentAt: T0 + 600_000, delivery: { state: 'receiving' } } }]);
+  const first = await timeline.getSnapshot({ limit: 1 });
+  const reading = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const segment = feed.segment.bind(feed);
+  feed.segment = async index => {
+    reading.resolve();
+    await resume.promise;
+    return segment(index);
+  };
+  const page = timeline.getOlder({ beforeTurnId: first.turns[0]!.id, limit: 4 });
+  await reading.promise;
+  journal.append(turn(5, true));
+  await feed.catchUp();
+  resume.resolve();
+  const older = await page;
+  expect(older.turns.map(row => row.id)).toEqual([2, 3, 4, 5].map(i => turn(i, true).id));
+  expect(older.hasOlder).toBe(true);
 });
