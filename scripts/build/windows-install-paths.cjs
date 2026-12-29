@@ -38,7 +38,7 @@ function checkWindowsStagePaths({ appOutDir, installDirName }) {
   if (longest.length > MAX_PATH - MARGIN) {
     throw new Error(
       `[windows-stage-path] the installer would write or delete ${longest.length} characters deep (limit ${MAX_PATH}, ` +
-        `margin ${MARGIN}): ${longest}. Shorten the deepest packaged path or the installer's stage/backup names.`,
+        `margin ${MARGIN}). Shorten the deepest packaged path or the installer's stage/backup names.`,
     )
   }
   return { length: longest.length, budget: MAX_PATH - MARGIN, deepest }

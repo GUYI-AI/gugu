@@ -36,6 +36,16 @@ export function validateApplicationIcons({ icons, servers }: ApplicationIconCata
 
 // This runs before dependency installation. The native packaging step also
 // decodes and re-encodes every PNG, stripping metadata before distribution.
+function checkScanlines(data: Buffer[]): void {
+  const stride = 1 + 3 * 1024
+  const expected = 1024 * stride
+  const pixels = inflateSync(Buffer.concat(data), { maxOutputLength: expected })
+  if (pixels.length !== expected) throw new Error('Incomplete PNG scanlines')
+  for (let i = 0; i < expected; i += stride) {
+    if (pixels[i] > 4) throw new Error('Invalid PNG filter')
+  }
+}
+
 function checkedPng(input: Buffer) {
   const header = '89504e470d0a1a0a0000000d4948445200000400000004000802000000'
   if (input.subarray(0, 29).toString('hex') !== header) throw new Error('Expected 1024px RGB PNG')
@@ -50,9 +60,7 @@ function checkedPng(input: Buffer) {
     if (kind === 'tRNS' || kind === 'acTL') throw new Error('Transparent or animated application icon')
     if (kind === 'IDAT') data.push(input.subarray(offset + 8, end))
     if (kind === 'IEND' && end + 4 === input.length && end === offset + 8) {
-      const expected = 1024 * (1 + 3 * 1024)
-      const pixels = inflateSync(Buffer.concat(data), { maxOutputLength: expected })
-      if (pixels.length === expected) return
+      return checkScanlines(data)
     }
     offset = end + 4
   }
@@ -90,8 +98,8 @@ export function releaseIconInputs(directory: string, expected = process.env.GUGU
   try {
     if (!/^[a-f0-9]{64}$/.test(expected)) throw new Error('Invalid icon fingerprint')
     const images = join(directory, '.local/application-icon-input', expected)
-    const { catalog, ids, sha256 } = readIconRelease(images)
-    if (sha256 === expected) return { catalog, ids, images }
+    const { catalog, artwork, ids, sha256 } = readIconRelease(images)
+    if (sha256 === expected) return { catalog, ids, images, artwork }
   } catch {
     throw new Error('Packaged icon inputs are missing or invalid')
   }
@@ -102,5 +110,5 @@ export function applicationIconInputs(directory: string) {
   const release = releaseIconInputs(directory)
   if (release) return release
   const config = readFileSync(join(directory, 'apps/desktop/shared/application-icons.json'), 'utf8')
-  return { ids: validateApplicationIcons(JSON.parse(config)), images: join(directory, 'assets/application-icons') }
+  return { ids: validateApplicationIcons(JSON.parse(config)), images: join(directory, 'assets/application-icons'), artwork: undefined }
 }

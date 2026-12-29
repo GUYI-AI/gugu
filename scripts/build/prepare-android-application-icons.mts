@@ -1,7 +1,7 @@
 import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readApplicationIconIds } from './application-icons.mts'
+import { mobileApplicationIcons } from './application-icons.mts'
 
 const activity = 'app.gugu.chat.MainActivity'
 const aliasTarget = 'app.gugu.chat.LauncherActivity'
@@ -41,7 +41,7 @@ function manifest(ids: string[]): string {
 `
 }
 
-async function render(input: string, name: string, res: string) {
+async function render(input: string | Buffer, name: string, res: string) {
   const { default: sharp } = await import('sharp')
   const source = sharp(input)
   const { width, height, format, hasAlpha } = await source.metadata()
@@ -67,7 +67,7 @@ async function render(input: string, name: string, res: string) {
 }
 
 export async function prepareAndroidApplicationIcons(root: string, output: string, res: string): Promise<void> {
-  const ids = await readApplicationIconIds(root)
+  const { ids, image } = mobileApplicationIcons(root)
   // The same build directory can be used for a smaller or empty catalog next time.
   for (const folder of ['mipmap-xxxhdpi', 'mipmap-anydpi-v26', 'drawable-xxxhdpi']) {
     const directory = path.join(res, folder)
@@ -77,7 +77,7 @@ export async function prepareAndroidApplicationIcons(root: string, output: strin
     }
   }
   for (const id of ids) {
-    await render(path.join(root, '.local/application-icons', `${id}.png`), `gugu_channel_${id}`, res)
+    await render(image(id), `gugu_channel_${id}`, res)
   }
   await mkdir(path.dirname(output), { recursive: true })
   await writeFile(output, manifest(ids))

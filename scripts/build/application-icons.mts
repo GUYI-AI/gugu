@@ -7,8 +7,14 @@ const root = fileURLToPath(new URL('../../', import.meta.url))
 
 export { validateApplicationIcons } from './application-icon-catalog.mts'
 
-export async function readApplicationIconIds(directory: string) {
-  return applicationIconInputs(directory).ids
+export function mobileApplicationIcons(directory: string) {
+  const { ids, artwork } = applicationIconInputs(directory)
+  // A cache can contain the same identifier from a different release. Always
+  // consume the bytes whose digest was checked when the build has a pin.
+  return {
+    ids,
+    image: (id: string) => artwork ? artwork.get(id)! : join(directory, '.local/application-icons', id + '.png'),
+  }
 }
 
 async function removeGeneratedIcons(directory: string): Promise<void> {
@@ -49,10 +55,10 @@ async function windowsIcon(png: Buffer): Promise<Buffer> {
   return Buffer.concat([header, ...payloads])
 }
 
-async function iconPng(input: string): Promise<Buffer> {
-  if (!(await lstat(input)).isFile()) throw new Error('A packaged icon must be a regular file')
+async function iconPng(input: string, checked: Buffer | undefined): Promise<Buffer> {
+  if (!checked && !(await lstat(input)).isFile()) throw new Error('A packaged icon must be a regular file')
   const { default: sharp } = await import('sharp')
-  const image = sharp(await readFile(input), { limitInputPixels: 1024 * 1024 })
+  const image = sharp(checked ?? await readFile(input), { limitInputPixels: 1024 * 1024 })
   const meta = await image.metadata()
   if (meta.format !== 'png' || meta.width !== 1024 || meta.height !== 1024 || meta.hasAlpha || (meta.pages ?? 1) !== 1) {
     throw new Error('Expected a single opaque 1024 × 1024 PNG without an alpha channel')
@@ -64,10 +70,10 @@ export async function prepareApplicationIcons(directory = root, target: 'mobile'
   const out = output ?? join(directory, '.local/application-icons')
   // A new build can retire a channel, including the last one. Clear only generated icon files.
   await removeGeneratedIcons(out)
-  const { ids, images } = applicationIconInputs(directory)
+  const { ids, images, artwork } = applicationIconInputs(directory)
   if (ids.length) await mkdir(out, { recursive: true })
   for (const id of ids) {
-    const png = await iconPng(join(images, id + '.png'))
+    const png = await iconPng(join(images, id + '.png'), artwork?.get(id))
     await writeFile(join(out, id + '.png'), png)
     if (target === 'win32') await writeFile(join(out, id + '.ico'), await windowsIcon(png))
   }
