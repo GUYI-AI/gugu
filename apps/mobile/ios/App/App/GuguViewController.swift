@@ -51,6 +51,7 @@ final class GuguViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(GuguSharePlugin())
         bridge?.registerPluginInstance(GuguImageViewerChromePlugin())
         bridge?.registerPluginInstance(GuguShellChromePlugin())
+        bridge?.registerPluginInstance(GuguApplicationIconPlugin())
         bridge?.registerPluginInstance(GuguNotificationStylePlugin())
         bridge?.registerPluginInstance(GuguDeviceIdentityPlugin())
         installTextScale()
