@@ -21,6 +21,7 @@ const rl = require('node:readline').createInterface({ input: process.stdin })
 rl.on('close', () => process.exit(0))
 const out = (m) => process.stdout.write(JSON.stringify(m) + '\\n')
 let turnSeq = 0
+let interruptFailure = false
 rl.on('line', (line) => {
   const m = JSON.parse(line)
   if (m.id === undefined || !m.method) return
@@ -36,6 +37,7 @@ rl.on('line', (line) => {
     const directive = m.params.input.find((part) => part.type === 'text' && part.text.startsWith('OUTCOME '))
     if (directive) {
       const { retry, items = [], notifications = [], ...completion } = JSON.parse(directive.text.slice('OUTCOME '.length))
+      interruptFailure = completion.failFirstInterrupt === true
       for (const { method, params } of notifications) {
         out({ method, params: { threadId: 'th-anchor', turnId, ...params } })
       }
@@ -52,6 +54,10 @@ rl.on('line', (line) => {
     return
   }
   if (m.method === 'turn/interrupt') {
+    if (interruptFailure) {
+      interruptFailure = false
+      return out({ id: m.id, error: { code: -32603, message: 'fixture interrupt rejected' } })
+    }
     out({ id: m.id, result: {} })
     return out({ method: 'turn/completed', params: { threadId: 'th-anchor', turn: { id: m.params.turnId, status: 'interrupted' } } })
   }
@@ -95,6 +101,8 @@ function start(historyMode: string | undefined, recordPath?: string, preload: st
   })
   adapter = child
   const responses = new Map<number, unknown>()
+  let diagnostics = ''
+  child.stderr.on('data', chunk => { diagnostics += chunk.toString() })
   const updates: Update[] = []
   createInterface({ input: child.stdout }).on('line', (line) => {
     const m = JSON.parse(line)
@@ -110,7 +118,8 @@ function start(historyMode: string | undefined, recordPath?: string, preload: st
   const reply = (id: number, what: string) =>
     awaitFact(what, () => (responses.has(id) ? responses.get(id) : undefined), { producer: child })
   const idle = () => updates.filter((update) => update.sessionUpdate === 'state_update' && update.state === 'idle')
-  return { send, reply, updates, idle }
+  const cancel = (sessionId: string) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId } }) + '\n')
+  return { send, reply, updates, idle, cancel, diagnostics: () => diagnostics }
 }
 
 async function openSession(rig: ReturnType<typeof start>) {
@@ -211,6 +220,18 @@ describe('Codex ACP turn completion', () => {
     await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt('FINISH') }), 'next receipt')
     expect(await awaitFact('next turn', () => rig.idle()[1])).toMatchObject({ stopReason: 'end_turn' })
     expect(rig.idle()).toHaveLength(2)
+  })
+
+  it('keeps the bridge usable if a refused key could not be interrupted', async () => {
+    const rig = start('paginated')
+    const sessionId = await openSession(rig)
+    const retry = { message: 'Refused', codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 403 } } }
+    const text = 'OUTCOME ' + JSON.stringify({ retry, failFirstInterrupt: true })
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt(text) }), 'receipt')
+    await awaitFact('native error reported', () => rig.diagnostics().includes('fixture interrupt rejected'))
+    expect(rig.idle()).toEqual([])
+    rig.cancel(sessionId)
+    expect(await awaitFact('turn end', () => rig.idle()[0])).toMatchObject({ stopReason: 'error', error: { message: 'Refused' } })
   })
 
   it('defaults a missing native status to completed', async () => {

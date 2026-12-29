@@ -1619,13 +1619,22 @@ function stopFailedTurn(cycle, error) {
   if (cycle.interruptError) return
   clearTimeout(cycle.retryTimer)
   cycle.interruptError = error
+  // A refusal already has a definitive cause. Keep its original nonfatal interrupt path.
+  if (isCodexKeyRefusal(error)) {
+    void cancelTurn(cycle.turnId).catch(cause => {
+      process.stderr.write(`gugu codex-acp: could not stop turn ${cycle.turnId} after its key was refused: ${redactAll(String(cause?.message ?? cause))}\n`)
+    })
+    return
+  }
   // An interrupt acknowledgement alone does not settle a turn. A missing completion
   // means the native bridge has lost its peer, so use its protocol-failure path.
   cycle.retryTimer = setTimeout(() => {
     if (activeCycle === cycle) failProtocol(new Error('Codex did not finish the interrupted turn'))
   }, 45_000)
-  void cancelTurn(cycle.turnId).catch(() => {
-    if (activeCycle === cycle) failProtocol(new Error('Codex could not interrupt the failed turn'))
+  void cancelTurn(cycle.turnId).catch(cause => {
+    if (activeCycle !== cycle) return
+    const detail = redactAll(String(cause?.message ?? cause))
+    failProtocol(new Error(`Codex could not interrupt the stalled turn: ${detail}`))
   })
 }
 
@@ -3039,7 +3048,7 @@ function handleAcpNotification(message) {
     cancelAcpPending('session cancelled')
   }
   if (message.method === 'session/cancel' && activeCycle) {
-    if (activeCycle.interruptError) return
+    if (activeCycle.interruptError && !isCodexKeyRefusal(activeCycle.interruptError)) return
     void cancelTurn(activeCycle.turnId).catch((error) => {
       process.stderr.write(`[codex-app-server-acp] cancel failed: ${error.message}\n`)
     })
