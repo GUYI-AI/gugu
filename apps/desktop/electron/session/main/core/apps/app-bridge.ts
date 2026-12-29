@@ -1711,7 +1711,7 @@ const appDispatchHandlers = {
     ]);
     const chat = chatOf(args);
     const [members, read] = await Promise.all([files.chatMembersOf(chat), files.surfaceChatOf(chat)]);
-    return pickedMember(members, await pickDispatchTarget(page.embedderId, chooseMemberAsk({ id: chat, name: read.name, members }, args)));
+    return pickedMember(members, await pickDispatchTarget(page.embedderId, chooseMemberAsk({ id: chat, name: read?.name ?? '', members }, args)));
   },
   async chatsMembers(caller, args) {
     const [files, { chatOf }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/app-messages-core')]);

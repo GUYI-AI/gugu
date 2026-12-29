@@ -506,7 +506,7 @@ export function hostAppFrame(
         return Promise.resolve().then(async () => {
           const chat = chatOf(args)
           const [members, read] = await Promise.all([files.members(chat), files.chat(chat)])
-          const picked = await pickDispatchTarget(chooseMemberAsk({ id: chat, name: read.name, members }, args))
+          const picked = await pickDispatchTarget(chooseMemberAsk({ id: chat, name: read?.name ?? '', members }, args))
           return pickedMember(members, picked)
         })
       case 'showMessage':

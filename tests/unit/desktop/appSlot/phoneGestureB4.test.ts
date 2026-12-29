@@ -95,7 +95,7 @@ beforeEach(() => {
   document.body.appendChild(frame)
   posted = vi.fn()
   Object.defineProperty(frame.contentWindow!, 'postMessage', { value: posted, configurable: true })
-  start(['files:read', 'files:write', 'agents:tools', 'scripts:run:all-machines'])
+  start(['files:read', 'files:write', 'agents:tools', 'scripts:run:all-machines', 'chat:read'])
 })
 afterEach(() => {
   host?.dispose()
