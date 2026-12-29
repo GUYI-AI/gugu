@@ -226,8 +226,22 @@ describe('archiveSession', () => {
     await expect(archiveSession('p1', 'keep')).rejects.toThrow('transaction rejected');
     await archiveSession('p1', 'keep', { removeSocialIdentity: false });
     await retryDetachedArchives();
-    await expect(archiveSession('p1', 'keep')).rejects.toMatchObject({ code: '55000', message: 'agent_restore_before_detach' });
+    await expect(archiveSession('p1', 'keep', { removeSocialIdentity: true })).rejects.toMatchObject({ code: '55000', message: 'agent_restore_before_detach' });
     expect(detach).toHaveBeenCalledTimes(1);
+  });
+
+  it('deleting a project skips its archived retained agent and archives the active task', async () => {
+    insertSession('retained');
+    insertSession('active');
+    await archiveSession('p1', 'retained', { removeSocialIdentity: false });
+    identityHost.detachmentTarget.mockResolvedValue(target);
+    const original = archivedAt('retained');
+    await expect(archiveSession('p1', 'retained')).resolves.toEqual({ archived: [], unreached: [] });
+    await (await import('../projects/operations/deleteProject')).deleteProject('p1');
+    expect(archivedAt('retained')).toBe(original);
+    expect(archivedAt('active')).not.toBeNull();
+    expect(detach).toHaveBeenCalledTimes(1);
+    expect(identityHost.detachmentTarget).not.toHaveBeenCalledWith('retained');
   });
 
   it('keeps the existing offline archive and restore path when removal is explicitly false', async () => {
