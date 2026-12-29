@@ -2057,6 +2057,39 @@ for (const [kind, failure] of [
 })
 
 
+for (const state of ['available', 'moved', 'closed', 'signed out']) test(`a delayed inbox retry checks the phone again when ${state}`, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const id = randomUUID()
+  let checks = 0
+  const fx = await fixture(async () => assert.fail('no model turn expected'), {
+    readAgents: data => { checks++; return { data, error: null } },
+    prepare: async context => {
+      await seedInboxAgents(context, [id])
+      const rpc = context.cloud.rpc
+      let fail = true
+      context.cloud.rpc = async (schema, name, args) => {
+        if (name === 'pull_agent_inbox_v2' && fail) {
+          context.calls.push([name, args])
+          fail = false
+          throw new Error('first page unavailable')
+        }
+        return rpc(schema, name, args)
+      }
+    },
+  })
+  try {
+    assert.deepEqual(inboxCalls(fx), [id])
+    assert.equal(checks, 2)
+    if (state === 'moved') fx.users.find(user => user.id === id).device_id = 'other-phone'
+    if (state === 'closed') await fx.host.close()
+    if (state === 'signed out') await fx.authChanged(null, Object.assign(new Error('signed out'), { permanent: true }))
+    await advanceInbox(t, 1_000)
+    if (state === 'moved') assert.equal(fx.host.state().sessions[0].status, 'error')
+    assert.equal(checks, state === 'available' || state === 'moved' ? 3 : 2)
+    assert.deepEqual(inboxCalls(fx), state === 'available' ? [id, id] : [id])
+  } finally { await fx.close() }
+})
+
 for (const failFirst of [false, true]) test(`startup scans each agent once before any retry (first scan fails: ${failFirst})`, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const fx = await fixture(async () => { throw new Error('no model turn expected') }, {

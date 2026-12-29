@@ -616,10 +616,19 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
   if (!agent || host.stopped || host.signingOut) return { pulled: 0, injected: 0 }
   const scanGap = host.inboxGap
   await host.verifyAgent(agentUserId)
+  // The reader can reuse these callbacks after a failed read or receipt. Only the first
+  // pull is covered by the check above. A later attempt may belong to a different phone.
+  let firstPull = true
+  const registered = () => !host.stopped && !host.signingOut && host.authenticated && host.agents().includes(agent)
   const rowsById = new Map()
   const deps = {
     accessToken: await host.cloud.token(), ownerUserId: ownerId, env,
-    recipientIsRegistered: (id) => host.agents().some((row) => row.agentUserId === id),
+    recipientIsRegistered: async id => {
+      if (!registered()) return false
+      if (firstPull) { firstPull = false; return true }
+      await host.verifyAgent(id)
+      return registered()
+    },
     onScanComplete: () => completePhoneScan(host, agent, scanGap, performance.now()),
     fetchUnread: fetchPhoneUnreadRows.bind(null, host, agentUserId, rowsById),
     markRead: ({ chatId, messageId }) => host.cloud.rpc('identity', 'mark_read_on_deliver', { p_chat_id: chatId, p_message_id: messageId, p_user_id: agentUserId }),
