@@ -190,8 +190,11 @@ const browserApi = (name: string) => browserApiPorts[name]
   : { host: '127.0.0.1' }
 
 // @@@scrollbars-shown — headless Chromium hides every scrollbar (Playwright's --hide-scrollbars), so a press or drag on
-// one cannot happen. A file that drags a real scrollbar runs in its own browser that draws them.
-const SCROLLBARS_SHOWN = ['apps/desktop/src/session/renderer/tests/browser/keyboard-regions.test.tsx']
+// one cannot happen, and none takes layout width. A file that needs real scrollbars runs in its own browser that draws them.
+const SCROLLBARS_SHOWN = [
+  'apps/desktop/src/session/renderer/tests/browser/keyboard-regions.test.tsx',
+  'apps/desktop/src/session/renderer/tests/browser/inner-sidebar-scrollbar-gutter.test.tsx',
+]
 const scrollbarsShown = playwright({ contextOptions: { locale: 'en-US' }, launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } })
 
 // Chromium's touch emulation changes the whole page. Disabling it resets maxTouchPoints
