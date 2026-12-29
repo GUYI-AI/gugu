@@ -55,7 +55,7 @@ final class LauncherIcons {
             ComponentName name = new ComponentName(info.packageName, info.name);
             if (name.equals(main)) {
                 result.put(DEFAULT, main);
-            } else if (info.name.startsWith(PREFIX) && main.getClassName().equals(info.targetActivity)) {
+            } else if (info.name.startsWith(PREFIX) && LauncherActivity.class.getName().equals(info.targetActivity)) {
                 result.put(info.name.substring(PREFIX.length()), name);
             } else {
                 throw new IllegalStateException("Unexpected launcher activity");

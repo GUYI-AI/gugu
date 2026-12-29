@@ -32,7 +32,8 @@ public class LauncherIconsTest {
         List<ResolveInfo> items = pm.queryIntentActivities(launch, 0);
         assertEquals("one enabled launcher", 1, items.size());
         ActivityInfo info = items.get(0).activityInfo;
-        assertEquals(main.getClassName(), info.targetActivity == null ? info.name : info.targetActivity);
+        if (info.targetActivity == null) assertEquals(main.getClassName(), info.name);
+        else assertEquals(LauncherActivity.class.getName(), info.targetActivity);
         assertEquals(new ComponentName(context.getPackageName(), info.name),
                 pm.getLaunchIntentForPackage(context.getPackageName()).getComponent());
         return info;
@@ -104,14 +105,19 @@ public class LauncherIconsTest {
                 .filter(info -> !"default".equals(id(info))).findFirst().get();
         String original = id(onlyLauncher());
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
-        MainActivity activity = (MainActivity) instrumentation.startActivitySync(new Intent(context, MainActivity.class)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        MainActivity opened = null;
         try {
+            LauncherIcons.apply(context, "default");
+            Instrumentation.ActivityMonitor monitor = instrumentation.addMonitor(main.getClassName(), null, false);
+            context.startActivity(pm.getLaunchIntentForPackage(context.getPackageName()));
+            MainActivity activity = (MainActivity) instrumentation.waitForMonitorWithTimeout(monitor, 15000);
+            opened = activity;
+            assertNotNull("the default alias should open the app", activity);
+            assertEquals("the live task must not be bound to a switchable alias", main, activity.getIntent().getComponent());
             instrumentation.runOnMainSync(() -> {
                 assertNotNull(activity.getBridge().getPlugin("GuguApplicationIcon"));
                 activity.getBridge().getWebView().stopLoading();
             });
-            LauncherIcons.apply(context, "default");
             assertTrue(LauncherIcons.apply(context, id(alternative)));
             instrumentation.waitForIdleSync();
             assertFalse(activity.isFinishing() || activity.isDestroyed());
@@ -126,11 +132,8 @@ public class LauncherIconsTest {
             new LauncherUpgradeReceiver().onReceive(context, new Intent(Intent.ACTION_MY_PACKAGE_REPLACED));
             assertEquals("default", id(onlyLauncher()));
         } finally {
-            try {
-                LauncherIcons.apply(context, original);
-            } finally {
-                instrumentation.runOnMainSync(activity::finish);
-            }
+            if (opened != null) instrumentation.runOnMainSync(opened::finish);
+            LauncherIcons.apply(context, original);
         }
     }
 

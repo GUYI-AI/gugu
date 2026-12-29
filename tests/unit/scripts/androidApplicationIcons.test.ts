@@ -48,7 +48,7 @@ test('the stock launcher survives both a fresh empty catalog and an upgrade back
     assert.ok(branded.indexOf('<activity ') < branded.indexOf('<activity-alias '))
     for (const id of ['alpha', 'beta2']) {
       const entry = branded.split('Icon_' + id + '"')[1]?.split('>')[0] ?? ''
-      assert.match(entry, /android:targetActivity="app\.gugu\.chat\.MainActivity"/)
+      assert.match(entry, /android:targetActivity="app\.gugu\.chat\.LauncherActivity"/)
       assert.match(entry, /android:enabled="false"/)
       const name = 'gugu_channel_' + id
       assert.ok(entry.includes('android:icon="@mipmap/' + name + '"'))

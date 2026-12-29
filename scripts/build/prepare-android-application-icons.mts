@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { readApplicationIconIds } from './application-icons.mts'
 
 const activity = 'app.gugu.chat.MainActivity'
+const aliasTarget = 'app.gugu.chat.LauncherActivity'
 const launcher = `<intent-filter>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -11,7 +12,7 @@ const launcher = `<intent-filter>
 
 function alias(id: string, icon: string): string {
   return `<activity-alias android:name="app.gugu.chat.launcher.Icon_${id}"
-        android:targetActivity="${activity}" android:exported="true" android:enabled="${id === 'default'}"
+        android:targetActivity="${aliasTarget}" android:exported="true" android:enabled="${id === 'default'}"
         android:label="@string/title_activity_main" android:icon="@mipmap/${icon}" android:roundIcon="@mipmap/${icon}_round">
         ${launcher}
     </activity-alias>`
@@ -24,7 +25,7 @@ function manifest(ids: string[]): string {
     ? [`<activity android:name="${activity}">${launcher}</activity>`]
     : [
         // Declare the target first even when this overlay takes precedence in the merged manifest.
-        `<activity android:name="${activity}" />`,
+        `<activity android:name="${aliasTarget}" />`,
         alias('default', 'ic_launcher'),
         ...ids.map(id => alias(id, `gugu_channel_${id}`)),
         `<receiver android:name="app.gugu.chat.LauncherUpgradeReceiver" android:exported="false">

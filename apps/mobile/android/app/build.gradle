@@ -187,6 +187,7 @@ androidComponents {
             def script = new File(guguRepoRoot, "scripts/build/prepare-android-application-icons.mts")
             workingDir guguRepoRoot
             inputs.file(script)
+            inputs.file(new File(guguRepoRoot, "scripts/build/application-icons.mts"))
             inputs.file(new File(guguRepoRoot, "apps/desktop/shared/application-icons.json"))
             inputs.file(new File(guguRepoRoot, "scripts/build/application-icons.mts"))
             inputs.file(new File(guguRepoRoot, "scripts/build/application-icon-catalog.mts"))

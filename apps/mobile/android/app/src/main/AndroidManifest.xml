@@ -101,6 +101,14 @@
 
         </activity>
 
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <!-- product spec —— 「后台守着」(下面第二个服务)与手机智能体宿主(第一个)各是一个前台服务,
              两个共用一条常驻通知:同一个通知 id,内容只由 GuguOngoingNotification 一处决定。
              为什么非要一个前台服务:实测(安卓 16 模拟器)按 HOME 之后 5 秒起,页面里每一次网络请求
