@@ -345,13 +345,38 @@ it('recognizes a corrected subsecond copy in the SQLite creation second', async 
   expect((await scan([main, fork])).entries.map(e => e.input)).toEqual([80, 80]);
 });
 
-it('keeps simultaneous independent steps when the fork time is precise', async () => {
-  const fork = { ...main, providerSessionId: child, fork: { parent: id, createdMs: time + 100 } };
-  const simultaneous = { ...base, step_index: 2, created_at: new Date(time + 600).toISOString() };
-  await fixture(id, [base, simultaneous]);
-  await fixture(child, [base, { ...simultaneous, input_tokens: 1 }]);
-  const result = await scan([main, fork]);
-  expect(result.entries.filter(e => e.providerSessionId === child).map(e => e.input)).toEqual([1]);
+it('reads second-precision timestamps and explicit zero cache from a redacted agy 1.5.9 record', async () => {
+  // Numeric fields and timestamp from https://github.com/gaia-research/skill-cost/issues/13
+  await fixture(id, [{ step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE',
+    created_at: '2026-11-15T21:39:54Z', input_tokens: 10794, cache_read_tokens: 0, output_tokens: 276 }]);
+  const { entries } = await scan();
+  expect(entries).toMatchObject([{ ts: Date.UTC(2026, 10, 15, 21, 39, 54),
+    input: 10794, cacheRead: 0, cacheWrite: 0, output: 276 }]);
+});
+
+it.each([
+  { createdMs: time, stamp: base.created_at, total: 81, childSteps: 1 },
+  { createdMs: time, stamp: new Date(time + 600).toISOString(), total: 81, childSteps: 1 },
+  { createdMs: time + 100, stamp: new Date(time + 600).toISOString(), total: 112, childSteps: 2 },
+])('counts a fork at $createdMs with matching step timestamps $stamp once within its precision', async ({
+  createdMs, stamp, total, childSteps,
+}) => {
+  // Within the fork second, matching index and timestamp cannot distinguish a corrected copy
+  // from a new request. Count once even if that loses 31 tokens. A precise earlier fork keeps both.
+  const fork = { ...main, providerSessionId: child, fork: { parent: id, createdMs } };
+  const prior = { ...base, created_at: new Date(time - 86400000).toISOString(), input_tokens: 70, output_tokens: 10 };
+  const parentStep = { ...prior, step_index: 2, created_at: stamp, input_tokens: 20 };
+  const childStep = { ...parentStep, input_tokens: 1 };
+  const fresh = { ...childStep, step_index: 3, created_at: new Date(time + 1000).toISOString() };
+  await fixture(id, [prior, parentStep]);
+  await fixture(child, [prior, childStep, fresh]);
+  const { entries } = await scan([main, fork]);
+  expect(entries.filter(e => e.ts < time)).toHaveLength(1);
+  const own = entries.filter(e => e.providerSessionId === child);
+  expect(own).toHaveLength(childSteps);
+  expect(own.at(-1)?.ts).toBe(time + 1000);
+  expect(entries.filter(e => e.ts >= time).reduce((sum, e) =>
+    sum + e.input + e.output + e.cacheRead + e.cacheWrite, 0)).toBe(total);
 });
 
 it('tracks both export timestamps and accepts a valid alternate next to a user-only stub', async () => {

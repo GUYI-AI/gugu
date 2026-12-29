@@ -64,6 +64,31 @@ function claudeHome(sessions: Record<string, string[]>): string {
 }
 
 describe('token-scan-client(进程内 worker)', () => {
+  it('only searches the sandbox root for a sandboxed session even when its id exists in the shared root', async () => {
+    const shared = claudeHome({ s1: [assistant('shared')], s2: [assistant('unrelated'), assistant('extra')] });
+    const sandbox = join(dir, 'sandbox');
+    const project = join(sandbox, 'projects', '-repo');
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, 's2.jsonl'), assistant('sandbox') + '\n');
+    const cache = memoryPager();
+    const client = createTokenScanClient({ spawn: () => createInProcessTokenScanWorker(), cache });
+    try {
+      const { rows } = await client.scan({
+        providerSessions: [
+          { provider: 'claude', providerSessionId: 's1' },
+          { provider: 'claude', providerSessionId: 's2', root: sandbox },
+        ],
+        rootsByProvider: { claude: [shared] },
+        sourcesByProviderSession: {},
+      });
+      expect(rows).toMatchObject([{ input: 2, output: 4 }]);
+      expect(cache.rows.has(join(project, 's2.jsonl'))).toBe(true);
+      expect(cache.rows.has(join(shared, 'projects', '-repo', 's2.jsonl'))).toBe(false);
+    } finally {
+      await client.dispose();
+    }
+  });
+
   it('新解析的文件逐条落库;线程被收之后重起,从库缓存分页灌回,不重读文件', async () => {
     const root = claudeHome({ s1: [assistant('m1')], s2: [assistant('m2'), assistant('m2')] });
     const cache = memoryPager();
