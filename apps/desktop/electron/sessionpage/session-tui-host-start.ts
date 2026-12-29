@@ -312,8 +312,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       // is the only place that interprets the exact tier into its permission rules.
       autonomy: { permissionMode: resolveSessionPermissionMode(info) },
       additionalEnv: { ...platform.env, ...platform.spawnEnv },
-      // 推理在 serve 里,投递的消息不带模型:选的模型从它的配置进去。
-      // @@@serve-model-history - 配置只管还没有消息的会话;有消息的,引擎沿用历史里最后一条的模型。
+      // 推理在 serve 里:选的模型从它的配置进去,投递的消息再带上配置里的这一个(见 transport 的 @@@serve-prompt-model)。
       model: ownModelInConfig(info, platform),
       promptBlocks: {
         platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned.chatContext)}`,
@@ -384,6 +383,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       command: info.baseCommand,
       env: serveEnv,
       sessionCreatePatch: capabilities.sessionCreatePatch,
+      promptModel: capabilities.promptModel,
       onTurnLifecycle: relayServeTurnLifecycle,
       ...(info.tmuxSessionName ? { tmuxSessionName: info.tmuxSessionName } : {}),
       onSessionTitle: info.onHarnessTitle,
@@ -405,6 +405,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       env: serveEnv,
       nativeSessionId: handle.providerSessionId,
       sessionCreatePatch: capabilities.sessionCreatePatch,
+      promptModel: capabilities.promptModel,
       // 同一条 relay。⚠️ 它**不是**「serve 崩了会重启」的保护 —— `ensureServe` 命中缓存时直接返回旧
       // 那台,不会改它的回调。真正会用到这里的是:这个会话先被 unregister(binding 与 serve 一起没了),
       // 之后所有权重新 promote ⇒ 只剩 binding、没有 serve ⇒ 下一次 `ensureServe` **新建**一台,

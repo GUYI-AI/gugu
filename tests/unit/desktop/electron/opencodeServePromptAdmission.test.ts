@@ -8,7 +8,7 @@ const sessionId = 'ses_fixture'
 
 async function withServe(status: number | Promise<number>, run: (serve: OpencodeServeSession, posted: Promise<void>,
   emit: (type: string, fields?: object) => void, edge: ReturnType<typeof vi.fn>, dropStream: (how?: 'end' | 'destroy', nextStatus?: number) => Promise<void>, askedStatus: () => Promise<ServerResponse>,
-  subscriptions: () => number) => Promise<void>, turnStartTimeoutMs?: number) {
+  subscriptions: () => number) => Promise<void>, turnStartTimeoutMs?: number, promptModel?: string) {
   let stream: ServerResponse
   let eventStatus = 200
   let subscriptions = 0
@@ -36,7 +36,7 @@ async function withServe(status: number | Promise<number>, run: (serve: Opencode
   await once(server, 'listening')
   const { port } = server.address() as { port: number }
   const edge = vi.fn()
-  const serve = new OpencodeServeSession(port, { providerId: 'mimocode', command: 'unused', cwd: '.', env: {}, turnStartTimeoutMs, onTurnLifecycle: edge })
+  const serve = new OpencodeServeSession(port, { providerId: 'mimocode', command: 'unused', cwd: '.', env: {}, turnStartTimeoutMs, onTurnLifecycle: edge, promptModel })
   try {
     const subscribed = once(server, 'subscribed')
     await serve.adopt(new TmuxBackend('fixture', 'opencode-serve', serve.url, process.pid, ''), sessionId)
@@ -76,6 +76,13 @@ it.each([202, 204])('rejects %s admission that never starts a turn', status =>
     await expect(serve.injectPrompt('synthetic stalled prompt')).rejects.toThrow(/no turn started within 50ms/)
     expect(edge).not.toHaveBeenCalled()
   }, 50))
+
+it('sends the model of the config with each prompt, its provider id ending at the first slash', () =>
+  withServe(204, async (serve) => {
+    const post = vi.spyOn(serve as unknown as { postJson(path: string, body: unknown): Promise<number> }, 'postJson')
+    await serve.injectPrompt('synthetic prompt on a model').catch(() => {})
+    expect(post.mock.calls[0]![1]).toMatchObject({ model: { providerID: 'router', modelID: 'vendor/model' } })
+  }, 50, 'router/vendor/model'))
 
 it('rejects unsuccessful HTTP admission without claiming a turn', () =>
   withServe(500, async (serve, _posted, _emit, edge) => {

@@ -117,6 +117,11 @@ export interface SessionMaterialization {
   skillRoots?: readonly string[];
   /** Provider-native fields for an HTTP/session create request (for example OpenCode's agent mode). */
   sessionCreatePatch?: Readonly<{ agent?: string }>;
+  /**
+   * The `model` named by the session's config document (`provider/model`). A serve/attach delivery sends it with every
+   * prompt: the engine reads the config's model only until a session has a message of its own.
+   */
+  promptModel?: string;
   acp?: { mcpServers: readonly McpServer[]; meta?: Record<string, unknown> };
   prompt?: {
     value: string;
