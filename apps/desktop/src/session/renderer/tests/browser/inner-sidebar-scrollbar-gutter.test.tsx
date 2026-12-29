@@ -12,6 +12,8 @@ let harness: ReturnType<typeof createReactHarness>;
 afterEach(() => harness?.cleanup());
 
 it('keeps the topic names where they are while unfolding sub-sessions below makes the column scroll', async () => {
+  // The default 414x896 frame is drawn scaled down to fit the window, which puts text between device pixels.
+  await page.viewport(600, 400);
   harness = createReactHarness();
   const render = (agents: number) => harness.render(
     <div data-region="inner-sidebar" style={{ height: 320, width: 220, display: 'flex', flexDirection: 'column' }}>
@@ -35,10 +37,10 @@ it('keeps the topic names where they are while unfolding sub-sessions below make
   const read = async () => {
     const scroller = find('[data-region="inner-sidebar-scroll"]');
     const title = find('[data-sidebar-session-title]');
-    const { left, right } = title.getBoundingClientRect();
+    const { left, right, top, bottom } = title.getBoundingClientRect();
     return {
       overflows: scroller.scrollHeight > scroller.clientHeight,
-      geometry: { scrollbar: scroller.offsetWidth - scroller.clientWidth, left, right, mask: getComputedStyle(title).maskImage },
+      geometry: { scrollbar: scroller.offsetWidth - scroller.clientWidth, left, right, top, bottom, mask: getComputedStyle(title).maskImage },
       pixels: (await page.elementLocator(find('[data-inner-sidebar-section="topics"]')).screenshot({ save: false, base64: true })),
     };
   };
