@@ -90,7 +90,6 @@ export const enUSSessionWorkflowMessages = {
   'sessionImport.previewOmitted_other': '⋯ {count} messages in between ⋯',
 
   // ── 会话历史(spec session-page「会话历史」,#6083)────────────────────────────
-  'sessionHistory.title': 'Agent history',
   'sessionHistory.searchPlaceholder': 'Search agents or session id',
   'sessionHistory.searchLabel': 'Search agent history',
   'sessionHistory.sourceAll': 'All sources',
@@ -106,8 +105,6 @@ export const enUSSessionWorkflowMessages = {
   'sessionHistory.sortLastPrompt': 'Last prompt',
   'sessionHistory.sortTitle': 'Alphabetical',
   'sessionHistory.sortAdded': 'Created',
-  'sessionHistory.filterDefault': '{brandLowercaseDefault} agents',
-  'sessionHistory.sourceLocal': '{engine} · Not imported',
   'sessionHistory.untitled': 'Untitled agent',
   'sessionHistory.importingCount_one': 'Imported {count}…',
   'sessionHistory.importingCount_other': 'Imported {count}…',
@@ -833,7 +830,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionImport.previewOmitted_other': '⋯ 中间 {count} 条消息 ⋯',
 
   // ── 会话历史(spec session-page「会话历史」,#6083)────────────────────────────
-  'sessionHistory.title': '智能体历史',
   'sessionHistory.searchPlaceholder': '搜索智能体或会话 ID',
   'sessionHistory.searchLabel': '搜索智能体历史',
   'sessionHistory.sourceAll': '全部来源',
@@ -849,8 +845,6 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'sessionHistory.sortLastPrompt': '最近提问',
   'sessionHistory.sortTitle': '按字母顺序',
   'sessionHistory.sortAdded': '创建时间',
-  'sessionHistory.filterDefault': '{brand}智能体',
-  'sessionHistory.sourceLocal': '{engine} 会话，尚未导入',
   'sessionHistory.untitled': '无标题智能体',
   'sessionHistory.importingCount_one': '已导入 {count} 条…',
   'sessionHistory.importingCount_other': '已导入 {count} 条…',

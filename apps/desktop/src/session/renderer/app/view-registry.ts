@@ -3,7 +3,6 @@ import { homeView } from '@renderer/app/home-view';
 import { appsView, appView } from '@renderer/features/apps/apps-views';
 import { automationsView } from '@renderer/features/automations/automations-view';
 import { chatView } from '@renderer/features/chats/view';
-import { sessionHistoryView } from '@renderer/features/session-history/session-history-view';
 import { newSessionView } from '@renderer/features/sessions/new-session-page';
 import { sessionView } from '@renderer/features/sessions/view';
 import type { CommandProvider } from '@renderer/lib/commands/types';
@@ -17,7 +16,6 @@ const views = {
   // gugu-dev#181 对话也是一块。
   chat: chatView,
   screen: { MainPanel: () => null },
-  'session-history': sessionHistoryView,
   session: sessionView,
   'new-session': newSessionView,
   apps: appsView,

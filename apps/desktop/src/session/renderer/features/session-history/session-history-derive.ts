@@ -1,4 +1,4 @@
-// 会话历史面板(session-history-view)渲染时算的纯推导:只拿值、只返回值,不碰 hook / state / store。
+// 会话历史面板(restore-import-panel)渲染时算的纯推导:只拿值、只返回值,不碰 hook / state / store。
 import type { MachineChoice } from '@renderer/features/remote-hosts/machine-choice';
 import { importDeviceState } from '@renderer/features/session-import/import-device';
 import type { HistoryEntry, HistorySection } from './history-sections';

@@ -55,6 +55,8 @@ import {
   matchesSessionHistoryFilters,
   type SessionHistoryGuguRef,
   type SessionHistorySort,
+  type SessionHistorySource,
+  type SessionHistoryStatus,
 } from '@shared/core/session-history/session-history';
 import type { LocalSessionRow } from '@shared/core/session-import/session-import';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
@@ -97,7 +99,6 @@ import {
   type SelectedSession,
 } from './history-selection';
 import { useHistoryBulk, useHistoryJobKind } from './use-history-bulk';
-import type { SessionHistorySourceFilter, SessionHistoryStatusFilter } from './session-history-import-part';
 import { useSessionHistoryDirectories, useSessionHistorySelectableTotal } from './use-session-history';
 import { useStableHandler } from '@/hooks/useStableHandler';
 import { Illustration } from '@/components/ui/Illustration';
@@ -114,8 +115,9 @@ import { ReadFailed } from '@/components/ui/ReadFailed';
 // 和一个可选筛选。问得到的机器并行读;离线的用心跳摘要顶上(≤50 条),行标离线,节尾写哪台离线。
 // 行动作都作用在**这一行所在的机器**上 —— 会话归原件所在的机器,❌ 原件跨机器搬。
 
-type SourceFilter = SessionHistorySourceFilter;
-type StatusFilter = SessionHistoryStatusFilter;
+/** 'all' = 这一样不筛。 */
+type SourceFilter = SessionHistorySource | 'all';
+type StatusFilter = SessionHistoryStatus | 'all';
 export type RestoreImportTab = 'restore' | 'import';
 /** 每个分段停在哪:换分段即回到它,之后由筛选菜单改。 */
 const TAB_FILTERS = {

@@ -19,6 +19,11 @@ const active = vi.hoisted(() => ({
   addAttachment: null as AddAttachment | null,
   refreshAuth: vi.fn(async () => ({ success: true, data: { kind: 'authenticated' } })),
 }));
+const openModal = vi.hoisted(() => vi.fn());
+vi.mock('@renderer/lib/modal/modal-provider', async importOriginal => ({
+  ...await importOriginal<typeof import('@renderer/lib/modal/modal-provider')>(),
+  showModal: openModal,
+}));
 vi.mock('./use-composer-attachments', async importOriginal => {
   const actual = await importOriginal<typeof import('./use-composer-attachments')>();
   return {
@@ -324,7 +329,8 @@ it('runs four exact client commands locally without sending, and keeps provider 
     expect(active.panel).toHaveBeenCalledTimes(2);
     expect(current.draftText).toBe('/mcp');
     await act(async () => { await props().onSubmit('/resume'); });
-    expect(navigate).toHaveBeenCalledExactlyOnceWith('session-history');
+    expect(openModal).toHaveBeenCalledExactlyOnceWith('restoreImportModal', {});
+    expect(navigate).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
 
     const result = await props().queryCommands?.('mcp');
