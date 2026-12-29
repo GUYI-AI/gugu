@@ -2,11 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const events = vi.hoisted(() => new Map<string, (event: unknown) => void>());
-const host = vi.hoisted(() => ({ snapshot: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn() }));
+const host = vi.hoisted(() => ({ snapshot: vi.fn(), after: vi.fn(), subscribe: vi.fn(), unsubscribe: vi.fn() }));
 vi.mock('@renderer/lib/ipc', () => ({
   rpcOn: () => ({ sessionTimeline: {
     sessionSnapshot: host.snapshot, sessionSubscribe: host.subscribe, sessionUnsubscribe: host.unsubscribe,
-    sessionAfter: vi.fn(), sessionOlder: vi.fn(),
+    sessionAfter: host.after, sessionOlder: vi.fn(),
   } }),
   onMachineEvent: (_machine: string, channel: { name: string }, receive: (event: unknown) => void) => {
     events.set(channel.name, receive);
@@ -34,7 +34,7 @@ vi.mock('@renderer/lib/machine-clients', () => {
     },
   };
 });
-const { syncingCachedTimeline } = await import('@/components/session-watch/session-stream');
+const { syncingCachedTimeline, timelineLabelCommitted } = await import('@/components/session-watch/session-stream');
 const { sessionStreams, writeCachedTimeline } = await import('@/components/session-watch/timeline-cache');
 const { emptyAgentWatchTimeline } = await import('@/components/session-watch/agent-watch-store');
 const { sessionpageSessionTimelineChannel } = await import('@/session/shared/core/session-timeline/sessionTimelineEvents');
@@ -80,6 +80,57 @@ describe('the history of a session on another machine', () => {
     expect(feed.state.cursor?.epoch).toBe('new');
     expect(syncing()).toBe(false);
     feed.close();
+  });
+
+  it('logs one matching label removal after application, none on disconnect or after close', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      for (const sessionId of ['disconnected', 'applied']) {
+        const key = { deviceId: 'machine', sessionId };
+        const { feed, reset } = cached(sessionId, false);
+        await feed.open();
+        timelineLabelCommitted(key, true);
+        if (sessionId === 'disconnected') setLink('closed'); else reset();
+        timelineLabelCommitted(key, false);
+        feed.close();
+        timelineLabelCommitted(key, false);
+        setLink('open');
+      }
+      const samples = log.mock.calls.filter(([name]) => String(name).includes('cached timeline')).map(([, fields]) => fields);
+      expect(samples).toHaveLength(2);
+      expect(samples[0]).toMatchObject({ source: 'reset', hostMs: null, piecesMs: null });
+      expect(samples[1]).toEqual({ round: samples[0].round, shownMs: expect.any(Number), applyToHideMs: expect.any(Number) });
+      expect(JSON.stringify(samples)).not.toMatch(/machine|sessionId|subscriptionId|disconnected/);
+    } finally { log.mockRestore(); }
+  });
+
+  it('counts a continuously mounted label across a failed subscription and its retry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const key = { deviceId: 'machine', sessionId: 'retry-label' };
+    const { feed, syncing } = cached(key.sessionId, true);
+    try {
+      host.subscribe.mockRejectedValueOnce(new Error('not ready'));
+      host.after.mockResolvedValueOnce({ ok: true, value: { ok: true, batch: {
+        cursor: { epoch: 'old', seq: 1 }, from: 1, turns: [], removedTurnIds: [], settlements: [],
+      } } });
+      await feed.open();
+      timelineLabelCommitted(key, true);
+      await vi.advanceTimersByTimeAsync(599);
+      expect(syncing()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(host.subscribe).toHaveBeenCalledTimes(2);
+      expect(syncing()).toBe(false);
+      timelineLabelCommitted(key, false);
+      const samples = log.mock.calls.filter(([name]) => String(name).includes('cached timeline')).map(([, fields]) => fields);
+      expect(samples).toHaveLength(2);
+      expect(samples[0]).toMatchObject({ source: 'current', callToApplyMs: 0 });
+      expect(samples[1]).toMatchObject({ round: samples[0].round, shownMs: 600 });
+    } finally {
+      feed.close();
+      log.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('stops syncing on confirmation without a push and on disconnect without an answer', async () => {
