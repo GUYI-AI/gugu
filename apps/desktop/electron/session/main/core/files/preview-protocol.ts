@@ -4,6 +4,7 @@
 
 import { protocol, session, type Session } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
+import { FILE_CHUNK_BYTES } from '@gugu/core/shared/fileResolver';
 import { FileSystem } from '@gugu/session-core/files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
 import { previewAssetChannel } from '@shared/core/fs/fsEvents';
@@ -141,9 +142,6 @@ function rendererOrigin(): string {
   return dev ? new URL(dev).origin : 'gugu-app://app';
 }
 
-/** One read of a bytes registration's file while it streams. */
-const BYTES_READ = 1024 * 1024;
-
 function serveBytes(registration: BytesPreviewRegistration, pathname: string, range: string | null): Response {
   if (pathname !== `/${registration.sha256}`) return notFound('not this file');
   const { file } = registration;
@@ -155,7 +153,8 @@ function serveBytes(registration: BytesPreviewRegistration, pathname: string, ra
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       if (offset > end) return controller.close();
-      const piece = await file.read(offset, Math.min(BYTES_READ, end - offset + 1));
+      // The verified staging file enforces the same read limit even for a whole response.
+      const piece = await file.read(offset, Math.min(FILE_CHUNK_BYTES, end - offset + 1));
       if (piece.byteLength === 0) throw new Error('File ended before its size');
       controller.enqueue(piece);
       offset += piece.byteLength;

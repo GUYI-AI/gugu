@@ -93,15 +93,23 @@ const nativeBytes = (context: FileContext, file: { id: string; size: number }): 
   async read(offset, length) { context.signal?.throwIfAborted(); return new Uint8Array(await native('read', context, { id: file.id, offset, length }) as Uint8Array) },
   async dispose() { await native('dispose', context, { id: file.id }) },
 })
-/** This machine's bytes, at the address main serves them (`gugu-preview://<id>/<sha>`): read in ranges, never over IPC. */
+/** This machine's bytes, at the address main serves them (`gugu-preview://<id>/<sha>`): one response for a Blob, ranges for random access. */
 type ServedFile = { id: string; size: number; url: string }
 async function fetchServed(url: string, init?: RequestInit): Promise<Response> {
   const response = await fetch(url, init)
   if (!response.ok) throw new Error(`This machine's copy could not be read (${response.status})`)
   return response
 }
+async function servedBlob(file: ServedFile, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  const blob = await (await fetchServed(file.url, { signal })).blob()
+  signal?.throwIfAborted()
+  if (blob.size !== file.size) throw new Error("This machine's copy changed while it was read")
+  return blob
+}
 const servedBytes = (context: FileContext, file: ServedFile): FileBytes => ({
   size: file.size,
+  verifiedBlob: () => servedBlob(file, context.signal),
   async read(offset, length) {
     context.signal?.throwIfAborted()
     requireFileRange(file.size, offset, length)
@@ -225,7 +233,7 @@ export async function nativeLocalBytes(sha256: string, contentType = ''): Promis
   if (!file) return null
   return {
     url: file.url, size: file.size,
-    async blob() { const blob = await (await fetchServed(file.url, { signal: context.signal })).blob(); return contentType ? blob.slice(0, blob.size, contentType) : blob },
+    async blob() { const blob = await servedBlob(file, context.signal); return contentType ? blob.slice(0, blob.size, contentType) : blob },
     async release() { await native('dispose', context, { id: file.id }) },
   }
 }

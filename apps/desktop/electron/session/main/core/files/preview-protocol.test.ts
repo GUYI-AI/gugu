@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { FILE_CHUNK_BYTES, requireFileRange } from '@gugu/core/shared/fileResolver';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -641,6 +642,20 @@ describe('this machine\'s bytes of a sha, at an address that names only the sha'
     expect((await handlePreviewRequest(new Request(url), 'browser')).status).toBe(404);
     releasePreview(previewId);
     expect((await handlePreviewRequest(new Request(url), 'pane')).status).toBe(404);
+  });
+
+  it('streams a whole verified staging file without asking it for an oversized piece', async () => {
+    const size = FILE_CHUNK_BYTES * 2 + 9;
+    const read = vi.fn(async (offset: number, length: number) => {
+      requireFileRange(size, offset, length);
+      return new Uint8Array(length);
+    });
+    const { url, previewId } = createBytesPreview(sha, 'text/html', { size, read });
+    try {
+      const whole = await handlePreviewRequest(new Request(url), 'pane');
+      expect((await whole.blob()).size).toBe(size);
+      expect(read.mock.calls).toEqual([[0, FILE_CHUNK_BYTES], [FILE_CHUNK_BYTES, FILE_CHUNK_BYTES], [FILE_CHUNK_BYTES * 2, 9]]);
+    } finally { releasePreview(previewId); }
   });
 
   // A page previewed on this scheme is untrusted: it may not read a sha address, even one whose URL it got hold of.
