@@ -81,8 +81,9 @@ if (acceptance && !TIERS[tier]) {
   }
 }
 const t = TIERS[tier]
-const hasApplicationIcons = process.env.GUGU_APPLICATION_ICONS_SHA256 !== undefined
-  || require('./apps/desktop/shared/application-icons.json').icons.length > 0
+// A pinned release can explicitly ship only the stock icon.
+const { applicationIconInputs } = require('./scripts/build/application-icon-catalog.mts')
+const hasApplicationIcons = applicationIconInputs(__dirname).ids.length > 0
 if (!t) {
   throw new Error(`Unknown GUGU_TIER '${tier}' — expected one of: ${Object.keys(TIERS).join(', ')} or acceptance[-<tag>]`)
 }
