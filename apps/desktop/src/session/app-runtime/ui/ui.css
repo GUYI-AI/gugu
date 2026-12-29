@@ -58,6 +58,8 @@
 /* 文字输入：浏览器对鼠标点进去也报 :focus-visible，焦点由光标 + 墨色边框表示（见「表单」） */
 :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit'], [type='reset'], [type='color'], [type='file'], [type='image']), textarea, [contenteditable]):where(:focus-visible) { outline: none; }
 :where([hidden]):not([hidden='until-found']) { display: none; }
+/* 没打开的对话框不显示：.card / .row / .stack / .list 给的 display 会盖掉浏览器那条 dialog:not([open])。 */
+:where(dialog):not([open], [popover]) { display: none; }
 
 /* ── 文字 ──────────────────────────────────────────────────────────────────────────────── */
 :where(h1, h2, h3, h4, h5, h6) { margin: 0 0 var(--em-spacing-sm); color: var(--em-foreground); font-weight: 600; }
