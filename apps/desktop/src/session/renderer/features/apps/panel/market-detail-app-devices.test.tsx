@@ -163,6 +163,23 @@ describe('actions for other devices in Marketplace details', () => {
     }));
   });
 
+  it('offers no install or update where the account may not use the App', async () => {
+    const refusals = { all: null, apps: { calendar: { label: 'Not available', message: 'Ask an administrator.' } } };
+    mocks.api.list.mockResolvedValue({ success: true, data: { extensions: [], refusals } });
+    mocks.backupApi.list.mockResolvedValue({ success: true, data: { extensions: [{ ...manifest, version: '1.0.0' }], refusals } });
+    await act(async () => root.render(
+      <QueryClientProvider client={client}>
+        <SessionLocalizationProvider>
+          <MarketAppDevices item={item} />
+        </SessionLocalizationProvider>
+      </QueryClientProvider>
+    ));
+    await click(document.querySelector<HTMLButtonElement>('[data-testid="market-detail-other-devices"]')!);
+    await until('both devices read', () => row('studio')?.dataset.state === 'blocked' && row('backup')?.dataset.state === 'current');
+    expect(row('studio')?.textContent).toContain('Not available');
+    expect(row('studio')?.querySelector('[role="checkbox"]')?.hasAttribute('data-disabled')).toBe(true);
+  });
+
   it('reports the failed target in a toast and restores that row’s Install button', async () => {
     mocks.api.installFromMarket.mockRejectedValue(new Error('device disconnected'));
     await show();

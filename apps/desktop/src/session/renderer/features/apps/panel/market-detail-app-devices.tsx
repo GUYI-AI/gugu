@@ -6,6 +6,7 @@ import { installedApps } from '../installed-apps';
 import { marketEntry, marketVersionHistory } from '../market-replicas';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { marketCompatText, type MarketListItem } from '@shared/extensions/market';
+import { withheldBy } from '@shared/extensions/withheld';
 import { MarketDevicePicker, useMarketDevicePicker } from './market-detail-devices';
 import { useConfirmMarketInstall } from './market-detail-install';
 import { commitMarketInstall, prepareMarketInstall } from './market-app-install-rpc';
@@ -19,7 +20,8 @@ async function readApplicationOnDevice(hostKey: string, appId: string) {
   const blockedByVersion = missedVersion && (!installed || compareExtensionVersions(missedVersion, installed.version) > 0);
   const versions = blockedByVersion ? await marketVersionHistory.fetch(hostKey, appId) : null;
   const blockedRelease = versions?.find((entry) => entry.version === missedVersion);
-  return { installed, preinstalled, offered, missedVersion: blockedByVersion ? missedVersion : null, blockedRelease };
+  const withheld = withheldBy(inventory.refusals, appId, preinstalled);
+  return { installed, preinstalled, withheld, offered, missedVersion: blockedByVersion ? missedVersion : null, blockedRelease };
 }
 
 export const MarketAppDevices = observer(function MarketAppDevices({ item }: { item: MarketListItem }) {
@@ -29,7 +31,12 @@ export const MarketAppDevices = observer(function MarketAppDevices({ item }: { i
   const picker = useMarketDevicePicker({
     itemKey: `application:${id}`,
     read: ({ host }) => readApplicationOnDevice(host.extensions.key, id),
-    describe: ({ installed, preinstalled, offered, missedVersion, blockedRelease }) => {
+    describe: ({ installed, preinstalled, withheld, offered, missedVersion, blockedRelease }) => {
+      // A withheld App is neither installed nor updated there.
+      if (withheld) {
+        return installed ? { state: 'current', detail: translate('marketDetail.deviceInstalled'), hint: `v${installed.version}` }
+          : { state: 'blocked', detail: withheld.label };
+      }
       const compat = blockedRelease?.compat ?? offered?.cloud.compat;
       if (!preinstalled && (compat || blockedRelease?.platformRefusal || missedVersion)) {
         return {
