@@ -4,6 +4,7 @@ import { events } from '@main/lib/events';
 import { browserAppShortcutChannel, tabNavigationShortcutChannel } from '@shared/events/appEvents';
 import { browserFocusedChannel, browserLinkCopiedChannel, browserOpenInNewTabChannel } from '@shared/events/browserEvents';
 import { BrowserWebContentsRegistry, isSamePreviewNavigation } from './browser-webcontents-registry';
+import { observeLiveWindowSources } from '../app-pages/live-window-source-changes';
 import { accountBrowserPrefix } from '@shared/browser';
 import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { setSessionHostCopy } from '@main/core/host-copy';
@@ -731,5 +732,16 @@ describe('isSamePreviewNavigation', () => {
     expect(isSamePreviewNavigation('https://example.com/', 'gugu-preview://abc/b.html')).toBe(false);
     expect(isSamePreviewNavigation('about:blank', 'gugu-preview://abc/b.html')).toBe(false);
     expect(isSamePreviewNavigation('', 'not a url')).toBe(false);
+  });
+
+  it("tells whoever watches a session's pages when a tab of it has a new page", () => {
+    const registry = new BrowserWebContentsRegistry(), changed = vi.fn();
+    const off = observeLiveWindowSources('task', changed);
+    registry.registerSession({ browserId: 'page', partition: PROFILE_PARTITION, conversation: { kind: 'session', sessionId: 'task' } });
+    // Nothing to show yet.
+    expect(changed).not.toHaveBeenCalled();
+    adopt(registry, 'page', fakeWebContents());
+    expect(changed).toHaveBeenCalledOnce();
+    off();
   });
 });

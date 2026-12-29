@@ -119,7 +119,8 @@ export function createProjectionRemoteHost(sources: ProjectionRemoteSources) {
           // A picture that cannot be pushed ends this viewer; the page reconnects instead of waiting for an ACK that never comes.
           void Promise.resolve(ctx.publishEvent(event))
             .catch((error: unknown) => { log.warn('[projection-remote] push failed', { error: String(error) }); end(watch); });
-          if (packet.type === 'state' && packet.state === 'closed') {
+          // A task page's watch goes on: it hears again when the task has a page (@@@follows-the-task).
+          if (!page && packet.type === 'state' && packet.state === 'closed') {
             const entry = viewers.get(watch);
             if (entry?.viewer === viewer) { viewers.delete(watch); entry.stop(); }
           }
