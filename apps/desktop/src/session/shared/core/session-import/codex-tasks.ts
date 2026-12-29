@@ -17,6 +17,7 @@ export type CodexTaskHistoryFile = {
   historyBase: { thread_id: string; end_ordinal_exclusive: number; end_byte_offset: number } | null;
 };
 export type CodexTaskSourceRow = {
+  named?: boolean;
   id: string;
   title: string;
   cwd: string;

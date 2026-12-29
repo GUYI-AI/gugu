@@ -137,6 +137,7 @@ export type SessionOrigin =
       providerSessionId: string;
       /** The record file it was imported from (host-validated): where its record is read, also by background reads. */
       recordPath?: string;
+      importNamingExcerpt?: string;
     }
   | {
       kind: 'resident';
@@ -298,6 +299,7 @@ export type Session = {
    * ❌ 不摆一个点下去才发现不行的按钮。
    */
   firstUtterance?: string;
+  importNamingExcerpt?: string;
   /** Product surface that originated the first startup intent. */
   startupOrigin?: 'chat-page' | 'session-page';
 };

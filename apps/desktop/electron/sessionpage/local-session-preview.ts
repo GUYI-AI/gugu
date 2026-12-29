@@ -82,6 +82,7 @@ export async function readBoundedLocalSessionPreview({ filePath, engine, scanOpt
     if (complete && turns.length === 0) throw new TranscriptAccessError('transcript-empty', filePath);
     const result = { providerSessionId: digest.providerSessionId ?? basename(filePath, spec.fileExtension),
       title: digest.title ?? '（无标题会话）', cwd: digest.cwd,
+      ...(!digest.titleIsExplicit && digest.title && { titleFromMessage: true }),
       turnCount: complete ? turns.length : null,
       incomplete: !complete, oversizedTail,
       head: headTurns.map(one => one.turn), tail: tailTurns.map(one => one.turn) };
