@@ -3,7 +3,7 @@
 //   public.my_usage_daily()       跨设备合并后的 UsageDay[](一次返回一个 jsonb,绕开 PostgREST 的行数上限)
 //   public.my_usage_devices()     有用量记录的设备
 //   billing.my_daily_credit_usage() 积分按天×模型
-import type { CreditUsageDay, UsageDay } from '@gugu/core/shared/usage/dailyUsage'
+import type { CreditUsageDay, UsageDay, UsageWriteScope } from '@gugu/core/shared/usage/dailyUsage'
 import type { UsageDailyRow } from './rows'
 import { replaceUsageDeviceRows } from '@gugu/core/cloud/usageDaily'
 import { dataClient } from '../supabase'
@@ -106,6 +106,6 @@ export async function fetchLedgerPage(options: { page: number; pageSize: number;
 
 // ── 写:本机汇总 → 云端这台设备的那几行 ──
 
-export function replaceDeviceRows(rows: UsageDailyRow[], deviceId: string, from: string, to: string): Promise<void> {
-  return replaceUsageDeviceRows(dataClient, rows, deviceId, from, to)
+export function replaceDeviceRows(rows: UsageDailyRow[], deviceId: string, from: string, to: string, scope?: UsageWriteScope): Promise<void> {
+  return replaceUsageDeviceRows(dataClient, rows, deviceId, from, to, scope)
 }

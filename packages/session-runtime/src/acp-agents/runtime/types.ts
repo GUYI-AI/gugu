@@ -33,6 +33,7 @@ export interface AcpRuntimeDeps {
     project: (turn: TranscriptTurn) => import('@gugu/session-core/session-record/personal-conversation').PersonalConversationPreview | null;
     onChange: (event: { sessionId: string; preview: import('@gugu/session-core/session-record/personal-conversation').PersonalConversationPreview | null }) => void;
   };
+  onPromptUsage?: (usage: import('@gugu/session-core/acp').PromptUsageReceipt) => void;
   onPromptSteered?: (sessionId: string) => void;
   onAgentAsked?: (sessionId: string, ask: HarnessAsk) => void;
   /** Every acquired connection reports whether its `initialize` advertised `sessionCapabilities.fork`. */

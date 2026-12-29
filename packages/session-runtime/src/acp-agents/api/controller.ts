@@ -18,6 +18,7 @@ export function createAcpRuntimeController(
   conversationActivity: EventStreamHost<typeof acpRuntimeApiContract.conversationActivity>,
   promptSteered: EventStreamHost<typeof acpRuntimeApiContract.promptSteered>,
   forkHandshake: EventStreamHost<typeof acpRuntimeApiContract.forkHandshake>,
+  promptUsage: EventStreamHost<typeof acpRuntimeApiContract.promptUsage>,
   agentAsked: EventStreamHost<typeof acpRuntimeApiContract.agentAsked>,
   sandboxHosts: {
     asked: EventStreamHost<typeof acpRuntimeApiContract.sandboxHostAsked>;
@@ -36,6 +37,7 @@ export function createAcpRuntimeController(
     messagePreviewChanged,
     promptSteered,
     forkHandshake,
+    promptUsage,
     agentAsked,
     sandboxHostAsked: sandboxHosts.asked,
     answerSandboxHost: sandboxHosts.answer,

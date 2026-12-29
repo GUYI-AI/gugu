@@ -59,6 +59,7 @@ import {
   closeRuntimeForkOwnershipForRuntimeSession,
 } from '@main/core/sessions/runtime-fork-ownership';
 import { events } from '@main/lib/events';
+import { recordOpenCodeUsage } from '../../usage/opencode-receipts';
 import { recordAcpForkHandshake } from '@main/core/agents/fork-legs';
 import { log } from '@main/lib/logger';
 import { pushIdleCompactionSetting } from '../idle-compaction-setting';
@@ -273,6 +274,11 @@ const acpWorker = lazyWorker(
       const withdrawHostAsks = () => void import('../sandbox-host-ask').then(({ withdrawSandboxHostAsks }) => withdrawSandboxHostAsks());
       handle.scope.add(withdrawHostAsks);
       handle.scope.add(handle.onRestarted(withdrawHostAsks));
+      handle.scope.add(
+        await handle.client.promptUsage.subscribe(undefined, {
+          onEvent: recordOpenCodeUsage,
+        })
+      );
       handle.scope.add(
         await handle.client.forkHandshake.subscribe(undefined, {
           onEvent: ({ providerId, fork }) => recordAcpForkHandshake(providerId, fork),

@@ -140,6 +140,33 @@ describe('token-scan-client(进程内 worker)', () => {
     await client.dispose();
   });
 
+
+  it('retries failed cache writes on an unchanged scan without resurrecting a stale value', async () => {
+    const root = claudeHome({ one: [assistant('a')] });
+    const cache = memoryPager();
+    let busy = true;
+    const client = createTokenScanClient({
+      spawn: () => createInProcessTokenScanWorker(),
+      cache: { loadPage: cache.loadPage, save(row) {
+        if (busy) throw new Error('busy');
+        cache.save(row);
+      } },
+    });
+    const request = { providerSessions: [{ provider: 'claude', providerSessionId: 'one' }],
+      rootsByProvider: { claude: [root] }, sourcesByProviderSession: {} };
+    try {
+      await client.scan(request);
+      expect(cache.rows.size).toBe(0);
+      busy = false;
+      expect((await client.scan(request)).stats.cacheHits).toBe(1);
+      expect(cache.rows.size).toBe(1);
+      await client.dispose();
+      expect((await client.scan(request)).stats.cacheHits).toBe(1);
+    } finally {
+      await client.dispose();
+    }
+  });
+
   it('空闲到点收掉线程', async () => {
     const worker = createInProcessTokenScanWorker();
     const client = createTokenScanClient({ spawn: () => worker, cache: memoryPager(), idleMs: 20 });
