@@ -15,13 +15,32 @@ export function disclosureDepthChange(line: string): number {
   return CLOSE.test(line.trimEnd()) ? -1 : 0;
 }
 
-function pairedSections(tree: Root, lines: string[], fenced: boolean[]): Section[] {
+function outerSectionStarts(tree: Root): Set<number> {
   // Only an actual top-level HTML block can start the outermost pair. CommonMark may
   // group two adjacent pairs in one such block. Quoted, indented and inline examples stay put.
   const starts = new Set<number>();
   for (const node of tree.children) {
     if (node.type === 'html' && node.position && node.value.startsWith('<details>')) starts.add(node.position.start.line - 1);
   }
+  return starts;
+}
+
+function readOpening(lines: string[], first: number, header: string): { section: Section; compact: boolean } {
+  let last = first;
+  if (!header) {
+    while (last + 1 < lines.length && !lines[last + 1]!.trim()) last++;
+    if (/^ {0,3}<summary>/.test(lines[last + 1] ?? '')) header = lines[++last]!.trim();
+  }
+  const match = TITLE.exec(header);
+  const title = match?.[1]?.trim() ?? '';
+  const rest = match?.[2] ?? '';
+  const compact = header.endsWith(END);
+  const invalidBody = compact ? /<\/?(?:details|summary)\b/i.test(rest.slice(0, -END.length)) : !!rest.trim();
+  return { section: { first, title: invalidBody ? '' : title, body: last + 1, last, children: [] }, compact };
+}
+
+function pairedSections(tree: Root, lines: string[], fenced: boolean[]): Section[] {
+  const starts = outerSectionStarts(tree);
   const sections: Section[] = [];
   const stack: Section[] = [];
   const append = (section: Section) => (stack.at(-1)?.children ?? sections).push(section);
@@ -43,22 +62,9 @@ function pairedSections(tree: Root, lines: string[], fenced: boolean[]): Section
     }
     // Keep pathological nesting literal before constructing a recursive Markdown tree.
     if (stack.length >= 32) return [];
-    const first = i;
-    let header = line.slice(open[0].length);
-    if (!header) {
-      while (i + 1 < lines.length && !lines[i + 1]!.trim()) i++;
-      if (/^ {0,3}<summary>/.test(lines[i + 1] ?? '')) header = lines[++i]!.trim();
-    }
-    const match = TITLE.exec(header);
-    const title = match?.[1]?.trim() ?? '';
-    const rest = match?.[2] ?? '';
-    const section: Section = { first, title, body: i + 1, last: i, children: [] };
-    const compact = header.endsWith(END);
-    const invalidBody = compact ? /<\/?(?:details|summary)\b/i.test(rest.slice(0, -END.length)) : !!rest.trim();
-    if (!title || invalidBody) {
-      section.title = '';
-      if (stack.length) stack[0]!.title = '';
-    }
+    const { section, compact } = readOpening(lines, i, line.slice(open[0].length));
+    i = section.last;
+    if (!section.title && stack.length) stack[0]!.title = '';
     if (!compact) stack.push(section);
     else if (section.title) append(section);
   }

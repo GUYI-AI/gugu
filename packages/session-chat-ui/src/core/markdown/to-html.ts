@@ -143,6 +143,12 @@ function imageChip(image: Element, slot: boolean): Element {
     [{ type: 'text', value: alt }]);
 }
 
+function slotMention(child: Element, mentions: readonly MdastMention[]): MdastMention | undefined {
+  const slot = typeof child.properties.id === 'string' ? child.properties.id : '';
+  const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
+  return Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
+}
+
 /**
  * `wholeDocument`: an App page's (`documentToHtml`): its images are slots the page fills, its links stay links it routes.
  * The transcript collects file links for the host to read, and disclosure ids in paint order.
@@ -152,9 +158,7 @@ function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, f
     const visit = (parent: HastRoot | Element) => {
       parent.children = parent.children.map((child) => {
         if (child.type !== 'element') return child;
-        const slot = typeof child.properties.id === 'string' ? child.properties.id : '';
-        const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
-        const mention = Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
+        const mention = slotMention(child, mentions);
         const chip = mention ? mentionChip(mention, files)
           // A transcript's file link is the file's pill; an App page routes its links itself.
           : child.tagName === 'a' && !wholeDocument ? fileLinkChip(child, files) : null;
