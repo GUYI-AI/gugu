@@ -2,6 +2,9 @@ import { groupPanelError } from './groupPanelError'
 import { useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMobileShell } from '@/hooks/useMobileShell'
+import { openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts'
+import { folderItem } from '@renderer/features/chats/chat-tabs/chat-panel-item'
+import { folderWorkspace } from '@shared/extensions/app-runtime-protocol'
 import { openPhoneFolder } from '@/mobile/chat/phone-sidebar-navigation'
 import type { GroupAgentItem } from '@gugu/core/shared/types/chat'
 import { cn } from '@/lib/cn'
@@ -24,13 +27,14 @@ import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { MachineConnectionNotice } from '../connection/MachineConnectionNotice'
 import { Unknown } from '../ui/Unknown'
 
-export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError }: {
+export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, onError, openInSession }: {
   chatId: string
   mounts: Reading<GroupMount[]>
   agents: readonly Pick<GroupAgentItem, 'id'>[]
   ownerId: string | null
   readOnly: boolean
   onError: (error: string | null) => void
+  openInSession?: (viewState: Record<string, unknown>) => Promise<void>
 }) {
   const { t, i18n } = useTranslation('messaging')
   const localId = useThisDeviceId()
@@ -45,7 +49,7 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
   const countAgents = countGroupFolderAgents(contacts, agents, ownerId, machines)
   const empty = mounts.state === 'value' && groups.length === 0
 
-  async function updateMount(change: () => Promise<void>) {
+  async function runFolderAction(change: () => Promise<void>) {
     setBusy(true)
     onError(null)
     try {
@@ -57,8 +61,15 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
     }
   }
 
+  function open({ deviceId, path }: GroupMount) {
+    if (phone) return openPhoneFolder(deviceId, path)
+    const viewState = { root: 'workspace', workspace: folderWorkspace(deviceId, path), folder: null, revealRequest: crypto.randomUUID() }
+    if (openInSession) return void runFolderAction(() => openInSession(viewState))
+    openPanelItem(chatId, folderItem(), { viewState })
+  }
+
   function add(deviceId: string) {
-    void updateMount(async () => {
+    void runFolderAction(async () => {
       const path = deviceId === localId
         ? await rpc.app.openSelectDirectoryDialog({ title: t('group.folders.add'), message: t('group.folders.pickMessage') })
         : await findRemoteHostsBridge()?.pickFolder(deviceId, '~')
@@ -111,9 +122,8 @@ export function GroupFoldersPage({ chatId, mounts, agents, ownerId, readOnly, on
                 path={group.local ? folderPath(mount.path, home) : mount.path}
                 agentCount={count ? t('group.folders.agentCount', { count }) : t('group.folders.noAgents')}
                 offline={!group.online} busy={busy}
-                // The phone's 「文件夹」 page lists a machine's folders; a greyed offline row stays still.
-                onOpen={phone && group.online ? () => openPhoneFolder(mount.deviceId, mount.path) : undefined}
-                onRemove={readOnly ? undefined : () => void updateMount(
+                onOpen={group.online ? () => open(mount) : undefined}
+                onRemove={readOnly ? undefined : () => void runFolderAction(
                   () => unmountFolder({ deviceId: mount.deviceId, chatId, path: mount.path }),
                 )}
               />

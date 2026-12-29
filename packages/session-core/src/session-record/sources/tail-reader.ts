@@ -17,7 +17,7 @@ type TailRestartReason = 'source_replaced' | 'source_unreadable';
 
 type TailReaderEvents = {
   /** 新读到的**完整**行（不含结尾换行；末尾半行留在缓冲里等下一轮）。 */
-  onLines(lines: string[], offsets: number[]): void;
+  onLines: LineSink;
   /** 文件被截断 / 换了 inode / 读不到了 —— 已读到的东西全部作废。 */
   onRestart(reason: TailRestartReason): void;
 };
@@ -119,7 +119,7 @@ export class TailReader {
         const got = await source.read(buffer, 0, Math.min(buffer.length, endByteOffset - position), position);
         if (!got) throw new Error('JSONL prefix ended before its bound');
         position += got;
-        this.lines.push(buffer.subarray(0, got), sink);
+        await this.lines.push(buffer.subarray(0, got), sink);
       }
       const after = await source.snapshot();
       if (after.sourceInstance !== before.sourceInstance || after.size < endByteOffset || this.lines.pendingBytes) {
@@ -297,11 +297,11 @@ export class TailReader {
         let more = true;
         while (more && !this.stopped) {
           const batches: Array<[string[], number[]]> = [];
-          more = await this.readSegment(handle, size, (lines, offsets) => batches.push([lines, offsets]));
+          more = await this.readSegment(handle, size, (lines, offsets) => { batches.push([lines, offsets]); });
           // A batch can stop the reader (a fork read again from the start): the batches after it are read again too.
           for (const [lines, offsets] of batches) {
             if (this.stopped) return;
-            this.events.onLines(lines, offsets);
+            await this.events.onLines(lines, offsets);
           }
         }
       } finally {
@@ -403,7 +403,7 @@ export class TailReader {
     const { bytesRead, buffer } = await handle.read(Buffer.alloc(want), 0, want, this.offset);
     if (bytesRead === 0) return false;
     this.offset += bytesRead;
-    this.lines.push(buffer.subarray(0, bytesRead), sink);
+    await this.lines.push(buffer.subarray(0, bytesRead), sink);
     return this.offset < size;
   }
 }

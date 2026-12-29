@@ -6,16 +6,19 @@ vi.mock('electron', () => ({ nativeImage: {} }))
 vi.mock('@main/core/browser/leased-page-protocol', () => ({ leasePageProtocol: () => ({ protocol: { send, close: vi.fn(), onMessage: (listener: typeof heard.tell) => { heard.tell = listener } }, cleanup: vi.fn() }) }))
 
 import { computerPageView } from '@main/core/browser/computer-page-view'
+import { nativePageKeyboard } from '@main/core/browser/native-page-input'
 
 const signal = new AbortController().signal
 const node = (id: number, role: string, name: string, parent?: number, children: number[] = []) => ({
   nodeId: String(id), parentId: parent && String(parent), childIds: children.map(String), ignored: false, role: { value: role }, name: { value: name }, backendDOMNodeId: id,
 })
-function open(answers: Record<string, (params: Record<string, never>, session?: string, signal?: AbortSignal) => unknown>, touch = false, dialogs?: Parameters<typeof computerPageView>[1]['dialogs']) {
+function open(answers: Record<string, (params: Record<string, never>, session?: string, signal?: AbortSignal) => unknown>, touch = false, dialogs?: Parameters<typeof computerPageView>[1]['dialogs'], appPage?: object) {
   send.mockReset()
   send.mockImplementation(async (method: string, params: Record<string, never>, session?: string, signal?: AbortSignal) => answers[method]?.(params, session, signal) ?? {})
-  const page = Object.assign(new EventEmitter(), { getTitle: () => 'Tea', getURL: () => 'https://tea.example/', isDestroyed: () => false, isLoadingMainFrame: () => false })
-  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), touch, dialogs })
+  const page = Object.assign(new EventEmitter(), { getTitle: () => 'Tea', getURL: () => 'https://tea.example/', isDestroyed: () => false, isLoadingMainFrame: () => false }, appPage)
+  // An App's page is lent with its own WebContents for keys and text (computer-tabs.ts).
+  const nativeKeys = appPage && ((method: string, params: Record<string, unknown>) => nativePageKeyboard(page as never, method, params, { skipIfUnhandled: true }))
+  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), touch, dialogs, nativeKeys })
 }
 const sent = (method: string) => send.mock.calls.filter(([name]) => name === method)
 
@@ -48,6 +51,40 @@ describe('working a page', () => {
     expect(await view.act({ kind: 'ax', full: true }, signal)).toContain('1 combobox "Tea"')
     await expect(view.act({ kind: 'value', index: 1, text: 'Black' }, signal)).rejects.toThrow(/^No such option: Green, Oolong$/)
     expect(sent('Input.insertText')).toEqual([])
+  })
+
+  /** An App's page: what it is given through its own WebContents. */
+  const appPage = () => ({ insertText: vi.fn(async () => {}), sendInputEvent: vi.fn(), mainFrame: { executeJavaScript: async () => 0 } })
+  const typed = async (view: ReturnType<typeof open>) => {
+    await view.act({ kind: 'type', index: null, text: 'hello' }, signal)
+    await view.act({ kind: 'key', index: null, key: 'ArrowUp' }, signal)
+    await view.act({ kind: 'key', index: null, key: 'Enter' }, signal)
+  }
+
+  it('gives an App page its text and keys through its own WebContents, so they stay in it', async () => {
+    const page = appPage()
+    await typed(open({ 'Runtime.evaluate': () => ({ result: {} }) }, false, undefined, page))
+    expect([sent('Input.insertText'), sent('Input.dispatchKeyEvent')]).toEqual([[], []])
+    expect(page.insertText.mock.calls).toEqual([['hello']])
+    expect(page.sendInputEvent.mock.calls.map(([event]) => [event.type, event.keyCode, event.skipIfUnhandled])).toEqual([
+      ['keyDown', 'Up', true], ['keyUp', 'Up', true], ['keyDown', 'Enter', true], ['char', '\r', true], ['keyUp', 'Enter', true]])
+  })
+
+  it('types into another site\'s frame in an App page by that frame\'s own session, where its WebContents does not reach', async () => {
+    const page = appPage()
+    await typed(open({
+      'Target.setAutoAttach': (_params, session) => { if (!session) heard.tell('Target.attachedToTarget', { sessionId: 'pay', targetInfo: { targetId: 'pay-frame', type: 'iframe' } }) },
+      'Runtime.evaluate': (_params, session) => ({ result: { objectId: session ? 'field' : 'frame' } }),
+      'DOM.describeNode': (params) => ({ node: (params as unknown as { objectId: string }).objectId === 'frame' ? { frameId: 'pay-frame' } : {} }),
+    }, false, undefined, page))
+    expect(sent('Input.insertText').map(([, , session]) => session)).toEqual(['pay'])
+    expect(sent('Input.dispatchKeyEvent').map(([, , session]) => session)).toEqual(['pay', 'pay', 'pay', 'pay'])
+    expect([page.insertText.mock.calls, page.sendInputEvent.mock.calls]).toEqual([[], []])
+  })
+
+  it('leaves a web tab to the page protocol, which reaches a WebContentsView wherever the keyboard is', async () => {
+    await typed(open({}))
+    expect([sent('Input.insertText').length, sent('Input.dispatchKeyEvent').length]).toEqual([1, 4])
   })
 
   it('reads a frame from another site under its place, and clicks in it where it is on the page', async () => {

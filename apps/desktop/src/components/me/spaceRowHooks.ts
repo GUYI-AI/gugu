@@ -61,7 +61,10 @@ export function useSpaceSwitch(onSignInAgain: (space: Space) => void): (space: S
 /** The shown account says what it is, for its row while another is shown. */
 export function useDescribeShownSpace(shownId: string | null) {
   const space = edition.me.useShownSpace()
+  const { user } = useAuth()
+  const ready = user && !user.identityPending ? user.id : null
+  const avatarUrl = space?.kind === 'personal' ? user?.avatarUrl : undefined
   useEffect(() => {
-    if (shownId && space) spaces.describe(shownId, space)
-  }, [shownId, space])
+    if (shownId && shownId === ready && space) spaces.describe(shownId, { ...space, avatarUrl })
+  }, [shownId, ready, space, avatarUrl])
 }

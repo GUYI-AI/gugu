@@ -35,6 +35,7 @@ import {
 } from '@shared/events/browserEvents';
 import { COMMANDS, type CommandId } from '@shared/commands';
 import { effectiveAliases, getEffectiveHotkey } from '@shared/effective-hotkey';
+import { drivenPages } from './native-page-input';
 import { leavePage } from './page-leaving';
 import { userAgentForBrowserUrl } from './browser-user-agent';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
@@ -144,6 +145,8 @@ export class BrowserWebContentsRegistry {
     contents.on('before-input-event', (event, input) => {
       const browserId = this.browserIdByWebContentsId.get(contents.id);
       if (browserId && (input.code === 'Space' || input.key === ' ') && input.type === 'keyUp') events.emit(browserAnnotationSpaceChannel, { browserId, pressed: false });
+      // A key an agent types into the page is the page's: gugu's shortcuts are the person's.
+      if (drivenPages.has(contents)) return;
       const command = getBrowserShortcutKey(input, this.browserShortcuts);
       if (command === 'session.tabNext' || command === 'session.tabPrev') {
         const direction = command === 'session.tabNext' ? 'next' : 'previous';

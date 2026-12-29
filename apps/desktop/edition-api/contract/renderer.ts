@@ -56,6 +56,9 @@ export interface DirectoryMembers {
   notice: ReactNode
 }
 
+/** One line of a profile: the profile passes its own way of drawing it. */
+export type ProfileLine = ComponentType<{ label: string; value: ReactNode }>
+
 /** A request the edition has waiting for this account: a line of 「新的请求」 and of the bell, with one button. */
 export interface EditionRequest {
   /** Stable while the request waits. */
@@ -163,6 +166,11 @@ export interface RendererEdition {
   }
   directory: {
     useMembers: () => DirectoryMembers
+    /**
+     * What an organization says of a person or an Agent, on its profile card and contact page: lines drawn with `Line`,
+     * none when there is nothing to say. Absent: no profile has any.
+     */
+    ProfileLines?: ComponentType<{ id: string; Line: ProfileLine }>
   }
   requests: {
     /** The same object until something in it changes. */

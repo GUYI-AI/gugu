@@ -45,6 +45,20 @@ it('lists each kept account with what it said it is, and hands back its latest t
   expect(localStorage.getItem('gugu.phoneSignIns.v1')).not.toContain('renewed')
 })
 
+it('retains both marks across renewals, never across servers with the same account id', async () => {
+  const lab = { kind: 'organization' as const, name: 'Lab', logo: 'data:image/png;base64,AA==', logoDark: 'data:image/png;base64,AQ==' }
+  await phonePageSignIns.keep(session('a'))
+  await phonePageSignIns.describe('a', lab)
+  await phonePageSignIns.keep(session('a'))
+  expect((await phonePageSignIns.list())[0]?.space).toEqual(lab)
+  useServer('https://own.example')
+  await phonePageSignIns.keep(session('a'))
+  expect((await phonePageSignIns.list())[0]?.space).toBeNull()
+  await phonePageSignIns.describe('a', { kind: 'personal', name: null, avatarUrl: 'https://own.example/a.png' })
+  await phonePageSignIns.forget('a')
+  expect(await phonePageSignIns.list()).toEqual([])
+})
+
 it('forgets one account and only that one', async () => {
   await phonePageSignIns.keep(session('a')); await phonePageSignIns.keep(session('b'))
   await phonePageSignIns.forget('a')
