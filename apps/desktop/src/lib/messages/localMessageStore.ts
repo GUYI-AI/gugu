@@ -14,6 +14,19 @@ function requireActiveAccount(retired: unknown) {
   if (retired) throw Object.assign(new Error('im_account_retired'), { code: 'im_account_retired' })
 }
 
+// A refresh can project the same replies again. Compare the complete merged record, including the event number
+// and nested file and quote fields. The UI's message equality only covers what it draws.
+function sameStoredValue(a: unknown, b: unknown, depth = 0): boolean {
+  if (Object.is(a, b)) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || depth > 16) return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+  } else if (Object.getPrototypeOf(a) !== Object.prototype || Object.getPrototypeOf(b) !== Object.prototype) return false
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key)
+    && sameStoredValue(Reflect.get(a, key), Reflect.get(b, key), depth + 1))
+}
+
 const DB_NAME = 'gugu.messages.v1'
 const STORES = ['messages', 'ranges', 'tombstones', 'access', 'overlays'] as const
 const RETIRED_ACCOUNTS = 'retired_accounts'
@@ -141,7 +154,7 @@ class AccountRows {
         const value: MessageRecord = { accountId, id: message.id, chatId: message.chat_id, message }
         this.messages.set(message.id, value)
         ids.add(message.id)
-        record({ store: 'messages', put: value })
+        if (!previous || !sameStoredValue(previous.message, message)) record({ store: 'messages', put: value })
         return message
       },
       deleteRows: (chatId, ids) => {

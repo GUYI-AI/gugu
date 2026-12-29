@@ -394,6 +394,41 @@ it.each(['departure', 'new view'])('rejects an older open after a concurrent %s,
   expect((await f.open().windows(f.a, [chatId], 10)).map(row => row.id)).toEqual(['fresh'])
 })
 
+it('keeps accepted puts and coverage while writing only changed stored messages', async () => {
+  const f = fixture()
+  const put = batch(f.a, 'reply').writes.find(write => write.type === 'put')!
+  if (put.type !== 'put') throw new Error('Missing message fixture')
+  const reply = { ...put.message, ev: 1, reply_to_message_id: 'old', reply_to_content: 'earlier', to_user_ids: ['reader'] }
+  const first = f.open()
+  await first.ingest(f.a, { writes: [{ type: 'put', message: reply }], ranges: [{ chatId: 'room', fromSeq: 1, toSeq: 1, ev: 1 }] })
+  const ids: string[] = []
+  const original = FakeStore.prototype.put
+  vi.spyOn(FakeStore.prototype, 'put').mockImplementation(function (this: InstanceType<typeof FakeStore>, ...args: Parameters<typeof original>) {
+    if (f.own(this.transaction.db) && this.name === 'messages') ids.push((args[0] as { id: string }).id)
+    return original.apply(this, args)
+  })
+  const store = f.open()
+  const newest = { ...reply, id: 'new', seq: 2, ev: 2 }
+  const applied = await store.ingest(f.a, {
+    writes: [{ type: 'put', message: reply }, { type: 'put', message: newest }],
+    verified: [{ chatId: 'room', fromSeq: 1, toSeq: 1, ev: 2 }],
+  })
+  expect(ids).toEqual(['new'])
+  expect(applied).toMatchObject([
+    { type: 'put', message: { id: 'reply', ev: 1, reply_to_content: 'earlier' } },
+    { type: 'put', message: { id: 'new', ev: 2 } },
+  ])
+  expect((await f.open().coverage(f.a, 'room')).ranges).toMatchObject([{ ev: 2 }])
+
+  // A new projection at the same event can still change a quote. An event-only advance must also survive a restart.
+  const changed = { ...reply, reply_to_content: 'edited' }
+  for (const message of [changed, { ...changed, ev: 3 }, reply, { ...changed, ev: 3, to_user_ids: ['other'] }]) {
+    await store.ingest(f.a, { writes: [{ type: 'put', message }] })
+  }
+  expect(ids).toEqual(['new', 'reply', 'reply', 'reply'])
+  expect((await f.open().windows(f.a, ['room'], 10))[0]).toMatchObject({ ev: 3, reply_to_content: 'edited', to_user_ids: ['other'] })
+})
+
 it('starts all four cold chat reads before the first cursor answers', async () => {
   const f = fixture()
   const opened: string[] = []
