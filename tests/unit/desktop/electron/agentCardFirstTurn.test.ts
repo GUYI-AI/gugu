@@ -18,6 +18,7 @@ const factReads: Array<Record<string, unknown>> = []
 const pendingRequests = new Set<string>()
 const factsHidden = new Set<string>()
 let writeFailure: { message: string } | null = null
+let readFailure: { message: string } | null = null
 
 vi.mock('@gugu/core', () => ({ listAgents: vi.fn(async () => roster) }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/emdash-agent-provisioning', () => ({
@@ -42,6 +43,10 @@ vi.mock('../../../../apps/desktop/electron/supabase', () => ({
         select: () => query,
         eq: (column: string, value: string) => { filters[column] = value; return query },
         maybeSingle: async () => {
+          if (table === 'messages') {
+            const written = writes.some((write) => write.p_message_id === filters.id)
+            return { data: written ? { id: filters.id } : null, error: readFailure }
+          }
           if (table === 'chats') {
             const chat = chats.get(filters.id ?? '')
             return { data: chat ? { id: filters.id, kind: chat.kind, public_id: chat.public_id, name: chat.name } : null, error: null }
@@ -104,6 +109,8 @@ beforeEach(() => {
   pendingRequests.clear()
   factsHidden.clear()
   writeFailure = null
+  readFailure = null
+  roster[0]!.name = 'Claude 7'
 })
 
 describe('Agent card first turn (gugu-dev#181)', () => {
@@ -208,6 +215,24 @@ describe('Agent card first turn (gugu-dev#181)', () => {
     const files = [{ itemId: '83f78a54-dd2e-464e-a3f2-63830653f64c', name: 'preview.png' }, { itemId: 'b1f6e0c2-5a3e-4a1d-9c0e-2f4b7c9d8e11', name: 'notes.txt' }]
     await land(chatId, withFileLinkLines('Read the attached files', files))
     expect(readFileLinkLines(parseComposerCard(writes[0]?.p_content as string)!.text)).toEqual({ text: 'Read the attached files', files, lines: files })
+  })
+
+  it('a later start of the same first turn writes no second card, whatever has changed since', async () => {
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    chats.set(chatId, { kind: 'group', public_id: 4242, name: '官网', members: ['owner-1', 'agent-7'] })
+    const first = await land(chatId)
+    roster[0]!.name = 'Login flicker'
+    const again = await land(chatId, '改过的排队文字')
+    expect(writes).toHaveLength(1)
+    expect(again).toEqual(first)
+  })
+
+  it('does not write a card it could not look for', async () => {
+    const chatId = '00000000-0000-4000-8000-000000000001'
+    chats.set(chatId, { kind: 'group', public_id: 4242, name: '官网', members: ['owner-1', 'agent-7'] })
+    readFailure = { message: 'read failed' }
+    await expect(land(chatId)).rejects.toThrow('First turn of session-1: read message 00000000-0000-4000-8000-000000000004: read failed')
+    expect(writes).toHaveLength(0)
   })
 
   it('surfaces a rejected card write', async () => {

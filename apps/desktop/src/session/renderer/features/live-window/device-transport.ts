@@ -1,3 +1,4 @@
+import { SESSION_HOST_READY_EVENT } from '@shared/lib/ipc/session-host-device-frames';
 import { unwrapPayload } from '@gugu/core/cloud/payload';
 import { callDeviceRpc, subscribeDeviceRpcEvents } from '@/lib/deviceRpc';
 import { rendererLogger } from '@/lib/log';
@@ -22,14 +23,17 @@ export function deviceLiveWindowTransport(deviceId: string): LiveWindowTransport
       const watch = crypto.randomUUID();
       let closed = false;
       const join = () => ask(PROJECTION_REMOTE_RPC.observeSources, { watch, session: sessionId });
+      const rejoin = () => {
+        if (!closed) void join().then(() => { if (!closed) changed(); }, (error: unknown) => log.warn({ error }, 'Could not rejoin live picture source metadata'));
+      };
       const off = subscribeDeviceRpcEvents(deviceId, payload => {
         const event = unwrapPayload(payload) as { type?: unknown; watch?: unknown; session?: unknown };
-        if (!closed && event.type === LIVE_WINDOW_SOURCES_CHANGED && event.watch === watch && event.session === sessionId) changed();
+        // That computer started again: it holds no observation from before, and its pictures are new ones.
+        if (event.type === SESSION_HOST_READY_EVENT) rejoin();
+        else if (!closed && event.type === LIVE_WINDOW_SOURCES_CHANGED && event.watch === watch && event.session === sessionId) changed();
       }, {
         onChannelSwitching: () => ({ type: PROJECTION_REMOTE_RPC.unobserveSources, payload: { watch } }),
-        onChannelResubscribed: () => {
-          if (!closed) void join().then(() => { if (!closed) changed(); }, (error: unknown) => log.warn({ error }, 'Could not rejoin live picture source metadata'));
-        },
+        onChannelResubscribed: () => rejoin(),
       });
       try { await join(); }
       catch (error) { closed = true; off(); throw error; }

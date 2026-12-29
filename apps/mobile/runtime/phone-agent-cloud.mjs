@@ -158,8 +158,9 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
   const rpc = async (schema, name, args) => {
     const { data, error } = await (schema === 'identity' ? identity : chat).rpc(name, args)
     if (error) {
-      // The database's own refusal stays readable as it said it (hint, message), as the desktop's PostgREST writes keep it.
-      const failure = Object.assign(new Error(`${name}: ${error.message}`), { hint: error.hint, dbMessage: error.message })
+      // The database's own refusal stays readable as it said it (hint, message), as the desktop's PostgREST writes keep it,
+      // and its SQLSTATE goes along in `cause` (where isServerRefusal reads it).
+      const failure = Object.assign(new Error(`${name}: ${error.message}`, { cause: error }), { hint: error.hint, dbMessage: error.message })
       if (schema === 'chat' && name === 'publish_native_conversation_message'
         && error.code === '42501' && error.message === 'native_conversation_publication_denied') failure.code = error.message
       throw failure

@@ -93,11 +93,15 @@ async function copyHistory(
 }
 
 async function bindPrepared(row: CodexTaskSourceRow, files: SelectedRollout[], configRoot: string, signal: AbortSignal,
-  sessionView: ImportLocalSessionParams['sessionView'], birthGroup?: BirthGroup, automatic = false) {
+  sessionView: ImportLocalSessionParams['sessionView'], birthGroup?: BirthGroup, automatic = false, preview?: LocalSessionPreview) {
   signal.throwIfAborted();
-  const meta = { providerSessionId: row.id, title: row.title, cwd: row.cwd };
+  const fallback = !row.named && preview?.titleFromMessage && (!row.title.trim()
+    || row.title.startsWith('Side conversation boundary. Everything before this boundary is inherited')
+    || row.title.replace(/\s+/g, ' ').trim().startsWith(preview.title.replace(/…$/, '')));
+  const meta = { providerSessionId: row.id, title: fallback ? preview.title : row.title, cwd: row.cwd };
+  const verified = fallback ? { ...meta, titleFromMessage: true } : meta;
   const filePath = join(configRoot, files[0].relativePath);
-  return bindLocalSession({ ...meta, engine: 'codex', filePath, sessionView, ...(birthGroup && { birthGroup }) }, meta,
+  return bindLocalSession({ ...meta, engine: 'codex', filePath, sessionView, ...(birthGroup && { birthGroup }) }, verified,
     { row, files, signal, automatic });
 }
 
@@ -117,7 +121,7 @@ export async function importCodexSession(params: ImportLocalSessionParams, previ
     if (!row) throw importError(scan.blocked.length ? 'codex-import-source-changed' : 'codex-import-not-indexed');
     const verified = await prepareHistory(home, [row], signal, single);
     if (!verified[row.id]) throw importError('codex-import-history-conflict', basename(row.relativePath));
-    return bindPrepared(row, verified[row.id], home.configRoot, signal, params.sessionView, params.birthGroup);
+    return bindPrepared(row, verified[row.id], home.configRoot, signal, params.sessionView, params.birthGroup, false, preview);
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof Error && parseImportError(error.message)) throw error;

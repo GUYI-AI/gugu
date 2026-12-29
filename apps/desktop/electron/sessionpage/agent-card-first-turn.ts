@@ -1,7 +1,7 @@
 // gugu-dev#181「派任务」: a task dispatched from a chat's composer lands its first turn as an Agent card in that chat.
 //
-// It is the chat-page first turn (main.ts `landChatPageFirstTurn`) with another landing: the same idempotent owner
-// write keyed by the session's stable `initialMessageId`, after the agent's cloud identity has settled — by then a
+// It is the chat-page first turn (main.ts `landChatPageFirstTurn`) with another landing: the same owner message
+// keyed by the session's stable `initialMessageId`, written once (@@@first-turn-lands-once), after the agent's cloud identity has settled — by then a
 // group it was born in has answered its join (joined, or queued for the owner's approval) and its name is final.
 //   · The card is the owner's own message and names nobody: the cloud delivery trigger skips cards, so it wakes no
 //     one; the words reach the new agent only as this first turn.
@@ -20,6 +20,7 @@ import { serializeComposerCard } from '@gugu/core/shared/ui/agentCardModels'
 import { basenameFromAnyPath } from '@shared/path-name'
 import { makeChatClient, makeIdentityClient } from '../supabase'
 import { awaitSessionpageCloudIdentity } from './emdash-agent-provisioning'
+import { isFirstTurnMessageLanded } from './first-turn-message'
 
 interface AgentCardFirstTurnInput {
   auth: { accessToken: string; userId: string }
@@ -142,7 +143,7 @@ export async function landAgentCardFirstTurn(input: AgentCardFirstTurnInput): Pr
   if (!room) throw new Error(`Agent card for ${input.sessionId}: chat ${input.chatId} is not visible to its owner`)
   const roomFields: AgentCardRoom = room
   const kind = roomFields.kind ?? null
-  await writeAgentCard(input, chat, agent, text)
+  if (!await isFirstTurnMessageLanded(chat, input.sessionId, input.messageId)) await writeAgentCard(input, chat, agent, text)
   if (kind !== 'group') return { chatId: input.chatId, render: { kind: 'plain' } }
   return renderGroupAgentCard(input, chat, roomFields)
 }

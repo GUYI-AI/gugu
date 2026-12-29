@@ -14,7 +14,6 @@ import { cn } from '@renderer/utils/utils';
 import { SidebarContainer, SidebarContent } from './sidebar-primitives';
 import { sessionKeyboardNav } from './session-keyboard-nav';
 import { CHAT_SELECTION_HEAD, CHAT_SELECTION_FOOT, publishSidebarChatView } from '@/lib/sidebarChatsBridge';
-import { SidebarOneListEmpty } from './sidebar-one-list-empty';
 import { useNativeConversationChat } from '@/hooks/useNativeConversationChat';
 import { sessionPagesOnScreen } from '@renderer/app/sessions-on-screen';
 import { getSessionPageStore } from '@renderer/features/sessions/stores/session-selectors';
@@ -252,7 +251,6 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
                 </defs>
               </svg>
               <SidebarOneList />
-              <SidebarOneListEmpty />
             </div>
           </div>
           <div ref={setSelectionFoot} className="shrink-0 empty:hidden" />

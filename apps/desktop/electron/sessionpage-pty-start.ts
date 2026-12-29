@@ -5,6 +5,7 @@ import { createLogger } from './lib/logger'
 import { makeChatClient, makeIdentityClient } from './supabase'
 import type { createAccountAuth } from './foundation/account'
 import { landAgentCardFirstTurn } from './sessionpage/agent-card-first-turn'
+import { isFirstTurnMessageLanded } from './sessionpage/first-turn-message'
 import { privateFolderPlace } from './sessionpage/sessionpage-identity-host'
 import {
   openOwnerDirectChatForAgent,
@@ -106,7 +107,7 @@ export interface LandChatPageFirstTurnDeps {
   envelopeSenderIdentities: (senderUserId: string, accessToken: string | undefined) => Promise<Map<string, GuguIdentity>>
 }
 
-// Land the first prompt idempotently in chat before startup, then mark it read to prevent redelivery.
+// Land the first prompt once in chat before startup (@@@first-turn-lands-once), then mark it read to prevent redelivery.
 // ACP and PTY both render this temporary envelope; the persisted prompt stays plain text.
 export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
   const { getSessionpageAuth, localDeviceId, privateFolderOf, getLocalDeviceSelfSnapshot, envelopeSenderIdentities } = deps
@@ -154,19 +155,22 @@ export function createLandChatPageFirstTurn(deps: LandChatPageFirstTurnDeps) {
       chat: { publicId: null, name: null, kind: 'dm' },
       timestamp: formatDeliveryTimestamp(new Date().toISOString()),
     }
-    const { error: messageError } = await makeChatClient(auth.accessToken).rpc('send_message_idempotent', {
-      p_message_id: input.messageId,
-      p_chat_id: chatId,
-      p_sender_user_id: auth.userId,
-      p_to_user_ids: [input.guguAgentUserId],
-      p_content: content,
-      p_content_type: 'text',
-      p_reply_to_message_id: null,
-      p_thread_root_id: null,
-      p_is_thread_root: false,
-      p_is_whisper: false,
-    })
-    if (messageError) throw new Error(`chat-page initial message write failed: ${messageError.message}`)
+    const chat = makeChatClient(auth.accessToken)
+    if (!await isFirstTurnMessageLanded(chat, input.sessionId, input.messageId)) {
+      const { error: messageError } = await chat.rpc('send_message_idempotent', {
+        p_message_id: input.messageId,
+        p_chat_id: chatId,
+        p_sender_user_id: auth.userId,
+        p_to_user_ids: [input.guguAgentUserId],
+        p_content: content,
+        p_content_type: 'text',
+        p_reply_to_message_id: null,
+        p_thread_root_id: null,
+        p_is_thread_root: false,
+        p_is_whisper: false,
+      })
+      if (messageError) throw new Error(`chat-page initial message write failed: ${messageError.message}`)
+    }
     const { error: readError } = await makeIdentityClient(auth.accessToken).rpc('mark_read_on_deliver', {
       p_chat_id: chatId,
       p_message_id: input.messageId,

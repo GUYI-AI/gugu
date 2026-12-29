@@ -10,9 +10,9 @@ export type ScreencastFrame = {
 };
 
 /**
- * CSS pixels per side at most, as the page's pictures were when they were requested one by one. Chrome's screencast
- * measures this in CSS pixels: a page within it comes at the scale Chrome was started with (1600 × that scale pixels at
- * most), a larger one is scaled down to fit (measured on Chrome 155).
+ * Pixels per side at most. A headless Chrome measures this in CSS pixels: a page within it comes at the scale Chrome was
+ * started with (1600 × that scale pixels at most), a larger one is scaled down to fit (measured on Chrome 155). A tab of
+ * this app is held to 1600 pixels of picture on any display (measured on Electron 45).
  */
 const SCREENCAST_MAX_SIDE = 1600;
 
@@ -27,10 +27,9 @@ const BETWEEN_PAGES_QUICK_RETRIES = 20;
 const BETWEEN_PAGES_SLOW_RETRY_MS = 2_000;
 
 /**
- * @@@page-frames - The page's picture is Chrome's screencast: Chrome sends a frame each time the page paints, the next
- * one once this one is acknowledged, and nothing while the page stands still. Scrolling and typing are seen as Chrome
- * draws them. (Requesting a screenshot every 250 ms instead showed ~4 pictures a second, and none while the page was
- * scrolling, because each was dropped when the layout moved during its capture.)
+ * @@@page-frames - A watched page's picture is Chrome's screencast: Chrome sends a frame each time the page paints, the
+ * next one once this one is acknowledged, and nothing while the page stands still. Scrolling and typing are seen as
+ * Chrome draws them.
  *
  * Feedback decorates a frame only when it did not change between the previous frame and this one, so a cursor is never
  * drawn on a picture taken before the action that put it there. A change restarts the screencast, and Chrome paints the
@@ -38,15 +37,17 @@ const BETWEEN_PAGES_SLOW_RETRY_MS = 2_000;
  * Starting again waits for Chrome to confirm the previous screencast stopped: the pipe is ordered, so every frame of the
  * previous one has arrived (and was dropped) before the new one is listened to.
  */
-export class SessionAppPageCapture {
+export class PageScreencast {
   private generation = 0;
   private receive: ((frame: ScreencastFrame) => void) | undefined;
   private stopping: Promise<unknown> = Promise.resolve();
   private offFeedback = () => {};
   private retry: ReturnType<typeof setTimeout> | undefined;
 
+  /** `zoom`: how large the page is shown. A frame tells the view's size; the page has that many CSS pixels over it. */
   constructor(private readonly send: CaptureCommand, private readonly feedback: BrowserPageFeedback,
-    private readonly available: () => boolean, private readonly failed: (error: unknown) => void) {}
+    private readonly available: () => boolean, private readonly failed: (error: unknown) => void,
+    private readonly zoom: () => number = () => 1) {}
 
   /** `refused` counts the retries behind this try; anything else that starts the screencast begins from none. */
   async start(publish: (frame: SessionAppPageScreenFrame) => void, refused = 0): Promise<void> {
@@ -65,7 +66,8 @@ export class SessionAppPageCapture {
     this.receive = frame => {
       void this.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
       if (!live()) return;
-      const width = Math.round(frame.metadata.deviceWidth), height = Math.round(frame.metadata.deviceHeight);
+      const zoom = this.zoom();
+      const width = Math.round(frame.metadata.deviceWidth / zoom), height = Math.round(frame.metadata.deviceHeight / zoom);
       if (!(width > 0 && height > 0)) return;
       const after = this.feedback.snapshot();
       const feedback = browserFrameFeedback(before, after, width, height);

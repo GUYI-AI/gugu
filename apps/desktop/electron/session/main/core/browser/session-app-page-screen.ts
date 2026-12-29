@@ -3,6 +3,8 @@ import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPage
 import { PROJECTION_COPY_LENGTH } from '@shared/extensions/projection-ask';
 import { randomUUID } from 'node:crypto';
 import { AppProjections } from '../app-pages/projection-resources';
+import { observeLiveWindowSources } from '../app-pages/live-window-source-changes';
+import { log } from '@main/lib/logger';
 import { pageCopyScript } from '@shared/browser-page-copy';
 import type { SessionAppPageScreenTarget } from './server-session-browser';
 
@@ -11,8 +13,8 @@ import type { SessionAppPageScreenTarget } from './server-session-browser';
  *
  * The page is gugu's own (on a Gugu server, a page of the account's headless Chromium): on the person's own computer it
  * shows in the built-in browser tab and they click into it directly; from another computer the same tab shows its live
- * picture and their input goes to the page directly too. No App is involved. Pictures are requested from the existing page
- * capture API, paced by the shared projection rules: one picture in flight until the viewer showed it, input
+ * picture and their input goes to the page directly too. No App is involved. Pictures are the page's screencast
+ * (@@@page-frames), paced by the shared projection rules: one picture in flight until the viewer showed it, input
  * only against the picture they saw, held keys and buttons released when a viewer leaves.
  */
 const screens = new AppProjections(() => {});
@@ -174,16 +176,14 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
   return { sessionId, id: handle.id, viewers: 0, page, close, sizes: new Map(), connecting: () => { connecting = true; } };
 }
 
-/**
- * Watch a task's page for another computer. `page` finds the task's existing page; watching never opens one. The last
- * viewer leaving stops the screencast.
- */
-export async function connectSessionAppPageScreen(sessionId: string, page: () => Promise<SessionAppPageScreenTarget | null>,
-  send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void = () => {}, presentation = false,
-): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void | Promise<void> }> {
-  // Resolve the authorized page on every connection: a session can move to a different tab.
-  const target = await page();
-  if (!target || target.isDestroyed()) throw Object.assign(new Error('This task has no browser page'), { code: 'not-found' });
+type Watched = { send(packet: ProjectionHostPacket): void; state(state: SessionAppPageState): void; presentation: boolean;
+  /** The size this watch gave its page: the next page it shows takes it too. */
+  size?: Resize };
+
+/** A watch on the screen of one page. `leave(true)`: it goes on to another, and hears nothing more of this one. */
+type Shown = { screen: Open; surface: object; receive(packet: unknown): Promise<void>; leave(moving: boolean): void };
+
+async function show(sessionId: string, target: SessionAppPageScreenTarget, watch: Watched): Promise<Shown> {
   const surface = target.surface ?? target;
   let entry = open.get(surface);
   if (!entry) {
@@ -192,41 +192,106 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
     void entry.catch(() => { if (open.get(surface) === entry) open.delete(surface); });
   }
   const screen = await entry;
-  let viewer: ReturnType<AppProjections['connect']>;
+  let viewer: ReturnType<AppProjections['connect']>, moved = false;
   try {
     screen.connecting();
-    viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId: screen.sessionId }, screen.id, { transport: 'device', presentation, send, onClose: () => () => {} });
+    viewer = screens.connect({ extensionId: SESSION_APP_PAGE, sessionId: screen.sessionId }, screen.id,
+      { transport: 'device', presentation: watch.presentation, send: packet => { if (!moved) watch.send(packet); }, onClose: () => () => {} });
   } catch (error) {
     // The page went away since: the next watch opens it afresh.
     if (open.get(surface) === entry) open.delete(surface);
     throw error;
   }
   screen.viewers += 1;
-  let closed = false;
   // The toolbar there: where the page is, its title, whether it is loading, whether it can go back or forward.
-  const report = () => state(screen.page.state());
+  const report = () => watch.state(screen.page.state());
   screen.page.on('state', report);
   report();
-  const self = {};
+  if (watch.size) {
+    screen.sizes.set(watch, watch.size);
+    void screen.page.control(watch.size).catch(error => log.warn('The watched page did not take its viewer\'s size', { error: String(error) }));
+  }
   return {
+    screen, surface,
     receive: viewer.receive,
-    control: (control) => {
-      if (control.action === 'resize') { screen.sizes.delete(self); screen.sizes.set(self, control); }
-      return screen.page.control(control);
-    },
-    close() {
-      if (closed) return;
-      closed = true;
+    leave(moving) {
+      moved = moving;
       screen.page.off('state', report);
       viewer.close();
       screen.viewers -= 1;
       // Those still watching get the latest of their own sizes back; the last to leave takes the screen down with it.
-      const held = screen.sizes.delete(self) ? [...screen.sizes.values()].pop() : undefined;
+      const held = screen.sizes.delete(watch) ? [...screen.sizes.values()].pop() : undefined;
       if (held && screen.viewers > 0) void screen.page.control(held).catch(() => {});
       if (screen.viewers === 0 && open.get(surface) === entry) {
         open.delete(surface);
         void screen.close().catch(() => {});
       }
+    },
+  };
+}
+
+const NO_PAGE = 'This task has no browser page';
+const noPage = () => Object.assign(new Error(NO_PAGE), { code: 'not-found' });
+
+/**
+ * Watch a task's page for another computer. `page` finds the task's existing page; watching never opens one. The last
+ * viewer of a page leaving stops its screencast.
+ *
+ * @@@follows-the-task — what is watched is the task, not one of its pages: the watch shows the page the task works now,
+ * moves with it to another tab or a rebuilt one, and while there is none says so and waits for one. `page` is told the
+ * surface shown now, to keep to it while nothing says otherwise.
+ */
+export async function connectSessionAppPageScreen(sessionId: string,
+  page: (shown?: object) => Promise<SessionAppPageScreenTarget | null>,
+  send: (packet: ProjectionHostPacket) => void, state: (state: SessionAppPageState) => void = () => {}, presentation = false,
+): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void | Promise<void> }> {
+  const watch: Watched = { send, state, presentation };
+  let shown: Shown | null = null, closed = false;
+  const follow = async () => {
+    if (closed) return;
+    const gone = !shown || shown.screen.page.isDestroyed();
+    const found = await page(gone ? undefined : shown!.surface);
+    const next = found && !found.isDestroyed() ? found : null;
+    if (closed || (next ? !gone && (next.surface ?? next) === shown!.surface : !gone)) return;
+    shown?.leave(true);
+    shown = null;
+    if (!next) return;
+    const now = await show(sessionId, next, watch);
+    if (closed) now.leave(false); else shown = now;
+  };
+  let turn: Promise<unknown> = Promise.resolve();
+  const off = observeLiveWindowSources(sessionId, () => {
+    turn = turn.then(follow).catch(error => log.warn('The watched task page was not followed', { error: String(error) }));
+  });
+  const first = follow().then(() => {
+    if (shown) return;
+    // A connection that ends at once: the viewer says there is no page, and hears from this watch when there is one.
+    const generation = randomUUID();
+    send({ type: 'state', generation, state: 'connecting' });
+    send({ type: 'state', generation, state: 'closed', reason: NO_PAGE });
+  });
+  turn = first.catch(() => {});
+  try { await first; } catch (error) { closed = true; off(); throw error; }
+  return {
+    async receive(packet) {
+      if (shown) return shown.receive(packet);
+      if ((packet as { type?: unknown } | null)?.type === 'input') throw noPage();
+    },
+    async control(control) {
+      if (control.action === 'resize') watch.size = control;
+      if (!shown) {
+        if (control.action === 'resize') return;
+        throw noPage();
+      }
+      if (control.action === 'resize') { shown.screen.sizes.delete(watch); shown.screen.sizes.set(watch, control); }
+      return shown.screen.page.control(control);
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      off();
+      shown?.leave(false);
+      shown = null;
     },
   };
 }

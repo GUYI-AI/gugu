@@ -4,6 +4,7 @@ import { unwrapPayload } from '@gugu/core/cloud/payload';
 import { callDeviceRpc, subscribeDeviceRpcEvents } from '@/lib/deviceRpc';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import type { ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import { SESSION_HOST_READY_EVENT } from '@shared/lib/ipc/session-host-device-frames';
 import { PROJECTION_REMOTE_RPC, PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, remoteProjectionInputOutcome } from '@shared/extensions/projection-remote-rpc';
 import type { ProjectionHost } from '@/session/app-runtime/projection-source';
 
@@ -20,6 +21,15 @@ export function phoneSessionBrowserHost(deviceId: string, sessionId: string, pag
     }
     return response.result ?? {};
   };
+  /** The same watch asked again, when the connection or the computer watched was gone and is back. */
+  const rejoin = (handler: (watchId: string, packet: ProjectionHostPacket) => void) => {
+    const current = watch;
+    if (!current) return;
+    void ask(PROJECTION_REMOTE_RPC.watch, { watch: current, session: sessionId, page: true }).catch(error => {
+      rendererLogger('mobile/task-browser').warn({ error }, 'Could not reconnect the task browser');
+      if (watch === current) handler(current, { type: 'state', generation, state: 'closed', reason: translateSessionMessage('browser.sessionUnavailable') });
+    });
+  };
   const host: ProjectionHost = {
     projection: {
       watch: async ({ watchId }) => { watch = watchId; await ask(PROJECTION_REMOTE_RPC.watch, { watch: watchId, session: sessionId, page: true }); },
@@ -35,18 +45,17 @@ export function phoneSessionBrowserHost(deviceId: string, sessionId: string, pag
     },
     onProjection: handler => subscribeDeviceRpcEvents(deviceId, payload => {
       const event = unwrapPayload(payload) as { type?: string; watch?: string; packet?: ProjectionHostPacket; state?: SessionAppPageState };
+      // That computer started again: it holds no watch from before.
+      if (event.type === SESSION_HOST_READY_EVENT) return rejoin(handler);
       if (!watch || event.watch !== watch) return;
       if (event.type === PROJECTION_REMOTE_PACKET && event.packet) { generation = event.packet.generation; handler(watch, event.packet); }
       if (event.type === PROJECTION_REMOTE_PAGE_STATE && event.state) page(event.state);
     }, {
       onChannelSwitching: () => { switching = true; return watch ? { type: PROJECTION_REMOTE_RPC.unwatch, payload: { watch } } : undefined; },
-      onChannelResubscribed: rejoin => {
-        if ((!rejoin && !switching) || !watch) return;
-        switching = false; const current = watch;
-        void ask(PROJECTION_REMOTE_RPC.watch, { watch: current, session: sessionId, page: true }).catch(error => {
-          rendererLogger('mobile/task-browser').warn({ error }, 'Could not reconnect the task browser');
-          if (watch === current) handler(current, { type: 'state', generation, state: 'closed', reason: translateSessionMessage('browser.sessionUnavailable') });
-        });
+      onChannelResubscribed: again => {
+        if ((!again && !switching) || !watch) return;
+        switching = false;
+        rejoin(handler);
       },
     }),
   };

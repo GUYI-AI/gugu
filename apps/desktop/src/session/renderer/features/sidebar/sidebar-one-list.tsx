@@ -1,3 +1,4 @@
+import { useRestoredAgents } from '@/lib/messages/restoredAgents';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroupsRead';
@@ -59,8 +60,10 @@ export const SidebarOneList = observer(function SidebarOneList() {
     ids.forEach((id) => asked.current.add(id));
     directory?.ensure(ids);
   }, [unreadKey]);
+  const { bySession } = useRestoredAgents();
   const { fresh, rest } = freshBeforeChatList(withoutChat, chats.values());
-  const tail = oneListTail(rest);
+  const tail = oneListTail(rest.filter(row => !bySession.has(row.sessionId)));
+  for (const row of rest) if (bySession.has(row.sessionId)) fresh.push(row);
   // The rows above and after the chat list's, for the one order ⌘↑/⌘↓ walk (the chat list walks; sidebarChatsBridge).
   const sessionRow = (projectId: string, sessionId: string): OneListEndRow =>
     ({ id: `task:${sessionId}`, lit: () => oneListSessionLit(sessionId), open: () => openSidebarSession(projectId, sessionId) });
@@ -71,7 +74,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
     sessionId: session.sessionId,
     agentUserId: session.agentUserId,
     title: session.title,
-    time: session.time,
+    time: Math.max(session.time, bySession.get(session.sessionId)?.time ?? 0),
     lit: oneListSessionLit(session.sessionId),
     open: (beside) => openSidebarSession(session.projectId, session.sessionId, beside),
     menu: (at, onClose) => <OneListSessionMenu projectId={session.projectId} sessionId={session.sessionId} at={at} onClose={onClose} />,

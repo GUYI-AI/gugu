@@ -10,6 +10,7 @@ import { phoneFileSender } from './phone-agent-files.mjs'
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
 import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../packages/core/src/cloud/recipientsRequired.ts'
+import { isServerRefusal } from '../../../packages/core/src/shared/serverRefusal.ts'
 import { searchAgentStickers, assertActiveStickerOwner, readAgentSticker, stickerNameForSend, withoutUnsetSendOptions } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
 import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 
@@ -249,6 +250,11 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
   ]
 }
 
+/** Every pending reply gets its try: one that fails is warned about and does not hold back the ones after it. */
+export async function deliverPendingPhoneOutbox(cloud, store, authorize, warn) {
+  for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(cloud, store, message.id, authorize).catch((error) => warn(error.message))
+}
+
 export async function deliverPhoneOutbox(cloud, store, id, authorize = async () => undefined) {
   const message = store.state.outbox[id]
   if (!message) throw new Error('phone reply journal entry is missing')
@@ -268,13 +274,13 @@ export async function deliverPhoneOutbox(cloud, store, id, authorize = async () 
     p_reply_to_message_id: message.replyToMessageId, p_thread_root_id: null,
     p_is_thread_root: false, p_is_whisper: message.isWhisper,
   }).catch(async (error) => {
-    // Refused for naming no one (@@@recipients-required): every try of this entry is refused alike, so it is settled,
-    // never tried again in the background; the agent reads the database's words and sends anew.
-    const namesNoOne = namesNoOneRefusal(error)
-    if (!namesNoOne) throw error
-    message.status = 'refused'; message.error = namesNoOne
+    // The server refused it: every try of this entry is refused alike, so it is settled, never tried again in the
+    // background; the agent reads the server's words and sends anew. For naming no one (@@@recipients-required) those are
+    // the database's own, without the call's name.
+    if (!isServerRefusal(error)) throw error
+    message.status = 'refused'; message.error = namesNoOneRefusal(error) ?? error.message
     await store.save()
-    throw new Error(namesNoOne)
+    throw new Error(message.error)
   })
   const row = rowOf(data)
   if (!row || typeof row.id !== 'string') throw new Error('send_message_idempotent returned no message receipt')

@@ -281,15 +281,18 @@ describe('Server browser over the real pipe adapter', () => {
   });
 
   it('copies from where the keyboard is, also in frames the page\'s own script cannot enter', async () => {
-    // The keyboard is two frames down: the first is of the same site (the same process), the second of another one.
-    const far = 'watch-inner-site', chrome = fakeChrome(command => {
+    // Three frames down: the first is of the same site (the same process), the other two each of another one.
+    const chrome = fakeChrome(command => {
       const { method, params, sessionId } = command;
       const answer = (result: object) => { queueMicrotask(() => chrome.reply(command, result)); return true; };
       if (method === 'Runtime.evaluate' && params.returnByValue === false) {
-        return answer({ result: sessionId === far ? {} : { objectId: params.contextId === 7 ? 'inner-frame' : 'outer-frame' } });
+        // The frame element the keyboard is in, seen from where the script runs.
+        const inner = sessionId === 'watch-second' ? undefined : sessionId === 'watch-first' ? 'second'
+          : params.contextId === 7 ? 'first' : 'same-site';
+        return answer({ result: inner ? { objectId: inner } : {} });
       }
       if (method === 'Runtime.evaluate' && params.expression === 'take it') return answer({ result: { value: `taken in ${sessionId}` } });
-      if (method === 'DOM.describeNode') return answer({ node: { frameId: params.objectId === 'inner-frame' ? 'inner-site' : 'same-site' } });
+      if (method === 'DOM.describeNode') return answer({ node: { frameId: params.objectId } });
       if (method !== 'Page.createIsolatedWorld') return false;
       if (params.frameId === 'same-site') return answer({ executionContextId: 7 });
       queueMicrotask(() => chrome.deliver({ id: command.id, error: { message: 'No frame for given id found' } }));
@@ -297,9 +300,58 @@ describe('Server browser over the real pipe adapter', () => {
     });
     const page = new PageTarget(chrome.connection, 'projected');
     await page.watch();
-    await expect(page.inFocus('take it')).resolves.toBe(`taken in ${far}`);
+    await expect(page.inFocus('take it')).resolves.toBe('taken in watch-second');
     await turn();
-    expect(chrome.commands.filter(command => command.method === 'Target.detachFromTarget').map(command => command.params.sessionId)).toEqual([far]);
+    expect(chrome.commands.filter(command => command.method === 'Target.detachFromTarget').map(command => command.params.sessionId))
+      .toEqual(['watch-first', 'watch-second']);
     page.destroy();
+  });
+
+  it('a watch begun with no page shows the one the task opens', async () => {
+    const chrome = fakeChrome(() => false);
+    const browser = createServerSessionBrowser({ binary: () => null, profile: '/unused', spawn: chrome.spawn, log: { info() {}, warn() {} } });
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('server-waiting', () => browser.existingPage('server-waiting'), packet => packets.push(packet));
+    expect(packets.map(packet => packet.type === 'state' && packet.state)).toEqual(['connecting', 'closed']);
+    await browser.pageFor('server-waiting', undefined, new AbortController().signal);
+    await vi.waitFor(() => expect(chrome.commands.map(command => command.method)).toContain('Page.startScreencast'));
+    viewer.close();
+  });
+  it("takes the agent's captures by the session that holds a viewer's size, while one is held", async () => {
+    const chrome = fakeChrome(() => false);
+    const page = new PageTarget(chrome.connection, 'sized');
+    await page.watch();
+    page.debugger.attach();
+    const taken = async () => {
+      await page.debugger.sendCommand('Page.captureScreenshot', {});
+      return chrome.commands.filter(command => command.method === 'Page.captureScreenshot').at(-1)!.sessionId;
+    };
+    const own = await taken();
+    await page.control({ action: 'resize', width: 390, height: 700, scale: 2 });
+    const sized = chrome.commands.find(command => command.method === 'Emulation.setDeviceMetricsOverride')!.sessionId;
+    expect(await taken()).toBe(sized);
+    expect(sized).not.toBe(own);
+    await page.stopScreen();
+    expect(await taken()).toBe(own);
+  });
+  it('sets the viewer\'s size again for each new document, and not after the last viewer has left', async () => {
+    const chrome = fakeChrome(() => false);
+    const page = new PageTarget(chrome.connection, 'sized');
+    await page.watch();
+    await page.control({ action: 'resize', width: 390, height: 700, scale: 2 });
+    const sizes = () => chrome.commands.filter(command => command.method === 'Emulation.setDeviceMetricsOverride');
+    const watch = sizes()[0]!.sessionId!;
+    const said = async (method: string, params: Record<string, unknown> = {}) => {
+      chrome.deliver({ method, sessionId: watch, params });
+      await turn();
+      return sizes().length;
+    };
+    expect(await said('Page.domContentEventFired')).toBe(2);
+    expect(sizes()[1]).toMatchObject({ sessionId: watch, params: { width: 390, height: 700, deviceScaleFactor: 2 } });
+    // A frame inside the page stopping is not the page.
+    expect(await said('Page.frameStoppedLoading', { frameId: 'inner' })).toBe(2);
+    expect(await said('Page.frameStoppedLoading', { frameId: 'main' })).toBe(3);
+    await page.stopScreen();
+    expect(await said('Page.domContentEventFired')).toBe(3);
   });
 });

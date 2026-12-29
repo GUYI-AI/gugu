@@ -40,7 +40,6 @@ vi.mock('@renderer/features/sidebar/sidebar-one-list', () => ({ SidebarOneList: 
       <div className="gg-list-row-body"><span className="gg-list-row-title">A long conversation name that can be clipped</span></div>
     </div>
   : null) }));
-vi.mock('@renderer/features/sidebar/sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }));
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { observable } = await import('mobx');
   return { innerSidebarChat: observable.box(null, { deep: false }) };

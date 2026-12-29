@@ -7,6 +7,9 @@ import { LOCAL_SESSION_ENGINE_LABEL } from '@shared/core/session-import/session-
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const openArchive = vi.hoisted(() => vi.fn());
+vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: openArchive }));
+
 const state = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   let version = 0;
@@ -203,11 +206,11 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it('the 「+」 menu holds 新建群聊, 添加联系人, in that order, each the existing action', async () => {
+  it('the 「+」 menu holds 新建群聊, 添加联系人, 导入智能体, in that order, each the existing action', async () => {
     await render(<SidebarOneListTop collapsed={false} onCreateAgent={vi.fn()} />);
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual(['sidebar.newGroupChat', 'sidebar.addContact']);
+    expect(items.map((item) => item.textContent)).toEqual(['sidebar.newGroupChat', 'sidebar.addContact', 'sessionImport.agents']);
 
     await click(q('sidebar-create-create-group')!);
     expect(state.request).toHaveBeenLastCalledWith('create-group');
@@ -268,7 +271,7 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     await render(<SidebarOneListTop collapsed onCreateAgent={create} />);
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'sidebar.addContact']);
+    expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'sidebar.addContact', 'sessionImport.agents']);
     await click(q('sidebar-create-create-agent')!);
     expect(create).toHaveBeenCalledTimes(1);
   });
@@ -314,9 +317,15 @@ describe('the sidebar head', () => {
     expect(foot.querySelector('[data-notification-slot="toggle"]')).not.toBeNull();
   });
 
+  it('opens archived agents without navigating away from the chat', async () => {
+    await render(<Chrome />);
+    await click(q('sidebar-session-history')!);
+    expect(openArchive).toHaveBeenCalledWith('archivedAgentsModal', {});
+    expect(state.toggle).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['sidebar-scheduled', 'automations', 'sidebar.scheduled'],
-    ['sidebar-session-history', 'session-history', 'sidebar.sessionHistory'],
   ])('%s is a toggle of its page: pressed and lit while the page shows', async (testId, view, label) => {
     await render(<Chrome />);
     const button = q(testId)!;
