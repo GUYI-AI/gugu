@@ -36,7 +36,7 @@ function loadTrayWiring(platform: NodeJS.Platform) {
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
-  const host = runInNewContext(`${outputText}\nexports.createDesktopTrayHost(options)`, {
+  const host = runInNewContext(`${outputText}\n({ ...exports.createDesktopTrayHost(options), setWindowsTrayIcon: exports.setWindowsTrayIcon })`, {
     require: () => globals,
     process: globals.process,
     exports: {},
@@ -47,6 +47,7 @@ function loadTrayWiring(platform: NodeJS.Platform) {
       setTaskbarBadge: (_window: typeof mainWindow, icon: unknown, label: string) => mainWindow.setOverlayIcon(icon, label),
     },
   }) as {
+    setWindowsTrayIcon: (icon: { resize: (size: { width: number; height: number }) => unknown } | null) => void
     startTray: () => void
     refreshTrayChrome: () => void
     applyUnreadBadge: () => void
@@ -86,6 +87,23 @@ describe('desktop tray wiring', () => {
     f.host.setTrayBadgeEnabled(false)
     expect(f.mainWindow.setOverlayIcon).toHaveBeenLastCalledWith(null, '')
     expect(f.app.setBadgeCount).not.toHaveBeenCalled()
+  })
+
+  it('uses the Windows icon before tray startup and redraws the existing badge on switch and restore', () => {
+    const f = loadTrayWiring('win32')
+    const icon = { resize: vi.fn(() => f.nativeImage.createFromPath('channel.ico')) }
+    f.host.setWindowsTrayIcon(icon)
+    f.host.startTray()
+    expect(icon.resize).toHaveBeenCalledWith({ width: 16, height: 16 })
+    expect(f.tray.setImage).toHaveBeenLastCalledWith(expect.objectContaining({ path: 'channel.ico' }))
+    f.host.setUnreadChatMessages(7)
+    f.nativeTheme.shouldUseDarkColors = true
+    f.nativeTheme.on.mock.calls[0]![1]()
+    expect(f.nativeImage.createFromPath).toHaveBeenCalledOnce()
+    expect(f.mainWindow.setOverlayIcon).toHaveBeenLastCalledWith(expect.anything(), '7')
+    f.host.setWindowsTrayIcon(null)
+    expect(f.nativeImage.createFromPath).toHaveBeenLastCalledWith('/fixture/app/build-resources/tray-icon-dark.ico')
+    expect(f.mainWindow.setOverlayIcon).toHaveBeenLastCalledWith(expect.anything(), '7')
   })
 
   it('opens the window from either button on macOS, with no menu', () => {
