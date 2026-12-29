@@ -101,6 +101,7 @@ async function answerOf(name: string, args: Record<string, unknown>): Promise<An
       agent_user_id: id, account_status: 'active', updated_at: new Date().toISOString(), desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: backend.model,
     } }])) }, error: null }
     case 'open_chat': return { data: openChat(args.p_chat_id as string), error: null }
+    case 'my_blocks': return { data: [], error: null }
     case 'events_since': return { data: { events: eventsAfter(args.p_chat_id as string, args.p_ev as number), truncated: false }, error: null }
     default: throw new Error(`unexpected request ${name}`)
   }
@@ -120,7 +121,7 @@ export async function supabaseMock() {
     asked.push({ name: table, ids })
     if (backend.peopleGate) await backend.peopleGate
     return backend.refuses ? refused : { data: ids.map(id => ({ id, avatar: backend.avatars.get(id), display_name: backend.people.get(id) ?? id, ...(backend.myAgents.has(id) ? { type: 'agent', owner_user_id: ME } : { type: 'human' }),
-      bio: null, agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, updated_at: null })), error: null }
+      bio: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, updated_at: null })), error: null }
   } }) }) })
   return {
     identityDb: { from: users }, chatDb: { rpc, from },

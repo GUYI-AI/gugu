@@ -17,9 +17,14 @@
 import { loadOnce } from '../lib/loadOnce'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { registerPlugin } from '@capacitor/core'
+import { readMaxClientVersion } from '@gugu/core/cloud/optionalServices'
 import semver from 'semver'
 import {
+  beyondClientLimit,
+  channelHasClientLimit,
+  nothingNewerKey,
   parseBuildDistribution,
+  releaseToFollow,
   resolveUpdaterPolicy,
   shouldRejectUpdateTarget,
   type UpdateChannel,
@@ -58,7 +63,8 @@ interface DownloadProgress {
 
 interface GuguAppUpdatePlugin {
   identity(): Promise<{ version: string; channel: string; distribution: string }>
-  fetchManifest(): Promise<{ text: string }>
+  /** The channel's manifest, or the one of a released stable version's own directory. */
+  fetchManifest(options: { version?: string }): Promise<{ text: string }>
   networkMetered(): Promise<{ metered: boolean }>
   listDownloads(): Promise<{ downloads: StoredPackage[] }>
   deleteDownload(pkg: StoredPackage): Promise<void>
@@ -144,8 +150,8 @@ const identity = loadOnce(() =>
   }))
 
 /** 状态的唯一写入口:先落到值上,再推给界面;退不回去的(下好的包被后来的消息盖掉)不推。 */
-function emit(next: AppUpdateStatus): VersionedUpdateState<AppUpdateStatus> {
-  const published = states.publish(next)
+function emit(next: AppUpdateStatus, withdrawStaged = false): VersionedUpdateState<AppUpdateStatus> {
+  const published = states.publish(next, withdrawStaged)
   if (published) window.dispatchEvent(new CustomEvent(UI_EVENTS.updateStatus, { detail: published }))
   return states.current
 }
@@ -230,28 +236,50 @@ function downloadOffered(silent: boolean): Promise<void> {
   return downloading
 }
 
+async function readTarget(version?: string): Promise<AndroidUpdateTarget> {
+  try {
+    const target = parseAndroidUpdateManifest((await plugin.fetchManifest({ version })).text)
+    if (version !== undefined && target.version !== version) {
+      throw new Error(`update manifest of ${version} names ${target.version}`)
+    }
+    return target
+  } catch (error) {
+    log.warn({ error: errorMessage(error), version }, '取更新清单失败')
+    throw error
+  }
+}
+
+/** A package downloaded before the server's limit was known, or before it was lowered, is not installed. */
+async function dropStagedBeyond(limit: string | null): Promise<void> {
+  // The system installer holds the file while it installs.
+  if (!staged || !beyondClientLimit(staged.version, limit) || states.current.status === 'installing') return
+  await plugin.deleteDownload({ version: staged.version, sha256: staged.sha256 })
+  staged = null
+  emit({ success: true, status: 'not-available', updateInfo: null }, true)
+}
+
 export async function checkForUpdates(): Promise<VersionedUpdateState<AppUpdateStatus>> {
   const id = await prepare()
   if (!id.policy.enabled) {
     return emit({ success: false, status: id.policy.status, updateInfo: null, messageKey: id.policy.messageKey })
   }
-  let target: AndroidUpdateTarget
-  try {
-    target = parseAndroidUpdateManifest((await plugin.fetchManifest()).text)
-  } catch (error) {
-    const message = errorMessage(error)
-    log.warn({ error: message }, '取更新清单失败')
-    throw error
-  }
-  if (shouldRejectUpdateTarget(target, id.channel) || !semver.gt(target.version, id.installed)) {
+  // @@@client-limit - asked on every check, never kept (shared/update-policy.ts).
+  const limit = channelHasClientLimit(id.channel)
+    ? await readMaxClientVersion((error) => log.warn({ error: errorMessage(error) }, 'The server did not say which client version it supports; checking without a limit'))
+    : null
+  await dropStagedBeyond(limit)
+  const latest = await readTarget()
+  const release = limit === null ? null : releaseToFollow(id.installed, latest.version, limit)
+  const target = release === null ? latest : await readTarget(release)
+  if (shouldRejectUpdateTarget(target, id.channel) || !semver.gt(target.version, id.installed) || beyondClientLimit(target.version, limit)) {
     offered = null
-    const upToDate: AppUpdateStatus = {
+    const nothingNewer: AppUpdateStatus = {
       success: true,
       status: 'not-available',
       updateInfo: { version: target.version },
-      messageKey: 'about.updateUpToDate',
+      messageKey: nothingNewerKey(id.installed, latest.version, limit),
     }
-    return emit(upToDate)
+    return emit(nothingNewer)
   }
   // 这一版已经下好在等人按:答「可以装了」,❌ 答「发现新版本」把人送回下载那一步。
   if (staged?.sha256 === target.sha256) return states.current

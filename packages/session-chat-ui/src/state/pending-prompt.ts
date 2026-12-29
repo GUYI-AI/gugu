@@ -215,7 +215,7 @@ function deliveryShownIn(turn: TranscriptTurn, id: string, state: InputSendStatu
 export function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string) => string = failure => failure): InputSendStatus {
   if (delivery.state === 'failed') return { state: 'failed', retryable: delivery.resendable, error: failureText(delivery.failure) };
   if (delivery.state === 'unknown') return { state: 'unknown', retryable: delivery.resendable, ...(delivery.failure ? { error: failureText(delivery.failure) } : {}) };
-  return { state: delivery.state };
+  return { state: delivery.state, ...(delivery.state === 'awaiting-choice' && delivery.returnable ? { returnable: true } : {}) };
 }
 
 /** 乐观行画成的那一轮:只有人说的那一句。 */

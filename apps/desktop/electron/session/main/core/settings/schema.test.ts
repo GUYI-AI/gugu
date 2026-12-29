@@ -11,7 +11,6 @@ describe('appSettingsSchema and APP_SETTINGS_SCHEMA_MAP', () => {
       'autoReviewModel',
       'contextThresholds',
       'localProject',
-      'project',
       'sessions',
       'defaultAgent',
       'newSessionMemory',

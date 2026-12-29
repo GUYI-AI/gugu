@@ -5,7 +5,7 @@ import type { ComputerSession } from '../sessionpage/computer-commands'
 import { registerGuguTool } from './register-gugu-tool.mjs'
 
 const schema = z.object({
-  code: z.string().min(1).max(100_000).describe('JavaScript, with await at the top level. cua and nodeRepl are there.'),
+  code: z.string().min(1).max(100_000).describe('JavaScript, with await at the top level and no `return`: the last expression is the result. cua and nodeRepl are there.'),
   title: z.string().max(120).optional().describe('What this does, in a few words, for the person watching.'),
   timeout_ms: z.number().int().min(1_000).max(120_000).optional().describe('Default 30000.'),
 }).strict()
@@ -14,8 +14,9 @@ const schema = z.object({
 export function registerGuguComputerTools(server: McpServer, session: () => Promise<ComputerSession>, track: GuguMcpRequestTracker): void {
   registerGuguTool(server, {
     name: 'js',
-    description: 'Work the web pages, Gugu Apps and software open on this computer: read them, click, type, take pictures. Runs JavaScript that keeps its variables between calls. Start with `await cua.getState()`: it says what is open and how to use cua.',
+    description: 'For Browser Use (web pages and Gugu Apps) or Computer Use (desktop apps), start with `await cua.getState()`. Click, type or take screenshots. JavaScript variables persist.',
     schema,
+    keywords: 'cua browser use computer use 浏览器 网页 电脑控制 操作电脑 桌面应用 截图 点击 鼠标 键盘',
   }, async (raw, signal) => {
     const { code, timeout_ms } = raw as z.infer<typeof schema>
     const { output, error } = await (await session()).run(code, timeout_ms ?? 30_000, signal)

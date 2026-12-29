@@ -25,6 +25,7 @@ import type { DeviceRpcAskerContext, DeviceRpcHandlerContext, DeviceRpcHandlers,
 import { parseDesktopHello } from '@gugu/core/cloud/serverDesktopVersions';
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
 import { MACHINE_SHELL_CHANNELS, OWN_WINDOW_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
+import { AGENT_STATUS_FEED_SNAPSHOT_CHANNEL } from '@shared/lib/ipc/shell-port';
 import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
 import { serializeHostWsError } from '@shared/lib/ipc/host-ws-protocol';
 import { log } from '../lib/logger';
@@ -46,10 +47,14 @@ const REMOTE_DENIED_CHANNELS: ReadonlySet<string> = new Set([
   ...windowChannels(NAMESPACE_ROUTES).filter((channel) => !REMOTE_MACHINE_FACTS.has(channel)),
   // Opens an App or a link's target on this machine's screen when nobody asked from an App page (gugu-links.ts).
   'extensions.openLink', 'extensions.activate',
+  // They write where they are told, which is what the person picked in this computer's own save dialog (`app.askSavePath`).
+  'resourceMonitor.exportHistory', 'extensions.exportInstalled',
   // This computer's Open in preferences are for its own window.
   'app.openInMenu', 'app.rememberOpenIn',
   /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
   'sessions.reportSessionsOnScreen',
+  // The agents this computer holds, for the presence dots of its own window: another computer reads them from the cloud.
+  AGENT_STATUS_FEED_SNAPSHOT_CHANNEL,
   ...OWN_WINDOW_CHANNELS,
 ]);
 /** The layout memory of the screen showing the page (the account's, but never another computer's to write). */

@@ -91,6 +91,8 @@ final class GuguIOSAppRuntime {
         self.retirementQueue.async {
             do {
                 try self.lifecycle.stopAll()
+                self.hostServiceLock.lock(); let service = self.hostServiceStorage; self.hostServiceLock.unlock()
+                service?.abandonForLocalExit()
                 Task { @MainActor in
                     self.pushPlatform.unregister(); self.pushPlatform.clearDelivered(); self.pushCleanupClient.invalidate()
                     completion(.success(()))

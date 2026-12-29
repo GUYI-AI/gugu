@@ -56,6 +56,7 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
       capabilities: {
         hostDependency: { updates: { kind: 'none' }, uninstall: { kind: 'none' } },
         hooks: { kind: 'none' },
+        effort: { kind: 'none' },
         sessions: { kind: 'stateless' },
         ...agent.capabilities,
       },
@@ -935,7 +936,7 @@ it.each([[1100, 'zh-CN'], [640, 'zh-CN'], [640, 'en-US']] as const)('keeps each 
     }
     expect(rows.find(row => row.dataset.subscriptionModel === 'claude:native')!.textContent).toContain(locale === 'zh-CN' ? '来自终端' : 'from terminal');
     expect(host.querySelector('[data-testid="model-current-layout-codex-b"]')?.textContent).toBe(locale === 'zh-CN' ? '使用中' : 'In use');
-    expect(host.querySelector('[data-testid="model-switch-layout-codex-a"]')?.textContent).toBe(locale === 'zh-CN' ? '用这个' : 'Use this');
+    expect(host.querySelector('[data-testid="model-switch-layout-codex-a"]')?.textContent).toBe(locale === 'zh-CN' ? '使用' : 'Use');
     expect(host.querySelector('[data-testid="model-remove-native"]')).toBeNull();
     await page.screenshot({ element: host, path: `../../../../../../../test-results/coding-plan-rows-${locale}-${width}.png` });
   } finally {

@@ -19,11 +19,9 @@ import type { Link } from '../connection/link'
 import { rendererLogger } from '../log'
 import { readToldAgain } from '../replica'
 import { compareVersion } from '@gugu/core/shared/chat-list/conversation'
-import { list, record, text } from '@gugu/core/shared/chat-list/wire'
-import { ACCOUNT_REVISION_EVENTS, type AccountRevisionEvent, type AccountRevisionOperation } from './accountEvents'
+import { headOf, isGap, readPage, type AccountRevisionOperation } from '@gugu/core/shared/accountLog'
+import { ACCOUNT_REVISION_EVENTS, type AccountRevisionEvent } from './accountEvents'
 
-/** chat.sync_since answers at most this many rows. */
-export const PAGE = 500
 /**
  * @@@pages - pages read in a row, none reaching the end, before jumping (@@@jump). Measured on a shared test backend
  * (12-07): a page of 500 rows is about 19 KB and 80–110 ms, about 0.2 s on a phone link; so 8 pages are 1–2 s, read one
@@ -84,30 +82,6 @@ export function createAccountListeners(clock: Clock) {
     /** Of the models, those whose read failed: read again. */
     readFailed(): void { run(models, failedModels) },
   }
-}
-
-/** A page of the log, gapless from just after `cursor`. */
-function readPage(data: unknown, cursor: string): { operations: AccountRevisionOperation[]; hasMore: boolean } {
-  const raw = record(data, 'sync_since')
-  if (typeof raw.has_more !== 'boolean') throw new Error('sync_since requires has_more')
-  let last = BigInt(cursor)
-  const operations = list(raw, 'operations', 'sync_since').map((value): AccountRevisionOperation => {
-    const operation = record(value, 'sync_since operation'), revision = text(operation, 'revision', 'sync_since operation')
-    last += 1n
-    if (revision !== String(last)) throw new Error(`sync_since answered revision ${revision} where ${last} comes next`)
-    return { revision, event: text(operation, 'event', 'sync_since operation'), payload: operation.payload }
-  })
-  return { operations, hasMore: raw.has_more }
-}
-
-/** The server no longer holds the rows after this number. */
-const isGap = (error: unknown): boolean => /^revision gap after \d+, first available (?:\d+|<NULL>)$/.test(String((error as { message?: unknown } | null)?.message))
-
-/** The number an announcement carries; null: it carries none this can read, so it is asked for. */
-export function headOf(payload: unknown): string | null {
-  const revision = (payload as { revision?: unknown } | null)?.revision
-  const said = typeof revision === 'number' && Number.isSafeInteger(revision) ? String(revision) : revision
-  return typeof said === 'string' && /^(0|[1-9]\d*)$/.test(said) ? said : null
 }
 
 export function createAccountLog(at: {

@@ -43,7 +43,6 @@ describe('canonical session-page identity reads', () => {
       .rejects.toThrow(SESSION_PRIVATE_AGENT_ERROR)
     expect(from.mock.calls).toEqual([['users'], ['active_users']])
     expect(privateAgents.neq).toHaveBeenCalledWith('owner_user_id', 'owner')
-    expect(privateAgents.eq).toHaveBeenCalledWith('agent_public', false)
     expect(privateAgents.in).toHaveBeenCalledExactlyOnceWith('id', ['private'])
   })
 

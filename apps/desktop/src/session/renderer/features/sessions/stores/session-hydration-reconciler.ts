@@ -84,6 +84,18 @@ export class SessionHydrationReconciler implements IDisposable {
     if (entry.desired) void this.hydrate(sessionId, entry, 'retry');
   }
 
+  /** The host is another process than before: what ran on it, or failed there, is taken down here and brought up anew. */
+  restart(sessionId: string): void {
+    const entry = this.entries.get(sessionId);
+    if (this.disposed || !entry) return;
+    if (entry.state === 'running') {
+      void this.dehydrate(sessionId, entry);
+    } else if (entry.state === 'failed') {
+      entry.state = 'stopped';
+      this.reconcile(sessionId, entry);
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     for (const [id, entry] of this.entries) {

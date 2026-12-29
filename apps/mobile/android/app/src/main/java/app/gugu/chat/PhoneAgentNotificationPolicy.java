@@ -3,7 +3,7 @@ package app.gugu.chat;
 import java.util.Locale;
 import java.util.UUID;
 
-/** Notification copy and stop identity contain only runtime facts, never task content. */
+/** The running task the notification can stop: only runtime facts, never task content. */
 final class PhoneAgentNotificationPolicy {
     static final class Execution {
         final String ownerId;
@@ -33,31 +33,6 @@ final class PhoneAgentNotificationPolicy {
         return current != null && !"stopping".equals(current.phase)
             && current.ownerId.equals(ownerId) && current.hostNonce.equals(hostNonce)
             && current.sessionId.equals(sessionId) && current.jobId.equals(jobId);
-    }
-
-    static String title(String hostStatus, boolean ready, Execution execution, int waitingTasks) {
-        if (execution != null) {
-            switch (execution.phase) {
-                case "preparing": return "手机上的智能体正在准备";
-                case "model": return "手机上的智能体正在生成回复";
-                case "tool": return "手机上的智能体正在执行工具";
-                case "stopping": return "手机上的智能体正在停止";
-                default: return "手机上的智能体正在运行";
-            }
-        }
-        if ("failed".equals(hostStatus)) return "手机智能体宿主连接失败";
-        if ("stopped".equals(hostStatus)) return "手机智能体宿主已停止";
-        if (ready) return waitingTasks > 0 ? "手机上的智能体等你处理" : "这台手机的智能体宿主已连接";
-        return "手机智能体正在连接";
-    }
-
-    static String detail(String hostStatus, boolean ready, Execution execution, int waitingTasks) {
-        if (execution != null) return "点此回到咕咕查看智能体";
-        if ("failed".equals(hostStatus)) return "点此查看连接状态";
-        if ("stopped".equals(hostStatus)) return "智能体记录已保留，恢复宿主后可继续";
-        if (ready && waitingTasks > 0) return "有 " + waitingTasks + " 个智能体需要你处理，点此查看";
-        if (ready) return "当前没有正在运行的智能体";
-        return "点此查看运行状态";
     }
 
     private static boolean validId(String value) {

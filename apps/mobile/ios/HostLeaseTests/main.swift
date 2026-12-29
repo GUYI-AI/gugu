@@ -77,7 +77,7 @@ private final class Fixture {
     func recoverLeases(_ root: URL) throws -> Result<Void, Error> {
         let configuration = GuguIOSBackendConfiguration(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public")
         let identity = { self.binding }
-        let backend = try GuguIOSNativeBackend(root: root, runtime: GuguPackagedRuntime(asset: Data(), sha256: "", piVersion: "1.4.0"),
+        let backend = try GuguIOSNativeBackend(root: root, runtime: GuguPackagedRuntime(asset: Data(), sha256: "", piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18),
             lifecycle: GuguIOSHostLifecycle(root: root.appendingPathComponent("journal"), verifiedIdentity: identity),
             ownerAccess: GuguIOSOwnerAccess(root: root.appendingPathComponent("owner"), verifiedIdentity: identity, requireOwnerUI: {}, calendarHasFullAccess: { false }, revokeCalendarAccess: { _ in }),
             configuration: configuration, credentials: { .init(binding: $0, accessToken: "synthetic-human-native-only", expiresAt: Date().addingTimeInterval(3600)) },

@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useTranslation } from 'react-i18next'
-import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
+import { readsKeyboardInset, UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { cn } from '@/lib/cn'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
@@ -13,7 +13,7 @@ import { useKeyboardFollow } from '@/mobile/keyboardFollow'
 // 几何归 `.gg-window-layer`(tokens.css @@@window-layer):铺在 Windows 标题栏行下面,不盖住窗口外框。
 function sheetViewport(mobile: boolean, fullScreenMobile: boolean) {
   return cn(
-    'gg-sheet-viewport window-no-drag-region gg-window-layer flex justify-center pointer-events-none',
+    'gg-sheet-viewport gg-window-layer flex justify-center pointer-events-none',
     // The gliding layer carries this fixed extension (@@@keyboard-follow): no scrim shows between the card and a falling
     // keyboard. It never enlarges the popup's scroll area.
     mobile && !fullScreenMobile && 'after:fixed after:inset-x-0 after:top-full after:h-full after:bg-[var(--card)]',
@@ -147,6 +147,8 @@ function useSheetLayer(mobile: boolean, mobileViewportRoot: boolean, zIndex: num
       bottom: 'auto',
       height: viewport.viewportHeight,
     } : {}),
+    // Portaled outside the phone's viewport (an image viewer's sheets): stand on the keyboard as dialogs and drawers do.
+    ...(mobile && !viewport ? { bottom: 'var(--phone-keyboard-inset, 0px)' } : {}),
   }
   return { viewport, viewportStyle, portalProps: rootedMobile ? { container: document.body } : {} }
 }
@@ -183,7 +185,8 @@ export function Sheet({
       // Dense panels go full-screen (max-sm:h-[100dvh] rounded-none); light dialogs are the
       // 85dvh rounded bottom-sheet; fit-content wizards hug their content (mobileHeight = cap only).
       height: fullScreenMobile ? viewportHeight ?? '100dvh' : mobileFitContent ? 'auto' : mobileHeight,
-      maxHeight: viewportHeight === null ? (fullScreenMobile ? undefined : mobileHeight)
+      // `100%`: a layer standing on the keyboard is shorter than the window, and the panel must not leave its top edge.
+      maxHeight: viewportHeight === null ? (fullScreenMobile ? '100%' : `min(${mobileHeight}, 100%)`)
         : fullScreenMobile ? viewportHeight : `min(${mobileHeight}, ${viewportHeight}px)`,
       borderRadius: fullScreenMobile ? '0' : 'calc(var(--radius-control) + var(--spacing-lg)) calc(var(--radius-control) + var(--spacing-lg)) 0 0',
       // A full-screen page is laid over the shell, outside its status-bar padding (@@@mobile-safe-area-top): it keeps
@@ -229,12 +232,13 @@ export function Sheet({
         <Dialog.Backdrop
           forceRender
           // A full-screen phone page has no surrounding surface to dim. Keep the input shield, not a scrim that flashes through its exit.
-          className={cn('gg-sheet-backdrop window-no-drag-region', sheetBackdropMotion, 'data-[sheet-mobile=true]:data-[sheet-fullscreen=true]:bg-transparent')}
+          className={cn('gg-sheet-backdrop', sheetBackdropMotion, 'data-[sheet-mobile=true]:data-[sheet-fullscreen=true]:bg-transparent')}
           data-sheet-mobile={mobile ? 'true' : 'false'}
           data-sheet-fullscreen={String(fullScreenMobile)}
           style={backdropStyle}
         />
         <Dialog.Viewport
+          ref={readsKeyboardInset}
           className={sheetViewport(mobile, fullScreenMobile)}
           data-sheet-mobile={mobile ? 'true' : 'false'}
           style={viewportStyle}

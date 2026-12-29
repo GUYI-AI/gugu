@@ -141,7 +141,7 @@ describe('session host windows over device RPC', () => {
   it('answers the window of this computer what the page sends its account process, and still refuses another computer', async () => {
     const host = new FrameSessionHost();
     const reached: string[] = [];
-    const accountOnly = ['app.openInMenu', 'app.rememberOpenIn', 'extensions.openLink', 'extensions.activate', 'sessions.reportSessionsOnScreen', ...OWN_WINDOW_CHANNELS, ...Object.keys(NAMESPACE_ROUTES.viewState).map((name) => `viewState.${name}`)];
+    const accountOnly = ['resourceMonitor.exportHistory', 'extensions.exportInstalled', 'app.openInMenu', 'app.rememberOpenIn', 'extensions.openLink', 'extensions.activate', 'sessions.reportSessionsOnScreen', ...OWN_WINDOW_CHANNELS, ...Object.keys(NAMESPACE_ROUTES.viewState).map((name) => `viewState.${name}`)];
     for (const channel of accountOnly) host.ipcMain.handle(channel, () => { reached.push(channel); return 'answered'; });
     const { handlers, dispose } = createSessionHostDeviceRpcHandlers({ host: () => host });
     const fromWindow: DeviceRpcHandlerContext = { ...requestContext(), window: true };

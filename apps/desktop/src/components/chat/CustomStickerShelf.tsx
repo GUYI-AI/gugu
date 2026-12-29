@@ -76,6 +76,8 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale, add }: Props &
   const action = useStickerLibraryAction()
   const { gallery, initialLoading, failed, items } = useStickerGallery(userId, query)
   const refresh = () => refreshStickerLibrary(userId)
+  // The offline sentence of a change speaks of what was not saved. Nothing was being changed here.
+  const readFault = (fault: ReturnType<typeof stickerLibraryFault>) => t(fault === 'offline' ? 'readFailed' : `faults.${fault}`)
   const send = (item: StickerLibraryItem) => void action.run(async signal => {
     signal.throwIfAborted()
     if (!await onPickSticker(item.id, signal)) return
@@ -97,7 +99,7 @@ function ShelfFeed({ userId, query, onPickSticker, onSent, stale, add }: Props &
     } else action.setNotice({ result })
   })
   return <>
-    {failed && failed.state !== 'unknown' && <ReadFailed kind="block" message={t('faults.' + stickerLibraryFault(failed.error))} onRetry={failed.retry} />}
+    {failed && failed.state !== 'unknown' && <ReadFailed kind="block" className="gg-sticker-failed" message={readFault(stickerLibraryFault(failed.error))} onRetry={failed.retry} />}
     {action.notice && <p role="alert">{t('fault' in action.notice ? 'faults.' + action.notice.fault : 'mutations.' + action.notice.result)}</p>}
     {initialLoading && !failed ? <AwaitingNetwork><StickerShelfLoading label={t('messaging:composerExpressions.loading')} /></AwaitingNetwork>
       : <StickerWindow items={items} more={!!gallery.more && !failed} loading={gallery.loadingMore}

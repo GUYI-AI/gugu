@@ -46,13 +46,17 @@ vi.mock('../../../../apps/desktop/src/platform', () => ({ platform: {
   subscribeAppForeground: (listener: () => void) => { mocks.foreground.push(listener); return () => { mocks.foreground = mocks.foreground.filter(value => value !== listener) } },
 } }))
 vi.mock('../../../../apps/desktop/src/components/ui/Sheet', () => ({ Sheet: ({ children, testId }: { children: ReactNode; testId?: string }) => createElement('section', { role: 'dialog', 'data-testid': testId }, children) }))
+// The first-run notification page comes ahead of this guide and has its own tests (phoneNotificationSetup.test.tsx).
+vi.mock('../../../../apps/desktop/src/mobile/local-agent/notificationStep', async original => ({
+  ...await original<typeof import('../../../../apps/desktop/src/mobile/local-agent/notificationStep')>(), notificationSetupDone: () => true,
+}))
 vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ user: { id: mocks.owner } }) }))
 import { PhoneDeviceActionsPage } from '../../../../apps/desktop/src/mobile/phone-device/PhoneDeviceActionsPage'
 import { PhoneAgentSetupGate } from '../../../../apps/desktop/src/mobile/local-agent/PhoneAgentSetupGate'
 import { PhoneInstallationContext } from '../../../../apps/desktop/src/mobile/local-agent/PhoneInstallationContext'
 import { PHONE_PERMISSION_ROWS } from '../../../../apps/desktop/src/mobile/phone-device/phonePermissionRows'
 import { openPhoneAgentSetup, readPhoneAgentSetup, savePhoneAgentSetup } from '../../../../apps/desktop/src/mobile/local-agent/PhoneAgentSetupState'
-import { phoneInstallId, readPhoneDeviceSettings, setPhoneActionGroup, setPhoneDeviceEnabled } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
+import { phoneInstallId, readPhoneDeviceSettings, setPhoneActionGroup, connectPhoneActionGroupChoice } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 import { PermissionsSection } from '../../../../apps/desktop/src/components/settings/PermissionsSection'
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
 import { i18n } from '../../../../apps/desktop/src/i18n/runtime'
@@ -164,11 +168,13 @@ describe('single phone permissions destination', () => {
 })
 
 describe('phone permission actions and real Android state', () => {
-  it('lists four system permissions and ten distinct phone capability permissions, without changing consent on mount', async () => {
+  it('lists the permissions messages do not need and ten distinct phone capability permissions, without changing consent on mount', async () => {
     await render()
     for (const row of PHONE_PERMISSION_ROWS) expect(byId(`phone-device-group-${row.id}`)?.textContent).toContain(i18n.t(`phonePermissions.rows.${row.id}.purpose`, { ns: 'mobileWorkspace' }))
-    for (const p of mocks.permissions) expect(byId(`phone-device-system-${p}`)).not.toBeNull()
-    expect(byId('phone-permissions-list')?.querySelectorAll('[role="button"]')).toHaveLength(14)
+    for (const p of ['camera', 'microphone']) expect(byId(`phone-device-system-${p}`)).not.toBeNull()
+    // Notifications and running in the background are on the Notifications page.
+    for (const p of ['notifications', 'batteryOptimization']) expect(byId(`phone-device-system-${p}`)).toBeNull()
+    expect(byId('phone-permissions-list')?.querySelectorAll('[role="button"]')).toHaveLength(12)
     expect(byId('phone-permissions-list')?.textContent).toContain('这台手机上的智能体权限')
     expect(readPhoneDeviceSettings(mocks.owner)).toMatchObject({ enabled: false, hostEnabled: false })
     expect(mocks.runtimeRequest).not.toHaveBeenCalled(); expect(mocks.dataRequest).not.toHaveBeenCalled(); expect(mocks.nativeSettings).not.toHaveBeenCalled()
@@ -181,15 +187,14 @@ describe('phone permission actions and real Android state', () => {
     expect(mocks.runtimeRequest).not.toHaveBeenCalled(); expect(mocks.nativeSettings).not.toHaveBeenCalled()
   })
   it('requests calendar for the explicit choice and does not revive disabled cached contacts', async () => {
-    setPhoneActionGroup(mocks.owner, 'contacts', true); setPhoneDeviceEnabled(mocks.owner, false)
+    setPhoneActionGroup(mocks.owner, 'contacts', true)
     mocks.runtimeRequest.mockImplementationOnce(async () => { mocks.os!.runtime.calendar = 'granted'; return {} })
     await render(); await clickElement(byId('phone-device-group-calendar')!)
     expect(mocks.runtimeRequest).toHaveBeenCalledExactlyOnceWith({ permissions: ['calendar'] })
     expect(readPhoneDeviceSettings(mocks.owner)).toMatchObject({ enabled: true, hostEnabled: false, groups: { calendar: true, contacts: false } })
   })
   it('turns off an already selected alarm group without opening Android settings', async () => {
-    setPhoneDeviceEnabled(mocks.owner, true)
-    setPhoneActionGroup(mocks.owner, 'alarm', true)
+    connectPhoneActionGroupChoice(mocks.owner, 'alarm')
     setPhoneActionGroup(mocks.owner, 'contacts', true)
     await render()
     const alarm = byId('phone-device-group-alarm')!
@@ -203,8 +208,7 @@ describe('phone permission actions and real Android state', () => {
   it('opens the system location switch without asking again for an existing grant', async () => {
     mocks.os!.runtime.location = 'granted'
     mocks.os!.special.location_enabled = false
-    setPhoneDeviceEnabled(mocks.owner, true)
-    setPhoneActionGroup(mocks.owner, 'location', true)
+    connectPhoneActionGroupChoice(mocks.owner, 'location')
     await render()
     const location = byId('phone-device-group-location')!
     expect(location.textContent).toContain('未开启')
@@ -252,7 +256,7 @@ describe('phone permission actions and real Android state', () => {
     expect(mocks.dataRequest).not.toHaveBeenCalled()
   })
   it('a re-read that fails after an earlier answer says it could not read, ❌ the earlier answer as now', async () => {
-    mocks.os!.runtime.calendar = 'granted'; setPhoneActionGroup(mocks.owner, 'calendar', true); setPhoneDeviceEnabled(mocks.owner, true)
+    mocks.os!.runtime.calendar = 'granted'; connectPhoneActionGroupChoice(mocks.owner, 'calendar')
     await render()
     await waitForCondition(() => byId('phone-device-group-calendar')?.textContent?.includes('已开启') ?? false, 'first answer drawn')
     // Back from the system settings, the system does not answer.

@@ -1237,8 +1237,8 @@ it('a failed refresh preserves the last successful figures and timestamp without
   const { runtime } = makeRuntime({ subscriptionUsage: usage, usageRefresh: 'on-open' });
   await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false);
   const later = pastUsageReuseWindow();
-  usage.mockResolvedValue({ kind: 'unavailable', reason: 'error', readAt: 456, message: 'rate limited' });
-  expect(await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false)).toMatchObject({ data: { kind: 'windows', readAt: 123, refreshError: 'rate limited', windows: [{ usedPercent: 42 }] } });
+  usage.mockResolvedValue({ kind: 'unavailable', reason: 'error', readAt: 456, message: 'rate limited', currentPlan: { plan: 'ChatGPT Free' } });
+  expect(await runtime.readSubscriptionUsage('claude', SELECTED_CLI, false)).toMatchObject({ data: { kind: 'windows', readAt: 123, refreshError: 'rate limited', windows: [{ usedPercent: 42 }], currentPlan: { plan: 'ChatGPT Free' } } });
   expect(await runtime.readSubscriptionUsage('claude', { ...SELECTED_CLI, connectionId: 'different' }, false)).toMatchObject({ data: { kind: 'unavailable', readAt: 456 } });
   later.mockRestore();
   await runtime.dispose();
@@ -1308,6 +1308,15 @@ it('lets an account connection sign in again once its login is marked expired, t
   await runtime.markAuthExpired('claude', 'existing');
   expect(await runtime.startLogin('claude', 'login', existing, {}, 'existing')).toEqual(ok(undefined));
   expect(ptySpawner.processes).toHaveLength(1);
+  await runtime.dispose();
+});
+
+it.each(['claude', 'codex'] as const)('says %s is not installed instead of starting a login without it', async (providerId) => {
+  const ptySpawner = new FakePtySpawner();
+  const { runtime } = makeRuntime({ ptySpawner, ...(providerId === 'codex' ? { providerId } : {}) });
+  const missing: AgentRunContext = { ...SELECTED_CLI, connectionId: 'new', cli: { kind: 'unresolved', code: 'harness-not-installed', message: 'looked for the CLI everywhere' } };
+  expect(await runtime.startLogin(providerId, 'login', missing, {}, 'new')).toMatchObject({ success: false, error: { type: 'invalid-state', loginReason: 'not-installed' } });
+  expect(ptySpawner.processes).toHaveLength(0);
   await runtime.dispose();
 });
 

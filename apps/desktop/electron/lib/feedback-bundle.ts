@@ -1,5 +1,6 @@
 import { basename } from 'node:path'
 import type { WebContents } from 'electron'
+import { withoutHelpLink } from '@gugu/session-core/acp'
 import { redactAll } from '@gugu/session-shared/logger'
 import type { FeedbackAttachments, FeedbackContext, FeedbackItem, SessionFeedback, SessionFeedbackReading } from '../../shared/feedback-attachments'
 import { currentLogFile } from './logger'
@@ -46,10 +47,12 @@ export async function collectFeedbackAttachments(window: WebContents, context: F
 /** The part of a report the process that holds the sessions has: the window itself, or the account's own process. */
 export async function collectSessionFeedback(context: FeedbackContext): Promise<SessionFeedback> {
   const span = feedbackWindow(context, Date.now())
+  const journal = context.sessionId ? await readJournal(context.sessionId, context.turn) : null
   return {
     pid: process.pid,
-    journal: context.sessionId ? await readJournal(context.sessionId, context.turn) : null,
-    record: context.sessionId ? await readRecordLines(context.sessionId, span) : null,
+    journal,
+    // The current record can describe a different run. Do not attach its history for an unmatched turn.
+    record: context.sessionId && (!context.turn || journal?.matchedBy) ? await readRecordLines(context.sessionId, span) : null,
     logs: await readLogs(span),
   }
 }
@@ -75,23 +78,25 @@ async function captureWindow(window: WebContents): Promise<string | null> {
   return null
 }
 
-/**
- * The last turns up to the reported one. An agent with its own record shows turns rebuilt from that record, whose ids
- * the journal does not use, so the turn is matched by id, else by the journal turn whose span holds the reported start.
- * Neither: the latest turns, and `matchedBy: null` says so.
- */
+/** Runtime ids repeat after restart. A reconstructed turn can instead have a different id from the journal. */
 async function readJournal(sessionId: string, turn: FeedbackContext['turn']) {
   const turns = await journalTurns(sessionId)
-  let matchedBy: 'id' | 'time' | null = 'id'
-  let index = turn ? turns.findIndex((entry) => entry.id === turn.id) : -1
-  if (index < 0 && turn?.startedAt !== undefined) {
-    const at = turn.startedAt
-    matchedBy = 'time'
-    index = turns.findLastIndex((entry) => entry.startedAt !== undefined && entry.startedAt <= at && at <= (entry.endedAt ?? Infinity))
+  let matchedBy: 'id' | 'time' | null = null
+  let through = turns.length
+  if (turn) {
+    const { id, startedAt } = turn
+    const sameId = turns.some(entry => entry.id === id)
+    const matches = turns.filter(entry => sameId
+      ? entry.id === id && (startedAt === undefined || entry.startedAt === startedAt)
+      : startedAt !== undefined && entry.startedAt !== undefined &&
+        entry.startedAt <= startedAt && startedAt <= (entry.endedAt ?? entry.startedAt))
+    // No match or more than one: neither the latest turn nor an arbitrary occurrence is evidence of this error.
+    if (matches.length !== 1) return { turnId: id, matchedBy: null, turns: [] }
+    matchedBy = sameId ? 'id' : 'time'
+    through = turns.indexOf(matches[0]!) + 1
   }
-  if (index < 0) matchedBy = null
-  const through = index >= 0 ? turns.slice(0, index + 1) : turns
-  return { turnId: turn?.id ?? null, matchedBy, turns: through.slice(-JOURNAL_TURNS).map((entry) => redactAll(JSON.stringify(entry))) }
+  const selected = turns.slice(Math.max(0, through - JOURNAL_TURNS), through)
+  return { turnId: turn?.id ?? null, matchedBy, turns: selected.map(entry => redactAll(JSON.stringify(withoutHelpLink(entry)))) }
 }
 
 /** The agent's own record lines in the record window. Records kept in a database (no line timestamps) are left out. */

@@ -11,12 +11,14 @@ import { NeedsYouHost } from '@/components/needsYou/NeedsYouHost'
 import { SidebarOneListFoot } from '@renderer/features/sidebar/sidebar-one-list-chrome'
 import { installShellSlots } from '@/lib/shellSlots'
 import { addEntry, entryOf, setRequestNotifications } from '@/lib/notification-center'
+import { passwordVault } from '@/lib/passwordBetaNotifications'
 import { i18n } from '@/i18n'
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { pressSystemBack } from '../../../../../../../tests/support/systemBack'
 import '@/i18n/registerMessagingCatalog'
 import '@/i18n/registerMainCatalog'
+import '@/i18n/registerSettingsCatalog'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/mobile/phone-shell.css'
@@ -230,6 +232,35 @@ it('opens the existing requests destination from a group join row and reads only
 })
 
 
+it('a request with one button shows its whole word, in the column of the other rows\u2019 accept', async () => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  await i18n.changeLanguage('zh-CN')
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  const run = vi.fn()
+  const sender = { id: 'sender-1', display_name: '杜衡', type: 'human' as const, avatar: null, gugu_number: 1 }
+  await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>, { requests: {
+    friendRequests: [{ direction: 'received', request: { id: 'friend-1', sender_id: sender.id, receiver_id: 'user-1', sender, receiver: undefined, status: 'pending', message: null, created_at: '2026-12-24T01:00:00Z' } }],
+    editionRequests: [{ id: 'one', createdAt: '2026-12-24T02:00:00Z', from: { id: 'from-1', name: '周宁' }, line: '邀请你加入', action: { label: '查看', run } }],
+  } })
+  await act(async () => {
+    setRequestNotifications('user-1', [
+      { key: 'friend-request:friend-1', at: Date.now() - 1000, title: '杜衡', detail: '想加你为联系人', outcome: null },
+      { key: 'edition-request:one', at: Date.now(), title: '周宁', detail: '邀请你加入', outcome: null },
+    ])
+  })
+  await userEvent.click(page.getByTestId('notification-toggle'))
+  const view = page.getByRole('button', { name: '查看', exact: true })
+  await expect.element(view).toBeVisible()
+  const lone = view.element() as HTMLElement
+  const paired = [...document.querySelectorAll<HTMLElement>('[data-testid="notification-accept"]')].find((button) => button !== lone)!
+  expect(lone.scrollWidth).toBeLessThanOrEqual(lone.clientWidth)
+  const a = lone.getBoundingClientRect(), b = paired.getBoundingClientRect()
+  expect([a.left, a.width]).toEqual([b.left, b.width])
+  await userEvent.click(view)
+  expect(run).toHaveBeenCalledTimes(1)
+})
+
 function DesktopContactsRouteHarness() {
   const [tab, setTab] = useState<SidebarTab>('chats')
   const { toast } = useToast()
@@ -286,4 +317,29 @@ it('keeps the desktop notification panel and its first row in place when all ent
   await expect.element(action).not.toBeVisible()
   expect(entryOf(key)?.read).toBe(true)
   expect(layout()).toEqual(before)
+})
+
+it.each([
+  ['a run', { kind: 'run', name: 'Check the key' }, 'Asks to run "Check the key" with your secrets'],
+  ['a save', { kind: 'save' }, 'Asks to save a password for api.example.test'],
+  ['a fill', { id: 'c' }, 'Asks to use your password for api.example.test'],
+  ['a fill for an Agent on another machine', { id: 'c', deviceId: 'vault-computer' }, 'Asks to use your password for api.example.test'],
+])('says on the session\'s own line what %s of a saved password asks, and adds no second one', async (_, asked, words) => {
+  state.mobile = false
+  await page.viewport(1000, 800)
+  harness.container.style.cssText = 'position:relative;width:1000px;height:700px;display:flex;align-items:flex-end'
+  const request = { requestId: 'request-1', origin: 'https://api.example.test', agent: 'user:a', agentName: 'Agent', sessionId: 'task-0', deviceId: 'host', ...asked } as never
+  const kind = (asked as { kind?: string }).kind
+  const snapshot = { items: [], approvals: kind ? [] : [request], saves: kind === 'save' ? [request] : [], runs: kind === 'run' ? [request] : [] }
+  window.passwordVaultBeta = { invoke: async () => ({ ok: true, snapshot }), subscribe: () => () => undefined }
+  try {
+    await renderWithAppProviders(harness, <><div className="gugu-skin" style={{ width: 280 }}><SidebarOneListFoot /></div><NeedsYouHost /></>)
+    await act(async () => { await passwordVault.refresh() })
+    await userEvent.click(page.getByTestId('notification-toggle'))
+    const line = () => document.querySelector<HTMLElement>('[data-notification="agent:host/task-0"]')
+    await until('the line says what is asked', () => !!line()?.textContent?.includes(words))
+    expect([...document.querySelectorAll('[data-notification]')].filter(row => row.textContent?.includes(words))).toHaveLength(1)
+    expect(document.querySelector('[data-notification^="password:"]')).toBeNull()
+    expect(document.querySelector('[data-notification="agent:host/task-1"]')?.textContent).not.toContain(words)
+  } finally { delete window.passwordVaultBeta }
 })

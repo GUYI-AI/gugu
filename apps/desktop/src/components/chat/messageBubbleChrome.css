@@ -141,9 +141,11 @@
 [data-message-bubble]:has(.gg-md-html-render) { --gg-message-bubble-width: 100cqw; }
 [data-message-bubble] .gg-md:has(.gg-md-html-render) { align-self: stretch; }
 
-/* Ordinary bubbles and cards both place the bookmark after their timestamp. On desktop the slot stays when empty. */
+/* Ordinary bubbles and cards both place the bookmark after their timestamp. On desktop a bubble's slot stays when empty;
+   a card's time ends at the card's inset until there is a bookmark. */
 /* The sibling shares the card header's end inset (border + p-3) and vertical center (half of h-6). */
 .msg-card-with-star { position: relative; max-width: 100%; }
+.msg-card-with-star:not(:has(.gg-message-star)) { --msg-star-space: 0px; }
 .msg-card-with-star .msg-composer-card-time { padding-inline-end: var(--msg-star-space); }
 .msg-card-with-star > .msg-star-slot {
   position: absolute;
@@ -167,9 +169,11 @@
 
 /* Phone bubbles own their signed 4/12px top gaps; do not add desktop row padding again. */
 [data-phone-chat-list] { --gg-message-row-gap: 0px; padding-bottom: 8px; }
-/* Short phone transcripts rest above the dock; tall transcripts retain their natural scroll and normal row order. */
+/* Short phone transcripts rest above the dock; tall transcripts retain their natural scroll and normal row order.
+   A topic reads from its top instead: its original message is its first row, also while it has no replies (PhoneTopicOrigin). */
 [data-phone-chat-surface] [data-phone-chat-list] { display: flex; flex-direction: column; }
-[data-phone-chat-surface] [data-phone-chat-list] > [data-message-list-flow] { flex: none; margin-block-start: auto; }
+[data-phone-chat-surface] [data-phone-chat-list] > [data-message-list-flow] { flex: none; }
+[data-phone-chat-surface]:not([data-phone-topic]) [data-phone-chat-list] > [data-message-list-flow] { margin-block-start: auto; }
 /* Keep the existing 44px profile target; only its 32px portrait sits on the signed bubble baseline.
  * The sticky track still stops at its group and the actual message viewport, above the input dock. */
 [data-phone-chat-list] [data-avatar-track] > [data-chat-dock-reads] { bottom: var(--chat-dock-avatar-h, 0px); }
@@ -268,3 +272,7 @@
   font-weight: var(--font-weight-regular);
   min-width: var(--gg-phone-tail-min);
 }
+
+/* @@@private-name - a name shown as my alias for someone is for my eyes: it stays out of a selection, so quoting, commenting
+ * on or copying words picked in a message cannot send it. Inside message text itself a person keeps their own name. */
+[data-private-name] { user-select: none; -webkit-user-select: none; }

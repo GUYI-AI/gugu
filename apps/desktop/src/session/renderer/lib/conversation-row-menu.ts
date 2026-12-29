@@ -75,7 +75,7 @@ function allItems(state: ConversationRowMenuState, canRead: boolean): Conversati
     ...commonActions(state, canRead),
   ]
   // 更多 — alias: set once per friend.
-  if (state.friend) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true })
+  if (state.friend) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true, keepsMenu: true })
   // 更多 — the group's topics, as one list: only a list of one group's topics offers it (the topics popup).
   if (state.kind === 'topic') items.push({ id: 'mark-topics-read', label: messaging('chatList.markTopicsRead'), icon: 'read', fold: true, disabled: !state.hasTopicsUnread })
   // 更多, last — leaving a group or removing a friend: rare and destructive (back only by being invited or added
@@ -114,17 +114,19 @@ export function hasUnreadInRows(rows: readonly Pick<ChatItem, 'first_unread' | '
 export function conversationCanHide(kind: string | null): boolean {
   return kind === 'dm' || kind === 'group' || kind === 'topic'
 }
-export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'mark-unread' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window' | 'select'
-/** `canArchive`: it is my active Agent. */
+export type PersonalConversationAction = 'leave-split' | 'pin' | 'mark-read' | 'mark-unread' | 'notifications' | 'hide-chat' | 'rename-agent' | 'archive' | 'unpin-from-sidebar' | 'open-window' | 'select' | 'set-alias'
+/** `archive`: it is my active Agent; `unread`: my Agent, and whether it is archived already is not read yet. */
 type PersonalConversationMenuState = {
   canHide: boolean; pinned?: boolean; pinnedToSidebar?: boolean; notificationsMuted?: boolean
-  hasUnread: boolean; canRenameAgent?: boolean; canArchive?: boolean
+  hasUnread: boolean; canRenameAgent?: boolean; archive?: 'ready' | 'unread'
   /** The conversation is a block of a split screen: 取消并排 takes it off the screen (session-menu.ts has the same row). */
   inSplit?: boolean
   /** The conversation can open in a window of its own (screen-layout openInWindow; desktop rows only). */
   canOpenWindow?: boolean
   /** The list the row is in can select several conversations (the chat list; ❌ the topics column). */
   canSelect?: boolean
+  /** The DM peer is a friend or colleague and my private alias has been read. */
+  canSetAlias?: boolean
 }
 export function personalConversationMenu(state: PersonalConversationMenuState): MenuTableItem<PersonalConversationAction>[] {
   const items: MenuTableItem<PersonalConversationAction>[] = [
@@ -134,12 +136,14 @@ export function personalConversationMenu(state: PersonalConversationMenuState): 
   if (state.canHide) items.push({ id: 'hide-chat', label: messaging('chatList.hide'), icon: 'hide' })
   if (state.canRenameAgent) items.push({ id: 'rename-agent', label: { ns: 'contacts', key: 'agentName.editAction' }, icon: 'rename' })
   // The agent's archive, as its tab, sidebar row and contacts row name it (session-menu.ts).
-  if (state.canArchive) items.push({ id: 'archive', label: { ns: 'session', key: 'session.archiveTaskTitle' }, icon: 'archive' })
+  if (state.archive) items.push({ id: 'archive', label: { ns: 'session', key: 'session.archiveTaskTitle' }, icon: 'archive', disabled: state.archive === 'unread' })
   // Last of the row's own actions: it starts acting on several rows, this one already selected.
   if (state.canSelect) items.push({ id: 'select', label: messaging('chatList.selectMany'), icon: 'select' })
   if (state.pinnedToSidebar) items.push({ id: 'unpin-from-sidebar', label: messaging('chatList.unpinFromSidebar'), icon: 'sidebar-off', fold: true })
   // A window of its own: now and then, to keep an eye on a conversation beside the main window — the same row as a task's
   // (session-menu.ts). A topic's only entry to it (design 12-02: a click opens the topic in place, so no double-click).
   if (state.canOpenWindow) items.push({ id: 'open-window', label: { ns: 'session', key: 'screen.openInWindow' }, icon: 'window', fold: true })
+  // 更多 — a private alias for this person.
+  if (state.canSetAlias) items.push({ id: 'set-alias', label: contacts('contextMenu.setAlias'), icon: 'alias', fold: true, keepsMenu: true })
   return items
 }

@@ -89,8 +89,6 @@ export function useAgentDisplayStatus(agentUserId?: string | null) {
     },
     waking: false,
     wake: vi.fn(),
-    opening: false,
-    openRuntime: vi.fn(),
   }
 }
 
@@ -98,6 +96,6 @@ export function useAgentDisplayStatuses(): Record<string, typeof DEFAULT_AGENT_D
   return Object.fromEntries(statusOverrides)
 }
 
-export function useAgentRecentActivity(): Record<string, { actions: string[]; lastActiveAt: string | null }> {
+export function useAgentRecentActivity(): Record<string, { lastInteractedAt: string | null }> {
   return {}
 }

@@ -4,16 +4,16 @@
 
 - This monorepo owns desktop/mobile clients, the headless server, common session runtime, memory and task orchestration.
 - Identity, messaging, sync, device RPC and permissions belong to the community gugu-backend repository. Test the installed foundation rather than reading old private migration history.
-- Official hosting, model gateway and payment implementations are maintained privately. Public callers and protocols remain here; community operation must not require them.
-- Internal developer plugins, official release infrastructure and private runner operations are maintained outside this repository. They are optional for contributors.
+- Official hosting, the model gateway and payments are services the maintainers run; their server code is not in this repository. The client code that calls them is here, behind `public.capabilities()`, and community operation must not require them. The exception is team organization accounts: their screens are not in this repository either, and `apps/desktop/edition/` is what a build without them uses.
+- The maintainers' own release and CI machines are managed elsewhere. Contributors do not need them.
 
 ## Working rules
 
-Product specifications are maintained privately by the maintainers; when a change alters user-facing behavior, describe the intended behavior in the PR.
+When a change alters user-facing behavior, describe the intended behavior in the PR.
 
 Do not replace authorization failures with successful empty responses.
 
-Use the Node version in .node-version and the pnpm version in package.json. Follow CONTRIBUTING.md for installation and validation. Keep credentials and personal environment files outside Git.
+Use the Node version in .node-version and the pnpm version in package.json. Follow docs/CONTRIBUTING.md for installation and validation. Keep credentials and personal environment files outside Git.
 
 Use a dedicated branch/worktree for substantive work. Confirm Git identity before committing; do not add Co-Authored-By trailers or tool signatures (such as "Generated with ..."); a PR body may open with the agent stamp line returned by the GitHub App's pr_stamp. Report actual validation and remaining limits.
 

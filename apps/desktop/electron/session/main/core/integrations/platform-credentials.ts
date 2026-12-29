@@ -77,6 +77,8 @@ type PlatformCredentialDeps = {
   client: () => Promise<PlatformIntegrationsClient | null>;
   /** Sync: the installation has answered, and runs no platform for credentials. False while it has not answered. */
   installationRunsNoPlatform: () => boolean;
+  /** Whether `accounts` are those of the account signed in; while they are not, they stay as they are. */
+  accountsAreOwn: () => Promise<boolean>;
   accounts: Accounts;
   providers: () => readonly PlatformCustodyProvider[];
   log: Log;
@@ -340,7 +342,7 @@ export class PlatformCredentialService {
       return false;
     }
     // 问的时候登录已经换了:这是上一个人的答复,❌ 照抄、❌ 拿它的 key 去传。
-    if (generation !== this.generation) return false;
+    if (generation !== this.generation || !await this.deps.accountsAreOwn()) return false;
     const versions = new Map(listed.map((provider) => [provider.provider,
       new Map(provider.accounts.map((account) => [account.accountId, account.updatedAt])),
     ]));
@@ -724,29 +726,6 @@ export class PlatformCredentialService {
       await client.cancelOAuth(integrationId, attempt.attemptId).catch((error: unknown) =>
         this.deps.log.warn('Could not discard the finished OAuth attempt', { code: failureOf(error).code }));
     }
-  }
-
-  async beginOAuth(integrationId: string) {
-    const client = await this.client();
-    if (!this.provider(integrationId)?.oauth || !client?.beginOAuth) throw new Error('Browser authorization is not available for this app.');
-    return client.beginOAuth(integrationId);
-  }
-
-  async oauthStatus(integrationId: string, attemptId: string) {
-    const client = await this.client();
-    if (!this.provider(integrationId)?.oauth || !client?.oauthStatus) throw new Error('Browser authorization is not available for this app.');
-    const result = await client.oauthStatus(integrationId, attemptId);
-    if (result.state === 'connected') {
-      const confirmed = await this.confirmOAuth(integrationId);
-      if (!confirmed.success) throw new Error(confirmed.error);
-    }
-    return result;
-  }
-
-  async cancelOAuth(integrationId: string, attemptId: string) {
-    const client = await this.client();
-    if (!this.provider(integrationId)?.oauth || !client?.cancelOAuth) return;
-    await client.cancelOAuth(integrationId, attemptId);
   }
 
   /** 平台上删掉(所有设备一起断),再删本机这一行。平台没删成 = 本机也不动,卡片还在「已连接」、还能再点。 */

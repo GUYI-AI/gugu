@@ -9,6 +9,9 @@ import { createRemindersFamily } from '../../../../apps/desktop/electron/device-
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { NativeCallError, type MacHelperClient } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 type Answer = (method: string, params: Record<string, unknown>) => unknown
 

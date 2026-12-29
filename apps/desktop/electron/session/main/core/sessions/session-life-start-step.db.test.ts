@@ -41,8 +41,8 @@ function rig(holdAt: StageName = 'channel', timing: Timing = 'next-tool-call') {
       teardown: async () => {},
       onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; },
       onStartStep: (cb) => { report = cb; return unsubscribed; } } satisfies LegAdapter),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    forks: () => [], parentOf: () => null, ownedBy: async () => true,
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: view => published.push(view), removed: () => {}, failed: vi.fn(), now: Date.now });
   /** The person's own message from the task page: Enter while it shows the agent at work or starting is an insert. */
   const typed = (id: string, insert = false) => owner.enqueue({ sessionId: 's', messageId: id, text: id, kind: 'session-direct',
     delivery: { queue: true, origin: 'manual', ...(insert ? { steerIfBusy: true as const } : {}) } });
@@ -73,7 +73,7 @@ it('shows the step the leg reports inside channel, and drops it once the session
   const count = r.published.length;
   r.report({ at: 'opening-session', since: 3000 });
   expect(r.published.length).toBe(count);
-  await r.owner.signOut();
+  await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
   expect(r.unsubscribed).toHaveBeenCalled();
 });
 
@@ -89,7 +89,6 @@ it('says whether a start continues the engine session, re-read as each run start
   expect(r.published.at(-1)?.resumes).toBe(true);
   r.channel.resolve();
   await r.owner.quiescent('s');
-  await r.owner.signOut();
 });
 
 it('keeps the step a channel start failed on in its failure', async () => {
@@ -100,7 +99,6 @@ it('keeps the step a channel start failed on in its failure', async () => {
   r.channel.reject(new Error('handshake closed'));
   await vi.waitFor(() => expect(r.owner.read('s').kind).toBe('failed'));
   expect(r.owner.read('s').failure).toMatchObject({ at: 'channel', step: 'opening-session', message: 'handshake closed' });
-  await r.owner.signOut();
 });
 
 it('lets a caller of startAndAwait go on once the engine is up, before its delivery channel comes up', async () => {
@@ -113,7 +111,6 @@ it('lets a caller of startAndAwait go on once the engine is up, before its deliv
   expect(r.owner.read('s').kind).toBe('ready');
   // A run already up answers at once.
   await r.owner.startAndAwait('s');
-  await r.owner.signOut();
 });
 
 it('lets a creation go on once the start it sent passed identity, the later stages still running', async () => {
@@ -126,7 +123,6 @@ it('lets a creation go on once the start it sent passed identity, the later stag
   r.channel.resolve();
   await r.owner.quiescent('s');
   await expect(r.owner.awaitStartIdentity('s').outcome).resolves.toBe('bound');
-  await r.owner.signOut();
 });
 
 it('answers a creation with the cause when its start fails to bind the identity', async () => {
@@ -135,7 +131,6 @@ it('answers a creation with the cause when its start fails to bind the identity'
   r.owner.start('s');
   r.channel.reject(new Error('identity unavailable'));
   await expect(bound).rejects.toThrow('identity unavailable');
-  await r.owner.signOut();
 });
 
 it('follows the run its creation sent: a stop ends it, and a later run is not followed', async () => {
@@ -149,7 +144,6 @@ it('follows the run its creation sent: a stop ends it, and a later run is not fo
   // The late answer (its workspace came back after the stop) sends no start.
   await expect(r.owner.awaitStartIdentity('s').outcome).resolves.toBe('ended');
   expect(r.owner.read('s').kind).toBe('dormant');
-  await r.owner.signOut();
 });
 
 it('drops a cancelled creation wait, and ends one when the session is deleted, leaving no waiter', async () => {
@@ -165,7 +159,6 @@ it('drops a cancelled creation wait, and ends one when the session is deleted, l
   await deleting;
   await expect(deleted).resolves.toBe('ended');
   expect(waiters()).toBe(false);
-  await r.owner.signOut();
 });
 
 it('starts a session that never started for its address, never one a person stopped', async () => {
@@ -177,7 +170,6 @@ it('starts a session that never started for its address, never one a person stop
   r.owner.startIfNeverHeld('s');
   await expect(r.owner.awaitStartIdentity('s').outcome).resolves.toBe('ended');
   expect(r.owner.read('s').kind).toBe('dormant');
-  await r.owner.signOut();
 });
 
 it('takes a delivery queued while the session started into the first turn, ahead of later ones', async () => {
@@ -192,7 +184,6 @@ it('takes a delivery queued while the session started into the first turn, ahead
   r.owner.enqueue({ sessionId: 's', messageId: 'third', text: 'third', kind: 'ordinary' });
   await r.owner.quiescent('s');
   expect(r.dispatched.map(d => d.messageId)).toEqual(['first', 'second', 'third']);
-  await r.owner.signOut();
 });
 
 it.each([
@@ -212,7 +203,6 @@ it.each([
   await r.owner.quiescent('s');
   await r.idle();
   expect(r.dispatched).toEqual([{ messageId: 'one', steer: false }, { messageId: 'two', steer: true }, { messageId: 'three', steer: true }, { messageId: 'four', steer: true }]);
-  await r.owner.signOut();
 });
 
 it('an agent that takes nothing mid-reply gets them turn by turn in that order; an insert still overtakes what waits', async () => {
@@ -226,5 +216,4 @@ it('an agent that takes nothing mid-reply gets them turn by turn in that order; 
   r.typed('three', true);
   for (let turn = 0; turn < 4; turn++) await r.idle();
   expect(r.dispatched.map(d => d.messageId)).toEqual(['one', 'two', 'three', 'waiting']);
-  await r.owner.signOut();
 });

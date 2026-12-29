@@ -40,9 +40,10 @@ afterEach(() => vi.unstubAllEnvs());
 
 it('does not publish or lease a server task page after cancellation during protocol loading', async () => {
   vi.stubEnv('GUGU_SERVER_MODE', '1');
+  vi.stubEnv('GUGU_DEVICE_KIND', 'server');
   const lease = new AbortController();
   const reason = new Error('Task page access ended');
-  const select = ports.selectPage({ sessionId: 'task', signal: lease.signal, lifetime: lease.signal });
+  const select = ports.selectPage({ appId: 'browser-use', sessionId: 'task', signal: lease.signal, lifetime: lease.signal });
   await ports.protocolLoadStarted.promise;
   lease.abort(reason);
   ports.protocolLoaded.resolve();

@@ -44,11 +44,10 @@ export function PermissionsSection() {
   return platform.kind === 'capacitor' ? <PhonePermissionsSection /> : <SystemPermissionsSection />
 }
 
-/** iOS: 系统权限(通知)在上,日历在下 —— 「通知」的提示文案指的就是这一行。 */
+/** iOS: 设备控制页只有日历;通知有自己的一页。 */
 function IOSPermissionsSection() {
   const { user } = useAuth()
   return <SettingsPage data-testid="settings-permissions">
-    <SystemPermissionsGroup icons={false} />
     <IOSCalendarPermissionsPage ownerId={user?.id ?? null} />
   </SettingsPage>
 }
@@ -60,14 +59,13 @@ function PhonePermissionsSection() {
 
 function SystemPermissionsSection() {
   const { t } = useTranslation('main')
-  const systemPermissions = systemPermissionRows().length > 0 && <SystemPermissionsGroup icons />
+  const systemPermissions = systemPermissionRows().length > 0 && <SystemPermissionsGroup />
   return platform.kind === 'electron'
     ? <div data-testid="settings-permissions"><ThisDeviceActions bare managePermissions backLabel={t('settings.nav.permissions')}>{systemPermissions}</ThisDeviceActions></div>
     : <SettingsPage data-testid="settings-permissions">{systemPermissions}</SettingsPage>
 }
 
-/** `icons` follows the page's other rows: desktop task grants carry icons, the iOS calendar row does not. */
-function SystemPermissionsGroup({ icons }: { icons: boolean }) {
+function SystemPermissionsGroup() {
   const { t } = useTranslation('main')
   const rows = systemPermissionRows()
   const { states, refresh, failed } = useSystemPermissionStates(rows.map((row) => row.permission))
@@ -112,7 +110,7 @@ function SystemPermissionsGroup({ icons }: { icons: boolean }) {
             aria-disabled={state === undefined || pending !== null}
             data-testid={`settings-permission-${row.permission}`}
             data-permission-state={state}
-            leading={icons ? (() => { const Icon = { notifications: Bell, camera: Image, microphone: Mic, fileAccess: File, batteryOptimization: Gauge }[row.permission]; return <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-control)] bg-foreground/[0.06]"><Icon size={16} /></span> })() : undefined}
+            leading={(() => { const Icon = { notifications: Bell, camera: Image, microphone: Mic, fileAccess: File, batteryOptimization: Gauge }[row.permission]; return <span className="grid size-7 shrink-0 place-items-center rounded-[var(--radius-control)] bg-foreground/[0.06]"><Icon size={16} /></span> })()}
             title={t(row.labelKey)}
             description={t(row.purposeKey)}
             // 与「我的」入口列表同一种行尾:状态 + ›,整行可点。

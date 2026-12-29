@@ -485,7 +485,7 @@ describe('ImagePreviewProvider', () => {
 
   it.each([
     [{}, 'Studio Mac 离线，上线后才能打开这个文件。'],
-    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，以使用这些功能。'],
+    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，才能使用全部功能。'],
   ])('says beside "Read again" why the machine that keeps the file cannot hand it over', async (reason, text) => {
     vi.spyOn(fileHost, 'unreadableHolder').mockResolvedValue({ machine: 'Studio Mac', deviceId: 'device', itemId: 'photo', ...reason })
     const toast = vi.fn()
@@ -914,7 +914,7 @@ describe('ImagePreviewProvider', () => {
     await openViewer({ images: [{ ...IMAGES[0]!, file }] })
     await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewDownload)!)
     await waitForCondition(() => saveFile.mock.calls.length > 0, 'the image was never saved')
-    expect(saveFile).toHaveBeenCalledWith(pngBlob, expected)
+    expect(saveFile).toHaveBeenCalledWith(pngBlob, expected, expect.any(AbortSignal), expect.any(Function))
     // credentials: 'include' 配 storage 的 Access-Control-Allow-Origin: * 会直接 CORS 失败
     expect(fetchMock).toHaveBeenCalledWith('https://example.test/one.png')
   })

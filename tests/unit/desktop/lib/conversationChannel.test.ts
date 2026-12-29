@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({ chatDb: {}, dataClient: {}, identityDb: {} }))
-const { BEHIND_GRACE_MS, SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationBehind, conversationOpened, conversationRoster, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
+const { BEHIND_GRACE_MS, SEND_HOLD_MS, attachConversationChannel, attachMyCopies, conversationBehind, conversationShown, conversationOpened, conversationRoster, heldConversationEv, readConversationEvent, readMyCopy } = await import('../../../../apps/desktop/src/lib/conversationChannel')
 const { createClock } = await import('../../../../apps/desktop/src/lib/connection/clock')
 type Connection = Parameters<typeof attachConversationChannel>[2]
 type Ports = Parameters<typeof attachConversationChannel>[3]
@@ -31,14 +31,15 @@ function topicBus() {
     return () => { listening.delete(one) }
   }
   const on = (topic: string) => [...listening].filter(one => one.topic === topic)
+  const fell = (topic: string) => { if (standing.delete(topic)) for (const { onState } of on(topic)) onState?.('fell') }
   return {
-    listen: listen as Connection['listen'],
+    listen: listen as Connection['listen'], fell,
     stands: (topic: string) => standing.has(topic),
     onSettled: (listener: (topics: readonly string[]) => void) => { waves.add(listener); return () => { waves.delete(listener) } },
     emit: (topic: string, event: string, payload: unknown) => { for (const one of on(topic)) if (one.event === '*' || one.event === event) one.onEvent(payload, event) },
     /** The channel's join is answered, alone: after a fall, when it stood. */
     stood: (topic: string) => {
-      if (standing.delete(topic)) for (const { onState } of on(topic)) onState?.('fell')
+      fell(topic)
       standing.add(topic)
       for (const { onState } of on(topic)) onState?.('stood')
     },
@@ -418,6 +419,34 @@ describe('a conversation\'s channel', () => {
     r.stop()
   })
 
+  it('a return queued behind a write but sent after the channel stood covers that join', async () => {
+    const r = rig()
+    const write = Promise.withResolvers<void>()
+    const extra = Promise.withResolvers<{ events: never[]; truncated: boolean }>()
+    try {
+      r.subscribed(); await settle()
+      r.ports.land.mockImplementationOnce(() => write.promise)
+      r.emit('message', message(6, 6)); await settle()
+      r.bus.fell(`chat:${CHAT}`)
+      r.wake()
+      r.join()
+      expect(r.ports.eventsSince).not.toHaveBeenCalled()
+      write.resolve(); await settle()
+      expect(r.ports.eventsSince.mock.calls).toEqual([[6]])
+
+      // Another topic was slow to answer. Finishing the wave must not put a second read ahead of the live row.
+      r.ports.eventsSince.mockImplementationOnce(() => extra.promise)
+      r.answer(`chat:${CHAT}`); await settle()
+      r.emit('message', message(7, 7)); await settle()
+      expect(r.landed.map(span => span.evs)).toEqual([[7]])
+      expect(r.ports.eventsSince.mock.calls).toEqual([[6]])
+    } finally {
+      write.resolve()
+      extra.resolve({ events: [], truncated: false })
+      r.stop()
+    }
+  })
+
   it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
     const r = rig(undefined, async ev => ({ truncated: false, events: ev === 5
       ? [readConversationEvent(CHAT, 'message', message(6, 6), B) as never] : [] }))
@@ -543,6 +572,29 @@ describe('a message its list knows of and its own channel lost (@@@behind)', () 
     conversationBehind(B, CHAT, 4)
     await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
     expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
+  }))
+
+  it('shows a retained conversation before its grace expires: catch up once, at entry', () => run(async (r) => {
+    conversationBehind(B, CHAT, 4)
+    await vi.advanceTimersByTimeAsync(80)
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
+    conversationShown(B, CHAT)
+    conversationShown(B, CHAT)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(r.ports.eventsSince.mock.calls).toEqual([[5]])
+    expect(r.landed.at(-1)).toEqual({ from: 5, to: 6, evs: [6] })
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.ports.eventsSince).toHaveBeenCalledTimes(1)
+  }))
+
+  it('showing a current conversation needs no read when the row is already arriving', () => run(async (r) => {
+    conversationShown(B, CHAT)
+    conversationBehind(B, CHAT, 4)
+    r.emit('message', message(4, 6))
+    conversationShown(B, CHAT)
+    await vi.advanceTimersByTimeAsync(BEHIND_GRACE_MS)
+    expect(r.landed.at(-1)).toEqual({ from: 5, to: 6, evs: [6] })
+    expect(r.ports.eventsSince).not.toHaveBeenCalled()
   }))
 
   it('its own channel brings it within the grace: nothing more is read', () => run(async (r) => {

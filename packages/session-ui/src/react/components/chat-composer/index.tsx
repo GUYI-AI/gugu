@@ -5,11 +5,12 @@
  * Contract tests cover both source declarations and mounted DOM.
  */
 import { Button } from '@session-ui/react/primitives/button';
+import { useKeyboardInsetRef } from '../../primitives/keyboard-inset';
 import { ComposerToolbarButton } from './composer-toolbar-button';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, PhoneChatArrowUp, PhoneChatClose, PhoneChatCollapse, PhoneChatExpand, PhoneChatMic, Plus, ShieldCheck, type IconComponent } from '../../../icons'
+import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, PhoneChatArrowUp, PhoneChatClose, PhoneChatCollapse, PhoneChatExpand, Plus, ShieldCheck, type IconComponent } from '../../../icons'
 import { ToolbarDisclosureProvider, useToolbarDisclosure } from './use-toolbar-disclosure'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ComboboxPopover } from '../combobox-popover';
 import { PromptEditor } from '../prompt-editor/prompt-editor';
 import type {
@@ -40,7 +41,6 @@ export type {
   CommandBehavior,
   ContextMentionProvider,
   PromptEditorRef,
-  RenderMentionIcon,
 } from '../prompt-editor/types';
 export type { ContextUsage } from './context-usage-indicator';
 export type { ComposerQueuedPrompt } from './queued-prompts-band';
@@ -59,7 +59,6 @@ export type {
   ComposerNoticeVariant,
   ComposerPermissionModeOption,
 } from './composer-options';
-export { stopReasonNotice } from './composer-notice';
 export {
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   formatAttachmentSize,
@@ -77,6 +76,8 @@ export {
   ComposerModelMenu,
   modelMatchesSearch,
   resolveComposerModelPanel,
+  composerModelTriggerLabel,
+  composerTriggerEffort,
 } from './composer-model-menu';
 export { ComposerAgentSelector } from './composer-agent-selector';
 export type { ComposerAgentSelectorProps } from './composer-agent-selector';
@@ -110,6 +111,7 @@ import './phone-composer.css';
 
 import { LoadingIndicator } from '../loading-indicator/LoadingIndicator';
 import { ComposerMicrophone, ComposerRecordingRow, type ComposerVoice } from './composer-voice';
+import { PhoneVoiceLayer, PhoneVoiceMicrophone, phoneVoiceAttributes, phoneVoiceHintKey, usePhoneVoiceHint } from './phone-voice';
 import './phone-chat-draft.css';
 import { PhoneEditorKey } from './phone-editor-key';
 import { PhoneGlyphSwap } from './phone-glyph-swap';
@@ -140,6 +142,11 @@ export interface ChatComposerProps {
   agentOptions?: ComposerAgentOption[] | null;
   /** 智能体名单(或这一框选中的那一家)还在路上:选择器的位置画占位(ComposerAgentLoading),❌ 先画「智能体」再换成名字。 */
   agentOptionsLoading?: boolean;
+  /**
+   * What the agent and model controls read the last time: words and marks drawn where their placeholders would be while
+   * `agentOptionsLoading` / `modelUnknown`. Nothing is chosen or sent from it.
+   */
+  lastShown?: { agent: { name: string; icon?: ReactNode }; model?: { name: string; icon?: ReactNode; effort?: string } };
   selectedAgent?: string;
   onAgentChange?: (agentId: string) => void;
   /** The host handles an agent row's action, such as installing it. */
@@ -192,6 +199,8 @@ export interface ChatComposerProps {
   // Read-only label while a detached session's known tier cannot yet be matched to a native option.
   detachedPermissionLabel?: Pick<ComposerPermissionModeOption, 'name' | 'destructive'>;
   onPermissionModeChange?: (modeId: string) => void;
+  /** A setting the host keeps below the permission modes, in their menu; not one of the modes. */
+  permissionMenuFooter?: React.ReactNode;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
   /** The host combines conversation and draft actions in a single row below the phone editor. */
@@ -229,6 +238,8 @@ export interface ChatComposerProps {
   onAttachmentReadOnlyChange?: (id: string) => void;
   /** Hands ordinary files to the host for filesystem path mentions. */
   onFilesDropped?: (files: File[]) => void;
+  /** False: a long paste stays words, for an agent that opens no file. */
+  longPasteAsFile?: boolean;
   /** Receives directory files and matching entries for remote transfer. Otherwise directories go to onFilesDropped. */
   onDirectoriesDropped?: (files: File[], entries: FileSystemDirectoryEntry[]) => void;
 
@@ -263,6 +274,8 @@ export interface ChatComposerProps {
   notice?: ComposerNotice | null;
   /** A pending agent request: drawn as an approval card in the composer's place (the input is hidden meanwhile). */
   permissionRequest?: ComposerPermissionRequest | null;
+  /** A host's own request card, drawn in the composer's place like an approval (the input is hidden meanwhile). */
+  takeover?: React.ReactNode;
   /** Pending requests including this one; the phone shows the count. */
   permissionQueueCount?: number;
   /** The chosen option, with the words sent along a refusal. A returned promise keeps the card busy until it settles. */
@@ -311,9 +324,10 @@ function useComposerInteraction(props: ChatComposerProps) {
     mobile = false, phoneActions = mobile, disabled = false, isWorking = false,
     canSubmit: hostCanSubmit, onSubmitWhileWorking, onStop, attachments = [],
     inlineImages: inlineImagesWanted = false, queuedPrompts = [], notice, editorApiRef,
-    onFilesDropped, onDataDropped, dataDropTypes,
+    onFilesDropped, longPasteAsFile = true, onDataDropped, dataDropTypes,
   } = props;
   const rootRef = useRef<HTMLDivElement>(null);
+  const insetRef = useKeyboardInsetRef(rootRef); // the expanded editor ends at the keyboard (phone-chat-draft.css)
   const phoneCapsule = mobile && phoneActions;
   const signedPhoneDraft = !!props.phoneChatActions;
   const editorRef = useRef<PromptEditorRef | null>(null);
@@ -332,13 +346,16 @@ function useComposerInteraction(props: ChatComposerProps) {
   const retainedNotice = useRetainedComposerNotice(notice);
   const files = useComposerAttachments(props, editorRef, attachments, inlineImages, queue.queueEdit);
   const waitingForVoice = props.voice?.pending && !props.voice.recording;
+  // Only the phone chat's composer shows the dictation states.
+  const phoneVoice = phoneCapsule && signedPhoneDraft ? props.voice : undefined;
+  const voiceHint = usePhoneVoiceHint(phoneVoice);
   const { canSubmit, showStop, showPhoneAttach } = composerSubmitState({ hasText, attachmentCount: attachments.length, hostCanSubmit, hasAttachmentExtra: !!props.attachmentExtra,
     phoneActions, phoneSubmitting, phoneCommittedText: phoneEditor.hasText, submitsWhileWorking: !!onSubmitWhileWorking, isWorking, stoppable: !!onStop });
   const handleSubmit = (text: string, chord: SubmitChord = 'enter') => submitComposerText(text, chord, props, {
     disabled, mobile, phoneActions, isWorking, canSubmit, attachmentCount: attachments.length, rootRef,
     phoneSubmittingRef, setPhoneSubmitting, phoneEditor, queue,
   });
-  const handlePastedText = (text: string) => handleComposerTextPaste(text, disabled, onFilesDropped);
+  const handlePastedText = (text: string) => handleComposerTextPaste(text, disabled, longPasteAsFile ? onFilesDropped : undefined);
   const handlePaste = (event: React.ClipboardEvent<HTMLDivElement>) => pasteComposerFiles(event, props, attachments);
 
 
@@ -368,7 +385,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const receiveInput = React.useCallback((input: HTMLElement | null) => { inputRef.current = input; hostInputRef?.(input); }, [hostInputRef]);
 
   return {
-    mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
+    phoneVoice, voiceHint, mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, insetRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
     stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
     canSubmit, showStop, showPhoneAttach: !waitingForVoice && showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
@@ -677,6 +694,7 @@ function renderComposerModel(
       modelItems={modelItems}
       selectedModel={selectedModel}
       modelUnknown={modelUnknown}
+      lastShown={props.lastShown?.model}
       onModelChange={onModelChange}
       effortOptionsForModel={effortOptionsForModel}
       openRequest={modelMenuOpenRequest}
@@ -724,6 +742,7 @@ function renderComposerPromptEditor(props: ChatComposerProps, state: ComposerInt
       ref={receiveEditor}
       inputRef={receiveInput}
       placeholder={resolvedPlaceholder}
+      emptyHint={state.voiceHint ? translate(phoneVoiceHintKey(state.voiceHint)) : editorOptions?.emptyHint}
       disabled={disabled || !!queueEdit?.pending}
       onChange={(text) => applyComposerInputChange(text, state, onInputChange)}
       onPasteText={queueEdit ? undefined : handlePastedText}
@@ -826,15 +845,15 @@ function renderComposerApproval(props: ChatComposerProps, state: ComposerInterac
 
 function renderComposer(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
   const { className, renderPhoneHeader } = props;
-  const { rootRef, mobile, phoneCapsule, signedPhoneDraft, phoneEditor } = state;
+  const { insetRef, mobile, phoneCapsule, signedPhoneDraft, phoneEditor } = state;
   const { queueEdit, finishQueueEdit } = state.queue;
   const menus = composerMenuValues(props);
   const renderHeader = mobile ? renderPhoneHeader : undefined;
   const modelControl = renderComposerModel(props, state, menus);
   const promptEditor = renderComposerPromptEditor(props, state, translate);
-  const approval = renderComposerApproval(props, state);
+  const approval = props.takeover || renderComposerApproval(props, state);
   return (
-    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && signedPhoneDraft || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} data-phone-draft-send={!state.showPhoneAttach || undefined} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
+    <div ref={insetRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && signedPhoneDraft || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} {...phoneVoiceAttributes(state.phoneVoice, state.voiceHint, !state.showPhoneAttach, phoneEditor.hasText)} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }
@@ -883,6 +902,7 @@ function renderComposerBar(
         onView={onViewAttachment} onRemove={onAttachmentsChange ? removeAttachment : undefined} onRetry={onRetryAttachment}
         onReadOnlyChange={onAttachmentReadOnlyChange} readOnlyLocked={disabled} removeIcon={signedPhoneDraft ? PhoneChatClose : undefined} />}
 
+      {state.phoneVoice && <PhoneVoiceLayer voice={state.phoneVoice} hint={state.voiceHint} multiline={phoneEditor.multiline} />}
       {renderComposerEditorArea(props, state, promptEditor)}
       {renderComposerPhoneToggle(phoneCapsule, phoneEditor, translate, signedPhoneDraft)}
       {renderToolbar()}
@@ -987,8 +1007,10 @@ function renderComposerToolbar(
 function renderSignedPhoneDraftActions(
   props: ChatComposerProps, state: ComposerInteraction, translate: Translate,
 ) {
-  return <PhoneDraftTools send={state.showPhoneAttach ? null : renderComposerSendActions(props, state, translate)}>
-    {props.voice && <ComposerMicrophone voice={props.voice} disabled={state.disabled} icon={PhoneChatMic} pulse />}
+  // While dictating the corner holds the microphone alone: nothing is sent before the voice is off.
+  const hidden = state.showPhoneAttach || !!props.voice?.phase && !state.queue.queueEdit;
+  return <PhoneDraftTools send={hidden ? null : renderComposerSendActions(props, state, translate)}>
+    {props.voice && <PhoneVoiceMicrophone voice={props.voice} disabled={state.disabled} />}
   </PhoneDraftTools>;
 }
 
@@ -1015,7 +1037,7 @@ function renderComposerAttachmentButton(props: ChatComposerProps, state: Compose
 function renderComposerPermission(props: ChatComposerProps, disabled: boolean, translate: Translate) {
   const {
     permissionModeOptions, selectedPermissionMode, detachedPermissionLabel, onPermissionModeChange,
-    permissionMenuOpenRequest, onAttach,
+    permissionMenuOpenRequest, permissionMenuFooter, onAttach,
   } = props;
   const permissionModeItems: ComposerPermissionModeItem[] = optionItems(permissionModeOptions);
   // 只在权限档是底排最左那一个时收紧内边距,让它和卡片左沿对齐。
@@ -1076,6 +1098,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
         </span>
       )}
       renderItemDetail={renderComposerPermissionDetail}
+      renderFooter={permissionMenuFooter ? () => permissionMenuFooter : undefined}
       renderItem={(item) => (
         <span className={menu.menuRowLabel} data-permission-mode-id={item.id}>{item.name}</span>
       )}
@@ -1100,7 +1123,7 @@ function renderComposerAgent(
     agentOptionsLoading = false, agentOptions, agentLocked = false, hideLockedAgent = false,
     selectedAgent, onAgentChange, onAgentAction,
   } = props;
-  if (agentOptionsLoading) return <ComposerAgentLoading title={translate('composer.agentsLoading')} />;
+  if (agentOptionsLoading) return <ComposerAgentLoading title={translate('composer.agentsLoading')} lastShown={props.lastShown?.agent} />;
   return agentOptions && agentOptions.length > 0 && !(agentLocked && hideLockedAgent) && (
     <ComposerAgentSelector
       options={agentOptions}

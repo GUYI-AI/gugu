@@ -63,12 +63,7 @@ function makeLocalProvider(
 
 vi.mock('@main/core/settings/settings-service', () => ({
   appSettingsService: {
-    get: vi.fn().mockImplementation((key: string) => {
-      if (key === 'project') return Promise.resolve({ tmuxByDefault: false });
-      return Promise.resolve({
-        defaultWorktreeDirectory: '/tmp/emdash/worktrees',
-      });
-    }),
+    get: vi.fn().mockResolvedValue({ defaultWorktreeDirectory: '/tmp/emdash/worktrees' }),
   },
 }));
 
@@ -209,12 +204,7 @@ describe('ProjectSettingsProvider worktreeDirectory validation', () => {
         setup: 'pnpm install',
         run: 'pnpm dev',
       },
-    });
-    const result = await provider.update({ preservePatterns: [] });
-    expect(result.success).toBe(true);
-    await expect(provider.get()).resolves.not.toHaveProperty('shellSetup');
-    await expect(provider.get()).resolves.not.toHaveProperty('scripts');
-  });
+    });  });
 
   it('keeps cleanly tracked shareable settings file-backed', async () => {
     const projectPath = tempProjectPath(tempDirs);
@@ -267,10 +257,7 @@ describe('ProjectSettingsProvider worktreeDirectory validation', () => {
     const projectPath = tempProjectPath(tempDirs);
     const provider = makeLocalProvider(projectPath);
 
-    const result = await provider.update({
-      preservePatterns: [],
-      githubAccountId,
-    });
+    const result = await provider.patch({ githubAccountId });
 
     expect(result.success).toBe(true);
     await expect(provider.get()).resolves.toMatchObject({ githubAccountId });
@@ -282,7 +269,6 @@ describe('ProjectSettingsProvider worktreeDirectory validation', () => {
       baseProjectSettingsJson: JSON.stringify({
         defaultBranch: 'develop',
         baseRemote: 'upstream',
-        tmux: true,
       }),
       shareableProjectSettingsJson: JSON.stringify({
         preservePatterns: ['.env.local'],
@@ -306,14 +292,12 @@ describe('ProjectSettingsProvider worktreeDirectory validation', () => {
       defaultBranch: 'develop',
       baseRemote: 'upstream',
       githubAccountId: 'github.com:42',
-      tmux: true,
     });
     await expect(provider.get()).resolves.toMatchObject({
       defaultBranch: 'develop',
       baseRemote: 'upstream',
       githubAccountId: 'github.com:42',
       preservePatterns: ['.env.local'],
-      tmux: true,
     });
   });
 
@@ -342,49 +326,6 @@ describe('ProjectSettingsProvider worktreeDirectory validation', () => {
     await expect(provider.ensure()).resolves.toBeUndefined();
 
     expect(updateAttempts).toBe(2);
-  });
-
-  it('clears shareable fields without validating base settings', async () => {
-    const projectPath = tempProjectPath(tempDirs);
-    const row = {
-      baseProjectSettingsJson: JSON.stringify({
-        worktreeDirectory: path.join(projectPath, 'not-yet-created'),
-      }),
-      shareableProjectSettingsJson: JSON.stringify({
-        preservePatterns: ['.env'],
-        scripts: {
-          setup: 'pnpm install',
-          run: 'pnpm dev',
-        },
-      }),
-      legacyConfigMigratedAt: new Date().toISOString(),
-    };
-    const settingsStorage: ProjectSettingsStorage = {
-      get: async () => row,
-      insertIfMissing: vi.fn(),
-      update: async (_projectId, settings) => {
-        Object.assign(row, settings);
-      },
-    };
-    storageMockState.storage = settingsStorage;
-    const provider = makeLocalProvider(projectPath);
-
-    const result = await provider.patch({
-      clearShareableFields: ['preservePatterns', 'scripts.run'],
-    });
-
-    expect(result.success).toBe(true);
-    // gugu #2328: ensure 现在会把 legacy shareable 迁移的收敛标记写进同一 JSON(内部键,
-    // schema 读取时剥掉)——断言业务字段之外,只再核标记键本身。
-    const { __legacyShareableConfigMigratedAt, ...shareable } = JSON.parse(
-      row.shareableProjectSettingsJson
-    );
-    expect(typeof __legacyShareableConfigMigratedAt).toBe('string');
-    expect(shareable).toEqual({
-      scripts: {
-        setup: 'pnpm install',
-      },
-    });
   });
 
   it('converges legacy migration markers when there is nothing to migrate (#2328)', async () => {

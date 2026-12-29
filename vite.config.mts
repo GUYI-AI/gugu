@@ -168,6 +168,8 @@ const sessionMainVite: ElectronOptions['vite'] = {
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
+    __GUGU_PRODUCT_EVENTS_HOST__: JSON.stringify(process.env.GUGU_PRODUCT_EVENTS_HOST ?? ''),
+    __GUGU_PRODUCT_EVENTS_KEY__: JSON.stringify(process.env.GUGU_PRODUCT_EVENTS_KEY ?? ''),
     __GUGU_OFFICIAL_SERVER_PACKAGES__: JSON.stringify(hasOfficialServerPackages(bakedSupabaseUrl)),
     // 给别的机器装哪条通道的 server:跟这次构建连的库走(scripts/build/build-env-preflight.mts serverChannelForDb)。
     __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
@@ -613,7 +615,6 @@ function phoneAppsPlugin(outDir: string) {
 export default defineConfig(({ command }) => ({
   root: 'apps/desktop',
   envDir: '../..',
-  publicDir: '../../public',
   // vite-plugin-electron 在 build 模式的 config 钩子里把 base 钉成 './'(file:// 加载要相对路径);
   // 分进程构建时它不在插件表里,这里显式给,dev 不动(dev 下相对 base 无意义,vite 会告警)。
   ...(isElectronTarget && command === 'build' ? { base: './' } : {}),

@@ -44,7 +44,6 @@ async function mount(doc = document) {
   flushSync(() => root.render(<>
     <RunningTokenBar previewChatId={null} tokens={[{
       id: 'animation-agent', name: 'Agent', avatarSeed: 'animation-agent', avatarUrl: avatar,
-      stateKey: 'running', toolCount: 1, lastActiveAt: null,
     }]} />
     <Avatar name="Running agent" seed="animation-agent" avatarUrl={avatar} isAgent agentStatus="working" />
   </>));
@@ -118,7 +117,7 @@ it('gives the hidden copies a narrow running bar keeps for measuring no animatio
   const root = createRoot(host);
   roots.push(root);
   root.render(<RunningTokenBar previewChatId={null} tokens={['one', 'two', 'three', 'four'].map((id) => ({
-    id, name: `Agent ${id}`, avatarSeed: id, avatarUrl: avatar, stateKey: 'running', toolCount: 1, lastActiveAt: null,
+    id, name: `Agent ${id}`, avatarSeed: id, avatarUrl: avatar,
   }))} />);
   const pills = () => [...host.querySelectorAll<HTMLElement>('.rtb-bar > [data-message-preview-trigger]')];
   const folded = () => pills().filter((pill) => pill.hasAttribute('data-folded'));

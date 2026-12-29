@@ -76,6 +76,30 @@ async function render({ api = listingOf(null), ...props }: Record<string, unknow
 }
 
 describe('App 的产品页 (#7059)', () => {
+  it.each([['zh-CN', '按周查看'], ['en', 'View a week']])('matches captions and poster exclusions by URL in %s', async (locale, title) => {
+    const screenshots = ['first.png', 'poster.jpg', 'last.png', 'new.png'];
+    const gallery = [
+      { src: 'last.png', zh: '按周查看', en: 'View a week' },
+      { src: 'another-version.png', zh: '旧版', en: 'Older version' },
+      { src: 'first.png' },
+      { src: 'poster.jpg', hide: true },
+    ];
+    const subject = { manifest: pomodoro, cloud: Object.assign({}, cloud('1.2.0'), { coverUrl: 'cover.jpg', gallery }) };
+    await render({ locale, subject, api: listingOf({ about: { en: 'Focus.' }, screenshots }) }, async document => {
+      const strip = document.querySelector('[data-testid="app-product-preview"]')!;
+      expect(Array.from(strip.querySelectorAll('img'), image => image.getAttribute('src'))).toEqual(['last.png', 'first.png', 'new.png']);
+      expect(Array.from(strip.querySelectorAll('figcaption'), caption => caption.textContent)).toEqual([title]);
+      expect(strip.querySelector('img')?.alt).toBe(title);
+    });
+  });
+
+  it('leaves a featured cover on the market home when the listing has no screenshots', async () => {
+    const subject = { manifest: pomodoro, cloud: Object.assign({}, cloud('1.2.0'), { coverUrl: 'cover.jpg' }) };
+    await render({ subject, api: listingOf({ about: { en: 'Focus.' }, screenshots: [] }) }, async document => {
+      expect(document.querySelector('[data-testid="app-product-preview"]')).toBeNull();
+    });
+  });
+
   it('opens the selected screenshot in the shared image gallery when the picture itself is clicked', async () => {
     const opened = vi.fn();
     const unregister = registerImageViewerHost(opened);
@@ -227,12 +251,13 @@ describe('App 的产品页 (#7059)', () => {
     expect(asked).toEqual(['把刚才查到的三个结论记进随手记']);
   });
 
-  it('截图是 defaultLocale 那种语言的界面:界面语言是别的就照实说一句,同一种就不说', async () => {
+  it('does not infer the language of screenshot pixels from the default manifest locale', async () => {
     const listing = { about: { 'zh-CN': '番茄钟。' }, screenshots: ['https://download.example/a.png'] };
     const zh = { ...(pomodoro as object), defaultLocale: 'zh-CN' } as never;
     const subject = { subject: { manifest: zh, installed: undefined, installRef: undefined, cloud: cloud('1.2.0') }, api: listingOf(listing) as never };
     await render({ ...subject, locale: 'en-US' }, async (document) => {
-      expect(document.querySelector('[data-testid="app-product-shots-language"]')?.textContent).toBe('apps.screenshotsIn(Chinese)');
+      expect(document.querySelector('[data-testid="app-product-preview"] img')?.getAttribute('src')).toBe(listing.screenshots[0]);
+      expect(document.querySelector('[data-testid="app-product-shots-language"]')).toBeNull();
     });
     await render({ ...subject, locale: 'zh-CN' }, async (document) => {
       expect(document.querySelector('[data-testid="app-product-shots-language"]')).toBeNull();

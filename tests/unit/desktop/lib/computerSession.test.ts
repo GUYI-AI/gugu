@@ -116,6 +116,19 @@ describe('the js tool’s session', () => {
     } finally { vi.useRealTimers() }
   })
 
+  it('says that web pages still work when this computer’s software cannot be listed', async () => {
+    const { js } = session()
+    expect(said(await js('(await cua.getState()).apps'))).toMatch(/No Computer Use here \(Only this computer's own software needs that\. Web tabs/)
+  })
+
+  it('takes a launched app’s process from beside its windows, where Windows names it', async () => {
+    const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'launch_app'
+      ? { pid: 44, windows: [{ window_id: 3, title: 'Untitled - Notepad', layer: 0, is_on_screen: true }] } : { snapshot_id: 's7' } }))
+    const { js } = session(undefined, use)
+    expect((await js('var notepad = await cua.getApp("Notepad"); await notepad.getAXState()')).error).toBeUndefined()
+    expect(use.mock.calls.find(([tool]) => tool === 'get_window_state')?.[1]).toMatchObject({ pid: 44, window_id: 3 })
+  })
+
   it('works this computer’s software with the same words, numbered by its last read', async () => {
     const use = vi.fn<ComputerUse>(async tool => ({ content: [{ type: 'text', text: tool }], structuredContent: tool === 'get_window_state' ? { snapshot_id: 's7' }
       : { windows: [{ window_id: 3, pid: 44, app_name: 'Notes', title: 'Shopping', layer: 0, is_on_screen: true }, { window_id: 9, pid: 44, title: 'A menu', layer: 101 }] } }))
@@ -129,6 +142,19 @@ describe('the js tool’s session', () => {
       ['get_window_state', { pid: 44, window_id: 3, include_screenshot: false, since: 'latest' }],
     ])
     expect((await js('await notes.goto("https://example.com")')).error).toMatch(/Only a web page/)
+  })
+
+  it('tells the agent what the App says with a picture, once a call, and leaves out the driver’s own lines', async () => {
+    let words = 'window_id=7 pid=5 size=8x8\nScreenshot only: snapshot s1 keeps its rows, and its element_tokens (s1:N) stay valid.'
+    const use = vi.fn<ComputerUse>(async (tool) => tool === 'list_windows'
+      ? { content: [], structuredContent: { windows: [{ window_id: 7, pid: 5, title: 'Notes', is_on_screen: true }] } }
+      : { content: [{ type: 'text', text: words }, { type: 'image', data: 'cG5n', mimeType: 'image/png' }] })
+    const { js } = session(undefined, use)
+    await js('const app = await cua.getApp({ windowId: 7 })')
+    expect(said(await js('String(await app.getScreenshot())'))).toBe('png')
+    words += '\nSomething about this picture.'
+    expect(said(await js('await app.getScreenshot(); String(await app.getScreenshot())'))).toBe('Something about this picture.\npng')
+    expect(said(await js('String((await app.getAXStateAndScreenshot()).screenshot)'))).toBe('Something about this picture.\npng')
   })
 
   it('says that a window names no parts, rather than that nothing changed', async () => {

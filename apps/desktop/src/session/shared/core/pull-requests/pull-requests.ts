@@ -111,6 +111,8 @@ export type PrSyncProgress = {
   signedOutLogin?: string;
   /** It failed because the account chosen earlier is no longer connected. */
   accountRemoved?: boolean;
+  /** It failed because no GitHub account is connected for this project yet. */
+  noAccount?: boolean;
 };
 
 type RemoteNotReadyPullRequestError = { type: 'remote_not_ready'; status: string };

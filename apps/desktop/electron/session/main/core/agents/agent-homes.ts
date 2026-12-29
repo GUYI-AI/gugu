@@ -302,7 +302,7 @@ async function scanImportedAgentHome(home: AgentHome, providerId: string, name: 
   };
 }
 
-export async function scanAgentHomes(providerIds?: readonly string[], upgradedOnly = false, firstInstallOnly = false): Promise<AgentHomeScan[]> {
+export async function scanAgentHomes(providerIds?: readonly string[], upgradedOnly = false, firstInstallOnly = false, unimportedOnly = false): Promise<AgentHomeScan[]> {
   const rows: AgentHomeScan[] = [];
   if (firstInstallOnly) {
     await upgradeProviders();
@@ -316,8 +316,8 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
     if (availableOnly && localDependencyManager.get(providerId as DependencyId)?.status !== 'available') continue;
     const home = homeOrDefer(providerId);
     if (!home || sourceRootOrDefer(home) === null) continue;
-    // First run offers only what was never imported; whether it holds anything to offer is the scan's groups.
-    if (firstInstallOnly && await readAgentHomeMarker(home)) continue;
+    // An import offer is only for what was never imported; whether it holds anything to offer is the scan's groups.
+    if ((firstInstallOnly || unimportedOnly) && await readAgentHomeMarker(home)) continue;
     const row = await scanResolvedAgentHome(home, providerId, plugin.metadata.name, upgradedOnly);
     if (row) rows.push(firstInstallOnly ? { ...row, signedIn: await hasTerminalSignIn(home, providerId) } : row);
   }
@@ -342,7 +342,7 @@ const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
  */
 export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, automatic = false, signInSource?: AgentSignInSource) {
   const home = homeFor(providerId);
-  if (!home) throw new Error('This harness has no managed configuration root');
+  if (!home) throw new Error('This agent type has no managed configuration root');
   const existing = imports.get(home.configRoot);
   if (existing) return existing;
   const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip, automatic, signInSource);
@@ -418,11 +418,11 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
 }
 export async function diffHarnessHome(providerId: string) {
   const home = homeFor(providerId);
-  if (!home) throw new Error('This harness has no managed configuration root');
+  if (!home) throw new Error('This agent type has no managed configuration root');
   return diffAgentHome(home);
 }
 export async function reimportHarnessHome(providerId: string, decisions: readonly { id: string; revision: string }[]) {
   const home = homeFor(providerId);
-  if (!home) throw new Error('This harness has no managed configuration root');
+  if (!home) throw new Error('This agent type has no managed configuration root');
   return reimportAgentHome(home, new Set(decisions.map((entry) => entry.id)), new Map(decisions.map((entry) => [entry.id, entry.revision])));
 }

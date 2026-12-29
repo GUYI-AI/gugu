@@ -101,6 +101,7 @@ type ErrorReason = NonNullable<OutcomeOf<'error'>['reason']>;
 const ERROR_REASON_KEY: Record<ErrorReason, ChatTranslationKey> = {
   send_failed: 'transcript.reasonSendFailed',
   prompt_failed: 'transcript.reasonPromptFailed',
+  empty_reply: 'transcript.reasonEmptyReply',
   process_closed: 'transcript.reasonProcessClosed',
   spawn_failed: 'transcript.reasonSpawnFailed',
   initialize_failed: 'transcript.reasonInitializeFailed',
@@ -116,6 +117,7 @@ function reasonText(outcome: TranscriptTurnOutcome, translate: ChatTranslator): 
   switch (outcome.kind) {
     case 'error':
       if (outcome.phoneInterruption) return null;
+      if (outcome.replyCut) return translate('transcript.reasonReplyCut');
       // The failing side's own words, never reworded: what the provider said (#7103), else the error as it came. Only a
       // failure that came with no words says which step failed. 「重新登录」 is the condition row at the end of the list.
       return outcome.said || outcome.detail?.trim() || (outcome.reason ? translate(ERROR_REASON_KEY[outcome.reason]) : null);
@@ -198,6 +200,7 @@ function measureOutcomeActions(data: TurnOutcomeItem, ctx: MeasureCtx, t: ChatTr
   const actions: number[] = [];
   const actionWidth = (text: string, icon = false) => readableLabel(text, ctx, ctx.width, 14, 20, 500).width + 20 + (icon ? 18 : 0);
   if (refusalLabel !== undefined) actions.push(actionWidth(refusalLabel));
+  if (outcome.kind === 'error' && outcome.helpLink) actions.push(actionWidth(outcome.helpLink.label));
   if (topUp(outcome, commands)) actions.push(actionWidth(t('transcript.rechargeCredits')));
   if (phoneRetry(outcome, commands)) actions.push(actionWidth(t('transcript.retryPhoneTask')));
   if (rewindItemId(data, commands)) actions.push(actionWidth(t('transcript.rewindTurn')));
@@ -277,6 +280,7 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
     const detail = () => lane().detail;
     const [retryingJob, setRetryingJob] = createSignal<string | null>(null);
     const retryablePhone = () => phoneRetry(props.data.outcome, commands());
+    const helpLink = () => props.data.outcome.kind === 'error' ? props.data.outcome.helpLink : undefined;
 
     /**
      * 两个门都得开：宿主接了回调 **且** 这一轮真有一条可还的用户指令。
@@ -381,6 +385,10 @@ export const turnOutcomeUnitDef = defineUnit<TurnOutcomeItem, { rowH: number }>(
                 {action().label}
               </button>
             )}
+          </Show>
+          <Show when={helpLink()}>
+            {(link) => <a data-slot="turn-outcome-help" class={outcomeActionPrimary} style={{ 'text-decoration': 'none' }}
+              href={link().url} target="_blank" rel="noreferrer">{link().label}</a>}
           </Show>
           <Show when={topUp(props.data.outcome, commands())}>
             {(recharge) => <button type="button" data-slot="credit-recharge" class={outcomeActionPrimary}

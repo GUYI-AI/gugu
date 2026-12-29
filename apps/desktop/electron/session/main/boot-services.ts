@@ -3,14 +3,14 @@ import { installActivityCollector } from '@main/core/activity/collector'
 import { encryptedAppSecretsStore } from '@main/core/secrets/encrypted-app-secrets-store'
 import { noteDatabaseActivity } from '@main/db/maintenance-activity'
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer'
-import { setAgentNotificationOpener } from './core/agent-hooks/notification'
+import { setAgentNotificationPorts } from './core/agent-hooks/notification'
 import { installRunIntervalRecorder } from '@main/core/usage/run-interval-recorder'
 import { installIdleReclaim } from '@main/core/sessions/install-idle-reclaim'
 import { installDeferredMessageDelivery } from '@main/core/sessions/session-deferred-messages'
 import { sessionLife } from '@main/core/sessions/session-life'
 import { searchService } from '@main/core/search/search-service'
 import { workspaceFileIndexService } from '@main/core/search/workspace-file-index-service'
-import { migrateLegacyBrowserPartitionDirs } from '@main/core/browser/browser-partition-cleanup'
+import { renamePartitionDirs } from '@main/core/browser/browser-partition-cleanup'
 import { projectSettingsService } from '@main/core/projects/settings/project-settings-service'
 import { mcpLibraryService } from '@main/core/mcp-library/service'
 import { prSyncScheduler } from '@main/core/pull-requests/pr-sync-scheduler'
@@ -24,7 +24,7 @@ import { setBrowserCorsRelaxationSettings } from '@main/core/browser/browser-pro
 import { promptLibraryService } from '@main/core/prompt-library/service'
 import { agentHookService } from '@main/core/agent-hooks/agent-hook-service'
 import { initializeAcpRuntimeProcess, onAcpRuntimeSpawned } from '@main/core/acp/controller'
-import { initializeAgentConfigRuntimeProcess } from '@main/core/agent-config/controller'
+import { initializeAgentConfigRuntimeProcess, readCurrentCodexUsage } from '@main/core/agent-config/controller'
 import { acpAgentStatusBridge } from '@main/core/acp/agent-status-bridge'
 import { setConnectionConfigRootResolver, setSessionStatusFeed } from '@main/core/session-timeline/service'
 import { connectionConfigRoot } from '@main/core/agents/harness-connections'
@@ -40,14 +40,15 @@ export function prepareSessionHostApps(
 ): void {
   searchService.initialize()
   workspaceFileIndexService.initialize()
-  // 分区改名后的目录搬迁:必须赶在任何浏览器会话打开之前(下面注册 RPC 之前)同步做完,见函数注释。
-  if (browserFeatures) migrateLegacyBrowserPartitionDirs()
+  // Before any page opens, so ahead of the RPC registration below. The desktop window's own is in window-host-boot.ts.
+  if (browserFeatures) renamePartitionDirs()
 
   prepareApps()
 
   // 这里不做遥测初始化:原有的 PostHog 埋点(56 个事件)2026-09-10 整套拆除 ——
   // owner:「他是个美国人的服务吗?感觉我很多软件用户是国内的,这种数据外流可能不安全」。
   // 那条管子默认是开的,只差构建时传一个 key 就会往美国发;所以是拆,不是藏开关。
+  // 现在只有产品步骤那几个手写事件,由原生主进程发:`electron/product-events-host.ts`。
 }
 
 export async function initializeSessionHostSettings(setStopActivityCollector: (stop: () => void) => void): Promise<void> {
@@ -55,11 +56,12 @@ export async function initializeSessionHostSettings(setStopActivityCollector: (s
   projectSettingsService.initialize()
   prSyncScheduler.initialize()
   setStopActivityCollector(installActivityCollector())
-  automationsService.start(runQueuedAutomation)
   appService.initialize()
   await appSettingsService.initialize()
   // 「终端」开关还没定值(升级上来的第一次启动)就按老用户迁移规则算一次写回,渲染层与新会话都读这一份。
   await settleTerminalEnabled().catch((e: unknown) => log.warn('terminal setting: migration failed; it stays off until set', { error: e }))
+  // After the terminal switch has a value: a schedule already due runs at once, and creating its session asks the switch.
+  automationsService.start(runQueuedAutomation)
   // #2548 一张表侧栏的第一次启动:项目里置顶的会话一并固定到左侧栏(标记守着,只一次)。失败不拦启动:标记没写,下次启动重来。
   try {
     upgradeProjectPinsToSidebarOnce()
@@ -76,7 +78,7 @@ type SessionHostServicePorts = {
   installSessionsGoneFeed(): void
   onSessionsGone(listener: (scope: SessionScope) => void): () => void
   installPlatformCheckpointFeed(): void
-  openLink: NonNullable<Parameters<typeof setAgentNotificationOpener>[0]>
+  openLink: NonNullable<Parameters<typeof setAgentNotificationPorts>[0]>['open']
   installAppAgentChangeFeed(): void
   onAgentStatus: NonNullable<Parameters<typeof setSessionStatusFeed>[0]>
   ensureEmdashSession: NonNullable<Parameters<typeof setSessionWake>[0]>
@@ -89,7 +91,10 @@ export function connectSessionHostServices({
   ensureEmdashSession, cancelSessionTurn,
 }: SessionHostServicePorts): void {
   // 写入者先于任何事件来源就位:它订 hook 总线,births / 收残 / 回收都经它(spec agent-status-writer)。
-  setAgentNotificationOpener(openLink)
+  setAgentNotificationPorts({
+    bannerClicked: async (banner) => (await import('./core/apps/app-notification-window')).agentBannerClicked(banner),
+    open: openLink,
+  })
   agentStatusWriter.initialize(agentHookService)
   installSessionsGoneFeed()
   onSessionsGone((scope) => {
@@ -111,6 +116,7 @@ export function connectSessionHostServices({
   initializeAgentConfigRuntimeProcess().catch((e: unknown) => {
     log.error('Failed to start agent-config runtime process:', e)
   })
+  readCurrentCodexUsage()
   acpAgentStatusBridge.initialize({ initialize: initializeAcpRuntimeProcess, onSpawned: onAcpRuntimeSpawned })
   installPlatformCheckpointFeed()
   // #6334 用量页的运行时长底账:同一条 'agent:status' 输出的第二个订阅者,外加每分钟一次与

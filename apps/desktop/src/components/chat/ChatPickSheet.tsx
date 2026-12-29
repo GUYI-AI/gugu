@@ -107,7 +107,7 @@ export function ChatPickSheet(props: ChatPickSheetProps) {
       mobile={mobile}
       style={topic && !forward ? TOPIC_ROW_STYLE : undefined}
       onClick={() => props.onToggle(item.id)}
-      leading={<>{!single && <SelectionCheckbox checked={checked} />}{item.face(avatarSize)}</>}
+      leading={<>{!single && <SelectionCheckbox checked={checked} />}{(item.lead ?? item.face)(avatarSize)}</>}
       title={highlightText(item.name, query.trim())}
       accessory={item.badge}
       meta={item.trailing}

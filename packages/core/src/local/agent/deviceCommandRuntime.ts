@@ -32,7 +32,6 @@ import {
   writeAgentRuntimeSession,
 } from './agentRuntimeSession'
 import {
-  postDeliveryDisclosureRow,
   pullAgentInbox,
   type AgentInboxInjectionInput,
   type AgentInboxInjectionResult,
@@ -40,7 +39,6 @@ import {
   type AgentInboxReaderDeps,
 } from './agentInboxReader'
 import type { AppInboxPort } from './appInbox'
-import type { AgentDeliveredMessageRead } from './deliveredReadMarkers'
 import {
   deviceCommandAgentUserId,
   latestClaimerForAgent,
@@ -64,7 +62,6 @@ interface AgentCreateDevicePayload {
   agent_type?: unknown
   project_path?: unknown
   greeting_chat_id?: unknown
-  special_focus?: unknown
   avatar?: unknown
   initial_prompt?: unknown
   initial_message_id?: unknown
@@ -112,7 +109,6 @@ export interface AgentDeliverDevicePayload {
   reply_to_content?: unknown
   listen_mode?: unknown
   to_user_ids?: unknown
-  is_whisper?: unknown
   /** 不是聊天来的:一个 App 的 id,那个 App 里的一件事(没有 chat_id,内容由它的程序给,appInbox.ts)。 */
   source?: unknown
 }
@@ -193,7 +189,6 @@ export interface AgentRuntimeBridge {
     initialChatPublicId?: number | null
     initialChatKind?: string | null
     senderUserId?: string
-    specialFocus?: string | null
     avatar?: string | null
     /** 创建框里选的模型,原样透传给宿主解释(见 AgentCreateDevicePayload.model)。 */
     model?: string | null
@@ -321,8 +316,6 @@ export interface HandleAgentDeliverDeviceCommandOptions {
   signal?: AbortSignal
   reportRuntimeState?: (state: AgentRuntimeStateReport) => Promise<void> | void
   onRuntimeStateReportError?: (error: unknown) => void
-  // @@@delivered-read-eager (#800) - injectable so cursor advance is unit-testable without a live RPC.
-  markDeliveredRead?: (input: AgentDeliveredMessageRead) => Promise<void> | void
   // @@@agent-init-held (#1594) - the command's created_at, bounding the transient-infrastructure
   // held-retry window: a transient network failure re-queues (held) only within
   // AGENT_INIT_HELD_TIMEOUT_MS of creation (withinAgentInitHeldWindow), else it lands a terminal failure.
@@ -528,7 +521,6 @@ export async function handleAgentCreateDeviceCommand(
       // first_task only queues startup work, so a failed first turn can recover as an idle resident session (#7223).
       initialText: initialText || undefined, initialPrompt, initialMessageId: initialMessageId || undefined,
       initialChatPublicId, initialChatKind: initialChatKind || null, senderUserId: options.ownerUserId,
-      specialFocus: text(payload.special_focus) || null,
       avatar: text(payload.avatar) || null,
       model: text(payload.model) || null,
       effort: text(payload.effort) || null,
@@ -606,10 +598,9 @@ export async function handleAgentDeliverDeviceCommand(
   }
   if (!agentsForOwner(await listAgents(env), options.ownerUserId).some((agent) => agent.gugu_user_id === guguUserId)) {
     // #5041 — 队列按持有判据只把本实例持有、或没有任何活着的实例持有(持有预算已尽)的命令交到这里;拿到一条名册里没有的
-    // agent = 这台设备上没有运行中的实例持有它(典型:它所在的咕咕窗口已关闭)。终态必须对用户显形——先向来源 chat 落一条
-    // 稳定 id 的 system 披露,再 fail loud 落 error,并在错误上标记「已显形」,宿主据此不再叠第二层通用失败提示。
-    const disclosed = await discloseMissingAgent(payload, guguUserId, chatId, messageId, options)
-    throw new UndeliverableAgentCommandError(guguUserId, disclosed)
+    // agent = 这台设备上没有运行中的实例持有它(典型:它所在的咕咕窗口已关闭)。fail loud 落 error;App 来的那一条先记给 App。
+    if (text(payload.source)) await discloseAppUndeliverable(text(payload.source), guguUserId, payload as Record<string, unknown>, options)
+    throw new UndeliverableAgentCommandError(guguUserId)
   }
   const runtimeBridge = options.runtimeBridge
   if (!runtimeBridge?.injectAgentInbox) {
@@ -629,7 +620,6 @@ export async function handleAgentDeliverDeviceCommand(
     env,
     runtimeBridge,
     ...(appSource ? { appSource } : {}),
-    markDeliveredRead: options.markDeliveredRead,
     overrides: options.readerDeps,
   })
   try {
@@ -661,28 +651,12 @@ export async function handleAgentDeliverDeviceCommand(
   }
 }
 
-function discloseMissingAgent(
-  payload: AgentDeliverDevicePayload,
-  guguUserId: string,
-  chatId: string,
-  messageId: string,
-  options: HandleAgentDeliverDeviceCommandOptions,
-): Promise<boolean> {
-  return text(payload.source)
-    ? discloseAppUndeliverable(text(payload.source), guguUserId, payload as Record<string, unknown>, options)
-    : discloseUndeliverable(
-      { agentUserId: guguUserId, chatId, messageId, isWhisper: payload.is_whisper === true },
-      options,
-    )
-}
-
 /** 把 host bridge + tick 材料装配成读者 deps(nudge 与 main 的触发③④共用同一装配)。 */
 export function agentInboxDepsFromBridge(input: {
   accessToken: string
   ownerUserId?: string
   env?: NodeJS.ProcessEnv
   runtimeBridge: AgentRuntimeBridge
-  markDeliveredRead?: (read: AgentDeliveredMessageRead) => Promise<void> | void
   overrides?: Partial<AgentInboxReaderDeps>
   /** The App this command named: its failure to answer is this command's. */
   appSource?: string
@@ -710,9 +684,6 @@ export function agentInboxDepsFromBridge(input: {
     ...(bridge.wakeAgentSession ? { wake: (agentUserId: string) => bridge.wakeAgentSession!(agentUserId) } : {}),
     ...(bridge.deliveryToolNames
       ? { deliveryToolNames: (agentUserId: string) => bridge.deliveryToolNames!(agentUserId) }
-      : {}),
-    ...(input.markDeliveredRead
-      ? { markRead: async (read: AgentDeliveredMessageRead) => { await input.markDeliveredRead!(read) } }
       : {}),
     ...input.overrides,
   }
@@ -944,17 +915,15 @@ export async function syncAgentRuntimeSessions(
 }
 
 /**
- * #5041 — 无人持有的 agent 的 deliver 终态。`disclosed` = 来源 chat 已落 system 披露(用户已看见)。
+ * #5041 — 无人持有的 agent 的 deliver 终态。命令带 `reason: 'undelivered'` 落 error,后端据此记下这条消息在等这个 agent
+ * (chat.message_agent_waits),发送人的气泡读它;聊天里不写任何东西。
  * 消息文本保持 `Local agent not found for <id>`(日志与命令 error 列的既有形状)。
  */
 class UndeliverableAgentCommandError extends Error {
   readonly reason = 'undelivered' as const
-  readonly disclosed: boolean
-  get disclosedInChat(): boolean { return this.disclosed }
-  constructor(agentUserId: string, disclosed: boolean) {
+  constructor(agentUserId: string) {
     super(`Local agent not found for ${agentUserId}`)
     this.name = 'UndeliverableAgentCommandError'
-    this.disclosed = disclosed
   }
 }
 
@@ -965,10 +934,6 @@ class AppUnavailableForDeliveryError extends Error {
     super(`App ${source} cannot take this delivery: ${refusal}`)
     this.name = 'AppUnavailableForDeliveryError'
   }
-}
-
-export function isDisclosedUndeliverableAgentCommand(failure: unknown): boolean {
-  return failure instanceof UndeliverableAgentCommandError && failure.disclosed
 }
 
 interface DeviceCommandHoldingResolverInput {
@@ -1025,57 +990,23 @@ export function createDeviceCommandHoldingResolver(
   }
 }
 
-/**
- * #5041 — 无人持有的 agent 的 deliver 终态显形:来源 chat 里一条稳定 id 的 system 行。返回是否真的落了(披露失败只响亮记日志,
- * 不遮蔽根因)。文案只说可核的事实与修复入口:消息还在云端未读;运行该 agent 的实例上线后由它读取。
- */
 /** App 来的那一条:没有聊天可落,交给那个 App 记(游标没动,打开那个实例后由它读取);这里也没有那个 App,就只有命令行记着。 */
 async function discloseAppUndeliverable(
   source: string,
   agentUserId: string,
   command: Record<string, unknown>,
   options: HandleAgentDeliverDeviceCommandOptions,
-): Promise<boolean> {
+): Promise<void> {
   const inbox = options.runtimeBridge?.appInbox
   try {
     const refusal = inbox ? await inbox.refusal(source) : 'this host runs no Apps'
     if (refusal) throw new Error(refusal)
     await inbox!.recordFailure({ source, agentUserId, command, state: 'undelivered', error: 'undelivered' })
-    return true
   } catch (error) {
     log.error(
       { agentUserId, source, err: error instanceof Error ? error.message : String(error) },
       'undeliverable App disclosure failed; the command still lands error',
     )
-    return false
-  }
-}
-
-async function discloseUndeliverable(
-  input: { agentUserId: string; chatId: string; messageId: string; isWhisper: boolean },
-  options: HandleAgentDeliverDeviceCommandOptions,
-): Promise<boolean> {
-  // This row is public: saying it about a whisper would tell the chat who was whispered to. The command error stays private.
-  if (input.isWhisper) return false
-  if (!input.chatId || !input.messageId) {
-    log.error(
-      { agentUserId: input.agentUserId, chatId: input.chatId || null, messageId: input.messageId || null },
-      'undeliverable agent.deliver carries no source chat/message id to disclose into; only the command error records it',
-    )
-    return false
-  }
-  const post = options.readerDeps?.postDisclosure
-    ?? ((row: Parameters<typeof postDeliveryDisclosureRow>[0]) => postDeliveryDisclosureRow(row, options.accessToken!))
-  const key = `undeliverable:${input.agentUserId}:${input.messageId}`
-  try {
-    await post({ agentUserId: input.agentUserId, chatId: input.chatId, key, reason: 'undelivered' })
-    return true
-  } catch (error) {
-    log.error(
-      { agentUserId: input.agentUserId, chatId: input.chatId, messageId: input.messageId, err: error instanceof Error ? error.message : String(error) },
-      'undeliverable disclosure post failed; the command still lands error',
-    )
-    return false
   }
 }
 
@@ -1089,10 +1020,10 @@ async function findLocalAgentByGuguUserId(
   return agent
 }
 
-// agent 身份+persona 块:给 agent 一个 IM 身份锚点 + 明确的 IM 行为约束,避免 Claude
+// agent 身份块:给 agent 一个 IM 身份锚点 + 明确的 IM 行为约束,避免 Claude
 // Code 把"发消息"误解成要读记忆、搜工具、跑 shell 兜底。另外,咕咕的用户可见输出必须
 // 由 gugu MCP 写入聊天,普通 ACP 文本不是聊天消息。
-// @@@identity-block-ssot — 身份+persona 块的唯一模板。session bundle 把它交给 provider 的 system/session-open channel;
+// @@@identity-block-ssot — 身份块的唯一模板:只由这个 agent 的 id 拼成,启动不为它问服务端。session bundle 把它交给 provider 的 system/session-open channel;
 // message delivery 不再重复身份块。
 // #6490 块里只锚不变的 participant_id,❌ 写显示名:名字会变(本机先猜、云端撞号抬号、owner 改名),而这个块
 // 进的是系统提示词 —— 写进去的名字错了就一直错,纠正只能靠一次性推送,推不到的会话(终端、重启过的)永远自认旧名。
@@ -1102,22 +1033,15 @@ async function findLocalAgentByGuguUserId(
 // id 一律带类型」、F35);比对的字段是 agent 真看得到的:信封的 from_id、message_history 行的 sender_user_id
 // (gugu-im-server.mjs 按字段名编码)。❌ 写不存在的 sender_id、❌ 给裸 uuid —— 逐字比对永远对不上。
 // 「this session」不写 conversation:owner 10-01 conversation 专指群和私聊,这个块跟着会话走(会话 agent 收所有群的投递)。
-export function buildAgentIdentityBlock(input: {
-  guguUserId: string
-  specialFocus?: string | null
-}): string {
-  // @@@1390 具体目标 Special Focus:作"它是谁/做什么"的指示注入身份块(创建者填的 agent 专注方向)。
-  const focus = input.specialFocus?.trim()
-  const focusBlock = focus
-    ? `\n<special_focus reason="creator_directive">\nYour specific goal (set by your creator; it shapes every reply): ${escapeXmlText(focus)}\n</special_focus>\n`
-    : ''
+export function buildAgentIdentityBlock(guguUserId: string): string {
   return `<agent_identity reason="new_acp_session">
-participant_id: ${escapeXmlText(encodeTypedId('user', input.guguUserId))}
+participant_id: ${escapeXmlText(encodeTypedId('user', guguUserId))}
 You are this Gugu participant. Your display name can change while this session runs, so it is not written here: when a message @-mentions you, its message_context marks that mention as you by id; when you need your current name, call profile_whoami.
 Messages whose from_id (sender_user_id in message_history) is your participant_id are your own.
 Stay in this identity and scope for every reply in this session.
 </agent_identity>
-${focusBlock}`
+
+`
 }
 
 async function fetchPostgrest<T>(

@@ -10,6 +10,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { windowAppearance } from '../foundation/window-appearance'
+import { environmentLanguages } from '../foundation/host-locale-store'
 import { headless } from '../sessionpage/host-api/server-shim'
 import { holdDirectory, holdsAnyDirectory, releaseHeldDirectories } from './server-account-instance-lock'
 
@@ -100,9 +101,7 @@ const serverAppExtras = {
   // An account's process of the desktop speaks its window's language (foundation/window-appearance.ts).
   getPreferredSystemLanguages: (): string[] => {
     const window = windowAppearance()
-    if (window) return [window.locale]
-    const lang = process.env.LANG?.split('.')[0]?.replace('_', '-')
-    return lang ? [lang] : []
+    return window ? [window.locale] : environmentLanguages()
   },
   getLocale: (): string => process.env.LANG?.split('.')[0]?.replace('_', '-') ?? 'en-US',
   getSystemLocale: (): string => process.env.LANG?.split('.')[0]?.replace('_', '-') ?? 'en-US',

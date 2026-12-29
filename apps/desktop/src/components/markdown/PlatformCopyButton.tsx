@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 import { useTranslation } from 'react-i18next'
 import { Check, Copy } from '@/lib/icons'
 import { IconButton } from '@/components/ui/IconButton'
@@ -21,7 +22,7 @@ export function PlatformCopyButton({ text, kind }: { text: string | (() => strin
       await copyTextWithFeedback(text)
       if (current !== generation.current) return
       setCopied(true)
-      timer.current = setTimeout(() => setCopied(false), 2000)
+      timer.current = setTimeout(() => setCopied(false), COPY_CONFIRMATION_MS)
     } catch {
       // The common writer has already reported the failure; success remains unset.
     } finally {

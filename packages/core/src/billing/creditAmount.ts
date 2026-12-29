@@ -42,15 +42,6 @@ export function creditFromUnits(value: bigint): CreditDecimal {
   return `${value < 0n ? '-' : ''}${magnitude / SCALE}${tail ? `.${tail}` : ''}` as CreditDecimal
 }
 
-export function addCreditDecimals(left: CreditDecimal, right: CreditDecimal): CreditDecimal {
-  return creditFromUnits(creditUnits(left) + creditUnits(right))
-}
-export function subtractCreditDecimals(left: CreditDecimal, right: CreditDecimal): CreditDecimal {
-  return creditFromUnits(creditUnits(left) - creditUnits(right))
-}
-export function compareCreditDecimals(left: CreditDecimal, right: CreditDecimal): -1 | 0 | 1 {
-  return compareCreditAmounts(left, right)
-}
 export function compareCreditAmounts(left: CreditAmount, right: CreditAmount): -1 | 0 | 1 {
   if (typeof left === 'number' && typeof right === 'number') return left < right ? -1 : left > right ? 1 : 0
   const a = creditUnits(left), b = creditUnits(right)

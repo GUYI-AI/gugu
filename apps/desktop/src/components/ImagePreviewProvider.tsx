@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
 import type { FileProgress } from '@gugu/core/shared/fileResolver'
+import { holdOpenLayer } from '@gugu/session-shared/open-layer'
 import type PhotoSwipe from 'photoswipe'
 import type { Bounds, PhotoSwipeOptions, SlideData } from 'photoswipe'
 import 'photoswipe/style.css'
@@ -22,7 +23,8 @@ import { MobileFileContextMenu } from './preview/MobileFileContextMenu'
 import { bindFileViewerMenu } from './preview/file-viewer-menu'
 import { quoteChatFile } from './preview/quote-preview-file'
 import { AUTOMATION_TEST_IDS } from '../lib/automationDom'
-import { fetchBlob, downloadBlob } from '../lib/download'
+import { fetchBlob } from '../lib/download'
+import { saveWithFeedback } from '../lib/files/saveFeedback'
 import { canWriteImageToClipboard, writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { rendererLogger } from '../lib/log'
 import { holderText, unreadableHolder } from '../lib/fileHost'
@@ -387,7 +389,6 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
     root.setAttribute('data-testid', AUTOMATION_TEST_IDS.imagePreviewOverlay)
     root.setAttribute('aria-modal', 'true')
     root.setAttribute('aria-label', dialogLabel)
-    root.classList.add('window-no-drag-region')
     markCurrentImage()
   })
 }
@@ -502,8 +503,11 @@ function ImageViewerChrome({ viewer, mobile, onEdit }: { viewer: OpenViewer; mob
 
   const handleDownload = useCallback(async () => {
     try {
-      const blob = await fetchBlob(current.full ? await current.full() : current.url)
-      await downloadBlob(blob, downloadNameFor(current, blob.type))
+      const file = current.resource?.target
+      await saveWithFeedback(file?.kind === 'file' ? `item:${file.itemId}` : current.url, current.file?.name ?? current.alt ?? '', async task => {
+        const blob = await fetchBlob(current.full ? await current.full() : current.url)
+        return task.save(blob, downloadNameFor(current, blob.type))
+      })
     } catch (error) {
       rendererLogger('chat/file-open').error({ error }, 'image download failed')
       toast(t('shell.imagePreview.downloadFailed'), 'error', imageFailureLine(error))
@@ -723,6 +727,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
           // In its own window the viewer is the window: its top bar is where the window is dragged (imagePreview.css).
           pswp.element.style.setProperty('--gg-image-viewer-bar-height', `${VIEWER_BAR_HEIGHT}px`)
           if (handle) pswp.element.dataset.ownWindow = ''
+          else pswp.on('destroy', holdOpenLayer(pswp.element.ownerDocument, 'scrim'))
           if (isMobile && !handle) pswp.element.dataset.phoneImageViewer = ''
           releaseSystemChrome = holdIOSImageViewerChrome()
           bindMenu()

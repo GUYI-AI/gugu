@@ -2,7 +2,6 @@
 // the device links, the tunnel IPC, and the install and uninstall IPC. main.ts calls installSshMachines exactly where
 // this code used to stand, so every listener, IPC handler and log line still happens at the same point of its load.
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
 import {
   listDevices,
   type DeviceTableClient,
@@ -12,7 +11,10 @@ import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
-import type { DeviceActionsRuntime } from './device-actions/runtime'
+import { createPagePictureAnswer, type PagePictures } from './page-picture-window'
+import type { WindowDeviceActionsRuntime } from './device-actions/runtime'
+import { answerWith, endFor } from './foundation/server/window-calls'
+import type { WindowAnswers } from './server/window-capabilities'
 import { desktopServerChannel } from './foundation/server-channel'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
@@ -33,6 +35,10 @@ import {
   sshTargetOf,
   type SshMachineStore,
 } from './server/ssh-machines'
+import { dataPath } from '@gugu/core/local/state/localData'
+
+/** What this process answers for itself, without the session module. */
+type HostAnswers = Pick<WindowAnswers, 'deviceActions' | 'pagePicture'>
 
 interface SshMachinesDeps {
   /** main.ts `SERVER_MODE`. */
@@ -46,25 +52,23 @@ interface SshMachinesDeps {
     tunnelMachines: TunnelMachines | null
     closeTunnelMachines: (() => void) | null
     /** The loaded session module: it answers this window's account process (window-calls.ts). */
-    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown>; giveBackAccountPages(account: string): void } | null
+    readonly emdashBridge: { windowAnswers: Omit<WindowAnswers, keyof HostAnswers>; emdashLookPicture(): ReturnType<PagePictures['look']> } | null
   }
   /** Resolves when the renderer first reports a signed-in or signed-out account. */
   rendererAccountKnown: Promise<void>
   readAuth: () => Promise<RuntimeAuth | null>
   requireAuth: () => Promise<RuntimeAuth>
-  deviceActionsRuntime: () => DeviceActionsRuntime
+  windowDeviceActions: () => WindowDeviceActionsRuntime
   /** Installs the shared cross-machine requester on first use. */
   crossMachine: () => unknown
-  /** This computer's own account process's socket when `deviceId` is its device (ssh-link-ipc.ts); null: accounts run in the window. */
-  localAccountSocket: ((deviceId: string) => string | null) | null
-  /** Which of this computer's account processes `deviceId` is, shown or not (ssh-link-ipc.ts); null: accounts run in the window. */
-  localAccountOf: ((deviceId: string) => string | null) | null
+  /** The signed-in account and its process's socket when `deviceId` is its device (ssh-link-ipc.ts); null: accounts run in the window. */
+  localAccount: ((deviceId: string) => { accountId: string; socket: string } | null) | null
 }
 
 /** Called once, at module load of main.ts, right after the auto-updater's switches. */
 export function installSshMachines(deps: SshMachinesDeps): void {
   const {
-    serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, deviceActionsRuntime, crossMachine, localAccountSocket, localAccountOf,
+    serverMode, sshMachineStore, state, rendererAccountKnown, readAuth, requireAuth, windowDeviceActions, crossMachine, localAccount,
   } = deps
   // #6264「从桌面用 SSH 一步装好」(设置 → 设备 → 添加一台机器)。server 模式没有窗口、也没人在界面上点,不挂。
   // 装哪条通道跟这台桌面连的库走:连生产库装正式版,别的库装 Beta(❌ 跟 tier 走:开发构建的 tier 也是 production)。
@@ -105,7 +109,7 @@ export function installSshMachines(deps: SshMachinesDeps): void {
           appPath: app.getAppPath(),
         })),
         // known_hosts 与 frpc 配置放共享连接那个目录(短、只有本用户进得去、路径没有空格);Windows 没有就放数据目录。
-        stateDir: () => sshControlDir() ?? join(app.getPath('userData'), 'tunnel'),
+        stateDir: () => sshControlDir() ?? dataPath(app.getPath('userData'), 'tunnel'),
         controlPath: terminalControlPath,
         log: (message, fields) => tunnelLog.info(fields ?? {}, message),
       })
@@ -127,8 +131,19 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         cloud.closeAll()
       }
     }
-    // #7199 第二步:设置 → 设备 → 这台电脑能做的事。
-    deviceActionsRuntime().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
+    // The pages an account process has drawn here, in hidden windows of this one (page-picture-window.ts).
+    const pictures = async () => (await import('./html-render-preview')).pagePictures
+    const pagePictureAnswers = createPagePictureAnswer({
+      look: () => state.emdashBridge!.emdashLookPicture(),
+      html: async (...asked) => (await pictures()).html(...asked),
+      card: async (...asked) => (await pictures()).card(...asked),
+    })
+    const hostAnswers: HostAnswers = {
+      deviceActions: { answer: (ask, account) => windowDeviceActions().accounts.answer(ask, account), gone: account => windowDeviceActions().accounts.accountGone(account) },
+      pagePicture: { answer: pagePictureAnswers.answer, gone: pagePictureAnswers.accountGone },
+    }
+    // #7199 第二步:设置 → 本机控制。
+    windowDeviceActions().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
     const links = registerSshLinkIpc({
       ipcMain,
       getWindow: () => state.mainWindow,
@@ -154,14 +169,13 @@ export function installSshMachines(deps: SshMachinesDeps): void {
         return requester.call(...args)
       },
       ...(state.tunnelMachines ? { tunnels: state.tunnelMachines } : {}),
-      ...(localAccountSocket ? {
-        localAccountSocket,
-        ...(localAccountOf ? { localAccountOf } : {}),
-        answerWindowCall: (method: string, params: unknown, account: string) => {
-          if (!state.emdashBridge) throw new Error('The session module is not loaded')
-          return state.emdashBridge.answerWindowCall(method, params, account)
+      ...(localAccount ? {
+        localAccount,
+        answerWindowCall: async (method: string, params: unknown, account: string) => {
+          if (!state.emdashBridge && !Object.hasOwn(hostAnswers, method)) throw new Error('The session module is not loaded')
+          return answerWith({ ...hostAnswers, ...state.emdashBridge?.windowAnswers }, method, params, account)
         },
-        accountLinkLost: (account: string) => state.emdashBridge?.giveBackAccountPages(account),
+        accountLinkLost: (account: string) => endFor({ ...hostAnswers, ...state.emdashBridge?.windowAnswers }, account),
       } : {}),
     })
     state.sshLinks = links

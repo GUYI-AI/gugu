@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { withoutInlineImages, type PromptEditorRef } from '@gugu/session-ui/react/components';
 import { clearCapturedNativeDraft, moveNativeDraft, nativeDraftSnapshot, returnNativeDraft, settledNativeSeed, subscribeNativeOfflineDraft, writeNativeOfflineDraft } from '@/lib/nativeOfflineDraft';
 import { state as sessionInputs } from '@/lib/outbox/kinds/sessionInput';
+import { appendToDraft } from '@/store/chatDraftWrites';
 import type { AcpChatStore } from './acp-chat-store';
 
 // `closed`: its composer let go of the slot (unmounted, another account, another device).
@@ -48,6 +49,12 @@ export function keepComposerDraft(store: AcpChatStore, machine: string | null | 
     if (current() && text !== (read()?.text ?? '')) writeNativeOfflineDraft(machine, id, text);
   });
   return () => { binding.closed = true; unsubscribe(); stop(); };
+}
+
+/** Puts words into the slot this composer holds now, also after it closed; an open composer follows its slot. */
+export function draftReturn(store: AcpChatStore): (text: string) => void {
+  const from = bindings.get(store), id = store.runtimeSessionId;
+  return text => from ? returnNativeDraft(from.account, from.machine, id, text) : store.setDraftText(appendToDraft(store.draftText, text));
 }
 
 /**

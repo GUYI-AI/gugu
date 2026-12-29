@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { creationFailureCopy, sessionStartFailureLine } from './session-input-failure-copy';
+import { creationFailureCopy, sessionStartFailureLine, sessionStartSummary } from './session-input-failure-copy';
 import { startFailureText } from './gugu-reason';
 import { describeSessionFailure, type SessionTranslate } from './stores/session-failure-message';
 
@@ -18,6 +18,36 @@ describe('the line a failed start shows', () => {
 
   it('shows a session that could not start its error as is on the start page too', () => {
     expect(startFailureText(raw, translate)).toBe(raw);
+  });
+});
+
+describe('Codex workspace routing during startup', () => {
+  it('is said in words, with what was raised kept for 详情', () => {
+    const message = 'Start failed while opening the agent session: workspace routing discovery timed out\ncode=-32603';
+    expect(sessionStartSummary({ message }, translate)).toEqual({ text: 'sessionError.chatgptUnreachable', details: message });
+  });
+
+  it.each([' ', '\n'])('keeps the complete discovery failure behind Details regardless of line wrapping (%j)', wrap => {
+    const message = `Start failed while opening the agent session (/Applications/Test.app),${wrap}after 2.2s in this step, 2.3s since the start began: workspace routing discovery failed\ncode=-32603`;
+    expect(sessionStartSummary({ message }, translate)).toEqual({ text: 'sessionError.routingDiscoveryFailed', details: message });
+  });
+
+  it('accepts the unknown startup tag appended to the same diagnostic', () => {
+    const message = 'workspace routing discovery failed\ncode=-32603, codexStartupKind=unknown';
+    expect(sessionStartSummary({ message, startupReason: 'unknown' }, translate)).toEqual({ text: 'sessionError.routingDiscoveryFailed', details: message });
+  });
+
+  // Words written for the person stay on the screen (owner 12-02, shuxue 12-19).
+  it('leaves other codes, actionable errors and unrelated internal errors as raised', () => {
+    for (const error of [
+      { message: raw },
+      { message: 'workspace routing discovery failed\ncode=-32000' },
+      { message: 'workspace routing discovery unauthorized (401)\ncode=-32603' },
+      { message: 'workspace routing discovery failed: check your configuration\ncode=-32603' },
+      { message: 'Check your configuration\ncode=-32603' },
+      { message: 'The sandbox needs: sudo apt-get install bubblewrap', cause: { name: 'HarnessStartupError', message: 'x' } },
+      { message: 'Could not read the config in this project: /home/a/.codex/config.toml' },
+    ]) expect(sessionStartSummary(error, translate)).toBeNull();
   });
 });
 

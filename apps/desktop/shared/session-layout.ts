@@ -11,6 +11,8 @@ import { basename, dirname, join, resolve } from 'node:path'
  */
 export const SESSION_JOURNAL_DIR = 'session-journal'
 export const SESSION_ARCHIVE_DIR = 'session-timeline-archive'
+/** In an account's App sources: the ids of those the window put there, which are not the account's own (moved-paths.ts). */
+export const BROUGHT_APP_SOURCES = '.brought.json'
 
 export function sessionDataDirFor(root: string, accountId: string | null): string {
   if (accountId !== null && (accountId === 'signed-out' || !/^[A-Za-z0-9-]{1,64}$/.test(accountId))) throw new Error(`not an account id: ${accountId}`)

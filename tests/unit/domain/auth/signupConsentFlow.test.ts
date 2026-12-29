@@ -140,7 +140,9 @@ it('blocks account verification if the registration request fails', async () => 
   m.request.mockResolvedValueOnce({ success: false, reason: 'signup_consent_required', error: '请升级到新版咕咕后再注册。' })
   await click('新用户注册'); await click('同意并继续')
   await input('new@example.test'); await send()
-  await send()
-  expect(m.verify).not.toHaveBeenCalled()
   expect(host.querySelector('[role="alert"]')?.textContent).toBe('请升级到新版咕咕后再注册。')
+  // No code went out, so the same button asks for one again and never tries to sign in.
+  await send()
+  expect(m.request).toHaveBeenCalledTimes(2)
+  expect(m.verify).not.toHaveBeenCalled()
 })

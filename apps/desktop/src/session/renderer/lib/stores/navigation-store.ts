@@ -16,6 +16,12 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
    * over a group must not unhang the group's inner sidebar.
    */
   pageViewId: ViewId | null = null;
+  /**
+   * @@@toggle-page — the page a toggle page (view-registry `toggle`: 已安排, 会话历史) was opened from, and what its button
+   * returns to: the last page that is neither a modal nor a toggle page, so going from one toggle page to the other does
+   * not change it. null after a launch onto one.
+   */
+  returnViewId: ViewId | null = null;
   viewParamsStore: ViewParamsStore = {};
   isNavigating: boolean = false;
 
@@ -24,22 +30,36 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
   private readonly _transientParamKeys = new Map<ViewId, readonly string[]>();
   private readonly _placeParamKeys = new Map<ViewId, readonly string[]>();
   private readonly _modalViewIds = new Set<ViewId>();
+  private readonly _toggleViewIds = new Set<ViewId>();
 
   /** `_history`: appState.history, the back/forward stack (created before this store, handed in by appState). */
   constructor(private readonly _history: NavigationHistoryStore) {
     makeAutoObservable<NavigationStore, '_history'>(this, { _history: false });
+    _history.location = () => this._historyEntry(this.currentViewId, this.viewParamsStore[this.currentViewId] ?? {});
   }
 
-  registerView(viewId: ViewId, options?: { transientParams?: readonly string[]; placeParams?: readonly string[]; modal?: boolean }): void {
+  registerView(viewId: ViewId, options?: { transientParams?: readonly string[]; placeParams?: readonly string[]; modal?: boolean; toggle?: boolean }): void {
     this._registeredViewIds.add(viewId);
     if (options?.modal) this._modalViewIds.add(viewId);
-    else if (viewId === this.currentViewId && this.pageViewId === null) this.pageViewId = viewId;
+    if (options?.toggle) this._toggleViewIds.add(viewId);
+    if (viewId === this.currentViewId && this.pageViewId === null) this._landOn(viewId);
     if (options?.transientParams?.length) {
       this._transientParamKeys.set(viewId, options.transientParams);
     }
     if (options?.placeParams?.length) {
       this._placeParamKeys.set(viewId, options.placeParams);
     }
+  }
+
+  private _landOn(viewId: ViewId): void {
+    if (this._modalViewIds.has(viewId)) return;
+    this.pageViewId = viewId;
+    if (!this._toggleViewIds.has(viewId)) this.returnViewId = viewId;
+  }
+
+  /** Drawn over the page you were on (a modal or a toggle page): never what a toggle page returns to. */
+  isOverPage(viewId: ViewId): boolean {
+    return this._modalViewIds.has(viewId) || this._toggleViewIds.has(viewId);
   }
 
   /** Which place inside the view these params are at (view-registry `placeParams`); undefined for views without places. */
@@ -98,7 +118,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
   /** Back to where a start is, with nothing remembered of any view. */
   forgetAccount(): void {
     this.currentViewId = 'home';
-    this.pageViewId = 'home';
+    this._landOn('home');
     this.viewParamsStore = {};
   }
 
@@ -107,26 +127,23 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     if (!result.ok) this._applyNavigation(result.redirect, result.params as WrapParams<ViewId>);
   }
 
+  /** The person goes to a view: a step of the back stack (navigation-history-store @@@one-step). */
   navigate<T extends ViewId>(viewId: T, params?: WrapParams<T>): void {
-    this._history.start(this._historyEntry(this.currentViewId, this.viewParamsStore[this.currentViewId] ?? {}));
-    if (viewId !== 'session') {
-      this._history.push(this._historyEntry(viewId, params ?? this.viewParamsStore[viewId] ?? ({} as WrapParams<T>)));
-    }
-    this._applyNavigation(viewId, params);
+    this._history.step(() => this._applyNavigation(viewId, params));
   }
 
   // 后退回到的是**位置**,不是当时那次意图:历史条目会被原样重放
   // (`applyHistoryEntry` → `_applyNavigation(viewId, entry.params)`),意图录进去就等于
   // 给它开了一条绕过「离开即作废」的后门 —— 用户明明把抽屉关掉了,按一下后退它又回来。
   private _historyEntry<T extends ViewId>(viewId: T, params: WrapParams<T>): HistoryEntry {
+    if (viewId === 'session') {
+      const { projectId, sessionId } = params as WrapParams<'session'>;
+      return { kind: 'tab', projectId, sessionId };
+    }
     return { kind: 'view', viewId, params: this._withoutTransientKeys(viewId, params), place: this._placeOf(viewId, params) };
   }
 
-  /**
-   * behavior session-page「键盘导航」: ↑↓ take the main area with them, so those are not navigations
-   * the user should have to walk back through — arrowing past ten projects must not leave ten
-   * entries in the back stack. (`navigate('session')` already skips history for the same reason.)
-   */
+  /** The same arrival without a step of its own, for the window following what is on screen. */
   navigateTransient<T extends ViewId>(viewId: T, params?: WrapParams<T>): void {
     this._applyNavigation(viewId, params);
   }
@@ -136,6 +153,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     const guard = this._runGuard(viewId, resolvedParams);
     if (!guard.ok) {
       this._applyNavigation(guard.redirect, guard.params as WrapParams<typeof guard.redirect>);
+      this._history.follow(true);
       return;
     }
 
@@ -149,10 +167,11 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
       this.currentViewId = viewId;
       this.isNavigating = true;
     }
-    if (!this._modalViewIds.has(viewId)) this.pageViewId = viewId;
+    this._landOn(viewId);
     if (params !== undefined) {
       this.viewParamsStore = { ...this.viewParamsStore, [viewId]: params };
     }
+    this._history.follow();
     modalStore.closeModal();
   }
 
@@ -163,9 +182,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     const current = (this.viewParamsStore[viewId] ?? {}) as WrapParams<TId>;
     const next = typeof update === 'function' ? update(current) : { ...current, ...update };
     this.viewParamsStore = { ...this.viewParamsStore, [viewId]: next };
-    if (viewId === this.currentViewId && this._placeParamKeys.has(viewId)) {
-      this._history.replaceCurrent(this._historyEntry(viewId, next));
-    }
+    if (viewId === this.currentViewId && this._placeParamKeys.has(viewId)) this._history.follow();
   }
 
   /** 这个视图「上次停在哪」不再成立(它指的那条会话归档了):整格去掉,读的人照「没有」处理。 */
@@ -186,7 +203,9 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     // 一样不还原,留在首页(isRegisteredViewId)。
     if (this.isRegisteredViewId(snapshot.currentViewId)) {
       this.currentViewId = snapshot.currentViewId;
-      this.pageViewId = this._modalViewIds.has(snapshot.currentViewId) ? null : snapshot.currentViewId;
+      this.pageViewId = null;
+      this.returnViewId = null;
+      this._landOn(snapshot.currentViewId);
     }
     if (snapshot.viewParams) {
       const filtered: ViewParamsStore = {};
@@ -208,7 +227,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     const guard = this._runGuard(this.currentViewId, this.viewParamsStore[this.currentViewId]);
     if (!guard.ok) {
       this.currentViewId = guard.redirect;
-      if (!this._modalViewIds.has(guard.redirect)) this.pageViewId = guard.redirect;
+      this._landOn(guard.redirect);
       if (guard.params !== undefined) {
         this.viewParamsStore = { ...this.viewParamsStore, [guard.redirect]: guard.params };
       }

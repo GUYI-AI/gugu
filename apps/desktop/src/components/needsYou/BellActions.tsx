@@ -2,21 +2,19 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode, type Synthet
 import { useTranslation } from 'react-i18next'
 import type { SettlementResponse } from '@gugu/session-core/session-record/contract'
 import { agentOperationNoticeKey } from '@renderer/lib/stores/use-agent-installation-statuses'
-import { chatService } from '@/lib/chat'
-import { decideGroupInvitation, invitationFailure } from '@/lib/groupInvitations'
+import type { RequestAction } from '@/lib/requests/requestItems'
+import { useContactsStore } from '@/store/contactsContext'
 import { ChevronDown, ChevronRight } from '@/lib/icons'
 import { rendererLogger } from '@/lib/log'
 import { persistentNotices } from '@/lib/notices'
 import type { NotificationEntry } from '@/lib/notification-center'
-import { messageForUser } from '@/lib/userFacingError'
-import { useContactsStore } from '@/store/contactsContext'
 import { useToast } from '../toastContext'
 import { useSettlementApproval } from '../chat/settlement-approval'
 import { sessionTimelineClient } from '../session-watch/sessionTimelineClient'
 import { useTimelineSession } from '../session-watch/use-timeline-session'
 import { RequestActions } from '../requests/RequestRow'
 import { Button } from '../ui/Button'
-import { answerable, answerOf, REQUEST_KEY, type BellDone, type PermissionAnswer } from './bellAnswers'
+import { answerable, answerOf, type BellDone, type PermissionAnswer } from './bellAnswers'
 import type { NeedsYouSession } from './useNeedsYouSessions'
 import './bell-actions.css'
 
@@ -36,43 +34,33 @@ function Cell({ one, children }: { one?: boolean; children: ReactNode }) {
 }
 const Done = ({ children }: { children: ReactNode }) => <span data-bell-done="">{children}</span>
 
-/** 「同意 / 拒绝」 on a request's line; once decided, here or anywhere, the word of it. */
+/** A request's buttons on its line, the ones its row on 「新的请求」 has; once decided, here or anywhere, the word of it. */
 export function RequestCell({ entry }: { entry: NotificationEntry }) {
-  const { t } = useTranslation('contacts')
   const { toast } = useToast()
-  const { acceptRequest, rejectRequest, refreshRequests, refreshGroupJoinRequests } = useContactsStore()
+  const item = useContactsStore().requests.find((candidate) => candidate.key === entry.key)
   const [busy, setBusy] = useState(false)
-  const [, source, id] = REQUEST_KEY.exec(entry.key)!
-  const friend = source === 'friend-request'
+  if (entry.outcome) return <Cell><Done>{entry.outcome}</Done></Cell>
+  if (!item) return null
 
   // A friend request that makes a group does not lead there from the bell: the list stays.
-  const decide = async (accept: boolean) => {
-    if (friend) return void await (accept ? acceptRequest(id!) : rejectRequest(id!))
-    if (source === 'group-join-request') {
-      await chatService.decideGroupJoin(id!, accept)
-      return refreshGroupJoinRequests()
-    }
-    await decideGroupInvitation(id!, accept)
-    await refreshRequests()
-  }
-  const run = (accept: boolean) => () => {
+  const run = (action: RequestAction) => () => {
     setBusy(true)
-    decide(accept)
+    action.run()
       .catch((cause: unknown) => {
-        actionLog.error({ key: entry.key, accept, error: String(cause) }, 'request decision from the bell failed')
-        toast(source === 'group-invitation' ? invitationFailure(cause, t) : messageForUser(cause), 'error')
+        actionLog.error({ key: entry.key, error: String(cause) }, 'request decision from the bell failed')
+        toast(item.failure(cause), 'error')
       })
       .finally(() => setBusy(false))
   }
 
   return <Cell>
     <RequestActions
-      status={entry.outcome ? <Done>{entry.outcome}</Done> : null}
+      status={null}
       loading={busy}
-      onAccept={run(true)}
-      onReject={run(false)}
-      acceptLabel={t('friendRequests.accept')}
-      rejectLabel={t(friend ? 'friendRequests.ignore' : 'groupJoinRequests.reject')}
+      onAccept={run(item.accept)}
+      onReject={item.reject && run(item.reject)}
+      acceptLabel={item.accept.label}
+      rejectLabel={item.reject?.label}
       acceptData={{ 'data-testid': 'notification-accept' }}
       rejectData={{ 'data-testid': 'notification-reject' }}
       className="contents"

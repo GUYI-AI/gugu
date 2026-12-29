@@ -74,6 +74,15 @@ export function chatLayoutOf(chatId: string): ChatLayout {
   return layout;
 }
 
+/** The account's page went away: its strips stop saving and close their pages. The account's workspace has them for its return. */
+export const forgetChatLayouts = action(function forgetChatLayouts(): void {
+  for (const layout of layouts.values()) layout.dispose();
+  layouts.clear();
+  for (const ask of asks.values()) if ('itemId' in ask) ask.receipt?.reject(new OpenSuperseded());
+  asks.clear();
+  lastAsked.clear();
+});
+
 const paneOf = (layout: ChatLayout): PaneStore => layout.focusedPane;
 export function chatTabOf(layout: ChatLayout): string | undefined {
   return layout.primaryChatTabId;

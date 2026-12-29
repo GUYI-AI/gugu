@@ -5,7 +5,7 @@ import { SheetPopup, useBackLayer } from '@/components/ui/sheetStack';
 import { ModalClose } from '@/components/ui/ModalClose';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
 import { Button } from '@renderer/lib/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
+import { Dialog, DialogContent, DialogContentArea, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/lib/ui/dropdown-menu';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -72,12 +72,12 @@ export function MarketDetailConfirmations({ children }: { children: ReactNode })
       {request && (
         <Dialog open onOpenChange={(open) => { if (!open) cancel(); }}>
           <DialogContent finalFocus className="rounded-2xl bg-background sm:max-w-[480px]" data-testid="market-detail-confirmation">
-            <DialogHeader className="pb-4">
-              <DialogTitle className="text-base font-semibold">{request.title}</DialogTitle>
+            <DialogHeader>
+              <DialogTitle>{request.title}</DialogTitle>
             </DialogHeader>
-            <DialogDescription render={<div />} className="mx-6 mb-5 whitespace-pre-line">
-              {request.description}
-            </DialogDescription>
+            <DialogContentArea>
+              <DialogDescription render={<div />} className="whitespace-pre-line">{request.description}</DialogDescription>
+            </DialogContentArea>
             <DialogFooter>
               <Button variant="outline" onClick={cancel}>{translate('common.cancel')}</Button>
               <Button variant={request.variant ?? 'default'} onClick={() => finish(true)} data-testid="market-detail-confirm">{request.confirmLabel}</Button>
@@ -119,7 +119,7 @@ export function MarketDetailDialog({ onClose, titleId, finalFocus, fixed, childr
 }
 
 export function MarketDetailCard({
-  titleId, name, publisher, icon, actions, devices, facts, subtitle, notice, onUninstall, children,
+  titleId, name, publisher, icon, actions, devices, facts, subtitle, notice, onUninstall, uninstallLabel, children,
 }: {
   titleId?: string;
   name: string;
@@ -131,6 +131,8 @@ export function MarketDetailCard({
   subtitle?: ReactNode;
   notice?: ReactNode;
   onUninstall?: () => void;
+  /** `onUninstall`'s words, where nothing on a computer is uninstalled. */
+  uninstallLabel?: string;
   children?: ReactNode;
 }) {
   const { translate } = useSessionMessages();
@@ -168,7 +170,7 @@ export function MarketDetailCard({
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem variant="destructive" onClick={onUninstall} data-testid="market-detail-uninstall">
                       <Trash2 aria-hidden />
-                      {translate('apps.uninstallAction')}
+                      {uninstallLabel ?? translate('apps.uninstallAction')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -177,7 +179,7 @@ export function MarketDetailCard({
           </div>
         </div>
       </div>
-      <div className="min-h-0 space-y-6 overflow-y-auto px-6 pt-5 pb-6">
+      <div className="min-h-0 space-y-6 overflow-y-auto overscroll-y-contain px-6 pt-5 pb-6">
         {notice}
         {subtitle && <div className="leading-relaxed text-foreground-muted [&_p:first-child]:mt-0 [&_p:last-child]:mb-0">{subtitle}</div>}
         {details}

@@ -1,7 +1,7 @@
 import { JSDOM } from 'jsdom';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -10,6 +10,9 @@ const apis = vi.hoisted(() => new Map<string, unknown>());
 vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: {} }, rpcOn: (id: string) => ({ extensions: apis.get(id) }), events: { on: () => () => {} }, onMachineEvent: () => () => {} }));
 let hosts = 0;
 const { AppManagePage } = await import('./app-manage-page');
+const { followRendererSession } = await import('@/lib/replica');
+
+beforeEach(() => followRendererSession('SIGNED_IN', 'me'));
 const { appGivenSlotOf, installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through modules that read the ref.
 await import('@renderer/lib/stores/app-state');

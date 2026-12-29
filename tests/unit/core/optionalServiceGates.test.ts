@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 // `public.capabilities()` without them, so every client call site that reaches one must sit behind that capability
 // (docs/guides/optional-cloud-services.md). Judged per call site, in every client language: a new site, a second site in
 // a known file or a function name built at run time fails here until it is listed below with its gate.
-const OFFICIAL_FUNCTIONS = ['account-migration', 'cloud-computer', 'dashboard-handoff', 'model-access', 'pay-create', 'pay-notify', 'pay-return',
+const OFFICIAL_FUNCTIONS = ['cloud-computer', 'dashboard-handoff', 'model-access', 'pay-create', 'pay-notify', 'pay-return',
   'public-model-pricing', 'team-accounts', 'team-billing', 'team-generate']
 
 const names = OFFICIAL_FUNCTIONS.join('|')

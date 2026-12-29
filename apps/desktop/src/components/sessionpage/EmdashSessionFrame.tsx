@@ -17,9 +17,9 @@ import { platform } from '@/platform'
 import { i18n } from '@/i18n'
 import { useTheme, type Theme } from '@/store/theme'
 import { sessionSkinClassName } from './sessionSkin'
-import { markModalFrame } from './markModalFrame'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
+import { useFollowPageWait } from '@/lib/loading/pageWaitHold'
 import { hasStartupMotion, retainStartupMotion, subscribeStartupMotion } from '@/lib/startup-motion'
 import {
   createSessionHostWsClient,
@@ -30,7 +30,7 @@ import {
 import { installSessionShellAuthHandoff } from '@/lib/session-shell-auth-handoff'
 import { createWebSessionShellAnswers } from '@/lib/session-shell-web-answers'
 import { answerSessionShellChannels, createSessionShellPort } from '@/session/shared/lib/ipc/shell-port'
-import { findSessionHostBridge, SESSION_HOST_BRIDGE_KEY } from '@/session/renderer/lib/electron-api'
+import { findSessionHostBridge, publishSessionHostBridge } from '@/session/renderer/lib/electron-api'
 import { importSessionEntry } from './importSessionEntry'
 import { sessionPageEntry, type SessionPageEntry } from '@renderer/lib/lib/session-page-entry'
 import {
@@ -182,7 +182,7 @@ const GUGU_SKIN_BRIDGE_CSS = `
 /* 兜底 + 实测必要(非仅"以防万一"):会话页用 Tailwind v4 preflight 的
    'html, :host { font-family: var(--default-font-family, ui-sans-serif…) }' 做基础字体
    ——它设在根上、走继承落到 mount 的每个后代,我们从没碰过
-   --default-font-family 这个变量。绝大多数组件(如 Home 的 ActionListItem)也没有任何
+   --default-font-family 这个变量。绝大多数组件也没有任何
    font-* 工具类去引用 --em-font-sans/--em-type-*,所以只改那些变量文字并不会真的变
    Sora——实测验证:同一条规则不带 !important 时 computed font-family 仍是 preflight 的
    default 栈,加 !important 才真正切到 Sora(回归探针见
@@ -229,17 +229,6 @@ const GUGU_SKIN_BRIDGE_CSS = `
 .gugu-skin .bg-background-tertiary {
   background-color: var(--sidebar);
 }
-
-/* Home 入口的「卡片式」行(ActionListItem:rounded-lg + bg-background + p-4)以及仓库里
-   同款「卡片行」惯用法(设置页各行、GitHub 连接卡等同一 rounded-lg+bg-background 组合)
-   统一放大到 gugu 的卡片圆角 + 1px 描边,读出「卡片」而不是「按钮」的质感。 */
-.gugu-skin .rounded-lg.bg-background {
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--border-color);
-}
-.gugu-skin .rounded-lg.bg-background:hover {
-  background-color: var(--hover);
-}
 `
 
 // @@@task-web-host — 会话页宿主桥的安装。桌面版:preload 已把 electronAPI 注入 window,什么都不做;
@@ -263,11 +252,11 @@ function installSessionHostBridge(): SessionHostWsClient | null {
     // 为此先把登录态交给宿主(装桥时 / 登录态变化 / 宿主重连各推一次)。
     const hostApi = sessionHostClient.api
     const hostInvoke = (channel: string, ...args: unknown[]) => hostApi.invoke(channel, ...args)
-    ;(window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = {
+    publishSessionHostBridge({
       ...hostApi,
       connection: { state: sessionHostClient.state, onStateChange: sessionHostClient.onStateChange },
       invoke: answerSessionShellChannels(hostInvoke, createWebSessionShellAnswers(hostInvoke)),
-    }
+    })
     const client = sessionHostClient
     const publishConnection = () => hostConnection.set({ state: client.state(), endpoint: client.endpoint.url })
     publishConnection()
@@ -320,6 +309,8 @@ export function EmdashSessionFrame() {
   const holdsStartup = startupShown && loadState === 'loading' && !disconnected && !startedBehind
   // Held in the commit that mounts it: the wordmark leaves right after the first commit unless something holds it.
   useLayoutEffect(() => holdsStartup ? retainStartupMotion() : undefined, [holdsStartup])
+  // Mounted out of a whole-window wait (sign-in, an account switch), it keeps that one up the same way.
+  const holdsPageWait = useFollowPageWait(loadState === 'loading' && !disconnected && !startedBehind)
   // MainLayout places the frame over its slot in its own layout effect, after this one; a hidden slot leaves it 0 × 0.
   useEffect(() => {
     const box = rootRef.current?.getBoundingClientRect()
@@ -353,7 +344,6 @@ export function EmdashSessionFrame() {
     // gugu-skin 皮肤 + 跟随 gugu 当前主题的会话页主题类。
     mount.className = sessionSkinClassName(themeRef.current)
     mountRef.current = mount
-    const unmarkModal = markModalFrame(mount)
 
     // 会话页 React 真挂上内容(mount 出现子节点)→ 收起 loading 态。慢不算失败:等多久都只是加载态。
     const mountWatch = new MutationObserver(() => {
@@ -384,7 +374,6 @@ export function EmdashSessionFrame() {
     return () => {
       live = false
       mountWatch.disconnect()
-      unmarkModal()
       queueSessionPage(() => entry.then((page) => page.unmountSessionPage(), () => undefined))
     }
   }, [])
@@ -392,7 +381,7 @@ export function EmdashSessionFrame() {
   return (
     <div ref={rootRef} className="gg-session-frame">
       <div ref={hostRef} className="gg-session-frame-host" />
-      {loadState === 'loading' && !holdsStartup && (
+      {loadState === 'loading' && !holdsStartup && !holdsPageWait && (
         <div
           className="gg-session-frame-placeholder gg-session-frame-loading"
         >

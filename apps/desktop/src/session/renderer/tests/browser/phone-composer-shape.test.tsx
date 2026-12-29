@@ -231,7 +231,7 @@ it.each([320, 390])('keeps permission, model and send controls separate on a %ip
   harness.container.style.cssText = `width:${width}px;height:800px;display:flex;flex-direction:column`
   await renderWithAppProviders(harness, <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="device"
     sessionId="shape-session" agentName="Codex" harness="codex" sessionRuntime="acp" respondingItemId={null}
-    onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()}
+    onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false} onStop={vi.fn()}
     stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
   host = harness.container as HTMLDivElement
   await until('the agent options have mounted', () => !!host?.querySelector('[data-slot="composer-permission-mode"]'))

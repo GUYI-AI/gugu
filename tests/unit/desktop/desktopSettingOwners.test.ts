@@ -30,6 +30,8 @@ it('the account\'s settings read at startup leave this computer\'s preferences a
   const { of, calls } = desktop({ 'appSettings.getAll': () => ({ devicePreferences: meta(DEVICE_PREFERENCES_FACTORY) }), 'device-preferences:write': (next) => next })
   const { readDevicePreferences, writeDevicePreferences } = await import('../../../apps/desktop/src/lib/devicePreferences')
   const { prefetchAllAppSettings } = await import('../../../apps/desktop/src/session/renderer/features/settings/app-settings-client')
+  const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
+  publishRendererSession('SIGNED_IN', { user: { id: 'a' } } as never)
   await prefetchAllAppSettings()
   expect(readDevicePreferences()).toEqual(dark)
   writeDevicePreferences({ sidebarTint: true })
@@ -78,4 +80,64 @@ it('the window is told the settings that take effect in it, on each change, and 
   publishRendererSession('SIGNED_IN', { user: { id: 'b' } } as never)
   await client.prefetchAllAppSettings()
   expect(of('window:account-settings').slice(2)).toEqual([{ keyboard: { 'app.settings': 'Mod+L' } }, { keyboard: { 'app.settings': 'Mod+K' } }])
+})
+
+it('does not let a late local batch replace an individual update, and still fills other keys', async () => {
+  const batch = Promise.withResolvers<unknown>()
+  desktop({ 'appSettings.getAll': () => batch.promise })
+  const client = await import('../../../apps/desktop/src/session/renderer/features/settings/app-settings-client')
+  const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
+  publishRendererSession('SIGNED_IN', { user: { id: 'a' } } as never)
+  const loading = client.prefetchAllAppSettings()
+  client.appSettingsModel.set(['keyboard', 'local'], meta({ 'app.settings': 'Mod+N' }) as never)
+  batch.resolve({ keyboard: meta({ 'app.settings': 'Mod+O' }), terminal: meta({ enabled: true }) })
+  await loading
+  expect(client.getAppSettingValueSnapshot('keyboard')).toEqual({ 'app.settings': 'Mod+N' })
+  expect(client.getAppSettingValueSnapshot('terminal')).toEqual({ enabled: true })
+})
+
+it.each(['resolve', 'reject'])('retires a previous account batch on a switch even if it will %s later', async mode => {
+  const batch = Promise.withResolvers<unknown>()
+  const all = vi.fn().mockReturnValueOnce(batch.promise).mockResolvedValue({ keyboard: meta({ 'app.settings': 'Mod+B' }) })
+  desktop({ 'appSettings.getAll': all })
+  const client = await import('../../../apps/desktop/src/session/renderer/features/settings/app-settings-client')
+  const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
+  publishRendererSession('SIGNED_IN', { user: { id: 'a' } } as never)
+  const first = client.prefetchAllAppSettings()
+  publishRendererSession('SIGNED_IN', { user: { id: 'b' } } as never)
+  await client.prefetchAllAppSettings()
+  if (mode === 'resolve') {
+    batch.resolve({ keyboard: meta({ 'app.settings': 'Mod+A' }) })
+    await first
+  } else {
+    batch.reject(new Error('first account left'))
+    await expect(first).rejects.toThrow('first account left')
+  }
+  expect(client.getAppSettingValueSnapshot('keyboard')).toEqual({ 'app.settings': 'Mod+B' })
+  await client.prefetchAllAppSettings()
+  expect(all).toHaveBeenCalledTimes(2)
+})
+
+it.each([['fetch', false], ['fetch', true], ['reread', false], ['reread', true]] as const)(
+  'preserves a local %s still in flight when the batch returns (written=%s)', async (method, written) => {
+  const batch = Promise.withResolvers<unknown>()
+  const single = Promise.withResolvers<unknown>()
+  const started = Promise.withResolvers<void>()
+  desktop({
+    'appSettings.getAll': () => batch.promise,
+    'appSettings.getWithMeta': () => { started.resolve(); return single.promise },
+  })
+  const client = await import('../../../apps/desktop/src/session/renderer/features/settings/app-settings-client')
+  const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
+  publishRendererSession('SIGNED_IN', { user: { id: 'a' } } as never)
+  const loading = client.prefetchAllAppSettings()
+  const reading = client.appSettingsModel[method]('keyboard', 'local')
+  await started.promise
+  if (written) client.appSettingsModel.set(['keyboard', 'local'], meta({ 'app.settings': 'Mod+N' }) as never)
+  batch.resolve({ keyboard: meta({ 'app.settings': 'Mod+O' }) })
+  await loading
+  expect(client.getAppSettingValueSnapshot('keyboard')).toEqual(written ? { 'app.settings': 'Mod+N' } : undefined)
+  single.resolve(meta({ 'app.settings': 'Mod+I' }))
+  await reading
+  expect(client.getAppSettingValueSnapshot('keyboard')).toEqual({ 'app.settings': written ? 'Mod+N' : 'Mod+I' })
 })

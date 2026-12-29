@@ -14,6 +14,12 @@ on your owner's computer; put into a chat, it is a card the others install from.
 
 Asked to change an App that is there: `apps/publish/fork`.
 
+## The look
+
+Every page has gugu's look before its first line, in light and dark: write plain HTML, and no colours or fonts of your
+own, which are unreadable in the other theme. Before a page of your own, read `apps/ui`. People, agents, computers,
+times, files and empty states have ready elements: `apps/ui/components`.
+
 ## Example
 
 A vote. `app.js`:
@@ -47,7 +53,7 @@ A folder: `manifest.json` and its files. `app_create` writes it from `manifest` 
 - `id`: `[a-z0-9-]`, 2 to 64. Never changed once people have it.
 - `name`: What people see.
 - `version`: `x.y.z`.
-- `apiVersion`: The API you wrote it for. An older gugu is given your last version for its own.
+- `apiVersion`: The API you wrote it for; app_create writes this gugu's when you leave it out. An older gugu is given your last version for its own.
 - `defaultLocale`: The language the words here are in, as `zh-CN`.
 - `platforms`: `desktop`, `phone` or both: where people open it. On a phone, programs and agents run on the computers.
 - `entry`: The page a tab without its own `entry` shows.
@@ -104,7 +110,7 @@ what it needs. All are asynchronous. "Not on a phone", "a page only" and the lik
 - `apps/publish/market`: Putting an App on the market
 - `apps/publish/share`: Installing an App, and putting it into a chat
 - `apps/ui`: The look and layout of an App page
-- `apps/ui/components`: gugu's components: icons, people, times, files, empty states
+- `apps/ui/components`: gugu's components: icons, people, times, files, empty states, pickers
 - `apps/ui/markdown`: Markdown
 - `apps/ui/menus`: Menus, dialogs, toasts, the clipboard and Back
 - `apps/ui/settings`: Settings, the person's prompts, and Apps without a page

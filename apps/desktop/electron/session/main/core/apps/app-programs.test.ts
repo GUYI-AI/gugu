@@ -31,6 +31,8 @@ const serverChannel = vi.hoisted(() => ({ value: 'stable' as 'stable' | 'beta' }
 vi.mock('../../../../foundation/server-channel', () => ({ desktopServerChannel: () => serverChannel.value }));
 /** The agent's session as main knows it: its working copy and the model gugu runs it on (`agentSessionContext`). */
 const agentSession = vi.hoisted(() => ({ sessionId: 'task-f', projectId: 'p', workspaceRoot: '/work/f', model: 'gpt-6.1-sol' }));
+const inUse = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./app-surface-window', () => ({ otherWindowsInUse: inUse }));
 vi.mock('./app-agent-context', () => ({ agentSessionContext: async (id: string) => (id === 'task-f' ? agentSession : null) }));
 vi.mock('./apps-root', () => ({
   appsService: () => ({
@@ -182,6 +184,15 @@ describe('extension programs run by gugu (#6615)', () => {
     expect(activity).toBeGreaterThan(0);
     await appProgramRegistry.call(target, { name: 'whoami' }, { signal: new AbortController().signal, sessionId: 'task-f' });
     expect(liveWindowActivity('task-f', target.extensionId)).toBe(activity);
+  });
+  it('says other windows are in use before each Computer Use call, an agent\'s or its page\'s, and for no other App', async () => {
+    const signal = new AbortController().signal, computer = program('computer-use', 'in-use');
+    await appProgramRegistry.tools(computer);
+    await appProgramRegistry.call(program('browser-use', 'in-use'), { name: 'whoami' }, { signal, agent: 'user:a', sessionId: 'task-f' });
+    expect(inUse).not.toHaveBeenCalled();
+    await appProgramRegistry.call(computer, { name: 'whoami' }, { signal, agent: 'user:a', sessionId: 'task-f' });
+    await appProgramRegistry.call(computer, { name: 'whoami' }, { signal, sessionId: 'task-f' });
+    expect(inUse).toHaveBeenCalledTimes(2);
   });
   it('listing an App program\'s tools and calling one are each a use of that App (the market read, auto-update-apps.ts)', async () => {
     const target = program('browser-use', 'live-window-activity');

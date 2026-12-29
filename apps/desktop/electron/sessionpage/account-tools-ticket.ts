@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { loginSessionIdFromSupabaseAccessToken, requireRuntimeAuth, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { platformModelsEnabled } from '@gugu/core/cloud/optionalServices'
+import { edition } from '@gugu/edition/main'
 import { invokeAccountToolsTicket, invokeToolModelCatalog } from '../model-access'
 
 /**
@@ -12,7 +13,7 @@ import { invokeAccountToolsTicket, invokeToolModelCatalog } from '../model-acces
  * the service ended it. The service binds it to the login (the access token's auth session) and revokes it at logout,
  * so a ticket held from an earlier login, even of the same person, is never used again.
  */
-type AccountToolsTicket = {
+export type AccountToolsTicket = {
   /** The ticket id: model-access calls that act on this ticket's gateway token (a video job) name it as session_id. */
   id: string
   /** The login it was issued to: the access token's auth session id. */
@@ -39,13 +40,26 @@ export function accountToolsAvailable(): boolean {
   return platformModelsEnabled()
 }
 
+/**
+ * The ticket that replaces one the service ended before `renew_at` (a price change, a stop on a team account): the call
+ * that found out is sent again on it, once. Why the account may not have one any more is the issue's own refusal.
+ */
+export async function replaceAccountToolsTicket(auth: RuntimeAuth, ended: { id: string }, signal: AbortSignal): Promise<AccountToolsTicket> {
+  if (held?.id === ended.id) held = null
+  return accountToolsTicket(auth, signal)
+}
+
 /** The live ticket for this login, issued or renewed as needed. Concurrent callers share one request. */
 export async function accountToolsTicket(auth: RuntimeAuth, signal: AbortSignal): Promise<AccountToolsTicket> {
   const login = loginSessionIdFromSupabaseAccessToken(auth.accessToken)
   if (!login) throw new Error('the 咕咕 sign-in names no login session')
   const now = Date.now()
   if (held && held.login === login && now < held.renewAt) return held
-  pending ??= obtain(auth, login, signal).finally(() => { pending = null })
+  // A spent allowance is said in the edition's words, the same ones chat uses, not the service's.
+  pending ??= obtain(auth, login, signal).catch((error: unknown) => {
+    const stop = edition.funding.stop(error)
+    throw stop ? new Error(stop.message()) : error
+  }).finally(() => { pending = null })
   return pending
 }
 

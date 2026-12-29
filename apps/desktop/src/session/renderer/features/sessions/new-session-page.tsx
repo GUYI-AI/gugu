@@ -8,7 +8,7 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { AgentCreationBlock } from './agent-creation-block';
 import { NEW_SESSION_DRAFT_KEY } from './composer-drafts';
 import { FirstScreenCards } from './first-screen/first-screen-cards';
-import { useFirstScreen } from './first-screen/use-first-screen';
+import { reportFirstScreenStep, useFirstScreen } from './first-screen/use-first-screen';
 
 type NewSessionPageProps = {
   agentSelection?: { agentId: string; deviceId?: string };
@@ -46,6 +46,7 @@ export const NewSessionPage = observer(function NewSessionPage({
         initialDeviceId={asked ?? undefined}
         composer={agentSelection ? { preferredProvider: agentSelection.agentId } : undefined}
         intro={first === 'pending' ? first : first ? { title: first.title, hidden: first.hidden, body: <FirstScreenCards cards={first.cards} picking={first.picking} onPick={first.pick} /> } : undefined}
+        onAskFolder={first && first !== 'pending' ? () => reportFirstScreenStep('folder') : undefined}
         onCreated={onSessionCreated}
       />
     </div>

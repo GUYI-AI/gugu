@@ -6,7 +6,7 @@ import type { AppAccountRequest } from '../apps/app-workspace-account';
 export async function accountAppWorkspace(input: AppAccountRequest) {
   if (!input?.accountId || input.accountId !== sessionDataAccountId()) throw new Error('Wrong account for this workspace');
   if (input.kind === 'page') {
-    const { servePageCall } = await import('../apps/app-page-link');
+    const { servePageCall } = await import('../apps/app-link-answers');
     return servePageCall(input.call);
   }
   if (input.kind === 'folder') {
@@ -17,6 +17,10 @@ export async function accountAppWorkspace(input: AppAccountRequest) {
     const { appAgentRoster } = await import('../session-extension-services');
     return [...await appAgentRoster(process.env)];
   }
+  if (input.kind === 'notifications') {
+    const { notificationPreferences } = await import('../session-extension-services');
+    return (await notificationPreferences()).notificationSettings();
+  }
   if (input.kind === 'session' && typeof input.sessionId === 'string' && input.sessionId) {
     const { agentSessionContext } = await import('../apps/app-agent-context');
     return agentSessionContext(input.sessionId, input.includeAgent === true);
@@ -24,6 +28,6 @@ export async function accountAppWorkspace(input: AppAccountRequest) {
   if (input.kind !== 'draft') throw new Error('Invalid App workspace request');
   const ref = fileRefOf({ workspace: input.workspace, id: input.id });
   if (!isWorkspace(ref) || !('id' in ref) || typeof ref.id !== 'string') throw new Error('Expected a workspace file');
-  const { draftHere } = await import('../apps/app-files');
-  return draftHere(ref, input.text);
+  const { draftCall, draftHere } = await import('../apps/app-files');
+  return draftHere(ref, draftCall(input.call));
 }

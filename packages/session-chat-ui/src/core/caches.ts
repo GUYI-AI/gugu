@@ -296,6 +296,8 @@ export type ParseCaches = {
   parseBlocks(id: string, markdown: string): Block[];
   /** The kept blocks when they are current, else a parse that is not kept: for reading every row (find). */
   readBlocks(id: string, markdown: string): Block[];
+  /** The name of a chat file, once the host has read it for a row that shows it (`onFileLinksShown`). */
+  fileName(href: string): string | undefined;
   /**
    * Rows' reader text for one find: read every row without keeping its blocks, and keep only its text, in the same
    * budget as the blocks (never on screen, so it goes with the rows off screen the longest). What one find reads does
@@ -574,6 +576,8 @@ export function createParseCaches(
     },
 
     readBlocks,
+
+    fileName: (href) => fileLinks?.().readings.get(href)?.name ?? undefined,
 
     readerTexts() {
       const read = new Set<KeptText>();

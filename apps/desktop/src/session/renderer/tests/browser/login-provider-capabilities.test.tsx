@@ -53,6 +53,14 @@ for (const theme of ['light', 'dark']) it(`shows both sign-in methods on the fir
   expect(request).not.toHaveBeenCalled()
 })
 
+it('offers only the email over a signed-in window, where Google sign-in cannot run', async () => {
+  host = document.createElement('div'); document.body.append(host)
+  root = createRoot(host)
+  flushSync(() => root.render(<LoginPage overWindow />))
+  expect(host.querySelector('input[type=email]')).not.toBeNull()
+  expect(host.querySelectorAll('.gugu-auth-google, .gugu-auth-divider')).toHaveLength(0)
+})
+
 for (const theme of ['light', 'dark']) it(`keeps the real login controls mounted across the single-column breakpoint, ${theme}`, async () => {
   document.documentElement.setAttribute('data-theme', theme)
   await page.viewport(719, 800)

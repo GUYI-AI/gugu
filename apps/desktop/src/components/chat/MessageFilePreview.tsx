@@ -11,7 +11,7 @@ import { isDownloadConnectionError, isTransientFileReadError } from '@gugu/core/
 import { formatAttachmentSize, isMpegTsVideo, type ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { downloadBlob } from '../../lib/download'
+import { saveWithFeedback } from '../../lib/files/saveFeedback'
 import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
 import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmentInSystemApp, openViewerFromClick, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
@@ -116,6 +116,7 @@ function progressOf(read: ReadProgress | undefined, size: number, t: TFunction<'
   const { done, total, stalled } = read
   // The line carrying them is stuck: said in place of "reading" until bytes flow again.
   const label = t(stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')
+  if (stalled && !done && !total) return { loadingLabel: label }
   const bytes = formatAttachmentSize(done)
   return total > 0
     ? { loadingLabel: label + ' ' + bytes + ' / ' + formatAttachmentSize(total), loadingFraction: done / total }
@@ -204,7 +205,7 @@ function videoLineFailed(video: HTMLVideoElement, signed: boolean, mark: { break
 const leaseExpired = (row: PreviewRead | null | undefined): row is PreviewRead & { renew: NonNullable<PreviewRead['renew']> } =>
   !!row?.renew && serverNow() >= (row.expiresAt ?? Infinity)
 
-async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress): Promise<PreviewRead> {
+async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, isLive: () => boolean, progress: FileProgress): Promise<PreviewRead> {
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
   if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source, revisionSha(file.fileMetadata))) {
@@ -212,6 +213,8 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
     if (address) return { content: null, ...address }
   }
   const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })
+  // Other previews may share the read. Only a view still showing this revision needs to decode its bytes.
+  if (!isLive()) return { content: null, acknowledged }
   if (kind === 'image' || kind === 'audio' || kind === 'video') {
     const url = URL.createObjectURL(blob), release = async () => URL.revokeObjectURL(url)
     return kind === 'video' ? { content: null, videoUrl: url, expiresAt: Infinity, acknowledged, release } : { content: url, acknowledged, release }
@@ -394,7 +397,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       // Sibling chunks can finish after a failed attempt, even while its replacement is reading.
       let reading = true
       try {
-        return await readPreview(readingFile, readingKind, (done, total, stalled) => {
+        return await readPreview(readingFile, readingKind, () => live, (done, total, stalled) => {
           if (live && reading) setProgress({ done, total, stalled })
         }).finally(() => { reading = false })
       } catch (error) {
@@ -544,7 +547,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     if (file.source.kind === 'hosted' && file.source.download) { file.source.download(); return }
     // A chat's file is saved the one way a message's Download saves it (main, from this machine's copy, on the desktop);
     // what is only here (a copy this device is sending, a folder document's text) is saved from the page.
-    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source, revisionSha(file.fileMetadata)) ? previewBytes(file).then(({ blob }) => downloadBlob(blob, savedName)) : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
+    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source, revisionSha(file.fileMetadata))
+      ? saveWithFeedback(key, savedName, async task => task.save((await previewBytes(file, { progress: task.progress })).blob, savedName))
+      : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
       if (rememberMissing(error)) return
       fileOpenLog.error({ error }, 'preview file download failed'); toast(t('chatArea.downloadFailed'), 'error', messageForUser(error))
     })

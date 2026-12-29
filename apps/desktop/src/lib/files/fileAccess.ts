@@ -3,10 +3,10 @@ import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/a
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
-import { attachmentRequest } from '@gugu/core/cloud/attachmentsApi'
+import { attachmentRequest, attachmentSha256 } from '@gugu/core/cloud/attachmentsApi'
 import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
 import { link } from '../connection/link'
-import { createCachedFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
+import { blobBytes, createBlobFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
 import { createFileResolver, fileReadError, parseFileMetadata, requireFileRange, snapshotBlob, FILE_CHUNK_BYTES, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileReadFailure, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentsEndpoint } from '../attachmentServer'
 import { budgetedCacheWriter } from '../attachmentCacheBudget'
@@ -15,6 +15,7 @@ import { getRendererSession, observeRendererSession } from '../sessionPublicatio
 
 export const attachmentCache = () => caches.open('gugu-attachments-v1')
 export const attachmentCacheOrigin = 'https://attachments.gugu.invalid'
+export const fullKey = (accountId: string, sha: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/sha256/${sha}`
 const log = rendererLogger('attachments')
 export const ATTACHMENT_CACHE_BYTES = 10 * 1024 ** 3
 const CHUNK_PREFIX = `${attachmentCacheOrigin}/chunks/`
@@ -111,11 +112,6 @@ const servedBytes = (context: FileContext, file: ServedFile): FileBytes => ({
   },
   async dispose() { await native('dispose', context, { id: file.id }) },
 })
-const blobBytes = (blob: Blob): FileBytes => ({
-  size: blob.size,
-  async read(offset, length) { return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()) },
-  async dispose() {},
-})
 const imageCache = { match: async (request: string) => (await attachmentCache()).match(request), put: async (request: string, response: Response) => putAttachment(request, await response.blob()) }
 type CloudProviders = Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview'>
 /**
@@ -173,16 +169,15 @@ function mainCloudProviders(): CloudProviders {
   }
 }
 const cloud: CloudProviders = mainKeepsFiles ? mainCloudProviders()
-  : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createCachedFileSink(chunks, size), imageCache })
+  : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createBlobFileSink(size), imageCache })
 export const resolveFile = createFileResolver({ ...cloud,
   // @@@phone-kept-copy - With no main process (the phone, the web) this machine's bytes of a sha are the copy the page kept;
-  // without it, sharing or opening a file already on screen downloaded all of it again. Imported late: it imports this module.
+  // without it, sharing or opening a file already on screen downloaded all of it again.
   async here(sha256, context) {
     if (mainKeepsFiles) {
       const file = await storedBytes(context, sha256)
       return file ? servedBytes(context, file) : null
     }
-    const { keptAttachmentCopy } = await import('../attachmentLocalCopies')
     const kept = await keptAttachmentCopy(sha256, '')
     return kept ? blobBytes(kept) : null
   },
@@ -195,6 +190,15 @@ export const resolveFile = createFileResolver({ ...cloud,
     return file ? nativeBytes(context, file) : null
   },
 })
+
+/** Where there is no main process, the page's own kept copy, checked against the sha. On the desktop main keeps every copy. */
+export async function keptAttachmentCopy(sha256: string, contentType: string): Promise<Blob | null> {
+  if (mainKeepsFiles) return null
+  const hit = await (await attachmentCache()).match(fullKey(fileReader().accountId, sha256))
+  if (!hit) return null
+  const blob = await hit.blob()
+  return await attachmentSha256(blob) === sha256 ? blob.slice(0, blob.size, contentType || blob.type) : null
+}
 
 /**
  * The one way to the bytes of `sha256` the main process holds on this machine (its file store, an original this machine sent,

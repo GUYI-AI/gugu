@@ -6,6 +6,7 @@ import { Avatar } from '../Avatar'
 import { SettingsGroup, SettingsNote, SettingsPage, SettingsRow } from './SettingsPrimitives'
 import { SettingsChoice } from './SettingsChoice'
 import { Button } from '../ui/Button'
+import { LoadingIndicator } from '../../lib/loading/LoadingIndicator'
 import { LogOut } from '@/lib/icons'
 import { resolveOrLoud } from '@gugu/core/shared/resolveOrLoud'
 import { useTranslation } from 'react-i18next'
@@ -19,6 +20,8 @@ import { RefreshFailed } from '../ui/RefreshFailed'
 import '../../i18n/registerMainCatalog'
 import { rendererLogger } from '../../lib/log'
 import { useCapability } from '../../lib/installationCapabilities'
+import { spaces } from '../../features/accounts/spaces'
+import { SwitchAccountSheet } from '../me/SwitchAccountSheet'
 import { GuguSubscriptionRow } from '../../session/renderer/features/settings/subscriptions/GuguSubscriptionRow'
 import { AccountLoginMethods } from './AccountLoginMethods'
 import { PasswordRecoveryGroup } from '../password/PasswordRecovery'
@@ -27,6 +30,8 @@ import { AccountDeletionSettings } from './accountDeletion/AccountDeletionSettin
 import { ReferralAccountPreview } from '../referralPreview/ReferralPreview'
 import { edition } from '@gugu/edition/renderer'
 import { isImeComposing } from '@/lib/ime'
+import { BlockedSettings } from '../safety/BlockedSettings'
+import { useIpRegion } from '../safety/useIpRegion'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const log = rendererLogger('settings/account')
@@ -60,6 +65,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const { t: tMain } = useTranslation('main')
   const managed = edition.account.useManaged()
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const region = useIpRegion(user?.id ?? null)
 
   // Edits not saved yet live in the view-state table (memory only): closing Settings and opening it again keeps them;
   // a restart does not (by design). A field equal to the saved value again is no edit (another device may have saved it).
@@ -77,9 +83,12 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
 
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  // The account the switcher was opened over: it is gone once another one shows.
+  const [switchingFrom, setSwitchingFrom] = useState<string | null>(null)
+  const keepsAccounts = spaces.available()
 
   // Occupation uses the same private settings row as onboarding. A failed read cannot open the editor.
-  const settingsRow = useReplica(ownSettings, user?.id && !managed ? ['user'] : null)
+  const settingsRow = useReplica(ownSettings, user?.id ? ['user'] : null)
   const occupationReading = settingsRow.state === 'value' ? { ...settingsRow, value: parseOccupation(settingsRow.value) } : settingsRow
   const updateDraft = (patch: AccountEdit) => { setEdit(patch); setSaved(false) }
   const savedOccupation = occupationReading.state === 'value' ? JSON.stringify(occupationReading.value) : null
@@ -97,7 +106,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     if (occupationReading.state === 'error') return { kind: 'error' as const, message: t('account.occupationReadFailed') }
     return { kind: 'unknown' as const }
   })()
-  const occupationDirty = !managed && occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
+  const occupationDirty = occupation.kind === 'ready' && JSON.stringify(occupation.draft) !== JSON.stringify(occupation.saved)
   const occupationInvalid = occupationDirty && !occupationComplete(occupation.draft)
 
   const dirty = nickname.trim() !== savedName || bio !== savedBio || occupationDirty
@@ -163,6 +172,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
     if (event.key === 'Enter' && !isImeComposing(event)) void handleSave()
   }
   const requestLogout = () => { void handleLogout() }
+  // Where only one account can be signed in, taking another means signing this one out.
+  const switchAccount = () => { if (!keepsAccounts) requestLogout(); else if (user) setSwitchingFrom(user.id) }
   const occupationField = () => <SettingsRow
     className="gg-phone-account-occupation"
     stack={!mobile}
@@ -211,7 +222,8 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
   const avatarField = () => <SettingsGroup className="gg-account-profile-photo" presentation="summary">
     <SettingsRow
       title={user?.nickname ?? t('account.avatar')}
-      description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span> : t('account.avatar')}
+      description={avatarError ? <span style={{ color: 'var(--danger-fg)' }}>{avatarError}</span>
+        : region ? <span data-testid="settings-account-ip-region">{region.label} {region.value}</span> : undefined}
       leading={(
         // 头像即按钮:ui/Button 的 ghost(键盘可达、读屏读得出),盒子与侧栏头像按钮同一组数。
         <Button
@@ -227,7 +239,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
             <Avatar name={resolveOrLoud(user?.nickname, `account nickname ${user?.id}`)} avatarUrl={user?.avatarUrl} seed={user?.id} isAgent={false} size={mobile ? 44 : 'md'} />
             {avatarUploading && (
               <span className="gg-avatar-upload-busy">
-                <span className="gg-avatar-upload-spinner" />
+                <LoadingIndicator size="inline" />
               </span>
             )}
           </span>
@@ -258,7 +270,7 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           />
         )}
       />
-      {!managed && occupationField()}
+      {occupationField()}
       <SettingsRow
         stack
         layout="field"
@@ -277,15 +289,16 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
       </div>
     </SettingsGroup>
 
-    {managed ? <edition.account.SignInMethods /> : <>
+    <edition.account.SignInSection>
       {user && <AccountLoginMethods key={user.id} userId={user.id} mobile={mobile} onEmailChanged={email => updateUser(user.id, { email })} />}
       {user && <PasswordRecoveryGroup />}
       <ReferralAccountPreview />
-    </>}
+    </edition.account.SignInSection>
 
     {mobile && !managed && billing && <GuguSubscriptionRow />}
 
-    {user && <edition.account.Migration user={user} />}
+    {user && <BlockedSettings key={user.id} ownerId={user.id} />}
+
 
     {/* Account-wide action stays below the editor and its save feedback. */}
     <SettingsGroup
@@ -302,10 +315,11 @@ export function AccountSection({ user, updateUser, logout, mobile = false }: Acc
           </Button>
         )}
       />
-      <SettingsRow title={t('account.switch')} description={t('account.switchNote')}
-        control={<Button variant="ghost" size="sm" onClick={requestLogout} disabled={loggingOut}>{t('account.switch')}</Button>} />
+      <SettingsRow title={t('account.switch')} description={t(keepsAccounts ? 'account.switchKeptNote' : 'account.switchNote')}
+        control={<Button variant="ghost" size="sm" onClick={switchAccount} disabled={loggingOut}>{t('account.switch')}</Button>} />
       {user && <AccountDeletionSettings key={user.id} ownerId={user.id} />}
     </SettingsGroup>
+    {switchingFrom && switchingFrom === user?.id && <SwitchAccountSheet shownId={switchingFrom} onClose={() => setSwitchingFrom(null)} />}
   </SettingsPage>
   return page()
 }

@@ -86,3 +86,14 @@ describe('a reuse provision that read the row before a landing', () => {
     }
   })
 })
+
+it('records the project of a session on a cloud computer as on any machine', async () => {
+  const env = { ...await isolatedGuguEnv('gugu-cloud-project-'), GUGU_CLOUD_COMPUTER: '1' }
+  await createTestLocalAgent(env, { gugu_user_id: 'agent-cloud', name: 'Codex 3' }, {
+    cache: { emdash_session_id: 'session-cloud', sessionpage_owner_user_id: OWNER, sessionpage_direct_chat_id: 'dm-1', [CLOUD_STATE]: 'ready' },
+  })
+  await provisionSessionpageAgentForSession({ sessionId: 'session-cloud', projectId: 'project-1', providerId: 'codex', surface: 'acp', cwd: '/work', lifecycle: 'resume', deferProvisionedEvent: true }, {
+    env, getAuth: async () => ({ accessToken: 'token', refreshToken: 'refresh', userId: OWNER }), resolveDeviceId: async () => 'device-1', provisionOneTrip: () => new Promise<never>(() => undefined),
+  })
+  expect((await listAgents(env, { includeGuests: true })).find((agent) => agent.gugu_user_id === 'agent-cloud')?.cache?.emdash_project_id).toBe('project-1')
+})

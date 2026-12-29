@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import type { PasswordSyncRequest } from '@gugu/core/shared/passwordBetaProtocol'
 import { usePasswordVault, useOpenPasswordDevicePrompt } from '@/lib/passwordBetaNotifications'
-import { useNotice } from '@/lib/notices'
+import { useNotice, type NoticeSpec } from '@/lib/notices'
 import { replicaAccount } from '@/lib/replica'
+import { KeyRound } from '@/lib/icons'
 import { Button } from '../ui/Button'
 import { RefreshFailed } from '../ui/RefreshFailed'
 import { AskSheet, AskText } from '../ui/Ask'
@@ -35,21 +36,29 @@ export function PasswordDeviceHost() {
   const putAside = (deviceId: string) => { clear(); setAside(previous => new Set([...previous, deviceId])) }
   const stale = <RefreshFailed error={failure} onRetry={retry} />
   // One persistent notice (the deck; 「以后再说」 and ✕ put it in the bell, lib/notices).
-  // Named by account: a card one account closed says nothing about another's request.
-  useNotice(`password-join:${replicaAccount().id}`, joining ? {
-    title: t(joining.state === 'refused' ? 'passwords.joinRefused' : 'passwords.joinAsk'), ongoing: true,
+  // Named by account: a card one account closed says nothing about another's request. A refusal is its own card.
+  const account = replicaAccount().id
+  const requestKey = `password-join:${account}`
+  const refusalKey = `password-join-refused:${account}`
+  const card: NoticeSpec | undefined = joining && {
+    title: t(joining.state === 'refused' ? 'passwords.joinRefused' : 'passwords.joinAsk'), ongoing: true, icon: <KeyRound size={16} />,
+    action: joining.state === 'refused' ? { label: t('passwords.askAgain'), busy, onCard: true, testId: 'password-join-again', onClick: () => { void run({ type: 'sync-ask-again' }) } } : undefined,
     description: <div data-testid="password-join-card" className="flex flex-col items-start gap-2">
       {joining.state === 'refused'
         ? <><div>{t('passwords.refusedHint')}</div>
-          {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}
-          <Button size="sm" disabled={busy} data-testid="password-join-again" onClick={() => { void run({ type: 'sync-ask-again' }) }}>{t('passwords.askAgain')}</Button></>
+          {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}</>
         : joining.state === 'joining' && joining.code
           ? <><Code value={joining.code} /><div>{t('passwords.joinCompare')}</div></>
           : <div>{t('passwords.joinOpenOther')}</div>}
       {stale}
-      {joining.recovery && <Button variant="ghost" size="sm" onClick={() => { clear(); setRecovering(true) }}>{t('passwords.useRecoveryInstead')}</Button>}
+      {joining.recovery && <Button variant="ghost" size="sm" className="gugu-notice-text-button" onClick={() => { clear(); setRecovering(true) }}>{t('passwords.useRecoveryInstead')}</Button>}
     </div>,
-  } : null)
+  }
+  // A request can be answered while this host is not here to see it, so what the vault says now ends the earlier card.
+  // `off` ends nothing: the vault also says it before its first read of the cloud, and when that read fails.
+  const state = sync?.state
+  useNotice(requestKey, state === 'joining' || state === 'blocked' ? card : state === 'ready' || state === 'refused' ? null : undefined)
+  useNotice(refusalKey, state === 'refused' ? card : state === 'ready' || state === 'joining' || state === 'blocked' ? null : undefined)
   return <>
     {/* It comes up unasked: no answer holds the focus, so an Enter meant for something else neither allows nor refuses. */}
     {request && <AskSheet onClose={() => putAside(request.deviceId)} title={t('passwords.allowDeviceTitle', { name: name(t, request) })} ariaLabel={t('passwords.deviceRequestLabel')} testId="password-device-prompt" focusFrame zIndex="var(--z-settings-modal)"

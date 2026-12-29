@@ -10,14 +10,14 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { observer } from 'mobx-react-lite';
 
-export const ConnectorMarketPage = observer(function ConnectorMarketPage({ query }: { query: string }) {
+export const ConnectorMarketPage = observer(function ConnectorMarketPage() {
   const devices = useDevicesStore();
   const deviceId = devices.devices.find((row) => row.is_current_device)?.device_id ?? null;
   return (
     <div className="pb-14" data-testid="connector-market-panel">
       <ConnectionRouteBoundary
-        owner={(route) => <OwnerConnectorsSettings route={route} deviceId={deviceId} marketQuery={query} />}
-        legacy={<IntegrationsProvider><IntegrationsCard marketQuery={query} /></IntegrationsProvider>}
+        owner={(route) => <OwnerConnectorsSettings route={route} deviceId={deviceId} market />}
+        legacy={<IntegrationsProvider><IntegrationsCard market /></IntegrationsProvider>}
       />
     </div>
   );

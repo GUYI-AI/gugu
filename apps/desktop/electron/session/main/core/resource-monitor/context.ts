@@ -3,9 +3,12 @@ import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { log } from '@main/lib/logger';
 import type { ResourceContext } from '@shared/resource-monitor';
 
+export function windowFacts(): ResourceContext['windows'] {
+  return BrowserWindow.getAllWindows().map((w) => ({ id: w.id, title: w.getTitle(), focused: w.isFocused(), visible: w.isVisible(), minimized: w.isMinimized() }));
+}
+
 /** Uses existing main-process facts without waking a renderer or installing a timer. */
-export async function collectResourceContext(): Promise<ResourceContext> {
-  const windows = BrowserWindow.getAllWindows().map((w) => ({ id: w.id, title: w.getTitle(), focused: w.isFocused(), visible: w.isVisible(), minimized: w.isMinimized() }));
+export async function collectResourceContext(windows = windowFacts()): Promise<ResourceContext> {
   const context: ResourceContext = { windows };
   try {
     const sessions = await agentStatusWriter.snapshot();

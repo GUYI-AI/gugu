@@ -146,6 +146,16 @@ export function spawnOwnedChild(
   };
 }
 
+/** For an app that is going away: end the tree of a `detached` spawn, known only by its pid, and do not wait for it. */
+export function killTreeNow(pid: number): void {
+  if (process.platform === 'win32') {
+    taskkillTree(pid).catch(() => { /* already gone, or Windows ends it with this process (its job object) */ });
+    return;
+  }
+  // Already gone; macOS answers EPERM for a group whose processes have all ended.
+  try { process.kill(-pid, 'SIGKILL'); } catch { /* nothing left to end */ }
+}
+
 function taskkillTree(pid: number): Promise<void> {
   const taskkill = windowsSystemProgram('taskkill.exe');
   return new Promise((resolve, reject) => {
@@ -171,7 +181,7 @@ export function taskkillFailure(
 }
 
 /** 信号 0 只问存在与否(负 pid = 整组);EPERM = 存在但不归我们发信号。 */
-function processAlive(pid: number): boolean {
+export function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

@@ -228,6 +228,8 @@ export type Session = {
   effort?: string;
   /** Per-session Fast intent; current native eligibility still applies. */
   fastMode?: boolean;
+  /** It runs isolated (in the sandbox), as decided when it was created. */
+  sandbox?: true;
   contextChoice?: SessionContextChoice;
   /** #7342 引擎最后一次报的上下文读数,进程停了也留着(通用模式才有)。缺席 = 还没报过。 */
   contextUsage?: SessionContextUsage;
@@ -299,13 +301,6 @@ export type Session = {
   /** Product surface that originated the first startup intent. */
   startupOrigin?: 'chat-page' | 'session-page';
 };
-
-/**
- * A session as lifecycle reads it (start, stop, reload, delivery by id): complete but for its name. A bound session's
- * name lives on its identity's roster record, which this Gugu home may not have, so lifecycle has none to read and none
- * to make up: a reader of `title` here does not compile (@@@session-outside-home, session-row-readers.ts).
- */
-export type LifecycleSession = Omit<Session, 'title'>;
 
 /** 一次归档动作收走了哪些行(点名的那一条 + 勾了范围时连带的 spawn 子树),撤销时按这份清单原样放回。 */
 export type ArchivedSessionRef = {

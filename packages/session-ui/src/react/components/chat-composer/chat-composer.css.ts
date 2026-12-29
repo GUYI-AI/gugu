@@ -590,6 +590,8 @@ export const toolbarRight = style([toolbarActions, {
  * 那一份管着全 app 9 个下拉,底排的形状不该外溢出去。
  */
 export const permissionModeTrigger = style({
+  // A finger leaves :hover behind on what it tapped: only a pointer that can hover gets this.
+  '@media': { '(hover: hover)': { selectors: { '&&:hover': { color: vars.foreground } } } },
   selectors: {
     '&&': {
       height: '2rem',
@@ -600,7 +602,6 @@ export const permissionModeTrigger = style({
       color: vars.foregroundMuted,
       transition: `color ${durFast}, background-color ${durFast}`,
     },
-    '&&:hover': { color: vars.foreground },
     '&&[data-popup-open]': { color: vars.foreground },
   },
 });
@@ -705,11 +706,12 @@ export const agentTrigger = style({
   fontSize: tokenVars.textSm,
   outline: 'none',
   transition: `color ${durFast}, background-color ${durFast}`,
+  // A finger leaves :hover behind on what it tapped: only a pointer that can hover gets this.
+  '@media': { '(hover: hover)': { selectors: { '&:hover:where(:not([data-popup-open]))': { backgroundColor: vars.surfaceHover, color: vars.foreground } } } },
   selectors: {
     // @@@state-ladder-mix 三态各归各档。以前 hover 与 popup-open 同取 surfaceBaseSelected(选中档),
     // 结果是:①悬浮直接跳到选中那一档,比同一排里的 `+`/用量圈(surfaceHover)深一倍;②菜单开着和
     // 单纯悬浮长得一模一样,开没开看不出来。
-    '&:hover': { backgroundColor: vars.surfaceHover, color: vars.foreground },
     '&[data-popup-open]': { backgroundColor: vars.surfaceSelected, color: vars.foreground },
     '&:active:not(:disabled)': {
       backgroundColor: `var(--em-surface-press, ${vars.surfaceSelected})`,
@@ -737,6 +739,8 @@ export const sendButtonRound = style({ borderRadius: tokenVars.radiusFull, flexS
  * 暗色下卡片自己就是深的,固定百分比会糊成一片。
  */
 export const sendButtonInk = style({
+  // A finger leaves :hover behind on what it tapped: only a pointer that can hover gets this.
+  '@media': { '(hover: hover)': { selectors: { '&&:hover:where(:not(:disabled, [data-disabled]))': { backgroundColor: vars.foreground, opacity: 0.88 } } } },
   selectors: {
     '&&': {
       backgroundColor: vars.foreground,
@@ -745,7 +749,6 @@ export const sendButtonInk = style({
     },
     // @@@state-ladder-mix 实心圆走透明度阶梯 hover .88 → 按下 .78,与全产品的填充钮同一配方
     // (以前 hover 是 .9、且**没有按下态** —— 整排里唯一的落点按下去毫无反应)。
-    '&&:hover': { backgroundColor: vars.foreground, opacity: 0.88 },
     '&&:active:not(:disabled):not([data-disabled])': {
       backgroundColor: vars.foreground,
       opacity: 0.78,
@@ -1202,22 +1205,25 @@ export const modelTriggerIcon = style({
   color: vars.foreground,
 });
 
+// @@@composer-last-shown - 读到之前顶着上次显示内容的那一枚,跟真触发器守同一套窄档规则,读到时不跳。
+const modelTrigger = ':is([data-testid="composer-model-trigger"], [data-testid="composer-model-last"])'
+
 // 档 6(见 @@@composer-toolbar-disclosure):触发器在这一档才可压缩,模型名先缩成省略号、再缩没,思考档不截、
 // 厂商图形留着(owner 11-26:「窄的时候先把模型名缩成省略号,档位那个字不截」);下拉箭头这一档让位。
 // 写在 modelTriggerIcon 定义之后 —— 模块按顺序求值,引用它的规则写在前面会读到未初始化的常量。
 globalStyle(
-  `[data-slot="composer-toolbar"][data-disclosure="6"] [data-testid="composer-model-trigger"]:has(${modelTriggerIcon}) ${modelTriggerChevron}`,
+  `[data-slot="composer-toolbar"][data-disclosure="6"] ${modelTrigger}:has(${modelTriggerIcon}) ${modelTriggerChevron}`,
   { display: 'none' },
 )
 // 这一档让位的只该是模型名:agent 那颗此时已只剩图形,❌ 跟着被压进权限键底下(实测 236px 新建任务框里两颗叠住)。
 // 名字缩没了还放不下(新建任务框窄到约 230px 以下),模型这颗从右边裁,❌ 压到邻居身上。
-globalStyle(`[data-slot="composer-toolbar"][data-disclosure="6"] [data-testid="composer-agent-trigger"]`, { flexShrink: 0 })
-globalStyle(`[data-slot="composer-toolbar"][data-disclosure="6"] [data-testid="composer-model-trigger"]`, { overflow: 'hidden' })
+globalStyle(`[data-slot="composer-toolbar"][data-disclosure="6"] :is([data-testid="composer-agent-trigger"], [data-testid="composer-agent-loading"])`, { flexShrink: 0 })
+globalStyle(`[data-slot="composer-toolbar"][data-disclosure="6"] ${modelTrigger}`, { overflow: 'hidden' })
 
 // 模型左边有锁着的 harness 标时,触发器不再画厂商图形:Codex 挨着 OpenAI、Claude 挨着 Anthropic 是两枚几乎一样的标。
 // 档 5 起 harness 那颗让位,厂商图形回来,档 6 照旧只剩它。
 globalStyle(
-  `[data-slot="composer-toolbar"]:not([data-disclosure="5"], [data-disclosure="6"]):has(${agentLockedIndicator}) [data-testid="composer-model-trigger"] ${modelTriggerIcon}`,
+  `[data-slot="composer-toolbar"]:not([data-disclosure="5"], [data-disclosure="6"]):has(${agentLockedIndicator}) ${modelTrigger} ${modelTriggerIcon}`,
   { display: 'none' },
 )
 

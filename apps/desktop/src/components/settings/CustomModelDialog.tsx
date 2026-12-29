@@ -25,16 +25,19 @@ import { getAgentConfigRuntimeClient, type AgentConfigRuntimeRpcClient } from '@
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages';
 import { openExternalLinkInBrowser } from '@renderer/lib/open-web-link';
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries';
-import { ModelNameField, listedModels, useConnectionModelList, probeModelList, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
-import type { CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
+import { ModelNameField, listedModels, useConnectionModelList, probeModelList, statedWindows, type ConnectionModelSource, type ModelList } from '@renderer/features/settings/subscriptions/ConnectionModelPicker';
+import { unconfirmedProtocolsOf, type CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { connectionProbeMessageKey, modelRefusedMessages } from '@renderer/features/settings/subscriptions/connection-probe-messages';
 import { customModelEffortCatalog, customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { modelProviderIcon } from '@renderer/features/sessions/session-config/model-provider-icon';
+import { SUPPORTED_LOCALES } from '../../../shared/locale';
+import { hostCatalog } from '../../../shared/host-localization';
 import { AccountMark } from './AccountMark';
 import { signInAccount } from './sign-in-accounts';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { retryOf, useReplica, valueOf } from '@/lib/replica';
+import { agentsMetadata } from '@renderer/lib/stores/agent-replicas';
 import { SubscriptionConnections } from '@renderer/features/settings/subscriptions/SubscriptionConnections';
 import { Unknown } from '@/components/ui/Unknown';
 import { AppIcon } from '@renderer/lib/components/app-icon';
@@ -51,11 +54,12 @@ type Advanced = Required<Pick<CustomModelEntry, 'toolCall' | 'image' | 'thinking
   efforts: CustomModelEffortLevel[];
   /** null = Automatic: the request carries no level. */
   defaultEffort: CustomModelEffortLevel | null;
+  persistent: boolean;
 };
 
 const advancedReset = (): Advanced => ({
   toolCall: true, image: false, thinking: false, thinkingOnly: false, thinkingOptional: false, fast: false,
-  customProtocol: false, efforts: [], defaultEffort: null,
+  customProtocol: false, efforts: [], defaultEffort: null, persistent: false,
 });
 const THINKING_ON = { thinkingOnly: false, thinkingOptional: true, defaultEffort: null } satisfies Partial<Advanced>;
 
@@ -72,7 +76,20 @@ function advancedOf(entry: CustomModelEntry | undefined, routes: readonly Custom
     customProtocol: routes.length > 0,
     efforts: [...efforts],
     defaultEffort: entry.efforts ? entry.defaultEffort ?? null : proposedDefaultEffort(efforts) ?? null,
+    persistent: entry.persistent ?? false,
   };
+}
+
+/**
+ * Persistent on the computer this connection is saved on. Offered only when an engine there declares it (an older Gugu
+ * or CLI does not, and would drop what was checked), and carried only by an address such an engine speaks itself.
+ */
+function usePersistentSupport(machine: string | null) {
+  const agents = valueOf(useReplica(agentsMetadata, [machine])) ?? [];
+  const declarers = agents.filter(({ capabilities }) => capabilities.effort.kind === 'selectable' && capabilities.effort.declaredOnlyOptions?.persistent);
+  const carried = (endpoints: CustomModelMeta['endpoints']) => !endpoints.length
+    || declarers.some(({ capabilities }) => endpoints.some(({ protocol }) => capabilities.modelProtocols?.includes(protocol)));
+  return { offered: declarers.length > 0, carried };
 }
 
 const CUSTOM_PROVIDER = 'custom';
@@ -111,6 +128,8 @@ const SAVE_REFUSALS: readonly (readonly [string, SessionMessageLookupKey])[] = [
   ['An API key is required on this device', 'customModels.saveRefused.keyMissing'],
   ['API key is unavailable on this device', 'customModels.saveRefused.keyMissing'],
   ['Secure secret storage is unavailable', 'customModels.saveRefused.keychain'],
+  // What a machine says since it words this for the person, in its own language.
+  ...SUPPORTED_LOCALES.map(locale => [hostCatalog(locale).hostErrors.noKeychain, 'customModels.saveRefused.keychain'] as const),
   ['-25308', 'customModels.saveRefused.keychain'],
   ['errSecInteractionNotAllowed', 'customModels.saveRefused.keychain'],
   ['Error while encrypting the text provided to safeStorage.encryptString', 'customModels.saveRefused.keychain'],
@@ -161,8 +180,8 @@ function useSavedCatalog(machine: string | null, source: ConnectionModelSource |
   const automatic = useConnectionModelList(machine, !confirmationRequired || readUnconfirmed ? source : null, confirmationRequired);
   const configured = connection?.models.map(({ id }) => id) ?? [];
   const list: ModelList = !catalog && confirmationRequired && configured.length ? { kind: 'listed', models: configured } : automatic.list;
-  const savedCatalog = sameAddress && !typedKey ? connection?.catalogModels : undefined;
-  return { list, confirmationRequired, automaticModels: automatic.models, savedCatalog };
+  const held = sameAddress && !typedKey ? connection : undefined;
+  return { list, confirmationRequired, automaticModels: automatic.models, savedCatalog: held?.catalogModels, savedWindows: held?.catalogWindows };
 }
 
 function useModelConnectionSource({
@@ -230,7 +249,10 @@ function modelConnectionReading(
   const checked = fresh ? [...confirmed, ...kept] : [];
   const probed = address ? [...confirmed, ...kept] : normalized ?? [];
   const routeEndpoints = probed.length ? probed : normalized ?? [];
-  return { reading, checked, probed, routeEndpoints };
+  // Before this form has checked anything, what the last check of this address left open still is.
+  const unasked = fresh ? fresh.unconfirmed : connection && address && customModelApiUrl(connection) === address ? connection.unconfirmedProtocols : undefined;
+  const unconfirmed = address ? (unasked ?? []).filter(protocol => !probed.some(entry => entry.protocol === protocol)) : [];
+  return { reading, checked, probed, routeEndpoints, unconfirmed };
 }
 
 function probeTestStatus(
@@ -240,6 +262,7 @@ function probeTestStatus(
   if (probe.endpoints.length) return { kind: 'ok' };
   if (model && probe.unserved?.length) return { kind: 'failed', message: translate(modelRefusedMessages['model-not-found'], { model }) };
   if (probe.failures.some(failure => failure.step !== 'models' && failure.reason === 'timeout')) return { kind: 'failed', message: probeTimeout };
+  if (probe.failures.some(failure => failure.step !== 'models' && failure.reason === 'unavailable')) return { kind: 'failed', message: translate(connectionProbeMessageKey('unavailable')) };
   if (model && (reading.kind === 'listed' || (reading.kind === 'unlisted' && reading.reason === 'no-list'))) {
     if (probe.failures.some(({ reason }) => reason === 'unauthorized')) return { kind: 'failed', message: translate(connectionProbeMessageKey('unauthorized')) };
     if (probe.failures.some(({ reason }) => reason === 'refused')) return { kind: 'failed', message: translate(modelRefusedMessages.refused, { model }) };
@@ -257,6 +280,11 @@ function saveRefusal(text: string, translate: SessionTranslate) {
   const known = refusalText(text, translate);
   if (!known) log.warn({ detail: text }, 'custom model save refused');
   return known ?? translate('customModels.saveFailed');
+}
+
+// Said only when there is something to say or to clear: every other save keeps its shape.
+function unconfirmedField(protocols: ModelProtocol[], connection: CustomModelConnection | undefined) {
+  return protocols.length || connection?.unconfirmedProtocols ? { unconfirmedProtocols: protocols } : {};
 }
 
 const dialogTitles = { 'coding-plan': 'subscriptions.connections.signIn', api: 'customModels.addApi', custom: 'customModels.add' } as const;
@@ -374,12 +402,13 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   const [signingIn, setSigningIn] = useState(false);
   const { addingPlan, dialogClass } = modelDialogLayout(group, connection);
   const connectionSource = useModelConnectionSource({ endpoints, translate, preset, typedKey, connection, catalog, modelName, rawAddress, machine });
-  const { normalized, addressProblem, address, keySource, source, list, listFrom, sourceKey, confirmationRequired, automaticModels, savedCatalog } = connectionSource;
+  const { normalized, addressProblem, address, keySource, source, list, listFrom, sourceKey, confirmationRequired, automaticModels, savedCatalog, savedWindows } = connectionSource;
   const { currentTest, recordTestReading } = useTestedModelList(sourceKey);
   const fetchedCatalog = firstModelList(currentTest?.models, automaticModels);
   const availableCatalog = firstModelList(fetchedCatalog, savedCatalog);
+  const windows = statedWindows(savedWindows, list, currentTest?.reading);
   const keyProblem = connectionKeyProblem(list, connection, typedKey, preset, translate);
-  const { reading, checked, probed, routeEndpoints } = modelConnectionReading(connectionSource, connection, currentTest);
+  const { reading, checked, probed, routeEndpoints, unconfirmed } = modelConnectionReading(connectionSource, connection, currentTest);
   // Show route addresses when any route needs its own upstream.
   const routeAddresses = routes.some(({ baseUrl, outgoing }) => baseUrl || (routeEndpoints.length > 0 && !routeEndpoints.some(({ protocol }) => protocol === outgoing)));
   const routeAddressPlaceholder = (outgoing: ModelProtocol) => {
@@ -387,14 +416,13 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     return baseUrl === normalized?.[0]?.baseUrl ? translate('customModels.sameApiAddress') : baseUrl;
   };
   const protocolLabel = (protocol: ModelProtocol) => translate(`customModels.${protocol}`);
+  function protocolNames(listed: readonly ModelProtocol[]) {
+    const names = [...new Set(listed)].sort((a, b) => CONVERSION_PREFERENCE.indexOf(a) - CONVERSION_PREFERENCE.indexOf(b)).map(protocolLabel);
+    return new Intl.ListFormat(locale, { style: 'narrow', type: 'conjunction' }).format(names);
+  }
   function recognizedProtocols() {
     if (!address || !probed.length) return '';
-    const protocols = [...new Set(probed.map(({ protocol }) => protocol))]
-      .sort((a, b) => CONVERSION_PREFERENCE.indexOf(a) - CONVERSION_PREFERENCE.indexOf(b))
-      .map(protocolLabel);
-    return translate('customModels.recognized', {
-      protocols: new Intl.ListFormat(locale, { style: 'narrow', type: 'conjunction' }).format(protocols),
-    });
+    return translate('customModels.recognized', { protocols: protocolNames(probed.map(({ protocol }) => protocol)) });
   }
   const effortLabel = (level: CustomModelEffortLevel | null) => translate(level ? `customModels.effort.${level}` : 'customModels.effortAuto');
   const updateRoute = (id: string, patch: Partial<CustomModelRoute>) => setRoutes(current =>
@@ -430,11 +458,15 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
   }, [catalogResult, lookupId, setAdvanced]);
 
   const fastSupported = !routeEndpoints.length || fastCarried(routeEndpoints);
+  const persistentSupport = usePersistentSupport(machine);
+  // Where it is not offered the box is not shown, and what the connection already holds is left as it is.
+  const persistentKept = (saved: CustomModelMeta['endpoints']) => !persistentSupport.offered || persistentSupport.carried(saved);
+  const persistentSupported = persistentSupport.offered ? persistentSupport.carried(routeEndpoints) : undefined;
   const check = (key: 'toolCall' | 'image' | 'thinkingOnly' | 'thinkingOptional' | 'fast', checked: boolean) =>
     setAdvanced(current => ({ ...current, [key]: checked }));
   const feature = (key: Parameters<typeof check>[0], name: string) =>
     checkbox(`custom-model-${name}`, translate(`customModels.${key}`), advanced[key], checked => check(key, checked));
-  const checkThinking = (thinking: boolean) => setAdvanced(current => thinking ? { ...current, thinking, ...THINKING_ON, efforts: [] } : { ...current, thinking });
+  const checkThinking = (thinking: boolean) => setAdvanced(current => thinking ? { ...current, thinking, ...THINKING_ON, efforts: [], persistent: false } : { ...current, thinking });
   const checkCustomProtocol = (customProtocol: boolean) => {
     if (customProtocol && !routes.length) addRoute();
     setAdvanced(current => ({ ...current, customProtocol }));
@@ -512,16 +544,18 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     if (capMaxContext(max, input) !== max) throw new Error(translate('customModels.maxContextOverInput', { limit: formatTokenLimit(input) }));
   }
   function modelToSave(saved: CustomModelMeta['endpoints']) {
-    const { customProtocol: _shown, efforts, defaultEffort, ...declared } = advanced;
+    const { customProtocol: _shown, efforts, defaultEffort, persistent, ...declared } = advanced;
     declared.fast = declared.fast && fastCarried(saved);
     validateLimits(limitText);
     const { maxContext } = limits;
     validateMaxContext(maxContext, limits.contextWindow);
     const context = maxContext ? contextTierChoice(maxContext) : undefined;
+    const { persistent: _was, ...before }: Partial<CustomModelEntry> = editedModel ? stored(editedModel) : {};
     const entry = {
-      ...(editedModel && stored(editedModel)), ...declared, id: model,
+      ...before, ...declared, id: model,
       efforts: advanced.thinking ? efforts : undefined,
       defaultEffort: advanced.thinking ? defaultEffort ?? undefined : undefined,
+      ...(advanced.thinking && persistent && persistentKept(saved) ? { persistent: true } : {}),
       contextWindow: limits.contextWindow ?? maxContext, maxOutput: limits.maxOutput,
       contextLengths: context?.contextLengths, defaultContextLength: context?.defaultContextLength,
     };
@@ -536,15 +570,17 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       if (!modelEdits.has(id)) return item;
       const max = maxContextOf(item);
       validateMaxContext(max, item.contextWindow);
-      return { ...item, contextWindow: item.contextWindow ?? max, fast: item.fast && fastCarried(saved) };
+      return { ...item, contextWindow: item.contextWindow ?? max, fast: item.fast && fastCarried(saved), ...(item.persistent && !persistentKept(saved) ? { persistent: undefined } : {}) };
     };
     const catalogModels = enabledModels.map(catalogStored);
     const catalogDisabled = [...catalogEntries.keys()].filter(id => !enabledModels.includes(id)).map(catalogStored);
     if (catalog && !catalogModels.length && !catalogDisabled.length) throw new Error(translate('subscriptions.connections.modelsRequired'));
     return { catalogModels, catalogDisabled };
   }
-  function buildCustomModelRequest(saved: CustomModelMeta['endpoints'], unverified: boolean | undefined,
-    unverifiedReason: CustomModelMeta['unverifiedReason'], detectedCatalog?: string[]): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
+  function buildCustomModelRequest({ endpoints: saved, unverified, unverifiedReason, catalogModels: detectedCatalog, catalogWindows = windows, unconfirmedProtocols = unconfirmed }: {
+    endpoints: CustomModelMeta['endpoints']; unverified?: boolean; unverifiedReason?: CustomModelMeta['unverifiedReason'];
+    catalogModels?: string[]; catalogWindows?: Record<string, number>; unconfirmedProtocols?: ModelProtocol[];
+  }): Parameters<AgentConfigRuntimeRpcClient['saveCustomModel']>[0] {
     const savedRoutes = routesToSave(saved);
     const models = modelToSave(saved);
     const { catalogModels, catalogDisabled } = catalogModelsToSave(saved);
@@ -555,12 +591,14 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
       preset: preset?.id ?? null, endpoints: saved,
       ...(catalog && (address || connection) ? { apiUrl: address ?? (connection && customModelApiUrl(connection)) } : {}),
       routes: savedRoutes,
+      ...unconfirmedField(unconfirmedProtocols, connection),
       harnessProtocols: connection?.harnessProtocols,
       ...(unverified === undefined ? {} : { unverified }),
       ...(unverifiedReason ? { unverifiedReason } : {}),
       ...(typedKey ? { apiKey: typedKey } : {}),
       models: catalog ? catalogModels : models,
       ...(lastCatalog.length ? { catalogModels: lastCatalog } : {}),
+      ...(Object.keys(catalogWindows).length ? { catalogWindows } : {}),
       ...(catalog ? { disabledModels: catalogDisabled } : {}),
     };
   }
@@ -568,7 +606,9 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     // An unreachable address still saves, with the reason recorded on the connection.
     const probe = await within(client.detectCustomModelProtocols({ ...key, baseUrl: normalizeModelBaseUrl(address), modelId: checkedModel }), SAVE_CHECK_MS).catch(() => null);
     const found = probe && probe !== LATE && probe.success ? probe.data : null;
-    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models };
+    const catalogWindows = statedWindows(windows, found ? probeModelList(found) : undefined);
+    return { ...checkedOnSave(found, address, checkedModel), catalogModels: found?.models, catalogWindows,
+      unconfirmedProtocols: found ? unconfirmedProtocolsOf(found) : [] };
   }
   async function answerToSave<T>(work: Promise<T>, onLate?: () => void): Promise<T> {
     const answer = await within(work, SAVE_ANSWER_MS);
@@ -583,12 +623,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
     setBusy(true);
     try {
       const client = await answerToSave(getAgentConfigRuntimeClient(machine));
-      let endpointChoice: {
-        endpoints: CustomModelMeta['endpoints'];
-        unverified?: boolean;
-        unverifiedReason?: CustomModelMeta['unverifiedReason'];
-        catalogModels?: string[];
-      } = { endpoints: normalized };
+      let endpointChoice: Parameters<typeof buildCustomModelRequest>[0] = { endpoints: normalized };
       if (address && confirmationRequired) {
         const testedProbe = currentTest?.probe;
         if (testedProbe?.endpoints.length && checked.length) {
@@ -605,7 +640,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           endpointChoice = { ...checkedAddress, unverified: Boolean(checkedAddress.unverifiedReason) };
         }
       }
-      const saving = client.saveCustomModel(buildCustomModelRequest(endpointChoice.endpoints, endpointChoice.unverified, endpointChoice.unverifiedReason, endpointChoice.catalogModels));
+      const saving = client.saveCustomModel(buildCustomModelRequest(endpointChoice));
       const result = await answerToSave(saving, () => {
         // A late save can still update the list.
         void saving.then(late => { if (late.success) void customModels.refresh(machine); }, () => undefined);
@@ -755,7 +790,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
           </SelectContent>
         </Select>
       </div>}
-      <CatalogModelFields key={scopeKey} entries={scope.map(id => catalogEntries.get(id))} fastSupported={fastSupported}
+      <CatalogModelFields key={scopeKey} entries={scope.map(id => catalogEntries.get(id))} windows={scope.map(id => windows[id])} fastSupported={fastSupported} persistentSupported={persistentSupported}
         limitDrafts={limitDrafts[scopeKey] ?? {}} onLimitDraft={(key, text) => setLimitDrafts(({ [scopeKey]: { [key]: _replaced, ...rest } = {}, ...others }) =>
           ({ ...others, [scopeKey]: text === undefined ? rest : { ...rest, [key]: text } }))}
         onChange={patch => setModelEdits(current => {
@@ -781,7 +816,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         <Checkbox checked={advanced.fast && fastSupported} disabled={!fastSupported} onCheckedChange={checked => check('fast', checked)} />{translate('customModels.fast')}</label>
       </div>
       {advanced.thinking && <div className="gg-model-thinking" data-testid="custom-model-thinking-levels">
-      {!advanced.efforts.length && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
+      {!advanced.efforts.length && !advanced.persistent && <p className="gg-model-hint" data-testid="custom-model-effort-hint">{translate('customModels.effortHint')}</p>}
       <div className="gg-model-field">
         <span className="gg-model-field-label" id="custom-model-default-effort-label">{translate('customModels.defaultEffort')}</span>
         <Select value={advanced.defaultEffort ?? 'auto'} onValueChange={(value) => setAdvanced(current => ({ ...current, defaultEffort: value === 'auto' || !value ? null : value as CustomModelEffortLevel }))}>
@@ -796,10 +831,13 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         <span className="gg-model-field-label">{translate('customModels.supportedEfforts')}</span>
         <div className="gg-model-levels">
           {CUSTOM_MODEL_EFFORT_LEVELS.map(level => <span key={level}>{checkbox(`custom-model-effort-${level}`, effortLabel(level), advanced.efforts.includes(level), checked => checkEffort(level, checked))}</span>)}
+          {persistentSupported !== undefined && <span><label className="gg-model-check" data-testid="custom-model-effort-persistent" data-disabled={persistentSupported ? undefined : ''}>
+            <Checkbox checked={advanced.persistent && persistentSupported} disabled={!persistentSupported} onCheckedChange={persistent => setAdvanced(current => ({ ...current, persistent }))} />
+            {translate('customModels.effort.persistent')}</label></span>}
         </div>
       </div>
     </div>}
-      <ModelTokenLimits input={limits.contextWindow} field={key => ({ value: limits[key], text: limitText[key] })}
+      <ModelTokenLimits input={limits.contextWindow} field={key => ({ value: limits[key], text: limitText[key], listed: key === 'contextWindow' ? windows[model] : undefined })}
         choose={chooseLimit} settle={settleLimit} adjusted={adjusted ? formatTokenLimit(adjusted) : undefined}
         hint={fromCodexConfig && limits.maxContext === editedModel?.contextWindow ? translate('customModels.contextFromCodex') : undefined} />
     </div>;
@@ -861,7 +899,7 @@ export function CustomModelDialog({ machine, connection, modelId, group = provid
         setEditedAddress(baseUrl);
         setTest({ kind: 'idle' });
         setEndpoints(current => current.map((endpoint, i) => i === 0 ? { ...endpoint, baseUrl } : endpoint));
-      }} />{recognized && <span className="gg-model-hint" data-testid="custom-model-recognized">{recognized}</span>}</label>}
+      }} />{recognized && <span className="gg-model-hint" data-testid="custom-model-recognized">{recognized}</span>}{recognized && unconfirmed.length > 0 && <span className="gg-model-hint" data-tone="warning" role="status" data-testid="custom-model-unconfirmed">{translate('customModels.unconfirmed', { protocols: protocolNames(unconfirmed) })}</span>}</label>}
       {renderModelKey()}
       {importKeyHint(connection, translate)}
       {renderModelSelection()}

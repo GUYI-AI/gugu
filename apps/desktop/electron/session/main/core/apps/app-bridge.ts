@@ -14,7 +14,7 @@ import { resolveAppBridgePreload } from '../app-pages/webview';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
-import { appsService, windowAppSelection } from '@main/core/apps/apps-root';
+import { appsService, pageStorageAccount, windowAppSelection } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import { appIdFromUrl, appPartition, appResourceUrl } from '@shared/extensions/partition';
@@ -62,9 +62,8 @@ import { fileSync } from '@main/core/apps/file-sync';
 import { endCallsIn } from '@main/core/apps/app-program-surface';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
-import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, sessionWorkspace, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type WorkspacePlace, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
-import { placeFor, placeLink, type FileOpenerCandidate, type OpenerChoice } from '@shared/extensions/file-openers';
-import type { FilePlace } from '@gugu/core/shared/ui/guguLink';
+import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
+import { placeFor, placeLink, type OpenerChoice } from '@shared/extensions/file-openers';
 import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
 import { sameAppView, windowApps, type ReportedAppView } from './app-window-state';
 import { agentReport } from '@shared/extensions/agent-view';
@@ -79,13 +78,15 @@ import { bindings, deliver, reportFrom, sayAboutPage, type SurfaceBinding } from
 import {
   deliverToChatFilePage,
   deliverToApp,
-  deliverToOpeningPage,
+  workspaceRelativeFile,
   fileOf,
   flushQueuedSurfaceEvents,
   hearOn,
   sendEvent,
 } from './app-surface-events';
 import type { createInstalledAppSurfaces } from './app-surface-host';
+import type { OpenAppSurface } from './installed-app-surfaces';
+import { appSurfaceWindow } from './app-surface-window';
 export type { BridgeCaller } from './app-bridge-types';
 
 /**
@@ -134,31 +135,6 @@ function observeDocument(contents: WebContents): void {
   observedContents.add(contents);
   contents.on('did-navigate', () => newDocument(contents.id));
   contents.once('destroyed', () => unbindAppSurface(contents.id));
-}
-
-/** Internal host entry, absent from App verbs: derive all scope from this live webContents. */
-export async function captureSessionpageProjectionViewer(webContentsId: number) {
-  const binding = bindings.get(webContentsId), contents = webContents.fromId(webContentsId);
-  if (!binding || !contents || contents.isDestroyed() || !sessionOfBinding(binding)) throw new Error('Projection viewer page is unavailable');
-  const page = appProjections.viewerPage(pageCaller(binding, webContentsId, false));
-  try {
-    const version = appsService().get(binding.extensionId).manifest.version;
-    const deviceId = knownSessionMachine(page.sessionId)?.deviceId;
-    if (!deviceId) throw new Error('Projection task has no remote host');
-    const assertCurrent = () => {
-      try {
-        page.assertCurrent();
-        const service = appsService();
-        if (contents.isDestroyed() || bindings.get(webContentsId) !== binding || service.get(binding.extensionId).manifest.version !== version
-          || !service.isEnabled(binding.extensionId) || !service.hasCapability(binding.extensionId, 'agents:tools')
-          || knownSessionMachine(page.sessionId)?.deviceId !== deviceId) {
-          throw new Error('Projection viewer App or page changed');
-        }
-      } catch (error) { page.release(); throw error; }
-    };
-    assertCurrent();
-    return Object.freeze({ ...page, deviceId, version, assertCurrent });
-  } catch (error) { page.release(); throw error; }
 }
 
 function backgroundCaller(appId: string, webContentsId: number): BridgeCaller {
@@ -315,31 +291,6 @@ async function watchFiles(caller: BridgeCaller, watchId: string, place: AppPlace
  * identity: that is re-derived from the webContents' own session, so a wrong or
  * malicious binding cannot hand one extension another's surface.
  */
-
-/**
- * The file a claimed tab was opened for, in the shape the protocol promises:
- * relative to its session's working copy, POSIX separators — the id `gugu.files` gives it and
- * `filesChanged` reports.
- *
- * Normalised HERE rather than at each caller: the file browser hands over an
- * absolute machine path, `openSessionFile` hands over a resolved one, and a surface
- * that had to tell them apart would be doing the host's job. Measured on the real
- * app — the extension received `/Users/…/probe.sql` while the protocol said
- * relative, which is a contract the host broke, not the extension.
- *
- * A file it cannot place in the working copy stays absolute: outside it, or in a working copy on another machine. It is
- * still the file the host handed this page (`ctx.file`), and that one file is all an absolute path reaches (`app-files`).
- */
-async function workspaceRelativeFile(place: WorkspacePlace | null, filePath?: string): Promise<string | null> {
-  if (!filePath) return null;
-  if (!path.isAbsolute(filePath)) return filePath.split(path.sep).join('/');
-  if (!place) return null;
-  const { localRootOf } = await import('./app-workspace-location');
-  const found = await localRootOf(place).catch(() => null);
-  if (!found) return filePath;
-  const { canonicalPath, inWorkingCopy } = await import('@gugu/session-core/files');
-  return inWorkingCopy(found.workspaceRoot, canonicalPath(filePath)) ?? filePath;
-}
 
 /** @@@outside-file - a page bound to a file named absolute that a person opened, not the host for an App. */
 function personOpened(filePath: string | null, byHost: boolean | undefined, operator: ExtensionOperator | undefined): { personOpened?: true } {
@@ -523,26 +474,6 @@ function createSurfaceBinding(
     metrics: { visible: true, width: 0, height: 0 },
     reports: bindings.get(input.webContentsId)?.reports ?? [],
   };
-}
-
-/**
- * The place a link in a session's chat names in one of its working copy's files (`path#k=v&…`), for the App tab that opens
- * it — as a chat file's pill tells its page (`deliverToOpeningPage`). A session shows a file in one tab: one already open
- * on it is told now; else the page about to open it, or be moved to it, when it binds there.
- */
-export async function deliverToSessionFilePage(candidate: Pick<FileOpenerCandidate, 'extensionId' | 'tabKind'>, at: FilePlace, sessionId: string, filePath: string): Promise<void> {
-  const selection = windowAppSelection();
-  const workspace = sessionWorkspace(sessionId);
-  const file = await workspaceRelativeFile({ workspace }, filePath);
-  if (selection !== windowAppSelection()) throw new Error('The account changed while opening a file link');
-  if (!file) throw new Error(`${filePath} is not in this session's working copy`);
-  const event = placeLink(candidate, at, file);
-  const open = [...bindings].filter(([, binding]) => binding.extensionId === candidate.extensionId && binding.tabName === event.tab && binding.workspace === workspace && binding.filePath === file);
-  for (const [webContentsId] of open) {
-    const contents = webContents.fromId(webContentsId);
-    if (contents && !contents.isDestroyed()) sendEvent(contents, event);
-  }
-  if (open.length === 0) deliverToOpeningPage(candidate.extensionId, event, { workspace }, file);
 }
 
 /**
@@ -1434,7 +1365,7 @@ const pageDispatchHandlers = {
       await deliver(source, { kind: 'openAppModal', page: {
         id: modal.id, extensionId: appId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
         title: modal.options.title, size: modal.options.size,
-        partition: appPartition(appId), entryUrl: appResourceUrl(appId, modal.options.entry),
+        partition: appPartition(appId, pageStorageAccount()), entryUrl: appResourceUrl(appId, modal.options.entry),
       } });
     } catch (error) {
       await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
@@ -1654,14 +1585,16 @@ async function dispatchCloudWatch(
 }
 
 let appSurfaces: ReturnType<typeof createInstalledAppSurfaces> | undefined;
+const surfaceBindings = { bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData };
 
 async function loadAppSurfaces() {
-  const { createInstalledAppSurfaces, appSurfaceScreen } = await import('./app-surface-host');
-  const installedAppSurfaces = appSurfaces ??= createInstalledAppSurfaces({
-    bindAppSurface, unbindAppSurface, updateAppSurfaceLayout, updateAppSurfaceData,
-  });
-  return { installedAppSurfaces, appSurfaceScreen };
+  const { createInstalledAppSurfaces } = await import('./app-surface-host');
+  const installedAppSurfaces = appSurfaces ??= createInstalledAppSurfaces(surfaceBindings);
+  return { installedAppSurfaces };
 }
+
+/** In the window: opens the surface its account's process keeps (app-surface-window.ts). */
+export const openAppSurfaceHere: OpenAppSurface = async input => (await import('./app-surface-host')).openAppSurface(surfaceBindings, input);
 
 const appDispatchHandlers = {
   async dispatch(caller, args) {
@@ -1740,6 +1673,19 @@ const appDispatchHandlers = {
     ]);
     return await answerAgentPick(args, await pickDispatchTarget(thePage(caller).embedderId, pickAgentAsk(args)), (name, given) => cloud.write(cloudAppOf(caller), name, given));
   },
+  async chooseAgent(caller, args) {
+    const page = thePage(caller);
+    if (page.operator.kind === 'agent') throw Object.assign(new Error('An agent is picked only on a page the person works'), { code: 'unavailable' });
+    const [{ pickDispatchTarget }, { chooseAgentAsk }, { ownAgentCard }] = await Promise.all([
+      import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@main/core/apps/app-files'),
+    ]);
+    const picked = await pickDispatchTarget(page.embedderId, chooseAgentAsk(args));
+    return picked && 'agent' in picked.to ? await ownAgentCard(picked.to.agent) : null;
+  },
+  async agentCard(_caller, args) {
+    const { ownAgentCard } = await import('@main/core/apps/app-files');
+    return await ownAgentCard(String(args.agentId ?? ''));
+  },
   async chatsMembers(caller, args) {
     const [files, { chatOf }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/app-messages-core')]);
     // As whoever reads this chat's messages for this caller: an agent's call only a chat it handed (or a handed file's).
@@ -1766,13 +1712,18 @@ const appDispatchHandlers = {
     const { extensionId: appId } = caller;
     // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
     // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
-    const { visibleAgentsForApp, readAgentHistoryForApp } = await import('@main/core/apps/app-agents');
-    const visibleAgents = await visibleAgentsForApp({ scope: agentScope(appId, 'agents:history'), extensionId: appId });
+    const { visibleAgentsForApp, readAgentHistoryForApp, readAgentHistoryElsewhere } = await import('@main/core/apps/app-agents');
+    const scope = agentScope(appId, 'agents:history');
+    const visibleAgents = await visibleAgentsForApp({ scope, extensionId: appId });
     // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
     // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
     const before = args.before;
     if (before !== undefined && typeof before !== 'number') throw Object.assign(new Error('before must be a number, or absent'), { code: 'invalid' });
-    return await readAgentHistoryForApp({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
+    const read = { agentId: String(args.agentId ?? ''), ...(before === undefined ? {} : { before }) };
+    if (scope === 'all-machines' && !visibleAgents.has(read.agentId)) {
+      return await readAgentHistoryElsewhere({ app: { extensionId: appId, extensionName: appsService().get(appId).manifest.name }, ...read });
+    }
+    return await readAgentHistoryForApp({ ...read, visibleAgents });
   },
   async listAgents(caller, args) {
     const { extensionId: appId } = caller;
@@ -1793,7 +1744,7 @@ const appDispatchHandlers = {
   async notify(caller, args) {
     const { extensionId: appId } = caller;
     // What a click opens is the call's to say (`open`), wherever the page that posts it is.
-    const { showAppNotification } = await import('@main/core/apps/app-notifications');
+    const { showAppNotification } = await import('@main/core/apps/app-notification-window');
     return await showAppNotification({ extensionId: appId, request: args }, deliverToApp);
   },
   async linkTo(caller, args) {
@@ -2194,25 +2145,9 @@ const fileDispatchHandlers = {
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
 const surfaceDispatchHandlers = {
-  async projectionMediaOpen(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return await appProjectionViewers.acquire(caller, args.sourceId);
-  },
-  async projectionMediaAnswer(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return await appProjectionViewers.answer(caller, args);
-  },
-  async projectionMediaSign(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return appProjectionViewers.sign(caller, args);
-  },
-  async projectionMediaClose(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return await appProjectionViewers.release(caller, args.id);
-  },
   async appSurfaceScreen(_caller, args) {
-    const { appSurfaceScreen } = await loadAppSurfaces();
-    return appSurfaceScreen(args);
+    const window = appSurfaceWindow();
+    return window ? window({ op: 'screen', args }) : (await import('./app-surface-host')).appSurfaceScreen(args);
   },
   async appSurfaceOpen(caller, args) {
     const { installedAppSurfaces } = await loadAppSurfaces();
@@ -2220,7 +2155,7 @@ const surfaceDispatchHandlers = {
   },
   async appSurfaceUpdate(caller, args) {
     const { installedAppSurfaces } = await loadAppSurfaces();
-    return installedAppSurfaces.update(caller, args.id, args.update);
+    return await installedAppSurfaces.update(caller, args.id, args.update);
   },
   async appSurfaceClose(caller, args) {
     const { installedAppSurfaces } = await loadAppSurfaces();
@@ -2317,14 +2252,16 @@ const machineDispatchHandlers = {
   async callProgram(caller, args) { return await machineCall(caller, 'callProgram', args); },
 } satisfies Record<MachineVerb, DispatchHandler>;
 
-// Page state, file handles, streams and projections are tied to a live document. All other
-// implementations run with the account that owns the programs, agent records and background.
+// Page state, file handles, streams and the pages it draws are tied to a live document. All other
+// implementations run with the account that owns the programs, agent records and background: a program's picture and
+// its small window are the account's, whoever draws them.
 const { sendToBackground, ...documentHandlers } = pageDispatchHandlers;
-const { taskMessage, showTaskPages, ...projectionHandlers } = surfaceDispatchHandlers;
+const { taskMessage, showTaskPages, projectionWatch, projectionUnwatch, projectionSend, appSurfacePost, ...programHandlers } = surfaceDispatchHandlers;
 const { showSession, openLink, ...filePageHandlers } = fileDispatchHandlers;
-const windowHandlers = { ...documentHandlers, ...filePageHandlers, ...projectionHandlers };
+const windowHandlers = { ...documentHandlers, ...filePageHandlers, ...programHandlers };
 const dispatchHandlers: Record<ExtensionBridgeMethod, DispatchHandler> = {
   ...windowHandlers, ...machineDispatchHandlers, ...appDispatchHandlers, sendToBackground, taskMessage, showTaskPages, showSession, openLink,
+  projectionWatch, projectionUnwatch, projectionSend, appSurfacePost,
   ...bindingDispatchHandlers({ thePage, watchSchedules }),
 };
 

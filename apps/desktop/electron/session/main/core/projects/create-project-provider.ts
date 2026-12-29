@@ -4,14 +4,10 @@ import type { IGitRuntime } from '@gugu/session-core/git';
 import { err, ok, type Lease, type Result } from '@gugu/session-shared';
 import { LocalExecutionContext } from '@main/core/execution-context/local-execution-context';
 import { DirectoryGit } from '@main/core/git/repository/directory-git';
-import { projectGitHubAccountBackfillService } from '@main/core/github/services/project-github-account-backfill-instance';
+import { backfillGitHubAccount } from '@main/core/github/services/project-github-account-backfill-instance';
 import { openFileSystem } from '@main/core/runtime/files-helpers';
 import { runtimeManager } from '@main/core/runtime/runtime-manager';
 import type { MachineRuntime } from '@main/core/runtime/types';
-import { events } from '@main/lib/events';
-import { log } from '@main/lib/logger';
-import { PROJECT_CONFIG_FILE } from '@shared/core/project-settings/project-settings';
-import { projectSettingsChangedChannel } from '@shared/core/projects/projectEvents';
 import type { LocalProject } from '@shared/projects';
 import { ensureEmdashGitExcludedSafe } from './ensure-emdash-excluded';
 import { ProjectProvider, type ProjectProviderTransport } from './project-provider';
@@ -106,22 +102,6 @@ async function runLegacyProjectSettingsMigration(
   }
 }
 
-async function backfillGitHubAccount(provider: ProjectProvider): Promise<void> {
-  try {
-    const result = await projectGitHubAccountBackfillService.backfillProject(provider);
-    // gugu #2328(GAP #4): backfill 转后台后 mount 返回先于回填落库,renderer 可能已读走
-    // 无 githubAccountId 的设置——落库成功即广播变更,让读方缓存失效。
-    if (result.status === 'updated') {
-      events.emit(projectSettingsChangedChannel, { projectId: provider.projectId });
-    }
-  } catch (error) {
-    log.warn('createProvider: failed to backfill project GitHub account', {
-      projectId: provider.projectId,
-      error: error instanceof Error ? error.message : String(error),
-    });
-  }
-}
-
 function buildProvider(
   projectId: string,
   repoPath: CanonicalPath,
@@ -136,9 +116,7 @@ function buildProvider(
   const transport: ProjectProviderTransport = {
     ...transportMeta,
     fileSystem: projectFileSystem,
-    projectConfigPath: files.path.join(repoPath, PROJECT_CONFIG_FILE),
     resolveProjectPath: (relativePath) => files.path.join(repoPath, relativePath),
-    configPathForDirectory: (directoryPath) => files.path.join(directoryPath, PROJECT_CONFIG_FILE),
     settings,
   };
   const releaseProjectLeases = async () => {
@@ -151,7 +129,6 @@ function buildProvider(
     repoPath,
     transport,
     git,
-    runtimeLease.value.git,
     async () => {
       await releaseProjectLeases();
       await dispose();

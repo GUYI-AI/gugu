@@ -3,6 +3,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { useCallback } from 'react'
+import { noteDeliveryOpened } from '../../lib/asks'
 import { openAttachmentImage } from '../../lib/attachmentBytes'
 import { openLinkTarget, OpenOffline, OpenSuperseded } from '../../lib/guguLinks'
 import { rendererLogger } from '../../lib/log'
@@ -23,6 +24,7 @@ export function useOpenMessageFile(chatId: string | null, toast: (message: strin
   const { t } = useTranslation('messaging')
   const downloadFailed = t('chatArea.downloadFailed')
   return useCallback((file, message) => {
+    noteDeliveryOpened(message)
     if (isRenderableImage(file.fileName, file.mimeType)) {
       openAttachmentImage(file.source, file.fileName, message ? { chatId: message.chat_id, messageId: message.id } : undefined)
       return

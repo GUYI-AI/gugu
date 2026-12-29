@@ -1,5 +1,6 @@
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { SessionInputAdmissionError } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
+import { phoneText } from './phone-text.mjs'
 
 const reject = (code, message) => new SessionInputAdmissionError(message, 'rejected', code)
 
@@ -8,9 +9,9 @@ const reject = (code, message) => new SessionInputAdmissionError(message, 'rejec
 export async function retryInterruptedPhoneJob({ ownerId, store, agent, jobId, admit }) {
   uuid(jobId, 'jobId')
   const original = store.state.jobs[jobId]
-  if (!original || original.agentUserId !== agent.agentUserId) throw reject('SESSION_NOT_FOUND', '这条手机任务不存在')
-  if ((original.contextEpoch ?? null) !== (agent.contextEpoch ?? null)) throw reject('stale_context', '手机任务上下文已改变，请发送新的任务')
-  if (original.status !== 'interrupted') throw reject('invalid_args', '只能重试已中断的手机任务')
+  if (!original || original.agentUserId !== agent.agentUserId) throw reject('SESSION_NOT_FOUND', phoneText().taskGone)
+  if ((original.contextEpoch ?? null) !== (agent.contextEpoch ?? null)) throw reject('stale_context', phoneText().taskChanged)
+  if (original.status !== 'interrupted') throw reject('invalid_args', phoneText().retryInterruptedOnly)
   const id = stableId('phone-task-retry', ownerId, agent.sessionId, jobId)
   const existing = store.state.jobs[id]
   if (existing) {

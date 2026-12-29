@@ -8,7 +8,7 @@ import { useContactsStore } from '../store/contactsContext'
 import { useAuth } from '../store/auth'
 import { useChatStore } from '../store/chatContext'
 import { useMobileShell } from '../hooks/useMobileShell'
-import { useContact } from '../hooks/useContact'
+import { useAliasTarget } from '../hooks/useDirectoryAliases'
 import { useReadShownProfiles } from '../hooks/useReadShownProfiles'
 import { Popover } from './ui/Popover'
 import { Sheet } from './ui/Sheet'
@@ -117,9 +117,8 @@ export function MemberProfilePopover({
   const width = 284
   const gap = 10
   const { updateContactAlias } = useContactsStore()
-  const contact = useContact(profile.member.id)
-  // Once my name for them is known (null = none): ❌ an empty box over a name not read yet.
-  const aliasControls = contact && contact.alias !== undefined
+  const contact = useAliasTarget(profile.member.id)
+  const aliasControls = contact?.alias !== undefined
     ? { alias: contact.alias, onSave: (alias: string) => updateContactAlias(contact.id, alias) }
     : undefined
   const isSelf = user?.id === profile.member.id

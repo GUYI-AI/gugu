@@ -1,7 +1,8 @@
+import { subscribeLocale } from '@/i18n/runtime'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import type { IOSOwnerBinding } from '../ios-runtime/iosOwnerClient'
 import { IOSAgentError, iosHostFailure, sameIOSBinding, type IOSAgentClient, type IOSHostState } from './iosAgentClient'
-import { IOSNotificationsSettings, type IOSNotificationsMeta, type IOSNotificationsValue } from './iosNotificationsSettings'
+import { IOSNotificationsSettings, type IOSNotificationsMeta } from './iosNotificationsSettings'
 
 export interface IOSHostOwnerSource {
   getSnapshot(): { status: string; binding: IOSOwnerBinding | null; error?: { code: string; message: string } | null }
@@ -43,7 +44,11 @@ export class IOSHostRuntimeStore {
   /** Detaching subscriptions withdraws the projection; A owns native retirement. */
   start(): () => void {
     if (++this.subscribers === 1) {
-      this.stopSource = this.owner.subscribe(() => this.synchronize())
+      const stopOwner = this.owner.subscribe(() => this.synchronize())
+      // The host says things itself, in the language its configuration names. One still
+      // unanswered names the previous language, so it is not waited for either.
+      const stopLocale = subscribeLocale(() => { this.configured = null; this.configuration = null; this.synchronize(true) })
+      this.stopSource = () => { stopOwner(); stopLocale() }
       this.synchronize()
     }
     let attached = true
@@ -168,22 +173,6 @@ export class IOSHostRuntimeStore {
       if (this.current(binding, epoch) && sequence === this.settingsSequence) this.set({ ...this.state, settings: { status: 'ready', meta, error: null } })
     } catch (cause) {
       if (this.current(binding, epoch) && sequence === this.settingsSequence) this.set({ ...this.state, settings: { status: 'unknown', meta: null, error: iosHostFailure(cause) } })
-    }
-  }
-  async updateNotifications(value: IOSNotificationsValue, originalId: string): Promise<IOSNotificationsMeta> {
-    const binding = this.desired, epoch = this.epoch
-    if (!binding || this.state.phase !== 'configured') throw new IOSAgentError('host_not_ready', mobileWorkspaceText('ios.settingsNotConfigured'))
-    this.require(binding, epoch)
-    const sequence = ++this.settingsSequence
-    this.set({ ...this.state, settings: { status: 'loading', meta: null, error: null } })
-    try {
-      const meta = await this.settingsBridge(binding, epoch).update(value, originalId)
-      this.require(binding, epoch)
-      if (sequence !== this.settingsSequence) throw new IOSAgentError('stale_context', mobileWorkspaceText('ios.settingsSuperseded'))
-      this.set({ ...this.state, settings: { status: 'ready', meta, error: null } }); return meta
-    } catch (cause) {
-      if (this.current(binding, epoch) && sequence === this.settingsSequence) this.set({ ...this.state, settings: { status: 'unknown', meta: null, error: iosHostFailure(cause) } })
-      throw cause
     }
   }
   /** Explicit local stop. Native credential-backed cleanup remains A's barrier. */

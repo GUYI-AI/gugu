@@ -9,7 +9,8 @@ import { IconButton } from '@/components/ui/IconButton'
 import { useSetMessageStar } from '@/components/chat/useMessageStarActions'
 import { useTranslation } from 'react-i18next'
 import { FileMark } from '@gugu/session-ui/file-mark'
-import { useChatSummaries } from '@/lib/chatSummariesBridge'
+import { useChatSummaries, useContactAliasMap } from '@/lib/chatSummariesBridge'
+import { shownAs } from '@/lib/contactDisplayName'
 import { followLink } from '@/lib/guguLinks'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { messageForUser } from '@/lib/userFacingError'
@@ -220,6 +221,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
   const { me, avatarSize } = useViewer(phone)
   const { text, chips, facet, selectedId } = useSearchSession()
   const summaries = useChatSummaries()
+  const aliases = useContactAliasMap()
   const { view, hitStar, toggleStar } = useStarHold(useGlobalSearch(text, chips, facet, sessions), JSON.stringify([text, chips, facet]))
   const starredOnly = chips.some((chip) => chip.kind === 'type' && chip.type === 'starred')
   const [composition, setComposition] = useState<string | null>(null)
@@ -227,7 +229,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
   const facets: readonly SearchFacet[] = sessions ? ['all', 'message', 'task', 'file'] : ['all', 'message', 'file']
 
   const chatName = (chatId: string) => summaries.get(chatId)?.alias || summaries.get(chatId)?.name || translate('globalSearch.unknownChat')
-  const chipLabel = (chip: SearchChip) => chip.kind === 'in' ? chatName(chip.chatId) : chip.kind === 'in-task' ? chip.title : chip.kind === 'type' ? translate(`globalSearch.kind.${chip.type}`) : chip.name
+  const chipLabel = (chip: SearchChip) => chip.kind === 'in' ? chatName(chip.chatId) : chip.kind === 'in-task' ? chip.title : chip.kind === 'type' ? translate(`globalSearch.kind.${chip.type}`) : shownAs(chip.name, aliases[chip.userId])
   const groupHits = () => {
     const groups = new Map<string, { key: string; label: string; session: boolean; scope: SearchChip; hits: SearchHit[] }>()
     for (const hit of view.hits ?? []) {
@@ -489,7 +491,7 @@ export function GlobalSearch({ sessions, phone = false, onClose, onOpen }: {
             }
             const { hit } = line
             const isSelected = hit.id === selected
-            const sender = hit.kind === 'message' ? (hit.senderId === me ? translate('globalSearch.you') : hit.sender ?? translate('globalSearch.system'))
+            const sender = hit.kind === 'message' ? (hit.senderId === me ? translate('globalSearch.you') : hit.sender === null ? translate('globalSearch.system') : shownAs(hit.sender, aliases[hit.senderId ?? '']))
               : translate(hit.role === 'assistant' || hit.activity ? 'globalSearch.agent' : 'globalSearch.you')
             const star = hitStar(hit)
             const row = (

@@ -80,7 +80,7 @@ describe('painted frame and reconnect input routing', () => {
     const sent: string[] = [];
     // Every call is a round trip that has not come back: a slow page, or a busy app.
     vi.mocked(h.projection.send).mockImplementation(({ packet }) => {
-      sent.push(packet.type === 'ack' ? `ack ${packet.frame}` : `input ${packet.sequence}`);
+      if (packet.type !== 'release') sent.push(packet.type === 'ack' ? `ack ${packet.frame}` : `input ${packet.sequence}`);
       return new Promise<void>(() => {});
     });
     const client = await projectionClient(h, 'source', { paint: async () => {} });
@@ -95,6 +95,45 @@ describe('painted frame and reconnect input routing', () => {
     const inputs = vi.mocked(h.projection.send).mock.calls.map(([args]) => args.packet).filter(packet => packet.type === 'input');
     expect(inputs.slice(0, 2).map(packet => packet.input)).toEqual([{ ...click, action: 'down' }, { ...click, action: 'up' }]);
     expect(inputs.slice(2).map(packet => packet.input)).toEqual(Array.from({ length: 100 }, (_, index) => ({ kind: 'text', text: String(index) })));
+    await client.close();
+  });
+
+  it('fails an ACK the other computer refuses, also when the transport answers the refusal', async () => {
+    const h = host(), error = vi.fn();
+    vi.mocked(h.projection.send).mockResolvedValue({ status: 'rejected', reason: 'refused there' });
+    const client = await projectionClient(h, 'source', { paint: async () => {}, error });
+    h.emit({ type: 'state', generation: 'a', state: 'connecting' });
+    h.emit({ type: 'frame', generation: 'a', frame });
+    await flush();
+    expect(error).toHaveBeenCalledWith(new Error('refused there'));
+    await client.close();
+  });
+
+  it('fails a release the other computer refuses, also when the transport answers the refusal', async () => {
+    const h = host();
+    vi.mocked(h.projection.send).mockImplementation(async ({ packet }) => packet.type === 'release'
+      ? { status: 'rejected', reason: 'refused there' } : { status: 'applied' });
+    const client = await projectionClient(h, 'source', { paint: async () => {} });
+    h.emit({ type: 'state', generation: 'a', state: 'connecting' });
+    h.emit({ type: 'frame', generation: 'a', frame });
+    await flush();
+    await client.input({ kind: 'key', action: 'down', key: 'Shift' });
+    await expect(client.release()).rejects.toThrow('refused there');
+    await client.close();
+  });
+
+  it('is live once a picture is shown, though the next picture always arrives before that ACK is answered', async () => {
+    const h = host(), state = vi.fn(), answers: Array<() => void> = [];
+    vi.mocked(h.projection.send).mockImplementation(({ packet }) => packet.type === 'ack'
+      ? new Promise<void>(resolve => { answers.push(resolve); }) : Promise.resolve());
+    const client = await projectionClient(h, 'source', { paint: async () => {}, state });
+    h.emit({ type: 'state', generation: 'a', state: 'connecting' });
+    for (let sequence = 1; sequence <= 3; sequence++) {
+      h.emit({ type: 'frame', generation: 'a', frame: { ...frame, sequence } }); await flush();
+      answers[sequence - 2]?.(); await flush();
+    }
+    expect(answers).toHaveLength(3);
+    expect(state).toHaveBeenLastCalledWith('live', undefined);
     await client.close();
   });
 

@@ -11,7 +11,6 @@ export interface ProjectSettingsProvider {
   getBaseRemote(): Promise<string>;
   getPushRemote(): Promise<string>;
   get(): Promise<ProjectSettings>;
-  update(settings: ProjectSettings): Promise<Result<void, UpdateProjectSettingsError>>;
   patch(patch: ProjectSettingsPatch): Promise<Result<void, UpdateProjectSettingsError>>;
   ensure(): Promise<void>;
 }

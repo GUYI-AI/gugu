@@ -15,13 +15,10 @@ export const UI_EVENTS = {
   // 据此即时把该 Agent 从各自 surface 乐观移除，与通讯录的即时更新看齐，不再等 realtime/refetch 兜底(1–3s 残留)。
   ownedAgentRemoved: '__owned_agent_removed',
   // #6091 会话页「重命名」弹窗改了自有 agent 的名字后广播 { agentUserId, displayName }:通讯录据此重新拉一遍,
-  // 聊天页 / 资料卡 / 分享浮层读的都是通讯录那一份,❌ 让它们挂着旧名等 realtime。
+  // 聊天页 / 资料卡读的都是通讯录那一份,❌ 让它们挂着旧名等 realtime。
   ownedAgentRenamed: '__owned_agent_renamed',
   quoteMessage: '__chat_quote_message',
   composerAttachFiles: '__chat_composer_attach_files',
-  // @@@sessionpage 分享 — 会话页头部点了分享:main 转达「分享这个 agent」,由 gugu 渲染层用自己的
-  // 通讯录数据打开既有的 SharePosterDialog(contact QR 名片)。
-  sessionpageShareAgent: '__sessionpage_share_agent',
   // 设置「关于」与会话页报障入口共用同一个全局反馈弹窗(product spec)。
   sessionpageOpenFeedback: '__sessionpage_open_feedback',
   /** The organization pages of a managed account: `detail.section` names one (`usage`, …). */
@@ -34,9 +31,8 @@ export const UI_EVENTS = {
   closeSettings: '__close_settings',
   // 手机的全局设置与资料页打开同一份连接应用流程。
   openContact: '__open_contact',
-  // 会话「详情」的「智能体设置」(detail = { agentUserId }):设置弹窗要通讯录,壳用联系人页那一个 AgentSettingsModal 打开(AgentSettingsHost)。
-  openAgentSettings: '__open_agent_settings',
-  sessionpageShareAgentUnavailable: '__sessionpage_share_agent_unavailable',
+  // 联系人、手机会话菜单的「详情」(detail = { agentUserId }):电脑上打开对话并展开右栏「详情」,手机上打开「详情」页(AgentDetailsHost)。
+  openAgentDetails: '__open_agent_details',
   // #6646 会话页要人当场决定一件事(装扩展的同意框就画在它里面):不在任务 tab 上就切过去。
   sessionpageReveal: '__sessionpage_reveal',
   // 「在本群打开」(app-redesign §5): an App was opened from a chat (detail = { extensionId, chatId? }) — `useOpenApp`.

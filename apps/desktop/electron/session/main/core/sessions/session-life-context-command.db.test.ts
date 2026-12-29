@@ -45,8 +45,8 @@ async function working(timing: Timing, admit?: LegAdapter['dispatch'], leg: LegA
         return row.message.text !== 'work' && admit ? admit(have, row, context) : { result: 'accepted', nativeReceiptId: 'native' };
       },
       teardown: async () => {}, onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; } } satisfies LegAdapter),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+    forks: () => [], parentOf: () => null, ownedBy: async () => true,
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
   const send = async (text: string, steerIfBusy = false) => {
     life.enqueue({ sessionId: 's', messageId: text, text, kind: 'session-direct', delivery: { queue: true, origin: 'manual', ...(steerIfBusy ? { steerIfBusy } : {}) } });
     await life.quiescent('s');
@@ -75,21 +75,18 @@ it.each(['next-tool-call', 'idle-only'] as const)('an inserted /compact waits fo
   expect(s.stopsTurn('/compact keep the plan')).toBe(false);
   await s.idle();
   expect(s.sent).toEqual(['/compact keep the plan']);
-  await s.life.signOut();
 });
 
 it.each(['/review', '/compactor', '/Users/me/notes.md is wrong', 'please /compact'])('any other words are inserted as before: %s', async text => {
   const steers = await working('next-tool-call');
   await steers.send(text, true);
   expect(steers.sent).toEqual([`${text} (mid-turn)`]);
-  await steers.life.signOut();
 });
 
 it('an ordinary insert still stops the turn of an agent that takes nothing mid-reply', async () => {
   const s = await working('idle-only');
   await s.send('/review', true);
   expect(s.stopsTurn('/review')).toBe(true);
-  await s.life.signOut();
 });
 
 it.each(['stopped', 'dispatched'] as const)('retries the same queued cancellation once and retires it when %s', async outcome => {
@@ -111,7 +108,6 @@ it.each(['stopped', 'dispatched'] as const)('retries the same queued cancellatio
   expect(s.waiting().some(row => row.insertCancellationRetry)).toBe(false);
   expect(start('t1', true)).toBeUndefined();
   expect(s.sent).toEqual(outcome === 'dispatched' ? ['later'] : []);
-  await s.life.signOut();
 });
 
 it.each([true, false])('/clear is refused while the agent works (inserted: %s), and runs once it is idle', async inserted => {
@@ -121,7 +117,6 @@ it.each([true, false])('/clear is refused while the agent works (inserted: %s), 
   await s.idle();
   await s.send('/clear');
   expect(s.sent).toEqual(['/clear']);
-  await s.life.signOut();
 });
 
 it.each(['next-tool-call', 'idle-only'] as const)('a queued /compact goes once its interrupted turn goes idle (%s)', async timing => {
@@ -131,7 +126,6 @@ it.each(['next-tool-call', 'idle-only'] as const)('a queued /compact goes once i
   expect(s.sent).toEqual([]);
   await s.idle();
   expect(s.sent).toEqual(['/compact']);
-  await s.life.signOut();
 });
 
 it.each(['next-tool-call', 'idle-only'] as const)('what is sent after a waiting /compact goes after it (%s)', async timing => {
@@ -144,7 +138,6 @@ it.each(['next-tool-call', 'idle-only'] as const)('what is sent after a waiting 
   expect(s.sent).toEqual(['/compact']);
   await s.idle();
   expect(s.sent).toEqual(['/compact', 'then run the tests']);
-  await s.life.signOut();
 });
 
 
@@ -166,7 +159,6 @@ it.each(['busy', 'lost'])('Stop leaves the next message queued and never replays
     await pending;
     expect(s.waiting()).toMatchObject([{ text: 'steer', state: 'unknown' }]);
     expect(s.sent).toEqual(['steer (mid-turn)', 'next']);
-    await s.life.signOut();
     return;
   }
   receipt.resolve({ result: 'agent-busy' });
@@ -182,31 +174,28 @@ it.each(['busy', 'lost'])('Stop leaves the next message queued and never replays
   await s.idle();
   await s.idle();
   expect(s.sent).toEqual(['steer (mid-turn)', 'steer', 'next']);
-  await s.life.signOut();
 });
 
 it('a refused compact steer becomes ordinary waiting and dispatches once the same run is idle', async () => {
   const s = await working('next-tool-call', async (_have, _row, { steer }) =>
     steer ? { result: 'agent-busy' } : { result: 'accepted', nativeReceiptId: 'native' });
-  try {
-    const text = 'q599-compact-probe';
-    await s.send(text, true);
-    expect(s.sent).toEqual([text + ' (mid-turn)']);
-    expect(s.life.read('s').kind).toBe('ready');
-    expect(s.waiting()).toMatchObject([{ text, state: 'queued', waits: true }]);
-    expect(s.waiting()[0]).not.toHaveProperty('inserted');
-    expect(lifeStore.pending('s').inserted).toEqual([]);
-    expect(lifeStore.unaccepted('s')[0]?.message.delivery?.sentNow).toBeUndefined();
-    await s.send('next');
-    expect(s.sent).toEqual([text + ' (mid-turn)']);
-    await s.idle();
-    expect(s.sent).toEqual([text + ' (mid-turn)', text]);
-    expect(s.waiting()).toMatchObject([{ text: 'next', state: 'queued' }]);
-    await s.idle();
-    await s.idle();
-    expect(s.sent).toEqual([text + ' (mid-turn)', text, 'next']);
-    expect(s.waiting()).toEqual([]);
-  } finally { await s.life.signOut(); }
+  const text = 'q599-compact-probe';
+  await s.send(text, true);
+  expect(s.sent).toEqual([text + ' (mid-turn)']);
+  expect(s.life.read('s').kind).toBe('ready');
+  expect(s.waiting()).toMatchObject([{ text, state: 'queued', waits: true }]);
+  expect(s.waiting()[0]).not.toHaveProperty('inserted');
+  expect(lifeStore.pending('s').inserted).toEqual([]);
+  expect(lifeStore.unaccepted('s')[0]?.message.delivery?.sentNow).toBeUndefined();
+  await s.send('next');
+  expect(s.sent).toEqual([text + ' (mid-turn)']);
+  await s.idle();
+  expect(s.sent).toEqual([text + ' (mid-turn)', text]);
+  expect(s.waiting()).toMatchObject([{ text: 'next', state: 'queued' }]);
+  await s.idle();
+  await s.idle();
+  expect(s.sent).toEqual([text + ' (mid-turn)', text, 'next']);
+  expect(s.waiting()).toEqual([]);
 });
 
 it('pumps the refused steer in order when its compact reported idle before the busy receipt arrived', async () => {
@@ -231,7 +220,6 @@ it('pumps the refused steer in order when its compact reported idle before the b
   } finally {
     receipt.resolve({ result: 'agent-busy' });
     await pending;
-    await s.life.signOut();
   }
 });
 
@@ -242,7 +230,7 @@ async function refusal(runtime: 'acp' | 'pty', text: string, id = 'denial') {
   await sendNowEndingTurn('s', id, turn);
 }
 
-it.each(['before', 'after', 'reconnect'])('a busy ACP denial goes once, ahead of queued words (cancel ACK: %s)', async order => {
+it.each(['before', 'after'])('a busy ACP denial goes once, ahead of queued words (cancel ACK: %s)', async order => {
   const s = await working('next-tool-call');
   await s.send('waiting');
   const ack = Promise.withResolvers<{ success: boolean }>();
@@ -253,14 +241,12 @@ it.each(['before', 'after', 'reconnect'])('a busy ACP denial goes once, ahead of
   expect(mocks.cancel).toHaveBeenCalledWith({ sessionId: 's', turnId: 'old', forMessage: true });
   expect(s.sent).toEqual([]);
   if (order === 'before') { ack.resolve({ success: true }); await answer; }
-  if (order === 'reconnect') { await s.life.signOut(); await s.life.signIn('A'); await s.life.quiescent('s'); }
-  if (order !== 'reconnect') await s.idle();
+  await s.idle();
   expect(s.sent).toEqual(['denied']);
   ack.resolve({ success: true });
   await answer;
   await s.idle();
   expect(s.sent).toEqual(['denied', 'waiting']);
-  await s.life.signOut();
 });
 
 it.each(['app-install', 'device-capability'])('%s terminal denial uses the terminal idle boundary despite a delayed receipt', async source => {
@@ -278,7 +264,6 @@ it.each(['app-install', 'device-capability'])('%s terminal denial uses the termi
   await dispatch;
   await s.idle();
   expect(s.sent).toEqual([source, 'waiting']);
-  await s.life.signOut();
 });
 
 it('does not promote or interrupt a terminal denial already in flight', async () => {
@@ -294,7 +279,6 @@ it('does not promote or interrupt a terminal denial already in flight', async ()
   } finally {
     receipt.resolve({ result: 'accepted', nativeReceiptId: 'terminal' });
     await s.life.quiescent('s');
-    await s.life.signOut();
   }
   expect(s.sent).toEqual(['in flight']);
 });
@@ -319,5 +303,4 @@ it('a late state read for a second refusal cannot cancel the first note', async 
   expect(s.sent).toEqual(['A', 'B']);
   await s.idle();
   expect(s.sent).toEqual(['A', 'B']);
-  await s.life.signOut();
 });

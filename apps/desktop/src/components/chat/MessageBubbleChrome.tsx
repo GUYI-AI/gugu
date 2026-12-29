@@ -1,4 +1,5 @@
-import { groupAvatarColorIndex, groupAvatarThemeColors } from '@gugu/core/shared/ui/groupAvatar'
+import { groupAvatarColors } from '@gugu/core/shared/ui/groupAvatar'
+import { useAvatarTheme } from '../../lib/avatarTheme'
 import { useTranslation } from 'react-i18next'
 import { Chip } from '../ui/Chip'
 import { Button } from '../ui/Button'
@@ -12,6 +13,7 @@ import './messageBubbleChrome.css'
 import { useMessageSenderTarget } from './MessageSenderContext'
 import { openMessageSender } from '../../lib/openMessageSender'
 import { shownMemberName } from '../../lib/memberFallbackName'
+import { shownAs } from '../../lib/contactDisplayName'
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { WebhookSenderName } from './WebhookSenderCard'
 import { useGroupBot } from './useGroupBots'
@@ -50,8 +52,9 @@ export function BubbleSender({ chatId, member, displayName, senderId, profile, w
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const target = useMessageSenderTarget()
+  const theme = useAvatarTheme()
   const rowRef = useRef<HTMLDivElement>(null)
-  const name = shownMemberName(displayName ?? member?.displayName ?? '', member?.removedAt)
+  const name = shownMemberName(shownAs(displayName ?? member?.displayName ?? '', member?.alias), member?.removedAt)
   const hue = webhook ? WEBHOOK_NAME_HUE : phoneChat && member?.type === 'agent' && !member.removedAt ? PHONE_CHAT_AGENT_NAME_HUE : memberNameHue(senderId)
   // A group bot (gugu-dev#2745) carries 「机器人」 where an agent carries its owner.
   const bot = useGroupBot(webhook ? null : chatId, senderId)
@@ -59,7 +62,7 @@ export function BubbleSender({ chatId, member, displayName, senderId, profile, w
     return webhook || member?.removedAt || member?.type !== 'agent' ? null
       : bot ? t('message.botTag')
       : member.ownerUserId && member.ownerUserId === user?.id ? t('message.myAgentTag')
-      : member.ownerDisplayName ? t('message.agentOwnerTag', { owner: member.ownerDisplayName })
+      : member.ownerAlias || member.ownerDisplayName ? t('message.agentOwnerTag', { owner: member.ownerAlias || member.ownerDisplayName })
       : t('message.agentOwnerUnavailableTag')
   })()
   useLayoutEffect(() => {
@@ -72,15 +75,15 @@ export function BubbleSender({ chatId, member, displayName, senderId, profile, w
   }, [tag, name, target])
   const senderLabel = () => {
     if (webhook) return <WebhookSenderName chatId={webhook.chatId} webhookId={webhook.id} name={name} />
-    const label = <span className="msg-sender-name">{name}</span>
+    const label = <span className="msg-sender-name" data-private-name={member?.alias ? '' : undefined}>{name}</span>
     if (profile) return <Popover.Trigger handle={profile.handle} payload={profile.payload} className="msg-sender-name msg-sender-link" onClick={event => event.stopPropagation()}>{label}</Popover.Trigger>
     return target ? <Button variant="ghost" size="sm" className="msg-sender-name msg-sender-link" onClick={event => { event.stopPropagation(); openMessageSender(target) }}>{label}</Button> : label
   }
   return (
-    <div ref={rowRef} data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue, '--phone-member-ink': phoneChat && !webhook && senderId ? groupAvatarThemeColors(groupAvatarColorIndex(senderId)).color : undefined } as React.CSSProperties}>
+    <div ref={rowRef} data-message-who="true" data-message-sender-name="true" className="msg-sender" style={{ '--member-hue': hue, '--phone-member-ink': phoneChat && !webhook && senderId ? groupAvatarColors(senderId, theme).color : undefined } as React.CSSProperties}>
       {senderLabel()}
       {webhook ? <Chip appearance="filled" data-message-webhook-tag="true">{t('message.webhookTag')}</Chip> : null}
-      {tag && <Chip appearance="filled" data-message-agent-owner={bot ? undefined : 'true'} data-message-bot-tag={bot ? 'true' : undefined}>{tag}</Chip>}
+      {tag && <Chip appearance="filled" data-message-agent-owner={bot ? undefined : 'true'} data-message-bot-tag={bot ? 'true' : undefined} data-private-name={!bot && member?.ownerAlias ? '' : undefined}>{tag}</Chip>}
     </div>
   )
 }

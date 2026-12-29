@@ -1,3 +1,8 @@
+import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
+import { displayName } from '@/lib/contactsListSort'
+import { CategoryActions } from './ContactCategoryActions'
+import { CategoryContents } from './CategoryContents'
+import { DirectoryLetters } from './DirectoryLetters'
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useStableHandler } from '@/hooks/useStableHandler'
@@ -42,7 +47,8 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
     <ContactsPageFrame
       testId="contacts-section-pane"
       title={section.title}
-      actions={section.primary ? <ContactsCreateAgentButton className={addClass} onCreate={onCreateAgent} /> : undefined}
+      subtitle={(section.kind === 'people' || section.kind === 'groups' || section.kind === 'category') && section.count !== undefined ? t('categories.count', { count: section.count }) : undefined}
+      actions={section.category ? <CategoryActions key={section.key} category={section.category} /> : section.primary ? <ContactsCreateAgentButton className={addClass} onCreate={onCreateAgent} /> : undefined}
       drawer={detail}
       onCloseDrawer={onCloseDetail}
     >
@@ -65,14 +71,16 @@ export function ContactsSectionPane({ section, rows, detail, onCloseDetail, onCr
           </>
         ) : section.kind === 'organization' ? (
           <MemberGrid people={section.people} renderMember={render.renderMember} />
+        ) : section.category ? (
+          <CategoryContents section={section} person={render.renderPerson} chat={render.renderGroup} />
         ) : section.kind === 'people' ? (
           <>
-            <ContactsGrid className="!mt-4">{section.people.map(render.renderPerson)}</ContactsGrid>
+            <DirectoryLetters items={section.people} name={displayName} render={render.renderPerson} pinned={row => !!rows.contactPinned?.get(row.id)} />
             <ContactsPersonSectionState isEmpty={empty} onAddContact={onAddContact} page />
           </>
         ) : (
           <>
-            <ContactsGrid className="!mt-4">{section.groups.map(render.renderGroup)}</ContactsGrid>
+            <DirectoryLetters items={section.groups} name={groupDisplayName} render={render.renderGroup} pinned={row => !!rows.groupPinned?.get(row.id)} />
             <ContactsGroupSectionState isEmpty={empty} onCreateGroup={onCreateGroup} page />
           </>
         )}

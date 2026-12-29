@@ -1,20 +1,15 @@
-/* Let a short name stay at the centre of the viewport, but lend a long name the
-   space opposite the second action. The minimums protect all three tap targets. */
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header] {
   --font-title: .9375rem;
   --lh-title: 1.25rem;
   --font-weight-semibold: 600;
-  --room-trailing: var(--phone-header-hit-size);
   block-size: var(--phone-header-height);
   min-block-size: var(--phone-header-height);
   padding: var(--phone-header-inset) 12px;
   border: 0;
   border-block-end: 0.5px solid var(--border-strong); /* the stream's top edge, as in an agent's chat (B3) */
   gap: 8px;
-  grid-template-columns: minmax(max-content, 1fr) minmax(0, max-content) minmax(var(--room-trailing), 1fr);
 }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {
-  --room-trailing: calc(2 * var(--phone-header-hit-size));
   --room-chip-gap: 4px;
   padding-inline: 8px;
   gap: 4px;

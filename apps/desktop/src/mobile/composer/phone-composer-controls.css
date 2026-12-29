@@ -45,11 +45,11 @@
   [data-live-window-toggle][data-running]:not([data-disconnected]) .gg-phone-cast::after { animation: none; transform: translateY(5px); }
 }
 
-/* A new Agent's place and, under it, its agent and model: a row of words each, a touch target high. A folder whose name
+/* A new Agent's expert, place and model: a row of words each, a touch target high. A folder whose name
    collides wraps, so its telling parent stays readable. */
 .gg-phone-target-caption { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-.gg-phone-target-caption > button { max-width: 100%; min-height: var(--control-h-touch); font-size: var(--font-body); color: var(--fg); }
-.gg-phone-target-caption > button > svg { width: 12px; height: 12px; flex: none; }
+.gg-phone-target-caption > button, .gg-phone-target-expert > button { max-width: 100%; min-height: var(--control-h-touch); font-size: var(--font-body); color: var(--fg); }
+.gg-phone-target-caption > button > svg, .gg-phone-target-expert > button > svg { width: 12px; height: 12px; flex: none; }
 .gg-phone-target-caption > button[data-collision-path] > .truncate { white-space: normal; overflow-wrap: anywhere; }
 /* The folder's name keeps its room first: its computer is cut short before it. */
 .gg-phone-target-device { flex-shrink: 100; min-width: 8ch; color: var(--muted-fg); }
@@ -79,7 +79,7 @@
 :is(.gg-phone-composer-sheet[data-compact], [data-testid="agent-watch-create-controls-sheet"]) .gg-phone-composer-summary-value { font-size: var(--font-caption); }
 /* The › is a mark, not a word. */
 :is(.gg-phone-composer-sheet[data-compact], [data-testid="agent-watch-create-controls-sheet"]) [data-testid="agent-watch-create-options-drill"] > svg { color: var(--faint-fg); }
-/* A value ends where the values before a chevron end (its 20px and the row's gap). */
+/* A value, or a row's switch, ends where the values before a chevron end (its 20px and the row's gap). */
 .gg-phone-existing-readonly > .gg-phone-composer-summary-value { margin-right: 30px; }
 /* What a permission or an effort does is a sentence: all of it, on its own line. */
 .gg-phone-composer-choice:is([data-dimension="permission"], [data-dimension="effort"]) .gg-phone-composer-choice-body { flex-direction: column; align-items: stretch; gap: 0; }

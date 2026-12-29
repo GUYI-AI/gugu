@@ -12,20 +12,7 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
   };
 }
 
-it('old host: ignores an idle adapter exit after success and reports exits with pending work', () => {
-  const ready = summary();
-  const lost = summary({ lifecycle: 'lost', failure: { kind: 'adapter-exit', exitCode: 1, message: 'Provider closed' } });
-  expect(deriveAcpAgentStatusActions(ready, lost)).toEqual([]);
-
-  const potentiallyUnfinished = summary({
-    ...lost, pendingPermissionCount: 1, pendingPermissionWaits: [{ requestId: 'waiting', waitKind: 'approval' }],
-  });
-  expect(deriveAcpAgentStatusActions(ready, potentiallyUnfinished)).toMatchObject([
-    { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
-  ]);
-});
-
-it('new host: ignores an idle adapter exit after success and reports exits with pending work', () => {
+it('ignores an idle adapter exit after success and reports exits with pending work', () => {
   const ready = summary();
   const lost = summary({
     lifecycle: 'lost',
@@ -53,7 +40,7 @@ it('reports a disconnected retry even when the previous turn had already errored
 it('a start failing again on an automatic retry carries the same error: the engine\'s, not where and how long it waited', () => {
   const error = { type: 'spawn_failed' as const, message: 'Auth token revoked' };
   const lostAfter = (waited: string) => summary({ lifecycle: 'lost', queuedPromptCount: 1, failure: { kind: 'start-failed',
-    message: `Start failed while opening the engine session, after ${waited}: Auth token revoked`, error } });
+    message: `Start failed while opening the agent session, after ${waited}: Auth token revoked`, error } });
   const replaying = summary({ lifecycle: 'replaying', queuedPromptCount: 1 });
   const first = deriveAcpAgentStatusActions(replaying, lostAfter('0.2s in this step, 0.3s since the start began'));
   const retry = deriveAcpAgentStatusActions(replaying, lostAfter('0.1s in this step, 0.4s since the start began'));

@@ -1,7 +1,7 @@
 import { err, ok } from '@gugu/session-shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { githubApiAuthService } from './github-api-auth-service-instance';
-import { clearOctokitCache, getOctokit } from './octokit-provider';
+import { getOctokit } from './octokit-provider';
 
 const mockOctokit = vi.hoisted(() => vi.fn());
 
@@ -20,7 +20,6 @@ const mockGetToken = vi.mocked(githubApiAuthService.getToken);
 describe('getOctokit', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    clearOctokitCache();
     mockOctokit.mockImplementation(function (options) {
       return { options };
     });
@@ -54,33 +53,15 @@ describe('getOctokit', () => {
     );
   });
 
-  it('caches separate GitHub.com clients for separate selected accounts', async () => {
-    mockGetToken
-      .mockResolvedValueOnce(ok('token-a'))
-      .mockResolvedValueOnce(ok('token-b'))
-      .mockResolvedValueOnce(ok('token-a'));
+  it('reads the token for each piece of work, so a client never goes on with one that was replaced or removed', async () => {
+    mockGetToken.mockResolvedValueOnce(ok('token-a')).mockResolvedValueOnce(ok('token-b'))
+      .mockResolvedValueOnce(err({ type: 'auth_required', host: 'github.com', message: 'auth required' }));
 
-    await getOctokit('github.com', { accountId: 'github.com:42' });
-    await getOctokit('github.com', { accountId: 'github.com:84' });
-    await getOctokit('github.com', { accountId: 'github.com:42' });
+    await getOctokit('github.com');
+    await getOctokit('github.com');
 
-    expect(mockOctokit).toHaveBeenCalledTimes(2);
-  });
-
-  it('clears cached clients for one selected account without evicting other accounts', async () => {
-    mockGetToken
-      .mockResolvedValueOnce(ok('token-a'))
-      .mockResolvedValueOnce(ok('token-b'))
-      .mockResolvedValueOnce(ok('token-a'))
-      .mockResolvedValueOnce(ok('token-b'));
-
-    await getOctokit('github.com', { accountId: 'github.com:42' });
-    await getOctokit('github.com', { accountId: 'github.com:84' });
-    clearOctokitCache('github.com', 'github.com:42');
-    await getOctokit('github.com', { accountId: 'github.com:42' });
-    await getOctokit('github.com', { accountId: 'github.com:84' });
-
-    expect(mockOctokit).toHaveBeenCalledTimes(3);
+    expect(mockOctokit.mock.calls.map(([options]) => (options as { auth: string }).auth)).toEqual(['token-a', 'token-b']);
+    await expect(getOctokit('github.com')).resolves.toMatchObject({ success: false });
   });
 
   it('uses the enterprise API base URL for GHES hosts', async () => {

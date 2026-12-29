@@ -43,7 +43,6 @@ import {
   withDeferredMessagesBeforeAdmission,
 } from './session-deferred-messages';
 import { setSessionMessageRouter } from './session-message-router';
-import { setSessionAdmissionPreparation } from './session-admission-preparation';
 
 type Status = { sessionId: string; reading: { status: string } | null };
 
@@ -94,7 +93,6 @@ describe('deferred messages: kept on the session, sent when it starts working', 
 
   afterEach(() => {
     setSessionMessageRouter(null);
-    setSessionAdmissionPreparation(null);
     fixture.close();
     mocks.db = undefined;
   });
@@ -207,8 +205,8 @@ describe('deferred messages: kept on the session, sent when it starts working', 
           },
           teardown: async () => {}, onExit: () => () => {}, onAgent: (_have, cb) => { status = cb; return () => {}; },
         } satisfies LegAdapter),
-        forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {},
-        letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), refuseOutsideHome: () => {}, now: Date.now });
+        forks: () => [], parentOf: () => null, ownedBy: async () => true, markRead: async () => {},
+        letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
       const send = async (text: string) => {
         owner.enqueue({ sessionId: 'a1', messageId: text, text, kind: 'session-direct', delivery: { queue: true, origin: 'manual' } });
         await owner.quiescent('a1');
@@ -218,36 +216,34 @@ describe('deferred messages: kept on the session, sent when it starts working', 
     };
     let live = makeHost();
     await live.owner.signIn('synthetic-owner');
-    try {
-      await live.send(busy);
-      storeDeferredMessage({ sessionId: 'a1', id: 'notice', text: notice });
-      await live.send(pending);
+    await live.send(busy);
+    storeDeferredMessage({ sessionId: 'a1', id: 'notice', text: notice });
+    await live.send(pending);
+    expect(promptDetached).not.toHaveBeenCalled();
+    expect(live.owner.read('a1').pending.items).toMatchObject([{ text: pending, state: 'queued' }]);
+    expect(states().find(row => row.id === 'notice')?.state).toBe('deferred');
+    let expected = pending;
+    if (action === 'edit') {
+      expected = 'revised words';
+      expect(live.owner.reviseQueued('a1', { kind: 'text', messageId: pending, text: expected })).toBe(true);
+      await live.idle();
+    } else if (action === 'withdraw') {
+      await live.owner.discardRow('a1', pending);
+      await live.idle();
       expect(promptDetached).not.toHaveBeenCalled();
-      expect(live.owner.read('a1').pending.items).toMatchObject([{ text: pending, state: 'queued' }]);
-      expect(states().find(row => row.id === 'notice')?.state).toBe('deferred');
-      let expected = pending;
-      if (action === 'edit') {
-        expected = 'revised words';
-        expect(live.owner.reviseQueued('a1', { kind: 'text', messageId: pending, text: expected })).toBe(true);
-        await live.idle();
-      } else if (action === 'withdraw') {
-        await live.owner.discardRow('a1', pending);
-        await live.idle();
-        expect(promptDetached).not.toHaveBeenCalled();
-        expected = 'new message after withdrawal';
-        await live.send(expected);
-      } else if (action === 'wait for idle') {
-        await live.idle();
-      } else {
-        await live.owner.signOut();
-        live = makeHost();
-        await live.owner.signIn('synthetic-owner');
-        await live.owner.quiescent('a1');
-      }
-      expect(promptDetached).toHaveBeenCalledExactlyOnceWith({ sessionId: 'a1', noQueue: true,
-        prompt: { text: expected, origin: 'manual', clientMessageId: action === 'withdraw' ? expected : pending, hiddenContext: notice } });
-      expect(states().find(row => row.id === 'notice')?.state).toBe('accepted');
-    } finally { await live.owner.signOut(); }
+      expected = 'new message after withdrawal';
+      await live.send(expected);
+    } else if (action === 'wait for idle') {
+      await live.idle();
+    } else {
+      live.owner.beginHostQuit();
+      live = makeHost();
+      await live.owner.signIn('synthetic-owner');
+      await live.owner.quiescent('a1');
+    }
+    expect(promptDetached).toHaveBeenCalledExactlyOnceWith({ sessionId: 'a1', noQueue: true,
+      prompt: { text: expected, origin: 'manual', clientMessageId: action === 'withdraw' ? expected : pending, hiddenContext: notice } });
+    expect(states().find(row => row.id === 'notice')?.state).toBe('accepted');
   });
 
   it('keeps a declined or explicitly unadmitted request for the next attempt', async () => {

@@ -9,6 +9,8 @@ import { Button } from '../../ui/Button'
 import { useDeviceRemoval } from '../useDeviceRemoval'
 import { InlineAction } from './InlineAction'
 import { machineLimitCheck } from './machineLimitReplicas'
+import { accountCannotPurchase, useAccountCanPurchase } from '@/lib/billing/purchaseFact'
+import { useSessionMessages } from '@renderer/localization/use-session-messages'
 
 function machineLimitText(t: (key: string, values?: Record<string, unknown>) => string, refusal: MachineLimitRefusal | null): string {
   if (!refusal) return t('devices.addServer.machineLimit.unknown')
@@ -27,10 +29,12 @@ export function MachineLimitNotice({
   onAvailable?: () => void
 }) {
   const { t } = useTranslation('settings')
+  const { translate } = useSessionMessages()
+  useAccountCanPurchase()
   const { devices, phones } = useDevicesStore()
   const machines = useMemo(() => deviceMachines([...devices, ...(phones ?? [])]), [devices, phones])
-  // The attempted machine, when named: the refusal is checked again after each removal made here.
-  const attempt: [string, 'ssh' | 'tunnel'] | null = refusal?.machine_id && refusal.via ? [refusal.machine_id, refusal.via] : null
+  // The attempted machine: the refusal is checked again after each removal made here.
+  const attempt: [string, 'ssh' | 'tunnel'] | null = refusal ? [refusal.machine_id, refusal.via] : null
   const check = useReplica(machineLimitCheck, attempt)
   const recheck = () => { if (attempt) void machineLimitCheck.refresh(...attempt) }
   const { canRemoveDevices, openRemoveDevices, dialogs } = useDeviceRemoval(machines, { onRemoved: recheck })
@@ -59,13 +63,14 @@ export function MachineLimitNotice({
             {t('devices.addServer.machineLimit.end')}
           </>
         )}
+        {!available && accountCannotPurchase() && <>{' '}{translate('cannotBuy.contactAdmin')}</>}
         {available && onAvailable && <>{' '}<InlineAction onClick={onAvailable}>{t('devices.addServer.machineLimit.continue')}</InlineAction></>}
       </div>
       {error ? (
         <div role="alert" className="mt-2 text-[var(--danger-fg)]">
           {error}{' '}<InlineAction onClick={recheck}>{t('devices.retry')}</InlineAction>
         </div>
-      ) : current?.machines && current.machines.length > 0 && (
+      ) : current && current.machines.length > 0 && (
         <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0" aria-label={t('devices.addServer.machineLimit.occupants')}>
           {current.machines.map((machine) => (
             <li key={machine.machine_id} className="flex items-center justify-between gap-3" data-machine-id={machine.machine_id}>

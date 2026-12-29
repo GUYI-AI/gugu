@@ -230,8 +230,8 @@ describe('the timeline draws the inserts its host holds', () => {
         timeline.syncActiveTurn(null);
         wrote(ran('second', 5000), ran('third', 6000));
         expect((await order(timeline))).toEqual(['first', 'pending:failed:turn', 'second', 'third']);
-        // It stands between two places: no turn's place moves for it.
-        expect((await timeline.getSnapshot()).turns.map((one) => one.seq)).toEqual([0, 0.5, 1, 2]);
+        // It takes the number of the turn it stands before: no turn moves for it.
+        expect((await timeline.getSnapshot()).turns.map((one) => one.seq)).toEqual([0, 1, 1, 2]);
         const older = await timeline.getOlder({ beforeTurnId: 'second' });
         expect(older.turns.map((one) => one.id)).toEqual(['first', 'pending:failed:turn']);
         hold([], null);

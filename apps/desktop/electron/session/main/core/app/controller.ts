@@ -1,7 +1,6 @@
 import { mkdir } from 'node:fs/promises';
 import { legacySessionHomeDir, migrateLegacySessionHome, sessionHomeDir } from '@main/core/app/session-home-dir';
 import { homedir } from 'node:os';
-import { ensureWorkFolder } from './work-folder';
 import { prepareExample } from './example-folder';
 import type { ExampleId } from '@shared/core/app/first-screen';
 import type { SupportedLocale } from '@gugu/session-shared/format';
@@ -16,14 +15,6 @@ export const appController = createRPCController({
   openExternal: async (url: string) => {
     try {
       await appService.openExternal(url);
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
-  openFileAccessSettings: async () => {
-    try {
-      await appService.openFileAccessSettings();
       return { success: true };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -81,14 +72,6 @@ export const appController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  quit: () => {
-    try {
-      appService.quit();
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
   openIn: async (args: { app: OpenInAppId; path: string }) => {
     try {
       await appService.openIn(args);
@@ -122,6 +105,7 @@ export const appController = createRPCController({
   },
   openSelectDirectoryDialog: (args: { title: string; message: string; defaultPath?: string }) =>
     appService.openSelectDirectoryDialog(args),
+  askSavePath: (args: { title?: string; defaultPath: string }) => appService.askSavePath(args),
   saveTextFile: async (args: { title: string; defaultPath: string; content: string }) => {
     try {
       return { success: true as const, path: await appService.saveTextFile(args) };
@@ -132,26 +116,14 @@ export const appController = createRPCController({
       };
     }
   },
-  minimizeWindow: () => {
-    appService.minimizeWindow();
-    return { success: true };
-  },
-  toggleMaximizeWindow: () => {
-    appService.toggleMaximizeWindow();
-    return { success: true };
-  },
   closeWindow: () => {
     appService.closeWindow();
     return { success: true };
   },
-  isWindowMaximized: () => appService.isWindowMaximized(),
   getAppVersion: () => appService.getCachedAppVersion(),
   /** 宿主机的家目录(应用内目录浏览器的起点;网页版本机项目用)。 */
   getHomeDirectory: (): string => homedir(),
-  getElectronVersion: () => process.versions.electron,
   getPlatform: () => process.platform,
-  /** The folder an agent works in when the person chose none (`work-folder.ts`), made when it is not there yet. */
-  ensureWorkFolder: () => ensureWorkFolder(homedir()),
   /** A first-screen example's own folder under it, with its data (`example-folder.ts`). */
   prepareExample: (id: ExampleId, locale: SupportedLocale) => prepareExample(homedir(), id, locale),
   // The task composer may be used before the user has opened a repository. Keep

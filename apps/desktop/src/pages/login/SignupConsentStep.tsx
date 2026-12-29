@@ -1,6 +1,7 @@
+import { inLanguage, inTheme } from '@/lib/brand'
+import { useBrand } from '@/lib/brand-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { publicAssetPath } from '@gugu/core/shared/ui/publicAssets'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
@@ -20,6 +21,7 @@ export function SignupConsentStep({ language, adapter, onAccepted, onBack }: {
   const [pending, setPending] = useState(false)
   const [failed, setFailed] = useState(false)
   const [declined, setDeclined] = useState(false)
+  const worn = useBrand()
   const attempt = useRef(0)
   const flight = useRef(false)
   useEffect(() => () => { attempt.current++ }, [])
@@ -54,7 +56,7 @@ export function SignupConsentStep({ language, adapter, onAccepted, onBack }: {
 
   return <section className="gugu-signup-consent" data-signup-consent="" lang={language} aria-labelledby="gugu-signup-consent-title">
     <header className="gugu-signup-consent-header">
-      <img src={publicAssetPath('/assets/app/gugu-icon-512.png')} alt={t('brand.name')} />
+      <img src={inTheme(worn.icon)} alt={inLanguage(worn.name, language)} />
       <Button variant="ghost" size="sm" onClick={leave}>{t('auth.signup.back')}</Button>
     </header>
     <div className="gugu-signup-consent-reading" tabIndex={0}>

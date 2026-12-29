@@ -12,6 +12,10 @@ import { UI_EVENTS } from '../../../apps/desktop/src/lib/uiEvents'
 type Stored = { version: string; sha256: string }
 
 const native = vi.hoisted(() => ({ impl: null as null | Record<string, (...args: never[]) => unknown> }))
+/** What the server answers about the newest client it supports. */
+const server = vi.hoisted(() => ({ limit: null as string | null }))
+
+vi.mock('@gugu/core/cloud/optionalServices', () => ({ readMaxClientVersion: async () => server.limit }))
 
 vi.mock('@capacitor/core', () => ({
   registerPlugin: () =>
@@ -39,6 +43,8 @@ interface FakeOptions {
   channel?: string
   distribution?: string
   manifest?: string | Error
+  /** The manifests in released versions' own directories; a version without one answers 404. */
+  releases?: Record<string, string>
   metered?: boolean
   downloads?: Stored[]
   downloadError?: Error
@@ -57,7 +63,13 @@ function fakeNative(options: FakeOptions) {
       channel: options.channel ?? 'beta',
       distribution: options.distribution ?? 'published',
     }),
-    fetchManifest: async () => {
+    fetchManifest: async ({ version }: { version?: string }) => {
+      if (version !== undefined) {
+        calls.push(`fetchManifest ${version}`)
+        const own = options.releases?.[version]
+        if (!own) throw new Error('HTTP 404')
+        return { text: own }
+      }
       calls.push('fetchManifest')
       if (options.manifest instanceof Error) throw options.manifest
       return { text: options.manifest ?? manifest(options.version) }
@@ -102,6 +114,7 @@ beforeEach(() => {
 afterEach(() => {
   window.removeEventListener(UI_EVENTS.updateStatus, onStatus)
   native.impl = null
+  server.limit = null
 })
 
 describe('#1342 system installer state', () => {
@@ -182,6 +195,65 @@ describe('启动时先对本地的账 —— 「下好了、等你按」重开�
     const update = await load()
     expect((await update.updateState()).status).not.toBe('downloaded')
     await expect(update.installUpdate()).rejects.toThrow(/No downloaded update is available/)
+  })
+})
+
+describe('a server that supports clients only up to some version', () => {
+  const stable = { version: '0.3.30', channel: 'stable', manifest: manifest('0.3.33') }
+  const status = () => statusEvents.at(-1) as (typeof statusEvents)[number] & { messageKey?: string }
+
+  it('updates to the supported release, then says why, and moves on by itself once the server is upgraded', async () => {
+    server.limit = '0.3.31'
+    const options: FakeOptions = { ...stable, releases: { '0.3.31': manifest('0.3.31', SHA('1')) } }
+    const first = fakeNative(options)
+    let update = await load()
+    await update.updateState()
+    await vi.waitFor(() => expect(status().status).toBe('downloaded'))
+    expect(first.calls).toContain('download 0.3.31')
+    expect(first.calls).not.toContain('download 0.3.33')
+
+    // Installed, and the server still supports no more.
+    const second = fakeNative({ ...options, version: '0.3.31' })
+    update = await load()
+    const held = await update.checkForUpdates()
+    expect(held).toMatchObject({ status: 'not-available', messageKey: 'about.updateHeldByServer' })
+    expect(second.calls.filter(c => c.startsWith('download') || c.startsWith('fetchManifest '))).toEqual([])
+
+    // The server is upgraded: the same running app's next check sees it.
+    server.limit = '0.3.33'
+    await update.checkForUpdates()
+    await vi.waitFor(() => expect(status().status).toBe('downloaded'))
+    expect(second.calls).toContain('download 0.3.33')
+  })
+
+  it('keeps checking when the supported release has no manifest, and recovers with the upgrade', async () => {
+    server.limit = '0.3.31'
+    const { calls } = fakeNative(stable)
+    const update = await load()
+    await expect(update.checkForUpdates()).rejects.toThrow('HTTP 404')
+    server.limit = '0.3.33'
+    await update.checkForUpdates()
+    await vi.waitFor(() => expect(status().status).toBe('downloaded'))
+    expect(calls).toContain('download 0.3.33')
+  })
+
+  it('removes a package already downloaded beyond the limit instead of offering it', async () => {
+    server.limit = '0.3.30'
+    const { files, calls } = fakeNative({ ...stable, downloads: [{ version: '0.3.33', sha256: SHA('3') }] })
+    const update = await load()
+    await update.updateState()
+    await vi.waitFor(() => expect(status().messageKey).toBe('about.updateHeldByServer'))
+    expect(files).toEqual([])
+    await expect(update.installUpdate()).rejects.toThrow()
+    expect(calls.filter(c => c.startsWith('install'))).toEqual([])
+  })
+
+  it('does not hold the Beta line, whose versions the server does not count', async () => {
+    server.limit = '0.3.31'
+    const { calls } = fakeNative({ version: '0.3.30-beta.1.1', manifest: manifest('0.3.33-beta.2.1') })
+    const update = await load()
+    await update.updateState()
+    await vi.waitFor(() => expect(calls).toContain('download 0.3.33-beta.2.1'))
   })
 })
 
@@ -401,7 +473,10 @@ describe('原生那一侧接上了', () => {
     expect(gradle).toContain('buildConfigField "String", "GUGU_UPDATE_MANIFEST_URL"')
     // Read by the one reader of the download site (DownloadSite.java), which the App market's reader shares (161 10-15) —
     // its "too large" words as they were (classifyUpdateError shows them as they are).
-    expect(plugin).toContain('DownloadSite.read(BuildConfig.GUGU_UPDATE_MANIFEST_URL, MANIFEST_MAX_BYTES, "update manifest is larger than 1 MiB", null)')
+    expect(plugin).toContain('DownloadSite.read(url, MANIFEST_MAX_BYTES, "update manifest is larger than 1 MiB", null)')
+    // The page names at most a released version; the address itself is always a baked one.
+    expect(gradle).toContain('buildConfigField "String", "GUGU_RELEASE_MANIFEST_URL"')
+    expect(plugin).toContain(': BuildConfig.GUGU_RELEASE_MANIFEST_URL.replace("{version}", version)')
   })
 
   it('App 市场的根也从 updateFeeds.json 取,经同一个原生读取器读;只读根下面(重定向到根外不认),大小以那一行为上限', () => {

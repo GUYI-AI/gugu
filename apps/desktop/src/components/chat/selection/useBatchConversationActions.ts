@@ -11,6 +11,8 @@ import { nativeUnreadTargets } from '../../../lib/nativeUnreadTargets'
 import { isOwnedAgentPeer } from '../../../lib/agents/ownedAgentConversation'
 import { confirmOwnedAgentsArchive, shortNameList } from '../../../lib/archiveOwnedAgent'
 import { rendererLogger } from '../../../lib/log'
+import { ownedAgents } from '../../../lib/ownedAgents'
+import { useReplica } from '../../../lib/replica'
 import { messageForUser } from '../../../lib/userFacingError'
 import { batchActions, type SelectedConversation } from './batchActions'
 
@@ -24,6 +26,8 @@ export function useBatchConversationActions(selectedIds: readonly string[]) {
   const { chats, identitiesById, profilesById, pinChat, setChatNotificationLevel, hideConversation } =
     useChatStore('chats', 'identitiesById', 'profilesById', 'pinChat', 'setChatNotificationLevel', 'hideConversation')
   const { removeOwnedAgent } = useContactsStore()
+  // The list brings my agents without their profiles; this read does.
+  useReplica(ownedAgents, [])
   const devices = useDirectoryDevices()
   // A running session republishes its row with every streamed chunk: follow only which selected rows are unread.
   const nativeUnread = useDeviceSessions((live) => {

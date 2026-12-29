@@ -1,4 +1,4 @@
-import { act, useRef, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import type { PasswordBetaUi, PasswordSnapshot, PasswordSyncView } from '@gugu/core/shared/passwordBetaProtocol';
@@ -24,10 +24,10 @@ const listeners = new Set<() => void>();
 const invoke = vi.fn<PasswordBetaUi['invoke']>();
 
 function Frame({ children }: { children?: ReactNode }) {
-  const actions = useRef<HTMLDivElement>(null);
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
   return <Pane paneRole="detail" className="gg-settings-detail">
-    <PaneHeader title="密码" actions={<div ref={actions} data-testid="password-actions" />} />
-    <div className="gg-settings-body"><PasswordSection actionsHost={() => actions.current} /></div>
+    <PaneHeader title="密码" actions={<div ref={setActions} data-testid="password-actions" />} />
+    <div className="gg-settings-body"><PasswordSection actionsHost={actions} /></div>
     {children}
   </Pane>;
 }
@@ -46,11 +46,14 @@ beforeEach(async () => {
 });
 afterEach(() => {
   harness.cleanup(); listeners.clear();
+  // A closed card stays closed when its host leaves; the next case starts with both matters over.
+  for (const key of ['password-join', 'password-join-refused']) dismissNotice(`${key}:${replicaAccount().id}`);
   if (original) window.passwordVaultBeta = original; else delete window.passwordVaultBeta;
   delete document.documentElement.dataset.theme;
 });
+const render = (corner: boolean) => harness.render(<><NoticeHost /><Frame>{corner && <PasswordDeviceHost />}</Frame></>);
 async function mount(corner = false) {
-  await harness.render(<><NoticeHost /><Frame>{corner && <PasswordDeviceHost />}</Frame></>);
+  await render(corner);
   await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="password-unlock-settings"]')).not.toBeNull());
   return harness.container.querySelector<HTMLElement>('[data-testid="password-unlock-settings"]')!;
 }
@@ -60,6 +63,20 @@ async function push(next: PasswordSnapshot) {
 // The join card is a persistent notice: the banner (title + content + close) in the one banner slot.
 const joinCard = () => document.querySelector('[data-testid="password-join-card"]')?.closest('.gugu-notice-card') ?? null;
 const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLButtonElement>('button')].find(node => node.textContent?.trim() === name)!;
+async function closeJoinCard() {
+  await vi.waitFor(() => expect(joinCard()).not.toBeNull());
+  await page.elementLocator(joinCard()!.querySelector<HTMLButtonElement>('[data-notice-close]')!).click();
+  await vi.waitFor(() => expect(joinCard()).toBeNull());
+}
+/** The corner host leaves and comes back, as on an account switch, and the vault has `meanwhile` to say by then. */
+async function awayAndBack(meanwhile: PasswordSnapshot) {
+  await render(false);
+  await push(meanwhile);
+  // Settings has read it too: the unlock entry is there exactly while this computer is not a member.
+  await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="password-unlock-settings"]') === null)
+    .toBe(meanwhile.sync!.state === 'ready'));
+  await render(true);
+}
 async function capture(name: string) {
   if (import.meta.env.VITE_OWNER_CAPTURE_PHASE) await page.screenshot({ element: document.body,
     path: `__screenshots__/password-unlock-${name}-${import.meta.env.VITE_OWNER_CAPTURE_PHASE}.png` });
@@ -86,8 +103,6 @@ it.each(['light', 'dark'])('uses the full-page entry and grouped code while reta
   await page.elementLocator(joinCard()!.querySelector<HTMLButtonElement>('[data-notice-close]')!).click();
   await vi.waitFor(() => expect(joinCard()).toBeNull());
   expect(harness.container.querySelector('[data-testid="password-unlock-settings"]')).not.toBeNull();
-  // A closed card stays closed when its host leaves; the next case starts with the matter over.
-  dismissNotice(`password-join:${replicaAccount().id}`);
 });
 
 it('shows only a pending comparison code until the real joining code arrives', async () => {
@@ -174,4 +189,42 @@ it('reuses recovery input, retains errors, and shows the replacement code after 
   expect(harness.container.querySelector('[data-testid="password-settings"]')).not.toBeNull();
   expect(harness.container.querySelector('[data-testid="password-unlock-settings"]')).toBeNull();
   expect(sheet()).toBeNull();
+});
+
+it('keeps a closed join card closed while the request is open, and shows the next request after one answered unseen', async () => {
+  await mount(true);
+  await closeJoinCard();
+  await awayAndBack(current);
+  expect(joinCard()).toBeNull();
+
+  await awayAndBack(ready());
+  await push(snapshot({ state: 'joining', code: '654321' }));
+  await vi.waitFor(() => expect(joinCard()?.textContent).toContain('654 321'));
+});
+
+it('shows a refusal that arrived unseen, keeps it closed once closed, and shows the request made after it', async () => {
+  await mount(true);
+  await closeJoinCard();
+  await awayAndBack(snapshot({ state: 'refused' }));
+  await vi.waitFor(() => expect(joinCard()?.textContent).toContain('Request again'));
+
+  await closeJoinCard();
+  await awayAndBack(current);
+  expect(joinCard()).toBeNull();
+
+  await awayAndBack(snapshot({ state: 'joining', code: '246810' }));
+  await vi.waitFor(() => expect(joinCard()?.textContent).toContain('246 810'));
+});
+
+it('keeps the password action in the header through a parent render with unchanged data', async () => {
+  current = ready();
+  await render(false);
+  const header = () => harness.container.querySelector('[data-testid="password-actions"] button');
+  await vi.waitFor(() => expect(header()).not.toBeNull());
+  const action = header();
+  const list = () => harness.container.querySelector('[data-testid="password-settings"] .gg-settings-group')!.getBoundingClientRect().top;
+  const top = list();
+  await render(true);
+  expect(header()).toBe(action);
+  expect(list()).toBe(top);
 });

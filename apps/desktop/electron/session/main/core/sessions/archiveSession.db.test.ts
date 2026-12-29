@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock('@main/core/settings/terminal-visibility', () => ({ assertTerminalModeAllowed: async () => {} }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData }, clipboard: {}, nativeImage: {} }));
 // Only the assistant ownership UI helper is replaced; close/delete/archive below are real.
 vi.mock('@/lib/retiredAssistant', async (original) => ({ ...(await original<object>()), retiredAssistant: { peek: () => ({ state: 'unknown' }), fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => undefined } }));
@@ -482,7 +483,6 @@ describe('archiveSession', () => {
       deviceId,
       label: deviceId,
       session: { conversationId: id, projectId: `p-${deviceId}`, parentConversationId: parent } as SessionpageSessionSummary,
-      listsAgents: true,
     });
     const appMessage = vi.fn();
     const appCall = vi.fn();
@@ -501,13 +501,14 @@ describe('archiveSession', () => {
         ],
         unreached: [{ deviceId: 'dev-d', label: 'dev-d', detail: 'offline' }],
       }));
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions,
         archive: async (_deviceId, sessionId) => {
           archivedThere.push(sessionId);
         },
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
 
       const outcome = await archiveSession('p1', 'parent', { withChildren: true });
@@ -531,13 +532,14 @@ describe('archiveSession', () => {
     it('那台机器收不动的那一条说出来,别的照收;问不到别的机器也说出来', async () => {
       insertSession('parent');
       insertSession('child', { parent: 'parent' });
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions: async () => ({ sessions: [remote('b-child', 'dev-b', 'parent')], unreached: [] }),
         archive: async () => {
           throw new Error('on "dev-b" (device:dev-b): failed to stop ACP conversation');
         },
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
       expect(await archiveSession('p1', 'parent', { withChildren: true })).toEqual({
         archived: [
@@ -548,13 +550,14 @@ describe('archiveSession', () => {
       });
 
       insertSession('second');
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions: async () => {
           throw new Error('not signed in');
         },
         archive: vi.fn(),
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
       expect((await archiveSession('p1', 'second', { withChildren: true })).unreached).toEqual([
         { deviceId: null, label: null, detail: 'other machines were not asked (not signed in)' },
@@ -565,7 +568,7 @@ describe('archiveSession', () => {
     it('不勾「连同子会话」就只动点名的这一条,别的机器一台都不问', async () => {
       insertSession('only');
       const sessions = vi.fn();
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall });
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall, appHistory: vi.fn() });
       await archiveSession('p1', 'only');
       expect(sessions).not.toHaveBeenCalled();
     });
@@ -609,10 +612,10 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
     const adapter = vi.fn(() => { throw new Error('Restore must not start a provider'); });
     const owner = new SessionLife({
       sessions: () => ['restore-real'], store: () => store, adapter,
-      forks: () => [], allForks: () => [], parentOf: () => null,
+      forks: () => [], parentOf: () => null,
       ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
       publish, removed: () => {}, failed: (_id, error) => { throw error; },
-      logger: { info: () => {} }, refuseOutsideHome: () => {}, now: Date.now,
+      logger: { info: () => {} }, now: Date.now,
     });
     mocks.owner = owner;
     return { owner, store, publish, adapter };

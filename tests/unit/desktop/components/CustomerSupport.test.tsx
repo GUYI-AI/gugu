@@ -2,14 +2,15 @@
 import { act } from 'react'
 import '@/i18n/registerMessagingCatalog'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { annotationsFromRow } from '@gugu/core/cloud/messageItem'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
-import { isSupportDm, pendingQuestion, readCustomerSupport, supportRows } from '@/features/support/customerSupport'
+import { isSupportDm, pendingQuestion, readCustomerSupport, supportNotice, supportRows } from '@/features/support/customerSupport'
+import { chatPreviewText } from '@/lib/systemNoticeText'
+import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
 import { i18n } from '@/i18n/runtime'
 import { support } from '@/features/support/supportApi'
 import { useContactVisibility, useConversationPeer } from '@/lib/messages/conversationPeer'
 import { SupportProvider } from '@/features/support/SupportProvider'
-import { SupportContext, useSupport } from '@/features/support/supportContext'
+import { SupportContext, supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { SupportReplies } from '@/features/support/SupportReplies'
 import { chat, createReactHarness, displayIdentity, message, renderWithAppProviders } from '../../../support/testHarness'
 
@@ -24,7 +25,7 @@ vi.mock('@/lib/supabase', async original => ({
 }))
 
 const dm = chat({ peer_user_id: 'peer-1' })
-const who = { enabled: true, service_user_id: 'peer-1', dm_chat_id: dm.id }
+const who = { enabled: true, service_user_id: 'peer-1', dm_chat_id: dm.id, feedback_message_ids: [] as string[] }
 const state = readCustomerSupport({ ...who, pending_confirmation_message_ids: ['first', 'second'] })!
 const question = message({ id: 'second', content: 'Any better?' })
 
@@ -39,20 +40,14 @@ describe('customer support identity and intake', () => {
     expect(readCustomerSupport({ ...who, staff: { can_handle: true } })).toEqual({ ...state, questions: [] })
   })
 
-  it('keeps the case number through the message parser and separates only the next feedback text', () => {
-    const item = (seq: number, number: number, image = false) => message({
-      id: String(seq), seq, is_mine: true, sender_user_id: 'user-1', content_type: image ? 'attachment' : 'text',
-      annotations: annotationsFromRow([{ number: 1, target: 'Feedback', promptText: 'Feedback', comment: '', support_feedback: number }]),
-    })
-    const messages = [item(1, 12), item(2, 12, true), item(3, 12, true), question, item(5, 13), item(6, 13, true)]
-    const rows = supportRows(messages, state)
-    expect(rows.map(row => row.message.id)).toEqual(messages.map(m => m.id))
-    expect(rows.filter(row => 'newFeedback' in row && row.newFeedback).map(row => row.message.seq)).toEqual([5])
-    expect(rows.flatMap(row => row.message.annotations ?? [])).toEqual([])
-    expect(messages[0]?.annotations?.[0]?.support_feedback).toBe(12)
-    expect(supportRows(messages.slice(1, 3), state).some(row => 'newFeedback' in row && row.newFeedback)).toBe(false)
-    const other = { ...item(3, 12), chat_id: 'ordinary' }
-    expect(supportRows([other], state)[0]?.message).toBe(other)
+  it('opens a section at each message the server names as a feedback start, after the first', () => {
+    const item = (seq: number) => message({ id: String(seq), seq, is_mine: true, sender_user_id: 'user-1' })
+    const messages = [item(1), item(2), question, item(5), item(6)]
+    const named = readCustomerSupport({ ...who, feedback_message_ids: ['1', '5'] })!
+    const rows = supportRows(messages, named)
+    expect(rows.map(row => row.message)).toEqual(messages)
+    expect(rows.filter(row => row.newFeedback).map(row => row.message.seq)).toEqual([5])
+    expect(supportRows([{ ...item(5), chat_id: 'ordinary' }], named)[0]?.newFeedback).toBe(false)
   })
 
   it('does not infer a pending question from the text, missing fields, other senders or retractions', () => {
@@ -62,6 +57,39 @@ describe('customer support identity and intake', () => {
       expect(pendingQuestion(state, { ...question, content: '这次的问题解决了吗？', ...change })).toBe(false)
     }
   })
+})
+
+const FIXED = '反馈修好了 / Issue fixed\n你 2026-12-20 反馈的问题已经修好，更新到最新版就能用上。\nThe problem you reported on 2026-12-20 is fixed in the latest version.\n> 导出时一直转圈'
+const noticeOf = (payload: string, content = '积分到账 +5 / 5 credits added') => message({ id: 'n1', content, client_message_id: `support-notice:n1:${payload}` })
+
+describe('a notice from the support identity', () => {
+  it('is read from the marker the server writes, and only in the account\'s own support conversation', () => {
+    expect(supportNotice(state, noticeOf('credits:12.5:invite'))).toEqual({ kind: 'credits', amount: 12.5, invite: true })
+    expect(supportNotice(state, noticeOf('expired:1798000000'))).toEqual({ kind: 'expired', at: 1798000000000 })
+    expect(supportNotice(state, noticeOf('fixed:1798000000', FIXED))).toEqual({ kind: 'fixed', at: 1798000000000, words: '导出时一直转圈' })
+    for (const change of [{ sender_user_id: 'friend' }, { chat_id: 'ordinary' }, { is_mine: true }, { retracted_at: 'now' }, { id: 'other' }]) {
+      expect(supportNotice(state, { ...noticeOf('credits:5:grant'), ...change })).toBeNull()
+    }
+    for (const payload of ['credits:-5:grant', 'credits:5', 'credits:5:gift', 'expired:soon', 'fixed:', 'later:1']) expect(supportNotice(state, noticeOf(payload))).toBeNull()
+    expect(supportNotice(null, noticeOf('credits:5:grant'))).toBeNull()
+  })
+
+  it('is a notice only in that conversation: any other message is its words, there, in the list and in a notification', () => {
+    const ordinary = { ...noticeOf('credits:5:grant', 'hello'), chat_id: 'ordinary', sender_user_id: 'friend' }
+    expect(supportNotice(state, ordinary)).toBeNull()
+    expect(parseSystemNotice(ordinary)).toBeNull()
+    expect(chatPreviewText({ last_message_preview: ordinary.content, last_message_notice: parseSystemNotice(ordinary), last_message_send_group_size: null })).toBe('hello')
+  })
+})
+
+it('the list says a notice by its title in the reader\'s language, only in the support conversation', async () => {
+  const row = { ...dm, last_message_support_notice: 'fixed' as const }
+  await i18n.changeLanguage('zh-CN')
+  expect(supportNoticeTitle(row, state)).toBe('反馈修好了')
+  await i18n.changeLanguage('en-US')
+  expect(supportNoticeTitle(row, state)).not.toMatch(/[\u4e00-\u9fff]/)
+  await i18n.changeLanguage('zh-CN')
+  for (const [other, known] of [[{ ...row, id: 'ordinary' }, state], [row, null], [dm, state]] as const) expect(supportNoticeTitle(other, known)).toBeNull()
 })
 
 function Identity() {

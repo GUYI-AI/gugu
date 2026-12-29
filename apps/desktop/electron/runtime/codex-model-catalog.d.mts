@@ -1,6 +1,7 @@
 // codex-model-catalog.mjs 的类型面(与 mcp-tool-description-budget.d.mts 同理:.ts 侧的判据要真类型)。
 
 export declare const PLATFORM_MODELS_ENV: 'GUGU_PLATFORM_MODELS'
+export declare const CONVERTED_CONNECTION_ENV: 'GUGU_CODEX_CONVERTED_CONNECTION'
 export declare const CODEX_UNKNOWN_MODEL_CONTEXT_WINDOW: 272000
 
 export interface PlatformModelFact {
@@ -31,6 +32,12 @@ export declare function codexAutoCompactLimits(
   model: Record<string, unknown> | undefined,
   configuredWindow: number | null,
 ): { defaultTokens: number; ceiling: number } | undefined
+export declare function readCodexBundledCatalog(
+  run: typeof import('@gugu/session-core/exec').execInProcessGroup,
+  cli: string,
+  env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
+): Promise<string>
 export declare function writeCodexModelCatalog(
   env: Readonly<Record<string, string | undefined>>,
   /** stdout of the launcher's own `codex debug models --bundled`. */
@@ -42,4 +49,4 @@ export declare function writeCodexModelCatalog(
   dispose(): void
 }>
 /** Remember a read only once it succeeded; a rejection clears the memo so the next caller reads again. */
-export declare function memoizeSuccess<T>(read: () => Promise<T>): () => Promise<T>
+export declare function memoizeSuccess<T>(read: () => Promise<T>): (() => Promise<T>) & { current(): Promise<T> | null }

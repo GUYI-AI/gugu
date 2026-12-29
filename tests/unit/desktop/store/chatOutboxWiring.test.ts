@@ -389,7 +389,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     { row: chat({ id: 'chat-1', kind: 'dm', peer_user_id: 'peer', peer_alias: '小林' }), name: '小林' },
     { row: chat({ id: 'chat-1', kind: 'dm', peer_user_id: 'peer' }), name: 'Lin' },
     { row: chat({ id: 'chat-1', kind: 'topic', name: '附件讨论' }), name: '附件讨论' },
-    { row: null, name: '会话 chat-1' },
+    { row: null, name: '对话 chat-1' },
   ])('resolves the off-screen target as $name', async ({ row, name }) => {
     setLocalePreference('zh-CN')
     vi.useFakeTimers()

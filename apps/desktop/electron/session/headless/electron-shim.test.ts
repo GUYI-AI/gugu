@@ -245,3 +245,24 @@ describe('headless electron shim: session hooks main installs', () => {
     vi.doUnmock('electron')
   })
 })
+
+describe('headless electron shim: opening on Windows', () => {
+  const platform = process.platform
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: platform })
+    vi.doUnmock('@gugu/core/local/childProcess')
+    vi.resetModules()
+  })
+
+  it('hands a sign-in address to the browser whole, not through cmd', async () => {
+    const spawn = vi.fn(() => ({ on: vi.fn(), unref: vi.fn() }))
+    vi.resetModules()
+    vi.doMock('@gugu/core/local/childProcess', async original => ({ ...await original<object>(), spawn }))
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    const { shell } = await import('./electron-shim')
+    const url = 'https://example.com/authorize?client_id=a&state=b'
+    await shell.openExternal(url)
+    expect(spawn).toHaveBeenCalledWith(
+      expect.stringMatching(/rundll32\.exe$/), ['url.dll,FileProtocolHandler', url], expect.anything())
+  })
+})

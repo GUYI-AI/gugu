@@ -6,9 +6,9 @@ import { subscribeRoomChanges } from '../lib/roomChanges'
 import { conversationRoster } from '../lib/conversationChannel'
 import { heldRoster, onRosterCells, rosterVersion, subscribeRosterChanges } from '../lib/rosterChanges'
 import { chatService } from '../lib/chat'
-import { openConversation, refreshStoredRange, type OpenedConversation } from '../lib/conversationReads'
+import { openConversation, refreshStoredRange, type OpenedConversation, type OpeningRead } from '../lib/conversationReads'
 import { seedCacheFromDisk } from './chatDiskWindow'
-import { readMessagePage } from '../lib/messageIngest'
+import { prefetchMessages, readMessagePage } from '../lib/messageIngest'
 import { conversationOpened, heldConversationEv, reopenConversation } from '../lib/conversationChannel'
 import { messageWindow } from '../lib/messageWindows'
 
@@ -51,28 +51,35 @@ export function useChatWindowCache(accountId: string | null, chats: { current: r
 
 export type WindowObserver = {
   current: () => boolean
-  painted: (rows: MessageItem[], hasMoreOlder?: boolean) => void
+  painted: () => void
   ready: (hasMoreOlder?: boolean) => void
 }
 
 /**
- * Open a conversation's window (topics and blocks too): paint what is stored at once, then one open_chat, which
- * answers only what changed since the stored ranges' numbers and the newest messages if the stored tail is behind.
+ * Open a conversation's window (topics and blocks too): paint what is stored at once. The one open_chat
+ * (already started on an unread selection) answers changes to the stored ranges and any missing tail.
  * The rows reach the window through the store; `commit` shows the stored window as of that answer.
  */
 export async function openConversationWindow(options: {
   chatId: string; userId: string; cache: Map<string, MessageItem[]>
   getRepository: () => Promise<AccountImRepository>
   observer: WindowObserver
+  early?: OpeningRead
   commit: (rows: MessageItem[], hasMoreOlder: boolean) => void
 }): Promise<OpenedConversation> {
   const { chatId, userId, cache, observer } = options
   const stale = () => unwanted(chatId)
   const repository = await options.getRepository()
   if (!observer.current()) throw stale()
-  const disk = seedCacheFromDisk(cache, repository, chatId)
-  if (disk) observer.painted(disk.rows, disk.hasMoreOlder)
-  const opened = await openConversation(userId, chatId)
+  // @@@unlisted-window - the account's start reads into memory only what its list holds. A conversation outside it (a topic
+  // I read without a seat) is read here, before open_chat: "nothing changed" carries no rows to show.
+  if (!messageWindow(userId, chatId)?.length) {
+    await prefetchMessages(userId, [chatId])
+    if (!observer.current()) throw stale()
+  }
+  seedCacheFromDisk(cache, repository, chatId)
+  if (cache.get(chatId)?.some(row => row.seq >= 0)) observer.painted()
+  const opened = await openConversation(userId, chatId, options.early)
   if (!observer.current()) throw stale()
   const rows = messageWindow(userId, chatId) ?? []
   const hasMoreOlder = (rows[0]?.seq ?? 1) > 1

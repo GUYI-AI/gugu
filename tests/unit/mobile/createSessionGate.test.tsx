@@ -6,9 +6,11 @@ import type { SessionpageSessionCreateModels, SessionpageSessionCreateOptions } 
 import { MachinesPage } from '@/components/session-watch/MachinesPage'
 import { ProjectsPage } from '@/mobile/agent-watch/ProjectsPage'
 import { CreateSessionPage, GroupCreationPage } from '../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage'
+import { expertCatalog, type Expert } from '@/lib/experts'
+import { expertChoices } from '@renderer/features/sessions/expert-choice'
 import { composerDrafts } from '../../../apps/desktop/src/session/renderer/features/sessions/composer-drafts'
 import { mobileCreationDraftKey } from '../../../apps/desktop/src/mobile/agent-watch/create-session-draft'
-import { clickElement, createNode, createReactHarness, deferred } from '../../support/testHarness'
+import { clickElement, createNode, createReactHarness, deferred, typeInto } from '../../support/testHarness'
 import { until } from '../../support/awaitCondition'
 import { readComposer, writeComposer } from '../../support/composerEditor'
 import { myMounts } from '../../../apps/desktop/src/lib/groups/groupMounts'
@@ -17,6 +19,15 @@ import { installOwnedAgentEntry } from '../../../apps/desktop/src/lib/ownedAgent
 import { freshReplicaAccount } from '../../support/replicaAccount'
 import { setLocalePreference } from '../../../apps/desktop/src/i18n'
 import { translateSessionMessage } from '../../../apps/desktop/src/session/renderer/localization/locale-store'
+
+vi.mock('@/lib/experts', async original => {
+  const { replica } = await import('@/lib/replica')
+  return {
+    ...await original<object>(),
+    expertCatalog: replica({ name: 'createGateExperts', scope: 'account', fresh: Infinity,
+      read: async () => ({ experts: [], byId: {}, usedAt: {} }) }),
+  }
+})
 
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), place: vi.fn() }))
 // The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
@@ -40,6 +51,8 @@ vi.mock('../../../apps/desktop/src/store/auth', async (original) => ({
   ...(await original<typeof import('../../../apps/desktop/src/store/auth')>()),
   useAuth: () => ({ user: { id: 'create-gate-owner' } }),
 }))
+const invite = vi.hoisted(() => ({ ask: vi.fn() }))
+vi.mock('../../../apps/desktop/src/lib/groups/inviteConfirm', async (original) => ({ ...await original<object>(), confirmNewAgent: invite.ask }))
 vi.mock('../../../apps/desktop/src/components/session-watch/useMachineLabel', () => ({
   useMachineLabel: () => ({ label: () => 'This phone', isHome: () => false }),
 }))
@@ -68,11 +81,8 @@ vi.mock('../../../apps/desktop/src/components/session-watch/ModelChoices', async
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   SessionpageRpcError: class SessionpageRpcError extends Error { readonly code = 'test' },
   fetchCreateOptions: rpc.options,
-  fetchPhoneCreateOptions: rpc.options,
   fetchCreateModels: rpc.models,
-  fetchPhoneCreateModels: rpc.models,
   createSession: rpc.create,
-  createPhoneSession: rpc.create,
   machineRpc: () => ({ projects: {
     inspectProjectPath: async ({ path }: { path: string }) => ({
       isDirectory: true, existingProject: { id: 'desktop-project' }, existingFolderPath: path,
@@ -99,6 +109,7 @@ const pageOn = (on: Device, props: Omit<Parameters<typeof CreateSessionPage>[0],
 let removeOwnedAgentEntry: () => void
 const scrollTo = Element.prototype.scrollTo
 beforeEach(async () => {
+  invite.ask.mockReset().mockResolvedValue({ confirmed: false })
   settingsRead.read = async () => ({})
   store.error = null
   store.loading = false
@@ -158,9 +169,9 @@ describe('phone first-send host readiness', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   const remote: Device = { ...device, platform: 'linux', capabilities: { terminals: [], runtimes: ['codex', 'claude'] } }
-  const prepareCodex = (signedIn = false, platformModel = 'platform:available-model') => {
+  const prepareCodex = (signedIn = false, platformModel = 'platform:available-model', supportsExpert?: boolean) => {
     rpc.options.mockResolvedValue({
-      ...options,
+      ...options, supportsExpert,
       harnesses: ['claude', 'codex'].map((id) => ({ ...options.harnesses[0]!, id, name: id === 'codex' ? 'Codex' : 'Claude Code' })),
       lastUsed: { projectId: 'phone-project', harness: 'claude', sessionView: 'general', permissionMode: null, model: null, effort: null },
     })
@@ -174,6 +185,99 @@ describe('phone first-send host readiness', () => {
       ],
     }))
   }
+
+  function seedExperts() {
+    const key = mobileCreationDraftKey('create-gate-owner')
+    const copy: Expert = {
+      id: 'copy-id', name: 'Reviewer', profession: 'Reviewer', category: 'engineering', description: '', tags: [],
+      quickPrompts: ['Review this change'], summary: null, avatar: null, mine: false,
+      marketId: 'reviewer', installedVersion: '1.0.0', market: null, localized: {},
+    }
+    const writer: Expert = { ...copy, id: 'mine', name: 'Writer', tags: ['blog'], mine: true, marketId: null, installedVersion: null }
+    const experts = [writer, copy]
+    expertCatalog.set([], { experts, byId: Object.fromEntries(experts.map(row => [row.id, row])), usedAt: { [copy.id]: '2026-12-01T00:00:00Z' } })
+    onTestFinished(() => expertChoices.clear())
+    return { key, copy }
+  }
+
+  function chooseExpert() {
+    const { key, copy } = seedExperts()
+    expertChoices.set(key, { ...copy, id: 'market:reviewer', installedVersion: null })
+    return key
+  }
+
+  it('picks recent individual experts, switches by tag and selects none without touching the draft', async () => {
+    prepareCodex(true, undefined, true)
+    const { key } = seedExperts()
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Keep this text')
+    const trigger = () => form().querySelector<HTMLButtonElement>('[data-testid="phone-create-expert"]')!
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="phone-expert-option"]')]
+    expect(trigger().textContent).toContain(translateSessionMessage('expert.none'))
+    await clickElement(trigger())
+    await until('both individuals', () => rows().length === 2)
+    expect(rows()[0]!.textContent).toContain('Reviewer')
+    await clickElement(rows()[0]!)
+    expect(expertChoices.get(key)?.id).toBe('copy-id')
+    await clickElement(trigger())
+    expect(rows()[0]!.getAttribute('aria-pressed')).toBe('true')
+    await typeInto(document.querySelector<HTMLInputElement>('[data-testid="phone-expert-picker"] input')!, 'blog')
+    expect(rows()).toHaveLength(1)
+    await clickElement(rows()[0]!)
+    expect(trigger().textContent).toContain('Writer')
+    expect(expertChoices.get(key)?.id).toBe('mine')
+    await clickElement(trigger())
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-testid="phone-expert-none"]')!)
+    expect(expertChoices.get(key)).toBeNull()
+    expect(readComposer(input())).toBe('Keep this text')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
+  it('uses the installed account copy on a compatible computer and clears it on success', async () => {
+    prepareCodex(true, undefined, true)
+    const key = chooseExpert()
+    const onCreated = vi.fn()
+    await harness.render(pageOn(remote, { onCreated }))
+    await write('Review my work')
+    await until('expert ready', () => !send().disabled)
+    await act(async () => { send().click() })
+    await until('created', () => onCreated.mock.calls.length > 0)
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ expertId: 'copy-id', prompt: 'Review my work' }), false)
+    expect(expertChoices.get(key)).toBeNull()
+  })
+
+  it('never drops a chosen expert on an older host unless the user removes it', async () => {
+    prepareCodex(true)
+    const key = chooseExpert()
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Keep this text')
+    await until('host capabilities read', () => rpc.models.mock.calls.length > 0)
+    const targets = form().querySelector('[data-testid="phone-task-target-caption"]')!
+    const choice = targets.querySelector<HTMLButtonElement>('[data-testid="phone-create-expert"]')!
+    expect(choice.textContent).toContain('Reviewer')
+    expect(choice.getAttribute('aria-label')).toContain('Reviewer')
+    expect(send().disabled).toBe(true)
+    await clickElement(targets.querySelector<HTMLButtonElement>('[data-testid="phone-create-expert-clear"]')!)
+    await until('ready without the expert', () => !send().disabled)
+    expect(expertChoices.get(key)).toBeNull()
+    expect(readComposer(input())).toBe('Keep this text')
+    expect(rpc.create).not.toHaveBeenCalled()
+  })
+
+  it('does not auto-send a plain task if an expert installation fails during folder selection', async () => {
+    prepareCodex(true, undefined, true)
+    const key = chooseExpert()
+    await harness.render(pageOn({ ...remote, device_id: 'bare-computer' }, { onCreated: vi.fn() }))
+    await write('Review my work')
+    await act(async () => { send().click() })
+    await until('folder picker', () => !!document.querySelector('[data-testid="browse-pick-folder"]'))
+    // pickExpert clears its own selection when the install fails.
+    await act(async () => { expertChoices.set(key, null) })
+    await clickElement(document.querySelector<HTMLButtonElement>('[data-testid="browse-pick-folder"]')!)
+    await until('ready to send by hand', () => rpc.models.mock.calls.length > 0 && !send().disabled)
+    expect(rpc.create).not.toHaveBeenCalled()
+    expect(readComposer(input())).toBe('Review my work')
+  })
 
   it('outside a group, a computer with no folder asks before it creates and does not consume the draft', async () => {
     prepareCodex(true)
@@ -201,7 +305,7 @@ describe('phone first-send host readiness', () => {
     expect(rpc.create).not.toHaveBeenCalled()
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="browse-pick-folder"]')!.click() })
     await until('created', () => rpc.create.mock.calls.length > 0)
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }), false)
     expect(document.querySelector('[data-testid="phone-task-folder-card"]')).toBeNull()
   })
 
@@ -223,7 +327,7 @@ describe('phone first-send host readiness', () => {
     await until('its folders are listed again', () => !!document.querySelector('[data-testid="browse-pick-folder"]'))
     await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="browse-pick-folder"]')!.click() })
     await until('created', () => rpc.create.mock.calls.length > 0)
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith('bare-computer', expect.objectContaining({ cwd: '/work/build', prompt: 'Find the next failing test' }), false)
   })
 
   // The desktop's rule for a remembered folder that could not be read: said, with a retry; ❌ read as "nothing
@@ -257,7 +361,7 @@ describe('phone first-send host readiness', () => {
     await until('send ready', () => !send().disabled)
     await act(async () => { send().click() })
     await until('created', () => rpc.create.mock.calls.length > 0)
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }), false)
   })
 
   // A place still being read is not guessed (the desktop's rule): the trigger holds the unknown slot and no computer's
@@ -311,7 +415,7 @@ describe('phone first-send host readiness', () => {
     await act(async () => { document.querySelector<HTMLElement>('[data-testid="phone-task-folder"]')!.click() })
     await write('Look at the build')
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ cwd: '/work/build', prompt: 'Look at the build' }), false)
   })
 
   it('keeps the draft editable but waits for the existing catalogue before sending an automatic default', async () => {
@@ -334,7 +438,7 @@ describe('phone first-send host readiness', () => {
     expect(readComposer(input())).toBe('Do not silently start an unsigned-in default')
     expect(send().disabled).toBe(false)
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ model: 'platform:available-model' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ model: 'platform:available-model' }), false)
   })
 
   // The model's words open the sheet while the default is still read, so the engine can be switched; no model can be
@@ -361,7 +465,7 @@ describe('phone first-send host readiness', () => {
     })
     await write('Start the one I picked')
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }), false)
   })
 
   it('sends the shared available default after switching to an unsigned-in Codex', async () => {
@@ -370,7 +474,7 @@ describe('phone first-send host readiness', () => {
     await pickCodex()
     await write('Run with an available model')
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({ harness: 'codex', model: 'platform:available-model' }), false)
   })
 
   it('gives the first prompt one client id: the create request carries it and the new page draws the first bubble under it (#2296)', async () => {
@@ -385,6 +489,22 @@ describe('phone first-send host readiness', () => {
       { id: request.initialMessageId, text: 'Keep one bubble', sentAt: expect.any(Number) }, expect.anything())
   })
 
+  it('creates nothing in a group until the person agrees, and gives the words back when they do not', async () => {
+    prepareCodex()
+    store.devices = [remote]
+    invite.ask.mockResolvedValueOnce(null)
+    await harness.render(createNode(CreateSessionPage, { agentCardGroup: { chatId: 'group-1', name: 'Group' }, onBack: vi.fn(), onCreated: vi.fn() }))
+    await pickCodex()
+    await write('Look at the build')
+    await act(async () => { send().click() })
+    expect(invite.ask).toHaveBeenCalledExactlyOnceWith('group-1', undefined)
+    expect(rpc.create).not.toHaveBeenCalled()
+    await until('the words are back', () => !send().disabled)
+    await act(async () => { send().click() })
+    expect(rpc.create).toHaveBeenCalledOnce()
+    expect(rpc.create.mock.calls[0]?.slice(0, 2)).toEqual([remote.device_id, expect.objectContaining({ chatId: 'group-1', prompt: 'Look at the build' })])
+  })
+
   it('sends the first message to the selected group without a destination hint', async () => {
     prepareCodex()
     store.devices = [remote]
@@ -395,7 +515,7 @@ describe('phone first-send host readiness', () => {
     await act(async () => { send().click() })
     expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
       harness: 'codex', chatId: 'group-1', taskChatId: 'group-1', prompt: 'Look at the build', cwd: '/work/build',
-    }))
+    }), false)
   })
 
   describe('a group task card with files', () => {
@@ -441,7 +561,7 @@ describe('phone first-send host readiness', () => {
       expect(placedInto()).toEqual([['first.txt', 'group-1'], ['second.txt', 'group-1'], ['second.txt', 'group-1']])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
         taskChatId: 'group-1', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
-      }))
+      }), false)
     })
 
     it('the same files sent as a card in another chat go into that chat, each of them', async () => {
@@ -459,7 +579,7 @@ describe('phone first-send host readiness', () => {
       ])
       expect(rpc.create).toHaveBeenCalledExactlyOnceWith(remote.device_id, expect.objectContaining({
         taskChatId: 'group-2', prompt: 'Look at these files\n\n[first.txt](gugu-file://first.txt)\n[second.txt](gugu-file://second.txt)',
-      }))
+      }), false)
     })
   })
 
@@ -484,6 +604,113 @@ describe('phone first-send host readiness', () => {
     expect(send().disabled).toBe(true)
     expect(readComposer(input())).toBe('Keep this draft until sign-in')
     expect(rpc.create).not.toHaveBeenCalled()
+  })
+
+  it('sends a model the computer can run although the engine account is signed out, and holds one it cannot', async () => {
+    prepareCodex()
+    rpc.models.mockImplementation(async (_device: string, harness: string, _view: unknown, model: string | null) => ({
+      harness, transport: 'acp', selected: 'free-model', selectedEffort: null, efforts: [],
+      harnessState: 'ready', harnessReason: null, guguReason: null,
+      selectedCredential: model === 'paid-model' ? 'uncredentialed' : 'credentialed', harnessAuth: 'signed-out',
+      models: [{ id: 'free-model', name: 'Free model', source: 'harness' }, { id: 'paid-model', name: 'Paid model', source: 'harness' }],
+    }))
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await pickCodex()
+    await write('Run on the free model')
+    await until('the free model is ready', () => !send().disabled)
+    expect(harness.container.querySelector('[data-blocker="model_auth_required"]')).toBeNull()
+  })
+
+  it('does not send the own default on another model reading', async () => {
+    prepareCodex()
+    rpc.options.mockResolvedValue({
+      ...options,
+      harnesses: [{ ...options.harnesses[0]!, id: 'codex', name: 'Codex' }],
+      lastUsed: { projectId: 'phone-project', harness: 'codex', sessionView: 'general', permissionMode: null, model: 'free-model', effort: null },
+    })
+    const defaultReading = deferred<SessionpageSessionCreateModels>()
+    const reading: SessionpageSessionCreateModels = {
+      harness: 'codex', transport: 'acp', selected: 'paid-model', selectedEffort: null, efforts: [],
+      harnessState: 'ready', harnessReason: null, guguReason: null, selectedCredential: 'credentialed', harnessAuth: 'signed-out',
+      models: [{ id: 'free-model', name: 'Free model', source: 'harness' }, { id: 'paid-model', name: 'Paid model', source: 'harness' }],
+    }
+    rpc.models.mockImplementation(async (_device: string, _harness: string, _view: unknown, model: string | null) =>
+      model === null ? defaultReading.promise : reading)
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Run on the default')
+    await until('the free model is ready', () => !send().disabled)
+    await act(async () => { form().querySelector<HTMLButtonElement>('[data-testid="phone-task-target-model"]')!.click() })
+    await pickOwnDefault()
+    expect(send().disabled).toBe(true)
+    await act(async () => { defaultReading.resolve({ ...reading, selectedCredential: 'uncredentialed' }) })
+    await until('the default is held', () => !!harness.container.querySelector('[data-blocker="model_auth_required"]'))
+    expect(send().disabled).toBe(true)
+  })
+
+  // The verdict is the picked model's own read: another model's never stands in while it is on its way or has failed.
+  it.each(['free-model', 'paid-model'])('says nothing of a %s by the model picked before it', async (picked) => {
+    prepareCodex()
+    const before = picked === 'free-model' ? 'paid-model' : 'free-model'
+    rpc.options.mockResolvedValue({
+      ...options,
+      harnesses: [{ ...options.harnesses[0]!, id: 'claude', name: 'Claude Code' }],
+      lastUsed: { projectId: 'phone-project', harness: 'claude', sessionView: 'general', permissionMode: null, model: before, effort: null },
+    })
+    const reading: SessionpageSessionCreateModels = {
+      harness: 'claude', transport: 'acp', selected: 'free-model', selectedEffort: null, efforts: [],
+      harnessState: 'ready', harnessReason: null, guguReason: null, selectedCredential: 'credentialed', harnessAuth: 'signed-out',
+      models: [{ id: 'free-model', name: 'Free model', source: 'harness' }, { id: 'paid-model', name: 'Paid model', source: 'harness' }],
+    }
+    const pickedReading = deferred<SessionpageSessionCreateModels>()
+    rpc.models.mockImplementation(async (_device: string, _harness: string, _view: unknown, model: string | null) =>
+      model === picked ? pickedReading.promise : { ...reading, selectedCredential: (model ?? before) === 'paid-model' ? 'uncredentialed' : 'credentialed' })
+    modelList.real = true
+    onTestFinished(() => { modelList.real = false })
+    const said = () => !!harness.container.querySelector('[data-blocker="model_auth_required"]')
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Run on the picked one')
+    await until('the model before is judged', () => said() === (before === 'paid-model') && send().disabled === said())
+    await act(async () => { form().querySelector<HTMLButtonElement>('[data-testid="phone-task-target-model"]')!.click() })
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-testid="agent-watch-create-options-drill"][data-dimension="model"]')!.click() })
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[data-testid="agent-watch-create-choice"]')]
+      .find((choice) => choice.textContent!.includes(picked === 'free-model' ? 'Free model' : 'Paid model'))!.click() })
+    expect(said()).toBe(false)
+    expect(send().disabled).toBe(true)
+    await act(async () => { pickedReading.reject(new Error('the machine did not answer')) })
+    await until('unknown is not held', () => !send().disabled)
+    expect(said()).toBe(false)
+  })
+
+  // Whether a remembered model is kept is its own read's answer, and what is sent after a fall back is judged by its own.
+  it.each([
+    { remembered: 'keeps a remembered model that runs when the default needs a sign-in', own: 'credentialed', byDefault: 'uncredentialed', platform: false, sent: 'free-model' },
+    { remembered: 'holds the send when neither the remembered model nor the default can run', own: 'uncredentialed', byDefault: 'uncredentialed', platform: false, sent: undefined },
+    { remembered: 'falls back to the platform default from a remembered model that needs a sign-in', own: 'uncredentialed', byDefault: 'credentialed', platform: true, sent: 'platform:spare' },
+    { remembered: 'falls back to the machine’s own default from a remembered model that needs a sign-in', own: 'uncredentialed', byDefault: 'credentialed', platform: false, sent: null },
+  ] as const)('$remembered', async ({ own, byDefault, platform, sent }) => {
+    prepareCodex()
+    rpc.options.mockResolvedValue({
+      ...options,
+      harnesses: [{ ...options.harnesses[0]!, id: 'claude', name: 'Claude Code' }],
+      lastUsed: { projectId: 'phone-project', harness: 'claude', sessionView: 'general', permissionMode: null, model: 'free-model', effort: null },
+    })
+    rpc.models.mockImplementation(async (_device: string, _harness: string, _view: unknown, model: string | null) => ({
+      harness: 'claude', transport: 'acp', selected: null, selectedEffort: null, efforts: [],
+      harnessState: 'ready', harnessReason: null, guguReason: null, harnessAuth: 'signed-out',
+      selectedCredential: model === 'free-model' ? own : byDefault,
+      models: [{ id: 'free-model', name: 'Free model', source: 'harness' }, ...(platform ? [{ id: 'platform:spare', name: 'Spare', source: 'gugu' }] : [])],
+    }))
+    await harness.render(pageOn(remote, { onCreated: vi.fn() }))
+    await write('Run what was used before')
+    const blocked = () => !!harness.container.querySelector('[data-blocker="model_auth_required"]')
+    await until('the pick is judged', () => sent === undefined ? blocked() : !send().disabled)
+    expect(blocked()).toBe(sent === undefined)
+    expect(send().disabled).toBe(sent === undefined)
+    if (sent === undefined) return
+    await act(async () => { send().click() })
+    // The machine's own default goes as no model named.
+    expect(rpc.create).toHaveBeenCalledOnce()
+    expect((rpc.create.mock.calls[0]![1] as { model?: string }).model).toBe(sent ?? undefined)
   })
 
   it('asks for a platform model instead of computer sign-in when the native phone has no eligible model', async () => {
@@ -527,7 +754,7 @@ describe('phone first-send host readiness', () => {
     await act(async () => { input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
     expect(rpc.create).not.toHaveBeenCalled()
     await act(async () => { send().click() })
-    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(device.device_id, expect.objectContaining({ prompt: '请检查\n明天的日程', projectId: 'phone-project', harness: 'pi' }))
+    expect(rpc.create).toHaveBeenCalledExactlyOnceWith(device.device_id, expect.objectContaining({ prompt: '请检查\n明天的日程', projectId: 'phone-project', harness: 'pi' }), true)
     expect(onCreated).toHaveBeenCalledOnce()
   })
 
@@ -556,6 +783,16 @@ describe('phone first-send host readiness', () => {
     await act(async () => { retry.resolve(options); await retry.promise })
     expect(readComposer(field)).toBe('重试中继续编辑')
     expect(send().disabled).toBe(false)
+  })
+
+  it('a device whose Gugu is too old is said to need an update, not to have unreadable folders', async () => {
+    using _warnings = vi.spyOn(console, 'warn')
+    rpc.options.mockRejectedValue(Object.assign(new Error('refused'), { code: 'server_outdated' }))
+    await harness.render(pageOn(device, { onCreated: vi.fn() }))
+    await act(async () => { await Promise.resolve() })
+    const notice = harness.container.querySelector('[data-testid="agent-watch-create-options-error"]')
+    expect(notice?.textContent).toContain('该设备上的咕咕版本过旧，请更新后重试。')
+    expect(notice?.textContent).not.toContain('无法读取此机器上的文件夹')
   })
 
   it('options and models read before, a read again that fails is said with a retry; the options stay and the draft still sends', async () => {

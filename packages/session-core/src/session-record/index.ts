@@ -6,11 +6,12 @@
  * `@gugu/session-core/session-record/contract` 那条出口 —— 从这里取会把 node 依赖拖进浏览器包。
  */
 export * from './contract';
-export { resolveRolloutFile } from './sources/codex-jsonl';
+export { resolveSessionFile as resolveClaudeSessionFile } from './sources/claude-jsonl';
+export { resolveRolloutFile, rolloutPrefixes } from './sources/codex-jsonl';
 export { readNativeInputTail, type NativeInputTail } from './native-input-evidence';
-export { identityKeys } from './runtime-turn';
+export { identityKeys, ranFrom } from './runtime-turn';
 export { slimTurn } from './slim-turn';
-export { journalFileMissing, journalRecordsIn, unreachableLink, journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
+export { JournalUnreachableError, journalFileMissing, journalRecordsIn, unreachableLink, journalV2Name, readJournalPrefix, type JournalLine } from './sources/gugu-journal';
 export { ReadBounds } from './sources/tail-reader';
 export { JOURNAL_VERSION, decodeJournalTurn, encodeJournalTurn, journalV3Lines, journalV4Lines, journalV5Converter, parseJournalLine, turnLine, undoneFills, wholeNames, type JournalSource, type JournalTurnBody, type JournalV2Line, type UndoneFills } from './journal-v2';
 export { emptyRecordSource } from './journal-turns';
@@ -21,7 +22,7 @@ export {
   type SessionTimelineDeps,
   type TurnFeed,
 } from './timeline';
-export { FOLD_CHECKPOINT_VERSION, TurnFold, type FoldChange, type FoldCheckpoint, type FoldSegment, type TurnFoldDeps } from './turn-fold';
+export { FOLD_CHECKPOINT_VERSION, journalRevertIndex, TurnFold, type FoldChange, type FoldCheckpoint, type FoldSegment, type TurnFoldDeps } from './turn-fold';
 export { learnable } from './host-prompts';
 
 export {

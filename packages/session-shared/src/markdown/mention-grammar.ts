@@ -77,7 +77,7 @@ function normalizeWindowsLinksInLine(line: string): string {
       continue;
     }
 
-    const labelEnd = findClosingBracket(line, cursor + 1);
+    const labelEnd = findClosing(line, cursor + 1, '[', ']');
     const destinationStart = labelEnd >= 0 && line[labelEnd + 1] === '(' ? labelEnd + 2 : -1;
     if (destinationStart < 0 || line[destinationStart] === '<') {
       out += line[cursor]!;
@@ -85,7 +85,7 @@ function normalizeWindowsLinksInLine(line: string): string {
       continue;
     }
 
-    const destinationEnd = findClosingParen(line, destinationStart);
+    const destinationEnd = findClosing(line, destinationStart, '(', ')');
     if (destinationEnd < 0) {
       out += line[cursor]!;
       cursor += 1;
@@ -103,28 +103,15 @@ function normalizeWindowsLinksInLine(line: string): string {
   return out;
 }
 
-function findClosingBracket(line: string, start: number): number {
+function findClosing(line: string, start: number, open: '[' | '(', close: ']' | ')'): number {
   let depth = 1;
   for (let i = start; i < line.length; i += 1) {
     if (line[i] === '\\') {
       i += 1;
       continue;
     }
-    if (line[i] === '[') depth += 1;
-    if (line[i] === ']' && --depth === 0) return i;
-  }
-  return -1;
-}
-
-function findClosingParen(line: string, start: number): number {
-  let depth = 1;
-  for (let i = start; i < line.length; i += 1) {
-    if (line[i] === '\\') {
-      i += 1;
-      continue;
-    }
-    if (line[i] === '(') depth += 1;
-    if (line[i] === ')' && --depth === 0) return i;
+    if (line[i] === open) depth += 1;
+    if (line[i] === close && --depth === 0) return i;
   }
   return -1;
 }
@@ -136,15 +123,6 @@ function findClosingParen(line: string, start: number): number {
 export function draftWithPills(text: string, pills: string): string {
   if (!text || !pills) return text || pills;
   return `${text}${/(^|\n)>[^\n]*$/.test(text) ? '\n\n' : '\n'}${pills}`;
-}
-
-/**
- * A cite of working-copy files, as an App's draft names them (`refs`): its words (a note the App wrote, if any), then one
- * @file pill per ref, named by the file and its place (`a.md (Lines 3–4)`). The pill's link is where the cited lines are
- * read; the picked words are not repeated beside it. The Files App's cite and the host's file preview both come here.
- */
-export function fileCiteDraft(words: string, refs: readonly { file: { id: string }; label?: unknown }[]): string {
-  return fileCite(words, refs).draft;
 }
 
 /** The same cite in its parts too, for a host that shows it before sending: the draft, and each pill's label. */

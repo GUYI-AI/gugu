@@ -4,6 +4,7 @@ import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { rpcOn } from '@renderer/lib/ipc'
 import { machineRpc } from '../components/session-watch/sessionpage-rpc'
 import { platform } from '../platform'
+import { isKnownPhone } from '../hooks/useKnownPhoneAgent'
 import { replica } from './replica'
 import { dataClient } from './supabase'
 import { SessionpageRpcError } from './sessionpageRpc'
@@ -29,7 +30,9 @@ export function useAgentMachine(agent: ContactWithProfile): AgentMachine | null 
 
 export function machineHost(deviceId: string, here: boolean) {
   // A phone has no main process to ask: its own agents are asked over the same line as any machine's.
-  return platform.kind === 'electron' ? rpcOn(here ? null : deviceId) : machineRpc(deviceId)
+  if (platform.kind !== 'electron') return machineRpc(deviceId)
+  // Nor does a phone answer a computer's link: its task host takes the question.
+  return isKnownPhone(deviceId) ? machineRpc(deviceId, false, true) : rpcOn(here ? null : deviceId)
 }
 
 /** The machine's line is down: said as offline, not as a failure. */

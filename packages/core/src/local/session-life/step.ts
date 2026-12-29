@@ -37,7 +37,7 @@ export function hydrateLife(input: { readonly archived: boolean; readonly hold: 
 }
 
 function sameGen(a: Gen | null, b: Gen | null): boolean {
-  return a === null || b === null ? a === b : a.auth === b.auth && a.attempt === b.attempt
+  return a === null || b === null ? a === b : a.attempt === b.attempt
 }
 
 function head(q: PendingView): Seq | null { return q.queued[0] ?? null }

@@ -101,5 +101,3 @@ export const fileSync = {
   /** How many files a surface holds open now. */
   openCount: (id: number) => relay.page(id)?.grants.size ?? 0,
 };
-
-export type { Grant };

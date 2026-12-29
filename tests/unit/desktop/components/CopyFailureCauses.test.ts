@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bindRoomsFor } from '../../../support/rosterCells'
-import { ExtPanel } from '../../../../apps/desktop/src/components/agentsettings/AgentSharePane'
 import { GroupInviteActions } from '../../../../apps/desktop/src/components/chat/GroupInviteShare'
 import { GroupInviteRow } from '../../../../apps/desktop/src/components/contacts/GroupInvite'
-import { clickElement, contactWithProfile, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
 import { openImRepository, provideImRepositoryOpener } from '../../../../apps/desktop/src/lib/imRepository'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 
@@ -32,12 +31,6 @@ beforeEach(async () => {
 afterEach(() => { unbindRooms(); harness.cleanup(); withdrawOpener(); repository.close(); vi.unstubAllGlobals() })
 
 describe('copy actions preserve the refusal', () => {
-  it('shows the cause beside the external agent link', async () => {
-    await renderWithAppProviders(harness, createNode(ExtPanel, { agent: contactWithProfile({ id: 'agent', type: 'agent', agent_public: true, gugu_number: 5551234 }) }))
-    await clickElement(harness.container.querySelector('[data-testid="agent-share-link"] + button')!)
-    expect(writeText).toHaveBeenCalledWith('https://gugu.nextmind.space/j/?5551234')
-    expect(harness.container.textContent).toContain(reason)
-  })
   it('shows the cause when copying the group invite link', async () => {
     const toast = vi.fn()
     await renderWithAppProviders(harness, createNode(GroupInviteActions, { inviteLink: 'https://gugu.test/j/?123.abc', groupName: 'Group', snapshot: { humans: [], agents: [] } as never }), { toast })
@@ -51,5 +44,4 @@ describe('copy actions preserve the refusal', () => {
     await clickElement(harness.container.querySelector('[data-testid="group-invite-copy-link"]')!)
     expect(toast).toHaveBeenCalledWith('复制失败', 'error', reason)
   })
-
 })

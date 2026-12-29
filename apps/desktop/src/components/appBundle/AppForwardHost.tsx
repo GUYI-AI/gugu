@@ -76,12 +76,14 @@ export function AppForwardHost() {
 
   const exportToFile = async () => {
     close()
-    const result = await rpc.extensions.packInstalled({ extensionId: request.extensionId, save: true })
+    const path = await rpc.app.askSavePath({ defaultPath: `${request.extensionId}-${request.version}.guguext` })
+    if (!path) return
+    const result = await rpc.extensions.exportInstalled({ extensionId: request.extensionId, path })
     if (!result.success) {
       log.error({ extensionId: request.extensionId, error: result.error }, 'exporting an extension failed')
       toast(t('apps.exportFailed'), 'error', messageForUser(result.error))
-    } else if (result.data?.saved) {
-      toast(t('apps.exported', { path: result.data.saved }), 'success')
+    } else {
+      toast(t('apps.exported', { path }), 'success')
     }
   }
   const onKeyDown = (event: KeyboardEvent) => {

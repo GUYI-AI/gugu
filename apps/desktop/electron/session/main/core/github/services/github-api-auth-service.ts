@@ -13,6 +13,7 @@ import {
   githubApiTokenMissing,
   type GitHubApiAuthError,
 } from './github-api-auth-errors';
+import { unreadableAsNone } from '../../../../../foundation/secrets/secret-unreadable';
 
 export type GitHubApiAuthContext = {
   accountId?: string;
@@ -31,7 +32,7 @@ export class GitHubApiAuthService {
   constructor(
     private readonly accountLookup: GitHubAccountLookup,
     private readonly cliTokenLookup: GitHubCliTokenLookup,
-    /** Settles pending upgrade work on the stored accounts (the vault move) before one is read. Never rejects. */
+    /** Settles what the stored accounts wait on (gh's logins registered, the vault move) before one is read. Never rejects. */
     private readonly beforeRead: () => Promise<void> = async () => {}
   ) {}
 
@@ -61,7 +62,7 @@ export class GitHubApiAuthService {
     if (account.credentialSource === 'cli') {
       return this.cliTokenLookup.readToken(account.host, account.login || undefined);
     }
-    return this.accountLookup.resolveSecret(GITHUB_PROVIDER_ID, account.id);
+    return this.accountLookup.resolveSecret(GITHUB_PROVIDER_ID, account.id).catch(unreadableAsNone);
   }
 
   private async resolveAccount(

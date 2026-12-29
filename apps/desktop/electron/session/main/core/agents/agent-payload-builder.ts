@@ -1,5 +1,6 @@
 import type { CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
 import type { Platform } from '@gugu/session-core/deps';
+import { harnessSandbox } from '@main/core/acp/sandbox-plan';
 import {
   deriveHostDependencyStatus,
   readHostDependency,
@@ -33,6 +34,7 @@ import { providerOverrideSettings } from '../settings/provider-settings-service'
 import { getPlugin, listPlugins } from './plugin-registry';
 import { forkRuntimes } from './fork-legs';
 import { customModelHarnessCapabilities } from '@gugu/session-core/models/custom-model';
+import { listedEffortCapability } from './installed-effort';
 
 /**
  * Optional callback injected by the controller so the builder can enrich the
@@ -69,6 +71,7 @@ function buildMetadata(provider: CLIAgentPluginProvider): AgentMetadata {
       plugins: capabilities.plugins,
       sessionpage: capabilities.sessionBundle.sessionpage,
       vendorAccount: capabilities.vendorAccount,
+      sandbox: harnessSandbox(metadata.id) !== undefined,
     },
     installDocs: capabilities.hostDependency.installDocs ?? null,
   };
@@ -93,7 +96,10 @@ async function buildOne(
 
   const selected = selectedInstallation(hostDep);
   const reading = hostDep ? readHostDependency(hostDep) : readingFromStatus(state?.status ?? 'missing');
-  return projectAgentPayload(id, provider, { settingsMeta, state, hostDep, descriptor, platform, selected, reading });
+  const payload = projectAgentPayload(id, provider, { settingsMeta, state, hostDep, descriptor, platform, selected, reading });
+  // The pages offer only the levels this computer's CLI names.
+  const effort = await listedEffortCapability(id, payload.capabilities.effort, { path: payload.command, version: payload.version });
+  return { ...payload, capabilities: { ...payload.capabilities, effort } };
 }
 
 function selectedInstallation(hostDep: HostDependency | undefined) {

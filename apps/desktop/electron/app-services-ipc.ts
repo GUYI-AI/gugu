@@ -90,6 +90,10 @@ export function registerAuthLinkIpcHandlers(deps: AuthLinkIpcDeps): void {
     if (event.sender !== deps.mainWindow()?.webContents) throw new Error('Opened links are only available to the main window')
     return deps.openedLinks().take()
   })
+  ipcMain.handle('opened-links:open', (event) => {
+    if (event.sender !== deps.mainWindow()?.webContents) throw new Error('Opened links are only available to the main window')
+    return deps.openedLinks().takeToOpen()
+  })
   ipcMain.handle('auth:open-browser', async (event, raw: unknown) => {
     if (event.sender !== deps.mainWindow()?.webContents || typeof raw !== 'string') throw new Error('Invalid OAuth browser request')
     const redirectTo = new URL(raw).searchParams.get('redirect_to')

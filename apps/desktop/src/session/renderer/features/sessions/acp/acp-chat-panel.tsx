@@ -1,11 +1,10 @@
 import { useSelect } from '@/lib/selectStore';
-import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { sessionStreams } from '@/components/session-watch/timeline-cache';
 import { syncingCachedTimeline } from '@/components/session-watch/session-stream';
 import { useCapability } from '@/lib/installationCapabilities';
 import { valueOf } from '@/lib/replica';
 import { hostNow } from '@/lib/devices/hostClocks';
-import { sessionStartFailureLine } from '../session-input-failure-copy';
+import { sessionStartFailureLine, sessionStartSummary } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
@@ -99,7 +98,8 @@ import {
 import {
   refreshPlatformModelCatalogs,
 } from '@renderer/features/sessions/session-config/platform-model-catalog';
-import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions } from '@renderer/features/sessions/gugu-reason';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
+import { failureReason, failureText, guguReasonCopy, guguReasonText, reasonActions, startFailureText } from '@renderer/features/sessions/gugu-reason';
 import { askPlatformAgain } from '@renderer/features/sessions/platform-retry';
 import { guguReasonOf, type SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -132,6 +132,12 @@ const INTERRUPTED_LABEL = {
   restart: 'transcript.condition.turnInterruptedRestart',
   unclean: 'transcript.condition.turnInterruptedUnclean',
 } as const satisfies Record<InterruptedBy, SessionMessageKey>;
+
+const SIGN_IN_LEADS = {
+  revoked: 'chat.signInRevokedLead',
+  expired: 'chat.signInExpiredLead',
+  gone: 'chat.signInGoneLead',
+} as const satisfies Record<string, SessionMessageKey>;
 
 export const AcpChatPanel = observer(function AcpChatPanel({
   tabKind = 'acp-chat',
@@ -188,11 +194,10 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     (view: ChatView) => {
       viewRef.current = view;
       bindReadyView(view);
-      reading.onReady(view);
       setComposerSlot(view.composerSlot);
       setHeroSlot(view.heroSlot);
     },
-    [bindReadyView, reading.onReady]
+    [bindReadyView]
   );
   // transcript 没了时必须把句柄交回去。留着一个已 dispose 的 view 比留 null 更糟：
   // `?.` 不再短路，调用会真的落到一个已释放的 Solid root 上。
@@ -321,6 +326,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // The line to the machine this session is on, said as the page before it and the sidebar dot say it: while it is not
   // open, that is what holds the page (「正在连接 X…」, offline, sign-in, too old), not the session.
   const machineLinkLabel = store ? machineUnavailableLabel(store.projectId) : null;
+  const machineOffline = !!machine && remoteHostsStore.connectionState(machine) === 'offline';
   const syncing = useSelect(sessionStreams, streams => !!machine && !!activeSessionId && !machineLinkLabel
     && tabKind === 'acp-chat' && syncingCachedTimeline({ deviceId: machine, sessionId: activeSessionId }, streams));
   useEffect(() => {
@@ -414,7 +420,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                   actions: [
                     {
                       label: translate('transcript.condition.install'),
-                      // 与任务配置页里「去装这个 agent」同一条路(initial-session-section.tsx)。
+                      // 与任务配置页里「去装这个 agent」同一条路(initial-session-field.tsx)。
                       run: () => openAgentAppDetail(navigate, providerId, machine),
                     },
                   ],
@@ -446,15 +452,16 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           return { code: 'harness-updating', detail: error.message };
         case 'auth_required': {
           const primary = initialAuthAction(error, providerId, cliAuthMethod !== null);
+          const again = error.signInReason === 'revoked' || error.signInReason === 'expired';
           const recovery = {
-            'sign-in': { label: translate(error.signInReason === 'revoked' ? 'chat.signInAgain' : 'transcript.condition.signIn'),
-              run: error.signInReason === 'revoked' && agent ? () => connections.signIn(agent, machine) : openAgentAccount },
+            'sign-in': { label: translate(again ? 'chat.signInAgain' : 'transcript.condition.signIn'),
+              run: again && agent ? () => connections.signIn(agent, machine) : openAgentAccount },
             'model-settings': { label: translate('chat.recoveryOpenModelSettings'), run: () => openShellSettings('model', undefined, machine) },
           };
           // 两颗都不能少(#4900):「去登录」与「我登好了」是两个动作,后者 ❌ 不能用「重试」顶替。
           return {
             code: 'auth-required',
-            ...(error.signInReason === 'revoked' ? { label: translate('chat.signInRevokedLead', { agent: agent?.name ?? providerId ?? '' }) } : {}),
+            ...(error.signInReason ? { label: translate(SIGN_IN_LEADS[error.signInReason], { agent: agent?.name ?? providerId ?? '' }) } : {}),
             detail: error.message,
             actions: [
               ...(primary ? [recovery[primary]] : []),
@@ -483,7 +490,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                       void sessionRegistry
                         .get(store.sessionId)
                         ?.restartSession(store.sessionId)
-                        .then(() => store.startAfterRestart())
                         .catch(() => toast({ title: translate('chat.providerSessionMissingTitle'), variant: 'destructive' }))
                         .finally(() => setRestarting(false));
                     },
@@ -505,6 +511,15 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             detail: error.message,
             actions: [retry],
           };
+        case 'journal_unreachable':
+          return {
+            code: 'history-unavailable',
+            label: error.deviceId === null
+              ? translate('transcript.condition.journalUnreachable', { link: error.link })
+              : translate('transcript.condition.journalUnreachableOn', { link: error.link, device: machineLabel(error.deviceId) }),
+            detail: error.message,
+            actions: [retry],
+          };
         case 'history_unavailable':
           return {
             code: 'history-unavailable',
@@ -517,20 +532,23 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
-          const text = reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, translate);
+          const summary = sessionStartSummary(error, translate);
+          const text = reason === 'key-unreadable' ? startFailureText(error.message, translate, machine && machineLabel(machine), machineOffline)
+            : reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null)
+              : summary?.text ?? sessionStartFailureLine(error, translate);
           // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
           // failure row says (its label); the generic line moves to the detail.
           const explanation = 'explanation' in error && error.explanation
             ? translate(declaredMessageKey(error.explanation.key, 'ACP error explanation')!, error.explanation.params ?? {})
             : null;
-          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
+          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, raw: summary?.details, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {
             code: membership ? 'membership-required' : 'start-failed',
             label: text,
             detail: `gugu-models:${reason}`,
-            actions: reasonActions(reason, {
+            actions: reason === 'key-unreadable' && machineOffline ? [] : reasonActions(reason, {
               // 人点的:先让宿主清掉签咕咕额度的退避,真去问一次;会员可能是在别处开的,先重取目录。
               retry: () => {
                 refreshPlatformModelCatalogs();
@@ -538,13 +556,14 @@ export const AcpChatPanel = observer(function AcpChatPanel({
               },
               switchModel: () => setModelMenuRequest((value) => value + 1),
               joinMembership: openMembershipPage,
+              openModelSettings: () => openShellSettings('model', undefined, machine),
             }, translate),
           };
         }
       }
     })();
     return condition;
-  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel]);
+  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline]);
   useEffect(() => {
     if (!store) return;
     conditionRuns.current = condition?.actions?.map((action) => action.run) ?? [];
@@ -649,6 +668,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       canRevertMessage: (itemId) => (store?.isRejectedInput(itemId) ?? false) || (historyActionsEnabled && (store?.canRevertMessage(itemId) ?? false)),
       canDiscardSend: (itemId) => store?.canDiscardSend(itemId) ?? false,
       onDiscardSend: (itemId) => store?.discardRejectedInput(itemId),
+      ...(machineLinkLabel ? {} : { onCancelSend: (itemId: string) => store?.cancelWaitingSend(itemId) }),
       onEditMessage: ({ itemId }) => store?.beginMessageEdit(itemId),
       onRetrySend: (itemId) => store?.retryPendingInput(itemId),
       editingMessage: messageEdit ? {
@@ -790,7 +810,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       },
       });
     },
-    [store, feedback, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, conversationAgentUserId, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine]
+    [store, feedback, translate, quotes.onMessageTextMount, quotes.restorePrompt, sourceMessage.reveal, sourceMessage.flashMessageId, conversationAgentName, conversationAgentUserId, historyActionsEnabled, messageEdit, messageEditPending, translate, membershipLock?.modelName, outputMenu.commands, openWebLink, machine, machineLinkLabel]
   );
 
   // A freshly-created task can publish its tab before the resource manager has finished attaching
@@ -837,6 +857,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             context={store.chatContext}
             state={store.chatState}
             composer="slot"
+            historySyncLabel={syncing ? translate('session.syncingHistory') : undefined}
             composerPlacement={store.isEmpty ? 'center' : 'bottom'}
             stickToBottom
             onReady={handleReady}
@@ -872,16 +893,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           heroSlot
         )}
 
-      {/* The existing composer layer follows the bottom edge. Keep the indicator out of scroll measurements. */}
-      {syncing && composerSlot && createPortal(
-        <div data-testid="session-history-sync" role="status" className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-1">
-          <span className="flex items-center gap-2 rounded-full bg-[var(--chat-bg)] px-2 py-1 text-xs text-foreground-muted">
-            <LoadingIndicator size="inline" />
-            {translate('session.syncingHistory')}
-          </span>
-        </div>,
-        composerSlot
-      )}
       {showComposer && composerSlot && (
         <ComposerForStore
           key={store.sessionId}

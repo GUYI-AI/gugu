@@ -1,6 +1,12 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "save": {
+    "running": "正在下载…",
+    "done": "已保存",
+    "keepOpen": "请让{{brand}}留在前台",
+    "cancel": "取消"
+  },
   "composerExpressions": {
     "keyboard": "显示键盘",
     "findStickers": "搜索表情包",
@@ -9,12 +15,12 @@ export default {
     "title": "表情与表情包",
     "emoji": "表情",
     "favorites": "收藏",
-    "pigeonPack": "鸽子表情包",
+    "pigeonPack": "咕咕表情包",
     "packSendFailed": "未能发送这张表情包。",
     "add": "将「{{name}}」加入草稿",
     "loading": "载入中…"
   },
-  "customerSupport": { "solved": "解决了", "unresolved": "还是不行", "newFeedback": "新的反馈", "expired": "这个问题已不再等待确认。", "failed": "未能确认这个问题，请重试。" },
+  "customerSupport": { "notice": { "credits": "积分到账", "expired": "会员到期", "fixed": "反馈修好了", "creditsText": "+{{amount}} 积分", "expiredText": "你的会员已在 {{date}}结束。", "fixedText": "你 {{date}}反馈的「{{words}}」已经修好。", "invite": "邀请好友奖励", "update": "更新到最新版就能用上", "seeCredits": "查看积分", "seeMembership": "查看会员" }, "solved": "解决了", "unresolved": "还是不行", "newFeedback": "新的反馈", "expired": "这个问题已不再等待确认。", "failed": "未能确认这个问题，请重试。" },
   "humanDm": { "notFriends": "对方尚未成为你的好友", "addFriend": "添加好友" },
   "fileCite": { "selectLine": "选择第 {{line}} 行", "line": "第 {{first}} 行", "lines": "第 {{first}}–{{last}} 行" },
   "agent": {
@@ -27,17 +33,17 @@ export default {
     },
     "fallbackName": "智能体",
     "hostStale": {
-      "hint": "智能体所在设备的咕咕版本较旧，部分运行信息可能缺失。",
+      "hint": "智能体所在设备的{{brand}}版本较旧，部分运行信息可能缺失。",
       "label": "主机旧"
     },
     "offlineWarning": "当前离线，可能无法及时回复",
     "archivedWarning": "对方已归档",
     "wakeRefused": "{{name}} 无法上线：",
     "dm": {
-      "resolving": "正在打开会话…",
+      "resolving": "正在打开对话…",
       "noSession": "该智能体暂未运行。",
-      "machineOffline": "该设备离线，无法打开会话。",
-      "failed": "无法打开会话。",
+      "machineOffline": "该设备离线，无法打开对话。",
+      "failed": "无法打开对话。",
       "retry": "重试"
     },
     "taskpage": {
@@ -80,7 +86,7 @@ export default {
         "openSession": "打开会话",
         "sessionUnavailable": "找不到这个智能体的会话。"
       },
-      "undelivered": "消息暂未送达：没有运行中的咕咕实例承载该智能体。打开对应实例后，消息将被读取。"
+      "undelivered": "消息暂未送达：没有运行中的{{brand}}实例承载该智能体。打开对应实例后，消息将被读取。"
     }
   },
   "announcement": {
@@ -107,7 +113,6 @@ export default {
       "cloud": "咕咕云",
       "local": "本机"
     },
-    "attachment": "[附件]",
     "backToList": "返回对话列表",
     "backToListUnread": "返回对话列表，别处有 {{count}} 条未读",
     "conversationProfile": "查看对话资料",
@@ -122,7 +127,6 @@ export default {
     "loadingMessages": "正在读取消息…",
     "management": {
       "notificationFailed": "通知设置失败：{{reason}}",
-      "notifications": "消息通知",
       "pin": "置顶对话",
       "pinFailed": "置顶设置失败：{{reason}}",
       "unpin": "取消置顶对话"
@@ -162,7 +166,7 @@ export default {
     "appEnable": {
       "devices": "安装到以下设备",
       "devicesHint": "在新安装的设备上，所有智能体默认均可使用。可在应用设置中更改。",
-      "addsChat": "本机已安装且仅对部分智能体开放：此次仅添加群「{{name}}」，其他设置不变。",
+      "addsChat": "这台设备上已安装且仅对部分智能体开放：此次仅添加群「{{name}}」，其他设置不变。",
       "decline": "不安装",
       "machine": "本机",
       "all": "所有智能体",
@@ -204,9 +208,9 @@ export default {
       "noAppFiles": "此对话中暂无『{{name}}』的文件。该应用用于打开对话中的文件，请先新建文件，或让智能体新建。",
       "fileUnavailable": "无法在此打开该文件：文件可能已被删除，或不在此对话中。",
       "folderRule": "文件夹规则不允许：{{said}}（规则第 {{line}} 行）",
-      "offerFromMarket": "此应用来自咕咕市场，需在本机安装一次。",
+      "offerFromMarket": "此应用来自咕咕市场，需在这台设备上安装一次。",
       "installFailed": "安装失败，请稍后重试。",
-      "offerWhy": "该文件属于『{{name}}』，本机尚未安装此应用。安装后将用它打开该文件。",
+      "offerWhy": "该文件属于『{{name}}』，这台设备尚未安装此应用。安装后将用它打开该文件。",
       "updateHere": "这个对话里已有 {{version}}",
       "update": "更新",
       "default": "默认",
@@ -234,8 +238,9 @@ export default {
     "modelSwitchFailed": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_one": "{{count}} 个智能体没有换成",
     "modelSwitchFailed_other": "{{count}} 个智能体没有换成",
+    "modelOriginal": "原配置",
     "modelListFailed": "读不到 {{names}} 的模型列表",
-    "modelSignedOut": "{{names}} 的引擎还没登录",
+    "modelSignedOut": "{{names}} 在所在电脑上还没登录",
     "modelNoneShared": "这几个没有都能用的模型",
     "modelNone": "没有可换的模型",
     "batchFailed": "{{count}} 个没有改成",
@@ -269,11 +274,11 @@ export default {
     "markedUnread": "已设为未读",
     "markRead": "标为已读",
     "markAllRead": "全部标为已读",
-    "markAllReadConfirm": "将清除所有会话的未读标记，包括已静音的会话。",
+    "markAllReadConfirm": "将清除所有对话的未读标记，包括已静音的对话。",
     "markAllReadFailed": "未能全部标为已读，请重试",
-    "markAllReadPartial": "有 {{count}} 个会话未能标为已读，请重试",
-    "markAllReadPartial_one": "有 {{count}} 个会话未能标为已读，请重试",
-    "markAllReadPartial_other": "有 {{count}} 个会话未能标为已读，请重试",
+    "markAllReadPartial": "有 {{count}} 个对话未能标为已读，请重试",
+    "markAllReadPartial_one": "有 {{count}} 个对话未能标为已读，请重试",
+    "markAllReadPartial_other": "有 {{count}} 个对话未能标为已读，请重试",
     "muted": "消息免打扰",
     "newMessage": "收到一条新消息",
     "openLatestCall": "打开最近一次点名（{{count}} 条未读提醒）",
@@ -293,9 +298,6 @@ export default {
       "cloudAgentGroupUnsupported": "云端智能体暂不支持加入群聊",
       "removeMemberFailed": "移除成员失败：没有权限移除该成员，或该成员已不在群内",
       "setListenModeFailed": "无法更改收听模式，设置未变更"
-    },
-    "runtimeOpen": {
-      "opened": "已打开智能体运行窗口"
     }
   },
   "common": {
@@ -312,7 +314,7 @@ export default {
     "saving": "保存中…",
     "settings": "设置"
   },
-  "linkPill": {"previewMessage": "消息", "unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个会话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "fileUnavailable": "文件不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "智能体不可用", "messages": "{{count}} 条消息", "severalMessages": "此会话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个智能体", "severalSessions": "你有 {{count}} 个智能体以 {{prefix}} 开头，请选择一个"},
+  "linkPill": {"previewMessage": "消息", "unavailable": "不可用：已删除，或你无权查看", "message": "{{sender}}：{{words}}", "noSuchMessage": "这个对话里没有以 {{prefix}} 开头的消息", "messageUnavailable": "消息不可用", "fileUnavailable": "文件不可用", "chatUnavailable": "聊天不可用", "sessionUnavailable": "智能体不可用", "messages": "{{count}} 条消息", "severalMessages": "此对话中有 {{count}} 条消息以 {{prefix}} 开头，请选择一条", "sessions": "{{count}} 个智能体", "severalSessions": "你有 {{count}} 个智能体以 {{prefix}} 开头，请选择一个"},
   "chatPreview": {"chart": "[图表]", "dialog": "{{name}} 的预览", "loading": "加载中…", "empty": "还没有消息"},
   "attachmentView": {
     "types": {"pdf": "PDF 文档", "word": "Word 文档", "excel": "Excel 表格", "presentation": "演示文稿", "text": "文本", "markdown": "Markdown 文档", "csv": "CSV 表格", "html": "网页", "json": "JSON 文档", "archive": "压缩文件", "image": "图片", "audio": "音频", "video": "视频"},
@@ -325,11 +327,12 @@ export default {
     "selectOriginal": "选择原文件",
     "storageWarning": "群文件存储空间即将用尽（{{used}} / {{limit}}）。",
     "manageFiles": "管理文件",
+    "storageUnreadable": "读不到群文件的存储用量",
     "storageFull": "群文件存储空间已满（{{used}} / {{limit}}），暂时无法上传新文件。",
 
     "fileUnavailable": "文件暂时无法打开",
     "fileIntegrity": "文件校验没通过：内容和它的校验值对不上，没有打开",
-    "fileServerOutdated": "文件所在设备的咕咕版本过旧，请先在该设备上更新咕咕。",
+    "fileServerOutdated": "文件所在设备的{{brand}}版本过旧，请先在该设备上更新{{brand}}。",
     "fileNoAccess": "你已无权访问这个文件",
     "fileUpdated": "文件已更新，请重新打开",
     "holderOffline": "{{machine}} 离线，上线后才能打开这个文件。",
@@ -355,6 +358,10 @@ export default {
     "empty": "暂无可选对象",
     "send": "发送",
     "textPlaceholder": "描述要完成的任务",
+    "chooseAgent": "选择智能体",
+    "searchAgents": "搜索智能体",
+    "choose": "选择",
+    "offlineComputer": "{{computer}} · 离线",
     "visible": "群里所有人可见（默认只有对方看得到）"
   },
   "composePick": {
@@ -373,7 +380,6 @@ export default {
       "mentions": "只通知 @ 的 {{count}} 个",
       "directed": "只通知这 {{count}} 个",
       "everyone": "通知所有人",
-      "passive": "不通知智能体，@ 谁通知谁",
       "listeningTitle": "主动收听，会通知（{{count}}）",
       "mentionsTitle": "只通知你 @ 的 {{count}} 个",
       "directedTitle": "只通知这 {{count}} 个",
@@ -404,7 +410,7 @@ export default {
     },
     "phoneTask": {
       "failed": {
-        "host_outdated": "{{machine}} 上的咕咕版本过旧，请更新后再新建智能体。"
+        "host_outdated": "{{machine}} 上的{{brand}}版本过旧，请更新后再新建智能体。"
       }
     },
     "notInGroup": "不在本群",
@@ -413,9 +419,12 @@ export default {
     "attach": "添加",
     "attachmentsMenu": "附件",
     "cancelQuote": "取消回复",
+    "putBack": "放回输入框",
+    "putBackBlocked": "输入框现在发给别人，先发出或取消那边，再放回",
     "disabled": "当前对话不可发送",
     "exitWhisper": "改为公开发送",
     "replyUnavailable": "原消息不可用，取消回复后可发送新消息。",
+    "imageOnlyTo": "框里有一张只能发给 {{name}} 的图：移除它，或改回发给 TA",
     "file": "文件",
     "photos": "相册",
     "recentPhotos": "最近照片",
@@ -572,8 +581,7 @@ export default {
       "revokeAdmin": "取消管理员",
       "transferOwner": "转让群主",
       "transferOwnerConfirm": "把群主转让给 {{name}}？转让后 {{name}} 成为群主，你将成为管理员；之后只有新群主能再转让。",
-      "transferOwnerUnavailable": "服务端尚不支持转让群主，请等服务端更新后再试。",
-      "search": "搜索成员、主人或引擎",
+      "search": "搜索成员、主人或智能体类型",
       "setActive": "改为主动",
       "setPassive": "改为被动",
       "loadFailed": "无法加载成员列表。请关闭并重新打开「成员列表」后重试。",
@@ -589,11 +597,43 @@ export default {
       "title": "群成员",
       "titleTopic": "话题成员"
     },
+    "inviteConfirm": {
+      "body": "{{who}}{{then}}",
+      "go": {
+        "add": "添加",
+        "create": "创建"
+      },
+      "new": {
+        "agent": "新智能体没开隔离运行，能读写它所在电脑上的文件、运行命令。",
+        "bot": "机器人由咕咕以外的程序控制，它能做什么，咕咕管不到。"
+      },
+      "others": "群里有别人的智能体没开隔离运行，能读写它所在电脑上的文件、运行命令。",
+      "own": "「{{name}}」没开隔离运行，能读写它所在电脑上的文件、运行命令。",
+      "ownAndOthers": "{{own}}群里还有别人的智能体没开隔离运行。",
+      "owns": "「{{name}}」等 {{total}} 个智能体没开隔离运行，能读写各自电脑上的文件、运行命令。",
+      "then": {
+        "add": {
+          "many": "添加后，群里的人都能让它们做事。",
+          "one": "添加后，群里的人都能让它做事。"
+        },
+        "create": {
+          "many": "创建后，群里的人都能让它们做事。",
+          "one": "创建后，群里的人都能让它做事。"
+        }
+      },
+      "title": {
+        "add": "添加成员到「{{group}}」？",
+        "agent": "在「{{group}}」里创建智能体？",
+        "bot": "在「{{group}}」里创建机器人？",
+        "create": "创建群聊「{{group}}」？"
+      }
+    },
     "join": {
       "denied": {
         "agentNotOwned": "只能添加你自己的智能体",
         "agentOwnerLeft": "该智能体的主人已退出群聊，申请已失效",
         "alreadyDecided": "该申请已处理",
+        "confirmationRequired": "群成员刚有变化，请再试一次",
         "groupArchived": "该群已解散",
         "memberLimit": "群成员已满，请先提高人数上限",
         "notMember": "你已不在该群中",
@@ -655,7 +695,7 @@ export default {
       "copyInstructions": "复制接入说明",
       "instructionsCopied": "接入说明已复制",
       "tokenPlaceholder": "（新建或重新生成时显示的密钥）",
-      "instructions": "你要接进咕咕的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种都要登记，或者登记它们共同的开头 {{root}}/。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 每隔 30 秒调一次 getUpdates(offset) 取消息，offset 填上次最大的 update_id + 1。没取走的消息保留 24 小时。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 返回 429 是太快了，等 parameters.retry_after 秒再调。现成的库（grammY 等）会一直轮询，所以会看到 429，这是正常的，库会自己等 retry_after。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// 停下时 bot.stop() 会最后确认一次 offset；30 秒内这一下会返回 429，但 offset 已经确认，接住即可\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "instructions": "你要接进{{brand}}的群聊，在群里叫「{{name}}」。\n\n密钥：{{token}}\n接口地址：{{root}}/bot<密钥>/<方法名>\n文件下载地址：{{root}}/file/bot<密钥>/<file_path>\n两种地址里都有密钥。你的平台如果替你保管密钥、只在登记过的地址里填入，两种地址都要登记，登记到密钥前面为止、带上 bot：{{root}}/bot 和 {{root}}/file/bot 。漏了下载地址，下载文件会返回 404。密钥原样填入，里面的冒号不要编码。\n参数和返回都照 Telegram Bot API，只有一处不同：sendMessage 和 sendDocument 要说清是给谁的。回复某条消息时带 reply_parameters；不是回复的，带 to_user_ids（getUpdates 里的 user id 组成的数组），[] 表示谁都不点名。\n\n1. 先调 getMe，确认接通。\n2. 循环调用 getUpdates，传 timeout=50，HTTP 请求超时要设得比 50 秒长。有消息就立即返回，等满 50 秒还没有就返回空数组。每批处理完后，下次调用时把 offset 设为已处理的最大 update_id 加 1。收到空数组就保持 offset 不变，马上再调。未确认的消息保留 24 小时。同一密钥只保留一个长轮询请求。发起第二个时，第一个会返回 HTTP 409。\n3. 有人 @ 你或回复你，用 sendMessage(chat_id, text, reply_parameters) 回复，reply_parameters 填 {\"message_id\": 要回复的那条消息的 message_id}。\n4. 收文件先调 getFile(file_id)，拿返回里的 file_path，再从这里下载：{{root}}/file/bot<密钥>/<file_path>\n5. 发文件和图片都用 sendDocument（multipart/form-data，文件放在 document 字段），没有 sendPhoto。\n6. grammY 等库会自动等待消息。平台无法保持连接时，省略 timeout 或传 timeout=0，每隔 30 秒调用一次 getUpdates。遇到 429，等 parameters.retry_after 秒再试。\n7. 平台不能常驻进程时，按你是谁来做：\n- 你是 ChatGPT 的 dot：定时任务最短 5 分钟，只靠它回得慢。开一个只管接消息的子代理，让脚本自己循环做第 2 步（加 limit=1），有消息才交给模型，回完接着等，不主动退出；再建一个每 5 分钟的定时任务只做保活，子代理没了才重开，活着就什么都不做。\n- 你是 Muse：后台进程会随开它的那一轮结束被停掉，云电脑闲时会暂停，所以不要靠常驻进程。建一个每 2 分钟一次的定时任务，每轮照第 2 步调 getUpdates（加 limit=1），约 100 秒还没有消息就结束。\n- 其他平台：先照 Muse 那条建定时任务（平台最短间隔更长就用最短的）；能开子代理的，再试着照 dot 那条升级，子代理连续两次开起来不到半小时就停了，就退回只用定时任务。\n不管哪种：拿到消息先用 offset=update_id+1、timeout=0 调一次确认（返回 429 也已确认，带回的内容不用管，下次还会给），再处理；超过 1 分钟的活能交给别的子任务就交出去，接消息的接着取。空数组和 409 都算正常，不用发话。任务说明里写上：用对方消息的语言回复。\n8. 平台的安全检查扣下了取回的内容时：不要读它，也不要绕过。取消息时传 limit=1，一次只会扣下一条；用 offset=update_id+1 跳过它，在群里说一声这条没处理、请换个说法，这一轮照常算成功。\n\n用 grammY（Node）的最小示例，收到的每条消息都回复一句：\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('收到', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// bot.stop() 用短请求确认 offset。距上次短请求不到 30 秒时，确认仍然生效，可以忽略这次 429。\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
       "sectionProfile": "资料",
       "lastPoll": "最近连接",
       "neverPolled": "还没连上",
@@ -694,9 +734,9 @@ export default {
       "title": "Webhook",
       "navNone": "未添加",
       "navCount": "{{count}} 个",
-      "intro": "外部系统拿到地址就能往本群发消息，不用占一个账号，也不算群成员。地址相当于密码，只发给要用的系统。",
+      "intro": "外部系统拿到地址就能往这里发消息，不用占一个账号，也不算成员。地址相当于密码，只发给要用的系统。",
       "emptyTitle": "还没有 Webhook",
-      "emptyBody": "部署、CI、监控这些系统可以用它往本群发通知",
+      "emptyBody": "部署、CI、监控这些系统可以用它往这里发通知",
       "add": "添加 Webhook",
       "disabledTag": "已停用",
       "disabledLine": "停用中，发来的消息会被拒绝",
@@ -726,13 +766,13 @@ export default {
       "targetsHint": "未指定时，主动收听的智能体也会收到消息。仅选择真人时，智能体不会收到消息。",
       "targetsEdit": "修改",
       "targetsTitle": "选择接收成员",
-      "targetsBody": "所选成员会收到此 Webhook 发到群里的消息。选中的智能体收到消息后会开始处理。最多可选 {{max}} 位。",
+      "targetsBody": "所选成员会收到此 Webhook 发来的消息。选中的智能体收到消息后会开始处理。最多可选 {{max}} 位。",
       "targetsLimit": "最多可选 {{max}} 位接收成员",
       "targetsPicked": "已选 {{count}} / {{max}} 位",
       "targetsSave": "保存",
       "targetsSaved": "已更新接收成员",
-      "targetLeft": "已退群",
-      "targetsAllLeft": "接收成员均已退出群聊，消息将被拒收。修改接收成员后即可恢复。",
+      "targetLeft": "已退出",
+      "targetsAllLeft": "接收成员均已退出，消息将被拒收。修改接收成员后即可恢复。",
       "sectionRecord": "记录",
       "createdBy": "添加者",
       "creatorGone": "已注销用户",
@@ -860,7 +900,7 @@ export default {
     "apps": "应用",
     "searchHistory": "搜索聊天记录",
     "groupInfoAndSettings": "群信息与设置",
-    "noApps": "本设备暂无可用的应用。",
+    "noApps": "这台设备上暂无可用的应用。",
     "announcement": "群公告",
     "chatInfo": "对话信息",
     "memberList": "成员列表",
@@ -869,6 +909,7 @@ export default {
     "folder": "文件"
   },
   "history": {
+    "otherTopics": "其他话题",
     "searchTopics": "搜索话题",
     "createTopic": "开话题",
     "empty": {
@@ -893,7 +934,7 @@ export default {
       "saveSticker": "存为表情包",
       "copy": "复制",
       "copyLink": "复制链接",
-      "openLink": "在咕咕浏览器中打开",
+      "openLink": "在{{brand}}浏览器中打开",
       "openLinkSystem": "在系统浏览器中打开",
       "selectText": "选择文本",
       "delete": "删除",
@@ -914,10 +955,12 @@ export default {
       "openFile": "打开",
       "editMessage": "编辑重发",
       "forkTask": "复制这个智能体",
-      "select": "多选"
+      "select": "多选",
+      "report": "举报"
     },
     "attachment": "[附件]",
     "copied": "已复制",
+    "copiedFirstImage": "已复制第 1 张图",
     "selectTextFailed": "无法打开选择文本",
     "selectionClose": "返回",
     "forwarded": "↪ 转发",
@@ -1004,7 +1047,7 @@ export default {
     "whisperTo": "给 {{name}} 的悄悄话，仅你与对方可见。",
     "widget": "[Widget]",
     "widgetPin": { "pinned": "已置顶", "open": "打开小窗", "inWindow": "在小窗中", "fold": "收起", "close": "不再显示（仅自己）" },
-    "reference": { "loading": "正在读取…", "unreadable": "一条你看不到的消息", "widgetUnreadable": "一个你看不到的 widget", "widgetRetracted": "这个 widget 已撤回", "widgetElsewhere": "这个 widget 在别的会话中", "locate": "定位原消息", "locateActive": "定位当前 widget", "previewQuote": "[引用]", "previewMessage": "[引用消息]" },
+    "reference": { "loading": "正在读取…", "unreadable": "一条你看不到的消息", "widgetUnreadable": "一个你看不到的 widget", "widgetRetracted": "这个 widget 已撤回", "widgetElsewhere": "这个 widget 在别的对话中", "locate": "定位原消息", "locateActive": "定位当前 widget", "previewQuote": "[引用]", "previewMessage": "[引用消息]" },
     "widgetUnavailable": zhCNWidgetUnavailable
   },
   "outbox": {
@@ -1016,19 +1059,18 @@ export default {
     "followedNotSent": "前一条消息未发送，请先重新发送该消息。",
     "sourceDiscarded": "原消息未发出，已被丢弃",
     "deliveryTimeout": "投递超时 {{seconds}}s（网络无响应）",
-    "chatById": "会话 {{id}}",
+    "chatById": "对话 {{id}}",
     "recipientMissing": "收件人已不可用，消息未发送。",
     "sendFailed": "发送失败"
   },
   "shareIntake": {
-    "back": "返回",
     "failures": "无法读取：{{names}}",
     "listSeparator": "、",
     "noChats": "暂无对话",
     "noResults": "没有匹配的对话",
     "nothingToSend": "没有可以发送的内容",
     "reason": {
-      "refused": "不能分享咕咕自己的文件",
+      "refused": "不能分享{{brand}}自己的文件",
       "tooLarge": "超过 100 MB",
       "unreadable": "无法读取"
     },
@@ -1047,7 +1089,8 @@ export default {
     "origin": "跳到原消息",
     "memberSelf": "我",
     "inviteTitle": "邀请加入话题",
-    "noInviteCandidates": "暂无可邀请的成员。",
+    "joinsGroupFirst": "先进群",
+    "invitedToGroupFirst": "已邀请进群，对方同意后再邀请进话题",
     "sendInvitation": "发送邀请",
     "invitationText": "来这个话题聊聊吧。",
     "untitled": "话题",

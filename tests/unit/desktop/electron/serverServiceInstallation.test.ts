@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { installServiceWith } from '../../../../apps/desktop/electron/server/server-service'
 
 type InstallDeps = Parameters<typeof installServiceWith>[1]
@@ -19,6 +19,9 @@ function serviceFixture(overrides: Partial<InstallDeps> = {}) {
 
 const current: Running = { pid: 20, version: '2.0.0', supervisedBy: 'systemd' }
 const old: Running = { pid: 10, version: '1.0.0', supervisedBy: 'none' }
+
+// These read the Chinese sentences; the language follows the shell (cli-text.ts).
+beforeEach(() => { vi.stubEnv('LC_ALL', 'zh_CN.UTF-8') })
 
 describe('service installation transitions', () => {
   it('waits for the account package on an already running managed supervisor', async () => {

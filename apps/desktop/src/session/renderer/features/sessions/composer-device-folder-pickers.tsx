@@ -113,7 +113,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
   disabled?: boolean;
   /** Content is ready but still needs a folder; the caller excludes pending and open states. */
   needsFolder?: boolean;
-  /** The place is not read yet (or its default folder is still opening): the trigger holds the unknown slot. */
+  /** The place is not read yet: the trigger holds the unknown slot. */
   unread?: boolean;
   finalFocus?: ComponentProps<typeof DropdownMenu.Content>['finalFocus'];
   /** Opened by the caller too (a send with no folder asks here); omitted, the menu keeps its own open state. */

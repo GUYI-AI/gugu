@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
 import { WIDGET_SEND_ARGS } from '../../../../apps/desktop/electron/mcp/gugu-widget-tool'
 import { appTemplate } from '../../../../apps/desktop/electron/session/main/core/apps/app-templates'
@@ -317,6 +317,11 @@ const runs: Record<string, () => Promise<void>> = {
     $('#other').click()
     await shows(() => expect($('#note').textContent).toBe('Sent'))
     expect(dispatch.mock.calls[1]![1]).not.toHaveProperty('to')
+    $('#ask').click()
+    expect($('#note').textContent).toBe('Choose an agent first')
+    $('#helper').value = 'user:bot'
+    $('#ask').click()
+    await shows(() => expect(dispatch.mock.calls[2]![1]).toMatchObject({ to: { agent: 'user:bot' } }))
   },
   async 'apps/agents/see'() {
     const agents = [{ agentId: 'user:bot', sessionId: 'session:1', title: 'Papers', model: 'm', modelLabel: 'Model M', presentation: { tone: 'running' } }]
@@ -450,6 +455,7 @@ describe('the examples in the App guide', () => {
     vi.stubGlobal('gugu', { onContextChanged: (handler: typeof pushContext) => { pushContext = handler } })
     await import('../../../../apps/desktop/src/session/app-runtime/ui/ui-entry')
   })
+  afterAll(() => { Reflect.deleteProperty(Element.prototype, 'part') })
   beforeEach(() => reportError.mockClear())
   afterEach(() => {
     expect(reportError.mock.calls, 'an example reports no error and no hint').toEqual([])

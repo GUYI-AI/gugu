@@ -33,7 +33,7 @@ export const StagedSection = observer(function StagedSection() {
   const diffView = sessionView.diffView;
   const changesView = diffView?.changesView;
 
-  const changes = git.stagedFileChanges;
+  const changes = changesView?.held ? [] : git.stagedFileChanges;
   const hasChanges = changes.length > 0;
 
   const _activeDiff = activeDiffResource(sessionView.activePane);
@@ -45,7 +45,7 @@ export const StagedSection = observer(function StagedSection() {
 
   if (!diffView || !changesView) return null;
 
-  const handleSelectChange = (change: GitChange) => {
+  const openChange = (change: GitChange, intent: 'navigate' | 'newTab') => {
     sessionView.activePane.open(
       'diff',
       {
@@ -57,23 +57,7 @@ export const StagedSection = observer(function StagedSection() {
         },
         status: change.status,
       },
-      { intent: 'navigate' }
-    );
-  };
-
-  const handleDoubleClickChange = (change: GitChange) => {
-    sessionView.activePane.open(
-      'diff',
-      {
-        activeFile: {
-          path: change.path,
-          type: 'git',
-          group: 'staged',
-          originalRef: commitRef('HEAD'),
-        },
-        status: change.status,
-      },
-      { intent: 'newTab' }
+      { intent }
     );
   };
 
@@ -151,8 +135,8 @@ export const StagedSection = observer(function StagedSection() {
             isSelected={(path) => changesView.stagedSelection.has(path)}
             onToggleSelect={(path) => changesView.toggleStagedItem(path)}
             activePath={activePath}
-            onSelectChange={handleSelectChange}
-            onDoubleClickChange={handleDoubleClickChange}
+            onSelectChange={(change) => openChange(change, 'navigate')}
+            onDoubleClickChange={(change) => openChange(change, 'newTab')}
             onPrefetch={(change) => prefetch(change.path)}
           />
         </div>

@@ -1,5 +1,6 @@
 import type { Device } from '@gugu/core/shared/types/chat'
 import { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { followLink } from '../../lib/guguLinks'
 import { rendererLogger } from '@/lib/log'
 import { redactAll } from '@gugu/session-shared/logger'
@@ -54,6 +55,7 @@ function useManagedAppInventory(hostKey: string, appId: string, onClose: () => v
  */
 export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onViewInMarket, updateVersion }: PhoneAppManageProps) {
   const { translate, locale } = useSessionMessages()
+  const { t } = useTranslation('common')
   const { theme } = useTheme()
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -131,7 +133,8 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
 
   const onLifecycle = () => {
     if (!enabled) void changeEnabled(true)
-    else if (main) void followLink({ kind: 'app', extensionId: appId, tab: main.kind.slice(appId.length + 1), path: '', query: {}, place: null })
+    // The App's page is a full screen of its own, under this one: this one closes, or nothing changes on screen.
+    else if (main && followLink({ kind: 'app', extensionId: appId, tab: main.kind.slice(appId.length + 1), path: '', query: {}, place: null })) onClose()
   }
   const onInstallVersion: Parameters<typeof AppManagePage>[0]['onInstallVersion'] = fromMarket && !remote
     ? ref => void run(translate('apps.installFailed'), () => phoneApps.installFromMarket({ ref })) : undefined
@@ -154,6 +157,7 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
     api={remote?.host.api ?? phoneProductApi}
     machine={remote?.device.label || remote?.device.hostname}
     readOnly={busy || remote?.device.is_online === false}
+    readOnlyReason={remote?.device.is_online === false ? t('connection.computerOffline') : undefined}
     permissionsNote={remote ? undefined : translate(builtIn ? 'apps.permissionsNoteBuiltIn' : 'apps.permissionsNotePhone')}
     iconDataUrl={store.appIcons[appId]} enabled={enabled} switching={busy}
     lifecycle={appLifecycle({ installed, enabled, preinstalled: builtIn, canOpen: Boolean(main) && !builtIn }, translate)}

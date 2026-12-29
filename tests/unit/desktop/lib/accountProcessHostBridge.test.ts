@@ -23,8 +23,7 @@ function windowBridge() {
     eventSend: vi.fn(),
     eventOn: vi.fn(() => () => undefined),
     getPathForFile: vi.fn(() => '/picked'),
-    requestWirePort: vi.fn(async () => undefined),
-  } satisfies SessionHostBridge
+  } satisfies Omit<SessionHostBridge, 'requestWirePort'>
 }
 
 /**
@@ -83,7 +82,7 @@ function pageAndHome(initialPage: string | null | undefined, initialHome: Home) 
   }
 }
 
-function bridgeWith(both: ReturnType<typeof pageAndHome>, openPipe: (deviceId: string) => SessionHostPipeOpener, window: SessionHostBridge = windowBridge()) {
+function bridgeWith(both: ReturnType<typeof pageAndHome>, openPipe: (deviceId: string) => SessionHostPipeOpener, window: Omit<SessionHostBridge, 'requestWirePort'> = windowBridge()) {
   return createAccountProcessHostBridge({ window, home: both.home, signedIn: both.page, openPipe, messages: () => ({}), deliverPortToPage: () => undefined })
 }
 
@@ -136,6 +135,9 @@ describe('account process host bridge', () => {
     expect(accountProcessAnswers('extensions.bindSurface')).toBe(false)
     expect(accountProcessAnswers('extensions.captureWidget')).toBe(false)
     expect(accountProcessAnswers('resourceMonitor.capture')).toBe(false)
+    expect(accountProcessAnswers('resourceMonitor.deepSample')).toBe(false)
+    expect(accountProcessAnswers('app.askSavePath')).toBe(false)
+    expect(accountProcessAnswers('pty.persistClipboardImage')).toBe(false)
     expect(accountProcessAnswers('workspace.files.createDocumentPreview')).toBe(false)
     // The account's: its Apps and their links, its layout memory, its task folder, its resource history, its idle reclamation.
     expect(accountProcessAnswers('extensions.openLink')).toBe(true)
@@ -143,6 +145,8 @@ describe('account process host bridge', () => {
     expect(accountProcessAnswers('viewState.restoreNavigation')).toBe(true)
     expect(accountProcessAnswers('app.getSessionHomeDir')).toBe(true)
     expect(accountProcessAnswers('resourceMonitor.history')).toBe(true)
+    expect(accountProcessAnswers('resourceMonitor.exportHistory')).toBe(true)
+    expect(accountProcessAnswers('extensions.exportInstalled')).toBe(true)
     expect(accountProcessAnswers('sessions.reportSessionsOnScreen')).toBe(true)
   })
 

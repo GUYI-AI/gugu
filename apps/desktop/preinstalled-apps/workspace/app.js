@@ -697,7 +697,7 @@ const chatFolders = (ctx = state.ctx) => ctx?.chat?.folders ?? []
 function copyOf(ctx = state.ctx) {
   if (ctx?.workspace) return ctx.workspace
   const folders = chatFolders(ctx)
-  const picked = folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
+  const picked = !state.pickedFolder && folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
   return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, liveChanges: picked.thisMachine === true || picked.liveChanges !== false, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
 }
 const choosesFolder = (ctx = state.ctx) => !ctx?.workspace && chatFolders(ctx).length > 1
@@ -784,9 +784,18 @@ async function applyContext(ctx) {
   hearTerminalOffers()
   const revealChanged = previous?.viewState?.reveal !== ctx.viewState?.reveal || previous?.viewState?.revealRequest !== ctx.viewState?.revealRequest
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || revealChanged ? ctx.viewState : undefined
+  // An explicit folder request selects a mount once. Layout reports must leave subsequent navigation alone.
+  if (previous?.chat?.id !== ctx.chat?.id) state.pickedFolder = null
+  const targetMount = restored?.root === 'workspace' && typeof restored.workspace === 'string'
+  if (targetMount) {
+    state.pickedFolder = restored.workspace
+    state.listError = null
+    hideBanner()
+  }
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
-    state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
+    // The top is null. A tab kept from before `openFolderInTab` said so names it ''.
+    state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) || null : null
     state.filter = typeof restored.filter === 'string' ? restored.filter : ''
     if (KINDS.includes(restored.kind)) state.kind = restored.kind
     if (SORTS.includes(restored.sort)) state.sort = restored.sort
@@ -810,7 +819,7 @@ async function applyContext(ctx) {
   document.body.classList.toggle('no-list', !inGroup || !canRead() || !!ctx.file)
   // Its machine updated to tell this one its changes (or no longer does): heard anew, the folders listed read again.
   const liveTurned = copyOf(previous)?.liveChanges !== copyOf(ctx)?.liveChanges
-  if (previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file || liveTurned) {
+  if (targetMount || previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file || liveTurned) {
     // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's
     // folders listed here (the file panel's own pushes) — every call names its place.
     watchHere(ctx, roots)
@@ -823,7 +832,7 @@ async function applyContext(ctx) {
       : shown !== null && shownPlace(previous) === shownPlace(ctx) && roots.includes(shown) ? shown
         : remembered(rootChoiceKey(ctx), roots, roots[0] ?? null)
     // The root on screen is the same place still (its conversation arrived, say): the person stays where they are.
-    const stays = !!previous && state.root === shown && shown !== null && shownPlace(previous) === shownPlace(ctx) && !!previous.file === !!ctx.file
+    const stays = !targetMount && !!previous && state.root === shown && shown !== null && shownPlace(previous) === shownPlace(ctx) && !!previous.file === !!ctx.file
     if (!stays) {
       if (!restored) state.folder = null
       forgetListed()
@@ -1677,7 +1686,7 @@ function renderCrumbs() {
   }
   // Several folders: 电脑文件 is the way back to picking one, and the only crumb until one is picked.
   const choosing = inWorkspace() && choosesFolder()
-  if (choosing && !copyOf()) {
+  if (inWorkspace() && !copyOf()) {
     nav.replaceChildren(Object.assign(crumb(t.workingCopy, null, true), { onclick: null }))
     nav.hidden = false
     return
@@ -2827,6 +2836,7 @@ async function openInHost(entry, ask = false, intent = 'navigate') {
   for (const li of $('file-list').querySelectorAll('li[data-id]')) markOpened(li)
   try {
     const viewState = { root: state.root, folder: state.folder, filter: state.filter, kind: state.kind, sort: state.sort, filters: state.filters, picked: [...state.picked], selecting: state.selecting, pickFrom: state.pickFrom, scrollTop: $('file-list').scrollTop }
+    if (inWorkspace() && !state.ctx.workspace) viewState.workspace = copyOf().id
     await gugu.files.openWith(entry, { intent, viewState, ...(ask ? { ask: true } : {}), ...(ask ? {} : viewedWith(entry)) })
   } catch (error) {
     if (!attempt || state.openingImage === attempt) showBanner(failureText(error), 'error', false, error)
@@ -3376,10 +3386,7 @@ function bufferFile(cm, entry, initial, readOnly, source) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    close: () => {
-      source.flush()
-      source.close()
-    },
+    close: () => source.close(),
     park() {
       parked = view.state
       view = null
@@ -3420,9 +3427,10 @@ function wholeFileCalls(current) {
       write: (text) => gugu.files.writeText(ref(), text),
       // A draft not kept is not a save that failed (its machine may be off): the App's record says so, the page does not.
       draft: {
-        get: () => gugu.files.draft(ref()).catch((error) => { noteDraftFailure(error); return null }),
-        put: (text) => gugu.files.draft(ref(), text).catch(noteDraftFailure),
-        clear: () => gugu.files.draft(ref(), null).catch(noteDraftFailure),
+        get: () => gugu.files.draftWithBase(ref()),
+        put: (text, base) => gugu.files.draft(ref(), text, { base }),
+        clear: () => gugu.files.draft(ref(), null),
+        failed: noteDraftFailure,
       },
     }
   }
@@ -5321,7 +5329,6 @@ function start() {
     if (id === 'gugu.workspace.phone-folder-menu') showPhoneGroupFolderMenu()
     else void answerAboutTab(id)
   })
-  window.addEventListener('pagehide', () => { for (const one of [state.current, ...state.parked.values()]) one?.source?.flush() })
   gugu.onLink(goTo)
   setMode(state.mode)
   const contextFailed = (error) => showDocMessage(failureText(error))

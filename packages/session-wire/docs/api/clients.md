@@ -5,7 +5,7 @@ same nested shape as the contract, but it does not materialize live state.
 
 Think of it as a type-safe wrapper around `Connection`: it knows contract paths,
 input/output types, live topic ids, group keys, and mutation envelopes, but it does
-not keep snapshots, apply patches, or settle mutations against local state.
+not keep snapshots, apply patches, or apply mutations locally.
 
 ```ts
 const contractClient = client(api, connect(transport));
@@ -94,7 +94,7 @@ an upstream reattach fails, even if the downstream transport never disconnected.
 
 This is the right shape for protocol relays and middle tiers that should not own or
 cache state. The hop does not create `ReplicaState`s, does not allocate local
-cursor spaces, and does not run mutation settling. It just preserves the contract
+cursor spaces, and runs no mutation handler. It just preserves the contract
 surface while delegating to the upstream connection.
 
 `forwardController()` is the preferred shape for full protocol relays because it
@@ -117,12 +117,8 @@ const controller = createController(workspaceApi, {
   // Forwarded subtree.
   git: upstream.git,
 
-  // Cached group; see Replicas.
-  session: createLiveModelReplica(
-    workspaceApi.conversation,
-    upstream.conversation,
-    { retentionMs: 10 * 60_000 }
-  ),
+  // Forwarded live model.
+  session: upstream.conversation,
 });
 ```
 
@@ -138,11 +134,10 @@ Common examples:
 
 - A renderer window wants observable UI state.
 - Electron main wants state that survives renderer reloads.
-- A process wants a local cache before serving the same live model contract to
-  downstream clients.
+- A process wants a local cache before serving a live log to downstream clients.
 
 For Electron main and other middle tiers that both serve and inspect live state, use
 the replica local access pattern in
-[Replicas](../live/replicas.md#model-replicas).
+[Replicas](../live/replicas.md#state-replicas).
 
 Do not materialize just to forward. Forward the client handle or subtree directly.

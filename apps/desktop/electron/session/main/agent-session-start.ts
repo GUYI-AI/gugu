@@ -23,7 +23,6 @@ import { unbindSessionAgent } from '@main/core/sessionpage/sessionpage-session-a
 import { RETIRED_REMOTE_WORKSPACE_MESSAGE } from '@main/core/workspaces/resolve-workspace-kind'
 import { log } from '@main/lib/logger'
 import { resolveCreateModelChoice } from './core/sessions/spawn-model-selection'
-import type { LifecycleSession } from '@shared/core/sessions/sessions'
 
 export interface SessionpageAgentSessionStartInput {
   agentUserId: string
@@ -40,7 +39,6 @@ export interface SessionpageAgentSessionStartInput {
   initialMessageId?: string
   initialChatPublicId?: number | null
   initialChatKind?: string | null
-  specialFocus?: string | null
   avatar?: string | null
   /** A `platform:` option or a harness model. An absent choice keeps the agent default. */
   model?: string | null
@@ -148,7 +146,7 @@ async function startSessionpageAgentSessionClaimed(
   const effort = input.effort?.trim() || null
   const childHarness = input.childHarness?.trim() || null
   if (childHarness && !listPlugins().some((plugin) => plugin.metadata.id === childHarness)) {
-    throw new Error(`agent.create 子 agent 默认 harness「${childHarness}」这台机器不认得`)
+    throw new Error(`agent.create 默认的子智能体类型「${childHarness}」这台机器不认得`)
   }
   assertNoDeliveryEnvelopeInPersistedText(input.initialText, 'origin.firstUtterance')
   const promptCapability = getPlugin(provider).capabilities.prompt
@@ -172,8 +170,7 @@ async function startSessionpageAgentSessionClaimed(
         projectId: project.id,
       })
     }
-    // Lifecycle: an existing session is found and started whether or not this home can name it (@@@session-outside-home).
-    let session: LifecycleSession
+    let session: Awaited<ReturnType<typeof attachAgentToSession>>
     if (existing) {
       session = existing
       await sessionService.ensureSessionMounted(session.id)

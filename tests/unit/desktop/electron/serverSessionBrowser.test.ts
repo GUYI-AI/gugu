@@ -172,7 +172,7 @@ it.skipIf(!process.env.GUGU_TEST_CHROME)('real static-page capture feedback belo
       ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params),
     })
     const call = new AbortController()
-    const feedback = browserPageFeedback(page, () => 'zh-CN')
+    const feedback = browserPageFeedback(page)
     screen = (await browser.existingPage('feedback-task'))!
     const frames: import('../../../../apps/desktop/electron/session/main/core/browser/server-session-browser').SessionAppPageScreenFrame[] = []
     await screen.startScreen(frame => frames.push(frame))

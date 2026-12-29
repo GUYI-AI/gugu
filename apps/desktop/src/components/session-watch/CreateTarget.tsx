@@ -7,6 +7,7 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { ChevronRight } from '@/lib/icons'
 import { PhoneWorkGlyph } from '@/mobile/composer/PhoneSessionGlyphs'
 import { Button } from '@/components/ui/Button'
+import { IsolatedRunRow } from '@renderer/features/sessions/session-config/isolated-run-row'
 import { PhoneComposerControl, PhoneComposerControlRow, PhoneComposerSheet } from '../../mobile/composer/PhoneComposerControls'
 import type { ChatComposerProps, ComposerModelOption } from '@gugu/session-ui/react/components'
 import { ModelChoices } from './ModelChoices'
@@ -24,7 +25,7 @@ export type ExistingSessionModel = { options?: Record<string, ComposerModelOptio
   /** Opens the Work sheet at one of its choices, for a typed `/model` or `/effort`. */
   workView?: RefObject<((view: 'model' | 'effort') => void) | null> }
   & Pick<ChatComposerProps, 'effortOptions' | 'selectedEffort' | 'onEffortChange' | 'defaultEffort' | 'fastMode' | 'onFastModeChange'
-    | 'permissionModeOptions' | 'detachedPermissionLabel' | 'selectedPermissionMode' | 'onPermissionModeChange'>
+    | 'permissionModeOptions' | 'detachedPermissionLabel' | 'selectedPermissionMode' | 'onPermissionModeChange' | 'permissionMenuFooter'>
 type View = 'device' | 'harness' | 'model' | 'effort' | 'permission'
 export type CreationConfiguration = {
   options: SessionpageSessionCreateOptions | null; selection: CreateSelection
@@ -138,13 +139,16 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
         {existingPermissions.map(([id, option]) => <Choice key={id} id={id} dimension="permission" name={option.name} description={option.disabled ? translateSessionMessage('taskConfig.reviewUnavailable') : option.description}
           selected={existingModel?.selectedPermissionMode === id} disabled={busy || option.disabled}
           onClick={() => { existingModel?.onPermissionModeChange?.(id); setView('device') }} />)}
-      </div> : view === 'permission' && configuration && <div role="radiogroup">
+        {existingModel?.permissionMenuFooter}
+      </div> : view === 'permission' && configuration && <><div role="radiogroup">
         <Choice id="" dimension="permission" name={tm('agentWatch.create.modelDefault')} selected={!configuration.selection.permissionMode} onClick={() => select({ ...configuration.selection, permissionMode: null })} />
         {selectedHarness?.permissionModes.map((mode) => <Choice key={mode} id={mode} dimension="permission" name={tm(`agentWatch.create.permission.${mode}.name`)}
           description={mode === 'ai-review' && autoReview?.disabled ? translateSessionMessage(autoReviewReason(autoReview.reason)) : undefined}
           disabled={mode === 'ai-review' && autoReview?.disabled}
           selected={configuration.selection.permissionMode === mode} onClick={() => select({ ...configuration.selection, permissionMode: mode })} />)}
-      </div>}
+      </div>
+      {!existingSession && selectedHarness?.sandbox && <IsolatedRunRow on={!!configuration.selection.sandbox} disabled={busy}
+        onChange={sandbox => configuration.onChange({ ...configuration.selection, sandbox })} />}</>}
     </PhoneComposerSheet>
   </>
 }

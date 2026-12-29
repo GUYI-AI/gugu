@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const local = vi.hoisted(() => ({
   setEnabled: vi.fn(),
@@ -53,6 +53,9 @@ const { createRemoteAppsHost, LOCAL_APPS_HOST: LOCAL_EXTENSIONS_HOST } = await i
 const { setAppEnabled } = await import('./set-app-enabled');
 const { installedApps, peekInstalledApps } = await import('./installed-apps');
 const { resyncInstalledAppTabs } = await import('./register-app-tabs');
+const { followRendererSession } = await import('@/lib/replica');
+
+beforeEach(() => followRendererSession('SIGNED_IN', 'me'));
 
 function manifest(id: string) {
   return ({ id, name: id, version: '1.0.0', contributes: { tabs: [{ name: 'main', title: 'Main' }] } }) as never;

@@ -3,7 +3,7 @@ import { parseAgentStatusView, type AgentStatusView } from '@gugu/core/shared/ag
 import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent'
 import { listSessionStates } from '@main/core/session-timeline/service'
 import { log } from '@main/lib/logger'
-import { getListedSessions } from '@main/core/sessions/getSessions'
+import { getSessions } from '@main/core/sessions/getSessions'
 import { sessionPlatformModels } from './platform-model-selection'
 import { sessionReportedModels } from './session-reported-model'
 import { sessionModelFromDecision, type SessionModel } from './session-model-fact'
@@ -24,8 +24,7 @@ export async function emdashSessionpageSessionFacts(): Promise<Array<{
   lastInteractedAt: string | null
   model: SessionModel
 }>> {
-  // Through the one listing source, archived rows included: a row this home cannot name is in no list (@@@session-outside-home).
-  const rows = await getListedSessions({ includeArchived: true })
+  const rows = await getSessions({ includeArchived: true })
   const ids = rows.map(session => session.id)
   const [decisions, reported] = await Promise.all([sessionPlatformModels(ids), sessionReportedModels(ids)])
   return rows.map((session) => ({
@@ -47,12 +46,13 @@ type HostSessionDigestEntry = DeviceSessionDigestEntry & Required<Pick<DeviceSes
   'status' | 'isPinned' | 'isPinnedToSidebar' | 'unseen' | 'parentConversationId'
 >>
 
-// Heartbeat reads a DB-limited metadata view for offline devices; messages and timeline content stay local.
-// #3340 Keep the limit in the database so heartbeat work stays bounded as sessions grow. Offline phones get state only, never message or timeline content.
+// Heartbeat reads a limited metadata view for offline devices; messages and timeline content stay local.
+// #3340 Heartbeat work does not grow with the sessions: the list keeps its rows and reads only the moved ones
+// (`@@@session-list-projection`). Offline phones get state only, never message or timeline content.
 export function sessionpageSessionDigest(limit: number): HostSessionDigestEntry[] {
   refreshDigestAgents()
   const agents = digestAgents
-  const { projects, sessions } = listSessionStates(limit, { schedules: false })
+  const { projects, sessions } = listSessionStates(limit)
   const names = projectNames(projects)
   return sessions.map(session => ({
     nativeInputVersion: session.nativeInputVersion,

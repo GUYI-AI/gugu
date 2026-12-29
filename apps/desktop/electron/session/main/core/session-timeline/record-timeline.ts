@@ -2,7 +2,6 @@ import { ptyTurnEnds, recordPtyEngineEnd } from '../sessions/pty-turn-ends';
 import { sessionEngine, sessionProcess } from '../sessions/session-process';
 import { nativePromptReceipt, promptTurnByNativeId, promptTurnsByReceipt } from '../sessions/native-prompt-receipts';
 import {
-  type RecordLineageNode,
   type SessionRecordLocator,
   type SessionTimeline,
 } from '@gugu/session-core/session-record';
@@ -38,7 +37,6 @@ export type SessionTimelineFactory = (input: {
   conversationId: string;
   /** 记录里认出来的提问宿主能不能代答(#6798);能 ⇒ 提问结算带上整份题目。 */
   answerableQuestions?: boolean;
-  parentLineage?: readonly RecordLineageNode[];
 }) => Promise<SessionTimeline>;
 
 /**
@@ -49,7 +47,7 @@ export type SessionTimelineFactory = (input: {
  * The session's record and journal are folded in the fold process (@@@one-fold, `fold-worker.ts`), and followed here
  * (`FoldFeed`): this process holds the tail the fold pushes, the runtime's turn and the live state, never the record.
  */
-const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, place, journal, journalPrimary, conversationId: sessionId, answerableQuestions, parentLineage, onError }) => {
+const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, place, journal, journalPrimary, conversationId: sessionId, answerableQuestions, onError }) => {
   const { createFeedTimeline, createSessionRecordSource, createSessionTimeline, emptyRecordSource, readRecordImage } = await import(
     '@gugu/session-core/session-record'
   );
@@ -58,14 +56,14 @@ const defaultTimelineFactory: SessionTimelineFactory = async ({ locator, place, 
   const row = readSessionRow(sessionId, { includeArchived: true });
   const pty = row && row.runtime !== 'acp';
   const hostTurnEnds = pty && locator ? ptyTurnEnds(sessionId, locator.providerSessionId) : undefined;
-  const request = foldRequest({ locator, ...(place ? { place } : {}), journal: journal ?? null, sessionId, parentLineage, answerableQuestions, journalPrimary });
+  const request = foldRequest({ locator, ...(place ? { place } : {}), journal: journal ?? null, sessionId, answerableQuestions, journalPrimary });
   let timeline: SessionTimeline;
   if (request) {
     const feed = await openFeed({ ...request, ...(hostTurnEnds ? { hostEnds: hostTurnEnds.read() } : {}) }, hostTurnEnds, onError);
     timeline = createFeedTimeline(feed, { onError, sessionId, ...(hostTurnEnds ? { hostTurnEnds } : {}), ...(answerableQuestions ? { answerableQuestions } : {}) });
   } else {
     // No place for a checkpoint (no user data directory: a test, a headless tool): folded here, its turns kept in memory.
-    timeline = await createSessionTimeline(locator ? createSessionRecordSource(locator, { parentLineage }) : emptyRecordSource(own), {
+    timeline = await createSessionTimeline(locator ? createSessionRecordSource(locator) : emptyRecordSource(own), {
       onError,
       readRecordImage,
       sessionId,
@@ -116,7 +114,7 @@ export async function dropFoldedArchive(sessionId: string): Promise<void> {
 
 /** What the fold process folds a session from; null when there is no place for its checkpoint. */
 function foldRequest(input: { locator: SessionRecordLocator | null; place?: RecordPlace; journal: SessionRecordLocator | null; sessionId: string;
-  parentLineage?: readonly RecordLineageNode[]; answerableQuestions?: boolean; journalPrimary?: boolean }): FoldRequest | null {
+  answerableQuestions?: boolean; journalPrimary?: boolean }): FoldRequest | null {
   const checkpoint = timelineArchiveFile(input.sessionId);
   const turns = timelineTurnsDir(input.sessionId);
   if (!checkpoint || !turns) return null;
@@ -128,7 +126,6 @@ function foldRequest(input: { locator: SessionRecordLocator | null; place?: Reco
     sessionId: input.sessionId,
     checkpoint,
     turns,
-    ...(input.parentLineage ? { parentLineage: input.parentLineage } : {}),
     ...(input.answerableQuestions ? { answerableQuestions: true } : {}),
     ...(input.journalPrimary ? { journalPrimary: true } : {}),
   };
@@ -137,12 +134,12 @@ function foldRequest(input: { locator: SessionRecordLocator | null; place?: Reco
 /**
  * The session's live fold in the fold process. Its failure, the record's own (not written yet, unreadable) or the
  * process's (it ran out of memory, or exited: `FoldProcessError`), is thrown as the fold met it; the next open starts a
- * new process. ❌ Asked again here: the host does not restart the process, and a caller must not either. ❌ The record
+ * new process. ❌ Asked again here: the subscription that reads it does, a bounded number of times (@@@fold-process-ended). ❌ The record
  * read here instead: that would put the heaviest read on the process that must not fall, at the moment memory is shortest.
  */
 async function openFeed(request: FoldRequest, hostEnds: ReturnType<typeof ptyTurnEnds> | undefined, onError?: (error: unknown) => void) {
-  // The fold failing once open (its sources, or the process) is the timeline's failure: its subscriptions end with
-  // `record_watch_failed` and its entry is evicted (`subscriptions.ts`); the page shows the error, and the next open folds again.
+  // The fold failing once open is the timeline's failure, and its entry is evicted (`subscriptions.ts`). Its sources: the
+  // subscriptions end with `record_watch_failed`, and the page shows the error. The process: they open the session again.
   return client().open(request, { ...(hostEnds ? { hostEnds } : {}), failed: (error: Error) => onError?.(error) });
 }
 

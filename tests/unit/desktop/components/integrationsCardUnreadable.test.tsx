@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { followRendererSession } from '../../../../apps/desktop/src/lib/replica'
 import { createReactHarness } from '../../../support/testHarness'
 
 /** This desktop's integration list unreadable: said with a retry, ❌ an empty 「可用」 section as if nothing could be connected. */
@@ -23,6 +24,7 @@ const { default: IntegrationsCard } = await import('../../../../apps/desktop/src
 
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'me')
   h = createReactHarness()
   host.run += 1
   host.value = { key: `local-${host.run}`, integrations: api }

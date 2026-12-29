@@ -6,11 +6,11 @@ import {
   type SessionpageOpenedFileChunk,
   type SessionpageOpenedFileReadRequest,
 } from '@gugu/session-core/session-record/contract'
-import { SessionpageRpcError } from './sessionpage-rpc'
 import { base64ToBytes } from '@shared/lib/base64'
 import { classifyDocumentPreview, type DocumentPreviewKind } from '@/components/chat/documentPreview'
 import { mimeTypeFromName } from '@gugu/core/shared/imageMime.mjs'
 import { isTransientNetworkError } from '@gugu/core/shared/networkError'
+import type { SaveStream } from '@/platform/types'
 
 /**
  * 手机上点开一张附件卡(#7193)怎么开 —— 纯逻辑,单测钉。
@@ -70,13 +70,14 @@ function waitForReadRetry(ms: number, signal?: AbortSignal): Promise<void> {
 
 /** Only replay a read-only interrupted chunk; never replay a save or restart verified progress. */
 async function readDownloadChunk(read: () => Promise<SessionpageOpenedFileChunk>, signal?: AbortSignal): Promise<SessionpageOpenedFileChunk> {
-  const deadline = Date.now() + 90_000
+  // Counted from the first failure: a phone left in the background comes back to a request that died long after it was sent.
+  let deadline: number | undefined
   let delay = 500
   for (;;) {
     signal?.throwIfAborted()
     try { return await read() } catch (error) {
       signal?.throwIfAborted()
-      const remaining = deadline - Date.now()
+      const remaining = (deadline ??= Date.now() + 90_000) - Date.now()
       if (!transientReadFailure(error) || remaining <= 0) throw error
       await waitForReadRetry(Math.min(delay, remaining), signal)
       delay = Math.min(delay * 2, 10_000)
@@ -84,44 +85,76 @@ async function readDownloadChunk(read: () => Promise<SessionpageOpenedFileChunk>
   }
 }
 
-/** 整份读下来:按块问那台机器,直到读满它报的大小。 */
-export async function readWholeOpenedFile({
-  read,
-  conversationId,
-  path,
-  signal,
-  onProgress,
-  retryTransient = false,
-}: {
+/** As long as the chunks on the line at once may take to come through: the machine's link waits behind them. */
+const LINE_BUDGET_MS = 1_000
+const MOST_AHEAD = 4
+
+interface OpenedFileRead {
   read: (request: SessionpageOpenedFileReadRequest) => Promise<SessionpageOpenedFileChunk>
   conversationId: string
   path: string
   signal?: AbortSignal
   /** Read-only previews and downloads may resume the interrupted chunk after a transient native/RPC failure. */
   retryTransient?: boolean
+}
+
+/**
+ * The file's chunks in order, each with the whole file's size. Each chunk is a round trip to its machine, so after the first
+ * several are asked at a time (as many as its speed brings through in LINE_BUDGET_MS); no more than those are held here.
+ */
+async function* openedFileChunks({ read, conversationId, path, signal, retryTransient = false }: OpenedFileRead): AsyncGenerator<{ bytes: Uint8Array; size: number }, void> {
+  const ask = async (offset: number, length: number) => {
+    signal?.throwIfAborted()
+    const request = { conversationId, path, offset, length }
+    const chunk = await (retryTransient ? readDownloadChunk(() => read(request), signal) : read(request))
+    signal?.throwIfAborted()
+    return { ...chunk, bytes: base64ToBytes(chunk.data) }
+  }
+  const asked = Date.now()
+  const first = await ask(0, REMOTE_WORKSPACE_CHUNK_BYTES)
+  const { size, etag } = first
+  const step = first.bytes.length
+  // 没读满却读不出东西:文件在两段之间变短了 —— 同样是读的时候被改了。
+  if (step === 0 && size > 0) throw new OpenedFileChangedError()
+  yield { bytes: first.bytes, size }
+  const ahead = Math.max(1, Math.min(MOST_AHEAD, Math.floor(step / Math.max(1, Date.now() - asked) * LINE_BUDGET_MS / REMOTE_WORKSPACE_CHUNK_BYTES)))
+  const flying: Array<{ offset: number; answer: ReturnType<typeof ask> }> = []
+  for (let next = step; next < size || flying.length > 0;) {
+    signal?.throwIfAborted()
+    for (; next < size && flying.length < ahead; next += step) {
+      const answer = ask(next, step)
+      // Heard when its turn comes; one that fails behind an earlier failure is nobody's.
+      answer.catch(() => undefined)
+      flying.push({ offset: next, answer })
+    }
+    const { offset, answer } = flying.shift()!
+    const chunk = await answer
+    if (chunk.etag !== etag || chunk.bytes.length !== Math.min(step, size - offset)) throw new OpenedFileChangedError()
+    yield { bytes: chunk.bytes, size }
+  }
+}
+
+/** More than a phone previews: it is downloaded instead. */
+export class OpenedFileTooLargeError extends Error {
+  constructor(readonly size: number) {
+    super('the file exceeds the phone preview limit')
+    this.name = 'OpenedFileTooLargeError'
+  }
+}
+
+/** 整份读下来(预览用):按块问那台机器,直到读满它报的大小。 */
+export async function readWholeOpenedFile({ onProgress, ...request }: OpenedFileRead & {
   /** 每读到一块报一次:已读字节、总大小(大文件经转发通道每秒只走零点几 MB,等的时候要看得到在动)。 */
   onProgress?: (read: number, size: number) => void
 }): Promise<Uint8Array<ArrayBuffer>> {
   const parts: Uint8Array[] = []
   let offset = 0
-  let size = 0
-  let etag: string | null = null
-  do {
-    signal?.throwIfAborted()
-    const request = { conversationId, path, offset, length: REMOTE_WORKSPACE_CHUNK_BYTES }
-    const chunk = await (retryTransient ? readDownloadChunk(() => read(request), signal) : read(request))
-    signal?.throwIfAborted()
-    if (chunk.size > OPENED_FILE_MAX_BYTES) throw new SessionpageRpcError('too_large', 'File exceeds the phone preview limit')
-    if (etag !== null && chunk.etag !== etag) throw new OpenedFileChangedError()
-    etag = chunk.etag
-    size = chunk.size
-    const bytes = base64ToBytes(chunk.data)
-    // 没读满却读不出东西:文件在两段之间变短了 —— 同样是读的时候被改了。
-    if (bytes.length === 0 && offset < size) throw new OpenedFileChangedError()
+  for await (const { bytes, size } of openedFileChunks(request)) {
+    if (size > OPENED_FILE_MAX_BYTES) throw new OpenedFileTooLargeError(size)
     parts.push(bytes)
     offset += bytes.length
     onProgress?.(offset, size)
-  } while (offset < size)
+  }
   const whole = new Uint8Array(offset)
   let at = 0
   for (const part of parts) {
@@ -129,6 +162,29 @@ export async function readWholeOpenedFile({
     at += part.length
   }
   return whole
+}
+
+/** The file for a save that writes each part to disk as it arrives: any size. Its size is known from the first part. */
+export async function openedFileSource({ onProgress, contentType, ...request }: OpenedFileRead & {
+  contentType: string
+  onProgress?: (read: number, size: number) => void
+}): Promise<SaveStream> {
+  const chunks = openedFileChunks(request)
+  const first = (await chunks.next()).value!
+  const { size } = first
+  return {
+    size,
+    contentType,
+    async *stream() {
+      let read = 0
+      for (let part: { bytes: Uint8Array } | void = first; part; part = (await chunks.next()).value) {
+        if (part.bytes.length === 0) continue
+        yield part.bytes
+        read += part.bytes.length
+        onProgress?.(read, size)
+      }
+    },
+  }
 }
 
 /** Above this an opened image's card keeps its icon: its whole file would be read for a 136 px tile. */

@@ -1,9 +1,8 @@
 import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionInput } from '@shared/extensions/projection-protocol';
-import { ProjectionInputNotSent } from './projection-input-queue';
-import { projectionClient } from './projection-client';
+import { projectionClient, ProjectionInputNotSent } from './projection-client';
 import type { ProjectionHost } from './projection-source';
 import { installLocalTouchViewing } from './projection-local-touch';
-import { installProjectionPresentation } from './projection-presentation-view';
+import { installProjectionPresentation, type ProjectionPageCaption } from './projection-presentation-view';
 type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
 export type ProjectionViewState = 'connecting' | 'live' | 'input-paused' | 'closed';
 
@@ -14,8 +13,9 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   /** A host presentation can watch a thumbnail without admitting picture input. */
   interactive?: boolean;
   localTouchViewing?: boolean;
-  /** Shared host pictures can display App decorations; App pages may keep their own existing chrome. */
-  decorations?: boolean;
+  /** Shared host pictures can display decorations, with the host's page actions written by this in the viewer's language;
+   * App pages may keep their own existing chrome. */
+  decorations?: ProjectionPageCaption;
 } = {}) {
   const surface = document.createElement('div');
   surface.style.cssText = 'position:relative;width:100%;height:100%;overflow:hidden;touch-action:none';
@@ -30,7 +30,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   input.autocomplete = 'off';
   input.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;resize:none';
   surface.append(image, input);
-  const presentation = options.decorations ? installProjectionPresentation(surface) : null;
+  const presentation = options.decorations ? installProjectionPresentation(surface, options.decorations) : null;
   root.append(surface);
   let frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null = null;
   let ready = false;
@@ -46,6 +46,13 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   let button: 'left' | 'middle' | 'right' = 'left';
   let client: Awaited<ReturnType<typeof projectionClient>> | undefined;
   let recoveryAttempts = 0;
+  /**
+   * @@@picture-pace - One picture per display frame. A picture is acknowledged when it is put in place, so the next one
+   * travels and decodes while this one is being displayed; it then waits here for that display frame. Waiting two display
+   * frames before each acknowledgement left the screen on every third frame at best (~22 pictures/s from a page painting
+   * at ~50). A window that is not displayed gets no display frames, so it stops asking for pictures.
+   */
+  let displayFrame: Promise<void> = Promise.resolve();
   const lifetime = new AbortController();
   const pause = (error: unknown) => {
     ready = false;
@@ -54,9 +61,10 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     options.error?.(error);
     if (recoveryAttempts++ < 3) void client?.reset().catch(options.error);
   };
-  const reset = () => { if (ready) void client?.reset().catch(pause); };
-  input.addEventListener('blur', reset);
-  window.addEventListener('blur', reset, { signal: lifetime.signal });
+  // Losing the focus hands the source back, with whatever keys and buttons were down there; the picture stays.
+  const letGo = () => { void client?.release().catch(pause); };
+  input.addEventListener('blur', letGo);
+  window.addEventListener('blur', letGo, { signal: lifetime.signal });
   const send = (value: ProjectionInput) => {
     const text = value.kind === 'text' ? { id: ++nextText, text: value.text, state: 'not-sent' as const } : undefined;
     if (text) pendingText.set(text.id, text);
@@ -170,9 +178,10 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
         const decoded = new Image();
         decoded.src = `data:${next.mime};base64,${next.data}`;
         await decoded.decode();
+        await displayFrame;
         if (!current()) return;
         image.src = decoded.src;
-        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        displayFrame = new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
       },
       painted,
       presentation: value => presentation?.update(value),
@@ -194,7 +203,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     setInteractive(value: boolean) {
       if (frozen || interactive === value) return;
       interactive = value; input.disabled = !ready || !interactive; surface.style.pointerEvents = value ? 'auto' : 'none';
-      if (!value) { input.blur(); reset(); }
+      if (!value) { input.blur(); letGo(); }
     },
     freeze,
     close: async () => {

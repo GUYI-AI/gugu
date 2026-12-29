@@ -15,8 +15,7 @@ import { Markdown } from '../markdown/Markdown'
 import { useToast } from '../toastContext'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { ChevronDown, ChevronLeft, ChevronRight } from '@/lib/icons'
-import { showModal } from '@renderer/lib/modal/modal-provider'
-import { dirty, instructionsBack, setHeading, settleFile, type Doc } from './instructionsNav'
+import { whenLeft, type Doc, type InstructionsNav } from './instructionsNav'
 import './AgentInstructionsPane.css'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 
@@ -28,7 +27,7 @@ const AUTOSAVE_MS = 500
 type Status = 'idle' | 'saving' | 'saved' | 'failed' | 'conflict'
 
 /** `seen`: the revision the page last read; one that moved on while nothing here is unsaved is taken as it is. */
-function useAutosave(doc: Doc, slot: 'own' | 'file', seen?: string) {
+function useAutosave(doc: Doc, slot: 'own' | 'file', nav: InstructionsNav, seen?: string) {
   const [text, setText] = useState(() => doc.read().text)
   const [status, setStatus] = useState<Status>('idle')
   // held: every revision this editor started from or saved; a read that lands late with one of them is not news.
@@ -76,9 +75,12 @@ function useAutosave(doc: Doc, slot: 'own' | 'file', seen?: string) {
     if (seen === undefined || s.held.has(seen) || now.rev !== seen || s.timer || s.busy || s.stopped || s.bad) return
     s.rev = now.rev; s.held.add(now.rev); s.latest = now.text; setText(now.text); setStatus('idle')
   }, [doc, seen])
-  useEffect(() => { dirty[slot] = status === 'failed' || status === 'conflict' }, [status, slot])
-  useEffect(() => () => { if (at.current.timer) void flush(); dirty[slot] = false }, [flush, slot])
-  return { text, status, change, retry: () => { setStatus('saving'); void flush() }, resolve, settle }
+  useEffect(() => {
+    const s = at.current
+    nav.editors[slot] = { pending: () => !!s.timer || s.busy || s.bad, settle }
+    return () => { nav.editors[slot] = null; if (s.timer) void flush() }
+  }, [nav, slot, settle, flush])
+  return { text, status, change, retry: () => { setStatus('saving'); void flush() }, resolve }
 }
 
 /** A path breaks only after a '/', and is shown whole however long. */
@@ -94,7 +96,8 @@ function ModeTabs({ mode, onChange }: { mode: Mode; onChange: (mode: Mode) => vo
     items={[{ value: 'edit', label: t('settings.instructions.edit') }, { value: 'preview', label: t('settings.instructions.preview') }]} />
 }
 
-export function AgentInstructionsPane({ agent }: AgentSettingsPaneProps) {
+/** `titled`: false where the page's own head already says 「指令」. */
+export function AgentInstructionsPane({ agent, nav, titled = true }: AgentSettingsPaneProps & { nav: InstructionsNav; titled?: boolean }) {
   const { t } = useTranslation('agents')
   const expert = useReplica(carriedExpert, [agent.id])
   const files = useInstructionFiles(agent)
@@ -104,28 +107,25 @@ export function AgentInstructionsPane({ agent }: AgentSettingsPaneProps) {
   const file = opened && 'file' in opened && files.state === 'ready' ? files.find(opened.file) : null
   const title = opened && 'expert' in opened ? opened.expert.name : file?.name ?? null
   const back = useCallback(() => {
-    const leave = () => { dirty.file = false; setOpened(null) }
-    if (dirty.file) askDiscard(t, leave)
-    else if (settleFile.current) void settleFile.current().then((ok) => { if (ok) leave() })
-    else leave()
+    whenLeft(nav.mayLeave(t, 'file'), () => setOpened(null))
     return true
-  }, [t])
+  }, [nav, t])
   useLayoutEffect(() => {
-    instructionsBack.current = title ? back : null
-    setHeading(title)
-    return () => { instructionsBack.current = null; setHeading(null) }
-  }, [title, back])
+    nav.back.current = title ? back : null
+    nav.setHeading(title)
+    return () => { nav.back.current = null; nav.setHeading(null) }
+  }, [nav, title, back])
 
   return (
     <div className="gg-ai" data-testid="agent-instructions" data-mobile={mobile || undefined}>
       {opened && 'expert' in opened && <ExpertPage expert={opened.expert} onBack={back} />}
-      {file && files.state === 'ready' && <FilePage key={file.id} file={file} docOf={files.doc} peers={file.peers} onBack={back} />}
+      {file && files.state === 'ready' && <FilePage key={file.id} nav={nav} file={file} docOf={files.doc} peers={file.peers} onBack={back} />}
       <div className="gg-ai-main" hidden={!!title}>
         <div className="gg-ai-head">
-          <div className="gg-ai-title">{!mobile && <h3>{t('settings.instructions.title')}</h3>}<p>{t('settings.instructions.scope')}</p></div>
+          <div className="gg-ai-title">{!mobile && titled && <h3>{t('settings.instructions.title')}</h3>}<p>{t('settings.instructions.scope')}</p></div>
           <ModeTabs mode={mode} onChange={setMode} />
         </div>
-        <div className="gg-ai-card"><OwnCard agent={agent} mode={mode} /></div>
+        <div className="gg-ai-card"><OwnCard agent={agent} mode={mode} nav={nav} /></div>
         <h4 className="gg-ai-label">{t('settings.instructions.alsoReads')}</h4>
         <div className="gg-ai-card"><OthersList expert={expert} files={files} onOpen={setOpened} /></div>
       </div>
@@ -134,14 +134,14 @@ export function AgentInstructionsPane({ agent }: AgentSettingsPaneProps) {
 }
 
 /** The owner's own instructions, as their machine has them: there to edit only while it is online. */
-function OwnCard({ agent, mode }: { agent: AgentSettingsPaneProps['agent']; mode: Mode }) {
+function OwnCard({ agent, mode, nav }: { agent: AgentSettingsPaneProps['agent']; mode: Mode; nav: InstructionsNav }) {
   const { t } = useTranslation('agents')
   const machine = useAgentMachine(agent)
   const own = useReplica(agentInstructions, machine?.online ? [machine.deviceId, machine.here, agent.id] : null)
   const busy = useAgentHeaderStatus(agent.id).tone === 'running'
   if (!agent.device_id) return <OwnNote text={t('settings.instructions.ownNoMachine')} />
   if (machine && (!machine.online || (own.state === 'error' && isUnreachable(own.error)))) return <OwnNote text={t('settings.instructions.ownOffline')} />
-  if (machine && own.state === 'value') return <OwnEditor key={agent.id} machine={machine} agentId={agent.id} mode={mode} busy={busy} />
+  if (machine && own.state === 'value') return <OwnEditor key={agent.id} machine={machine} agentId={agent.id} mode={mode} busy={busy} nav={nav} />
   if (own.state === 'error') return <><div className="gg-ai-note gg-ai-pane"><ReadFailed kind="block" message={t('settings.instructions.readFailed')} onRetry={retryOf(own)} /></div><div className="gg-ai-foot" /></>
   return <><div className="gg-ai-wait gg-ai-pane"><Unknown className="w-1/3" /><Unknown className="w-2/3" /><Unknown className="w-1/2" /></div><div className="gg-ai-foot" /></>
 }
@@ -149,12 +149,8 @@ function OwnCard({ agent, mode }: { agent: AgentSettingsPaneProps['agent']; mode
 /** Where the editor would be, when there is nothing to edit (no machine, or it is offline: its file is there). */
 const OwnNote = ({ text }: { text: string }) => <><p className="gg-ai-note gg-ai-pane">{text}</p><div className="gg-ai-foot" /></>
 
-const askDiscard = (t: (key: string) => string, yes: () => void) => showModal('confirmActionModal', {
-  title: t('settings.instructions.discardTitle'), confirmLabel: t('settings.instructions.discard'), variant: 'destructive', onSuccess: yes, onClose: () => {},
-})
-
 /** The owner's own instructions: mounted once they are read, so the editor starts from the saved text and its hash. */
-function OwnEditor({ machine, agentId, mode, busy }: { machine: AgentMachine; agentId: string; mode: Mode; busy: boolean }) {
+function OwnEditor({ machine, agentId, mode, busy, nav }: { machine: AgentMachine; agentId: string; mode: Mode; busy: boolean; nav: InstructionsNav }) {
   const { t } = useTranslation('agents')
   const args = [machine.deviceId, machine.here, agentId] as const
   const [doc] = useState((): Doc => ({
@@ -164,7 +160,7 @@ function OwnEditor({ machine, agentId, mode, busy }: { machine: AgentMachine; ag
   }))
   const now = useReplica(agentInstructions, [...args])
   // Saved elsewhere (the phone) while this one is open and clean: it shows theirs.
-  const edit = useAutosave(doc, 'own', now.state === 'value' ? now.value.hash : undefined)
+  const edit = useAutosave(doc, 'own', nav, now.state === 'value' ? now.value.hash : undefined)
   const live = now.state === 'value' && now.value.inEffect
   const effect = live ? t('settings.instructions.inEffect') : busy ? t('settings.instructions.savedWhileRunning') : t('settings.instructions.savedNextTurn')
   return <>
@@ -216,7 +212,7 @@ function BackButton({ onBack }: { onBack: () => void }) {
 }
 
 /** An open file: a project's can be edited (edit, preview and autosave as T3's), a global one only read. */
-function FilePage({ file, docOf, peers, onBack }: { file: InstructionFile; docOf: (id: string) => Doc | null; peers: number; onBack: () => void }) {
+function FilePage({ file, docOf, peers, nav, onBack }: { nav: InstructionsNav; file: InstructionFile; docOf: (id: string) => Doc | null; peers: number; onBack: () => void }) {
   const { t } = useTranslation('agents')
   // One document for as long as the file is open: autosave keeps its state against it.
   const [doc] = useState(() => docOf(file.id))
@@ -232,16 +228,15 @@ function FilePage({ file, docOf, peers, onBack }: { file: InstructionFile; docOf
       {doc && <ModeTabs mode={mode} onChange={setMode} />}
     </div>
     <div className="gg-ai-card gg-ai-file-card">
-      {doc ? <FileEditor doc={doc} file={file} mode={mode} peers={peers} />
+      {doc ? <FileEditor doc={doc} file={file} mode={mode} peers={peers} nav={nav} />
         : <><div className="gg-ai-read"><Markdown content={file.text} trust="document" /></div><div className="gg-ai-foot"><span>{t('settings.instructions.readOnly')}</span></div></>}
     </div>
   </section>
 }
 
-function FileEditor({ doc, file, mode, peers }: { doc: Doc; file: InstructionFile; mode: Mode; peers: number }) {
+function FileEditor({ doc, file, mode, peers, nav }: { doc: Doc; file: InstructionFile; mode: Mode; peers: number; nav: InstructionsNav }) {
   const { t } = useTranslation('agents')
-  const edit = useAutosave(doc, 'file'), { settle } = edit
-  useEffect(() => { settleFile.current = settle; return () => { settleFile.current = null } }, [settle])
+  const edit = useAutosave(doc, 'file', nav)
   const shared = peers ? t('settings.instructions.sharedWith', { count: peers }) : ''
   return <>
     <TextPane edit={edit} mode={mode} label={file.name} limit={FILE_LIMIT} />

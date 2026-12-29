@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Avatar } from '../Avatar'
 import { AskSheet, AskText } from '../ui/Ask'
@@ -38,6 +38,9 @@ const aliasIds = {
   save: AUTOMATION_TEST_IDS.contactAliasSheetSave,
 }
 
+/** A save that has not answered by then has failed: the dialog cannot be closed while it saves. */
+const SAVE_LIMIT_MS = 15_000
+
 type NameEditIds = { sheet: string; input: string; save: string }
 
 export function NameEditSheet({ title, label, placeholder, value, heading, maxLength, ids, allowEmpty = false, onSave, onClose }: {
@@ -49,26 +52,36 @@ export function NameEditSheet({ title, label, placeholder, value, heading, maxLe
   const [draft, setDraft] = useState(saved)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // After a save that never answered, the other end may already hold the new name: the name the dialog opened
+  // with no longer shows that there is nothing to save.
+  const unanswered = useRef(false)
 
   const save = async () => {
     if (saving) return
     const next = draft.trim()
-    if (next === saved || (!next && !allowEmpty)) { onClose(); return }
+    if ((next === saved && !unanswered.current) || (!next && !allowEmpty)) { onClose(); return }
     setSaving(true)
     setError(null)
+    let limit: ReturnType<typeof setTimeout> | undefined
+    let timedOut = false
     try {
-      await onSave(next)
+      await Promise.race([onSave(next), new Promise<never>((_, reject) => {
+        limit = setTimeout(() => { timedOut = true; reject(new Error('save timed out')) }, SAVE_LIMIT_MS)
+      })])
       onClose()
     } catch (err) {
-      setError(messageForUser(err))
+      if (timedOut) unanswered.current = true
+      setError(timedOut ? t('common.saveTimedOut') : messageForUser(err))
     } finally {
+      clearTimeout(limit)
       setSaving(false)
     }
   }
 
   return (
     <AskSheet
-      onClose={onClose}
+      // While it saves it stays: a failure needs somewhere to be said.
+      onClose={() => { if (!saving) onClose() }}
       ariaLabel={title}
       testId={ids?.sheet}
       title={heading ?? title}

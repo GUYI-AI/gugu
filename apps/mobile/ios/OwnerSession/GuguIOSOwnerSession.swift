@@ -42,6 +42,7 @@ struct GuguIOSMainWritePermit {
     fileprivate let nextAccessToken: String?
     fileprivate let holdsRetirement: Bool
     fileprivate let retirementId: String?
+    fileprivate var keepsLogin = false
 }
 
 /// An opaque, native-only capability for cleaning the original authenticated scope.
@@ -243,7 +244,9 @@ final class GuguIOSOwnerSession {
     /// Ordinary Auth storage stops locally; only closure preparation needs the
     /// original token's online cleanup proof. Old incomplete ordinary writes can
     /// recover on upgrade without deleting their original cleanup custody.
-    func prepareLocalMainWrite(nextOwnerId: String?, nextAccessToken: String? = nil,
+    /// `keepsLogin`: the emptied login is put away for another account or server, not ended. This device stops the
+    /// same way; nothing is owed to the server, so no cleanup is recorded or run.
+    func prepareLocalMainWrite(nextOwnerId: String?, nextAccessToken: String? = nil, keepsLogin: Bool = false,
                                completion: @escaping (Result<GuguIOSMainWritePermit, Error>) -> Void) {
         lock.lock()
         do {
@@ -269,7 +272,7 @@ final class GuguIOSOwnerSession {
             retirementAccess = nil; retirementVerifiedUntil = nil
             let issued = generation
             let pending = try retirementStore.beginLocal(target: .init(ownerId: nextOwnerId, accessToken: nextAccessToken),
-                                                        original: originalRetirement(stored))
+                                                        original: originalRetirement(stored), keepsLogin: keepsLogin)
             lock.unlock()
             stopLocal { result in
                 self.lock.lock()
@@ -280,7 +283,7 @@ final class GuguIOSOwnerSession {
                     try retirementStore.finishLocalStop(id: pending.id, target: pending.target,
                                                        original: self.originalRetirement(self.readStored()))
                     outcome = .success(.init(generation: issued, nextOwnerId: nextOwnerId,
-                        nextAccessToken: nextAccessToken, holdsRetirement: true, retirementId: pending.id))
+                        nextAccessToken: nextAccessToken, holdsRetirement: true, retirementId: pending.id, keepsLogin: keepsLogin))
                 } catch { outcome = .failure(error) }
                 self.lock.unlock(); completion(outcome)
             }
@@ -418,7 +421,7 @@ final class GuguIOSOwnerSession {
         retirementAccess = nil
         retirementVerifiedUntil = nil
         if permit.holdsRetirement { retiring = false; storageRetirementPending = false }
-        if let cleanup, let id = localRecord?.id, cleanup.expiresAt > now() {
+        if !permit.keepsLogin, let cleanup, let id = localRecord?.id, cleanup.expiresAt > now() {
             localSignOutCommitted?(cleanup, id)
         }
     }

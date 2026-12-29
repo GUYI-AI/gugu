@@ -9,7 +9,7 @@ import { useGroupWebhooks } from './useGroupWebhooks'
 
 /**
  * The webhooks of a private chat with one's own agent: the group's pages on the same `group_webhook_*` chain, with the
- * recipient fixed to that agent (gugu-backend agent_dm_webhooks). Opened from the agent's settings and from the chat's
+ * recipient fixed to that agent (gugu-backend agent_dm_webhooks). Opened from the agent's details and from the chat's
  * own details; `onBack` leaves the list (the details page it was opened from).
  */
 export function AgentDmWebhookPages({ chatId, agentName, onBack }: { chatId: string; agentName: string; onBack?: () => void }) {

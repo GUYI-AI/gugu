@@ -7,7 +7,9 @@ import { CopyValue } from '../CopyValue'
 import { Pane, PaneHeader } from '../ui/Pane'
 import { ListRow } from '../ui/ListRow'
 import { IconButton } from '../ui/IconButton'
+import { Button } from '../ui/Button'
 import {
+  Bell,
   Plug,
   PlugFilled,
   ChevronLeft,
@@ -23,7 +25,6 @@ import {
   SquarePen,
   SquarePenFilled,
   SidebarMinimalistic,
-  Buildings,
   HelpCircle,
   HelpCircleFilled,
   MessageSquare,
@@ -33,6 +34,7 @@ import { useTranslation } from 'react-i18next'
 import '../../i18n/registerProductTourCatalog'
 import { platformModels } from '../../lib/agentModelReplicas'
 import { edition } from '@gugu/edition/renderer'
+import { PhoneSpaceRows } from '../me/PhoneSpaceRows'
 
 interface NavItem {
   key: ActiveSection
@@ -45,7 +47,7 @@ type NavGroupId = SettingsGroupId | 'diagnostics'
 
 // Desktop organization is independent of the existing mobile Settings order.
 const DESKTOP_NAV_GROUPS: readonly { id: NavGroupId; sections: readonly ActiveSection[] }[] = [
-  { id: 'account', sections: ['account', 'organization', 'subscriptions', 'usage'] },
+  { id: 'account', sections: ['account', 'subscriptions', 'usage'] },
   { id: 'preferences', sections: ['general', 'data-import', 'interface', 'model', 'permissions', 'passwords'] },
   { id: 'work', sections: ['sessions', 'devices', 'browser', 'files'] },
   { id: 'diagnostics', sections: ['resource-monitor', 'help', 'about'] },
@@ -143,6 +145,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'connectors', labelKey: 'settings.nav.connectors', il: <Plug size={15} />, ib: <PlugFilled size={15} /> },
   { key: 'account', labelKey: 'settings.nav.account', il: <IlAccount />, ib: <IbAccount /> },
   { key: 'general', labelKey: 'settings.nav.general', il: <IlGeneral />, ib: <IbGeneral /> },
+  { key: 'notifications', labelKey: 'settings.nav.notifications', il: <Bell size={15} />, ib: <Bell size={15} /> },
   { key: 'data-import', labelKey: 'settings.nav.data-import', il: <LogIn size={15} />, ib: <LogIn size={15} /> },
   { key: 'passwords', labelKey: 'settings.nav.passwords', il: <IlPermissions />, ib: <IbPermissions /> },
   { key: 'permissions', labelKey: 'settings.nav.permissions', il: <IlPermissions />, ib: <IbPermissions /> },
@@ -151,7 +154,6 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'usage',   labelKey: 'settings.nav.usage', il: <IlUsage />,   ib: <IbUsage />   },
   { key: 'files', labelKey: 'settings.nav.files', il: <Folder size={15} />, ib: <FolderFilled size={15} /> },
   { key: 'subscriptions', labelKey: 'settings.nav.subscriptions', il: <IlSubscriptions />, ib: <IbSubscriptions /> },
-  { key: 'organization', labelKey: edition.settings.organizationLabelKey, il: <Buildings size={15} />, ib: <Buildings size={15} /> },
   { key: 'apps',    labelKey: 'settings.nav.apps', il: <IlApps />,    ib: <IbApps />    },
   { key: 'phone',   labelKey: 'settings.nav.phone', il: <IlPhone />,   ib: <IbPhone />   },
   { key: 'about',   labelKey: 'settings.nav.about', il: <IlAbout />,   ib: <IbAbout />   },
@@ -222,6 +224,12 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                 </span>
               ) : t('settings.guguNumberUnassigned')}
             </div>
+            {/* @@@me-identity 手机上点头像/名字进账号页(改名在那里)。按钮铺在整块上,复制咕咕号那枚浮在它上面。 */}
+            {mobile && <>
+              <ChevronRight size={16} aria-hidden="true" className="gg-settings-identity-more" />
+              <Button variant="ghost" className="gg-settings-identity-open" data-testid="settings-identity-open"
+                aria-label={`${user.nickname} · ${t('settings.nav.account')}`} onClick={() => onSelect('account')}>{null}</Button>
+            </>}
           </div>
         )}
 
@@ -272,6 +280,7 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                     />
                   )
                 })}
+                {mobile && group.id === 'account' && <PhoneSpaceRows />}
                 </div>
               </div>
             )

@@ -1,7 +1,4 @@
 export default {
-  "startup": {
-    "slogan": "Don't do it yourself. Let AI."
-  },
   "staleRead": {
     "failed": "Could not load the latest content. Showing the last loaded version.",
     "retry": "Retry",
@@ -48,7 +45,12 @@ export default {
   },
   "machineNotice": {
     "singleOffline": "{{device}} is offline.",
+    "pageOffline": "{{names}} is offline",
+    "pageOfflineMany": "{{names}} are offline",
+    "pageOfflineHint": "Turn this computer on, connect it to the network, then try again",
+    "pageOfflineHintMany": "Turn these computers on, connect them to the network, then try again",
     "singleUnreachable": "Cannot reach {{device}} right now.",
+    "phoneDown": "This phone is not connected.",
     "manyOffline": "{{count}} devices offline: {{names}}.",
     "manyUnreachable": "{{count}} devices cannot be reached right now: {{names}}.",
     "moreNames": "{{names}}, and others",
@@ -70,16 +72,18 @@ export default {
     }
   },
   "connection": {
-    "checkDeviceAfterMigration": "Open Gugu and check the network on “{{device}}”. If you just moved your account, sign in there with the same email to continue the original agents.",
-    "signInOnDevice": "Sign in to Gugu with the same email on “{{device}}” to continue the original agents.",
+    "checkDevice": "Open {{brand}} and check the network on “{{device}}”.",
+    "signInOnDevice": "Sign in to {{brand}} with the same email on “{{device}}” to continue the original agents.",
     "signInSsh": "“{{device}}” needs you to sign in to SSH again. Choose “Sign-in needed” at the top, and the original agents continue.",
     "online": "Online",
     "connecting": "Connecting",
     "unreachable": "Temporarily unreachable",
     "deviceOffline": "Device offline",
+    "computerOffline": "Computer offline",
     "lastSeen": "Last online {{time}}",
     "retry": "Reconnect"
   },
+  "aiContentMark": "AI生成",
   "agentStatus": {
     "running": "Running",
     "parked": "Running in background",
@@ -100,19 +104,7 @@ export default {
     "none": "Status unavailable"
   },
   "agentShare": {
-    "guguNumber": "Gugu ID",
-    "close": "Close",
-    "dialog": "Share {{name}}",
-    "generatePoster": "Create contact poster",
-    "inviteLink": "Invite link",
-    "numberUnassigned": "Not assigned",
     "copied": "Copied",
-    "copyRow": "Copy {{label}}",
-    "makePublic": "Make public",
-    "makingPublic": "Making public…",
-    "makePublicHint": "Make it public to get a Gugu ID and invite link.",
-    "makePublicFailed": "Could not make the agent public",
-    "makePrivateFailed": "Could not turn off public sharing"
   },
   "dialog": {
     "close": "Close dialog",
@@ -137,6 +129,7 @@ export default {
   },
   "link": {
     "down": "Not connected",
+    "phoneDown": "This phone is not connected",
     "waiting": "Waiting for the network…",
     "waitingHint": "It loads once connected"
   },

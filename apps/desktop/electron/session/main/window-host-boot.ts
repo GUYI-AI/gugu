@@ -1,4 +1,4 @@
-// @@@window-host — with accounts in their own processes (GUGU_ACCOUNT_PROCESS_MODE=1) the window boots no session host:
+// @@@window-host — the window boots no session host:
 // it answers only the requests account-process-routes.ts gives the window (its dialogs, shell, clipboard, windows, web
 // views, port forwards, previews). Everything else the page asks goes to the account's process over the local link.
 import { BrowserWindow, MessageChannelMain, type IpcMain } from 'electron';
@@ -8,11 +8,14 @@ import { setupPreviewProtocol } from './core/files/preview-protocol';
 import { createElectronHostIpc, setHostIpc } from './lib/host-ipc';
 import { registerAppBridge, unbindAppSurfaces } from './core/apps/app-bridge';
 import { installAppBridgeRelay } from './core/apps/app-bridge-relay';
+import { endBanners } from './core/apps/app-notifications';
 import { selectWindowApps } from './core/apps/apps-root';
-import { showWindowBackgrounds, stopAllAppBackgrounds } from './core/apps/app-background';
+import { stopAllAppBackgrounds } from './core/apps/app-background';
 import { releaseAppSession } from './core/apps/app-session';
 import { configuredAppIds } from './core/app-pages/partitions';
-import { unshowTaskPages } from './core/apps/task-page-window';
+import { renamePartitionDirs } from './core/browser/browser-partition-cleanup';
+import { takeBack } from './core/lent-to-account';
+import { closePortForwards } from './core/pty/direct-terminal/port-forward-controller';
 import { rpcRouter } from './rpc';
 
 type RouterTree = Record<string, Record<string, unknown>>;
@@ -39,18 +42,21 @@ export function windowRouter(router: object, channels: readonly string[]): Route
 // A new account must activate its own installed bundle and grants before its first page can attach.
 export function setWindowAppAccount(accountId: string | null): void {
   if (!selectWindowApps(accountId)) return;
+  endBanners();
+  takeBack();
+  closePortForwards();
   for (const id of configuredAppIds()) {
     unbindAppSurfaces(id);
     releaseAppSession(id);
   }
-  unshowTaskPages();
   stopAllAppBackgrounds();
-  if (accountId) showWindowBackgrounds(accountId);
 }
 
 export function bootWindowHost(ipcMain: IpcMain): void {
   const hostIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain });
   setHostIpc(hostIpc);
+  // The window's pages, the built-in browser's and the Apps', save in partitions: their folders take their names first.
+  renamePartitionDirs();
   // files:read serves verified bytes to this window at a preview URL. There is no session boot here.
   setupPreviewProtocol();
   installAppBridgeRelay();

@@ -1,8 +1,8 @@
 import { rendererLogger } from '@/lib/log';
 import { messageForUser } from '@/lib/userFacingError';
-import { ExternalLink } from '@/lib/icons'
+import { ExternalLink, GitMerge } from '@/lib/icons'
 import { observer } from 'mobx-react-lite';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   useSessionViewContext,
   useWorkspaceSurface,
@@ -17,11 +17,14 @@ import { type SplitButtonAction } from '@renderer/lib/ui/split-button';
 import { ToggleGroup, ToggleGroupItem } from '@renderer/lib/ui/toggle-group';
 import { cn } from '@renderer/utils/utils';
 import { getPrNumber, type PullRequest } from '@shared/core/pull-requests/pull-requests';
+import { LeaveBranch } from '../../branch-section';
+import { useLocalBranches } from '../../local-branch';
 import { PrChecksList } from './checks-list';
 import { CommitRangeCommitsList } from './commits-list';
 import { PrFilesList } from './files-list';
 import { MergeFooter } from './merge-footer';
 import { computeMergeUiState } from './merge-ui-state';
+import { useKeepPullRequestFresh } from './use-keep-pr-fresh';
 import { commitRangeForPullRequest } from './use-commits';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -36,12 +39,17 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   const [isMerging, setIsMerging] = useState(false);
   const [isMarkingReady, setIsMarkingReady] = useState(false);
   const [bypassRequirements, setBypassRequirements] = useState(false);
+  const refreshPr = useCallback((url: string) => prStore.refresh(url), [prStore]);
+  const freshWhileShown = useKeepPullRequestFresh(refreshPr, pr.url, pr.status === 'open');
+  const branches = useLocalBranches();
   if (!diffView) return null;
   const tab = diffView.effectivePrTab;
   const isOpen = pr.status === 'open';
 
   const uiState = computeMergeUiState(pr);
-  const shouldBypassRequirements = uiState.canBypassRequirements && bypassRequirements;
+  const mergeAnyway = uiState.canBypassRequirements && bypassRequirements;
+  // Unfinished checks are not a rule: GitHub takes that merge as it is. Only a real rule is bypassed.
+  const shouldBypassRequirements = mergeAnyway && uiState.kind !== 'unstable';
 
   const doMerge = async (strategy: MergeMode, bypassRequirements: boolean) => {
     setIsMerging(true);
@@ -66,8 +74,8 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   const handleMergeClick = (strategy: MergeMode) => {
     if (uiState.canMerge) {
       void doMerge(strategy, false);
-    } else if (shouldBypassRequirements) {
-      void doMerge(strategy, true);
+    } else if (mergeAnyway) {
+      void doMerge(strategy, shouldBypassRequirements);
     }
   };
 
@@ -81,7 +89,7 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
   );
 
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col border-t border-border')}>
+    <div ref={freshWhileShown} className={cn('flex min-h-0 flex-1 flex-col border-t border-border')}>
       <div className="flex w-full flex-col gap-2 px-4 py-3">
         <div className="group/header relative flex items-center">
           <button
@@ -133,6 +141,22 @@ export const PullRequestEntry = observer(function PullRequestEntry({ pr }: { pr:
           {tab === 'checks' && <PrChecksList projectId={projectId} pr={pr} />}
         </div>
       </div>
+      {pr.status === 'merged' && branches?.base && branches.current === pr.headRefName && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border px-4 py-2">
+          <span className="flex min-w-0 items-center gap-2 text-sm">
+            <GitMerge className="size-4 shrink-0 text-foreground-muted" />
+            <span className="truncate">{translate('git.mergedInto', { base: pr.baseRefName })}</span>
+          </span>
+          <LeaveBranch
+            label={translate('git.backTo', { base: branches.base })}
+            confirm={translate('git.switch')}
+            hint={translate('git.backToHint', { base: branches.base })}
+            branch={branches.current}
+            disabledReason={branches.block?.kind === 'dirty' ? translate('git.switchDirty') : null}
+            run={branches.backToBase}
+          />
+        </div>
+      )}
       {pr.status === 'open' && (
         <MergeFooter
           uiState={uiState}

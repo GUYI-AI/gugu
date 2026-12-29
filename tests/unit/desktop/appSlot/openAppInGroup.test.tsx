@@ -250,8 +250,7 @@ describe("a card's 「打开」 is 「在本群打开」", () => {
     }
   })
 
-  // The repo's 7 Apps opened in a group (L11 复核 49 acceptance): ext-debug opens only a session's `.probe` files, and its
-  // 「打开」 in a group opened nothing — the panel showed what it had shown before.
+  // An App that opens only a session's files has nothing to show in a group: its 「打开」 there opened nothing — the panel showed what it had shown before.
   it('in a group, an installed App that only opens a session\'s files has no 「打开」: it says it is used in sessions', async () => {
     card.manifest = app([SESSION_FILES])
     install(card.manifest)

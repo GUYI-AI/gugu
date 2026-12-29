@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight } from '@/lib/icons'
 import { PhoneAgentHostControl } from './PhoneAgentHostControl'
 import '../phone-device/phone-device.css'
 
-/** Installation offers hosting; every data and Android permission is managed in My → Permissions. */
+/** Installation offers hosting; what a message needs is in My → Notifications, every other data and Android permission in My → Permissions. */
 export function PhoneAgentSetup({ ownerId, onFinish, onLater, onOpenPermissions, saveError }: {
   ownerId: string
   onFinish: () => void

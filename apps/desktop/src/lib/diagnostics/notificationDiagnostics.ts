@@ -56,11 +56,12 @@ export const androidNotificationProblem = replica({
   read: async (_owner, silent: boolean) => ({ problem: await readAndroidNotificationProblem(silent) }),
 })
 
-export async function openAndroidNotificationSettings(silent: boolean, problem?: AndroidNotificationProblem | null): Promise<void> {
+export async function openAndroidNotificationSettings(silent: boolean, problem?: AndroidNotificationProblem | null): Promise<boolean> {
   try {
     await platform.androidNotificationSettings?.open(silent, problem === 'app-disabled')
+    return true
   } catch {
-    await platform.openSystemPermissionSettings('notifications').catch(() => false)
+    return platform.openSystemPermissionSettings('notifications').catch(() => false)
   }
 }
 

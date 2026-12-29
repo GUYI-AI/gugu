@@ -16,10 +16,6 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
 // ── Escape-hatch transforms / positioning ─────────────────────────────────────
 
 export const mxAuto = style({ marginLeft: 'auto', marginRight: 'auto' });
-export const negTop2 = style({ top: '-0.5rem' });
-export const left50pct = style({ left: '50%' });
-export const negTranslateX = style({ transform: 'translateX(-50%)' });
-export const negTranslateY = style({ transform: 'translateY(-100%)' });
 
 // ── Fixed-px widths (not in the sx SPACE scale) ───────────────────────────────
 
@@ -31,7 +27,6 @@ export const w48 = style({ width: '12rem' });
 export const w52 = style({ width: '13rem' });
 export const w64 = style({ width: '16rem' });
 export const w80 = style({ width: '20rem' });
-export const w96 = style({ width: '24rem' });
 export const maxW2xl = style({ maxWidth: '42rem' });
 export const maxWProse = style({ maxWidth: '65ch' });
 
@@ -43,7 +38,6 @@ export const h10 = style({ height: '2.5rem' });
 export const h16 = style({ height: '4rem' });
 export const h40 = style({ height: '10rem' });
 export const h48 = style({ height: '12rem' });
-export const hScreen = style({ height: '100vh' });
 export const minHScreen = style({ minHeight: '100vh' });
 
 // ── Square sizes ──────────────────────────────────────────────────────────────
@@ -90,15 +84,6 @@ globalStyle(`${spaceY4} > :where(:not(:first-child))`, { marginTop: '1rem' });
 export const spaceY6 = style({});
 globalStyle(`${spaceY6} > :where(:not(:first-child))`, { marginTop: '1.5rem' });
 
-// ── Effects ───────────────────────────────────────────────────────────────────
-
-// Storybook 演示用的抬升。它不是产品面，但收敛它比给它开一个豁免便宜 ——
-// 豁免要维护一张「哪些文件不算数」的表，而那张表会腐烂且不会报错（#3334 §6）。
-export const shadowSm = style({
-  boxShadow: '0 1px 3px 0 rgba(0,0,0,0.1), 0 1px 2px -1px rgba(0,0,0,0.1)',
-});
-export const backdropBlurSm = style({ backdropFilter: 'blur(4px)' });
-
 // ── Off-scale type ────────────────────────────────────────────────────────────
 
 export const text9px = style({ fontSize: '9px' });
@@ -106,13 +91,6 @@ export const text10px = style({ fontSize: '10px' });
 export const text11px = style({ fontSize: '12px' }); // #7333 旧名留着(stories 在用),值落到新字阶的标注档
 export const trackingWider = style({ letterSpacing: '0.05em' });
 export const outlineNone = style({ outline: 'none' });
-
-// ── Special background ────────────────────────────────────────────────────────
-
-/** color-mix transparency not expressible in sprinkles */
-export const bgSurface80 = style({
-  backgroundColor: `color-mix(in srgb, ${vars.surface} 80%, transparent)`,
-});
 
 // ── Composite: story tab strip button ────────────────────────────────────────
 

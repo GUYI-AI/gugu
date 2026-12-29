@@ -90,7 +90,6 @@ export function buildDeviceSessionpageBridge(deps: DeviceSessionpageBridgeDeps) 
         initialMessageId: input.initialMessageId,
         initialChatPublicId: input.initialChatPublicId,
         initialChatKind: input.initialChatKind,
-        specialFocus: input.specialFocus,
         avatar: input.avatar,
         model: input.model,
         effort: input.effort,

@@ -19,7 +19,8 @@ div.phone-app-product {
 .phone-app-product .mk-primary-action {
   width: 100%;
 }
-.phone-app-product button {
+.phone-app-product button,
+.phone-app-product .mk-acts > [data-unknown] {
   min-height: var(--control-h-touch);
 }
 .phone-app-product [data-testid='app-product-more'] {

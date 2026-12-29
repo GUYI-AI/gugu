@@ -88,8 +88,9 @@ vi.stubGlobal('electronAPI', { invoke: async () => undefined, eventSend: () => {
 const { machineRegistry } = await import('@renderer/lib/machine-routing');
 const { closeMachineClient, machineClient, onEachMachine } = await import('@renderer/lib/machine-clients');
 const { onMachineEvent } = await import('@renderer/lib/ipc');
-const { sessionLifeView } = await import('./session-life-views');
+const { lifeReadable, readLifeVia, sessionLifeView } = await import('./session-life-views');
 const { hostTimeline } = await import('@/components/session-watch/host-timeline');
+const { bindUnregisteredSessionLookup } = await import('./unregistered-session-lookup');
 
 function view(sessionId: string, version: number, kind: LifeView['kind']): LifeView {
   return { sessionId, version, kind, pending: { count: 0, items: [] }, hold: null, failure: null } as unknown as LifeView;
@@ -193,5 +194,37 @@ describe('a per-machine setup (onEachMachine) across a replaced client', () => {
     stop();
     client.emit('probe.notified', {});
     expect(heard, 'after teardown').toBe(2);
+  });
+});
+
+describe('a session this page is still creating', () => {
+  it('is not read before its host has the row, and is read once it has', async () => {
+    const id = '0e5a7c1d-0000-4000-8000-000000000004';
+    let unregistered = true;
+    bindUnregisteredSessionLookup((sessionId) => sessionId === id && unregistered);
+    machineRegistry.propose(MACHINE, [id]);
+    machineClient(MACHINE);
+    fake.clients.at(-1)!.setState('open');
+    fake.views.set(id, view(id, 1, 'starting'));
+    sessionLifeView(id);
+    await flush();
+    expect(sessionLifeView(id)).toBeNull();
+    unregistered = false;
+    sessionLifeView(id);
+    await flush();
+    expect(sessionLifeView(id)?.kind).toBe('starting');
+  });
+});
+
+describe('a host without the view read (a phone that has not updated)', () => {
+  const refusing = (key: string, code: string) => ({ key, listen: () => () => {},
+    read: async (): Promise<LifeView> => { throw Object.assign(new Error('The phone host does not support sessions.lifeView yet'), { code }); } });
+
+  it('has no view and says no failure; any other refusal is still said', async () => {
+    for (const [key, code, said] of [['old-phone', 'unknown_method', null], ['refusing-phone', 'forbidden', 'The phone host does not support sessions.lifeView yet']] as const) {
+      const route = refusing(key, code);
+      await expect(readLifeVia(route, 'task')).rejects.toThrow();
+      expect(lifeReadable(route, 'task').get()).toEqual({ view: null, error: said });
+    }
   });
 });

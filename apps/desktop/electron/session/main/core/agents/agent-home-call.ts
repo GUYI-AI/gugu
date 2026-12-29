@@ -19,7 +19,7 @@ export async function answerAgentHomeCall(payload: unknown) {
     return { result };
   }
   const home = managedAgentHome(operation.providerId);
-  if (!home) return { error: { code: 'unsupported_agent_home', message: 'This harness has no managed configuration root' } };
+  if (!home) return { error: { code: 'unsupported_agent_home', message: 'This agent type has no managed configuration root' } };
   const groups = operation.action === 'skip' ? [] : operation.groups ?? defaultAgentHomeGroups(home.importGroups);
   if (operation.action === 'import') {
     const repeated = await reimportTerminalAgentHome(home, groups);

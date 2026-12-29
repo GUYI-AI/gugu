@@ -12,6 +12,7 @@ import { ReadReceiptPopover } from '@/components/ReadReceiptPopover'
 import { Popover } from '@/components/ui/Popover'
 import { PhoneMessageSearch } from '@/mobile/chat/PhoneMessageSearch'
 import { openImageViewer } from '@/lib/imageViewer'
+import { UI_EVENTS } from '@/lib/uiEvents'
 import { MessageFilePreviewPanel } from '@/components/chat/MessageFilePreviewPanel'
 import { Download, Reply } from '@/lib/icons'
 import type { GroupChatSettings, GroupCollabSnapshot } from '@gugu/core/shared/types/chat'
@@ -61,6 +62,7 @@ vi.mock('@/lib/chat', async original => ({
   readAuthorizedMessageById: async (id: string) => topicOriginFixture.enabled && id === 'topic-source-fixture'
     ? (await topicOriginFixture.arrives, message({ id, chat_id: 'group', sender_user_id: 'source-author', content: '来源原文' })) : null,
 }))
+vi.mock('@/lib/groups/groupWebhooks', async original => ({ ...await original<object>(), currentGroupWebhooks: async () => ({ list: async () => [] }) }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
 vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'synthetic-key',
@@ -667,7 +669,14 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   expect(at('.gg-room-levels button'), 'first notification option').toBe(312)
   expect(at('.gg-room-pin > span'), 'pin label').toBe(366)
   expect(at('.gg-room-pin [data-slot=switch-track]'), 'pin track').toBe(367)
-  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(416)
+  // External notifications: the page's own section heading and row, as the other rows are drawn.
+  const webhooks = page.getByTestId('topic-settings-webhooks').element()
+  await expect.element(webhooks).toHaveTextContent(i18n.t('messaging:group.webhooks.navNone'))
+  expect([...details.querySelectorAll('.gg-room-section-heading')].map(heading => heading.getBoundingClientRect().y - pageTop), 'section headings').toEqual([284, 424])
+  const webhookBox = webhooks.getBoundingClientRect()
+  expect([webhookBox.x, webhookBox.y - pageTop, webhookBox.width, webhookBox.height], 'webhook row').toEqual([20, 444, 308, 48])
+  expect(at('[data-testid=topic-settings-webhooks] .gg-room-row-label'), 'webhook label').toBe(458)
+  expect(at('.gg-phone-topic-leave'), 'leave tile').toBe(508)
   // The group page's members row: the label on the text line, the + beside the count, the chevron at the row's end.
   expect(row.querySelector('.gg-room-row-label')!.getBoundingClientRect().x).toBe(20)
   const add = page.getByTestId('topic-add-members')
@@ -698,8 +707,10 @@ it('Lane B U22/U23/U24/U26: signed topic settings and real controls at 348px', a
   await userEvent.keyboard('{Enter}')
   await expect.element(page.getByTestId('group-name-display')).toHaveTextContent('改名后的话题')
   expect(settings.write).toHaveBeenCalledWith('topic', { name: '改名后的话题' })
+  // The topic's「+」 opens the group's one member picker on this topic.
+  const opened = new Promise((resolve) => window.addEventListener(UI_EVENTS.addGroupMembers, (event) => resolve((event as CustomEvent).detail), { once: true }))
   await add.click()
-  await expect.element(page.getByTestId('topic-invite-picker')).toBeVisible()
+  expect(await opened).toEqual({ chatId: 'group', topicId: 'topic' })
 })
 
 it('Lane B F42: keeps the phone text document and its file actions visible at narrow width', async () => {
@@ -764,6 +775,26 @@ it('a phone topic with replies draws its original message as the first item of t
   expect(flow.parentElement!.getAttribute('data-testid')).toBe(ids.chatMessageList)
   expect(getComputedStyle(origin).position).toBe('static')
   await captureLaneB('topic-origin-in-list')
+})
+
+it('a short phone topic reads from its top, while a short group rests on the composer', async () => {
+  // Taller than the fixture's messages, so neither list scrolls.
+  const gaps = async (kind: 'topic' | 'group') => {
+    topicOriginFixture.enabled = kind === 'topic'
+    const { host } = await mount(kind, 'messages', true, 'zh-CN', 'light', false, undefined, { width: 390, height: 1600 })
+    if (kind === 'topic') await until('the original message is drawn', () => host.querySelector('[data-testid="phone-topic-origin"]') !== null)
+    const scroller = host.querySelector<HTMLElement>(`[data-testid="${ids.chatMessageList}"]`)!
+    expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight)
+    const view = scroller.getBoundingClientRect(), flow = scroller.querySelector('[data-message-list-flow]')!.getBoundingClientRect()
+    return { above: flow.top - view.top, below: view.bottom - flow.bottom }
+  }
+  const topic = await gaps('topic')
+  expect(topic.above).toBeLessThan(1)
+  expect(topic.below).toBeGreaterThan(100)
+  harness.cleanup()
+  const group = await gaps('group')
+  expect(group.above).toBeGreaterThan(100)
+  expect(group.below).toBeLessThanOrEqual(8.5)
 })
 
 // The original message is read over the network and drawn again after a reconnect, so it often comes in after the list has

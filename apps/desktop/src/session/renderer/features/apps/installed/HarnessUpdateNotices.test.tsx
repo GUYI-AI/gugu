@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
   busy: new Set<string>(),
   failures: new Map<string, { message: string }>(),
   dismissed: [] as string[],
+  withdrawn: [] as string[],
+  statuses: 'value' as 'value' | 'loading',
   updateAsync: vi.fn(async () => ({ success: true, data: null })),
   installAsync: vi.fn(async () => ({ success: true, data: null })),
 }))
@@ -19,7 +21,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/notices', () => ({
   notify: (notice: (typeof h.notices)[number]) => h.notices.push(notice),
   dismissNotice: (key: string) => h.dismissed.push(key),
-  withdrawNotice: (key: string) => h.dismissed.push(key),
+  withdrawNotice: (key: string) => h.withdrawn.push(key),
 }))
 vi.mock('@renderer/localization/locale-store', () => ({
   translateSessionMessage: (key: string, values?: Record<string, unknown>) => `${key}${values ? ' ' + JSON.stringify(values) : ''}`,
@@ -27,7 +29,7 @@ vi.mock('@renderer/localization/locale-store', () => ({
 vi.mock('@renderer/features/apps/panel/installed-agent-rows', () => ({
   useInstalledAgentRows: () => ({
     rows: h.rows,
-    operations: { updateAsync: h.updateAsync, installAsync: h.installAsync },
+    operations: { updateAsync: h.updateAsync, installAsync: h.installAsync, reading: { state: h.statuses } },
     busy: h.busy,
   }),
 }))
@@ -59,6 +61,8 @@ beforeEach(() => {
   harness = createReactHarness()
   h.notices.length = 0
   h.dismissed.length = 0
+  h.withdrawn.length = 0
+  h.statuses = 'value'
   h.updateAsync.mockClear()
   h.installAsync.mockClear()
   h.busy = new Set()
@@ -123,5 +127,29 @@ describe('harness update notices', () => {
     h.rows = [row('codex', [installation({ provenance: { kind: 'npm', ours: false }, manageable: false })])]
     await render()
     expect(h.notices).toEqual([])
+  })
+
+  // What an account switch looks like from here: the statuses are reset and each row carries the agent's own payload.
+  it('statuses not read say nothing: the card leaves the screen and a closed one stays closed', async () => {
+    h.rows = [row('codex', [installation({})])]
+    await render()
+    h.statuses = 'loading'
+    h.rows = [row('codex', [])]
+    await render()
+    expect(h.withdrawn).toEqual(['agent-operation:codex'])
+    expect(h.dismissed).toEqual([])
+  })
+
+  it('read and on the latest release: the update is over, said once, even with no card of this run', async () => {
+    h.rows = [row('codex', [installation({ version: '1.1.0', updateAvailable: false })])]
+    await render()
+    await render()
+    expect(h.dismissed).toEqual(['agent-operation:codex'])
+  })
+
+  it('a latest release not known yet is not 「up to date」', async () => {
+    h.rows = [row('codex', [installation({ latestVersion: null, updateAvailable: false })])]
+    await render()
+    expect(h.dismissed).toEqual([])
   })
 })

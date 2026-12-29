@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import type { TabContentProps } from '@renderer/features/tabs/core/tab-provider';
 import { getSharedChatContext } from '@renderer/lib/chat/shared-chat-context';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { AnnotationEditor } from '../annotations/annotation-editor';
+import { AnnotationEditor, annotationNumberClass } from '../annotations/annotation-editor';
 import { sessionAnnotations } from '../annotations/session-annotations';
 import { MicroLabel } from '@renderer/lib/ui/label';
 import { panelHeaderBarClass } from '@renderer/lib/ui/panel-header-bar';
@@ -18,9 +18,12 @@ const RecordedDiffView = observer(function RecordedDiffView({ change }: Pick<Rec
   const parent = useRef<HTMLDivElement>(null);
   const draft = sessionAnnotations.forSession(change.sessionId);
   const [slots, setSlots] = useState<readonly RecordedDiffAnnotationSlot[]>([]);
-  const [open, setOpen] = useState<RecordedDiffAnnotationSlot | null>(null);
+  const [asked, setOpen] = useState<{ slot: RecordedDiffAnnotationSlot; editing?: string } | null>(null);
   const existing = draft.items.filter(item => item.kind === 'diff').filter(item => item.turnId === change.turnId && item.path === change.path);
   const byRow = new Map(existing.map(item => [`${item.patchIndex}:${item.rowIndex}`, item]));
+  const opened = asked ? byRow.get(`${asked.slot.patchIndex}:${asked.slot.rowIndex}`) : undefined;
+  // The box goes with its comment: deleted from the list or sent meanwhile, saving would write it a second time.
+  const open = asked && asked.editing === opened?.id ? asked.slot : null;
   const close = () => setOpen(null);
   const [status, setStatus] = useState<'available' | 'partial' | 'unavailable'>('available');
 
@@ -46,16 +49,20 @@ const RecordedDiffView = observer(function RecordedDiffView({ change }: Pick<Rec
         {slots.map(slot => {
           const key = `${slot.patchIndex}:${slot.rowIndex}`;
           const item = byRow.get(key);
-          return createPortal(item ? <span data-annotation-marker={item.number} className="inline-flex size-5 items-center justify-center rounded-full bg-[var(--live-light)] text-xs text-[var(--color-white)]">{item.number}</span>
+          return createPortal(item ? <button type="button" data-annotation-marker={item.number} aria-label={translate('annotations.editMarker', { number: item.number })}
+              className={cn(annotationNumberClass, 'relative size-5 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:inset-y-0')} onClick={() => setOpen({ slot, editing: item.id })}>{item.number}</button>
             : <button type="button" data-diff-add-annotation aria-label={translate('annotations.addLine')}
               className="inline-flex size-5 items-center justify-center rounded bg-background-secondary-1 text-foreground-muted hover:bg-muted hover:text-foreground"
-              onClick={() => setOpen(slot)}><Plus className="size-3.5" /></button>, slot.control, key);
+              onClick={() => setOpen({ slot })}><Plus className="size-3.5" /></button>, slot.control, key);
         })}
         {open && createPortal(<div className="sticky left-0 w-80 max-w-full px-2 py-2">
-          <AnnotationEditor key={`${open.patchIndex}:${open.rowIndex}`}
-            number={draft.nextAnnotationNumber}
+          <AnnotationEditor needsText key={`${open.patchIndex}:${open.rowIndex}`}
+            number={opened?.number ?? draft.nextAnnotationNumber} initialValue={opened?.annotation}
+            onEdit={opened ? value => draft.update(opened.id, value) : undefined}
+            onRemove={opened ? () => { draft.remove(opened.id); close(); } : undefined}
             onSave={value => {
-              draft.add({ kind: 'diff', path: change.path, turnId: change.turnId,
+              if (opened) draft.update(opened.id, value);
+              else draft.add({ kind: 'diff', path: change.path, turnId: change.turnId,
                 patchIndex: open.patchIndex, rowIndex: open.rowIndex, oldLine: open.oldLine,
                 newLine: open.newLine, text: open.text, annotation: value });
               close();

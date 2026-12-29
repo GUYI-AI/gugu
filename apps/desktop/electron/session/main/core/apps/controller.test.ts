@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 import * as appPrograms from './app-programs';
 
 // behavior tab-extensions (#2374) —— controller 这一层的**接线**。
@@ -359,13 +360,12 @@ process.stdin.on('end', () => process.exit(0));
   });
 
   it('reports the committed install even when the window cannot refresh its pages', async () => {
-    const { setAppWindowCall } = await import('./app-window-link');
     const seen: string[] = [];
-    setAppWindowCall(async (request) => {
+    windowOverLink({ appPage: async (request) => {
       seen.push(request.kind);
       if (request.kind === 'installed') throw new Error('refresh failed');
       return null;
-    });
+    } });
     try {
       const source = writeBundle([]);
       const inspected = await folderAsk(source);
@@ -374,19 +374,18 @@ process.stdin.on('end', () => process.exit(0));
       expect(result).toMatchObject({ success: true, data: { outcome: 'confirmed' } });
       expect(appsService().isInstalled(APP_ID)).toBe(true);
     } finally {
-      setAppWindowCall(null);
+      windowOverLink(null);
     }
   });
 
   it('coordinates the account lifecycle with the window owning the live partition', async () => {
-    const { setAppWindowCall } = await import('./app-window-link');
     const { applyPageRequest } = await import('./app-window');
     const seen: string[] = [];
-    setAppWindowCall(async (request) => {
+    windowOverLink({ appPage: async (request) => {
       seen.push(request.kind);
       if ('appId' in request) return applyPageRequest(request);
       return null;
-    });
+    } });
     const args = { extensionId: APP_ID };
     try {
       await installViaController(['a.example.com']);
@@ -407,19 +406,18 @@ process.stdin.on('end', () => process.exit(0));
         'installed', 'activate', 'permissions', 'bytes', 'clear', 'disable', 'unbind', 'remove',
       ]);
     } finally {
-      setAppWindowCall(null);
+      windowOverLink(null);
     }
   });
 
   it.each(['window_absent', 'account_not_shown'])('finishes account work with no matching window (%s)', async (code) => {
-    const { setAppWindowCall } = await import('./app-window-link');
     const { applyPageRequest } = await import('./app-window');
     const args = { extensionId: APP_ID };
     const folder = join(userDataDir, APP_DATA_DIR_NAME, APP_ID);
     await installViaController(['a.example.com']);
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, 'notes'), 'note');
-    setAppWindowCall(async () => { throw Object.assign(new Error('no matching window'), { code }); });
+    windowOverLink({ appPage: async () => { throw Object.assign(new Error('no matching window'), { code }); } });
     try {
       expect((await appsController.setPermissionGranted({ ...args, permission: 'a.example.com', granted: false })).success).toBe(true);
       expect((await appsController.setEnabled({ ...args, enabled: false })).success).toBe(true);
@@ -434,30 +432,29 @@ process.stdin.on('end', () => process.exit(0));
       expect(existsSync(folder)).toBe(false);
       await installViaController([]);
       const requests: string[] = [];
-      setAppWindowCall(async (request) => {
+      windowOverLink({ appPage: async (request) => {
         requests.push(request.kind);
         if ('appId' in request) return applyPageRequest(request);
         return null;
-      });
+      } });
       expect((await appsController.activate(args)).success).toBe(true);
       expect(requests.filter(kind => kind !== 'inventory')).toEqual(['remove', 'activate']);
     } finally {
-      setAppWindowCall(null);
+      windowOverLink(null);
     }
   });
 
   it('does not report success when the window cannot open or clear the partition', async () => {
     await installViaController([]);
-    const { setAppWindowCall } = await import('./app-window-link');
     const args = { extensionId: APP_ID };
     await appsController.quit(args);
-    setAppWindowCall(async () => { throw new Error('Window gone'); });
+    windowOverLink({ appPage: async () => { throw new Error('Window gone'); } });
     try {
       expect(await appsController.activate(args)).toMatchObject({ success: false, error: 'Window gone' });
       expect((await appsController.list()).data?.quit).toEqual([APP_ID]);
       expect(await appsController.clearAppData(args)).toMatchObject({ success: false, error: 'Window gone' });
     } finally {
-      setAppWindowCall(null);
+      windowOverLink(null);
     }
   });
 
@@ -730,20 +727,16 @@ process.stdin.on('end', () => process.exit(0));
     expect(appsService().list().extensions).toEqual([]);
   });
 
-  it('packs an installed extension to forward, and exports the same bytes where a test names the file (#6646)', async () => {
+  it('packs an installed extension to forward, and exports the same bytes to the file the person picked (#6646)', async () => {
     await installViaController([]);
     const packed = await appsController.packInstalled({ extensionId: APP_ID });
     expect(packed.success, packed.error).toBe(true);
-    const { bytes, sha256, fileName, mimeType, saved } = packed.data!;
-    expect([fileName, mimeType, saved]).toEqual(['demo-ext-1.0.0.guguext', 'application/vnd.gugu.extension+zip', null]);
+    const { bytes, sha256, fileName, mimeType } = packed.data!;
+    expect([fileName, mimeType]).toEqual(['demo-ext-1.0.0.guguext', 'application/vnd.gugu.extension+zip']);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha256);
 
-    const target = join(mkdtempSync(join(tmpdir(), 'gugu-export-hook-')), 'out.guguext');
-    vi.stubEnv('GUGU_SESSION_TEST_HOOKS', '1');
-    vi.stubEnv('GUGU_EXTENSION_EXPORT_PATH', target);
-    const exported = await appsController.packInstalled({ extensionId: APP_ID, save: true });
-    vi.unstubAllEnvs();
-    expect([exported.data?.saved, exported.data?.sha256]).toEqual([target, sha256]);
+    const target = join(mkdtempSync(join(tmpdir(), 'gugu-export-')), 'out.guguext');
+    expect(await appsController.exportInstalled({ extensionId: APP_ID, path: target })).toEqual({ success: true });
     expect(createHash('sha256').update(readFileSync(target)).digest('hex')).toBe(sha256);
   });
 

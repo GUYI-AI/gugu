@@ -373,7 +373,7 @@ async function renderChatArea({ support = null, ...chatState }: {
 
 describe('direct message controls', () => {
   const activeChat = chat({ peer_user_id: 'agent-1' })
-  const support = { serviceId: 'agent-1', chatId: activeChat.id, questions: [] }
+  const support = { serviceId: 'agent-1', chatId: activeChat.id, questions: [], feedback: [] }
   const message = mineMessage({ wakes: ['agent-1'] })
 
   it.each([

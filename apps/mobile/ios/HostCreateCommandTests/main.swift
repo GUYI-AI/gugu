@@ -43,6 +43,7 @@ private final class Fixture {
             }
             if name == "recheck_device_command_execution" { value = self.allowLease }
             if name == "active_users" { value = [["id": self.agentId, "type": "agent", "owner_user_id": self.foreignAgent ? UUID().uuidString : self.binding.ownerId, "device_id": self.binding.deviceId, "display_name": "fixture"]] }
+            if name == "capabilities" { value = ["release": "fixture", "capabilities": ["platform_models"]] as [String: Any] }
             if name == "model-access" { value = ["models": [["id": "catalog-id", "enabled": true, "protocols": ["openai-chat-completions"]]]] }
             done(try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil), nil)
         } catch { done(nil, nil, error) }

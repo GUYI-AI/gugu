@@ -2,12 +2,11 @@
  * The session page draws its popups inside the shell's session frame, which is a stacking context of its own. A modal
  * one still has to cover the notice stack, which sits under every dialog, so the frame rises while it is open.
  */
-import { act, useEffect, useState } from 'react'
+import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { page as browserPage } from 'vitest/browser'
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import { Sheet } from '@/components/ui/Sheet'
-import { markModalFrame } from '@/components/sessionpage/markModalFrame'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
@@ -21,7 +20,6 @@ function Frame() {
   const [mount, setMount] = useState<HTMLDivElement | null>(null)
   const [open, setOpen] = useState(false)
   openSheet = setOpen
-  useEffect(() => mount ? markModalFrame(mount) : undefined, [mount])
   return <div data-emdash-slot="task" style={{ position: 'fixed', inset: 0 }}>
     <div className="gg-session-frame" style={{ height: '100%' }}>
       <div className="gg-session-frame-host">

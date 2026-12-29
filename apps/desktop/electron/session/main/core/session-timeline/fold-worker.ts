@@ -3,12 +3,12 @@ import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
 import { resolveParentPort } from '@gugu/session-wire/util/process-runtime';
 import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp';
-import { ReadBounds, type FoldChange, type TurnFold } from '@gugu/session-core/session-record';
+import { JournalUnreachableError, ReadBounds, type FoldChange, type TurnFold } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import { prepareFoldReceipts } from '../sessions/native-prompt-receipt-keys';
 import { openFold, type FoldRequest, type OpenedFold } from './fold';
 import { convertJournal, verifyConversion, type Conversion } from './journal-convert';
-import type { FeedCall, FeedPush, FoldMessage, FoldReply } from './fold-protocol';
+import type { FeedCall, FeedPush, FoldError, FoldMessage, FoldReply } from './fold-protocol';
 import { startable, type FoldJob, type FoldLane } from './fold-schedule';
 import { FOLD_DATABASE_ENV } from './fold-protocol';
 
@@ -95,7 +95,8 @@ port.onMessage((received) => {
   else void call(message.id, message.feed, message.call);
 });
 
-const errorOf = (error: unknown) => ({ name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error) });
+const errorOf = (error: unknown): FoldError => ({ name: error instanceof Error ? error.name : 'Error', message: error instanceof Error ? error.message : String(error),
+  ...(error instanceof JournalUnreachableError ? { link: error.link } : {}) });
 
 function fail(id: number, error: unknown): void {
   send({ id, error: errorOf(error) });
@@ -105,6 +106,7 @@ const warnFor = (request: FoldRequest) => (warning: string) => send({ warning: `
 
 /** Both sources read to now and the checkpoint written, for the index; a live fold of the session writes its own. */
 async function foldOnce(id: number, request: FoldRequest): Promise<void> {
+  send({ id, began: true });
   try {
     const known = sessions.get(request.checkpoint);
     let withheld: string | null;
@@ -125,6 +127,7 @@ async function foldOnce(id: number, request: FoldRequest): Promise<void> {
 
 /** The session's v1 journal converted, then checked against it: the verdict is the answer (`journal-convert.ts`). */
 async function convertOnce(id: number, request: FoldRequest, conversion: Conversion): Promise<void> {
+  send({ id, began: true });
   try {
     // One set of bounds for both: the check folds the session's files exactly as far as the conversion did.
     const options = { receipts: receipts(request.sessionId), warn: warnFor(request), readBounds: new ReadBounds() };
@@ -136,6 +139,7 @@ async function convertOnce(id: number, request: FoldRequest, conversion: Convers
 }
 
 async function openLive(id: number, request: FoldRequest): Promise<void> {
+  send({ id, began: true });
   const opening = (async (): Promise<Live> => {
     const live: Live = { key: request.checkpoint, request: { ...request }, opened: undefined!, hostEnds: request.hostEnds ?? [], feeds: new Map(), queued: null, timer: null, stop: () => {} };
     live.opened = await openFold(live.request, { live: true, receipts: receipts(request.sessionId), warn: warnFor(request),
@@ -177,7 +181,6 @@ const recordOf = ({ locator }: FoldRequest) => locator
 function followRecord(live: Live, request: FoldRequest): void {
   if (recordOf(request) === recordOf(live.request)) return;
   live.request.locator = request.locator;
-  if (request.parentLineage) live.request.parentLineage = request.parentLineage; else delete live.request.parentLineage;
   live.opened.fold.recordRenamed();
 }
 
@@ -285,7 +288,6 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
     recentActions: fold.recentActions(),
     agents: fold.agents,
     awaiting: fold.awaiting(),
-    lineage: fold.lineage(),
     ...(keysChanged ? { journalKeys: lines } : {}),
     missing: fold.missingRefs(),
     partial: fold.partialLines(),

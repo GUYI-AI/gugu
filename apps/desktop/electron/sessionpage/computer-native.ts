@@ -49,7 +49,7 @@ function unreachable(app: string, windows: Window[] | undefined, windowId: numbe
 }
 /** The App's program writes for its own tools: what names them, and their tokens, is not for a reader of numbers. */
 const outlineOf = (result: CallToolResult) => textOf(result).split('\n')
-  .filter(line => !/^(window_id=|element_token |since |no change since |Invalidated snapshots |target:0x|selector:)/.test(line))
+  .filter(line => !/^(window_id=|element_token |since |no change since |Invalidated snapshots |Screenshot only: snapshot |target:0x|selector:)/.test(line))
   .join('\n').trim().replace(/ \(menus collapsed:.*?\)$/m, '')
 const listedIn = (result: CallToolResult) => (result.structuredContent as { windows?: Window[] } | undefined)?.windows ?? []
 const windowsIn = (result: CallToolResult) => listedIn(result).filter(window => !window.layer)
@@ -82,16 +82,19 @@ export async function openWindows(use: ComputerUse, signal: AbortSignal) {
       .map(window => ({ app: window.app_name ?? '', title: window.title!, windowId: window.window_id }))
   } catch (error) {
     signal.throwIfAborted()
-    return error instanceof Error ? error.message : String(error)
+    return `${error instanceof Error ? error.message : String(error)} (Only this computer's own software needs that. Web tabs and Apps' pages work without it.)`
   }
 }
 
 /** One window of this computer's software, worked by the same actions as a page. */
 export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal: AbortSignal) {
   // Never to the front: the person keeps the window they are in.
-  const windows = windowsIn(await said('name' in wanted
+  const answer = await said('name' in wanted
     ? use('launch_app', { name: wanted.name, ...(process.platform === 'win32' ? { start_minimized: true } : {}) }, signal)
-    : use('list_windows', {}, signal)))
+    : use('list_windows', {}, signal))
+  // Windows' driver names a launched app's process once, beside its windows, and not on each as `list_windows` does.
+  const { pid } = (answer.structuredContent ?? {}) as { pid?: number }
+  const windows = windowsIn(answer).map(window => ({ ...window, pid: window.pid ?? pid! }))
   const found = 'name' in wanted ? windows : windows.filter(window => window.window_id === wanted.windowId)
   const window = found.find(one => one.is_on_screen) ?? found[0]
   if (!window) throw new Error('name' in wanted ? `${wanted.name} has no window yet. Look again with cua.getState().` : 'That window is gone. Look again with cua.getState().')
@@ -212,9 +215,10 @@ export async function nativeWindow(use: ComputerUse, wanted: NativeName, signal:
       case 'ax': return outline(action.full, signal)
       case 'picture': {
         seen = await current(signal)
-        const image = (await said(use('get_window_state', { pid: target.pid, window_id: seen, include_accessibility_tree: false }, signal))).content.find(part => part.type === 'image')
+        const result = await said(use('get_window_state', { pid: target.pid, window_id: seen, include_accessibility_tree: false }, signal))
+        const image = result.content.find(part => part.type === 'image'), words = outlineOf(result)
         if (!image) throw new Error('The window gave no picture')
-        return image.data
+        return words ? { image: image.data, words } : image.data
       }
       case 'click': return run(action.count === 2 && action.button === 'left' ? 'double_click' : BUTTONS[action.button], { ...await at(action.at),
         ...(action.button === 'middle' ? { button: 'middle' } : {}), ...(action.keys ? { modifier: key(`${action.keys}+x`).slice(0, -1) } : {}) })

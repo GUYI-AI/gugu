@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import { createGroupAdmin, NEW_AGENT } from '../../../packages/core/src/cloud/groupAdmin.ts'
 import { buildSessionDirectEnvelope, formatDeliveryTimestamp } from '../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { stableId, uuid } from './phone-agent-store.mjs'
+import { phoneLocale, phoneText } from './phone-text.mjs'
 
 const first = (data) => Array.isArray(data) ? data[0] : data
 const required = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(name + ' is required'); return value.trim() }
@@ -35,9 +37,14 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
           if (error) throw new Error(error.message)
           if (!data || data.kind !== 'group' || data.status === 'archived') throw new Error('A new agent can only ask to join an active group chat its owner is in')
           birthGroupChatId = data.id
+          // An Agent cannot confirm: where the sandbox rule would have a person asked, nothing is created for it (a phone
+          // agent does not run in a sandbox).
+          if (caller && (await createGroupAdmin(cloud.chat, caller.agentUserId ?? ownerId).checkInvitePolicy(birthGroupChatId, [NEW_AGENT])).answer !== 'allow') {
+            throw new Error('With others in this group, the sandbox rule has your owner add an agent that is not sandboxed, as phone agents are, in Gugu (invite_confirmation_required)')
+          }
         }
         const modelId = await models.resolve(action.model ?? caller?.platformModel)
-        request = { kind: 'spawn', inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || '手机任务智能体', modelId, prompt, caller, ...(later ? { firstTurnLater: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
+        request = { kind: 'spawn', inputFingerprint, birthGroupChatId, operationId: randomUUID(), provisionId: randomUUID(), displayName: action.title?.trim() || action.displayName?.trim() || phoneText().newAgentName, modelId, prompt, caller, locale: phoneLocale(), ...(later ? { firstTurnLater: true } : {}), ...(inputDataProof ? { inputDataProof: structuredClone(inputDataProof) } : {}), createdAt: new Date().toISOString() }
       }
     } catch (cause) {
       // Only validation before durable admission is safe to edit. A recorded intent, a failed
@@ -50,8 +57,10 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
       store.state.requests[requestId] = request
       await store.save()
     }
+    // The language of the agent's greeting. The backend refuses a retry whose blueprint differs, so it is the one saved with
+    // the request, and a request saved before there was one goes without.
     const member = { provision_id: request.provisionId, member_key: 'single', display_name: request.displayName, agent_type: 'pi', inherit_memory: false, history_import_required: false }
-    await cloud.rpc('identity', 'start_agent_provision_operation', { p_operation_id: request.operationId, p_device_id: deviceId, p_blueprint: { kind: 'single', concurrency_limit: 1, members: [member] }, p_memory_content: null, p_initial_message: null, p_model: `platform:${request.modelId}`, p_effort: null, p_permission_mode: null })
+    await cloud.rpc('identity', 'start_agent_provision_operation', { p_operation_id: request.operationId, p_device_id: deviceId, p_blueprint: { kind: 'single', concurrency_limit: 1, members: [member], ...(request.locale ? { locale: request.locale } : {}) }, p_memory_content: null, p_initial_message: null, p_model: `platform:${request.modelId}`, p_effort: null, p_permission_mode: null })
     const readProvision = async () => {
       const { data, error } = await cloud.identity.from('agent_provisions').select('*').eq('id', request.provisionId).single()
       if (error) throw new Error(error.message)
@@ -85,8 +94,9 @@ export function createPhoneProvisioner({ ownerId, cloud, store, deviceId, projec
     }
     if (request.birthGroupChatId && !agent.birthGroup) {
       try {
-        // The UI acts as the owner; an Agent caller must retain its own group authority.
-        const joined = await cloud.rpc('chat', 'add_group_agent', { p_chat_id: request.birthGroupChatId, p_agent_user_id: agent.agentUserId, p_message: null, p_as_user_id: caller?.agentUserId ?? ownerId, p_as_task: true })
+        // The UI acts as the owner; an Agent caller must retain its own group authority. A person creating here was asked
+        // about the sandbox rule in the app; a caller Agent cannot confirm, and the database ignores it if it says so.
+        const joined = await cloud.rpc('chat', 'add_group_agent_v2', { p_chat_id: request.birthGroupChatId, p_agent_user_id: agent.agentUserId, p_message: null, p_as_user_id: caller?.agentUserId ?? ownerId, p_as_task: true, p_confirmed: !caller })
         if (!joined || !['joined', 'pending_approval'].includes(joined.status)) throw new Error('The group chat did not confirm the agent as joined or pending approval')
         agent.birthGroup = { chatId: request.birthGroupChatId, status: joined.status }
       } catch (error) { agent.birthGroup = { chatId: request.birthGroupChatId, status: 'failed', error: error.message } }

@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import { isValidExtensionId } from '@shared/extensions/manifest';
 import { placeLink } from '@shared/extensions/file-openers';
+import { windowAsker } from '../../../../foundation/server/window-calls';
 import { windowAppSelection } from './apps-root';
-import { deliverToApp, deliverToAppPages, deliverToChatFilePage } from './app-surface-events';
+import { deliverToApp, deliverToAppPages, deliverToChatFilePage, deliverToSessionFilePage } from './app-surface-events';
 
 const id = z.string().min(1);
 const appId = id.refine(isValidExtensionId);
@@ -18,12 +19,8 @@ const link = z.discriminatedUnion('kind', [
 ]);
 
 type Link = z.infer<typeof link>;
+export type AppLink = Link;
 type Selection = ReturnType<typeof windowAppSelection>;
-let remote: ((input: unknown) => Promise<unknown>) | undefined;
-
-export function setAppLinkWindow(call: (input: unknown) => Promise<unknown>): void {
-  remote = call;
-}
 
 const eventOf = ({ tab, path, query }: Extract<Link, { kind: 'app' }>) =>
   ({ type: 'link' as const, tab, path, query, file: null });
@@ -44,8 +41,6 @@ async function deliver(input: Link, selection: Selection): Promise<void> {
     deliverToChatFilePage(input.appId, placeLink(candidate, input.at, input.itemId), input.chatId, input.itemId);
     return;
   }
-  const { deliverToSessionFilePage } = await import('./app-bridge');
-  check(selection);
   await deliverToSessionFilePage(candidate, input.at, input.sessionId, input.filePath);
   check(selection);
 }
@@ -61,6 +56,7 @@ export async function answerAppLink(input: unknown, account: string): Promise<un
 /** Only a gugu link is also for the background. Notification clicks have their own single delivery path. */
 export async function sendAppLink(input: Link): Promise<void> {
   if (input.kind === 'app') deliverToApp(input.appId, eventOf(input), null);
-  if (!remote) return deliver(input, windowAppSelection());
-  if (await remote(input) !== true) throw new Error('The window did not acknowledge the App link');
+  const ask = windowAsker('appLink');
+  if (!ask) return deliver(input, windowAppSelection());
+  if (await ask(input) !== true) throw new Error('The window did not acknowledge the App link');
 }

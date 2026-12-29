@@ -43,11 +43,8 @@ vi.mock('../../../apps/desktop/src/hooks/useWakeCloudComputer', () => ({
 vi.mock('../../../apps/desktop/src/components/session-watch/sessionpage-rpc', () => ({
   SessionpageRpcError: class SessionpageRpcError extends Error { readonly code = 'test' },
   fetchCreateOptions: rpc.options,
-  fetchPhoneCreateOptions: rpc.options,
   fetchCreateModels: rpc.models,
-  fetchPhoneCreateModels: rpc.models,
   createSession: rpc.create,
-  createPhoneSession: rpc.create,
   machineRpc: (...args: unknown[]) => { rpc.machine(...args); return { sessionTimeline: {
     sessionCreateSkills: async () => ({ ok: true, value: { skills: [{ id: '/native/skills/meeting-notes/SKILL.md', name: 'meeting-notes', description: 'Record decisions and next steps' }] } }),
   }, projects: {
@@ -78,7 +75,8 @@ const device: Device = {
   device_id: 'creation-device', label: 'Mac', hostname: 'mac', platform: 'darwin', status: 'online',
   is_online: true, last_seen_at: '2026-10-21T00:00:00.000Z', capabilities: { terminals: [], runtimes: ['codex'] },
 }
-const result: SessionpageSessionCreateResult = { conversationId: 'created-task', projectId: 'project', title: 'Created task' }
+const row = { conversationId: 'created-task', projectId: 'project', title: 'Created task' }
+const result: SessionpageSessionCreateResult = { ...row, session: { ...row, harness: 'codex', runtime: 'acp', agentStatus: null, lastInteractedAt: null, supported: true } }
 let harness: ReturnType<typeof createReactHarness>
 const pageOn = (on: Device, props: Omit<Parameters<typeof CreateSessionPage>[0], 'onBack'> & { onBack?: () => void }) => {
   store.devices = [on]
@@ -165,11 +163,11 @@ describe('creation keeps its navigation and draft ownership', () => {
     expect(composer.getState().text).toBe('正在输入的草稿')
     expect(document.querySelector<HTMLButtonElement>('[data-dimension="harness"][data-testid="agent-watch-create-options-drill"]')!.disabled).toBe(true)
     expect(harness.container.querySelector('[data-testid="agent-watch-create-options-loading"]')).not.toBeNull()
-    expect(rpc.models).not.toHaveBeenCalledWith('second-device', expect.anything(), expect.anything(), expect.anything())
+    expect(rpc.models).not.toHaveBeenCalledWith('second-device', expect.anything(), expect.anything(), expect.anything(), expect.anything())
     await act(async () => { composer.send() })
     expect(rpc.create).not.toHaveBeenCalled()
     await act(async () => { next.resolve(options); await next.promise })
-    expect(rpc.models).toHaveBeenLastCalledWith('second-device', 'codex', null, null)
+    expect(rpc.models).toHaveBeenLastCalledWith('second-device', 'codex', null, null, false)
     expect(composer.getState().text).toBe('正在输入的草稿')
   })
 })
