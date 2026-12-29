@@ -10,6 +10,8 @@ import { agentBrowserStateOf } from './agent-browser-state';
 import { heldTaskPage } from './held-task-page';
 import { isExternalHttpUrl } from './browser-window-open';
 import { nativePageKeyboard } from './native-page-input';
+import { holdRemoteHand } from './page-remote-hand';
+import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 
 function sendPointer(page: WebContents, params: Record<string, unknown>): void {
@@ -30,6 +32,7 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   private lease: BrowserPageLease | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
+  private hand: ReturnType<typeof holdRemoteHand> | undefined;
   private readonly changed = () => this.emit('state');
   private readonly destroyed = () => this.emit('destroyed');
 
@@ -92,14 +95,24 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
       canGoBack: this.page.navigationHistory.canGoBack(), canGoForward: this.page.navigationHistory.canGoForward() };
   }
 
+  prompts(ask: (value: ProjectionAsk | null) => boolean) {
+    const hand = this.hand = holdRemoteHand(this.page, ask);
+    return hand;
+  }
+
   async input(method: string, params: Record<string, unknown>): Promise<void> {
     if (this.page.isDestroyed()) throw new Error('The task browser tab was closed');
-    if (method === 'Input.dispatchMouseEvent') { sendPointer(this.page, params); return; }
-    if (method === 'Input.insertText' || method === 'Input.dispatchKeyEvent') { await nativePageKeyboard(this.page, method, params); return; }
+    const inject = <T>(send: () => T): T => this.hand ? this.hand.inject(send) : send();
+    // Passing over the page and letting go take it from nobody.
+    if (method === 'Input.insertText' || params.type === 'mousePressed' || params.type === 'mouseWheel' || params.type === 'keyDown') await this.hand?.take();
+    if (method === 'Input.dispatchMouseEvent') { inject(() => sendPointer(this.page, params)); return; }
+    if (method === 'Input.insertText' || method === 'Input.dispatchKeyEvent') { await inject(() => nativePageKeyboard(this.page, method, params)); return; }
     throw new Error('Unsupported page input');
   }
 
   async control(control: SessionAppPageControl): Promise<SessionAppPageControlResult> {
+    // The toolbar over there: what a page asks before it is left is for who pressed it.
+    if (control.action === 'navigate' || control.action === 'back' || control.action === 'forward' || control.action === 'reload') await this.hand?.take();
     switch (control.action) {
       case 'annotate': {
         const target = await this.page.executeJavaScript(browserAnnotationScript(control.query)) as BrowserAnnotationTarget;

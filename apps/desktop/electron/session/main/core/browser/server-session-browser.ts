@@ -10,6 +10,8 @@ import { promisify } from 'node:util';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginOutcome } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
+import type { ProjectionAsk } from '@shared/extensions/projection-ask';
+import { randomUUID } from 'node:crypto';
 import { SessionAppPageCapture, type ScreencastFrame } from './server-session-app-page-capture';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
 import { isExternalHttpUrl } from './browser-window-open';
@@ -180,6 +182,9 @@ export class PageTarget extends EventEmitter implements LeasablePage {
   private destroyed = false;
   /** The host's own session: navigation and loading state for the shared navigation guard, never lent. */
   private watchSession: string | null = null;
+  /** Who a dialog goes to while the page is watched (@@@remote-hand), and the one they have not answered. */
+  private asker: ((value: ProjectionAsk | null) => boolean) | null = null;
+  private asked: string | null = null;
   private mainFrame: string | null = null;
   private loading = false;
   private history: { entries: { url: string }[]; ids: number[]; index: number } = { entries: [], ids: [], index: -1 };
@@ -268,6 +273,8 @@ export class PageTarget extends EventEmitter implements LeasablePage {
   private onWatch(message: CdpMessage) {
     const params = message.params ?? {};
     if (message.method === 'Page.screencastFrame') { this.capture.frame(params as ScreencastFrame); return; }
+    if (message.method === 'Page.javascriptDialogOpening') { this.onDialog(params); return; }
+    if (message.method === 'Page.javascriptDialogClosed') { if (this.asked) this.asker?.(null); this.asked = null; return; }
     if (message.method === 'Page.frameNavigated') { this.onDocument(params.frame); return; }
     this.onFrameEvent(message.method, params);
   }
@@ -311,6 +318,28 @@ export class PageTarget extends EventEmitter implements LeasablePage {
     this.feedback.invalidate();
     this.emit('did-navigate', {}, this.url);
     void this.readHistory();
+  }
+
+  /** The agent is told of the same dialog, and whichever answers first answers it. */
+  private onDialog(params: Record<string, unknown>) {
+    const { type, message, url } = params as { type?: string; message?: string; url?: string };
+    if (type !== 'alert' && type !== 'confirm' && type !== 'beforeunload') return;
+    const id = randomUUID(), address = URL.canParse(url ?? '') ? new URL(url!) : null;
+    const site = address?.protocol === 'http:' || address?.protocol === 'https:' ? address.host : '';
+    if (this.asker?.({ id, kind: type === 'beforeunload' ? 'leave' : type, message: String(message ?? ''), site })) this.asked = id;
+  }
+
+  prompts(ask: (value: ProjectionAsk | null) => boolean) {
+    this.asker = ask;
+    return {
+      answer: (id: string, choice: string | null) => {
+        // With nobody to answer, it waits for the agent, as it does unwatched.
+        if (this.asked !== id || choice === null || !this.watchSession || this.destroyed) return;
+        this.asked = null;
+        void this.connection.send('Page.handleJavaScriptDialog', { accept: choice === 'ok' }, this.watchSession).catch(() => {});
+      },
+      end: () => { this.asker = null; this.asked = null; },
+    };
   }
 
   /**
@@ -482,6 +511,11 @@ export interface SessionAppPageScreenTarget {
   input(method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText', params: Record<string, unknown>): Promise<unknown>;
   state(): SessionAppPageState;
   control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>;
+  /**
+   * While the page is watched, what it asks of its person goes to the viewer acting on it (@@@remote-hand): `ask` is
+   * false when there is none. `answer` with `null`: that viewer will not answer, the page deals with it where it is.
+   */
+  prompts?(ask: (value: ProjectionAsk | null) => boolean): { answer(id: string, choice: string | null): void; end(): void };
   isDestroyed(): boolean;
   once(event: 'destroyed', listener: () => void): unknown;
   on(event: 'state', listener: () => void): unknown;

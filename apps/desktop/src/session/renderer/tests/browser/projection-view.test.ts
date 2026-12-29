@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, cdp, userEvent } from 'vitest/browser';
 import type { ProjectionHost } from '../../../app-runtime/projection-source';
 import { type ProjectionHostPacket, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
-import { browserPageActionCaption } from '@shared/browser-page-feedback';
+import { browserPageActionCaption, browserPageAskWords } from '@shared/browser-page-feedback';
 import { mountProjection } from '../../../app-runtime/projection-view';
 
 let close: (() => Promise<void>) | undefined;
@@ -53,6 +53,43 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
 }
 
 describe('shared projection surface in Chromium', () => {
+  it('draws what the page asks on the picture, sends the choice back, and keeps those presses off the page', async () => {
+    const s = await setup();
+    await s.paint();
+    const answers = () => s.packets.filter(packet => packet.type === 'answer');
+    const inputs = () => s.packets.filter(packet => packet.type === 'input').length;
+    s.emit({ type: 'ask', generation: 'a', ask: { id: 'q1', kind: 'confirm', message: 'Delete it?', site: 'example.com' } });
+    const dialog = s.root.querySelector<HTMLElement>('[role="alertdialog"]')!;
+    expect(dialog.textContent).toContain('example.com');
+    expect(dialog.textContent).toContain('Delete it?');
+    const before = inputs();
+    await userEvent.click(page.elementLocator([...dialog.querySelectorAll('button')].at(-1)!));
+    expect(answers()).toEqual([{ type: 'answer', generation: 'a', id: 'q1', choice: 'ok' }]);
+    expect(s.root.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(inputs()).toBe(before);
+
+    s.emit({ type: 'ask', generation: 'a', ask: { id: 'q2', kind: 'alert', message: 'Saved', site: '' } });
+    s.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(answers().at(-1)).toMatchObject({ id: 'q2', choice: 'ok' });
+    expect(inputs()).toBe(before);
+
+    s.emit({ type: 'ask', generation: 'a', ask: { id: 'm1', kind: 'menu', items: [{ id: 'copy', text: 'words' }, { id: 'reload' }] } });
+    const menu = s.root.querySelector<HTMLElement>('[role="menu"]')!;
+    const rows = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    // The page's rows, then the picture of it, which only the viewer's computer can make.
+    expect(rows).toHaveLength(3);
+    await userEvent.click(page.elementLocator(rows[1]!));
+    expect(answers().at(-1)).toMatchObject({ id: 'm1', choice: 'reload' });
+    expect(inputs()).toBe(before);
+
+    s.emit({ type: 'ask', generation: 'a', ask: { id: 'f1', kind: 'file' } });
+    expect(s.root.querySelector('[role="alertdialog"], [role="menu"]')).toBeNull();
+    expect(s.root.textContent).toContain(browserPageAskWords(document.documentElement.lang || navigator.language).file);
+    s.emit({ type: 'ask', generation: 'a', ask: { id: 'q3', kind: 'confirm', message: 'Still?', site: '' } });
+    s.emit({ type: 'ask', generation: 'a', ask: null });
+    expect(s.root.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(answers()).toHaveLength(3);
+  });
   it('keeps the same picture/input nodes while displaying only matched, passive App feedback', async () => {
     const s = await setup(false, false, true), image = s.root.querySelector('img'), input = s.input;
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;

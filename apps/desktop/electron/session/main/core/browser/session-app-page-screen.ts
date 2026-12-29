@@ -85,6 +85,7 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
   let starting: Promise<void> | null = null;
   let stopping: Promise<void> | null = null, connecting = false;
   let offFeedback = () => {};
+  const asking: { prompts?: ReturnType<NonNullable<SessionAppPageScreenTarget['prompts']>> } = {};
   const start = () => {
     starting = page.startScreen(frame => {
       if (stopping) return;
@@ -118,8 +119,10 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
     // a picture nothing is captured: Chrome sends the next frame when the page paints (@@@page-frames). Restarting on
     // every acknowledgement made Chrome repaint a standing page ~25 times a second and held scrolling to ~5 frames.
     refresh: () => { if (!connecting) return; connecting = false; start(); },
-    async close() { offFeedback(); await stop(); await starting?.catch(() => {}); },
+    answer: (id, choice) => asking.prompts?.answer(id, choice),
+    async close() { offFeedback(); asking.prompts?.end(); await stop(); await starting?.catch(() => {}); },
   });
+  asking.prompts = page.prompts?.(value => !handle.isClosing() && handle.ask(value));
   // The page has one capture. It stops here and now, before what the viewers held is released: a page that is busy can leave
   // that release unanswered, and a stop that came after it would end the capture of the next viewer's screen.
   const stop = () => stopping ??= page.stopScreen();

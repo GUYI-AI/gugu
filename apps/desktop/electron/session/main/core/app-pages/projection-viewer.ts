@@ -1,5 +1,6 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
+import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 
 /** A host-owned connection. App arguments must never choose its scope or transport. */
 export interface ProjectionConnection {
@@ -65,6 +66,10 @@ export class ProjectionViewer {
   present(sourceId: string, revision: number, presentation: ProjectionPresentation | null): void {
     if (!this.connection.presentation) return;
     this.post({ type: 'presentation', sourceId, generation: this.generation, revision, presentation });
+  }
+
+  ask(ask: ProjectionAsk | null): void {
+    if (this.connection.presentation) this.post({ type: 'ask', generation: this.generation, ask });
   }
 
   ack(packet: Extract<ProjectionViewerPacket, { type: 'ack' }>): void {
