@@ -143,6 +143,16 @@ describe('importLocalSession', () => {
   });
 
   describe('会话绑定', () => {
+    it('仅将无名会话的摘句交给命名器，不作为待执行的首轮', async () => {
+      mocks.preview.mockResolvedValue({ ...previewOf({ title: '原件摘句' }), titleFromMessage: true });
+      await importLocalSession({ engine: 'claude-code', providerSessionId: CLAUDE_SESSION,
+        filePath: '/home/u/.claude/projects/-work-webapp/session.jsonl', title: '界面名称', cwd: '/work/webapp' });
+      const initial = lastCreateSessionParams().sessionConfig.initialSession;
+      expect(initial?.title).toBeUndefined();
+      expect(initial?.origin).toMatchObject({ kind: 'import', importNamingExcerpt: '原件摘句' });
+      expect(initial).not.toHaveProperty('initialPrompt');
+    });
+
     it('claude 会话用原会话 id 当 conversation id（claude CLI 就是拿它 resume 的）', async () => {
       const result = await importLocalSession({
         engine: 'claude-code',

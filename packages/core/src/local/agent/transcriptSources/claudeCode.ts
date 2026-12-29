@@ -317,6 +317,7 @@ export const claudeCodeTranscriptSource: JsonlTranscriptSourceSpec = {
   fileExtension: '.jsonl',
 
   recordsDir: 'projects',
+  tailTitles: true,
 
   readFrame(entry, view): TranscriptFrame | null {
     const record = readClaudeRecord(entry)

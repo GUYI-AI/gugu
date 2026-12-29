@@ -27,6 +27,16 @@ async function fixture() {
   return { root, path, db, add };
 }
 
+it('uses the native thread name without changing the rollout revision', async () => {
+  const f = await fixture();
+  await f.add(id);
+  const original = await scanCodexTasks(f.root);
+  f.db.exec("ALTER TABLE threads ADD COLUMN name TEXT; UPDATE threads SET name = '自定义名称'");
+  f.db.close();
+  const scan = await scanCodexTasks(f.root);
+  expect(scan.rows[0]).toMatchObject({ title: '自定义名称', revision: original.rows[0].revision });
+});
+
 it('counts only unarchived user tasks, verifies headers and returns metadata without conversation bodies', async () => {
   const f = await fixture();
   await f.add(id); await f.add(other, { archived: 1 });

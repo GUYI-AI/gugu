@@ -311,6 +311,7 @@ export const codexTranscriptSource: JsonlTranscriptSourceSpec = {
     // 摘录只要对话正文：工具调用/结果/思考一律不算。
     if (record.item?.kind !== 'text') return view === 'context' ? context : null
     const content = cleanText(record.item.text)
+    if (record.item.role === 'user' && content?.startsWith('Side conversation boundary. Everything before this boundary is inherited')) return view === 'context' ? context : null
     return content ? { ...context, turn: { role: record.item.role, content, createdAt: record.timestamp } } : view === 'context' ? context : null
   }
 }

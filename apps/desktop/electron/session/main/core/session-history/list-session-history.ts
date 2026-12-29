@@ -128,6 +128,7 @@ function toGuguRow(
     childCount: descendants.get(session.id) ?? 0,
     parentTitle: parentId ? (titles.get(parentId) ?? null) : null,
     gugu: {
+      ...(session.config?.agentUserId && { agentUserId: session.config.agentUserId }),
       projectId: session.projectId,
       sessionId: session.id,
       runtime: (session.runtime as SessionRuntime | null) ?? 'pty',
@@ -190,7 +191,7 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   const [guguJoined, localProjects, localPage] = await Promise.all([
     readGuguRows(),
     db.select({ projectId: projects.id, projectPath: projects.path, projectName: projects.name }).from(projects),
-    hasLocalSessionSource()
+    params.status !== 'archived' && hasLocalSessionSource()
       ? getLocalSessionSource().list({
           // 全量:排序要在合并之后做,切页之前的任何截断都会把「最早」截没。
           limit: Number.MAX_SAFE_INTEGER,

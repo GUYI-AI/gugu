@@ -1,3 +1,4 @@
+import { ArchivedAgentsDialog } from '@renderer/features/session-history/archived-agents-dialog'
 import { CommandPaletteModal } from '@renderer/features/command-palette/command-palette-modal'
 import { GlobalSearchModal } from '@renderer/features/global-search/global-search-modal'
 import { KeyboardShortcutsCheatSheet } from '@renderer/features/settings/components/keyboard-shortcuts-cheat-sheet'
@@ -33,6 +34,7 @@ export const modalRegistry = {
   mcpServerModal: createModal(McpServerModal, { size: 'lg' }),
   renameSessionModal: createModal(RenameSessionModal, { size: 'xs' }),
   // 已归档会话的永久删除(两条以上才问):只有取消 / 永久删除,没有默认按钮。
+  archivedAgentsModal: createModal(ArchivedAgentsDialog, { size: 'md' }),
   permanentDeleteSessionsModal: createModal(PermanentDeleteDialog, { size: 'xs' }),
   integrationSetupModal: createModal(IntegrationSetupModal, { size: 'md' }),
   githubConnectModal: createModal(GithubConnectModal, { size: 'md' }),
