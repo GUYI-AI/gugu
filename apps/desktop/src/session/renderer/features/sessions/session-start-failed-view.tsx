@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { messageForUser } from '@/lib/userFacingError';
 import { observer } from 'mobx-react-lite';
 import { useAgents } from '@renderer/lib/stores/use-agents';
@@ -146,7 +146,13 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
 }) {
   const { translate } = useSessionMessages();
   const reason = failureReason(failure.message);
-  const startFresh = !reason && !failure.runtimeUpgrade ? onStartFresh : undefined;
+  if (onStartFresh && !reason && !failure.runtimeUpgrade) {
+    return (
+      <StartFailureFrame reason="record-missing">
+        <LostRecordActions key={failure.sessionId} onStartFresh={onStartFresh} onRetry={onRetry} retrying={failure.retrying} />
+      </StartFailureFrame>
+    );
+  }
   if (!failure.runtimeUpgrade && reason && guguReasonCopy(reason).named) {
     return (
       <ModelStartFailedView
@@ -158,6 +164,13 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
       />
     );
   }
+  if (reason === 'previous-terminal') {
+    return (
+      <StartFailureFrame reason={reason}>
+        <PreviousTerminal key={failure.sessionId} failure={failure} onRetry={onRetry} />
+      </StartFailureFrame>
+    );
+  }
   const machine = machineRegistry.machineOf(failure.sessionId);
   const offline = !!machine && remoteHostsStore.connectionState(machine) === 'offline';
   // 咕咕以外的失败(harness / provider,不带原因码)与版本太低:重来一次就是那一颗按钮。
@@ -166,20 +179,8 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
   }, translate);
   const unreachable = sessionStartUnreachable(failure, translate);
   return (
-    <div
-      className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3"
-      role="status"
-      data-testid="session-start-failed"
-      data-reason={startFresh ? 'record-missing' : reason ?? 'harness'}
-    >
-      <p className="max-w-[32ch] text-center text-[length:var(--font-caption)] leading-normal opacity-60">
-        {translate('sessionError.sessionStartFailed')}
-      </p>
-      {startFresh ? (
-        <LostRecordActions key={failure.sessionId} onStartFresh={startFresh} onRetry={onRetry} retrying={failure.retrying} />
-      ) : reason === 'previous-terminal' ? (
-        <PreviousTerminal key={failure.sessionId} failure={failure} onRetry={onRetry} />
-      ) : failure.runtimeUpgrade ? (
+    <StartFailureFrame reason={reason ?? 'harness'}>
+      {failure.runtimeUpgrade ? (
         <RuntimeUpgradeNotice requirement={failure.runtimeUpgrade} disabled={failure.retrying} onPanelClosed={onRetry} />
       ) : (
         <>
@@ -189,10 +190,27 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
           {unreachable && <StartFailureDetails details={unreachable.details} />}
         </>
       )}
-      {!startFresh && reason !== 'previous-terminal' && <FailureButtons buttons={buttons} retrying={failure.retrying} />}
-    </div>
+      <FailureButtons buttons={buttons} retrying={failure.retrying} />
+    </StartFailureFrame>
   );
 });
+
+function StartFailureFrame({ reason, children }: { reason: string; children: ReactNode }) {
+  const { translate } = useSessionMessages();
+  return (
+    <div
+      className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3"
+      role="status"
+      data-testid="session-start-failed"
+      data-reason={reason}
+    >
+      <p className="max-w-[32ch] text-center text-[length:var(--font-caption)] leading-normal opacity-60">
+        {translate('sessionError.sessionStartFailed')}
+      </p>
+      {children}
+    </div>
+  );
+}
 
 /** 宿主给的原话这时只会叫人重试或另建任务,所以换成这一句;终端里引擎自己那句还在画面上。 */
 function LostRecordActions({ onStartFresh, onRetry, retrying }: {
