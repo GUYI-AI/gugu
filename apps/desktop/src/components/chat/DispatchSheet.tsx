@@ -125,14 +125,14 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const rank = <T extends { id: string; name: string; type: 'human' | 'agent' }>(rows: T[]) => rankMentionCandidates(rows, query, { chatId: here ? activeChatId : asked.chat?.id, currentUserId: user?.id, messages: here ? messages : [],
     participantIds: asked.chat ? rosterIds[asked.chat.id] : undefined, activityMs, now: Date.now() })
   const memberRows = (kind: 'agent' | 'human'): PickItem[] => rank((asked.chat?.members ?? []).filter((member) => member.kind === kind).map((member) => ({ ...member, id: uuidOf(member.id), type: member.kind, alias: aliases[uuidOf(member.id)] })))
-    .map((member) => ({ ...personPickRow({ id: personId(member.id), name: shownAs(member.name, member.alias), avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`), also: [member.name] }))
+    .map((member) => ({ ...personPickRow({ id: member.id, name: shownAs(member.name, member.alias), avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`), also: [member.name] }))
   // The person's own agents: the one preselected first; a draft only into one whose session is here (its composer).
   const local = asked.local ? new Set(asked.local) : null
   const listedAgents = !offers.has('my-agent') ? [] : owned.filter((agent) => !asked.draft || !local || local.has(personId(agent.id)))
   const agentRows = rank(listedAgents
     .map((agent) => ({ ...agent, id: uuidOf(agent.id), name: agent.display_name, type: 'agent' as const })))
     .sort((a, b) => Number(personId(b.id) === asked.preselect) - Number(personId(a.id) === asked.preselect))
-    .map((agent) => ({ ...personPickRow({ id: personId(agent.id), name: shownAs(agent.display_name, agent.alias), avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`), also: [agent.display_name] }))
+    .map((agent) => ({ ...personPickRow({ id: agent.id, name: shownAs(agent.display_name, agent.alias), avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`), also: [agent.display_name] }))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
   const conversations = !offers.has('chat') ? [] : sendableConversations(chats, { ownerId: user?.id, empty: needle !== '', displayName: nameOf, identitiesById, profilesById, retiredAssistantId })
     .map((item) => ({ ...item, id: `chat:${item.id}`, parentId: item.parentId && `chat:${item.parentId}` }))
