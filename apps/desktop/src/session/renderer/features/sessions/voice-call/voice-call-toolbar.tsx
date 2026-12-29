@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { Avatar } from '@/components/Avatar'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { Hint } from '@/components/ui/Tooltip'
 import { ComposerMic, EndCall, SoundWave } from '@/lib/icons'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { CallSettingsButton } from './call-settings-button'
 import type { CallDoing } from './voice-call'
 
 const callButtonClass = 'size-9 min-h-9 shrink-0 rounded-full max-[719px]:size-11 max-[719px]:min-h-11'
@@ -92,7 +93,7 @@ export function CallDuration({ startedAt }: { startedAt: number }) {
   return <span className="tabular-nums">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
 }
 
-export function VoiceCallToolbar({ agentId, agentName, connecting, muted, level, doing, startedAt, onMute, onEnd, activeDual }: {
+export function VoiceCallToolbar({ agentId, agentName, connecting, muted, level, doing, startedAt, onMute, onEnd, activeDual, settings }: {
   agentId?: string | null
   agentName?: string
   activeDual: boolean
@@ -103,6 +104,7 @@ export function VoiceCallToolbar({ agentId, agentName, connecting, muted, level,
   startedAt: number | null
   onMute: () => void
   onEnd: () => void
+  settings: Pick<ComponentProps<typeof CallSettingsButton>, 'account' | 'canUseRealtime'>
 }) {
   const { translate } = useSessionMessages()
   const muteLabel = translate(muted ? 'voice.call.unmute' : 'voice.call.mute')
@@ -117,6 +119,7 @@ export function VoiceCallToolbar({ agentId, agentName, connecting, muted, level,
           {startedAt !== null && <span className="text-xs text-[var(--text-secondary)]"><CallDuration startedAt={startedAt} /></span>}
         </span>
         <Hint label={muteLabel} side="bottom"><Button type="button" size="icon" variant="ghost" className={`relative text-[var(--fg)] ${callButtonClass}`} aria-label={muteLabel} disabled={connecting} aria-pressed={muted} onClick={onMute}><ComposerMic size={18} />{muted && <span aria-hidden="true" className="pointer-events-none absolute h-px w-5 -rotate-45 bg-current" />}</Button></Hint>
+        <CallSettingsButton {...settings} disabled={connecting} className={callButtonClass} />
         <Hint label={endLabel} side="bottom"><Button type="button" size="icon" variant="danger" className={callButtonClass} aria-label={endLabel} onClick={onEnd}><EndCall size={18} /></Button></Hint>
       </div>
     </section>

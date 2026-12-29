@@ -21,7 +21,8 @@ import { readCallDefaults, saveCallDefaults } from '@renderer/features/sessions/
 
 // What the service says is asked when an entry comes on screen, also during a call, and again at every press.
 const mocks = vi.hoisted(() => ({ kind: 'web', micDenied: false, requests: [] as string[], available: vi.fn<() => Promise<VoiceCallOffer | boolean>>(),
-  microphones: [] as { kind: string }[], started: vi.fn(), ended: vi.fn(), notify: vi.fn<(notice: Notice) => void>() }))
+  microphones: [] as { kind: string }[], started: vi.fn(), ended: vi.fn(),
+  options: [] as { preferences?: () => unknown; singleVoicePrompt?: () => string }[], notify: vi.fn<(notice: Notice) => void>() }))
 vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: mocks.notify }))
 vi.mock('@/platform', async original => {
   const actual = await original<typeof import('@/platform')>()
@@ -40,8 +41,7 @@ vi.mock('@renderer/features/sessions/voice-call/voice-call-transport', () => {
 })
 vi.mock('@renderer/features/sessions/voice-call/voice-call', () => ({
   AgentVoiceCall: class {
-    constructor(private readonly options: { closed: () => void; error: (kind: string) => void }) {}
-    setPreferences() {}
+    constructor(private readonly options: { closed: () => void; error: (kind: string) => void } & (typeof mocks.options)[number]) { mocks.options.push(options) }
     observeTranscript() {}
     async start() { mocks.started(); if (mocks.micDenied) { this.options.error('micDenied'); this.close() } }
     close() { mocks.ended(); this.options.closed() }
@@ -58,8 +58,8 @@ const hangUp = () => page.getByRole('button', { name: '挂断' })
 const entry = () => document.querySelector('[data-voice-call-entry]')
 const button = () => page.getByRole('button', { name: '语音通话' })
 const press = () => act(async () => { await button().click() })
-const startButton = () => page.getByRole('button', { name: '开始通话' })
-const dial = async () => { await press(); await act(async () => { await startButton().click() }) }
+const dial = async () => { await press(); await vi.waitFor(() => expect(mocks.started).toHaveBeenCalled()) }
+const settings = () => page.getByRole('button', { name: '通话设置' })
 const said = (text: Notice['title'] | Notice['description']) => typeof text === 'function' ? text() : text
 /** The one notice of the last press: its title, description and button. */
 const refusal = async () => {
@@ -92,6 +92,7 @@ beforeEach(() => {
   mocks.micDenied = false
   mocks.available.mockReset().mockResolvedValue(OPEN)
   for (const mock of [mocks.started, mocks.ended, mocks.notify]) mock.mockReset()
+  mocks.options.length = 0
   harness = createReactHarness()
 })
 afterEach(() => {
@@ -179,7 +180,7 @@ it('asks at every press, says why a call cannot start, and starts one as soon as
   await press()
   expect(await refusal()).toEqual(['打不了电话', '无法连接咕咕，请检查网络。', undefined])
   expect(mocks.started).not.toHaveBeenCalled()
-  expect(page.getByRole('dialog').query()).toBeNull()
+  expect(hangUp().query()).toBeNull()
   mocks.available.mockResolvedValue(OPEN)
   await dial()
   await expect.element(hangUp()).toBeVisible()
@@ -187,7 +188,7 @@ it('asks at every press, says why a call cannot start, and starts one as soon as
   expect(mocks.notify).not.toHaveBeenCalled()
 })
 
-it('opens the dialog at once, and closing it leaves nothing behind', async () => {
+it('shows the call bar at once, and hanging up before the answer leaves nothing behind', async () => {
   const microphone = vi.spyOn(navigator.mediaDevices, 'getUserMedia')
   await desktop()
   await expect.element(button()).toBeVisible()
@@ -195,43 +196,44 @@ it('opens the dialog at once, and closing it leaves nothing behind', async () =>
   mocks.available.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
   mocks.requests.length = 0
   await press()
-  await expect.element(startButton()).toBeDisabled()
-  await expect.element(page.getByText('通话语音、你交代的事和智能体的回复会发给豆包，回复里可能有文件内容。')).toBeVisible()
-  await act(async () => { answer(OPEN) })
-  await expect.element(startButton()).toBeEnabled()
-  await act(async () => { await page.getByRole('button', { name: '关闭' }).click() })
+  await expect.element(hangUp()).toBeVisible()
+  await expect.element(settings()).toBeDisabled()
+  expect(entry()).toBeNull()
+  await act(async () => { await hangUp().click() })
   await expect.element(button()).toBeEnabled()
+  await act(async () => { answer(OPEN) })
+  await settled()
+  expect(hangUp().query()).toBeNull()
   expect(mocks.requests).toEqual(['available'])
   expect(microphone).not.toHaveBeenCalled()
   expect(mocks.started).not.toHaveBeenCalled()
+  expect(mocks.notify).not.toHaveBeenCalled()
   expect(windowCall.get()).toBeNull()
 })
 
-it('drops an answer that comes after the dialog was closed', async () => {
+it('starts the call on one press, with no dialog in between', async () => {
   await desktop()
   await expect.element(button()).toBeVisible()
-  let answer!: (offer: VoiceCallOffer) => void
-  mocks.available.mockReturnValueOnce(new Promise(resolve => { answer = resolve }))
-  await press()
-  await act(async () => { await page.getByRole('button', { name: '关闭' }).click() })
-  await act(async () => { answer(NO_CREDIT) })
-  await vi.waitFor(() => expect(page.getByRole('dialog').query()).toBeNull())
-  expect(mocks.notify).not.toHaveBeenCalled()
+  await dial()
+  await expect.element(hangUp()).toBeVisible()
+  expect(page.getByRole('dialog').query()).toBeNull()
+  expect(mocks.started).toHaveBeenCalledOnce()
 })
 
-it('says there is no microphone before the dialog', async () => {
+it('says there is no microphone before the call bar', async () => {
   await desktop()
   mocks.microphones = [{ kind: 'audiooutput' }]
   await press()
   expect(await refusal()).toEqual(['打不了电话', '无法使用麦克风，请检查系统权限和输入设备。', undefined])
-  expect(page.getByRole('dialog').query()).toBeNull()
+  expect(hangUp().query()).toBeNull()
 })
 
-it('keeps the voice, the rate and the greeting folded in the dialog', async () => {
+it('keeps the voice, the rate and the greeting behind the call bar, and the call in progress takes the change', async () => {
   await desktop()
-  await press()
-  await expect.element(page.getByRole('slider', { name: '语速' })).not.toBeInTheDocument()
-  await act(async () => { await page.getByRole('button', { name: '通话设置' }).click() })
+  await dial()
+  await expect.element(settings()).toBeEnabled()
+  expect(mocks.options[0]!.preferences!()).toEqual({ speaker: 'default', rate: 0 })
+  await act(async () => { await settings().click() })
   await act(async () => { await page.getByRole('button', { name: '音色 默认' }).click() })
   await act(async () => { await page.getByText('Vivi 2.0').click() })
   document.querySelector<HTMLInputElement>('input[type=range]')!.focus()
@@ -239,6 +241,10 @@ it('keeps the voice, the rate and the greeting folded in the dialog', async () =
   await expect.element(page.getByRole('switch', { name: '接通后打招呼' })).toBeVisible()
   await expect.element(page.getByRole('button', { name: '普通模式通话提示词' })).toBeVisible()
   expect(readCallDefaults('test-owner').preferences).toEqual({ speaker: 'vivi', rate: 15 })
+  expect(mocks.options[0]!.preferences!()).toEqual({ speaker: 'vivi', rate: 15 })
+  await act(async () => { await page.getByRole('button', { name: '关闭' }).click() })
+  await expect.element(hangUp()).toBeVisible()
+  expect(mocks.started).toHaveBeenCalledOnce()
 })
 
 it.each([
@@ -293,6 +299,6 @@ it('starts nothing when the person left the conversation before the answer', asy
   await act(async () => { answer(OPEN) })
   await desktop()
   await expect.element(button()).toBeVisible()
-  expect(page.getByRole('dialog').query()).toBeNull()
+  expect(hangUp().query()).toBeNull()
   expect(mocks.started).not.toHaveBeenCalled()
 })
