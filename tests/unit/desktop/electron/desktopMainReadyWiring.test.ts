@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
+function setup(options: { packaged?: boolean; tier?: string; serverMode?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
   const calls: string[] = []
   const record = (name: string) => { calls.push(name) }
   const sessionOwner = Promise.withResolvers<void>()
@@ -39,7 +39,12 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
   }
   const context = {
     ...effects,
+    __GUGU_TIER__: options.tier ?? 'production',
+    startOnInstalledServer: async () => { record('installed-server'); return true },
+    startInstallationCapabilities: () => record('capabilities'),
+    questionCardSync: { wake: () => record('questions') },
     app: {
+      isPackaged: !!options.packaged,
       getPreferredSystemLanguages: () => ['en-US'], getAppPath: () => '/app', getPath: () => '/data',
       once: noop, on: (name: string, handler: () => void) => { record('register:' + name); handlers.set(name, handler) },
     },
@@ -140,14 +145,35 @@ function expectOrder(calls: string[], expected: string[]) {
 }
 
 describe('desktop main ready lifecycle', () => {
+  it('can restart on the installed server before probing any services or opening a window', async () => {
+    const f = setup({ packaged: true })
+    await f.run()
+    expect(f.calls).toEqual(['installHostEgress', 'installHostLocaleStore', 'installed-server'])
+  })
+
+  it('continues ordinary packaged startup when there is no installed server to switch to', async () => {
+    const f = setup({ packaged: true })
+    f.context.startOnInstalledServer = async () => { f.calls.push('installed-server'); return false }
+    await f.run()
+    expectOrder(f.calls, ['installHostEgress', 'installHostLocaleStore', 'installed-server', 'capabilities', 'questions', 'create-window:false'])
+    expect(f.calls.filter(call => call === 'installed-server')).toHaveLength(1)
+  })
+
+  it('does not consume an installer choice on a packaged beta', async () => {
+    const f = setup({ packaged: true, tier: 'beta' })
+    await f.run()
+    expect(f.calls).not.toContain('installed-server')
+    expect(f.calls).toContain('create-window:false')
+  })
+
   it('installs egress even when it does not own the instance lock', async () => {
-    const f = setup({ ownsLock: false })
+    const f = setup({ packaged: true, ownsLock: false })
     await f.run()
     expect(f.calls).toEqual(['installHostEgress'])
   })
 
   it('boots the session host before anything reads its database, and only then serves', async () => {
-    const f = setup({ bridge: true, serverMode: true })
+    const f = setup({ bridge: true, serverMode: true, packaged: true })
     const finished = f.run()
     await vi.waitFor(() => expect(f.calls).toContain('task-owner:owner'))
     expect(f.calls).not.toContain('boot-session')
@@ -160,14 +186,15 @@ describe('desktop main ready lifecycle', () => {
     expect(f.calls).not.toContain('publication-identity-changed')
     f.boot.resolve()
     await finished
+    expect(f.calls.filter(call => call === 'questions')).toHaveLength(1)
     expectOrder(f.calls, [
-      'installHostEgress', 'installHostLocaleStore', 'startPersistedMcpHosts', 'reapDesktopStartupEngines',
+      'installHostEgress', 'installHostLocaleStore', 'capabilities', 'questions', 'startPersistedMcpHosts', 'reapDesktopStartupEngines',
       'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath', 'server-locale',
       'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',
       'archival-sync', 'native-inbox', 'session-continuation', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
       'sweepDesktopStartupSettings', 'startDesktopServerRuntime',
     ])
-    for (const step of ['boot-window-host', 'create-window:false', 'loadMainWindowContents', 'auto-update', 'start-tray']) {
+    for (const step of ['installed-server', 'boot-window-host', 'create-window:false', 'loadMainWindowContents', 'auto-update', 'start-tray']) {
       expect(f.calls).not.toContain(step)
     }
     f.context.state.notifyNativePublicationIdentityChanged?.()
@@ -204,13 +231,16 @@ describe('desktop main ready lifecycle', () => {
   // and answers only what is its own (its dialogs, App views, previews) before the page loads.
   it('boots no session host in the desktop window', async () => {
     const f = setup({ bridge: true })
+    expect(f.calls).not.toContain('questions')
     await f.run()
+    expect(f.calls.filter(call => call === 'questions')).toHaveLength(1)
     expectOrder(f.calls, [
+      'installHostEgress', 'installHostLocaleStore', 'capabilities', 'questions', 'setupRendererCommandIpcHandlers',
       'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'boot-window-host', 'other-machines',
       'direct-machines', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads', 'auto-update',
       'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
     ])
-    for (const step of ['message-router', 'session-host-actions', 'publish-identity', 'boot-session', 'register-roster', 'session-continuation']) {
+    for (const step of ['installed-server', 'startPersistedMcpHosts', 'message-router', 'session-host-actions', 'publish-identity', 'boot-session', 'register-roster', 'session-continuation']) {
       expect(f.calls).not.toContain(step)
     }
     const activate = f.handlers.get('activate')

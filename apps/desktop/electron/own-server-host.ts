@@ -4,16 +4,19 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
-import { app, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { causeCode, egress } from '@gugu/core/shared/egress'
 import { OWN_SERVER_ENV, parseOwnServer, type OwnServer } from '@gugu/core/cloud/ownServer'
 import { readServerAnswer } from '@gugu/core/cloud/optionalServices'
 import {
   OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_LOOK_CHANNEL, OWN_SERVER_PROBE_CHANNEL,
-  probeServer, type BroughtAlong, type OwnServerProbe, type ProbeFetch,
+  probeServer, type BroughtAlong, type OwnServerHost, type OwnServerProbe, type ProbeFetch,
 } from '../shared/own-server'
 import type { StoredLook } from '../shared/brand-storage'
 import { edition } from '@gugu/edition/shared'
+import { loadNativeControls } from './mac-sidebar-window-controls'
+import { applyInstalledServer, applyMacServerHint, installedServerPath, type InstallerFailurePrompt } from './installed-server'
+import { hostCopy } from './host-locale-store'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
 import { dataPath } from '@gugu/core/local/state/localData'
@@ -116,9 +119,41 @@ export function configureOwnServer(): string | undefined {
     else rmSync(file, { force: true })
     relaunch({ account })
   }
-  registerOwnServerIpc(server, { file, lookFile }, takeLook(lookFile, server), relaunch)
+  const connect = registerOwnServerIpc(server, { file, lookFile }, takeLook(lookFile, server), relaunch)
+  startOnInstalledServer = async () => {
+    const path = installedServerPath(process.platform, process.env.LOCALAPPDATA, app.getPath('appData'))
+    const saved = !!server || existsSync(file)
+    const result = path ? await applyInstalledServer(path, saved, connect, askAfterInstallerFailure)
+      : process.platform === 'darwin' ? await applyMacServerHint(dataPath(root, 'own-server', 'installer-seen'), saved,
+        () => loadNativeControls()?.bundleServerDomain() ?? null, confirmInstalledServer, connect, askAfterInstallerFailure)
+      : 'continue'
+    if (result === 'quit') app.quit()
+    return result !== 'continue'
+  }
   return directory
 }
+
+async function confirmInstalledServer(origin: string) {
+  const copy = hostCopy().installedServer
+  const { response } = await dialog.showMessageBox({
+    type: 'question', message: copy.question, detail: origin + '\n\n' + copy.check,
+    buttons: [copy.connect, copy.skip], cancelId: 1, defaultId: 1,
+  })
+  return response === 0
+}
+
+const askAfterInstallerFailure: InstallerFailurePrompt = async invalid => {
+  const copy = hostCopy().installedServer
+  const { response } = await dialog.showMessageBox({
+    type: 'error', message: invalid ? copy.invalid : copy.unavailable,
+    buttons: [copy.retry, copy.defaultOnce, copy.quit], cancelId: 2, defaultId: 0,
+  })
+  if (response === 0) return 'retry'
+  return response === 1 ? 'continue' : 'quit'
+}
+
+// Bound when the desktop chooses its data root, used after installing egress and before starting the sign-in page.
+export let startOnInstalledServer: () => Promise<boolean>
 
 /** What the connect that led to this launch brought along. Read once: later launches have what the page stored. */
 function takeLook(lookFile: string, server: OwnServer | null): BroughtAlong | undefined {
@@ -133,7 +168,7 @@ function takeLook(lookFile: string, server: OwnServer | null): BroughtAlong | un
 function registerOwnServerIpc(
   current: OwnServer | null, { file, lookFile }: { file: string; lookFile: string }, brought: BroughtAlong | undefined,
   relaunch: (handover: { link?: string }) => void,
-): void {
+): OwnServerHost['connect'] {
   // Only the app's own page may ask: a web tab or a link can never set the server.
   const appOrigin = process.env.VITE_DEV_SERVER_URL || 'gugu-app://app/'
   const fromApp = (event: IpcMainInvokeEvent) => {
@@ -147,10 +182,8 @@ function registerOwnServerIpc(
   let handed = brought
   ipcMain.on(OWN_SERVER_LOOK_CHANNEL, (event: IpcMainEvent) => { event.returnValue = handed ?? null; handed = undefined })
   ipcMain.handle(OWN_SERVER_PROBE_CHANNEL, (event, url: string) => { fromApp(event); return probe(url) })
-  ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string, link?: string, look?: StoredLook) => {
-    fromApp(event)
-    if (link !== undefined && !edition.isAccountLink(link)) throw new Error('Only an account link goes along to another server')
-    // Ask again here: the key saved is the one the server answered, never one a page supplied.
+  // Both the login page and the installer get the key directly from the server.
+  const connect: OwnServerHost['connect'] = async (url, link, look) => {
     const answer = await probe(url)
     if (answer.ok) {
       if (!await mayLeave()) return { ok: false, fault: 'kept' } satisfies OwnServerProbe
@@ -163,6 +196,11 @@ function registerOwnServerIpc(
       relaunch({ link })
     }
     return answer
+  }
+  ipcMain.handle(OWN_SERVER_CONNECT_CHANNEL, async (event, url: string, link?: string, look?: StoredLook) => {
+    fromApp(event)
+    if (link !== undefined && !edition.isAccountLink(link)) throw new Error('Only an account link goes along to another server')
+    return connect(url, link, look)
   })
   ipcMain.handle(OWN_SERVER_LEAVE_CHANNEL, async event => {
     fromApp(event)
@@ -170,4 +208,5 @@ function registerOwnServerIpc(
     rmSync(file, { force: true })
     relaunch({})
   })
+  return connect
 }

@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 #include <node_api.h>
 #include <sys/sysctl.h>
+#include <sys/xattr.h>
 #include <cerrno>
 
 // The handle comes from BrowserWindow.getNativeWindowHandle() in Electron's main process.
@@ -145,6 +146,29 @@ static napi_value DaemonStart(napi_env env, napi_callback_info info) {
   return result;
 }
 
+// Only the application directory can carry this optional first-launch suggestion.
+static napi_value BundleServerDomain(napi_env env, napi_callback_info) {
+  @autoreleasepool {
+    char domain[1024];
+    const char* root = NSBundle.mainBundle.bundlePath.fileSystemRepresentation;
+    ssize_t size = getxattr(root, "space.nextmind.gugu.server", domain, sizeof(domain), 0, XATTR_NOFOLLOW);
+    napi_value result;
+    if (size < 0) {
+      if (errno == ENOATTR || errno == ENOTSUP) {
+        napi_get_null(env, &result);
+        return result;
+      }
+      if (errno != ERANGE) {
+        napi_throw_error(env, nullptr, "Could not read the application server attribute");
+        return nullptr;
+      }
+      size = 0;  // Present, but too long to be a domain.
+    }
+    napi_create_string_utf8(env, domain, static_cast<size_t>(size), &result);
+    return result;
+  }
+}
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_value setter;
   napi_create_function(env, "setSpacing", NAPI_AUTO_LENGTH, SetSpacing, nullptr, &setter);
@@ -154,6 +178,8 @@ static napi_value Init(napi_env env, napi_value exports) {
   napi_set_named_property(env, exports, "observeExit", observer);
   napi_create_function(env, "daemonStart", NAPI_AUTO_LENGTH, DaemonStart, nullptr, &observer);
   napi_set_named_property(env, exports, "daemonStart", observer);
+  napi_create_function(env, "bundleServerDomain", NAPI_AUTO_LENGTH, BundleServerDomain, nullptr, &observer);
+  napi_set_named_property(env, exports, "bundleServerDomain", observer);
   return exports;
 }
 

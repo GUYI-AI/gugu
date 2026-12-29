@@ -1,17 +1,21 @@
 import { app, Menu, nativeImage, nativeTheme, Tray, type BrowserWindow, type NativeImage } from 'electron'
 import { join } from 'path'
+import type { InstalledAppearance } from './installed-appearance'
 import { hostCopy } from './host-locale-store'
 import { OVERLAY_BADGE_SIZE, buildOverlayBadgeBitmap, formatBadgeCount, paintBadgeOnBitmap } from './tray-badge'
 
-export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, setTaskbarBadge }: {
+export function createDesktopTrayHost({ state, appearance, focusMainWindow, setDockBadge, setTaskbarBadge }: {
   state: Readonly<{ mainWindow: BrowserWindow | null }>
+  appearance?: () => InstalledAppearance | null
   focusMainWindow: () => void
   setDockBadge: (count: number) => void
   setTaskbarBadge: (window: BrowserWindow, icon: NativeImage | null, label: string) => void
 }) {
   let tray: Tray | null = null
+  let installed: InstalledAppearance | null = null
 
   function loadTrayIcon(): NativeImage {
+    if (installed) return installed.icon.resize({ width: 16, height: 16 })
     let asset = 'tray-iconTemplate.png'
     if (process.platform !== 'darwin') {
       const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
@@ -29,13 +33,15 @@ export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, se
   function refreshTrayChrome(): void {
     if (!tray) return
     const labels = hostCopy().tray
-    tray.setToolTip(labels.tooltip)
+    const name = installed?.name ?? labels.tooltip
+    tray.setToolTip(name)
     // On macOS a context menu consumes the click, including after a locale change.
     if (process.platform === 'darwin') return
+    const named = (label: string) => label.replace(labels.tooltip, () => name)
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: labels.show, click: () => focusMainWindow() },
+      { label: named(labels.show), click: () => focusMainWindow() },
       { type: 'separator' },
-      { label: labels.quit, click: () => app.quit() },
+      { label: named(labels.quit), click: () => app.quit() },
     ]))
   }
 
@@ -86,6 +92,8 @@ export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, se
   }
 
   function startTray(): void {
+    installed = process.platform === 'win32' ? appearance?.() ?? null : null
+    if (installed) state.mainWindow?.setIcon(installed.icon)
     tray = new Tray(loadTrayIcon())
     refreshTrayChrome()
     applyUnreadBadge()

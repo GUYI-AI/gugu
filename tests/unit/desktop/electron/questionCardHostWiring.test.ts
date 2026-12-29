@@ -22,8 +22,7 @@ function setup() {
   const onElectronCloudAnswer = vi.fn()
   const warn = vi.fn()
   const createLogger = vi.fn(() => ({ warn }))
-  const ready = Promise.withResolvers<void>()
-  const app = { whenReady: () => ready.promise, once: vi.fn() }
+  const app = { once: vi.fn() }
   const globals = { startQuestionCardSync, onElectronCloudAnswer, readAuth: getAuth, makeChatClient, createLogger, app }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const questionCardSync = startDesktopQuestionCardSync(')
@@ -41,7 +40,7 @@ function setup() {
   })
   runInNewContext(outputText, { ...globals, startDesktopQuestionCardSync })
   return {
-    ...globals, sync, auth, getAuth, rpc, warn, ready, deps: startQuestionCardSync.mock.calls[0][0],
+    ...globals, sync, auth, getAuth, rpc, warn, deps: startQuestionCardSync.mock.calls[0][0],
   }
 }
 
@@ -54,8 +53,8 @@ describe('desktop question card synchronization', () => {
     expect(f.sync.wake).not.toHaveBeenCalled()
     await expect(f.deps.auth()).resolves.toBe(f.auth)
     expect(f.getAuth).toHaveBeenCalledTimes(1)
-    f.ready.resolve()
-    await vi.waitFor(() => expect(f.sync.wake).toHaveBeenCalledTimes(1))
+    // The ready stage owns the first wake after server selection (desktopMainReadyWiring.test.ts).
+    expect(f.sync.wake).not.toHaveBeenCalled()
   })
 
   it('publishes outcomes with the current token and reports synchronization failures', async () => {

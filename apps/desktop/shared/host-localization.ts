@@ -76,6 +76,14 @@ const HOST_CATALOG = {
       fromComputer: '（来自 {computer}）',
       fromComputerAgain: '（来自 {computer}）({count})',
     },
+    installedServer: {
+      question: '连接到这个服务器？',
+      check: '安装包提供了这个地址。请先向管理员核对，确认后才会连接。',
+      connect: '连接', skip: '使用默认服务器',
+      invalid: '安装包中的服务器地址无效，请联系管理员。',
+      unavailable: '暂时无法连接到安装包指定的服务器。请检查网络或联系管理员。',
+      retry: '重试', defaultOnce: '这次用默认服务器', quit: '退出',
+    },
     tray: {
       tooltip: '咕咕',
       show: '打开咕咕',
@@ -654,6 +662,14 @@ const HOST_CATALOG = {
       verifyReason: 'show saved passwords',
       fromComputer: ' (from {computer})',
       fromComputerAgain: ' (from {computer}) ({count})',
+    },
+    installedServer: {
+      question: 'Connect to this server?',
+      check: 'The installer suggested this address. Check it with your administrator before connecting.',
+      connect: 'Connect', skip: 'Use default server',
+      invalid: 'The installer supplied an invalid server address. Contact your administrator.',
+      unavailable: 'Could not connect to the configured server. Check your network or contact your administrator.',
+      retry: 'Retry', defaultOnce: 'Use default server this time', quit: 'Quit',
     },
     tray: {
       tooltip: 'Gugu',

@@ -278,6 +278,7 @@ import { createMenuCloseRouting } from './menu-close-routing'
 import './linux-pointer-media' // load order only: used by ./desktop-startup-environment
 import './linux-notification-service' // load order only: used by ./app-notification-host
 import { hostCopy } from './host-locale-store'
+import { installedAppearance } from './installed-appearance'
 import { createDesktopTrayHost } from './desktop-tray-host'
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 import { registerWebImageHost } from './web-image-host'
@@ -449,6 +450,7 @@ const state = {
 }
 const focusMainWindow = createMainWindowFocus({ get window() { return state.mainWindow } })
 const trayHost = createDesktopTrayHost({
+  appearance: () => installedAppearance(__GUGU_TIER__),
   state,
   focusMainWindow,
   setDockBadge: (count) => app.setBadgeCount(count),
@@ -532,7 +534,6 @@ bindElectronSupabaseAuth(async (forceRefresh) =>
 // refresher renews before exp).
 onElectronAccessTokenExpired(requestRendererAuthRenewal)
 const questionCardSync = startDesktopQuestionCardSync(readAuth)
-void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
 
 const stableMcpPersistence = createSessionMcpPersistence({
@@ -1300,6 +1301,7 @@ function stopDesktopOwnedResources(): Promise<void> {
 }
 
 const startDesktop = createDesktopReadyStages({
+  wakeQuestions: () => { void questionCardSync.wake() },
   hasSingleInstanceLock, SERVER_MODE, IS_TEST_MODE, GUGU_LINK_SCHEME, mainEntryPath: __filename,
   state,
   mcpHosts: {

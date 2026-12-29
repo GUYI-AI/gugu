@@ -79,7 +79,20 @@ diff --git a/templates/nsis/installSection.nsh b/templates/nsis/installSection.n
 index 053772f55ca6ece52f0a34c4fa0f05c9a5f07bd2..405e4b483a98045bd8b36044515e802e889f551c 100644
 --- a/templates/nsis/installSection.nsh
 +++ b/templates/nsis/installSection.nsh
-@@ -49,6 +49,11 @@ ${if} $isTryToKeepShortcuts == "true"
+@@ -9,4 +9,11 @@ InitPluginsDir
+ StrCpy $appExe "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+-
++
++!ifmacrodef customInstallAppearance
++  !insertmacro customInstallAppearance
++!endif
++!ifndef INSTALL_LINK_ICON
++  !define INSTALL_LINK_ICON "$appExe"
++!endif
++
+ # must be called before uninstallOldVersion
+ !insertmacro setLinkVars
+@@ -49,6 +56,11 @@ ${if} $isTryToKeepShortcuts == "true"
    ${endIf}
  ${endif}
  
@@ -91,7 +104,7 @@ index 053772f55ca6ece52f0a34c4fa0f05c9a5f07bd2..405e4b483a98045bd8b36044515e802e
  !insertmacro uninstallOldVersion SHELL_CONTEXT
  !insertmacro handleUninstallResult SHELL_CONTEXT
  
-@@ -64,6 +69,8 @@ SetOutPath $INSTDIR
+@@ -64,6 +76,8 @@ SetOutPath $INSTDIR
  !endif
  
  !insertmacro installApplicationFiles
@@ -100,7 +113,7 @@ index 053772f55ca6ece52f0a34c4fa0f05c9a5f07bd2..405e4b483a98045bd8b36044515e802e
  !insertmacro registryAddInstallInfo
  !insertmacro addStartMenuLink $keepShortcuts
  !insertmacro addDesktopLink $keepShortcuts
-@@ -82,6 +89,10 @@ ${endIf}
+@@ -82,6 +96,10 @@ ${endIf}
    !insertmacro customInstall
  !endif
  
@@ -145,3 +158,36 @@ diff --git a/templates/nsis/include/installUtil.nsh b/templates/nsis/include/ins
    Call uninstallOldVersion
  !macroend
 +!endif
+diff --git a/templates/nsis/include/installer.nsh b/templates/nsis/include/installer.nsh
+--- a/templates/nsis/include/installer.nsh
++++ b/templates/nsis/include/installer.nsh
+@@ -125,4 +125,6 @@
+   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion" "${VERSION}"
+-  !ifdef UNINSTALLER_ICON
++  !ifdef INSTALL_DISPLAY_ICON
++    WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayIcon" "${INSTALL_DISPLAY_ICON}"
++  !else ifdef UNINSTALLER_ICON
+     WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayIcon" "$INSTDIR\uninstallerIcon.ico"
+   !else
+@@ -195,5 +197,5 @@
+       !insertmacro createMenuDirectory
+-
++
+-      CreateShortCut "$newStartMenuLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
++      CreateShortCut "$newStartMenuLink" "$appExe" "" "${INSTALL_LINK_ICON}" 0 "" "" "${APP_DESCRIPTION}"
+       # clear error (if shortcut already exists)
+       ClearErrors
+@@ -221,5 +223,5 @@
+       # Shortcuts will be recreated.
+       ${if} $keepShortcuts == "false"
+-        CreateShortCut "$newDesktopLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
++        CreateShortCut "$newDesktopLink" "$appExe" "" "${INSTALL_LINK_ICON}" 0 "" "" "${APP_DESCRIPTION}"
+         ClearErrors
+         WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
+@@ -236,5 +238,5 @@
+       ${orIfNot} ${FileExists} "$oldDesktopLink"
+         ${ifNot} ${isUpdated}
+-          CreateShortCut "$newDesktopLink" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"
++          CreateShortCut "$newDesktopLink" "$appExe" "" "${INSTALL_LINK_ICON}" 0 "" "" "${APP_DESCRIPTION}"
+           ClearErrors
+           WinShell::SetLnkAUMI "$newDesktopLink" "${APP_ID}"
