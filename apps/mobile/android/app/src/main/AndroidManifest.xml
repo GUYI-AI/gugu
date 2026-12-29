@@ -27,10 +27,8 @@
                 <action android:name="app.gugu.chat.OPEN_PUSH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- The launcher filter is added by prepare-android-application-icons.mts.
+                 This activity stays enabled for explicit intents, sharing, notifications and links. -->
 
             <!-- product spec —— 别的 App 的「分享」选咕咕(SEND / SEND_MULTIPLE),
                  与微信对文件的「用其他应用打开」(VIEW content://)。收下之后做什么由页面决定,

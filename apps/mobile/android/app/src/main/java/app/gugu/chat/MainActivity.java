@@ -34,6 +34,7 @@ public class MainActivity extends BridgeActivity {
                 && GuguSharePlugin.isIncoming(getIntent())) {
             setIntent(new Intent(Intent.ACTION_MAIN));
         }
+        registerPlugin(GuguApplicationIcon.class);
         registerPlugin(GuguOwnServerPlugin.class);
         registerPlugin(GuguAuthStoragePlugin.class);
         registerPlugin(GuguAccountClosurePlugin.class);
