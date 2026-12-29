@@ -15,6 +15,8 @@ vi.mock('@main/core/acp/runtime-process/host', () => ({ getAcpRuntimeClient: vi.
 vi.mock('@main/core/acp/session-summary-reader', () => ({ readAcpSessionSummaries: async () => ({}) }));
 vi.mock('@main/core/pty/answer-question', () => ({ writeKeyBeats: vi.fn() }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ isValidProviderId: () => true, getPlugin: vi.fn() }));
+// Words sent to a terminal session also close its harness's question cards: not what these tests are about.
+vi.mock('@main/core/asks', () => ({ withdrawHarnessQuestions: vi.fn() }));
 
 import { enqueuePending } from '../sessions/session-pending';
 import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';

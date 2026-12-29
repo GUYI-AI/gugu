@@ -2,7 +2,6 @@
 import type { KeyboardEvent } from 'react'
 import type { ContactWithProfile } from '@gugu/core/shared/types/contacts'
 import { formatDate, i18n } from '../../i18n'
-import { cn } from '@/lib/cn'
 
 export const ct = i18n.getFixedT(null, 'contacts')
 
@@ -10,24 +9,14 @@ export const ct = i18n.getFixedT(null, 'contacts')
 export const nameClampClass = 'line-clamp-2 [overflow-wrap:anywhere]'
 // 资料卡所在的那块(Agent / 人 / 群同一张卡):居中、上方留白一致,三种对象打开时卡片落在同一处。
 export const profileBodyClass = 'flex flex-1 items-start justify-center overflow-y-auto !px-6 !pb-6 !pt-[calc(var(--spacing-2xl)*2)]'
-// 行内改名/备注输入:控件高与 Button/Field 同一把尺子(--control-h-md)。
-export const inlineInputClass =
-  'h-[var(--control-h-md)] min-w-0 flex-1 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)] !px-2 text-sm text-[var(--fg)] outline-none'
 // 详情面里的说明/分节标题(内容读文,--font-body)。
 export const detailCaptionClass = 'text-[length:var(--font-body)] text-[var(--muted-fg)]'
 export const detailBlockClass = '!mt-6 max-w-[620px]'
 // 详情面里的一行提示条(加载中/为空/出错):控件高一档,圆角与卡片同 --r。
 export const detailNoticeClass =
   'flex min-h-[var(--control-h-lg)] items-center rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--input-bg)] !px-3 text-[length:var(--font-body)] text-[var(--muted-fg)]'
-// 详情面里的标题(群名 / Agent 名)。
-export const detailTitleTypeClass = 'text-lg font-semibold text-[var(--fg)]'
-export const detailTitleClass = `${detailTitleTypeClass} ${nameClampClass}`
 export const detailPlaceholderClass = 'flex flex-1 items-center justify-center text-sm text-[var(--muted-fg)]'
-export const detailBodyClass = (mobile?: boolean) =>
-  cn(
-    'flex-1 overflow-y-auto overflow-x-hidden',
-    mobile ? '!px-4 !pt-4 !pb-[max(24px,env(safe-area-inset-bottom))]' : '!px-6 !py-6',
-  )
+export const detailBodyClass = 'flex-1 overflow-y-auto overflow-x-hidden !px-4 !pt-4 !pb-[max(24px,env(safe-area-inset-bottom))]'
 
 /** ListRow 的根是 div(行里要嵌删除钮,按钮不能嵌按钮),键盘可达性靠 role/tabIndex + Enter/Space 补齐。 */
 export const rowKeyActivate = (activate: () => void) => (event: KeyboardEvent<HTMLDivElement>) => {
@@ -55,20 +44,6 @@ export function getAgentProjectPath(contact: ContactWithProfile): string | null 
   return match?.[1]?.trim() || null
 }
 
-// @@@1514 channel 概念已抹除(并入 group)：agent 分享会话即普通 group。
-// @@@1787 分组措辞统一用「群组」(桌面三段 sidebar: Agent/个人/群组)。
-export function groupChatListTitle(): string {
-  return ct('panel.groupSectionTitle')
-}
-
-export function groupChatListCountLabel(count: number | undefined): string | undefined {
-  return count === undefined ? undefined : ct('panel.groupCount', { count })
-}
-
-export function groupChatSummaryLabel(count: number | undefined): string | undefined {
-  return count === undefined ? undefined : ct('panel.groupCountSummary', { count })
-}
-
 // @@@ui-ruler 资料卡只吃尺子:头像 --avatar-xl(96)、名字 --font-size-xl、状态/号码 --font-body、
 // 间距 4 的倍数、圆角 --r/--r-lg。原来的 120 头像、20px/13px 裸字号、30/14/17/9 间距全部收口。
 /** The profile card's one visual language: agent, person and group cards all draw with these. */
@@ -89,15 +64,15 @@ export const profileCardStyles = {
   originalName: 'max-w-[300px] truncate',
   // #5645 备注行:和上面的「咕咕号」同一种行,居中,框跟着字宽。灰底与铅笔都只在悬停/编辑时出现:
   // 灰底的意思是「这块可以点进去改」,平时不该常驻(owner:颜色要有意义)。
-  aliasRow: 'gg-c-cpane-alias mt-1 flex max-w-full items-center',
+  aliasRow: 'gg-c-cpane-alias mt-1 flex max-w-full cursor-text items-center',
   aliasLabel: 'shrink-0 text-sm text-[var(--text-secondary)]',
   aliasBox:
     'group/alias relative -mr-2 flex min-w-0 items-center',
   aliasInput:
     'h-7 max-w-[280px] rounded-[var(--radius-control)] px-2 text-sm text-[var(--fg)] [field-sizing:content] hover:bg-[var(--bg-secondary)]',
-  // owner:铅笔悬停才出现;正在输入时也收起(它只是「可编辑」的提示,不是按钮)
+  // Keep the space before the pencil inside the label hit area so hovering across it keeps the pencil visible.
   aliasPen:
-    'pointer-events-none absolute left-full ml-1 text-[var(--faint-fg)] opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover/alias:opacity-100 group-focus-within/alias:opacity-0',
+    'absolute left-full box-content pl-1 text-[var(--faint-fg)] opacity-0 transition-opacity duration-[var(--dur-fast)] group-hover/alias:opacity-100 group-focus-within/alias:opacity-0',
   actions: 'gg-c-cpane-acts mt-6 flex gap-1',
   // 2026-09-22 按 design.md:「icons dropped into tinted tiles」在反对清单上 —— 原来是三块 130px 带底色圆角砖。
   // 改成一行文字按钮:图标回到文字左边,8px 矩形、无常驻底色(只在 hover/press 出),层级靠字重与留白。

@@ -104,7 +104,7 @@ what it needs. All are asynchronous. "Not on a phone", "a page only" and the lik
 - `apps/publish/market`: Putting an App on the market
 - `apps/publish/share`: Installing an App, and putting it into a chat
 - `apps/ui`: The look and layout of an App page
-- `apps/ui/components`: gugu's components: icons, people, times, files, empty states
+- `apps/ui/components`: gugu's components: icons, people, times, files, empty states, pickers
 - `apps/ui/markdown`: Markdown
 - `apps/ui/menus`: Menus, dialogs, toasts, the clipboard and Back
 - `apps/ui/settings`: Settings, the person's prompts, and Apps without a page

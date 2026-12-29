@@ -11,8 +11,6 @@ The package ships a single entry point:
   `createChatState`, and `createChatView`.
 
 The [package entry](src/index.tsx) imports the transcript styles.
-The React wrapper (`ChatTranscript`) and theme adapter (`chat-theme.css`) now
-live in `@gugu/session-ui/react/chat-ui`. See that package for React integration docs.
 
 Everything below is the supported surface. Internals (components, layout
 engine, stores) are not exported and may change without notice.
@@ -101,40 +99,6 @@ view.scrollToBottom({ behavior: 'smooth' });
 view.dispose();    // tears down Solid root and DOM; does NOT dispose context or state
 state.dispose();   // clears parse caches and Solid reactive root
 ctx.dispose();     // clears shared caches and Solid reactive root
-```
-
----
-
-## Quick start (React)
-
-```tsx
-import { createChatContext, createChatState, ChatTranscript } from '@gugu/session-ui/react/chat-ui';
-
-// Create once at app startup:
-const chatCtx = createChatContext({ locale: () => 'en-US' });
-
-function Chat() {
-  const chatState = useMemo(() => createChatState(chatCtx), []);
-  useEffect(() => () => chatState.dispose(), [chatState]);
-
-  useEffect(() => {
-    chatState.transcript.history.seed(initialItems);
-  }, [chatState]);
-
-  return (
-    <div style={{ height: '100%' }}>
-      <ChatTranscript
-        context={chatCtx}
-        state={chatState}
-        composer="slot"
-        stickToBottom
-        onReady={(view) => {
-          // view.composerSlot is available here
-        }}
-      />
-    </div>
-  );
-}
 ```
 
 ---

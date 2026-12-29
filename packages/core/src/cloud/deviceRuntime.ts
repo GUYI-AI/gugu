@@ -15,7 +15,6 @@ import {
   handleAgentStopDeviceCommand,
   handleAgentSetModelDeviceCommand,
   createDeviceCommandHoldingResolver,
-  isDisclosedUndeliverableAgentCommand,
   resolveGuguIds,
   type AgentRuntimeBridgeOptions
 } from '../local/agent/deviceCommandRuntime'
@@ -36,7 +35,6 @@ import { resolveDeviceHostInfo, type DeviceKind } from './deviceHostInfo'
 import { publishDeviceRow, registerGuguDevice, type DeviceRegistrationClient, type PublishedDeviceRows } from './deviceRegistration'
 import { readServerConnectVia } from './serverConnectVia'
 import { machineDisplayName } from '../device/machineDisplayName'
-import type { DeviceHostInfo } from '../shared/types/deviceHost'
 import {
   DeviceOperationTimeoutError,
   resolveDeviceOperationTimeouts,
@@ -176,8 +174,6 @@ export interface DeviceHeartbeatOptions {
   label?: () => string
   hostname?: () => string
   platform?: () => string
-  /** #6264 心跳随行报的「这是台什么机器」;缺省读本机(resolveDeviceHostInfo)。测试注入用。 */
-  hostInfo?: (kind: DeviceKind, env: NodeJS.ProcessEnv) => DeviceHostInfo
   machineIdentifier?: DeviceMachineIdentifier
   deviceIdCacheWriter?: DeviceIdCacheWriter
   operationTimeouts?: DeviceOperationTimeoutOverrides
@@ -658,7 +654,7 @@ export async function syncDeviceHeartbeat(
   // @@@fleet-version (#663) - fold the build version in at row-assembly so every capabilities source
   // (default probe or injected) reports it; heartbeat is the single writer of gugu_devices rows.
   const appVersion = resolveAppVersion(env)
-  const hostInfo = (options.hostInfo ?? resolveDeviceHostInfo)(options.deviceKind, env)
+  const hostInfo = resolveDeviceHostInfo(options.deviceKind, env)
   // #6264 设置 → 设备每一行要写清是台什么机器(桌面/server、系统、架构、server 升级到哪了),同样在组行时折进来。
   const capabilities = {
     host_runtime_capability: HOST_RUNTIME_CAPABILITY,
@@ -912,15 +908,6 @@ export async function runDeviceRuntimeTick(
         const payload = (command.payload ?? {}) as Record<string, unknown>
         const agentUserId = deviceCommandAgentUserId(command)
         const chatId = typeof payload.chat_id === 'string' ? payload.chat_id : ''
-        // #5041 — 无人持有的 agent:handler 已向来源 chat 落了用户可见的披露;不计入 #2175 的异常回合
-        // (agent 没在这台机器上跑,不是它的回合异常)。
-        if (isDisclosedUndeliverableAgentCommand(failure)) {
-          log.error(
-            { commandId: command.id, agentUserId, chatId },
-            'agent.deliver undeliverable: no live instance on this device holds the agent; disclosed in the source chat',
-          )
-          return
-        }
         // The command row keeps the failure (reason + error, `deviceCommands`).
         log.error(
           { commandId: command.id, agentUserId, chatId, saidInChat: isSaidInChat(failure), err: error, ...(cause ? { cause } : {}) },

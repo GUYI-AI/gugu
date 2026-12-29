@@ -114,20 +114,6 @@ export const popupItemDescriptionMono = style([
   },
 ]);
 
-export const popupDismiss = style({
-  display: 'inline-flex',
-  width: '1rem',
-  height: '1rem',
-  flexShrink: 0,
-  alignItems: 'center',
-  justifyContent: 'center',
-  borderRadius: 'var(--radius-control)',
-  opacity: 0.5,
-  selectors: {
-    '&:hover': { opacity: 1 },
-  },
-});
-
 /** A docked list's single-line rows are a dense touch list: 32 high, not a menu's touch-height rows (unlayered: over the recipe). */
 globalStyle(`${popupDocked} ${menuRow}:not(${popupItemStacked})`, { minHeight: 32, paddingBlock: 0, paddingInline: 8 });
 

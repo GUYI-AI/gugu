@@ -153,6 +153,16 @@ describe('Codex ACP prompt receipt carries the turn it opened', () => {
     }), 'native location');
     expect(result).toMatchObject({ _meta: { guguTranscript: { providerSessionId: 'th-anchor', path } } });
   });
+  // @@@one-file-one-path: Windows Codex names a resumed rollout in the verbatim form.
+  it('reports a rollout named in the Windows verbatim form plainly', async () => {
+    const file = String.raw`C:\Users\g\.codex\sessions\rollout-2026-12-26T12-52-15-th-anchor.jsonl`;
+    const rig = start('paginated', '\\\\?\\' + file);
+    await rig.reply(rig.send('initialize', { protocolVersion: 2, capabilities: {} }), 'initialize');
+    const result = await rig.reply(rig.send('session/resume', {
+      cwd: dir, mcpServers: [], sessionId: 'th-anchor', _meta: { history: { replay: false } },
+    }), 'native location');
+    expect(result).toMatchObject({ _meta: { guguTranscript: { providerSessionId: 'th-anchor', path: file } } });
+  });
   it('puts the turn id on the receipt while the turn is still running', async () => {
     const rig = start('paginated')
     const sessionId = await openSession(rig)

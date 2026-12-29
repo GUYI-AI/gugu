@@ -15,6 +15,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...(await original<object>()), confirmNewAgent: async () => ({ confirmed: false }) }));
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
 const installAgents = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/components/firstRun/agent-installer', () => ({ installAgents }));
@@ -63,7 +64,6 @@ import {
   type PlatformModelCatalogResponse,
   type PlatformModelOption,
 } from '@shared/core/agents/platform-model';
-import type { LinkedIssue } from '@shared/core/linked-issue';
 import type { HarnessCatalogState } from '@renderer/lib/stores/use-harness-model-catalog';
 // 弹窗走真 store（不 mock）—— 这样「点了去登录之后到底开了哪个窗」是**真**走了一遍
 // `wrapArgs`（先关当前窗、再回调）的读数，而不是我自己摆的一个假通道。
@@ -77,13 +77,9 @@ import { followRendererSession, queryClient } from '@/lib/replica';
 import { notifyManager } from '@tanstack/react-query';
 // Deliver query results in the same task they resolve in, so a test's flush sees them.
 notifyManager.setScheduler((callback) => callback());
-import {
-  InitialSessionField,
-  resolvePlatformModel,
-  terminalLegUnstartableForCreation,
-  useInitialSessionState,
-  type InitialSessionState,
-} from './initial-session-section';
+import { resolvePlatformModel, terminalLegUnstartableForCreation } from './initial-session-derive';
+import { InitialSessionField } from './initial-session-field';
+import { useInitialSessionState, type InitialSessionState } from './initial-session-section';
 import { effortSourceFor, platformEffortFacts, resolveCreateEfforts, resolveEffortCatalog, resolveInitialEffort } from '@shared/core/agents/create-efforts';
 import { SessionViewControl } from './session-view-control';
 
@@ -117,9 +113,6 @@ const mocks = vi.hoisted(() => ({
       mocks.editorText = text;
     }),
     insertMention: vi.fn(),
-    prependMention: vi.fn(),
-    removeMention: vi.fn(),
-    setMentionPending: vi.fn(),
   },
   lastChatComposerProps: null as unknown,
   /** What the field last handed the attachment preview dialog. */
@@ -722,8 +715,6 @@ const CreationProbe = observer(function CreationProbe({ draftKey, local = false,
 });
 
 function FieldProbe({
-  linkedIssue,
-  includeIssueContextByDefault = false,
   placeholder,
   enableMentions,
   provider,
@@ -731,8 +722,6 @@ function FieldProbe({
   stateOverrides,
   options,
 }: {
-  linkedIssue?: LinkedIssue;
-  includeIssueContextByDefault?: boolean;
   placeholder?: string;
   enableMentions?: boolean;
   /** 换一家 harness 来渲染 —— 登录那条链只在具体某一家身上才成立。 */
@@ -751,8 +740,6 @@ function FieldProbe({
   latestState = state;
   return React.createElement(InitialSessionField, {
     state: stateOverrides ? { ...state, ...stateOverrides } : state,
-    linkedIssue,
-    includeIssueContextByDefault,
     enableMentions,
     placeholder,
     ...fieldProps,
@@ -1044,28 +1031,6 @@ describe('useInitialSessionState', () => {
     expect(latestState?.pendingAttachmentFiles()).toEqual([expect.objectContaining({ file })]);
     expect(mocks.created).toHaveBeenCalledOnce();
     expect(mocks.createSession).toHaveBeenCalledOnce();
-  });
-
-  it('a moved in-flight draft keeps its lock and returns both captions after unmounted failure', async () => {
-    const key = 'moving-creation';
-    const destination = 'moving-destination';
-    composerDrafts.set(key, 'original');
-    composerDrafts.set(destination, '');
-    const pending = deferCreation();
-    await renderCreation(key);
-    await act(async () => latestCreation?.handleCreateSession());
-    await act(async () => composerDrafts.moveToEmpty(key, destination));
-    await remountCreation(destination);
-    await act(async () => latestState?.setPrompt('new words'));
-    expect(latestCreation?.canCreate).toBe(false);
-    await act(async () => latestCreation?.handleCreateSession());
-    expect(mocks.createSession).toHaveBeenCalledOnce();
-    await act(async () => pending.reject());
-    expect(container.querySelector('textarea')?.value).toBe('original\nnew words');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('fixture-create-failed');
-    expect(latestCreation?.canCreate).toBe(true);
-    await act(async () => latestState?.setPrompt('edited after failure'));
-    expect(latestCreation?.deliveryError).toBeNull();
   });
 
   it('a remounted sender cannot create a second task even if send is invoked directly', async () => {
@@ -1471,45 +1436,20 @@ describe('useInitialSessionState', () => {
   });
 
   // 终端开关默认关:新会话走通用视角。
-  it('clears project-specific issue choices and keeps the prompt and the picked permission when the project changes', async () => {
+  it('keeps the prompt and the picked permission when the project changes', async () => {
     const options = { resetPromptOnProjectChange: false };
     await renderProbe('project-1', options);
 
     await act(async () => {
       latestState?.setPrompt('Preserve this draft');
-      latestState?.setIssueContext('Issue context for project one');
-      latestState?.setIssueContextEditorOpen(true);
-      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
       latestState?.setPermissionMode('full-access');
     });
     expect(latestState?.permissionMode).toBe('full-access');
-    expect(latestState?.issueContextEditorOpen).toBe(true);
-    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-42': 'Details for ENG-42' });
 
     await renderProbe('project-2', options);
 
     expect(latestState?.prompt).toBe('Preserve this draft');
-    expect(latestState?.issueContext).toBeNull();
-    expect(latestState?.issueContextEditorOpen).toBe(false);
-    expect(latestState?.issueMentionContexts).toEqual({});
     expect(latestState?.permissionMode).toBe('full-access');
-  });
-
-  it('removes one issue mention context without removing other issues', async () => {
-    await renderProbe('project-1');
-
-    await act(async () => {
-      latestState?.setIssueMentionContext('ENG-42', 'Details for ENG-42');
-      latestState?.setIssueMentionContext('ENG-43', 'Details for ENG-43');
-    });
-    expect(latestState?.issueMentionContexts).toEqual({
-      'ENG-42': 'Details for ENG-42',
-      'ENG-43': 'Details for ENG-43',
-    });
-
-    await act(async () => latestState?.setIssueMentionContext('ENG-42', null));
-
-    expect(latestState?.issueMentionContexts).toEqual({ 'ENG-43': 'Details for ENG-43' });
   });
 
   it('defaults to the general view when the provider supports ACP', async () => {
@@ -1579,6 +1519,7 @@ describe('useInitialSessionState', () => {
     });
 
     it('在这台桌面上用 SSH 装上的机器:与本机一样两种都给,默认「通用」', async () => {
+      settingsStore.set('terminal', { enabled: true });
       await renderRemote(true);
       expect(latestState?.sessionViewLock).toBeNull();
       expect(latestState?.sessionView).toBe('general');
@@ -1653,9 +1594,16 @@ describe('useInitialSessionState', () => {
     await act(async () => { latestState?.setSessionView('code'); });
     expect(latestState?.sessionView).toBe('code');
     expect(buildInitialSession(latestState!)?.type).toBe('pty');
+
+    // Switched off again, the earlier pick creates nothing the box no longer offers.
+    await act(async () => settingsStore.set('terminal', { enabled: false }));
+    expect(latestState?.sessionViewOffered).toBe(false);
+    expect(latestState?.sessionView).toBe('general');
+    expect(buildInitialSession(latestState!)?.type).toBe('acp');
   });
 
   it('a stored record\'s own view (automations) overrides only this box, never a global setting', async () => {
+    settingsStore.set('terminal', { enabled: true });
     await renderProbe('project-1');
 
     await act(async () => {
@@ -1663,7 +1611,7 @@ describe('useInitialSessionState', () => {
     });
 
     expect(latestState?.sessionView).toBe('code');
-    expect(settingsStore.get('terminal')).toBeUndefined();
+    expect(settingsStore.get('terminal')).toEqual({ enabled: true });
     expect(remembered()?.sessionView).toBeUndefined();
 
     await act(async () => root.unmount());
@@ -1718,7 +1666,6 @@ describe('useInitialSessionState', () => {
 
   it('keeps a context choice with its draft and clears it once the new task exists', async () => {
     const key = 'context-choice-creation';
-    const destination = 'context-choice-destination';
     const choice = { model: 'platform:glm-5.2', window: 200_000 };
     platformCatalog({ models: [GLM], agentDefault: { modelId: 'glm-5.2' } });
     composerDrafts.set(key, 'first turn');
@@ -1727,8 +1674,7 @@ describe('useInitialSessionState', () => {
 
     await act(async () => latestState?.setPlatformModel('glm-5.2'));
     await act(async () => latestState?.setContextChoice?.(choice));
-    await act(async () => composerDrafts.moveToEmpty(key, destination));
-    await remountCreation(destination);
+    await remountCreation(key);
     await act(async () => latestState?.setPlatformModel('glm-5.2'));
     expect(latestState?.contextChoice).toEqual(choice);
 
@@ -2050,65 +1996,6 @@ describe('InitialSessionField', () => {
     });
   });
 
-  it('preserves the selected linked issue pill', async () => {
-    const linkedIssue: LinkedIssue = {
-      provider: 'linear',
-      identifier: 'ENG-123',
-      displayIdentifier: 'ENG-123',
-      title: 'Fix flaky tests',
-      url: 'https://linear.app/acme/issue/ENG-123/fix-flaky-tests',
-    };
-
-    await renderField({ linkedIssue, includeIssueContextByDefault: true });
-
-    expect(mocks.editorApi.prependMention).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 'issue:linear:ENG-123',
-        label: 'issue:linear:ENG-123',
-        name: 'ENG-123',
-        kind: 'issue',
-        description: 'Fix flaky tests',
-      })
-    );
-  });
-
-  it('keeps the linked issue out of the @ popup so only one owner inserts that pill', async () => {
-    const linkedIssue: LinkedIssue = {
-      provider: 'linear',
-      identifier: 'ENG-123',
-      displayIdentifier: 'ENG-123',
-      title: 'Fix flaky tests',
-      url: 'https://linear.app/acme/issue/ENG-123/fix-flaky-tests',
-    };
-    const userId = '22222222-2222-4222-8222-222222222222';
-    mocks.invoke.mockImplementation((channel: string) => {
-      if (channel === 'sessionpage:session-peers') {
-        return Promise.resolve([
-          {
-            sessionId: 'codex-conversation',
-            engine: 'codex',
-            title: 'ENG-123 helper',
-            identity: { users: { id: userId, display_name: 'ENG-123 helper', gugu_number: null } },
-          },
-        ]);
-      }
-      return Promise.reject(new Error(`unexpected channel ${channel}`));
-    });
-    Object.defineProperty(dom.window, 'electronAPI', {
-      configurable: true,
-      value: { invoke: mocks.invoke },
-    });
-
-    await renderField({ linkedIssue, includeIssueContextByDefault: true });
-
-    // The query matches the issue by identifier AND title, so an issue item would show up here if
-    // the popup still offered one. Only the local session comes back — the issue pill stays owned
-    // by the prepend/remove effect, which is the only thing that knows whether the context is on.
-    const items = await chatComposerProps().mentionProvider!.search('ENG-123');
-    expect(items.map((item) => item.label)).toEqual([`aid:${userId}`]);
-    expect(items.some((item) => item.kind === 'issue')).toBe(false);
-  });
-
   async function selectModel(optionId: string) {
     const onModelChange = chatComposerProps().onModelChange;
     await act(async () => onModelChange?.(optionId));
@@ -2357,6 +2244,7 @@ describe('InitialSessionField', () => {
 
   it('leaves the platform pick untouched when switching back to the code view', async () => {
     platformCatalog({ models: [GLM], agentDefault: null });
+    settingsStore.set('terminal', { enabled: true });
 
     await renderField();
     await selectModel('platform:glm-5.2');
@@ -2835,14 +2723,12 @@ describe('InitialSessionField', () => {
         verb: { tone: 'task', tag },
         onSubmit,
         canSubmit: true,
-        textareaClassName: 'fixture-textarea',
       } });
       const props = chatComposerProps();
       expect(props.placeholder).toBe('What should Claude Code do?');
       expect(props.tone).toBe('task');
       expect(tag).toHaveBeenLastCalledWith('claude');
       expect(props.leading).toBe('tag:claude');
-      expect(props.className).toBe('fixture-textarea');
       expect(props.showSubmitButton).toBe(true);
       expect(props.canSubmit).toBe(true);
       void props.onSubmit('typed text');
@@ -2910,7 +2796,7 @@ describe('InitialSessionField', () => {
       await renderField();
       const options = chatComposerProps().permissionModeOptions ?? {};
       // Claude's own ids (default / acceptEdits / bypassPermissions) are keyed by the level each stands for.
-      expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access', 'own']);
+      expect(Object.keys(options)).toEqual(['read-only', 'edit', 'full-access']);
       expect(options['read-only']).toMatchObject({
         name: 'sessionSettings.permissionReadOnly',
         description: 'sessionSettings.permissionReadOnlyHint|Claude Code',
@@ -2955,7 +2841,7 @@ describe('InitialSessionField', () => {
 
       expect(latestState?.permissionMode).toBe('read-only');
       expect(latestState?.autoApprove).toBe(false);
-      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toEqual(['read-only', 'full-access', 'own']);
+      expect(Object.keys(chatComposerProps().permissionModeOptions ?? {})).toEqual(['read-only', 'full-access']);
       expect(chatComposerProps().selectedPermissionMode).toBe('read-only');
 
       await act(async () => chatComposerProps().onPermissionModeChange?.('full-access'));
@@ -2993,14 +2879,7 @@ describe('InitialSessionField', () => {
       });
     });
 
-    it('typing writes the prompt and the agents it mentions; removing the issue pill detaches the issue', async () => {
-      const linkedIssue: LinkedIssue = {
-        provider: 'linear',
-        identifier: 'ENG-123',
-        displayIdentifier: 'ENG-123',
-        title: 'Fix flaky tests',
-        url: 'https://linear.app/acme/issue/ENG-123/fix-flaky-tests',
-      };
+    it('typing writes the prompt and the agents it mentions', async () => {
       const userId = '33333333-3333-4333-8333-333333333333';
       mocks.invoke.mockImplementation((channel: string) => channel === 'sessionpage:session-peers'
         ? Promise.resolve([{
@@ -3012,26 +2891,16 @@ describe('InitialSessionField', () => {
         : Promise.reject(new Error(`unexpected channel ${channel}`)));
       Object.defineProperty(dom.window, 'electronAPI', { configurable: true, value: { invoke: mocks.invoke } });
 
-      await renderField({ linkedIssue, includeIssueContextByDefault: true });
-      expect(latestState?.issueContext).not.toBeNull();
+      await renderField();
       // The @ popup has shown this agent, so its pill can be resolved from the text.
       await chatComposerProps().mentionProvider!.search('codex');
-      mocks.editorApi.removeMention.mockClear();
       mocks.editorApi.setText.mockClear();
 
-      const withIssue = `@[ENG-123](issue:linear:ENG-123) @[Codex 1](aid:${userId}) look again`;
-      mocks.editorText = withIssue;
-      await act(async () => chatComposerProps().onInputChange?.(withIssue));
-      expect(latestState?.prompt).toBe(withIssue);
+      const typed = `@[Codex 1](aid:${userId}) look again`;
+      mocks.editorText = typed;
+      await act(async () => chatComposerProps().onInputChange?.(typed));
+      expect(latestState?.prompt).toBe(typed);
       expect(latestState?.mentionContext).toBe(`"@Codex 1" = aid:${userId} (agent)`);
-      expect(latestState?.issueContext).not.toBeNull();
-      expect(mocks.editorApi.removeMention).not.toHaveBeenCalled();
-
-      const withoutIssue = `@[Codex 1](aid:${userId}) look again`;
-      mocks.editorText = withoutIssue;
-      await act(async () => chatComposerProps().onInputChange?.(withoutIssue));
-      expect(latestState?.issueContext).toBeNull();
-      expect(mocks.editorApi.removeMention).toHaveBeenCalledWith('issue:linear:ENG-123');
       // Typing is not written back into the editor; a prompt set from outside it (a draft, a reset) is.
       expect(mocks.editorApi.setText).not.toHaveBeenCalled();
       await act(async () => latestState?.setPrompt('from the draft'));

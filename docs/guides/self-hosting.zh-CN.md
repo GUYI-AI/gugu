@@ -122,7 +122,7 @@ GUGU_DB_TARGET=local GUGU_ANDROID_ALLOW_LOCAL_HTTP=1 GUGU_TIER=beta pnpm android
 
 附件使用自己的 Supabase Storage。多人协同编辑文件还需运行后端的 `services/files`，见[文件服务指南](https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/files-service.md)。
 
-社区后端不运行任何官方服务（云托管、官方模型、计费、团队组织、移动推送）。客户端启动时向后端询问它运行哪些服务，只显示这些，见[可选官方服务](optional-cloud-services.md)。社区初始化也不配置远程隧道中继。本地 Agent 使用自己的认证。官方托管、模型网关、支付和隧道中继的服务端不在下面两个公开仓库中。
+客户端启动时向后端询问它提供哪些服务，只显示这些，见[可选官方服务](optional-cloud-services.md)。官方运营了哪些托管服务、自建时用什么代替，见[开源范围与自己部署](../../README.zh-CN.md#开源范围与自己部署)。社区初始化不配置远程隧道中继。本地 Agent 使用你自己的账号凭据。
 
 ## 源码组成
 
@@ -131,4 +131,4 @@ GUGU_DB_TARGET=local GUGU_ANDROID_ALLOW_LOCAL_HTTP=1 GUGU_TIER=beta pnpm android
 | [gugu](https://github.com/GUYI-AI/gugu) | 桌面客户端、Android 壳、无界面 server，以及共用的会话、助理、记忆与任务编排代码 |
 | [gugu-backend](https://github.com/GUYI-AI/gugu-backend) | 身份、消息、同步、设备通信、权限与基础文件服务 |
 
-检查命令见[开发入口](development-tools.md)，贡献规则见[贡献指南](../../CONTRIBUTING.zh-CN.md)。许可条件以 [LICENSE](../../LICENSE) 为准，完整 Apache 2.0 文本见 [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0)。
+检查命令见[开发入口](development-tools.md)，贡献规则见[贡献指南](../CONTRIBUTING.zh-CN.md)。许可条件以 [LICENSE](../../LICENSE) 为准，完整 Apache 2.0 文本见 [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0)。

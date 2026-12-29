@@ -5,6 +5,7 @@ import { hostCopy, hostLocaleInstalled } from './host-locale-store'
 import { createLogger } from './lib/logger'
 import { runWindowMenuCommand } from './window-menu-commands'
 import { DEVICE_PREFERENCES_READ_CHANNEL, DEVICE_PREFERENCES_WRITE_CHANNEL, WINDOW_SETTINGS_CHANNEL } from '../shared/device-preferences'
+import { installationSnapshot } from '@gugu/core/cloud/optionalServices'
 import { FIRST_FRAME_CHANNEL, type FirstFrameAnswer, type FirstFrameRequest } from '../shared/first-frame'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
 import { isWindowMenuCommand } from '../shared/window-menu-commands'
@@ -19,6 +20,7 @@ interface WindowChromeIpcDeps {
   state: {
     mainWindow: BrowserWindow | null
     hostThemeColors: Record<string, string> | undefined
+    hostGround: string | undefined
     emdashBridgeModule: EmdashBridgeModule | null
   }
   applyHostLocale: () => void
@@ -105,10 +107,11 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
     event.returnValue = hostCopy().windowChrome
   })
   // @@@window-tone — 渲染层是主题真值的唯一写入者,落属性时顺带告诉主进程,主进程只被告知。
-  ipcMain.on('window:sync-tone', (event, tone: unknown, colors: Record<string, string> | undefined) => {
+  ipcMain.on('window:sync-tone', (event, tone: unknown, colors: Record<string, string> | undefined, ground: string | undefined) => {
     // @@@app-theme-colors 主题的配色只听主窗的:别的窗口也发 tone,但它们的文档不带主题样式表。
     const colorsChanged = event.sender === state.mainWindow?.webContents && JSON.stringify(colors) !== JSON.stringify(state.hostThemeColors)
     if (colorsChanged) state.hostThemeColors = colors
+    if (event.sender === state.mainWindow?.webContents) state.hostGround = ground
     const toneBefore = readWindowTone()
     syncWindowTone(tone)
     if (colorsChanged && readWindowTone() === toneBefore) tellHostPresentationChanged()
@@ -123,7 +126,10 @@ export function registerWindowChromeIpcHandlers(deps: WindowChromeIpcDeps): { ap
   // move of the old preference keys. The window loads after the session page module (loadMainWindowContents), so it is
   // there; a failure is logged and answered with null (and nothing settled).
   ipcMain.on(FIRST_FRAME_CHANNEL, (event, request: FirstFrameRequest) => {
-    const answer: FirstFrameAnswer = { devicePreferences: null, settled: [] }
+    const answer: FirstFrameAnswer = {
+      devicePreferences: null, settled: [],
+      installation: event.sender === state.mainWindow?.webContents ? installationSnapshot() : null,
+    }
     try {
       const preferences = state.emdashBridgeModule?.answerDevicePreferences(request.storedPreferences)
       if (preferences) Object.assign(answer, preferences)

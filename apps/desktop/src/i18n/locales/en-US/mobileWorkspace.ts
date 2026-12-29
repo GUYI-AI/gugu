@@ -19,7 +19,6 @@ export default {
     registrationMismatch: 'The phone device registration does not match',
     nativeRegistrationUnreadable: 'Could not read the native device registration of this phone. Update the phone app and try again.',
     installIdUnavailable: 'Could not store the device ID (localStorage is unavailable), so this phone cannot be registered as a device.',
-    permissionsNotRead: 'System permissions have not been read yet. Refresh and try again.',
   },
   phonePermissions: {
     systemPurpose: {
@@ -47,7 +46,7 @@ export default {
     rowLabel: '{{title}}, {{status}}',
     partialReadFailed: 'Some permission states could not be read. Tap an item to read it again.',
     openSettingsFailed: 'Could not open system permission settings. Open system settings and find 咕咕.',
-    appGroup: 'Gugu',
+    appGroup: '{{brand}}',
     agentGroup: 'Available to agents on this phone',
   },
   ios: {
@@ -61,8 +60,6 @@ export default {
     hostIdentityChanged: 'The local agent host identity has changed.',
     hostIdentityChangedKeepRequest: 'The local agent host identity has changed. Keep the original request ID to check the result.',
     hostAccountMismatch: 'The local agent host request does not match the account.',
-    settingsNotConfigured: 'Local settings are not configured yet.',
-    settingsSuperseded: 'The local settings request was superseded.',
     notificationSettingsUnknown: 'The saved local agent notification settings have not been read yet.',
     ownerUnavailable: 'This installation does not provide local identity verification.',
     ownerInvalid: 'No valid local identity was read. Verify again.',

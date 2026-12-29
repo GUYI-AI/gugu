@@ -59,7 +59,7 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     }
   })
 
-  it('forgets an account that signs out or whose sign-in is lost, and opens none for an account never signed in', async () => {
+  it('forgets an account that signs out, keeps the row of one whose sign-in is lost, and opens none for an account never signed in', async () => {
     let shown: string | null = A
     const { call } = await register(() => shown)
     await call('human-auth-session:write', mirror(A, 1))
@@ -69,7 +69,14 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(await call('page-sign-ins:open', B)).toBeNull()
     shown = A
     await call('human-auth-session:clear', 'signed-out')
-    expect(await call('page-sign-ins:list')).toEqual([])
+    expect(await call('page-sign-ins:list')).toEqual([{ accountId: B, email: `${B.slice(0, 4)}@example.com`, space: null, signedOut: true }])
+    // Found lost by a switch, then signed in again: the mark goes.
+    shown = A
+    await call('human-auth-session:write', mirror(A, 2))
+    await call('page-sign-ins:lost', A)
+    expect(await call('page-sign-ins:open', A)).toBeNull()
+    await call('human-auth-session:write', mirror(A, 3))
+    expect(await call('page-sign-ins:list')).toEqual(expect.arrayContaining([expect.objectContaining({ accountId: A, signedOut: false })]))
     expect(await call('page-sign-ins:open', '00000000-0000-0000-0000-000000000000')).toBeNull()
   })
 
@@ -81,8 +88,8 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     shown = B
     await call('human-auth-session:write', mirror(B, 1))
     expect(await call('page-sign-ins:list')).toEqual(expect.arrayContaining([
-      { accountId: A, email: `${A.slice(0, 4)}@example.com`, space: { kind: 'personal', name: null } },
-      { accountId: B, email: `${B.slice(0, 4)}@example.com`, space: null },
+      { accountId: A, email: `${A.slice(0, 4)}@example.com`, space: { kind: 'personal', name: null }, signedOut: false },
+      { accountId: B, email: `${B.slice(0, 4)}@example.com`, space: null, signedOut: false },
     ]))
     await call('page-sign-ins:describe', B, { kind: 'organization', name: '明川研究院' })
     await expect(call('page-sign-ins:describe', B, { kind: 'company', name: 'x' })).rejects.toThrow()
@@ -91,6 +98,9 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     const listed = await call('page-sign-ins:list') as { accountId: string; space: unknown }[]
     expect(listed.find(entry => entry.accountId === B)?.space).toEqual({ kind: 'organization', name: '明川研究院' })
     expect(listed).toHaveLength(2)
+    // The address its page knows the account by is kept with the row.
+    await call('page-sign-ins:describe', B, { kind: 'organization', name: '明川研究院', address: 'b@work.example.com' })
+    expect((await call('page-sign-ins:list') as typeof listed).find(entry => entry.accountId === B)?.space).toEqual({ kind: 'organization', name: '明川研究院', address: 'b@work.example.com' })
     // A row an earlier version wrote reads as an organization's.
     fs.writeFileSync(path.join(userData, 'page-sign-ins', `${B}.space.json`), JSON.stringify({ kind: 'earlier', name: '明川研究院' }))
     expect((await call('page-sign-ins:list') as typeof listed).find(entry => entry.accountId === B)?.space).toEqual({ kind: 'organization', name: '明川研究院' })
@@ -108,6 +118,46 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     await expect(call('page-sign-ins:leave', mirror(B, 1))).resolves.toBe(false)
     expect(await call('page-sign-ins:open', B)).toEqual({ access_token: `access-${B}-1`, refresh_token: `refresh-${B}-1` })
     await expect(handlers.get('page-sign-ins:leave')!({ sender: {}, senderFrame: {} }, mirror(B, 1))).rejects.toThrow()
+  })
+
+  it('says an account is disabled once told so, and removes one the person removes', async () => {
+    let shown: string | null = A
+    const { call } = await register(() => shown)
+    await call('human-auth-session:write', mirror(A, 1))
+    await call('page-sign-ins:describe', A, { kind: 'organization', name: 'Lab', address: 'me@lab.test' })
+    shown = B
+    await call('page-sign-ins:lost', A, true)
+    await call('page-sign-ins:lost', A)
+    expect(await call('page-sign-ins:list')).toEqual([{ accountId: A, email: `${A.slice(0, 4)}@example.com`,
+      space: { kind: 'organization', name: 'Lab', address: 'me@lab.test' }, signedOut: true, disabled: true }])
+    await call('page-sign-ins:forget', A)
+    expect(await call('page-sign-ins:list')).toEqual([])
+    expect(fs.readdirSync(path.join(userData, 'page-sign-ins'))).toEqual([])
+    await expect(handlers.get('page-sign-ins:forget')!({ sender: {}, senderFrame: {} }, A)).rejects.toThrow()
+  })
+
+  it('keeps a renewal of a kept account the page does not show, and makes no sign-in of one it does not keep', async () => {
+    let shown: string | null = A
+    const { call } = await register(() => shown)
+    await call('human-auth-session:write', mirror(A, 1))
+    shown = B
+    await call('page-sign-ins:renewed', A, { access_token: 'access-2', refresh_token: 'refresh-2' })
+    expect(await call('page-sign-ins:open', A)).toEqual({ access_token: 'access-2', refresh_token: 'refresh-2' })
+    await call('page-sign-ins:renewed', B, { access_token: 'access-2', refresh_token: 'refresh-2' })
+    await call('page-sign-ins:lost', A)
+    await call('page-sign-ins:renewed', A, { access_token: 'access-3', refresh_token: 'refresh-3' })
+    expect(await call('page-sign-ins:open', A)).toBeNull()
+    expect(await call('page-sign-ins:open', B)).toBeNull()
+    await expect(handlers.get('page-sign-ins:renewed')!({ sender: {}, senderFrame: {} }, A, {})).rejects.toThrow()
+  })
+
+  it('keeps with an account what it can enter', async () => {
+    const { call } = await register(() => A)
+    await call('human-auth-session:write', mirror(A, 1))
+    const reach = [{ accountId: B, name: '明川研究院', key: 'team-1' }]
+    await call('page-sign-ins:describe', A, { kind: 'personal', name: null, reach })
+    expect(await call('page-sign-ins:list')).toEqual([expect.objectContaining({ space: { kind: 'personal', name: null, reach } })])
+    await expect(call('page-sign-ins:describe', A, { kind: 'personal', name: null, reach: [{ name: 'x' }] })).rejects.toThrow()
   })
 
   it('answers only this computer\'s own window', async () => {
@@ -130,8 +180,8 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     fs.writeFileSync(path.join(directory, `${A}.sign-in`), '{"accessToken":')
     fs.writeFileSync(path.join(directory, `${B}.space.json`), '{"kind":')
     expect(await call('page-sign-ins:list')).toEqual(expect.arrayContaining([
-      { accountId: A, email: `${A.slice(0, 4)}@example.com`, space: { kind: 'personal', name: null } },
-      { accountId: B, email: `${B.slice(0, 4)}@example.com`, space: null },
+      { accountId: A, email: `${A.slice(0, 4)}@example.com`, space: { kind: 'personal', name: null }, signedOut: false },
+      { accountId: B, email: `${B.slice(0, 4)}@example.com`, space: null, signedOut: false },
     ]))
     // A's switch finds no kept sign-in (the page then asks A's process for a fresh one); A's row stays.
     expect(await call('page-sign-ins:open', A)).toBeNull()

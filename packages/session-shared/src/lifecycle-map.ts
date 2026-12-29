@@ -5,9 +5,7 @@ export type LifecycleStatus<E> =
   | { status: 'error'; error: E };
 
 export type LifecycleHooks<T> = {
-  preProvision?: (id: string) => Promise<void> | void;
   postProvision?: (id: string, value: T) => Promise<void> | void;
-  preTeardown?: (id: string, value: T) => Promise<void> | void;
   postTeardown?: (id: string, value: T) => Promise<void> | void;
 };
 
@@ -42,10 +40,6 @@ export class LifecycleMap<T, PE, TE> {
     return this._active.get(id);
   }
 
-  has(id: string): boolean {
-    return this._active.has(id);
-  }
-
   keys(): IterableIterator<string> {
     return this._active.keys();
   }
@@ -78,7 +72,6 @@ export class LifecycleMap<T, PE, TE> {
 
     const promise = (async () => {
       try {
-        await this._hooks.preProvision?.(id);
         const result = await run();
         if (result.success) {
           this._errors.delete(id);
@@ -110,7 +103,6 @@ export class LifecycleMap<T, PE, TE> {
 
     const promise = (async () => {
       try {
-        await this._hooks.preTeardown?.(id, value as T);
         const result = await run(value as T);
         if (!result.success) {
           this._teardownErrors.set(id, result.error);

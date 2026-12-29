@@ -16,26 +16,44 @@
   z-index: -1;
   inset: 0;
   border-radius: inherit;
-  clip-path: var(--sidebar-row-clip);
   pointer-events: none;
   transition: background var(--dur-fast) var(--ease);
 }
+[data-region='sidebar-scroll'][data-folding] .gg-list-row::after { clip-path: var(--sidebar-row-clip); }
 @media (hover: hover) {
   [data-region='sidebar-scroll'] .gg-list-row:hover::after { background: var(--hover); }
 }
 [data-region='sidebar-scroll'] .gg-list-row:active::after { background: var(--press); }
-[data-region='sidebar-scroll'] .gg-list-row:is([data-selected], [data-popup-open])::after { background: var(--selected); }
+[data-region='sidebar-scroll'] .gg-list-row[data-popup-open]::after { background: var(--selected); }
+/* The selected row is a card lying on the ground (owner 12-26). */
+[data-region='sidebar-scroll'] .gg-list-row[data-selected]::after { background: var(--row-card-bg); box-shadow: var(--row-card-shadow); }
 [data-region='sidebar-scroll'] .gg-list-row[data-join][data-join-on][data-selected]::after {
   background-color: var(--tab-face);
 }
 @media (hover: hover) {
-  [data-region='sidebar-scroll'] .gg-list-row:is([data-selected], [data-popup-open]):hover::after {
+  [data-region='sidebar-scroll'] .gg-list-row[data-popup-open]:not([data-selected]):hover::after {
     background-image: linear-gradient(var(--hover), var(--hover));
   }
 }
 [data-region='sidebar-scroll'] .gg-list-row:is([data-selected], [data-popup-open]):active::after {
   background-image: linear-gradient(var(--press), var(--press));
 }
+
+/* The first pin starts 5px in and the last ends with a 12px gap. Leave 4px of tray around both. */
+[data-pinned-tray] { position: absolute; z-index: -1; left: 0; right: 0; pointer-events: none; transition-property: none; }
+[data-pinned-tray]::before {
+  content: '';
+  position: absolute;
+  inset: 1px -4px 8px;
+  border-radius: 16px;
+  background: var(--tray-bg);
+  box-shadow: var(--tray-shadow);
+}
+[data-region='sidebar-scroll'] [data-tray-line='last'] .gg-list-row { margin-bottom: 12px; }
+
+/* 创建智能体: ink with a lit top edge. */
+[data-region='left-sidebar'] .gg-create-agent { background: var(--create-bg); box-shadow: var(--create-shadow); }
+@media (hover: hover) { .gg-create-agent:hover { filter: brightness(1.12); } }
 
 /* The row's running mark again in its hover layer (RowMarkTip) turns only while that layer shows (sidebarRowHoverActionsClass:
    the row hovered, or its actions holding keyboard focus). Hidden at opacity 0 it still stepped, a layer composited on every

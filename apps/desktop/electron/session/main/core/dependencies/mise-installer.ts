@@ -1,6 +1,7 @@
 import { runProgram } from '../../../../foundation/run-program';
 import { constants as fsConstants } from 'node:fs';
 import { access, chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import path from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
@@ -19,6 +20,7 @@ import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { sameRelease, selectInstallSources, type InstallSourceCandidate } from './install-source-race';
+import { nodeArchiveUrl, nodeMirrorEnvironment, rankDownloadMirrors } from './download-mirrors';
 
 const IDLE_MS = 60_000;
 /** 装到一半时多久往日志里记一笔进度:卡住时日志里要看得出停在哪一步(#7199 那次 2.5 分钟一行都没有)。 */
@@ -289,10 +291,10 @@ class MiseInstallOperation {
     this.timer = setTimeout(() => { this.idle = true; this.attemptAbort.abort(); }, IDLE_MS);
   }
 
-  private run(args: string[], cancellable = true, onOutput?: (line: string) => void) {
+  private run(args: string[], cancellable = true, onOutput?: (line: string) => void, env = this.env) {
     const deadline = args[0] === 'install' ? undefined : AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS);
     const signals = [...(cancellable ? [this.signal] : []), ...(deadline ? [deadline] : [])];
-    return runMiseProcess(this.mise, args, { cwd: this.work, env: this.env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
+    return runMiseProcess(this.mise, args, { cwd: this.work, env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
   }
 
   private async inventory(toolName: string = this.tool): Promise<InventoryRow[]> {
@@ -379,7 +381,7 @@ class MiseInstallOperation {
   }
 
   private installOutputHandler(): (line: string) => void {
-    let lastPhase: string | undefined;
+    let lastPhase: InstallProgressReport['phase'] | undefined;
     let lastActivity: string | undefined;
     // 进度**不许倒退**(capability.ts 的 INSTALL_PHASES 顺序即先后)。npm 后端一次装两样东西:
     // node 先下完装好,包才开始 `checking package` —— 原样转发就会让界面从「安装中」跳回
@@ -392,9 +394,11 @@ class MiseInstallOperation {
       // 94.8 MiB` comes after node's `installing` and is held back from the UI below, but its counts are progress.
       const activity = miseLineActivity(line);
       if (activity !== lastActivity) { lastActivity = activity; this.touch(); }
-      if (lastPhase && phaseRank(report.phase) < phaseRank(lastPhase)) return;
-      lastPhase = report.phase;
-      this.progress(report);
+      const behind = lastPhase !== undefined && phaseRank(report.phase) < phaseRank(lastPhase);
+      // The package is fetched after Node was installed: keep the word already shown, but say what has arrived.
+      if (behind && report.bytesDone === undefined) return;
+      if (!behind) lastPhase = report.phase;
+      this.progress(behind ? { ...report, phase: lastPhase! } : report);
     };
   }
 
@@ -412,16 +416,34 @@ class MiseInstallOperation {
     };
   }
 
+  /** The Node an npm package runs on: from the faster mirror, from the other one if that fails. */
+  private async installNode(version: string, onOutput: (line: string) => void): Promise<void> {
+    let failure: unknown;
+    for (const mirror of await rankDownloadMirrors((each) => nodeArchiveUrl(version, each), this.baseEnv)) {
+      this.signal.throwIfAborted();
+      const env = await installerEnvironment(nodeArchiveUrl(version, mirror), { ...this.baseEnv, ...nodeMirrorEnvironment(mirror) });
+      log.info('[mise-installer] Node download source', { version, mirror });
+      try {
+        await this.run(['install', 'node@' + version], true, onOutput, env);
+        return;
+      } catch (error) {
+        this.signal.throwIfAborted();
+        log.warn('[mise-installer] Node download failed', { version, mirror, error: String(error) });
+        failure = error;
+      }
+    }
+    throw failure;
+  }
+
   private async runInstall(distribution: MiseDistribution, candidate: string): Promise<void> {
     const repair = this.operation === 'install' && this.candidateExisted;
     const onOutput = this.installOutputHandler();
-    if (repair && distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
-      await this.run(['install', 'node@' + distribution.node], true, onOutput);
+    // Before the package: mise refuses to install an npm package whose Node is missing.
+    if (distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
+      await this.installNode(distribution.node, onOutput);
     }
     // Reinstall only the broken tool, not the Node runtime that other agents may be using.
-    const installArgs = repair ? ['install', '--force', candidate]
-      : distribution.kind === 'npm' ? ['install', 'node@' + distribution.node, candidate] : ['install', candidate];
-    await this.run(installArgs, true, onOutput);
+    await this.run(repair ? ['install', '--force', candidate] : ['install', candidate], true, onOutput);
   }
 
   private async verifyInstallation(distribution: MiseDistribution, installed: InventoryRow | undefined) {
@@ -519,12 +541,22 @@ class MiseInstallOperation {
     }
   }
 
+  /** Every account's process installs into the computer's folder: one that finds another at this agent waits, and
+   * then finds it installed. */
+  private async lockWork(): Promise<() => Promise<void>> {
+    for (;;) {
+      try { return await lockLocalFile(this.work, 'immediate', error => this.abort.abort(error)); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ELOCKED') throw error; }
+      await sleep(1_000, undefined, { signal: this.operationSignal });
+    }
+  }
+
   async perform(): Promise<MiseOperationResult> {
     try {
       this.signal.throwIfAborted();
       try { await access(this.mise); } catch { throw new Error('Bundled installation engine is missing. Reinstall Gugu.'); }
       await mkdir(this.work, { recursive: true });
-      this.releaseLock = await lockLocalFile(this.work, 'immediate', error => this.abort.abort(error));
+      this.releaseLock = await this.lockWork();
       try { await access(this.config); } catch { await writeFile(this.config, ''); }
       if (this.operation === 'uninstall') {
         const selected = this.request.selectedPath;

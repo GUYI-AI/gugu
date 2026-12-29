@@ -23,7 +23,7 @@ import { createLogger } from '../lib/logger'
 import { notOnPlatform } from './connection-model-launch'
 import { platformEnvelopeKind } from '../platform-envelope'
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract'
-import type { EmdashPlatformInjection, EmdashPlatformClosureAck } from '../session/main/core/acp/emdash-platform-injector'
+import type { EmdashPlatformInjection } from '../session/main/core/acp/emdash-platform-injector'
 
 /**
  * ACP 注入器真正读到的那几格 —— 只声明**用到的**,❌ 不复用任何一侧的完整 start-info 类型。
@@ -56,7 +56,6 @@ import {
   platformCredentialGenerationForSession,
   platformRelaySessionsRestored,
   releasePlatformModelForSession,
-  releasePlatformModelForClosure,
   releasePlatformModelsForSurface,
   type SessionpagePlatformModel,
 } from './sessionpage-platform-model'
@@ -171,7 +170,6 @@ export interface SessionpagePlatformHooks {
   /** PTY 腿的**平台那一半**:复用判定 + 解析。宿主自己决定怎么与它的 provider hook 叠。 */
   ptyPlatform(info: EmdashPtySessionpageStartInfo): Promise<{ platform: SessionpagePlatformModel; reusedHeld: boolean }>
   release(sessionId: string | null, expectedAccessSessionId?: string): Promise<void>
-  releaseForClosure?(sessionId: string, generation: string): Promise<EmdashPlatformClosureAck>
   checkpoint(sessionId: string): Promise<void>
   targetForSession(sessionId: string): {
     sessionId: string
@@ -339,6 +337,7 @@ function acpPlatformEnvelope(
     return {
       kind: 'session-meta',
       platformAccessSessionId,
+      ...(platform.files ? { files: platform.files } : {}),
       sessionMeta: claudeAcpPlatformSessionMeta({
         settingsDocumentPath: platform.settingsDocumentPath,
         // The 0600 settings document is the sole carrier of these model and relay values (#5255).
@@ -534,7 +533,6 @@ export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDep
     acpInjector: (info) => injectAcpPlatform(context, info),
     ptyPlatform: (info) => resolvePtyPlatform(context, info),
     release: (sessionId, expectedAccessSessionId) => releasePlatformHook(context, sessionId, expectedAccessSessionId),
-    releaseForClosure: (sessionId, generation) => releasePlatformModelForClosure(sessionId, generation),
     checkpoint: (sessionId) => checkpointPlatformModelForSession(sessionId),
 
     targetForSession: (sessionId) => currentPlatformTarget(context, sessionId),

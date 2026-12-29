@@ -19,8 +19,6 @@ export const automationsController = createRPCController({
   listAutomationRuns: automationsService.listAutomationRuns.bind(automationsService),
   countAutomationRunsByStatus:
     automationsService.countAutomationRunsByStatus.bind(automationsService),
-  getLatestRun: automationsService.getLatestRun.bind(automationsService),
-  getNextScheduledRun: automationsService.getNextScheduledRun.bind(automationsService),
   listRunHeads: automationsService.listRunHeads.bind(automationsService),
   runAutomation: automationsService.runAutomation.bind(automationsService),
   stopRun: automationsService.stopRun.bind(automationsService),

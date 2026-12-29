@@ -6,7 +6,7 @@ import { platform } from '@/platform'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { FIRST_AGENT_STEPS, INTERFACE_TOUR_STEPS, interfaceTourStep, resumableStep, useProductTourState, type ProductTourRequest } from '@/lib/productTour'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsPrimitives'
-import '../productTour/catalog'
+import '../../i18n/registerProductTourCatalog'
 
 export function HelpSection() {
   const { t } = useTranslation('productTour')

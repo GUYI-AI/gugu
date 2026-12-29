@@ -25,6 +25,7 @@ import type { DeviceRpcAskerContext, DeviceRpcHandlerContext, DeviceRpcHandlers,
 import { parseDesktopHello } from '@gugu/core/cloud/serverDesktopVersions';
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth';
 import { MACHINE_SHELL_CHANNELS, OWN_WINDOW_CHANNELS } from '@shared/lib/ipc/machine-shell-channels';
+import { AGENT_STATUS_FEED_SNAPSHOT_CHANNEL } from '@shared/lib/ipc/shell-port';
 import { NAMESPACE_ROUTES, windowChannels } from '@shared/lib/ipc/account-process-routes';
 import { serializeHostWsError } from '@shared/lib/ipc/host-ws-protocol';
 import { log } from '../lib/logger';
@@ -52,6 +53,8 @@ const REMOTE_DENIED_CHANNELS: ReadonlySet<string> = new Set([
   'app.openInMenu', 'app.rememberOpenIn',
   /** 屏上有哪些会话:那台桌面的屏,❌ 盖掉这台机器自己报的(闲置回收读它,见 core/sessions/sessions-on-screen.ts)。 */
   'sessions.reportSessionsOnScreen',
+  // The agents this computer holds, for the presence dots of its own window: another computer reads them from the cloud.
+  AGENT_STATUS_FEED_SNAPSHOT_CHANNEL,
   ...OWN_WINDOW_CHANNELS,
 ]);
 /** The layout memory of the screen showing the page (the account's, but never another computer's to write). */

@@ -72,6 +72,8 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
 vi.mock('@renderer/lib/shell-port', () => ({ shellPort: () => ({ ensureAgentAddress: mocks.ensureAddress }) }));
 vi.mock('@renderer/features/sessions/acp/acp-chat-resource-manager', () => ({ findAcpChatStore: () => ({ chatState: { session: { setPendingPrompt: mocks.drawn } } }) }));
 vi.mock('../leave-session-view', () => ({ leaveSessionView: mocks.leave }));
+// Asking about the sandbox rule opens the account's database: nothing to ask here.
+vi.mock('@/lib/groups/inviteConfirm', () => ({ confirmNewAgent: async () => ({ confirmed: false }) }));
 vi.mock('../expert-agent-face', () => ({ giveExpertFaceAtBirth: () => {} }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: mocks.logError, warn: mocks.logWarn } }));
@@ -105,7 +107,6 @@ const initialSession = {
   promptCapability: undefined,
   prompt: 'make one task',
   mentionContext: undefined,
-  issueContext: null,
   // 替身要说真话:真 composer(useInitialSessionState)**一定**解析出一个档,所以这一格照它写 ——
   // buildInitialSession 不在替身背后替它做决定(#5597 的病根)。
   permissionMode: 'full-access',
@@ -116,7 +117,6 @@ const initialSession = {
   setSessionView: () => {},
   sessionViewOffered: true,
   sessionViewLock: null,
-  issueMentionContexts: {},
   attachments: [],
   attachmentEditSeq: 0,
   placeAttachments: async () => [],
@@ -1179,45 +1179,15 @@ describe('useCreateSessionCallback ordinary messaging', () => {
     expect(initialSession.prompt).toBe('');
   });
 
-  // #2569 the sample's first message is handed to the project's new-task box with context the person does not see.
-  const handedOver = () => {
+  it('a first-screen card\'s send: a failed create keeps it for the retry, the task made completes it', async () => {
     const draft = new ComposerDraft();
-    draft.setHandoff({
-      hiddenContext: 'the sample context',
-      picked: { provider: 'codex', model: null, platformModel: null, effort: null, permissionMode: 'full-access', sessionView: 'general' },
-      sendWhenReady: false,
-    });
+    draft.setHandoff({ sendWhenReady: false, words: 'make one task' });
     initialSession.draft = draft;
-    return draft;
-  };
-
-  it('a handed-over first turn: its context rides beside the words in the ACP startup queue; the task made completes it', async () => {
-    const draft = handedOver();
     try {
-      initialSession.promptCapability = { kind: 'none', startupDelivery: 'startup-prompt' };
-      await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
-      await act(async () => latest?.handleCreateSession());
-      expect(mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialQueue).toEqual([
-        { text: 'make one task', hiddenContext: 'the sample context', origin: 'manual' },
-      ]);
-      expect(draft.handoff).toBeNull();
-    } finally { initialSession.draft = undefined; }
-  });
-
-  // #2589 review 4: a first turn with no channel for host context (a terminal leg, a local-session send) sends the person's
-  // words only — the hidden context is never put into the visible message. The sample's files are in the project folder.
-  it('a handed-over first turn on a terminal leg sends only the words; a failed create keeps the hand-off for the retry', async () => {
-    const draft = handedOver();
-    try {
-      initialSession.sessionView = 'code';
-      initialSession.sessionpage = { tui: { identity: 'addressable', messageTransport: 'local-session' } };
-      initialSession.promptCapability = { kind: 'argv', startupDelivery: 'startup-prompt' };
       mocks.createSession.mockRejectedValueOnce(new Error('credits exhausted'));
       await act(async () => root.render(React.createElement(Probe, { agentCardChatId: 'chat-1' })));
       await act(async () => latest?.handleCreateSession());
-      expect(mocks.createSession.mock.calls[0]?.[0].sessionConfig.initialSession.initialPrompt).toBe('make one task');
-      expect(mocks.logWarn).toHaveBeenCalledWith(expect.stringContaining('no channel for its hidden context'), expect.anything());
-      expect(draft.handoff?.hiddenContext).toBe('the sample context');
+      expect(draft.handoff?.words).toBe('make one task');
       expect(draft.deliveryError).toMatchObject({ kind: 'raw', detail: 'credits exhausted' });
       await act(async () => latest?.handleCreateSession());
       expect(mocks.createSession).toHaveBeenCalledTimes(2);

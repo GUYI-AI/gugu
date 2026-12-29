@@ -362,13 +362,13 @@ describe('0046 network sources store before they return', () => {
     expect((await readMessageCoverage('account', 'chat')).ranges.map(range => [range.fromSeq, range.toSeq])).toEqual([[1, 3]])
   })
 
-  it('rows stored before their view was known are read again from nothing, and still replaced in one write', async () => {
+  it('opens rows of unknown visibility from scratch in one request and one write', async () => {
     await seedView()
     const calls = watch()
     network.rpc.mockClear()
     network.rpc.mockImplementation(answerOpen)
     await openConversation('account', 'chat')
-    expect(network.rpc.mock.calls.map(([, args]) => [(args as { p_tail_seq: number }).p_tail_seq, (args as { p_view_v: number | null }).p_view_v])).toEqual([[3, null], [0, null]])
+    expect(network.rpc.mock.calls.map(([, args]) => [(args as { p_tail_seq: number }).p_tail_seq, (args as { p_view_v: number | null }).p_view_v])).toEqual([[0, null]])
     expect(stored().map(row => row.seq)).toEqual([3])
     expect(calls).toEqual([{ seqs: [], removed: ['chat-2', 'chat-3'], run: 1 }, { seqs: [3], run: 1 }])
   })

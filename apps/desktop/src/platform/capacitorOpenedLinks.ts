@@ -4,6 +4,9 @@ import { OpenedLinkInbox } from '../../shared/opened-link-inbox'
 const inbox = new OpenedLinkInbox()
 let source: Promise<void> | null = null
 
+/** A link the App itself held over a page reload, delivered as one the OS opened. */
+export const openCarriedLink = (url: string): void => inbox.push(url)
+
 export function nativeOpenedLinksReady(): Promise<void> {
   if (!source) source = Promise.resolve().then(() => App.addListener('appUrlOpen', (event) => inbox.push(event.url))).then(() => undefined, (error: unknown) => {
     source = null

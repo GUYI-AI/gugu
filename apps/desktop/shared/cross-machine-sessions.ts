@@ -20,6 +20,7 @@ import {
   type AgentSessionAction,
   type AgentSessionActionName,
   type AppMessageAction,
+  type AppHistoryAction,
   type AppSpawnAction,
   type AppCallAction,
   appCallWaitMs,
@@ -57,7 +58,7 @@ type Action = { action: string } & Record<string, unknown>
 
 /** 等对端多久:message 可能要先唤醒一条停着的会话;spawn / list_models 可能要探一次模型目录。 */
 /** What an App's page asks of another machine: its answer is the page's to read, with no agent tool to check by. */
-const APP_ACTIONS = new Set(['app_call'])
+const APP_ACTIONS = new Set(['app_call', 'app_history'])
 /** 同一台机器的会话列表多久内复用(一次操作里几处都要它:App 刷新、按 Agent ID 投递、改父子)。 */
 const SESSIONS_LIST_REUSE_MS = 5_000
 
@@ -130,6 +131,8 @@ export type AgentSessionHost = {
   /** 另一台机器上的 App 发来的消息:与本机 App 发消息同一个函数,信封写那个 App。 */
   app(caller: RemoteAppCaller, action: AppMessageAction): Promise<AppMessageReceipt>
   appSpawn(caller: RemoteAppCaller, action: AppSpawnAction): Promise<{ agentId: string }>
+  /** 另一台机器上的 App 读这台机器上一个 agent 的对话:与本机 App 读同一个函数。 */
+  appHistory(caller: RemoteAppCaller, action: AppHistoryAction): Promise<unknown>
   /** 另一台机器上的 App 页面让这台机器做一个跟着会话机器的动词(它的数据目录、它的程序;页面在这台机器的一条会话里)。 */
   appCall(caller: RemoteAppCaller, action: AppCallAction): Promise<unknown>
 }
@@ -284,8 +287,9 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
 
   const call = async (deviceId: string, caller: RemoteCaller, action: Action, signal?: AbortSignal): Promise<unknown> => {
     const sessionCaller = 'kind' in caller ? null : caller
-    // A separate method makes old hosts reject thinking before they can silently discard it.
-    const channel = action.action === 'spawn' && action.thinking !== undefined ? 'agentSession.spawnWithThinking' : `agentSession.${action.action}`
+    // A separate method makes old hosts reject what they would silently discard: the sandbox (thinking goes with it), or thinking.
+    const spawned = action.action === 'spawn' ? action : undefined
+    const channel = `agentSession.${spawned?.sandbox !== undefined ? 'spawnSandboxed' : spawned?.thinking !== undefined ? 'spawnWithThinking' : action.action}`
     const appFacts = action.action === 'app_call' ? factsForAppCall() : null
     // A page's call that only reads goes out beside the cloud computer's state; one that changes something waits for it
     // (refused after, it may have been done already).
@@ -554,6 +558,13 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     return await call(deviceId, caller, { action: 'message', session_ids: [sessionId], text, ...how } satisfies AppMessageAction) as AppMessageReceipt
   }
 
+  /** 这台机器上的一个 App 读别的机器上一条会话的一页对话。 */
+  const appHistory: OtherMachines['appHistory'] = async (app, deviceId, sessionId, before) => {
+    const here = await thisDevice()
+    const caller: RemoteAppCaller = { kind: 'app', deviceId: here.deviceId, deviceLabel: here.label, ...app }
+    return await call(deviceId, caller, { action: 'app_history', session_ids: [sessionId], ...(before === undefined ? {} : { before }) } satisfies AppHistoryAction)
+  }
+
   /** 这台机器上的一个 App 页面让别的机器做一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */
   const appCall: OtherMachines['appCall'] = async (app, deviceId, action) => {
     const here = await thisDevice(() => factsForAppCall().devices)
@@ -573,6 +584,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
       if ('kind' in parsed.caller) {
         if (parsed.action.action === 'spawn') return await host.appSpawn(parsed.caller, parsed.action as AppSpawnAction)
         if (parsed.action.action === 'app_call') return await host.appCall(parsed.caller, parsed.action as AppCallAction)
+        if (parsed.action.action === 'app_history') return await host.appHistory(parsed.caller, parsed.action as AppHistoryAction)
         return await host.app(parsed.caller, parsed.action as AppMessageAction)
       }
       const { caller, action } = parsed as { caller: RemoteSessionCaller; action: AgentSessionAction }
@@ -598,6 +610,13 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
       const { thisDeviceId, rows } = await devices()
       return deviceMachines(rows.map(device => ({ ...device, is_current_device: device.device_id === thisDeviceId })))
         .map(({ device: { device_id, label, is_online } }) => ({ deviceId: device_id, label, online: is_online, thisMachine: device_id === thisDeviceId }))
+    },
+    async deviceRows() {
+      const { thisDeviceId, rows, cloud } = await reachFacts()
+      return rows.map((device) => {
+        const presence = cloudComputerPresence(device, cloud)
+        return { ...device, is_current_device: device.device_id === thisDeviceId, ...(presence ? { cloud_computer: presence } : {}) }
+      })
     },
     async listDeviceRows() {
       const [{ thisDeviceId, rows }, cloud] = await Promise.all([
@@ -673,6 +692,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     sessionHome,
     archiveOn,
     appMessage,
+    appHistory,
     appCall,
     appSpawn,
     messageDeps,
@@ -695,8 +715,8 @@ export function parseAgentSessionRequest(
   const deviceId = text('deviceId')
   if (!deviceId) return { error: 'caller.deviceId is required' }
   if (caller.kind === 'app') {
-    if (name !== 'message' && name !== 'spawn' && name !== 'app_call') {
-      return { error: `an App may only send a message, start an agent, or have a page's call done on another machine, not ${name}` }
+    if (name !== 'message' && name !== 'spawn' && name !== 'app_call' && name !== 'app_history') {
+      return { error: `an App may only send a message, start an agent, read a conversation, or have a page's call done on another machine, not ${name}` }
     }
     const appId = text('extensionId')
     const appName = text('extensionName')
@@ -735,6 +755,16 @@ export function parseAgentSessionRequest(
       }
     }
     const ids = action.session_ids
+    if (name === 'app_history') {
+      const { before } = action
+      if (!Array.isArray(ids) || ids.length !== 1 || typeof ids[0] !== 'string' || (before !== undefined && typeof before !== 'number')) {
+        return { error: 'app_history names one session (session_ids: [id]); before is a number' }
+      }
+      return {
+        caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
+        action: { action: 'app_history', session_ids: [ids[0]], ...(before === undefined ? {} : { before }) },
+      }
+    }
     if (!Array.isArray(ids) || ids.length !== 1 || typeof ids[0] !== 'string' || typeof action.text !== 'string') {
       return { error: 'an App message names one session (session_ids: [id]) and text' }
     }

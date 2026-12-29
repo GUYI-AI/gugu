@@ -28,7 +28,6 @@ describe('the organization edition file guard', () => {
 
   it('leaves the product\'s own team features and edition seam alone', () => {
     expect(findTeamEditionFiles([
-      'apps/desktop/src/session/renderer/features/sessions/expert-team-members.ts',
       'apps/desktop/src/lib/teamProvisionSaga.ts',
       'apps/desktop/src/lib/presetTeams.ts',
       'apps/desktop/src/assets/team-banners/flora.webp',
@@ -36,7 +35,6 @@ describe('the organization edition file guard', () => {
       'apps/desktop/edition-api/index.ts',
       'apps/desktop/electron/account-identity-migration-pause.ts',
       'packages/session-plugins/src/integrations/impl/enterprise-mail/index.ts',
-      'scripts/imagegen/inputs/team-templates/claude.png',
       'tests/unit/desktop/teamIdentityTaskFunding.test.ts',
       'tests/unit/desktop/lib/teamRejoin.test.ts',
       'tests/unit/desktop/lib/accountIdentityMigration.test.ts',

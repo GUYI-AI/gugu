@@ -21,6 +21,8 @@ import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
 import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, timelineRecords } from './session-rows';
 import { summaryRuntime } from '../sessions/session-row-readers';
+import { withTimeout } from '../../lib/timeout';
+import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 
 /**
  * 宿主侧会话时间线服务。
@@ -411,5 +413,25 @@ export async function withTimeline<T>(
     return fail('timeline_failed', (error as Error)?.message ?? String(error));
   } finally {
     release(acquired.value);
+  }
+}
+
+/**
+ * The newest turns for one read of the host's own, the running one among them. An ACP session's running turn is its
+ * runtime's, not its record's: a timeline opened just now has it once the first reading is in (`liveRead`). A runtime
+ * that does not answer within `liveWaitMs` is not waited for: what the record holds is read. A terminal session's running
+ * turn is in its record, so there is nothing to wait for. A timeline opened only for this closes with it.
+ */
+export async function readNewestTurns(conversationId: string, { limit, liveWaitMs }: { limit: number; liveWaitMs: number }): Promise<SessionTimelineResult<readonly TranscriptTurn[]>> {
+  const acquired = await acquire(conversationId, { once: true });
+  if (!acquired.ok) return acquired;
+  const entry = acquired.value;
+  try {
+    if (entry.liveRead) await withTimeout(entry.liveRead, liveWaitMs).catch((error: unknown) => {
+      log.warn('sessionTimeline: the live runtime has not answered; reading what the record holds', { conversationId, error: String(error) });
+    });
+    return { ok: true, value: (await entry.timeline.getSnapshot({ limit })).turns };
+  } finally {
+    release(entry);
   }
 }

@@ -99,7 +99,7 @@ function RunningTokenItem({
   const previewName = resolveAgentRunningDisplayName(token.name)
   const displayName = useShownAgentName({ name: previewName, createdAt: identity?.created_at ?? undefined })
   const labelName = shownAs(displayName, useContactAliases()[token.id])
-  const stateWord = t(`runtime.stateWord.${token.stateKey}`)
+  const stateWord = t('runtime.stateWord.running')
   const key = overflow ? `more:${token.id}` : token.id
   const mobile = useMobileShell()
   const pill = useRef<HTMLButtonElement | null>(null)

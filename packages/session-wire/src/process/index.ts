@@ -1,5 +1,4 @@
 export { createSupervisedProcess } from './supervisor';
-export { processTransport } from './transport';
 export {
   utilityProcessHost,
   type UtilityForkLike,

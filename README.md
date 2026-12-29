@@ -94,8 +94,8 @@ Apps are open source and reviewed before they reach the market. If the one you w
 The team building Gugu writes code, reviews changes and ships releases inside Gugu, alongside digital employees every day.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-dark-20261204c.gif">
-  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-2/gugu-readme-statue-en-light-20261204c.gif" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu statue being built brick by brick">
+  <source media="(prefers-color-scheme: dark)" srcset="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-statue-dark-20261227.webp">
+  <img src="https://github.com/GUYI-AI/gugu/releases/download/assets-3/gugu-readme-statue-light-20261227.webp" width="100%" alt="Animation: a lead hands tasks to a line of workers, who carry them to a gugu bird being built dot by dot">
 </picture>
 
 <table>
@@ -111,16 +111,30 @@ The team building Gugu writes code, reviews changes and ships releases inside Gu
 
 [Quick start](https://gugu.nextmind.space/help/en/quickstart/) · [Docs](https://gugu.nextmind.space/help/en/) · [How it compares](https://gugu.nextmind.space/help/en/comparison/overview/) · macOS, Windows, Linux, Android and iOS (TestFlight beta)
 
-### Self-hosting and local development
+### Open source and self-hosting
 
 <a href="https://github.com/GUYI-AI/gugu-backend/blob/dev/docs/self-hosting.md"><img src="https://img.shields.io/badge/Self--host_on_Supabase-1C1C1C?style=for-the-badge&logo=supabase&logoColor=3ECF8E" height="44" alt="Self-host on Supabase"></a>
 
-| Repository | Contents |
-| --- | --- |
-| [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop clients, Android, headless server and shared agent runtime |
-| [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Accounts, messages, sync, device communication and permissions |
+| Repository | Contents | License |
+| --- | --- | --- |
+| [GUYI-AI/gugu](https://github.com/GUYI-AI/gugu) | Desktop, Android and iOS apps, headless server, agent runtime, memory and task orchestration | [Modified Apache 2.0](LICENSE) |
+| [GUYI-AI/gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Accounts, contacts, chats, sync, device communication and permissions, attachments, live document editing and the installers | [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) |
 
-See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](CONTRIBUTING.md) for installation and checks.
+With these two repositories you run Gugu on your own Linux server or Supabase project: email sign-in, private and group chats, agents in groups, files, and agents on your own Claude Code, Codex or other sign-ins and API keys. The released desktop and phone apps connect to it as they are. No license key or activation is involved. The apps ask your server which services it runs and show those, so no button leads to a service that is not there.
+
+The maintainers also run some hosted services. Their server side is not in these repositories. For team organization accounts, the screens that manage them are not here either:
+
+| Hosted by the maintainers | On your own server |
+| --- | --- |
+| Official models and model gateway, and what calls them: voice input, agents that run on the phone itself, Gugu's web search, image and video tools | Not available. Agents on your computers run with your own sign-ins or API keys |
+| Cloud computers | Use your own computers and servers |
+| Membership, credits and payments | Not needed |
+| Team organization accounts (member administration and team credits) | Groups, contacts and permissions work without them. About organization accounts: [Gugu for teams](https://gugu.nextmind.space/en/team/) |
+| Mobile push | Push is sent with the app publisher's Apple and Google credentials, which your server does not have. Android still receives in the background on its own; iPhone does not |
+| Relay for remote terminals, browsers and ports | Run your own `frps` and [build the desktop app and server with it](docs/guides/self-hosting.md#optional-remote-tunnel-relay) |
+| Download site for headless server packages | [Build and host the packages yourself](docs/guides/self-hosting.md#headless-servers) |
+
+See the [community setup guide](docs/guides/self-hosting.md) for configuration and startup, and [Contributing](docs/CONTRIBUTING.md) for installation and checks.
 
 ## FAQ
 
@@ -128,7 +142,7 @@ See the [community setup guide](docs/guides/self-hosting.md) for configuration a
 A chatbot answers questions. A digital employee works on a real device: it edits files, uses a browser, operates desktop software and hands you the result.
 
 **Can I self-host Gugu?**
-Yes. Install the backend, then choose **Connect to your own Gugu** on the app's sign-in screen. Accounts, messages and attachments live in your own Supabase project or Linux server. See the [self-hosting guide](docs/guides/self-hosting.md). The community backend is licensed under [AGPL-3.0](https://github.com/GUYI-AI/gugu-backend/blob/dev/LICENSE) and does not include official cloud hosting, official models, billing, team organization or mobile push; model requests go to the provider you configure.
+Yes. Install the backend, then choose **Connect to your own Gugu** on the app's sign-in screen. Accounts, messages and attachments live in your own Supabase project or Linux server, and model requests go to the provider you configure. See the [self-hosting guide](docs/guides/self-hosting.md) and [what is open source](#open-source-and-self-hosting).
 
 **Where do agents run? Do I need a public IP?**
 On the computer or server you choose. Machines signed into the same account appear in your device list; no public IP is needed.
@@ -154,7 +168,7 @@ Ask a question or share what you’ve built on Discord or Reddit. English and Ch
 
 ## Contributing
 
-Contribute code, documentation, translations or Apps: [Contributing](CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
+Contribute code, documentation, translations or Apps: [Contributing](docs/CONTRIBUTING.md) · [Questions and ideas](https://github.com/GUYI-AI/gugu/discussions) · [App development](docs/guides/writing-a-tab-extension.md).
 
 ## Contributors
 

@@ -27,6 +27,9 @@ import { ChatPickSheet } from './ChatPickSheet'
 import { NoteEditor } from './NoteEditor'
 import { useGroupMentionProvider } from './useGroupMentionProvider'
 import { DispatchMachine } from './DispatchMachine'
+import { useDevicesStore } from '@/store/devicesContext'
+import { partitionContactsByDevice } from '../contacts/contactsByDevice'
+import { pickerSourceLabel } from '../member-picker/memberPickerModel'
 import { takeDispatchAsks, type DispatchAsked } from '@/lib/dispatchAsk'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 
@@ -38,16 +41,22 @@ const NEW_AGENT = 'new:agent'
  */
 const uuidOf = (id: string) => id.replace(/^user:/, '')
 
+/** A computer that takes no work now; agents whose computer is not known yet are not called offline. */
+const isOffline = (section: { scope: string; online: boolean }) => !section.online && (section.scope === 'device' || section.scope === 'local')
+
 /**
  * Whom an App hands something to (`gugu.dispatch` naming no target), drawn by the shell over whatever is on screen
  * (ExtensionConsentSheet), so the view does not change for it. Above the rows: what will go — the text, which the person may
  * change (it goes as theirs), and each pill — and, for a member of a chat, whether the chat sees it. The rows are the
  * host's own: the page's chat's agents and people, the person's own agents (the page's own first; for a draft only those
- * with a session here), a new agent, chats (a draft). A pick (`ask.pick`, `gugu.pickAgent`) is the same sheet in the App's words: what it is about
- * read only, the person's own agents. Nothing goes before the press; the App hears only what was picked.
+ * with a session here), a new agent, chats (a draft). A pick (`ask.pick`) is the same sheet for one of the person's own agents, listed by the
+ * computer each is on: `gugu.pickAgent` in the App's words (what it is about read only), `<gugu-agent-picker>` in the sheet's own.
+ * Nothing goes before the press; the App hears only what was picked.
  */
 export const DispatchSheet = observer(function DispatchSheet() {
   const { t } = useTranslation('messaging')
+  const { t: contactsT } = useTranslation('contacts')
+  const { devices } = useDevicesStore()
   const { translate } = useSessionMessages()
   const { chats, identitiesById, profilesById, activeChatId, messages } = useChatStore('chats', 'identitiesById', 'profilesById', 'activeChatId', 'messages')
   const { user } = useAuth()
@@ -116,22 +125,35 @@ export const DispatchSheet = observer(function DispatchSheet() {
   const rank = <T extends { id: string; name: string; type: 'human' | 'agent' }>(rows: T[]) => rankMentionCandidates(rows, query, { chatId: here ? activeChatId : asked.chat?.id, currentUserId: user?.id, messages: here ? messages : [],
     participantIds: asked.chat ? rosterIds[asked.chat.id] : undefined, activityMs, now: Date.now() })
   const memberRows = (kind: 'agent' | 'human'): PickItem[] => rank((asked.chat?.members ?? []).filter((member) => member.kind === kind).map((member) => ({ ...member, id: uuidOf(member.id), type: member.kind, alias: aliases[uuidOf(member.id)] })))
-    .map((member) => ({ ...personPickRow({ id: personId(member.id), name: shownAs(member.name, member.alias), avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`), also: [member.name] }))
+    .map((member) => ({ ...personPickRow({ id: member.id, name: shownAs(member.name, member.alias), avatar: member.avatar, isAgent: member.kind === 'agent' }, `member:${personId(member.id)}`), also: [member.name] }))
   // The person's own agents: the one preselected first; a draft only into one whose session is here (its composer).
   const local = asked.local ? new Set(asked.local) : null
   const listedAgents = !offers.has('my-agent') ? [] : owned.filter((agent) => !asked.draft || !local || local.has(personId(agent.id)))
   const agentRows = rank(listedAgents
     .map((agent) => ({ ...agent, id: uuidOf(agent.id), name: agent.display_name, type: 'agent' as const })))
     .sort((a, b) => Number(personId(b.id) === asked.preselect) - Number(personId(a.id) === asked.preselect))
-    .map((agent) => ({ ...personPickRow({ id: personId(agent.id), name: shownAs(agent.display_name, agent.alias), avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`), also: [agent.display_name] }))
+    .map((agent) => ({ ...personPickRow({ id: agent.id, name: shownAs(agent.display_name, agent.alias), avatar: agent.avatar, isAgent: true }, `agent:${personId(agent.id)}`), also: [agent.display_name] }))
   const nameOf = (chat: (typeof chats)[number]) => chatDisplayName(chat, identitiesById[chat.peer_user_id ?? '']?.display_name)
   const conversations = !offers.has('chat') ? [] : sendableConversations(chats, { ownerId: user?.id, empty: needle !== '', displayName: nameOf, identitiesById, profilesById, retiredAssistantId })
     .map((item) => ({ ...item, id: `chat:${item.id}`, parentId: item.parentId && `chat:${item.parentId}` }))
   const newRows: PickItem[] = offers.has('new-agent') ? [{ id: NEW_AGENT, name: t('dispatchPick.newAgent'), face: avatarFace({ name: '+', seed: NEW_AGENT, isAgent: true }) }] : []
+  // A pick is of one agent among all of the person's: by the computer each is on, as contacts lay them out, the ones
+  // that take no work now last, greyed and said so.
+  const computers = !asked.pick ? [] : partitionContactsByDevice(listedAgents, [], {}, devices, user?.id).sections
+    .filter((section) => section.agents.length > 0)
+    .sort((a, b) => Number(isOffline(a)) - Number(isOffline(b)))
+  const computerSections: PickSection<PickItem>[] = computers.map((section) => {
+    const here = new Set(section.agents.map((agent) => `agent:${personId(agent.id)}`))
+    const name = pickerSourceLabel({ key: section.key, kind: 'device', section, entries: [] }, contactsT)
+    const rows = agentRows.filter((row) => here.has(row.id))
+    return { id: `computer:${section.key}`, recalled: true,
+      title: isOffline(section) ? t('dispatchPick.offlineComputer', { computer: name }) : name,
+      items: isOffline(section) ? rows.map((row) => ({ ...row, face: (size) => <span className="flex opacity-40">{row.face(size)}</span> })) : rows }
+  })
   const sections: PickSection<PickItem>[] = [
     { id: 'chat-agents', title: t('dispatchPick.chatAgents', { chat: asked.chat?.name ?? '' }), recalled: true, items: offers.has('agent-in-chat') ? memberRows('agent') : [] },
     { id: 'chat-people', title: t('dispatchPick.chatPeople', { chat: asked.chat?.name ?? '' }), recalled: true, items: offers.has('person-in-chat') ? memberRows('human') : [] },
-    { id: 'agents', title: t('dispatchPick.myAgents'), recalled: true, items: agentRows },
+    ...(asked.pick ? computerSections : [{ id: 'agents', title: t('dispatchPick.myAgents'), recalled: true, items: agentRows }]),
     { id: 'new', title: t('dispatchPick.new'), items: newRows },
     ...conversationSections(conversations, null, needle !== '', translate),
   ]
@@ -154,15 +176,17 @@ export const DispatchSheet = observer(function DispatchSheet() {
     if (kind === 'member' && asked.chat) return { chat: asked.chat.id, member: id }
     return { chat: id }
   }
-  // A pick: what it is about, read only, in the App's words — nothing is written to anyone.
-  const pick = asked.pick
+  // A pick: what it is about, read only, in the App's words — nothing is written to anyone. `<gugu-agent-picker>` has
+  // nothing to say above the rows: its words are the sheet's own.
+  const appWords = asked.pick === 'gugu' ? undefined : asked.pick
+  const pick = !asked.pick ? undefined : appWords ?? { title: t('dispatchPick.chooseAgent'), search: t('dispatchPick.searchAgents'), empty: t('dispatchPick.empty'), action: t('dispatchPick.choose') }
   // What will go, as it will read: the text (theirs to change) and each pill under it.
-  const preview = pick ? (
+  const preview = pick ? (appWords && (
     <div className="text-[length:var(--font-body)] text-[var(--fg)]" data-testid="dispatch-pick">
-      {pick.subject}
-      <p className="m-0 mt-1 text-[var(--text-secondary)]">{pick.body}</p>
+      {appWords.subject}
+      <p className="m-0 mt-1 text-[var(--text-secondary)]">{appWords.body}</p>
     </div>
-  ) : (
+  )) : (
     <div className={cn('flex flex-col gap-[var(--spacing-xs)] border-t border-[var(--border-subtle)] !px-5 !py-3', 'min-h-0', listHidden && 'flex-1')} data-testid="dispatch-preview">
       <div className={cn('relative flex min-h-0 flex-col', listHidden && 'flex-1')}>
         {/* Under the rows a few lines; with them hidden (someone picked, or the text opened) it takes their room. */}

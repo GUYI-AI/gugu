@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   deferred: [] as string[],
   release: vi.fn(async (_sessionId: string) => {}),
   releaseUnreported: vi.fn(async (_sessionId: string) => {}),
+  markLost: vi.fn(async (_sessionId: string, _resumedId: string) => {}),
   exit: null as null | ((exit: { cause: Error; code: number | undefined; signal: undefined }) => void),
   provision: vi.fn(async (_input: object) => ({ guguAgentUserId: 'agent' })),
   status: null as null | ((change: { sessionId: string; reading: { status: string } }) => void),
@@ -33,15 +34,16 @@ vi.mock('./session-deferred-messages', () => ({
   withDeferredMessagesBeforeAdmission: async (_sessionId: string, text: string, admit: (text: string) => Promise<unknown>) =>
     admit([...mocks.deferred.splice(0), text].join('\n\n')),
 }));
-vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true, releaseUnusedClaim: mocks.release, releaseUnreportedClaim: mocks.releaseUnreported }));
+vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true, releaseUnusedClaim: mocks.release, releaseUnreportedClaim: mocks.releaseUnreported, markLostRecord: mocks.markLost }));
 vi.mock('./pty-engine-life', () => ({ claimPtyEngine: () => {}, onPtyEngineExit: (_id: string, cb: typeof mocks.exit) => { mocks.exit = cb; return () => {}; }, releasePtyEngine: () => {} }));
 vi.mock('./session-delivery-live', () => ({ clearDeliveryLive: () => {}, untilDeliveryLive: async () => {} }));
 vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => {} } }));
 
 import { connectionLaunches } from '../agents/connection-launches';
 import { createPtyLegAdapter } from './session-life-pty';
+import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
-const gen = { auth: 1, attempt: 1 } as unknown as Gen;
+const gen = { attempt: 1 } as unknown as Gen;
 const pending = (text: string): PendingRow => ({
   seq: 7 as PendingRow['seq'], sessionId: 's', sentAt: 0, kind: 'inbox-batch', state: 'dispatching', failure: null,
   message: { id: 'row-7', text } as PendingRow['message'], sources: [], turn: { kind: 'prompt', origin: 'communication' },
@@ -63,6 +65,7 @@ beforeEach(() => {
   mocks.deferred = [];
   mocks.release.mockClear();
   mocks.releaseUnreported.mockClear();
+  mocks.markLost.mockClear();
 });
 
 describe('terminal leg delivery', () => {
@@ -141,7 +144,9 @@ describe('a first terminal start whose engine ends', () => {
     adapter.onExit({} as never, () => {});
     if (upTo === 'channel') await adapter.run('channel', {} as never, ctx);
     if (endedBy === 'itself') mocks.exit!({ cause: new Error('exit code 3'), code: 3, signal: undefined });
+    expect(sessionLaunchSandboxed('s')).toBe(false);
     await adapter.teardown({ process: { projectId: 'p' } } as never, { gen } as never);
+    expect(sessionLaunchSandboxed('s')).toBeNull();
     Object.assign(mocks.row, { providerSessionId: null });
   }
 
@@ -167,5 +172,13 @@ describe('a first terminal start whose engine ends', () => {
     await run('channel', null);
     await run('channel', 'thread-1', 'itself');
     expect(mocks.releaseUnreported).not.toHaveBeenCalled();
+  });
+
+  it('asks for the record only after a resume whose engine ended by itself', async () => {
+    await run('channel', null, 'itself');
+    await run('channel', 'thread-1');
+    expect(mocks.markLost).not.toHaveBeenCalled();
+    await run('process', 'thread-1', 'itself');
+    expect(mocks.markLost).toHaveBeenCalledExactlyOnceWith('s', 'thread-1');
   });
 });

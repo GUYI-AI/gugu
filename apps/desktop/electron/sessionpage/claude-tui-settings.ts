@@ -42,10 +42,15 @@ export async function claudeTuiSessionArgs(input: {
     ? JSON.parse(source.trim().startsWith('{') ? source : await readFile(resolve(input.cwd, source), 'utf8'))
     : { ...CLAUDE_TUI_BASE_SETTINGS }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Claude settings must be an object')
+  const flags = claudeSessionFlagSettings({ fastMode: input.platformSettingsPath ? false : input.fastMode, reasoningEffort: input.effort })
   const document = {
     ...parsed,
-    ...claudeSessionFlagSettings({ fastMode: input.platformSettingsPath ? false : input.fastMode, reasoningEffort: input.effort }),
-    ...(input.reviewerModel ? { env: { ...('env' in parsed && parsed.env && typeof parsed.env === 'object' ? parsed.env : {}), CLAUDE_CODE_AUTO_MODE_MODEL: input.reviewerModel } } : {}),
+    ...flags,
+    env: {
+      ...('env' in parsed && parsed.env && typeof parsed.env === 'object' ? parsed.env : {}),
+      ...flags.env,
+      ...(input.reviewerModel ? { CLAUDE_CODE_AUTO_MODE_MODEL: input.reviewerModel } : {}),
+    },
   }
   let path = input.platformSettingsPath
   if (path) {

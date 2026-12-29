@@ -4,6 +4,7 @@
 // 成本:连着的每台机器,这边每 5 s 一拍心跳(兼探活,见 MACHINE_LINK_HEARTBEAT_MS)、那边每 20 s 一拍;
 // 断了按 1s→60s 退避重连,那台机器重新上线 / 刚登上时当场重连。
 import { findRemoteHostsBridge, remoteHostReachable, type InstalledRemoteHostsBridge } from '@shared/remote-hosts';
+import { onLocalHostLinkChange } from './electron-api';
 import {
   createSessionHostClient,
   type SessionHostClient,
@@ -256,10 +257,13 @@ export function machineLink(deviceId: string): { state(): SessionHostConnectionS
 }
 
 /**
- * 到那台机器的线从断变通的那一下(重连上了;订上时已经通着的不算)。换线换好了也算:新窗口上的订阅要重订、
- * 旧窗口上落空的问要重来,虽然对外一直说「通着」。
+ * 到那台机器宿主的线从断变通的那一下(重连上了;订上时已经通着的不算)。null = 本机:账号进程重启过,
+ * 接上的是另一个进程(onLocalHostLinkChange)。两种情形一样:这一页在那边订的、起的、问过的都可能没了,
+ * 由订的人在这一下重来,不分本机别的机器。换线换好了也算:新窗口上的订阅要重订、旧窗口上落空的问要重来,
+ * 虽然对外一直说「通着」。
  */
-export function onMachineReconnected(deviceId: string, cb: () => void): () => void {
+export function onMachineReconnected(deviceId: string | null, cb: () => void): () => void {
+  if (deviceId === null) return onLocalHostLinkChange((open) => { if (open) cb(); });
   // 「真的重连了」= 客户端这一层的连通从断到通。tooOld 的置位/放锁只是「这次问不通、还能再试」,
   // ❌ 借用这一下当重连(评审):连续失败会连着触发假重连,等待中的页面白白重开一遍。
   const windowOpen = () => activePool()?.entries.get(deviceId)?.client.state() === 'open';

@@ -48,7 +48,6 @@ export type TranscriptTurnTrigger = z.infer<typeof transcriptTurnTriggerSchema>;
  * 底下冒出「复制消息」,轮在活动层/已提交层之间来回跳)。
  */
 export const doneTurnReasonSchema = z.union([stopReasonSchema, z.literal('cycle_end')]);
-export type DoneTurnReason = z.infer<typeof doneTurnReasonSchema>;
 
 /** Cancellation is modeled as its own outcome instead of a successful stop reason. */
 /**
@@ -57,7 +56,6 @@ export type DoneTurnReason = z.infer<typeof doneTurnReasonSchema>;
  * 所以界面上❌ 不给「继续 / 丢弃」。
  */
 export const cancelledTurnReasonSchema = z.enum(['cancelled', 'interrupted_for_message']);
-export type CancelledTurnReason = z.infer<typeof cancelledTurnReasonSchema>;
 
 /**
  * Transcript failure categories. The runtime normalizes its failures here; send_failed is produced only by the
@@ -77,7 +75,6 @@ export const errorTurnReasonSchema = z.enum([
   'set_config_failed',
   'set_mode_failed',
 ]);
-export type ErrorTurnReason = z.infer<typeof errorTurnReasonSchema>;
 
 /**
  * ⚠️ 这里**曾经**还有一支 `interrupted`(reason: `process_closed` / `replaced`)——
@@ -121,6 +118,11 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
     signInRequired: z.boolean().optional(),
     /** The model's reply stopped before its end: the page says so in its own words, `detail` keeps the harness's. Older readers ignore it. */
     replyCut: z.boolean().optional(),
+    /**
+     * The gateway refused this turn for the person's credits, and the harness's words lost the code that says so (claude):
+     * the host saw the refusal. Older readers drop it.
+     */
+    creditsExhausted: z.boolean().optional(),
     /** A refresh token explicitly revoked by the provider; older readers ignore this optional reason. */
     signInReason: z.literal('revoked').optional(),
     /**
@@ -130,6 +132,11 @@ export const transcriptTurnOutcomeSchema = z.discriminatedUnion('kind', [
      * 宿主在回绝取票**之前**把原因递进这一轮(announceSession),所以结算时一定已经在手上。老版本剥掉它照旧显示。
      */
     guguReason: z.string().optional(),
+    /**
+     * 同一件事,咕咕照宿主界面语言说的那句:只收得到文字的地方(来源聊天、发话的人、会话行)说它;
+     * 「回合失败」那一行照旧按 `guguReason` 说。老版本剥掉它。
+     */
+    guguSaid: z.string().optional(),
     /**
      * 上游(网关 / provider)回给 harness 的那一句,一行(#7103「谁拒绝谁说话」):「回合失败」那一行直接说它,
      * 原文照旧在 `detail`。只在 harness 把上游的 HTTP 错误体原样递上来、自己不另说一遍时才有(codex 的 turn.error);

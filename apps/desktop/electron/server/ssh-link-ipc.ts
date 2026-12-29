@@ -25,7 +25,7 @@ import { sshBatchArgs } from './ssh-batch'
 import { remoteServerStartCommand } from './server-names'
 import { updateVerifiedHostKey } from './ssh-host-key-recovery'
 import { classifyLinkExit, createSshLinkManager, type SshLinkManager } from './ssh-link'
-import { WINDOW_ACCOUNT_NOT_SHOWN, WINDOW_CALL, WINDOW_REPLY } from '../foundation/server/attach-protocol'
+import { WINDOW_ACCOUNT_NOT_SHOWN, WINDOW_CALL, WINDOW_REPLY, windowPieceJoiner, windowPieces } from '../foundation/server/attach-protocol'
 import { findSshMachine, sshTargetOf, terminalControlPath, type SshMachine, type SshMachineStore } from './ssh-machines'
 import { createTerminalAskpass } from './ssh-prompts'
 
@@ -107,16 +107,16 @@ export function registerSshLinkIpc(options: {
   const taps = new Map<string, Set<Parameters<SharedSshLinks['tap']>[1]>>()
   // Whose process each link of this computer's own goes to, from its opening on, left or not: what that process asks is
   // answered here, and what it holds here goes back once the link is gone.
-  const callers = new Map<string, string>()
+  const callers = new Map<string, { account: string; join: ReturnType<typeof windowPieceJoiner> }>()
   const lostCaller = (deviceId: string) => {
-    const account = callers.get(deviceId)
-    if (account && callers.delete(deviceId)) options.accountLinkLost?.(account)
+    const caller = callers.get(deviceId)
+    if (caller && callers.delete(deviceId)) options.accountLinkLost?.(caller.account)
   }
   const links = createSshLinkManager({
     machineFor: async (deviceId) => {
       const local = options.localAccount?.(deviceId)
       if (local) {
-        callers.set(deviceId, local.accountId)
+        callers.set(deviceId, { account: local.accountId, join: windowPieceJoiner() })
         return { via: 'local', socket: local.socket }
       }
       const machine = await machineFor(deviceId)
@@ -129,7 +129,10 @@ export function registerSshLinkIpc(options: {
       const asked = (message as { payload?: { type?: unknown; request_id?: unknown; method?: unknown; params?: unknown } } | null)?.payload
       // An account's process of this computer is answered here, one being left too: never handed to the page.
       const caller = asked?.type === WINDOW_CALL ? callers.get(deviceId) : null
-      if (asked && caller) return answerWindow(deviceId, caller, asked)
+      if (asked && caller) {
+        const call = caller.join(asked)
+        return call ? answerWindow(deviceId, caller.account, call) : undefined
+      }
       if (asked?.type !== ACCOUNT_APP_REPLY) send(SSH_LINK_CHANNELS.message, { deviceId, message })
       for (const tap of [...(taps.get(deviceId) ?? [])]) tap.onMessage(message)
     },
@@ -150,11 +153,10 @@ export function registerSshLinkIpc(options: {
   // The account process asks the window (design §16.3); the answer goes back on the same link.
   // An account the window has left is refused at once (shuxue: «该账号不在前台»), while its process stops.
   const answerWindow = (deviceId: string, account: string, call: { request_id?: unknown; method?: unknown; params?: unknown }) => {
-    const send = (body: { result: unknown } | { error: { code: string; message: string } }) =>
-      links.send(deviceId, { type: 'broadcast', event: 'broadcast', payload: { type: WINDOW_REPLY, request_id: call.request_id, ...body } })
-    // Not sent on an open link: the answer is more than the link takes. The caller is told, and the link stays.
-    const reply = (body: Parameters<typeof send>[0]) => {
-      if (!send(body)) send({ error: { code: 'answer_too_large', message: 'The answer is too large to send back (over 8 MB)' } })
+    const reply = (body: { result: unknown } | { error: { code: string; message: string } }) => {
+      for (const payload of windowPieces({ type: WINDOW_REPLY, request_id: call.request_id, ...body })) {
+        links.send(deviceId, { type: 'broadcast', event: 'broadcast', payload })
+      }
     }
     if (!options.answerWindowCall) return void reply({ error: { code: 'unknown_method', message: 'This window answers no calls' } })
     const shown = () => !!options.localAccount?.(deviceId)

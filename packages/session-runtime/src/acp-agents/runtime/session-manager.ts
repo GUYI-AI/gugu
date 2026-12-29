@@ -525,7 +525,9 @@ export class SessionManager implements InboundRouter {
         platform: input.platform,
         capabilitySpawnEnv: input.capabilitySpawnEnv,
         capabilitySpawnArgs: input.capabilitySpawnArgs,
-        buildClient: (_agent, context) => buildAgentClient(context, this, this.ports),
+        buildClient: (_agent, context) => buildAgentClient(context, this, input.runContext.sandbox ? null : this.ports),
+        // A side chat has no conversation of its own to be asked in: its source's.
+        askSandboxHost: (host, signal) => this.deps.askSandboxHost(input.sourceSessionId ?? input.sessionId, host, signal),
         onStderrLine: (line: string) => {
           noteCodexPreparation(input.providerId, line, this.startProgress, input.sessionId, () => this.syncRecord(record));
           const failure = behavior.turnFailure?.fromStderrLine?.(line);
@@ -1345,10 +1347,6 @@ export class SessionManager implements InboundRouter {
     return result;
   }
 
-  isRunning(sessionId: string): boolean {
-    return this.cells.has(sessionId);
-  }
-
   turnEnvelope(sessionId: string): TurnEnvelope | null {
     return this.cells.get(sessionId)?.cell.turnEnvelope ?? null;
   }
@@ -1726,7 +1724,7 @@ export class SessionManager implements InboundRouter {
     voiceCallId?: string;
     voiceCallActive?: boolean;
     voiceCallPrompt?: string;
-    credentialRefusal?: string | null;
+    credentialRefusal?: { code: string; said: string } | null;
   }): { delivered: boolean } {
     const record = this.cells.get(input.sessionId);
     if (!record || record.phase === 'lost') return { delivered: false };
@@ -1793,6 +1791,7 @@ export class SessionManager implements InboundRouter {
   private createCellCallbacks(input: AcpStartInput, record: SessionRecord): SessionCellCallbacks {
     return {
       onPromptSteered: () => this.deps.onPromptSteered?.(input.sessionId),
+      onAsked: (ask) => this.deps.onAgentAsked?.(input.sessionId, ask),
       onSessionStateChanged: () => this.syncRecord(record),
       onTranscriptChanged: () => {
         // Queue the durable turn before an empty active-turn snapshot can release its list preview.
@@ -1828,7 +1827,8 @@ export class SessionManager implements InboundRouter {
       acpSessionId,
       billingRoute: input.platformModel ? 'platform' : input.billingRoute ?? 'unknown',
       ...(usesHostCredentials(input) ? { hostCredentials: true } : {}),
-      ...(input.runContext.customModel ? { customModelKey: true } : {}),
+      ...(input.runContext.customModel ? { customModelKey: true, modelCheckedAt: input.runContext.customModel.checkedAt } : {}),
+      ...(input.runContext.sandbox ? { sandboxed: true } : {}),
       ...(provider?.capabilities.acp.liveSettings
         ? { liveSettings: provider.capabilities.acp.liveSettings }
         : {}),
@@ -1972,7 +1972,6 @@ export class SessionManager implements InboundRouter {
     }
     return ok();
   }
-
 
   private async beginSessionMetadata(record: SessionRecord, behavior: IAcpBehavior): Promise<(response: unknown) => Promise<void>> {
     const { input } = record;

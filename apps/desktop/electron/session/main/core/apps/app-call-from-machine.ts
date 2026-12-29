@@ -1,4 +1,5 @@
 export { answerAppMessage } from './app-send';
+export { answerAppHistory } from './app-agents';
 import type { AppCallAction, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { workspaceFolder } from '@shared/extensions/app-runtime-protocol';

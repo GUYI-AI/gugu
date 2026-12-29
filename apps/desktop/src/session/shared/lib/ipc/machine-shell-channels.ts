@@ -2,7 +2,7 @@ import { SESSIONPAGE_PLATFORM_CATALOG_CHANNEL, SESSIONPAGE_PLATFORM_RETRY_CHANNE
 import { SESSIONPAGE_SESSION_RELOAD_CHANNEL } from '../../core/agents/session-reload';
 import { CUSTOM_MODEL_KEY_CHANNEL } from '@gugu/session-core/models/custom-model';
 import { SESSION_FEEDBACK_CHANNEL } from '../../../../../shared/feedback-attachments';
-import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS } from './shell-port';
+import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, AGENT_STATUS_FEED_SNAPSHOT_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS } from './shell-port';
 
 /**
  * Of those below, the ones only this computer's own window may ask, never another computer (device-session-host.ts
@@ -28,6 +28,7 @@ export const MACHINE_SHELL_CHANNELS: ReadonlySet<string> = new Set([
   SESSION_SHELL_CHANNELS.birthGroupJoin,
   SESSION_SHELL_CHANNELS.retryBirthGroupJoin,
   AGENT_HOLDING_CHANNEL,
+  AGENT_STATUS_FEED_SNAPSHOT_CHANNEL,
   AGENT_CONTEXT_CHANNEL,
   OPEN_AGENT_FILE_CHANNEL,
 ]);

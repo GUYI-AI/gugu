@@ -44,7 +44,7 @@ export function FileStorageSection({ onBack }: { onBack: () => void }) {
     return <SettingsPage>{mobile ? line : <SettingsGroup title={t('fileStorage.settingsTitle')}><SettingsRow description={line} /></SettingsGroup>}</SettingsPage>
   }
   if (row.state !== 'value' || devices.state !== 'value') return <SettingsPage><FileStorageDashboard /><SettingsGroup title={t('fileStorage.settingsTitle')}>
-    <SettingsRow title={t('fileStorage.kept')} description={t('fileStorage.keptHint')} control={<Unknown className="h-[var(--control-h-md)] w-28" />} />
+    <SettingsRow title={t('fileStorage.kept')} description={t('fileStorage.keptHint')} control={<Unknown className="gg-settings-compact-placeholder h-[var(--control-h-md)] w-28" />} />
   </SettingsGroup></SettingsPage>
 
   const storage = parseFileStorage(row.value)

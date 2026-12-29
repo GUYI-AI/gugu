@@ -19,7 +19,6 @@ export default {
     registrationMismatch: '手机设备登记信息不一致',
     nativeRegistrationUnreadable: '无法读取这台手机的原生设备登记。请更新手机安装包后重试。',
     installIdUnavailable: '无法保存设备标识（localStorage 不可用），这台手机无法登记为设备。',
-    permissionsNotRead: '尚未读取到系统权限，请刷新后重试。',
   },
   phonePermissions: {
     systemPurpose: {
@@ -47,7 +46,7 @@ export default {
     rowLabel: '{{title}}，{{status}}',
     partialReadFailed: '部分权限状态读取失败，点击对应项可重新读取。',
     openSettingsFailed: '无法打开系统权限设置，请在系统设置中找到咕咕。',
-    appGroup: '咕咕',
+    appGroup: '{{brand}}',
     agentGroup: '这台手机上的智能体权限',
   },
   ios: {
@@ -61,8 +60,6 @@ export default {
     hostIdentityChanged: '本机宿主身份已变化。',
     hostIdentityChangedKeepRequest: '本机宿主身份已变化，请保留原请求编号核对结果。',
     hostAccountMismatch: '本机宿主请求账号不匹配。',
-    settingsNotConfigured: '本机设置入口尚未配置。',
-    settingsSuperseded: '本机设置请求已被替代。',
     notificationSettingsUnknown: '尚未读到已保存的本机智能体通知设置。',
     ownerUnavailable: '此安装包暂未提供本机身份核验。',
     ownerInvalid: '未读到有效的本机身份，请重新核验。',

@@ -12,8 +12,6 @@ export const HOOK_EVENTS = [
   'tool-use-failure',
 ] as const;
 
-export type HookEvent = (typeof HOOK_EVENTS)[number];
-
 export type HookRegistration = {
   event: string;
   command: string;

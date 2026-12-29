@@ -57,7 +57,7 @@ it('pressing the quote of a message not loaded loads the history around it, show
       prepareForSavedPosition: memory.prepareForSavedPosition, forgetSavedPosition: memory.forgetSavedPosition, returnToLatest: async () => {}, onError: noop })
     const showMessage = useSourceMessageReveal({ activeChatId: 'c', viewportKey: 'primary', revealMessage: memory.revealMessage, flashTimerRef, onMissing: missing,
       setFlashMessageId: (id) => { if (id) flashes.push(id); setFlashMessageId(id) } })
-    const rowProps: MessageListRowProps = { rows, messages, mobile: false, memberReadSeqs: {}, deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() },
+    const rowProps: MessageListRowProps = { rows, messages, mobile: false, memberReadSeqs: {}, recipientFacts: { agentIds: new Set(), wakes: new Map() },
       memberProfiles: { sender: { id: 'sender', displayName: 'Sender', type: 'human' } } as unknown as MessageListRowProps['memberProfiles'],
       isRoomChat: true, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop, selectMode: false,
       selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: noop, flashMessageId, onShowMessage: showMessage,

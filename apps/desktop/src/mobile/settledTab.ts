@@ -41,13 +41,3 @@ export function tabItemStyle(index: number, activeIndex: number, selectedColor =
     color: `color-mix(in srgb, ${selectedColor} calc(var(${LIT_VAR}) * 100%), ${idleColor})`,
   } as CSSProperties
 }
-
-/**
- * 「我的」那格的头像:选中时圈一道前景色细环、不透明;环的粗细与透明度按所在格的亮度插值。
- * 环插值的是粗细(0 → 1.5px),❌ 用 color-mix 插颜色:安卓 WebView 113 上 box-shadow 里的 color-mix 百分比一带 var(),
- * 整个颜色就退成 currentColor(实测;color / outline-color 里同一写法正常),没选中的头像也会圈一道灰环。
- */
-export const TAB_AVATAR_STYLE: CSSProperties = {
-  boxShadow: `0 0 0 calc(1.5px * var(${LIT_VAR})) var(--fg)`,
-  opacity: `calc(0.72 + 0.28 * var(${LIT_VAR}))`,
-}

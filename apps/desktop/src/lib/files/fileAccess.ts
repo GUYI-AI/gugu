@@ -6,7 +6,7 @@ import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
 import { attachmentRequest, attachmentSha256 } from '@gugu/core/cloud/attachmentsApi'
 import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
 import { link } from '../connection/link'
-import { createCachedFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
+import { blobBytes, createBlobFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
 import { createFileResolver, fileReadError, parseFileMetadata, requireFileRange, snapshotBlob, FILE_CHUNK_BYTES, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileReadFailure, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentsEndpoint } from '../attachmentServer'
 import { budgetedCacheWriter } from '../attachmentCacheBudget'
@@ -112,11 +112,6 @@ const servedBytes = (context: FileContext, file: ServedFile): FileBytes => ({
   },
   async dispose() { await native('dispose', context, { id: file.id }) },
 })
-const blobBytes = (blob: Blob): FileBytes => ({
-  size: blob.size,
-  async read(offset, length) { return new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer()) },
-  async dispose() {},
-})
 const imageCache = { match: async (request: string) => (await attachmentCache()).match(request), put: async (request: string, response: Response) => putAttachment(request, await response.blob()) }
 type CloudProviders = Pick<FileProviders, 'metadata' | 'managed' | 'requestUpload' | 'preview' | 'expiredPreview'>
 /**
@@ -174,7 +169,7 @@ function mainCloudProviders(): CloudProviders {
   }
 }
 const cloud: CloudProviders = mainKeepsFiles ? mainCloudProviders()
-  : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createCachedFileSink(chunks, size), imageCache })
+  : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createBlobFileSink(size), imageCache })
 export const resolveFile = createFileResolver({ ...cloud,
   // @@@phone-kept-copy - With no main process (the phone, the web) this machine's bytes of a sha are the copy the page kept;
   // without it, sharing or opening a file already on screen downloaded all of it again.

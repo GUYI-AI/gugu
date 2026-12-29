@@ -8,7 +8,7 @@ type Options = {
   metadata(context: FileContext): Promise<FileMetadata>
   local(context: FileContext, sha: string): Promise<string | null>
   download(context: FileContext, name: string, sha: string, scope: number): Promise<void>
-  programs(path: string | null, name: string): Promise<{ id: string; label: string }[]>
+  programs(path: string | null, name: string): Promise<{ id: string; label: string; icon?: string }[]>
   withFile(context: FileContext, name: string, sha: string, run: (path: string) => Promise<void>): Promise<void>
   reveal(path: string): Promise<void>
   copy(path: string): Promise<void>
@@ -39,7 +39,7 @@ export function chatFileActions(options: Options): ChatFileActions {
       : { label: words.download, pick: { sha, action: 'download' } }]
     const handlers = request === 'menu' ? [] : await options.programs(path, sanitizeRemoteFileName(name))
     if (handlers.length) optionsForFile.push({ label: words.open, choices: handlers.map(handler => ({
-      label: handler.label, pick: { action: 'open', handler: handler.id, sha },
+      label: handler.label, icon: handler.icon, pick: { action: 'open', handler: handler.id, sha },
     })) })
     if (path) optionsForFile.push(
       { label: words.path, pick: { sha, action: 'copy' } },

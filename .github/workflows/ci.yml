@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
   actions: read
-# Also constrain built-in caches in setup-go/setup-java and immutable reusable callees.
+# Also constrain built-in caches in setup-java and immutable reusable callees.
 cache-mode: read
 concurrency:
   group: community-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
@@ -29,6 +29,8 @@ jobs:
   # Browser checks are due only on workflow_dispatch. ci-spec-coverage verifies the exact classifier guards.
   # `native` (the Swift mac helper or the script that builds it changed; always a full run) also compiles
   # the helper in the Mac build job.
+  # `ios` (the iPhone App, the phone runtime it embeds, or their test runner changed) runs the Swift tests on mac1;
+  # like the Mac unit tests it is due only on same-repository PRs to dev or main.
   # Manual diagnostic runs always build and test everything.
   changes:
     name: Detect changed areas
@@ -46,6 +48,7 @@ jobs:
       full: ${{ steps.classify.outputs.full }}
       browser: ${{ steps.classify.outputs.browser }}
       native: ${{ steps.classify.outputs.native }}
+      ios: ${{ steps.classify.outputs.ios }}
       unit-hosted: ${{ steps.classify.outputs.unit-hosted }}
       unit-mac: ${{ steps.classify.outputs.unit-mac }}
       db: ${{ steps.classify.outputs.db }}
@@ -75,6 +78,7 @@ jobs:
           browser=false
           if [ "$EVENT_NAME" = workflow_dispatch ]; then browser=true; fi
           native=true
+          ios_changed=false
           db=true
           contract=true
           # Preserve the approved exact same-repository integration full-validation window.
@@ -137,6 +141,11 @@ jobs:
                   if mentions "$file" "\\.(rpc|from)\\([[:space:]]*['\"\`]"; then contract=true; fi
                   ;;
               esac
+              case "$file" in
+                apps/mobile/ios/*|apps/mobile/runtime/*|scripts/test/ios*|scripts/build/build-ios-agent.mjs)
+                  ios_changed=true
+                  ;;
+              esac
               # Mobile-only inputs still build the web renderer and Android, but no desktop app.
               case "$file" in
                 apps/mobile/*|capacitor.config.ts|scripts/build/android-gradle-build.sh|scripts/build/phone-web-dir.mts)
@@ -178,6 +187,7 @@ jobs:
           # Route any due unit tests; the pinned Mac callee verifies admission. Source checks always run hosted.
           unit_hosted=$tests
           unit_mac=false
+          ios=false
           runner=GitHub-hosted
           reason='Only same-repository PRs targeting dev or main can use mac1'
           mac_prs='not checked'
@@ -185,6 +195,8 @@ jobs:
           if [ "$EVENT_NAME" = pull_request ] &&
              [ "$GITHUB_REPOSITORY" = GUYI-AI/gugu ] && [ "$PR_HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ] &&
              { [ "$PR_BASE_REF" = dev ] || [ "$PR_BASE_REF" = main ]; }; then
+            # No hosted alternative: these wait for mac1 however busy it is.
+            ios=$ios_changed
             if load=$(
               set -o pipefail
               api="repos/$GITHUB_REPOSITORY/actions"
@@ -237,12 +249,13 @@ jobs:
             echo "full=$full"
             echo "browser=$browser"
             echo "native=$native"
+            echo "ios=$ios"
             echo "unit-hosted=$unit_hosted"
             echo "unit-mac=$unit_mac"
             echo "db=$db"
             echo "contract=$contract"
           } >> "$GITHUB_OUTPUT"
-          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native unit-hosted=$unit_hosted unit-mac=$unit_mac db=$db contract=$contract"
+          echo "::notice title=ci-job-outputs::build=$build desktop-mac=$desktop_mac desktop-linux=$desktop_linux android=$android tests=$tests full=$full browser=$browser native=$native ios=$ios unit-hosted=$unit_hosted unit-mac=$unit_mac db=$db contract=$contract"
   policy:
     name: Source checks
     needs: changes
@@ -302,6 +315,7 @@ jobs:
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
           git fetch --no-tags --no-write-fetch-head --depth=1 origin 7b23963e61fc58ce7b7ce19b6308a1fc632e962b
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 82b23b3217d347ae80a150b883739bb91da1de27
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # The frozen source check already fetched the merge commit's first parent.
@@ -454,49 +468,15 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@82b23b3217d347ae80a150b883739bb91da1de27
     with:
       tests-required: ${{ needs.changes.outputs.db }}
-  projection-media:
-    name: Projection native media
+  ios-tests:
+    name: iOS tests
     needs: changes
-    if: needs.changes.outputs.browser == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      CGO_ENABLED: '1'
-    # Use the hosted C toolchain and the same pinned Chromium, without installing into a container.
-    defaults:
-      run:
-        working-directory: apps/desktop/native/projection-media
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-vendor-node
-        with:
-          node-version-file: .node-version
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version: '1.26.0'
-          cache-dependency-path: apps/desktop/native/projection-media/go.sum
-      - uses: ./.github/actions/setup-linux-tools
-        with:
-          profile: media
-      - name: Extract pinned Chromium for native browser regressions
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/extract-playwright-browser.sh"
-      - name: Test native IPC, direct media and actual Chromium decoding
-        shell: bash
-        run: |
-          git -C "$GITHUB_WORKSPACE" status --porcelain
-          test -z "$(gofmt -l .)"
-          go build -race -o "$RUNNER_TEMP/projection-media" ./cmd/projection-media
-          export GUGU_TEST_MEDIA_HELPER="$RUNNER_TEMP/projection-media"
-          test -x "$GUGU_TEST_CHROMIUM"
-          # One pass each: repeating identical inputs inside one run adds no coverage.
-          go test -race -tags 'browser helper' -count=1 -timeout=5m ./...
-          go vet -tags 'browser helper' ./...
-          export GUGU_PROJECTION_FFMPEG
-          GUGU_PROJECTION_FFMPEG=$(command -v ffmpeg)
-          node --test node/*.node-test.mjs
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-ios.yml@b4d806ed6c9aa5f2260353604e2a80081d6431ac
+    with:
+      tests-required: ${{ needs.changes.outputs.ios }}
   session-browser:
     name: Session browser project (${{ matrix.shard }}/4)
     needs: changes
@@ -645,7 +625,7 @@ jobs:
   gate:
     name: Typecheck, lint, and test
     if: ${{ always() }}
-    needs: [changes, policy, unit, unit-mac, tooling, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, session-browser, projection-media, web-smoke, supabase-contract]
+    needs: [changes, policy, unit, unit-mac, tooling, renderer-build, desktop-build-linux, desktop-build-mac, android-build, session-db, ios-tests, session-browser, web-smoke, supabase-contract]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every due test job to have passed
@@ -681,6 +661,11 @@ jobs:
             false) not_due "${{ needs.session-db.result }}" ;;
             *) exit 1 ;;
           esac
+          case "${{ needs.changes.outputs.ios }}" in
+            true) test "${{ needs.ios-tests.result }}" = success ;;
+            false) not_due "${{ needs.ios-tests.result }}" ;;
+            *) exit 1 ;;
+          esac
           case "${{ needs.changes.outputs.contract }}" in
             true) test "${{ needs.supabase-contract.result }}" = success ;;
             false) not_due "${{ needs.supabase-contract.result }}" ;;
@@ -689,12 +674,10 @@ jobs:
           case "${{ needs.changes.outputs.browser }}" in
             true)
               test "${{ needs.session-browser.result }}" = success
-              test "${{ needs.projection-media.result }}" = success
               if [ "${{ needs.web-smoke.result }}" != "success" ]; then exit 1; fi
               ;;
             false)
               not_due "${{ needs.session-browser.result }}"
-              not_due "${{ needs.projection-media.result }}"
               not_due "${{ needs.web-smoke.result }}"
               ;;
             *) exit 1 ;;

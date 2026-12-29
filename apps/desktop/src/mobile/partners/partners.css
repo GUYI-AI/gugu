@@ -176,7 +176,7 @@
   border-bottom: 0;
 }
 [data-phone-shell] [data-phone-directory-profile] .gg-directory-profile-fields > :nth-child(odd of [data-field-cell]),
-[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias label {
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias > :first-child {
   color: var(--fg);
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
@@ -196,7 +196,7 @@
   min-height: 48px;
   margin: 0;
 }
-[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias > div { flex: 1; margin: 0; }
+[data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias > :last-child { flex: 1; margin: 0; }
 [data-phone-shell] [data-phone-directory-profile] .gg-c-cpane-alias input {
   width: 100%;
   max-width: none;

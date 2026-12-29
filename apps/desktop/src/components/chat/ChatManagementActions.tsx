@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { Switch } from '../ui/Switch'
+import { useHasSeat } from '../../hooks/useHasSeat'
 import { ChatNotificationLevelControl } from './ChatNotificationLevelControl'
 import { SettingsPageHead } from './groupSettingsUi'
 import { settingsMobileBodyStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
@@ -18,6 +19,8 @@ interface ChatManagementActionsProps {
   onSetNotificationLevel: (level: NotificationLevel) => Promise<void>
   onTogglePinned: (pinned: boolean) => Promise<void>
   appearance: 'settings' | 'details' | 'card'
+  /** The group title over these rows: it goes with them. */
+  heading?: ReactNode
 }
 
 /** The phone settings header, scrolling body and chat controls are the same for every conversation. */
@@ -32,8 +35,8 @@ export function PhoneChatDetails({ children, onClose, scrollRef, footer, ...acti
     <SettingsPageHead title={t(actions.activeChat.kind === 'group' ? 'header.groupInfoAndSettings' : 'chatArea.settings.conversation')} onClose={onClose} mobile phoneTopic={actions.activeChat.kind === 'topic'} />
     <div ref={scrollRef} data-phone-details={actions.activeChat.kind} style={settingsMobileBodyStyle}>
       {children}
-      <div className="gg-room-section-heading" style={settingsSectionLabelStyle}>{t('group.settings.sectionChat')}</div>
-      <ChatManagementActions {...actions} appearance="settings" />
+      <ChatManagementActions {...actions} appearance="settings"
+        heading={<div className="gg-room-section-heading" style={settingsSectionLabelStyle}>{t('group.settings.sectionChat')}</div>} />
       {footer}
     </div>
   </>
@@ -46,8 +49,10 @@ const ERROR_STYLE: CSSProperties = {
 }
 const NOTIFICATION_LEVELS: readonly NotificationLevel[] = ['all', 'important', 'none']
 
-export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTogglePinned, appearance }: ChatManagementActionsProps) {
+/** My own settings for a conversation: nothing to set for one I am not in. */
+export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTogglePinned, appearance, heading }: ChatManagementActionsProps) {
   const { t } = useTranslation('messaging')
+  const seated = useHasSeat(activeChat)
   const errorStyle = { ...ERROR_STYLE, margin: appearance === 'details' ? '0 0 8px' : '8px 0 0' }
   const [settingNotificationLevel, setSettingNotificationLevel] = useState(false)
   const [pinning, setPinning] = useState(false)
@@ -77,6 +82,7 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
       })
       .finally(() => setPinning(false))
   }
+  if (!seated) return null
   if (appearance === 'card') {
     const notify = notificationLevel !== 'none'
     return <>
@@ -94,7 +100,8 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
     </>
   }
   // 第 16 版详情(设计稿「聊天」那一组):消息通知三档、置顶对话,同一组处理,只是画法不同。
-  if (appearance === 'details') return (
+  if (appearance === 'details') return (<>
+    {heading}
     <DetailsList>
       {actionError ? <div role="alert" style={errorStyle}>{actionError}</div> : null}
       <DetailsRow icon={<Bell />} label={t('conversationCard.notifications')} testId="chat-details-notifications"
@@ -103,9 +110,10 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
       <DetailsRow icon={<Pin />} label={t('chatArea.management.pin')} testId={AUTOMATION_TEST_IDS.chatDrawerPinSwitch}
         end={<DetailsSwitch on={Boolean(activeChat.is_pinned)} onChange={(next) => { if (!pinning) setPinned(next) }} label={activeChat.is_pinned ? t('chatArea.management.unpin') : t('chatArea.management.pin')} />} />
     </DetailsList>
-  )
+  </>)
 
-  return (
+  return (<>
+    {heading}
     <div style={COLUMN_STYLE}>
       {actionError ? <div role="alert" style={errorStyle}>{actionError}</div> : null}
       <div className="gg-room-notification">
@@ -129,5 +137,5 @@ export function ChatManagementActions({ activeChat, onSetNotificationLevel, onTo
         />
       </div>
     </div>
-  )
+  </>)
 }

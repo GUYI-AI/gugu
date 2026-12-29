@@ -7,11 +7,12 @@ import type { ReactNode } from 'react'
 import { MenuFold, MenuItem } from './ui/Menu'
 
 /** The rows of an object's action table (session/shared/menu-table.ts), inside whichever menu the entry opens, laid out by `menuLayout`. */
-export function MenuTableItems<A extends string>({ items, onAction, testIdPrefix = 'session-menu', foldExtra }: {
+export function MenuTableItems<A extends string>({ items, onAction, testIdPrefix = 'session-menu', children, foldExtra }: {
   items: readonly MenuTableItem<A>[]
   onAction: (id: A) => void
   testIdPrefix?: string
   /** Rows about another object (a screen group) that the entry keeps under 更多. */
+  children?: ReactNode
   foldExtra?: ReactNode
 }) {
   const hotkeyText = useHotkeyText()
@@ -25,6 +26,7 @@ export function MenuTableItems<A extends string>({ items, onAction, testIdPrefix
   const { top, more: folded } = menuLayout(items)
   return <>
     {top.map(row)}
+    {children}
     {(folded.length > 0 || foldExtra) && <MenuFold icon={<MoreHorizontal size={15} />} label={translateSessionMessage('common.more')} data-testid={`${testIdPrefix}-more`}>{foldExtra}{folded.map(row)}</MenuFold>}
   </>
 }

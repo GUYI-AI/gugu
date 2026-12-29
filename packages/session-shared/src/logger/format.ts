@@ -38,13 +38,3 @@ export function stringifyLogValue(value: unknown): string {
     return nestedValue;
   });
 }
-
-export function formatMessage(input: unknown[]): string {
-  return input
-    .map((value) => {
-      if (typeof value === 'string') return value;
-      if (value instanceof Error) return value.message;
-      return stringifyLogValue(value);
-    })
-    .join(' ');
-}

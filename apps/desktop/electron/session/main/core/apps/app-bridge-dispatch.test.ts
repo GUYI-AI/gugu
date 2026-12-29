@@ -85,7 +85,7 @@ const hooks = vi.hoisted(() => ({
     get: vi.fn(), list: vi.fn(), read: vi.fn(),
     schedules: vi.fn(), control: vi.fn(), watch: vi.fn(),
   },
-  agents: { visible: vi.fn(), list: vi.fn(), readHistory: vi.fn(), stop: vi.fn() },
+  agents: { visible: vi.fn(), list: vi.fn(), readHistory: vi.fn(), readElsewhere: vi.fn(), stop: vi.fn() },
   notify: vi.fn(),
   contextMenu: vi.fn(),
   chatList: vi.fn(),
@@ -99,7 +99,6 @@ const hooks = vi.hoisted(() => ({
   isThisDevice: vi.fn<(deviceId: string) => Promise<boolean>>(),
   approved: [] as string[],
   runScript: vi.fn(),
-  projection: { acquire: vi.fn(), answer: vi.fn(), sign: vi.fn(), release: vi.fn() },
   screens: vi.fn(),
   surfaces: { open: vi.fn(), update: vi.fn(), release: vi.fn(), post: vi.fn() },
   sessionAppPages: {
@@ -203,6 +202,7 @@ vi.mock('./app-agents', () => ({
   visibleAgentsForApp: hooks.agents.visible,
   listAgentsForApp: hooks.agents.list,
   readAgentHistoryForApp: hooks.agents.readHistory,
+  readAgentHistoryElsewhere: hooks.agents.readElsewhere,
   stopAgentForApp: hooks.agents.stop,
 }));
 vi.mock('./app-notification-window', () => ({ showAppNotification: hooks.notify }));
@@ -214,10 +214,6 @@ vi.mock('./app-agent-context', () => ({ agentSessionContext: hooks.agentSessionC
 vi.mock('./app-prompts', () => ({ promptsForApp: hooks.prompts }));
 vi.mock('@main/core/sessions/session-birth-group', () => ({ sessionBirthGroup: hooks.birthGroup }));
 vi.mock('@main/core/sessions/session-family', () => ({ otherMachines: () => ({ isThisDevice: hooks.isThisDevice, runScript: hooks.runScript }) }));
-vi.mock('./projection-viewer-host', async (load) => ({
-  ...await load<typeof import('./projection-viewer-host')>(),
-  appProjectionViewers: hooks.projection,
-}));
 vi.mock('./app-surface-host', async (load) => ({
   ...await load<typeof import('./app-surface-host')>(),
   appSurfaceScreen: hooks.screens,
@@ -724,7 +720,6 @@ describe('dispatch at the App host boundary', () => {
     expect(await ask('appSurfacePost', { message: { action: 'stop' } })).toMatchObject({ ok: true });
     expect(hooks.surfaces.post).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'page', pageId: PAGE }), { action: 'stop' });
     expect(await ask('projectionWatch', { id: 'none', watchId: 'v' })).toMatchObject({ ok: false, message: expect.stringContaining('not in this App session') });
-    expect(await ask('projectionMediaOpen', { sourceId: 'none' })).toMatchObject({ ok: false, message: expect.stringContaining('drawing window') });
   });
 
   it('keeps the group and members supplied by the drawing window for account-side dispatch', async () => {
@@ -914,6 +909,15 @@ describe('extension host method routing', () => {
     expect(hooks.credentials.choose).toHaveBeenCalledTimes(1);
   });
 
+  it('reads an agent card by id only with the reach that lists every computer', async () => {
+    await bind();
+    for (const narrow of ['agents:read', 'agents:read:all'] as const) {
+      hooks.capabilities.clear();
+      hooks.capabilities.add(narrow);
+      expect(await call(PAGE, 'agentCard', { agentId: `user:${AGENT}` })).toMatchObject({ ok: false, code: 'denied' });
+    }
+  });
+
   it('opens the host’s list of computers at the element, and tells the App only the picked one', async () => {
     const { setPickedDevices } = await import('./app-bridge');
     await bind();
@@ -922,6 +926,8 @@ describe('extension host method routing', () => {
     expect(await call(PAGE, 'chooseDevice', box)).toMatchObject({ ok: false });
     expect(await call(PAGE, 'chooseDevice', { ...box, viewport: 0 }, true)).toMatchObject({ ok: false, code: 'invalid' });
     expect(await call(AGENT_PAGE, 'chooseDevice', box, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(PAGE, 'chooseAgent')).toMatchObject({ ok: false });
+    expect(await call(AGENT_PAGE, 'chooseAgent', {}, true)).toMatchObject({ ok: false, code: 'unavailable' });
     expect(hooks.inWindow).not.toHaveBeenCalled();
     // The App is the page's, whatever the page says; the window's answer (its list) never reaches the page.
     hooks.inWindow.mockResolvedValueOnce(['every', 'computer']);
@@ -1020,6 +1026,12 @@ describe('extension host method routing', () => {
     expect(hooks.agents.readHistory).toHaveBeenCalledExactlyOnceWith({ ...args, visibleAgents });
     expect(await answerCall(program, 'readAgentHistory', { ...args, before: '0' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
+    // `:all-machines` and an agent not here: its own computer reads it.
+    hooks.reach = 'all-machines';
+    hooks.agents.readElsewhere.mockResolvedValueOnce({ messages: [], nextCursor: null });
+    expect(await answerCall(program, 'readAgentHistory', { agentId: 'user:elsewhere' })).toEqual(ok({ messages: [], nextCursor: null }));
+    expect(hooks.agents.readElsewhere).toHaveBeenCalledExactlyOnceWith({ app: { extensionId: APP, extensionName: 'Notebook' }, agentId: 'user:elsewhere' });
+    expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
   });
 
   it('answers a bound desktop page in the account, retaining permissions and delegating native operations', async () => {
@@ -1079,10 +1091,6 @@ describe('extension host method routing', () => {
   });
 
   it.each([
-    ['projectionMediaOpen', { sourceId: 'source' }, hooks.projection.acquire, ['source']],
-    ['projectionMediaAnswer', { id: 'projection', sdp: 'answer' }, hooks.projection.answer, [{ id: 'projection', sdp: 'answer' }]],
-    ['projectionMediaSign', { id: 'projection', frame: 5 }, hooks.projection.sign, [{ id: 'projection', frame: 5 }]],
-    ['projectionMediaClose', { id: 'projection' }, hooks.projection.release, ['projection']],
     ['appSurfacePost', { message: { selected: 3 } }, hooks.surfaces.post, [{ selected: 3 }]],
     ['taskPageMount', { id: 'task-page' }, hooks.sessionAppPages.mount, [{ id: 'task-page' }]],
     ['taskPageUnmount', { id: 'task-page' }, hooks.sessionAppPages.unmount, ['task-page']],

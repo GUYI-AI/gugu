@@ -1,17 +1,19 @@
-import { useEffect, useRef } from 'react'
+import { act, useEffect, useRef } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { WidgetBubble } from '@/components/chat/WidgetBubble'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { announceRosterChanges } from '@/lib/rosterChanges'
+import { announceMessageGone } from '@/lib/messageGone'
 import { followRendererSession } from '@/lib/replica'
 
-const fixture = vi.hoisted(() => ({ mounts: 0 }))
+const fixture = vi.hoisted(() => ({ mounts: 0, read: vi.fn() }))
 vi.mock('@/platform', async original => ({ ...(await original<object>()), platform: { kind: 'electron' } }))
 vi.mock('react-i18next', async original => ({ ...(await original<object>()), useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('@/store/auth', async original => ({ ...(await original<object>()), useAuth: () => ({ user: { id: 'reader' } }) }))
 vi.mock('@/store/theme', async original => ({ ...(await original<object>()), useTheme: () => ({ theme: 'light' }) }))
 vi.mock('@/store/chatContext', async original => ({ ...(await original<object>()), useChatStore: () => ({ subscribeAccountRevision: () => () => {} }) }))
-vi.mock('@/lib/widgetRegistry', async original => ({ ...(await original<object>()), widgetForOriginal: async () => ({ id: 'widget', widget: { v: 2, app: 'vote', view: 'poll', text: 'Dinner', height: 240 }, senderId: 'sender' }) }))
+vi.mock('@/lib/widgetRegistry', async original => ({ ...(await original<object>()), widgetForOriginal: async () => { await fixture.read(); return { id: 'widget', widget: { v: 2, app: 'vote', view: 'poll', text: 'Dinner', height: 240 }, senderId: 'sender' } } }))
 vi.mock('@/lib/messages/widgetSnapshots', async original => ({ ...(await original<object>()), widgetSnapshots: { read: async () => null, capture: () => ({ accountId: 'reader', generation: 0 }) } }))
 vi.mock('@/components/appSlot/appsHere', () => ({ appsHere: {} }))
 vi.mock('@/components/chat/useConversationVisibility', () => ({ useConversationVisibility: () => ({ ref: useRef(null), shown: true }) }))
@@ -26,7 +28,7 @@ vi.mock('@/session/renderer/features/apps/installed-apps', async original => {
 })
 
 let harness: ReturnType<typeof createReactHarness>
-afterEach(() => harness?.cleanup())
+afterEach(() => { harness?.cleanup(); fixture.mounts = 0; fixture.read.mockReset() })
 
 // The chat hands the bubble its whole row; receipts and delivery on it change (the reader's own next send reads the
 // message, say) while the widget is the same: its page keeps running.
@@ -43,4 +45,30 @@ it('keeps a widget page running when its message row changes in receipts or deli
   await new Promise(resolve => setTimeout(resolve, 200))
   expect(harness.container.querySelector('[data-page]')).toBe(page)
   expect(fixture.mounts).toBe(1)
+})
+
+it.each(['viewer leaves', 'widget retracted', 'widget hidden'])('keeps the running widget when others join, but clears it when %s', async reason => {
+  followRendererSession('SIGNED_IN', 'reader')
+  harness = createReactHarness()
+  const row = { id: reason, chat_id: 'room', seq: 23, sender_user_id: 'sender',
+    content: JSON.stringify({ v: 2, app: 'vote', view: 'poll', text: 'Dinner', height: 240 }) }
+  await harness.render(<div style={{ width: 400 }}><WidgetBubble message={row} /></div>)
+  const page = () => harness.container.querySelector('[data-page]')
+  await until('the page starts', () => !!page())
+  const running = page()
+  // Hold the registry response so a reset cannot hide behind a fast remount.
+  fixture.read.mockImplementation(() => new Promise(() => {}))
+  await act(async () => announceRosterChanges('reader', [{ chatId: 'room', memberId: 'other', left: false }]))
+  await until('the membership change refreshes the registry', () => fixture.read.mock.calls.length >= 2)
+  await act(async () => announceMessageGone('room', 22))
+  await act(async () => announceMessageGone('room', undefined))
+  await act(async () => announceMessageGone('room', undefined, { accountId: 'reader', messageId: 'different' }))
+  expect(page()).toBe(running)
+  expect(fixture.mounts).toBe(1)
+  await act(async () => {
+    if (reason === 'viewer leaves') announceRosterChanges('reader', [{ chatId: 'room', memberId: 'reader', left: true }])
+    else if (reason === 'widget hidden') announceMessageGone('room', undefined, { accountId: 'reader', messageId: row.id })
+    else announceMessageGone('room', 23)
+  })
+  await until('the revoked widget goes away before the next answer', () => !page())
 })

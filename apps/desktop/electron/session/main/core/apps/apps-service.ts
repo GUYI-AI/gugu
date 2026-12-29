@@ -270,8 +270,6 @@ export class AppsService {
   private readonly credentialChoicesFile: JsonFile<Record<string, Record<string, string>>>;
   private readonly approvedScriptsFile: JsonFile<Record<string, string[]>>;
   private readonly unreadAuthorities = new Map<string, { scope: string; value: string }>();
-  /** #1927 (42): who holds a binding's authority past one call (resource subscriptions), told when it may have changed. */
-  private readonly bindingAuthorityListeners = new Set<(appId: string) => void>();
   private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledApp }>();
 
   constructor(private readonly rootDir: string, private readonly refusals: () => AppRefusals | undefined = () => undefined) {
@@ -334,20 +332,6 @@ export class AppsService {
     return this.conversationUnreadBinding(ownerId, appId, name);
   }
 
-  /**
-   * #1927 (42): hear that an App's binding authority may have changed — a grant, its enablement, an install or uninstall,
-   * or the chosen conversation — after the change is written. The listener checks again what it holds; it is told, never
-   * trusted with what changed.
-   */
-  onBindingAuthorityChanged(listener: (appId: string) => void): () => void {
-    this.bindingAuthorityListeners.add(listener);
-    return () => { this.bindingAuthorityListeners.delete(listener); };
-  }
-
-  private bindingAuthorityChanged(appId: string): void {
-    queueMicrotask(() => { for (const listener of this.bindingAuthorityListeners) listener(appId); });
-  }
-
   /** What the App's binding may do now: its declared actions whose capability is still granted. */
   conversationBindingActions(appId: string): ConversationBindingAction[] {
     const declared = this.get(appId).manifest.permissions?.bindings?.[0]?.actions ?? [];
@@ -377,7 +361,6 @@ export class AppsService {
     authors[key] = 'person';
     this.bindingAuthorsFile.write(authors);
     this.forgetAuthorities(appId);
-    this.bindingAuthorityChanged(appId);
   }
 
   private forgetConversationUnreadBindings(appId: string): void {
@@ -548,7 +531,6 @@ export class AppsService {
     const installed = this.get(manifest.id);
     this.forgetAuthorities(manifest.id);
     if (approval.resetUnreadBinding) this.forgetConversationUnreadBindings(manifest.id);
-    this.bindingAuthorityChanged(manifest.id);
     if (origin !== 'preinstalled') activitySignal({ event_id: randomUUID(), kind: firstInstall ? 'app.installed' : 'app.replaced',
       object_id: manifest.id, app_version: manifest.version, occurred_at: Date.now() });
     return installed;
@@ -922,7 +904,6 @@ export class AppsService {
    */
   setEnabled(appId: string, enabled: boolean): void {
     this.forgetAuthorities(appId);
-    this.bindingAuthorityChanged(appId);
     this.get(appId);
     if (!enabled && this.origins()[appId] === 'preinstalled') {
       throw new Error(`"${appId}" is a preinstalled App and cannot be switched off.`);
@@ -1040,7 +1021,6 @@ export class AppsService {
     else revocations[appId] = [...current];
     this.forgetPermissionAuthorities(appId, permission, granted);
     this.revocationsFile.write(revocations);
-    this.bindingAuthorityChanged(appId);
   }
 
   private forgetPermissionAuthorities(appId: string, permission: string, granted: boolean): void {
@@ -1076,7 +1056,6 @@ export class AppsService {
     this.forgetConversationUnreadBindings(appId);
     this.forgetBindingAuthors(appId);
     this.forgetCredentialChoices(appId);
-    this.bindingAuthorityChanged(appId);
     this.forgetRevocations(appId);
     const settings = this.settingsFile.read();
     if (Object.hasOwn(settings, appId)) {

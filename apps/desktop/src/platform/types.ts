@@ -116,13 +116,24 @@ export type ChatNotificationPresentation = (
   update?: true
 }
 
+/** What Gugu stays in the background for. The host words its ongoing notification from these. */
+export interface BackgroundWatch {
+  /** Computers whose sessions are being watched. */
+  computers: number
+  /** New chat messages are being received. */
+  messages: boolean
+  /** An agent may use this phone. */
+  phone: boolean
+  /** The phone action running right now, by its name; null when none. */
+  action: string | null
+}
+
 export interface AppPlatform {
   accountClosure: AccountClosureNative
   accountClosureV2?: AccountClosureV2Native
-  /** Bind the account captured by an explicit human action; never startup/reconciliation. */
-  resumeAgentsAfterAccountClosure?: (expectedOwnerId: string) => Promise<void>
   kind: 'electron' | 'capacitor' | 'web'
-  documentTitle: string
+  /** What follows the brand's name in the window title. */
+  documentTitleSuffix: string
   textSelection?: NativeTextSelection
   capabilities: PlatformCapabilities
   /** Login callbacks arrive before the authenticated navigation tree exists. */
@@ -225,24 +236,23 @@ export interface AppPlatform {
   requestSystemPermission: (permission: SystemPermission) => Promise<SystemPermissionState>
   openSystemPermissionSettings: (permission: SystemPermission) => Promise<boolean>
   /**
-   * 「后台守着」的开关:传一句话 = 开着并把这句话显示在常驻通知上;传 null = 关掉。
+   * 「后台守着」的开关:传一份事实 = 开着,常驻通知照它写;传 null = 关掉。
    *
    * 为什么需要它:实测(安卓 16)App 一切到后台,系统 5 秒内就把它的网断了 —— 每一次请求都在
    * 20 毫秒内被当场拒掉,不是超时;再过约一分钟连页面里的定时器都冻住。于是 agent 干完那一刻
    * 的推送根本到不了手机。安卓给的唯一交换条件是前台服务:挂一条用户看得见的常驻通知,
-   * 换一条不被掐的连接 —— 所以这个开关的参数就是那条通知上的话。
+   * 换一条不被掐的连接。
    *
    * 由 backgroundWatch 能力位把门;没有这个能力的宿主抛错,❌ 不静默 no-op
    * (静默 no-op 会让调用方以为守住了,而人收不到提醒时没有任何地方显形)。
    * 谁开谁负责关:它不记忆状态,页面卸载就该关掉。
    */
-  /** label = 常驻通知的标题;text = 正文(不给 = 看管机器那一句)。 */
-  setBackgroundWatch: (label: string | null, text?: string) => Promise<void>
+  setBackgroundWatch: (watch: BackgroundWatch | null) => Promise<void>
   /** 弹出系统分享面板即 resolve;取附件失败、面板打不开都抛,调用方当面说「没能分享」。由 shareToApps 能力位把门。 */
   shareToApps: (payload: ShareToAppsPayload) => Promise<void>
   /** 别的 App 分享进来的内容;订阅前收到的那一份在订阅时补发。只有安卓壳有这个口。 */
   subscribeIncomingShares?: (listener: (share: IncomingShare) => void) => () => void
-  /** 系统交给 App 打开的链接(安卓 App Links、桌面 gugu://),登录回调除外;拉起 App 的那一条在第一次订阅时补发。安卓壳和桌面有这个口。 */
+  /** 系统交给 App 打开的链接(手机和桌面的 gugu://,安卓还有 https 的 App Links),登录回调除外;拉起 App 的那一条在第一次订阅时补发。手机壳和桌面有这个口。 */
   subscribeOpenedLinks?: (listener: (url: string) => void, onError: (error: unknown) => void) => () => void
   /** 用户点了咕咕发的系统通知;拉起 App 的那一次在首次订阅时补发。只有安卓壳有此口,桌面走 notificationClicked。 */
   subscribeNotificationClicks?: (listener: (click: NotificationTap) => void) => () => void
@@ -262,10 +272,21 @@ export interface AppPlatform {
   describePageSignIn?: (accountId: string, space: import('../../shared/account-process-mode').PageSpace) => Promise<void>
   /** Accounts kept signed in: the sign-in kept for that account, for a switch to it; null when there is none. */
   openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
+  /** Accounts kept signed in: a kept account not shown had its sign-in renewed; keep the new one in its place. */
+  renewPageSignIn?: (accountId: string, tokens: { access_token: string; refresh_token: string }) => Promise<void>
   /** The phone keeps its sign-ins itself (the desktop's are kept by main as the mirror is written): each sign-in taken. */
   keepPageSignIn?: (session: import('@supabase/supabase-js').Session) => Promise<void>
-  /** The phone: that account signed out or its sign-in was lost; no switch brings it back. */
+  /** The phone: that account signed out; it leaves this device. */
   forgetPageSignIn?: (accountId: string) => Promise<void>
+  /** Accounts kept signed in: the server ended that account's sign-in. It stays listed as signed out. */
+  lostPageSignIn?: (accountId: string, disabled?: boolean) => Promise<void>
+  /**
+   * Moves the app to the server a kept account is on (`server`; null = the official one) and shows that account there
+   * (@@@kept-server): the page reloads or the app restarts. Returns unmoved when the person stays.
+   */
+  moveToPageSignIn?: (accountId: string, server: string | null) => Promise<void>
+  /** The account the app was just moved to this server to show; answered once. */
+  arrivingPageSignIn?: () => string | null
   /** The account shown is about to be left for `next` and stays signed in; false when it is not left (desktop: tasks are running). */
   leavePageSignIn?: (shown: import('@supabase/supabase-js').Session, next: HumanAuthSession) => Promise<boolean>
   writeHumanAuthSession: (session: HumanAuthSession) => Promise<void>

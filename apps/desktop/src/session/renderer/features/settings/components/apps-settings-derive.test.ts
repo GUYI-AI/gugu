@@ -25,7 +25,7 @@ const row = (id: string, version = '1.0.0') => ({
   cloud: { version, compat: null },
 }) as never as { manifest: { id: string; version: string }; ref: { extensionId: string; version: string }; cloud: { version: string } };
 const ready = (items: ReturnType<typeof row>[], extra: Record<string, unknown> = {}) =>
-  ({ status: 'ready', query: '', loadingMore: false, hasMore: false, items, invalid: [], total: items.length, page: 0, errorKind: null, ...extra }) as never;
+  ({ status: 'ready', query: '', loadingMore: false, hasMore: false, items, invalid: [], total: items.length, page: 0, ...extra }) as never;
 const updates = (summary: Record<string, unknown> = {}) =>
   ({ checkedAt: '2026-10-16T00:00:00.000Z', updates: {}, yanked: {}, deprecated: {}, ...summary }) as never;
 const translate = ((key: string) => `t:${key}`) as never;
@@ -105,9 +105,9 @@ describe('the market shelf', () => {
   const unread = { state: 'unknown' } as const;
   const failed = { state: 'error', error: new Error('offline') } as const;
   const value = (read: unknown) => ({ state: 'value', value: read, stale: false, error: null }) as never;
-  const full = { errorKind: null, items: [row('a')], invalid: [], total: 1, page: 0, hasMore: true, fetchedAt: '2026-10-16T01:00:00.000Z' } as never as
+  const full = { items: [row('a')], invalid: [], total: 1, page: 0, hasMore: true, fetchedAt: '2026-10-16T01:00:00.000Z' } as never as
     NonNullable<Parameters<typeof shelfStateOf>[1]>;
-  const found = (ids: string[], hasMore: boolean) => ({ errorKind: null, items: ids.map((id) => row(id)), invalid: [], total: 4, page: 0, hasMore });
+  const found = (ids: string[], hasMore: boolean) => ({ items: ids.map((id) => row(id)), invalid: [], total: 4, page: 0, hasMore });
 
   it('marketSearchArgs: no search offline, inventory-only or without a query', () => {
     expect(marketSearchArgs(true, false, 'notes', 'local', 1)).toBeNull();

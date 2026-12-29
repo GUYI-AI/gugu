@@ -1,7 +1,9 @@
 import type { ComponentType, ReactNode } from 'react'
+import type { OwnServer } from '@gugu/core/cloud/ownServer'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import type { PageSpace } from '../../shared/account-process-mode'
 import type { AppPolicy } from './shared'
+import type { StoredLook } from '../../shared/brand-storage'
 import type { AuthUser } from '@/store/auth'
 
 /** What my menu shows for a managed account, above its own rows. */
@@ -36,12 +38,14 @@ export interface PhoneTeamTab {
 }
 
 /** What 「my menu」 can open besides signing an account in again. */
-export type JoinKind = 'create' | 'join'
+/** `enter`: sign in to one that already has me. */
+export type JoinKind = 'enter' | 'create' | 'join'
 export interface JoinOptions {
   label: string
   rows: readonly { kind: JoinKind; title: string; subtitle: string }[]
 }
-export type SpaceDialogRequest = { kind: JoinKind } | { kind: 'sign-in'; space: { kind: PageSpace['kind'] } }
+/** `address`: the one the person knows that account by (PageSpace.address), to fill its sign-in in with. */
+export type SpaceDialogRequest = { kind: JoinKind } | { kind: 'sign-in'; space: { kind: PageSpace['kind']; address?: string } }
 
 export interface DirectoryMembers {
   /** People the account can reach through its organization, without being in its address book. */
@@ -101,9 +105,22 @@ export interface RendererEdition {
   login: {
     /**
      * The sign-in page's other way in: `pane` replaces the personal card while chosen; `footer` goes under the card.
-     * `busy`: a personal sign-in is under way. `brand`: the phone page's own brand mark.
+     * `overlay` is drawn over the page whatever it shows, but not where the page itself is over a signed-in window,
+     * which has `shell.Overlays`. `busy`: a personal sign-in is under way. `brand`: the phone page's own brand mark.
+     * `personal`: opened to sign in a personal account, so the personal card is shown first.
+     * `ownServer`: on a server the person typed, which one it is and the way back to the built-in one; a pane shows both.
      */
-    useSignIn: (input: { busy: boolean; googleAvailable: boolean; brand?: ReactNode }) => { pane: ReactNode; footer: ReactNode }
+    useSignIn: (input: { busy: boolean; googleAvailable: boolean; personal?: boolean; brand?: ReactNode; ownServer?: { address: ReactNode; leave: ReactNode } }) => { pane: ReactNode; footer: ReactNode; overlay?: ReactNode }
+    /**
+     * What a typed server wears before sign-in, read from it without an account; null for the app's own look. Asked
+     * once the person has chosen to connect to it. A refusal or a failure never holds the switch.
+     */
+    serverLook?: (server: OwnServer) => Promise<StoredLook | null>
+    /**
+     * A link pasted into the server address box that says which server it is for (an invitation): that server, and the
+     * app's own form of the link, which goes along with the connect. null: the text is an address.
+     */
+    serverLink?: (text: string) => { server: string; link?: string } | null
   }
   account: {
     /** Whether an organization manages this account (sign-in, billing, peers), as the account itself says. */
@@ -130,10 +147,19 @@ export interface RendererEdition {
     useMenu: (open: boolean) => ManagedMenu | null
     /** What the shown account is, for its row in the account switcher; null until known. */
     useShownSpace: () => PageSpace | null
+    /**
+     * A new sign-in for a space the shown account said it can reach (`PageSpace.reach`), made with that account's own
+     * access token. Absent where no space is reached that way.
+     */
+    enterSpace?: (key: string, accessToken: string) => Promise<{ access_token: string; refresh_token: string }>
     /** Null when there is nothing to create or join. */
     useJoinOptions: () => JoinOptions | null
     /** The dialog for a create, join or organization sign-in request; null: the shell signs a personal account in. */
-    SpaceDialog: ComponentType<{ request: SpaceDialogRequest; onPersonal: () => void; onClose: () => void }> | null
+    SpaceDialog: ComponentType<{
+      request: SpaceDialogRequest; onPersonal: () => void; onClose: () => void
+      /** The server answered a sign-in at `address` that the account is disabled: its row says so from now on. */
+      onDisabled: (address: string) => void
+    }> | null
   }
   directory: {
     useMembers: () => DirectoryMembers

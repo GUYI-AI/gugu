@@ -104,6 +104,10 @@ export function FeedbackModal({ context, attachments, onClose }: {
     gathered?.screenshot ? [{ id: WINDOW_SHOT, dataUrl: gathered.screenshot, name: 'window.jpg' }] : [])
   const [submitting, setSubmitting] = useState(false)
   const [withoutDiagnostics, setWithoutDiagnostics] = useState(false)
+  // A failed collection promises text and pictures only. Web and phone have no collector, but offer the device snapshot.
+  const listed = gathered?.bundle && gathered.items.length ? gathered : null
+  const diagnosticItems = attachments === 'failed' ? [] : [...(listed?.items ?? []), { kind: 'device' as const, bytes: null }]
+  const sendDiagnostics = diagnosticItems.length > 0 && !withoutDiagnostics
   const [submitted, setSubmitted] = useState<'standard' | 'support' | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const validationMessage = (code: FeedbackValidationCode): string => ({
@@ -203,11 +207,11 @@ export function FeedbackModal({ context, attachments, onClose }: {
         module: context.turn ? 'turn' : 'app',
         screenshots: [
           ...shots.map((shot) => dataUrlToFile(shot.dataUrl, shot.name)),
-          ...(withoutDiagnostics || !gathered?.bundle ? [] : [new File([gathered.bundle], 'diagnostics.json.gz', { type: 'application/gzip' })]),
+          ...(sendDiagnostics && listed?.bundle ? [new File([listed.bundle], 'diagnostics.json.gz', { type: 'application/gzip' })] : []),
         ],
         appVersion: await appVersion.fetch(),
         platform: platform.kind,
-        diagnostics: withoutDiagnostics ? {} : collectFeedbackDiagnostics(context),
+        diagnostics: sendDiagnostics ? collectFeedbackDiagnostics(context) : {},
       })
       submittedRef.current = true
       await clearFeedbackDraft(user.id)
@@ -279,15 +283,16 @@ export function FeedbackModal({ context, attachments, onClose }: {
       <div className="mb-1">
         <div>
           <div className="mb-1 max-[719px]:mb-0 font-semibold text-[var(--fg)]">{t('feedback.attachments.title')}</div>
-          <div>{t('feedback.attachments.contents')}</div>
+          {attachments === 'failed'
+            ? <div className="text-[var(--danger)]">{t('feedback.attachments.failed')}</div>
+            : <div>{t('feedback.attachments.contents')}</div>}
         </div>
       </div>
-      {attachments === 'failed' && <div className="text-[var(--danger)]">{t('feedback.attachments.failed')}</div>}
       {/* 开关关掉的就是这几行(诊断包里的各项 + 设备与窗口信息);关掉时划掉并写「不发送」,版本照发。 */}
-      {[...(gathered?.items ?? []), { kind: 'device' as const, bytes: null }].map((item) => (
-        <div key={item.kind} data-sent={!withoutDiagnostics} className="flex justify-between gap-2">
-          <span className={withoutDiagnostics ? 'line-through' : undefined}>{t(`feedback.attachments.${item.kind}`)}</span>
-          <span className="shrink-0">{withoutDiagnostics ? t('feedback.attachments.notSent') : item.bytes === null ? null : formatBytes(item.bytes)}</span>
+      {diagnosticItems.map((item) => (
+        <div key={item.kind} data-sent={sendDiagnostics} className="flex justify-between gap-2">
+          <span className={sendDiagnostics ? undefined : 'line-through'}>{t(`feedback.attachments.${item.kind}`)}</span>
+          <span className="shrink-0">{!sendDiagnostics ? t('feedback.attachments.notSent') : item.bytes === null ? null : formatBytes(item.bytes)}</span>
         </div>
       ))}
       <div className="flex justify-between gap-2">
@@ -295,10 +300,12 @@ export function FeedbackModal({ context, attachments, onClose }: {
           ? <span>{t('feedback.attachments.environment', { version: versionReading.value })}</span>
           : <Unknown className="w-48" />}
       </div>
-      <label className="mt-2 flex items-center gap-2">
-        <Switch checked={withoutDiagnostics} onCheckedChange={setWithoutDiagnostics} aria-label={t('feedback.attachments.off')} />
-        <span className="text-[var(--fg)]">{t('feedback.attachments.off')}</span>
-      </label>
+      {diagnosticItems.length > 0 && (
+        <label className="mt-2 flex items-center gap-2">
+          <Switch checked={withoutDiagnostics} onCheckedChange={setWithoutDiagnostics} aria-label={t('feedback.attachments.off')} />
+          <span className="text-[var(--fg)]">{t('feedback.attachments.off')}</span>
+        </label>
+      )}
     </div>
   )
 

@@ -7,6 +7,11 @@ import { keptByPlatform } from '@renderer/features/integrations/integration-setu
 import { integrationSections } from '@renderer/features/integrations/integration-sections';
 import { ConnectorMarketCatalog } from '@renderer/features/apps/panel/connector-market-catalog';
 import { connectorState } from '@/components/connections/connector-status';
+import type { ConnectedApp } from '@/components/connections/connected-apps';
+import { useWechatApp } from '@/components/connections/useWechatApp';
+import { OwnerConnectorMarketDetail } from '@/components/connections/OwnerConnectorMarketDetail';
+import { useConnectionMutationAllowed } from '@/components/connections/connection-mutation-context';
+import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon';
 import { useIntegrationsContext, type IntegrationMetadata } from '@renderer/features/integrations/integrations-provider';
 import { PageLoading } from '@renderer/lib/components/page-layout';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
@@ -249,16 +254,19 @@ function renderIntegrationMarketDetail(
 function renderConnectorCatalog(
   integrations: IntegrationItem[], metadata: IntegrationMetadata[],
   { listError, hasList, configuredConnections, connectionStatus }: Pick<IntegrationContext, 'listError' | 'hasList' | 'configuredConnections' | 'connectionStatus'>,
-  open: (id: string | null) => void, translate: Translate,
+  open: (id: string | null) => void, translate: Translate, wechat: ConnectedApp | null,
 ) {
   if (listError && !hasList) return <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div>;
   return <ConnectorMarketCatalog
-    apps={integrations.map(item => ({
-      ...item, catalog: metadata.find(({ id }) => id === item.id)?.catalog,
+    apps={[...integrations.map(item => ({
+      id: item.id, name: item.name, description: item.description, catalog: metadata.find(({ id }) => id === item.id)?.catalog,
       saved: item.isConfigured,
       state: connectorState(configuredConnections !== null ? item.isConfigured : undefined, connectionStatus?.[item.id]),
-    }))}
-    icon={(app, size) => <IntegrationIcon provider={app.id} icon={app.icon} size={size} />}
+    })), ...(wechat ? [wechat] : [])]}
+    icon={(app, size) => {
+      const item = integrations.find(({ id }) => id === app.id)
+      return item ? <IntegrationIcon provider={item.id} icon={item.icon} size={size} /> : <ChannelBrandIcon kind="wechat" size={size} />
+    }}
     open={open}
   />;
 }
@@ -296,6 +304,8 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
   const showConnectGitHub = useShowModal('githubConnectModal');
   const showConfirm = useShowModal('confirmActionModal');
   const { translate } = useSessionMessages();
+  const wechat = useWechatApp();
+  const mutationAllowed = useConnectionMutationAllowed();
   const notice = deviceScopeNotice(
     { remote: host.remote, error: listError, hasData: hasList, cloud: remoteHostsStore.cloudScope(host.remote?.deviceId) },
     translate
@@ -313,9 +323,11 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
   const selectedIntegration = selectedProvider ? (integrations.find(item => item.id === selectedProvider) ?? null) : null;
   const selectedMetadata = selectedIntegration && metadata?.find(({ id }) => id === selectedIntegration.id);
   const closeDrawer = () => setSelectedProvider(null);
-  const marketDetail = market && selectedIntegration && renderIntegrationMarketDetail(
-    selectedIntegration, selectedMetadata || undefined, host, sortedGithubAccounts, state, translate, actions.credentialNotice, closeDrawer,
-  );
+  const marketDetail = market && (wechat && selectedProvider === wechat.id
+    ? <OwnerConnectorMarketDetail app={wechat} host={host} deviceId={null} readOnly={!mutationAllowed} onClose={closeDrawer} />
+    : selectedIntegration && renderIntegrationMarketDetail(
+      selectedIntegration, selectedMetadata || undefined, host, sortedGithubAccounts, state, translate, actions.credentialNotice, closeDrawer,
+    ));
   // An offline, old or unreachable host with no confirmed list shows status. ❌ Paint a false list of available connectors.
   if (notice && !hasList) return <DeviceScopeNoticeLine notice={notice} onRetry={reloadList} />;
   // A first read shows loading or an explicit failure with retry. ❌ Treat unread as an empty catalog.
@@ -334,7 +346,7 @@ const IntegrationsCard: React.FC<{ inSettings?: boolean; inlineDetail?: boolean;
     inlineDetail,
     closeDrawer,
     renderList: () => market
-      ? renderConnectorCatalog(integrations, metadata, state, setSelectedProvider, translate)
+      ? renderConnectorCatalog(integrations, metadata, state, setSelectedProvider, translate, wechat)
       : renderIntegrationGroups(integrationSections(integrations), selectedProvider, setSelectedProvider, translate),
   });
 };

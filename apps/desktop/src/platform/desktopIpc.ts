@@ -1,6 +1,6 @@
 import { createRPCClient } from '@shared/lib/ipc/rpc'
 import type { RpcRouter } from '../../electron/session/main/rpc'
-import { electronApi } from '@/session/renderer/lib/electron-api'
+import { electronApi, onSessionHostEvent } from '@/session/renderer/lib/electron-api'
 
 /**
  * 只有桌面版才有的主进程通道(例如「设置 → 设备」里经本机 ssh 做的那些事:列出用 SSH 装上的机器、卸载咕咕 server)。
@@ -24,6 +24,6 @@ export function desktopIpc() {
   return {
     invoke,
     get rpc() { return createRPCClient<RpcRouter<'desktop'>>(invoke) },
-    eventOn: (channel: string, callback: (data: unknown) => void) => bridge.eventOn(channel, callback),
+    eventOn: onSessionHostEvent,
   }
 }

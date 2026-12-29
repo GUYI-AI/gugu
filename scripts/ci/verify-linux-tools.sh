@@ -5,7 +5,6 @@ set -euo pipefail
 case "$1" in
   unit) rg --version ;;
   desktop)
-    tmux -V
     electron="$GITHUB_WORKSPACE/node_modules/electron/dist/electron"
     test -x "$electron"
     libraries=$(ldd "$electron")
@@ -19,13 +18,6 @@ case "$1" in
     clang --target=aarch64-linux-android26 -fuse-ld=lld -nostdlib -shared \
       -Wl,-z,max-page-size=16384 "$RUNNER_TEMP/gugu-icu-probe.s" -o "$RUNNER_TEMP/gugu-icu-probe.so"
     llvm-readelf -h "$RUNNER_TEMP/gugu-icu-probe.so"
-    ;;
-  media)
-    ffmpeg -version
-    ffprobe -version
-    test -x "$(dirname "$(command -v ffmpeg)")/ffprobe"
-    printf '#include <stdlib.h>\nint main(void) { return EXIT_SUCCESS; }\n' | gcc -x c - -o "$RUNNER_TEMP/gugu-c-probe"
-    "$RUNNER_TEMP/gugu-c-probe"
     ;;
   *) echo "Unknown Linux tool profile: $1" >&2; exit 2 ;;
 esac

@@ -1,7 +1,7 @@
 import { activityMs, compareByRecentActivity } from '@gugu/core/shared/ui/chatModels';
 import * as sessionServices from '../session-extension-services';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import type { SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
+import { APP_CALL_MAX_BYTES, type AppHistoryAction, type RemoteAppCaller, type SessionpageSessionSummary, type UnreachedMachine } from '@gugu/session-core/session-record/contract';
 import type {
   ExtensionAgentHistoryPage,
   ExtensionAgentMessage,
@@ -191,13 +191,16 @@ export async function readAgentHistoryForApp(options: {
   agentId: string;
   visibleAgents: ReadonlyMap<string, string>;
   before?: number;
+  /** Turns in the page; another computer's answer asks for fewer when a page is too large to send. */
+  turns?: number;
 }): Promise<ExtensionAgentHistoryPage> {
+  const limit = options.turns ?? HISTORY_PAGE;
   const sessionId = options.visibleAgents.get(options.agentId);
   if (!sessionId) throw notVisible(options.agentId);
   const row = await sessionServices.agentRecord(sessionId);
   if (!row) throw notVisible(options.agentId);
 
-  const record = await sessionServices.appAgentHistoryPage(sessionId, HISTORY_PAGE, options.before);
+  const record = await sessionServices.appAgentHistoryPage(sessionId, limit, options.before);
   // 记录不在这台机器上(record_not_found)与「没有自己的记录」同论:往下问运行时。读得到却读不动是本机故障,如实报。
   if (!record.ok) {
     if (record.error.code !== 'record_not_found') throw refused('failed', `Could not read that agent's conversation: ${record.error.message}`);
@@ -215,7 +218,7 @@ export async function readAgentHistoryForApp(options: {
 
   // 一条会话出现在 sessions.list 里 ⇔ 运行时有它的活 cell(start/sync 时 upsert,removeRecord/进程关闭时 delete)。
   if (row.runtime === 'acp' && (await sessionServices.readAcpSessionSummaries())[sessionId]) {
-    const result = await sessionServices.appAgentAcpHistory(sessionId, HISTORY_PAGE, options.before);
+    const result = await sessionServices.appAgentAcpHistory(sessionId, limit, options.before);
     if (!result.success) throw refused('failed', `Could not read that agent's session: ${JSON.stringify(result)}`);
     return { messages: messagesOf(result.data.turns), nextCursor: result.data.nextCursor };
   }
@@ -227,6 +230,53 @@ export async function readAgentHistoryForApp(options: {
   );
 }
 
+
+/** The codes `readAgentHistory` answers with; another computer's own (offline, too old) are `failed` to the App. */
+const HISTORY_CODES = ['not-found', 'invalid', 'unavailable', 'failed'] as const;
+
+/**
+ * `agents:history:all-machines` and an agent not on this computer: found in the task lists `listAgents` reads, and read
+ * by the computer it is on (`answerAppHistory`) — its record, its engine and what it said as it stopped are all there.
+ */
+export async function readAgentHistoryElsewhere(options: {
+  app: { extensionId: string; extensionName: string };
+  agentId: string;
+  before?: number;
+}): Promise<ExtensionAgentHistoryPage> {
+  const { agentId } = options;
+  const { rows, unreached } = await sessionsElsewhere();
+  const row = rows.find(({ session }) => agentIdOf(session) === agentId);
+  if (!row?.deviceId) {
+    // As with a send: `not-found` only when every computer answered and none has it (an App drops it on that).
+    if (!unreached.length) throw notVisible(agentId);
+    throw refused('failed', `"${agentId}" was not found, and not every computer could be read: ${unreached.map((machine) => machine.label ?? machine.detail).join(', ')}`);
+  }
+  const otherMachines = await sessionServices.remoteMachines();
+  const sessionId = row.session.conversationId;
+  const page = await otherMachines().appHistory(options.app, row.deviceId, sessionId, options.before).catch((error: unknown) => {
+    const code = (error as { code?: unknown })?.code;
+    const message = (error instanceof Error ? error.message : String(error)).replaceAll(`session:${sessionId}`, agentId);
+    throw refused(HISTORY_CODES.find((known) => known === code) ?? 'failed', message);
+  });
+  return page as ExtensionAgentHistoryPage;
+}
+
+/**
+ * An App on another computer (`agents:history:all-machines`, judged there) reads an agent of this one: the same read as an
+ * App here. A page larger than a call may carry (`APP_CALL_MAX_BYTES`) is asked again with half the turns; `nextCursor`
+ * goes on from wherever it then starts.
+ */
+export async function answerAppHistory(caller: RemoteAppCaller, action: AppHistoryAction): Promise<ExtensionAgentHistoryPage> {
+  const [sessionId] = action.session_ids;
+  const visibleAgents = await visibleAgentsForApp({ scope: 'all', extensionId: caller.extensionId });
+  const agentId = [...visibleAgents].find(([, session]) => session === sessionId)?.[0];
+  if (!agentId) throw refused('not-found', `session:${sessionId} is not an agent on this machine`);
+  for (let turns = HISTORY_PAGE; ; turns = Math.floor(turns / 2)) {
+    const page = await readAgentHistoryForApp({ agentId, visibleAgents, turns, ...(action.before === undefined ? {} : { before: action.before }) });
+    if (Buffer.byteLength(JSON.stringify(page)) <= APP_CALL_MAX_BYTES) return page;
+    if (turns === 1) throw refused('failed', 'one turn of that conversation is too large to send from that computer');
+  }
+}
 
 /** The turns' messages, as an App sees them. */
 function messagesOf(turns: readonly TranscriptTurn[]): ExtensionAgentMessage[] {

@@ -1,4 +1,4 @@
-import { nativeDesktopAccountClosureV2, resumeDesktopAgentsAfterAccountClosure } from './desktopAccountClosureV2'
+import { nativeDesktopAccountClosureV2 } from './desktopAccountClosureV2'
 import { nativeDesktopAccountClosure } from './desktopAccountClosure'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
@@ -33,7 +33,7 @@ export function desktopSystemPermissions(os: HostOs): SystemPermission[] {
 const DESKTOP_SYSTEM_PERMISSIONS: readonly SystemPermission[] = desktopSystemPermissions(hostOs())
 
 function electronApi() {
-  return window.electronAPI
+  return globalThis.window?.electronAPI
 }
 
 function unavailable(feature: string): Error {
@@ -65,9 +65,8 @@ async function saveThroughMainDialog(blob: Blob, filename: string): Promise<{ sa
 export const electronPlatform: AppPlatform = {
   accountClosure: nativeDesktopAccountClosure,
   accountClosureV2: nativeDesktopAccountClosureV2,
-  resumeAgentsAfterAccountClosure: resumeDesktopAgentsAfterAccountClosure,
   kind: 'electron',
-  documentTitle: '咕咕 Desktop',
+  documentTitleSuffix: ' Desktop',
   authCallbacks: electronAuthCallbacks,
   watchOpenedLinks: watchElectronOpenedLinks,
   subscribeOpenedLinks: subscribeElectronOpenedLinks,
@@ -254,6 +253,11 @@ export const electronPlatform: AppPlatform = {
   listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,
   describePageSignIn: globalThis.window?.electronAPI?.describePageSignIn,
   openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
+  forgetPageSignIn: globalThis.window?.electronAPI?.forgetPageSignIn,
+  lostPageSignIn: globalThis.window?.electronAPI?.lostPageSignIn,
+  moveToPageSignIn: globalThis.window?.electronAPI?.moveToPageSignIn,
+  arrivingPageSignIn: globalThis.window?.electronAPI?.arrivingPageSignIn,
+  renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
   leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next) => electronApi()!.leavePageSignIn!(next)),
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()

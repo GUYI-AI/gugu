@@ -336,7 +336,8 @@ function UserMessageBubble(cardProps: UserMessageViewProps) {
     >
       <div class={srOnly} role="note" aria-label={plainText()} />
       <Show when={props.quoteItemId ? quote() : null}>{line =>
-        <ConversationQuoteLine line={line()} itemId={props.quoteItemId!} mine={props.data.role !== 'assistant'} />}</Show>
+        <ConversationQuoteLine line={line()} itemId={props.quoteItemId!}
+          sentReply={props.data.sentReplyTo ? props.data.sentMessages?.[0] : undefined} mine={props.data.role !== 'assistant'} />}</Show>
       <div ref={setTextRoot} data-conversation-text={props.conversation ? props.data.id : undefined}
         style={destination() ? { height: `${Math.max(0, cardH() - 2 * vars().userCardPadY - 2 * vars().cardBorder - (quote() ? QUOTE_LINE_HEIGHT + QUOTE_LINE_GAP : 0))}px`, overflow: 'hidden' } : undefined}>
         <Show when={annotations()}>{notes => <div style={{ 'margin-bottom': stack() ? `${CITATION_GAP}px` : undefined }}>

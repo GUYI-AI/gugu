@@ -9,7 +9,7 @@ import { createInstructionsNav, type InstructionsNav } from '@/components/agents
 import { Avatar } from '@/components/Avatar';
 import { ChatAppsPicker } from '@/components/chat/ChatAppsPicker';
 import { DetailsChip, DetailsSegmented, DetailsHero, DetailsList, DetailsName, DetailsPage, DetailsRow, DetailsSwitch, DetailsTile, DetailsTiles } from '@/components/details/DetailsParts';
-import { DropdownMenu, MenuItem, MenuSearch, MenuSeparator, searchableMenuClassName, useMenuSearch } from '@/components/ui/Menu';
+import { DropdownMenu, MenuItem, MenuSeparator } from '@/components/ui/Menu';
 import { InlineNameInput } from '@/components/ui/InlineNameInput';
 import { Popover } from '@/components/ui/Popover';
 import { useShownAgentName } from '@/hooks/useShownAgentName';
@@ -26,13 +26,11 @@ import { rowPinOf } from '@renderer/features/sidebar/row-pin';
 import { sidebarPinMenuAction } from '@renderer/features/sidebar/sidebar-pin';
 import { setPinnedToSidebar } from '@renderer/features/sidebar/sidebar-pin-actions';
 import { machineRegistry } from '@renderer/lib/machine-routing';
-import { appState } from '@renderer/lib/stores/app-state';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { TabContentProps } from '../tabs/core/tab-provider';
 import { LiveWindowDetailsCard } from '../live-window/LiveWindowDetailsCard';
 import { copySessionId } from './copy-session-id';
 import { leaveSessionView } from './leave-session-view';
-import { openSessionInSessionWhenReady } from './open-session-in-session';
 import type { SessionDetailsResource } from './session-details-tab';
 import { useSessionViewContext } from './session-view-context';
 import { useSessionDetailsPages } from './session-details-pages';
@@ -86,7 +84,7 @@ const AgentDetailsBody = observer(function AgentDetailsBody({ sessionId, agentId
   const folderChat = useAgentFolderChat(sessionId);
   const privateChat = useSessionConversation(sessionId);
   // 指令 and 所在的群 change the agent: not offered while there is nothing of it to draw (being read, or just archived).
-  const pages = useSessionDetailsPages({ folderChat, privateChat, agentId, agentName: name, owned: owned && agent !== undefined, groups: agent?.groups, instructions });
+  const pages = useSessionDetailsPages({ sessionId, folderChat, privateChat, agentId, agentName: name, owned: owned && agent !== undefined, groups: agent?.groups, instructions });
   if (pages.over) return pages.over;
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -96,7 +94,6 @@ const AgentDetailsBody = observer(function AgentDetailsBody({ sessionId, agentId
         {store ? <SessionPlaces sessionId={sessionId} name={name} /> : null}
         <DetailsList>
           {pages.rows}
-          <ChildSessionsRow sessionId={sessionId} />
         </DetailsList>
         <DetailsPreferences sessionId={sessionId} agentId={agentId} commands={commands} />
       </DetailsPage>
@@ -170,27 +167,6 @@ function SessionPlaces({ sessionId, name }: { sessionId: string; name: string })
   </>;
 }
 
-const ChildSessionsRow = observer(function ChildSessionsRow({ sessionId }: { sessionId: string }) {
-  const { translate } = useSessionMessages();
-  const children = [...sessionRegistry.allSessions()].filter(([, child]) => child.data.parentSessionId === sessionId);
-  const openChild = ([id, child]: (typeof children)[number]) => {
-    const target = { projectId: child.data.projectId, sessionId: id };
-    appState.navigation.navigate('session', target);
-    openSessionInSessionWhenReady(target);
-  };
-  if (children.length === 0) return null;
-  return (
-    <DropdownMenu.Root modal={false}>
-      <DropdownMenu.Trigger nativeButton={false} render={<div />}>
-        <DetailsRow icon={<GitFork />} label={translate('details.children')} testId="session-details-children" end={children.length} chevron onClick={() => undefined} />
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Content align="end" className={searchableMenuClassName}>
-        <ChildRows entries={children.map((entry) => ({ entry, title: entry[1].data.title ?? entry[0] }))} onOpen={openChild} />
-      </DropdownMenu.Content>
-    </DropdownMenu.Root>
-  );
-});
-
 /** The switches: notifications and the two pins of a loaded session. */
 const DetailsPreferences = observer(function DetailsPreferences({ sessionId, agentId, commands }: {
   sessionId: string; agentId: string | undefined; commands: ReturnType<typeof useSessionTabCommands>;
@@ -253,13 +229,4 @@ function DetailsMenu({ sessionId, agentId, agent, loaded, commands }: {
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   );
-}
-
-/** A session's subtasks as menu rows, a search over them once they are many. */
-function ChildRows<T extends [string, unknown]>({ entries, onOpen }: { entries: { entry: T; title: string }[]; onOpen: (entry: T) => void }) {
-  const { search, shown } = useMenuSearch(entries, (row) => row.title);
-  return <>
-    {search ? <MenuSearch {...search} /> : null}
-    {shown.map(({ entry, title }) => <MenuItem key={entry[0]} onClick={() => onOpen(entry)}>{title}</MenuItem>)}
-  </>;
 }

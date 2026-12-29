@@ -3,6 +3,7 @@ import { sessionNameFor } from './session-name';
 import { randomUUID } from 'node:crypto';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { NEW_SESSION_PERMISSION_MODE, type GuguPermissionMode } from '@gugu/session-core/acp';
+import { assertTerminalModeAllowed } from '@main/core/settings/terminal-visibility';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
@@ -24,6 +25,7 @@ import {
 } from './platform-model-selection';
 import { mountSpawnedSession } from './spawn-session';
 import { resolveSession } from '../projects/utils';
+import { sessionSandboxed } from '../acp/sandbox-plan';
 
 /**
  * 在**已有的工作区**里再起一条会话:分叉,和 `agent.create`(身份先在云端建好的 agent)。派活不走这里,它与人新建同一条
@@ -63,6 +65,7 @@ export async function attachAgentToSession(
   const { origin } = params;
   const id = params.id ?? randomUUID();
   const sessionRuntime = params.runtime ?? 'pty';
+  await assertTerminalModeAllowed(sessionRuntime);
 
   // spec session-fork-share:「任意会话可 fork」。两种 runtime 各有自己的分叉动作 ——
   // pty 走 `--resume <src> --fork-session --session-id <new>`(spawn 时当场用掉),
@@ -77,6 +80,9 @@ export async function attachAgentToSession(
       throw new Error(`provider ${params.provider} does not support forking ${sessionRuntime} sessions`);
     }
   }
+
+  // A fork runs as its source does.
+  const sandbox = origin.kind === 'fork' && await sessionSandboxed(origin.forkedFrom.sessionId) || undefined;
 
   // @@@2503 composer 平台模型 — 记在会话行**之前**落库:spawn 一发生,宿主的 pty 钩子就要按这条记录
   // 决定这次会话上不上平台中转,晚一步写等于第一次启动读不到选择。写失败就整单失败(此时还没有会话行,
@@ -109,6 +115,7 @@ export async function attachAgentToSession(
         effort: params.effort,
         agentDisplayName,
         forkFromProviderSessionId: params.forkFromProviderSessionId,
+        sandbox,
         // 这条路自己就地 spawn(下面),所以落库即认领首次启动。
         claimsFirstSpawn: true,
       })

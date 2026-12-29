@@ -18,14 +18,12 @@ export type AddressedSender = { userId: string; messageIds: readonly string[] }
 
 /**
  * The failure row's content: the error as the failing side wrote it (owner 12-17: the error is what it is), through the one
- * error gate. Gugu's own words only where Gugu is the one saying it: a batch it holds or could not hand over, or a failure
- * that came with no text at all. Retained admission gaps use a Chinese pending notice rather than a terminal failure.
+ * error gate. Gugu's own words only where Gugu is the one saying it: a batch it could not hand over, or a failure
+ * that came with no text at all. A batch held for later, or an agent no instance holds, gets no row.
  */
 const GUGU_CONTENT: Partial<Record<AgentFailureReason, string>> = {
-  notAdmitted: '消息已保留，助理就绪后回复。',
   deliveryRejected: 'This message did not reach the assistant and will not be resent automatically.',
   outcomeUnknown: 'Failed to send this message.',
-  undelivered: 'Not delivered yet: no running Gugu instance on this device holds this agent. The message stays unread until that instance is open.',
   appUnavailable: 'Not delivered: this came from an App that cannot run where this agent lives.',
 }
 const NO_TEXT = 'This reply could not be completed. Please try again later.'

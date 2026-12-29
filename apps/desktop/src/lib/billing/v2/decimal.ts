@@ -1,5 +1,5 @@
 import { creditUnits, type CreditDecimal } from '@gugu/core/billing/creditAmount'
-export { creditDecimal, addCreditDecimals, subtractCreditDecimals, compareCreditDecimals, type CreditDecimal } from '@gugu/core/billing/creditAmount'
+export { creditDecimal, type CreditDecimal } from '@gugu/core/billing/creditAmount'
 
 /** Round only at presentation; no RPC amount passes through Number. */
 export function formatCreditDecimal(value: CreditDecimal, locale: 'en-US' | 'zh-CN'): string {

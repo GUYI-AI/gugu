@@ -1,3 +1,5 @@
+import { inTheme, type Themed } from '@/lib/brand'
+import { useBrand } from '@/lib/brand-react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
@@ -49,12 +51,12 @@ function useSender(entry: NotificationEntry) {
 
 type Sender = ReturnType<typeof useSender>
 
-function lineFace(entry: NotificationEntry, sender: Sender, name: string, marked: boolean, mobile: boolean) {
+function lineFace(entry: NotificationEntry, sender: Sender, name: string, marked: boolean, mobile: boolean, icon: Themed) {
   const { userId, identity, group, chatId, program, device, own, isAgent } = sender
   const size = faceSize(mobile)
   const mark = (child: React.ReactNode, gugu?: boolean) =>
     <span className={`gg-notification-mark ${faceClass(mobile)}`} data-gugu={gugu || undefined} aria-hidden>{child}</span>
-  if (own) return mark(<img src="assets/app/gugu-icon-512.png" alt="" />, true)
+  if (own) return mark(<img src={inTheme(icon)} alt="" />, true)
   if (program) return mark(<AgentIcon id={program} size={Math.round(size * 0.58)} />)
   const DeviceIcon = entry.kind === 'card' ? Server : KeyRound
   if (device) return mark(<DeviceIcon size={mobile ? 20 : 14} />)
@@ -71,6 +73,7 @@ type Answered = { word: string; open: boolean }
 function useLine({ entry, folded }: BellLine, mobile: boolean, waiting?: boolean, answered?: Answered) {
   const { t } = useTranslation('main')
   const sender = useSender(entry)
+  const { icon } = useBrand()
   const { userId, identity, group, own, isAgent } = sender
   const aliases = useContactAliases()
   // A line is unread while anything it holds is.
@@ -83,7 +86,7 @@ function useLine({ entry, folded }: BellLine, mobile: boolean, waiting?: boolean
   const what = own ? entry.title : answered ? answeredWords(answered, name, task, t) : whatHappened({ entry, folded }, { name, task }, t)
   // A failure's mark goes once seen; a wait's stays until the wait is over, when that is known.
   // An answered line can have nothing left to say while open; it keeps its second line, so it does not change shape.
-  return { name, what: what || (answered ? '\u00a0' : undefined), face: () => lineFace(entry, sender, name, waiting ?? unread, mobile), unread }
+  return { name, what: what || (answered ? '\u00a0' : undefined), face: () => lineFace(entry, sender, name, waiting ?? unread, mobile, icon), unread }
 }
 
 /** Once answered the line no longer says it waits: the task, after the answer's word when the line is closed over it. */

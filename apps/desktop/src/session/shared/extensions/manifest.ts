@@ -380,6 +380,7 @@ export const EXTENSION_CAPABILITIES = [
   // status light must not cost the user their conversations.
   'agents:history',
   'agents:history:all',
+  'agents:history:all-machines',
   // Starting, stopping and speaking to agents. One word for all three: they are
   // the same sentence to the person deciding —「替我操作 agent」—— and splitting
   // them would grow the install list without telling anyone anything new.
@@ -422,6 +423,7 @@ export const CAPABILITY_SAYS: Readonly<Record<ExtensionCapability, string>> = {
   'agents:read:all-machines': 'on all their computers',
   'agents:history': 'what the agents you started said',
   'agents:history:all': 'what every agent on this computer said, and recorded command-line sessions',
+  'agents:history:all-machines': 'on all their computers',
   'agents:control': 'starting agents, telling and stopping the ones you started',
   'agents:control:all': 'any agent on this computer',
   'agents:control:all-machines': 'on all their computers',

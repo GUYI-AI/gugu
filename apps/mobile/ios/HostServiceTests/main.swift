@@ -202,6 +202,7 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
              "sessionId": session, "contextEpoch": UUID().uuidString.lowercased(), "modelId": "catalog-id",
              "displayName": "Active", "chatId": UUID().uuidString, "status": "idle"]
         }
+        try disk.enterAttention(agentId: cloud.survivor, status: "error")
         let restarted = try makeService(reconnect: true)
         let reopened: [String: Any] = try wait { restarted.configure(input, completion: $0) }
         try require(reopened["ownerId"] as? String == binding.ownerId, "Unable to reopen without removed identity")
@@ -226,6 +227,7 @@ private func testStop(_ mode: StopTransport.Mode, root: URL, runtime: GuguPackag
         try require(snapshot?.count == 1 && snapshot?.first?["sessionId"] as? String == session &&
                     timeline?.count == 1 && timeline?.first?["conversationId"] as? String == session,
                     "Restart should list only the active session (hostState=\(snapshot?.count ?? -1), sessionsList=\(timeline?.count ?? -1))")
+        try require(timeline?.first?["lastInteractedAt"] is String, "A failed session was listed without the time it failed")
     }
     if [.removedWhileIdle, .movedWhileIdle, .otherDenial].contains(mode) {
         let first = try stop()

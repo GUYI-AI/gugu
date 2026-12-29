@@ -1,4 +1,4 @@
-// @@@account-process-routes — with accounts in their own processes (GUGU_ACCOUNT_PROCESS_MODE=1) the account's process is
+// @@@account-process-routes — on the desktop the account's process is
 // this computer's session host, reached over the local link as any other machine; the window answers only what belongs
 // to the screen in front of the person (dialogs, shell, clipboard, its windows, web views, port forwards, previews it
 // serves). This is the one table that says which side answers a request the page pins to this computer: the renderer
@@ -20,14 +20,13 @@ export type NamespaceRoutes = { readonly [Namespace in RoutedNamespace]: Readonl
  */
 export const NAMESPACE_ROUTES = {
   app: {
-    openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
-    clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileHandlers: W, openFileWith: W,
+    openExternal: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
+    clipboardWriteText: W, showTerminalContextMenu: W, openIn: W, fileHandlers: W, openFileWith: W,
     checkInstalledApps: W, listInstalledFonts: W, openSelectDirectoryDialog: W, askSavePath: W, saveTextFile: W,
-    minimizeWindow: W, toggleMaximizeWindow: W, closeWindow: W, isWindowMaximized: W, getAppVersion: W,
-    getHomeDirectory: W, getElectronVersion: W, getPlatform: W,
+    closeWindow: W, getAppVersion: W,
+    getHomeDirectory: W, getPlatform: W,
     // The folder an agent's task works in when none was picked: the account's.
     getSessionHomeDir: A,
-    ensureWorkFolder: A,
     prepareExample: A,
     // The menu uses the account's terminal setting and last choice. Launching the program stays in the window.
     openInMenu: A, rememberOpenIn: A,
@@ -36,12 +35,12 @@ export const NAMESPACE_ROUTES = {
     agentState: W, closeAgentBadgeLayers: W, registerSession: W, unregisterSession: W, mountPage: W, ensureAgentPage: W,
     layoutPage: W, releasePage: W, navigatePage: W, pageCommand: W, setPageZoom: W, measurePage: W, snapshotPage: W,
     inspectAnnotation: W, setAnnotationBrowsing: W, watchTaskPage: W, sendTaskPage: W, controlTaskPage: W,
-    unwatchTaskPage: W, focusHost: W, setActiveBrowser: W, getActiveBrowser: W, defaultBrowser: W,
+    unwatchTaskPage: W, focusHost: W, setActiveBrowser: W, defaultBrowser: W,
     importDefaultBrowserCookies: W, importStatus: W, cancelImport: W, openDevTools: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
     clearBrowsingData: W,
   },
   remotePorts: {
-    open: W, release: W, answerPrompt: W, list: W, stop: W, forget: W, detect: W, bindBrowser: W, unbindBrowser: W, status: W,
+    open: W, release: W, answerPrompt: W, list: W, stop: W, forget: W, detect: W, bindBrowser: W, unbindBrowser: W,
   },
   // The App pages the window draws are bound, laid out and spoken to here; the Apps themselves (installed under the
   // account's directory), their data, settings, market and links are the account's.

@@ -4,8 +4,11 @@ import { action, observable } from 'mobx'
 import { observer } from 'mobx-react-lite'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Check, CircleAlert, Download, ExternalLink } from '@/lib/icons'
+import { ReadingSlot } from '@/components/ui/ReadingSlot'
+import { ReadFailed } from '@/components/ui/ReadFailed'
+import { Unknown } from '@/components/ui/Unknown'
 import { Markdown } from '@/components/markdown/Markdown'
-import { useReplica, type Reading } from '@/lib/replica'
+import { replicaAccount, useReplica } from '@/lib/replica'
 import { notify } from '@/lib/notices'
 import { messageForUser } from '@/lib/userFacingError'
 import { Button } from '@renderer/lib/ui/button'
@@ -14,7 +17,6 @@ import { openWebLink } from '@renderer/lib/open-web-link'
 import { useSessionMessages, type SessionTranslate } from '@renderer/localization/use-session-messages'
 import { LOCAL_LIBRARY_HOST } from '@renderer/features/library/library-host'
 import { librarySkills } from '@renderer/features/apps/installed/use-skill-library'
-import { AppMonogram } from '@renderer/features/apps/panel/app-monogram'
 import { AppProductBack, AppProductHeader } from '@renderer/features/apps/panel/app-product-header'
 import { AppLifecycleButton, type AppLifecycle } from '@renderer/features/apps/panel/app-lifecycle-button'
 import { MarketAppIcon } from '@renderer/features/apps/panel/market-app-icon'
@@ -24,16 +26,15 @@ import { MarketDevicePicker, useMarketDevicePicker } from '@renderer/features/ap
 import { SKILL_FRONTMATTER, type LibrarySkill } from '@shared/skill-library'
 import {
   blocksInstall, checksPassed, highRisk, installedAs, installedRow, installFailure, installMarketSkill, marketSkillDetail,
-  removeLibrarySkill, SKILL_CATEGORIES, SkillMarketError, skillFace, skillPlace, useSkillMarket,
+  failureText, removeLibrarySkill, SKILL_CATEGORIES, SkillMarketError, skillFace, skillPlace, useSkillMarket,
   type MarketSkill, type MarketSkillDetail,
 } from './skill-market'
 import './skill-market.css'
 
 type Translate = SessionTranslate
 
-export const SkillFace = ({ skill }: { skill: Pick<MarketSkill, 'name' | 'source'> }) => <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source)} />
-const HeroFace = ({ skill }: { skill: Pick<MarketSkill, 'name' | 'source'> }) =>
-  <span className="mk-icon is-hero"><AppMonogram name={skill.name} iconDataUrl={skillFace(skill.source)} /></span>
+export const SkillFace = ({ skill, hero }: { skill: Pick<MarketSkill, 'name' | 'source' | 'avatar'>; hero?: boolean }) =>
+  <MarketAppIcon name={skill.name} iconUrl={skillFace(skill.source, skill.avatar)} hero={hero} kept />
 
 const compact = (n: number, language: string) => new Intl.NumberFormat(language, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
 /** `atLeast`: `n` is the count rounded down. */
@@ -74,7 +75,7 @@ export const SkillMarket = observer(function SkillMarket({ selected, onOpen, onB
 type Stop = 'risk' | 'missing' | 'offline' | 'too_large' | 'name_taken'
 type Operation = { phase?: 'checking' | 'installing' | 'removing'; stop?: Stop; done?: boolean }
 const operations = observable.map<string, Operation>({}, { deep: false })
-const operationKey = (hostKey: string, id: string) => `${hostKey}\n${id}`
+const operationKey = (hostKey: string, id: string) => `${replicaAccount().id}\n${hostKey}\n${id}`
 const setOperation = action((key: string, next?: Operation) => { if (next) operations.set(key, next); else operations.delete(key) })
 
 /**
@@ -170,7 +171,11 @@ function lifecycleOf(had: ReturnType<typeof installedAs>, stop: Operation['stop'
   return stop === 'too_large' || had === 'taken' ? null : { kind: 'get' }
 }
 
-function skillFacts(detail: MarketSkillDetail, language: string, translate: Translate) {
+function skillFacts(detail: MarketSkillDetail | undefined, language: string, translate: Translate) {
+  if (!detail) {
+    return (['skillMarket.factInstalls', 'apps.factUpdated', 'skillMarket.factChecks'] as const)
+      .map(key => ({ caption: translate(key), value: <Unknown className="w-12" /> }))
+  }
   const passed = checksPassed(detail)
   return [
     ...(detail.installs !== null ? [{ value: compact(detail.installs, language), caption: translate('skillMarket.factInstalls') }] : []),
@@ -193,18 +198,26 @@ function StopBanner({ detail, stop }: { detail: MarketSkillDetail; stop: Operati
     {stop === 'risk' && <Out href={`https://skills.sh/${detail.id}`}>{translate('skillMarket.seeChecks')}</Out>}</div>
 }
 
-/** The page before the skill is read: loading, or one line (gone at its source; offline, with 「重试」). */
-function UnreadSkillPage({ id, reading, backLabel, onBack }: { id: string; reading: Reading<MarketSkillDetail>; backLabel?: string; onBack: () => void }) {
-  const { translate } = useSessionMessages()
-  const gone = reading.state === 'error' && reading.error instanceof SkillMarketError && reading.error.kind === 'missing'
-  return <div className="mk" data-testid="skill-page" data-skill={id}>
-    <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
-    {reading.state === 'unknown' ? <p className="mk-note">{translate('apps.loading')}</p>
-      : <div className="mk-banner is-warn" role="alert" data-testid="skill-stop"><CircleAlert className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1">{gone ? translate('skillMarket.gone', { source: id.split('/').slice(0, 2).join('/') }) : translate('skillMarket.offline')}</span>
-        {!gone && reading.state === 'error' && <Button type="button" variant="ghost" size="sm" onClick={() => void reading.retry?.()}>{translate('apps.retry')}</Button>}
-      </div>}
-  </div>
+/** Keep the identity visible and reserve the places that depend on the detail response. */
+function SkillPlaceholder({ id }: { id: string }) {
+  const { translate, locale } = useSessionMessages()
+  const source = id.split('/').slice(0, 2).join('/')
+  const name = id.split('/')[2]!
+  return <>
+    <header className="mk-dh">
+      <AppProductHeader name={name} publisher={source} facts={skillFacts(undefined, locale, translate)} icon={<SkillFace hero skill={{ name, source }} />}
+        links={<><Out href={`https://github.com/${source}`}>GitHub</Out><Out href={`https://skills.sh/${id}`}>skills.sh</Out></>}>
+        <div className="mk-acts"><Unknown className="h-10 w-32" /></div>
+      </AppProductHeader>
+    </header>
+    <div className="mk-dbody">
+      <section className="mk-dsec flex flex-col gap-3">
+        <Unknown className="h-5 w-24" />
+        <Unknown className="w-full" />
+        <Unknown className="w-2/3" />
+      </section>
+    </div>
+  </>
 }
 
 /** Below the header: the description, SKILL.md (not when the source is gone) and the repository's other skills. */
@@ -234,21 +247,37 @@ function MoreFromRepo({ siblings, library, onOpen }: { siblings: MarketSkill[]; 
  * One skill's page, laid out as an App's (icon, name, source, facts, the action, the text). `hostKey`: the computer the
  * main button installs on; `pick` (the phone): the button asks which computers instead, after the same check.
  */
-export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, onBack, onOpen, aside, summary, pick }: {
+type SkillPageProps = {
   id: string; hostKey: string; backLabel?: string; onBack: () => void; onOpen?: (id: string) => void
   aside?: (detail: MarketSkillDetail) => ReactNode; summary?: ReactNode; pick?: () => void
+}
+
+export const SkillPage = observer(function SkillPage(props: SkillPageProps) {
+  const { id, hostKey, pick, backLabel, onBack } = props
+  const { translate } = useSessionMessages()
+  const reading = useReplica(marketSkillDetail, [id])
+  const library = useReplica(librarySkills, [hostKey], { read: !pick })
+  const source = id.split('/').slice(0, 2).join('/')
+  return <div className="mk" data-testid="skill-page" data-skill={id}>
+    <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
+    <ReadingSlot reading={reading} placeholder={<SkillPlaceholder id={id} />}
+      failed={(error) => error instanceof SkillMarketError && error.kind === 'missing'
+        ? <ReadFailed kind="block" message={translate('skillMarket.gone', { source })} />
+        : failureText(error, translate)}>
+      {detail => <SkillContent {...props} detail={detail} mine={library.state === 'value' ? library.value : undefined} />}
+    </ReadingSlot>
+  </div>
+})
+
+const SkillContent = observer(function SkillContent({ id, hostKey, onOpen, aside, summary, pick, detail, mine }: SkillPageProps & {
+  detail: MarketSkillDetail; mine?: readonly LibrarySkill[]
 }) {
   const { translate, locale: language } = useSessionMessages()
   const confirm = useConfirm()
-  const reading = useReplica(marketSkillDetail, [id])
-  const library = useReplica(librarySkills, [hostKey], { read: !pick })
   const operation = useSkillOperation(hostKey, id)
   // The phone's 「选择要安装的电脑」 sheet opens once the check let it through.
   const checked = !!pick && !!operation.done
   useEffect(() => { if (checked) { setOperation(operationKey(hostKey, id)); pick() } }, [checked])
-  if (reading.state !== 'value') return <UnreadSkillPage id={id} reading={reading} backLabel={backLabel} onBack={onBack} />
-  const detail = reading.value
-  const mine = library.state === 'value' ? library.value : undefined
   const had = pick ? null : installedAs(mine, detail)
   const row: LibrarySkill | undefined = installedRow(mine, id)
   const stop = operation.stop
@@ -276,10 +305,9 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
   const translateButton = ((key: string, values?: Record<string, unknown>) =>
     key === 'apps.inspecting' ? translate('skillMarket.checking') : translate(key as never, values as never)) as Translate
   return (
-    <div className="mk" data-testid="skill-page" data-skill={id}>
-      <AppProductBack label={backLabel ?? translate('apps.tabSkills')} onBack={onBack} testId="skill-back" />
+    <>
       <header className="mk-dh">
-        <AppProductHeader name={detail.name} publisher={detail.source} facts={skillFacts(detail, language, translate)} factsTestId="skill-facts" icon={<HeroFace skill={detail} />}
+        <AppProductHeader name={detail.name} publisher={detail.source} facts={skillFacts(detail, language, translate)} factsTestId="skill-facts" icon={<SkillFace hero skill={detail} />}
           links={<><Out href={`https://github.com/${detail.source}`}>GitHub</Out><Out href={`https://skills.sh/${detail.id}`}>skills.sh</Out></>}>
           <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
             {stop === 'risk' && !pending
@@ -295,7 +323,7 @@ export const SkillPage = observer(function SkillPage({ id, hostKey, backLabel, o
       <StopBanner detail={detail} stop={had === 'taken' ? 'name_taken' : stop} />
       {detail.audits === null && <p className="mk-note" data-testid="skill-checks-unread">{translate('skillMarket.checksUnread')}</p>}
       <SkillBody detail={detail} gone={gone} library={pick ? undefined : mine} onOpen={onOpen} />
-    </div>
+    </>
   )
 })
 

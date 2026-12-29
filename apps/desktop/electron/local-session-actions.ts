@@ -8,6 +8,7 @@ import { displayStatus } from '@shared/core/sessions/session-life'
 import { askForCapability } from './device-actions/capability-ask'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
 import { createLogger } from './lib/logger'
+import { SANDBOX_SAME_FOLDER, sessionSandbox } from './foundation/session-sandbox'
 import type { EmdashSessionStartInfo as EmdashStartInfo } from './sessionpage/host-api/session-state'
 import type { SessionpageLocalDeliveryRouter } from './sessionpage/session-injection'
 import { withSessionQuestionCard } from './sessionpage/question-card-store'
@@ -170,7 +171,11 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
     if (typeof record.device === 'string') {
       const { device, ...rest } = record
       if (!(await crossMachine().isThisDevice(device as string))) {
-        return crossMachine().runOnDevice(device as string, await remoteCaller(auth, context), rest as { action: string }, signal)
+        if (rest.action === 'spawn' && sessionSandbox(context.sessionId)) throw new Error(SANDBOX_SAME_FOLDER)
+        const caller = await remoteCaller(auth, context)
+        // The other computer asks its own switch too; a server nobody has the screen of leaves it to this one.
+        if (rest.action === 'spawn') await emdash.assertTerminalModeAllowed((rest.transport ?? caller.transport) as typeof caller.transport)
+        return crossMachine().runOnDevice(device as string, caller, rest as { action: string }, signal)
       }
       record = rest
     }

@@ -19,9 +19,11 @@ import type { LegAdapter, LegStartStep, PendingRow } from '../sessions/session-l
 import { forkStore, type RuntimeFork } from '../sessions/session-life-forks';
 import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { acpAgentStatusBridge } from './agent-status-bridge';
+import { sessionSandboxed } from './sandbox-plan';
+import { endSessionSandbox, recordSessionSandbox } from '../../../../foundation/session-sandbox';
 import type { EmdashSessionIdentity } from './emdash-mcp-injector';
 import type { ClaudeReviewRunContext } from '../agents/claude-reviewer';
-import { prepareEmdashPlatformSession, releaseEmdashPlatformSession, releaseEmdashPlatformSessionForClosure } from './emdash-platform-injector';
+import { prepareEmdashPlatformSession, releaseEmdashPlatformSession } from './emdash-platform-injector';
 import { injectEmdashPromptDetached } from './inject-prompt';
 import { invokesCommand } from '@gugu/session-core/acp/commands';
 import { lookupHarnessModelCatalog } from '../agents/harness-model-catalog';
@@ -51,7 +53,7 @@ type Worker = Awaited<ReturnType<typeof acpWorkerLease>>;
 // Branded leases: the reducer only carries them; their content belongs to this adapter.
 type Workspace = { workspaceId: string; path: string };
 type Capabilities = { injection: Awaited<ReturnType<typeof withEmdashMcpInjection<StartInput>>>; facts: Facts };
-type Platform = { command: StartInput; injected: boolean; autoReview?: ClaudeReviewRunContext };
+type Platform = { command: StartInput; injected: boolean; files?: readonly string[]; autoReview?: ClaudeReviewRunContext };
 type Cli = { command: Parameters<Worker['client']['startSession']>[0] };
 const lease = <T>(value: T) => value as unknown;
 const read = <T>(value: object): T => value as T;
@@ -80,7 +82,6 @@ interface AcpAttempt {
   facts: Facts | null;
   identity: EmdashSessionIdentity | null;
   platformPreparation?: Promise<string | null>;
-  lateTeardown?: Promise<void>;
   /** A close before the start answers belongs to that start's typed result. */
   starting?: Promise<boolean>;
   stopping: boolean;
@@ -107,7 +108,6 @@ export function createAcpLegAdapter(sessionId: string, fork: RuntimeFork | null)
       return admission;
     },
     teardown: (have) => teardownAcpAttempt(attempt, have),
-    closureDrain: () => drainAcpAttemptClosure(attempt),
     onExit: (have, cb) => watchAcpAttemptExit(attempt, have, cb),
     onStartStep: (cb) => watchAcpStartStep(sessionId, cb),
     onAgent: (_have, cb) => watchAcpAgent(attempt, cb),
@@ -266,7 +266,11 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
       if (!workspace) throw new Error(`Session ${sessionId} workspace is not mounted`);
       return lease<Workspace>({ workspaceId: mounted.workspaceId, path: workspace.path }) as WorkspaceLease;
     },
-    capabilities: (have, signal) => bindAcpCapabilities(attempt, have, signal),
+    async capabilities(have, signal) {
+      // This stage gives the session its tools: from here until its plan is known (cli), a sandboxed one may call none.
+      if (await sessionSandboxed(sessionId, fork?.parentId)) recordSessionSandbox(sessionId, 'starting', attempt);
+      return bindAcpCapabilities(attempt, have, signal);
+    },
     async platform(have): Promise<PlatformTicket> {
       // The model-access ticket issued since identity is waited for here, in the stage that is the model service: the
       // page says「正在连接咕咕模型服务」for exactly this wait, and a stop is not held by it (session-life).
@@ -277,12 +281,12 @@ function createAcpStages(attempt: AcpAttempt): AcpStages {
         injection.capabilitySpawnEnv, injection.capabilitySpawnArgs, injection.platformConfigured,
         injection.platformAccessSessionId, injection.platformModel,
       );
-      return lease<Platform>({ command: platform.command, injected: platform.injected,
-        ...(platform.autoReview ? { autoReview: platform.autoReview } : {}) }) as PlatformTicket;
+      return lease<Platform>(platform) as PlatformTicket;
     },
     async cli(have, signal): Promise<ResolvedCli> {
       const platform = read<Platform>(have.platform);
-      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal);
+      const resolved = await withHostResolvedCli(platform.command, platform.autoReview, signal, platform.injected ? platform.files ?? [] : null);
+      recordSessionSandbox(sessionId, resolved.input.runContext.sandbox ?? 'open', attempt);
       const history = await resumeHistoryFacts(resolved.input, {});
       return lease<Cli>({ command: { ...resolved, input: { ...resolved.input, ...history } } }) as ResolvedCli;
     },
@@ -451,21 +455,13 @@ async function teardownAcpAttempt(attempt: AcpAttempt, have: Partial<StageOut>):
     else if (attempt.platformPreparation) {
       // The attempt can stop before the platform stage took the ticket (its issue may still be out, or never answer):
       // settle only the generation this early operation owns, without waiting for it.
-      attempt.lateTeardown = attempt.platformPreparation.then(generation => generation ? releaseEmdashPlatformSession(sessionId, generation) : undefined);
-      void attempt.lateTeardown.catch((error: unknown) => log.warn('early platform preparation could not settle', { sessionId, error: String(error) }));
+      void attempt.platformPreparation.then(generation => generation ? releaseEmdashPlatformSession(sessionId, generation) : undefined)
+        .catch((error: unknown) => log.warn('early platform preparation could not settle', { sessionId, error: String(error) }));
     }
   } finally {
     attempt.startup.finish();
+    endSessionSandbox(sessionId, attempt);
   }
-}
-
-async function drainAcpAttemptClosure(attempt: AcpAttempt): Promise<void> {
-  const { sessionId } = attempt;
-  if (attempt.lateTeardown) await attempt.lateTeardown;
-  if (!attempt.facts?.platformModel) return;
-  const generation = await attempt.platformPreparation;
-  if (!generation) throw new Error('Platform release is unconfirmed');
-  await releaseEmdashPlatformSessionForClosure(sessionId, generation);
 }
 
 function watchAcpAttemptExit(attempt: AcpAttempt, have: Pick<StageOut, 'process'>, cb: (exit: ExitFact) => void): () => void {

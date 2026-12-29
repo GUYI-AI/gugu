@@ -47,7 +47,7 @@ it('an App is told `unavailable`, with which allowance in its detail, on reads a
 })
 
 it('explains a missing transfer configuration without retrying it as an outage', () => {
-  const error = new AttachmentsError('upload', 503, 'not_configured', 'File transfer is not configured')
+  const error = new AttachmentsError('upload', 503, 'not_configured', 'File transfer is not configured', 'file_transfer_not_configured')
   const explanation = '服务器尚未配置文件传输，请联系管理员完成配置。'
   expect(chatSendFailureReason(error, t)).toBe(explanation)
   expect(failureWords('file_transfer_not_configured')).toBe(explanation)

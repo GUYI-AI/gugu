@@ -1,28 +1,39 @@
 import { useEffect, useSyncExternalStore } from 'react'
+import { edition } from '@gugu/edition/renderer'
 import type { ListedPageSignIn, PageSpace } from '../../../shared/account-process-mode'
+import { accountEmail } from '@gugu/core/shared/accountEmail'
 import { platform } from '@/platform'
+import { onAnotherServer } from '@/lib/account/pageSignInServer'
 import { rendererLogger } from '@/lib/log'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
 
 /**
  * @@@spaces - the account switcher's rows (desktop account processes, design §4; the phone, @@@phone-sign-ins): every account
  * signed in on this device (the kept page sign-ins), what each page said it is (personal, or which organization),
- * and the ones a switch found signed out. Personal first, then organizations by name: ⌘⌥1…9 take them in this order.
+ * and whether the server ended its sign-in. Personal first, then organizations by name: ⌘⌥1…9 take them in this order.
  */
 export type Space = {
   accountId: string
   kind: PageSpace['kind']
-  /** The organization's name; null for a personal account (and for one whose page has not said yet: its email shows). */
+  /** The organization's name; null for a personal account (and for one whose page has not said yet). */
   name: string | null
+  /** The address the person knows it by, the only one a row shows; null when there is none. */
   email: string | null
-  /** A switch to it found it signed out here: it needs signing in again. */
+  /** PageSpace.address as its page said it: what signing this account in again is filled in with. */
+  address?: string
+  /** The self-hosted server it is on; absent = the official one. */
+  server?: string
+  /** The server ended its sign-in (kept with the row): it needs signing in again. */
   signedOut: boolean
+  /** Signing it in again was answered that the account is disabled: the row says so and can only be removed. */
+  disabled?: true
+  /** This device has no sign-in for it that works, and another account kept here can enter it: which, and by what word. */
+  through?: { accountId: string; key: string }
 }
 
 const log = rendererLogger('accounts/spaces')
 
 let listed: readonly ListedPageSignIn[] = []
-const signedOut = new Set<string>()
 let snapshot: readonly Space[] = []
 const listeners = new Set<() => void>()
 
@@ -30,10 +41,24 @@ const ordered = (a: Space, b: Space) => (a.kind === b.kind ? 0 : a.kind === 'per
   || (a.name ?? a.email ?? a.accountId).localeCompare(b.name ?? b.email ?? b.accountId)
 
 function publish(): void {
-  snapshot = listed.map(row => ({
+  const rows = new Map<string, Space>()
+  // One row an account: should two servers know one by the same id, the server in use has it.
+  for (const row of [...listed].sort((a, b) => Number(onAnotherServer(b)) - Number(onAnotherServer(a)))) rows.set(row.accountId, {
     accountId: row.accountId, kind: row.space?.kind ?? 'personal', name: row.space?.kind === 'organization' ? row.space.name : null,
-    email: row.email, signedOut: signedOut.has(row.accountId),
-  })).sort(ordered)
+    email: row.space?.address ?? (accountEmail(row.email) || null), address: row.space?.address, signedOut: row.signedOut, disabled: row.disabled,
+    ...(row.server ? { server: row.server } : {}),
+  })
+  // What the accounts kept here can enter, one row a space: a sign-in of its own kept here comes first.
+  for (const via of edition.me.enterSpace ? listed : []) {
+    if (via.signedOut || onAnotherServer(via)) continue
+    for (const { accountId, name, key } of via.space?.reach ?? []) {
+      const through = { accountId: via.accountId, key }
+      const own = rows.get(accountId)
+      if (!own) rows.set(accountId, { accountId, kind: 'organization', name, email: null, signedOut: false, through })
+      else if (own.signedOut && !onAnotherServer(own)) rows.set(accountId, { ...own, signedOut: false, disabled: undefined, through })
+    }
+  }
+  snapshot = [...rows.values()].sort(ordered)
   for (const listener of [...listeners]) listener()
 }
 
@@ -49,19 +74,32 @@ export const spaces = {
   subscribe(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener) },
   getSnapshot: (): readonly Space[] => snapshot,
   /**
-   * Shows that account (sessionCoordinator.switchAccount): the one shown now stays signed in. 'kept' when the person stays; 'needs-sign-in' when this
-   * device can no longer sign it in; it is marked so until it is shown again.
+   * Shows that account (sessionCoordinator.switchAccount, or enterThrough for one this device has no sign-in for): the
+   * one shown now stays signed in. 'kept' when the person stays; 'needs-sign-in' when this device can no longer sign in
+   * the account it would use (the row's own, or the one it is entered through), whose row then says so.
    */
   async switchTo(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
-    const result = await sessionCoordinator.switchAccount(accountId)
-    if (result === 'needs-sign-in') signedOut.add(accountId)
-    else signedOut.delete(accountId)
+    const row = snapshot.find(space => space.accountId === accountId)
+    if (row && onAnotherServer(row)) {
+      await platform.moveToPageSignIn!(accountId, row.server ?? null)
+      return 'kept'
+    }
+    const through = () => snapshot.find(space => space.accountId === accountId)?.through
+    const enter = ({ accountId: via, key }: NonNullable<Space['through']>) =>
+      sessionCoordinator.enterThrough(via, accessToken => edition.me.enterSpace!(key, accessToken))
+    const before = through()
+    let result = before ? await enter(before) : await sessionCoordinator.switchAccount(accountId)
     await spaces.refresh()
+    // Its own sign-in turned out to be over on this very click, and another account kept here can enter it.
+    const after = through()
+    if (result === 'needs-sign-in' && !before && after) {
+      result = await enter(after)
+      await spaces.refresh()
+    }
     return result
   },
   /** The shown account's page says what it is, for its row while another is shown. */
   describe(accountId: string, space: PageSpace): void {
-    signedOut.delete(accountId)
     void platform.describePageSignIn?.(accountId, space).then(() => spaces.refresh(),
       (error: unknown) => log.error({ error: String(error) }, 'the shown account could not be described for the switcher'))
   },

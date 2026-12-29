@@ -30,7 +30,7 @@ import { ManagedVersionsRow } from './ManagedVersionsRow';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { useAgentUninstallConfirmation } from './agent-uninstall-confirmation';
+import { useConfirmAgentUninstall } from './agent-uninstall-confirmation';
 import { useAgentSwitchConfirmation } from './agent-switch-confirmation';
 
 export type AgentInstallationHeader = {
@@ -62,7 +62,7 @@ export const InstallSection = observer(function InstallSection({
   manageOldVersions = false,
 }: InstallSectionProps) {
   const { translate } = useSessionMessages();
-  const { confirmation, requestUninstall } = useAgentUninstallConfirmation();
+  const confirmUninstall = useConfirmAgentUninstall();
   const { confirmation: switchConfirmation, confirmSwitch } = useAgentSwitchConfirmation();
   const vm = useAgentInstallationStatus(agentId, agentPayload);
   const hasRegistryOptions = installOptions.some((option) => option.registry !== undefined);
@@ -276,8 +276,7 @@ export const InstallSection = observer(function InstallSection({
         {program}
         {advanced}
         {reset && <Button size="sm" variant="ghost" disabled={busy} onClick={reset}>{translate('agentsPage.resetToDefaults')}</Button>}
-        {uninstall && <Button size="sm" variant="ghost" disabled={busy} onClick={() => requestUninstall(agentPayload?.name ?? agentId, uninstall)}>{translate('apps.uninstallAction')}</Button>}
-        {confirmation}
+        {uninstall && <Button size="sm" variant="ghost" disabled={busy} onClick={() => confirmUninstall(agentPayload?.name ?? agentId, uninstall)}>{translate('apps.uninstallAction')}</Button>}
       </>}>
       {registries.length > 0 && <RefreshFailed reading={sourceVersions} />}
       <SettingsRow title={translate('agentsPage.sourceCustom')} description={customCopy?.pathEntry}

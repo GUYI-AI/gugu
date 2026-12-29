@@ -1,5 +1,5 @@
 // #skill-market The skill market's data (Skills → Market, desktop and phone): the catalog from the official
-// `skill-market` function (gugu-cloud: skills.sh and GitHub behind one shared cache), and the install state of each
+// `skill-market` function (skills.sh and GitHub behind one shared cache), and the install state of each
 // skill on each computer (its skill library, `skillLibrary.installFromMarket` on that computer).
 import { useRef } from 'react'
 import { getSupabaseUrl } from '@gugu/core/cloud/config'
@@ -12,7 +12,11 @@ import { librarySkills } from '@renderer/features/apps/installed/use-skill-libra
 import { MarketPlace, type MarketListing } from '@renderer/features/apps/panel/market-listing'
 
 /** A catalog row: skills.sh's id is `<owner>/<repo>/<skill>`, `source` the GitHub repository. */
-export type MarketSkill = { id: string; source: string; skill: string; name: string; installs: number; official: boolean }
+export type MarketSkill = {
+  id: string; source: string; skill: string; name: string; installs: number; official: boolean
+  /** The publisher's avatar by its own address, where the market has looked it up. */
+  avatar?: string
+}
 /** One check skills.sh shows (Gen Agent Trust Hub, Socket, Snyk, Runlayer, ZeroLeaks). */
 export type SkillAudit = { provider: string; status: string; riskLevel: string | null; summary: string }
 /** A skill's page: the folder at the repository's current commit; `audits` null = the checks could not be read now. */
@@ -40,7 +44,7 @@ async function ask<T>(params: Record<string, string>, server = getSupabaseUrl())
   throw new SkillMarketError(body?.error === 'busy' ? 'busy' : body?.error === 'missing' ? 'missing' : 'offline')
 }
 
-/** The categories the function cuts the ranking into (gugu-cloud `CATEGORIES`, and skills.sh's own official flag). */
+/** The categories the function cuts the ranking into, plus skills.sh's own official flag. */
 export const SKILL_CATEGORIES = ['all', 'official', 'office', 'writing', 'design', 'dev', 'data', 'marketing', 'media', 'research'] as const
 const SKILL_PAGE = 48
 
@@ -59,14 +63,16 @@ const skillPage = replica({
       : ask<Page>({ op: 'list', category, offset: String(page * SKILL_PAGE), limit: String(SKILL_PAGE) }, server),
 })
 export const marketSkillDetail = replica({
-  name: 'skillMarketDetail', scope: 'device', fresh: 10 * 60_000, keep: 5 * 60_000,
+  name: 'skillMarketDetail', scope: 'device', fresh: 10 * 60_000,
+  // A skill's page opened before is drawn at once and offline. Most are under 10 kB, long SKILL.md files about 40 kB.
+  persist: { maxBytes: 65_536, maxEntries: 16 },
   read: (_owner: string, id: string): Promise<MarketSkillDetail> => ask<MarketSkillDetail>({ op: 'skill', id }),
 })
 
 export const skillPlace = new MarketPlace()
 
 /** What a catalog read failed with. */
-const failureText = (error: unknown, translate: SessionTranslate) =>
+export const failureText = (error: unknown, translate: SessionTranslate) =>
   translate(error instanceof SkillMarketError && error.kind === 'busy' ? 'skillMarket.busy' : 'skillMarket.offline')
 
 /** The skill market where `skillPlace` is, and how many each category holds. */
@@ -105,8 +111,18 @@ export function useSkillMarket(translate: SessionTranslate): { listing: MarketLi
   return { listing: { key, words, rows, ready: true, failure, rest }, counts }
 }
 
-/** The publisher's picture: GitHub's avatar of the repository's owner (a monogram stands in when it does not load). */
-export const skillFace = (source: string) => `https://github.com/${encodeURIComponent(source.split('/')[0]!)}.png?size=96`
+/** Each publisher's avatar address as the market said it: a face drawn from the source alone is the same picture. */
+const avatars = new Map<string, string>()
+/**
+ * The publisher's picture: GitHub's avatar of the repository's owner (a monogram stands in when it does not load). By the
+ * avatar's own address where the market gave it, which a phone may read and keep; else by the owner's name, which
+ * redirects there.
+ */
+export function skillFace(source: string, avatar?: string): string {
+  const owner = source.split('/')[0]!
+  if (avatar) avatars.set(owner, avatar)
+  return avatars.get(owner) ?? `https://github.com/${encodeURIComponent(owner)}.png?size=96`
+}
 
 /** A check that counts against a skill: failed, or high or critical risk. */
 const isHighRisk = (audit: SkillAudit) => audit.status === 'fail' || audit.riskLevel === 'HIGH' || audit.riskLevel === 'CRITICAL'

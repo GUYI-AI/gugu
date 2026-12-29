@@ -62,7 +62,7 @@ final class FixtureModel: GuguModelCompleting {
 
 @main struct HostStateTests {
     static func main() throws {
-        let root = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).appendingPathComponent(UUID().uuidString)
+        let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let owner = UUID().uuidString, install = UUID().uuidString
@@ -98,6 +98,8 @@ final class FixtureModel: GuguModelCompleting {
         try reopened.approve(late); try reopened.beginMutation(late); try reopened.cancel(second)
         try reopened.finishMutation(late, result: ["event_id": "known-late-fixture"])
         check(try reopened.job(second.jobId)["status"] as? String == "cancelled")
+        let stoppedAt = try reopened.job(second.jobId)["cancelledAtMs"] as? Int64 ?? 0
+        check(abs(stoppedAt - Int64(Date().timeIntervalSince1970 * 1000)) < 60000)
         let moved = root.appendingPathComponent(owner + "-moved")
         try FileManager.default.moveItem(at: root.appendingPathComponent(owner), to: moved)
         let third = binding(owner: owner, install: install)
@@ -105,7 +107,36 @@ final class FixtureModel: GuguModelCompleting {
         try FileManager.default.moveItem(at: moved, to: root.appendingPathComponent(owner))
         check(try reopened.admit(third, prompt: "must not ack", modelId: "fixture"))
 
-        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        // Killed after the first of two tool results: the recovered one follows it, and the turn that continues holds the
+        // only copy of the transcript.
+        let cutRoot = root.appendingPathComponent("cut")
+        let writing = try GuguHostJournal(root: cutRoot, ownerId: owner, installationId: install)
+        let cut = binding(owner: owner, install: install)
+        check(try writing.admit(cut, prompt: "two calls", modelId: "fixture"))
+        let saved: [[String: Any]] = [["role": "user", "content": "two calls"],
+            ["role": "assistant", "content": [["type": "toolCall", "id": "first", "name": "a"], ["type": "toolCall", "id": "second", "name": "b"]]],
+            ["role": "toolResult", "toolCallId": "first", "toolName": "a", "content": [[String: Any]]()]]
+        try writing.record(cut, event: ["type": "message_end"], messages: saved)
+        let restarted = try GuguHostJournal(root: cutRoot, ownerId: owner, installationId: install)
+        let carried = try restarted.continuationTranscript(jobId: cut.jobId)
+        precondition(carried.count == 4 && (saved as NSArray).isEqual(to: Array(carried.prefix(saved.count))), "The saved transcript is not where the next one begins")
+        precondition(carried[3]["toolCallId"] as? String == "second", "Results lost their call order")
+        let resumed = GuguHostContext(ownerId: owner, installationId: install, agentUserId: cut.agentUserId, sessionId: cut.sessionId,
+            jobId: UUID().uuidString, contextEpoch: cut.contextEpoch, runtimeInstanceId: cut.runtimeInstanceId)
+        check(try restarted.admit(resumed, prompt: "go on", modelId: "fixture", messages: carried))
+        check(try restarted.job(cut.jobId)["messages"] as? [[String: Any]] != nil)
+        try restarted.record(resumed, event: ["type": "message_end"], messages: carried + [["role": "user", "content": "go on"]])
+        check(try restarted.job(cut.jobId)["messages"] == nil)
+        check(try (restarted.job(resumed.jobId)["messages"] as? [Any])?.count == 5)
+        // A transcript that does not begin with an earlier copy leaves it: it is nowhere else.
+        try restarted.cancel(resumed)
+        let unrelated = GuguHostContext(ownerId: owner, installationId: install, agentUserId: cut.agentUserId, sessionId: cut.sessionId,
+            jobId: UUID().uuidString, contextEpoch: cut.contextEpoch, runtimeInstanceId: cut.runtimeInstanceId)
+        check(try restarted.admit(unrelated, prompt: "afresh", modelId: "fixture"))
+        try restarted.record(unrelated, event: ["type": "message_end"], messages: [["role": "user", "content": "afresh"]])
+        check(try (restarted.job(resumed.jobId)["messages"] as? [Any])?.count == 5)
+
+        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
         let hash = SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined()
         var receipts: [[String: Any]] = []
         for mode in ["read", "write", "held", "missing-ticket"] {
@@ -164,7 +195,9 @@ final class FixtureModel: GuguModelCompleting {
                 let said = fixtureModel.asked.filter { $0["role"] as? String != "system" }
                 precondition(said.allSatisfy { $0["role"] as? String == "user" }, "\(said)")
                 let words = said.compactMap { $0["content"] as? String }
-                precondition(words.count == 5 && [words[0], words[2], words[4]] == ["fixture", "second", "third"], "\(said)")
+                // What the owner typed here is told to the model with where it came from (#6687).
+                let typed = ["fixture", "second", "third"].map { "\($0)\n[From your owner, straight into this session; they read what you print here.]" }
+                precondition(words.count == 5 && [words[0], words[2], words[4]] == typed, "\(said)")
                 precondition(words[1].contains("was stopped before it was finished") && words[1] == words[3], "\(said)")
             }
             try host.stop()

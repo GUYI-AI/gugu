@@ -26,8 +26,7 @@ import {
   updateFeedOptions,
   updateFeedUrl,
   releaseNotesPageUrl,
-  releaseNotesPlatform,
-  STABLE_UPDATE_FEED_URL
+  releaseNotesPlatform
 } from '../../../../apps/desktop/electron/updateFeeds'
 import { OFFICIAL_SITE_ORIGIN } from '@gugu/core/shared/siteOrigin'
 describe('local build update identity — eligibility is decided before semver', () => {
@@ -143,7 +142,6 @@ describe('#5737 tier → 通道 — 判据是「能不能原地换」,即 bundle
 })
 describe('更新源 — 打包期与运行期读同一真源', () => {
   it('每条 feed 都以 / 结尾(拼相对文件名要用)', () => {
-    expect(STABLE_UPDATE_FEED_URL.endsWith('/')).toBe(true)
     expect(updateFeedUrl('stable')!.endsWith('/')).toBe(true)
     expect(updateFeedUrl('beta')!.endsWith('/')).toBe(true)
   })
@@ -156,7 +154,7 @@ describe('更新源 — 打包期与运行期读同一真源', () => {
     // @@@android-app-update androidStable / androidBeta = 安卓壳的更新清单,由 build.gradle 按 tier 烘进包里
     // (tests/unit/mobile/androidAppUpdate.test.ts 钉那一侧)。
     // market = App 市场在下载站上的根(market-catalog-root.ts 读它;索引仓 GUYI-AI/gugu-apps 的 CI 往那儿同步)。
-    expect(Object.keys(feeds).sort()).toEqual(['androidBeta', 'androidStable', 'beta', 'market', 'stable'])
+    expect(Object.keys(feeds).sort()).toEqual(['androidBeta', 'androidStable', 'androidStableRelease', 'beta', 'market', 'stable', 'stableRelease'])
     const builderConfig = require_('../../../../electron-builder.cjs') as { publish: { url: string; channel: string } }
     expect(builderConfig.publish.url).toBe(feeds.stable)
     expect(builderConfig.publish.channel).toBe('latest')

@@ -185,6 +185,30 @@ describe('SessionCell prompts', () => {
     }
   });
 
+  it.each([false, true])('tells the sender a turn was refused for credits when the words do not say so (a later request taken: %s)', async (takenLater) => {
+    const receipt = Promise.withResolvers<SessionPromptReceipt>();
+    const prompt = vi.fn((_params: unknown, dispatch: { requestId: string }) => { void dispatch; return receipt.promise; });
+    const cell = new SessionCell({ mergeEnvelopes: stubMergeEnvelopes, sessionId: 'conv-1', projectId: 'proj-1', providerId: 'claude',
+      acpSessionId: 'session-1', agent: { prompt, cancel: vi.fn(async () => {}) } as unknown as AcpAgentApi,
+      liveSettings: TEST_LIVE_SETTINGS, resolveAttachment: vi.fn(), logger: noopLogger });
+    cell.applySessionReady();
+    const running = cell.prompt({ text: 'hi' });
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'running' });
+    cell.push({ kind: 'message', role: 'user', messageId: 'native', text: 'hi', contentMode: 'replace' });
+    receipt.resolve({ status: 'accepted', requestId: prompt.mock.calls[0]![1].requestId, messageId: 'native' });
+    await receipt.promise;
+    cell.noteCredentialRefusal({ code: 'credits_exhausted', said: 'out of credits' });
+    // Unlike after a refused ticket, the harness's words are the gateway's own sentence: they stay in the transcript.
+    cell.push({ kind: 'message', role: 'assistant', messageId: 'said', text: 'API Error: 400 out of credits' });
+    if (takenLater) cell.noteCredentialRefusal(null);
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: { message: 'API Error: 400 rewritten' } });
+    const result = await running;
+    expect(result).toMatchObject({ success: false, error: { cause: { name: 'ForegroundError' } } });
+    expect(JSON.stringify(cell.history().committed.at(-1)?.items)).toContain('API Error: 400 out of credits');
+    expect(result.success ? undefined : (result.error as { cause?: { code?: unknown } }).cause?.code).toBe(takenLater ? undefined : 'credits_exhausted');
+  });
+
   it('does not project a non-permission stable modes mirror into session config', () => {
     const { cell } = makeCell(undefined, { sessionModes: 'none' });
     const modes = {
@@ -1012,19 +1036,22 @@ describe('SessionCell prompts', () => {
 
   // #7103 谁拒绝谁说话:跑咕咕平台模型的这一轮来要票、咕咕没签出来。宿主在回绝取票**之前**把原因递进来
   // (announceSession → noteCredentialRefusal),所以 claude 报「apiKeyHelper is failing」之前它已经在这一轮手上。
+  const refusedFor = (kind: string) => ({ code: `gugu-models:${kind}`, said: `Gugu: ${kind}` });
   const APIKEY_HELPER_TEXT = "Your apiKeyHelper script is failing · This usually means you need to re-authenticate with your provider · Run /status to see the script's error output";
 
   it('咕咕拒了这一轮的票:按原因结算,claude 那句不进转录也不进详情', async () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:membership-required');
+      cell.noteCredentialRefusal(refusedFor('membership-required'));
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: APIKEY_HELPER_TEXT });
       throw new Error('Internal error');
     });
     await cell.prompt({ text: 'hi' });
     const turn = cell.history().committed.at(-1)!;
-    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', guguReason: 'membership-required' });
+    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', guguReason: 'membership-required', guguSaid: 'Gugu: membership-required' });
+    // Where only words go (the source chat, the sender, the session row): Gugu's sentence, not the outcome's reason word.
+    expect(cell.lastTurnError).toBe('Gugu: membership-required');
     expect(JSON.stringify(turn.items)).not.toContain('apiKeyHelper');
   });
 
@@ -1032,13 +1059,14 @@ describe('SessionCell prompts', () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:signed-out');
+      cell.noteCredentialRefusal(refusedFor('signed-out'));
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: APIKEY_HELPER_TEXT });
       return { stopReason: 'end_turn' };
     });
     await cell.prompt({ text: 'hi' });
     const turn = cell.history().committed.at(-1)!;
-    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', guguReason: 'signed-out' });
+    expect(turn.outcome).toEqual({ kind: 'error', reason: 'prompt_failed', guguReason: 'signed-out', guguSaid: 'Gugu: signed-out' });
+    expect(cell.lastTurnError).toBe('Gugu: signed-out');
     expect(JSON.stringify(turn.items)).not.toContain('apiKeyHelper');
   });
 
@@ -1046,7 +1074,7 @@ describe('SessionCell prompts', () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:membership-required');
+      cell.noteCredentialRefusal(refusedFor('membership-required'));
       throw new Error('Internal error');
     });
     await cell.prompt({ text: 'first' });
@@ -1065,7 +1093,7 @@ describe('SessionCell prompts', () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:service-unavailable');
+      cell.noteCredentialRefusal(refusedFor('service-unavailable'));
       cell.noteCredentialRefusal(null);
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'answer after retry' });
       return { stopReason: 'end_turn' };
@@ -1080,7 +1108,7 @@ describe('SessionCell prompts', () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent);
     agent.prompt = vi.fn(async () => {
-      cell.noteCredentialRefusal('gugu-models:membership-required');
+      cell.noteCredentialRefusal(refusedFor('membership-required'));
       throw new Error('upstream said no');
     });
     await cell.prompt({ text: 'hi' });
@@ -1139,7 +1167,7 @@ describe('SessionCell prompts', () => {
   it('不在回合里递进来的原因不收(还在起的会话没有这一轮)', async () => {
     const agent = new FakeAcpAgent();
     const { cell } = makeCell(agent, { hostCredentials: true });
-    cell.noteCredentialRefusal('gugu-models:membership-required');
+    cell.noteCredentialRefusal(refusedFor('membership-required'));
     agent.prompt = vi.fn(async () => {
       cell.push({ kind: 'message', role: 'assistant', messageId: null, text: 'fine' });
       return { stopReason: 'end_turn' };
@@ -1764,6 +1792,17 @@ describe('SessionCell prompts', () => {
     expect(JSON.stringify(settled?.items)).toContain('background-command-done-tool-call');
     expect(woke).toMatchObject({ initiator: 'agent', trigger: { kind: 'agent' } });
     expect(JSON.stringify(woke?.items)).toContain('both sleeps finished');
+  });
+
+  it('hands a question the harness did not wait for to the host and keeps it out of the transcript', () => {
+    const onAsked = vi.fn();
+    const { cell } = makeCell(new FakeAcpAgent(), { callbacks: { onAsked } });
+    const before = structuredClone(cell.transcript.history);
+    const ask = { key: 'call_1', questions: [{ question: '午饭吃什么？', options: [] }] };
+    cell.push({ kind: 'harness_ask', ask });
+    expect(onAsked).toHaveBeenCalledExactlyOnceWith(ask);
+    expect(cell.transcript.history).toEqual(before);
+    expect(cell.transcript.activeTurn).toBeNull();
   });
 
   it('does not count a background command replayed from an earlier process', () => {

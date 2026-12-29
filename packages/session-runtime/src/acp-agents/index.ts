@@ -3,7 +3,7 @@ export type { AcpAgentConnection, AcpConnectionError } from './connection/acp-ag
 export { AcpRuntime } from './runtime/runtime';
 export { SessionManager } from './runtime/session-manager';
 export type { AttachmentStore, StoredAttachment } from './runtime/attachment-store';
-export type { AcpRuntimeDeps, AcpStartInput, ResolveAcpProvider } from './runtime/types';
+export type { AcpRuntimeDeps, AcpStartInput } from './runtime/types';
 export { createAcpConnectionSource, makeAcpConnectionKey } from './connection/source';
 export type {
   AcpConnectionContext,
@@ -18,11 +18,10 @@ export { PermissionBroker } from './session/permission-broker';
 export { SessionMachine, isPromptReady } from './machine/machine';
 export * from './state/live-models';
 export { createAcpProcedures } from './api/procedures';
-export type { AcpProcedures, StartSessionInput } from './api/procedures';
+export type { StartSessionInput } from './api/procedures';
 export { AgentTerminalManager } from './agent-ports/terminal-manager';
 export type { AgentTerminalHooks as AgentTerminalListener } from './agent-ports/terminal-manager';
 export type { AcpRuntimeError } from '@gugu/session-core/acp';
 
-export { setNativePromptPreparation } from './session/prompt-preparation';
 export { runAcpTextPrompt, AcpTextRunError } from './text-run';
 export type { AcpTextRun, AcpTextRunFailure } from './text-run';

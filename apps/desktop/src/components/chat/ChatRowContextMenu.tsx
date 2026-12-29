@@ -18,7 +18,9 @@ import { Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
 import { menuTableIcon, menuTableLabel } from '../menuTablePresentation'
 import { showModal } from '@renderer/lib/modal/modal-provider'
 import { isOwnedAgentPeer } from '../../lib/agents/ownedAgentConversation'
-import { useContact, useMyAgent } from '../../hooks/useContact'
+import { useMyAgent } from '../../hooks/useContact'
+import { useAuth } from '../../store/auth'
+import { useAliasTarget } from '../../hooks/useDirectoryAliases'
 import { AliasSheet } from '../contacts/AliasSheet'
 
 const log = rendererLogger('chat/row-menu')
@@ -59,11 +61,11 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
   const { agent: activeAgent } = useMyAgent(ownedAgent?.id)
   const archive = !ownedAgent ? undefined : activeAgent ? 'ready' as const : profilesById[ownedAgent.id] ? undefined : 'unread' as const
   const name = chatDisplayName(chat, peer?.display_name)
-  // A person who is my friend (a non-friend has no alias to set); offered once my name for them is read, ❌ an empty box
-  // over a name not read yet.
-  const friend = useContact(chat.kind === 'dm' && peer?.type === 'human' ? peer.id : null)
-  // 「设置备注」's sheet takes the menu's place; its own close ends both.
-  const [aliasOpen, setAliasOpen] = useState(false)
+  const target = useAliasTarget(chat.kind === 'dm' && peer?.type === 'human' ? peer.id : null)
+  // An open draft belongs to this account and peer. Leaving either closes it, even if the menu stays mounted.
+  const owner = useAuth().user?.id
+  const [aliasFor, setAliasFor] = useState<{ owner?: string; id: string } | null>(null)
+  if (aliasFor && (aliasFor.owner !== owner || aliasFor.id !== target?.id)) setAliasFor(null)
   const scope = chatsInReadScope(chats, chat.id)
   const onAction = (action: PersonalConversationAction) => {
     if (action === 'mark-read') markRead(chat.id)
@@ -75,7 +77,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
     else if (action === 'notifications') onSetNotificationLevel(chat.notification_level === 'none' ? 'all' : 'none')
     else if (action === 'hide-chat') onHide()
     else if (action === 'select') onSelect!()
-    else if (action === 'set-alias') setAliasOpen(true)
+    else if (action === 'set-alias' && target) setAliasFor({ owner, id: target.id })
     else if (action === 'rename-agent' && ownedAgent) showModal('renameSessionModal', {
       sessionId: '',
       currentTitle: ownedAgent.display_name,
@@ -100,7 +102,7 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
     notificationsMuted: chat.notification_level === 'none', canRenameAgent: ownedAgent !== undefined, archive,
     hasUnread: hasUnreadInRows(scope) || nativeUnreadTargets(nativeRows, scope, false).length > 0,
     inSplit: onLeaveSplit !== undefined, canOpenWindow: onOpenInWindow !== undefined, canSelect: onSelect !== undefined,
-    canSetAlias: friend !== undefined && friend.alias !== undefined,
+    canSetAlias: !!target,
   }
   const items = personalConversationMenu(state)
   const row = (item: typeof items[number]) => {
@@ -110,8 +112,8 @@ export function ChatRowContextMenu({ chat, mobile = false, onPin, onUnpinFromSid
       data-testid={`conversation-row-${item.id}`}
       onClick={() => { if (!item.keepsMenu) menu.onClose(); onAction(item.id) }}>{menuTableLabel(item.label)}</MenuItem>
   }
-  if (aliasOpen && friend) return <AliasSheet name={friend.display_name} alias={friend.alias} avatarUrl={friend.avatar} seed={friend.id}
-    onSave={(alias) => updateContactAlias(friend.id, alias)} onClose={menu.onClose} />
+  if (target && aliasFor) return <AliasSheet name={target.display_name} alias={target.alias} avatarUrl={target.avatar} seed={target.id}
+    onSave={(alias) => updateContactAlias(target.id, alias)} onClose={menu.onClose} />
   return <Menu {...menu}>
     {items.filter(item => !item.fold && !item.danger).map(row)}
     {items.some(item => item.fold) ? <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="conversation-row-more">{items.filter(item => item.fold).map(row)}</MenuFold> : null}

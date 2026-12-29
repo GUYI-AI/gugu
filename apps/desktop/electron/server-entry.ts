@@ -28,8 +28,8 @@ import { installNodeEgress } from './egress/install-node'
 import { egressErrorText } from './foundation/egress/error-text'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, takingNotices, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
-import { accountServing, accountWindowCalls, type VoiceCallAnnouncement, onAccountDevice, reportAccountDevice } from './account-ready'
+import { grantIfSignedOut, followDesktopControl, takingNotices, parseDesktopAccountInput, reportDeviceToWindow, reportErrorSummaryToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
+import { accountServing, accountWindowCalls, type VoiceCallAnnouncement, onAccountDevice, onAccountErrorSummary, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
 import type { ConfirmedSleep } from './session/main/core/activity/confirmed-sleep'
 import { takeWindowAppearance } from './foundation/window-appearance'
@@ -312,6 +312,7 @@ async function runDesktopAccount(): Promise<void> {
   }, report)
   void reportServingToWindow(accountServing(), report)
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
+  onAccountErrorSummary((summary, area) => reportErrorSummaryToWindow(summary, area, report))
   applyAccountEnv(input.account, process.env, input.directory, input.directory)
   if (grant) await redeemDesktopGrant(grant, input.account, input.directory)
   await reportRegisteredDevice(input.account)
@@ -535,7 +536,10 @@ async function runCommand(command: string | undefined, args: string[]): Promise<
   // every other command is this server's own.
   process.env.GUGU_DEVICE_KIND = command === 'desktop-account' ? 'desktop' : 'server'
   // As in window-entry.ts: only the window gives it, to its account's process.
-  if (command !== 'desktop-account') delete process.env.GUGU_MACHINE_HOME
+  if (command !== 'desktop-account') {
+    delete process.env.GUGU_MACHINE_HOME
+    delete process.env.GUGU_TOOLS_HOME
+  }
   if (['start', 'run-account', 'login', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
     || (command === 'service' && args[0] === 'install')) {
     prepareRuntimeInstallation()

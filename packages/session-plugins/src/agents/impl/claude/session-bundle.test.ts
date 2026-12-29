@@ -1,8 +1,8 @@
 import { join } from 'node:path';
 import type { SessionCapabilityBundle } from '@gugu/session-core/agents/plugins';
 import { describe, expect, it } from 'vitest';
-import { platformModel } from './platform-model';
-import { CLAUDE_GUGU_CAPABILITY_PACKAGE, materializeClaudeSessionBundle } from './session-bundle';
+import { claudeAcpPlatformSessionMeta, platformModel } from './platform-model';
+import { CLAUDE_GUGU_CAPABILITY_PACKAGE, claudeSessionBundleDescriptor, materializeClaudeSessionBundle } from './session-bundle';
 
 const home = join('fixtures', 'gugu-home');
 
@@ -19,6 +19,15 @@ function bundle(overrides: Partial<SessionCapabilityBundle> = {}): SessionCapabi
 }
 
 describe('Claude bundle materialization', () => {
+  it('says which of Gugu\'s files a start is told to read: its plugin folder, and its settings', () => {
+    const { acp, artifacts } = materializeClaudeSessionBundle({ surface: 'acp', lifecycle: 'fresh', cwd: home }, bundle({ packages: [CLAUDE_GUGU_CAPABILITY_PACKAGE] }));
+    const given = (sessionMeta?: unknown) => claudeSessionBundleDescriptor.sandbox!.given({ sessionMeta });
+    expect(given(acp?.meta)).toHaveLength(2);
+    expect(artifacts.every(({ path }) => given(acp?.meta).some((named) => path.startsWith(named)))).toBe(true);
+    expect(given(claudeAcpPlatformSessionMeta({ settingsDocumentPath: '/given/s.json', env: {} }))).toEqual(['/given/s.json']);
+    expect(given()).toEqual([]);
+  });
+
   it('appends the private prompt file after TUI plugin arguments for fresh sessions only', () => {
     const source = bundle({
       packages: [CLAUDE_GUGU_CAPABILITY_PACKAGE],
@@ -44,9 +53,9 @@ describe('Claude bundle materialization', () => {
     });
     const result = materializeClaudeSessionBundle({ surface: 'acp', lifecycle: 'fresh', cwd: home }, source);
 
-    const settings = result.artifacts.find((file) => file.path.includes('reviewer-settings'));
+    const settings = result.artifacts.find((file) => file.path.includes('session-settings'));
     expect(settings?.mode).toBe(0o600);
-    expect(settings?.content).toBe('{"env":{"CLAUDE_CODE_AUTO_MODE_MODEL":"review-model","CLAUDE_CODE_AUTO_MODE_SERVER":"0"}}\n');
+    expect(settings?.content).toBe('{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"","CLAUDE_CODE_AUTO_MODE_MODEL":"review-model","CLAUDE_CODE_AUTO_MODE_SERVER":"0"}}\n');
     expect(result.env.CLAUDE_AGENT_ACP_STATE_DIR).toBe(join(home, 'acp-bridges', 'claude-agent-acp-state'));
     expect(result.acp?.meta).toMatchObject({
       claudeCode: { options: {
@@ -59,6 +68,16 @@ describe('Claude bundle materialization', () => {
     });
     expect(result.acp?.meta).not.toMatchObject({ claudeCode: { options: { env: { CLAUDE_AGENT_ACP_STATE_DIR: expect.any(String) } } } });
     expect(result.prompt?.delivered).toEqual(['platform']);
+  });
+
+  it('blanks CLAUDE_CODE_EFFORT_LEVEL in the settings layer of every session, so the picked level is the one sent', () => {
+    const blank = { env: { CLAUDE_CODE_EFFORT_LEVEL: '' } };
+    const chat = materializeClaudeSessionBundle({ surface: 'acp', lifecycle: 'fresh', cwd: home }, bundle());
+    expect(chat.artifacts.map((file) => JSON.parse(String(file.content)))).toEqual([blank]);
+    const own = { dialect: 'provider-env' as const, model: 'sonnet', providerName: 'own' };
+    expect(platformModel.load(own).settingsOverride).toMatchObject(blank);
+    expect(platformModel.load({ ...own, platformSettingsEnv: { ANTHROPIC_BASE_URL: 'https://relay.example' } }).settingsOverride).toMatchObject(blank);
+    expect(platformModel.load({ ...own, autoReviewModel: null, platformSettingsEnv: { ANTHROPIC_BASE_URL: 'https://relay.example' } }).settingsOverride).toMatchObject(blank);
   });
 
   it('holds Claude to a chosen window through its auto-compact window, and to a saved point over it', () => {
@@ -90,10 +109,10 @@ describe('Claude bundle materialization', () => {
     expect(materializeClaudeSessionBundle({ surface: 'acp', lifecycle: 'fresh', cwd: home }, bundle({ model })).env.ANTHROPIC_MODEL).toBe(spelled);
   });
 
-  it('rejects a reviewer without a host settings directory and an unsupported surface', () => {
+  it('rejects a chat session without a host settings directory and an unsupported surface', () => {
     const source = bundle({ env: { CLAUDE_CODE_AUTO_MODE_MODEL: 'review-model' } });
     expect(() => materializeClaudeSessionBundle({ surface: 'acp', lifecycle: 'fresh', cwd: home }, source))
-      .toThrow('Claude AI review requires a host-owned settings directory');
+      .toThrow('Claude session settings require a host-owned settings directory');
     expect(() => materializeClaudeSessionBundle({ surface: 'app-server', lifecycle: 'fresh', cwd: home }, bundle()))
       .toThrow("Claude session adapter does not support surface 'app-server'");
   });

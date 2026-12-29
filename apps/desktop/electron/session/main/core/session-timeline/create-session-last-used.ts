@@ -23,7 +23,8 @@ export function lastUsedFromSession(
     projectId: row.projectId,
     harness: row.provider,
     sessionView: sessionViewOfRuntime(config.type),
-    permissionMode: config.permissionMode ?? null,
+    // Only agents with no Ask tier still record `own`; a new session of theirs starts at Edit.
+    permissionMode: config.permissionMode === 'own' ? 'edit' : config.permissionMode ?? null,
     model: platformModel ? platformOptionId(platformModel.modelId) : config.model?.trim() || null,
     effort: config.effort?.trim() || null,
   };

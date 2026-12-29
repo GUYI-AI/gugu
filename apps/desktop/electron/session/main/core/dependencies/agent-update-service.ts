@@ -75,7 +75,6 @@ export class AgentUpdateService {
    * (`mise-process.ts` 的 `miseProgress`,#6335 删掉了从前那条没人读的「预估总量」链)。
    */
   private readonly latestVersionService: LatestVersionService;
-  private readonly logger?: Logger;
   /** Cache of latest versions keyed by dependency and, for npm, registry. */
   private latestVersionCache = new Map<string, string | null>();
 
@@ -89,7 +88,6 @@ export class AgentUpdateService {
 
   constructor(options?: { logger?: Logger }) {
     this.latestVersionService = new LatestVersionService({ logger: options?.logger });
-    this.logger = options?.logger;
   }
 
   /**

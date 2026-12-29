@@ -1,7 +1,12 @@
+import { dropDriveSlash } from '@gugu/session-shared/canonical-path';
+
+/** One spelling of separators and drive: `\` as `/`, and `/C:/x` as `C:/x`. */
+const slashed = (filePath: string): string => dropDriveSlash(filePath.replace(/\\/g, '/'));
+
 export function resolveWorkspacePath(workspacePath: string | undefined, filePath: string): string {
-  const normalizedPath = filePath.replace(/\\/g, '/');
+  const normalizedPath = slashed(filePath);
   if (isAbsolutePath(normalizedPath) || !workspacePath) return normalizedPath;
-  const root = workspacePath.replace(/\\/g, '/').replace(/\/+$/, '');
+  const root = slashed(workspacePath).replace(/\/+$/, '');
   const relative = normalizedPath.replace(/^\/+/, '');
   return `${root}/${relative}`;
 }
@@ -19,7 +24,7 @@ export function isAbsolutePath(filePath: string): boolean {
  * POSIX 路径原样比:Linux 上大小写不同就是两个文件。
  */
 export function filePathKey(filePath: string): string {
-  const normalizedPath = filePath.replace(/\\/g, '/');
+  const normalizedPath = slashed(filePath);
   return /^([A-Za-z]:\/|\/\/)/.test(normalizedPath) ? normalizedPath.toLowerCase() : normalizedPath;
 }
 
@@ -29,8 +34,8 @@ export function fileBaseName(filePath: string): string {
 }
 
 export function isPathInsideWorkspace(workspacePath: string, filePath: string): boolean {
-  const root = workspacePath.replace(/\\/g, '/').replace(/\/+$/, '');
-  const path = filePath.replace(/\\/g, '/');
+  const root = slashed(workspacePath).replace(/\/+$/, '');
+  const path = slashed(filePath);
   return path === root || path.startsWith(`${root}/`);
 }
 

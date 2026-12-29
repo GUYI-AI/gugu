@@ -7,8 +7,6 @@ import { LocalPasswordVault } from '../../../apps/desktop/electron/password-vaul
 import { VaultDisk } from '../../../apps/desktop/electron/password-vault/disk'
 import { seal, unseal } from '../../../apps/desktop/electron/password-vault/crypto'
 import type { VaultDependencies, VaultUseBinding, VaultUseCapability } from '../../../apps/desktop/electron/password-vault/contracts'
-import { PasswordFeatureReadiness, PASSWORD_PROTECTIONS, type PasswordInstallation, type PasswordExecutionMode } from '../../../apps/desktop/electron/permissions/password-readiness'
-import type { LivePasswordFact } from '../../../apps/desktop/electron/permissions/password-facts'
 const LOGIN = { values: [{ kind: 'account' }, { kind: 'password' }], elsewhere: false } as const
 
 
@@ -176,21 +174,12 @@ describe('live password feature guard held by storage', () => {
     const result = await f.vault.list(f.person).then(() => 'delivered', error => error.code as string)
     expect(result).toBe('UNAVAILABLE'); expect(writes.count).toBe(0)
   })
-  it('keeps the real permission readiness guard live across a private-file wait', async () => {
-    const f = await fixture(), mode = { value: 'enforce' as PasswordExecutionMode }, host = { accountId: f.dependencies.accountId, installationId: randomUUID(), deviceId: randomUUID() }
-    function fact<T>(value: T): LivePasswordFact<T> { return { value, generation: randomUUID(), signal: new AbortController().signal, assertCurrent() {} } }
-    const modeFact = { ...fact(mode.value) }, ready = fact('ready' as const), installation = fact<PasswordInstallation>(host)
-    const readiness = new PasswordFeatureReadiness({ readInstallation: async () => installation, readMode: async () => modeFact,
-      readProtections: async () => Object.fromEntries(PASSWORD_PROTECTIONS.map(name => [name, ready])) })
-    f.acquireFeatureGuard.mockImplementation(async (operation, signal) => {
-      const guard = await readiness.check(operation, signal)
-      if (guard.status !== 'ready') throw new Error('synthetic readiness unavailable')
-      return guard
-    })
+  it('keeps the feature guard live across a private-file wait', async () => {
+    const f = await fixture()
     const entered = deferred(), release = deferred()
     f.dependencies.assertPrivateStorageReady.mockImplementationOnce(async () => { entered.resolve(); await release.promise })
     const pending = f.vault.list(f.person).then(() => true, () => false)
-    await entered.promise; observeWrites(); modeFact.value = 'disabled'; release.resolve()
+    await entered.promise; observeWrites(); f.invalidate('closed'); release.resolve()
     expect(await pending).toBe(false); expect(writes.count).toBe(0)
   })
   it('drops its cached key after revocation of an issued write and does not roll back or retry it', async () => {

@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useTranslation } from 'react-i18next'
-import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
+import { readsKeyboardInset, UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { cn } from '@/lib/cn'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
@@ -238,6 +238,7 @@ export function Sheet({
           style={backdropStyle}
         />
         <Dialog.Viewport
+          ref={readsKeyboardInset}
           className={sheetViewport(mobile, fullScreenMobile)}
           data-sheet-mobile={mobile ? 'true' : 'false'}
           style={viewportStyle}

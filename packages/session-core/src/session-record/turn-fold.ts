@@ -49,7 +49,6 @@ import type { JournalMissing, JournalRecord } from './contract';
  * generation of the store.
  */
 
-
 /**
  * @@@version-knobs - Which number to bump for a change, so a checkpoint saved before it is not read on as if after it.
  * A mismatch is not an error: what it guards is read again from the start of its file, the whole fold with it.
@@ -137,6 +136,13 @@ export type JournalImagePlace = Omit<RecordImageRef, 'path'>;
 /** A journal turn the fold holds: whole, or its skeleton (`journalSkeleton`) until it is read back from its line. */
 /** `reverted`: the reverts that marked a turn held as its skeleton (`markHistoryReverted`), marked again when read back. */
 type JournalTurn = { readonly key: string; turn: TranscriptTurn; readonly line?: RecordLine; whole: boolean; reverted?: Array<{ count: number; at: number }> };
+
+/** First turn removed in runtime order. Only a complete journal can use time when its anchor is missing. */
+export function journalRevertIndex(journal: readonly { turn: TranscriptTurn }[], { anchor, startedAt }: JournalRevert, hasStored = false): number {
+  const from = journal.findIndex(({ turn }) => turn.items.some(item => item.kind === 'message' && item.role === 'user' && item.revertAnchor === anchor));
+  if (from >= 0 || hasStored || startedAt === null) return from;
+  return journal.findIndex(({ turn }) => (ranFrom(turn) ?? -Infinity) >= startedAt);
+}
 
 export type TurnFoldDeps = {
   sessionId: string;
@@ -555,9 +561,6 @@ export class TurnFold {
   /** The record is not written yet: the fold reads it once `catchUp` finds it. */
   awaiting(): boolean { return this.record.awaiting?.() === true; }
 
-  lineage() { return this.record.getLineage?.() ?? null; }
-
-  get locator() { return this.record.locator; }
 
   /** The merged turns not in the store, oldest first, each with its place. */
   tail(): readonly TranscriptTurn[] { return this.fold().tail; }
@@ -579,12 +582,8 @@ export class TurnFold {
     return value.flatMap(({ line, missing, waiting }) => line !== null && (missing || waiting) ? [lines[line]!.key] : []);
   }
 
-  /** The record's turn in progress (none: the last one ended), as the tail holds it. */
-  get activeRecordTurn(): TranscriptTurn | null { return this.parser.activeTurn; }
-
   /** The record's subagents, the running ones with their calls (`subagent_update`). */
   get agents(): readonly AgentState[] { return this.parser.agents; }
-
 
   /** The questions the record holds (`readQuestion`), as the record answered them; a host's claims are not here. */
   questions(): ReadonlyMap<string, Settlement> { return this.questionMap; }
@@ -998,14 +997,9 @@ export class TurnFold {
    * from the start, where the revert is read before anything is stored.
    */
   private revertJournal(revert: JournalRevert, at: number): boolean {
-    const opens = (turn: TranscriptTurn) => turn.items.some((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor === revert.anchor);
-    let from = this.journal.findIndex(({ turn }) => opens(turn));
-    if (from < 0) {
-      if (this.storedOwn > 0) return false;
-      if (revert.startedAt === null) return true;
-      from = this.journal.findIndex(({ turn }) => (ranFrom(turn) ?? -Infinity) >= revert.startedAt!);
-      if (from < 0) return true;
-    } else if (this.storedOwn > 0 && from === 0) return false;
+    const from = journalRevertIndex(this.journal, revert, this.storedOwn > 0);
+    if (this.storedOwn > 0 && from <= 0) return false;
+    if (from < 0) return true;
     const removed = this.journal.slice(from);
     const kept = this.journal.slice(0, from);
     const asked = removed.filter(({ turn }) => turn.items.some((item) => item.kind === 'message' && item.role === 'user')).length;

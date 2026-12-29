@@ -13,7 +13,7 @@ import {
   writeStoredPreferences,
   type DevicePreferences,
 } from '../../../shared/device-preferences'
-import { FIRST_FRAME_GLOBAL, type FirstFrameGlobal } from '../../../shared/first-frame'
+import { desktopFirstFrame, type FirstFrameGlobal } from '../../../shared/first-frame'
 
 /**
  * @@@device-preferences — this device's preferences for the renderer (shared/device-preferences.ts), the shell's store
@@ -107,7 +107,7 @@ function localStorageStore(storage: Storage | null): Store {
   }
 }
 
-const firstFrame = typeof window === 'undefined' ? undefined : (window as unknown as Record<string, FirstFrameGlobal | undefined>)[FIRST_FRAME_GLOBAL]
+const firstFrame = desktopFirstFrame()
 const store: Store = firstFrame
   ? mainStore(firstFrame)
   : localStorageStore(typeof window === 'undefined' ? null : documentStorage(window))

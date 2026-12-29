@@ -179,6 +179,8 @@ export type ChatMessage = {
     kind: 'question-answer' | 'human-tool-result';
     key: import('./localization').ChatTranslationKey;
     values?: import('./localization').ChatTranslationValues;
+    /** A question's answers, `null` where skipped: worded when drawn. */
+    answers?: import('@gugu/session-core/session-record/question-answer').QuestionAnswerWords;
   };
 };
 
@@ -202,6 +204,8 @@ export type ChatToolCall = {
   error?: string;
   /** Short one-line synopsis shown alongside the tool name. */
   inputSummary?: string;
+  /** The chat file (`gugu-file://…`) the call opened: the row shows its name in place of a synopsis. */
+  file?: string;
   /**
    * The arguments the agent handed the tool, shown in the expanded request
    * panel. Absent when the provider reported none — the row then has nothing to
@@ -543,10 +547,6 @@ export type TurnProcessItem = {
   /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
   toggleId?: string;
   turnId: string;
-  /** This segment explicitly chose silence; a status label, never an assistant reply. */
-  silent?: boolean;
-  /** Existing completion copy content, shown inline only for explicit silence. */
-  silentCopyText?: string;
   /** A retained acknowledgement with no expandable agent activity. */
   empty?: boolean;
   /**
@@ -639,6 +639,8 @@ export type SessionConditionItem = {
   hasVisibleHistory: boolean;
   /** 运行时/provider 自己那句原文，给排查用（悬停可见），❌ 不摊进正文。 */
   detail: string;
+  /** What was raised, shown under the row only once the reader opens 详情; absent = the row has no such word. */
+  raw?: string;
   /**
    * 宿主已经按界面语言写好的那句话，替换 code 的默认说法。只给「这一刻的状态」要带数字 / 名字的条件用
    * （例如别的机器断线时「和 Linux 1 的连接断了，5 秒后重连」，#6264）；缺省 = 按 code 取默认文案。

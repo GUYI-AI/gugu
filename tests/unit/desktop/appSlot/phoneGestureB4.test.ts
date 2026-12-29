@@ -136,6 +136,7 @@ const gestureCalls: Record<string, Record<string, unknown>> = {
   credentialsWrite: { site: 'github.com', method: 'PUT', url: 'https://api.github.com/repos/a/b/pulls/1/merge' },
   credentialsChoose: { site: 'github.com' },
   chooseDevice: { x: 0, y: 0, width: 9, height: 9, viewport: 9 },
+  chooseAgent: {},
   pickAgent: {},
   approveScripts: { scripts: [{ name: 'Find', script: 'ls\n' }] },
   taskMessage: { intent: 'pause' },

@@ -10,7 +10,10 @@ import { createLogger } from './lib/logger'
 import { collectSessionFeedback } from './lib/feedback-bundle'
 import { loadCustomModels } from './sessionpage/host-api/platform-models'
 import { SESSION_FEEDBACK_CHANNEL, type FeedbackContext } from '../shared/feedback-attachments'
-import { readPageSpace, type PageSignIns } from './account-process/page-sign-ins'
+import { createPageSignIns, readPageSpace, type PageSignIns } from './account-process/page-sign-ins'
+import { moveToServer, otherServers, takeArrivingAccount } from './own-server-host'
+import { ownServer } from '@gugu/core/cloud/ownServer'
+import type { ListedPageSignIn } from '../shared/account-process-mode'
 
 /** What the handlers use from main.ts. Sign-in and window state change after registration: those are read at call time. */
 interface AccountSessionIpcDeps {
@@ -43,6 +46,14 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   // window's local link, as every other caller is refused before it gets here (device-session-host.ts). Browser
   // connections never reach either.
   const { handleShellChannel } = deps
+  // The accounts of the server in use and of every other one kept here, each saying its server.
+  const listAccounts = (): ListedPageSignIn[] => {
+    const on = (url: string | undefined, rows: ListedPageSignIn[]) => url ? rows.map(row => ({ ...row, server: url })) : rows
+    return [
+      ...on(ownServer()?.url, deps.pageSignIns?.list() ?? []),
+      ...(deps.pageSignIns ? otherServers().flatMap(({ server, directory }) => on(server?.url, createPageSignIns(directory).list())) : []),
+    ]
+  }
   const fromOwnWindow = (event: IpcMainInvokeEvent) => deps.serverMode || isNativeAccountSender(event, deps.state.mainWindow)
   handleShellChannel(CUSTOM_MODEL_KEY_CHANNEL, async (event, connectionId: unknown) => {
     if (!fromOwnWindow(event) || typeof connectionId !== 'string') throw new Error('A model key is shown only in this computer’s own window')
@@ -69,8 +80,8 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     // The sign-in is lost whether or not its terminals stop.
     if (reason === 'lost' && deps.accountProcesses) await deps.terminalsGivenTimeToStop()
     const cleared = await deps.humanAuthSessionIpc.clear(reason)
-    // Signed out or lost: no switch brings it back.
-    if (leaving) deps.pageSignIns?.forget(leaving)
+    // Signed out: the account leaves this computer. Lost: its row stays, to be signed in again.
+    if (leaving) deps.pageSignIns?.[reason === 'lost' ? 'lost' : 'forget'](leaving)
     // Signed out: the chat files this account read here no longer open offline (the bytes stay a cache like any other).
     if (reason === 'signed-out' && leaving) await deps.desktopFiles.forgetAccount(leaving).catch((error: unknown) => createLogger('files/file-revisions').warn({ error: String(error) }, 'File records not forgotten at sign-out'))
     return cleared
@@ -85,10 +96,9 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   // answered as such (the window clears it again), never as a sign-out that did not happen.
   ipcMain.handle('account-sign-out:commit', async (event, ownerId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
-    if (!deps.accountProcesses) throw new Error('Accounts run in this window: its sign-out is not decided ahead')
     if (typeof ownerId !== 'string' || ownerId !== deps.accountId()) throw new Error('The account signing out is not the one signed in here')
     if (!await deps.terminalsStopped()) throw new Error('A Claude terminal of this account is still running')
-    await deps.accountProcesses.leave(null)
+    await deps.accountProcesses!.leave(null)
     return clear('signed-out').then(() => ({ cleanupFailed: null }), (error: unknown) => {
       createLogger('auth/sign-out').error({ error: String(error) }, 'Signed out; the window\'s sign-in mirror is still to be removed')
       return { cleanupFailed: String(error) }
@@ -97,13 +107,44 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   // The accounts signed in here, and one's page sign-in for a switch to it (sessionCoordinator.switchAccount).
   ipcMain.handle('page-sign-ins:list', async (event) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
-    return deps.pageSignIns?.list() ?? []
+    return listAccounts()
+  })
+  // An account on another server: the app starts again there to show it (@@@kept-server). Nobody is signed out.
+  ipcMain.handle('page-sign-ins:move', async (event, accountId: unknown, url: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    const target = otherServers().find(kept => (kept.server?.url ?? null) === url)
+    if (!target || typeof accountId !== 'string' || !createPageSignIns(target.directory).list().some(row => row.accountId === accountId)) {
+      throw new Error('That account is not kept on that server here')
+    }
+    if (await deps.mayLeaveAccount()) moveToServer(target.server, accountId)
+  })
+  ipcMain.on('page-sign-ins:arriving', (event) => {
+    event.returnValue = isNativeAccountSender(event, deps.state.mainWindow) ? takeArrivingAccount() : null
   })
   // The page says what the account it shows is: the switcher's row for it while another is shown.
   ipcMain.handle('page-sign-ins:describe', async (event, accountId: unknown, space: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     if (typeof accountId !== 'string') throw new Error('Which account to describe is not given')
     deps.pageSignIns?.describe(accountId, readPageSpace(space))
+  })
+  // The page renewed the sign-in of an account it does not show.
+  ipcMain.handle('page-sign-ins:renewed', async (event, accountId: unknown, tokens: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    const { access_token, refresh_token } = (tokens ?? {}) as { access_token?: unknown; refresh_token?: unknown }
+    if (typeof accountId !== 'string' || typeof access_token !== 'string' || typeof refresh_token !== 'string') throw new Error('Which account was renewed, and its tokens, are not given')
+    deps.pageSignIns?.renewed(accountId, { accessToken: access_token, refreshToken: refresh_token })
+  })
+  // The person removes a kept account from this computer (its row in the switcher).
+  ipcMain.handle('page-sign-ins:forget', async (event, accountId: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (typeof accountId !== 'string') throw new Error('Which account to forget is not given')
+    deps.pageSignIns?.forget(accountId)
+  })
+  // A switch found the account's sign-in no longer taken.
+  ipcMain.handle('page-sign-ins:lost', async (event, accountId: unknown, disabled: unknown) => {
+    if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
+    if (typeof accountId !== 'string') throw new Error('Which account lost its sign-in is not given')
+    deps.pageSignIns?.lost(accountId, disabled === true)
   })
   ipcMain.handle('page-sign-ins:open', async (event, accountId: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')

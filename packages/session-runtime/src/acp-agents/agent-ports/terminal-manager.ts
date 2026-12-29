@@ -48,11 +48,6 @@ export class AgentTerminalManager {
     private readonly hooks: AgentTerminalHooks
   ) {}
 
-  /** True when the host supports spawning agent terminals. */
-  supportsTerminals(): boolean {
-    return typeof this.host.spawnTerminal === 'function';
-  }
-
   /**
    * Spawn a terminal command and register it under the given conversation.
    * Emits `onTerminalCreated` synchronously after registration.
@@ -123,18 +118,6 @@ export class AgentTerminalManager {
   getOwned(terminalId: string, scope: string): ManagedAgentTerminal | undefined {
     const entry = this.byId.get(terminalId);
     return entry?.scope === scope ? entry.terminal : undefined;
-  }
-
-  /** Snapshots of all live terminals for a conversation. */
-  listBySession(sessionId: string): TerminalState[] {
-    const ids = this.bySession.get(sessionId);
-    if (!ids) return [];
-    const out: TerminalState[] = [];
-    for (const id of ids) {
-      const entry = this.byId.get(id);
-      if (entry) out.push(entry.terminal.snapshot());
-    }
-    return out;
   }
 
   /** Snapshots of all live terminals across all conversations on this host. */

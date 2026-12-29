@@ -5,9 +5,9 @@ import { until, waitForEntranceSettled } from '../../../../../../../tests/suppor
 import type { Expert, ExpertCatalog } from '@/lib/experts'
 
 const expert = (id: string, name: string): Expert => ({
-  id, kind: 'expert', name, profession: 'Interface design', category: 'product_design', description: 'High-fidelity mocks',
+  id, name, profession: 'Interface design', category: 'product_design', description: 'High-fidelity mocks',
   tags: [], quickPrompts: ['Draw this as three screens', 'Set rules for buttons', 'How does this page lay out on a phone'],
-  summary: null, avatar: null, teamLeadId: null, teamMemberIds: [], mine: false, marketId: null, installedVersion: null, market: null, localized: {},
+  summary: null, avatar: null, mine: false, marketId: null, installedVersion: null, market: null, localized: {},
 })
 const EXPERTS = [expert('ui', 'UI designer'), expert('ux', 'User researcher')]
 const CATALOG: ExpertCatalog = { experts: EXPERTS, byId: Object.fromEntries(EXPERTS.map((e) => [e.id, e])), usedAt: {} }

@@ -1,18 +1,20 @@
 import { SupportProvider } from './features/support/SupportProvider'
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { useBrand } from './lib/brand-react'
 import { LoginPage } from './pages/LoginPage'
 import { authCallbacks, startAuthCallbackRouting } from './lib/authCallbacks'
 import { ReferralLinkPrompt } from './components/referralPreview/ReferralLinkPrompt'
 import { watchReferralLinks } from './lib/referral'
 import { googleLogin } from './lib/googleLogin'
 import { LoginMethodChangeNotice } from './components/LoginMethodChangeNotice'
-import { logout } from './lib/authLogout'
 import { MainLayout } from './layouts/MainLayout'
-import { AuthContext, type AuthUser } from './store/auth'
+import { type AuthUser } from './store/auth'
+import { AuthProvider } from './components/AuthProvider'
 import { ChatProvider } from './store/chat'
 import { setPresenceBusContext } from './lib/agentPresenceStore'
 import { ToastProvider } from './components/Toast'
+import { InviteConfirmHost } from './components/InviteConfirmHost'
 import { Tooltip } from './components/ui/Tooltip'
 import { ShareIntakeHost } from './mobile/share-intake/ShareIntakeHost'
 import { AgentStatusFeedBridge } from './components/AgentStatusFeedBridge'
@@ -33,6 +35,7 @@ import { ThemeProvider } from './store/theme'
 import { rendererCommandEventName } from '../shared/renderer-command-protocol'
 import { imageCommandHandlers } from './lib/imagePreview'
 import { sessionCoordinator } from './lib/sessionCoordinator'
+import { LostAccountNotice } from './features/accounts/LostAccountNotice'
 import { publishSelfIdentity } from './lib/selfIdentityBridge'
 import { installConnectionHost } from './components/connections/connection-host'
 import { usePhoneImeDismiss } from './mobile/usePhoneImeDismiss'
@@ -54,7 +57,7 @@ import { takeLegacyLocalStorage } from './lib/viewStateTable'
 import { isAccountClosureV2ErrorCode } from '../shared/account-closure-v2'
 
 import { platform } from './platform'
-import { type RendererRpcHandlers, useRendererRpcHandlers } from './rpc-renderer/rendererRpc'
+import { useRendererRpcHandlers } from './rpc-renderer/rendererRpc'
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher'
 
 if (typeof window !== 'undefined') installConnectionHost()
@@ -101,6 +104,8 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
             <ShareIntakeHost active={effectsActive} />
             <AndroidChatBackgroundWatch active={effectsActive} />
             <ReleaseNotesOpener />
+            {/* Only once the shell is up: a notice shown while the account still loads is gone before the person sees it. */}
+            {effectsActive && <LostAccountNotice />}
             <AppModalHost />
             {platform.kind === 'electron' && <WindowCallCapsule key={user.id} />}
           </ImagePreviewProvider>
@@ -111,11 +116,11 @@ function AuthenticatedProduct({ user }: { user: AuthUser }) {
 }
 
 export default function App() {
-  return <>
+  return <AuthProvider>
     <AppScreens />
     {/* Outside every screen, so it stays the same mark while they replace each other (@@@one-page-wait). */}
     <PageWait />
-  </>
+  </AuthProvider>
 }
 
 function AppScreens() {
@@ -128,16 +133,10 @@ function AppScreens() {
   )
   const user = session.user
   const loading = session.status === 'boot-restoring'
-  const authContextValue = {
-    user,
-    loading,
-    status: session.status,
-    updateUser: sessionCoordinator.updateUser,
-    logout,
-  }
+  const { wordmark } = useBrand()
   useEffect(() => {
-    document.title = platform.documentTitle
-  }, [])
+    document.title = wordmark + platform.documentTitleSuffix
+  }, [wordmark])
 
   // #5048 会话页投递卡对「自己发的」消息用本地 profile 显示发信人(spec delivery-envelope)。
   useEffect(() => {
@@ -169,16 +168,6 @@ function AppScreens() {
   useEffect(() => { authCallbacks.setAuthenticated(Boolean(session.session)) }, [session.session])
   useEffect(() => { googleLogin.initialize() }, [])
 
-  const authRpcHandlers: RendererRpcHandlers = {
-    // #5025 主进程问「现在登录的是谁」时,boot-restoring 期间的 null 不是答案而是「还没恢复完」。
-    getSessionOwner: async (params) => {
-      const waitMs = (params as { waitMs?: unknown } | null)?.waitMs
-      return sessionCoordinator.waitForDecidedOwner(typeof waitMs === 'number' ? waitMs : 0)
-    },
-  }
-  useRendererRpcHandlers(rendererCommandEventName('auth'), 'auth', authRpcHandlers, (reqId, result) => {
-    platform.sendRendererCommandResult('auth', reqId, result)
-  }, platform.capabilities.rendererCommandBridge, () => platform.sendRendererCommandReady('auth'))
   useRendererRpcHandlers(rendererCommandEventName('images'), 'images', imageCommandHandlers, (reqId, result) => {
     platform.sendRendererCommandResult('images', reqId, result)
   }, platform.capabilities.rendererCommandBridge, () => platform.sendRendererCommandReady('images'))
@@ -195,10 +184,8 @@ function AppScreens() {
         <Tooltip.Provider>
           <ToastProvider>
             <ContentContextMenuHost />
-            <AuthContext.Provider value={authContextValue}>
-              <ReferralLinkPrompt />
-              <LoginPage />
-            </AuthContext.Provider>
+            <ReferralLinkPrompt />
+            <LoginPage />
           </ToastProvider>
         </Tooltip.Provider>
       </ThemeProvider>
@@ -213,24 +200,23 @@ function AppScreens() {
       <Tooltip.Provider>
         <ToastProvider>
           <ContentContextMenuHost />
-          <AuthContext.Provider value={authContextValue}>
-            {/* One query client above every signed-in branch: managed accounts skip the first-run gate, and the shell's own pages (Settings → Models) use query hooks. */}
-            <QueryClientProvider client={queryClient}>
-              <edition.shell.Overlays />
-              <IOSHostRoot />
-              <ReferralLinkPrompt />
-              {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
-              {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
-              {session.status === 'authenticated' && !AccountFrame && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
-              <ViewStateGate key={user.id} account={user.id}>
-                {AccountFrame ? <AccountFrame user={user} aside={platform.kind === 'electron' && <AgentInstallHost />}>
-                  <AuthenticatedProduct user={user} />
-                </AccountFrame> : <FirstRunGate user={user}>
-                  <AuthenticatedProduct user={user} />
-                </FirstRunGate>}
-              </ViewStateGate>
-            </QueryClientProvider>
-          </AuthContext.Provider>
+          {/* One query client above every signed-in branch: managed accounts skip the first-run gate, and the shell's own pages (Settings → Models) use query hooks. */}
+          <QueryClientProvider client={queryClient}>
+            <edition.shell.Overlays />
+            <IOSHostRoot />
+            <InviteConfirmHost />
+            <ReferralLinkPrompt />
+            {/* 新账号先走一遍首次引导(product spec,#7348);老账号 / 走完的直接进主界面 */}
+            {/* 启动外壳期间那张候选证可能已过期:等协调器接受了会话再读,不另起刷新 */}
+            {session.status === 'authenticated' && !AccountFrame && <LoginMethodChangeNotice key={`login-notice:${user.id}`} userId={user.id} />}
+            <ViewStateGate key={user.id} account={user.id}>
+              {AccountFrame ? <AccountFrame user={user} aside={platform.kind === 'electron' && <AgentInstallHost />}>
+                <AuthenticatedProduct user={user} />
+              </AccountFrame> : <FirstRunGate user={user}>
+                <AuthenticatedProduct user={user} />
+              </FirstRunGate>}
+            </ViewStateGate>
+          </QueryClientProvider>
         </ToastProvider>
       </Tooltip.Provider>
     </ThemeProvider>

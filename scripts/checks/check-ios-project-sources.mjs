@@ -3,11 +3,11 @@
 // iOS 源码漏进工程:Beta 053f0f93 的 device archive 红在 xcodebuild exit 65 ——
 // 1ceb71cf1f 新增了 Host/GuguIOSSessionHost.swift,HostService / RealtimeHost 都用它,但 project.pbxproj 里没有它,
 // App target 不编它,「cannot find type 'GuguIOSSessionHost' in scope」。
-// PR 阶段没人编 App target(scripts/test/ios-*.sh 直接 swiftc 列出的文件,看不见工程),所以只有发版才红。
+// 当时 PR 阶段没人编 App target(Swift 测试用 swiftc 直接编源文件,看不见工程),所以只有发版才红。
 //
 // 规则:apps/mobile/ios 下每个 .swift 都必须被 App target 编译(pbxproj 里有它的 fileRef,且在 Sources 里),
 // 除了两类明确不进 target 的:
-//  - `*Tests/` 目录:swiftc 测试入口(scripts/test/ios-*.sh 编译),
+//  - `*Tests/` 目录:swiftc 测试程序(scripts/test/ios.mts 编译),
 //  - 自带 Package.swift 的 SPM 包目录:由包自己编译。
 //
 // 扫 git 树不扫工作区,与其它棘轮同一口径。

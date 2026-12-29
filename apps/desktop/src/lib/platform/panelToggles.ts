@@ -6,22 +6,15 @@ import type { SidebarTab } from '@gugu/core/shared/enums/sidebarTabModels'
  *
  *   收放会话页的列表栏和内层栏(#2548,打开一个群 / 项目时列表右边那一列)。
  *
- * 面板由各页自己登记进来;按钮(PanelToggleButtons.tsx,各处挂的是同一个组件)、Windows 标题栏的「视图」菜单、
- * 快捷键都只经这里下命令 ⇒ 每颗按钮只有一个坐标,❌ 各页再各长一颗(#5454)。
- * 会话页是同一文档里另一份模块(sessionpageHistoryBridge.ts 同一理由),所以这张表挂在 window 上,两边读写同一份;
- * 文案也由登记方给,按钮本身不碰哪一边的词表。
+ * 面板由各页自己登记进来;Windows 标题栏的「视图」菜单、
+ * 快捷键都只经这里下命令 ⇒ 每个开关只有一个坐标(#5454)。
+ * 会话页是同一文档里另一份模块(sessionpageHistoryBridge.ts 同一理由),所以这张表挂在 window 上,两边读写同一份。
  */
 export type PanelSlot = 'list:sessions' | 'column:inner'
 
 interface PanelToggle {
   open: boolean
-  /** 按钮此刻的名字(收起 / 展开…),已本地化。 */
-  label: string
-  /** 收起态悬停浮出的预览。浮着时再点 = 钉住,❌ 再放一次展开动画。 */
-  peeking?: boolean
   toggle: () => void
-  /** 开关钮把悬停报给面板:悬停意图成立才浮出预览。 */
-  setTriggerHovered?: (hovered: boolean) => void
   /** 提示里显示的快捷键(已按平台格式化)。 */
   shortcut?: string
 }

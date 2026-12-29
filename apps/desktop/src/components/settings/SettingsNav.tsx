@@ -7,6 +7,7 @@ import { CopyValue } from '../CopyValue'
 import { Pane, PaneHeader } from '../ui/Pane'
 import { ListRow } from '../ui/ListRow'
 import { IconButton } from '../ui/IconButton'
+import { Button } from '../ui/Button'
 import {
   Bell,
   Plug,
@@ -223,6 +224,12 @@ export function SettingsNav({ activeSection, sections: availableSections, mobile
                 </span>
               ) : t('settings.guguNumberUnassigned')}
             </div>
+            {/* @@@me-identity 手机上点头像/名字进账号页(改名在那里)。按钮铺在整块上,复制咕咕号那枚浮在它上面。 */}
+            {mobile && <>
+              <ChevronRight size={16} aria-hidden="true" className="gg-settings-identity-more" />
+              <Button variant="ghost" className="gg-settings-identity-open" data-testid="settings-identity-open"
+                aria-label={`${user.nickname} · ${t('settings.nav.account')}`} onClick={() => onSelect('account')}>{null}</Button>
+            </>}
           </div>
         )}
 

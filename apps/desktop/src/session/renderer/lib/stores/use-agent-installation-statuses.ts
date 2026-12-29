@@ -9,10 +9,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   type AgentInstallErrorPresentation,
   getAgentInstallErrorPresentation,
-  getAgentUpdateErrorPresentation,
   pickLastInstallError,
   pickLastInstallSuccessAt,
-  pickLastUpdateError,
 } from '@renderer/features/settings/agents-page/agent-install';
 import { InstallFailureDetails } from '@renderer/features/settings/agents-page/InstallFailureDetails';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -114,7 +112,7 @@ export function agentOperationNoticeKey(id: string): string {
 
 /**
  * Each agent's last install or update failure on this host, until its next attempt — the same reading the agent's own
- * source list shows (`pickLastInstallError` / `pickLastUpdateError`), for the agents that have one.
+ * source list shows (`pickLastInstallError`), for the agents that have one.
  */
 export function useAgentOperationFailures(): ReadonlyMap<string, AgentInstallErrorPresentation> {
   const host = useLibraryHost();
@@ -129,7 +127,7 @@ export function useAgentOperationFailures(): ReadonlyMap<string, AgentInstallErr
     const lastUpdate = Math.max(0, ...updates.filter((entry) => entry.vars?.id === id).map((entry) => entry.submittedAt));
     const failure = lastInstall > lastUpdate
       ? pickLastInstallError(installs, id, busy.has(id), { translate })
-      : pickLastUpdateError(updates, id, busy.has(id), { translate });
+      : pickLastInstallError(updates, id, busy.has(id), { translate });
     if (failure) failures.set(id, failure);
   }
   return failures;
@@ -339,7 +337,7 @@ export function useAgentInstallationStatuses({ inline = false } = {}) {
           vars.id,
           translate('agentsPage.updateFailedTitle', { name }),
           diagnosticToastDescription(
-            getAgentUpdateErrorPresentation(result.error, { translate }),
+            getAgentInstallErrorPresentation(result.error, { translate }),
           ),
         );
       }
@@ -579,7 +577,7 @@ export function useAgentInstallationStatus(
     filters: { mutationKey: opKey('update', host.key) },
     select: selectOpState,
   });
-  const lastUpdateError = pickLastUpdateError(settledUpdates, id, isUpdating, errorContext);
+  const lastUpdateError = pickLastInstallError(settledUpdates, id, isUpdating, errorContext);
 
   const used: SelectedSource | undefined = statusEntry?.used ?? agentPayload?.used;
   const status: DependencyStatus = statusEntry?.status ?? agentPayload?.status ?? 'missing';

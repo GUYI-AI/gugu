@@ -39,7 +39,6 @@ import { ATTACHMENTS_FOLDER, attachmentFolderLine, READ_ONLY_FILE_HOW_TO_CHANGE,
 import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../../packages/core/src/cloud/recipientsRequired'
 import { accountAttachmentsEndpoint, AttachmentsError, attachmentSizeLimit, commitAttachment, contentRequestId, placeAttachment, retryableAttachmentError, SEND_GROUP_MAX_FILES, sendAttachments, sendFileAsOwner, shareAttachment, withUploadedAttachment } from '../../../../packages/core/src/cloud/attachmentsApi'
 import { blobSha256 } from '../../../../packages/core/src/shared/fileDigest'
-import { expressionBackendError, expressionRpcFault } from '../../../../packages/core/src/shared/ui/agentExpressionCompatibility'
 import { saveAgentSticker, manageAgentStickers, prepareAgentStickerImage } from '../../../../packages/core/src/shared/ui/agentStickerWrites'
 import { fileBlob } from '../../../../packages/core/src/shared/fileResolver'
 import { searchAgentStickers, readAgentSticker, stickerNameForSend, withoutUnsetSendOptions } from '../../../../packages/core/src/shared/ui/agentStickerLibrary'
@@ -238,7 +237,18 @@ export async function resolveRecipientAddresses(list, deps, field = 'to_user_ids
     const numbers = new Set(
       list.filter((v) => typeof v === 'string' && v.startsWith('gugu:')).map((v) => decodeIdentityAddress(v, field).number),
     )
-    for (const number of numbers) byNumber.set(number, (await lookupGuguNumber(number, deps)).id)
+    // The pool stops scheduling on failure and drains the lookups already running. Report the first
+    // unreadable address in the caller's order even when a later request failed faster.
+    let firstFailure
+    await mapWithConcurrency([...numbers], async (number, index) => {
+      try {
+        byNumber.set(number, (await lookupGuguNumber(number, deps)).id)
+      } catch (error) {
+        if (!firstFailure || index < firstFailure.index) firstFailure = { index, error }
+        throw error
+      }
+    }).catch(error => { throw firstFailure ? firstFailure.error : error })
+    deps.signal?.throwIfAborted()
   }
   return list.map((value, index) => {
     if (typeof value !== 'string') return value
@@ -450,18 +460,12 @@ async function recipientRefusal(error, chatId, deps) {
   // sentence is written.
   const namesNoOne = namesNoOneRefusal(error)
   if (namesNoOne) return new Error(namesNoOne)
-  // The direct DB refusal has GW001 and the recipient in DETAIL. Attachments exposes the
-  // same information through its existing recipient_not_member response.
-  const viaAttachments = error instanceof AttachmentsError
-  const notMember = error?.code === 'GW001' || error?.hint === 'recipient_not_member'
-    || (viaAttachments && error.code === 'recipient_not_member')
-  // Mixed-version servers still send the precise old membership message for whispers.
-  const legacyMessage = viaAttachments && error.code === 'invalid' ? error.message
-    : error?.code === '23514' ? error.dbMessage : undefined
-  const oldWhisper = !notMember && typeof legacyMessage === 'string'
-    ? /^A whisper goes to a member of this chat: (\S+) is not a member of \S+$/.exec(legacyMessage) : null
-  if (!notMember && !oldWhisper) return error
-  const ids = oldWhisper ? [oldWhisper[1]] : String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
+  // The direct DB refusal has hint recipient_not_member and the recipient in DETAIL. Attachments exposes the
+  // same information through its recipient_not_member response.
+  const notMember = error?.hint === 'recipient_not_member'
+    || (error instanceof AttachmentsError && error.code === 'recipient_not_member')
+  if (!notMember) return error
+  const ids = String(error.details ?? '').split(',').map((id) => id.trim()).filter(Boolean)
   return new Error(`Recipients are not members of chat ${chatId}: ${ids.map((id) => `user:${id}`).join(', ')}. ${await addressableMembers(chatId, deps)}`)
 }
 /** Who a refused send can go to instead, so the agent corrects the address from the refusal itself rather than guessing. */
@@ -494,7 +498,7 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
   if (!res.ok) {
     const raw = await res.text().catch(() => '')
     const detail = rpcErrorDetail(raw)
-    throw new RpcHttpError(res.status, { accessToken, detail, expressionRpcFault: expressionRpcFault(profile, name, res.status, raw) })
+    throw new RpcHttpError(res.status, { accessToken, detail })
   }
   // void RPC → PostgREST 回空 body(204)；空 body 上
   // res.json() 会抛 "Unexpected end of JSON input"。容忍空 body 回 null（#1216 secretary 实测抓到）。
@@ -533,7 +537,6 @@ export class RpcHttpError extends Error {
     this.name = 'RpcHttpError'
     this.status = status
     this.detail = detail || undefined
-    if (options.expressionRpcFault) this.expressionRpcFault = options.expressionRpcFault
     this.authRetryAttempted = options.authRetryAttempted === true
     this.accessToken = options.accessToken
   }
@@ -1879,7 +1882,6 @@ async function handleMessage(given, deps) {
           p_sender_user_id: deps.context.agentId, p_to_user_ids: row.to_user_ids, p_caption: row.content || null }
         const outcome = await commitStickerIntent(async () => {
           const rows = await deps.restRpc('sticker_reshare_as', request)
-            .catch(error => { throw expressionBackendError(error, 'sticker_reshare_as') })
           const sent = Array.isArray(rows) ? rows[0] : rows
           if (sent?.id !== row.id || typeof sent.file_item_id !== 'string') {
             throw new RpcTransportError()
@@ -2035,6 +2037,7 @@ function friendOfOwnerDm(memberIds, ownerUserId, agentId, friendIds) {
  * 写不并进来:message_send 遇到这些会话指去 message_send_as_owner(assertNotOwnerFriendDm)。
  */
 async function ownerFriendDms(deps) {
+  if (deps.context.sandboxed?.()) return []
   const ownerUserId = await currentAuthUserId(deps)
   const [chats, friendIds] = await Promise.all([
     deps.restRpc('list_my_chats_as', { p_as_user_id: ownerUserId }),
@@ -2076,6 +2079,8 @@ async function ownerFriendDms(deps) {
  * ❌ 不靠库里「主人在就借给 agent」的可见域,那条已收掉(gugu-supabase 20261220150000)。
  */
 async function ownerFriendOfDm(deps, chatId) {
+  // In the sandbox an agent reads as itself only.
+  if (deps.context.sandboxed?.()) return null
   try {
     await chatKindOf(deps, chatId)
     return null
@@ -2437,7 +2442,7 @@ function groupAdmin(deps) {
 }
 
 const webhookFields = z.object({
-  chat_id: chatIdSchema.describe('Group for list, create, or address.'),
+  chat_id: chatIdSchema.describe('Destination for list, create, or address. Use the topic chat_id to deliver only there.'),
   webhook_id: z.string().uuid().describe('Webhook for update, address, rotate, disable, or delete.'),
   name: z.string().trim().min(1).max(32).describe('Sender name for create or update.'),
   targets: z.array(z.string().trim().min(1)).max(20).describe('Member addresses for create or update: user:<uuid>, gugu:<number>, aid:<Agent ID>, or session:<id> on this machine. An empty list clears targeting.'),
@@ -2568,7 +2573,12 @@ async function handleGroupBot({ action, ...fields }, deps) {
   }
   if (action === 'create') {
     const directories = botTokenDirectories(deps)
-    const created = await bots.create(await requireChat(args, deps), args.name, args.origin ?? null)
+    const chatId = await requireChat(args, deps)
+    // The database takes a bot as the owner's own addition, and a bot is never sandboxed: the rule is asked in this agent's name.
+    if ((await groupAdmin(deps).checkInvitePolicy(chatId, ['agent'])).answer !== 'allow') {
+      throw new Error('沙盒规则：这个群里有别人，机器人没开沙盒，要主人在咕咕里亲自添加 / With others in this group, the sandbox rule has your owner add a bot, which is not sandboxed, in Gugu (invite_confirmation_required)')
+    }
+    const created = await bots.create(chatId, args.name, args.origin ?? null)
     return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(directories, created.id, created.token) })
   }
   const [botId] = await resolveRecipientAddresses(decodeRecipientList([args.bot], 'bot'), deps, 'bot')
@@ -3164,6 +3174,9 @@ async function folderItemAs(deps, itemId, as) {
 // the agent sends, attaches or sets it by that path and never handles the picture's bytes itself.
 // A picture to change is read here, from its path, like any file a tool sends: its bytes never pass through the agent.
 const IMAGE_EDIT_MAX_BYTES = 20 * 1024 * 1024
+/** A sandboxed session cannot read the file store: it gets a copy of this one file. */
+const handedPath = async (file, deps) => deps.context.handFile?.(file) ?? file
+
 async function generateImage({ prompt, size = '1024x1024', image_path, model, options }, deps) {
   const adapter = deps.context.generateImage
   if (!adapter?.available()) throw new Error('Image generation is unavailable for this session')
@@ -3183,7 +3196,7 @@ async function generateImage({ prompt, size = '1024x1024', image_path, model, op
   const sha256 = createHash('sha256').update(bytes).digest('hex')
   const saved = await storeFileBytes(fileStoreDirectory(home), sha256, `image-${sha256.slice(0, 12)}.${contentType.split('/')[1]}`, contentType,
     { size: bytes.byteLength, read: async (offset, length) => bytes.subarray(offset, offset + length) })
-  return JSON.stringify({ file_path: saved.file_path, content_type: contentType, size_bytes: bytes.byteLength, model: used, price_cny,
+  return JSON.stringify({ file_path: await handedPath(saved.file_path, deps), content_type: contentType, size_bytes: bytes.byteLength, model: used, price_cny,
     next: 'The picture is saved at file_path (read-only). Show it with message_send file_path; use it as a face with profile_update or expert_save avatar_path; copy it to change it.' })
 }
 
@@ -3327,7 +3340,7 @@ async function downloadFile(args, deps) {
   let budget
   try {
     const result = await Promise.race([flight.saving, new Promise((resolve) => { budget = setTimeout(resolve, DOWNLOAD_CALL_BUDGET_MS, null) })])
-    if (result) return JSON.stringify(result)
+    if (result) return JSON.stringify({ ...result, file_path: await handedPath(result.file_path, deps) })
     return JSON.stringify({ status: 'transferring', state: flight.state, waited_ms: Date.now() - flight.started,
       next: 'call download_file again with the same file' })
   } finally {
@@ -4034,7 +4047,7 @@ export const TOOL_DEFS = [
   },
   {
     name: 'group_webhook', writer: true,
-    description: 'Group owners and admins manage incoming webhooks for external systems to POST {"text": Markdown}, with create/address/rotate returning a secret address to keep out of group chats and rotation invalidating the old address as soon as it completes.',
+    description: 'Group owners and admins manage incoming webhooks for a group or one of its topics. Targets must belong to that destination. Use the address for external systems to POST {"text": Markdown}, with create/address/rotate returning a secret address to keep out of group chats and rotation invalidating the old address as soon as it completes.',
     schema: webhookFields.partial().extend({ action: webhookAction }),
     handler: handleWebhook,
   },
@@ -4222,9 +4235,6 @@ export async function callTool(context, name, args, deps = {}) {
 // 一条**会话**的状态跨调用活着(createGuguImServer 里就是这样),而 callTool 每次都现造一份。
 // 记忆化的缺陷(把一次读不到记成终身结论)只在跨调用复用同一份 state 时才显形,所以判官要拿得到它。
 export { createSessionState }
-export async function callToolWithState(context, name, args, deps, state) {
-  return dispatchTool(context, name, args, deps, state)
-}
 
 /** App widgets use the same message identity and group-rules boundaries as text sends, without recipients. */
 export async function sendWidgetOf(context, args, content, injected = {}, state = createSessionState()) {

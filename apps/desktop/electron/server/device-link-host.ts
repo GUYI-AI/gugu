@@ -18,7 +18,7 @@ import {
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest } from '@gugu/core/cloud/deviceRpcProtocol'
 import { encodeDataFrame, WINDOW_REPLY, type LinkHello } from '../foundation/server/attach-protocol'
 import { ACCOUNT_APP_CALL, answerAccountApp } from './account-app-calls'
-import { attachWindowLink } from './window-calls'
+import { attachWindowLink } from '../foundation/server/window-calls'
 import type { StreamVersion } from '../projectFileSsh'
 import { SESSION_HOST_FRAME_EVENT, SESSION_HOST_RPC } from '@shared/lib/ipc/session-host-device-frames'
 

@@ -1,3 +1,4 @@
+import { brand } from '@/lib/brand'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useState, type ReactNode } from 'react'
@@ -32,6 +33,8 @@ import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
 import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { AliasInput } from './contacts/AliasInput'
+import { PersonSafetyMenu } from './safety/PersonSafetyMenu'
+import { useIpRegion } from './safety/useIpRegion'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。
 const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-lift)]'
@@ -39,7 +42,7 @@ const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--
 const profileFillClass = 'gg-pop w-full text-[var(--fg)]'
 const profileSingleClass = 'gg-pop--single'
 // @@@panel-chrome 名片内一条左边线 16,头与正文之间只留白;只有管理区上方一条线(与全 app 同一个灰)。
-const profileHeaderClass = 'gg-pop-ph flex items-center gap-3.5 px-4 pb-1 pt-4'
+const profileHeaderClass = 'gg-pop-ph flex items-center gap-3.5 pb-1 pl-4 pr-11 pt-4'
 const profileHeaderTextClass = 'gg-pop-ph-text flex min-w-0 flex-col'
 // 名字最多两行:窄卡里一行放不下的名字(agent 名常是一句话)折行,❌ 截成省略号。
 const profileNameClass = 'gg-pop-pn min-w-0 line-clamp-2 [overflow-wrap:anywhere] text-base font-semibold leading-snug text-[var(--fg)]'
@@ -214,6 +217,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
   const permissions = profilePermissions(props, isAgent, user?.id, session, t)
   const { isSingle } = permissions
   const share = useProfileShare(member, isAgent, user?.id)
+  const region = useIpRegion(isAgent ? null : member.id)
   const { showShare, setShowShare, shareQrValue, SelfOrContactShare } = share
 
   const handleOpenChat = () => {
@@ -236,21 +240,22 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
 
   return (
     <>
-    <div data-phone-member-card={phone || undefined} className={cn(fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
+    <div data-phone-member-card={phone || undefined} className={cn('relative', fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
+      <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: member.id, name: member.displayName, ownerUserId: member.ownerUserId }} />
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
       {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }) })}
 
       {profileActions(props, permissions, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {/* The group agent keeps identity fields only; other profiles preserve their existing fields. */}
-      {profileDataFields(props, permissions, share, t)}
+      {profileDataFields(props, permissions, share, region, t)}
       {!groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {profileManage(props, permissions, user?.id, t)}
     </div>
     {showShare && shareQrValue ? (
       <SelfOrContactShare
         title={member.displayName}
-        subtitle="咕咕"
+        subtitle={brand().wordmark}
         qrValue={shareQrValue}
         onClose={() => { setShowShare(false) }}
       />
@@ -398,6 +403,7 @@ function profileDataFields(
   { member, aliasControls, bot }: MemberProfileCardProps,
   { isAgent, isGroupProfile, roleLabel }: ProfilePermissions,
   { shareQrValue, setShowShare }: ReturnType<typeof useProfileShare>,
+  region: ReturnType<typeof useIpRegion>,
   t: ProfileTranslate,
 ) {
   return member.bio || member.email || bot || !(isAgent && isGroupProfile) ? (
@@ -408,6 +414,7 @@ function profileDataFields(
         <div>{groupBotPollLine((key, options) => t(key, { ...options, ns: 'messaging' }), bot, Date.now())}</div>
       </>} /> : null}
       {member.email ? <DataRow field="email" label={t('profile.email')} value={member.email} /> : null}
+      {region ? <DataRow field="ip-region" label={region.label} value={region.value} /> : null}
       {!(isAgent && isGroupProfile) ? (
         <>
           {/* key: one popover card shows member after member; a draft, pending save or failure belongs to one of them. */}

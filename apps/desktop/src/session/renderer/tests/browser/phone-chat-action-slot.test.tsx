@@ -34,6 +34,7 @@ import '@/mobile/phone-look.css'
 import '@/components/session-watch/agent-watch.css'
 import '@/components/session-watch/phone-conversation.css'
 import '@/i18n/registerMessagingCatalog'
+import { setKeyboardInset } from '@gugu/session-ui/react/primitives'
 
 vi.mock('@/lib/chat', async original => ({
   ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble'),
@@ -158,7 +159,7 @@ async function mount(surface: 'im' | 'agent', theme: 'light' | 'dark', phone: bo
       { id: 'sample-queued', text: '再核一次 347 宽的设置页。' },
     ] : [] }} deviceId="wechat-fixture-host" sessionId={sessionId} agentName="Codex" agentUserId="fixture-agent" harness="codex"
       // The phone page's own arrangement: Work below the draft owns permissions even during editing.
-      sessionRuntime="acp" permissionsInWork={phone} composerControls={phone ? () => <PhoneComposerControlRow><PhoneComposerControl data-session-work="" label="Work" icon={<PhoneWorkGlyph />} testId="agent-watch-create-model-device" onClick={() => {}} /></PhoneComposerControlRow> : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend} pendingSends={[]} sending={false}
+      sessionRuntime="acp" permissionsInWork={phone} composerControls={phone ? () => <PhoneComposerControlRow><PhoneComposerControl data-session-work="" label="Work" icon={<PhoneWorkGlyph />} testId="agent-watch-create-model-device" onClick={() => {}} /></PhoneComposerControlRow> : undefined} respondingItemId={null} onRespond={vi.fn()} onSend={onAgentSend}
       agentWorking={queued} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} nativeRecord />
   </AgentWatchScreen>
   const phonePage = surface === 'im' ? <PhoneChatPage ref={createRef<PhoneChatPageHandle>()} mobile shown enabled desktopShown={false}
@@ -571,6 +572,30 @@ it.each([347, 390])('keeps one bottom gap when the safe area closes for the keyb
   }
 })
 
+// @@@phone-keyboard-inset - The WebView keeps reporting the safe area under the keyboard, so the full-screen editor's key
+// row drops it only where it reads how much the keyboard covers.
+it('keeps the expanded editor\'s key row on the keyboard, not the safe area above it', async () => {
+  const safeArea = (bottom: number) => cdp().send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, bottom, left: 0, right: 0 } })
+  try {
+    const { root } = await mount('im', 'light', true)
+    await page.viewport(390, 488)
+    const u = view(root)
+    await setText(u.editor, '第一行<br>第二行<br>第三行')
+    await safeArea(24)
+    await page.elementLocator(u.get('[data-phone-editor-toggle]')).click()
+    await until('the chat editor finishes expanding', () => !!root.querySelector('[data-phone-expanded]') && u.get('[data-slot="composer-bar"]').getAnimations().every(animation => animation.playState === 'finished'))
+    const under = () => window.visualViewport!.height - u.get('[data-phone-composer-controls]').getBoundingClientRect().bottom
+    await settle()
+    expect(under()).toBe(32)
+    setKeyboardInset(320)
+    await settle()
+    expect(under()).toBe(8)
+  } finally {
+    setKeyboardInset(null)
+    await safeArea(0)
+  }
+})
+
 it.each([
   { height: 707, bottom: 0, kind: 'group' },
   { height: 754, bottom: 23, kind: 'group' },
@@ -602,11 +627,11 @@ it.each([
     await settle()
     // The native shell reports the covered height (@@@phone-keyboard-inset); a browser never does. The WebView keeps
     // reporting the gesture safe area under the keyboard (WebView 145, API 37), so it stays set here.
-    pageRoot.style.setProperty('--phone-keyboard-inset', '320px')
+    setKeyboardInset(320)
     // The chat puts its key row away while the keyboard is up: the draft itself rests on the keyboard.
     expect(u.get('[data-phone-composer-controls]').hidden).toBe(true)
     expect(u.get('[data-phone-shell]').getBoundingClientRect().bottom - u.get('[data-slot="composer-bar"]').getBoundingClientRect().bottom).toBe(0)
-    pageRoot.style.setProperty('--phone-keyboard-inset', '0px')
+    setKeyboardInset(0)
     await act(async () => { window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: false })); u.editor.blur() })
     await page.viewport(347, height)
     await settle()

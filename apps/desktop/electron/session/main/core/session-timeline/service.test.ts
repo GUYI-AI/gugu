@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
 import * as asks from '../asks';
+import { postHarnessQuestion } from '../sessions/agent-question';
+import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
 import { askInstallInSession } from '../apps/consent-in-session';
 import { answerAppInstall } from '@renderer/features/apps/app-install-approval';
@@ -135,6 +137,9 @@ vi.mock('../session-index/session-index', () => ({
   indexedTurnCount: index.count,
   indexFoldedRecord: index.fold,
 }));
+// The fake database below is written by replacing its arrays, which nothing can observe: as after another connection's
+// commit, every row is read again. What a real database notes is in `session-list.db.test.ts`.
+vi.mock('./session-list-changes', () => ({ takeSessionListChanges: () => 'all' }));
 vi.mock('@main/db/client', () => ({
   db: {
     select: () => ({
@@ -332,6 +337,7 @@ vi.mock('./live-permissions', () => ({
 
 const { SessionWriteError } = await import('./write-bridge');
 const service = await import('./service');
+const { readNewestTurns } = await import('./timeline-entries');
 const { log } = await import('@main/lib/logger');
 const broadcast = (channel: string, data: unknown) => {
   for (const tap of [...mainTaps]) tap(channel, data);
@@ -1555,6 +1561,41 @@ describe('session timeline service', () => {
     service.unsubscribe('sub-1');
   });
 
+  // A running turn is the runtime's, not the record's: the host's one read must not be taken before the runtime says it.
+  const running = { id: 'turn-running', seq: 1, initiator: 'user', items: [] } as unknown as import('@gugu/session-core/acp/client').TranscriptTurn;
+  function liveTimeline() {
+    const made = makeTimeline();
+    let active: typeof running | null = null;
+    const base = made.timeline.getSnapshot.bind(made.timeline);
+    made.timeline.syncActiveTurn = (turn) => { active = turn; };
+    made.timeline.getSnapshot = async () => ({ ...await base(), turns: active ? [active] : [] });
+    state.rows = [row({ runtime: 'acp' })];
+    state.liveReadHeld = true;
+    service.setSessionTimelineFactory(async () => made.timeline);
+    return made.timeline;
+  }
+
+  it('the newest turns of a timeline opened just now include the running one: they wait for the live runtime\'s first reading', async () => {
+    const timeline = liveTimeline();
+    let read: unknown;
+    const reading = readNewestTurns('conv-1', { limit: 3, liveWaitMs: 60_000 }).then((result) => { read = result; });
+    await awaitFact('the live watch began', () => state.readLive ?? undefined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(read, 'not read before the runtime answers').toBeUndefined();
+    state.emitPending!([], [], null, [], running);
+    state.readLive!();
+    await reading;
+    expect(read).toEqual({ ok: true, value: [running] });
+    expect(timeline.disposed, 'opened for this read alone').toBe(1);
+  });
+
+  it('a runtime that never answers does not hold the read of the newest turns: what the record has is read', async () => {
+    const timeline = liveTimeline();
+    expect(await readNewestTurns('conv-1', { limit: 3, liveWaitMs: 20 })).toEqual({ ok: true, value: [] });
+    expect(log.warn).toHaveBeenCalledWith('sessionTimeline: the live runtime has not answered; reading what the record holds', expect.objectContaining({ conversationId: 'conv-1' }));
+    expect(timeline.disposed).toBe(1);
+  });
+
   it('a subscriber of a session not started yet gets its timeline the moment the session gets its agent session, with no record wait', async () => {
     const opened = new Map<string, ReturnType<typeof makeTimeline>>();
     service.setSessionTimelineFactory(async ({ locator, place }) => {
@@ -2528,7 +2569,7 @@ describe('session timeline service', () => {
         manifestDigest: 'digest-r', revokedPermissions: [], given: { first: true },
       } as never, { name: 'Agent', agentUserId: null }, {
         timeline: async () => ({ ask: asks.ask, respond: service.respond }),
-        idleSeconds: () => 999, window: null, closeWindow: async () => undefined,
+        window: null, closeWindow: async () => undefined,
       });
       try {
         await flush();
@@ -2890,6 +2931,66 @@ describe('session timeline service', () => {
       expect(await service.respond({ conversationId: 'conv-1', itemId: card.itemId, kind: 'question', answers: [{ selected: ['PATH'] }], by: 'desktop' })).toMatchObject({ ok: true, value: { accepted: true } });
       expect(persistedQuestions.get('conv-1')?.[0].state).toBe('resolved');
       await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
+    });
+
+    // codex `request_user_input_async`: the tool has returned, so the card's answer is the person's next input.
+    const harnessAsked = {
+      key: 'call_1', reply: { tag: 'send_user_message_question_reply', questionIds: ['["request_user_input_async","call_1",0]', '["request_user_input_async","call_1",1]'] },
+      questions: [{ question: '午饭吃什么？', options: [{ label: '面' }, { label: '饭' }] }, { question: '问 @shuxue：预算 $5 够吗？', options: [] }],
+    };
+    const harnessCard = 'agent-question:harness:call_1';
+
+    it('a question the harness did not wait for is one card, answered in the harness format as the next input', async () => {
+      state.rows = [row({ runtime: 'acp' })];
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      await postHarnessQuestion('conv-1', harnessAsked);
+      await postHarnessQuestion('conv-1', harnessAsked);
+      expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true, value: { settlements: [{ itemId: harnessCard, state: 'pending' }] } });
+      await vi.dynamicImportSettled();
+      expect(state.hostWaits).toEqual([{ sessionId: 'conv-1', id: `host-ask:${harnessCard}`, open: true, waitKind: 'question' }]);
+      expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', by: 'phone',
+        answers: [{ selected: ['面'] }, { selected: [], skipped: true }] })).toMatchObject({ ok: true, value: { accepted: true } });
+      await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
+      const { text } = state.questionSend.mock.calls[0]![0] as { text: string };
+      expect(text).toBe('<send_user_message_question_reply>\n['
+        + '{"answer":"面","question":"午饭吃什么？","questionItemId":"[\\"request_user_input_async\\",\\"call_1\\",0]"},'
+        + '{"answer":"Skipped: the user gave no answer to this question.","question":"问 \\u0040shuxue：预算 \\u00245 够吗？","questionItemId":"[\\"request_user_input_async\\",\\"call_1\\",1]"}'
+        + ']\n</send_user_message_question_reply>');
+      expect(readQuestionAnswerDelivery(text)).toEqual({ state: 'answered', words: ['面', null] });
+      // Reported again after it was answered (a reconnect): still the one settled card.
+      await postHarnessQuestion('conv-1', harnessAsked);
+      expect(persistedQuestions.get('conv-1')).toMatchObject([{ itemId: harnessCard, state: 'resolved' }]);
+    });
+
+    it('speaking to the session withdraws the harness question asked before it, and no other card', async () => {
+      state.rows = [row({ runtime: 'acp' })];
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      await postHarnessQuestion('conv-1', harnessAsked);
+      void asks.ask('conv-1', { itemId: 'agent-question:own', kind: 'question', title: 'Which?',
+        questions: [{ question: 'Which?', multiSelect: false, options: [] }], options: [], origin: { source: 'agent-question', payload: { answerMessageId: '44444444-4444-4444-8444-444444444444', deliveryVersion: 1 } } }, {});
+      await service.snapshot({ conversationId: 'conv-1' });
+      asks.withdrawHarnessQuestions('conv-1', 0);
+      expect(persistedQuestions.get('conv-1')?.map(item => item.state)).toEqual(['pending', 'pending']);
+      asks.withdrawHarnessQuestions('conv-1', Date.now());
+      expect(persistedQuestions.get('conv-1')?.map(item => [item.itemId, item.state]))
+        .toEqual([[harnessCard, 'cancelled'], ['agent-question:own', 'pending']]);
+      expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', answers: [{ selected: ['面'] }, { selected: [], skipped: true }], by: 'desktop' }))
+        .toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
+      expect(state.questionSend).not.toHaveBeenCalled();
+      asks.withdrawAll('conv-1', 'agent-question');
+    });
+
+    it('a harness question restored after a restart is still answered in the harness format', async () => {
+      state.rows = [row({ runtime: 'acp' })];
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      await postHarnessQuestion('conv-1', harnessAsked);
+      service.resetSessionTimelineService();
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      await service.snapshot({ conversationId: 'conv-1' });
+      expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', discuss: true, by: 'desktop' }))
+        .toMatchObject({ ok: true, value: { accepted: true } });
+      await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
+      expect(readQuestionAnswerDelivery((state.questionSend.mock.calls[0]![0] as { text: string }).text)).toEqual({ state: 'discuss' });
     });
 
     it('replays only versioned resolved cards through the same outbox id; cancelled and legacy resolved cards stay closed', async () => {

@@ -5,9 +5,9 @@ import { until } from '../../../../../../../tests/support/awaitCondition'
 import type { Expert, ExpertCatalog } from '@/lib/experts'
 
 const ui: Expert = {
-  id: 'ui', kind: 'expert', name: 'UI 设计师', profession: '界面设计', category: 'product_design', description: '照需求出高保真稿，带组件规范',
+  id: 'ui', name: 'UI 设计师', profession: '界面设计', category: 'product_design', description: '照需求出高保真稿，带组件规范',
   tags: ['设计系统', '组件库', '多端适配'], quickPrompts: ['把这个需求画成三屏稿', '给按钮和表单定一套规范', '这页在手机上怎么排'], summary: '先问清给谁用、在哪用，再出稿。',
-  avatar: null, teamLeadId: null, teamMemberIds: [], mine: false, marketId: 'ui', installedVersion: '1.0.0', market: null,
+  avatar: null, mine: false, marketId: 'ui', installedVersion: '1.0.0', market: null,
   localized: { 'en-US': {
     name: 'UI Designer', profession: 'Interface design', description: 'High-fidelity mocks from a brief, with component specs',
     tags: ['Design systems', 'Component libraries', 'Responsive layout'],
@@ -17,19 +17,14 @@ const ui: Expert = {
 }
 // An account's own expert, saved by its agent: one language, shown as written in every UI language.
 const mine: Expert = {
-  id: 'mine', kind: 'expert', name: '我的周报助手', profession: '周报', category: 'content', description: '每周五写周报',
-  tags: ['a', 'b', 'c'], quickPrompts: ['写本周周报', '列下周计划', '总结三句话'], summary: null, avatar: null, teamLeadId: null, teamMemberIds: [], mine: true, marketId: null, installedVersion: null, market: null, localized: {},
+  id: 'mine', name: '我的周报助手', profession: '周报', category: 'content', description: '每周五写周报',
+  tags: ['a', 'b', 'c'], quickPrompts: ['写本周周报', '列下周计划', '总结三句话'], summary: null, avatar: null, mine: true, marketId: null, installedVersion: null, market: null, localized: {},
 }
 const fe: Expert = {
   ...ui, id: 'fe', name: '前端工程师', profession: '界面开发', category: 'engineering',
   localized: { 'en-US': { ...ui.localized['en-US']!, name: 'Frontend Engineer', profession: 'UI development', tags: ['React', 'Motion', 'Accessibility'] } },
 }
-// A team whose English name and members run longer than the Chinese: its card must not cut them.
-const site: Expert = {
-  ...ui, id: 't2', kind: 'team', name: '官网改版团', teamLeadId: 'ui', teamMemberIds: ['fe'],
-  localized: { 'en-US': { ...ui.localized['en-US']!, name: 'Website Redesign Team' } },
-}
-const CATALOG: ExpertCatalog = { experts: [ui, mine, fe, site], byId: { ui, mine, fe, t2: site }, usedAt: {} }
+const CATALOG: ExpertCatalog = { experts: [ui, mine, fe], byId: { ui, mine, fe }, usedAt: {} }
 
 // The catalog is a backend read; what is judged here is which language its texts are shown in.
 vi.mock('@/lib/replica', async (importOriginal) => ({
@@ -122,17 +117,4 @@ describe('expert picker language', () => {
     for (const prompt of ui.quickPrompts) expect(card()!.textContent).toContain(prompt)
   })
 
-  it('shows an English team\'s card whole: its name on up to two lines, each member\'s name in full', async () => {
-    await open('en-US')
-    await userEvent.click(document.querySelector<HTMLElement>('[data-testid="composer-expert-tab-team"]')!)
-    await until('team row', () => rows().length === 1)
-    await hover('Website Redesign Team')
-    const name = card()!.querySelector<HTMLElement>('[data-testid="composer-expert-preview-name"]')!
-    expect(name.textContent).toBe('Website Redesign Team')
-    expect(name.scrollHeight).toBeLessThanOrEqual(name.clientHeight + 1)
-    expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth + 1)
-    const members = [...card()!.querySelectorAll<HTMLElement>('[data-testid="composer-expert-preview-member"]')]
-    expect(members.map((member) => member.textContent)).toEqual(['UI Designer', 'Frontend Engineer'])
-    for (const member of members) expect(member.scrollWidth).toBeLessThanOrEqual(member.clientWidth + 1)
-  })
 })

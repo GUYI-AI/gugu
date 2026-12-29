@@ -17,11 +17,17 @@ const mocks = vi.hoisted(() => ({
   checkLocalHarnessAvailable: vi.fn(async () => null as unknown),
   resolveProjectFolder: vi.fn(async () => ({ kind: 'root' }) as unknown),
   provisionIdentity: vi.fn(async (): Promise<unknown> => ({ guguAgentUserId: 'agent-1', chatId: '', admission: Promise.resolve() })),
+  assertTerminalModeAllowed: vi.fn(async (_runtime: string) => {}),
 }));
+
+// The switch itself is in settings/terminal-visibility.test.ts; here: what creation does when it refuses.
+vi.mock('@main/core/settings/terminal-visibility', () => ({ assertTerminalModeAllowed: mocks.assertTerminalModeAllowed }));
 
 // A creation in a chat binds its identity before the row; the chat's answer (mint + admission, one server transaction)
 // comes back as `admission`. The provisioner is the host's, so it is stubbed with both answers.
 vi.mock('@main/core/acp/emdash-mcp-injector', () => ({ getEmdashIdentityProvisioner: () => mocks.provisionIdentity }));
+// The sandbox decision has its own cases, on a real database (sandbox-at-birth.db.test.ts).
+vi.mock('@main/core/acp/sandbox-plan', () => ({ sandboxAtBirth: async () => undefined }));
 vi.mock('@main/core/agents/agent-run-context', () => ({ resolveLocalAgentRunContext: mocks.resolveRun }));
 vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: async () => ({ path: '/work/repo' }) }));
 
@@ -131,6 +137,21 @@ describe('createTask', () => {
     expect(await createSessionStartingNow(params)).toMatchObject({ success: true });
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
     expect(params.sessionConfig.initialSession.initialPrompt).toBe('keep this exact first sentence');
+  });
+
+  it('writes nothing and binds no chat identity when this computer refuses terminal sessions', async () => {
+    mocks.getProject.mockReturnValue({});
+    mocks.assertTerminalModeAllowed.mockRejectedValueOnce(new Error('terminal is off'));
+    const result = await createSessionStartingNow({
+      projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'Test Task', initialSession: { ...initialSession, type: 'pty' } },
+      workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId: 'ws-repo-1' } },
+      birthGroup: { chatId: 'chat-1', asTask: true },
+    });
+    expect(result).toEqual({ success: false, error: { type: 'provision-failed', message: 'terminal is off' } });
+    expect(mocks.assertTerminalModeAllowed).toHaveBeenLastCalledWith('pty');
+    expect(mocks.provisionIdentity).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
   it('returns project-not-found when project does not exist', async () => {

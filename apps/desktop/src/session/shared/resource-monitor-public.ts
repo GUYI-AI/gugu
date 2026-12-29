@@ -1,8 +1,8 @@
 import { resourceTotals, type ResourceAppProcessType, type ResourcePoint, type ResourceSnapshot } from './resource-monitor';
 
 /**
- * The one reading shown outside the monitor page — device actions (`perf.*`) — built from
- * the same recorded sample and totals the settings page shows. Numbers and fixed enums only: no window or session
+ * Device actions (`perf.*`) use the monitor’s totals on the local device sample, which can be taken
+ * in a separate process from the account panel. Numbers and fixed enums only: no window or session
  * titles, labels, ids, pids, commands or paths.
  */
 export interface PublicResourceReading {

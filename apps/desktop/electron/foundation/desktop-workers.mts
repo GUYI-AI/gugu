@@ -30,6 +30,8 @@ export const desktopWorkers = {
     entry: 'main/core/acp/runtime-process/entry.ts',
     file: 'acp-runtime.js',
   },
+  // One for each running sandboxed session (`session-runtime/src/box/process.ts`), started by the `acp` worker.
+  'sandbox-box': { entry: 'main/core/acp/runtime-process/box-entry.ts', file: 'sandbox-box.js' },
   'agent-config': {
     entry: 'main/core/agent-config/runtime-process/entry.ts',
     file: 'agent-config-runtime.js',

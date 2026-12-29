@@ -2,7 +2,7 @@ import type { Result } from '@gugu/session-shared';
 import { observer } from 'mobx-react-lite';
 import { useState } from 'react';
 import { ReadingSlot } from '@/components/ui/ReadingSlot';
-import { replica, useReplica, valueOf, type Reading } from '@/lib/replica';
+import { ofMachine, replica, useReplica, valueOf, type Reading } from '@/lib/replica';
 import { useWorkspace } from '@renderer/features/sessions/session-view-context';
 import { MicroLabel } from '@renderer/lib/ui/label';
 import { formatBytes } from '@renderer/utils/formatBytes';
@@ -117,7 +117,7 @@ async function loadModified(
 /** Keyed by what names its bytes; bytes that change in place add the worktree's status revision. */
 const imageDiffSide = replica({
   name: 'imageDiffSide',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner, projectId: string, workspaceId: string, side: Side, activeFile: ImageFile, _revision: number): Promise<SideState> =>
     side === 'original' ? loadOriginal(projectId, workspaceId, activeFile) : loadModified(projectId, workspaceId, activeFile),
   fresh: Infinity,

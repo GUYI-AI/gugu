@@ -33,7 +33,7 @@ import { sharedAppPackages } from '../appBundle/packageReplicas'
 import { availableInstallOffers, widgetInstallOffer } from '../appBundle/installOffers'
 
 
-type Message = Pick<MessageItem, 'id' | 'chat_id' | 'sender_user_id' | 'content'>
+type Message = Pick<MessageItem, 'id' | 'chat_id' | 'sender_user_id' | 'content'> & Partial<Pick<MessageItem, 'seq'>>
 
 export function WidgetBubble({ message, slotMessageId = message.id, referenceWidget }: { message: Message; slotMessageId?: string; referenceWidget?: ResolvedWidget }) {
   const { t } = useTranslation('messaging')

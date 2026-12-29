@@ -1,4 +1,4 @@
-// @@@window-host — with accounts in their own processes (GUGU_ACCOUNT_PROCESS_MODE=1) the window boots no session host:
+// @@@window-host — the window boots no session host:
 // it answers only the requests account-process-routes.ts gives the window (its dialogs, shell, clipboard, windows, web
 // views, port forwards, previews). Everything else the page asks goes to the account's process over the local link.
 import { BrowserWindow, MessageChannelMain, type IpcMain } from 'electron';
@@ -13,6 +13,7 @@ import { selectWindowApps } from './core/apps/apps-root';
 import { stopAllAppBackgrounds } from './core/apps/app-background';
 import { releaseAppSession } from './core/apps/app-session';
 import { configuredAppIds } from './core/app-pages/partitions';
+import { renamePartitionDirs } from './core/browser/browser-partition-cleanup';
 import { takeBack } from './core/lent-to-account';
 import { closePortForwards } from './core/pty/direct-terminal/port-forward-controller';
 import { rpcRouter } from './rpc';
@@ -54,6 +55,8 @@ export function setWindowAppAccount(accountId: string | null): void {
 export function bootWindowHost(ipcMain: IpcMain): void {
   const hostIpc = createElectronHostIpc({ ipcMain, BrowserWindow, MessageChannelMain });
   setHostIpc(hostIpc);
+  // The window's pages, the built-in browser's and the Apps', save in partitions: their folders take their names first.
+  renamePartitionDirs();
   // files:read serves verified bytes to this window at a preview URL. There is no session boot here.
   setupPreviewProtocol();
   installAppBridgeRelay();

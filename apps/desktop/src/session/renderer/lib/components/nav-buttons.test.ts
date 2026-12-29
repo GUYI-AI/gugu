@@ -13,12 +13,62 @@ const { navigation, history } = appState;
 const session = (sessionId: string) => ({ projectId: 'p', sessionId });
 const view = () => navigation.currentViewId;
 
-/** A session shown for the first time records its tab as a step; shown again it does not (workspace-view-model). */
+/** Opening a session; the first time, its view model then reports the tab it shows (workspace-view-model). */
 function openSession(sessionId: string, first: boolean) {
   screenLayout.show({ kind: 'session', ...session(sessionId) });
   navigation.navigate('session', session(sessionId));
-  if (first) history.push({ kind: 'tab', ...session(sessionId), tabId: 'chat' });
+  if (first) history.showSessionTab('p', sessionId, 'chat', true);
 }
+const sessionAt = () => navigation.viewParamsStore.session?.sessionId;
+const back = () => navigateBack(history.canGoBack);
+
+describe('each visit to a session is a step of the back stack', () => {
+  beforeEach(() => {
+    setupNavigationGuards();
+    screenLayout.replaceWith(null);
+    navigation.forgetAccount();
+    history.forgetAccount();
+  });
+
+  it('one session, another, the first again: Back goes to the second, then the first', () => {
+    openSession('a', true);
+    openSession('b', true);
+    openSession('a', false);
+    back();
+    expect(sessionAt()).toBe('b');
+    back();
+    expect(sessionAt()).toBe('a');
+    back();
+    expect(view()).toBe('home');
+  });
+
+  it('a group, a session, another group: Back goes to the session, also on a second visit to it', () => {
+    openSession('s', true);
+    navigation.navigate('chat', { chatId: 'g' });
+    openSession('s', false);
+    navigation.navigate('chat', { chatId: 'h' });
+    back();
+    expect(view()).toBe('session');
+  });
+
+  it('the session you are on, opened again, is no other step', () => {
+    openSession('a', true);
+    openSession('b', true);
+    openSession('b', false);
+    back();
+    expect(sessionAt()).toBe('a');
+  });
+
+  it('a tab changed in a session you are not looking at adds no step', () => {
+    openSession('a', true);
+    navigation.navigate('new-session');
+    history.showSessionTab('p', 'a', 'file', false);
+    back();
+    expect(sessionAt()).toBe('a');
+    back();
+    expect(view()).toBe('home');
+  });
+});
 
 describe('the page toggles at the foot of the sidebar (已安排, 会话历史)', () => {
   beforeEach(() => {
@@ -50,7 +100,7 @@ describe('the page toggles at the foot of the sidebar (已安排, 会话历史)'
     expect(view()).toBe('new-session');
   });
 
-  it('returns to the session that was shown, also one the back stack has no step for', () => {
+  it('returns to the session that was shown last, also on a second visit to it', () => {
     openSession('a', true);
     openSession('b', true);
     openSession('a', false);

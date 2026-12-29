@@ -122,7 +122,7 @@ Attachments use your own Supabase Storage. If the server does not offer `collab_
 
 The client connects to the backend's `/files` endpoint by default. To use a separate document service, set `VITE_GUGU_FILES_URL` to its public HTTPS endpoint in the selected backend's `.envs/local.env` before building. The desktop main process and the mobile host use the same build setting. Set `GUGU_FILES_URL` at desktop launch to override it for that process.
 
-A community backend runs none of the official services (cloud hosting, official models, billing, team organization, mobile push). The client asks the backend which services it runs when it starts and shows only those; see [optional official services](optional-cloud-services.md). Community setup also leaves the remote-tunnel relay unset. Local Agents use your own credentials. The servers for official hosting, the model gateway, payments and the tunnel relay are outside the two public repositories below.
+The client asks the backend which services it offers when it starts and shows only those; see [optional official services](optional-cloud-services.md). [Open source and self-hosting](../../README.md#open-source-and-self-hosting) lists the maintainers' hosted services and what to use instead on your own server. Community setup leaves the remote-tunnel relay unset. Local Agents use your own credentials.
 
 ## Source repositories
 
@@ -131,4 +131,4 @@ A community backend runs none of the official services (cloud hosting, official 
 | [gugu](https://github.com/GUYI-AI/gugu) | Desktop client, Android shell, headless server, and shared session, assistant, memory and task-orchestration code |
 | [gugu-backend](https://github.com/GUYI-AI/gugu-backend) | Identity, messaging, sync, device communication, permissions and basic file services |
 
-See [development tools](development-tools.md) for check commands and the [contributing guide](../../CONTRIBUTING.md) for contribution rules. License conditions are in [LICENSE](../../LICENSE); the complete Apache 2.0 text is in [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0).
+See [development tools](development-tools.md) for check commands and the [contributing guide](../CONTRIBUTING.md) for contribution rules. License conditions are in [LICENSE](../../LICENSE); the complete Apache 2.0 text is in [LICENSE-APACHE-2.0](../../LICENSE-APACHE-2.0).

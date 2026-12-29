@@ -32,7 +32,8 @@ import {
  *
  * ⚠️ 一份而不是一家一份:八家各写一遍必然漂,而「跑在哪个 node 上」不是厂商事实、是咕咕的选择。
  * 要升就升这一处;升完那几家会各自装一次新 node(旧的留着给还没升的版本用)。
- * 取值 = 2026-09-22 用打包的那份 mise(`mise ls-remote node`)读到的最新 24.x LTS。
+ * 取值 = 2026-12-27 的最新 24.x LTS。❌ 不要退到 24.22.0 以下:更早的 24.x 会在 V8 垃圾回收里段错误
+ * (nodejs/node#62393)。
  */
 /**
  * `HostDependencyDescriptor.versionLine` 给「`--version` 只打一行裸版本号」的家:那一行就是版本号(行尾空白、Windows 的
@@ -42,7 +43,7 @@ import {
  */
 export const BARE_VERSION_LINE = /^v?\d+\.\d+\.\d+\s*$/;
 
-export const MANAGED_NODE_VERSION = '24.21.0';
+export const MANAGED_NODE_VERSION = '24.24.0';
 
 /** 厂商把程序体作为 npm 平台包发布:归档里有一个可直接执行的文件。 */
 type MisePlatformArchive = {

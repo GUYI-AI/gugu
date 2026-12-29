@@ -1,16 +1,31 @@
 // @@@own-server - what the sign-in screen and the desktop host share: how typed text becomes an address, and why a
 // server could not be used.
 import type { OwnServer } from '@gugu/core/cloud/ownServer'
+import type { ServerAnswer } from '@gugu/core/cloud/serverAnswer'
+import type { StoredLook } from './brand-storage'
 
 export type OwnServerScheme = 'https://' | 'http://'
 export type OwnServerFault =
   | 'offline' | 'not-found' | 'refused' | 'no-https' | 'silent' | 'cert-expired' | 'cert' | 'broken' | 'old' | 'no-gugu'
+  /** The server is fine; the person chose to stay on the one in use. */
+  | 'kept'
 export type OwnServerProbe = { ok: true; server: OwnServer } | { ok: false; fault: OwnServerFault }
 
 export interface OwnServerHost {
+  /**
+   * Every server's sign-ins are kept: moving to another signs nobody out, so the person may move while signed in.
+   * Absent: leaving a server signs its account out first.
+   */
+  keepsSignIns?: true
   probe(url: string): Promise<OwnServerProbe>
-  /** Saves the server and relaunches into it. Answers only when the server could not be used. */
-  connect(url: string): Promise<OwnServerProbe>
+  /**
+   * Saves the server and relaunches into it. Answers only when the server could not be used. The desktop opens
+   * `link`, one of the app's own, once it runs against that server; it is handed over, never saved.
+   * `look` is what that server wears before sign-in: it is on from the first frame there.
+   */
+  connect(url: string, link?: string, look?: StoredLook): Promise<OwnServerProbe>
+  /** The agents a relaunch would interrupt; null when that cannot be told. The desktop only. */
+  busyAgents?(): Promise<number | null>
   /** Forgets the server and relaunches into the built-in one. */
   leave(): Promise<void>
 }
@@ -18,7 +33,12 @@ export interface OwnServerHost {
 export const OWN_SERVER_PROBE_CHANNEL = 'own-server:probe'
 export const OWN_SERVER_CONNECT_CHANNEL = 'own-server:connect'
 export const OWN_SERVER_LEAVE_CHANNEL = 'own-server:leave'
+export const OWN_SERVER_BUSY_CHANNEL = 'own-server:busy-agents'
 export const OWN_SERVER_CURRENT_CHANNEL = 'own-server:current'
+export const OWN_SERVER_LOOK_CHANNEL = 'own-server:look'
+
+/** What the desktop host hands the first page on a server it has just moved to. */
+export interface BroughtAlong { url: string; look?: StoredLook; answer?: ServerAnswer }
 
 /** Something worth asking: a domain, an IPv4 address or localhost, with an optional port. */
 export const OWN_SERVER_ADDRESS = /^(localhost|\d{1,3}(\.\d{1,3}){3}|([\p{L}\d-]+\.)+\p{L}{2,})(:\d{1,5})?$/u

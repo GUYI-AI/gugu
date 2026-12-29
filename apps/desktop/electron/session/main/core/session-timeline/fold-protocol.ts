@@ -1,6 +1,6 @@
 import type { AgentState } from '@gugu/session-core/acp';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import type { FoldChange, JournalMissing, RecordLineageNode, Settlement } from '@gugu/session-core/session-record';
+import type { FoldChange, JournalMissing, Settlement } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import type { FoldRequest } from './fold';
 import type { Conversion } from './journal-convert';
@@ -69,7 +69,6 @@ export type FeedPush = {
   recentActions: readonly { id: string; name: string; at: number }[];
   agents: readonly AgentState[];
   awaiting: boolean;
-  lineage: readonly RecordLineageNode[] | null;
   /** The journal's lines not stored yet (`TurnFold.journaled`), when they changed. */
   journalKeys?: readonly string[];
   /** The journal turns held for what the record does not hold of them, as they are now (`TurnFold.missingRefs`). */
