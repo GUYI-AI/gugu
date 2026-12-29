@@ -46,11 +46,11 @@ function Preview({ agent }: { agent: ArchivedAgent }) {
   const text = agent.offline ? translate('sessionHistory.whyOffline', { device: agent.device })
     : read.state === 'unknown' ? translate('sessionImport.loading')
     : read.state === 'error' ? translate(machineArg(agent.machine) ? 'archive.remotePreviewFailed' : 'archive.previewFailed') : translate('archive.noMessages');
-  const messages = read.state === 'value' ? read.value : [];
+  const messages = read.state === 'value' ? read.value : null;
   return <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pb-5">
     <div className="flex items-center gap-3 pb-2"><Identity agent={agent} time={new Date(agent.archivedAt).toLocaleDateString(locale)} /></div>
-    {!messages.length && <p className="text-sm text-foreground-muted">{text}</p>}
-    {messages.map(message => <div key={message.id} className={'max-w-[88%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm [overflow-wrap:anywhere] ' +
+    {!messages?.length && <p className="text-sm text-foreground-muted">{text}</p>}
+    {messages?.map(message => <div key={message.id} className={'max-w-[88%] whitespace-pre-wrap rounded-xl px-4 py-3 text-sm [overflow-wrap:anywhere] ' +
       (message.mine ? 'self-end bg-primary/10' : 'self-start bg-muted')}>{message.text}</div>)}
   </div>;
 }

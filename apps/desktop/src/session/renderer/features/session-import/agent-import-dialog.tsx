@@ -123,7 +123,7 @@ function ImportPicker({ machine, label, busy, setBusy, onClose }: {
   const reading = useReplica(available, results || busy ? null : [machine, filter, query, limit]);
   const page = reading.state === 'value' ? reading.value : null;
   const failure = refreshFailure(reading);
-  const rows = page?.rows.flatMap(row => row.local && row.status === 'not-imported' ? [row.local] : []) ?? [];
+  const rows = page?.rows.flatMap(row => row.local && row.status === 'not-imported' ? [row.local] : []);
   const source = resolveImportSource(machine, remoteHostsStore.device(machine)?.directTerminal === true);
   const describe = (error: unknown, kind: 'list' | 'preview' | 'import') => describeImportFailure(error, source, label, kind, translate);
   const togglePreview = () => {
@@ -163,7 +163,7 @@ function ImportPicker({ machine, label, busy, setBusy, onClose }: {
           {failure ? describe(failure, 'list') : translate('sessionImport.error.codexIndexUnreadable')}
           <Button variant="ghost" onClick={retryOf(reading)}>{translate('common.retry')}</Button>
         </div> : null}
-        {!!rows.length && <SessionChoices rows={rows} selected={selected} setSelected={setSelected} preview={setPreview} />}
+        {!!rows?.length && <SessionChoices rows={rows} selected={selected} setSelected={setSelected} preview={setPreview} />}
         {page && page.matched > limit && <Button variant="ghost" onClick={() => setLimit(limit + batch)}>{translate('sessionImport.more')}</Button>}
         <ListStatus page={page} searching={!!query || filter !== 'all'} failed={!!failure} />
       </div>
