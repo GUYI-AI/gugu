@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isImeComposing } from '@/lib/ime';
 import { createPortal } from 'react-dom';
+import { SurfaceShownContext } from '@/lib/retainedSurface';
 import { closeOnOutsidePress } from '@gugu/session-shared/open-layer';
 import { ChevronDown, type IconComponent } from '@/lib/icons';
 import { isDom } from '@shared/dom-realm';
@@ -50,6 +51,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [addPlace, setAddPlace] = useState<HTMLElement | null>(null);
   const [railLabel, setRailLabel] = useState<string | null>(null);
+  const shown = useContext(SurfaceShownContext);
   const [open, setOpen] = useState(false);
   const columns = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -57,11 +59,11 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   useFitInScroller(() => columns.current, () => scrollingAncestor(columns.current), true);
   // The folded rail closes on a choice inside it, a press outside it, and Escape.
   useEffect(() => {
-    if (!open) return;
-    const doc = panel.current?.ownerDocument ?? document;
+    if (!shown || !open || !panel.current) return;
+    const doc = panel.current.ownerDocument;
     const inside = (event: PointerEvent) => [panel.current, button.current].some((part) => part?.contains(event.target as Node));
     return closeOnOutsidePress(doc, inside, () => setOpen(false));
-  }, [open]);
+  }, [open, shown]);
   return (
     <MarketShellContext.Provider value={{
       places: { featured, rail, back, search: searchPlace, tools, add: addPlace }, setRailLabel, closeRail: () => setOpen(false),

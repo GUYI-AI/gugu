@@ -1,4 +1,5 @@
-import { useCallback } from 'react';
+import { useCallback, useContext } from 'react';
+import { SurfaceShownContext } from '../lib/surface-shown';
 import { holdOpenLayer, type LayerReach } from '@gugu/session-shared/open-layer';
 
 /**
@@ -6,6 +7,7 @@ import { holdOpenLayer, type LayerReach } from '@gugu/session-shared/open-layer'
  * beneath it meanwhile (@@@open-layer). The element says which window's document the layer is in.
  */
 export function OpenLayer({ reach = 'window' }: { reach?: LayerReach }) {
+  const shown = useContext(SurfaceShownContext);
   const hold = useCallback((node: HTMLElement | null) => (node ? holdOpenLayer(node.ownerDocument, reach) : undefined), [reach]);
-  return <span hidden ref={hold} />;
+  return shown ? <span hidden ref={hold} /> : null;
 }

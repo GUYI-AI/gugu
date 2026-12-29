@@ -10,6 +10,7 @@
  * it when it measures a block, so the reserved height is the painted one.
  */
 
+import { holdOpenLayer } from '@gugu/session-shared/open-layer';
 import {
   clampHtmlRenderHeight,
   htmlRenderDocument,
@@ -265,6 +266,7 @@ function pageExpansion(box: HTMLElement, wrapper: HTMLElement, host: FigureHost,
     wrapper.showPopover();
     retain();
     listeners = new AbortController();
+    listeners.signal.addEventListener('abort', holdOpenLayer(wrapper.ownerDocument, 'scrim'), { once: true });
     const options = { capture: true, passive: false, signal: listeners.signal };
     events.addEventListener('keydown', onKey, options);
     for (const type of ['pointerdown', 'click', 'wheel', 'touchmove']) events.addEventListener(type, outside, options);

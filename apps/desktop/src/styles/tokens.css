@@ -116,19 +116,13 @@
   -webkit-app-region: no-drag;
 }
 
-/* @@@open-layer-no-drag — 拖拽区吞掉一切指针事件(Electron:「Draggable areas ignore all pointer events」):层开着时点在
-   拖拽区上,DOM 收不到 pointerdown,「点外面就关」关不上;盖在拖拽带上的层自己也点不动。所以层开着时拖拽区全部退订,
-   关上以后原样回来。谁来挂属性只有一处:packages/session-shared/src/open-layer.ts —— 三套 ui 的弹出框 / 菜单 / 下拉 /
-   组合框画 `OpenLayer`,遮罩组件画 `OpenLayer reach="scrim"`,套件外的浮层走 `closeOnOutsidePress`。❌ 在某个层上单独
-   写 `window-no-drag-region`。
-   `data-layer-open`(没有遮罩):整扇窗不拖。`data-scrim-open`(有遮罩):遮罩铺在标题栏行下面(@@@window-layer),
-   那一行照样拖窗口,它下面的都不拖。
-   ❌ 别写成 `:root:has(…) *`:那会让开着时的每次 DOM 变动都重算整页(@@@wide-invalidation)。也 ❌ 写成
-   `:root[data-layer-open] *`:<html> 上的属性一变,通配后代让整页每个元素重算样式(名片、菜单一开一关各一次整页
-   重算,owner 11-26「点开到按钮可点之间卡顿」)。只点名拖拽区自己:下面就是产品里声明 `-webkit-app-region: drag`
-   的全部写法,新加拖拽区用其中之一。 */
+/* @@@open-layer-no-drag - Electron consumes a drag region's pointer events before the DOM can dismiss a layer.
+   OpenLayer and closeOnOutsidePress mark the layer's own document until its last visible layer closes.
+   An outside press can land anywhere for a menu, but a scrim ends below the separate window title bar.
+   Name only drag regions. A universal descendant or :root:has() invalidates the whole page on every toggle.
+   A standalone image viewer has its own drag handle, also disabled when a layer opens over it. */
 :root[data-layer-open] .gg-titlebar,
-:root:is([data-layer-open], [data-scrim-open]) :is(.window-drag-region, .gg-pane-header, .gugu-auth-page, .gugu-auth-window-drag, .\[-webkit-app-region\:drag\]) {
+:root:is([data-layer-open], [data-scrim-open]) :is(.window-drag-region, .gg-pane-header, .gugu-auth-page, .gugu-auth-window-drag, .\[-webkit-app-region\:drag\], .pswp[data-own-window] :is(.gg-image-viewer__bar, .ia-header)) {
   -webkit-app-region: no-drag !important;
 }
 
@@ -199,9 +193,7 @@
 
 /* @@@window-layer (#6699) — 标题栏行属于窗口外框,不是应用内容:铺满窗口的层一律铺在它下面
    (没有这一行的平台 --window-titlebar-height 是 0,几何不变)。咕咕自己的全窗口层挂 `.gg-window-layer`
-   (Sheet 原语、PhoneConfirmDialog),几何只在这里定义;下面单列的是改不了 class 的第三方根。
-   ❌ 让层铺满整窗、靠 z 压在标题栏下面:这些层都退订了拖拽(window-no-drag-region),而 Electron 的拖拽区
-   按文档顺序做矩形相减 —— 盒子一铺过标题栏行,就把行的拖拽区减掉,模态开着时窗口拖不动。
+   (对话框、Sheet、抽屉),几何只在这里定义。遮罩和视口都要让出这一行，窗口按钮才能收到点击。
    `:root` 抬一级权重:.pswp 自带 `top:0; height:100%`,两份 CSS 在产物里谁先谁后不固定(见 imagePreview.css)。 */
 :root :is(.gg-window-layer, .pswp) {
   position: fixed;

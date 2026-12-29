@@ -389,7 +389,6 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
     root.setAttribute('data-testid', AUTOMATION_TEST_IDS.imagePreviewOverlay)
     root.setAttribute('aria-modal', 'true')
     root.setAttribute('aria-label', dialogLabel)
-    pswp.on('destroy', holdOpenLayer(root.ownerDocument, 'scrim'))
     markCurrentImage()
   })
 }
@@ -728,6 +727,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
           // In its own window the viewer is the window: its top bar is where the window is dragged (imagePreview.css).
           pswp.element.style.setProperty('--gg-image-viewer-bar-height', `${VIEWER_BAR_HEIGHT}px`)
           if (handle) pswp.element.dataset.ownWindow = ''
+          else pswp.on('destroy', holdOpenLayer(pswp.element.ownerDocument, 'scrim'))
           if (isMobile && !handle) pswp.element.dataset.phoneImageViewer = ''
           releaseSystemChrome = holdIOSImageViewerChrome()
           bindMenu()

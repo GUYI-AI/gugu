@@ -1,13 +1,12 @@
 /* eslint-disable react-refresh/only-export-components -- compound component namespace is intentional. */
 
-import { useContext, useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from '@/lib/cn'
 import { OpenLayer, useKeyboardInsetRef, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
 import { useOverlayScrimRef, useProbedRef } from '@/lib/overlayOcclusion'
-import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { X } from '@/lib/icons'
 import './ask.css'
 
@@ -40,13 +39,11 @@ function DialogBackdrop({
   ref,
   ...props
 }: Omit<DialogPrimitive.Backdrop.Props, 'className'> & ClassNameProp) {
-  const scrim = useOverlayScrimRef(ref)
-  const shown = useContext(SurfaceShownContext)
   return (
     <>
-      {shown ? <OpenLayer reach="scrim" /> : null}
+      <OpenLayer reach="scrim" />
       <DialogPrimitive.Backdrop
-        ref={scrim}
+        ref={useOverlayScrimRef(ref)}
         data-slot="dialog-backdrop"
         className={cn('gg-dialog-backdrop gg-window-layer', className)}
         {...props}

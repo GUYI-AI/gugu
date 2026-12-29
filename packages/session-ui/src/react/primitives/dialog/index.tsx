@@ -65,7 +65,7 @@ function DialogContent({
   return (
     <DialogPortal>
       <DialogOverlay />
-      <div className={styles.positioner} style={{ zIndex: useUiPopupZIndex() }}>
+      <div className={cx('gg-window-layer', styles.positioner)} style={{ zIndex: useUiPopupZIndex() }}>
         <DialogPrimitive.Popup
           data-slot="dialog-content"
           className={cx('surface-base', styles.content({ size }), className)}

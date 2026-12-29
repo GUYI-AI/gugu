@@ -6,7 +6,7 @@ import { Dialog as CommonDialog } from '@/components/ui/Dialog';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { cn } from '@renderer/utils/utils';
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics';
-import { DIALOG_SCROLL_BODY } from '@renderer/lib/modal/modal-chrome';
+import { DIALOG_SCROLL_BODY, MODAL_POSITION_CLASSES } from '@renderer/lib/modal/modal-chrome';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface-context';
 import { useMoreBelow } from './use-more-below';
 
@@ -26,7 +26,7 @@ function DialogOverlay({ className, ...props }: React.ComponentProps<typeof Comm
       style={{ zIndex: useUiPopupZIndex() }}
       data-slot="dialog-overlay"
       className={cn(
-        'fixed inset-0 isolate z-[var(--z-modal)] bg-[var(--bg-overlay-soft)] duration-[var(--dur-fast)]  data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
+        'isolate z-[var(--z-modal)] bg-[var(--bg-overlay-soft)] duration-[var(--dur-fast)]  data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
         className
       )}
       {...props}
@@ -52,7 +52,8 @@ function DialogContent({
           }
         }}
         className={cn(
-          'fixed top-[calc((100dvh-var(--phone-keyboard-inset,0px))/2)] left-1/2 z-[var(--z-modal)] max-h-[calc(100dvh-var(--phone-keyboard-inset,0px)-2rem)] max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 duration-[var(--dur-fast)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 sm:max-w-lg',
+          MODAL_POSITION_CLASSES.center,
+          'fixed left-1/2 z-[var(--z-modal)] max-w-[calc(100%-2rem)] -translate-x-1/2 duration-[var(--dur-fast)] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 sm:max-w-lg',
           DIALOG_SCROLL_BODY,
           className
         )}

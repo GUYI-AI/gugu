@@ -29,7 +29,7 @@ export function DrawerContent({
       <Dialog.Backdrop
         data-slot="sheet-overlay"
         style={{ zIndex }}
-        className="fixed inset-0 z-[var(--z-modal)] bg-[var(--bg-overlay-modal)] transition-opacity duration-[var(--dur-med)] data-ending-style:opacity-0 data-starting-style:opacity-0"
+        className="z-[var(--z-modal)] bg-[var(--bg-overlay-modal)] transition-opacity duration-[var(--dur-med)] data-ending-style:opacity-0 data-starting-style:opacity-0"
       />
       <DrawerPrimitive.Popup
         ref={popupRef}

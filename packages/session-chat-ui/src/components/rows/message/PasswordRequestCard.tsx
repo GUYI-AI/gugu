@@ -1,6 +1,8 @@
 /** @jsxImportSource solid-js */
-import { createSignal, For, onCleanup, onMount, Show } from 'solid-js'
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
 import { requestPasswordFill, type PasswordApproval, type PasswordBetaUi, type PasswordFillOutcome, type PasswordItem, type PasswordRequestView, type PasswordRunRequest, type PasswordRunShown, type PasswordSaveDraft, type PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
+import { closeOnOutsidePress } from '@gugu/session-shared/open-layer'
+import { useViewShown } from '@session-chat/view-visibility'
 import { vars } from '@session-chat/styles/theme.css'
 import { defaultChatTranslator, useChatTranslator, type ChatTranslator } from '@session-chat/localization'
 import { IconKey, PasswordRunCard, passwordRunCardHeight, RUN_WIDTH } from './PasswordRunCard'
@@ -321,8 +323,13 @@ function PasswordCredentialCard(props: { request: Exclude<PasswordRequestView, P
   /** 「始终允许」 is offered where a standing allowance may be given (not into an input that shows the secret). */
   const always = !storing && use?.remember === 'auto'
   const [menu, setMenu] = createSignal(false)
-  const closeMenu = (event: Event) => { if (!(event.target as Element | null)?.closest?.('[data-password-menu]')) setMenu(false) }
-  onMount(() => { document.addEventListener('pointerdown', closeMenu, true); onCleanup(() => document.removeEventListener('pointerdown', closeMenu, true)) })
+  const shown = useViewShown()
+  let card!: HTMLElement
+  createEffect(() => {
+    if (!menu() || !shown() || !current()) return
+    const inside = (event: PointerEvent) => event.composedPath().includes(card) && !!(event.target as Element).closest?.('[data-password-menu]')
+    onCleanup(closeOnOutsidePress(card.ownerDocument, inside, () => setMenu(false)))
+  })
   /** 「存到咕咕」 is on unless the person unticked it (kept outside the card: the card's height follows it). */
   const remember = () => !keepOffStore()[props.request.requestId]
   const setRemember = (on: boolean) => setKeepOffStore(all => ({ ...all, [props.request.requestId]: !on }))
@@ -357,7 +364,7 @@ function PasswordCredentialCard(props: { request: Exclude<PasswordRequestView, P
       ...(keeping ? { secret: fills(props.request).map(secretOf) } : {}), ...(extra.length ? { extra } : {}) }, done).then(() => { setTyped({}); dropCard(props.request.requestId) })
   }
   if (props.request.kind === 'save') return saveCard(props.request)
-  return <section data-password-request={props.request.requestId} style={{ height: `${passwordCardHeight(props.request)}px`, width: '100%', 'max-width': '400px',
+  return <section ref={card} data-password-request={props.request.requestId} style={{ height: `${passwordCardHeight(props.request)}px`, width: '100%', 'max-width': '400px',
     padding: `${PAD}px`, 'box-sizing': 'border-box', border: `1px solid ${tint(10)}`, 'border-radius': '20px', background: vars.bg, overflow: 'hidden',
     display: 'flex', 'flex-direction': 'column', gap: `${GAP}px`, 'font-family': vars.fontSans, color: vars.fg }}>
     <div style={{ display: 'flex', 'align-items': 'center', gap: '10px', height: `${HEAD}px`, 'flex-shrink': 0 }}>
