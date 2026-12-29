@@ -76,3 +76,17 @@ it('still asks for a snapshot when an incomplete patch cannot be placed strictly
   expect(applyBatch({ ...windowed, hasOlder: false }, { ...delta, turns: [move(1, 1)] }).needsSnapshot).toBe('gap')
   expect(applyBatch(windowed, { ...delta, removedTurnIds: ['2', '3'], turns: [move(1, 1)] }).needsSnapshot).toBe('gap')
 })
+
+it('keeps a later full revision of the journal turn behind an unloaded waiting input', () => {
+  const journal = { ...turn(1), id: 'journal', itemIds: [] }
+  const next = applyBatch(windowed, { ...delta, turns: [journal, move(1, 2), move(2, 3), move(3, 4)] })
+  const revision = { ...journal, endedAt: 30 }
+  const updated = applyBatch(next, {
+    ...delta, from: next.cursor!.seq, cursor: { ...cursor, seq: next.cursor!.seq + 1 }, turns: [revision],
+  })
+  expect(updated.needsSnapshot).toBeNull()
+  expect(updated.turns).toEqual([waiting(2, 3), waiting(3, 4)])
+  const all = prependOlder(updated, { ...older, turns: [{ ...turn(1), id: 'journal', endedAt: 30 }, waiting(1, 2)] })
+  expect(all.turns.map(t => t.id)).toEqual(['journal', '1', '2', '3'])
+  expect(all.turns[0]?.endedAt).toBe(30)
+})

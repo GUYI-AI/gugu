@@ -522,13 +522,17 @@ class RecordTimeline implements SessionTimeline {
       // The live tail and the last segment meet at stored. If that boundary moved during the
       // read, a turn from the old tail can occur twice and its successor be missing from the page.
       if (before.seq >= stored && stored !== this.feed.storedCount) continue;
-      // An earlier segment can retire a placeholder already collected further down this very page.
-      turns = turns.filter((turn) => !this.hiddenInsert(turn));
-      const page = turns.slice(placeStart(turns, found >= 0 ? found : turns.length - limit));
-      for (const turn of page) if (turn.seq < this.feed.storedCount) this.knowPlace(turn.id, turn);
-      const hasOlder = turns.length > page.length || segment >= this.firstReadable;
-      return { epoch, turns: page, hasOlder, ...this.olderLost(hasOlder) };
+      return this.olderPage(turns, found, limit, segment);
     }
+  }
+
+  private olderPage(turns: TranscriptTurn[], found: number, limit: number, segment: number): TimelineOlderResult {
+    // An earlier segment can retire a placeholder already collected further down this very page.
+    const visible = turns.filter(turn => !this.hiddenInsert(turn));
+    const page = visible.slice(placeStart(visible, found >= 0 ? found : visible.length - limit));
+    for (const turn of page) if (turn.seq < this.feed.storedCount) this.knowPlace(turn.id, turn);
+    const hasOlder = visible.length > page.length || segment >= this.firstReadable;
+    return { epoch: this.epochValue, turns: page, hasOlder, ...this.olderLost(hasOlder) };
   }
 
   /** The first stored segment that can be read: those before it held only turns let go unwritten (`TurnFeed.lostCount`). */
