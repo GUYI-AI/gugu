@@ -56,8 +56,7 @@ export interface OutboxWiringIo {
   /** The server took this main-stream message: the list shows it, and I have read as far. */
   sent(message: MessageItem): void
   toast(message: string, type?: ToastType): void
-  /** @@@4439 — store 的权威单行摄入 chokepoint(store/chat.tsx appendMessage):按 id 归并主线窗口,
-   *  并在权威 seq 越过窗口旧尾时异步重验证被跳过的区间(交错入站行不得沉到增量游标下方)。 */
+  /** Merge the row accepted by the message store into the main timeline by ID. */
   appendMessage(message: MessageItem): void
 }
 

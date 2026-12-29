@@ -93,8 +93,6 @@ function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {
   let messages = [optimisticMessage(messageId)]
   const toast = vi.fn<OutboxWiringIo['toast']>((title, tier) => { notify({ title, tier }) })
   const sent = vi.fn<OutboxWiringIo['sent']>()
-  // @@@4439 — store 摄入 chokepoint 的替身:按 id 归并进主线(跳号重验证语义属 store 侧,
-  // 由 chatMessageWindow 的 seqJumpRepairCursor 纯函数测试钉住)。
   const appendMessage = vi.fn<OutboxWiringIo['appendMessage']>((message) => {
     messages = upsertMessageById(messages, message)
   })
