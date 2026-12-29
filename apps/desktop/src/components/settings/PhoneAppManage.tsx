@@ -137,7 +137,7 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
     // The App's page is a full screen of its own, under this one: this one closes, or nothing changes on screen.
     else if (main && followLink({ kind: 'app', extensionId: appId, tab: main.kind.slice(appId.length + 1), path: '', query: {}, place: null })) onClose()
   }
-  const onInstallVersion: Parameters<typeof AppManagePage>[0]['onInstallVersion'] = fromMarket && !remote
+  const onInstallVersion: Parameters<typeof AppManagePage>[0]['onInstallVersion'] = fromMarket && !remote && !withheld
     ? ref => void run(translate('apps.installFailed'), () => phoneApps.installFromMarket({ ref })) : undefined
 
   const closeConfirmation = () => setAsking(false)

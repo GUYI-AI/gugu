@@ -1044,7 +1044,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
           setJustInstalled(null);
         }}
         onLifecycle={() => runLifecycle(manifest.id, lifecycle, item)}
-        onInstallVersion={(ref) => void installFromShelf(ref, manifest.id)}
+        onInstallVersion={apps?.withheld(manifest.id) ? undefined : (ref) => void installFromShelf(ref, manifest.id)}
         onManage={installedHere ? () => openPage({ page: 'manage', extensionId: manifest.id }) : undefined}
         onForward={installedHere && host.local ? () => forwardApp(installedHere) : undefined}
         onAsk={askAgent}
@@ -1141,7 +1141,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
             closeAppsDetail({ ...location, tab: 'market', detail: undefined, installed: installedPlace });
           }}
           onLifecycle={() => runLifecycle(managed.id, lifecycle)}
-          onInstallVersion={inMarket ? (ref) => void installFromShelf(ref, managed.id) : undefined}
+          onInstallVersion={inMarket && !apps.withheld(managed.id) ? (ref) => void installFromShelf(ref, managed.id) : undefined}
           onSwitchVariant={(name) => void switchVariant(managed, name)}
           onToggleEnabled={toggleOf(managed)}
           onToggleDock={menu.onToggleDock}
