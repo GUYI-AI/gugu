@@ -38,7 +38,7 @@ function loadFileWiring(accountProcessDevice?: (owner: string) => Promise<string
     sessionDataDirFor: (root: string, accountId: string) => join(root, 'accounts', accountId),
     windowHeldFiles: (env: NodeJS.ProcessEnv) => ({ ...env, asWindow: 'yes' }),
     createDesktopFileAccess: createDesktopFiles,
-    chatFileActions: vi.fn(() => vi.fn()),
+    chatFileActions: vi.fn(() => vi.fn()), localFileActions: vi.fn(() => vi.fn()),
     setFolderFileActions: vi.fn(),
     makeIdentityClient,
     signedInFileRpc: vi.fn(),

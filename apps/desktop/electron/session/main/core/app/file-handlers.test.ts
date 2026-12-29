@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { resolve } from 'node:path';
-import { fileHandlers, openFileWith, revealFile } from './file-handlers';
+import { join, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { fileHandlers, handlersForDownload, openFileWith, revealFile } from './file-handlers';
 
 const host = vi.hoisted(() => ({ select: vi.fn(), command: vi.fn(), output: vi.fn() }));
 vi.mock('electron', () => ({ shell: { showItemInFolder: host.select } }));
@@ -51,4 +53,17 @@ it('keeps the default, collapses macOS bundle copies before the limit and preser
   host.output.mockResolvedValueOnce('[]');
   await expect(openFileWith({ path: image, handler: list[1].id }, 'darwin')).rejects.toThrow('not one the system offers');
   expect(host.command).not.toHaveBeenCalled();
+});
+
+it.runIf(process.platform === 'linux')('types a file not downloaded yet by its suffix, never by an empty sample', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'gugu-xdg-'));
+  mkdirSync(join(data, 'mime')); mkdirSync(join(data, 'applications'));
+  writeFileSync(join(data, 'mime/globs2'), '50:text/x-rig:*.rigx\n40:text/x-other:*.rigx\n');
+  writeFileSync(join(data, 'applications/rig.desktop'), '[Desktop Entry]\nName=Rig Pad\n');
+  vi.stubEnv('XDG_DATA_HOME', data); vi.stubEnv('XDG_DATA_DIRS', join(data, 'none'));
+  host.output.mockResolvedValueOnce('Default application for “text/x-rig”: rig.desktop\n');
+  try {
+    expect(await handlersForDownload('notes.RIGX')).toEqual([{ id: join(data, 'applications/rig.desktop'), label: 'Rig Pad' }]);
+    expect(host.output).toHaveBeenCalledExactlyOnceWith('gio', ['mime', 'text/x-rig'], expect.anything());
+  } finally { vi.unstubAllEnvs(); }
 });

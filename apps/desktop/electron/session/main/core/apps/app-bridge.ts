@@ -65,7 +65,7 @@ import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
 import { WORKSPACE_APP_ID, chatListOptionsOf, fileRefOf, folderOf, isWorkspace, openingNameOf, openingViewOf, opensAsLink, openWithIntentOf, openWithTabOf, placeKey, placeOf, sessionIdOf, workspaceFolder, workspaceSession, workspaceTarget, type AppFileEntry, type AppFileOpened, type AppFileRef, type AppPlace, type AppWhere, type ChatListOptions, type PreparedChatFile } from '@shared/extensions/app-runtime-protocol';
 import { placeFor, placeLink, type OpenerChoice } from '@shared/extensions/file-openers';
-import { rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
+import { AppFileError, rosterMoved, unanswered, type MemberChange } from '@shared/extensions/app-files-core';
 import { sameAppView, windowApps, type ReportedAppView } from './app-window-state';
 import { agentReport } from '@shared/extensions/agent-view';
 import { changedGroupFiles, resourceChatOf, type DesktopFilePage } from '@main/core/apps/app-files';
@@ -1496,7 +1496,17 @@ const pageDispatchHandlers = {
     if (!menu.file) return showAppContextMenu(caller.pageId, menu);
     // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
     const page = thePage(caller);
-    return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref), embedderId: page.embedderId });
+    const ref = menu.file.ref;
+    // A working copy's file row: the host's rows for it run on its path here (@@@one-open-in), read as files.openIn read it.
+    // A file can disappear after the list was drawn. A refusal to read it must still reach the caller.
+    const local = menu.file.row && isWorkspace(ref)
+      ? await (await import('@main/core/apps/app-files')).appFileHerePath(asCallingAgent(caller, await caller.resourcePage({ ref }), { ref }), ref)
+        .catch((error: unknown) => {
+          if (error instanceof AppFileError && error.code === 'not-found') return null;
+          throw error;
+        })
+      : null;
+    return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, ref), embedderId: page.embedderId, local });
   },
   async chooseDevice(caller, args) {
     const page = thePage(caller);

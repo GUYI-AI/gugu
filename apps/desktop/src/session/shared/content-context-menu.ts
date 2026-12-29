@@ -17,6 +17,8 @@ export type ContentMenuItem =
     person?: string;
     /** The row is this program of the computer (an id of `files.openInApps`): drawn with the program's icon. */
     program?: string;
+    /** The host's own rows only (an App's menu never carries it): a system program's icon, as a data URL. */
+    image?: string;
     /** Rare: laid under 更多 by the host's one menu rule (`contentMenuLayout`). */
     fold?: true;
     /** Its name when its submenu holds only it and it is shown in the submenu's place. */

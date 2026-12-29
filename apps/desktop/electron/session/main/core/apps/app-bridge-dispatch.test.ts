@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalPath } from '@gugu/session-core/files';
 import { IMPLICIT_SESSION_HOME_PROJECT_ID } from '@shared/core/projects/session-home-project';
+import { AppFileError } from '@shared/extensions/app-files-core';
 import { folderWorkspace, sessionWorkspace } from '@shared/extensions/app-runtime-protocol';
 import {
   EXTENSION_BRIDGE_CHANNEL,
@@ -1118,6 +1119,20 @@ describe('extension host method routing', () => {
     hooks.reach = 'all-machines';
     expect(await answerCall(caller, 'stopAgent', { agentId: 'remote-agent' })).toMatchObject({ ok: false });
     expect(hooks.agents.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a working-copy menu without read access and keeps App actions for a missing file', async () => {
+    const workspace = sessionWorkspace(SESSION);
+    await bind(PAGE, { workspace });
+    const menu = { x: 10, y: 20, items: [{ id: 'apply', label: 'Apply' }], fileRow: true, file: { workspace, id: 'notes.md' } };
+    expect(await call(PAGE, 'showContextMenu', menu, true)).toMatchObject({ ok: false, code: 'denied' });
+    expect(hooks.contextMenu).not.toHaveBeenCalled();
+
+    hooks.capabilities.add('files:read');
+    hooks.localRootOf.mockRejectedValue(new AppFileError('not-found', 'Working copy removed'));
+    hooks.contextMenu.mockResolvedValueOnce('apply');
+    expect(await call(PAGE, 'showContextMenu', menu, true)).toEqual(ok('apply'));
+    expect(hooks.contextMenu).toHaveBeenCalledExactlyOnceWith(PAGE, expect.objectContaining({ items: menu.items }), expect.objectContaining({ local: null }));
   });
 
   it('forwards notifications, typed links and App menu actions at their host boundaries', async () => {
