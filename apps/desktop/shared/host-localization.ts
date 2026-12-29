@@ -17,6 +17,8 @@ const HOST_CATALOG = {
     browserFeedback: {
       operating: '正在操作网页',
       finished: '网页操作已结束',
+      /** 人在画面上的输入没送到网页时,画面上写的那一句。 */
+      input: { held: '另一端正在操作这个网页，刚才的输入没有送到', notSent: '刚才的输入没有送到', unconfirmed: '不确定刚才的输入有没有送到，请看一下网页' },
       running: {
         move: '正在移动光标', scroll: '正在滚动', click: '正在点击', type: '正在输入',
         key: '正在按键', navigate: '正在打开网页', reload: '正在刷新网页', view: '正在查看网页',
@@ -590,6 +592,7 @@ const HOST_CATALOG = {
     browserFeedback: {
       operating: 'Working in the page',
       finished: 'Finished working in the page',
+      input: { held: 'Another screen is working this page. Your input was not sent.', notSent: 'Your input was not sent.', unconfirmed: 'Your input may not have arrived. Check the page.' },
       running: {
         move: 'Moving the pointer', scroll: 'Scrolling', click: 'Clicking', type: 'Typing',
         key: 'Pressing a key', navigate: 'Opening the page', reload: 'Reloading the page', view: 'Reading the page',

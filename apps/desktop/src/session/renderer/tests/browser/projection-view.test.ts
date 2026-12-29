@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { page, cdp } from 'vitest/browser';
+import { page, cdp, userEvent } from 'vitest/browser';
 import type { ProjectionHost } from '../../../app-runtime/projection-source';
-import type { ProjectionHostPacket, ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
+import { PROJECTION_HELD, type ProjectionHostPacket, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import { browserPageActionCaption } from '@shared/browser-page-feedback';
 import { mountProjection } from '../../../app-runtime/projection-view';
 
@@ -11,8 +11,9 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
   let hear: (watchId: string, packet: ProjectionHostPacket) => void = () => {};
   let watchId = '';
   const packets: ProjectionViewerPacket[] = [];
-  let rejectInput = false;
+  let rejectInput: boolean | 'text' = false;
   let refuseInput = false;
+  let refusal = 'Geometry changed';
   let watches = 0;
   let inputGate: Promise<void> | undefined;
   const host: ProjectionHost = {
@@ -22,8 +23,8 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
       send: async args => {
         packets.push(args.packet);
         if (args.packet.type === 'input') await inputGate;
-        if (rejectInput && args.packet.type === 'input') throw new Error('Native input unavailable');
-        if (refuseInput && args.packet.type === 'input') return { status: 'rejected' as const, reason: 'Geometry changed' };
+        if (rejectInput && args.packet.type === 'input' && (rejectInput === true || args.packet.input.kind === rejectInput)) throw new Error('Native input unavailable');
+        if (refuseInput && args.packet.type === 'input') return { status: 'rejected' as const, reason: refusal };
       },
     },
     onProjection: callback => { hear = callback; return () => {}; },
@@ -49,7 +50,7 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
   };
   return { root, packets, states, painted, emit, paint, view, watches: () => watches,
     holdInputs: () => { const gate = Promise.withResolvers<void>(); inputGate = gate.promise; return gate.resolve; },
-    refuseInput: (value: boolean) => { refuseInput = value; }, rejectInput: (value = true) => { rejectInput = value; }, input: root.querySelector('textarea')! };
+    refuseInput: (value: boolean, reason = refusal) => { refuseInput = value; refusal = reason; }, rejectInput: (value: boolean | 'text' = true) => { rejectInput = value; }, input: root.querySelector('textarea')! };
 }
 
 describe('shared projection surface in Chromium', () => {
@@ -153,8 +154,9 @@ describe('shared projection surface in Chromium', () => {
     s.view.setInteractive(true); expect(s.input.disabled).toBe(false);
     await page.elementLocator(image).click();
     expect(s.packets.some(packet => packet.type === 'input')).toBe(true);
+    s.input.focus();
     await s.view.freeze();
-    expect(s.input.disabled).toBe(true);
+    expect(s.input.disabled).toBe(false); expect(document.activeElement).toBe(s.input);
     expect(image.isConnected).toBe(true); expect(image.src).toBe(before);
     const count = s.packets.length;
     s.emit({ type: 'frame', generation: 'a', frame: { sequence: 2, width: 1, height: 1, mime: 'image/png', data: 'YQ==' } });
@@ -164,9 +166,8 @@ describe('shared projection surface in Chromium', () => {
     await s.view.close(); expect(image.isConnected).toBe(false);
   });
 
-  it('paints before ACK, maps the real letterboxed image, and disables input on disconnect', async () => {
+  it('paints before ACK, maps the real letterboxed image, and sends nothing while not connected', async () => {
     const s = await setup();
-    expect(s.input.disabled).toBe(true);
     expect(s.packets).toEqual([]);
     await s.paint();
     expect(s.packets[0]).toMatchObject({ type: 'ack', frame: 1 });
@@ -185,7 +186,6 @@ describe('shared projection surface in Chromium', () => {
     expect(offCenter.input.y).toBeCloseTo(1 / 6, 4);
     s.emit({ type: 'state', generation: 'a', state: 'closed' });
     expect(s.painted.at(-1)).toBeNull();
-    expect(s.input.disabled).toBe(true);
     const count = s.packets.length;
     s.input.value = 'late';
     s.input.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: 'late' }));
@@ -237,9 +237,7 @@ describe('shared projection surface in Chromium', () => {
     s.input.dispatchEvent(new InputEvent('input', { inputType: 'insertText', data: s.input.value }));
     await vi.waitFor(() => expect(s.states).toContain('input-paused'));
     expect(s.view.pendingText()).toEqual([expect.objectContaining({ text: '不能丢的草稿', state: 'unconfirmed' })]);
-    expect(s.input.disabled).toBe(true);
     await s.paint();
-    expect(s.input.disabled).toBe(false);
     expect(s.states.at(-1)).toBe('live');
     expect(s.packets.filter(p => p.type === 'input')).toHaveLength(1);
     expect(s.view.pendingText()).toEqual([expect.objectContaining({ text: '不能丢的草稿', state: 'unconfirmed' })]);
@@ -263,6 +261,27 @@ describe('shared projection surface in Chromium', () => {
     s.refuseInput(false); s.input.value = 'valid'; s.input.dispatchEvent(new InputEvent('input'));
     await vi.waitFor(() => expect(s.packets.filter(p => p.type === 'input')).toHaveLength(2));
     await vi.waitFor(() => expect(s.view.pendingText()).toEqual([expect.objectContaining({ text: 'refused', state: 'not-sent' })]));
+  });
+
+  it.each([
+    ['before the first picture', async () => {}, 'was not sent'],
+    ['after the source closed', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); s.emit({ type: 'state', generation: 'a', state: 'closed' }); }, 'was not sent'],
+    ['after an input whose outcome is unknown', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); s.rejectInput('text'); }, 'may not have arrived'],
+    ['when the source refuses it', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); s.refuseInput(true); }, 'was not sent'],
+    ['while another viewer works the page', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); s.refuseInput(true, PROJECTION_HELD); }, 'Another screen'],
+    ['after the picture was frozen', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); await s.view.freeze(); }, 'was not sent'],
+  ])('keeps the keyboard and says why typing did not arrive %s', async (_, arrange, words) => {
+    const s = await setup();
+    const elsewhere = document.createElement('button'); document.body.prepend(elsewhere);
+    await arrange(s);
+    elsewhere.focus();
+    await page.elementLocator(s.root.querySelector('img')!).click({ position: { x: 200, y: 200 }, force: true });
+    expect(document.activeElement).toBe(s.input);
+    await userEvent.keyboard('a');
+    const notice = s.root.querySelector<HTMLElement>('[data-projection-notice]')!;
+    await vi.waitFor(() => { expect(notice.hidden).toBe(false); expect(notice.textContent).toContain(words); });
+    expect(s.input.disabled).toBe(false);
+    expect(document.activeElement).toBe(s.input);
   });
 
   it('lets AltGr commit its printable text without a Ctrl+Alt shortcut', async () => {
