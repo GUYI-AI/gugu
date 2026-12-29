@@ -52,10 +52,11 @@ it('keeps the topic names where they are while unfolding sub-sessions below make
   const foldedAgain = await read();
 
   expect([folded.overflows, unfolded.overflows, foldedAgain.overflows]).toEqual([false, true, false]);
-  expect(folded.geometry.scrollbar, 'a real scrollbar takes width').toBeGreaterThan(0);
   expect(folded.geometry.mask).toContain('linear-gradient');
   for (const state of [unfolded, foldedAgain]) {
     expect(state.geometry).toEqual(folded.geometry);
     expect(state.pixels).toBe(folded.pixels);
   }
+  // Zero would mean no scrollbar was drawn, and the comparison above proved nothing.
+  expect(folded.geometry.scrollbar).toBeGreaterThan(0);
 });
