@@ -4,13 +4,10 @@
 
 !macro customInstallMode
   !ifndef BUILD_UNINSTALLER
-    # Keep the mode of the installation being updated. initMultiUser has already read it from the registry.
+    # The page already has the mode of the installation being updated selected. Press its Next button once the page
+    # is up: elevation for an "all users" install, and what it reports when that fails, stay the page's own.
     ${If} ${isUpdated}
-      ${If} $installMode == "all"
-        StrCpy $isForceMachineInstall "1"
-      ${Else}
-        StrCpy $isForceCurrentInstall "1"
-      ${EndIf}
+      PostMessage $HWNDPARENT ${WM_COMMAND} 1 0
     ${EndIf}
   !endif
 !macroend
@@ -26,12 +23,15 @@
     ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "$1"
   FunctionEnd
 
+  # The finish page is skipped only when the app did start. Otherwise it stays, with its "Run" box to start it.
   Function guguFinishPagePre
     ${If} ${isUpdated}
-      ${If} ${isForceRun}
-        Call guguStartApp
+    ${AndIf} ${isForceRun}
+      Call guguStartApp
+      ${If} $0 == "ok"
+      ${OrIf} $0 == "fallback"
+        Abort
       ${EndIf}
-      Abort
     ${EndIf}
   FunctionEnd
 
