@@ -67,6 +67,8 @@ it('draws each account from its own picture and follows the theme without borrow
     await render(organization)
     expect(image()).toBeNull()
     expect(harness.container.textContent).toBe('D')
+    await render({ ...organization, name: null, email: 'work@example.test' })
+    expect(harness.container.textContent).toBe('W')
   } finally {
     harness.cleanup()
     if (previous === undefined) delete document.documentElement.dataset.theme

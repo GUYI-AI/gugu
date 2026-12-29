@@ -219,8 +219,8 @@ function MeRow({ icon, label, state, badge, trailing, ...button }: MeRowProps) {
 
 /** Every row draws only what that account's page supplied, even while a different account is shown. */
 export function SpaceMark({ space }: { space: Space }) {
-  if (space.kind === 'organization') return <OrganizationMark name={space.name ?? ''} logo={space.logo} logoDark={space.logoDark} />
-  return <span aria-hidden="true"><Avatar name="" seed={space.accountId} avatarUrl={space.avatarUrl} isAgent={false} size={28} /></span>
+  if (space.kind === 'organization') return <OrganizationMark name={space.name ?? space.email ?? ''} logo={space.logo} logoDark={space.logoDark} />
+  return <span className="flex" aria-hidden="true"><Avatar name="" seed={space.accountId} avatarUrl={space.avatarUrl} isAgent={false} size={28} /></span>
 }
 
 /**
