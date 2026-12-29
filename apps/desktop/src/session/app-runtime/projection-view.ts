@@ -39,7 +39,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   notice.setAttribute('role', 'alert');
   notice.dataset.projectionNotice = '';
   notice.hidden = true;
-  notice.style.cssText = 'box-sizing:border-box;position:absolute;z-index:1;left:8px;bottom:36px;max-width:calc(100% - 16px);padding:4px 8px;border-radius:var(--radius-capsule, 10px);background:var(--bg-on-picture, rgba(0,0,0,.72));color:var(--color-white, #fff);font:var(--font-caption, 12px)/1.4 var(--font-family-system, system-ui);pointer-events:none';
+  notice.style.cssText = 'box-sizing:border-box;position:absolute;z-index:1;left:8px;bottom:36px;max-width:calc(100% - 16px);padding:4px 8px;border-radius:var(--radius-capsule, 10px);background:var(--bg-on-picture, CanvasText);color:var(--color-white, Canvas);font:var(--font-caption, 12px)/1.4 var(--font-family-system, system-ui);pointer-events:none';
   surface.append(image, input, notice);
   const presentation = options.decorations ? installProjectionPresentation(surface, options.decorations) : null;
   root.append(surface);
