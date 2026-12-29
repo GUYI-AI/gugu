@@ -358,6 +358,10 @@ export default {
     "empty": "No one available",
     "send": "Send",
     "textPlaceholder": "Describe the task",
+    "chooseAgent": "Choose an agent",
+    "searchAgents": "Search agents",
+    "choose": "Choose",
+    "offlineComputer": "{{computer}} · Offline",
     "visible": "Visible to everyone in the chat (by default only they see it)"
   },
   "composePick": {

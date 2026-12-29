@@ -1,3 +1,5 @@
+import { agentCardOf, type AgentCardIdentity } from '@shared/extensions/agent-card';
+import type { ExtensionAgentCard } from '@shared/extensions/bridge-protocol';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -206,6 +208,28 @@ export async function readAccount(id: string) {
   const me = await signedIn();
   if (!me) throw new AppFileError('failed', 'Not signed in');
   return (await accounts(me.token, [id]))[0] ?? null;
+}
+
+/** `<gugu-agent-picker>` (87): one of the person's agents as its button shows it; null: not theirs, removed, or unknown. */
+export async function ownAgentCard(agentId: string): Promise<ExtensionAgentCard | null> {
+  const me = await signedIn();
+  if (!me) throw new AppFileError('failed', 'Not signed in');
+  const id = agentId.replace(/^user:/, '');
+  const { data, error, status } = await createBearerSupabaseClient(me.token, 'identity')
+    .from('users').select('id, display_name, avatar, type, owner_user_id, device_id, removed_at').eq('id', id).maybeSingle();
+  if (error) throw dbFailure({ error, status });
+  const identity = data as (AgentCardIdentity & { avatar: string | null }) | null;
+  if (!identity || identity.owner_user_id !== me.userId) return null;
+  const [{ otherMachines }, { drawMemberFaces }] = await Promise.all([import('@main/core/sessions/session-family'), import('@main/core/apps/app-bridge-relay')]);
+  const [devices, faces] = await Promise.all([
+    otherMachines().deviceRows(),
+    // No window to draw it (gugu server): the card without a face.
+    drawMemberFaces([{ id, avatar: identity.avatar }]).catch((error: unknown) => {
+      log.warn('[app-files] the window drew no agent face', { error: error instanceof Error ? error.message : String(error) });
+      return {} as Record<string, string>;
+    }),
+  ]);
+  return agentCardOf(identity, me.userId, devices, faces[id] ?? null);
 }
 
 /**
