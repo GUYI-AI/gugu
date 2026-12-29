@@ -317,4 +317,21 @@ describe('Server browser over the real pipe adapter', () => {
     await vi.waitFor(() => expect(chrome.commands.map(command => command.method)).toContain('Page.startScreencast'));
     viewer.close();
   });
+  it("takes the agent's captures by the session that holds a viewer's size, while one is held", async () => {
+    const chrome = fakeChrome(() => false);
+    const page = new PageTarget(chrome.connection, 'sized');
+    await page.watch();
+    page.debugger.attach();
+    const taken = async () => {
+      await page.debugger.sendCommand('Page.captureScreenshot', {});
+      return chrome.commands.filter(command => command.method === 'Page.captureScreenshot').at(-1)!.sessionId;
+    };
+    const own = await taken();
+    await page.control({ action: 'resize', width: 390, height: 700, scale: 2 });
+    const sized = chrome.commands.find(command => command.method === 'Emulation.setDeviceMetricsOverride')!.sessionId;
+    expect(await taken()).toBe(sized);
+    expect(sized).not.toBe(own);
+    await page.stopScreen();
+    expect(await taken()).toBe(own);
+  });
 });
