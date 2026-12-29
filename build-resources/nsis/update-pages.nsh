@@ -4,11 +4,28 @@
 
 !macro customInstallMode
   !ifndef BUILD_UNINSTALLER
-    # The page already has the mode of the installation being updated selected. Press its Next button once the page
-    # is up: elevation for an "all users" install, and what it reports when that fails, stay the page's own.
-    # Posted, not sent: the page's controls do not exist yet. If the post fails, the page waits for the user.
     ${If} ${isUpdated}
-      System::Call 'user32::PostMessageW(p $HWNDPARENT, i ${WM_COMMAND}, p 1, p 0)'
+      # Which installation to update: the one the app says it runs from. Released apps do not say, so then only a
+      # single installation is unambiguous; with both "only me" and "all users" present the user picks.
+      ReadEnvStr $R0 "GUGU_UPDATE_FROM"
+      StrCpy $R1 ""
+      ${If} $R0 != ""
+      ${AndIf} $R0 == $perMachineInstallationFolder
+        StrCpy $installMode "all"
+        StrCpy $R1 "next"
+      ${ElseIf} $R0 != ""
+      ${AndIf} $R0 == $perUserInstallationFolder
+        StrCpy $installMode "CurrentUser"
+        StrCpy $R1 "next"
+      ${ElseIf} $hasPerUserInstallation != "1"
+      ${OrIf} $hasPerMachineInstallation != "1"
+        StrCpy $R1 "next"
+      ${EndIf}
+      # Press the page's own Next once it is up, so elevation for "all users" and what it reports when that fails
+      # stay the page's own. Posted, not sent: its controls do not exist yet. If the post fails, the page waits.
+      ${If} $R1 == "next"
+        System::Call 'user32::PostMessageW(p $HWNDPARENT, i ${WM_COMMAND}, p 1, p 0)'
+      ${EndIf}
     ${EndIf}
   !endif
 !macroend
