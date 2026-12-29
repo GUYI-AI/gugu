@@ -81,6 +81,16 @@ it('keeps the picture coming when a driver takes the debugger over and when it l
   expect(page.debugger.isAttached()).toBe(false);
 });
 
+it('stopped as a driver\'s attachment ends, it does not start the screencast again', async () => {
+  const { page, screen } = watched();
+  await screen.startScreen(vi.fn());
+  page.debugger.detach();
+  // What the viewers held is let go and the screen stops before the queued restart runs.
+  await screen.stopScreen();
+  await turn();
+  expect(sent(page.debugger, 'Page.startScreencast')).toHaveLength(1);
+});
+
 it('stopped in the moment it starts, it leaves no screencast, listener or lease behind', async () => {
   const { page, lease, screen } = watched();
   const publish = vi.fn();
