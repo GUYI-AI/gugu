@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/renderer'
 import { brand } from '@/lib/brand'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
@@ -174,6 +175,8 @@ function DataRow({ field, label, value }: { field: string; label: string; value:
     </div>
   )
 }
+
+const OrganizationLine = ({ label, value }: { label: string; value: ReactNode }) => <DataRow field="organization" label={label} value={value} />
 
 // ── Main export ───────────────────────────────────────────────────────────────
 
@@ -406,8 +409,10 @@ function profileDataFields(
   region: ReturnType<typeof useIpRegion>,
   t: ProfileTranslate,
 ) {
-  return member.bio || member.email || bot || !(isAgent && isGroupProfile) ? (
-    <FieldList className={profileFieldsClass}>
+  const { ProfileLines } = edition.directory
+  return ProfileLines || member.bio || member.email || bot || !(isAgent && isGroupProfile) ? (
+    // The organization may have nothing to say, which leaves a card without other fields an empty list.
+    <FieldList className={cn(profileFieldsClass, 'empty:hidden')}>
       {member.bio ? <DataRow field="bio" label={t('profile.bio')} value={member.bio} /> : null}
       {bot ? <DataRow field="bot-origin" label={t('group.bots.runsOn', { ns: 'messaging' })} value={<>
         <div>{[t('group.bots.external', { ns: 'messaging' }), bot.origin].filter(Boolean).join(' · ')}</div>
@@ -415,6 +420,7 @@ function profileDataFields(
       </>} /> : null}
       {member.email ? <DataRow field="email" label={t('profile.email')} value={member.email} /> : null}
       {region ? <DataRow field="ip-region" label={region.label} value={region.value} /> : null}
+      {ProfileLines ? <ProfileLines key={member.id} id={member.id} Line={OrganizationLine} /> : null}
       {!(isAgent && isGroupProfile) ? (
         <>
           {/* key: one popover card shows member after member; a draft, pending save or failure belongs to one of them. */}
