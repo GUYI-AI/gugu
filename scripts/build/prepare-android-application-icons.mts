@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,8 +11,8 @@ const launcher = `<intent-filter>
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>`
 
-function alias(id: string, icon: string): string {
-  return `<activity-alias android:name="app.gugu.chat.launcher.Icon_${id}"
+function alias(id: string, icon: string, catalog: string): string {
+  return `<activity-alias android:name="app.gugu.chat.launcher.Icon_${id}_${catalog}"
         android:targetActivity="${aliasTarget}" android:exported="true" android:enabled="${id === 'default'}"
         android:label="@string/title_activity_main" android:icon="@mipmap/${icon}" android:roundIcon="@mipmap/${icon}_round">
         ${launcher}
@@ -21,13 +22,16 @@ function alias(id: string, icon: string): string {
 // @@@launcher-upgrade - No channels means the original MainActivity owns the launcher again.
 // A previous installation can only have disabled aliases, never that activity.
 function manifest(ids: string[]): string {
+  // Android persists overrides by component name. If the set changes, start with exactly
+  // one enabled alias even before MY_PACKAGE_REPLACED restores a retained channel.
+  const catalog = createHash('sha256').update([...ids].sort().join(',')).digest('hex').slice(0, 16)
   const entries = ids.length === 0
     ? [`<activity android:name="${activity}">${launcher}</activity>`]
     : [
         // Declare the target first even when this overlay takes precedence in the merged manifest.
         `<activity android:name="${aliasTarget}" />`,
-        alias('default', 'ic_launcher'),
-        ...ids.map(id => alias(id, `gugu_channel_${id}`)),
+        alias('default', 'ic_launcher', catalog),
+        ...ids.map(id => alias(id, `gugu_channel_${id}`, catalog)),
         `<receiver android:name="app.gugu.chat.LauncherUpgradeReceiver" android:exported="false">
         <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
     </receiver>`,

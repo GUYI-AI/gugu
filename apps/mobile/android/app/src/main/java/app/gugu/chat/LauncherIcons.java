@@ -3,6 +3,7 @@ package app.gugu.chat;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
@@ -20,15 +21,18 @@ import static android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED
 import static android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
 import static android.content.pm.PackageManager.DONT_KILL_APP;
 
-/** The installed launcher declarations are the allowlist. No preference or server mapping lives here. */
+/** The installed launcher declarations are the allowlist. Only the last successfully applied channel id is retained. */
 final class LauncherIcons {
     private static final String PREFIX = "app.gugu.chat.launcher.Icon_";
     private static final String DEFAULT = "default";
+    private static final String LAST_ICON = "id";
+    private final SharedPreferences last;
     private final PackageManager packages;
     private final Intent launcher;
     private final ComponentName main;
 
     private LauncherIcons(Context context) {
+        last = context.getSharedPreferences("gugu.launcher", Context.MODE_PRIVATE);
         packages = context.getPackageManager();
         main = new ComponentName(context, MainActivity.class);
         launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -42,10 +46,12 @@ final class LauncherIcons {
         return icons.select(installed, id);
     }
 
-    // A package update can remove the selected alias while Android still remembers the disabled default.
+    // A new alias set starts on the stock icon. Only restore a previously applied id still in this build.
     static synchronized void afterUpdate(Context context) {
         LauncherIcons icons = new LauncherIcons(context);
-        if (icons.entries(0).size() != 1) icons.select(icons.entries(PackageManager.MATCH_DISABLED_COMPONENTS), DEFAULT);
+        Map<String, ComponentName> installed = icons.entries(PackageManager.MATCH_DISABLED_COMPONENTS);
+        String id = icons.last.getString(LAST_ICON, DEFAULT);
+        icons.select(installed, installed.containsKey(id) ? id : DEFAULT);
     }
 
     private Map<String, ComponentName> entries(int flags) {
@@ -56,7 +62,7 @@ final class LauncherIcons {
             if (name.equals(main)) {
                 result.put(DEFAULT, main);
             } else if (info.name.startsWith(PREFIX) && LauncherActivity.class.getName().equals(info.targetActivity)) {
-                result.put(info.name.substring(PREFIX.length()), name);
+                result.put(info.name.substring(PREFIX.length(), info.name.lastIndexOf('_')), name);
             } else {
                 throw new IllegalStateException("Unexpected launcher activity");
             }
@@ -66,7 +72,10 @@ final class LauncherIcons {
 
     private boolean select(Map<String, ComponentName> installed, String id) {
         Set<String> before = entries(0).keySet();
-        if (before.equals(Collections.singleton(id))) return false;
+        if (before.equals(Collections.singleton(id))) {
+            remember(id);
+            return false;
+        }
         try {
             change(installed, id, before);
         } catch (RuntimeException failure) {
@@ -80,7 +89,13 @@ final class LauncherIcons {
             }
             throw failure;
         }
+        remember(id);
         return true;
+    }
+
+    private void remember(String id) {
+        if (id.equals(last.getString(LAST_ICON, DEFAULT))) return;
+        last.edit().putString(LAST_ICON, DEFAULT.equals(id) ? null : id).apply();
     }
 
     private void change(Map<String, ComponentName> installed, String id, Set<String> before) {

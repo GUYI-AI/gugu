@@ -141,6 +141,7 @@ public class LauncherIconsTest {
         if (info.name.equals(main.getClassName())) return "default";
         String prefix = "app.gugu.chat.launcher.Icon_";
         assertTrue(info.name.startsWith(prefix));
-        return info.name.substring(prefix.length());
+        assertTrue(info.name.matches(".*_[a-f0-9]{16}"));
+        return info.name.substring(prefix.length(), info.name.lastIndexOf('_'));
     }
 }

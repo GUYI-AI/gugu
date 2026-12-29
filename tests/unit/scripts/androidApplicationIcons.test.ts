@@ -43,11 +43,11 @@ test('the stock launcher survives both a fresh empty catalog and an upgrade back
     const branded = await f.generate('alpha', 'beta2')
     assert.equal(branded.match(/android\.intent\.category\.LAUNCHER/g)?.length, 3)
     assert.equal(branded.match(/android:enabled="true"/g)?.length, 1)
-    assert.match(branded, /Icon_default"[^>]+android:enabled="true"[^>]+@mipmap\/ic_launcher"/)
+    assert.match(branded, /Icon_default_[a-f0-9]{16}"[^>]+android:enabled="true"[^>]+@mipmap\/ic_launcher"/)
     assert.match(branded, /android\.intent\.action\.MY_PACKAGE_REPLACED/)
     assert.ok(branded.indexOf('<activity ') < branded.indexOf('<activity-alias '))
     for (const id of ['alpha', 'beta2']) {
-      const entry = branded.split('Icon_' + id + '"')[1]?.split('>')[0] ?? ''
+      const entry = branded.split('Icon_' + id + '_')[1]?.split('>')[0] ?? ''
       assert.match(entry, /android:targetActivity="app\.gugu\.chat\.LauncherActivity"/)
       assert.match(entry, /android:enabled="false"/)
       const name = 'gugu_channel_' + id
@@ -60,7 +60,13 @@ test('the stock launcher survives both a fresh empty catalog and an upgrade back
       }
       assert.equal((await sharp(path.join(f.res, 'drawable-xxxhdpi', name + '.png')).metadata()).width, 432)
     }
+    const names = (xml: string) => [...xml.matchAll(/Icon_[a-z0-9]+_[a-f0-9]{16}/g)].map(m => m[0]).sort()
+    const both = names(branded)
+    assert.equal(both.length, 3)
+    assert.deepEqual(names(await f.generate('beta2', 'alpha')), both)
     const reduced = await f.generate('beta2')
+    assert.equal(names(reduced).length, 2)
+    assert.ok(names(reduced).every(name => !both.includes(name)))
     assert.doesNotMatch(reduced, /alpha/)
     assert.equal(existsSync(path.join(f.res, 'mipmap-xxxhdpi/gugu_channel_alpha.png')), false)
     assert.equal(await f.generate(), stock)
