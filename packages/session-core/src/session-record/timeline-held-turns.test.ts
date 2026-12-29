@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { TranscriptTurn } from '../acp/models/turns/turn';
 import type { RecordEntry, SessionRecordSource, SessionTimeline } from './index';
+import type { TimelineAfterResult } from './contract';
 import { memoryTurnStore } from './test-support';
 import { createSessionTimeline, emptyRecordSource } from './index';
 import { SessionRecordNotFoundError } from './sources/shared';
@@ -286,5 +287,60 @@ describe('a turn the runtime settles as it lets go of it', () => {
     timeline.syncSettledTurn({ ...settledAs(2, 'cancelled'), startedAt: asked(2).startedAt! - 1 } as TranscriptTurn);
     timeline.syncActiveTurn(null);
     expect((await last(timeline)).outcome).toBeUndefined();
+  });
+});
+
+describe('a journal turn arriving before waiting inputs', () => {
+  const waiting = (count: number, suffix = '') => Array.from({ length: count }, (_, i) => ({
+    place: null,
+    insert: { id: `input-${i}${suffix}`, text: 'waiting', sentAt: T0 + 300_000 + i, delivery: { state: 'receiving' as const } },
+  }));
+
+  it('sends the new turn and the moves to both subscribers and readers catching up', async () => {
+    const journal = fedJournal();
+    journal.append(turn(1, true));
+    const timeline = await open(journal);
+    timeline.syncInserts(waiting(20));
+    await settle();
+    const cursor = timeline.getCursor();
+    const added = turn(2, true);
+    journal.append(added);
+    await timeline.catchUp?.();
+    await settle();
+    // Both readers resume at the cursor from before the journal append.
+    const pushed = new Promise<TimelineAfterResult>(resolve => {
+      disposers.push(timeline.subscribe(cursor, resolve));
+    });
+    const whole = new Promise<TimelineAfterResult>(resolve => {
+      disposers.push(timeline.subscribe(cursor, resolve, { wholeTurns: true }));
+    });
+    expect(await whole).toMatchObject({ ok: false, reset: 'gap_too_large' });
+    for (const result of [await pushed, await timeline.getAfter(cursor)]) {
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error(result.reset);
+      expect(result.batch.turns[0]?.id).toBe(added.id);
+      expect(result.batch.turns.slice(1).map(patch => patch.seq)).toEqual(Array.from({ length: 20 }, (_, i) => i + 2));
+      expect(result.batch.turns.slice(1).flatMap(patch => patch.items)).toEqual([]);
+    }
+  });
+
+  it('still resets for more than a page of new inputs', async () => {
+    const timeline = await open(fedJournal());
+    const cursor = timeline.getCursor();
+    timeline.syncInserts(waiting(21));
+    expect(await timeline.getAfter(cursor)).toMatchObject({ ok: false, reset: 'gap_too_large' });
+  });
+
+  it('still resets when the position patches would exceed the page budget', async () => {
+    const journal = fedJournal();
+    journal.append(turn(1, true));
+    const timeline = await open(journal);
+    timeline.syncInserts(waiting(20, 'x'.repeat(4096)));
+    await settle();
+    const cursor = timeline.getCursor();
+    journal.append(turn(2, true));
+    await timeline.catchUp?.();
+    await settle();
+    expect(await timeline.getAfter(cursor)).toMatchObject({ ok: false, reset: 'gap_too_large' });
   });
 });

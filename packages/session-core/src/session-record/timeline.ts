@@ -1,6 +1,7 @@
 import { isDeepEqual } from '@gugu/session-shared';
 import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { drawnWith, insertTurn, placeWaiting, saidIn, withoutRanInserts, type HeldInsert } from './inserts';
+import { TRANSPORT_PAYLOAD_BUDGET } from './transport-trim';
 import { InsertEchoes } from './insert-echoes';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -597,8 +598,7 @@ class RecordTimeline implements SessionTimeline {
     const read = left.length ? await this.storedTurns(left.map(([, { seq }]) => seq)) : [];
     if (this.epochValue !== batch.cursor.epoch) return { ok: false, reset: this.lastResetReason ?? 'epoch_changed', snapshot: await this.getSnapshot() };
     const turns = [...read.filter((turn) => left.some(([id]) => id === turn.id)).map(wholePatch), ...batch.turns].sort(compareTurns);
-    // spec「补不上（…缺口太大）就整份重载」：缺口大过一份快照时，补缺口既不更省，拼接面还更大 —— 直接给整份。
-    if (turns.length > this.defaultLimit) return { ok: false, reset: 'gap_too_large', snapshot: await this.getSnapshot() };
+    if (!this.fitsPage(turns)) return { ok: false, reset: 'gap_too_large', snapshot: await this.getSnapshot() };
     return { ok: true, batch: { ...batch, turns } };
   }
 
@@ -610,7 +610,20 @@ class RecordTimeline implements SessionTimeline {
     if (this.resetFor(cursor)) return null;
     for (const [id, { at }] of this.leftAt) if (at > cursor.seq && !this.published.has(id)) return null;
     const batch = this.batchAfter(cursor.seq, options);
-    return batch.turns.length > this.defaultLimit ? null : { ok: true, batch };
+    return this.fitsPage(batch.turns) ? { ok: true, batch } : null;
+  }
+
+  private fitsPage(turns: readonly TurnPatch[]): boolean {
+    if (turns.length <= this.defaultLimit) return true;
+    // A new turn before waiting inputs moves each input one place. A reset would send the inputs
+    // again, hiding the new turn and discarding any pages the reader loaded. Only their positions
+    // travel here. Keep full updates within a page and the expanded patch list within its byte budget.
+    let left = this.defaultLimit;
+    for (const patch of turns) {
+      if (!patch.items.length && patch.itemIds.length === 1 && this.ownInsertTurns.get(patch.itemIds[0]!)?.turn.id === patch.id) continue;
+      if (--left < 0) return false;
+    }
+    return new TextEncoder().encode(JSON.stringify(turns)).byteLength <= TRANSPORT_PAYLOAD_BUDGET;
   }
 
   /** Why a reader at `cursor` reads a snapshot again; null: it can be sent what changed since. */
