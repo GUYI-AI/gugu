@@ -1,4 +1,5 @@
 import { requireMessagePageLimit as requireReadLimit } from '../../session/shared/core/im-message-page-limit';
+import { isDeepEqual } from '@gugu/session-shared'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { ImMessageBatch, ImMessagePage, ImMessagePageResult, ImMessageWrite, MessageStore } from '../../session/shared/core/im-messages'
 import { chatsOfBatch, messageStoreOperations, requireId, type AgentSender, type ChatAccessRow, type MessageStoreAdapter, type SeqRange } from '../../session/shared/core/im-message-store'
@@ -141,7 +142,8 @@ class AccountRows {
         const value: MessageRecord = { accountId, id: message.id, chatId: message.chat_id, message }
         this.messages.set(message.id, value)
         ids.add(message.id)
-        record({ store: 'messages', put: value })
+        // A refreshed quote can be unchanged. Compare the full stored value, including ev, and skip only the disk put.
+        if (!previous || !isDeepEqual(previous.message, message)) record({ store: 'messages', put: value })
         return message
       },
       deleteRows: (chatId, ids) => {
