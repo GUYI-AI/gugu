@@ -33,7 +33,7 @@ export type LifeRoute = {
   listen: (accept: (view: LifeView) => void) => () => void;
   onLink?: (change: (open: boolean) => void) => () => void;
 };
-type MachineEntry = { readers: number; stop: () => void; epoch: number; connected: boolean; wants: Map<string, Set<() => boolean>>; waiting: Set<string> };
+type MachineEntry = { readers: number; stop: () => void; epoch: number; connected: boolean; followed: Map<string, number> };
 const machines = new Map<string, MachineEntry>();
 const viewKey = (machine: string, sessionId: string) => `${machine}\u0000${sessionId}`;
 
@@ -61,22 +61,19 @@ function dropMachine(machine: string): void {
 function newEpoch(route: LifeRoute, entry: MachineEntry, open: boolean): void {
   entry.epoch += 1;
   entry.connected = open;
-  // A session whose host had input waiting is read again when the link is back (that input may have moved meanwhile).
-  for (const sessionId of entry.wants.keys()) if (views.get(viewKey(route.key, sessionId))?.pending.items.length) entry.waiting.add(sessionId);
   dropMachine(route.key);
   if (!open) return;
-  for (const [sessionId, wants] of entry.wants) if (entry.waiting.has(sessionId) || [...wants].some((want) => want())) void readLifeVia(route, sessionId).catch(() => undefined);
-  entry.waiting.clear();
+  for (const sessionId of entry.followed.keys()) void readLifeVia(route, sessionId).catch(() => undefined);
 }
 
 /**
- * `wanted`: whether a session must be read again when the link comes back. Subscribe before any read (a push may beat it).
- * `sessionId` null: the machine's pushes only, no session read again on a new link (the desktop's mirror, read on demand).
+ * `sessionId`: read again when the link comes back. Subscribe before any read (a push may beat it).
+ * null: the machine's pushes only, no session read again on a new link (the desktop's mirror, read on demand).
  */
-export function watchLife(route: LifeRoute, sessionId: string | null, wanted: () => boolean = () => false): () => void {
+export function watchLife(route: LifeRoute, sessionId: string | null): () => void {
   let entry = machines.get(route.key);
   if (!entry) {
-    const created: MachineEntry = { readers: 0, stop: () => undefined, epoch: 0, connected: true, wants: new Map(), waiting: new Set() };
+    const created: MachineEntry = { readers: 0, stop: () => undefined, epoch: 0, connected: true, followed: new Map() };
     const stopEvents = route.listen((view) => accept(route.key, view));
     const stopLink = route.onLink?.((open) => newEpoch(route, created, open)) ?? (() => undefined);
     created.stop = () => { stopEvents(); stopLink(); };
@@ -85,12 +82,12 @@ export function watchLife(route: LifeRoute, sessionId: string | null, wanted: ()
   }
   const active = entry;
   active.readers += 1;
-  const wants = sessionId === null ? null : active.wants.get(sessionId) ?? new Set<() => boolean>();
-  if (wants && sessionId !== null) active.wants.set(sessionId, wants.add(wanted));
+  if (sessionId !== null) active.followed.set(sessionId, (active.followed.get(sessionId) ?? 0) + 1);
   return () => {
-    if (wants && sessionId !== null) {
-      wants.delete(wanted);
-      if (!wants.size) active.wants.delete(sessionId);
+    if (sessionId !== null) {
+      const left = active.followed.get(sessionId)! - 1;
+      if (left) active.followed.set(sessionId, left);
+      else active.followed.delete(sessionId);
     }
     // Nobody follows that machine's pushes: what is kept could go stale unnoticed.
     if (--active.readers === 0) { active.stop(); machines.delete(route.key); dropMachine(route.key); }

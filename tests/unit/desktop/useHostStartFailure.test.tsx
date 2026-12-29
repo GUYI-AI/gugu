@@ -3,7 +3,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { LifeView } from '@/session/shared/core/sessions/session-life'
-import { heldByFailedStart, useHostStartFailure } from '@/components/session-watch/useHostStartFailure'
+import { useHostStartFailure } from '@/components/session-watch/useHostStartFailure'
 
 const lifeStart = vi.hoisted(() => vi.fn(async (_sessionId: string, _why: string) => undefined))
 vi.mock('@/components/session-watch/sessionpage-rpc', () => ({ machineRpc: () => ({ sessions: { lifeStart } }) }))
@@ -51,11 +51,4 @@ it('has no row while the session is not held failed', async () => {
   expect(row.condition).toBeNull()
   await act(() => root.render(<Probe view={null} />))
   expect(row.condition).toBeNull()
-})
-
-it('knows a timeline draws a message a failed start holds', () => {
-  const turns = (delivery?: object) => [{ items: [{ kind: 'message', _meta: delivery ? { guguDelivery: delivery } : undefined }] }] as unknown as Parameters<typeof heldByFailedStart>[0]
-  expect(heldByFailedStart(turns({ state: 'awaiting-choice', returnable: true }))).toBe(true)
-  expect(heldByFailedStart(turns({ state: 'receiving' }))).toBe(false)
-  expect(heldByFailedStart(turns())).toBe(false)
 })

@@ -36,7 +36,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     const host = machineRpc(deviceId, local)
     void Promise.all([host.sessions.getUnarchivedSession(projectId, sessionId), host.sessions.lifeView(sessionId)]).then(([rows, life]) => {
       if (active) baseline.current = { key, version: life.version }
-      const absent = rows[0]?.providerSessionState === 'missing' || life.kind === 'dormant'
+      // A terminal resume of a lost thread only exits, so the host holds it as a failed start, not as 'missing'.
+      const absent = rows[0]?.providerSessionState === 'missing' || life.kind === 'dormant' || life.kind === 'failed'
       if (active) setEligible(absent && !lifeIsStarting(life) && life.kind !== 'ready'
         && canStartFreshSession('provider_session_missing', rows[0]?.firstUtterance) ? key : null)
     }, () => { if (active) setEligible(null) })

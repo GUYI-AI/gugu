@@ -1,22 +1,11 @@
 import { useCallback, useMemo, useState } from 'react'
 import type { SessionCondition } from '@gugu/session-chat-ui'
-import type { TranscriptTurn } from '@gugu/session-core/acp/client'
-import { DELIVERY_META, type InsertDelivery } from '@gugu/session-core/session-record/contract'
 import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import { messageForUser } from '@/lib/userFacingError'
 import { startFailureText } from '@renderer/features/sessions/gugu-reason'
 import { sessionStartUnreachable } from '@renderer/features/sessions/session-input-failure-copy'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { machineRpc } from './sessionpage-rpc'
-
-/**
- * Whether the timeline draws a message a failed start holds. It says 「见下方」, so the page reads the host's life view
- * for the row below instead of waiting for a push that may never come.
- */
-export function heldByFailedStart(turns: readonly TranscriptTurn[]): boolean {
-  return turns.some(turn => turn.items.some(item => item.kind === 'message'
-    && (item._meta?.[DELIVERY_META] as InsertDelivery | undefined)?.state === 'awaiting-choice'))
-}
 
 /**
  * A start the host holds as failed, as the conversation's last row with its retry, like the desktop chat panel's: a

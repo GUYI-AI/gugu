@@ -78,7 +78,8 @@ it('puts each App draft in the real task composer once, preserving human edits a
   await vi.waitFor(() => expect(readComposer(field())).toBe('My existing notes\nCheck slide 3'))
   expect(applied).toHaveBeenCalledTimes(2)
   expect(onSend).not.toHaveBeenCalled()
-  expect(lifeRead).not.toHaveBeenCalled()
+  // One read for the opening; drafts and re-renders ask for no more.
+  expect(lifeRead).toHaveBeenCalledOnce()
 })
 
 it('keeps the running task Send action until its local outbox commit resolves', async () => {

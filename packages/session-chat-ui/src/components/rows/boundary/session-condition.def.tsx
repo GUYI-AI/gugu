@@ -23,7 +23,7 @@
  * ❌ 不在行底下单独摆一颗按钮 —— owner 对那种形态的原话是「你这样搞得很突兀」。
  * 没有可做的事就只说事实（例如引擎正在更新：等几秒它自己就好了）。
  */
-import { For, Show, createSignal } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { MeasureCtx } from '@session-chat/core/define';
 import { readableLabel, rowTranslator } from '../readable-label';
 import { defineUnit } from '@session-chat/core/units';
@@ -59,8 +59,8 @@ function conditionLabel(data: SessionConditionItem, translate: import('@session-
       );
 }
 
-/** The raised text the reader has opened: by the text itself, so another failure starts closed. */
-const [opened, setOpened] = createSignal<string>();
+/** The conversation's fold switch for 详情: by the raised text too, so another failure starts closed. */
+const rawKey = (data: SessionConditionItem) => `${data.id}:${data.raw}`;
 /** The opened text's padding, both sides of each axis, and its gap from the row. */
 const RAW_PAD = 8;
 const RAW_GAP = 6;
@@ -74,7 +74,7 @@ function boundaryLayout(data: SessionConditionItem, ctx: MeasureCtx) {
 
 const rowHeight = (data: SessionConditionItem, ctx: MeasureCtx) => Math.max(SESSION_CONDITION_ROW_H, boundaryLayout(data, ctx).height + 6);
 const rawLayout = (data: SessionConditionItem, ctx: MeasureCtx) =>
-  data.raw && opened() === data.raw ? readableLabel(data.raw, ctx, ctx.width - 2 * RAW_PAD, 12, 18) : null;
+  data.raw && ctx.expanded(rawKey(data)) ? readableLabel(data.raw, ctx, ctx.width - 2 * RAW_PAD, 12, 18) : null;
 
 export const sessionConditionUnitDef = defineUnit<SessionConditionItem, { rowH: number }>({
   kind: 'session-condition',
@@ -128,8 +128,9 @@ export const sessionConditionUnitDef = defineUnit<SessionConditionItem, { rowH: 
               type="button"
               data-slot="session-condition-details"
               class={boundaryAction}
-              aria-expanded={opened() === props.data.raw}
-              onClick={() => setOpened(opened() === props.data.raw ? undefined : props.data.raw)}
+              aria-expanded={props.ctx.viewState.isCollapsed(rawKey(props.data))}
+              data-collapse-id={rawKey(props.data)}
+              data-collapse-anchor={props.data.id}
             >
               {translate('transcript.condition.details')}
             </button>
