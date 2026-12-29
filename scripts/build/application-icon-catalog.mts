@@ -27,7 +27,8 @@ function isOrigin(key: string): boolean {
 }
 
 /** The only accepted mapping is a complete canonical origin to one packaged identifier. */
-export function validateApplicationIcons({ icons, servers }: ApplicationIconCatalog): string[] {
+export function validateApplicationIcons(catalog: ApplicationIconCatalog): string[] {
+  const { icons, servers } = catalog ?? {}
   if (!Array.isArray(icons) || !servers || typeof servers !== 'object' || Array.isArray(servers)) {
     throw new ApplicationIconInputError('Expected an application icon list and server map')
   }
