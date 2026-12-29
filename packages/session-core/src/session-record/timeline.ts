@@ -698,7 +698,8 @@ class RecordTimeline implements SessionTimeline {
         resolvedAt: this.now()
       });
     }
-    this.publish();
+    // Every runtime update brings the full request list, even a single new token.
+    if (this.dirtySettlements.size > 0) this.publish();
   }
 
   syncQueuedPrompts(prompts: readonly QueuedPromptText[]): void {
@@ -819,7 +820,11 @@ class RecordTimeline implements SessionTimeline {
     // First stage and phase boundaries are immediate. Coalesce only text in the same thought:
     // token-by-token full-text broadcasts would otherwise flood cross-device subscribers.
     if (change === 'continuing') {
-      this.liveReplyTimer ??= setTimeout(() => { this.liveReplyTimer = null; this.publish(); }, 100);
+      this.liveReplyTimer ??= setTimeout(() => {
+        this.liveReplyTimer = null;
+        // Another update may already have published this text during the same window.
+        if (this.liveReplyDirty) this.publish();
+      }, 100);
     } else {
       if (this.liveReplyTimer) clearTimeout(this.liveReplyTimer);
       this.liveReplyTimer = null;
