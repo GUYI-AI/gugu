@@ -13,6 +13,7 @@ const PAGE = (frame: string) => `<body style="margin:0"><style>input,textarea,if
 const settle = () => new Promise(resolve => setTimeout(resolve, 700));
 const listen = (body: () => string) => new Promise<number>(resolve => {
   const server = createServer((_request, response) => { response.setHeader('content-type', 'text/html'); response.end(body()); });
+  server.on('error', (error) => { process.stderr.write(String(error)); app.exit(1); });
   server.listen(0, '127.0.0.1', () => resolve((server.address() as { port: number }).port));
 });
 
@@ -48,7 +49,8 @@ void app.whenReady().then(async () => {
   // Cut in that frame: the text comes back, the field loses it and this computer's clipboard keeps what it had.
   await clipboard.writeText('mine');
   await key('a', 65, 2);
-  result.cutInFrame = await screen.inFocus(pageCopyScript(true));
+  result.tooLong = await screen.inFocus(pageCopyScript(true, 2));
+  result.cutInFrame = await screen.inFocus(pageCopyScript(true, 100));
   result.leftInFrame = await page.mainFrame.frames[0]!.executeJavaScript('document.querySelector("input").value');
   result.clipboardHere = await clipboard.readText();
   await mouse(55);

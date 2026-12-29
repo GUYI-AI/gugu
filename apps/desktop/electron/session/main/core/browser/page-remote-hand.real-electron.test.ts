@@ -77,7 +77,8 @@ describe.skipIf(!electron)('a viewer\'s input to a tab nobody drives, with real 
     expect(result).toMatchObject({ typedInFrame: 'typed', enterThenText: 'a\nb', menuShortcutRan: 0, takenForPressHere: 0 });
   });
   it('takes what is cut there without touching this computer\'s clipboard', () => {
-    expect(result).toMatchObject({ cutInFrame: 'typed', leftInFrame: '', clipboardHere: 'mine' });
+    // More than is carried stays where it is.
+    expect(result).toMatchObject({ tooLong: null, cutInFrame: 'typed', leftInFrame: '', clipboardHere: 'mine' });
   });
   it('keeps the file box off this screen, also after a driver came and went', () => {
     expect(result).toMatchObject({ fileAsked: ['file'], driverRan: 2, fileAskedAfterDriver: ['file'], stillAttached: false });

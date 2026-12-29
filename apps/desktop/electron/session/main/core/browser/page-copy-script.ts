@@ -1,9 +1,9 @@
 /**
  * @@@page-copy - What a copy or cut in the page takes, as a string, without touching the clipboard of the computer the
  * page is on. The page hears `copy` or `cut` first and may name its own text; otherwise it is the selection. A password is
- * never taken.
+ * never taken. A selection longer than `most` comes back as `null`, and a cut leaves it where it is.
  */
-export function pageCopyScript(cut: boolean): string {
+export function pageCopyScript(cut: boolean, most: number): string {
   return `(() => {
     let element = document.activeElement;
     for (;;) {
@@ -20,6 +20,7 @@ export function pageCopyScript(cut: boolean): string {
     if (element && typeof element.value === 'string' && typeof element.selectionStart === 'number') {
       if (element.type !== 'password') text = element.value.slice(element.selectionStart, element.selectionEnd);
     } else text = String(at.getSelection() ?? '');
+    if (text.length > ${most}) return null;
     ${cut ? "if (text) at.execCommand('delete');" : ''}
     return text;
   })()`;

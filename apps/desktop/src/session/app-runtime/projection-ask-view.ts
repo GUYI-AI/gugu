@@ -89,7 +89,11 @@ export function installProjectionAsk(surface: HTMLElement, options: {
   }, { capture: true });
   return {
     show(ask: ProjectionAsk | null) {
-      if (ask?.kind === 'copy') { void navigator.clipboard.writeText(ask.text).catch(options.report); return; }
+      if (ask?.kind === 'copy') {
+        if (ask.text === null) options.tell(words().copyTooLarge);
+        else void navigator.clipboard.writeText(ask.text).catch(options.report);
+        return;
+      }
       if (ask?.kind === 'file' || ask?.kind === 'print' || ask?.kind === 'download') {
         const copy = words();
         options.tell(ask.kind === 'download' ? copy.download.replace('{name}', () => ask.name) : copy[ask.kind]);

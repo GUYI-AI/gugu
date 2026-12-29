@@ -121,17 +121,18 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
   const handle = screens.open({ extensionId: SESSION_APP_PAGE, sessionId }, {
     // Every page takes its commands in the order they are sent, so none waits for the answer to the one before.
     ordered: true,
-    async input(input, { frame, viewer }) {
+    async input(input, { frame, viewer, tell }) {
       const own = held.get(viewer) ?? { buttons: new Set(), keys: new Set() };
       held.set(viewer, own);
       const copying = takesCopy(input);
       let answered: Promise<unknown> | undefined;
       const left = turn.then(async () => {
         if (copying) {
-          const text = await page.inFocus(pageCopyScript(copying === 'cut'));
+          const taken = await page.inFocus(pageCopyScript(copying === 'cut', PROJECTION_COPY_LENGTH));
           // With nothing to take the key is the page's own, as Ctrl+C is a web terminal's.
-          if (typeof text === 'string' && text && text.length <= PROJECTION_COPY_LENGTH) {
-            handle.ask({ id: randomUUID(), kind: 'copy', text });
+          if (taken === null || typeof taken === 'string' && taken) {
+            // A page that named its own text may name more than is carried.
+            tell({ id: randomUUID(), kind: 'copy', text: taken && taken.length <= PROJECTION_COPY_LENGTH ? taken : null });
             return;
           }
         }

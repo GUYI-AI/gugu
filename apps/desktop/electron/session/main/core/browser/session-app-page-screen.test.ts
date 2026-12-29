@@ -296,6 +296,28 @@ describe('a task page watched from another computer', () => {
     await press('x');
     expect(page.inFocus.mock.calls.at(-1)![0]).toContain("'cut'");
     expect(page.input).toHaveBeenLastCalledWith('Input.dispatchKeyEvent', expect.objectContaining({ key: 'x', type: 'rawKeyDown' }));
+    // Too much to carry: the viewer is told, and the key goes nowhere.
+    page.inFocus.mockResolvedValueOnce(null);
+    await press('c');
+    expect(packets.at(-1)).toMatchObject({ type: 'ask', ask: { kind: 'copy', text: null } });
+    expect(page.input).toHaveBeenCalledTimes(2);
+    // Another viewer acting while the page is still answering does not get what this one copied.
+    const others: ProjectionHostPacket[] = [];
+    const other = await connectSessionAppPageScreen('task-screen-copy', async () => page, packet => others.push(packet), () => {}, true);
+    paint('d29ybGQ=');
+    await tick();
+    const its = (others[0] as { generation: string }).generation;
+    await other.receive({ type: 'ack', generation: its, frame: 2 });
+    page.inFocus.mockImplementationOnce(() => new Promise<string>(resolve => { taken = resolve; }));
+    const mine = press('c');
+    await tick();
+    const theirs = other.receive({ type: 'input', generation: its, frame: 2, sequence: 1, input: { kind: 'text', text: 'x' } });
+    await tick();
+    taken('only mine');
+    await Promise.all([mine, theirs]);
+    expect(packets.filter(packet => packet.type === 'ask').at(-1)).toMatchObject({ ask: { text: 'only mine' } });
+    expect(others.filter(packet => packet.type === 'ask')).toEqual([]);
+    other.close();
     viewer.close();
   });
 
