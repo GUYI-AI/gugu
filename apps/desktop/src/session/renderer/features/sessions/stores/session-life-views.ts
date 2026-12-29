@@ -102,10 +102,11 @@ export function watchLife(route: LifeRoute, sessionId: string | null): () => voi
   };
 }
 
-/** A failure in this epoch is said next to the view mirrored so far (❌ dropped). */
+/** A failure in this epoch is said next to the view mirrored so far (❌ dropped), until the session is read again. */
 export async function readLifeVia(route: LifeRoute, sessionId: string): Promise<LifeView> {
   const epoch = machines.get(route.key)?.epoch;
   const key = viewKey(route.key, sessionId);
+  runInAction(() => { failures.delete(key); });
   try {
     const view = await route.read(sessionId);
     if (machines.get(route.key)?.epoch === epoch) accept(route.key, view);
@@ -187,6 +188,7 @@ export async function lifeSettledAfter(sessionId: string, before: LifeView): Pro
   const route = desktopRoute(machineRegistry.machineOf(sessionId));
   const key = viewKey(route.key, sessionId);
   const release = watchLife(route, sessionId);
+  const epoch = machines.get(route.key)!.epoch;
   let stop = () => {};
   try {
     return await new Promise<LifeView>((resolve, reject) => {
@@ -198,7 +200,8 @@ export async function lifeSettledAfter(sessionId: string, before: LifeView): Pro
       // `readLifeVia` records a failed read of this epoch for the session; the re-read on a link that came back fails there.
       const failed = reaction(() => failures.get(key), (failure) => { if (failure !== undefined) reject(new Error(failure)); });
       stop = () => { answered(); failed(); };
-      if (!views.has(key)) readLifeVia(route, sessionId).catch(reject);
+      // A read of a link that has been replaced says nothing: the new link reads this session again.
+      if (!views.has(key)) readLifeVia(route, sessionId).catch((error) => { if (machines.get(route.key)?.epoch === epoch) reject(error); });
     });
   } finally {
     stop();

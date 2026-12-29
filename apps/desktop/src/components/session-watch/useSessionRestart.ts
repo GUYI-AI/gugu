@@ -65,7 +65,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     const look = () => {
       if (!active || settling) return
       const { view: next, error: failure } = life.get()
-      if (failure !== null) setError({ key, message: messageForUser(new Error(failure)) })
+      // Nothing else may ever answer after a failed read, so it ends the attempt and the page can try again.
+      if (failure !== null) { setError({ key, message: messageForUser(new Error(failure)) }); setAttempt(null); return }
       if (!next || !lifeNewer(next, attempt.after)) return
       observed.current = attempt
       setView({ key, value: next })
@@ -76,8 +77,9 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
       if (next.kind === 'dormant' && !next.pending.count && restarted.current === attempt) void settle()
     }
     recheck.current = look
-    const stop = life.subscribe(look)
+    // Read first: it clears the failure an earlier attempt ended on.
     void readLifeVia(route, sessionId).then(look, look)
+    const stop = life.subscribe(look)
     look()
     return () => { active = false; stop() }
   }, [attempt, key, route, sessionId, online])

@@ -25,6 +25,9 @@ const host = vi.hoisted(() => ({
   starts: [] as string[],
   /** Set: the host's `lifeView` fails with it. */
   readError: null as string | null,
+  /** Set: the next `lifeView` answers with it instead. */
+  nextRead: null as Promise<LifeView> | null,
+  onStart: () => {},
   push: (_view: LifeView) => {},
   reconnect: () => {},
 }));
@@ -38,10 +41,13 @@ vi.mock('@renderer/lib/ipc', async (importOriginal) => {
     rpcOn: (machine: string | null | undefined) => machine !== MACHINE ? ipc.rpcOn(machine) : {
       sessions: {
         lifeView: async (sessionId: string) => {
+          const held = host.nextRead;
+          host.nextRead = null;
+          if (held) return held;
           if (host.readError) throw new Error(host.readError);
           return host.views.get(sessionId)!;
         },
-        lifeStart: async (sessionId: string) => { host.starts.push(sessionId); },
+        lifeStart: async (sessionId: string) => { host.starts.push(sessionId); host.onStart(); },
       },
     },
     onMachineEvent: (machine: string | null, event: { name: string }, cb: (data: unknown) => void) => {
@@ -131,6 +137,30 @@ describe('a start on another machine across a link that comes back', () => {
     } finally {
       host.readError = null;
     }
+  });
+
+  it('is not ended by a read of the previous link that fails late', async () => {
+    const { sessionId, start } = makeStore();
+    host.views.set(sessionId, view(sessionId, 4, 'failed', 'earlier failure'));
+    let failOldRead = (_error: Error) => {};
+    // The link comes back while the start is being acknowledged, so the wait has to read; that read stays in flight.
+    host.onStart = () => {
+      host.onStart = () => {};
+      host.reconnect();
+      host.nextRead = new Promise<LifeView>((_resolve, reject) => { failOldRead = reject; });
+    };
+    let outcome: unknown = 'waiting';
+    const started = start(true).then((ready) => { outcome = ready; }, (error: Error) => { outcome = error.message; });
+    await flush();
+    host.views.set(sessionId, view(sessionId, 1, 'starting'));
+    host.reconnect();
+    await flush();
+    failOldRead(new Error('old link closed'));
+    await flush();
+    expect(outcome).toBe('waiting');
+    host.push(view(sessionId, 2, 'ready'));
+    await started;
+    expect(outcome).toBe(true);
   });
 
   it('within one link, a view no newer than the one read before the start does not answer it', async () => {

@@ -19,6 +19,7 @@ const host = vi.hoisted(() => ({
   view: null as unknown,
   restarts: 0,
   restart: async () => {},
+  readError: null as string | null,
   push: (_view: unknown) => {},
   link: (_open: boolean) => {},
 }))
@@ -27,7 +28,10 @@ vi.mock('./sessionpage-rpc', () => ({
   machineRpc: () => ({
     sessions: {
       getUnarchivedSession: async () => [{ providerSessionState: 'missing', firstUtterance: 'hello' }],
-      lifeView: async () => host.view,
+      lifeView: async () => {
+        if (host.readError) throw new Error(host.readError)
+        return host.view
+      },
       restartSession: async () => { host.restarts += 1; await host.restart() },
     },
   }),
@@ -104,6 +108,44 @@ describe('a restart from the session page across a host restart', () => {
     await act(async () => { acknowledge(); await started })
     await flush()
     expect(ready).toHaveBeenCalledOnce()
+    expect(latest!.busy).toBe(false)
+    act(() => root.unmount())
+  })
+
+  it('ends the attempt when the one read after the link came back fails, and can try again', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    host.view = view(9, 'dormant')
+    host.restart = async () => {}
+    host.restarts = 0
+    const root = createRoot(document.createElement('div'))
+    await act(async () => { root.render(<Probe />) })
+    await flush()
+    await act(async () => { await latest!.startFresh() })
+    expect(latest!.busy).toBe(true)
+    // The host finished the start while the link was down; the read on the new link fails and nothing is pushed.
+    await act(async () => {
+      host.link(false)
+      host.view = view(2, 'ready')
+      host.readError = 'host unreachable'
+      host.link(true)
+    })
+    await flush()
+    expect(latest!.busy).toBe(false)
+    expect(latest!.error).toContain('host unreachable')
+    expect(latest!.canStartFresh).toBe(true)
+    // The next attempt is not ended by that earlier failure.
+    host.readError = null
+    host.view = view(2, 'dormant')
+    let acknowledge = () => {}
+    host.restart = () => new Promise<void>(resolve => { acknowledge = resolve })
+    let again = Promise.resolve()
+    await act(async () => { again = latest!.startFresh() })
+    await flush()
+    expect(host.restarts).toBe(2)
+    expect(latest!.busy).toBe(true)
+    expect(latest!.error).toBe(null)
+    await act(async () => { host.push(view(3, 'ready')); acknowledge(); await again })
+    await flush()
     expect(latest!.busy).toBe(false)
     act(() => root.unmount())
   })
