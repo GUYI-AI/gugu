@@ -15,8 +15,8 @@ import { BLOCK_REGISTRY } from './block-registry';
 const blockMemo = new WeakMap<Block, { fingerprint: string; result: Measured<BlockLeafLayout> }>();
 
 export function measureBlockCached(block: Block, ctx: MeasureCtx): Measured<BlockLeafLayout> {
-  // A page and a paragraph of pictures report their own height (a signal read in measure), so neither is memoized.
-  if (block.kind === 'html' && (block.figure?.kind === 'html-render' || block.figure?.kind === 'pictures')) return BLOCK_REGISTRY.html.measure(block, ctx);
+  // Pages, pictures and disclosures read reactive sizing inputs in measure.
+  if (block.kind === 'html' && (block.figure?.kind === 'html-render' || block.figure?.kind === 'pictures' || block.disclosures)) return BLOCK_REGISTRY.html.measure(block, ctx);
   const fingerprint = `${ctx.measureEpoch ?? 0}|${ctx.width}|${ctx.isCollapsed(block.id)}`;
   const cached = blockMemo.get(block);
   if (cached?.fingerprint === fingerprint) return cached.result;
