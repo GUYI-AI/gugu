@@ -67,7 +67,7 @@ async function mount(name: string): Promise<HTMLElement> {
     publishRendererSession('SIGNED_IN', { user: { id: 'user-1' } } as never)
     await renderWithAppProviders(harness, phone(<SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="machine"
       sessionId="one-session" agentName="Codex" agentUserId="agent" harness="codex" sessionRuntime="acp"
-      respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false}
+      respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()}
       agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />))
   }
   return harness.container

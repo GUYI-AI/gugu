@@ -71,7 +71,8 @@ function applyEffectiveTheme(theme: HostTheme, preference: ThemePreference): voi
  */
 export function notifyHostTheme(): void {
   if (typeof window === 'undefined') return;
-  window.electronAPI?.syncWindowTone?.(readEffectiveHostTheme(), appThemeColors());
+  window.electronAPI?.syncWindowTone?.(readEffectiveHostTheme(), appThemeColors(),
+    getComputedStyle(document.documentElement).getPropertyValue('--ground-base').trim());
 }
 
 /** 读真值。属性缺失时按浅色 —— 与 index.html 里那段引导脚本的默认一致。 */

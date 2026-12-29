@@ -53,7 +53,7 @@ export async function readBranchState(exec: BoundExec, base: string): Promise<Lo
   const { stdout } = await exec.exec(['rev-list', '--count', `refs/heads/${base}..HEAD`]);
   if (Number(stdout.trim()) === 0) return state;
   const [conflicts, holder] = await Promise.all([conflictCount(exec, base), worktreeHolding(exec, base)]);
-  const elsewhere = holder && (await hasTrackedChanges(exec, holder)) ? holder : null;
+  const elsewhere = holder && (await isCheckout(exec, holder)) && (await hasTrackedChanges(exec, holder)) ? holder : null;
   return { ...state, ahead: true, conflicts, elsewhere };
 }
 
@@ -90,7 +90,7 @@ async function mergeIntoBase(exec: BoundExec, base: string, deleteBranch: boolea
   const holder = await worktreeHolding(exec, base);
   if (holder) {
     // A merge of its own, even one that leaves nothing changed, would be cancelled by the abort of a failed one.
-    if ((await hasTrackedChanges(exec, holder)) || (await succeeds(exec, ['-C', holder, 'rev-parse', '-q', '--verify', 'MERGE_HEAD']))) {
+    if (!(await isCheckout(exec, holder)) || (await hasTrackedChanges(exec, holder)) || (await succeeds(exec, ['-C', holder, 'rev-parse', '-q', '--verify', 'MERGE_HEAD']))) {
       return refused({ type: 'elsewhere', branch: base, path: holder });
     }
     const failure = await merge(exec, holder, base, branch);
@@ -257,9 +257,19 @@ async function isDirty(exec: BoundExec): Promise<boolean> {
   return (await exec.exec(['status', '--porcelain'])).stdout.trim() !== '';
 }
 
+/** The folder all worktrees of a repository share. */
+async function commonDirOf(exec: BoundExec): Promise<string> {
+  return (await exec.exec(['rev-parse', '--path-format=absolute', '--git-common-dir'])).stdout.trim();
+}
+
+/** The list of worktrees still names one whose folder was removed by hand: git works only in one that is still a checkout. */
+async function isCheckout(exec: BoundExec, folder: string): Promise<boolean> {
+  return (await commonDirOf(exec.withCwd(folder)).catch(() => null)) === (await commonDirOf(exec));
+}
+
 /** Untracked files do not hold a merge back: git refuses by itself to overwrite one. */
 async function hasTrackedChanges(exec: BoundExec, worktree: string): Promise<boolean> {
-  const { stdout } = await exec.withCwd(worktree).exec(['status', '--porcelain', '--untracked-files=no']);
+  const { stdout } = await exec.exec(['-C', worktree, 'status', '--porcelain', '--untracked-files=no']);
   return stdout.trim() !== '';
 }
 

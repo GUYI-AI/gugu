@@ -34,6 +34,7 @@ export const HOME = {
   'file-revisions': 'account',
   'file-saved': 'account',
   'held-files.json': 'account',
+  'held-files-window.json': 'account',
   'human-tool-results': 'account',
   // The command-line tools the person connected, with their sign-ins; the account's agents find them through its launchers.
   'integration-tools': 'account',
@@ -52,6 +53,10 @@ export const HOME = {
 
   // One per harness, not per account: account processes use the machine's where it is (config-root.ts @@@agent-homes-shared).
   'agent-homes': 'computer',
+  // The programs Gugu installs, one copy for every account and server (managed-agent-home.ts).
+  agents: 'computer',
+  // Those command-line programs' own files (cli-tool-installer.ts); their sign-ins stay in `integration-tools`.
+  'connector-tools': 'computer',
   'auth.json': 'computer',
   'desktop-user-data-path': 'computer',
   'device-runtime-owner.json': 'computer',
@@ -64,7 +69,6 @@ export const HOME = {
   'terminal-starts': 'computer',
 
   'acp-bridges': 'again',
-  agents: 'again',
   bin: 'again',
   cache: 'again',
   'capability-packages': 'again',
@@ -73,6 +77,7 @@ export const HOME = {
   'file-cache': 'again',
   attachments: 'again',
   'device-reads': 'again',
+  // Not made again, but not carried whole either: each account's copies move by its records (kept-files-carry.ts).
   'project-files': 'again',
 } as const satisfies Record<string, Owner>
 
@@ -100,6 +105,8 @@ export const DATA = {
   'account-keys': 'computer',
   'account-processes': 'computer',
   'account-sign-outs': 'computer',
+  // Closure records of a window whose accounts run in their own processes (desktop-account-closure.ts).
+  'account-closure.json': 'computer',
   accounts: 'computer',
   'accounts-before.json': 'computer',
   'app-state.json': 'computer',
@@ -116,12 +123,16 @@ export const DATA = {
   'last-exit.json': 'computer',
   logs: 'computer',
   'own-server': 'computer',
+  'own-server-look.json': 'computer',
   'own-server.json': 'computer',
   'page-sign-ins': 'computer',
   'pending-app-storage': 'computer',
   'pending-error-summaries.json': 'computer',
   recordings: 'computer',
+  'resource-history': 'computer',
   'resource-traces': 'computer',
+  // In each `own-server/<hash>` data folder: which server it is.
+  'server.json': 'computer',
   ssh: 'computer',
   'ssh-machines.json': 'computer',
   'wechat-channel': 'computer',

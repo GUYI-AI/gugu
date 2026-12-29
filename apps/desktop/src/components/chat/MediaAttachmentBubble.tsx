@@ -8,7 +8,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { holderText, useHolderBack } from '../../lib/fileHost'
-import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
+import { registerAttachmentImage, sourceKeyOf, thumbnailDecoding, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
 import { attachmentState } from '../../lib/attachmentState'
 import { useReplica } from '../../lib/replica'
 import { sentFileCopy, sentFilePreview } from '../../lib/sentFileCopies'
@@ -194,8 +194,7 @@ function InlineImage({ meta: sent, messageId, chatId, isMine, sticker, onOpened 
         alt={meta.fileName}
         className={arrived ? 'chat-inline-image chat-inline-image--arrived' : 'chat-inline-image'}
         style={imageStyle ? { position: 'absolute', inset: 0, width: '100%', height: '100%' } : undefined}
-        // The sending row's own preview paints with its bubble (as before); fetched thumbnails decode off the main thread.
-        decoding={inlineImageDecoding(view)}
+        decoding={thumbnailDecoding(view)}
       />
       {children}
     </Button>
@@ -208,10 +207,6 @@ function InlineImage({ meta: sent, messageId, chatId, isMine, sticker, onOpened 
   if (view.status === 'pending') return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} data-attachment-pending
     className="chat-inline-image chat-inline-image--pending chat-inline-image--awaiting" style={imageStyle}><span>{failedReason(upload, t) ?? t(pendingLabel(isMine, upload))}</span></div>
   return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} className="chat-inline-image chat-inline-image--pending" style={imageStyle} />
-}
-
-function inlineImageDecoding(view: AttachmentView) {
-  return 'link' in view && view.link ? 'async' : 'sync'
 }
 
 function unavailableInlineImage({ meta, messageId, isMine, view, holder, picture, t, notifyExpired }: Pick<InlineImageProps, 'meta' | 'messageId' | 'isMine'> & {

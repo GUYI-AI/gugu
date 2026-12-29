@@ -41,8 +41,13 @@ function readSupabaseEnv(viteKey: string, nodeKey: string): string | undefined {
   return value && value.length > 0 ? value : undefined
 }
 
+/** The backend this build was compiled for, whatever server the app is on. */
+export function builtInSupabaseUrl(): string | undefined {
+  return readSupabaseEnv('VITE_SUPABASE_URL', 'GUGU_SUPABASE_URL') ?? bakedDefault('url')
+}
+
 export function getSupabaseUrl(): string {
-  const url = ownServer()?.url ?? readSupabaseEnv('VITE_SUPABASE_URL', 'GUGU_SUPABASE_URL') ?? bakedDefault('url')
+  const url = ownServer()?.url ?? builtInSupabaseUrl()
   if (!url) {
     throw new Error(
       'Supabase URL is not configured. Set VITE_SUPABASE_URL (renderer/electron) or ' +

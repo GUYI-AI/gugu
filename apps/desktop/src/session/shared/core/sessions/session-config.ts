@@ -139,11 +139,13 @@ const sessionLaunchFields = {
   birthJoinAnnounced: z.literal(true).optional(),
   birthFolder: z.object({ deviceId: z.string(), path: z.string() }).optional(),
   /** The expert its agent was created carrying (create-session BirthExpert): put on at its first mint. */
-  birthExpert: z.object({ expertId: z.string(), teamId: z.string().optional() }).optional(),
+  birthExpert: z.object({ expertId: z.string() }).optional(),
   /** 由另一台机器上的会话派出来的(见 spawnedByRemoteSchema)。Additive optional。 */
   spawnedByRemote: spawnedByRemoteSchema.optional(),
-  /** A sandboxed session started it, so it runs sandboxed whatever its harness's switch says. */
+  /** It runs in the sandbox, as decided when it was created. */
   sandbox: z.literal(true).optional(),
+  /** Hosts the person allowed this session's sandbox to reach without asking again. */
+  sandboxHosts: z.array(z.string()).optional(),
   /** Original requests for delegated work, including reuse of this agent. No chat content is copied. */
   activitySourceLinks: z.array(z.string()).optional(),
   /** 父会话在别的机器上(见 parentRemoteSchema)。Additive optional。 */

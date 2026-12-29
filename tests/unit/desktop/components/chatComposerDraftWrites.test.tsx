@@ -21,6 +21,7 @@ import * as sessionRpc from '../../../../apps/desktop/src/components/session-wat
 // The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
 // retried, that keeps the place unread for seconds).
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
+vi.mock('@/lib/groups/inviteConfirm', async (original) => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }))
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
   useAgentCreationMounts: (chatId: string | null) => chatId === 'chat'
     ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
@@ -197,7 +198,7 @@ describe('chat editor draft writes', () => {
       const sheet = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
       await act(async () => { writeComposer(sheet.querySelector<HTMLElement>('[contenteditable="true"]')!, 'phone task draft') })
       await clickElement(sheet.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!)
-      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', projectId: 'project', cwd: '/fixture', prompt: 'phone task draft' }))
+      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', projectId: 'project', cwd: '/fixture', prompt: 'phone task draft' }), false)
       expect(document.querySelector('[data-testid="agent-watch-create-page"]')).toBeNull()
       expect(input()).toBe(chatInput)
       expect(readComposer(chatInput)).toBe('group message draft')

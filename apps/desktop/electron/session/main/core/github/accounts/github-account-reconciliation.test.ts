@@ -60,13 +60,13 @@ describe('GitHubAccountReconciliationService', () => {
     expect(logger.warnings).toEqual([]);
   });
 
-  it('keeps startup running when GitHub CLI import fails', async () => {
+  it('reports a failed GitHub CLI import and carries on', async () => {
     cliImporter.error = new Error('gh unavailable');
 
     await expect(service.reconcile()).resolves.toEqual({ importedCliAccountIds: [] });
     expect(logger.warnings).toEqual([
       {
-        message: 'Failed to import GitHub CLI accounts during startup',
+        message: 'Failed to import GitHub CLI accounts',
         context: { error: 'gh unavailable' },
       },
     ]);

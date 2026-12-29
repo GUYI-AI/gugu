@@ -199,7 +199,7 @@ function dayText([year, month, day]: readonly [number, number, number], text: Ph
 const localDayText = (d: Date, text: PhoneQuestions) => dayText([d.getFullYear(), d.getMonth(), d.getDate()], text)
 
 /** A moment on the phone's clock: "Dec 28, 15:00". */
-function whenText(ms: number, text: PhoneQuestions): string {
+export function whenText(ms: number, text: PhoneQuestions): string {
   const d = new Date(ms)
   return hostText(text.dayTime, { day: localDayText(d, text), time: clock(d) })
 }
@@ -705,15 +705,6 @@ export function phoneConfirmation(action: PhoneActionDefinition | undefined, arg
   }
 }
 
-function actionsOfGroup(group: PhoneActionGroup): PhoneActionDefinition[] {
-  return PHONE_ACTIONS.filter((action) => action.group === group)
-}
-
-/** 每组要这台手机给的那几样(设置页一行一样,「去授权」)。 */
-function requirementsOfGroup(group: PhoneActionGroup): PhoneRequirement[] {
-  return [...new Set(actionsOfGroup(group).map((action) => action.requires))]
-}
-
 // ── 可用性 ───────────────────────────────────────────────────────────────────
 
 /** 精确或大致位置给了一样就行:「我在哪」用大致位置(城区级)也答得上。 */
@@ -741,14 +732,6 @@ export function requirementGranted(requirement: PhoneRequirement, os: PhoneOsSta
     case 'health_connect':
       return os.health.supported && os.health.granted_types.length > 0
   }
-}
-
-/** 这一组还缺系统给的哪几样(设置页「去授权」;时钟 App 不是授权补得上的,单独说)。 */
-export function missingRequirements(group: PhoneActionGroup, os: PhoneOsState | null): PhoneRequirement[] {
-  if (!os) return []
-  return requirementsOfGroup(group).filter(
-    (requirement) => !(['sms', 'recordings', 'photos'].includes(requirement) && !os.data?.supported) && requirement !== 'alarm_app' && !(requirement === 'health_connect' && !os.health.supported) && !requirementGranted(requirement, os),
-  )
 }
 
 const OPEN_IN_GUGU = '在手机上的咕咕里打开 我的 → 这台手机'

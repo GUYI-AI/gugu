@@ -35,8 +35,8 @@ type Call = [string, Record<string, unknown>, string | undefined]
 function harness(answers: Record<string, unknown> = {}) {
   const calls: Call[] = []
   const defaults: Record<string, unknown> = {
-    group_bots: [BOT_ROW], my_bots: [MY_ROW], create_group_bot: [{ agent_user_id: BOT, token: TOKEN }], rotate_bot_token: ROTATED,
-    set_bot_disabled: null, remove_owned_agent: null, search_users: [{ id: BOT, gugu_number: 4242 }],
+    group_bots: [BOT_ROW], my_bots: [MY_ROW], create_group_bot_v2: [{ agent_user_id: BOT, token: TOKEN }], rotate_bot_token: ROTATED,
+    set_bot_disabled: null, remove_owned_agent: null, search_users: [{ id: BOT, gugu_number: 4242 }], check_invite_policy_as: { answer: 'allow' },
   }
   const restRpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => {
     calls.push([name, body, profile])
@@ -151,9 +151,12 @@ describe('group_bot', () => {
     expect(await h.call('rotate', { bot: `user:${BOT}` })).toEqual({ token_file: tokenFile })
     expect(readFileSync(tokenFile, 'utf8')).toBe(ROTATED)
     expect(statSync(tokenFile).mode & 0o777).toBe(0o600)
+    const asked = ['check_invite_policy_as', { p_chat_id: GROUP, p_invitees: ['agent'], p_as_user_id: 'agent-1' }, undefined]
     expect(h.calls).toEqual([
-      ['create_group_bot', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: 'Hermes' }, 'identity'],
-      ['create_group_bot', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: null }, 'identity'],
+      asked,
+      ['create_group_bot_v2', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: 'Hermes', p_confirmed: false }, 'identity'],
+      asked,
+      ['create_group_bot_v2', { p_chat_id: GROUP, p_display_name: 'Muse', p_origin: null, p_confirmed: false }, 'identity'],
       ['rotate_bot_token', { p_agent_user_id: BOT }, 'identity'],
     ])
     for (const result of h.results) {
@@ -162,6 +165,18 @@ describe('group_bot', () => {
       expect(result).not.toMatch(/\d+:[A-Za-z0-9_-]{30,}/)
     }
     expect(written.filter((line) => line.includes(TOKEN) || line.includes(ROTATED))).toEqual([])
+  })
+
+  // 'refuse' is what a server older than this client answers an agent: not 'allow', so nothing is made there either.
+  it.each([
+    [{ answer: 'confirm', own_agents: [], others_agents: false }, 'invite_confirmation_required'],
+    [{ answer: 'refuse' }, 'did not allow this (refuse)'],
+  ])('asks the group as the agent first, and makes no bot when the answer is %o', async (answer, says) => {
+    rmSync(join(guguHome, 'bots'), { recursive: true, force: true })
+    const h = harness({ check_invite_policy_as: answer })
+    await expect(h.call('create', { chat_id: GROUP, name: 'Muse' })).rejects.toThrow(says)
+    expect(h.calls.map(([name]) => name)).toEqual(['check_invite_policy_as'])
+    expect(existsSync(join(guguHome, 'bots', `${BOT}.token`))).toBe(false)
   })
 
   it('without an app data directory, create and rotate refuse before any RPC, so no token is made and lost', async () => {
@@ -203,7 +218,7 @@ describe('group_bot', () => {
     expect(await h.call('delete', { bot: `user:${BOT}` })).toEqual({ ok: true })
     expect(existsSync(tokenFile)).toBe(false)
     expect(await h.call('delete', { bot: `user:${BOT}` })).toEqual({ ok: true })
-    expect(h.calls.map(([name]) => name)).toEqual(['create_group_bot', 'remove_owned_agent', 'remove_owned_agent'])
+    expect(h.calls.map(([name]) => name)).toEqual(['check_invite_policy_as', 'create_group_bot_v2', 'remove_owned_agent', 'remove_owned_agent'])
   })
 
   it('disable, enable and delete name only the bot; gugu:<number> resolves to its user id', async () => {
@@ -219,19 +234,19 @@ describe('group_bot', () => {
     ])
   })
 
-  it('never acts as the agent: no call carries p_as_user_id', async () => {
+  it('never acts as the agent: only the sandbox rule\'s question carries p_as_user_id', async () => {
     const h = harness()
     await h.call('list', { chat_id: GROUP })
     await h.call('list')
     await h.call('create', { chat_id: GROUP, name: 'Muse' })
     for (const action of ['rotate', 'disable', 'enable', 'delete']) await h.call(action, { bot: `user:${BOT}` })
-    expect(h.calls).toHaveLength(7)
-    for (const [, body] of h.calls) expect(body).not.toHaveProperty('p_as_user_id')
+    expect(h.calls).toHaveLength(8)
+    expect(h.calls.filter(([, body]) => 'p_as_user_id' in body).map(([name]) => name)).toEqual(['check_invite_policy_as'])
   })
 
   it.each([
     ['list', { chat_id: GROUP }, 'group_bots'],
-    ['create', { chat_id: GROUP, name: 'Muse' }, 'create_group_bot'],
+    ['create', { chat_id: GROUP, name: 'Muse' }, 'create_group_bot_v2'],
     ['rotate', { bot: `user:${BOT}` }, 'rotate_bot_token'],
     ['disable', { bot: `user:${BOT}` }, 'set_bot_disabled'],
     ['delete', { bot: `user:${BOT}` }, 'remove_owned_agent'],

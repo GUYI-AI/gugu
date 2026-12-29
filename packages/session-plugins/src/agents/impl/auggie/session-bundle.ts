@@ -29,7 +29,6 @@ const unverifiedExtension = unverified('extension');
 
 export const auggieSessionBundleDescriptor = {
   injectionMode: 'runtime',
-  projectSettings: ['.augment'],
   platform: PLATFORM_NOT_WIRED,
   shellEnv: { passThrough: ['AUGMENT_SESSION_AUTH'] },
   surfaces: ['acp', 'tui'],
@@ -102,7 +101,7 @@ export const auggieSessionBundleDescriptor = {
    *
    * ⚠️ 这条**不改** `coexistence.pause`。auggie 是双腿家(`acp` + `tui`),pause 记的是
    * ACP 腿那条更强的 `protocol-cancel`;中断键只由本字段记录,供
-   * `ptyController.interrupt` 在 TUI 会话上使用。判据见 `tuiInterruptSurfaceRequirement`。
+   * `ptyController.interrupt` 在 TUI 会话上使用。判据见 `declaresSessionTuiLeg`。
    */
   sessionTuiInterrupt: {
     sequence: '\u001b',

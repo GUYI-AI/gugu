@@ -71,13 +71,10 @@ export type EmdashPlatformRelease = (
   expectedAccessSessionId?: string,
 ) => Promise<void>;
 export type EmdashPlatformCheckpoint = (sessionId: string) => Promise<void>;
-export interface EmdashPlatformClosureAck { status: 'settled'; sessionId: string; generation: string }
-type EmdashPlatformClosureRelease = (sessionId: string, generation: string) => Promise<EmdashPlatformClosureAck>;
 
 let injector: EmdashPlatformInjector | null = null;
 let prepare: ((info: EmdashSessionStartInfo) => Promise<string | null>) | null = null;
 let release: EmdashPlatformRelease | null = null;
-let closureRelease: EmdashPlatformClosureRelease | null = null;
 let checkpoint: EmdashPlatformCheckpoint | null = null;
 export function setEmdashPlatformInjector(fn: EmdashPlatformInjector | null, prepareSession?: (info: EmdashSessionStartInfo) => Promise<string | null>): void {
   injector = fn;
@@ -93,17 +90,8 @@ export function getEmdashPlatformInjector(): EmdashPlatformInjector | null {
   return injector;
 }
 
-export function setEmdashPlatformRelease(fn: EmdashPlatformRelease | null, strict?: EmdashPlatformClosureRelease): void {
+export function setEmdashPlatformRelease(fn: EmdashPlatformRelease | null): void {
   release = fn;
-  closureRelease = strict ?? null;
-}
-
-/** Separate from the intentionally tolerant interactive-stop helper. A void,
- * missing or wrong-generation host result never authorizes account erasure. */
-export async function releaseEmdashPlatformSessionForClosure(sessionId: string, generation: string): Promise<void> {
-  if (!closureRelease || !generation) throw new Error('Platform release is unconfirmed');
-  const result = await closureRelease(sessionId, generation);
-  if (result?.status !== 'settled' || result.sessionId !== sessionId || result.generation !== generation) throw new Error('Platform release is unconfirmed');
 }
 
 export function setEmdashPlatformCheckpoint(fn: EmdashPlatformCheckpoint | null): void {

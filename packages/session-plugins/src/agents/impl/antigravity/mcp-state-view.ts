@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { linkSync, lstatSync, mkdirSync, readdirSync, renameSync, rmdirSync, statSync, symlinkSync, unlinkSync, type Stats } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { directoryLinkType } from '@gugu/session-core/agents/plugins/helpers';
+import { processAlive } from '@gugu/session-core/exec';
 import { log } from '@gugu/session-shared/logger';
 
 /**
@@ -105,16 +106,7 @@ function collectOrphanViews(views: string, root: string): void {
   try { entries = readdirSync(views); } catch { return; }
   for (const name of entries) {
     const pid = Number.parseInt(name, 10);
-    if (Number.isInteger(pid) && pid > 0 && alive(pid)) continue;
+    if (Number.isInteger(pid) && pid > 0 && processAlive(pid)) continue;
     releaseView(join(views, name), root);
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
 }

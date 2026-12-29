@@ -76,3 +76,38 @@ it('keeps the at-bottom control mounted, disabled and invisible', async () => {
   expect(button.disabled).toBe(true)
   expect(getComputedStyle(button).visibility).toBe('hidden')
 })
+
+it.each([
+  { width: 900, scheduled: true, syncLabel: 'Syncing messages…' },
+  { width: 360, scheduled: true, syncLabel: '正在同步消息…' },
+  { width: 360, scheduled: false, syncLabel: 'Syncing messages…' },
+])('keeps sync feedback clear of the return button at $width px (schedule=$scheduled)', async ({ width, scheduled, syncLabel }) => {
+  const onScrollToBottom = vi.fn()
+  const options = { scheduled, band: scheduled ? <ScheduledBand /> : undefined, onScrollToBottom }
+  const button = await mount(options)
+  host!.style.width = `${width}px`
+  const read = () => button.getBoundingClientRect()
+  const composer = () => host!.querySelector('[data-slot="composer"]')!.getBoundingClientRect()
+  const top = () => host!.querySelector('[data-composer-band]')?.getBoundingClientRect().top ?? composer().top
+  await untilStable('composer resized', () => [read().left, read().top, top()])
+  const initial = read(), initialTop = top()
+  const status = () => host!.querySelector<HTMLElement>('[data-testid="session-history-sync"]')
+  fixture!.render({ ...options, syncLabel })
+  await until('sync status appeared', () => status()?.textContent === syncLabel)
+  await untilStable('status settled', () => [status()!.getBoundingClientRect().bottom, read().top])
+  expect(status()!.getAttribute('role')).toBe('status')
+  expect(status()!.getBoundingClientRect().bottom).toBeLessThan(read().top)
+  expect(read().left).toBeCloseTo(initial.left, 0)
+  expect(read().top).toBeCloseTo(initial.top, 0)
+  expect(top()).toBeCloseTo(initialTop, 0)
+  await page.getByRole('button', { name: 'Return to bottom', exact: true }).click()
+  expect(onScrollToBottom).toHaveBeenCalledOnce()
+  fixture!.render({ ...options, syncLabel, atBottom: true })
+  await until('return button disabled', () => button.disabled)
+  expect(status()!.getBoundingClientRect().bottom).toBeLessThanOrEqual(top())
+  expect(top() - status()!.getBoundingClientRect().bottom).toBeLessThan(initial.height)
+  fixture!.render(options)
+  await until('status gone and return button enabled', () => !status() && !button.disabled)
+  expect(read().top).toBeCloseTo(initial.top, 0)
+  expect(top()).toBeCloseTo(initialTop, 0)
+})

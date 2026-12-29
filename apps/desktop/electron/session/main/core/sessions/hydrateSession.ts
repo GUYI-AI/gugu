@@ -59,6 +59,14 @@ export async function releaseUnreportedClaim(sessionId: string): Promise<void> {
 }
 
 /**
+ * A resume whose engine ended by itself, with no record where a resume reads one (deleted, or only an archive is left).
+ * A terminal only shows the engine's words, so the absent record is how the host learns the conversation is gone.
+ */
+export async function markLostRecord(sessionId: string, resumedId: string): Promise<void> {
+  if (await recordAbsent(sessionId, { archived: false })) await markProviderSessionMissing(sessionId, resumedId);
+}
+
+/**
  * The terminal leg's process mechanism: spawn (or reattach) this session's PTY. Returns false when there is nothing to
  * spawn because the engine no longer has the session's record.
  */

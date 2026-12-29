@@ -1,24 +1,35 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import Database from 'better-sqlite3';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ResourceSnapshot } from '@shared/resource-monitor';
-vi.mock('@main/db/client', () => ({ sqlite: {} }));
-import { ResourceHistoryStore } from './history';
+const getPath = vi.hoisted(() => vi.fn());
+vi.mock('electron', () => ({ app: { getPath } }));
+const session = vi.hoisted(() => ({ prepare: vi.fn(() => { throw new Error('session database'); }) }));
+vi.mock('@main/db/client', () => ({ sqlite: session }));
+vi.mock('./capture', () => ({ captureStretch: vi.fn() }));
+vi.mock('./resource-sampler', () => ({ sampleOnDemand: vi.fn(), resourceSamplingSince: () => null }));
+import { resourceHistory, ResourceHistoryStore } from './history';
+import { resourceReadings } from './reading';
 
-const connections: Database.Database[] = [];
+const stores: ResourceHistoryStore[] = [];
 const directories: string[] = [];
 function setup(points = 3, bytes = 100_000, ageMs = 1000) {
   const directory = mkdtempSync(join(tmpdir(), 'resource-history-')); directories.push(directory);
-  const connection = new Database(join(directory, 'history.db')); connections.push(connection);
-  connection.pragma('journal_mode = WAL');
-  for (const migration of ['0038_resource_history', '0047_resource_history_page']) connection.exec(readFileSync(new URL(`../../../drizzle/${migration}.sql`, import.meta.url), 'utf8'));
-  return { connection, store: new ResourceHistoryStore(connection, { points, bytes, ageMs }) };
+  const store = new ResourceHistoryStore(() => directory, { points, bytes, ageMs });
+  stores.push(store);
+  return { directory, store };
 }
 const sample = (timestamp: number, memory = 20): ResourceSnapshot => ({ timestamp, cpuCount: 1, totalMemoryBytes: 100, runId: 'a', app: { cpuPercent: 2, memoryBytes: memory }, appProcesses: [], entries: [] });
+beforeEach(() => {
+  vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+  vi.stubEnv('GUGU_SERVER_MODE', '0');
+});
 afterEach(() => {
-  connections.splice(0).forEach((c) => c.close());
+  vi.unstubAllEnvs();
+  resourceHistory.close();
+  getPath.mockReset();
+  stores.splice(0).forEach((store) => store.close());
   directories.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
 });
 async function exported(store: ResourceHistoryStore) {
@@ -28,6 +39,35 @@ async function exported(store: ResourceHistoryStore) {
 }
 
 describe('bounded local resource history', () => {
+  it('leaves the existing account database in charge of the monitor panel', () => {
+    vi.stubEnv('GUGU_SERVER_MODE', '1');
+    expect(() => resourceHistory.read()).toThrow('session database');
+    expect(getPath).not.toHaveBeenCalled();
+  });
+  it('reads the window timeline after reopening, isolated from other profiles and account storage', async () => {
+    const first = setup().directory;
+    expect(getPath).not.toHaveBeenCalled();
+    getPath.mockReturnValue(first);
+    const id = resourceHistory.append(sample(321));
+    expect(getPath).toHaveBeenCalledWith('userData');
+    expect(readdirSync(first)).toEqual(['resource-history']);
+    resourceHistory.close();
+
+    getPath.mockReturnValue(setup().directory);
+    expect(resourceHistory.read().count).toBe(0);
+    resourceHistory.close();
+
+    getPath.mockReturnValue(first);
+    expect(resourceHistory.read(320, 322).points.map((p) => p.id)).toEqual([id]);
+    expect(resourceHistory.point(id)).toEqual(sample(321));
+    const history = await resourceReadings.history(320, 322);
+    expect(history.count).toBe(1);
+    expect(history.points).toEqual([{ timestamp: 321, cpu: 2, memory: 20 }]);
+    expect((await exported(resourceHistory)).samples).toEqual([sample(321)]);
+    resourceHistory.clear();
+    resourceHistory.close();
+    expect(resourceHistory.read().count).toBe(0);
+  });
   it('records agent tree totals and keeps their PID details in history', async () => {
     const { store } = setup();
     const snapshot: ResourceSnapshot = { ...sample(1), memoryMetric: 'rss', processGroups: [{
@@ -40,11 +80,13 @@ describe('bounded local resource history', () => {
     expect((await exported(store)).samples).toEqual([snapshot]);
   });
   it('keeps the newest complete points and survives recreating the store', async () => {
-    const { connection, store } = setup();
+    const { directory, store } = setup();
     const ids = [0, 1, 2, 3, 4].map((at) => store.append(sample(at)));
     expect(store.point(ids[0])).toBeNull();
     expect(store.read().points.map((p) => p.timestamp)).toEqual([2, 3, 4]);
-    const reopened = new ResourceHistoryStore(connection);
+    store.close();
+    const reopened = new ResourceHistoryStore(() => directory);
+    stores.push(reopened);
     expect(reopened.point(ids[4])).toEqual(sample(4));
     expect((await exported(reopened)).samples).toEqual([sample(2), sample(3), sample(4)]);
   });

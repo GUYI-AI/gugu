@@ -44,7 +44,7 @@
 /* 1px more than the box: its rim is around it. */
 .gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind { overflow: clip; overflow-clip-margin: 1px; background: var(--bg); }
 /* Its composer has the page's own bottom edge under it, not the keyboard's (@@@behind-the-keyboard). */
-.gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind > .gg-phone-topic-behind-page { --phone-keyboard-inset: 0px; }
+.gg-phone-chat-stack[data-topic] > .gg-phone-topic-behind > .gg-phone-topic-behind-page [data-reads-keyboard] { --phone-keyboard-inset: 0px !important; }
 .gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind { scale: var(--phone-topic-behind-scale); }
 .gg-phone-chat-stack[data-topic='up'] > .gg-phone-topic-behind > .gg-phone-topic-behind-page { translate: 0 var(--phone-topic-behind-drop); }
 /* @@@fixed-origin - what it has fixed to the screen (its details page, RightPanel) is fixed to the box that is drawn back, and

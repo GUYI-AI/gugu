@@ -1,7 +1,7 @@
 import { useContext, useLayoutEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { useTranslation } from 'react-i18next'
-import { UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
+import { readsKeyboardInset, UiPortalContainerProvider, useUiPopupZIndex } from '@gugu/session-ui/react/primitives'
 import { cn } from '@/lib/cn'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport'
@@ -13,7 +13,7 @@ import { useKeyboardFollow } from '@/mobile/keyboardFollow'
 // 几何归 `.gg-window-layer`(tokens.css @@@window-layer):铺在 Windows 标题栏行下面,不盖住窗口外框。
 function sheetViewport(mobile: boolean, fullScreenMobile: boolean) {
   return cn(
-    'gg-sheet-viewport window-no-drag-region gg-window-layer flex justify-center pointer-events-none',
+    'gg-sheet-viewport gg-window-layer flex justify-center pointer-events-none',
     // The gliding layer carries this fixed extension (@@@keyboard-follow): no scrim shows between the card and a falling
     // keyboard. It never enlarges the popup's scroll area.
     mobile && !fullScreenMobile && 'after:fixed after:inset-x-0 after:top-full after:h-full after:bg-[var(--card)]',
@@ -232,12 +232,13 @@ export function Sheet({
         <Dialog.Backdrop
           forceRender
           // A full-screen phone page has no surrounding surface to dim. Keep the input shield, not a scrim that flashes through its exit.
-          className={cn('gg-sheet-backdrop window-no-drag-region', sheetBackdropMotion, 'data-[sheet-mobile=true]:data-[sheet-fullscreen=true]:bg-transparent')}
+          className={cn('gg-sheet-backdrop', sheetBackdropMotion, 'data-[sheet-mobile=true]:data-[sheet-fullscreen=true]:bg-transparent')}
           data-sheet-mobile={mobile ? 'true' : 'false'}
           data-sheet-fullscreen={String(fullScreenMobile)}
           style={backdropStyle}
         />
         <Dialog.Viewport
+          ref={readsKeyboardInset}
           className={sheetViewport(mobile, fullScreenMobile)}
           data-sheet-mobile={mobile ? 'true' : 'false'}
           style={viewportStyle}

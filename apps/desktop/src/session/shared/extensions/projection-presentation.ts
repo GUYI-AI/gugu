@@ -10,7 +10,7 @@ export type ProjectionPresentation = {
 /** An App's own words for what it is doing, or one of the host's browser page actions, which the viewer writes in its language. */
 export type ProjectionAction = { id: string; label: string; phase: 'running' | 'done' | 'failed' | 'paused' } | ProjectionHostAction;
 export type ProjectionHostAction = { id: string; page: ProjectionPageAction; phase: 'running' | 'done' };
-export const PROJECTION_PAGE_ACTIONS = ['operate', 'move', 'scroll', 'click', 'type', 'key', 'navigate', 'reload', 'view'] as const;
+const PROJECTION_PAGE_ACTIONS = ['operate', 'move', 'scroll', 'click', 'type', 'key', 'navigate', 'reload', 'view'] as const;
 export type ProjectionPageAction = typeof PROJECTION_PAGE_ACTIONS[number];
 export type ProjectionPresentationPacket = {
   type: 'presentation';
@@ -60,15 +60,6 @@ export function projectionPresentation(raw: unknown): ProjectionPresentation | n
     else throw new Error('Invalid projection presentation action');
   }
   return admitted;
-}
-
-export function projectionPresentationPacket(raw: unknown): ProjectionPresentationPacket {
-  const value = object(raw);
-  if (value.type !== 'presentation' || !text(value.sourceId, 256) || !text(value.generation, 128) || !positive(value.revision)) {
-    throw new Error('Invalid projection presentation packet');
-  }
-  return { type: 'presentation', sourceId: value.sourceId, generation: value.generation,
-    revision: value.revision, presentation: projectionPresentation(value.presentation) };
 }
 
 export function sameProjectionPicture(a: ProjectionPicture, b: ProjectionPicture): boolean {

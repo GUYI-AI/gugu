@@ -31,8 +31,7 @@ export {
   type AgentProviderSessionEnvVar
 } from './local/agent/agentProviderSession'
 export {
-  type JsonlSearchResult,
-  type RuntimeInfoOptions
+  type JsonlSearchResult
 } from './local/agent/runtimeInfo'
 export {
   describeTranscript,
@@ -120,13 +119,6 @@ export {
   markAgentDeliveredMessageRead,
   type AgentDeliveredMessageRead
 } from './local/agent/deliveredReadMarkers'
-export {
-  NodeCommandRunner,
-  createNodeCommandRunner,
-  type CommandRunOptions,
-  type CommandRunResult,
-  type CommandRunner
-} from './local/terminal/commandRunner'
 export {
   agentsFile,
   cachedProviderSessionId,
@@ -295,7 +287,6 @@ export {
   parseServerUpdateState,
   describeOsName,
   SERVER_UPDATE_STATE_FILE,
-  SERVER_ROLLBACK_FILE,
   SUPERVISOR_HEALTH_FILE,
   parseServerRollback,
   type DeviceKind,

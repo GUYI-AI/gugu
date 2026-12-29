@@ -317,6 +317,11 @@ const runs: Record<string, () => Promise<void>> = {
     $('#other').click()
     await shows(() => expect($('#note').textContent).toBe('Sent'))
     expect(dispatch.mock.calls[1]![1]).not.toHaveProperty('to')
+    $('#ask').click()
+    expect($('#note').textContent).toBe('Choose an agent first')
+    $('#helper').value = 'user:bot'
+    $('#ask').click()
+    await shows(() => expect(dispatch.mock.calls[2]![1]).toMatchObject({ to: { agent: 'user:bot' } }))
   },
   async 'apps/agents/see'() {
     const agents = [{ agentId: 'user:bot', sessionId: 'session:1', title: 'Papers', model: 'm', modelLabel: 'Model M', presentation: { tone: 'running' } }]

@@ -35,7 +35,7 @@ export type TimelineEntry = {
    * Absent: a stand-in, or an ACP session, whose journal names its records.
    */
   row?: { providerSessionId: string | null; recordPath?: string };
-  /** Out of the cache because the row moved to another record; disposed when its last holder lets go. */
+  /** Out of the cache (the row moved to another record, its fold failed); disposed when its last holder lets go. */
   evicted?: boolean;
   /**
    * Opened for one read and held by nobody else since (a batch of previews, `once`): disposed when its last holder lets

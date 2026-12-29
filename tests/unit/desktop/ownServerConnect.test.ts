@@ -72,3 +72,20 @@ it('stays where it is when the address is no Gugu, or the link is not one for th
   expect(mocks.env).toEqual([])
   expect(existsSync(file)).toBe(false)
 })
+
+it('hands what the server offers to the start on it', async () => {
+  mocks.fetch.mockImplementation(async (url: string) => new Response(JSON.stringify(url.endsWith('/rpc/capabilities')
+    ? { release: 'r1', capabilities: ['team_org', 'single_team'] } : { service: 'gugu', anonKey: 'own-key' })))
+  await connect()
+  await vi.waitFor(() => expect(mocks.env).toHaveLength(1))
+  expect(JSON.parse(readFileSync(join(mocks.root, 'own-server-look.json'), 'utf8'))).toEqual(
+    { url: 'https://own.example', answer: { release: 'r1', capabilities: ['team_org', 'single_team'] } })
+})
+
+it('starts again after a damaged hand-over of the server’s look', () => {
+  const look = join(mocks.root, 'own-server-look.json')
+  writeFileSync(look, '{')
+  expect(() => configureOwnServer()).toThrow(SyntaxError)
+  expect(existsSync(look)).toBe(false)
+  expect(() => configureOwnServer()).not.toThrow()
+})

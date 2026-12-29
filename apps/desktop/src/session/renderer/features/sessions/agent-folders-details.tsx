@@ -10,6 +10,10 @@ import { useChatSummariesSelect } from '@/lib/chatSummariesBridge';
 import { Monitor } from '@/lib/icons';
 import { basenameFromAnyPath } from '@shared/path-name';
 import { Unknown } from '@/components/ui/Unknown';
+import { hostOwnedAgentResources, ownedAgentResourceTabs } from '@/lib/ownedAgentResources';
+import { folderItem } from '../chats/chat-tabs/chat-panel-item';
+import { openChatResource } from './open-chat-resource';
+import { useSessionViewContext } from './session-view-context';
 import { getRendererSession } from '@/lib/sessionPublication';
 
 const NO_MEMBERS: readonly string[] = [];
@@ -50,6 +54,16 @@ export function AgentFoldersRow({ chatId, inPrivateChat = false, onOpen }: { cha
 export function AgentFoldersPage({ chatId, onBack }: { chatId: string; onBack: () => void }) {
   const { t } = useTranslation('messaging');
   const room = useFolderRoom(chatId);
+  const { projectId, sessionId } = useSessionViewContext();
+  const ownerId = getRendererSession()?.user.id ?? null;
+  // Host the group's Files tab beside the agent that opened it, even when the group is off screen.
+  async function openInSession(viewState: Record<string, unknown>) {
+    if (!ownerId) throw new Error('The session has no signed-in user');
+    hostOwnedAgentResources(ownerId, room, { projectId, sessionId });
+    const sourceTabId = ownedAgentResourceTabs().open(room, folderItem(), { viewState });
+    if (!sourceTabId) throw new Error('The file panel could not be opened');
+    await openChatResource({ projectId, sessionId, chatId: room, sourceTabId });
+  }
   const folders = useGroupFolderDetails({ chatId: room, page: 'folders', push: onBack, t });
   const memberIds = useRosters([room])[room] ?? NO_MEMBERS;
   const members = useMemo(() => memberIds.map((id) => ({ id })), [memberIds]);
@@ -59,7 +73,7 @@ export function AgentFoldersPage({ chatId, onBack }: { chatId: string; onBack: (
       <div style={settingsBodyStyle}>
         {folders.error ? <div role="alert" style={settingsErrorStyle}>{folders.error}</div> : null}
         <GroupFoldersPage key={room} chatId={room} mounts={folders.mounts} agents={members}
-          ownerId={getRendererSession()?.user.id ?? null} readOnly={false} onError={folders.setError} />
+          ownerId={ownerId} openInSession={openInSession} readOnly={false} onError={folders.setError} />
       </div>
     </SettingsPageFrame>
   );

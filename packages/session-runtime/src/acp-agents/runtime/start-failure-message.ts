@@ -2,9 +2,9 @@ import { acpFailureReason, type AcpStartProgress, type AcpStartSessionError, typ
 
 const START_STAGE_PHRASE: Record<AcpStartStage, string> = {
   'preparing-adapter': 'preparing the ACP adapter',
-  'checking-executable': 'checking the engine executable',
-  'starting-engine': 'waiting for the engine to initialize',
-  'opening-session': 'opening the engine session',
+  'checking-executable': 'checking the agent\'s executable',
+  'starting-engine': 'waiting for the agent to initialize',
+  'opening-session': 'opening the agent session',
 };
 
 /**

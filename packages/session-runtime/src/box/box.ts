@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { readdir, realpath, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, sep } from 'node:path';
@@ -19,9 +19,10 @@ import { NOT_INTERNET, onInternet } from './network';
  * @@@box - the one place an engine is put inside srt (sandbox-runtime), and the one that knows how systems differ.
  *
  * No plan (the sandbox is off) returns the very spawn it was given and never loads srt. With one, the engine and every
- * command it runs can write the plan's folders, read those plus the programs themselves, and reach the internet and
- * Gugu's own local services, but nothing else on this computer or its network. Those services hold the real model keys, so
- * no real key is inside. Whatever stops the box from starting fails the launch; it never runs without one instead.
+ * command it runs can write the plan's folders (but for its `denyWrite`), read those plus the programs themselves, reach Gugu's own
+ * local services and the places on the internet a person allows (`AskHost`), and use local ports as srt's `allowLocalBinding` has it. Those
+ * services hold the real model keys, so no real key is inside. Whatever stops the box from starting fails the launch; it never
+ * runs without one instead. srt keeps one instance a process, so each session's box has a process of its own (`process.ts`).
  */
 export interface BoxSystem {
   /** Folders at the top of the disk that programs need. All else there is the person's, a data disk too. */
@@ -38,15 +39,13 @@ export interface BoxSystem {
   bundle(file: string): string | undefined;
   /** Done outside before a box whose programs get these variables. */
   prepare(env: NodeJS.ProcessEnv): Promise<void>;
-  /** srt's command, with what srt leaves open here closed. */
-  closed(argv: readonly string[]): readonly string[];
+  /** Variables of programs inside that are this system's alone. */
+  env: readonly string[];
   whyRefused(): Promise<{ said: 'ubuntu' | 'denied'; command?: string }>;
 }
 
 const SYSTEMS: Partial<Record<NodeJS.Platform, BoxSystem>> = { linux, darwin: mac };
 export const boxSupported = (): boolean => SYSTEMS[process.platform] !== undefined;
-/** Root reads what file permissions keep from everyone else, all over the system folders the box leaves readable. */
-export const asRoot = (): boolean => process.getuid?.() === 0;
 function here(): BoxSystem {
   const system = SYSTEMS[process.platform];
   if (!system) throw new Error(`No box on ${process.platform}`);
@@ -55,34 +54,41 @@ function here(): BoxSystem {
 
 type Srt = typeof import('@anthropic-ai/sandbox-runtime').SandboxManager;
 export type SrtLoader = () => Promise<Srt>;
+/** Whether a program inside may reach this host on the internet. */
+export type AskHost = (host: string) => Promise<boolean>;
 
 const loadSrt: SrtLoader = async () => (await import('@anthropic-ai/sandbox-runtime')).SandboxManager;
-
-let ready: Promise<Srt> | undefined;
 
 type Words = AgentSandboxPlan['failed'];
 const failure = (text: string, values: Readonly<Record<string, string>>, cause?: unknown) => new HarnessStartupError(text.replace(/\{(\w+)\}/g, (whole, name: string) => values[name] ?? whole), { cause });
 
-function startSrt(load: SrtLoader, words: Words): Promise<Srt> {
-  ready ??= (async () => {
-    const srt = await load();
-    const missing = srt.isSupportedPlatform() ? srt.checkDependencies().errors : [process.platform];
-    if (missing.length) throw failure(words.missing, { missing: missing.join('; ') });
-    await srt.initialize(
-      {
-        // Checked again as it connects: by then a name can have another address.
-        network: { allowedDomains: [], deniedDomains: [], deniedResolvedAddresses: NOT_INTERNET },
-        filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
-        allowPty: true,
-      },
-      // Asked for each place that is not one of Gugu's own services.
-      async ({ host }) => await onInternet(host) || { allow: false, reason: 'Gugu\'s sandbox reaches the internet, but not this computer or its local network' }
-    );
-    await tryOnce(srt, words);
-    return srt;
-  })();
-  ready.catch(() => { ready = undefined; });
-  return ready;
+async function startSrt(load: SrtLoader, ask: AskHost, words: Words, scope: Scope): Promise<Srt> {
+  const srt = await load();
+  const missing = srt.isSupportedPlatform() ? srt.checkDependencies().errors : [process.platform];
+  if (missing.length) throw failure(words.missing, { missing: missing.join('; ') });
+  scope.add(() => srt.reset());
+  // Connections to one host that wait together are one question.
+  const asking = new Map<string, Promise<boolean>>();
+  await srt.initialize(
+    {
+      // Checked again as it connects: by then a name can have another address.
+      network: { allowedDomains: [], deniedDomains: [], deniedResolvedAddresses: NOT_INTERNET, allowLocalBinding: true },
+      filesystem: { denyRead: [], allowWrite: [], denyWrite: [] },
+      allowPty: true,
+    },
+    // Asked for each place that is not one of Gugu's own services. What is not on the internet is nobody's to allow.
+    async ({ host }) => {
+      if (!await onInternet(host)) return { allow: false, reason: 'Gugu\'s sandbox reaches the internet, but not this computer or its local network' };
+      let answer = asking.get(host);
+      if (!answer) {
+        answer = ask(host).finally(() => asking.delete(host));
+        asking.set(host, answer);
+      }
+      return await answer || { allow: false, reason: 'Gugu\'s sandbox: the person has not allowed this host' };
+    }
+  );
+  await tryOnce(srt, words);
+  return srt;
 }
 
 /** A container, or a Linux that keeps programs from making their own sandbox, has all srt asks for and still cannot start one. */
@@ -145,12 +151,12 @@ async function toolFolders(path: string, home: string): Promise<string[]> {
 
 /**
  * git's own settings inside: the person's are hidden with their home folder, so the name for a commit comes along; what keeps
- * their passwords stays out.
+ * their passwords stays out. `git config --global` writes them, so they are in the temp folder this start made.
  */
 async function gitSettings(plan: AgentSandboxPlan): Promise<string> {
   const own = (key: string) => promisify(execFile)('git', ['-C', plan.write[0]!, 'config', key]).then(({ stdout }) => stdout.trim(), () => '');
   const [name, email] = await Promise.all([own('user.name'), own('user.email')]);
-  const file = join(plan.handed, 'gitconfig');
+  const file = join(plan.tmp, 'gitconfig');
   await writeFile(file, `[credential]\nhelper =\n[user]\n${name && `name = ${JSON.stringify(name)}\n`}${email && `email = ${JSON.stringify(email)}\n`}`);
   return file;
 }
@@ -158,7 +164,7 @@ async function gitSettings(plan: AgentSandboxPlan): Promise<string> {
 const quote = (part: string) => `'${part.replaceAll("'", `'\\''`)}'`;
 
 /** The command that runs this one inside. */
-async function wrapped(srt: Srt, command: string, cwd: string, { write, read, keep, hide }: Pick<AgentSandboxPlan, 'write' | 'read' | 'keep' | 'hide'>, commandId?: string): Promise<readonly [string, ...string[]]> {
+async function wrapped(srt: Srt, command: string, cwd: string, { write, read, denyWrite, hide }: Pick<AgentSandboxPlan, 'write' | 'read' | 'denyWrite' | 'hide'>, commandId: string): Promise<readonly [string, ...string[]]> {
   // srt runs helpers of its own inside: from its package folder, and through sockets in the temp folder.
   const srtEntry = createRequire(import.meta.url).resolve('@anthropic-ai/sandbox-runtime');
   const srtOwn = [srtEntry.slice(0, srtEntry.lastIndexOf(`${sep}dist${sep}`)), srt.getLinuxHttpSocketPath(), srt.getLinuxSocksSocketPath()].filter((path): path is string => !!path);
@@ -166,41 +172,22 @@ async function wrapped(srt: Srt, command: string, cwd: string, { write, read, ke
     denyRead: [...await privateFolders(await realpath(homedir())), ...existing(hide)],
     allowRead: [...write, ...read, ...srtOwn, ...existing(here().needed)],
     allowWrite: [...write],
-    denyWrite: [...here().ruled(keep)],
-  } }, undefined, cwd, commandId ? { commandId } : undefined);
-  const [program, ...args] = here().closed(argv);
+    denyWrite: [...here().ruled(denyWrite)],
+  } }, undefined, cwd, { commandId });
+  const [program, ...args] = argv;
   if (!program) throw new Error('srt returned no command');
   return [program, ...args];
 }
 
-/**
- * Makes `launcher`: a program that is this git, inside. What the project's settings have git run then runs inside too, and can
- * do there what the agent can (git-lfs writes in the repository), with the person's own git settings to read.
- */
-export async function boxedGit(launcher: string, git: string, place: Pick<AgentSandboxPlan, 'write' | 'read' | 'keep'>, words: Words, load: SrtLoader = loadSrt): Promise<string> {
-  const srt = await startSrt(load, words), home = homedir();
-  await here().prepare(process.env);
-  const settings = here().ruled([join(home, '.gitconfig'), join(home, '.config/git')]);
-  const argv = await wrapped(srt, `eval "exec ${quote(git)} $GUGU_GIT_ARGS"`, home,
-    { ...place, read: [...place.read, ...settings, ...await programFolders([git], home, words)], hide: [] });
-  await writeFile(launcher, `#!/bin/bash
-q="'" escaped="'\\''"
-for one; do GUGU_GIT_ARGS+=" '\${one//$q/$escaped}'"; done
-export GUGU_GIT_ARGS
-exec ${argv.map(quote).join(' ')}
-`, { mode: 0o700 });
-  return launcher;
-}
-
+/** This launch put inside, in this process, for as long as `scope`. */
 export async function boxed(
   spawn: AgentHostAcpSpawn,
-  plan: AgentSandboxPlan | undefined,
+  plan: AgentSandboxPlan,
   scope: Scope,
+  ask: AskHost,
   load: SrtLoader = loadSrt
 ): Promise<AgentHostAcpSpawn> {
-  if (!plan) return spawn;
-  scope.add(async () => { await Promise.all([plan.tmp, plan.handed].map((folder) => rm(folder, { recursive: true, force: true }))); });
-  const srt = await startSrt(load, plan.failed);
+  const srt = await startSrt(load, ask, plan.failed, scope);
   const home = await realpath(homedir());
 
   const commandId = randomBytes(16).toString('base64url');
@@ -211,19 +198,10 @@ export async function boxed(
 
   await here().prepare({ ...spawn.env, HOME: plan.write[1] });
   // Set inside, over what srt sets there. The home folder is the session's own: npm and others keep caches in it. srt's temp
-  // folder is one for all sessions, and its NO_PROXY sends local addresses past the proxy, the only way to Gugu's ports.
-  // Node and electron's installer use a proxy only when told to.
-  const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), 'NO_PROXY=', 'no_proxy=', 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
+  // folder is one for all sessions. Node and electron's installer use a proxy only when told to.
+  const inside = [`HOME=${plan.write[1]}`, ...['TMPDIR', ...plan.tmpEnv].map((name) => `${name}=${plan.tmp}`), ...here().env, ...plan.quiet.env, 'NODE_USE_ENV_PROXY=1', 'ELECTRON_GET_USE_PROXY=1',
     `GIT_CONFIG_GLOBAL=${await gitSettings(plan)}`];
-  const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args].map(quote)].join(' '), spawn.cwd,
+  const [command, ...args] = await wrapped(srt, ['exec', 'env', ...[...inside, spawn.command, ...spawn.args, ...plan.quiet.args].map(quote)].join(' '), spawn.cwd,
     { ...plan, read: [...plan.read, ...programs, ...await toolFolders(spawn.env.PATH ?? '', home)] }, commandId);
-  return {
-    ...spawn,
-    command,
-    args,
-    release: () => {
-      spawn.release?.();
-      srt.cleanupAfterCommand();
-    },
-  };
+  return { ...spawn, command, args };
 }

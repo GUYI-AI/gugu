@@ -160,11 +160,11 @@ private final class Fixture {
         let duplicateInbox: Result<Void, Error> = try awaitResult { scheduler.admit(agent: try! f.agent, text: renamed.prompt, id: inboxJob, delivery: renamed, completion: $0) }; _ = try duplicateInbox.get()
         try require(f.model.calls == 3 && (try f.store.record("inputs", id: inboxJob))?["prompt"] as? String == delivery.prompt, "Same original inbox ID replayed Pi or rewrote its original projection")
         cases.append("same_source_ID_after_rename_retains_original_input_without_execution")
-        var stale = try f.agent; stale["contextEpoch"] = UUID().uuidString.lowercased()
+        var stale = try f.agent; stale["sessionId"] = UUID().uuidString.lowercased()
         let staleInbox: Result<Void, Error> = try awaitResult { scheduler.admit(agent: stale, text: renamed.prompt, id: inboxJob, delivery: renamed, completion: $0) }
         guard case .failure(let staleError as GuguHostFailure) = staleInbox, staleError.code == "stale_context" else { throw GuguHostFailure(code: "scheduler_test_failed", message: "Stale inbox target reused native source custody") }
         try require(f.model.calls == 3, "Stale inbox admission dispatched a model")
-        cases.append("changed_native_context_rejects_inbox_custody_without_model_dispatch")
+        cases.append("changed_native_session_rejects_inbox_custody_without_model_dispatch")
         try f.store.update("inputs", id: id) { $0["status"] = "interrupted" }
         let completedRetry: Result<String, Error> = try awaitResult { scheduler.retry(agent: try! f.agent, jobId: id, completion: $0) }
         guard case .failure(let completedError as GuguHostFailure) = completedRetry, completedError.code == "invalid_args" else {
@@ -359,6 +359,12 @@ private final class Fixture {
         let waiting = try queueOwn("wait for explicit release")
         let routed = try held.store.inboxJobID(agentId: held.agentId, sourceMessageId: delivery.sourceMessageId)
         let inbound: Result<Void, Error> = try awaitResult { heldScheduler.admit(agent: try! held.agent, text: delivery.prompt, id: routed, delivery: delivery, completion: $0) }; try inbound.get()
+        // What the person sends to a busy phone waits above the composer; what an idle phone takes at once never does.
+        let composerItems = (try heldScheduler.lifeView(agent: try held.agent)["pending"] as? [String: Any])?["items"] as? [[String: Any]] ?? []
+        try require(composerItems.first { $0["messageId"] as? String == waiting }?["waits"] as? Bool == true, "Input sent to a busy phone does not wait above the composer")
+        try require(composerItems.first { $0["messageId"] as? String == routed }?["waits"] as? Bool != true, "A routed delivery joined the composer queue")
+        try require(try held.store.record("inputs", id: heldId)?["waits"] as? Bool != true, "Input an idle phone took was queued")
+        cases.append("input_sent_to_a_busy_phone_waits_above_composer")
         let cancelId = UUID().uuidString.lowercased()
         let cancel: Result<Bool, Error> = try awaitResult { heldScheduler.cancel(sessionId: held.sessionId, requestId: cancelId, completion: $0) }; _ = try cancel.get(); try held.waitStatus(heldId, "cancelled")
         try require(held.idleAfterWork.wait(timeout: .now() + 5) == .success, "Stopped turn stayed busy")
@@ -380,6 +386,47 @@ private final class Fixture {
         let heldStop: Result<Void, Error> = try awaitResult { heldScheduler.stop(completion: $0) }; _ = try heldStop.get()
         try require(try held.lifecycle.journal(binding: held.binding).job(heldId)["status"] as? String == "cancelled", "Stop did not persist native cancellation")
         cases.append("same_root_facade_reuses_live_custody_and_stop_cancels_real_Pi")
+
+        // The queue above the composer is changed by the identity the person's message has there, not the input's own id.
+        let edited = try Fixture(root.appendingPathComponent("edited"), asset: asset); edited.model.held = true
+        let editScheduler = try edited.scheduler()
+        func queued(_ text: String) throws -> (input: String, message: String) {
+            let input = UUID().uuidString.lowercased(), message = UUID().uuidString.lowercased()
+            let accepted: Result<Void, Error> = try awaitResult { editScheduler.admit(agent: try! edited.agent, text: text, id: input, clientMessageId: message, completion: $0) }
+            try accepted.get(); return (input, message)
+        }
+        func change(_ action: [String: Any]) throws {
+            let changed: Result<Void, Error> = try awaitResult { editScheduler.changeQueue(agent: try! edited.agent, action: action, requestId: UUID().uuidString.lowercased(), completion: $0) }
+            try changed.get()
+        }
+        func endHeldTurn() {
+            edited.model.held = false
+            edited.model.heldReply?(["ok": true, "data": ["choices": [["finish_reason": "stop", "message": ["role": "assistant", "content": "Fixture Pi completed"]]]]])
+        }
+        func firstAsked(_ words: String) -> Int? { edited.model.asked.firstIndex { $0.contains(words) } }
+        let running = try queued("running turn")
+        try require(edited.model.started.wait(timeout: .now() + 10) == .success, "Edit fixture turn did not start")
+        let beingEdited = try queued("unsaved-original-words"), other = try queued("goes-meanwhile")
+        try change(["kind": "edit", "id": beingEdited.message, "text": "unsaved-original-words", "queueEdit": ["draftText": "half typed", "originalDraftText": ""]])
+        endHeldTurn()
+        try edited.waitStatus(running.input, "done"); try edited.waitStatus(other.input, "done")
+        try require(try edited.store.record("inputs", id: beingEdited.input)?["status"] as? String == "queued" && firstAsked("unsaved-original-words") == nil, "A message being edited was sent with its old words")
+        try change(["kind": "edit", "id": beingEdited.message, "text": "saved-new-words"])
+        try edited.waitStatus(beingEdited.input, "done")
+        try require(firstAsked("saved-new-words") != nil && firstAsked("unsaved-original-words") == nil, "The saved words were not what went")
+        cases.append("message_being_edited_waits_and_goes_with_its_saved_words")
+        edited.model.held = true
+        let holding = try queued("second running turn")
+        try require(edited.model.started.wait(timeout: .now() + 10) == .success, "Reorder fixture turn did not start")
+        let deleted = try queued("deleted-before-it-went"), ahead = try queued("queued-first"), behind = try queued("queued-second")
+        try change(["kind": "delete", "id": deleted.message])
+        try change(["kind": "reorder", "ids": [behind.message, ahead.message]])
+        endHeldTurn()
+        try edited.waitStatus(holding.input, "done"); try edited.waitStatus(ahead.input, "done"); try edited.waitStatus(behind.input, "done")
+        try require(try edited.store.record("inputs", id: deleted.input)?["status"] as? String == "cancelled" && firstAsked("deleted-before-it-went") == nil, "A deleted message was sent")
+        guard let sentSecond = firstAsked("queued-second"), let sentFirst = firstAsked("queued-first"), sentSecond < sentFirst else { throw GuguHostFailure(code: "scheduler_test_failed", message: "Reordered messages did not go in their new order") }
+        let editStop: Result<Void, Error> = try awaitResult { editScheduler.stop(completion: $0) }; try editStop.get()
+        cases.append("queue_delete_and_reorder_by_message_id")
 
         // Disconnecting the calendar (or reconnecting it, or iOS taking it away) ends what the agent may still read, not the session.
         for observed in [true, false] {
@@ -415,7 +462,6 @@ private final class Fixture {
             let sent = Array(lost.model.asked.dropFirst(asked))
             try require(sent.count == 3 && sent.allSatisfy { body in !["private dinner", "synthetic-event", "Fixture only", "fixture-exact-call"].contains { body.contains($0) } }, "What was said before the calendar was lost reached the model")
             try require(sent[2].contains("first word after") && sent[2].contains("second word after"), "The new context does not continue itself")
-            try require((try lost.agent["endedEpochs"] as? [String]) == [before["contextEpoch"] as! String], "The context was renewed more than once")
             let again: Result<Void, Error> = try awaitResult { scheduler.admit(agent: before, text: "first word after", id: first, clientMessageId: first, completion: $0) }; try again.get()
             try require(lost.model.asked.count == asked + 3, "A repeated send ran again")
             let whole = try shown()
@@ -423,7 +469,7 @@ private final class Fixture {
             let stopped: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try stopped.get()
             try lost.lifecycle.activate(binding: lost.binding); scheduler = try lost.scheduler()
             let restarted = try say("after a restart"); try lost.waitStatus(restarted, "done")
-            try require((try lost.agent["endedEpochs"] as? [String])?.count == 1 && lost.model.asked.last!.contains("third word after") && !lost.model.asked.last!.contains("private dinner"), "A restart renewed the context again or revived the ended one")
+            try require(lost.model.asked.last!.contains("third word after") && !lost.model.asked.last!.contains("private dinner"), "A restart renewed the context again or revived the ended one")
             let closed: Result<Void, Error> = try awaitResult { scheduler.stop(completion: $0) }; try closed.get()
         }
         cases.append("losing_the_calendar_starts_one_new_context_with_nothing_earlier_while_the_owner_keeps_the_whole_session")

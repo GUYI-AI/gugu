@@ -4,7 +4,7 @@ import { currentGroupAdmin } from '../groupAdmin'
 //
 // 话题本身就是一条 chat(kind='topic'),所以**发消息、读历史、已读水位、成员管理一律复用现有
 // chatService 那套**,这个文件只承担话题特有的三件事:从一条消息开出来、列出一条线上的话题、
-// 以及「群里 agent 超过 5 个自动转 passive」那条系统消息背后的撤回台账。
+// 以及「群里 agent 超过数量线自动转 passive」那条系统消息背后的撤回台账。
 //
 // ❌ 不在这里做的事:
 //   · 可见性判断 —— 归 RLS(chat.can_see_topic),客户端再判一遍就是第二个属主。

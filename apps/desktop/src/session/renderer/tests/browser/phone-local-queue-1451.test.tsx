@@ -17,6 +17,7 @@ import { readComposer, writeComposer } from '../../../../../../../tests/support/
 import { ChatStoreProvider, useDraftStore, useDraftAttachmentsStore } from '@/store/chatContext'
 import { phoneDraftTrace } from '../../../../../../../tests/support/phoneDraftTrace'
 import type { LifeView } from '@shared/core/sessions/session-life'
+import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
 vi.mock('@/components/chat/useChatDraft', async original => {
   const actual = await original<typeof import('@/components/chat/useChatDraft')>()
@@ -40,6 +41,8 @@ vi.mock('@/components/chat/useChatDraft', async original => {
 })
 
 const life = vi.hoisted(() => ({ view: null as LifeView | null }))
+const queueWrite = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => null))
+vi.mock('@/components/session-watch/sessionTimelineClient', async original => ({ ...(await original<object>()), changeConversationQueue: queueWrite }))
 
 vi.mock('@gugu/core/cloud/config', async original => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }))
 vi.mock('@renderer/features/settings/use-app-settings-key', async () => { const { fakeAppSettings } = await import('../../../../../../../tests/support/appSettingsDouble'); return { useAppSettingsKey: () => fakeAppSettings({ chatView: 'double' }) } })
@@ -60,6 +63,71 @@ afterEach(() => {
   life.view = null
 })
 
+// A phone host says what waits as every host does: its life view, and the same rows in its timeline's queue.
+it('shows a message waiting on a phone host once, in the queue above the composer', async () => {
+  await page.viewport(390, 844)
+  const timeline = { ...emptyAgentWatchTimeline(), queuedPrompts: [{ id: 'sent', text: 'waits for the other task' }] }
+  life.view = { sessionId: 'session', version: 1, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, nativeSession: null,
+    pending: { count: 1, items: [{ seq: 0, messageId: 'sent', text: 'waits for the other task', preview: 'waits for the other task', kind: 'ordinary', sentAt: 1, waits: true, state: 'queued', failure: null }] } }
+  const own = state()
+  own.accountId = 'owner'; own.rows = EMPTY; own.valid = () => true
+  harness = createReactHarness()
+  harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
+  await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" phoneHost
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
+  await until('it waits in the queue', () => !!harness.container.querySelector('[data-queued-prompt-id="sent"]')?.textContent?.includes('waits for the other task'))
+  expect(harness.container.querySelectorAll('[data-queued-prompt-id]')).toHaveLength(1)
+  expect(harness.container.querySelectorAll('[data-user-card]')).toHaveLength(0)
+})
+
+// A phone that has not updated gives no view, and its queue also lists what others sent it, in the words they travel in.
+it('lists only the person\'s own words for a phone host without a view, and draws what others sent in the conversation', async () => {
+  await page.viewport(390, 844)
+  const delivery = renderDeliveryEnvelope({ route: 'session-direct', from: 'Remote sender', fromType: 'agent', fromId: 'session:sender', messageId: 'msg:incoming', at: 'now', content: 'Instruction from another agent' })
+  const timeline = { ...emptyAgentWatchTimeline(), queuedPrompts: [{ id: 'other', text: delivery }, { id: 'mine', text: 'my own words' }] }
+  const own = state()
+  own.accountId = 'owner'; own.rows = EMPTY; own.valid = () => true
+  harness = createReactHarness()
+  harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
+  await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" phoneHost
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
+  await until('the delivery is drawn as received', () => !!harness.container.textContent?.includes('Remote sender'))
+  expect([...harness.container.querySelectorAll('[data-queued-prompt-id]')].map(row => row.getAttribute('data-queued-prompt-id'))).toEqual(['mine'])
+  expect(harness.container.textContent).not.toContain('gugu_delivery')
+})
+
+// A read taken before Save can arrive after it, still saying the message is being edited. The composer then has the draft put
+// into it again, which is not the person typing.
+it('writes nothing when a late read reopens a queued edit that was just saved', async () => {
+  await page.viewport(390, 844)
+  const own = state()
+  own.accountId = 'owner'; own.rows = EMPTY; own.valid = () => true
+  const edited = () => ({ id: 'sent', text: 'saved words', queueEdit: { draftText: 'saved words', originalDraftText: '' } })
+  let read!: (prompts: ReturnType<typeof edited>[]) => void
+  function Conversation() {
+    const [queuedPrompts, setQueuedPrompts] = useState([edited()])
+    read = setQueuedPrompts
+    return <SessionConversation timeline={{ ...emptyAgentWatchTimeline(), queuedPrompts }} deviceId="host" sessionId="session" agentName="Agent" phoneHost
+      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
+      onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
+  }
+  harness = createReactHarness()
+  harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
+  await renderWithAppProviders(harness, <Conversation />, { contacts: {} })
+  const save = page.getByRole('button', { name: translateSessionMessage('common.save'), exact: true })
+  const saved = { kind: 'edit', id: 'sent', text: 'saved words', queueEdit: null }
+  await save.click()
+  await until('the save is written and edit mode ends', () => queueWrite.mock.calls.some(call => JSON.stringify(call[3]) === JSON.stringify(saved)) && !save.query())
+  await act(async () => read([edited()]))
+  await until('the late read reopens the edit', () => !!save.query())
+  await act(async () => read([]))
+  // Past the 300 ms a draft write waits.
+  await act(() => new Promise<void>(resolve => { setTimeout(resolve, 600) }))
+  expect(queueWrite.mock.calls.map(call => call[3])).toEqual([saved])
+})
+
 // The phone queues nothing of its own: a message sent while the agent works goes in now (the host inserts it, or stops
 // the turn first), so its copy is in the conversation, never in the queue above the composer.
 it('draws a message sent while the agent works in the conversation, never in the queue', async () => {
@@ -75,7 +143,7 @@ it('draws a message sent while the agent works in the conversation, never in the
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
   await page.getByTestId('prompt-editor').fill(text)
   await page.getByRole('button', { name: translateSessionMessage('composer.sendMessage'), exact: true }).click()
@@ -102,7 +170,7 @@ it.each((['accepted', 'failed'] as const).flatMap(result => (['append', 'replace
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   await renderWithAppProviders(harness, <SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
   await page.getByTestId('prompt-editor').fill(submitted)
   await page.getByRole('button', { name: translateSessionMessage('composer.sendMessage'), exact: true }).click()
@@ -135,7 +203,7 @@ it('shows and retries an online host refusal outside the normal locked queue', a
   harness = createReactHarness()
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column'
   await renderWithAppProviders(harness, <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} footerNotice={<SessionInputQueue sessionId="session" waitingForConnection={false} />} />, { contacts: {} })
   await until('the connected host refusal is visible', () => !!harness.container.querySelector('[data-native-input-id="refused-local"] [data-send-state="failed"]'))
   const status = harness.container.querySelector('[data-native-input-id="refused-local"] [data-send-state="failed"]')!
@@ -193,7 +261,7 @@ it.each((['accepted', 'failed'] as const).flatMap(result => (['unchanged', 'shar
     const store = chatStore({ drafts, setDraft, keepDraft: (key, text) => { drafts[key] = text } })
     phoneDraftTrace.note('fixture.render', { epoch, setDraft: phoneDraftTrace.id(store.setDraft), mentions: phoneDraftTrace.id(store.setDraftMentions), attachments: phoneDraftTrace.id(store.setDraftAttachments) })
     return renderWithAppProviders(harness, epoch === null ? null : <SessionConversation key={epoch} timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />, { contacts: {}, chat: store })
   }
   await render(1)
@@ -249,7 +317,7 @@ it.each((['phone', 'native'] as const).flatMap(mode => ['', 'Hi again', 'Hi appe
     const [active, setActive] = useState(false)
     pulse = () => setActive(true)
     return <><SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="hydrate" agentName="Agent" nativeRecord
-      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking
+      sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking
       onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} /><AfterInput active={active} /></>
   }
   Object.assign(state(), { accountId: 'owner', rows: EMPTY, valid: () => true })
@@ -282,7 +350,7 @@ it.each(['fixture', 'production'] as const)('traces reopened clear with %s persi
   const send = vi.fn(async () => { await durable; throw Error('storage unavailable') })
   const conversation = (epoch: number | null) => epoch === null ? null : <SessionConversation key={epoch}
     timeline={emptyAgentWatchTimeline()} deviceId="host" sessionId="session" agentName="Agent" nativeRecord
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} pendingSends={[]} sending={false} agentWorking
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={send} agentWorking
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
   function ProductionStore({ epoch }: { epoch: number | null }) {
     const words = useDraftStore()

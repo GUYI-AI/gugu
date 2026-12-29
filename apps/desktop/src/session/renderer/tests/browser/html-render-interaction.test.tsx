@@ -267,16 +267,20 @@ it('closes by Escape inside the frame, the native scrim, and a worked-on link', 
 
   // Put a real unrelated action under the native scrim. Neither the pointer nor the click reaches it.
   const under = host.appendChild(document.createElement('button'));
+  under.className = 'window-drag-region';
   under.style.cssText = 'position:fixed;top:0;left:0;width:20px;height:20px';
+  const drag = () => getComputedStyle(under).getPropertyValue('-webkit-app-region');
   let passedThrough = 0;
   under.addEventListener('pointerdown', () => { passedThrough++; });
   under.addEventListener('click', () => { passedThrough++; });
   await open();
+  expect(drag()).toBe('no-drag');
   expect(document.elementFromPoint(5, 5)).toBe(under);
   await trustedClick({ x: 5, y: 5 });
   await settle();
   expect(dialog()).toBeNull();
   expect(passedThrough).toBe(0);
+  expect(drag()).toBe('drag');
   expect(document.activeElement).toBe(expand(box));
 
   const last = await open();

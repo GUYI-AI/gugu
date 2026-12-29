@@ -1,11 +1,10 @@
 import { useSelect } from '@/lib/selectStore';
-import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { sessionStreams } from '@/components/session-watch/timeline-cache';
 import { syncingCachedTimeline } from '@/components/session-watch/session-stream';
 import { useCapability } from '@/lib/installationCapabilities';
 import { valueOf } from '@/lib/replica';
 import { hostNow } from '@/lib/devices/hostClocks';
-import { sessionStartFailureLine } from '../session-input-failure-copy';
+import { sessionStartFailureLine, sessionStartSummary } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
@@ -421,7 +420,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
                   actions: [
                     {
                       label: translate('transcript.condition.install'),
-                      // 与任务配置页里「去装这个 agent」同一条路(initial-session-section.tsx)。
+                      // 与任务配置页里「去装这个 agent」同一条路(initial-session-field.tsx)。
                       run: () => openAgentAppDetail(navigate, providerId, machine),
                     },
                   ],
@@ -533,14 +532,16 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
+          const summary = sessionStartSummary(error, translate);
           const text = reason === 'key-unreadable' ? startFailureText(error.message, translate, machine && machineLabel(machine), machineOffline)
-            : reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, translate);
+            : reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null)
+              : summary?.text ?? sessionStartFailureLine(error, translate);
           // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
           // failure row says (its label); the generic line moves to the detail.
           const explanation = 'explanation' in error && error.explanation
             ? translate(declaredMessageKey(error.explanation.key, 'ACP error explanation')!, error.explanation.params ?? {})
             : null;
-          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
+          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, raw: summary?.details, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {
@@ -856,6 +857,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             context={store.chatContext}
             state={store.chatState}
             composer="slot"
+            historySyncLabel={syncing ? translate('session.syncingHistory') : undefined}
             composerPlacement={store.isEmpty ? 'center' : 'bottom'}
             stickToBottom
             onReady={handleReady}
@@ -891,16 +893,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           heroSlot
         )}
 
-      {/* The existing composer layer follows the bottom edge. Keep the indicator out of scroll measurements. */}
-      {syncing && composerSlot && createPortal(
-        <div data-testid="session-history-sync" role="status" className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-1">
-          <span className="flex items-center gap-2 rounded-full bg-[var(--chat-bg)] px-2 py-1 text-xs text-foreground-muted">
-            <LoadingIndicator size="inline" />
-            {translate('session.syncingHistory')}
-          </span>
-        </div>,
-        composerSlot
-      )}
       {showComposer && composerSlot && (
         <ComposerForStore
           key={store.sessionId}

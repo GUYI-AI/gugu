@@ -1,5 +1,5 @@
 // What runs once the session page backend has booted, split out of main.ts: the boot OK line, the server's account
-// socket and remote tunnel, the extension catalog and bridges, the library bridges, the agent status feed and the boot-owner naming facts.
+// socket and remote tunnel, the extension catalog and bridges, the library bridges, the agent status feed and the agent naming facts.
 // main.ts still writes `await emdashBoot.then(createSessionpageBootContinuation(deps), <onRejected>)` at the same
 // place; deps is built when `.then` is called, so every main.ts let is read through a getter when the body runs.
 import { app, type ipcMain } from 'electron'
@@ -45,8 +45,6 @@ type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 interface SessionpageBootContinuationDeps {
   /** main.ts `let sessionpageAgentRehydration`: awaited when the body runs. */
   sessionpageAgentRehydration: () => Promise<void>
-  /** main.ts `const SERVER_MODE`. */
-  SERVER_MODE: boolean
   /** The whenReady callback's `const emdash`, inside `if (emdash)`. */
   emdash: EmdashBridgeModule
   /** main.ts `const remoteShellHandlers`. */
@@ -66,8 +64,6 @@ interface SessionpageBootContinuationDeps {
   getAppGatewayHost: () => AppGatewayHost
   /** main.ts `const sessionpageActivityLogger`. */
   sessionpageActivityLogger: ReturnType<typeof createLogger>
-  /** The whenReady callback's `const bootOwnerWithin`. */
-  bootOwnerWithin: (ms: number) => Promise<string | null>
   /** The whenReady callback's `const getSessionpageAuth`. */
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   /** main.ts `localDeviceId`: this account process's device, reported to the window with its readiness. */
@@ -79,11 +75,11 @@ interface SessionpageBootContinuationDeps {
 /** The fulfilment callback of `await emdashBoot.then(…)` in app.whenReady: same parameters (none), same async-ness. */
 export function createSessionpageBootContinuation(deps: SessionpageBootContinuationDeps): () => Promise<void> {
   const {
-    sessionpageAgentRehydration, SERVER_MODE, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
+    sessionpageAgentRehydration, emdash, remoteShellHandlers, desktopFiles, createPrimaryDeviceRpcHandlers,
     resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint,
     GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
     getAppGatewayHost,
-    sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
+    sessionpageActivityLogger, getSessionpageAuth,
   } = deps
   // @@@2302 正向信号:产物启动冒烟(scripts/appimage-boot-smoke.sh)靠这一行断言「会话页
   // 后端活着」——只有失败日志的系统无法被冒烟断言。文案改动须同步冒烟脚本的 grep。
@@ -93,7 +89,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // (local-session-delivery.ts registerOfflineInLocalMap),得赶在任何会话转 live 之前。失败照旧不拦启动。
     await sessionpageAgentRehydration().catch(() => undefined)
     // server 没有渲染层替它打开项目:先打开,再开始收发(否则重启后第一条消息 `Project … not found`)。
-    if (SERVER_MODE) await emdash.openAllEmdashProjects()
+    await emdash.openAllEmdashProjects()
     // #6264 桌面与 server 都是别的电脑的会话宿主(behavior gugu-server.md 第 8 条),见 handleShellChannel。
     emdash.setDeviceSessionHostShellHandlers(
       (channel) => remoteShellHandlers.get(channel) as ((...args: unknown[]) => unknown) | undefined,
@@ -101,44 +97,42 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     // #6264 账号进程的本机套接字:SSH 装上的这台机器与桌面之间的整条设备连接(`gugu-server link`,见
     // server/device-link-host.ts)与 open-url(这台机器上的程序「打开网页」)都走它。开不出来,这台机器对桌面就是断的:
     // 响亮记一笔、不挡启动(聊天与云端通道照旧)。
-    if (SERVER_MODE) {
-      const link = createDeviceLinkHost({
-        userId: () => process.env.GUGU_SERVER_ACCOUNT ?? null,
-        createHandlers: () => createPrimaryDeviceRpcHandlers(),
-        answerApp: async input => input?.kind === 'ownedAgentsChanged' ? await deps.ownedAgentsChanged(input.removed === true) : await emdash.accountAppWorkspace(input),
-        warn: (message) => createLogger('server/link').warn({}, message),
-        // #7199 心跳随行报「隧道最近一次有流量」(会话页宿主的心跳不算):云电脑的管家据此判闲置。
-        onActivity: () => noteTunnelActivity(),
-        streams: {
-          [PROJECT_FILE_STREAM]: desktopFiles.stream,
-          // The link's own account: a working copy streams only to it, as its app calls answer only it.
-          ...workingCopyStreams(async () => process.env.GUGU_SERVER_ACCOUNT ?? ''),
-        },
-      })
-      lookAgainWhenWindowConnects(deps.ownedAgentsChanged, err => createLogger('server/link').warn({ err: String(err) }, 'my agents could not be looked at again'))
-      const account = process.env.GUGU_SERVER_ACCOUNT
-      if (deviceKind() === 'server' && account) void followServerAgentChanges({ ownerId: account, getSessionpageAuth, ownedAgentsChanged: deps.ownedAgentsChanged })
-        .catch((error: unknown) => createLogger('server/agent-changes').error({ err: String(error) }, 'The account log is not followed'))
-      await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
-        timeZone: context => applyOwnerTimeZoneContext(context), resume: since => {
-        if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
-        resumeAccountMessaging('controller')
-      } }).then(
-        async (server) => {
-          createLogger('server').info({ socket: server.socketPath }, '账号进程套接字已开(设备连接 link 与 open-url 走它)')
-          markAccountServing({ ready: true, socket: server.socketPath })
-          // The account process is its device row's only writer; the window learns the id once it is known (design §12):
-          // resolving it here announces it (device-heartbeat-host.ts).
-          void deps.localDeviceId()
-        },
-        (err: unknown) => {
-          createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')
-          markAccountServing({ ready: false, error: err instanceof Error ? err.message : String(err) })
-        },
-      )
-      // 远程隧道:别的电脑经中转连到这里的终端 / 浏览器 / 端口(不挡启动,失败原因留给 tunnel.open 答)。
-      ensureServerTunnelEndpoint()
-    }
+    const link = createDeviceLinkHost({
+      userId: () => process.env.GUGU_SERVER_ACCOUNT ?? null,
+      createHandlers: () => createPrimaryDeviceRpcHandlers(),
+      answerApp: async input => input?.kind === 'ownedAgentsChanged' ? await deps.ownedAgentsChanged(input.removed === true) : await emdash.accountAppWorkspace(input),
+      warn: (message) => createLogger('server/link').warn({}, message),
+      // #7199 心跳随行报「隧道最近一次有流量」(会话页宿主的心跳不算):云电脑的管家据此判闲置。
+      onActivity: () => noteTunnelActivity(),
+      streams: {
+        [PROJECT_FILE_STREAM]: desktopFiles.stream,
+        // The link's own account: a working copy streams only to it, as its app calls answer only it.
+        ...workingCopyStreams(async () => process.env.GUGU_SERVER_ACCOUNT ?? ''),
+      },
+    })
+    lookAgainWhenWindowConnects(deps.ownedAgentsChanged, err => createLogger('server/link').warn({ err: String(err) }, 'my agents could not be looked at again'))
+    const account = process.env.GUGU_SERVER_ACCOUNT
+    if (deviceKind() === 'server' && account) void followServerAgentChanges({ ownerId: account, getSessionpageAuth, ownedAgentsChanged: deps.ownedAgentsChanged })
+      .catch((error: unknown) => createLogger('server/agent-changes').error({ err: String(error) }, 'The account log is not followed'))
+    await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
+      timeZone: context => applyOwnerTimeZoneContext(context), resume: since => {
+      if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
+      resumeAccountMessaging('controller')
+    } }).then(
+      async (server) => {
+        createLogger('server').info({ socket: server.socketPath }, '账号进程套接字已开(设备连接 link 与 open-url 走它)')
+        markAccountServing({ ready: true, socket: server.socketPath })
+        // The account process is its device row's only writer; the window learns the id once it is known (design §12):
+        // resolving it here announces it (device-heartbeat-host.ts).
+        void deps.localDeviceId()
+      },
+      (err: unknown) => {
+        createLogger('server').error({ err }, '账号进程套接字开不出来 —— 设备连接(link)与 open-url 不可用')
+        markAccountServing({ ready: false, error: err instanceof Error ? err.message : String(err) })
+      },
+    )
+    // 远程隧道:别的电脑经中转连到这里的终端 / 浏览器 / 端口(不挡启动,失败原因留给 tunnel.open 答)。
+    ensureServerTunnelEndpoint()
     // #6387 扩展服务就绪之后,会话开场才读得到扩展带来的 MCP 程序与 skill;程序经扩展网关给会话(#6615)。
     const onProblem = (message: string) => createLogger('extension-session').error({ message }, 'extension contribution left out of the session')
     const programHost = { nodeExecutable: process.execPath, toolsRuntime: toolsRuntimePath(), linkPrefix: `${GUGU_LINK_SCHEME}://ext`, onProblem }
@@ -284,31 +278,12 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     )
     // The password requests the process before this one left open: their Agents are waiting for an answer that will not come.
     void emdash.tellLapsedPasswordRequests()
-    // 命名事实要账号令牌,而开机那一刻归属未定、令牌拿不到(#5025):归属定下来之后再取。令牌在归属定下与
-    // session 真正恢复之间还有一小段空窗,所以有界地等它到位;等不到就喊出来。不在任何关键路径上。
-    void bootOwnerWithin(60_000)
-      .then(async (ownerUserId) => {
-        if (!ownerUserId) return
-        const deadline = Date.now() + 60_000
-        while (Date.now() < deadline) {
-          const auth = await getSessionpageAuth()
-          if (auth) {
-            // #6396 各前缀用到几号在这里就先取回来:它是一次云往返(实测 0.40 s),
-            // 而它问的是账号级的事实,和「哪条会话」无关 ⇒ 不该挂在用户按下回车之后。
-            if (auth.accessToken && auth.userId) {
-              refreshAgentNamingFacts({ accessToken: auth.accessToken, userId: auth.userId })
-            }
-            return
-          }
-          await new Promise((resolve) => setTimeout(resolve, 500))
-        }
-        createLogger('sessionpage/naming-facts').warn(
-          { ownerUserId },
-          'owner decided but no access token within 60s — agent naming facts were not prefetched',
-        )
-      })
+    // #6396 各前缀用到几号在开机时就取回来:它是一次云往返(实测 0.40 s),而它问的是账号级的事实,和「哪条会话」
+    // 无关 ⇒ 不该挂在用户按下回车之后。账号进程起来时手里已有登录态,取令牌自己会等续期。不在任何关键路径上。
+    void getSessionpageAuth()
+      .then((auth) => { if (auth) refreshAgentNamingFacts(auth) })
       .catch((err) =>
-        createLogger('sessionpage/naming-facts').warn({ err: (err as Error).message }, '#4277 boot-owner naming facts skipped'),
+        createLogger('sessionpage/naming-facts').warn({ err: (err as Error).message }, '#6396 agent naming facts were not prefetched'),
       )
   }
 }

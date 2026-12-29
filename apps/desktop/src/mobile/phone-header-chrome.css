@@ -21,7 +21,7 @@
 /* Header buttons only; list actions and the ✕ on bottom sheets keep their own rulers.
    Keep the keyboard outline on the real button and the glass inside its 44px hit box. */
 :is([data-phone-shell], :root[data-phone-root]) :is(
-  [data-phone-header-round], .gg-phone-header-round,
+  [data-phone-header-round],
   :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] > .gg-pane-header[data-mobile]) > .gg-icon-btn,
   :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] .gg-pane-header[data-mobile]) > .gg-pane-actions > .gg-icon-btn
 ) {
@@ -42,7 +42,7 @@
 }
 
 :is([data-phone-shell], :root[data-phone-root]) :is(
-  [data-phone-header-round], .gg-phone-header-round,
+  [data-phone-header-round],
   :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] > .gg-pane-header[data-mobile]) > .gg-icon-btn,
   :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] .gg-pane-header[data-mobile]) > .gg-pane-actions > .gg-icon-btn
 )::before {
@@ -59,7 +59,7 @@
 }
 
 :is([data-phone-shell], :root[data-phone-root]) :is(
-  [data-phone-header-round], .gg-phone-header-round,
+  [data-phone-header-round],
   :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] > .gg-pane-header[data-mobile]) > .gg-icon-btn,
   :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] .gg-pane-header[data-mobile]) > .gg-pane-actions > .gg-icon-btn
 ) > svg {
@@ -68,12 +68,12 @@
 }
 
 :is([data-phone-shell], :root[data-phone-root]) :is(
-  [data-phone-header-round], .gg-phone-header-round,
+  [data-phone-header-round],
   :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] > .gg-pane-header[data-mobile]) > .gg-icon-btn,
   :is(.gg-pane-header[data-mobile][data-phone-header-row], [data-phone-root-list] .gg-pane-header[data-mobile]) > .gg-pane-actions > .gg-icon-btn
 )[data-mobile][data-size='sm']::after { content: none; }
 
-:is([data-phone-shell], :root[data-phone-root]) :is([data-phone-header-capsule], .gg-phone-header-capsule) {
+:is([data-phone-shell], :root[data-phone-root]) [data-phone-header-capsule] {
   box-sizing: border-box;
   block-size: var(--phone-header-face-size);
   min-block-size: var(--phone-header-face-size);

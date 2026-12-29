@@ -9,7 +9,6 @@ import {
 } from '../workspaces/workspace-lifecycle-service';
 import {
   runLifecycleScriptWithPolicy,
-  stopLifecycleScriptSession,
 } from './lifecycle-script-coordinator';
 
 const emit = vi.hoisted(() => vi.fn());
@@ -258,60 +257,6 @@ describe('runLifecycleScriptWithPolicy', () => {
     );
   });
 
-  it('returns stopped instead of failed after an explicit lifecycle stop', async () => {
-    let resolveResult: (result: LifecycleScriptExecutionResult) => void = () => {};
-    const runLifecycleScript = vi.fn(
-      () =>
-        new Promise((resolve) => {
-          resolveResult = resolve as typeof resolveResult;
-        })
-    );
-    const coordinatorPromise = runLifecycleScriptWithPolicy(baseArgs(runLifecycleScript));
-
-    const ptySessionId = 'project-1:workspace-1:script-lifecycle-run';
-    const pty = {
-      isWritable: () => true,
-      write: vi.fn(),
-      resize: vi.fn(),
-      kill: vi.fn(),
-      onData: vi.fn(),
-      onExit: vi.fn(),
-    };
-    ptySessionRegistry.register(ptySessionId, pty, { size: { cols: 80, rows: 24 }, preserveBufferOnExit: true });
-
-    expect(
-      stopLifecycleScriptSession({
-        projectId: 'project-1',
-        workspaceId: 'workspace-1',
-        type: 'run',
-        origin: 'manual',
-      })
-    ).toBe(true);
-    expect(
-      stopLifecycleScriptSession({
-        projectId: 'project-1',
-        workspaceId: 'workspace-1',
-        type: 'run',
-        origin: 'manual',
-      })
-    ).toBe(false);
-
-    resolveResult({ kind: 'exited', signal: 'SIGTERM', outputTail: '' });
-    await expect(coordinatorPromise).resolves.toEqual({ kind: 'stopped' });
-
-    expect(pty.kill).toHaveBeenCalledTimes(1);
-    expect(
-      emit.mock.calls.filter(
-        ([channel, event]) =>
-          channel === lifecycleScriptStatusChannel &&
-          (event as { status?: string; type?: string }).status === 'stopped' &&
-          (event as { status?: string; type?: string }).type === 'run'
-      )
-    ).toHaveLength(1);
-
-    ptySessionRegistry.unregister(ptySessionId);
-  });
-
   it('does not start a second coordinator run while a session is already active', async () => {
     let resolveResult: (result: LifecycleScriptExecutionResult) => void = () => {};
     const runLifecycleScript = vi.fn(
@@ -383,43 +328,5 @@ describe('runLifecycleScriptWithPolicy', () => {
     expect(spawned).toHaveLength(3);
 
     ptySessionRegistry.unregister('project-rerun:workspace-rerun:script-lifecycle-run');
-  });
-
-  it('does not record a stale stopped state when stopping an idle lifecycle prompt', async () => {
-    const ptySessionId = 'project-idle:workspace-idle:script-lifecycle-run';
-    const pty = {
-      isWritable: () => true,
-      write: vi.fn(),
-      resize: vi.fn(),
-      kill: vi.fn(),
-      onData: vi.fn(),
-      onExit: vi.fn(),
-    };
-    ptySessionRegistry.register(ptySessionId, pty, { size: { cols: 80, rows: 24 }, preserveBufferOnExit: true });
-
-    expect(
-      stopLifecycleScriptSession({
-        projectId: 'project-idle',
-        workspaceId: 'workspace-idle',
-        type: 'run',
-        origin: 'manual',
-      })
-    ).toBe(false);
-    expect(pty.kill).not.toHaveBeenCalled();
-
-    const runLifecycleScript = vi.fn(async () => ({
-      kind: 'exited' as const,
-      exitCode: 0,
-      outputTail: '',
-    }));
-    await expect(
-      runLifecycleScriptWithPolicy({
-        ...baseArgs(runLifecycleScript),
-        projectId: 'project-idle',
-        workspaceId: 'workspace-idle',
-      })
-    ).resolves.toMatchObject({ kind: 'succeeded' });
-
-    ptySessionRegistry.unregister(ptySessionId);
   });
 });

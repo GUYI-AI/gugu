@@ -59,7 +59,7 @@ function shortenedName(suffix: string, title: string) {
 describe('readable process rows at real split-column widths (#1036)', () => {
   it.each([false, true])('measures the same sending stage that is visible and accessible (conversation %s)', async agentConversation => {
     const agent = 'Ada Lovelace';
-    const text = `Sending to ${agent} · starting engine`;
+    const text = `Sending to ${agent} · starting agent`;
     for (const width of [198, 430]) {
       const ctx = makeContractCtx({ width, theme: { ...DEFAULT_THEME, layout: { ...DEFAULT_THEME.layout, agentConversation } } });
       const result = await renderAndMeasureUnit(turnProcessUnitDef, {

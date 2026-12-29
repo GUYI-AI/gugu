@@ -38,9 +38,9 @@ private func wait(_ value: DispatchSemaphore) throws {
 
 @main struct LifecycleTests {
     static func main() throws {
-        let base = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true).appendingPathComponent(uuid())
+        let base = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).appendingPathComponent(uuid())
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
         let hash = SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined()
         let owner = uuid(), install = uuid()
         let binding = GuguIOSHostBinding(ownerId: owner, deviceId: "phone-\(install)-\(owner)", installationId: install)

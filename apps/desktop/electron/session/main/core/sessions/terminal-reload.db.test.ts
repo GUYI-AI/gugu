@@ -64,7 +64,7 @@ beforeEach(async () => {
       },
       dispatch: async () => ({ result: 'accepted', nativeReceiptId: 'native' }),
       teardown: async () => {}, onExit: () => () => {}, onAgent: () => () => {} }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+    forks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
 });
 afterEach(() => { fixture.close(); h.db = undefined; });

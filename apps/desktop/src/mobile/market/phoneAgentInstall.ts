@@ -3,7 +3,7 @@ import { messageForUser } from '@/lib/userFacingError'
 import { SessionHostReplyLost } from '@/session/shared/lib/ipc/session-host-client'
 import type { LibraryAgentsRpc } from '@renderer/features/library/library-host'
 import type { MarketAgentInstallPlan } from '@renderer/features/apps/panel/market-agent-install-plan'
-import { getAgentInstallErrorPresentation, getAgentUpdateErrorPresentation } from '@renderer/features/settings/agents-page/agent-install'
+import { getAgentInstallErrorPresentation } from '@renderer/features/settings/agents-page/agent-install'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { AgentInstallError, AgentUpdateError } from '@shared/core/agents/agent-payload'
 
@@ -41,10 +41,7 @@ export async function runPhoneAgentInstall(
     }
     if (result?.success !== false || !result.error) throw new Error(translateSessionMessage('apps.tileNeedsApp'))
     const { error } = result
-    const options = { translate: translateSessionMessage }
-    const presentation = plan.kind === 'update'
-      ? getAgentUpdateErrorPresentation(error as AgentUpdateError, options)
-      : getAgentInstallErrorPresentation(error as AgentInstallError, options)
+    const presentation = getAgentInstallErrorPresentation(error, { translate: translateSessionMessage })
     const hostStage = 'stage' in error ? error.stage : undefined
     const lastProgress = 'lastProgress' in error ? error.lastProgress : undefined
     const phase = lastProgress?.phase ?? lastPhase

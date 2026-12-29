@@ -186,6 +186,7 @@ export interface Materialization {
   skillRoots?: readonly string[]
   /** Provider-native fields for an HTTP/session create request. */
   sessionCreatePatch?: Readonly<{ agent?: string }>
+  promptModel?: string
   /**
    * A settings **document** that has to out-rank the user's own settings files, not just their
    * environment.
@@ -938,6 +939,7 @@ function fromCoreMaterialization(
     ...(materialization.sessionCreatePatch
       ? { sessionCreatePatch: { ...materialization.sessionCreatePatch } }
       : {}),
+    ...(materialization.promptModel ? { promptModel: materialization.promptModel } : {}),
     spawnEnv: { ...materialization.env },
     ...(materialization.acp
       ? {
@@ -1187,7 +1189,7 @@ ${guguToolNamingLine(providerId, surface, carriesGuguMcp)}${SESSION_SPAWN_ROUTIN
 /** Said only to a session in the sandbox: its commands fail there in words of their own. */
 function sandboxBlock(sessionId: string | undefined): string {
   return sessionId && sessionSandbox(sessionId) ? `<gugu_sandbox>
-You run in Gugu's sandbox. Your commands can use the internet, but no other service on this computer or its local network. They can write only the project folder. The person's home folder is hidden, with the programs, keys and sign-ins in it, so git push to a private place fails: ask the person to do that. The settings agents have in this project (.claude, .codex, .mcp.json, .gugu.json and the like) are read-only. Apps and connected services do not work here. Do not work around this.
+You run in Gugu's sandbox. When a command of yours connects to a host, the person may be asked to allow it and the command waits; do not try a host they refused again. Reach a server you start yourself by the name localhost. Commands can write only the project folder. The person's home folder is hidden, with the programs, keys and sign-ins in it, so git push to a private place fails: ask the person to do that. Apps and connected services do not work here. Do not work around this.
 </gugu_sandbox>
 ` : ''
 }

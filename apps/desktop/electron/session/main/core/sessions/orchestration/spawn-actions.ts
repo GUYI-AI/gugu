@@ -9,9 +9,10 @@ import { encodeTypedId } from '@gugu/core/shared/typedId.mjs';
 import { platformOptionId } from '@shared/platform-model-id';
 import { getPlugin } from '../../agents/plugin-registry';
 import { resolveWorkspace } from '@main/core/projects/utils';
+import { assertTerminalModeAllowed } from '@main/core/settings/terminal-visibility';
 import { otherMachines, resolveSpawnParent } from '../session-family';
 import { sessionPlatformModel } from '../platform-model-selection';
-import { mapSessionRowToSession } from '../utils';
+import { mapSessionRowToSession, recordedSessionModelOption } from '../utils';
 import type { DeliveryEnvelope, SessionAction, SessionCallerContext, SessionMessageRoute, SessionRow, SessionSnapshot } from './types';
 import { sessionModel, snapshot, transportOf } from './rows';
 import { envelopeOf, localEnvelopeSender, remoteEnvelopeSender } from './envelope';
@@ -43,8 +44,8 @@ async function modelForLocalSpawn(
   return {
     provider,
     selectionKind: selection.kind,
-    // Keep the caller's native model unless a harness override chooses its own default.
-    model: selection.kind === 'gugu' ? undefined : selection.model ?? (requestedHarness ? undefined : callerSession.model),
+    // Keep the caller's model, with the added connection it comes through, unless a harness override chooses its own default.
+    model: selection.kind === 'gugu' ? undefined : selection.model ?? (requestedHarness ? undefined : recordedSessionModelOption(callerSession)),
     // The gateway token already pins a platform model. A harness model here could contradict it.
     platformModel: selection.kind === 'gugu' ? { modelId: selection.modelId } : requestedHarness || requestedModel ? null : undefined,
   };
@@ -171,6 +172,8 @@ export async function spawnSessionForApp(input: AppSessionSpawnInput): Promise<S
     if (!(await otherMachines().isThisDevice(deviceId))) {
       if (!input.extensionName) throw new Error('App spawn needs the installed App name');
       const { title, harness, model, transport, cwd, chat } = input;
+      // Unnamed, the other computer picks; it asks its own switch either way.
+      if (transport) await assertTerminalModeAllowed(transport);
       return await otherMachines().appSpawn({ extensionId: input.extensionId, extensionName: input.extensionName }, deviceId, {
         action: 'spawn', prompt: input.prompt, spawn: { title, harness, model, transport, cwd, chat },
       });

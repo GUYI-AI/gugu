@@ -39,6 +39,7 @@ const gugu = {
     onChanged: vi.fn(() => () => {}),
     readText: vi.fn(async (ref: { id: string }) => ({ entry: wc(ref.id, 'text'), content: 'a\n' })),
     draft: vi.fn(async () => null),
+    draftWithBase: vi.fn(async () => null),
     canDelete: vi.fn(async () => [false]),
     openWith: vi.fn(async (ref: { folder: string }) => openFolderInTab(layout, 'tab-1', ref.folder)),
   },

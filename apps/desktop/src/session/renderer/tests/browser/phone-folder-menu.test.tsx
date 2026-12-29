@@ -21,6 +21,7 @@ import '@/mobile/phone-look.css'
 // The real New agent page and folder tree at phone widths; only devices, mounts, the remembered folder and the host answer.
 type Last = { deviceId: string; path: string } | undefined
 const fixture = vi.hoisted(() => ({ owner: '', devices: [] as unknown[], mounts: [] as unknown[], last: undefined as unknown, listed: [] as string[] }))
+vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }))
 vi.mock('@/platform', async original => {
   const { platform } = await original<typeof import('@/platform')>()
   return { platform: { ...platform, capabilities: { ...platform.capabilities, phoneAgentHost: true } } }
@@ -34,7 +35,7 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   machineRpc: () => ({ projects: {} }),
   fetchCreateOptions: async () => ({ projects: [], lastUsed: null, harnesses: [{ id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: [] }] }),
   fetchCreateModels: async () => ({ harness: 'codex', transport: 'acp', selected: 'm', selectedEffort: null, efforts: [], harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'credentialed', models: [{ id: 'm', name: 'Model', source: 'harness' }] }),
-  createSession: vi.fn(), ensureAgentChatOn: vi.fn(), fetchPhoneCreateOptions: vi.fn(), fetchPhoneCreateModels: vi.fn(), createPhoneSession: vi.fn(),
+  createSession: vi.fn(), ensureAgentChatOn: vi.fn(),
 }))
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(), mountFolder: vi.fn(),
   useAgentCreationMounts: () => ({ state: 'value', value: fixture.mounts, stale: false, error: null }) }))

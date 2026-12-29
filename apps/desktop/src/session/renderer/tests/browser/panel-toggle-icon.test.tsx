@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
-import { ListColumnToggle } from '@/components/PanelToggleButtons';
 import { PanelToggleIcon } from '@/components/PanelToggleIcon';
-import { publishPanelToggle } from '@/lib/panelToggles';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 
@@ -13,14 +11,12 @@ import '@renderer/index.css';
  */
 
 let harness: ReturnType<typeof createReactHarness>;
-let unpublish: () => void = () => {};
 beforeEach(async () => {
   await page.viewport(600, 300);
   document.documentElement.dataset.theme = 'light';
 });
 afterEach(() => {
   harness?.cleanup();
-  unpublish();
   delete document.documentElement.dataset.theme;
 });
 
@@ -32,31 +28,19 @@ function arrowSpan(svg: SVGSVGElement): [number, number] {
   return [Math.round(((arrow.left - box.left) / unit) * 10) / 10, Math.round(((arrow.right - box.left) / unit) * 10) / 10];
 }
 
-it('open points the way the column folds, folded is lucide\'s open glyph; both rest without a highlight', async () => {
-  let open = true;
-  const render = () => {
-    unpublish();
-    unpublish = publishPanelToggle('column:inner', { open, label: open ? '收起' : '展开', toggle: () => {} });
-  };
-  render();
+it('open points the way the column folds, folded is lucide\'s open glyph', async () => {
   harness = createReactHarness();
-  await harness.render(<div className="gugu-skin" style={{ padding: 40 }}><ListColumnToggle slot="column:inner" /></div>);
-  const button = harness.container.querySelector<HTMLButtonElement>('[data-titlebar-sidebar-toggle]')!;
-  const svg = () => button.querySelector<SVGSVGElement>('svg[data-panel-toggle-icon]')!;
   const settle = () => new Promise((done) => setTimeout(done, 400));
+  const svg = () => harness.container.querySelector<SVGSVGElement>('svg[data-panel-toggle-icon]')!;
+  await harness.render(<PanelToggleIcon open />);
   await settle();
-  expect(button.getAttribute('aria-expanded')).toBe('true');
   // lucide PanelLeftClose: m16 15-3-3 3-3 → x 13..16 (the path box, without the stroke).
   expect(arrowSpan(svg())).toEqual([13, 16]);
-  const openBackground = getComputedStyle(button).backgroundColor;
 
-  open = false;
-  render();
+  await harness.render(<PanelToggleIcon open={false} />);
   await settle();
-  expect(button.getAttribute('aria-expanded')).toBe('false');
   // lucide PanelLeftOpen: m14 9 3 3-3 3 → x 14..17.
   expect(arrowSpan(svg())).toEqual([14, 17]);
-  expect(getComputedStyle(button).backgroundColor, 'open and folded rest the same; the arrow carries the state').toBe(openBackground);
   expect(getComputedStyle(svg().querySelector('[data-panel-toggle-arrow]')!).transitionProperty).toContain('transform');
 });
 

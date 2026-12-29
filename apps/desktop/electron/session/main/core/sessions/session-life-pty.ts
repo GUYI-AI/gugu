@@ -14,7 +14,7 @@ import { getPlugin } from '@main/core/agents/plugin-registry';
 import { hasStatusSource } from '@shared/core/sessions/initial-agent-status';
 import { getSessions } from './getSessions';
 import { sessionAgentDisplayName } from './agent-display-name';
-import { releaseUnreportedClaim, releaseUnusedClaim, spawnPtySession } from './hydrateSession';
+import { markLostRecord, releaseUnreportedClaim, releaseUnusedClaim, spawnPtySession } from './hydrateSession';
 import { claimPtyEngine, onPtyEngineExit, releasePtyEngine } from './pty-engine-life';
 import { isDeliveryRejectedBeforeAdmission } from './delivery-rejection';
 import { isNoLocalMessageEncodingError } from './impl/keystroke-injection';
@@ -126,6 +126,7 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
         endSessionSandbox(sessionId, stages);
         if (opening) await releaseUnusedClaim(sessionId);
         if (first && ended) await releaseUnreportedClaim(sessionId);
+        if (ended && row?.providerSessionId) await markLostRecord(sessionId, row.providerSessionId);
       }
     },
     onExit: (_have, cb) => onPtyEngineExit(sessionId, (exit): void => {

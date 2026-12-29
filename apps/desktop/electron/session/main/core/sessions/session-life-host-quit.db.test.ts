@@ -47,7 +47,7 @@ function host(teardown: LegAdapter['teardown'] = async () => {}) {
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown,
       onExit: (_have, cb) => { exits.push(cb); return () => {}; }, onAgent: () => () => {} }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+    forks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: async () => {}, letGo: async () => {}, reportFailure, publish: () => {}, removed: () => {}, failed, now: Date.now });
   const startFailures = () => failed.mock.calls.map(([, error]) => String(error)).filter(text => text.includes('Start stage'));
   return { owner, stages, exits, dispatch, letGo: async () => {}, reportFailure, startFailures,
@@ -71,8 +71,6 @@ it('control: without the quit gate an endpoint that closes mid-handshake leaves 
   const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
   expect(next.owner.read('s').kind).toBe('failed');
   expect(next.dispatch).not.toHaveBeenCalled();
-  await next.owner.signOut();
-  await old.owner.signOut();
 });
 
 it('a start in flight when the host quits holds its row; the next host delivers it and nothing reports a failure', async () => {
@@ -96,7 +94,6 @@ it('a start in flight when the host quits holds its row; the next host delivers 
   expect(next.dispatch).toHaveBeenCalledOnce();
   expect(next.dispatch.mock.calls[0]![1].message.id).toBe('scheduled');
   expect(next.reportFailure).not.toHaveBeenCalled();
-  await next.owner.signOut();
 });
 
 it('while the host quits nothing starts, and a scheduled recovery waits instead of spending a reservation', async () => {
@@ -114,7 +111,6 @@ it('while the host quits nothing starts, and a scheduled recovery waits instead 
   const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
   expect(lifeStore.row('s', row.seq).state).toBe('accepted');
   expect(next.dispatch).toHaveBeenCalledOnce();
-  await next.owner.signOut();
 });
 
 it('a start the lifecycle makes on its own during the quit (an engine exit with input waiting) runs no stage', async () => {
@@ -136,7 +132,6 @@ it('a start the lifecycle makes on its own during the quit (an engine exit with 
   const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
   expect(lifeStore.row('s', second.seq).state).toBe('accepted');
   expect(next.dispatch.mock.calls.map(([, sent]) => sent.message.id)).toEqual(['second']);
-  await next.owner.signOut();
 });
 
 /**
@@ -163,7 +158,6 @@ async function quitThenRestart(teardown: LegAdapter['teardown']) {
   const reopened = next.owner.read('s').kind;
   next.send('after-restart'); await next.owner.quiescent('s');
   const delivered = next.dispatch.mock.calls.map(([, sent]) => sent.message.id);
-  await next.owner.signOut();
   return { ended, reopened, delivered };
 }
 
@@ -199,7 +193,6 @@ it('#1995 a worker that exits for good (no restart left) leaves its ready sessio
   await old.owner.quiescent('s');
   expect(old.owner.read('s').kind).toBe('dormant');
   expect(lifeStore.read('s').hold).toBeNull();
-  await old.owner.signOut();
 });
 
 /** The app quits: starts are held, then every open session is torn down with its workspace, as the host does. */
@@ -222,7 +215,6 @@ it('a session whose start failed starts on the next message after the app was qu
   expect(next.stages).toEqual([]);
   next.send('second'); await next.owner.quiescent('s');
   expect(next.dispatch.mock.calls.map(([, sent]) => sent.message.id)).toEqual(['first', 'second']);
-  await next.owner.signOut();
 });
 
 it('a failed start the person stopped still waits for them after the app was quit and opened again', async () => {
@@ -234,7 +226,6 @@ it('a failed start the person stopped still waits for them after the app was qui
   const next = host(); await next.owner.signIn('A'); next.send('second'); await next.owner.quiescent('s');
   expect(next.owner.read('s')).toMatchObject({ kind: 'failed', awaitsPerson: true });
   expect(next.stages).toEqual([]);
-  await next.owner.signOut();
 });
 
 it.each(['stopped by the person', 'idle', 'running'])('a session %s when the app quits is as before when it opens again: at rest, not started', async (was) => {
@@ -245,5 +236,4 @@ it.each(['stopped by the person', 'idle', 'running'])('a session %s when the app
   const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
   expect(next.owner.read('s')).toMatchObject({ kind: 'dormant', hold: 'user-stop' });
   expect(next.stages).toEqual([]);
-  await next.owner.signOut();
 });

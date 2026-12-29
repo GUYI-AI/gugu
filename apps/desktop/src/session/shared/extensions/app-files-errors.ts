@@ -72,8 +72,7 @@ export function codeOf(error: { message: string; hint?: string | null }): AppFil
 export function folderRuleDetail(code: string | null | undefined, details: string | null | undefined): ErrorDetail | undefined {
   const reason = code === 'workspace_rule_denied' ? 'folder-rule' : code === 'workspace_rules_syntax' ? 'rules-syntax' : null;
   if (!reason) return undefined;
-  let said: unknown = null;
-  try { said = JSON.parse(details ?? ''); } catch { /* an older backend said no details: the reason alone */ }
+  const said: unknown = JSON.parse(details!);
   const kept = Object.entries(said && typeof said === 'object' ? said : {})
     .filter((entry): entry is [string, string | number] => typeof entry[1] === 'string' || typeof entry[1] === 'number');
   return { ...Object.fromEntries(kept), reason };

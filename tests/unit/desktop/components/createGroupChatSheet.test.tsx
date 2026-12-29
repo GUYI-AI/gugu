@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { groupAvatarColorIndex } from '@gugu/core/shared/ui/groupAvatar'
+import { groupAvatarColors } from '@gugu/core/shared/ui/groupAvatar'
 import { TOUR_GROUP_CREATED } from '../../../../apps/desktop/src/lib/productTourTask'
 import { CreateGroupChatSheet } from '../../../../apps/desktop/src/components/CreateGroupChatModal'
+import { InviteConfirmHost } from '../../../../apps/desktop/src/components/InviteConfirmHost'
 import { pressSystemBack } from '../../../support/systemBack'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
+const policy = vi.hoisted(() => ({ check: vi.fn() }))
+vi.mock('../../../../apps/desktop/src/lib/groups/groupAdmin', () => ({ currentGroupAdmin: async () => ({ checkInvitePolicy: policy.check }) }))
 const mode = vi.hoisted(() => ({ mobile: false }))
 vi.mock('../../../../apps/desktop/src/hooks/useMobileShell', async (original) => ({
   ...await original<typeof import('../../../../apps/desktop/src/hooks/useMobileShell')>(),
@@ -20,6 +23,7 @@ const providers = { auth: { id: 'owner-1' }, contacts: { contacts: [contact({ id
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   mode.mobile = false
+  policy.check.mockReset().mockResolvedValue({ answer: 'allow' })
   h = createReactHarness()
   vi.spyOn(crypto, 'randomUUID').mockReturnValue(id)
 })
@@ -36,7 +40,7 @@ it('names the group first, keeps the picks across back, and creates a group of o
   expect(q('create-group-next').disabled).toBe(true)
   await typeInto(name(), '杭州出行')
   expect(q('create-group-next').disabled).toBe(false)
-  expect(q('create-group-modal').querySelector('[data-group-face]')!.innerHTML).toContain(`--avatar-group-text-${groupAvatarColorIndex(id) + 1}`)
+  expect(q('create-group-modal').querySelector('[data-group-face]')!.innerHTML).toContain(`stroke="${groupAvatarColors(id, 'light').strokeColor}"`)
 
   await clickElement(q('create-group-next'))
   await clickElement(await alice())
@@ -51,7 +55,7 @@ it('names the group first, keeps the picks across back, and creates a group of o
   const confirm = document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!
   expect(confirm.disabled).toBe(false)
   await clickElement(confirm)
-  expect(create).toHaveBeenCalledExactlyOnceWith('杭州出行', [], null, id)
+  expect(create).toHaveBeenCalledExactlyOnceWith('杭州出行', [], null, id, false)
   expect(created).toHaveBeenCalledExactlyOnceWith(id)
 })
 
@@ -66,7 +70,7 @@ it('passes selected members when creating a group', async () => {
   expect(confirm().disabled).toBe(false)
   await clickElement(await alice())
   await clickElement(confirm())
-  expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, id)
+  expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, id, false)
 })
 
 it('advances the guide only after the real create request succeeds, never on failure', async () => {
@@ -116,6 +120,31 @@ it('requires a nonblank phone group name and preserves picks when returning from
   await clickElement(q('create-group-next'))
   expect((await alice()).getAttribute('aria-selected')).toBe('true')
   await clickElement(document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!)
-  expect(create).toHaveBeenCalledExactlyOnceWith('手机测试群', ['alice'], null, id)
+  expect(create).toHaveBeenCalledExactlyOnceWith('手机测试群', ['alice'], null, id, false)
   expect(created).toHaveBeenCalledExactlyOnceWith(id)
+})
+
+it('creates nothing until the sandbox rule is agreed to, and keeps the picks when it is not', async () => {
+  policy.check.mockResolvedValue({ answer: 'confirm', ownAgents: [{ id: 'a', name: '周报助手' }], othersAgents: false })
+  const create = vi.fn().mockResolvedValue(id)
+  await renderWithAppProviders(h, <><CreateGroupChatSheet open onClose={vi.fn()} onCreated={vi.fn()} /><InviteConfirmHost /></>, { ...providers, chat: { chats: [], createGroupChat: create } })
+  await typeInto(q<HTMLInputElement>('create-group-name'), 'Trip')
+  await clickElement(q('create-group-next'))
+  await clickElement(await alice())
+  const confirm = () => document.querySelector<HTMLButtonElement>('[data-picker-confirm]')!
+  await clickElement(confirm())
+  const asked = () => vi.waitFor(() => { if (!q('invite-confirm')) throw new Error('not asked'); return q('invite-confirm') })
+  expect((await asked()).textContent).toContain('创建后，群里的人都能让它做事。')
+  expect(policy.check).toHaveBeenCalledExactlyOnceWith(null, ['alice'])
+  expect(create).not.toHaveBeenCalled()
+
+  await clickElement(q('invite-confirm').querySelector('.gg-askbox-buttons button')!)
+  await vi.waitFor(() => expect(confirm().disabled).toBe(false))
+  expect(create).not.toHaveBeenCalled()
+  expect((await alice()).getAttribute('aria-selected')).toBe('true')
+
+  await clickElement(confirm())
+  await asked()
+  await clickElement(q('invite-confirm-go'))
+  await vi.waitFor(() => expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, id, true))
 })

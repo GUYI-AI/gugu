@@ -45,7 +45,6 @@ export const promptDraftInputSchema = promptInputSchema.extend({
   /** Monotonic writer revision used by clients to suppress stale draft echoes. */
   rev: z.number(),
 });
-export type PromptDraftInput = z.infer<typeof promptDraftInputSchema>;
 
 export const promptDraftSchema = promptDraftInputSchema.extend({
   /** Epoch ms when the runtime last accepted this draft revision. */

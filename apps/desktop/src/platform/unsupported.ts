@@ -3,6 +3,7 @@ import { unsupportedAccountClosure } from '../../shared/account-closure'
 import type { AppPlatform } from './types'
 import { unavailableCapability } from './errors'
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost'
+import { webPictureBody } from '@gugu/core/shared/webPictureBody'
 import { writeBrowserClipboardImage } from './browserClipboard'
 
 export function createUnsupportedPlatform(
@@ -15,7 +16,7 @@ export function createUnsupportedPlatform(
     accountClosure: unsupportedAccountClosure,
     accountClosureV2: unsupportedAccountClosureV2,
     kind,
-    documentTitle: '咕咕',
+    documentTitleSuffix: '',
     systemPermissions: [],
     capabilities: {
       directoryPicker: false,
@@ -53,10 +54,8 @@ export function createUnsupportedPlatform(
       const url = publicWebUrl(href)
       if (!url) throw new Error('Pictures are only fetched from public web addresses')
       const response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', headers: { Accept: 'image/*' } })
-      if (!response.ok) throw new Error(`The picture's site answered ${response.status}`)
-      const blob = await response.blob()
-      if (!blob.type.startsWith('image/')) throw new Error(`Not a picture (${blob.type || 'no type'})`)
-      return blob
+      const { bytes, contentType } = await webPictureBody(response)
+      return new Blob([bytes], { type: contentType })
     },
     writeClipboardText: async () => { throw unsupported('Clipboard') },
     writeClipboardImage: writeBrowserClipboardImage,

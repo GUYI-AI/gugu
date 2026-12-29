@@ -36,8 +36,9 @@ export interface MessageOverlay {
   // not just the viewer's own) — RLS already exposes co-members' rows. Powers watermark-independent receipts.
   readers: string[]
   delivery_blocks: NonNullable<MessageItem['delivery_blocks']>
-  /** The agents it wakes: read only for my own messages sent and not retracted that come without them (a page's rows). */
+  /** The agents it wakes and still waits on: read only for my own messages sent and not retracted that come without them (a page's rows). */
   wakes?: string[]
+  waiting_agents?: string[]
 }
 
 export interface MessageOverlayRows {
@@ -45,7 +46,7 @@ export interface MessageOverlayRows {
   deliveries: { message_id: string; status: MessageDeliveryStatus; device_id: string }[]
   delivery_blocks: { message_id: string; agent_user_id: string; reason: MessageDeliveryRefusalReason }[]
   /** Of the messages wakes were asked for: every one gets a list. */
-  wakes?: { asked: readonly string[]; rows: { message_id: string; agent_user_id: string }[] }
+  wakes?: { asked: readonly string[]; rows: { message_id: string; agent_user_id: string }[]; waits: { message_id: string; agent_user_id: string }[] }
 }
 
 // @@@msg-cache (#621/P2/#947) - the mutable BODY fields of an already-cached message that can change after
@@ -54,7 +55,7 @@ export interface MessageOverlayRows {
 // is reported via `presentIds` below, not here.
 
 async function fetchOverlayRows<T>(
-  table: 'message_reactions' | 'message_deliveries' | 'message_agent_delivery_blocks',
+  table: 'message_reactions' | 'message_deliveries' | 'message_agent_delivery_blocks' | 'message_agent_waits',
   columns: string,
   messageIds: string[],
   /** Set for facts the caller cannot do without: a failed read throws with this message instead of coming back short. */
@@ -129,7 +130,7 @@ async function fetchMessageOverlays(
 }
 
 async function readMessageOverlays(messageIds: string[], userId: string, wakesOf: readonly string[]): Promise<Map<string, MessageOverlay>> {
-  const [reactions, deliveries, blocks, wakes] = await Promise.all([
+  const [reactions, deliveries, blocks, wakes, waits] = await Promise.all([
     fetchOverlayRows<MessageOverlayRows['reactions'][number]>(
       'message_reactions', 'message_id, user_id, emoji', messageIds,
     ),
@@ -141,8 +142,9 @@ async function readMessageOverlays(messageIds: string[], userId: string, wakesOf
     ),
     // None of mine to ask for: no request.
     wakesOf.length ? fetchWakeRows(wakesOf) : [],
+    wakesOf.length ? fetchOverlayRows<{ message_id: string; agent_user_id: string }>('message_agent_waits', 'message_id, agent_user_id', [...wakesOf]) : [],
   ])
-  return foldMessageOverlays(messageIds, userId, { reactions, deliveries, delivery_blocks: blocks, wakes: { asked: wakesOf, rows: wakes } })
+  return foldMessageOverlays(messageIds, userId, { reactions, deliveries, delivery_blocks: blocks, wakes: { asked: wakesOf, rows: wakes, waits } })
 }
 
 export function foldMessageOverlays(
@@ -191,7 +193,8 @@ export function foldMessageOverlays(
       delivery_status: ownDeliveryStatusMap.get(id) ?? null,
       readers: [...(readersMap.get(id) ?? [])],
       delivery_blocks: blocks.filter((block) => block.message_id === id).map(({ agent_user_id, reason }) => ({ agent_user_id, reason })),
-      ...(woken.has(id) ? { wakes: woken.get(id)!.sort() } : {}),
+      ...(woken.has(id) ? { wakes: woken.get(id)!.sort(),
+        waiting_agents: wakes!.waits.filter((wait) => wait.message_id === id).map((wait) => wait.agent_user_id).sort() } : {}),
     })
   }
   return out

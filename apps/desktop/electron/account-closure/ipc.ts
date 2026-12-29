@@ -5,7 +5,7 @@ import type { createDesktopClosureService } from './service'
 const DESKTOP_CLOSURE_CHANNEL = 'account-closure:local'
 const codes = new Set<AccountClosureErrorCode>(['closure_context_missing', 'closure_not_prepared', 'wrong_local_owner', 'scope_conflict', 'receipt_missing', 'invalid_scope', 'closure_storage_unavailable'])
 type Service = ReturnType<typeof createDesktopClosureService>
-export function isNativeAccountSender(event: IpcMainInvokeEvent, host: BrowserWindow | null): boolean {
+export function isNativeAccountSender(event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>, host: BrowserWindow | null): boolean {
   return !!host && !host.isDestroyed() && event.sender === host.webContents && event.senderFrame === event.sender.mainFrame
 }
 export function registerDesktopClosureIpc(ipc: Pick<IpcMain, 'handle'>, window: () => BrowserWindow | null, service: () => Service) {

@@ -1,5 +1,5 @@
 import { summary } from './summary';
-import type { VerifyResult } from '../../capabilities/auth';
+import { toVerifyResult } from '../../capabilities/auth';
 import { defineIntegrationPlugin, registerIntegrationPluginBehavior } from '../../plugin';
 import { verifyJiraCredentials } from './client';
 import { icon } from './icon';
@@ -49,17 +49,6 @@ const plugin = defineIntegrationPlugin(
 
 export const provider = registerIntegrationPluginBehavior(plugin, {
   auth: {
-    async verify(_host, credentials): Promise<VerifyResult> {
-      const result = await verifyJiraCredentials(credentials);
-      if (!result.success)
-        return {
-          connected: false,
-          error: result.error,
-        };
-      return {
-        connected: true,
-        ...result.data,
-      };
-    },
+    verify: async (_host, credentials) => toVerifyResult(await verifyJiraCredentials(credentials)),
   },
 });

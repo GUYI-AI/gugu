@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { resolveGuguHome } from '@gugu/core';
+import { resolveToolsHome } from '@gugu/core/local/state/paths';
 import type { Platform } from '@gugu/session-core/deps';
 import { homePath } from '@gugu/core/local/state/localData';
 
@@ -22,10 +22,12 @@ import { homePath } from '@gugu/core/local/state/localData';
  * 只能靠镜像源的用户是决定性的:点一次就该成。
  *
  * ❌ 不接管用户已经装好的副本:它们照常被枚举、照常可选,只是不再是咕咕能否装成功的前提。
- * 跟着 `GUGU_HOME` 走,所以隔离开发实例、beta、正式版天然各用各的(见 main.ts 的 @@@home-unify)。
+ * 跟着这台电脑的 Gugu home 走,所以隔离开发实例、beta、正式版天然各用各的(见 main.ts 的 @@@home-unify)。
+ *
+ * @@@computer-agents - Engines are the computer's, like every program Gugu downloads (paths.ts @@@computer-programs).
  */
 export function managedAgentPrefix(env: NodeJS.ProcessEnv = process.env): string {
-  return homePath(resolveGuguHome(env), 'agents');
+  return homePath(resolveToolsHome(env), 'agents');
 }
 
 /** Stable application entrypoints into mise's versioned installations. */

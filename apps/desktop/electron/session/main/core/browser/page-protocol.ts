@@ -1,6 +1,5 @@
 import { isAbsolute } from 'node:path';
 import { requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
-import type { WebContents } from 'electron';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { pageNetworkEvent } from './page-network-events';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
@@ -42,6 +41,34 @@ const PAGE_METHODS = new Set(`
   Log.enable Log.disable Performance.enable Performance.disable Performance.getMetrics
 `.trim().split(/\s+/));
 
+/** An event's listener, as Node's emitters take one: each event has its own arguments. */
+type Listener = Parameters<NodeJS.EventEmitter['on']>[1];
+
+/**
+ * What a lease needs of a page: Electron's `WebContents`, or a page of a Gugu server's own browser (`PageTarget`,
+ * server-session-browser.ts), which has these and no more.
+ */
+export interface LeasablePage {
+  readonly debugger: {
+    attach(protocolVersion?: string): void;
+    detach(): void;
+    isAttached(): boolean;
+    sendCommand(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
+    on(event: string, listener: Listener): unknown;
+    removeListener(event: string, listener: Listener): unknown;
+  };
+  isDestroyed(): boolean;
+  once(event: 'destroyed', listener: () => void): unknown;
+  /** 'destroyed', the navigation events the shared guard watches and, of an Electron page, what its console says. */
+  on(event: string, listener: Listener): unknown;
+  removeListener(event: string, listener: Listener): unknown;
+  getTitle(): string;
+  getURL(): string;
+  isLoading(): boolean;
+  isLoadingMainFrame(): boolean;
+  readonly navigationHistory: { getAllEntries(): { url: string }[]; getActiveIndex(): number; removeEntryAtIndex(index: number): boolean };
+}
+
 /** A host-selected page, borrowed without owning its partition or presentation. */
 export interface PageProtocol {
   readonly attached: boolean;
@@ -57,7 +84,7 @@ export interface PageProtocol {
  * there is no contents-id lookup, target enumeration, Playwright adapter or browser tool here.
  * Closing/cancelling a lease releases its debugger, never the person's page or site login.
  */
-export function createPageProtocol(contents: WebContents, options: PageProtocolOptions = {}): PageProtocol {
+export function createPageProtocol(contents: LeasablePage, options: PageProtocolOptions = {}): PageProtocol {
   if (contents.isDestroyed()) throw new Error('the browser tab was closed');
   const debuggerApi = contents.debugger;
   const lifetime = new AbortController();

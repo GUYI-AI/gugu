@@ -3,7 +3,6 @@ import type { Result } from '@gugu/session-shared';
 import type { IDisposable, Lease, Unsubscribe } from '@gugu/session-shared';
 import type { LiveValue } from '../lib';
 import type {
-  CloneRepositoryError,
   CommitError,
   FetchError,
   FetchPrForReviewError,
@@ -18,9 +17,7 @@ import type { CommitFile, GitLogResult } from './models/log';
 import type { GitRefsModel, GitRemotesModel } from './models/refs';
 import type {
   GitChange,
-  GitStatusFingerprint,
   GitStatusModel,
-  GitStatusUntrackedMode,
 } from './models/status';
 
 export type GitRepoModelKind = 'refs' | 'remotes';
@@ -61,11 +58,6 @@ export type GitWorktreeSnapshot = {
 export type GitRepoSnapshot = {
   refs: LiveValue<GitRefsModel>;
   remotes: LiveValue<GitRemotesModel>;
-};
-
-export type SubscribedSnapshot<Snapshot> = {
-  snapshot: Snapshot;
-  unsubscribe: Unsubscribe;
 };
 
 export type FetchPrForReviewOptions = {
@@ -124,9 +116,6 @@ export interface IGitRepository extends IDisposable {
   refresh(): Promise<GitRepoSnapshot>;
   subscribeRemotes(changed: () => void): Promise<Unsubscribe>;
   subscribe(cb: (update: GitRepoUpdate) => void): Unsubscribe;
-  subscribeWithSnapshot(
-    cb: (update: GitRepoUpdate) => void
-  ): Promise<SubscribedSnapshot<GitRepoSnapshot>>;
 
   /** Repository git operations. */
   getDefaultBranch(remote?: string): Promise<string>;
@@ -159,12 +148,6 @@ export interface IGitWorktree extends IDisposable {
   getSnapshot(): Promise<GitWorktreeSnapshot>;
   refresh(): Promise<GitWorktreeSnapshot>;
   subscribe(cb: (update: GitWorktreeUpdate) => void): Unsubscribe;
-  subscribeWithSnapshot(
-    cb: (update: GitWorktreeUpdate) => void
-  ): Promise<SubscribedSnapshot<GitWorktreeSnapshot>>;
-
-  /** Worktree git operations. */
-  getStatusFingerprint(untracked: GitStatusUntrackedMode): Promise<GitStatusFingerprint>;
   isFileCleanlyTracked(filePath: string): Promise<boolean>;
   getChangedFiles(base: DiffTarget): Promise<GitChange[]>;
   getFileAtRef(filePath: string, ref: string): Promise<string | null>;
@@ -197,10 +180,6 @@ export interface IGitRuntime extends IDisposable {
     path: string,
     options?: EnsureRepositoryOptions
   ): Promise<Result<GitRepositoryInfo, EnsureRepositoryError>>;
-  cloneRepository(
-    repositoryUrl: string,
-    targetPath: string
-  ): Promise<Result<GitRepositoryInfo, CloneRepositoryError>>;
   openRepository(pathInsideRepo: string): Promise<RepoLease>;
   openWorktree(worktreePath: string): Promise<WorktreeLease>;
 }

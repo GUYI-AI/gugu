@@ -435,3 +435,16 @@ describe('ignored files', () => {
     expect(await git('branch', '--show-current')).toBe('main');
   });
 });
+
+it('leaves alone a worktree whose folder was removed by hand, which git still lists', async () => {
+  const { exec, git, commit } = await folder();
+  const work = path.join(await temp(), 'work');
+  await git('switch', '-q', '-c', 'feature');
+  await git('worktree', 'add', '-q', work, 'main');
+  await commit('b.txt', 'two\n');
+  await rm(work, { recursive: true });
+
+  expect((await readBranchState(exec, 'main')).elsewhere).toBeNull();
+  expect(await runBranchAction(exec, { kind: 'merge', base: 'main', deleteBranch: false }))
+    .toEqual({ ok: false, error: { type: 'elsewhere', branch: 'main', path: work } });
+});

@@ -214,14 +214,15 @@ export async function sessionRecordFile(sessionId: string) {
 /**
  * No record is written under the session's id: its source found none, and every place it looks in could be read. False
  * when that cannot be told: a source that names no record file, or a folder it could not open and passed over as empty.
+ * `archived`: whether an archived record counts as one written; a resume does not read an archive.
  */
-export async function recordAbsent(sessionId: string): Promise<boolean> {
+export async function recordAbsent(sessionId: string, { archived = true } = {}): Promise<boolean> {
   const row = readSessionRow(sessionId);
   const location = row ? locateRow(row) : null;
   if (!location?.supported) return false;
   const { locator } = location;
   const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
-  if (await createSessionRecordSource(locator, { readMode: 'snapshot' }).recordPath?.() !== null) return false;
+  if (await createSessionRecordSource(locator, archived ? { readMode: 'snapshot' } : {}).recordPath?.() !== null) return false;
   for (const folder of [...locator.roots, ...(locator.recordPath ? [dirname(locator.recordPath)] : [])]) {
     try {
       await readdir(folder, { recursive: true });

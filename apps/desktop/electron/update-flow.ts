@@ -48,7 +48,7 @@ type Download = { target: UpdateInfoLike; completed?: DownloadedInfo }
 
 interface UpdaterLike {
   onUpdateAvailable: (listener: (info: UpdateInfoLike) => void) => void
-  onUpdateNotAvailable: (listener: (info: unknown) => void) => void
+  onUpdateNotAvailable: (listener: (info: UpdateInfoLike) => void) => void
   onDownloadProgress: (listener: (progress: { percent: number }) => void) => void
   onUpdateDownloaded: (listener: (info: DownloadedInfo) => void) => void
   onError: (listener: (error: Error) => void) => void
@@ -67,6 +67,8 @@ interface UpdateFlowDeps {
   onReady: () => void
   /** @@@2177 通道闸:这条不能当更新目标。 */
   rejectTarget: (info: unknown) => boolean
+  /** What "nothing to update to" says about the feed's newest release: current, or held back by the server. */
+  nothingNewerKey: (info: UpdateInfoLike) => string
   /** @@@663 mac ad-hoc 存量包的 dmg 半自动路径:用不用、怎么起(它自己报进度与结果)。 */
   dmg: { applies: (info: UpdateInfoLike | null) => boolean; start: () => void }
   updateQuit: Pick<UpdateQuit, 'installAfterDownload' | 'downloaded' | 'downloadFailed'>
@@ -250,8 +252,8 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     withdraw({ success: false, status: 'error', updateInfo: null, message })
   }
 
-  function markNotAvailable(info: unknown): void {
-    withdraw({ success: true, status: 'not-available', updateInfo: info, messageKey: 'about.updateUpToDate' })
+  function markNotAvailable(info: UpdateInfoLike): void {
+    withdraw({ success: true, status: 'not-available', updateInfo: info, messageKey: deps.nothingNewerKey(info) })
   }
 
   deps.updater.onDownloadProgress((progress) => { if (lastUpdateInfo) markDownloading(progress.percent) })

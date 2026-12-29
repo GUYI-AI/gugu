@@ -2,6 +2,7 @@ import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
 import { sessionNameFor } from '../session-name';
 import { sandboxAtBirth } from '../../acp/sandbox-plan';
 import { mcpLibraryService } from '@main/core/mcp-library/service';
+import { assertTerminalModeAllowed } from '@main/core/settings/terminal-visibility';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { err, ok, type Result } from '@gugu/session-shared';
 import {
@@ -44,8 +45,9 @@ async function preflightCreation(
     : await preflightCodex(ic, codexPreflightPassed) ?? await unavailableHarness(ic.provider);
   if (unavailable) return err(unavailable);
   try {
+    await assertTerminalModeAllowed(ic.type ?? 'pty');
     return ok({ sandbox: await sandboxAtBirth({
-      providerId: ic.provider, runtime: ic.type ?? 'pty', asked: ic.sandbox, imported: ic.origin?.kind === 'import', above: [above?.spawnedBySessionId, above?.parentSessionId],
+      providerId: ic.provider, runtime: ic.type ?? 'pty', asked: ic.sandbox, above: [above?.spawnedBySessionId, above?.parentSessionId],
     }) });
   } catch (error) {
     return err({ type: 'provision-failed', message: error instanceof Error ? error.message : String(error) });

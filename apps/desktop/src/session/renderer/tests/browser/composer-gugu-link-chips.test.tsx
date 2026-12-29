@@ -181,18 +181,19 @@ describe('Gugu links in the real composer editor', () => {
   })
 
   it('does not freeze ordinary mention metadata when a draft also has a named link', async () => {
-    let pending = true
+    let annotation: string | undefined = 'outside this group'
     const provider: ContextMentionProvider = {
       search: async () => [],
-      resolve: (target, name) => ({ id: target, label: target, kind: 'file', name, pending }),
+      resolve: (target, name) => ({ id: target, label: target, kind: 'file', name, annotation }),
     }
     const { editor, editable } = await mount(resolved, provider)
     const original = '@[local.md](/workspace/local.md) ' + file
     editor.setText(original)
-    await until('both mentions draw, one pending', () => pills(editable).length === 2 && pills(editable)[0]!.hasAttribute('data-mention-pending'))
-    pending = false
+    const annotated = () => !!pills(editable)[0]!.querySelector('[data-mention-annotation]')
+    await until('both mentions draw, one annotated', () => pills(editable).length === 2 && annotated())
+    annotation = undefined
     editor.setText(original)
-    await until('ordinary mention reflects the latest metadata', () => pills(editable).length === 2 && !pills(editable)[0]!.hasAttribute('data-mention-pending'))
+    await until('ordinary mention reflects the latest metadata', () => pills(editable).length === 2 && !annotated())
     expect(editor.getText()).toBe(original)
   })
 

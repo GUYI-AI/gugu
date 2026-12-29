@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { isCreditExhaustion } from '@gugu/session-core/session-record/credit-exhaustion';
 import { classifyTurnFailure } from './turn-failure';
+
+describe('a gateway credits refusal whose code Claude Code drops', () => {
+  // What claude-agent-acp rejects the prompt with: a sentence, no code.
+  const cause = { name: 'RequestError', code: -32603, data: { errorKind: 'unknown' },
+    message: 'Internal error: API Error: 400 Credit balance is too low' };
+  const classify = (code?: string) => classifyTurnFailure({ at: 'prompt', providerId: 'claude', cause, hostCredentials: true,
+    credentialRefusal: code ? { code, said: '咕咕积分不足。充值或开通会员后再发一次。' } : null }).outcome;
+
+  it('marks the failure from what the host saw, whatever the words say, and leaves the words as they were', () => {
+    expect(isCreditExhaustion(classify())).toBe(false);
+    expect(isCreditExhaustion(classify('credits_exhausted'))).toBe(true);
+    expect(classify('credits_exhausted')).toEqual({ ...classify(), creditsExhausted: true });
+  });
+});
 
 describe('a missing DSH API key after send', () => {
   const cause = { name: 'RequestError', code: -32603, message: 'gugu-models:key-missing' };

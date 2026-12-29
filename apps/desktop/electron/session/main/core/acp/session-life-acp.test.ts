@@ -89,7 +89,7 @@ import { connectionLaunches } from '../agents/connection-launches';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
 import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
-const gen = { auth: 1, attempt: 1 } as unknown as Gen;
+const gen = { attempt: 1 } as unknown as Gen;
 const ctx = (steer = false) => ({ gen, signal: new AbortController().signal, steer });
 const row = { seq: 1, sessionId: 's', kind: 'ordinary', state: 'dispatching', message: { id: 'm', text: 'hi' }, sources: [], turn: { kind: 'prompt' } } as never;
 const processLease = async () => (await acpWorkerLease('s')) as unknown as ProcessLease;
@@ -110,16 +110,9 @@ async function boundAdapter() {
 
 beforeEach(() => {
   h.watchers.clear(); h.gone = null; h.identity = null; h.parentAgent = null; h.platformModel = null; h.provider = 'claude'; vi.clearAllMocks();
-  const proofs = new Map<string, Promise<void>>();
-  const actualRelease = (id: string, generation?: string) => {
-    const pending = generation === undefined ? h.release(id) : h.release(id, generation); proofs.set(JSON.stringify([id, generation]), pending); return pending;
-  };
   setEmdashPlatformRelease((id, generation) => {
     if (id === null) throw new Error('Unexpected fixture bulk release');
-    return actualRelease(id, generation);
-  }, async (id, generation) => {
-    await (proofs.get(JSON.stringify([id, generation])) ?? actualRelease(id, generation));
-    return { status: 'settled', sessionId: id, generation };
+    return generation === undefined ? h.release(id) : h.release(id, generation);
   });
 });
 
@@ -283,46 +276,6 @@ describe('session-life ACP leg', () => {
     finish('prepared-generation');
     await vi.waitFor(() => expect(h.release).toHaveBeenCalledWith('s', 'prepared-generation'));
   });
-  it('account closure waits for the detached ticket release while an ordinary stop still returns', async () => {
-    h.platformModel = { modelId: 'platform-model' };
-    const issue = Promise.withResolvers<string>(), released = Promise.withResolvers<void>();
-    h.preparePlatform.mockReturnValueOnce(issue.promise);
-    h.release.mockImplementationOnce(async () => { await released.promise; return undefined; });
-    const adapter = await boundAdapter();
-    await adapter.teardown({}, ctx());
-    let drained = false;
-    const closing = adapter.closureDrain!().then(() => { drained = true; });
-    issue.resolve('prepared-generation');
-    await vi.waitFor(() => expect(h.release).toHaveBeenCalledWith('s', 'prepared-generation'));
-    expect(drained).toBe(false);
-    released.resolve(); await closing;
-    expect(drained).toBe(true);
-  });
-  it.each(['normal', 'late'] as const)('retains a rejected actual release outcome on the %s closure branch', async branch => {
-    h.platformModel = { modelId: 'platform-model' };
-    const issue = Promise.withResolvers<string>();
-    h.preparePlatform.mockReturnValueOnce(issue.promise);
-    h.release.mockRejectedValueOnce(new Error('controlled settlement refused'));
-    const adapter = await boundAdapter();
-    if (branch === 'normal') {
-      issue.resolve('normal-generation');
-      await adapter.teardown({ process: await processLease() } as StageOut, ctx());
-    } else {
-      await adapter.teardown({}, ctx()); issue.resolve('late-generation');
-    }
-    await expect(adapter.closureDrain!()).rejects.toThrow('controlled settlement refused');
-  });
-  it('never substitutes an unconfigured or missing generation release for closure proof', async () => {
-    h.platformModel = { modelId: 'platform-model' };
-    h.preparePlatform.mockResolvedValueOnce('required-generation');
-    setEmdashPlatformRelease(async () => {});
-    const adapter = await boundAdapter(); await adapter.teardown({}, ctx());
-    await expect(adapter.closureDrain!()).rejects.toThrow('unconfirmed');
-    h.preparePlatform.mockResolvedValueOnce(null);
-    const missing = await boundAdapter(); await missing.teardown({}, ctx());
-    await expect(missing.closureDrain!()).rejects.toThrow('unconfirmed');
-  });
-
   it.each(['CANCELLED', 'HANDLER_ERROR', 'DISCONNECTED'])('owns a completed %s request without another admission', async code => {
     const adapter = await boundAdapter();
     h.inject.mockResolvedValueOnce({ outcome: 'started', turnId: 'request-owned',

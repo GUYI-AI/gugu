@@ -1,12 +1,18 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { resolveGuguHome } from '@gugu/core';
+import { resolveToolsHome } from '@gugu/core/local/state/paths';
 import { pathWithFirst } from '../../pty/server-browser-env';
 import { homePath } from '@gugu/core/local/state/localData';
 
-/** 官方命令行集成的根目录:各工具的程序、skills、登录态,和给 agent 用的启动器。 */
+/** 账号里官方命令行的根目录:各工具的登录态,和给 agent 用的启动器。 */
 export function cliToolsRoot(guguHome: string = resolveGuguHome()): string {
   return homePath(guguHome, 'integration-tools');
+}
+
+/** 各工具的程序和 skills:下载来的程序归这台电脑,一台一份(paths.ts @@@computer-programs)。 */
+export function cliProgramsRoot(env: NodeJS.ProcessEnv = process.env): string {
+  return homePath(resolveToolsHome(env), 'connector-tools');
 }
 
 /** 已连接的工具的启动器所在目录:它排在 agent 的 PATH 最前,agent 敲 `dws` 用的就是在咕咕里连上的那一个。 */

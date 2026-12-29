@@ -20,7 +20,6 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
-  projectSettings: ['.zero'],
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['tui'],
   sessionpage: { 'tui': { identity: 'addressable', messageTransport: 'local-session' } },
@@ -83,8 +82,7 @@ const sessionBundle = {
    */
   coexistence: {
     /**
-     * 由上面那把中断键兑现。⚠️ 别手写这个字面量 —— 主干改了通道名要跟着走,
-     * 须与 `tuiPauseFromInterrupt()` 的返回值一致。
+     * 由上面那把中断键兑现。⚠️ 别手写这个字面量 —— 主干改了通道名要跟着走。
      */
     pause: TUI_INTERRUPT_PAUSE,
     /**

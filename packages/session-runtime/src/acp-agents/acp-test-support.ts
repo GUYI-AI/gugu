@@ -486,7 +486,6 @@ function testSessionBundleDescriptor(
         : unverified;
   return {
     injectionMode: 'runtime' as const,
-    projectSettings: [],
     platform: { kind: 'unsupported' as const, reason: 'test provider' },
     surfaces: [surface],
     sessionpage: {
@@ -532,6 +531,8 @@ export function makeAcpHarness(options: AcpHarnessOptions = {}) {
   const promptQueueSnapshots = new Map<string, readonly QueuedPrompt[]>();
 
   const deps: AcpRuntimeDeps = {
+    boxEntry: '/fake/sandbox-box.js',
+    askSandboxHost: async () => false,
     agentHost:
       depOverrides.agentHost ??
       testPluginHost({

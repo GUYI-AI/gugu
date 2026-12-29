@@ -14,7 +14,7 @@ describe('built-in command copy', () => {
     await i18n.changeLanguage('en-US');
     for (const id of ids) {
       if (!COMMANDS[id].labelKey) expect(commandLabel(id)).toBe(COMMANDS[id].label);
-      expect(commandDescription(id)).toBe(COMMANDS[id].description);
+      expect(commandDescription(id)).toBe(COMMANDS[id].description.replace('{brand}', 'Gugu'));
     }
     expect(commandCategoryLabel('Navigation')).toBe('Navigation');
   });

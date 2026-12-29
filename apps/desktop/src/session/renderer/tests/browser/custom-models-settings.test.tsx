@@ -56,6 +56,8 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRunt
 }) }));
 let root: Root, host: HTMLDivElement;
 followRendererSession('SIGNED_IN', 'reader');
+/** One token-limit field with its preset buttons: the same size is offered by more than one field. */
+const limitField = (key: string) => page.elementLocator(document.querySelector(`[data-testid=custom-model-${key}]`)!.closest('label')!);
 beforeEach(() => { queryClient.clear(); catalog.results.clear(); setLocalePreference('en-US'); state.rows = []; state.saved = null; state.reads = []; state.probe = null; state.probes = []; state.probeFor = null; state.testResult = null; state.agents = []; state.saveError = null; state.toasts = []; host = document.createElement('div'); host.className = 'gugu-skin emlight'; document.body.append(host); root = createRoot(host); });
 afterEach(() => { root.unmount(); host.remove(); });
 const record = (): CustomModelConnection => ({ id: '481825a8-60b9-4c83-8d1b-f104e3db0269', name: 'Existing provider', credentialRef: 'ref', keySaved: false, confirmedAt: 1, preset: null, endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://provider.test/v1' }], models: [] });
@@ -202,7 +204,7 @@ it('saves every declared field, keeps the other models, and reads them back', as
   await expect.element(page.getByTestId('custom-model-name')).toHaveValue('old');
   await userEvent.fill(page.getByTestId('custom-model-name'), 'relay/model');
   for (const id of ['tool-call', 'image', 'thinking-only', 'effort-low', 'effort-high', 'fast']) await userEvent.click(page.getByTestId(`custom-model-${id}`));
-  await userEvent.click(page.getByRole('button', { name: '128K', exact: true }));
+  await userEvent.click(limitField('contextWindow').getByRole('button', { name: '128K', exact: true }));
   await userEvent.click(page.getByRole('button', { name: '16K', exact: true }));
   await userEvent.click(page.getByTestId('custom-model-save'));
   await until('the form saved', () => state.saved !== null);
@@ -594,6 +596,29 @@ it('a connection failure that first occurs during the save-time named-model prob
   expect(state.saved?.unverifiedReason).toEqual({ reason: 'dns', modelId: 'my-model' });
   expect(state.toasts).toEqual([]);
 });
+it('keeps the window the save-time check read when Save is pressed before the list is in', async () => {
+  const read: CustomModelProtocolProbe = { endpoints: [{ protocol: 'openai-responses', baseUrl: 'https://relay.test/v1' }], models: ['my-model'], windows: { 'my-model': 1_048_576 }, failures: [] };
+  let pressed = false;
+  state.probeFor = () => pressed ? Promise.resolve(read) : new Promise(() => {});
+  render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await userEvent.fill(page.getByTestId('custom-model-name'), 'my-model');
+  await until('the background check started', () => state.probes.length > 0);
+  pressed = true;
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.catalogWindows).toEqual({ 'my-model': 1_048_576 });
+});
+it('forgets a saved window once the provider’s list stops stating it', async () => {
+  const connection = { ...record(), keySaved: true, models: [{ id: 'm' }], catalogModels: ['m'], catalogWindows: { m: 1_048_576 } };
+  state.probe = { endpoints: connection.endpoints, models: ['m'], failures: [] };
+  render(<CustomModelDialog machine={null} connection={connection} modelId="m" onClose={() => {}} />);
+  await expect.element(page.getByTestId('custom-model-contextWindow')).toHaveAttribute('placeholder', 'Use the provider default');
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved).not.toHaveProperty('catalogWindows');
+});
 it('an address the background check could not resolve is said before saving, and saved unverified with the same reason', async () => {
   state.probe = { endpoints: [], models: [], failures: [{ step: 'models', reason: 'dns' }] };
   render(<CustomModelDialog machine={null} connection={unnamed()} onClose={() => {}} />);
@@ -783,7 +808,7 @@ it('saves one max context as the menu lengths, shows tokens as K / M, and presse
   await expect.element(page.getByTestId('custom-model-maxContext')).toHaveValue('600K');
   await expect.element(page.getByRole('button', { name: '600K', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await userEvent.clear(page.getByTestId('custom-model-maxContext'));
-  expect(document.querySelectorAll('.gg-model-limit-presets button[aria-pressed="true"]')).toHaveLength(0);
+  expect(limitField('maxContext').element().querySelectorAll('button[aria-pressed="true"]')).toHaveLength(0);
   await userEvent.fill(page.getByTestId('custom-model-maxContext'), '2M');
   await userEvent.tab();
   await expect.element(page.getByTestId('custom-model-maxContext')).toHaveValue('1M');
@@ -820,6 +845,24 @@ it('keeps the max context within the input limit, and says so when it lowers it'
   await userEvent.click(page.getByTestId('custom-model-save'));
   await until('the form saved', () => state.saved !== null);
   expect(state.saved?.models[0]).toMatchObject({ contextWindow: 262_144, maxOutput: 128_000, contextLengths: [262_144], defaultContextLength: 262_144 });
+});
+
+// A 1M model (DeepSeek: 1M context, 384K output): the input buttons stopped at 256K, so pressing any of them took every
+// context tier away and lowered a typed 900K to 256K.
+it('the presets reach a 1M model: every context tier stays, and a typed one is not lowered', async () => {
+  const connection: CustomModelConnection = { ...record(), keySaved: true, models: [{ id: 'm' }] };
+  state.probe = { endpoints: connection.endpoints, models: [], failures: [] };
+  render(<CustomModelDialog machine={null} connection={connection} modelId="m" onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-maxContext'), '900K');
+  await userEvent.click(page.getByRole('button', { name: '1M', exact: true }));
+  await expect.element(page.getByTestId('custom-model-maxContext')).toHaveValue('900K');
+  expect(document.querySelector('[data-testid=custom-model-maxContext-adjusted]')).toBeNull();
+  const presets = [...document.querySelector('[data-testid=custom-model-maxContext]')!.closest('label')!.querySelectorAll('.gg-model-limit-presets button')].map(button => button.textContent);
+  expect(presets).toEqual(['300K', '600K', '900K', '1M']);
+  await userEvent.click(page.getByRole('button', { name: '384K', exact: true }));
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.models[0]).toMatchObject({ contextWindow: 1_000_000, maxOutput: 393_216, contextLengths: [300_000, 600_000, 900_000], defaultContextLength: 300_000 });
 });
 
 it('a max context over the input limit submitted from the field or with Save names the limit', async () => {
@@ -1144,6 +1187,32 @@ it('Test connection fills the line with what it found, and says when the address
   await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes OpenAI Responses');
 });
 
+it('says which protocols the check could not confirm, saves them, and drops them once they answer', async () => {
+  state.probe = { endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://relay.test' }], models: [], failures: [
+    { step: 'openai-chat-completions', reason: 'timeout' }, { step: 'openai-responses', reason: 'unavailable' }, { step: 'gemini-generate-content', reason: 'refused' },
+  ] };
+  render(<CustomModelDialog machine={null} connection={{ ...unnamed(), unconfirmedProtocols: ['gemini-generate-content'] }} onClose={() => {}} />);
+  await userEvent.fill(page.getByTestId('custom-model-address-0'), 'https://relay.test/v1');
+  await userEvent.fill(page.getByTestId('custom-model-key'), 'sk-test');
+  await userEvent.fill(page.getByTestId('custom-model-name'), 'mine');
+  await userEvent.click(page.getByTestId('custom-model-test'));
+  await expect.element(page.getByTestId('custom-model-test-result')).toHaveTextContent('Connected');
+  await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes Anthropic API');
+  await expect.element(page.getByTestId('custom-model-unconfirmed')).toHaveTextContent('Not confirmed: OpenAI Responses, OpenAI Chat.');
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved', () => state.saved !== null);
+  expect(state.saved?.unconfirmedProtocols?.slice().sort()).toEqual(['openai-chat-completions', 'openai-responses']);
+  state.probe = { endpoints: [{ protocol: 'openai-chat-completions', baseUrl: 'https://relay.test/v1' }], models: [], failures: [] };
+  state.saved = null;
+  await userEvent.click(page.getByTestId('custom-model-test'));
+  await expect.element(page.getByTestId('custom-model-recognized')).toHaveTextContent('Recognized: takes OpenAI Chat');
+  await expect.element(page.getByTestId('custom-model-unconfirmed')).not.toBeInTheDocument();
+  await userEvent.click(page.getByTestId('custom-model-save'));
+  await until('the form saved again', () => state.saved !== null);
+  // The saved connection held a mark, so the save says there is none left.
+  expect(state.saved).toMatchObject({ unconfirmedProtocols: [] });
+});
+
 it('a check that ran out of time keeps the saved protocols it could not decide, and drops the ones it refused', async () => {
   const saved = { ...record(), keySaved: true, models: [{ id: 'm' }], endpoints: [
     { protocol: 'openai-responses' as const, baseUrl: 'https://provider.test/v1' }, { protocol: 'openai-chat-completions' as const, baseUrl: 'https://provider.test/v1' },
@@ -1263,7 +1332,7 @@ it('applies advanced changes to all selected models and preserves their other se
     await expect.element(page.getByRole('option', { name, exact: true })).toBeVisible();
   }
   await userEvent.click(page.getByRole('option', { name: 'Medium', exact: true }));
-  await userEvent.click(advanced.getByRole('button', { name: '128K', exact: true }));
+  await userEvent.click(limitField('contextWindow').getByRole('button', { name: '128K', exact: true }));
   await userEvent.click(advanced.getByRole('checkbox', { name: translateSessionMessage('customModels.fast'), exact: true }));
   expect(state.saved).toBeNull();
   await userEvent.click(dialog.getByTestId('custom-model-save'));
@@ -1358,10 +1427,10 @@ it('aligns a pending channel icon with saved rows and leaves 14px after the impo
     models: [{ id: 'relay-model' }], discovered: { source: 'codex-provider', keyLast4: '1234', keyAvailable: true } };
   state.rows = [candidate];
   render(<div className="gg-model-page"><CustomModelsGroup /></div>);
-  await expect.element(page.getByRole('button', { name: 'Use it', exact: true })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: 'Use', exact: true })).toBeVisible();
   const row = document.querySelector('[data-custom-connection]')!;
   expect(row.querySelector('.gg-settings-row-leading svg')).not.toBeNull();
-  await userEvent.click(page.getByRole('button', { name: 'Use it', exact: true }));
+  await userEvent.click(page.getByRole('button', { name: 'Use', exact: true }));
   await until('the confirmation form finishes moving', settled);
   const note = document.querySelector('.gg-model-import-description')!;
   const provider = page.getByTestId('custom-model-provider').element().closest('.gg-model-field')!;

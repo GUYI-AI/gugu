@@ -62,6 +62,8 @@ export type SessionAction =
       then?: SessionMessageThen;
       /** `msg:<uuid>` of a delivery the sender is answering — shown on the envelope, not looked up. */
       reply_to_message_id?: string;
+      /** Host-owned, not a model tool argument: what the recipient's agent needs beside the text a person reads. */
+      context?: string;
     }
   /** `app_tab` with a path (摩擦单 F122): open the file with that App — the tab must claim it. */
   | { action: 'open_in_tab'; path: string; app_tab?: string; intent: 'preview' | 'pinned' }

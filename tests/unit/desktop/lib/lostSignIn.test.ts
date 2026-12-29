@@ -40,6 +40,7 @@ function harness(kept: ReturnType<typeof row>[], refused: string[] = []) {
     pageSignIns: {
       open: async (id: string) => ({ access_token: `access-${id}`, refresh_token: `refresh-${id}` }),
       list: async () => kept,
+      restoreAside: async () => ({ data: { session: null }, error: null }), renewed: async () => {},
       lost: vi.fn(async (id: string) => { for (const item of kept) if (item.accountId === id) item.signedOut = true }),
       forget: vi.fn(async () => {}),
     },
@@ -67,6 +68,16 @@ it('shows another account kept here, personal ones first, with no login page in 
   expect(h.coordinator.takeLostAccount()).toBeNull()
 })
 
+it('shows the login page when the sign-in ended because that account is being deleted', async () => {
+  const h = harness([row('shown', 'personal'), row('personal', 'personal')])
+  h.deps.pageSignIns!.deleting = vi.fn(async () => true)
+  await h.signInThenLose()
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().status).toBe('expired'))
+  expect(h.deps.pageSignIns!.deleting).toHaveBeenCalledExactlyOnceWith('shown')
+  expect(h.deps.restoreSession).not.toHaveBeenCalled()
+  expect(h.coordinator.takeLostAccount()).toBeNull()
+})
+
 it('passes over one the server refuses too, keeping its row as signed out', async () => {
   const h = harness([row('shown', 'personal'), row('personal', 'personal'), row('work', 'organization')], ['personal'])
   await h.signInThenLose()
@@ -75,12 +86,20 @@ it('passes over one the server refuses too, keeping its row as signed out', asyn
   expect(h.coordinator.takeLostAccount()).toBe('shown')
 })
 
-it('lands on the login page when no other account signs in', async () => {
+it('lands on the login page when no other account signs in, which is left to say which one was lost', async () => {
   const h = harness([row('shown', 'personal'), row('work', 'organization')], ['work'])
   await h.signInThenLose()
   await vi.waitFor(() => expect(h.coordinator.getSnapshot().status).toBe('expired'))
   expect(h.coordinator.getSnapshot().user).toBeNull()
+  expect(h.coordinator.takeLostAccount()).toBe('shown')
   expect(h.coordinator.takeLostAccount()).toBeNull()
+})
+
+it('leaves the only account kept here for the login page to say', async () => {
+  const h = harness([row('shown', 'organization')])
+  await h.signInThenLose()
+  await vi.waitFor(() => expect(h.coordinator.getSnapshot().status).toBe('expired'))
+  expect(h.coordinator.takeLostAccount()).toBe('shown')
 })
 
 it('signing out takes the account off the device and shows no other one', async () => {

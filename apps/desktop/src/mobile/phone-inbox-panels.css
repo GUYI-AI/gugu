@@ -131,13 +131,6 @@
   gap: 6px;
   padding: 6px 20px 32px;
 }
-:root[data-phone-root] .gg-camera-permission-body .gg-camera-permission-header {
-  line-height: var(--phone-name-line);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
 /* F03: title and close share the same bottom-sheet header. Reserve the signed
  * 40px title-to-copy interval without an absolute offset fixed to the viewport. */
 :root[data-phone-root] .gg-phone-bottom-sheet-header:has(+ .gg-camera-permission-body) {
@@ -315,25 +308,23 @@
 :root[data-phone-root] [data-phone-group-members] > :first-child > h3 {
   letter-spacing: -0.025em;
 }
-:root[data-phone-root] .gg-camera-permission-header,
 :root[data-phone-root] .gg-group-invite-sheet-header,
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-header > h3 {
   letter-spacing: -0.02em;
 }
 
-:root[data-phone-root] :is(.gg-camera-permission-header, .gg-group-name-header) > [data-slot='icon-button'] {
+:root[data-phone-root] .gg-group-name-header > [data-slot='icon-button'] {
   color: var(--fg);
 }
-:root[data-phone-root] :is(.gg-camera-permission-header, .gg-group-name-header) > [data-slot='icon-button'] svg {
+:root[data-phone-root] .gg-group-name-header > [data-slot='icon-button'] svg {
   width: 22px;
   height: 22px;
 }
-:root[data-phone-root] :is(.gg-camera-permission-header, .gg-group-name-header) > [data-slot='icon-button'] svg path {
+:root[data-phone-root] .gg-group-name-header > [data-slot='icon-button'] svg path {
   stroke-width: 1.75;
 }
 
-/* F03 and F44 have opposite header corrections; leave the sheet/handle geometry in place. */
-:root[data-phone-root] .gg-camera-permission-body .gg-camera-permission-header { transform: translateY(-2px); }
+/* F44's header correction; leave the sheet/handle geometry in place. */
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-header { transform: translateY(2px); }
 :root[data-phone-root] [data-phone-group-members] [role='listbox'] { padding-block-start: 2px; }
 :root[data-phone-root] [data-phone-group-members] [data-picker-confirm] { transform: translateY(-4px); }

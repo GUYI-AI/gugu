@@ -30,7 +30,6 @@ const unverified = (unit: string): Degradation => ({
 
 export const copilotSessionBundleDescriptor = {
   injectionMode: 'runtime',
-  projectSettings: ['.github/hooks'],
   skills: { configRoot: ['skills'], project: [], evidence: 'Listed by the new-task skill picker as <native home>/skills since GUYI-AI/gugu#2778; the vendor location is not re-verified.' },
   nativeHome: { envVar: 'COPILOT_HOME', userPath: '.copilot', evidence: '@github/copilot:配置根整个由 COPILOT_HOME 挪走,默认 ~/.copilot' } satisfies NativeHome,
   platform: harnessPlatform,
@@ -247,7 +246,7 @@ export const copilotSessionBundleDescriptor = {
     // 厂商这端根本不产出结构化 plan 事件 —— 声明 acp-plan 会被考卷当场判为「声明了做不到」。
     // ⚠️ `pause` 保持 ACP 腿的 `protocol-cancel`,**不**改成 `interrupt-key`:一维只记得下一个
     // channel,而 protocol-cancel 是更强的那条。TUI 腿的中断键单独记在下面的 `sessionTuiInterrupt`
-    // 里(判据见 tui-coexistence.ts 的 `tuiInterruptSurfaceRequirement`:按「有没有 pty 可写」判,
+    // 里(判据见 core 的 `declaresSessionTuiLeg`:按「有没有 pty 可写」判,
     // 不按 pause 的 channel 判)。
   },
   /**

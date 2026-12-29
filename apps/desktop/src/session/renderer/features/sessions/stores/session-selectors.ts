@@ -1,7 +1,6 @@
 import { lookupPageSessions } from './page-sessions-lookup';
 import { isUnmountedProject } from '@renderer/features/projects/stores/project-guards';
 import { getProjectManagerStore } from '@renderer/features/projects/stores/project-selectors';
-import type { DiffViewStore } from '@renderer/features/sessions/diff-view/stores/diff-view-store';
 import type { AgentStatus, AgentStatusDetail } from '@shared/core/agents/agentEvents';
 import type { Session } from '@shared/core/sessions/sessions';
 import type { ProjectSessionsStore } from './project-sessions-store';
@@ -13,9 +12,16 @@ import {
 } from './session-page-guards';
 import type { SessionPageStore } from './session-store';
 import { lookupTerminals } from './terminal-lookup';
+import { bindUnregisteredSessionLookup } from './unregistered-session-lookup';
 import { workspaceRegistry } from './workspace-registry';
 import type { WorkspaceViewModel } from './workspace-view-model';
 import { describeSessionFailure, type SessionTranslate } from './session-failure-message';
+
+bindUnregisteredSessionLookup((sessionId) => {
+  const projectId = lookupPageSessions(sessionId)?.projectId;
+  const page = projectId === undefined ? undefined : getSessionPageStore(projectId, sessionId);
+  return page !== undefined && isUnregistered(page);
+});
 
 /** Call only inside `observer` components (or other MobX reactions). */
 export function getSessionManagerStore(projectId: string): ProjectSessionsStore | undefined {
@@ -38,12 +44,6 @@ export function getRegisteredSessionData(projectId: string, sessionId: string): 
 /** Call only inside `observer` components (or other MobX reactions). */
 export function getSessionView(projectId: string, sessionId: string): WorkspaceViewModel | undefined {
   return getSessionPageStore(projectId, sessionId)?.viewModel ?? undefined;
-}
-
-/** Call only inside `observer` components (or other MobX reactions). */
-/** Call only inside `observer` components (or other MobX reactions). */
-export function getDiffView(projectId: string, sessionId: string): DiffViewStore | undefined {
-  return getSessionView(projectId, sessionId)?.diffView ?? undefined;
 }
 
 export function getSessionGitWorktreeStore(projectId: string, sessionId: string) {
@@ -150,12 +150,6 @@ export function getTerminalsForSession(sessionId: string) {
   return lookupTerminals(sessionId);
 }
 
-/** Returns the display name from any task store variant. */
-export function sessionDisplayName(store: SessionPageStore | undefined): string | undefined {
-  if (!store) return undefined;
-  return store.displayName;
-}
-
 export { describeSessionFailure };
 
 /** Returns the error message for error states. */
@@ -177,16 +171,6 @@ export function sessionErrorMessage(
     }
   }
   return undefined;
-}
-
-/** Returns the mount error message for the project. */
-export function projectMountErrorMessage(projectId: string, translate: SessionTranslate): string {
-  const store = getProjectManagerStore().projects.get(projectId);
-  // store.error 是主进程原样抛回的诊断，逐字返回；缺席时才落到本地化外壳。
-  if (store && isUnmountedProject(store) && store.phase === 'error') {
-    return store.error ?? translate('session.openProjectFailed');
-  }
-  return translate('session.openProjectFailed');
 }
 
 /** The session this window shows, on this computer or another, by its id alone: its project here and its view. */

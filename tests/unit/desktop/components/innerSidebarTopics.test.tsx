@@ -93,6 +93,9 @@ describe('the inner sidebar topics slot', () => {
     const slot = topicSlot()
     await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
     expect(rows()).toEqual(ids(topicsOfChat(recent, 'group')))
+    // Under its own group a row leads with a #, not with that group's face again.
+    expect(slot.querySelectorAll('[data-topic-hash]')).toHaveLength(rows().length)
+    expect(slot.querySelector('[data-group-face], [data-topic-face]')).toBeNull()
     // #2548 a topic that calls me (3 unread, 1 addressed) says 「@1」 in red; one with news that does not call me (2 unread,
     // 0 addressed) only wears the grey dot, without a number; one with nothing new wears nothing.
     const mark = (id: string) => {

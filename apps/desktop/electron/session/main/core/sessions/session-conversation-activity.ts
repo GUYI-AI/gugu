@@ -10,7 +10,8 @@ import { kv } from '@main/db/schema';
 /** `turnId`: the committed turn the preview came from (kept from before turn ids were recorded: absent). */
 type Activity = { text: string; at: string; turnId?: string } & PreviewActivity;
 type ActivityDb = Pick<AppDb, 'select' | 'insert'>;
-const keyFor = (sessionId: string) => `native-conversation-activity:${sessionId}`;
+export const ACTIVITY_KEY_PREFIX = 'native-conversation-activity:';
+const keyFor = (sessionId: string) => `${ACTIVITY_KEY_PREFIX}${sessionId}`;
 
 export function nativeConversationActivity(sessionId: string, source: ActivityDb = db): Activity | null {
   const row = source.select({ value: kv.value }).from(kv).where(eq(kv.key, keyFor(sessionId))).get();

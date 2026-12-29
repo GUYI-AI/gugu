@@ -18,7 +18,6 @@ import { appScope } from '@main/app/app-scope';
 import {
   getDependencyManager,
 } from '@main/core/dependencies/dependency-managers';
-import { gitProgram } from '@main/core/acp/sandboxed-git';
 import { reviewGitEnv } from './review-git-env';
 import { getGitExecutable } from '@main/core/utils/exec';
 import { detectSshAuthSock } from '@main/utils/shellEnv';
@@ -41,15 +40,14 @@ const nativeRuntimePath: RuntimePath = {
   contains,
 };
 
-/** The commands that can run a program the repository's settings name while they only read (`@@@git-program`). */
-const READS = new Set(['status', 'diff', 'diff-tree', 'log', 'show', 'cat-file', 'ls-files', 'merge-tree', 'remote show']);
-const reads = (args: readonly string[]) => { const [command, what] = args.filter((arg) => !arg.startsWith('-')); return READS.has(command!) || READS.has(`${command} ${what}`); };
-
 class DynamicGitExec implements BoundExec {
-  readonly file = 'git';
   /** 每次取:登录 shell 快照会在装完 agent 后重采一次。 */
   get env(): NodeJS.ProcessEnv {
     return reviewGitEnv({ processEnv: process.env, loginShellEnv: loginShellEnv(), sshAuthSock: detectSshAuthSock });
+  }
+
+  get file(): string {
+    return getGitExecutable(this.connectionId);
   }
 
   constructor(
@@ -57,32 +55,28 @@ class DynamicGitExec implements BoundExec {
     private readonly connectionId?: string
   ) {}
 
-  async exec(args: string[], options?: ExecOptions): Promise<ExecResult> {
-    return (await this.current(args)).exec(args, options);
+  exec(args: string[], options?: ExecOptions): Promise<ExecResult> {
+    return this.current().exec(args, options);
   }
 
-  async execStreaming(
+  execStreaming(
     args: string[],
     onStdout: (chunk: string) => boolean | void,
     options?: ExecOptions
   ): Promise<void> {
-    return (await this.current(args)).execStreaming(args, onStdout, options);
+    return this.current().execStreaming(args, onStdout, options);
   }
 
-  async execBuffer(args: string[], options?: ExecOptions): Promise<ExecBufferResult> {
-    return (await this.current(args)).execBuffer(args, options);
+  execBuffer(args: string[], options?: ExecOptions): Promise<ExecBufferResult> {
+    return this.current().execBuffer(args, options);
   }
 
   withCwd(cwd: string): BoundExec {
     return new DynamicGitExec(cwd, this.connectionId);
   }
 
-  private async current(args: readonly string[]): Promise<BoundExec> {
-    return createBoundExec({
-      file: reads(args) ? await gitProgram(this.cwd) : getGitExecutable(this.connectionId),
-      cwd: this.cwd,
-      env: this.env,
-    });
+  private current(): BoundExec {
+    return createBoundExec({ file: this.file, cwd: this.cwd, env: this.env });
   }
 }
 
@@ -109,8 +103,8 @@ class LocalMachineRuntime implements MachineRuntime {
     startDesktopWorker('git-status')
   );
   readonly git = new GitRuntime({
-    statusReader: async (worktree, exec) => this.gitStatus.read({
-      worktree, file: await gitProgram(worktree), env: exec.env,
+    statusReader: (worktree, exec) => this.gitStatus.read({
+      worktree, file: getGitExecutable(), env: exec.env,
     }),
     exec: new DynamicGitExec(process.cwd()),
     watcher: this.watcher,

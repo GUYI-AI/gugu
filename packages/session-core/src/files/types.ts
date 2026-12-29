@@ -35,8 +35,6 @@ export type {
 export type {
   FileEnumeration,
   FileEnumerationOptions,
-  FileGlob,
-  FileGlobOptions,
   FileStat,
   IFileSystem,
   ReadBytesResult,
@@ -59,5 +57,4 @@ export type {
   FileTreeSnapshot,
   FileTreeUpdate,
   IFileTree,
-  SubscribedSnapshot,
 } from './tree/types';

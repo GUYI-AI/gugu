@@ -17,6 +17,7 @@
  * (内存,不持有任何跨进程/跨崩溃真值:进程死,守卫与工作同死,游标未推进,重启重拉)。
  */
 import { egress } from '../../shared/egress'
+import { fetchInChunks } from '../../shared/inChunks'
 import { createHash } from 'node:crypto'
 import { isSqliteBusy } from '../../shared/sqliteBusy'
 import { getSupabaseAnonKey, getSupabaseUrl } from '../../cloud/config'
@@ -176,6 +177,8 @@ export interface AgentInboxReaderDeps {
   recordAppFailure?: (input: { source: string; agentUserId: string; key: string; state: AppInboxFailure; error: string }) => Promise<void>
   /** injectable:批失败披露(默认稳定 id 直插 system 行;无 lease)。 */
   postDisclosure?: (input: DisclosureRow) => Promise<void>
+  /** injectable: `clearAgentWaits` for one chat (default: `identity.clear_agent_waits` with this reader's token). */
+  clearWaits?: (input: { agentUserId: string; chatId: string }) => Promise<void>
   /** A room's facts as the agent sees them (chat.chat_facts), for its rules; default: the RPC with this reader's token. */
   readChatFacts?: (chatId: string, agentUserId: string) => Promise<ChatFactsRow | null>
   /** The agent's instructions now; default: its file on this machine (`agentInstructions.ts`). */
@@ -222,6 +225,12 @@ const PULL_LIMIT = 80
 
 // ── 缺省云端实现 ────────────────────────────────────────────────────────────────
 async function identityRpc(name: string, body: Record<string, unknown>, accessToken: string, schema = 'identity'): Promise<unknown> {
+  const response = await identityRequest(name, body, accessToken, schema)
+  // A function returning void answers 204 with no body.
+  return response.status === 204 ? null : response.json()
+}
+
+async function identityRequest(name: string, body: Record<string, unknown>, accessToken: string, schema: string, headers: Record<string, string> = {}): Promise<Response> {
   const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
     method: 'POST',
     headers: {
@@ -230,11 +239,12 @@ async function identityRpc(name: string, body: Record<string, unknown>, accessTo
       Authorization: `Bearer ${accessToken}`,
       'Accept-Profile': schema,
       'Content-Profile': schema,
+      ...headers,
     },
     body: JSON.stringify(body),
   })
   if (!response.ok) throw new Error(`${name} failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
-  return response.json()
+  return response
 }
 
 async function fetchUnreadViaRpc(
@@ -252,10 +262,31 @@ async function fetchUnreadViaRpc(
   return rows.map(unreadRowFromRpc)
 }
 
-/** One read for a whole roster: the agents pull_agent_inbox_v2 has rows for. A waking host pulls only these. */
+/** One read for a whole roster: the agents pull_agent_inbox_v2 has rows for. A waking host pulls only these.
+ * `ask` is the host's own line to `agents_with_inbox`, with the exact row count. Batches stay within the API row limit,
+ * and a truncated answer is an error, also when a server has a smaller limit. */
+export async function readInboxRoster(
+  agentUserIds: readonly string[],
+  ask: (batch: string[]) => Promise<{ data: unknown; count: number | null }>,
+): Promise<string[]> {
+  return fetchInChunks(agentUserIds, async (batch) => {
+    const { data, count } = await ask(batch)
+    if (!Array.isArray(data) || count !== data.length) throw new Error('Incomplete inbox roster')
+    const requested = new Set(batch)
+    return (data as Array<{ agent_user_id: string }>).map((row) => {
+      if (!requested.delete(row?.agent_user_id)) throw new Error('Invalid inbox roster')
+      return row.agent_user_id
+    })
+  }, 1000)
+}
+
 export async function agentsWithInbox(agentUserIds: readonly string[], accessToken: string): Promise<string[]> {
-  const rows = (await identityRpc('agents_with_inbox', { p_agent_user_ids: agentUserIds }, accessToken)) as Array<{ agent_user_id: string }>
-  return rows.map(row => row.agent_user_id)
+  return readInboxRoster(agentUserIds, async (batch) => {
+    const response = await identityRequest('agents_with_inbox', { p_agent_user_ids: batch }, accessToken, 'identity', { Prefer: 'count=exact' })
+    // PostgREST says the exact count after the slash of `Content-Range: 0-4/5` (`*/0` for none).
+    const count = /\/(\d+)$/.exec(response.headers.get('content-range') ?? '')?.[1]
+    return { data: await response.json(), count: count === undefined ? null : Number(count) }
+  })
 }
 
 /** pull_agent_inbox_v2 必须回这两列(gugu-supabase #129 的 delta):没回就是库和客户端不配套,❌ 当成「文件已删」悄悄交下去。 */
@@ -357,14 +388,6 @@ function addressedSenders(agentUserId: string, rows: readonly AgentInboxUnreadRo
     if (asked) bySender.set(row.senderUserId, [...(bySender.get(row.senderUserId) ?? []), row.id])
   }
   return [...bySender].map(([userId, messageIds]) => ({ userId, messageIds }))
-}
-
-/**
- * The failures the agent answers its senders with, as an automatic reply. notAdmitted
- * and undelivered are not answers: the messages are still waiting, and the sender's own bubble says so (systemNotice).
- */
-export function failureAnswersSender(reason: AgentFailureReason): boolean {
-  return reason !== 'notAdmitted' && reason !== 'undelivered' && reason !== 'appUnavailable'
 }
 
 /**
@@ -1051,18 +1074,26 @@ export async function markInboxRowsRead(agentUserId: string, sources: readonly A
   }
 }
 
+/** Why a start was refused, when only a person can clear it: what the waiting chats are told. */
+export type InboxStartRefusal = { said: string; reason: AgentFailureReason }
+
 /**
  * An enqueuing host could not deliver these rows: say so in their chats, as a failed injection does. `final`: the host
  * will never deliver them (their row failed), so once said they are settled on the cursor too, as a turn that failed
  * after admission is; otherwise (a start that failed, retried later) they stay unread for that delivery.
  */
 export async function discloseInboxRowsFailed(agentUserId: string, sources: readonly AgentInboxSource[], deps: AgentInboxReaderDeps,
-  outcome: { kind: 'retained' } | { kind: 'failed'; cause: unknown } | { kind: 'unknown' } | { kind: 'turnFailed'; cause: unknown }): Promise<Disclosure> {
+  outcome: { kind: 'retained'; refusal?: InboxStartRefusal } | { kind: 'failed'; cause: unknown } | { kind: 'unknown' } | { kind: 'turnFailed'; cause: unknown }): Promise<Disclosure> {
   // The agent took the rows (they are read) and the turn it ran for them failed: said as that turn's failure, as a
   // reader-injected unit's failed completion is.
   if (outcome.kind === 'turnFailed') return discloseBatchFailure(agentUserId, sources, deps, outcome.cause, failureReason(outcome.cause))
-  // A start that failed keeps its rows queued for the retry: said as retained, left unread for that delivery.
-  if (outcome.kind === 'retained') return discloseBatchFailure(agentUserId, sources, deps, undefined, 'notAdmitted')
+  // A start that failed keeps its rows queued for the retry: nothing is said, and they stay unread for that delivery.
+  // A retry cannot clear a person's refusal, so that one is said in its own words.
+  if (outcome.kind === 'retained') {
+    return outcome.refusal
+      ? discloseBatchFailure(agentUserId, sources, deps, { message: outcome.refusal.said }, outcome.refusal.reason, true)
+      : discloseBatchFailure(agentUserId, sources, deps, undefined, 'notAdmitted')
+  }
   // A failed row never reached the agent, so it is not an agent read: it stays unread, and the host's failed source membership
   // keeps it from being resent. Said as not delivered, unless the cause names something the person can act on.
   if (outcome.kind === 'failed') {
@@ -1180,13 +1211,17 @@ async function discloseBatchFailure(
       )
     }
   }
+  // Held for a later delivery: nothing goes into the chat.
+  if (reason === 'notAdmitted' && byChat.size > 0) {
+    await clearAgentWaits(agentUserId, [...byChat.keys()], deps)
+    return { said: false, reason }
+  }
   for (const [chatId, chatMembers] of byChat) {
     const ids = chatMembers.map((member) => beforeAdmission ? member.row.id : encodeTypedId('msg', member.row.id))
     // A failed turn is said as failed, whatever the agent said before it failed: whether it answered is the delivery's
     // fact, never the turn's outcome (owner 11-30: 「失败不就是失败, 和有没有回复有毛线关系」; turn-identity contract C6).
-    // The row is public: saying it about whispers alone would tell the chat who was whispered to (the rule
-    // `discloseUndeliverable` follows). Left unsaid, the chat shows nothing of it: what is only the
-    // owner's is never drawn in a group's conversation (owner 12-17).
+    // The row is public: saying it about whispers alone would tell the chat who was whispered to. Left unsaid, the chat
+    // shows nothing of it: what is only the owner's is never drawn in a group's conversation (owner 12-17).
     if (chatMembers.every((member) => member.row.isWhisper)) {
       said = false
       log.warn({ agentUserId, chatId, messageIds: ids, reason }, 'turn failure on whispers kept out of the public chat')
@@ -1196,7 +1231,8 @@ async function discloseBatchFailure(
     try {
       const publicRows = chatMembers.map(member => member.row).filter(row => !row.isWhisper)
       await post({ agentUserId, chatId, key, reason, error: rawError,
-        addressed: failureAnswersSender(reason) ? addressedSenders(agentUserId, publicRows) : [],
+        // The agent's automatic reply to whoever asked; an App it cannot run here is no answer to them.
+        addressed: reason === 'appUnavailable' ? [] : addressedSenders(agentUserId, publicRows),
       })
       log.warn({ agentUserId, chatId, messageIds: ids, key }, 'turn-failure said in the source chat')
     } catch (error) {
@@ -1208,6 +1244,20 @@ async function discloseBatchFailure(
     }
   }
   return { said, reason }
+}
+
+/** This host holds the agent and keeps these chats' messages for later: their senders are no longer told they wait. */
+async function clearAgentWaits(agentUserId: string, chatIds: readonly string[], deps: AgentInboxReaderDeps): Promise<void> {
+  const clear = deps.clearWaits ?? (async (input: { agentUserId: string; chatId: string }) => {
+    await identityRpc('clear_agent_waits', { p_agent_user_id: input.agentUserId, p_chat_id: input.chatId }, deps.accessToken)
+  })
+  for (const chatId of chatIds) {
+    try {
+      await clear({ agentUserId, chatId })
+    } catch (error) {
+      log.error({ agentUserId, chatId, err: errorText(error) }, 'could not clear the waits on a held agent')
+    }
+  }
 }
 
 /** An error's message, also for a serialized one (session-life reports `{ name, message }`, not an Error). */
@@ -1224,6 +1274,8 @@ function failureErrorText(completionError: unknown): string | undefined {
 
 /** 受理后那一轮失败的原因,按上游的错误说。没受理的(notAdmitted / deliveryRejected / outcomeUnknown)由调用处按阶段直接给。 */
 function failureReason(completionError: unknown): AgentFailureReason {
+  // The runtime's own finding, for words that do not say it (claude's).
+  if ((completionError as { code?: unknown } | null)?.code === 'credits_exhausted') return 'creditsQuota'
   return agentFailureReason(errorText(completionError)) ?? 'generic'
 }
 

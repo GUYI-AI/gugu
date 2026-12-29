@@ -11,7 +11,7 @@ import { platform } from '../../platform'
 import { currentTextScale } from '../../mobile/textScale'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
-import { answerAgentPick, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
+import { answerAgentPick, chooseAgentAsk, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
 import { pickDispatchTarget } from '@/lib/dispatchAsk'
 import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
@@ -61,7 +61,7 @@ import { APP_FORWARD_FILES_EVENT } from '../../session/shared/extensions/app-run
 import { appToast } from '../../session/shared/extensions/app-toast'
 import { parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference } from '../../session/shared/extensions/file-selection'
 import { toast } from '../../session/renderer/lib/hooks/use-toast'
-import { log, frames, phoneModals, relay, installedNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
+import { phoneAgentCard, log, frames, phoneModals, relay, installedNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
 export type { PhoneAppBinding } from './phoneHostState'
 import { pickFiles, takeOpeningLinks } from './phoneChatFiles'
 export { chatDocumentPlace, besideChatDocument, saveFilesToChatFolder, groupFileOpener, appInChat } from './phoneChatFiles'
@@ -498,6 +498,10 @@ export function hostAppFrame(
       }
       case 'pickAgent':
         return Promise.resolve().then(() => pickDispatchTarget(pickAgentAsk(args))).then((picked) => answerAgentPick(args, picked, (name, given) => cloudForApp.write(cloudApp(), name, given)))
+      case 'chooseAgent':
+        return Promise.resolve().then(() => pickDispatchTarget(chooseAgentAsk(args))).then((picked) => (picked && 'agent' in picked.to ? phoneAgentCard(picked.to.agent) : null))
+      case 'agentCard':
+        return phoneAgentCard(String(args.agentId ?? ''))
       case 'showMessage':
         return files.messageToShow(args as never).then((detail) => hooks.showMessage(detail))
       case 'showSession': {

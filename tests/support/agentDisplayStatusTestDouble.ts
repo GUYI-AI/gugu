@@ -89,8 +89,6 @@ export function useAgentDisplayStatus(agentUserId?: string | null) {
     },
     waking: false,
     wake: vi.fn(),
-    opening: false,
-    openRuntime: vi.fn(),
   }
 }
 

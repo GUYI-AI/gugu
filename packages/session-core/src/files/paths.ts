@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { placeUnder, type CanonicalPath } from '@gugu/session-shared/canonical-path';
+import { dropDriveSlash, placeUnder, type CanonicalPath } from '@gugu/session-shared/canonical-path';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { FileError } from './errors';
 
@@ -24,6 +24,15 @@ export function contains(parent: string, child: string): boolean {
 
 const real = (p: string) => realpathSync.native(p);
 
+/** `input` as this computer reads it. Only Windows has drives; elsewhere `/C:/x` is a folder called `C:`. */
+export const localPath = (input: string): string => (process.platform === 'win32' ? dropDriveSlash(input) : input);
+
+/** The absolute path `input` names. */
+function absoluteOf(input: string): string {
+  if (input.includes('\0') || !path.isAbsolute(input)) throw new Error(`Not an absolute path: ${input}`);
+  return path.resolve(localPath(input));
+}
+
 /**
  * The one way to a `CanonicalPath` (`@@@canonical-path`): an absolute path of this machine, its folders resolved, its last
  * part as named. A folder (or a link to one) is resolved whole, so a folder link out of a working copy lands outside it; a
@@ -32,8 +41,7 @@ const real = (p: string) => realpathSync.native(p);
  * With `entry`, the last part is kept as named even when it is a folder or a link to one: the entry itself, not where it leads.
  */
 export function canonicalPath(input: string, options: { entry?: boolean } = {}): CanonicalPath {
-  if (input.includes('\0') || !path.isAbsolute(input)) throw new Error(`Not an absolute path: ${input}`);
-  const absolute = path.resolve(input);
+  const absolute = absoluteOf(input);
   // `entry`: the entry itself (to remove or rename it) — its folder resolved, its own name kept even when it is a folder link.
   const isFolder = !options.entry && (() => { try { return statSync(absolute).isDirectory(); } catch { return false; } })();
   if (isFolder) return real(absolute) as CanonicalPath;
@@ -61,8 +69,7 @@ export function isAbsentOrDenied(error: unknown): boolean {
 
 /** `canonicalPath` (no `entry`) without blocking: the same answer, read off the event loop (many paths in one request). */
 export async function canonicalPathAsync(input: string): Promise<CanonicalPath> {
-  if (input.includes('\0') || !path.isAbsolute(input)) throw new Error(`Not an absolute path: ${input}`);
-  const absolute = path.resolve(input);
+  const absolute = absoluteOf(input);
   const isFolder = await stat(absolute).then((entry) => entry.isDirectory(), (error: unknown) => { if (isAbsentOrDenied(error)) return false; throw error; });
   if (isFolder) return await realpath(absolute) as CanonicalPath;
   const missing: string[] = [path.basename(absolute)];

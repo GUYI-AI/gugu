@@ -10,6 +10,7 @@ import type {
   WaitForTerminalExitRequest,
   WaitForTerminalExitResponse,
 } from '@agentclientprotocol/sdk';
+import { localPath } from '@gugu/session-core/files';
 import type { AgentTerminalManager } from './terminal-manager';
 
 export class TerminalPort {
@@ -28,7 +29,7 @@ export class TerminalPort {
       command: params.command,
       args: params.args ?? [],
       env: envRecord,
-      cwd: params.cwd ?? defaultCwd,
+      cwd: localPath(params.cwd ?? defaultCwd),
       outputByteLimit: params.outputByteLimit,
       scope: JSON.stringify([connectionKey, params.sessionId]),
     });

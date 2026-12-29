@@ -11,7 +11,7 @@ interface ProjectBranchSelectorProps {
   remoteOnly?: boolean;
   remoteName?: string;
   branchLabelRemote?: BranchLabelRemoteMode;
-  trigger?: React.ReactNode;
+  trigger: React.ReactNode;
   finalFocus?: boolean;
   showRemoteSelectorFooter?: boolean;
 }

@@ -5,6 +5,7 @@
  * Contract tests cover both source declarations and mounted DOM.
  */
 import { Button } from '@session-ui/react/primitives/button';
+import { useKeyboardInsetRef } from '../../primitives/keyboard-inset';
 import { ComposerToolbarButton } from './composer-toolbar-button';
 import { cx } from '@session-ui/styles/utilities/cx';
 import { ArrowUp, CircleAlert, Expand, Minimize, Paperclip, PhoneChatArrowUp, PhoneChatClose, PhoneChatCollapse, PhoneChatExpand, Plus, ShieldCheck, type IconComponent } from '../../../icons'
@@ -40,7 +41,6 @@ export type {
   CommandBehavior,
   ContextMentionProvider,
   PromptEditorRef,
-  RenderMentionIcon,
 } from '../prompt-editor/types';
 export type { ContextUsage } from './context-usage-indicator';
 export type { ComposerQueuedPrompt } from './queued-prompts-band';
@@ -59,7 +59,6 @@ export type {
   ComposerNoticeVariant,
   ComposerPermissionModeOption,
 } from './composer-options';
-export { stopReasonNotice } from './composer-notice';
 export {
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   formatAttachmentSize,
@@ -200,6 +199,8 @@ export interface ChatComposerProps {
   // Read-only label while a detached session's known tier cannot yet be matched to a native option.
   detachedPermissionLabel?: Pick<ComposerPermissionModeOption, 'name' | 'destructive'>;
   onPermissionModeChange?: (modeId: string) => void;
+  /** A setting the host keeps below the permission modes, in their menu; not one of the modes. */
+  permissionMenuFooter?: React.ReactNode;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
   /** The host combines conversation and draft actions in a single row below the phone editor. */
@@ -326,6 +327,7 @@ function useComposerInteraction(props: ChatComposerProps) {
     onFilesDropped, longPasteAsFile = true, onDataDropped, dataDropTypes,
   } = props;
   const rootRef = useRef<HTMLDivElement>(null);
+  const insetRef = useKeyboardInsetRef(rootRef); // the expanded editor ends at the keyboard (phone-chat-draft.css)
   const phoneCapsule = mobile && phoneActions;
   const signedPhoneDraft = !!props.phoneChatActions;
   const editorRef = useRef<PromptEditorRef | null>(null);
@@ -383,7 +385,7 @@ function useComposerInteraction(props: ChatComposerProps) {
   const receiveInput = React.useCallback((input: HTMLElement | null) => { inputRef.current = input; hostInputRef?.(input); }, [hostInputRef]);
 
   return {
-    phoneVoice, voiceHint, mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
+    phoneVoice, voiceHint, mobile, phoneActions, phoneCapsule, signedPhoneDraft, phoneEditor, rootRef, insetRef, editorRef, inputRef, receiveInput, disabled, isWorking, inlineImages,
     stopPointer, toolbarDisclosure, dragActive, queuedPrompts, queue, retainedNotice, files,
     canSubmit, showStop, showPhoneAttach: !waitingForVoice && showPhoneAttach, handleSubmit, handlePastedText, handlePaste, handleDragOver, handleDragLeave,
     handleDrop, receiveEditor, setHasText,
@@ -843,7 +845,7 @@ function renderComposerApproval(props: ChatComposerProps, state: ComposerInterac
 
 function renderComposer(props: ChatComposerProps, state: ComposerInteraction, translate: Translate) {
   const { className, renderPhoneHeader } = props;
-  const { rootRef, mobile, phoneCapsule, signedPhoneDraft, phoneEditor } = state;
+  const { insetRef, mobile, phoneCapsule, signedPhoneDraft, phoneEditor } = state;
   const { queueEdit, finishQueueEdit } = state.queue;
   const menus = composerMenuValues(props);
   const renderHeader = mobile ? renderPhoneHeader : undefined;
@@ -851,7 +853,7 @@ function renderComposer(props: ChatComposerProps, state: ComposerInteraction, tr
   const promptEditor = renderComposerPromptEditor(props, state, translate);
   const approval = props.takeover || renderComposerApproval(props, state);
   return (
-    <div ref={rootRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && signedPhoneDraft || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} {...phoneVoiceAttributes(state.phoneVoice, state.voiceHint, !state.showPhoneAttach, phoneEditor.hasText)} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
+    <div ref={insetRef} data-voice-enabled={!!props.voice || undefined} data-voice-recording={props.voice?.recording || undefined} data-slot="composer" data-mobile={mobile || undefined} data-phone-capsule={phoneCapsule || undefined} data-phone-chat-actions={phoneCapsule && signedPhoneDraft || undefined} data-phone-chat-draft={phoneCapsule && signedPhoneDraft || undefined} {...phoneVoiceAttributes(state.phoneVoice, state.voiceHint, !state.showPhoneAttach, phoneEditor.hasText)} data-phone-has-text={phoneEditor.hasText || undefined} data-phone-multiline={phoneEditor.multiline || undefined} data-phone-attachment-row={phoneEditor.attachmentRow || undefined} data-phone-expanded={phoneEditor.expanded || undefined} className={cx(styles.composerRoot, className)} onKeyDown={(event) => {
       if (queueEdit && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229) {
         event.preventDefault(); finishQueueEdit(null);
       }
@@ -1035,7 +1037,7 @@ function renderComposerAttachmentButton(props: ChatComposerProps, state: Compose
 function renderComposerPermission(props: ChatComposerProps, disabled: boolean, translate: Translate) {
   const {
     permissionModeOptions, selectedPermissionMode, detachedPermissionLabel, onPermissionModeChange,
-    permissionMenuOpenRequest, onAttach,
+    permissionMenuOpenRequest, permissionMenuFooter, onAttach,
   } = props;
   const permissionModeItems: ComposerPermissionModeItem[] = optionItems(permissionModeOptions);
   // 只在权限档是底排最左那一个时收紧内边距,让它和卡片左沿对齐。
@@ -1096,6 +1098,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
         </span>
       )}
       renderItemDetail={renderComposerPermissionDetail}
+      renderFooter={permissionMenuFooter ? () => permissionMenuFooter : undefined}
       renderItem={(item) => (
         <span className={menu.menuRowLabel} data-permission-mode-id={item.id}>{item.name}</span>
       )}

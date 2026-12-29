@@ -18,10 +18,18 @@ type GitHubCliAccountImporter = Pick<GitHubCliAccountImportService, 'importAccou
 export class GitHubAccountService {
   constructor(
     private readonly accountStore: GitHubAccountServiceStore,
-    private readonly cliAccountImporter: GitHubCliAccountImporter
+    private readonly cliAccountImporter: GitHubCliAccountImporter,
+    /** Registers what is not registered yet before the list answers a question (gh's logins, @@@3130). Never rejects. */
+    private readonly beforeList: () => Promise<unknown> = async () => {}
   ) {}
 
   async listAccounts(): Promise<GitHubAccountSummary[]> {
+    await this.beforeList();
+    return this.storedAccounts();
+  }
+
+  /** The list as stored: what an import or a removal answers with, ❌ registering again what was just removed. */
+  private async storedAccounts(): Promise<GitHubAccountSummary[]> {
     const [accounts, defaultAccountId] = await Promise.all([
       this.accountStore.listAccounts(GITHUB_PROVIDER_ID),
       this.accountStore.getDefaultAccountId(GITHUB_PROVIDER_ID),
@@ -43,7 +51,7 @@ export class GitHubAccountService {
     const importedAccountIds = [...new Set(imported.map((account) => account.id))];
     return {
       success: true,
-      accounts: await this.listAccounts(),
+      accounts: await this.storedAccounts(),
       importedAccountIds,
       ...(cliOutdated ? { cliOutdated } : {}),
     };
@@ -57,7 +65,7 @@ export class GitHubAccountService {
 
   async removeAccount(accountId: string): Promise<GitHubAccountSummary[] | null> {
     const removed = await this.accountStore.removeAccount(GITHUB_PROVIDER_ID, accountId);
-    return removed ? this.listAccounts() : null;
+    return removed ? this.storedAccounts() : null;
   }
 
   private toAccountSummary(

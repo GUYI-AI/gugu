@@ -2,12 +2,12 @@ export { createBoundExec, type CreateBoundExecOptions } from './bound-exec';
 export {
   type ExecContextOptions,
   type IExecutionContext,
-  type IShellRefreshableExecutionContext,
 } from './execution-context';
 export { NodeExecutionContext } from './node-execution-context';
 export { PathLookupIncompleteError } from './path-lookup-error';
+export { quotePowerShell } from './powershell-quote';
 export { execInProcessGroup, type ProcessGroupExecOptions } from './process-group';
-export { killTreeNow, spawnOwnedChild, type OwnedChild, type OwnedChildOptions } from './owned-child';
+export { killTreeNow, processAlive, spawnOwnedChild, type OwnedChild, type OwnedChildOptions } from './owned-child';
 export {
   diskFileStamp,
   cmdShimArgs,

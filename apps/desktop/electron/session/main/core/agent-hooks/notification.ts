@@ -45,7 +45,7 @@ export function focusAppFromNotification(): BrowserWindow | null {
 /**
  * @@@5301 正文跟宿主语言走。这两句从前是写死的英文 —— 中文用户在会话页收到的横幅是英文的,
  * 而同一个 app 里聊天那条链(main.ts)一直是中文的,同一台机上两种语言。
- * 文案由宿主注入,❌ 别改回 import 宿主的语言 store(它有模块级状态,跨界只会拿到复制品)。
+ * 文案由宿主注入(core/host-copy.ts)。
  */
 function getNotificationBody(reading: AgentStatusView): string {
   const answering = reading.detail === 'question' || reading.detail === 'plan';

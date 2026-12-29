@@ -97,6 +97,15 @@ it('keeps a previous verification result on metadata edits and clears it when th
   expect(state.fixture!.secretStore.secrets.size).toBe(1);
 });
 
+it('keeps the protocols a check left unconfirmed until a save confirms them or says there are none', async () => {
+  const input = { name: 'Provider', preset: null, endpoints, models: [{ id: 'm' }] };
+  const saved = await saveCustomModel({ ...input, apiKey: 'fixture-secret', unconfirmedProtocols: ['gemini-generate-content', endpoints[0]!.protocol] });
+  // One that did get an address is confirmed, whatever the form said.
+  expect(saved.unconfirmedProtocols).toEqual(['gemini-generate-content']);
+  expect((await saveCustomModel({ ...input, id: saved.id, name: 'Renamed' })).unconfirmedProtocols).toEqual(['gemini-generate-content']);
+  expect((await saveCustomModel({ ...input, id: saved.id, unconfirmedProtocols: [] })).unconfirmedProtocols).toBeUndefined();
+});
+
 it('rejects a new provider without a device key before storing an account', async () => {
   await expect(saveCustomModel({ name: 'No key', preset: null, endpoints, models: [{ id: 'm' }] }))
     .rejects.toThrow('An API key is required on this device');
@@ -302,7 +311,7 @@ it('records Fast for a custom model on any harness, and still refuses it for a h
   for (const id of ['custom', 'native']) await recordSessionPlatformModel(id, null);
   await recordLiveSessionSetting('custom', { dimension: 'fast', value: true });
   expect(state.fixture!.db.select().from(sessions).where(eq(sessions.id, 'custom')).get()!.config).toMatchObject({ fastMode: true });
-  await expect(recordLiveSessionSetting('native', { dimension: 'fast', value: true })).rejects.toThrow('Fast is unavailable for this harness');
+  await expect(recordLiveSessionSetting('native', { dimension: 'fast', value: true })).rejects.toThrow('Fast is unavailable for this agent type');
 });
 it('migration reuses credential references, restores the original official endpoint, preserves models and is idempotent after downgrade strips the marker', async () => {
   const old = await legacy('dsh');
@@ -418,6 +427,26 @@ it('missing local credentials remain visible and fail on the running device', as
   expect(await listCustomModels()).toMatchObject([{ id: record.id, keySaved: false }]);
   session('missing-key', 'codex', customModelOptionId({ connectionId: record.id, modelId: 'm' }));
   await expect(resolveCustomModel('codex', 'missing-key')).rejects.toThrow('missing-key');
+});
+it('runs a model with no input limit set on the window its provider lists, and a set limit still wins', async () => {
+  const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'listed' }, { id: 'declared', contextWindow: 64_000 }, { id: 'unstated' }] });
+  stubTransport(vi.fn(async () => Response.json({ data: [{ id: 'listed', context_window: 1_048_576, max_output_tokens: 393_216 }, { id: 'declared', context_length: 256_000 },
+    { id: 'input-only', max_input_tokens: 200_000, context_window: 232_000 }, { id: 'small', context_length: 8_192 }, { id: 'unstated' }] })));
+  // A window that counts output leaves room for the answer; an input limit is taken as stated.
+  const windows = { listed: 1_016_576, declared: 224_000, 'input-only': 200_000, small: 6_144 };
+  expect(await testCustomModel({ connectionId: record.id })).toMatchObject({ kind: 'listed', windows });
+  // Kept with the connection for the form's placeholder; the saved models stay as the person set them.
+  expect(await storedCustomModel(record.id)).toMatchObject({ catalogWindows: windows, models: [{ id: 'listed' }, { id: 'declared', contextWindow: 64_000 }, { id: 'unstated' }] });
+  expect((await storedCustomModel(record.id))?.models[0]).not.toHaveProperty('contextWindow');
+  for (const [id, window] of [['listed', 1_016_576], ['declared', 64_000], ['unstated', undefined]] as const) {
+    session(id, 'codex', customModelOptionId({ connectionId: record.id, modelId: id }));
+    expect((await resolveCustomModel('codex', id))?.capabilities?.contextWindow).toBe(window);
+  }
+  // The list stops stating windows. A form opened before that still holds them, and saving it does not bring them back.
+  stubTransport(vi.fn(async () => Response.json({ data: [{ id: 'listed' }, { id: 'declared' }, { id: 'unstated' }] })));
+  await testCustomModel({ connectionId: record.id });
+  await saveCustomModel({ id: record.id, name: 'Provider', preset: null, endpoints, models: [{ id: 'listed' }], catalogWindows: windows });
+  expect((await storedCustomModel(record.id))?.catalogWindows).toBeUndefined();
 });
 it('tests an edited address using its saved key only in the host request', async () => {
   const record = await saveCustomModel({ name: 'Provider', apiKey: 'fixture-secret', preset: null, endpoints, models: [{ id: 'm' }] });

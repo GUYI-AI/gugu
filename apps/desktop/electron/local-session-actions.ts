@@ -172,7 +172,10 @@ export function createLocalSessionActionDispatcher(deps: LocalSessionActionDispa
       const { device, ...rest } = record
       if (!(await crossMachine().isThisDevice(device as string))) {
         if (rest.action === 'spawn' && sessionSandbox(context.sessionId)) throw new Error(SANDBOX_SAME_FOLDER)
-        return crossMachine().runOnDevice(device as string, await remoteCaller(auth, context), rest as { action: string }, signal)
+        const caller = await remoteCaller(auth, context)
+        // The other computer asks its own switch too; a server nobody has the screen of leaves it to this one.
+        if (rest.action === 'spawn') await emdash.assertTerminalModeAllowed((rest.transport ?? caller.transport) as typeof caller.transport)
+        return crossMachine().runOnDevice(device as string, caller, rest as { action: string }, signal)
       }
       record = rest
     }

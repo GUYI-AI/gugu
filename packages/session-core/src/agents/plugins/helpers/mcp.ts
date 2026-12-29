@@ -96,8 +96,6 @@ type McpConfigShape = {
   companionReadPaths?: string[];
   /** Optional server key used only by legacyReadPaths. */
   legacyServersKey?: string;
-  /** Treat legacyServersKey as a literal key instead of a dot-delimited object path. */
-  legacyServersKeyIsLiteral?: boolean;
   format: 'json' | 'toml' | 'yaml';
   serversKey: string;
   /** Treat serversKey as a literal key instead of a dot-delimited object path. */
@@ -137,8 +135,8 @@ export function createMcpAdapter(shape: McpConfigShape) {
     const scope = fs.mcpWriteScope;
     if (scope === 'owned') return;
     throw new Error(
-      'MCP settings are read-only in Gugu: user harness configuration files are never modified' +
-        ` (write scope: ${scope ?? 'undeclared'}). Edit the server in its harness configuration.`
+      'MCP settings are read-only in Gugu: the agent\'s own configuration files are never modified' +
+        ` (write scope: ${scope ?? 'undeclared'}). Edit the server in the agent's own configuration.`
     );
   }
 
@@ -167,10 +165,7 @@ export function createMcpAdapter(shape: McpConfigShape) {
   ): string[] => (serversKeyIsLiteral ? [serversKey] : serversKey.split('.'));
 
   const legacyServersKey = shape.legacyServersKey ?? shape.serversKey;
-  const legacyServersKeyIsLiteral =
-    shape.legacyServersKey === undefined
-      ? shape.serversKeyIsLiteral
-      : shape.legacyServersKeyIsLiteral;
+  const legacyServersKeyIsLiteral = shape.legacyServersKey === undefined && shape.serversKeyIsLiteral;
 
   /**
    * 会话启动那几条路走这里:一份读不懂的文件当作没有 server,❌ 不让它把整条会话拦下。

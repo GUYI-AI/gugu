@@ -21,9 +21,10 @@ extension GuguIOSNativeBackend {
                     result(try call.channel == "appSettings.get" ? settings.get() : settings.getWithMeta())
                 }
             case "sessionTimeline.sessionsList":
-                let project = try project(call.binding), rows = try activeRecords()
+                let project = try project(call.binding), rows = try activeRecords(), state = try store?.snapshot() ?? [:]
                 let summaries = rows.map { row -> [String: Any] in
                     var summary = GuguIOSProvisioner.summary(row, projectId: project["id"] as! String)
+                    if let since = GuguIOSBackendStore.attentionSince(row, in: state) { summary["lastInteractedAt"] = since }
                     do { try schedulerOrThrow().available(agent: row) }
                     catch { summary["supported"] = false; summary["unsupportedReason"] = Self.safe(error).message }
                     return summary
@@ -98,6 +99,7 @@ extension GuguIOSNativeBackend {
                 try schedulerOrThrow().cancel(sessionId: row["sessionId"] as! String, requestId: call.requestId) { response in
                     switch response { case .success(let value): result(["cancelled": value]); case .failure(let error): failed(error) }
                 }
+            case "sessions.lifeView": result(try schedulerOrThrow().lifeView(agent: agent(call.arguments.first as? String)))
             case "sessionTimeline.sessionQueue":
                 let input = try input(call), row = try agent(input["conversationId"] as? String)
                 guard let action = input["action"] as? [String: Any] else { throw Self.failure("invalid_args", "Queue operation is required") }
@@ -153,13 +155,13 @@ extension GuguIOSNativeBackend {
             do {
                 _ = try verified.get()
                 let scheduler = try self.schedulerOrThrow()
-                scheduler.admit(agent: row, text: prompt, id: id, clientMessageId: client) { response in
+                scheduler.admit(agent: row, text: prompt, id: id, clientMessageId: client, steer: input["steerIfBusy"] as? Bool == true) { response in
                     switch response {
                     case .success:
                         // An insert: the phone agent takes nothing mid-reply, so its running turn stops and this one goes next
                         // (send now on the waiting input it just became). The input is already in custody either way.
                         if input["steerIfBusy"] as? Bool == true {
-                            scheduler.changeQueue(agent: row, action: ["kind": "send-now", "id": id], requestId: UUID().uuidString) { stopped in
+                            scheduler.changeQueue(agent: row, action: ["kind": "send-now", "id": client], requestId: UUID().uuidString) { stopped in
                                 if case .failure(let error) = stopped { NSLog("gugu-ios-host: interrupt for an insert failed: %@", String(describing: error)) }
                             }
                         }
@@ -197,8 +199,8 @@ extension GuguIOSNativeBackend {
     func bareSession(_ id: String) -> String { id.hasPrefix("session:") ? String(id.dropFirst(8)) : id }
     func verify(_ agent: [String: Any], binding: GuguIOSHostBinding, completion: @escaping (Result<Void, Error>) -> Void) {
         guard self.binding == binding, let sources else { completion(.failure(Self.failure("stale_context", "Native source authority changed"))); return }
-        guard let id = agent["agentUserId"] as? String, let session = agent["sessionId"] as? String, let epoch = agent["contextEpoch"] as? String else { completion(.failure(Self.failure("invalid_journal", "Native Agent binding is missing"))); return }
-        sources.authorizeSession(agentId: id, sessionId: session, contextEpoch: epoch, completion: completion)
+        guard let id = agent["agentUserId"] as? String, let session = agent["sessionId"] as? String else { completion(.failure(Self.failure("invalid_journal", "Native Agent binding is missing"))); return }
+        sources.authorizeSession(agentId: id, sessionId: session, completion: completion)
     }
     func schedulerOrThrow() throws -> GuguIOSTaskScheduler { guard let scheduler else { throw Self.failure("host_not_ready", "Native task scheduler is unavailable") }; return scheduler }
 }

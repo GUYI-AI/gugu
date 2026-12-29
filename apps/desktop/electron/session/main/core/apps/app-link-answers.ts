@@ -5,13 +5,14 @@ import type { ExtensionBridgeResponse, ExtensionHostEvent } from '@shared/extens
 import { log } from '@main/lib/logger';
 import { bindings } from '../app-pages/bindings';
 import { WINDOW_ACCOUNT_NOT_SHOWN } from '../../../../foundation/server/attach-protocol';
-import { lendTo } from '../lent-to-account';
+import { windowResources } from '../window-resource';
 import { appsService, windowAppSelection } from './apps-root';
 import { appBackgroundWebContentsId } from './app-background-registry';
 import { hearOn } from './app-surface-events';
 import { documentOf, documents, pageLink, postToWindow, type PageCall, type PageRequest } from './app-page-link';
 import { applyPageRequest, applyRevision } from './app-window';
-import type { AppSurfaceRequest, Shown } from './app-surface-window';
+import type { AppSurfaceUpdate } from '@shared/extensions/app-surface';
+import type { AppSurface, AppSurfaceRequest, Shown } from './app-surface-window';
 import type { AppSurfaceNative } from './installed-app-surfaces';
 import type { AppPageRequest, AppRevision } from './app-window-link';
 
@@ -131,36 +132,20 @@ export async function servePageCall(call: PageCall): Promise<ExtensionBridgeResp
   return answerBoundPage(call.binding, call.gesture, call.method, call.args, hear, call.chat);
 }
 
-type Held = { native: Promise<AppSurfaceNative>; gone: PromiseWithResolvers<void>; giveBack(): Promise<void> };
-const held = new Map<string, Held>();
 const shownNow = (native: AppSurfaceNative): Shown => { const reason = native.reason?.(); return { shown: native.shown(), ...(reason ? { reason } : {}) }; };
+
+const surfaces = windowResources<AppSurface>('App surface window closed', async ({ extensionId, sessionId, options }, { id, signal, release }) => {
+  const native = await (await import('./app-bridge')).openAppSurfaceHere({ id, extensionId, sessionId, options, signal, closed: () => { void release(); } });
+  return {
+    value: { pageId: native.pageId, ...shownNow(native) },
+    methods: { async update(update: AppSurfaceUpdate) { await native.update(update); return shownNow(native); } },
+    close: () => native.close(),
+  };
+});
 
 /** In the window: what its account's process asks about its Apps' surfaces. */
 export async function answerAppSurfaceRequest(request: AppSurfaceRequest, account: string): Promise<unknown> {
-  switch (request.op) {
-    case 'screen': return (await import('./app-surface-host')).appSurfaceScreen(request.args);
-    case 'otherWindowsInUse': return (await import('./app-covered-windows')).keepCoveredWindowsDrawn();
-    case 'open': {
-      const { id, extensionId, sessionId, options } = request;
-      const lifetime = new AbortController(), gone = Promise.withResolvers<void>();
-      const giveBack = lendTo(account, async () => {
-        held.delete(id);
-        lifetime.abort(new Error('The App surface was given back'));
-        gone.resolve();
-        (await native.catch(() => undefined))?.close();
-      });
-      const native = (await import('./app-bridge')).openAppSurfaceHere({ id, extensionId, sessionId, options, signal: lifetime.signal, closed: () => { void giveBack(); } });
-      held.set(id, { native, gone, giveBack });
-      try { const opened = await native; return { pageId: opened.pageId, ...shownNow(opened) }; }
-      catch (error) { await giveBack(); throw error; }
-    }
-    case 'update': {
-      const native = await held.get(request.id)?.native;
-      if (!native) throw new Error('App surface window closed');
-      await native.update(request.update);
-      return shownNow(native);
-    }
-    case 'closed': await held.get(request.id)?.gone.promise; return null;
-    case 'close': await held.get(request.id)?.giveBack(); return null;
-  }
+  if (request.op === 'screen') return (await import('./app-surface-host')).appSurfaceScreen(request.args);
+  if (request.op === 'otherWindowsInUse') return (await import('./app-covered-windows')).keepCoveredWindowsDrawn();
+  return surfaces(request, account);
 }

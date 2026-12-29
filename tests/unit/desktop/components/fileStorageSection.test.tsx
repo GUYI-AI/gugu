@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { notifyManager as readModelNotify } from '@tanstack/react-query'
 import { followRendererSession, queryClient } from '../../../../apps/desktop/src/lib/replica'
-import { createReactHarness } from '../../../support/testHarness'
+import { chooseOption, createReactHarness, selectNamed } from '../../../support/testHarness'
 import { DEFAULT_FILE_STORAGE, type FileStorage } from '../../../../packages/core/src/shared/fileStorage'
 import { FileStorageSection } from '../../../../apps/desktop/src/components/settings/FileStorageSection'
 import { devicesModel } from '../../../../apps/desktop/src/store/devicesCache'
@@ -40,25 +40,24 @@ describe('「文件存储与读取」: this device\'s files are one choice of it
     thisDevice()
   })
   afterEach(() => { harness.cleanup(); vi.unstubAllGlobals() })
-  const $ = (id: string) => harness.container.querySelector<HTMLSelectElement>(`#${id}`)
-  async function choose(id: string, value: string) {
-    await act(async () => { const el = $(id)!; el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })) })
-  }
+  const FILES = 'fileStorage.files', KEPT = 'fileStorage.kept'
+  const shown = (name: string) => selectNamed(name).textContent
+  const cloud = 'fileStorage.filesCloud', machine = 'fileStorage.filesMachine', kept = (time: string) => `fileStorage.retentions.${time}`
 
   it('a desktop uploads by default; keeping files on it is its own choice, with no cloud copy to time', async () => {
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
-    await vi.waitFor(() => expect($('settings-file-mode')?.value).toBe('cloud'))
-    expect($('settings-kept-retention')).not.toBeNull()
+    await vi.waitFor(() => expect(shown(FILES)).toBe(cloud))
+    expect(shown(KEPT)).toBe(kept('7d'))
     // No separate switch can leave files on a machine where nobody else can read them.
     expect(harness.container.querySelector('button[role="switch"]')).toBeNull()
 
-    await choose('settings-file-mode', 'machine')
+    await chooseOption(FILES, machine)
     expect(f.device).toHaveBeenLastCalledWith('owner', 'mac', false)
     await vi.waitFor(() => expect(harness.container.textContent).toContain('fileStorage.filesMachineHint'))
     // A kept file someone asks for is uploaded once and stays: there is no temporary copy and so no retention for it.
-    expect($('settings-file-retention')).toBeNull()
+    expect(document.querySelectorAll('[role="combobox"]')).toHaveLength(2)
 
-    await choose('settings-file-mode', 'cloud')
+    await chooseOption(FILES, cloud)
     expect(f.device).toHaveBeenLastCalledWith('owner', 'mac', true)
     await vi.waitFor(() => expect(harness.container.textContent).toContain('fileStorage.filesCloudHint'))
     expect(f.write).not.toHaveBeenCalled()
@@ -67,14 +66,14 @@ describe('「文件存储与读取」: this device\'s files are one choice of it
   it('shows the choice recorded for this device', async () => {
     f.devices = { mac: false, other: true }
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
-    await vi.waitFor(() => expect($('settings-file-mode')?.value).toBe('machine'))
+    await vi.waitFor(() => expect(shown(FILES)).toBe(machine))
   })
 
   it('one control keeps temporary files', async () => {
     f.stored = { ...DEFAULT_FILE_STORAGE, temporary_retention: '30d' }
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
-    await vi.waitFor(() => expect($('settings-kept-retention')?.value).toBe('30d'))
-    await choose('settings-kept-retention', '1d')
+    await vi.waitFor(() => expect(shown(KEPT)).toBe(kept('30d')))
+    await chooseOption(KEPT, kept('1d'))
     expect(f.write).toHaveBeenLastCalledWith({ temporary_retention: '1d' })
   })
 
@@ -82,14 +81,14 @@ describe('「文件存储与读取」: this device\'s files are one choice of it
     f.stored = { ...DEFAULT_FILE_STORAGE, temporary_retention: '30d' }
     f.write.mockImplementationOnce(() => { throw new Error('Could not save file retention') })
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
-    await vi.waitFor(() => expect($('settings-kept-retention')?.value).toBe('30d'))
+    await vi.waitFor(() => expect(shown(KEPT)).toBe(kept('30d')))
 
-    await choose('settings-kept-retention', '1d')
+    await chooseOption(KEPT, kept('1d'))
     await vi.waitFor(() => expect(harness.container.textContent).toContain('Could not save file retention'))
-    expect($('settings-kept-retention')?.value).toBe('30d')
+    expect(shown(KEPT)).toBe(kept('30d'))
 
-    await choose('settings-kept-retention', '1d')
-    await vi.waitFor(() => expect($('settings-kept-retention')?.value).toBe('1d'))
+    await chooseOption(KEPT, kept('1d'))
+    await vi.waitFor(() => expect(shown(KEPT)).toBe(kept('1d')))
     expect(harness.container.textContent).not.toContain('Could not save file retention')
     expect(f.write.mock.calls).toEqual([[{ temporary_retention: '1d' }], [{ temporary_retention: '1d' }]])
   })
@@ -97,7 +96,7 @@ describe('「文件存储与读取」: this device\'s files are one choice of it
   it('the two phone sheets keep saved values and the same storage writes', async () => {
     vi.stubGlobal('innerWidth', 390)
     await harness.render(createElement(FileStorageSection, { onBack: vi.fn() }))
-    await vi.waitFor(() => expect($('settings-file-mode')).not.toBeNull())
+    await vi.waitFor(() => expect(harness.container.querySelector('#settings-file-mode')).not.toBeNull())
     const pick = async (id: string, current: string, next: string) => {
       const trigger = harness.container.querySelector<HTMLButtonElement>(`button#${id}`)!
       await act(async () => { trigger.click() })

@@ -11,9 +11,10 @@ import { REMOTE_TUNNEL_OPEN } from '@gugu/core/cloud/remoteTunnel'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
 import { makeIdentityClient, supabase } from './supabase'
-import { createPagePictureAnswer, PAGE_PICTURE_WINDOW_CALL, type PagePictures } from './page-picture-window'
+import { createPagePictureAnswer, type PagePictures } from './page-picture-window'
 import type { WindowDeviceActionsRuntime } from './device-actions/runtime'
-import { DEVICE_ACTIONS_WINDOW_CALL } from './device-actions/window-actions'
+import { answerWith, endFor } from './foundation/server/window-calls'
+import type { WindowAnswers } from './server/window-capabilities'
 import { desktopServerChannel } from './foundation/server-channel'
 import { findFrpc, frpcCandidates } from './server/frpc-runner'
 import { createTunnelMachines, type TunnelMachines } from './server/tunnel-machines'
@@ -36,6 +37,9 @@ import {
 } from './server/ssh-machines'
 import { dataPath } from '@gugu/core/local/state/localData'
 
+/** What this process answers for itself, without the session module. */
+type HostAnswers = Pick<WindowAnswers, 'deviceActions' | 'pagePicture'>
+
 interface SshMachinesDeps {
   /** main.ts `SERVER_MODE`. */
   serverMode: boolean
@@ -48,7 +52,7 @@ interface SshMachinesDeps {
     tunnelMachines: TunnelMachines | null
     closeTunnelMachines: (() => void) | null
     /** The loaded session module: it answers this window's account process (window-calls.ts). */
-    readonly emdashBridge: { answerWindowCall(method: string, params: unknown, account: string): Promise<unknown>; accountLinkLost(account: string): void; emdashLookPicture(): ReturnType<PagePictures['look']> } | null
+    readonly emdashBridge: { windowAnswers: Omit<WindowAnswers, keyof HostAnswers>; emdashLookPicture(): ReturnType<PagePictures['look']> } | null
   }
   /** Resolves when the renderer first reports a signed-in or signed-out account. */
   rendererAccountKnown: Promise<void>
@@ -134,6 +138,10 @@ export function installSshMachines(deps: SshMachinesDeps): void {
       html: async (...asked) => (await pictures()).html(...asked),
       card: async (...asked) => (await pictures()).card(...asked),
     })
+    const hostAnswers: HostAnswers = {
+      deviceActions: { answer: (ask, account) => windowDeviceActions().accounts.answer(ask, account), gone: account => windowDeviceActions().accounts.accountGone(account) },
+      pagePicture: { answer: pagePictureAnswers.answer, gone: pagePictureAnswers.accountGone },
+    }
     // #7199 第二步:设置 → 本机控制。
     windowDeviceActions().registerIpc(ipcMain, () => BrowserWindow.getAllWindows())
     const links = registerSshLinkIpc({
@@ -163,17 +171,11 @@ export function installSshMachines(deps: SshMachinesDeps): void {
       ...(state.tunnelMachines ? { tunnels: state.tunnelMachines } : {}),
       ...(localAccount ? {
         localAccount,
-        answerWindowCall: (method: string, params: unknown, account: string) => {
-          if (method === DEVICE_ACTIONS_WINDOW_CALL) return windowDeviceActions().accounts.answer(params, account)
-          if (!state.emdashBridge) throw new Error('The session module is not loaded')
-          if (method === PAGE_PICTURE_WINDOW_CALL) return pagePictureAnswers.answer(params, account)
-          return state.emdashBridge.answerWindowCall(method, params, account)
+        answerWindowCall: async (method: string, params: unknown, account: string) => {
+          if (!state.emdashBridge && !Object.hasOwn(hostAnswers, method)) throw new Error('The session module is not loaded')
+          return answerWith({ ...hostAnswers, ...state.emdashBridge?.windowAnswers }, method, params, account)
         },
-        accountLinkLost: (account: string) => {
-          windowDeviceActions().accounts.accountGone(account)
-          pagePictureAnswers.accountGone(account)
-          state.emdashBridge?.accountLinkLost(account)
-        },
+        accountLinkLost: (account: string) => endFor({ ...hostAnswers, ...state.emdashBridge?.windowAnswers }, account),
       } : {}),
     })
     state.sshLinks = links

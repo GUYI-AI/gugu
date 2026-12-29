@@ -15,12 +15,12 @@
 
 import { useUiPopupZIndex, useUiPortalContainerOrBody } from '@session-ui/react/lib/portal-container';
 import { cx } from '@session-ui/styles/utilities/cx';
-import { XIcon } from '../../../icons'
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import * as styles from './combobox-popup.css';
 import * as menu from '@session-ui/styles/recipes/menu.css';
 import { GrowingList, type GrowingListWindow } from '../growing-list/growing-list';
+import { keyboardInset } from '../keyboard-inset';
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -135,9 +135,8 @@ interface ComboboxPopupProps {
 function popupPlacement(anchorRect: DOMRect, docked: boolean, doc: Document): React.CSSProperties {
   const view = doc.defaultView;
   const viewportHeight = view?.innerHeight ?? 0;
-  const keyboardInset = view ? parseFloat(view.getComputedStyle(doc.documentElement).getPropertyValue('--phone-keyboard-inset')) || 0 : 0;
   const visual = view?.visualViewport;
-  const pageBottom = Math.min(viewportHeight - keyboardInset, visual ? visual.offsetTop + visual.height : viewportHeight);
+  const pageBottom = Math.min(viewportHeight - keyboardInset(), visual ? visual.offsetTop + visual.height : viewportHeight);
   const spaceBelow = pageBottom - anchorRect.bottom;
   const spaceAbove = anchorRect.top;
   const openAbove = spaceBelow < 200 && spaceAbove > spaceBelow;
@@ -428,26 +427,3 @@ export const ComboboxPopup = React.forwardRef<ComboboxPopupHandle, ComboboxPopup
 );
 
 // ── Helper: dismiss button ────────────────────────────────────────────────────
-
-/** Small icon-only dismiss button used inside ComboboxPopup headers. */
-export function ComboboxPopupDismiss({
-  onClick,
-  className,
-}: {
-  onClick?: () => void;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      onMouseDown={(e) => {
-        e.preventDefault();
-        onClick?.();
-      }}
-      className={cx(styles.popupDismiss, className)}
-      aria-label="Dismiss"
-    >
-      <XIcon style={{ width: '0.75rem', height: '0.75rem' }} />
-    </button>
-  );
-}

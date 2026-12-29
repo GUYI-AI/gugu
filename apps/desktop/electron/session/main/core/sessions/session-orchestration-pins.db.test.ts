@@ -45,7 +45,7 @@ vi.mock('@main/core/projects/utils', () => ({
 }));
 vi.mock('@main/core/projects/project-manager', () => ({ projectManager: { getProject: () => null } }));
 vi.mock('@main/core/mcp-library/service', () => ({ mcpLibraryService: { list: async () => [] } }));
-vi.mock('@main/core/projects/settings/resolve-tmux-enabled', () => ({ resolveTmuxEnabled: async () => true }));
+vi.mock('@main/core/projects/settings/resolve-tmux-enabled', () => ({ resolveTmuxEnabled: () => true }));
 vi.mock('@main/core/sessions/session-service', () => ({ sessionService: { ensureSessionMounted: vi.fn() } }));
 vi.mock('@main/core/pty/tmux-session-name', () => ({
   killTmuxSession: vi.fn(async () => undefined),

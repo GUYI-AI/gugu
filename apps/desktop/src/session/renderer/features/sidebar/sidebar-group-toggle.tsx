@@ -3,9 +3,7 @@ import { MicroLabel } from '@renderer/lib/ui/label';
 import { cn } from '@renderer/utils/utils';
 import { sidebarCountClass, sidebarGroupTitleClass } from './sidebar-primitives';
 
-// 三个分区头(置顶 / 项目 / 任务)的收起开关,只写这一处。收起以后下面一行都不剩,所以收起时
-// 标题后带上数量、箭头常显 —— 一眼看得出「这里有东西,只是收起来了」(owner 10-18:置顶收起后以为没有置顶)。
-// 数量为 0 不显示。箭头展开时只在悬停整条分区头(sidebarGroupHeaderClass 的 group/ghdr)时出现。
+// Topics and agents keep their fold control visible even when the pointer leaves the section.
 export function SidebarGroupToggle({
   label,
   count,
@@ -25,6 +23,7 @@ export function SidebarGroupToggle({
       className="group/glabel flex cursor-pointer items-center gap-1"
       onClick={onToggle}
       aria-label={ariaLabel}
+      aria-expanded={!collapsed}
     >
       {/* @@@sidebar-type-scale (owner 2026-09-05,以 Codex 实测为准) —
           字号:Codex 的同位标题(置顶/项目/最近)实测 13.5px,咕咕原来 11.5px。
@@ -48,8 +47,8 @@ export function SidebarGroupToggle({
       )}
       <ChevronDown
         className={cn(
-          'size-3.5 text-foreground-passive opacity-0 transition-[rotate] duration-[var(--dur-med)] [transition-timing-function:var(--ease)] group-hover/ghdr:opacity-100',
-          collapsed && '-rotate-90 opacity-100'
+          'size-3.5 text-foreground-passive transition-[rotate] duration-[var(--dur-med)] [transition-timing-function:var(--ease)]',
+          collapsed && '-rotate-90'
         )}
       />
     </button>

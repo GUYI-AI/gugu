@@ -16,8 +16,14 @@ import { clamp01, PANEL_LANDED_PX, PanelTrack, type SlotTarget } from './panel-t
 import { PANEL_SNAP_RATIO } from './panel-resize-handle';
 import { setSidebarFold, sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 
-/** 侧栏宽度的边界与默认值。min 沿用改造前的 200px;max 取 Codex 同款 520。 */
-export const SIDEBAR_MIN_WIDTH_PX = 200;
+/**
+ * 侧栏宽度的边界与默认值。max 取 Codex 同款 520。
+ * @@@min-holds-the-foot - min is the foot's row at its fullest (sidebar-one-list-chrome), so no width lays its controls
+ * over one another: 12 + my avatar's button 44 + the organization's entry 28 + the update button 28 + 已安排 and
+ * 会话历史 60 + the bell 32 less the 6 it stands into the padding + four gaps of 4 + 12 = 226. ❌ Narrower: my avatar's button gives way below its
+ * face and the face covers the entry. A control added to the row is added here (sidebar-foot-row.test).
+ */
+export const SIDEBAR_MIN_WIDTH_PX = 226;
 export const SIDEBAR_MAX_WIDTH_PX = 520;
 // 第 16 版稿:零级栏展开 236 宽(一级侧边栏另有自己的默认宽)。
 export const SIDEBAR_DEFAULT_WIDTH_PX = 236;

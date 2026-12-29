@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   AttachmentsError,
   contentRequestId,
+  drawImagePreviews,
   finishDeclaredAttachment,
+  offerImagePreviewOf,
   uploadAttachmentPlan,
   withUploadedAttachment,
   type AttachmentUploadPlan,
@@ -179,6 +181,47 @@ describe('declared attachment permits', () => {
       body: { staging_key: stagingKey, file_name: file.name, content_type: file.contentType, message_id: message.id },
     }])
     expect(f.upload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { outcome: 'registered', operations: ['upload', 'file-preview', 'finish'] },
+    { outcome: 'failed', operations: ['finish'] },
+    { outcome: 'given up on', operations: ['finish'] },
+  ])('makes the file readable only after its preview has been $outcome', async ({ outcome, operations }) => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const f = endpointFixture((name) => Response.json(name === 'upload' ? basicPlan : {}))
+    let settle!: () => void
+    const warn = vi.fn()
+    drawImagePreviews({ warn, draw: () => new Promise((resolve, reject) => {
+      settle = () => outcome === 'registered' ? resolve(new Blob(['small'], { type: 'image/webp' })) : reject(new Error('no decoder'))
+    }) })
+    offerImagePreviewOf(f.endpoint, bytes, 'image/png', file.sha256, scope.as)
+
+    const finished = finishDeclaredAttachment(f.endpoint, declared, file, message)
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(f.operations).toEqual([])
+
+    if (outcome === 'given up on') await vi.advanceTimersByTimeAsync(1)
+    else settle()
+    await expect(finished).resolves.toBe(true)
+    expect(f.operations.map(({ name }) => name)).toEqual(operations)
+    expect(warn).toHaveBeenCalledTimes(outcome === 'failed' ? 1 : 0)
+  })
+
+  it('places a folder file only after its preview has been registered', async () => {
+    const f = endpointFixture((name) => Response.json(name === 'upload' ? basicPlan : {}))
+    let draw!: (preview: Blob) => void
+    drawImagePreviews({ warn: vi.fn(), draw: () => new Promise(resolve => { draw = resolve }) })
+    const place = vi.fn(async () => { expect(f.operations.map(({ name }) => name)).toContain('file-preview') })
+
+    const placed = withUploadedAttachment(f.endpoint, { ...file, name: 'picture.png', contentType: 'image/png' }, scope, place)
+    await vi.waitFor(() => expect(f.upload).toHaveBeenCalledOnce())
+    expect(place).not.toHaveBeenCalled()
+
+    draw(new Blob(['small'], { type: 'image/webp' }))
+    await placed
+    expect(place).toHaveBeenCalledOnce()
   })
 
   it('honors a stop before any signing, writing, or finishing', async () => {

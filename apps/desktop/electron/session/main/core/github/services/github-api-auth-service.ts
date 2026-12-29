@@ -32,7 +32,7 @@ export class GitHubApiAuthService {
   constructor(
     private readonly accountLookup: GitHubAccountLookup,
     private readonly cliTokenLookup: GitHubCliTokenLookup,
-    /** Settles pending upgrade work on the stored accounts (the vault move) before one is read. Never rejects. */
+    /** Settles what the stored accounts wait on (gh's logins registered, the vault move) before one is read. Never rejects. */
     private readonly beforeRead: () => Promise<void> = async () => {}
   ) {}
 

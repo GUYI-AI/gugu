@@ -1,11 +1,9 @@
 export default {
   "cardActions": { "mention": "提及", "openSession": "打开会话", "openSessionTitle": "打开会话" },
   "common": {
-    "add": "添加",
     "back": "返回",
     "cancel": "取消",
     "close": "关闭",
-    "collapse": "收起",
     "save": "保存",
     "saving": "保存中…"
   },
@@ -19,7 +17,7 @@ export default {
       "error": {
         "invalidPath": "无效的路径",
         "pathBlocked": "该目录受安全策略限制，无法访问",
-        "timeout": "远程主机目录服务无响应（超时）。请确认远程机在线、咕咕已更新到最新版本后重试。",
+        "timeout": "远程主机目录服务无响应（超时）。请确认远程机在线、{{brand}}已更新到最新版本后重试。",
         "unauthorized": "未授权访问",
         "unknown": "未知错误",
         "unreachable": "无法连接该设备，请稍后重试",
@@ -53,7 +51,7 @@ export default {
         "invalid": "文件夹名不能是 . 或 ..，也不能带 /",
         "exists": "已有同名项",
         "permission": "没有权限在这里新建文件夹",
-        "unsupported": "该设备上的咕咕版本过旧，无法新建文件夹",
+        "unsupported": "该设备上的{{brand}}版本过旧，无法新建文件夹",
         "unknown": "新建文件夹失败，请重试"
       },
       "broadRoot": "这是根目录，智能体将可以修改该设备上的所有文件。建议选择具体的文件夹。",
@@ -98,7 +96,7 @@ export default {
       "hostSilent": "{{machine}} 无响应，无法读取近期活动",
       "promptElsewhere": "来自其他来源的消息",
       "promptFailed": "无法读取这条消息",
-      "recordNotFound": "此设备无法读取该智能体的记录",
+      "recordNotFound": "这台设备无法读取该智能体的记录",
       "toolCount": "{{state}} ×{{count}}",
       "unavailable": "暂时无法获取近期活动"
     },

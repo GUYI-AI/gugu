@@ -12,7 +12,6 @@ import {
   type JournalSegment,
   type ReadBounds,
   type TimelineTurnStore,
-  type RecordLineageNode,
   type SessionRecordLocator,
   type SessionRecordSource,
   type TurnFoldDeps,
@@ -29,7 +28,6 @@ export type FoldRequest = {
   place?: RecordPlace;
   /** Gugu's journal of the session (`session-journal.ts`), folded with the record. */
   journal: SessionRecordLocator | null;
-  parentLineage?: readonly RecordLineageNode[];
   sessionId: string;
   answerableQuestions?: boolean;
   /** An ACP session: its journal is its turns, its record (written later, or never) fills them in. */
@@ -67,7 +65,7 @@ function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBound
     // What a source reports (`RecordSourceWarn`: a line it skipped, a folder watch that failed) reaches the host's log.
     ...(warn ? { warn: (message: string, detail?: Record<string, unknown>) => warn(detail ? `${message} ${JSON.stringify(detail)}` : message) } : {}) };
   return () => ({
-    source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
+    source: request.locator ? createSessionRecordSource(request.locator, reading) : emptyRecordSource(own),
     // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
     journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external', ...(request.journalBase ? { journalBase: request.journalBase } : {}),
       ...(request.journalSegment ? { journalSegment: request.journalSegment } : {}), ...(readBounds ? { readBounds } : {}) }) : null,
@@ -79,7 +77,8 @@ function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBound
  * in the fold process: folding a long record is seconds of reducer work (a 277 MB Claude record: 5 s), and on the main
  * thread every viewer, tunnel and inbox waits behind it. It starts from the last checkpoint and reads only what either
  * source grew since. `live`: it follows what is written next, for a session open on the main thread
- * (`fold-worker.ts`); else it reads to now and stops, for the index. This thread is the only writer of the checkpoint.
+ * (`fold-worker.ts`); else it reads to now and stops, for the index. This process saves the checkpoint; the main process
+ * also clears it when replacing the journal, under the same lock (see checkpoint-write.ts).
  */
 export async function openFold(request: FoldRequest, options: {
   live: boolean;

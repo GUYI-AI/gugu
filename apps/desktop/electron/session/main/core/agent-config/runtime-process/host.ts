@@ -253,7 +253,7 @@ export function withHostResolvedCli(
     });
   return {
     ...client,
-    scanAgentHomes: ({ providerIds, upgradedOnly, firstInstallOnly }) => connectionOperation(() => scanAgentHomes(providerIds, upgradedOnly, firstInstallOnly)),
+    scanAgentHomes: ({ providerIds, upgradedOnly, firstInstallOnly, unimportedOnly }) => connectionOperation(() => scanAgentHomes(providerIds, upgradedOnly, firstInstallOnly, unimportedOnly)),
     importAgentHome: ({ providerId, groups, skip, signInSource }) => connectionOperation(() => importHarnessHome(providerId, groups, skip, false, signInSource)),
     diffAgentHome: ({ providerId }) => connectionOperation(() => diffHarnessHome(providerId)),
     reimportAgentHome: ({ providerId, decisions }) => connectionOperation(() => reimportHarnessHome(providerId, decisions)),

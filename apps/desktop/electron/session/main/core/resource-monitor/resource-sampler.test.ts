@@ -31,7 +31,7 @@ vi.mock('@main/lib/events', () => ({ events: { emit } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('./renderer-metrics', () => ({ collectRendererMetrics: collect }));
 vi.mock('./context', () => ({ collectResourceContext: async () => ({ windows: [] }) }));
-vi.mock('./history', () => ({ resourceHistory: { append } }));
+vi.mock('./history', () => ({ resourceHistory: { append, recent: () => ({ windowMs: 60_000, samples: 1, longFrames: 0, slowInteractions: 0 }) } }));
 vi.mock('../acp/runtime-process/resource-roots', () => ({ collectAcpResourceRoots: () => ownershipRoots() }));
 vi.mock('../acp/runtime-process/resource-session-labels', () => ({ resourceSessionLabels: async () => new Map() }));
 vi.mock('./owned-processes', () => ({ listResourceProcesses: () => processRows(), collectLedgerResourceRoots: async () => [] }));
@@ -373,6 +373,27 @@ describe('page-scoped advanced diagnostics', () => {
     expect(metrics.mock.calls.length).toBeGreaterThan(calls);
     expect(append.mock.calls.length).toBeGreaterThan(calls);
     expect(vi.getTimerCount()).toBe(1);
+  });
+  it('ends a window reading after its demand expires without accessing account settings', async () => {
+    vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+    vi.stubEnv('GUGU_SERVER_MODE', '0');
+    try {
+      const { sampleOnDemand, resourceSamplingSince } = await import('./resource-sampler');
+      const reading = sampleOnDemand();
+      await vi.advanceTimersByTimeAsync(10);
+      const snapshot = await reading;
+      expect(snapshot.timestamp).toBe(0);
+      expect(snapshot.recordingError).toBeUndefined();
+      expect(snapshot.recent?.samples).toBe(1);
+      expect(resourceSamplingSince()).toBe(0);
+      await vi.advanceTimersByTimeAsync(15 * 60_000 - 10);
+      expect(resourceSamplingSince()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(resourceSamplingSince()).toBeNull();
+      expect(settings).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   it('records without any page or popup, and stops only when the setting is disabled', async () => {
     const { reconcileResourceSampler } = await import('./resource-sampler');

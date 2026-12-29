@@ -59,10 +59,8 @@ vi.mock('@/lib/accountLinkingAdapter', async original => ({
 // File storage is a key of the account's own settings row (lib/ownSettings): an empty row = the defaults.
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }));
 vi.mock('@/lib/fileStorage', async (original) => {
-  const { DEFAULT_FILE_STORAGE } = await import('@gugu/core/shared/fileStorage');
   return {
     ...await original<object>(),
-    readFileStorage: async () => ({ ...DEFAULT_FILE_STORAGE }),
     readFileStorageOverview: async () => tourFixture.storage ?? ({
       total_bytes: 0, count: 0, expiring_7d_bytes: 0,
       classes: { temporary: { bytes: 0, count: 0 }, image: { bytes: 0, count: 0 }, kept: { bytes: 0, count: 0 } },
@@ -140,6 +138,24 @@ describe('settings navigation hierarchy and interaction (#7333)', () => {
     expect(edges('.gg-settings-identity-name, .gg-settings-nav-item .gg-list-row-title')).toEqual([68]);
     const row = harness.container.querySelector<HTMLElement>('.gg-settings-nav-item')!.getBoundingClientRect();
     expect([row.left, row.right]).toEqual([0, 390]);
+  });
+
+  it('the phone Me face and name open the account page, where the name is edited; the number still only copies', async () => {
+    await page.viewport(390, 844);
+    harness.container.style.cssText = 'position:fixed;inset:0;display:flex';
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    await renderWithAppProviders(harness, <SettingsPanel mobile inline />, { auth: user, contacts: {} });
+    await page.getByRole('button', { name: i18n.t('actions.copy'), exact: true }).click();
+    expect(copy).toHaveBeenCalledExactlyOnceWith('7333');
+    expect(harness.container.querySelector('[data-testid="phone-settings-account"]')).toBeNull();
+    // Taps land where the face and the name are drawn, not on a button of the test's choosing.
+    for (const part of ['.gg-settings-identity-avatar', '.gg-settings-identity-name']) {
+      const box = harness.container.querySelector<HTMLElement>(part)!.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) as HTMLElement;
+      expect(hit.dataset.testid).toBe('settings-identity-open');
+    }
+    await userEvent.click(harness.container.querySelector('[data-testid="settings-identity-open"]')!);
+    await until('the account page shows its name field', () => harness.container.querySelector<HTMLInputElement>('#settings-account-name')?.value === nickname);
   });
 
   it('the last Me row scrolls fully above the floating tab bar at 348×694', async () => {

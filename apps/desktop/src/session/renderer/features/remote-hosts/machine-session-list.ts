@@ -1,6 +1,7 @@
 // 桌面这一侧「别的机器上有哪些会话」的那几问:与手机同一张路由表(sessionTimeline.*)、同一套窗口(machine-clients 的
 // 那条连接),只是不经手机的 sessionpage-rpc。列表同步本身(底稿 → 订阅 → 合增量 → 断过再通就重来)是共享层那一份。
 import type { SessionpageSessionsEvent } from '@gugu/session-core/session-record/contract';
+import { onLocalHostLinkChange } from '@renderer/lib/electron-api';
 import { events, rpcOn } from '@renderer/lib/ipc';
 import { machineClient, machineEventOn, machineLink } from '@renderer/lib/machine-clients';
 import { sessionpageSessionListChannel } from '@shared/core/session-timeline/sessionTimelineEvents';
@@ -27,7 +28,7 @@ export const machineSessionListClient: SessionpageSessionListClient = {
     return off;
   },
   onLinkChange(deviceId, cb) {
-    if (deviceId === 'local') return () => undefined;
+    if (deviceId === 'local') return onLocalHostLinkChange(cb);
     if (!machineClient(deviceId)) throw new Error(`no connection to ${deviceId}: the remote hosts bridge is not installed`);
     return linkChangesOf(machineLink(deviceId), cb);
   },

@@ -86,14 +86,23 @@ final class GuguInProcessHost {
         return view
     }
 
-    /// The owner's own record of a task. Losing the calendar ends what an agent may read (`readTask`), not what its owner sees.
-    func viewTask(jobId: String) throws -> [String: Any] {
-        do { return try readTask(jobId: jobId) } catch { guard isPermissionFailure(error) else { throw error } }
-        var view = try journal.job(jobId)
-        guard let raw = view["context"] as? [String: Any] else { throw failure("invalid_journal", "Task binding is missing") }
-        try checkHistoricalIdentity(GuguHostJournal.context(raw))
-        view["nativeCalls"] = try journal.calls(jobId: jobId)
-        return view
+    /// The owner's record of a session. Losing the calendar ends what an agent may read (`readTask`), not what its
+    /// owner sees. Asked once for the whole read, not once per turn.
+    func timelineRecord(_ context: GuguHostContext) throws -> (jobs: [[String: Any]], confirmations: [[String: Any]]) {
+        try checkHistoricalIdentity(context)
+        let record = try journal.timelineRecord(in: context)
+        guard record.jobs.contains(where: { $0["usedCalendar"] as? Bool == true && $0["contextInvalidated"] as? Bool != true }) else { return record }
+        let history = GuguNativeToolControl(checkActive: { [weak self] in
+            guard let self else { throw GuguHostFailure(code: "cancelled", message: "Host has stopped") }
+            try self.checkHistoricalIdentity(context)
+        }, beginMutation: { throw GuguHostFailure(code: "not_granted", message: "History read cannot authorize writes") },
+           finishMutation: { _ in throw GuguHostFailure(code: "not_granted", message: "History read has no write receipt") })
+        do { try executor.validateAccess(history); return record }
+        catch {
+            guard isPermissionFailure(error) else { throw error }
+            try revokeCalendarAccess()
+            return try journal.timelineRecord(in: context)
+        }
     }
 
     /// Internal backend read, not a capability declaration. The registry must
@@ -105,17 +114,11 @@ final class GuguInProcessHost {
     func readTimeline(context: GuguHostContext, method: String, cursor: [String: Any]? = nil,
                       limit: Int? = nil, beforeTurnId: String? = nil, trim: Bool = true,
                       pendingRequests: [[String: Any]] = [], queuedPrompts: [[String: Any]] = [], settlements: [[String: Any]] = [], retriedJobIds: [String] = [], interruptedInputs: [[String: Any]] = [], inputOrder: [String] = [],
-                      completion: @escaping ([String: Any]) -> Void) throws {
+                      jobs: [[String: Any]], completion: @escaping ([String: Any]) -> Void) throws {
         try checkHistoricalIdentity(context)
         guard ["snapshot", "after", "older"].contains(method) else { throw failure("unknown_method", "Unsupported native timeline read") }
-        let jobs = try journal.jobs(in: context, everyEpoch: true)
-        let ids = try jobs.map { job -> String in
-            guard let raw = job["context"] as? [String: Any] else { throw failure("invalid_journal", "Task binding is missing") }
-            return try GuguHostJournal.context(raw).jobId
-        }
-        let views = try ids.map { try viewTask(jobId: $0) }
         let key = [context.ownerId, context.installationId, context.agentUserId, context.sessionId, runtimeInstanceId].joined(separator: ":")
-        var input: [String: Any] = ["key": key, "sessionId": context.sessionId, "jobs": views, "accessChanged": GuguPhoneText.say("calendarAccessChanged"), "method": method, "trim": trim, "pendingRequests": pendingRequests, "queuedPrompts": queuedPrompts, "settlements": settlements]
+        var input: [String: Any] = ["key": key, "sessionId": context.sessionId, "jobs": jobs, "accessChanged": GuguPhoneText.say("calendarAccessChanged"), "method": method, "trim": trim, "pendingRequests": pendingRequests, "queuedPrompts": queuedPrompts, "settlements": settlements]
         input["retriedJobIds"] = retriedJobIds
         input["interruptedInputs"] = interruptedInputs
         input["inputOrder"] = inputOrder

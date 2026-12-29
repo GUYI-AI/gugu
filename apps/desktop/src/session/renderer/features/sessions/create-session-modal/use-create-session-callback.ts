@@ -5,9 +5,10 @@ import { sessionpageLegOfView, type Session } from '@shared/core/sessions/sessio
 import { i18n } from '@/i18n/runtime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
+import { confirmNewAgent } from '@/lib/groups/inviteConfirm';
 import { productEventReporter } from '@/lib/diagnostics/productEvents';
 import { awaitFirstTurn } from '../first-turn-event';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { findAcpChatStore } from '@renderer/features/sessions/acp/acp-chat-resource-manager';
 import { getSessionPageStore, getSessionManagerStore, sessionViewKind } from '@renderer/features/sessions/stores/session-selectors';
 import {
@@ -27,7 +28,6 @@ import { SessionInputFailureError, withSessionInputDeadline } from '@/lib/sessio
 import { shellPort } from '@renderer/lib/shell-port';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { buildInitialSession } from './build-create-session-params';
-import type { CreateSessionParams } from '@shared/core/sessions/create-session';
 import { firstUtteranceOf } from '@shared/core/sessions/initial-agent-status';
 import { firstTurnTransportOf } from './first-turn-transport';
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
@@ -38,7 +38,6 @@ import { composerDrafts, type SubmittedComposerDraft, type UnansweredCreation, t
 import { PERMISSION_TIER_LABEL_KEYS } from '../acp/permission-mode-options';
 import { createComposerFileUploads } from '../acp/use-composer-file-uploads';
 import type { Expert } from '@/lib/experts';
-import { teamMemberCreation } from '../expert-team-members';
 import { giveExpertFaceAtBirth } from '../expert-agent-face';
 import { groupSettings } from '@/components/chat/useGroupChatSettings';
 import { groupRoster } from '@/hooks/useRoomCollab';
@@ -93,15 +92,10 @@ interface UseCreateSessionCallbackParams {
   beforeCreate?: () => Promise<void>;
   onHostLost?: (attempt: (CreatedSession & { cardId: string }) | false, confirm?: () => void) => void;
   onConfirmedCreationFailure?: (retry: () => void) => void;
-  /**
-   * The expert the new agent carries, or the team it leads: a team's members are created beside it, in its group, each
-   * with `memberFirstTurn` as its first turn. A team is created in a group only (a private page hands it to a new group).
-   */
-  expert?: ExpertCreation | null;
+  /** The expert the new agent carries. */
+  expert?: Expert | null;
 }
 
-/** `lead` is the team's lead expert (null for a single expert): the lead agent is called by its name, as the members are told. */
-export type ExpertCreation = { expert: Expert; lead: Expert | null; members: readonly Expert[]; memberFirstTurn: (member: Expert) => string };
 
 function retainNewerInput(submitted: string, current: string): string {
   if (current === submitted) return '';
@@ -166,7 +160,8 @@ async function withPickedPermission(made: Session, { permissionMode, permissionM
       .then(() => sessions.getUnarchivedSession(made.projectId, made.id)).catch(() => []);
     if (recorded?.permissionMode === permissionMode) return recorded;
   }
-  const [mode, kept] = [permissionMode, made.permissionMode ?? 'own'].map(tier => translateSessionMessage(PERMISSION_TIER_LABEL_KEYS[tier]));
+  const [mode, kept] = [permissionMode, made.permissionMode].map(tier => translateSessionMessage(
+    tier && tier !== 'own' ? PERMISSION_TIER_LABEL_KEYS[tier] : 'composer.permissions'));
   toast({ title: translateSessionMessage('session.permissionNotApplied', { mode, kept }), tier: 'warning' });
   return null;
 }
@@ -196,33 +191,6 @@ function takeDraftSubmission(draft: SessionDraft, initialSession: InitialSession
 }
 
 /**
- * A team's members, once its lead exists: each one more agent in the lead's group and folder, started here because nobody
- * opens it. They are created together, not one after another; one that fails is said (the others and the lead stay).
- */
-function createTeamMembers(lead: CreateSessionParams, creation: ExpertCreation | null | undefined, projectId: string) {
-  if (creation?.expert.kind !== 'team') return;
-  const { expert: team, members, memberFirstTurn } = creation;
-  const sessionManager = getSessionManagerStore(projectId);
-  const machine = machineRegistry.machineOf(projectId) ?? null;
-  void Promise.allSettled(members.map(async (member) => {
-    const sessionId = crypto.randomUUID();
-    giveExpertFaceAtBirth(sessionId, member);
-    await sessionManager!.createSession(teamMemberCreation(lead, team, member, sessionId, memberFirstTurn(member)));
-    const started = await rpcOn(machine).sessionTimeline.sessionStart({ conversationId: sessionId });
-    if (!started.ok) throw new Error(`start ${member.name} failed: ${String(started.error)}`);
-  })).then((results) => {
-    const failed = results.flatMap((result, index) => result.status === 'rejected' ? [{ member: members[index]!.name, error: result.reason }] : []);
-    if (!failed.length) return;
-    log.error('create team members failed', { team: team.id, failed });
-    toast({ title: translateSessionMessage('expert.teamCreateFailed', { names: failed.map(({ member }) => member).join('、') }), tier: 'warning' });
-  });
-}
-
-/**
- * What an expert changes in the created agent's own creation: it carries the expert; a team's agent is its lead, named
- * after the lead expert and carrying it as the team's lead, and it needs a group for the members to join.
- */
-/**
  * Whether this device last read the group full: its seated members (as the cloud counts them, without removed agents;
  * archived ones are not on the roster) reach its limit. Both have to have been read; the cloud's answer decides anyway.
  */
@@ -232,18 +200,6 @@ function seenFull(chatId: string): boolean {
   if (!settings || !roster) return false;
   return [...roster.humans, ...roster.agents].filter((member) => member.account_status !== 'removed').length >= settings.max_members;
 }
-
-function expertBirth<S extends object>(creation: ExpertCreation | null | undefined, birthChatId: string | undefined, session: S) {
-  if (!creation) return { initialSession: session };
-  const { expert, lead } = creation;
-  if (expert.kind !== 'team') return { initialSession: session, birthExpert: { expertId: expert.id } };
-  if (!birthChatId) throw new Error(`the team ${expert.id} is created in a group, and this composer has none`);
-  if (!lead) throw new Error(`the team ${expert.id} has no lead`);
-  return { initialSession: { ...session, title: lead.name }, birthExpert: { expertId: lead.id, teamId: expert.id } };
-}
-
-/** The expert whose face the created agent takes: a team's agent is its lead. */
-const carriedExpert = (creation: ExpertCreation | null | undefined) => (creation?.expert.kind === 'team' ? creation.lead : creation?.expert) ?? null;
 
 export function useCreateSessionCallback({
   selectedProjectId,
@@ -379,13 +335,7 @@ export function useCreateSessionCallback({
     const prepareTurn = () => {
       // The card's files are linked after the words (`fileLinkLines`).
       const text = withFileLinkLines(input.prompt.trim(), cardFiles);
-      // #2569 Context handed over with this draft rides beside the words where the first turn has room for host context (an
-      // ACP startup queue), as mention context does. Every other first turn carries the person's words only: the context is
-      // left out, ❌ appended to what the person sees as their message (#2589). The sample's files are in the project folder.
-      const handedContext = draft?.handoff?.hiddenContext;
-      const contextBeside = queued && baseSession.type === 'acp';
-      if (handedContext && !contextBeside) log.warn('a handed-over first turn has no channel for its hidden context; sending the words only', { transport: firstTurnTransport });
-      const hiddenContext = [input.mentionContext, contextBeside ? handedContext : undefined].filter(Boolean).join('\n\n');
+      const hiddenContext = input.mentionContext;
       const initialMessageId = queued && agentCardChatId && text ? crypto.randomUUID() : undefined;
       const startup = { startupOrigin: 'session-page' as const, initialMessageId,
         ...(agentCardChatId && initialMessageId ? { taskChatId: agentCardChatId } : {}) };
@@ -421,7 +371,6 @@ export function useCreateSessionCallback({
           }
         : null;
       const resolvedWorkspaceConfig = state.workspaceConfig.resolvedConfig;
-      const { initialSession: carryingSession, ...birthExpert } = expertBirth(expert, birthChatId, session);
       if (!resolvedWorkspaceConfig) throw new Error(`project ${selectedProjectId} has no workspace to run this session in`);
       const createInput = {
         projectId: selectedProjectId,
@@ -429,13 +378,13 @@ export function useCreateSessionCallback({
           version: '1' as const,
           name: state.sessionName.effectiveSessionName,
           linkedIssue: state.linkedType === 'issue' ? (state.linkedIssue ?? undefined) : undefined,
-          initialSession: carryingSession,
+          initialSession: session,
         },
         workspaceConfig: resolvedWorkspaceConfig,
         // 对话里派的新任务(agentCardChatId)进群坐任务座位:不发入群提示。群里「+ → 新建 Agent」也走派任务,同样是任务座位;
         // 只给出生群、不带 agentCardChatId 的调用方现在没有,那时按普通座位进群(发入群提示)。
         ...(birthChatId ? { birthGroup: { chatId: birthChatId, asTask: Boolean(agentCardChatId), ...(birthFolder && { folder: birthFolder }), ...(seenFull(birthChatId) && { seenFull: true as const }) } } : {}),
-        ...birthExpert,
+        ...(expert && { birthExpert: { expertId: expert.id } }),
       };
       return { createInput, message, selectionKey, card: pendingCardOf(agentCardChatId, cardId, sessionId, text, input.provider) };
     };
@@ -460,7 +409,7 @@ export function useCreateSessionCallback({
     let created = false;
     return (beforeCreate ? beforeCreate() : Promise.resolve()).then(async () => {
       try {
-        giveExpertFaceAtBirth(sessionId, carriedExpert(expert));
+        giveExpertFaceAtBirth(sessionId, expert ?? null);
         requested = true;
         awaitFirstTurn(sessionId, tell);
         await sessionManager.createSession(createInput, {
@@ -480,7 +429,7 @@ export function useCreateSessionCallback({
         if (card) removePendingAgentCard(card.id);
         // No answer is not "not created": the next press asks for it by its id first.
         if (!(error instanceof SessionCreationFailedError)) unanswered.push({ ...destination, cardId: card?.id, words: firstUtteranceOf(baseSession), queued,
-          files: input.pendingAttachmentFiles().map(({ file }) => file), createMembers: () => createTeamMembers(createInput, expert, selectedProjectId) });
+          files: input.pendingAttachmentFiles().map(({ file }) => file) });
         throw error;
       }
     }).then(async () => {
@@ -508,7 +457,6 @@ export function useCreateSessionCallback({
       setDeliveryError(null);
       for (const agent of unsent.splice(0)) void archiveUnsent(agent).catch((error: unknown) => log.error('archive the agent whose first message never went failed', error));
       if (picks) draft?.completeHandoff(picks);
-      createTeamMembers(createInput, expert, selectedProjectId);
       const cardLost = agentCardChatId && provisionFailed();
       onCreated?.(card && !cardLost ? { ...destination, cardId: card.id } : destination);
       // @@@start-failure-exit - A task dispatched from a chat stays in the chat because its card lands there; a task
@@ -596,7 +544,7 @@ export function useCreateSessionCallback({
     // A computer makes one agent of an id: with the same one, the late request and this one are never both made. Another
     // folder is another id: this window keeps a session's page, row and conversation by id, each with its folder.
     if (!made) return !elsewhere && (unanswered.find(({ projectId }) => projectId === selectedProjectId)?.sessionId ?? crypto.randomUUID());
-    const { projectId, sessionId, cardId, words = '', queued, files, createMembers } = unanswered.find(({ projectId, words }) => projectId === made.projectId && words === made.firstUtterance) ?? asked;
+    const { projectId, sessionId, cardId, words = '', queued, files } = unanswered.find(({ projectId, words }) => projectId === made.projectId && words === made.firstUtterance) ?? asked;
     // Its first message was to follow the creation and never went: another agent takes it.
     if (!queued) { unsent.push({ projectId, sessionId }); return false; }
     const permitted = await withPickedPermission(made, initialSession);
@@ -608,7 +556,6 @@ export function useCreateSessionCallback({
     initialSession.setPrompt((current) => retainNewerInput(words, current.trim()));
     for (const { id, file } of initialSession.pendingAttachmentFiles()) if (files.includes(file)) initialSession.dropAttachment(id);
     draft?.completeHandoff(draft.picks);
-    createMembers();
     getSessionManagerStore(projectId)?.acceptCreatedSession(permitted);
     onCreated?.({ projectId, sessionId, cardId });
     if (agentCardChatId) startUnopened({ projectId, sessionId });
@@ -616,7 +563,7 @@ export function useCreateSessionCallback({
     return true;
   }, [selectedProjectId, unanswered, unsent, finishSubmission, draft, onCreated, agentCardChatId, navigate, onClose, initialSession]);
 
-  const handleCreateSession = useCallback(() => {
+  const startCreation = useCallback(() => {
     if (creating() || !canCreate) return;
     // @@@pending-agent-card - the chat's page leaves from what it shows now, before its draft is taken below.
     if (agentCardChatId) announceAgentCardLaunch(agentCardChatId);
@@ -643,6 +590,19 @@ export function useCreateSessionCallback({
       setDeliveryError(rawSessionFailure(error));
     });
   }, [canCreate, creating, createSessionNow, settleUnanswered, unanswered, draft, initialSession, firstTurnTransport, agentCardChatId, setIsCreating, setDeliveryError, finishSubmission, cardFilesIn]);
+
+  // An agent born into a chat is asked about before anything is created (@@@invite-confirm); on a no the words stay in the
+  // box. What goes after a yes is what the box holds by then.
+  const latestStart = useRef(startCreation);
+  useLayoutEffect(() => { latestStart.current = startCreation; });
+  const handleCreateSession = useCallback(() => {
+    if (!birthChatId) return startCreation();
+    if (creating() || !canCreate) return;
+    void confirmNewAgent(birthChatId, initialSession.sandbox).then(
+      (go) => { if (go) latestStart.current(); },
+      (error: unknown) => setDeliveryError(rawSessionFailure(error)),
+    );
+  }, [birthChatId, canCreate, creating, initialSession.sandbox, setDeliveryError, startCreation]);
 
   return { handleCreateSession, canCreate, deliveryError };
 }

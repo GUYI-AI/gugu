@@ -136,7 +136,7 @@ export function locateSessionRecord(input: LocateSessionRecordInput): SessionRec
     // 但对读侧同样是「没有记录可读」，如实说出是哪一种。
     return {
       supported: false,
-      reason: `这条会话还没有 provider 会话 id：${input.provider?.trim() || '(未记录)'} 尚未真正开出会话，本机没有记录可读`,
+      reason: `这条会话还没有 provider 会话 id：${input.provider?.trim() || '(未记录)'} 尚未真正开出会话，这台电脑上没有记录可读`,
     };
   }
   return { supported: true, locator: placed(place.place, providerSessionId, input.recordPath) };
@@ -150,7 +150,7 @@ export function locateRecordPlace(input: Omit<LocateSessionRecordInput, 'provide
   if (!row) {
     return {
       supported: false,
-      reason: `这家引擎（${provider}）的会话记录还没有接：本机记录只解码了 ${Object.keys(RECORD_FORMAT_BY_PROVIDER).join(' / ')}`,
+      reason: `这类智能体（${provider}）的会话记录还没有接：本机记录只解码了 ${Object.keys(RECORD_FORMAT_BY_PROVIDER).join(' / ')}`,
     };
   }
   const env = input.env ?? process.env;

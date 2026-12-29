@@ -35,10 +35,11 @@ afterEach(() => {
   host.remove();
 });
 
-it('Esc closes a modal through its own onClose, so whoever is waiting on it hears', async () => {
+it.each(['Escape', 'outside press'])('%s closes a registered modal through its own onClose', async (action) => {
   root.render(
     <QueryClientProvider client={new QueryClient()}>
       <SessionLocalizationProvider>
+        <nav className="window-drag-region" />
         <ModalRenderer />
       </SessionLocalizationProvider>
     </QueryClientProvider>
@@ -54,8 +55,13 @@ it('Esc closes a modal through its own onClose, so whoever is waiting on it hear
   });
   await until('the dialog is open', () => document.querySelector('[role="dialog"], [role="alertdialog"]') !== null);
 
-  await userEvent.keyboard('{Escape}');
+  const rail = host.querySelector('nav')!;
+  const drag = () => getComputedStyle(rail).getPropertyValue('-webkit-app-region');
+  expect(drag()).toBe('no-drag');
+  if (action === 'Escape') await userEvent.keyboard('{Escape}');
+  else await userEvent.click(document.querySelector<HTMLElement>('[data-slot="dialog-overlay"]')!, { position: { x: 8, y: 8 } });
 
   await until('the modal is closed', () => !modalStore.isOpen);
   expect(onClose).toHaveBeenCalledTimes(1);
+  await until('the exiting modal releases the rail', () => drag() === 'drag');
 });
