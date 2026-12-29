@@ -167,6 +167,12 @@ export function buildSessionRow(input: BuildSessionRowInput): SessionInsert {
   };
 }
 
+function importNamingConfig(origin: BuildSessionRowInput['origin']) {
+  return origin?.kind === 'import' && origin.importNamingExcerpt
+    ? { importNamingExcerpt: origin.importNamingExcerpt }
+    : {};
+}
+
 function configAtBirth(
   input: BuildSessionRowInput,
   { initialPrompt, initialQueue, firstUtterance, agentDisplayName }: Pick<BuildSessionRowInput,
@@ -186,7 +192,7 @@ function configAtBirth(
     ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
     ...opening,
     ...(firstUtterance && { firstUtterance }),
-    ...(input.origin?.kind === 'import' && input.origin.importNamingExcerpt && { importNamingExcerpt: input.origin.importNamingExcerpt }),
+    ...importNamingConfig(input.origin),
     ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
     ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
     ...(input.taskChatId && { taskChatId: input.taskChatId }),
