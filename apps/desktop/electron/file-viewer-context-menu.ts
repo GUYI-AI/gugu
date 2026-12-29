@@ -57,6 +57,26 @@ async function linkClaims(contents: WebContents, params: Pick<ContextMenuParams,
   return Boolean(link) && !params.isEditable && await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset)) as boolean;
 }
 
+/**
+ * Where a right click was: in the host window for the menu, and in the page's own CSS pixels less `offset` for what is under
+ * it. Electron reports a `<webview>`'s point in its window, and a view's in the view itself.
+ */
+async function menuPoint(contents: WebContents, host: WebContents, params: ContextMenuParams) {
+  const view = viewPageHost(contents);
+  if (view) {
+    const zoom = host.getZoomFactor(), pageZoom = contents.getZoomFactor();
+    return {
+      inWindow: { x: view.box.x + params.x / zoom, y: view.box.y + params.y / zoom },
+      inPage: { x: params.x / pageZoom, y: params.y / pageZoom, isEditable: params.isEditable },
+      offset: { x: 0, y: 0 },
+    };
+  }
+  const offset = contents.hostWebContents
+    ? await contents.hostWebContents.mainFrame.executeJavaScript(`(() => { const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${contents.id});return view?.getBoundingClientRect().toJSON(); })()`) as { x: number; y: number } | undefined
+    : { x: 0, y: 0 };
+  return offset && { inWindow: { x: params.x, y: params.y }, inPage: params, offset };
+}
+
 export function registerFileViewerMenus(app: App, labels: () => FileViewerMenuLabels, report: (error: unknown) => void, acceptsHost: (host: WebContents) => boolean): void {
   app.on('web-contents-created', (_event, contents) => {
     contents.on('context-menu', (_menuEvent, params) => {
@@ -74,21 +94,13 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
   const window = BrowserWindow.fromWebContents(host);
   // Native browser child views have their own placement origin and use the same editable presenter there.
   if (!window || window.webContents !== host) return;
-  // Electron reports a `<webview>`'s point in its window, and a view's in the view itself.
-  const view = viewPageHost(contents);
-  const position = view
-    ? { window, x: view.box.x + params.x / host.getZoomFactor(), y: view.box.y + params.y / host.getZoomFactor() }
-    : { window, x: params.x, y: params.y };
-  const offset = !view && contents.hostWebContents
-    ? await contents.hostWebContents.mainFrame.executeJavaScript(`(() => { const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${contents.id});return view?.getBoundingClientRect().toJSON(); })()`) as { x: number; y: number } | undefined
-    : { x: 0, y: 0 };
-  if (!offset) return;
-  // The same point in the page's own CSS pixels, less `offset`.
-  const inPage = view ? { x: params.x / contents.getZoomFactor(), y: params.y / contents.getZoomFactor(), isEditable: params.isEditable } : params;
+  const point = await menuPoint(contents, host, params);
+  if (!point) return;
+  const position = { window, ...point.inWindow };
   const link = isWebLink(params.linkURL) ? params.linkURL : null;
   const linkItems = linkRows(contents, link);
   // A link pressed in a file or an App page is the link: its rows only (Chrome, Finder), as in a message.
-  if (await linkClaims(contents, inPage, offset, link)) {
+  if (await linkClaims(contents, point.inPage, point.offset, link)) {
     showContentContextMenu(linkItems, position);
     return;
   }
