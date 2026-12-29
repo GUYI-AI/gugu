@@ -77,7 +77,7 @@ SOFTWARE.
 ## Notionists
 
 - Project: https://heyzoish.gumroad.com/l/notionists, by Zoish
-- Used in: the faces of the market's experts (`apps/desktop/src/assets/expert-faces/`), drawn with DiceBear's notionists style
+- Used in: the default face of a person without a picture (`apps/desktop/src/lib/account/identityFace.ts`), drawn with DiceBear's notionists style
 - License: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
 
 ## Lucide 0.564.0
@@ -613,10 +613,40 @@ SOFTWARE.
 
 - Sources: [Microsoft Fluent animated emoji](https://github.com/microsoft/fluentui-emoji-animated/tree/daa0365c09795789ed2bc6e8b228c97736cb6669) and [Microsoft Fluent 3D emoji](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc) for static-only glyphs. Both carry the same MIT notice.
 - Gugu bundles a curated set of resized static and animated WebP files derived from those assets.
-- MIT license and copyright: [public/licenses/fluent-emoji.MIT.txt](public/licenses/fluent-emoji.MIT.txt), included with the packaged renderer.
+- MIT license and copyright: [apps/desktop/public/licenses/fluent-emoji.MIT.txt](apps/desktop/public/licenses/fluent-emoji.MIT.txt), included with the packaged renderer.
 
 ## DSH Voice-call
 
 - Copyright (c) 2026 lw
 - License: MIT — full text in `apps/desktop/electron/agent-voice-call/DSH-VOICE-CALL-LICENSE.txt`
-- Used in: the adapted Doubao ASR and TTS transport in `apps/desktop/electron/agent-voice-call/doubao-protocol.ts`.
+- Used in: the adapted Doubao realtime voice framing in `apps/desktop/electron/agent-voice-call/realtime.ts`.
+
+## T3 Code
+
+- Project: T3 Code — https://github.com/pingdotgg/t3code
+- License: MIT
+- Used in: the agent settings instructions page (`apps/desktop/src/components/agentsettings/AgentInstructionsPane.tsx` and its CSS): the editor, preview, autosave, conflict notice and file rows follow its InstructionEditor, InstructionDetail and InstructionList, with local modifications.
+
+```
+MIT License
+
+Copyright (c) 2026 T3 Tools Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

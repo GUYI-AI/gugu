@@ -8,6 +8,7 @@ type SessionResult = { data: { session: Session | null }; error: unknown }
 type HostAuthResult = { available: boolean; session: Session | null; signedOut?: boolean }
 const native = registerPlugin<{
   authSession(input: { action: 'get' | 'refresh' | 'sign_out'; refreshToken?: string }): Promise<HostAuthResult>
+  stopHost(input: { ownerId: string; clearCredentials: boolean }): Promise<void>
 }>('GuguAgent')
 const ordered = createPhoneHostAuthGate()
 const available = () => Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('GuguAgent')
@@ -68,8 +69,33 @@ export function phoneHostRefreshSession(refreshToken: string, fallback: () => Pr
   }))
 }
 
-export function phoneHostRestoreSession(fallback: () => Promise<SessionResult>): Promise<SessionResult> {
-  return phoneHostGetSession(fallback)
+/** `accountId`: whose sign-in is being restored. The host answers only for its own account. */
+export function phoneHostRestoreSession(accountId: string | null, fallback: () => Promise<SessionResult>): Promise<SessionResult> {
+  if (!available()) return fallback()
+  return ordered(() => rememberSessionResult(async () => {
+    const host = await native.authSession({ action: 'get' })
+    // Another account's kept sign-in being taken (a switch): the host still holds the one shown.
+    const another = !!accountId && !!host.session && host.session.user.id !== accountId
+    return host.available && !another ? { data: { session: host.session }, error: null } : fallback()
+  }))
+}
+
+/**
+ * The account shown is left and stays signed in (@@@phone-sign-ins): its latest sign-in is taken from the host, which
+ * renews it, to keep. Its host is then stopped, no sign-in revoked; the next account configures its own.
+ * @@@ios-host-leave - on iOS `sign_out` only retires the configured host. That withdraws this phone from the account
+ * with the account's own sign-in, so it has to happen here, before the next one is stored: later the native side refuses
+ * it and no account's host starts again until the app restarts.
+ */
+export function releasePhoneHost(ownerId: string, keep: (session: Session) => Promise<void>): Promise<void> {
+  if (!available()) return Promise.resolve()
+  return ordered(async () => {
+    const host = await native.authSession({ action: 'get' })
+    if (host.available && host.session?.user.id === ownerId) await keep(host.session)
+    if (Capacitor.getPlatform() === 'ios') await native.authSession({ action: 'sign_out' })
+    else await native.stopHost({ ownerId, clearCredentials: true })
+    returnedSession = null
+  })
 }
 
 export function phoneHostSignOut(fallback: () => Promise<{ error: unknown }>): Promise<{ error: unknown; signedOutSession?: Session }> {

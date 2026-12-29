@@ -108,7 +108,15 @@ export type ChatSessionState = {
   setBodySize(messageId: string, size: BodySize): void;
   /** What the host read of a chat file a message links (`onFileLinksShown`), each time it changes: its pills are built with it. */
   setFileReading(href: string, reading: FileReading): void;
+  /** What the host read of a quoted message that is not in this transcript (`onQuoteLineMount`'s `messageId`), each time it changes. */
+  setQuotedMessage(messageId: string, message: QuotedMessage): void;
 };
+
+/**
+ * A quoted message as the host read it: its sender (the name as the reader sees it, and the address) and its words,
+ * `gone` when it was retracted. `null`: the reader cannot read it (no access, or the read failed).
+ */
+export type QuotedMessage = { from: string | null; fromId: string | null; content: string; gone: boolean } | null;
 
 /** A MessageBody as the host drew it, in px. */
 export type BodySize = { width: number; height: number };
@@ -142,6 +150,8 @@ export type ChatSessionSnapshot = {
   bodySize(messageId: string): BodySize | undefined;
   /** What the host read of the chat files messages link, by link; kept with the conversation like `bodySize`. */
   readonly fileReadings: ReadonlyMap<string, FileReading>;
+  /** What the host read of a quoted message (`setQuotedMessage`); `undefined` until it has read it. */
+  quotedMessage(messageId: string): QuotedMessage | undefined;
   terminalSnapshot(terminalId: string): TerminalState | null;
 };
 
@@ -351,6 +361,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
   const [deliveries, writeDelivery] = createStore<Record<string, DeliveryMessagePresentation | undefined>>(Object.create(null));
   const [bodySizes, setBodySizes] = createSignal<ReadonlyMap<string, BodySize>>(new Map());
   const [fileReadings, setFileReadings] = createSignal<ReadonlyMap<string, FileReading>>(new Map());
+  const [quotedMessages, setQuotedMessages] = createSignal<ReadonlyMap<string, QuotedMessage>>(new Map());
   const [permissions, setPermissions] = createSignal<readonly AcpPermissionRequest[]>([]);
   const [plan, setPlan] = createSignal<SessionPlans | null>(null);
   const [pendingPrompt, setPendingPrompt] = createSignal<PendingPrompt | null>(null);
@@ -402,6 +413,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     deliveredMessage: id => deliveries[id],
     bodySize: (messageId) => bodySizes().get(messageId),
     get fileReadings() { return fileReadings(); },
+    quotedMessage: messageId => quotedMessages().get(messageId),
     get backgroundTasks() {
       return backgroundTasks();
     },
@@ -433,6 +445,12 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
       const known = fileReadings().get(href);
       if (known && known.name === reading.name && known.reason === reading.reason) return;
       setFileReadings(new Map(fileReadings()).set(href, reading));
+    },
+    setQuotedMessage: (messageId, message) => {
+      const known = quotedMessages().get(messageId);
+      if (known !== undefined && (known === message || (known && message && known.from === message.from && known.fromId === message.fromId
+        && known.content === message.content && known.gone === message.gone))) return;
+      setQuotedMessages(new Map(quotedMessages()).set(messageId, message));
     },
     setTerminals: (next) => setTerminals(new Map(next.map(terminal => [terminal.terminalId, terminal]))),
   };

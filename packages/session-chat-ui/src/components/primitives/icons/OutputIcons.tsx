@@ -1,6 +1,6 @@
 /** @jsxImportSource solid-js */
 /**
- * 附件卡片的网页字形(#7193;文件画 `FileTile`)和行尾两枚箭头。
+ * 附件卡片的网页字形(#7193)和行尾两枚箭头。
  *
  * 字形取自 Solar(与产品其余地方同一套,`packages/session-ui/src/icon-bodies.ts` 的 `Globe`,原样抄过来)。这个包不能引 `@gugu/session-ui`(那边依赖这边,引过去就成环),所以像这里其它字形一样留一份。
  * 改字形时两边一起改。
@@ -19,6 +19,15 @@ export function IconGlobe() {
   );
 }
 
+/** 「更多」:`icon-bodies.ts` 的 `Ellipsis`。 */
+export function IconMore() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></g>
+    </svg>
+  );
+}
+
 /** 行尾的「点进去」:`icon-bodies.ts` 的 `ChevronRight`。 */
 export function IconChevronRight() {
   return (
@@ -28,7 +37,7 @@ export function IconChevronRight() {
   );
 }
 
-/** 「打开方式 ▾」的下拉箭头:`icon-bodies.ts` 的 `ChevronDown`。 */
+/** 展开 / 收起的下拉箭头:`icon-bodies.ts` 的 `ChevronDown`。 */
 export function IconChevronDown() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">

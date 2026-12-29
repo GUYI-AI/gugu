@@ -8,8 +8,8 @@ import { codexTerminalUpdate } from './codex-terminals.mjs'
 import { codexFastConfigOptions, codexFastTier, codexTierForTurn } from './codex-fast-mode.mjs'
 
 // The ACP host and the native `codex app-server` each connect to this bridge over stdio.
-import { execFile } from '../../../../packages/core/src/local/childProcess.ts'
 import { randomUUID } from 'node:crypto'
+import { plainCodexPath } from '../../../../packages/core/src/local/codex-rollout-path.ts'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '../../../../packages/core/src/local/codex-spawn-diagnostic.mjs'
 import { appendFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -23,12 +23,13 @@ import { joinPromptText, promptInputItems } from './codex-app-server-prompt.mjs'
 import { historyUnknownError, replayHistoryWithinBudget, resumeReplayRequest } from './codex-app-server-history.mjs'
 import { codexForkHandoffItems } from './codex-fork-handoff.mjs'
 import { ROUTE_SWITCH_SUMMARY_NOTICE, routeSwitchHistory } from './codex-route-history.mjs'
-import { memoizeSuccess, writeCodexModelCatalog } from './codex-model-catalog.mjs'
+import { memoizeSuccess, readCodexBundledCatalog, writeCodexModelCatalog } from './codex-model-catalog.mjs'
 // esbuild 把它打进 dist-electron/runtime;单测里 node 直接跑这份源码,所以写 `.ts` 全路径。
 import { spawnOwnedChild } from '../../../../packages/session-core/src/exec/owned-child.ts'
-import { planDirectSpawn } from '../../../../packages/session-core/src/exec/windows-launcher.ts'
+import { execInProcessGroup } from '../../../../packages/session-core/src/exec/process-group.ts'
 import { codexReasoningText, codexReplyText } from '../../../../packages/core/src/shared/reasoningText.mjs'
 import { codexFilePatches } from '../../../../packages/session-core/src/acp/transport/codex-file-patches.ts'
+import { codexQuestionItem } from '../../../../packages/session-core/src/acp/transport/codex-question-item.ts'
 import { CODEX_IMAGE_TOOL, codexGeneratedImage } from '../../../../packages/session-core/src/acp/transport/codex-generated-image.ts'
 import { codexViewedImage } from '../../../../packages/session-core/src/acp/transport/codex-viewed-image.ts'
 import { codexMcpCall } from '../../../../packages/session-core/src/acp/transport/codex-mcp-call.ts'
@@ -430,6 +431,16 @@ function developerInstructionsFrom(params) {
 }
 
 /**
+ * @@@outer-sandbox - Gugu already runs this whole process in its sandbox, and Codex's own cannot start inside another one
+ * (macOS refuses it). Codex's is turned off then, and a mode that asks before leaving it asks before every command that
+ * is not known to be safe. The picker keeps showing the mode the person chose.
+ */
+const OUTER_SANDBOX = process.env.GUGU_CODEX_OUTER_SANDBOX === '1'
+const NO_CODEX_SANDBOX = ':danger-full-access'
+/** @param {string} policy */
+const approvalPolicyHere = (policy) => OUTER_SANDBOX && policy === 'on-request' ? 'untrusted' : policy
+
+/**
  * The host's Codex materializer puts native thread permission fields in this namespaced ACP
  * metadata. Args policy masks those settings in Codex 0.147.
  * @param {{_meta?: {guguCodex?: {permissionProfile?: PermissionProfile, threadStart?: Record<string, unknown>}}} | null | undefined} params
@@ -450,7 +461,9 @@ function codexThreadPermissionFrom(params) {
   }
   const approvalsReviewer = threadStart.approvalsReviewer === 'auto_review' ? 'auto_review' : 'user'
   if (approvalsReviewer === 'auto_review' && !autoReviewSupported) throw new Error('This Codex app-server does not expose verified Auto-review support')
-  return { profile, mode: approvalsReviewer === 'auto_review' ? 'auto-review' : profile, threadStart: { approvalPolicy, sandbox, approvalsReviewer } }
+  const mode = approvalsReviewer === 'auto_review' ? 'auto-review' : profile
+  return { profile: OUTER_SANDBOX ? NO_CODEX_SANDBOX : profile, mode,
+    threadStart: { approvalPolicy: approvalPolicyHere(approvalPolicy), sandbox: OUTER_SANDBOX ? 'danger-full-access' : sandbox, approvalsReviewer } }
 }
 
 /** @typedef {string | Record<string, unknown> | null | undefined} PermissionProfile */
@@ -588,9 +601,9 @@ const EFFORT_LADDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max
  */
 function nearestSupportedEffort(wanted, supported) {
   if (supported.includes(wanted)) return wanted
-  const wantedRank = EFFORT_LADDER.indexOf(wanted)
-  // 阶梯之外的词谈不上远近(codex 哪天加个新词就会走到这里),退回它自己列的第一档。
-  if (wantedRank < 0) return supported[0] ?? null
+  // A word outside the ladder (`persistent` is a way of working, not a depth; codex may add others) counts as High:
+  // its first listed level can be `none`, which would switch thinking off for the person.
+  const wantedRank = EFFORT_LADDER.indexOf(EFFORT_LADDER.includes(wanted) ? wanted : 'high')
   let best = null
   let bestDistance = Infinity
   for (const effort of supported) {
@@ -603,6 +616,16 @@ function nearestSupportedEffort(wanted, supported) {
     }
   }
   return best ?? supported[0] ?? null
+}
+/**
+ * A model that lists no levels runs with none named. Codex keeps the thread's last one across a model change and a
+ * resume, and `effort: null` leaves it there (0.180.0): a collaboration mode without one is what clears it.
+ * @param {string} threadId @param {string} model
+ */
+async function dropEffort(threadId, model) {
+  await appRequest('thread/settings/update', { threadId,
+    collaborationMode: { mode: 'default', settings: { model, reasoning_effort: null, developer_instructions: null } } })
+  selectedEffort = null
 }
 /** @param {string | null} selected @param {readonly CatalogModel[]} models */
 function modelConfigOptions(selected, models) {
@@ -820,24 +843,13 @@ let appStarting = null
 /** @type {Awaited<ReturnType<typeof writeCodexModelCatalog>> | null} */
 let appModelCatalog = null
 process.on('exit', () => appModelCatalog?.dispose())
-// Memoize successful reads of the launcher’s bundled catalog.
-/** @type {() => Promise<string>} */
-const bundledCatalog = memoizeSuccess(() => new Promise((resolve, reject) => {
-  // Windows 的 `.cmd` 启动器与起 app-server 走同一份 planDirectSpawn:能换成 exe 就直接起,换不了才经 cmd 并自己转义。
-  // ❌ `shell: true`:Node 把路径不加引号拼进命令行,`D:\测试 目录\…\codex.cmd` 在空格处被切开。
-  const launch = planDirectSpawn(codexBin, ['debug', 'models', '--bundled'], { env: process.env })
-  execFile(launch.command, launch.args, {
-    env: launch.env ?? process.env,
-    maxBuffer: 64 * 1024 * 1024,
-    ...launch.spawnOverrides,
-  }, (error, stdout, stderr) => {
-    if (error) reject(new Error(`${error.message}${stderr ? `: ${String(stderr).trim()}` : ''}`))
-    else resolve(stdout)
-  })
-}))
+const preparationAbort = new AbortController()
+const bundledCatalog = memoizeSuccess(() =>
+  readCodexBundledCatalog(execInProcessGroup, codexBin, process.env, preparationAbort.signal))
 // @@@catalog-prefetch Overlap the catalog read with the handshake, log failures, and retry on session start.
 if (process.env.GUGU_PLATFORM_MODELS?.trim()) {
   bundledCatalog().catch((error) => {
+    if (preparationAbort.signal.aborted && error === preparationAbort.signal.reason) return
     process.stderr.write(
       `gugu codex-acp: bundled model catalog prefetch failed (session start will report it): ${error?.message ?? error}\n`,
     )
@@ -904,7 +916,6 @@ async function requireCodexAccount() {
   }
 }
 
-const preparationAbort = new AbortController()
 /** @param {import('../../../../packages/core/src/local/codex-initialize.mjs').CodexPreparation | null} value */
 function reportCodexPreparation(value) {
   if (shuttingDown) return
@@ -1654,7 +1665,7 @@ function publishNativeSettings(params) {
     )
     return
   }
-  if (profile) selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
+  if (profile && !OUTER_SANDBOX) selectedPermissionProfile = settings.approvalsReviewer === 'auto_review' && profile === ':workspace' ? 'auto-review' : profile
   void (async () => {
     const modes = await probePermissionModes(null, selectedPermissionProfile)
     sessionUpdate({
@@ -1770,6 +1781,9 @@ function completeNativeItem(params) {
       content: { type: 'text', text: streamed ? '' : String(item.text ?? '') },
     })
   }
+  // Questions asked without waiting. Only live items: a replayed history asks nobody.
+  const ask = codexQuestionItem(item)
+  if (ask) raiseQuestion(ask)
   if (item.type === 'reasoning' && !streamed) sendWholeReasoning(item, String(item.id ?? ''))
   const terminal = codexTerminalUpdate(item, item.id, true)
   if (terminal) sessionUpdate(terminal)
@@ -1782,6 +1796,11 @@ function completeNativeItem(params) {
       ...tool,
     })
   }
+}
+/** The host raises the card; its answer comes back as the person's next input, so nothing here waits for it.
+ * @param {import('../../../../packages/session-core/src/acp/harness-ask.ts').HarnessAsk} ask */
+function raiseQuestion(ask) {
+  sessionUpdate({ sessionUpdate: '_gugu_ask', ask })
 }
 /** @param {NativeTurnNotice} params */
 function startNativeTurn(params) {
@@ -1924,17 +1943,36 @@ function activeTurnIdFromThread(value) {
 }
 
 // Codex sets isBlocking for Plan-mode questions and MCP approvals subject to the user's policy.
-// The host can present only blocking, non-secret choices. Leave unsupported questions unanswered.
+// A blocking request can present only non-secret choices. Leave unsupported questions unanswered.
 // Codex accepts empty answers (openai/codex@a25e986323931ec54909b0cd936b612f30c8ce46,
 // tui/src/app/app_server_requests.rs). Secret input also requires removing the host's raw-log capture.
-/** @typedef {{label?: string} | null} UserInputOption */
+/** @typedef {{label?: string, description?: string} | null} UserInputOption */
 /** @typedef {{id?: string, header?: string, question?: string, isSecret?: boolean, options?: UserInputOption[]}} UserInputQuestion */
-/** @param {UserInputQuestion | null | undefined} question @param {boolean} isBlocking */
+/** @param {UserInputQuestion | null | undefined} question */
 // ❌ These are questions for the person. Choosing the first option, or guessing from words such as “approve”, would act without their answer.
-function questionIsRenderable(question, isBlocking) {
-  if (!isBlocking) return false
+function questionIsRenderable(question) {
   if (question?.isSecret === true) return false
   return Array.isArray(question?.options) && question.options.length > 0
+}
+
+/** The card for a request that says it is not blocking. A card takes written answers, so it needs no options.
+ * @param {string} itemId @param {(UserInputQuestion | null)[]} questions */
+function raiseNonBlockingQuestions(itemId, questions) {
+  const rows = questions.flatMap((question) => {
+    const body = String(question?.question ?? '').trim()
+    if (!body || question?.isSecret === true) return []
+    const header = String(question?.header ?? '').trim()
+    const options = new Map()
+    for (const option of question?.options ?? []) {
+      const label = String(option?.label ?? '').trim()
+      if (label && !options.has(label)) {
+        const description = String(option?.description ?? '').trim()
+        options.set(label, description ? { label, description } : { label })
+      }
+    }
+    return [{ question: body, ...(header && header !== body ? { header } : {}), options: [...options.values()] }]
+  })
+  if (rows.length) raiseQuestion({ key: itemId, questions: rows })
 }
 
 /** @param {UserInputQuestion | null | undefined} question */
@@ -2360,12 +2398,15 @@ async function answerUserInput(message) {
   const itemId = String(message.params?.itemId ?? '')
   // Codex defaults to blocking (protocol/src/request_user_input.rs).
   const isBlocking = message.params?.isBlocking !== false
+  // "Ask, then keep working": Codex still holds the tool call until it is replied to, so reply at once with no answers,
+  // and raise the card whose answer arrives later.
+  if (!isBlocking) raiseNonBlockingQuestions(itemId, message.params?.questions ?? [])
   /** @type {Record<string, {answers: Awaited<ReturnType<typeof askHuman>>}>} */
   const answers = {}
   for (const question of message.params?.questions ?? []) {
     const id = String(question?.id ?? '').trim()
     if (!id) continue
-    if (!questionIsRenderable(question, isBlocking)) {
+    if (!isBlocking || !questionIsRenderable(question)) {
       // ❌ If the prompt could not be rendered, the person had no chance to answer. Return no answer rather than inventing one.
       answers[id] = { answers: [] }
       continue
@@ -2619,7 +2660,7 @@ function markThreadEstablished(opened) {
 /** @param {ThreadOpened} opened */
 function nativeRecordMeta(opened) {
   const path = opened?.thread?.path
-  return typeof path === 'string' && path ? { guguTranscript: { providerSessionId: sessionId, path } } : {}
+  return typeof path === 'string' && path ? { guguTranscript: { providerSessionId: sessionId, path: plainCodexPath(path) } } : {}
 }
 
 /** @param {ThreadOpened} opened */
@@ -2742,7 +2783,7 @@ async function resumeAcpSession(id, params) {
   const modes = await probePermissionModes(params.cwd, activePermissionProfile)
   // ⚠️ Resuming returns effective model and reasoningEffort at the top level. result.thread lacks both. Updates use effort, not reasoningEffort.
   const resumedModel = String(resumed?.model ?? '').trim() || null
-  const resumedEffort = String(resumed?.reasoningEffort ?? '').trim() || null
+  let resumedEffort = String(resumed?.reasoningEffort ?? '').trim() || null
   // A timed-out load can finish replay after its retry. Keep the latest load's settings.
   // 回包照旧要发(宿主还等着这个 id),但共享状态只让当前那一代写。
   // A timed-out load may reach this write after its retry. Always return its RPC reply, but an old generation cannot overwrite the current state.
@@ -2754,6 +2795,10 @@ async function resumeAcpSession(id, params) {
   }
   const responseModes = permissionModesWithRequestedProfile(modes, requestedPermission?.mode)
   const models = await modelCatalogOnce()
+  if (generation === loadGeneration && resumedModel && resumedEffort && models.find((model) => model.id === resumedModel)?.efforts.length === 0) {
+    await dropEffort(sessionId, resumedModel)
+    resumedEffort = null
+  }
   const resumedTurnId = activeTurnIdFromThread(resumed)
   if (resumedTurnId) beginCycle(resumedTurnId)
   sessionUpdate({ sessionUpdate: 'state_update', state: resumedTurnId ? 'running' : 'idle' })
@@ -2881,8 +2926,8 @@ async function setAcpConfigOption(id, params) {
   const autonomy = CODEX_AUTONOMY_BY_MODE[mode]
   await appRequest('thread/settings/update', {
     threadId: sessionId,
-    permissions: mode === 'ai-review' ? CODEX_AI_REVIEW_PROFILE : wanted,
-    ...(autonomy ? { approvalPolicy: autonomy.approvalPolicy, approvalsReviewer: autonomy.approvalsReviewer } : {}),
+    permissions: OUTER_SANDBOX ? NO_CODEX_SANDBOX : mode === 'ai-review' ? CODEX_AI_REVIEW_PROFILE : wanted,
+    ...(autonomy ? { approvalPolicy: approvalPolicyHere(autonomy.approvalPolicy), approvalsReviewer: autonomy.approvalsReviewer } : {}),
   })
   selectedPermissionProfile = wanted || null
   // 切权限档的回包也要带上 model / thought_level 两组 —— 只回 mode 一组,
@@ -2936,6 +2981,8 @@ async function setAcpModelOption(id, params, configId) {
       selectedEffort = nearestSupportedEffort(selectedEffort, nextEfforts)
       if (selectedEffort) {
         await appRequest('thread/settings/update', { threadId: sessionId, effort: selectedEffort })
+      } else {
+        await dropEffort(sessionId, wantedValue)
       }
     }
   } else {
@@ -3027,6 +3074,7 @@ function failProtocol(error) {
 function shutdown() {
   if (shuttingDown) return
   shuttingDown = true
+  const probe = bundledCatalog.current()
   preparationAbort.abort()
   rejectAppPending(new Error('ACP host connection closed'))
   cancelAcpPending('ACP host connection closed')
@@ -3034,17 +3082,19 @@ function shutdown() {
   promptInsertions.clear()
   reader.close()
   appReader?.close()
-  // Let approval handlers flush their explicit denial before stopping the local server.
-  // Exit only once the app-server tree is down; a tree that will not stop exits non-zero, loud.
-  setTimeout(() => {
-    if (!appServer) process.exit(shutdownExitCode)
-    appServer.stop().then(
-      () => process.exit(shutdownExitCode),
-      (error) => {
-        process.stderr.write(`gugu codex-acp: app-server tree stop failed: ${error.message}\n`)
-        process.exit(1)
-      },
-    )
+  // Let approval handlers flush their explicit denial. The catalog probe owns a separate process
+  // group: let its abort finish stopping that group before this bridge exits.
+  setTimeout(async () => {
+    try {
+      await appServer?.stop()
+      await probe
+    } catch (error) {
+      if (error !== preparationAbort.signal.reason) {
+        process.stderr.write(`gugu codex-acp: shutdown failed: ${error.message}\n`)
+        shutdownExitCode = 1
+      }
+    }
+    process.exit(shutdownExitCode)
   }, 0)
 }
 

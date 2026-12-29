@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isImeComposing } from '@/lib/ime';
 import { createPortal } from 'react-dom';
+import { SurfaceShownContext } from '@/lib/retainedSurface';
+import { closeOnOutsidePress } from '@gugu/session-shared/open-layer';
 import { ChevronDown, type IconComponent } from '@/lib/icons';
 import { isDom } from '@shared/dom-realm';
 import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
@@ -12,7 +14,7 @@ import { useFitInScroller } from './use-fit-in-scroller';
  * is one list of rows: first Market and Installed (Skills has no market, so its rail starts with what comes next), then
  * what narrows the list: a section's categories in the market, the devices on Installed. The rail is one width whatever
  * it lists, so every section's content column, and the list's columns in it, are the same on Market and Installed.
- * Above the content one bar: search at the start; the list's own tools (Manage) and the section's Add button at the
+ * Above the content one bar: an optional back action, then search; the list's own tools (Manage) and the section's Add button at the
  * list's end edge. A place a section does not fill takes no width.
  *
  * What fills each place belongs to the part that owns its state (a market's
@@ -23,7 +25,7 @@ import { useFitInScroller } from './use-fit-in-scroller';
  * folds into a button at the bar's start, naming the scope and the row the rail has chosen, which opens the rail
  * itself as a panel. An App's page with the market list beside it folds the rail at any width.
  */
-type Slot = 'featured' | 'rail' | 'search' | 'tools' | 'add';
+type Slot = 'featured' | 'rail' | 'back' | 'search' | 'tools' | 'add';
 type Shell = {
   places: Record<Slot, HTMLElement | null>;
   setRailLabel: (label: string | null) => void;
@@ -44,10 +46,12 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
 }) {
   const [rail, setRail] = useState<HTMLElement | null>(null);
   const [featured, setFeatured] = useState<HTMLElement | null>(null);
+  const [back, setBack] = useState<HTMLElement | null>(null);
   const [searchPlace, setSearchPlace] = useState<HTMLElement | null>(null);
   const [tools, setTools] = useState<HTMLElement | null>(null);
   const [addPlace, setAddPlace] = useState<HTMLElement | null>(null);
   const [railLabel, setRailLabel] = useState<string | null>(null);
+  const shown = useContext(SurfaceShownContext);
   const [open, setOpen] = useState(false);
   const columns = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -55,18 +59,14 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   useFitInScroller(() => columns.current, () => scrollingAncestor(columns.current), true);
   // The folded rail closes on a choice inside it, a press outside it, and Escape.
   useEffect(() => {
-    if (!open) return;
-    const doc = panel.current?.ownerDocument ?? document;
-    const onDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!panel.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
-    };
-    doc.addEventListener('pointerdown', onDown, true);
-    return () => doc.removeEventListener('pointerdown', onDown, true);
-  }, [open]);
+    if (!shown || !open || !panel.current) return;
+    const doc = panel.current.ownerDocument;
+    const inside = (event: PointerEvent) => [panel.current, button.current].some((part) => part?.contains(event.target as Node));
+    return closeOnOutsidePress(doc, inside, () => setOpen(false));
+  }, [open, shown]);
   return (
     <MarketShellContext.Provider value={{
-      places: { featured, rail, search: searchPlace, tools, add: addPlace }, setRailLabel, closeRail: () => setOpen(false),
+      places: { featured, rail, back, search: searchPlace, tools, add: addPlace }, setRailLabel, closeRail: () => setOpen(false),
     }}>
       <div className="mk-shell" data-testid="market-shell" onKeyDownCapture={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
@@ -100,6 +100,7 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
                   <span className="mk-rail-button-value">{railLabel}</span>
                   <ChevronDown className="size-4 flex-none" aria-hidden />
                 </button>
+                <div className="mk-shell-back contents" ref={setBack} />
                 <div className="mk-shell-search" ref={setSearchPlace}>{search}</div>
                 <div className="mk-shell-tools" ref={setTools} />
                 <div className="mk-shell-add" ref={setAddPlace}>{add}</div>

@@ -122,7 +122,7 @@ export async function applyStartupSettings(
  * The provider's own reason travels in the error so the surface can show it verbatim and offer
  * the platform-model exit.
  */
-/** `pinned`: the connection itself named this value (`customModel.runtimeOption`); nothing else may run in its place. */
+/** `pinned`: the model the person picked on their own connection; nothing else may run in its place. */
 type ModelTarget = { kind: 'assert'; requested: string; wireValue: string; pinned?: true } | { kind: 'already-running' };
 
 async function applyInitialModel(
@@ -194,8 +194,9 @@ async function applyInitialModel(
     if (result.error.type === 'invalid_state') return result as Result<never, InvalidStateError>;
   }
   // The connection's own model was refused (a relay that does not offer it): no other model may run in its place and
-  // bill the user. The session opens; the refused setting keeps blocking prompts with the provider's own sentence, so
-  // the next message fails through the ordinary error path until another model is chosen.
+  // bill the user. The model the engine reports is no way out: after a switch from another provider it is that
+  // provider's, and this connection refuses it too. The session opens; the refused setting keeps blocking prompts with
+  // the provider's own sentence, so the next message fails through the ordinary error path until another model is chosen.
   if (target.kind === 'assert' && target.pinned) {
     deps.logger.warn('SessionManager: the connection model was refused; prompts stay blocked until another model is chosen', {
       sessionId: input.sessionId, providerId: input.providerId, model: target.wireValue, origin, error: result.error,
@@ -205,6 +206,24 @@ async function applyInitialModel(
     return ok(null);
   }
   return confirmStartupFallbackModel(deps, record, input, origin, requested, target.wireValue, result.error, providerConfigOptions);
+}
+
+async function confirmStartupSetting(record: SessionRecord, setting: 'model' | 'effort', value: string) {
+  const confirmed = await record.cell.setConfigOption(setting, value, { startupOnly: true });
+  if (!confirmed.success) {
+    if (confirmed.error.type === 'invalid_state') return confirmed as Result<never, InvalidStateError>;
+    return acpErr.setConfigFailed(confirmed.error.cause ?? {
+      name: confirmed.error.type,
+      message: confirmed.error.message ?? confirmed.error.type,
+    });
+  }
+  if (confirmed.data.status !== 'applied') {
+    return acpErr.setConfigFailed({
+      name: 'LiveSettingUnconfirmed',
+      message: `Provider has not applied startup ${setting} '${value}' (${confirmed.data.status})`,
+    });
+  }
+  return ok(confirmed.data);
 }
 
 async function confirmStartupFallbackModel(
@@ -242,20 +261,8 @@ async function confirmStartupFallbackModel(
   }
   // The rejected setting blocked prompts in the cell. Confirm a usable model
   // through the same setting authority so the block is cleared by a real ack.
-  const confirmed = await record.cell.setConfigOption('model', effective, { startupOnly: true });
-  if (!confirmed.success) {
-    if (confirmed.error.type === 'invalid_state') return confirmed as Result<never, InvalidStateError>;
-    return acpErr.setConfigFailed(confirmed.error.cause ?? {
-      name: confirmed.error.type,
-      message: confirmed.error.message ?? confirmed.error.type,
-    });
-  }
-  if (confirmed.data.status !== 'applied') {
-    return acpErr.setConfigFailed({
-      name: 'LiveSettingUnconfirmed',
-      message: `Provider has not applied startup model '${effective}' (${confirmed.data.status})`,
-    });
-  }
+  const confirmed = await confirmStartupSetting(record, 'model', effective);
+  if (!confirmed.success) return confirmed;
   return ok({
     code: 'model-unavailable' as const,
     detail: `${requested}: ${explainedCause.message ?? explainedCause.name}`,
@@ -286,7 +293,7 @@ function ownRecordedModelTarget(
       ?? options?.available.find((option) => option.id === input.model || option.name === input.model)?.id;
     if (!wireValue) return null;
     if (options?.selected === wireValue) return { kind: 'already-running' };
-    return { kind: 'assert', requested: input.model, wireValue, ...(customModel.runtimeOption ? { pinned: true as const } : {}) };
+    return { kind: 'assert', requested: input.model, wireValue, pinned: true };
   }
   // The setup request may already have carried it (`initialConfigMeta`): nothing to send then.
   if (record.cell.config.modelOptions?.selected === input.model) return { kind: 'already-running' };
@@ -443,20 +450,8 @@ async function confirmStartupFallbackEffort(
   });
   const effective = record.cell.config.efforts?.selected ?? undefined;
   if (!effective) return acpErr.setConfigFailed(cause);
-  const confirmed = await record.cell.setConfigOption('effort', effective, { startupOnly: true });
-  if (!confirmed.success) {
-    if (confirmed.error.type === 'invalid_state') return confirmed as Result<never, InvalidStateError>;
-    return acpErr.setConfigFailed(confirmed.error.cause ?? {
-      name: confirmed.error.type,
-      message: confirmed.error.message ?? confirmed.error.type,
-    });
-  }
-  if (confirmed.data.status !== 'applied') {
-    return acpErr.setConfigFailed({
-      name: 'LiveSettingUnconfirmed',
-      message: `Provider has not applied startup effort '${effective}' (${confirmed.data.status})`,
-    });
-  }
+  const confirmed = await confirmStartupSetting(record, 'effort', effective);
+  if (!confirmed.success) return confirmed;
   const confirmedValue = confirmed.data.effectiveValue ?? effective;
   if (confirmedValue === effort) {
     if (record.startupSettings.effort !== undefined) record.startupSettingOutcomes.effort = confirmed;

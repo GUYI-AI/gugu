@@ -9,6 +9,9 @@ import { createClipboardFamily } from '../../../../apps/desktop/electron/device-
 import { createPerfFamily } from '../../../../apps/desktop/electron/device-actions/families/perf'
 import { DEVICE_ACTION_RESULT_ACK_RPC_TYPE, DEVICE_ACTION_RPC_TYPE } from '@gugu/core/shared/deviceActions'
 import type { DeviceRpcHandlerContext } from '@gugu/core/cloud/deviceRpcResponder'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 let userData: string
 let runtime: ReturnType<typeof createDeviceActionsRuntime>

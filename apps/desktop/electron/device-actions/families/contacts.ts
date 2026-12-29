@@ -6,10 +6,13 @@
  */
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
 import { MAC_PRIVACY, clampInt, num, ok, requestHelperPermission, str, type ActionDef, type ActionFamily, type ActionRunContext, type Args, type Outcome } from '../catalog'
+import { hostCopy } from '../../foundation/host-locale-store'
 
 const helper = async (ctx: ActionRunContext, method: string, params: Record<string, unknown>): Promise<Outcome> =>
   ok(await ctx.deps.macHelper().call(method, params, { signal: ctx.signal, timeoutMs: 60_000 }))
 
+/** For the actions the helper itself asks about: whether the person agreed, and the texts of its question. */
+const asking = (args: Args) => ({ confirmed: confirmed(args), questions: hostCopy().deviceQuestions.contacts })
 const confirmed = (args: Args) => args[DEVICE_ACTION_CONFIRMED_ARG] === true
 
 const STRING_FIELDS = ['firstName', 'lastName', 'middleName', 'nickname', 'organization', 'jobTitle', 'department', 'note', 'homePage', 'birthday'] as const
@@ -185,7 +188,7 @@ const contactsCreate: ActionDef = {
     helper(ctx, 'contacts.create', {
       ...contactEdits(args),
       ...(typeof args.company === 'boolean' ? { company: args.company } : {}),
-      confirmed: confirmed(args),
+      ...asking(args),
     }),
 }
 
@@ -212,7 +215,7 @@ const contactsUpdate: ActionDef = {
     if (!EDIT_FIELDS.some((k) => args[k] !== undefined)) return `Nothing to change: pass at least one of ${EDIT_FIELDS.join(', ')}`
     return checkFields(args)
   },
-  run: (args, ctx) => helper(ctx, 'contacts.update', { id: str(args, 'id'), ...contactEdits(args), confirmed: confirmed(args) }),
+  run: (args, ctx) => helper(ctx, 'contacts.update', { id: str(args, 'id'), ...contactEdits(args), ...asking(args) }),
 }
 
 const contactsDelete: ActionDef = {
@@ -234,7 +237,7 @@ const contactsDelete: ActionDef = {
     additionalProperties: false,
   },
   validate: (args) => (str(args, 'id') ? null : 'id is required (from contacts.list / contacts.get)'),
-  run: (args, ctx) => helper(ctx, 'contacts.delete', { id: str(args, 'id'), confirmed: confirmed(args) }),
+  run: (args, ctx) => helper(ctx, 'contacts.delete', { id: str(args, 'id'), ...asking(args) }),
 }
 
 const contactsExport: ActionDef = {
@@ -263,8 +266,7 @@ export function createContactsFamily(): ActionFamily {
         needs: 'macHelper',
         iconApp: '/System/Applications/Contacts.app',
         settingsUrl: MAC_PRIVACY('Privacy_Contacts'),
-        osPermission: '系统设置 → 隐私与安全性 → 通讯录 → 打开咕咕',
-        probe: (ctx) => requestHelperPermission(ctx, 'contacts', '通讯录'),
+        probe: (ctx) => requestHelperPermission(ctx, 'contacts'),
       },
     ],
     actions: [contactsList, contactsGet, contactsMe, contactsCreate, contactsUpdate, contactsDelete, contactsExport],

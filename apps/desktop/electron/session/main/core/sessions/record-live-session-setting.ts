@@ -75,7 +75,7 @@ export async function recordLiveSessionSetting(
     // A custom model's Fast is this record itself (the model forwarder reads it per request), on any harness.
     if (setting.dimension === 'fast' && setting.value && row.provider !== 'claude' && row.provider !== 'codex'
       && !customModelRefFromOption((row.config as { model?: string } | null)?.model)) {
-      throw new Error('Fast is unavailable for this harness');
+      throw new Error('Fast is unavailable for this agent type');
     }
     const current = row.config;
     if (!current || typeof current !== 'object') {
@@ -124,7 +124,7 @@ export async function recordLiveSessionSetting(
 }
 
 /** provider 原生档 id → 咕咕四档;该 id 代表不了它归到的那一档时返回 null。 */
-function permissionModeForProviderMode(provider: string | null, modeId: string): GuguPermissionMode | null {
+export function permissionModeForProviderMode(provider: string | null, modeId: string): GuguPermissionMode | null {
   let modeMap: Parameters<typeof classifyProviderPermissionMode>[1];
   try {
     // provider 缺席/未知 ⇒ 没有声明表,退回按名字归类(与运行时同一条回落)。

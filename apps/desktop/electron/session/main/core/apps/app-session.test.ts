@@ -104,6 +104,7 @@ import { appPartition } from '@shared/extensions/partition';
 import { log } from '@main/lib/logger';
 import {
   clearAppSessionData,
+  releaseAppSession,
   clearAppStorage,
   configureAppSession,
   appSessionBytes,
@@ -116,7 +117,7 @@ function bundle(networkHosts: readonly string[], rootDir = '/bundles/v1', declar
 }
 
 function fakeSessionFor(appId: string): FakeSession {
-  const found = sessions.get(appPartition(appId));
+  const found = sessions.get(appPartition(appId, null));
   if (!found) throw new Error('the extension was never configured');
   return found;
 }
@@ -298,6 +299,45 @@ describe('configureExtensionSession', () => {
 
       expect(headers?.['Access-Control-Allow-Origin']).toBeUndefined();
     });
+  });
+
+  it('drops the last account’s bundle and network grants on switch without deleting App storage', async () => {
+    configureAppSession(bundle(['first.example.com'], '/bundles/first'));
+    const ses = fakeSessionFor(APP_ID);
+    const close = vi.fn();
+    const oldPage = { session: ses, isDestroyed: () => false, close, getURL: () => '', loadURL: vi.fn() };
+    pages.push(oldPage);
+    try {
+      releaseAppSession(APP_ID);
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      pages.pop();
+    }
+    expect(configuredAppIds().has(APP_ID)).toBe(false);
+    expect(ses.handledSchemes.has('gugu-ext')).toBe(false);
+    expect(ses.clearStorageData).not.toHaveBeenCalled();
+    expect(ses.clearCache).not.toHaveBeenCalled();
+
+    configureAppSession(bundle(['second.example.com'], '/bundles/second'));
+    const response = await ses.protocolHandlers.get('gugu-ext')!({ url: `gugu-ext://${APP_ID}/index.html` });
+    const csp = response.headers.get('Content-Security-Policy');
+    expect(csp).toContain('https://second.example.com');
+    expect(csp).not.toContain('first.example.com');
+  });
+
+  it('gives an App another session for another account', () => {
+    try {
+      const used = ['a', 'b'].map((account) => {
+        vi.stubEnv('GUGU_SERVER_ACCOUNT', account);
+        configureAppSession(bundle(['export.arxiv.org']));
+        releaseAppSession(APP_ID);
+        return sessions.get(appPartition(APP_ID, account));
+      });
+      expect(used).toEqual([expect.any(FakeSession), expect.any(FakeSession)]);
+      expect(used[0]).not.toBe(used[1]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('stops serving the old bundle after an uninstall and reinstall', async () => {

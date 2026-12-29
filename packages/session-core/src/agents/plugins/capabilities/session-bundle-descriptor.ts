@@ -4,6 +4,7 @@ import type {
   AgentInjectionMode,
   HarnessSkills,
   NativeHome,
+  HarnessSandbox,
   ShellEnv,
 } from './session-bundle-agent-home';
 import type { HarnessSelfUpdateControl } from './session-bundle-self-update';
@@ -18,24 +19,6 @@ import type {
 import type { AcpConfigRoot, SessionCredentialLifecycleBySurface } from './session-bundle-credential';
 import type { SessionCoexistence } from './session-bundle-coexistence';
 import type { ExtensionDelivery } from './session-bundle-extension';
-
-/**
- * 投递单元的维度名 —— 与 `SESSION_COEXISTENCE_DIMENSIONS` 同一套路、同一目的:
- * 给「这个概念在抽象里到底有没有槽位」提供一个**编不出来的**判据。
- *
- * `satisfies` 把每一项钉在 `units` 的真实键上,写错一个字母当场不编译。
- * 答案键的维度想声称「我在抽象里有落点」,就得指得出落在哪个具名槽位,
- * 而不是往一张手写字符串表里贴个名字。
- */
-type SessionBundleUnitDimension = keyof SessionBundleDescriptor['units'];
-
-export const SESSION_BUNDLE_UNIT_DIMENSIONS = [
-  'mcp',
-  'env',
-  'model',
-  'autonomy',
-  'promptBlocks',
-] as const satisfies readonly SessionBundleUnitDimension[];
 
 export interface SessionBundleDescriptor {
   /**
@@ -212,6 +195,8 @@ export interface SessionBundleDescriptor {
   skills?: HarnessSkills;
   /** 见 `ShellEnv`。 */
   shellEnv?: ShellEnv;
+  /** Declared once this harness has been run inside the sandbox; absent = the switch stays off for it. */
+  sandbox?: HarnessSandbox;
   /**
    * 这家怎么在**会话级**关掉一台 MCP server(spec `mcp-session-toggle`,`/mcp` 面板用)。
    *

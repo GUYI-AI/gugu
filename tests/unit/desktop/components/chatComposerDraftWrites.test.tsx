@@ -8,7 +8,7 @@ import type { ChatMessageComposerProps } from '../../../../apps/desktop/src/comp
 import { createReactHarness, renderWithAppProviders } from '../../../support/testHarness'
 import { readComposer, writeComposer } from '../../../support/composerEditor'
 import { plainTextDoc, serializeDoc } from '../../../../packages/session-ui/src/react/components/prompt-editor/serialize'
-import { useChatStore, useTextDraftStore, ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
+import { useChatStore, useDraftStore, ChatStoreProvider } from '../../../../apps/desktop/src/store/chatContext'
 import { chat, chatStore, clickElement, device } from '../../../support/testHarness'
 import { setComposerVerb, takeComposerCarry } from '../../../../apps/desktop/src/lib/composerVerbBridge'
 import { ChatLineScope } from '../../../../apps/desktop/src/store/chatLineScope'
@@ -21,6 +21,7 @@ import * as sessionRpc from '../../../../apps/desktop/src/components/session-wat
 // The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
 // retried, that keeps the place unread for seconds).
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
+vi.mock('@/lib/groups/inviteConfirm', async (original) => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }))
 vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(),
   useAgentCreationMounts: (chatId: string | null) => chatId === 'chat'
     ? { state: 'value', value: [{ chatId, deviceId: 'machine', path: '/fixture', createdAt: '2026-12-04T00:00:00.000Z' }], stale: false, error: null }
@@ -149,7 +150,7 @@ describe('chat editor draft writes', () => {
     let choose!: (chatId: string) => void
     const onSend = vi.fn(() => new Promise<void>((_resolve, fail) => { reject = fail }))
     function Host() {
-      const drafts = useTextDraftStore()
+      const drafts = useDraftStore()
       const [base] = useState(chatStore)
       const [chatId, setChatId] = useState('chat')
       choose = setChatId
@@ -175,7 +176,7 @@ describe('chat editor draft writes', () => {
   it('keeps the live group message draft when the separate creation sheet sends a task', async () => {
     const width = Object.getOwnPropertyDescriptor(window, 'innerWidth')!
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 412 })
-    const created = vi.spyOn(sessionRpc, 'createSession').mockResolvedValue({ conversationId: 'session', projectId: 'project', title: 'Task', taskMessageId: 'card' })
+    const created = vi.spyOn(sessionRpc, 'createSession').mockResolvedValue({ conversationId: 'session', projectId: 'project', title: 'Task', taskMessageId: 'card', session: { conversationId: 'session', projectId: 'project', title: 'Task', harness: 'codex', runtime: 'acp', agentStatus: null, lastInteractedAt: null, supported: true } })
     vi.spyOn(sessionRpc, 'fetchCreateOptions').mockResolvedValue({ projects: [], lastUsed: null, harnesses: [
       { id: 'codex', name: 'Codex', status: 'available', watchable: true, sessionViews: ['general'], permissionModes: ['full-access'] },
     ] })
@@ -187,7 +188,7 @@ describe('chat editor draft writes', () => {
     } } as unknown as ReturnType<typeof sessionRpc.machineRpc>)
     function Host() {
       const base = useDevicesStore()
-      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" name="Project group" /></DevicesContext.Provider>
+      return <DevicesContext.Provider value={{ ...base, devices: [device('machine', [])] }}><ChatMessageComposer chatId="chat" isGroupChat onSend={async () => {}} /><PhoneGroupAgentCreation chatId="chat" /></DevicesContext.Provider>
     }
     try {
       await import('@/mobile/agent-watch/CreateSessionPage')
@@ -197,7 +198,7 @@ describe('chat editor draft writes', () => {
       const sheet = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
       await act(async () => { writeComposer(sheet.querySelector<HTMLElement>('[contenteditable="true"]')!, 'phone task draft') })
       await clickElement(sheet.querySelector<HTMLButtonElement>('button[aria-label="发送消息"]')!)
-      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', projectId: 'project', cwd: '/fixture', prompt: 'phone task draft' }))
+      expect(created).toHaveBeenCalledWith('machine', expect.objectContaining({ chatId: 'chat', taskChatId: 'chat', projectId: 'project', cwd: '/fixture', prompt: 'phone task draft' }), false)
       expect(document.querySelector('[data-testid="agent-watch-create-page"]')).toBeNull()
       expect(input()).toBe(chatInput)
       expect(readComposer(chatInput)).toBe('group message draft')
@@ -207,7 +208,7 @@ describe('chat editor draft writes', () => {
   it('hydrates closed-chat writes once and preserves each chat on switching', async () => {
     let choose!: (chatId: string) => void
     function Host() {
-      const drafts = useTextDraftStore()
+      const drafts = useDraftStore()
       const [base] = useState(chatStore)
       const [chatId, setChatId] = useState('chat')
       choose = setChatId

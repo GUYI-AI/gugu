@@ -36,6 +36,7 @@ vi.mock('@main/core/provider-accounts/provider-account-registry-instance', () =>
   },
 }));
 vi.mock('electron', () => ({ app: { getPath: () => state.home } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataAccountId: () => 'account-a' }));
 vi.mock('@main/lib/logger', () => {
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), child: () => log };
   return { log };
@@ -186,11 +187,18 @@ it('Claude / Codex account sign-ins still run on the account connection they nam
 });
 
 it('commits a Codex switch without a separate CLI sign-in status request', async () => {
+  const usageReads: Array<string | undefined> = [];
+  Object.assign(worker, { readSubscriptionUsage: async (input: { runContext: AgentRunContext }) => {
+    usageReads.push(input.runContext.connectionId);
+    return { success: true, data: { kind: 'unavailable', reason: 'not-signed-in', readAt: 1 } };
+  } });
   const work = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Work' });
   expect(await host.selectConnection({ providerId: 'codex', connectionId: work.id })).toEqual({ success: true, data: undefined });
   expect(state.switches).toEqual([{ providerId: 'codex', connectionId: work.id }]);
   expect(await state.fixture!.registry.getDefaultAccountId('harness:codex')).toBe(work.id);
   expect(refreshed).toEqual([]);
+  // Menus show this account now: its plan is read without anyone opening Settings.
+  await vi.waitFor(() => expect(usageReads).toEqual([work.id]));
 });
 
 it('switches to a signed-in Antigravity account', async () => {
@@ -281,3 +289,33 @@ it('custom providers are saved and tested in the host without exposing the key',
 });
 
 installNodeEgress()
+
+it('a Claude account with no saved sign-in is said to be signed out when the CLI gives no answer', async () => {
+  // Listed first, as Settings does: the CLI's own configuration is the one in use.
+  await listHarnessConnections('claude');
+  const work = await createHarnessConnection({ providerId: 'claude', kind: 'account', name: 'Work' });
+  const silent = withHostResolvedCli({ ...worker, refreshAuthStatus: async () => ({ success: true, data: { kind: 'unknown' } }) } as unknown as ContractClient<AgentConfigRuntimeContract>);
+  const read = async (connectionId?: string) => {
+    const result = await silent.refreshAuthStatus({ providerId: 'claude', connectionId });
+    return result.success ? result.data.kind : result.error;
+  };
+  expect(await read(work.id)).toBe('unauthenticated');
+
+  // The CLI's own configuration can run on a key or an environment variable, which leave no sign-in here.
+  expect(await read('native')).toBe('unknown');
+  expect(await read()).toBe('unknown');
+  // Nor does a connection that holds a key.
+  await state.fixture!.registry.upsertAccount({ providerId: 'harness:claude', accountId: 'key', meta: { harnessConnection: { kind: 'api-key' } } });
+  expect(await read('key')).toBe('unknown');
+
+  const root = join(state.home, 'harness-connections', 'claude', work.id, '.claude');
+  await writeFile(join(root, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: 'account', organizationUuid: 'org', emailAddress: 'work@example.com' } }));
+  await writeFile(join(root, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'made-up' } }));
+  expect(await read(work.id)).toBe('unknown');
+});
+
+it('an answer from the Claude CLI stands, whatever is saved', async () => {
+  const work = await createHarnessConnection({ providerId: 'claude', kind: 'account', name: 'Work' });
+  const keyed = withHostResolvedCli({ ...worker, refreshAuthStatus: async () => ({ success: true, data: { kind: 'authenticated', credentialKind: 'api-key' } }) } as unknown as ContractClient<AgentConfigRuntimeContract>);
+  expect(await keyed.refreshAuthStatus({ providerId: 'claude', connectionId: work.id })).toMatchObject({ data: { kind: 'authenticated', credentialKind: 'api-key' } });
+});

@@ -76,18 +76,22 @@ export const HTML_RENDER_NEAR_MARGIN = '400px 0px'
 
 /**
  * Keeps the frame on its own page. A sandboxed page can still navigate its own frame, and so swap itself for a remote
- * page; a second load of the same `srcdoc` means it did, so the frame is put back on the page. Returns the unhook.
+ * page; a second load of the same `srcdoc` (or served address) means it did, so the frame is put back on the page.
+ * Returns the unhook.
  */
 export function keepHtmlRenderPage(frame: HTMLIFrameElement): () => void {
   let loaded: string | null = null
   const onLoad = () => {
-    const page = frame.srcdoc
+    const served = !frame.hasAttribute('srcdoc')
+    const page = served ? frame.getAttribute('src') ?? '' : frame.srcdoc
     if (loaded !== page) {
       loaded = page
       return
     }
     loaded = null
-    frame.srcdoc = page // setting it again reloads it
+    // Setting it again reloads it.
+    if (served) frame.src = page
+    else frame.srcdoc = page
   }
   frame.addEventListener('load', onLoad)
   return () => frame.removeEventListener('load', onLoad)

@@ -2,7 +2,7 @@
  * #6264「从桌面用 SSH 一步装好」:主进程这一侧的接线(设置 → 设备 → 添加一台机器)。
  *
  * 真正的 ssh 用本机系统自带的 `ssh` 程序(见 logic.ts 开头);密码 / 口令 / 新主机指纹经 askpass 回到界面问人。
- * 登录凭证以桌面此刻登着的身份向云端 server-login/grant 要(见 GUYI-AI/gugu-supabase 的 supabase/functions/server-login),
+ * 登录凭证以桌面此刻登着的身份向云端 server-login/grant 要(见 GUYI-AI/gugu-backend 的 supabase/functions/server-login),
  * 只在内存里过一手就经 SSH 标准输入递走,❌ 写日志、❌ 发给渲染层。
  */
 import { spawn } from '@gugu/core/local/childProcess'
@@ -18,12 +18,10 @@ import {
   type ServerSshInstallState,
 } from '../../../shared/server-ssh-install'
 import { createLogger } from '../../lib/logger'
-import { serverDownloadBase } from '../server-download'
-import { backendIdentity } from '../server-package-environment.mts'
-import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { OFFICIAL_SERVER_DOWNLOAD_BASE, serverInstallTarget } from '../server-download'
 import { createSshPromptBroker, openAskpassWorkspace, workspaceControlPath, type AskpassWorkspace, type SshPromptBroker } from '../ssh-prompts'
 import { downloadServerOnDesktop } from './desktop-download'
-import { oneLineInstallCommand, parseSshCommand, SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
+import { buildMuxControlArgs, oneLineInstallCommand, parseSshCommand, SHARED_CONTROL_PERSIST, type SshTarget } from './logic'
 import { InstallRun, runSshInstall } from './runner'
 import { readSshConfigHosts } from './ssh-config-hosts'
 import { cloudMintGrant, systemSpawnSsh } from './system'
@@ -74,10 +72,15 @@ export function registerServerSshInstallIpc(options: {
   }
 
   // 连不上 SSH 的机器用一行安装命令，按桌面自己的通道拼好。
-  ipcMain.handle('server-ssh-install:info', (): ServerSshInstallInfo => ({
-    installCommand: oneLineInstallCommand(serverDownloadBase(), options.channel),
-    installCommandWget: oneLineInstallCommand(serverDownloadBase(), options.channel, 'wget'),
-  }))
+  ipcMain.handle('server-ssh-install:info', (): ServerSshInstallInfo => {
+    const { backend, downloadBase } = serverInstallTarget()
+    if (!downloadBase) return null
+    return {
+      installCommand: oneLineInstallCommand(downloadBase, backend, options.channel),
+      installCommandWget: oneLineInstallCommand(downloadBase, backend, options.channel, 'wget'),
+      selfHosted: downloadBase !== OFFICIAL_SERVER_DOWNLOAD_BASE,
+    }
+  })
 
   ipcMain.handle(SERVER_SSH_INSTALL_CHANNELS.listHosts, () => readSshConfigHosts())
 
@@ -111,11 +114,34 @@ export function registerServerSshInstallIpc(options: {
         workspace = await openAskpassWorkspace(prompts.handler)
         const workDir = workspace.dir
         env = { ...process.env, ...workspace.env }
-        const base = serverDownloadBase()
         const packageDir = workDir
         const shared = options.sharedControlPath?.() ?? null
         controlPath = shared ?? workspaceControlPath(workDir)
         keepConnection = shared !== null
+        // 「下次免密」:答密码时勾了就装钥匙(复用还开着的那条连接;装不上不改装机结果),返回这台机器往后带的 ssh 选项。
+        // @@@key-before-mapping - 映射一记下,窗口就按它开设备连接;钥匙还没装好时开,只会落下一句「需要登录」。
+        const installKeyIfAsked = async (): Promise<string[] | undefined> => {
+          const keyRequest = prompts.takeKeyRequest()
+          if (!keyRequest || !options.keyDir) return target.options
+          run.update((draft) => {
+            draft.keyInstall = { status: 'working' }
+          })
+          const outcome = await (options.installKey ?? installGuguKeyWithPassword)({
+            target,
+            controlPath,
+            password: keyRequest.password,
+            keyDir: options.keyDir,
+            log: (message, detail) => log.info(detail ?? {}, message),
+          }).catch((error: unknown) => {
+            log.warn({ err: error instanceof Error ? error.message : String(error) }, '「下次免密」没做成')
+            return { status: 'failed' as const, reason: 'unreachable' as const }
+          })
+          run.update((draft) => {
+            draft.keyInstall = outcome.status === 'installed' ? { status: 'installed' } : { status: 'failed', reason: outcome.reason }
+          })
+          // 装好并验证过,才把钥匙关联到这台机器(只多一个 IdentityFile)。
+          return outcome.status === 'installed' && outcome.keyPath ? withGuguIdentity(target.options, outcome.keyPath) : target.options
+        }
         const final = await runSshInstall(target, run, {
           spawnSsh: systemSpawnSsh(env),
           mintGrant: cloudMintGrant(options.getAuth),
@@ -123,16 +149,16 @@ export function registerServerSshInstallIpc(options: {
           currentUserId: async () => (await options.getAuth())?.userId ?? null,
           existingDevice: cloudExistingDevice(options.getAuth, options.channel === 'stable' ? 'production' : options.channel),
           rememberExistingDevice: async (deviceId, userId) => {
+            const machineOptions = await installKeyIfAsked()
             const auth = await options.getAuth()
             if (abort.signal.aborted || auth?.userId !== userId) throw new Error('The desktop account changed or the operation was cancelled before saving the SSH connection')
             options.rememberMachine({ deviceId, ownerUserId: userId, destination: target.destination,
               ...(target.port !== undefined ? { port: target.port } : {}),
-              ...(target.options?.length ? { options: target.options } : {}), display: target.display, addedAt: new Date().toISOString() })
+              ...(machineOptions?.length ? { options: machineOptions } : {}), display: target.display, addedAt: new Date().toISOString() })
           },
           controlPath,
           ...(keepConnection ? { controlPersist: SHARED_CONTROL_PERSIST } : {}),
-          downloadBase: base,
-          backend: backendIdentity(getSupabaseUrl()),
+          ...serverInstallTarget(),
           channel: options.channel,
           signal: abort.signal,
         })
@@ -160,29 +186,8 @@ export function registerServerSshInstallIpc(options: {
             log.warn({ err: error instanceof Error ? error.message : String(error) }, '记不下这台机器的 SSH 直连映射')
           }
         }
-        if (!result?.alreadySignedIn) remember(target.options)
-        // 「下次免密」:整件事做成了、答密码时勾了,才去装钥匙(复用还开着的那条连接;装不上不改装机结果)。
-        // 装好并验证过,才把钥匙关联到这台机器(再记一次,只多一个 IdentityFile)。
-        const keyRequest = prompts.takeKeyRequest()
-        if (result?.deviceId && keyRequest && options.keyDir) {
-          run.update((draft) => {
-            draft.keyInstall = { status: 'working' }
-          })
-          const outcome = await (options.installKey ?? installGuguKeyWithPassword)({
-            target,
-            controlPath,
-            password: keyRequest.password,
-            keyDir: options.keyDir,
-            log: (message, detail) => log.info(detail ?? {}, message),
-          }).catch((error: unknown) => {
-            log.warn({ err: error instanceof Error ? error.message : String(error) }, '「下次免密」没做成')
-            return { status: 'failed' as const, reason: 'unreachable' as const }
-          })
-          if (outcome.status === 'installed' && outcome.keyPath) remember(withGuguIdentity(target.options, outcome.keyPath))
-          run.update((draft) => {
-            draft.keyInstall = outcome.status === 'installed' ? { status: 'installed' } : { status: 'failed', reason: outcome.reason }
-          })
-        }
+        // 已经登着这个账号的机器在 rememberExistingDevice 里记过了。
+        if (result?.deviceId && !result.alreadySignedIn) remember(await installKeyIfAsked())
       } catch (error) {
         // 走到这里的只有本机这头的准备工作出错(建目录、开 askpass);四步本身的失败 runSshInstall 自己记。
         if (!run.snapshot().finished) {
@@ -199,12 +204,9 @@ export function registerServerSshInstallIpc(options: {
         // 用的是共享连接:留着给终端、文件、端口转发(咕咕退出 / 机器移除时才收)。
         if (controlPath && !keepConnection) {
           // 收掉复用的那条连接,❌ 留一个后台 ssh 进程挂两分钟。
+          const exit = buildMuxControlArgs(target, controlPath, 'exit')
           await new Promise<void>((resolve) => {
-            // 选项照装的时候一样带上:ControlPath 里的 %C 按主机、端口、用户、跳板算,少一个就对不上那条连接。
-            const args = ['-o', `ControlPath=${controlPath}`, '-O', 'exit']
-            if (target.port !== undefined) args.push('-p', String(target.port))
-            if (target.options?.length) args.push(...target.options)
-            const closer = spawn('ssh', [...args, '--', target.destination], { env, stdio: 'ignore' })
+            const closer = spawn('ssh', exit, { env, stdio: 'ignore' })
             closer.on('error', () => resolve())
             closer.on('close', () => resolve())
           })

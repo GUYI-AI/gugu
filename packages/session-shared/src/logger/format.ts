@@ -21,27 +21,20 @@ export function serializeLogValue(value: unknown): unknown {
 }
 
 export function stringifyLogValue(value: unknown): string {
-  const seen = new WeakSet<object>();
-  return JSON.stringify(value, (_key, nestedValue: unknown) => {
+  // The objects open around the value being written: only meeting one of these again is a cycle.
+  // The same object under two keys is written twice, as `prepareFields` does.
+  const ancestors: object[] = [];
+  return JSON.stringify(value, function (this: object, _key, nestedValue: unknown) {
     if (nestedValue instanceof Error) return serializeLogValue(nestedValue);
     if (typeof nestedValue === 'bigint') return nestedValue.toString();
     if (typeof nestedValue === 'function')
       return `[Function ${(nestedValue as { name?: string }).name || 'anonymous'}]`;
     if (typeof nestedValue === 'symbol') return nestedValue.toString();
     if (nestedValue && typeof nestedValue === 'object') {
-      if (seen.has(nestedValue)) return '[Circular]';
-      seen.add(nestedValue);
+      while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) ancestors.pop();
+      if (ancestors.includes(nestedValue)) return '[Circular]';
+      ancestors.push(nestedValue);
     }
     return nestedValue;
   });
-}
-
-export function formatMessage(input: unknown[]): string {
-  return input
-    .map((value) => {
-      if (typeof value === 'string') return value;
-      if (value instanceof Error) return value.message;
-      return stringifyLogValue(value);
-    })
-    .join(' ');
 }

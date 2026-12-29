@@ -9,7 +9,8 @@ import { workspaceFolder, workspaceSession } from '@shared/extensions/app-runtim
 import { useEffect } from 'react';
 import { openRequestedGroupParticipant } from '@renderer/features/chats/open-group-participant-session';
 import { computerSessionTabs, readSessionPaneTabs, wakeBrowserPage } from '@renderer/features/sessions/stores/session-pane-tabs';
-import { openLink } from '@/lib/guguLinks';
+import { followOpenedLink, openLink } from '@/lib/guguLinks';
+import { platform } from '@/platform';
 import { GROUP_FILE_NOT_OPENED } from '@shared/extensions/app-runtime-protocol';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { isScreenView, showSessionBeside } from './screen-layout-actions';
@@ -36,13 +37,11 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { machineLink, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
-import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import {
   menuCloseChannel,
   menuCloseHandlerChannel,
   menuOpenSettingsChannel,
-  menuQuitRequestedChannel,
   notificationFocusSessionChannel,
   appFileHeardElsewhereChannel,
   appFileWatchElsewhereChannel,
@@ -65,28 +64,20 @@ import { listenForBrowserNotices } from '@renderer/features/browser/browser-noti
 
 export function AppMenuEvents() {
   const { navigate } = useNavigate();
-  const showConfirmQuitModal = useShowModal('confirmActionModal');
 
   // 应用菜单「设置…」(⌘,):设置是壳的弹窗,在哪个 tab 上按都开它。本页常驻挂载(切走只是藏起来),
   // 所以这条 IPC 在「消息」「通讯录」上一样收得到。
   useEffect(() => events.on(menuOpenSettingsChannel, () => openShellSettings()), []);
+
+  // Links the OS hands the desktop app, opened as a click in a message is. Taken here because this page is up only once its
+  // last view is restored, which would replace what a link opened. A phone has its own taker (ServerLoginApproveHost).
+  useEffect(() => platform.kind === 'electron'
+    ? platform.subscribeOpenedLinks?.(followOpenedLink, (error) => log.error('Links opened outside the app are unavailable', { error }))
+    : undefined, []);
   // 应用菜单「关闭」(⌘W,mac 上菜单先于页面拿到它):同一份登记里 ⌘W 的两条,窄的先答 —— 拿着焦点的那块有页签就关页签,
   // 否则关窗。和在页面里直接按 ⌘W 走的是同一个结果。
   // 认领「关闭」:主进程只在有人认领时才把 ⌘W 交过来,否则自己关窗(登录页、崩溃、重载时 ⌘W 照样能关)。
   useEffect(() => bindNativeCloseMenu(), []);
-
-  useEffect(() => {
-    return events.on(menuQuitRequestedChannel, () => {
-      showConfirmQuitModal({
-        title: 'Quit gugu?',
-        description: 'Active terminal sessions and running agents will stop when the app quits.',
-        confirmLabel: 'Quit',
-        onSuccess: () => {
-          void rpc.app.quit();
-        },
-      });
-    });
-  }, [showConfirmQuitModal]);
 
   useEffect(() => {
     return events.on(browserLinkCopiedChannel, ({ kind }) => {

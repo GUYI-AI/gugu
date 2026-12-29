@@ -77,19 +77,6 @@ export interface SessionCoexistence {
   memory: UnitDelivery<'agents-md' | 'vendor-file'>;
 }
 
-export type SessionCoexistenceDimension = keyof SessionCoexistence;
-
-export const SESSION_COEXISTENCE_DIMENSIONS = [
-  'pause',
-  'observability',
-  'askUser',
-  'introspection',
-  'history',
-  'cron',
-  'todo',
-  'memory',
-] as const satisfies readonly SessionCoexistenceDimension[];
-
 const NOT_WIRED: Degradation = {
   code: 'unverified',
   reason: '咕咕尚未接通这一维;厂商侧有没有见 #3889 的官方证据矩阵,勿据本条推断厂商不支持',

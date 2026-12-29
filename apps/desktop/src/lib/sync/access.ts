@@ -5,7 +5,7 @@
  * The answer comes from the table alone, so the order in which the events arrived does not matter; `ask` names the one
  * read that settles it.
  */
-import type { Conversation } from './conversation'
+import type { Conversation } from '@gugu/core/shared/chat-list/conversation'
 
 type Fate =
   | { keep: true } | { keep: false }

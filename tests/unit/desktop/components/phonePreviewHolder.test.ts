@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { chatFolderPreview } from '@/components/preview/chat-folder-preview-registration'
+import { htmlRenderPageServer } from '@/components/preview/html-render-page'
 
 const answer = vi.hoisted(() => vi.fn(async (_response: unknown) => {}))
-vi.mock('@capacitor/core', () => ({ registerPlugin: () => ({ answer }) }))
+const phone = vi.hoisted(() => ({ plugins: ['GuguPreviewOrigins'] }))
+vi.mock('@capacitor/core', () => ({ registerPlugin: () => ({ answer }), Capacitor: { isPluginAvailable: (name: string) => phone.plugins.includes(name) } }))
 vi.mock('@/platform', () => ({ platform: { kind: 'capacitor' } }))
 vi.mock('@/session/renderer/lib/ipc', () => ({ events: {}, rpc: {} }))
 vi.mock('@/components/appSlot/phoneAppHost', () => ({
@@ -26,4 +28,14 @@ it('gives the phone holder watch the image ID, not the HTML ID or a WebView resp
     expect(offline).toHaveBeenCalledWith({ deviceId: 'peer', machine: 'Studio', itemId: 'photo-id' })
     expect(JSON.stringify(answer.mock.calls)).not.toContain('photo-id')
   } finally { registration.release() }
+})
+
+it('an iPhone, whose WebView answers no preview address, draws a reply\'s page in place and gives a document alone', () => {
+  const copy = { unavailable: '', outside: '', offline: '', palette: { surface: '', border: '', text: '' } }
+  expect(htmlRenderPageServer()).toBeTypeOf('function')
+  phone.plugins = []
+  try {
+    expect(htmlRenderPageServer()).toBeUndefined()
+    expect(chatFolderPreview('document-id', copy, vi.fn())).toBeUndefined()
+  } finally { phone.plugins = ['GuguPreviewOrigins'] }
 })

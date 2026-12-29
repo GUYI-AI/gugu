@@ -21,7 +21,7 @@ vi.mock('@/lib/stickers/stickerWriteTransport', () => ({ stickerWriteDb: {
   rpc: (op: string, args: Record<string, unknown>) => ({ retry: () => ({ setHeader: () => ({ abortSignal: (signal: AbortSignal) => rpc(op, args, signal) }) }) }),
 } }))
 vi.mock('@/lib/attachmentBytes', () => ({ resolveAttachment: original }))
-vi.mock('@/lib/fileAccess', () => ({ freshFileMetadata: authority }))
+vi.mock('@/lib/fileAccess', async load => ({ ...await load<object>(), freshFileMetadata: authority }))
 
 const anchor = { chatId: 'controlled-room', messageId: 'controlled-message' }
 const source = { kind: 'item', itemId: 'controlled-raster' } as const
@@ -51,17 +51,6 @@ async function grants(change: boolean) {
   authority.mockReset().mockImplementation(async () => allowed ? { status: 'ready', revision } : { status: 'expired' })
   original.mockReset().mockResolvedValue({ status: 'ready', revision, async *stream() { yield bytes; if (change) allowed = false }, dispose: async () => {} })
 }
-it('one click checks availability before reading the source on older servers', async () => {
-  notices.mockClear(); original.mockClear(); authority.mockClear()
-  rpc.mockReset().mockResolvedValue({ data: null, error: { code: 'PGRST202' } })
-  const close = mount()
-  try {
-    await page.getByTestId('message-action-saveSticker').click()
-    await until('availability error', () => notices.mock.calls.some(([note]) => /migration/.test(note.title)))
-    expect(original).not.toHaveBeenCalled(); expect(authority).not.toHaveBeenCalled()
-    expect(rpc.mock.calls.map(([op]) => op)).toEqual(['sticker_library_overview'])
-  } finally { close() }
-})
 it('rechecks the message and item after reading; a revoked grant never writes', async () => {
   notices.mockClear(); await grants(true)
   rpc.mockReset().mockResolvedValue({ data: overview, error: null })

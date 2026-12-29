@@ -34,9 +34,9 @@ private final class ContinuationModel: GuguModelCompleting {
 }
 @main struct ContinuationAccessTests {
     static func main() throws {
-        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+        let asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))
         let hash = SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined()
-        let base = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(UUID().uuidString)
+        let base = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent(UUID().uuidString)
         var results: [[String: Any]] = []
         for mode in ["revoked_between_copy_and_model", "revoked_after_continuation_completed"] {
             let owner = UUID().uuidString, install = UUID().uuidString

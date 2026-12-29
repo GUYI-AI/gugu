@@ -1,41 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import {
-  assertNoLegacyEnvLocal, checkBuildEnv, decodeJwtClaims, envFileOrder, parseEnvFile,
-  registryFileFor, resolveBuildEnv, selectTargetEnv,
-} from './build-env-preflight.mts'
+import { resolvePackagedBackend, type PackagedBackendConfiguration } from './packaged-backend.mts'
 
-export interface IOSBackendConfiguration { version: 1; supabaseUrl: string; anonKey: string }
+export type IOSBackendConfiguration = PackagedBackendConfiguration
 
-/** Uses the renderer's existing environment precedence; never exports a whole env or Session. */
 export function resolveIOSBackend(root: string, env: Record<string, string | undefined>): IOSBackendConfiguration {
-  assertNoLegacyEnvLocal(root)
-  const read = (name: string) => {
-    const file = path.join(root, name)
-    return existsSync(file) ? parseEnvFile(readFileSync(file, 'utf8')) : null
-  }
-  const target = env.GUGU_DB_TARGET
-  const selection = target ? selectTargetEnv({ target, registryValues: read(registryFileFor(target)), shellEnv: env })
-    : { injected: {}, errors: [] }
-  if (selection.errors.length) throw new Error('iOS backend environment selection failed; run build-env-preflight for diagnostics')
-  const resolved = resolveBuildEnv({
-    processEnv: { ...env, ...selection.injected },
-    envFiles: envFileOrder(env.GUGU_BUILD_MODE || 'production').map(name => ({ name, values: read(name) ?? {} })),
-  })
-  if (checkBuildEnv({ ...resolved, target }).errors.length) {
-    throw new Error('iOS backend does not match the renderer environment; run build-env-preflight for diagnostics')
-  }
-  const supabaseUrl = resolved.renderer.url.value
-  const anonKey = resolved.renderer.anonKey.value
-  const url = new URL(supabaseUrl)
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash
-    || anonKey.length > 16384 || /[\r\n]/.test(anonKey)) throw new Error('Invalid packaged iOS backend configuration')
-  // These bytes ship to every device. A service-role or human access token must never enter the App.
-  if (!anonKey.startsWith('sb_publishable_') && decodeJwtClaims(anonKey)?.role !== 'anon') {
-    throw new Error('iOS backend requires a public anon or publishable key')
-  }
-  return { version: 1, supabaseUrl, anonKey }
+  return resolvePackagedBackend(root, env, 'iOS')
 }
 
 export function writeIOSBackend(root: string, env: Record<string, string | undefined>): void {

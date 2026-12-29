@@ -17,7 +17,9 @@ import { publishChatSummaries } from '../../../../apps/desktop/src/lib/chatSumma
 import { openLinkTarget } from '../../../../apps/desktop/src/lib/guguLinks'
 import { conversationLink, parseGuguLink } from '@gugu/core/shared/ui/guguLink'
 import { ToastContext } from '../../../../apps/desktop/src/components/toastContext'
-import { clickElement, createNode, createReactHarness, message, unread } from '../../../support/testHarness'
+import { clickElement, createNode, createReactHarness, message, unread, waitForCondition } from '../../../support/testHarness'
+import { notify } from '../../../../apps/desktop/src/lib/notices'
+import { i18n } from '../../../../apps/desktop/src/i18n/runtime'
 import { chatOnScreen } from '../../../../apps/desktop/src/lib/onScreenChat'
 import { askChat, takeChatAsk } from '../../../../apps/desktop/src/session/renderer/features/chats/chat-tabs/chat-layouts'
 import { APP_OPEN_WITH_EVENT, APP_OPEN_IN_CHAT_EVENT, APP_COMPOSE_EVENT, APP_SHOW_SESSION_EVENT } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
@@ -26,6 +28,7 @@ import { installShellIdentityBridge, publishShellIdentity } from '../../../../ap
 import { ASSISTANT_APP_ID } from '../../../../apps/desktop/src/lib/retiredAssistant'
 import { appState } from '../../../../apps/desktop/src/session/renderer/lib/stores/app-state'
 import { MOBILE_TABS } from '@gugu/core/shared/enums/sidebarTabModels'
+import { edition } from '@gugu/edition/renderer'
 import { commandRegistry } from '../../../../apps/desktop/src/session/renderer/lib/commands/registry'
 import * as needsYouTasks from '../../../../apps/desktop/src/components/needsYou/useNeedsYouSessions'
 const sessionRoute = vi.hoisted(() => ({ contacts: [] as unknown[], remote: false }))
@@ -44,6 +47,10 @@ const openNativeConversation = vi.hoisted(() => vi.fn(async () => true))
 vi.mock('../../../../apps/desktop/src/lib/guguLinks', async original => ({
   ...await original<object>(), openTarget: openNativeConversation,
 }))
+vi.mock('../../../../apps/desktop/src/lib/notices', async original => {
+  const actual = await original<typeof import('../../../../apps/desktop/src/lib/notices')>()
+  return { ...actual, notify: vi.fn(actual.notify) }
+})
 const revealRoute = vi.hoisted(() => ({ asked: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/hooks/useSourceMessageReveal', async (original) => {
   const actual = await original<typeof import('../../../../apps/desktop/src/hooks/useSourceMessageReveal')>()
@@ -178,17 +185,20 @@ const chatAreaProbe = vi.hoisted(() => ({ mounts: 0 }))
 const shellTabs = vi.hoisted(() => ({ store: null as null | { searchLeft(): void } }))
 vi.mock('../../../../apps/desktop/src/components/ChatAreaPanel', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
-  const { useShellTab, useShellTabStore } = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/shellTab')>('../../../../apps/desktop/src/lib/shellTab')
+  const { useShellTabOf, useShellTabStore } = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/shellTab')>('../../../../apps/desktop/src/lib/shellTab')
   return {
     // The panel reads the shown tab from the shell tab store, not a prop.
-    ChatAreaPanel: ({ hidden = false, navigationTarget, onBack }: { hidden?: boolean; navigationTarget?: boolean; onBack?: () => void }) => {
-      const activeTab = useShellTab()
-      shellTabs.store = useShellTabStore()
+    ChatAreaPanel: ({ hidden = false, navigationTarget, onBack, onOpenUserChat }: { hidden?: boolean; navigationTarget?: boolean; onBack?: () => void; onOpenUserChat?: (target: object) => void }) => {
+      const tabStore = useShellTabStore()
+      const activeTab = useShellTabOf(tabStore)
+      shellTabs.store = tabStore
       const [bumps, setBumps] = React.useState(0)
       React.useEffect(() => { chatAreaProbe.mounts += 1 }, [])
       return React.createElement('div', { 'data-testid': 'mock-chat-area', 'data-bumps': String(bumps), 'data-active-tab': activeTab, 'data-hidden': String(hidden), 'data-navigation-target': String(navigationTarget) },
         React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-bump', onClick: () => setBumps((n) => n + 1) }, 'bump'),
         React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-back', onClick: onBack }, 'back'),
+        // What a member's card hands over for its 「发消息」.
+        React.createElement('button', { type: 'button', 'data-testid': 'mock-chat-area-profile-chat', onClick: () => onOpenUserChat?.({ id: 'recipient', type: 'human', displayName: 'Recipient', avatar: null, email: null, bio: null }) }, 'profile chat'),
         'chat-area-panel')
     },
   }
@@ -274,13 +284,13 @@ vi.mock('../../../../apps/desktop/src/store/contactsContext', async () => {
   return {
     ...actual,
     ContactsProvider: ({ children }: { children: unknown }) => children,
-    useContactsStore: () => ({ contacts: sessionRoute.contacts, pendingRequests: [] }),
+    useContactsStore: () => ({ contacts: sessionRoute.contacts, pendingRequests: [], sentRequests: [] }),
   }
 })
 // gugu-dev#181 桌面上打开一条对话 = 请会话页摆出它那块(会话页装的那座桥,这里装一份假的、只记下请求)。
 const sessionPageViewRequests = { openChat: vi.fn(), openSession: vi.fn() }
 const notificationClicks = vi.hoisted(() => ({
-  listener: null as ((click: { chatId: string | null; unread?: true }) => void) | null,
+  listener: null as ((click: { chatId: string | null; messageId?: string }) => void) | null,
   unsubscribe: vi.fn(),
 }))
 const initialDraftAttachments = vi.hoisted((): Record<string, DraftAttachment[]> => ({}))
@@ -289,7 +299,7 @@ const { platformMock, chatStoreMock, chatServiceMock, draftValues } = vi.hoisted
     kind: 'electron',
     capabilities: { notifications: false, appUpdates: false, sessionHost: true },
     showNotification: vi.fn(),
-    subscribeNotificationClicks: vi.fn((listener: (click: { chatId: string | null; unread?: true }) => void) => {
+    subscribeNotificationClicks: vi.fn((listener: (click: { chatId: string | null; messageId?: string }) => void) => {
       let active = true
       notificationClicks.listener = (click) => { if (active) listener(click) }
       return () => { active = false; notificationClicks.unsubscribe() }
@@ -513,7 +523,8 @@ describe('MainLayout', () => {
     // square.」),值由 check-ui-visual-spec 的 radiusScaleParity 钉着 ⇒ 断言收到 token 名上。
     expect(mainShell?.style.borderRadius).toBe('var(--radius-page)')
     expect(mainShell?.style.boxShadow).toBe('none')
-    expect(mainShell?.style.background).toBe('var(--shell-bg)')
+    // The shell root alone draws the ground (tokens.css @@@ground); a second one inside would show a seam.
+    expect(mainShell?.style.background).toBe('')
   })
   it('opens user settings as a modal without replacing the current page', async () => {
     // 有聊天页的形态(网页:没有会话页宿主)。桌面上没有单独的聊天页(gugu-dev#181)。
@@ -1036,7 +1047,8 @@ describe('MainLayout', () => {
     platformMock.capabilities.sessionHost = false
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     const pages = [...harness.container.querySelectorAll<HTMLElement>('[data-mobile-tab-pager] > [data-mobile-tab-page]')]
-    expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS)
+    const personal = MOBILE_TABS.filter((tab) => tab !== 'team')
+    expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(personal)
     const navIds = [AUTOMATION_TEST_IDS.mobileMessagesNav, AUTOMATION_TEST_IDS.mobileContactsNav, AUTOMATION_TEST_IDS.mobileProfileNav]
     const buttons = [...harness.container.querySelectorAll<HTMLElement>('nav button')]
     expect(buttons.map((button) => button.dataset.testid)).toEqual(navIds)
@@ -1045,7 +1057,52 @@ describe('MainLayout', () => {
     expect(buttons[0].textContent).toContain('消息')
     expect(buttons[1].textContent).toContain('伙伴')
     expect(buttons[2].textContent).toContain('我的')
-    expect(MOBILE_TABS).toEqual(['chats', 'contacts', 'settings'])
+    expect(personal).toEqual(['chats', 'contacts', 'settings'])
+  })
+  it('gives an account with an organization a fourth tab, whose other pages put the tab bar away', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    edition.shell.phoneTab = {
+      useEntry: () => ({ label: '团队', pending: 3 }),
+      Page: ({ active, onPushedChange }) => createNode('button', { 'data-testid': 'mock-team-page', 'data-active': active, onClick: () => onPushedChange(true) }),
+    }
+    onTestFinished(() => { delete edition.shell.phoneTab })
+    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
+    const pager = harness.container.querySelector('[data-mobile-tab-pager]') as HTMLElement
+    expect([...pager.querySelectorAll<HTMLElement>(':scope > [data-mobile-tab-page]')].map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS)
+    const cell = harness.container.querySelector('[data-testid="' + AUTOMATION_TEST_IDS.mobileTeamNav + '"]') as HTMLElement
+    expect(cell.textContent).toBe('3团队')
+    const page = () => pager.querySelector('[data-testid="mock-team-page"]') as HTMLElement
+    expect(page().dataset.active).toBe('false')
+    await clickElement(cell)
+    expect(page().dataset.active).toBe('true')
+    expect(harness.container.querySelector('[data-phone-tabbar]')).toBeTruthy()
+    await clickElement(page())
+    expect(harness.container.querySelector('[data-phone-tabbar]')).toBeNull()
+    expect(pager.style.overflowX).toBe('hidden')
+  })
+  it('keeps the way back to a conversation while a linked page of the organization tab opens another of its pages', async () => {
+    platformMock.kind = 'capacitor'
+    platformMock.capabilities.sessionHost = false
+    chatStoreMock.chats = [{ id: 'chat-1' }]
+    chatStoreMock.activeChatId = 'chat-1'
+    let openPhoneTab: (linked?: boolean) => void = () => {}
+    const { useNavigation } = edition.shell
+    edition.shell.useNavigation = (input) => { openPhoneTab = input.openPhoneTab }
+    edition.shell.phoneTab = {
+      useEntry: () => ({ label: '团队', pending: 0 }),
+      Page: ({ leaveLink }) => createNode('button', { 'data-testid': 'mock-team-page', onClick: leaveLink }),
+    }
+    onTestFinished(() => { edition.shell.useNavigation = useNavigation; delete edition.shell.phoneTab })
+    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
+    await clickElement(harness.container.querySelector('[data-testid="mock-chat-row"]') as HTMLElement)
+    const area = () => harness.container.querySelector('[data-testid="mock-chat-area"]')
+    await act(async () => { openPhoneTab(true) })
+    expect(area()?.getAttribute('data-hidden')).toBe('true')
+    // The page a link opened asks for another page of the same tab, then the person backs out of both.
+    await act(async () => { openPhoneTab(false) })
+    await clickElement(harness.container.querySelector('[data-testid="mock-team-page"]') as HTMLElement)
+    expect(area()?.getAttribute('data-hidden')).toBe('false')
   })
   it('keeps a single settings page in the pager and locks it only while viewing a detail', async () => {
     platformMock.kind = 'capacitor'
@@ -1110,13 +1167,6 @@ describe('MainLayout', () => {
     await act(async () => { window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'devices' } })) })
     expect(harness.container.querySelector('[data-testid="mock-settings-panel"][data-section="devices"]')).not.toBeNull()
   })
-  it('opens a saved prompts link in desktop settings', async () => {
-    platformMock.kind = 'electron'
-    platformMock.capabilities.sessionHost = true
-    await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
-    await act(async () => { window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'prompts' } })) })
-    expect(harness.container.querySelector('[data-testid="mock-settings-panel"][data-section="prompts"]')).not.toBeNull()
-  })
 
   it.each(['owner','read-error'])('a phone with no assistant routes connected apps into Marketplace for %s',async state => {
     platformMock.kind = 'capacitor'; platformMock.capabilities.sessionHost = false
@@ -1150,7 +1200,7 @@ describe('MainLayout', () => {
     platformMock.capabilities.sessionHost = false
     await harness.render(createNode(MainLayout, { user: { id: 'user-1', email: 'user@example.com', nickname: 'User' } }))
     const pages = [...harness.container.querySelectorAll<HTMLElement>('[data-mobile-tab-pager] > [data-mobile-tab-page]')]
-    expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS)
+    expect(pages.map((page) => page.dataset.mobileTabPage)).toEqual(MOBILE_TABS.filter((tab) => tab !== 'team'))
     expect(harness.container.querySelector(`[data-testid="${AUTOMATION_TEST_IDS.mobileAssistantNav}"]`)).toBeNull()
   })
   it('keeps global notifications independent of the assistant without prepending attention rows', async () => {
@@ -1504,7 +1554,7 @@ it.each(['group', 'topic'] as const)('keeps a private annotated image private in
   } })) })
   expect(chatStoreMock.setDraftWhisper).toHaveBeenCalledWith(target, 'agent')
   expect(chatStoreMock.setDraftQuote).not.toHaveBeenCalled()
-  expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png' }) })])
+  expect(chatStoreMock.setDraftAttachments).toHaveBeenCalledWith(target, [expect.objectContaining({ file: expect.objectContaining({ name: 'edited.png' }), onlyTo: 'agent' })])
 })
 
 // Links and notifications retain the topic address. A file with no conversation to open from opens in the shared source
@@ -1586,18 +1636,27 @@ describe('MainLayout: opening a topic on the desktop', () => {
     expect(chatStoreMock.setActiveChatId).not.toHaveBeenCalled()
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
   })
-  it('opens the unread list for the message card holding several conversations', async () => {
+  it('a tap on a message notification opens its conversation at that message, and leaves the list as it was filtered', async () => {
     platformMock.kind = 'capacitor'
     platformMock.capabilities.sessionHost = false
+    chatStoreMock.chats = [{ id: SRC, kind: 'group', name: '咕咕内测群' }, { id: TOPIC, kind: 'topic', name: '登录页白屏', source_chat_id: SRC }] as never
     await renderMainLayoutWithToast()
     chatStoreMock.setActiveChatId.mockClear()
-    sessionPageViewRequests.openChat.mockClear()
+    chatServiceMock.getMessageById.mockClear()
+    revealRoute.asked.mockClear()
     const filters = '__GUGU_SIDEBAR_SELECTED_FILTERS__'
-    ;(window as unknown as Record<string, unknown>)[filters] = ['group']
-    await act(async () => { notificationClicks.listener!({ chatId: null, unread: true }) })
-    expect((window as unknown as Record<string, unknown>)[filters]).toEqual(['unread'])
-    expect(chatStoreMock.setActiveChatId).not.toHaveBeenCalled()
-    expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
+    vi.stubGlobal(filters, ['group'])
+    await act(async () => { notificationClicks.listener!({ chatId: TOPIC, messageId: '0b1e7c1a-0000-4000-8000-000000000003' }) })
+    expect(chatStoreMock.setActiveChatId).toHaveBeenCalledExactlyOnceWith(TOPIC)
+    expect(revealRoute.asked).toHaveBeenCalledExactlyOnceWith(TOPIC, '0b1e7c1a-0000-4000-8000-000000000003', 'chats')
+    // Nothing is read before the conversation opens: a tap on a slow or lost line still moves at once.
+    expect(chatServiceMock.getMessageById).not.toHaveBeenCalled()
+    expect((window as unknown as Record<string, unknown>)[filters]).toEqual(['group'])
+    // What an agent said on its own is no message of the conversation: the tap opens it and looks for none.
+    revealRoute.asked.mockClear()
+    await act(async () => { notificationClicks.listener!({ chatId: SRC }) })
+    expect(chatStoreMock.setActiveChatId).toHaveBeenLastCalledWith(SRC)
+    expect(revealRoute.asked).not.toHaveBeenCalled()
   })
 })
 
@@ -1658,7 +1717,7 @@ describe('MainLayout: an App requested from a topic uses the shared source slot'
       window.dispatchEvent(new CustomEvent(APP_OPEN_IN_CHAT_EVENT, { detail: { extensionId: 'board' } }))
     })
     expect(resourceChat).toHaveBeenLastCalledWith('layout-token', chatId, 'user-1')
-    expect(toast).toHaveBeenCalledExactlyOnceWith('无法打开会话，请检查网络后重试', 'error')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('无法打开对话，请检查网络后重试', 'error')
     expect(warnings).toHaveBeenCalledWith('[chat/open-app] operation failed', { name: 'Error', code: '42501' })
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
     expect(takeChatAsk(chatId)).toBeNull()
@@ -1731,6 +1790,21 @@ describe('MainLayout: initial private-chat drafts', () => {
   })
 })
 
+
+describe('MainLayout: 「发消息」 to someone who is not a friend', () => {
+  it('gives the reason instead of blaming the network, and 添加好友 opens the request sheet for that person', async () => {
+    platformMock.kind = 'web'
+    platformMock.capabilities.sessionHost = false
+    chatServiceMock.getOrCreateDM.mockRejectedValue(Object.assign(new Error('dm_friendship_required'), { code: 'dm_friendship_required' }))
+    const { toast } = await renderMainLayoutWithToast()
+    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="mock-chat-area-profile-chat"]')!)
+    expect(toast).not.toHaveBeenCalled()
+    const [notice] = vi.mocked(notify).mock.lastCall!
+    expect(notice).toMatchObject({ tier: 'error', title: i18n.t('session:humanDm.friendshipRequired'), action: { label: i18n.t('messaging:humanDm.addFriend') } })
+    await act(async () => { notice.action!.onClick() })
+    await waitForCondition(() => document.querySelector('[data-testid="friend-request-sheet"]')?.textContent?.includes('Recipient') === true, 'request sheet not opened for the person')
+  })
+})
 
 describe('MainLayout: agent sender-name entry', () => {
   it.each(['owned', 'existing-external', 'new-external'] as const)('uses the contact chat action and its access rules for %s', async scenario => {

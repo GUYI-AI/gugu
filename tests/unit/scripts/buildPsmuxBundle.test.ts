@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 
 const repoRoot = path.resolve(__dirname, '../../..')
 const sourceScript = path.join(repoRoot, 'scripts/build-psmux-bundle.mjs')
-const bundleNames = ['tmux.exe', 'psmux.exe', 'pmux.exe', 'LICENSE', 'README.md']
+const bundleNames = ['tmux.exe', 'LICENSE', 'README.md']
 const tempRoots: string[] = []
 
 function fixture(missing?: string) {
@@ -36,8 +36,9 @@ afterEach(() => {
 })
 
 describe('psmux bundle override', () => {
-  test('copies the complete verified artifact bundle', () => {
+  test('copies only the tmux entrypoint and its notices', () => {
     const { workspace, overrideDir } = fixture()
+    for (const alias of ['psmux.exe', 'pmux.exe']) fs.writeFileSync(path.join(overrideDir, alias), 'alias')
     const result = runBundle(workspace, overrideDir)
 
     expect(result.status).toBe(0)
@@ -46,6 +47,7 @@ describe('psmux bundle override', () => {
         `fixture:${name}`
       )
     }
+    expect(fs.readdirSync(path.join(workspace, 'psmux-bundle')).sort()).toEqual([...bundleNames].sort())
   })
 
   test('fails loud when the handed-off bundle is incomplete', () => {

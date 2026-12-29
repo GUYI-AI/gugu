@@ -1,6 +1,8 @@
 /**
- * #7337 咕咕给新会话起名。新建一条会话先用序号名;短首轮直接成为自动名,长首轮在 agent 身份就绪后以它的名义签一张平台票
- * (与它开会话、与语音笔记同一个签发口 `model-access issue`,按积分记在它名下),把首轮交给设置里选的模型要一个短名。
+ * #7337 咕咕给新会话起名。新建一条会话先用序号名;短首轮直接成为自动名,长首轮在 agent 身份就绪后交给一个模型要一个短名
+ * (走哪个模型、怎么调见 sessionpage/utility-model.ts)。
+ * 问的不是咕咕模型、又没问到(引擎自带登录没有可调的地址、连接拒了、回话用不上)时:先把 30 秒预算留给引擎自己起名,
+ * 到点仍是序号名就用首轮第一句。
  *
  * - 自动名先到先得、只起一次:harness 先起了名、或人先改了名,模型回来的那一刻 `applyTitle` 就不收(判据在落库事务里)。
  * - 预算 30 秒(签票 + 模型,`SESSION_TITLE_TIMEOUT_MS`):过了就放弃,名字留在序号名 / harness 起的名上;不等待、不重试。
@@ -12,19 +14,14 @@
  * 等 `onSessionpageAgentProvisioned` 那一刻再起;本机身份到了之后它的云端那一发可能还在路上,签票前先等它落地
  * (与会话自己签平台票同一个约定)。30 秒预算从身份落地那一刻算。
  */
-import { egress } from '@gugu/core/shared/egress'
 import type { RuntimeAuthProvider } from '@gugu/core'
 import { parseCreatedAt, SESSION_TITLE_TIMEOUT_MS } from '@gugu/core/shared/agentDefaultName'
-import {
-  issuePlatformModelAccess,
-  modelAccessFailureReason,
-  revokePlatformModelAccess,
-  type IssuedModelAccess,
-  type ModelAccessFailureReason,
-} from './model-access'
 import { createLogger } from './lib/logger'
+import { askUtilityModel } from './sessionpage/utility-model'
 import {
+  firstSentenceTitle,
   parseGeneratedSessionTitle,
+  SESSION_TITLE_DEFAULT_MODEL,
   sessionTitleRequestBody,
   shouldGenerateSessionTitle,
   shortFirstUtteranceTitle,
@@ -34,7 +31,6 @@ const log = createLogger('session-title-namer')
 
 /** 签票时报的「引擎」:不是哪个 harness,只是账本上认得出这张票是起名签的。 */
 const SESSION_TITLE_ENGINE_ID = 'gugu-session-title'
-const SESSION_TITLE_PROTOCOL = 'openai-chat-completions'
 /**
  * 建会话到拿到身份之间最多等这么久;也用来认出「新建」—— 恢复归档也发 `session:created`,
  * 那是一条老会话,❌ 为它花一次调用。
@@ -43,6 +39,7 @@ const PENDING_WINDOW_MS = 2 * 60_000
 
 type SessionTitleOutcome =
   | 'named'
+  | 'first-sentence'
   | 'superseded'
   | 'not-pending'
   | 'disabled'
@@ -65,38 +62,25 @@ interface SessionTitleNamerDeps {
   /** 落名;返回 false = 这一刻已经有别的名(人改的 / harness 起的),不收。 */
   applyTitle: (sessionId: string, title: string) => Promise<boolean>
   now?: () => number
+  wait?: (ms: number) => Promise<void>
 }
-
-/** 模型回的 content:字符串,或 [{type:'text', text}] 一串。 */
-function contentText(payload: unknown): string | null {
-  const content = (payload as { choices?: { message?: { content?: unknown } }[] } | null)?.choices?.[0]?.message?.content
-  if (typeof content === 'string') return content
-  if (Array.isArray(content)) {
-    return content
-      .map((part) => (part && typeof part === 'object' && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
-      .join('')
-  }
-  return null
-}
-
-/** 网关替模型回的「不给」(gugu-speak 渠道的错误码):积分用完、这一档要会员。 */
-const GATEWAY_REFUSAL_CODES = new Set(['credits_exhausted', 'membership_required'])
-
-/** 签票被拒、但这是账号此刻的档位或额度,不是故障。 */
-const QUIET_TICKET_REASONS: ReadonlySet<ModelAccessFailureReason> = new Set<ModelAccessFailureReason>([
-  'membership-required',
-  'team-monthly-cap-reached',
-  'team-credits-exhausted',
-])
-
-class Timeout extends Error {}
 
 export function createSessionTitleNamer(deps: SessionTitleNamerDeps) {
   const now = deps.now ?? Date.now
+  const wait = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   const pending = new Map<string, number>()
 
   function forgetStale(): void {
     for (const [sessionId, at] of pending) if (now() - at > PENDING_WINDOW_MS) pending.delete(sessionId)
+  }
+
+  /** The engine may still name it itself (Claude Code does a few seconds in), so it gets the rest of the budget. */
+  async function nameByFirstSentence(sessionId: string, startedAt: number): Promise<SessionTitleOutcome> {
+    await wait(Math.max(0, SESSION_TITLE_TIMEOUT_MS - (now() - startedAt)))
+    const state = deps.titleState(sessionId)
+    const title = firstSentenceTitle(state.firstUtterance)
+    if (!state.fallback || !title || !await deps.applyTitle(sessionId, title)) return 'superseded'
+    return 'first-sentence'
   }
 
   async function name(sessionId: string, agentUserId: string, startedAt: number): Promise<SessionTitleOutcome> {
@@ -121,99 +105,30 @@ export function createSessionTitleNamer(deps: SessionTitleNamerDeps) {
       return 'failed'
     }
 
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(new Timeout()), SESSION_TITLE_TIMEOUT_MS)
-    const expired = new Promise<never>((_, reject) => {
-      controller.signal.addEventListener('abort', () => reject(new Timeout()), { once: true })
-    })
-    // 每一处等待都与它赛跑、自己接住它的拒绝;这一条只是让「预算刚好在两处等待之间到」不变成未处理的拒绝。
-    expired.catch(() => undefined)
-    const issuing = issuePlatformModelAccess({
+    const answer = await askUtilityModel({
       authProvider,
       agentUserId,
       engineId: SESSION_TITLE_ENGINE_ID,
       modelId: model,
-      protocol: SESSION_TITLE_PROTOCOL,
+      guguModelId: SESSION_TITLE_DEFAULT_MODEL,
       sessionId,
+      body: (route, efforts) => sessionTitleRequestBody(route, efforts, state.firstUtterance ?? '', instructions),
+      timeoutMs: SESSION_TITLE_TIMEOUT_MS,
+      log,
+      label: 'session title',
+      kept: ', keeping the current title',
     })
-    let access: IssuedModelAccess | null = null
-    try {
-      try {
-        access = await Promise.race([issuing, expired])
-      } catch (error) {
-        if (error instanceof Timeout) {
-          // 票在预算之后才签回来:那张票没人用,签回来就结掉。
-          void issuing.then((late) => revoke(authProvider, late)).catch(() => undefined)
-          return 'timeout'
-        }
-        const reason = modelAccessFailureReason(error)
-        if (reason === 'signed-out') return 'signed-out'
-        // 没会员、团队额度到顶 = 这个账号此刻不该花钱起名,与关掉起名一样安静。别的原因(模型下架或不在这条协议上、
-        // 服务连不上)是起名这条路坏了:每一条新会话都会照样失败,❌ 当成「不给」吞掉。
-        if (QUIET_TICKET_REASONS.has(reason)) {
-          log.info({ sessionId, model, reason, err: error }, 'session title: no platform ticket for this account, keeping the current title')
-          return 'refused'
-        }
-        log.warn({ sessionId, model, reason, err: error }, 'session title: could not get a platform ticket, keeping the current title')
-        return 'failed'
-      }
-      if (access.membershipLocked.includes(model) || access.membershipLocked.includes(access.model)) {
-        log.info({ sessionId, model }, 'session title: the chosen model needs a membership on this account, keeping the current title')
-        return 'refused'
-      }
-
-      let response: Response
-      try {
-        response = await Promise.race([
-          egress.fetch(`${access.relayUrl}/v1/chat/completions`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${access.token}` },
-            body: JSON.stringify(sessionTitleRequestBody(access.model, access.reasoningEfforts, state.firstUtterance ?? '', instructions)),
-            signal: controller.signal,
-          }),
-          expired,
-        ])
-      } catch (error) {
-        if (error instanceof Timeout || controller.signal.aborted) return 'timeout'
-        log.warn({ sessionId, model, err: error }, 'session title: the model request did not go through')
-        return 'failed'
-      }
-      const payload = (await Promise.race([response.json(), expired]).catch((error: unknown) => {
-        if (error instanceof Timeout) throw error
-        return null
-      })) as unknown
-      if (!response.ok) {
-        // 网关明说不给 = 与没积分一样安静:402 / 403,或咕咕替模型说话的那几个错误码(积分用完时实测回的是
-        // 400 + `credits_exhausted`,「花不出去也照常签」的票就落在这一格)。别的状态是真故障。
-        const code = (payload as { error?: { code?: unknown } } | null)?.error?.code
-        if (response.status === 402 || response.status === 403 || (typeof code === 'string' && GATEWAY_REFUSAL_CODES.has(code))) {
-          log.info({ sessionId, model, status: response.status, code }, 'session title: the gateway refused, keeping the current title')
-          return 'refused'
-        }
-        log.warn({ sessionId, model, status: response.status }, 'session title: the model request failed')
-        return 'failed'
-      }
-      const title = parseGeneratedSessionTitle(contentText(payload) ?? '')
-      if (!title) {
-        log.warn({ sessionId, model, contentLength: contentText(payload)?.length ?? null }, 'session title: the model did not return a usable name')
-        return 'unusable'
-      }
-      const applied = await deps.applyTitle(sessionId, title)
-      log.info({ sessionId, model, applied, elapsedMs: now() - startedAt }, 'session title: generated')
-      return applied ? 'named' : 'superseded'
-    } catch (error) {
-      if (error instanceof Timeout) return 'timeout'
-      throw error
-    } finally {
-      clearTimeout(timer)
-      if (access) void revoke(authProvider, access)
+    const title = answer.outcome === 'answered' ? parseGeneratedSessionTitle(answer.content ?? '') : null
+    if (answer.outcome === 'answered' && !title) {
+      log.warn({ sessionId, model, contentLength: answer.content?.length ?? null }, 'session title: the model did not return a usable name')
     }
-  }
-
-  async function revoke(authProvider: RuntimeAuthProvider, access: IssuedModelAccess): Promise<void> {
-    await revokePlatformModelAccess(authProvider, access.accessSessionId).catch((error: unknown) => {
-      log.warn({ err: error, accessSessionId: access.accessSessionId }, 'session title: ticket not settled; the ledger settles it on exit')
-    })
+    if (!title) {
+      if (answer.own) return nameByFirstSentence(sessionId, startedAt)
+      return answer.outcome === 'answered' ? 'unusable' : answer.outcome
+    }
+    const applied = await deps.applyTitle(sessionId, title)
+    log.info({ sessionId, model, applied, elapsedMs: now() - startedAt }, 'session title: generated')
+    return applied ? 'named' : 'superseded'
   }
 
   return {

@@ -1,6 +1,6 @@
 import { createSessionTimeline } from '../../../../packages/session-core/src/session-record/timeline.ts'
 import { PHONE_TOOL_NAMES } from '../../../../packages/session-core/src/acp/transport/gugu-tool-identity.ts'
-import { boundaryEntry, messageEvent, toolCallStart, toolCallResult } from '../../../../packages/session-core/src/session-record/sources/shared.ts'
+import { boundaryEntry, failedBoundary, messageEvent, toolCallStart, toolCallResult } from '../../../../packages/session-core/src/session-record/sources/shared.ts'
 import { trimAfterResultForTransport, trimOlderForTransport, trimSnapshotForTransport } from '../../../../packages/session-core/src/session-record/transport-trim.ts'
 import { phoneInterruptionRevision, projectPhoneTaskOutcomes } from '../phone-task-outcomes.mjs'
 
@@ -11,8 +11,11 @@ const blocks = content => typeof content === 'string' ? [{ type: 'text', text: c
 
 // The source is the native journal's actual Pi message_end events. These are not
 // synthetic JSONL records, model summaries or copied cloud chat messages.
-function entriesOf(jobs) {
+function entriesOf(jobs, accessChanged) {
   const entries = [], clients = new Map(), inputJobs = new Map()
+  // Where the agent stopped seeing what came before: after the last task of each context that lost the calendar.
+  const lost = new Set(jobs.filter(job => job.contextInvalidated).map(job => job.context.contextEpoch))
+  const last = new Map(jobs.map(job => [job.context?.contextEpoch, job]))
   for (const job of jobs) {
     const jobId = job.context?.jobId
     if (typeof jobId !== 'string' || !Array.isArray(job.events)) throw fail('invalid_journal', 'Native task has no event record')
@@ -45,8 +48,9 @@ function entriesOf(jobs) {
         const reason = message.stopReason
         const boundary = reason === 'stop' ? { kind: 'turn_end', stopReason: 'end_turn' }
           : reason === 'length' && !content.some(block => block.type === 'toolCall') ? { kind: 'turn_end', stopReason: 'max_tokens' }
-          : reason === 'error' ? { kind: 'turn_failed' }
-          : reason === 'aborted' ? { kind: 'turn_aborted' } : null
+          : reason === 'error' ? failedBoundary(message.errorMessage)
+          // The host stopped a looping turn (phone-tool-loop): Pi records an abort, the job a failure with its reason.
+          : reason === 'aborted' ? job.status === 'failed' ? failedBoundary(job.error) : { kind: 'turn_aborted' } : null
         if (boundary) { entries.push(boundaryEntry(key, at.at, boundary)); ended = true }
       }
     }
@@ -59,9 +63,15 @@ function entriesOf(jobs) {
     if (!ended && ['failed', 'cancelled', 'interrupted'].includes(job.status)) {
       if (job.status !== 'interrupted') entries.push({ key: `native-status:${jobId}`, event: { kind: 'session_notice', code: 'provider-notice',
         title: job.error || `Native task ${job.status}`, detail: job.error || `Native task ${job.status}` } })
-      entries.push(boundaryEntry(`native-status:${jobId}`, undefined, { kind: job.status === 'cancelled' ? 'turn_aborted' : 'turn_failed' }))
+      // With no message of this task saved yet, a stop time would be counted from the task before it.
+      entries.push(boundaryEntry(`native-status:${jobId}`, began ? job.cancelledAtMs : undefined, { kind: job.status === 'cancelled' ? 'turn_aborted' : 'turn_failed' }))
     }
     if (!ended && job.status === 'done') throw fail('record_unreadable', 'Completed native task has no Pi completion record')
+    const epoch = job.context.contextEpoch
+    if (lost.has(epoch) && last.get(epoch) === job) {
+      entries.push({ key: `native-access:${epoch}`, event: { kind: 'context_reset', reason: 'Calendar access changed', title: accessChanged } })
+      entries.push(boundaryEntry(`native-access:${epoch}`, undefined, { kind: 'turn_end', stopReason: 'end_turn' }))
+    }
   }
   return { entries, clients, inputJobs }
 }
@@ -91,7 +101,7 @@ async function read(input) {
   if (order.size) jobs.sort((a, b) => (order.get(a.context.jobId) ?? Infinity) - (order.get(b.context.jobId) ?? Infinity))
   if (!['snapshot', 'after', 'older'].includes(method)) throw fail('unknown_method', 'Unsupported native timeline read')
   if (input.limit !== undefined && (!Number.isSafeInteger(input.limit) || input.limit < 1)) throw fail('invalid_args', 'Timeline limit must be positive')
-  const { entries, clients, inputJobs } = entriesOf(jobs)
+  const { entries, clients, inputJobs } = entriesOf(jobs, input.accessChanged)
   const revision = phoneInterruptionRevision(jobs, input.retriedJobIds)
   let cached = sources.get(key)
   const prefix = cached && cached.revision === revision && cached.entries.length <= entries.length

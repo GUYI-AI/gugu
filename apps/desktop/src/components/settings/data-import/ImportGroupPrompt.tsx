@@ -4,10 +4,12 @@ import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { BirthGroup } from '@shared/core/sessions/create-session'
 import { chatService } from '@/lib/chat'
 import { notify } from '@/lib/notices'
+import { confirmNewAgent } from '@/lib/groups/inviteConfirm'
+import { messageForUser } from '@/lib/userFacingError'
 import { useAuth } from '@/store/auth'
 import { useChatStore } from '@/store/chatContext'
 import { Button } from '@/components/ui/Button'
-import { Sheet } from '@/components/ui/Sheet'
+import { AskSheet, AskText } from '@/components/ui/Ask'
 import { ChatPickSheet } from '@/components/chat/ChatPickSheet'
 import { sendableConversations } from '@/components/chat/forwardMessageUtils'
 import { pickSections } from '@/lib/pick/pickSections'
@@ -45,28 +47,38 @@ export function ImportGroupPrompt({ source, count, onPick, onClose }: {
     }
   }
 
+  /** Agents imported into a group that exists are asked about as new ones there (@@@invite-confirm). */
+  async function pick(chatId: string) {
+    if (busy) return
+    setBusy(true)
+    try {
+      if (await confirmNewAgent(chatId)) return onPick({ chatId, asTask: false })
+    } catch (error) {
+      notify({ tier: 'error', title: messageForUser(error) })
+    }
+    setBusy(false)
+  }
+
   if (query !== null) return (
     <ChatPickSheet title={t('settings.dataImport.groupPick.existingTitle')} testId="import-group-existing" zIndex="var(--z-settings-modal)"
       single sections={pickSections([{ id: 'groups', items: groups }], query)} selected={new Set()}
-      onToggle={(chatId) => onPick({ chatId, asTask: false })} query={query} onQuery={setQuery}
+      onToggle={(chatId) => { void pick(chatId) }} query={query} onQuery={setQuery}
       placeholder={messaging('forward.searchChats')} empty={messaging('forward.noResults')} actionLabel="" onAction={() => {}}
       onClose={() => setQuery(null)} />
   )
   const title = t('settings.dataImport.groupPick.title', { count, source })
   return (
-    <Sheet onClose={onClose} desktopWidth="400px" mobileFitContent ariaLabel={title} testId="import-group-prompt" zIndex="var(--z-settings-modal)">
-      <div className="flex flex-col gap-3 p-[18px] text-[length:var(--font-body)] leading-[1.5]">
-        <div className="text-[length:var(--font-title)] font-semibold text-[var(--fg)]">{title}</div>
-        <div className="text-[var(--muted-fg)]">{t('settings.dataImport.groupPick.body')}</div>
-        <div className="flex flex-col gap-2 pt-1">
-          <Button variant="primary" className="w-full" data-testid="import-group-new" disabled={busy} onClick={() => { void createGroup() }}>
-            {t('settings.dataImport.groupPick.new')}
-          </Button>
-          <Button className="w-full" data-testid="import-group-alone" disabled={busy} onClick={() => onPick(null)}>{t('settings.dataImport.groupPick.alone')}</Button>
-          {groups.length > 0 && <Button variant="ghost" className="w-full" data-testid="import-group-existing-open" disabled={busy}
-            onClick={() => setQuery('')}>{t('settings.dataImport.groupPick.existing')}</Button>}
-        </div>
-      </div>
-    </Sheet>
+    <AskSheet onClose={onClose} title={title} testId="import-group-prompt" zIndex="var(--z-settings-modal)" stacked
+      actions={<>
+        <Button variant="primary" data-testid="import-group-new" disabled={busy} onClick={() => { void createGroup() }}>
+          {t('settings.dataImport.groupPick.new')}
+        </Button>
+        <Button data-testid="import-group-alone" disabled={busy} onClick={() => onPick(null)}>{t('settings.dataImport.groupPick.alone')}</Button>
+        {groups.length > 0 && <Button variant="ghost" data-testid="import-group-existing-open" disabled={busy}
+          onClick={() => setQuery('')}>{t('settings.dataImport.groupPick.existing')}</Button>}
+      </>}
+    >
+      <AskText>{t('settings.dataImport.groupPick.body')}</AskText>
+    </AskSheet>
   )
 }

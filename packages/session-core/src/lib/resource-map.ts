@@ -23,7 +23,9 @@ type Entry<T> = {
  * - The last `release()` tears the value down; releases are single-flight: every caller
  *   awaits the same teardown completion.
  * - Acquiring a key that is tearing down waits for the teardown, then provisions fresh.
- * - `dispose()` refuses new acquires and resolves once no entries or teardowns remain.
+ * - `dispose()` is the owner closing: it refuses new acquires, including those still provisioning, tears every
+ *   value down whoever holds it, and resolves once they are gone. A holder's later `release()` does nothing more.
+ *   So what a holder forgot, or has no way to give back in time, cannot keep the owner open.
  */
 export class ResourceMap<T> implements IDisposable {
   private readonly entries = new Map<string, Entry<T>>();
@@ -32,10 +34,6 @@ export class ResourceMap<T> implements IDisposable {
   private disposeRequested = false;
 
   constructor(private readonly options: ResourceMapOptions<T>) {}
-
-  get size(): number {
-    return this.entries.size;
-  }
 
   get idle(): boolean {
     return this.entries.size === 0 && this.teardowns.size === 0;
@@ -63,11 +61,13 @@ export class ResourceMap<T> implements IDisposable {
       await this.releaseRef(key, entry);
       throw error;
     }
+    this.assertOpen();
     return this.createLease(key, entry, value);
   }
 
   async dispose(): Promise<void> {
     this.disposeRequested = true;
+    for (const [key, entry] of this.entries) void this.tearDown(key, entry);
     this.notifyIdle();
     await this.waitForIdle();
   }
@@ -79,7 +79,11 @@ export class ResourceMap<T> implements IDisposable {
   private releaseRef(key: string, entry: Entry<T>): Promise<void> {
     entry.refs -= 1;
     if (entry.refs > 0) return Promise.resolve();
-    if (this.entries.get(key) !== entry) return Promise.resolve();
+    if (this.entries.get(key) !== entry) return this.teardowns.get(key) ?? Promise.resolve();
+    return this.tearDown(key, entry);
+  }
+
+  private tearDown(key: string, entry: Entry<T>): Promise<void> {
     this.entries.delete(key);
 
     const teardown = (async () => {

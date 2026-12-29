@@ -84,12 +84,10 @@ async function read(def: typeof turnOutcomeUnitDef, item: TurnOutcomeItem, expan
 }
 
 describe('失败回合的原文详情上得了屏幕(#5858)', () => {
-  it('收起时:屏幕上只有摘要,原文不在渲染文本里', async () => {
+  it('收起时:原文就是那一行的话(两行封顶),不另换一句', async () => {
     const r = await read(turnOutcomeUnitDef, failedWithDetail, false)
-    // 阳控:摘要那一截确实画出来了 —— 否则下面那句「原文不在」可能只是什么都没画。
-    expect(r.text.length, '这一行一个字都没画,下面的否定读数是空的').toBeGreaterThan(0)
-    expect(r.text).not.toContain('input_error_code=input_too_large')
-    expect(r.computed).toBe(ROW_H)
+    expect(r.text).toContain('Input exceeds the maximum length of 1048576 characters.')
+    expect(r.bandChars).toBe(0)
     expect(r.dom).toBe(r.computed)
   })
 

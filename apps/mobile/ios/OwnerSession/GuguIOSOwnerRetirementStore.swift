@@ -103,7 +103,7 @@ final class GuguIOSOwnerRetirementStore {
 
     /// Local Auth retirement never certifies server cleanup or closure preparation.
     /// Preserve original unfinished cleanup separately; it grants no active access.
-    func beginLocal(target: Target, original: Original?) throws -> Record {
+    func beginLocal(target: Target, original: Original?, keepsLogin: Bool = false) throws -> Record {
         try transaction {
             let prior = try read()
             if let prior {
@@ -114,7 +114,7 @@ final class GuguIOSOwnerRetirementStore {
             let value = Record(version: 1, id: prior?.id ?? UUID().uuidString.lowercased(), target: target,
                                captureComplete: true, original: original, cleanupComplete: false,
                                publicationOnly: nil, localStopComplete: false)
-            if let original {
+            if let original, !keepsLogin {
                 let directory = deferredDirectory.appendingPathComponent(original.binding.ownerId, isDirectory: true)
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 guard directory.resolvingSymlinksInPath().standardizedFileURL == directory.standardizedFileURL else { throw Self.failure() }

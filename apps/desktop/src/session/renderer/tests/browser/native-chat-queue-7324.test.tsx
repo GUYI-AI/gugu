@@ -69,7 +69,9 @@ it('presents a compact queue above a fully rounded composer with separate steer/
   expect(sends.map((b) => b?.textContent)).toEqual(['现在插入', '立即发送']);
   expect(band.getAttribute('role')).toBe('region');
   expect(band.getAttribute('aria-label')).toBe('排队消息 (2)');
-  expect(getComputedStyle(band).borderTopWidth).toBe('0px');
+  expect(getComputedStyle(band).borderTopWidth).toBe('1px');
+  const words = (row: string) => host!.querySelector(`[data-queued-prompt-id="${row}"] button:not([draggable])`)!.getBoundingClientRect().left;
+  expect(words('q1'), 'the words of the waiting messages line up').toBe(words('q2'));
   expect(getComputedStyle(host!.querySelector('[data-slot="composer-bar"]')!).borderTopLeftRadius).toBe('24px');
 });
 

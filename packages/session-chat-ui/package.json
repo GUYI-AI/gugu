@@ -27,6 +27,7 @@
     "./markdown-attachment-mentions": "./src/core/markdown/attachment-mentions.ts",
     "./markdown-html": "./src/core/markdown/to-html.ts",
     "./markdown-figures": "./src/core/markdown/figures.ts",
+    "./markdown-code-copy": "./src/core/markdown/code-copy.ts",
     "./find-highlight": "./src/find-highlight.ts",
     "./highlight": "./src/core/highlight/highlighter.ts",
     "./caches": "./src/core/caches.ts",
@@ -36,14 +37,12 @@
     "./composer-layout": "./src/chat-root.css.ts",
     "./styles/effects": "./src/styles/effects.css.ts",
     "./password-card": "./src/password-card-mount.tsx",
-    "./fluent-emoji-assets": "./src/emoji/fluent-emoji-assets.ts"
+    "./fluent-emoji-assets": "./src/emoji/fluent-emoji-assets.ts",
+    "./failure-line": "./src/failure-line.css.ts"
   },
   "scripts": {
     "storybook": "storybook dev -p 6007",
-    "build-storybook": "storybook build",
-    "test": "vitest run --project node --project browser",
-    "test:perf": "vitest run --project perf",
-    "test:bench": "vitest bench --project browser"
+    "build-storybook": "storybook build"
   },
   "dependencies": {
     "@chenglou/pretext": "^0.0.8",
@@ -67,10 +66,6 @@
     "unified": "^11.0.5",
     "unist-util-visit": "^5.1.0",
     "vfile": "^6.0.3"
-  },
-  "peerDependencies": {
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
   },
   "packageManager": "pnpm@10.28.2",
   "devDependencies": {

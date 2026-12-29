@@ -5,13 +5,10 @@ import Foundation
 final class GuguCalendarConnection {
     typealias RequestAccess = (@escaping () throws -> Void, @escaping (Result<Void, Error>) -> Void) -> Void
     private let ownerAccess: GuguIOSOwnerAccess
-    private let hasFullAccess: () -> Bool
     private let requestAccess: RequestAccess
 
-    init(ownerAccess: GuguIOSOwnerAccess, hasFullAccess: @escaping () -> Bool,
-         requestAccess: @escaping RequestAccess) {
+    init(ownerAccess: GuguIOSOwnerAccess, requestAccess: @escaping RequestAccess) {
         self.ownerAccess = ownerAccess
-        self.hasFullAccess = hasFullAccess
         self.requestAccess = requestAccess
     }
 

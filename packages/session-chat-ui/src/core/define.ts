@@ -31,6 +31,7 @@ import type { ChatTheme } from './theme';
 import type { ChatTranslator } from '@session-chat/localization';
 import type { ChatCommands } from '@session-chat/commands';
 import type { SelfIdentity } from '@session-chat/lib/self-identity';
+import type { QuotedMessage } from '@session-chat/state/chat-state';
 
 // ── Measured ──────────────────────────────────────────────────────────────────
 
@@ -83,10 +84,12 @@ export type MeasureCtx = {
   expandedId?: string | null;
   /** Lane A: the host's drawn size of a sent message's MessageBody slot (`ChatState.session.setBodySize`). */
   bodySize?: (messageId: string) => { width: number; height: number } | undefined;
+  /** What the host read of a quoted message this transcript does not hold (`ChatState.session.setQuotedMessage`). */
+  quotedMessage?: (messageId: string) => QuotedMessage | undefined;
   /** Latest visible conversation bubble: full text without persisting a manual expansion. */
   latestConversationMessageId?: string | null;
   /** The message this conversation bubble replies to, as the line at its top (@@@conversation-quote-line). */
-  quoteLine?: { sender: string | null; text: string };
+  quoteLine?: { sender: string | null; text: string; messageId?: string };
   /** The inline user-message editor replaces the measured bubble. */
   editingMessage?: { itemId: string; text: string; notice?: string };
   /**

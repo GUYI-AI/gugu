@@ -11,7 +11,7 @@ import { createSessionTimeline } from '../timeline';
 import { createClaudeJsonlSource, resolveSessionFile } from './claude-jsonl';
 import { isDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { readQuestion } from './question-tools';
-import { SessionRecordForkDivergedError, SessionRecordNotFoundError } from './shared';
+import { SessionRecordNotFoundError } from './shared';
 import { ReadBounds } from './tail-reader';
 import { getHeapStatistics, setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
@@ -41,6 +41,8 @@ import {
   type ContentEntry,
   type ToolItemView
 } from '../test-support';
+import { questionAnswerDelivery } from '@gugu/core/shared/questionAnswer';
+import { humanToolResultText } from '@gugu/core/shared/humanToolResult';
 
 const FIXTURE = fileURLToPath(new URL('../__fixtures__/claude-session.jsonl', import.meta.url));
 const SESSION_ID = 'f1b2c3d4-0000-4000-8000-000000000001';
@@ -114,61 +116,29 @@ describe('claude jsonl 记录源', () => {
     ]);
   });
 
-  it('uses a captured native fork after its parent continued, without duplicating the common prefix', async () => {
-    const fixture = new URL('../__fixtures__/claude-fork-native/', import.meta.url);
-    const parentId = 'e0ce6657-09cc-4b4e-b3c8-b4908b276b42';
-    const childId = '6a3de9c2-86f1-4f1c-8016-6d1f4100e8c2';
-    const { root, file } = await stage([]);
-    await writeFile(join(dirname(file), `${parentId}.jsonl`), await readFile(new URL('parent.jsonl', fixture)));
-    await writeFile(join(dirname(file), `${childId}.jsonl`), await readFile(new URL('child.jsonl', fixture)));
-    const parent = createClaudeJsonlSource({ harness: 'claude', providerSessionId: parentId, roots: [root] }, { readMode: 'snapshot' });
-    const parentEntries = await startAll(parent);
-    expect(JSON.stringify(recordProjection(parentEntries))).toContain('parent three');
-    const parentLineage = parent.getLineage!()!;
-    expect(parentLineage).toHaveLength(25);
-    const childSource = createClaudeJsonlSource({ harness: 'claude', providerSessionId: childId, roots: [root] },
-      { readMode: 'snapshot', parentLineage });
-    const child = await createSessionTimeline(childSource, { sessionId: 'native-child' });
-    disposers.push(() => child.dispose());
-    expect(childSource.getLineage!()!.slice(0, 20)).toEqual(parentLineage.slice(0, 20));
-    expect(childSource.getLineage!()![20]).toEqual({
-      uuid: '0ce6c2a3-b2f9-4262-819f-8b926470e60f', parentUuid: parentLineage[19].uuid,
-    });
-    expect(parentLineage[20].uuid).not.toBe(childSource.getLineage!()![20].uuid);
-    const messages = collectItems((await child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER })).turns).filter(item => item.kind === 'message').map(item => item.text);
-    expect(messages).toEqual(['Reply with exactly: fork child', 'fork child']);
-  });
-
-  it('proves a fork cut using primary UUID lineage and emits only the child increment', async () => {
-    const childId = 'f1b2c3d4-0000-4000-8000-000000000002';
-    const line = (uuid: string, parentUuid: string | null, role: 'user' | 'assistant', text: string, sessionId = SESSION_ID) =>
-      JSON.stringify({ type: role, uuid, parentUuid, sessionId, isSidechain: false, timestamp: '2026-10-31T00:00:00Z',
-        message: { id: uuid, role, content: [{ type: 'text', text }], ...(role === 'assistant' ? { stop_reason: 'end_turn' } : {}) } });
-    const inherited = [line('p0', null, 'user', 'parent question'), line('p1', 'p0', 'assistant', 'parent answer')];
-    const { root, file } = await stage([...inherited,
-      line('p2', 'p1', 'user', 'parent continued'), line('p3', 'p2', 'assistant', 'parent later answer')]);
-    await writeFile(join(dirname(file), `${childId}.jsonl`), [
-      ...inherited.map(text => text.replaceAll(SESSION_ID, childId)),
-      line('c0', 'p1', 'user', 'child question', childId), line('c1', 'c0', 'assistant', 'child answer', childId),
-    ].join('\n') + '\n');
-    const parent = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }, { readMode: 'snapshot' });
-    const parentEntries = await startAll(parent);
-    expect(parent.getLineage?.()).toEqual([{ uuid: 'p0', parentUuid: null }, { uuid: 'p1', parentUuid: 'p0' },
-      { uuid: 'p2', parentUuid: 'p1' }, { uuid: 'p3', parentUuid: 'p2' }]);
-    expect(JSON.stringify(recordProjection(parentEntries))).not.toContain('child question');
-    const child = await createSessionTimeline(createClaudeJsonlSource({ harness: 'claude', providerSessionId: childId, roots: [root] },
-      { readMode: 'snapshot', parentLineage: parent.getLineage!()! }), { sessionId: 'child' });
-    disposers.push(() => child.dispose());
-    const items = collectItems((await child.getSnapshot({ limit: Number.MAX_SAFE_INTEGER })).turns);
-    expect(items.filter(item => item.kind === 'message').map(item => item.text)).toEqual(['child question', 'child answer']);
-  });
-
-  it('rejects a fork whose common UUID prefix cannot be proven before it can be indexed', async () => {
-    const { root } = await stage([JSON.stringify({ type: 'user', uuid: 'different', parentUuid: null,
-      sessionId: SESSION_ID, message: { role: 'user', content: 'do not duplicate' } })]);
-    const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] },
-      { readMode: 'snapshot', parentLineage: [{ uuid: 'parent', parentUuid: null }] });
-    await expect(startAll(source)).rejects.toBeInstanceOf(SessionRecordForkDivergedError);
+  it('recognizes only a launched background task when its notification arrives after a resume', async () => {
+    const { root, file } = await stage([JSON.stringify({
+      uuid: 'spawn', sessionId: SESSION_ID, type: 'user', toolUseResult: { backgroundTaskId: 'active' },
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'bash-call', content: 'started' }] },
+    })]);
+    const source = () => createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] });
+    const first = source();
+    await startAll(first);
+    const point = await first.resumePoint!();
+    expect(point).not.toBeNull();
+    first.stop();
+    for (const id of ['other', 'active']) {
+      const content = `<task-notification><task-id>${id}</task-id><tool-use-id>bash-call</tool-use-id><status>completed</status></task-notification>`;
+      await appendFile(file, JSON.stringify({ uuid: id, sessionId: SESSION_ID, type: 'user', message: { role: 'user', content } }) + '\n');
+    }
+    const resumed = source();
+    disposers.push(() => resumed.stop());
+    const entries: RecordEntry[] = [];
+    const reset = vi.fn();
+    await resumed.start({ onEntries: batch => entries.push(...batch), onReset: reset }, point!);
+    expect(reset).not.toHaveBeenCalled();
+    expect(entries.map(entry => entry.event).filter(event => event?.kind === 'async_task' || event?.kind === 'async_task_state'))
+      .toEqual([{ kind: 'async_task_state', asyncTaskId: 'active', toolCallId: 'bash-call', state: 'completed' }]);
   });
 
   it('preserves the native fixture event and transcript projection', async () => {
@@ -176,7 +146,6 @@ describe('claude jsonl 记录源', () => {
     const source = createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] });
     const entries = await startAll(source);
     expect(recordProjection(entries)).toMatchSnapshot();
-    expect(source.getLineage?.()).toEqual([]);
   });
 
   it('定位不到会话文件时响亮地失败', async () => {
@@ -320,6 +289,40 @@ describe('claude jsonl 记录源', () => {
       createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }),
     );
     expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(delivery);
+  });
+
+  it('keeps the answer to a question typed into the terminal, which the transcript draws as a receipt', async () => {
+    const answer = questionAnswerDelivery({ state: 'answered', answers: [{ selected: ['Noodles'] }] }, 'The owner answered.');
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'answer-user', timestamp: '2026-09-07T10:00:00.000Z', sessionId: SESSION_ID,
+        message: { role: 'user', content: answer } }),
+    ]);
+    const entries = await start(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(answer);
+  });
+
+  it('keeps an App install result typed into the terminal, which the transcript draws as a receipt', async () => {
+    const installed = humanToolResultText({ tool: 'app_install', request_id: 'r1', result: { installed: true, name: 'Lunch board' } });
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'install-user', timestamp: '2026-09-07T10:00:00.000Z', sessionId: SESSION_ID,
+        message: { role: 'user', content: installed } }),
+    ]);
+    const entries = await start(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    expect(entries.map((entry) => (entry.event as { text?: string }).text)).toContain(installed);
+  });
+
+  it('keeps each receipt a message of its own when Claude took it in on one line with typed words', async () => {
+    const answer = questionAnswerDelivery({ state: 'answered', answers: [{ selected: ['Noodles'] }] }, 'The owner answered.');
+    const installed = humanToolResultText({ tool: 'app_install', request_id: 'r1', result: { installed: true, name: 'Lunch board' } });
+    const sent = [answer, 'and add tea', installed, installed];
+    const { root } = await stage([
+      JSON.stringify({ type: 'user', uuid: 'merged-receipts', timestamp: '2026-09-07T10:00:00.000Z', sessionId: SESSION_ID,
+        message: { role: 'user', content: sent.map((text) => ({ type: 'text', text })) } }),
+    ]);
+    const entries = await start(createClaudeJsonlSource({ harness: 'claude', providerSessionId: SESSION_ID, roots: [root] }));
+    const events = entries.map((entry) => entry.event as { text?: string; messageId?: string });
+    expect(events.map((event) => event.text)).toEqual(sent);
+    expect(new Set(events.map((event) => event.messageId)).size).toBe(sent.length);
   });
 
   // The real line shape (claude record, 12-05): a delivery queued while the agent worked and the person's words typed
@@ -1141,8 +1144,9 @@ describe('claude jsonl 记录源', () => {
     const tail = all.filter((entry) => entry.key.includes('d0000000-'));
     expect(tail.map((entry) => entry.event?.kind ?? entry.boundary?.kind)).toEqual(['message', 'compaction', 'turn_end']);
     expect(tail[0]!.event).toMatchObject({ kind: 'message', role: 'user', text: '/compact' });
-    // Live shows the failed row (the adapter's compaction_update); a reload reads the same from Claude's answer.
-    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', compactionId: 'd0000000-0000-4000-8000-000000000002', status: 'failed', trigger: 'manual',
+    // Live shows the failed row (the adapter's compaction_update); a reload reads the same from Claude's answer, under the
+    // id of the line holding it, which the adapter names live (`_claude/transcriptUuid`).
+    expect(tail[1]!.event).toMatchObject({ kind: 'compaction', compactionId: 'd0000000-0000-4000-8000-000000000003', status: 'failed', trigger: 'manual',
       error: 'Not enough messages to compact.' });
     expect(tail[2]!.boundary).toMatchObject({ kind: 'turn_end', messageId: 'd0000000-0000-4000-8000-000000000002' });
     // Negative control: a `/compact` line that meets anything but its output (the fixture's line 9) stays unread.

@@ -16,6 +16,8 @@ type SessionCrudHooks = {
    * 还能从命令面板搜出来,那「归档」只做了一半。
    */
   'session:archived': (sessionId: string) => void | Promise<void>;
+  /** A session took in a message another session or the host handed it (session-direct). */
+  'session:message-accepted': (sessionId: string) => void | Promise<void>;
   'session:input-submitted': (params: {
     projectId: string;
     sessionId: string;

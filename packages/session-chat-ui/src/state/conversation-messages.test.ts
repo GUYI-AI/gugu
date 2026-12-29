@@ -50,3 +50,9 @@ it('keeps unrelated turns across edits and invalidates surviving quotes on prepe
     previousReply = at('reply');
   }
 });
+
+it('keeps the id of a quoted message the transcript does not hold, for the host to read it by', () => {
+  const reply = { kind: 'message', seq: 0, id: 'tool:sent:reply', role: 'assistant', text: 'Reply', sentReplyTo: 'elsewhere' } satisfies ChatMessage;
+  const [projected] = conversationMessages([{ id: 'turn', seq: 0, initiator: 'agent', items: [reply] }]);
+  expect(projected!.items[0]).toHaveProperty('conversationReply', { itemId: 'elsewhere', messageId: 'elsewhere', text: '', unloaded: true });
+});

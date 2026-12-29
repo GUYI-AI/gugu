@@ -18,7 +18,7 @@ import { obfuscateOwnChunks, parseObfuscateFlag } from './scripts/build/obfuscat
 import { deterministicModuleSideEffects } from './scripts/build/deterministic-module-side-effects.mjs'
 import { devNodeExternals, type DependencyManifest } from './scripts/build/dev-node-externals.mjs'
 import { NODE_ESM_BUNDLE } from './scripts/build/node-esm-bundle.mjs'
-import { activateDbEnv, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
+import { activateDbEnv, hasOfficialServerPackages, serverChannelForDb } from './scripts/build/build-env-preflight.mts'
 import { serverPackageIdentity } from './scripts/build/server-package-identity.mts'
 import { siteOriginSetting } from './scripts/build/site-origin.mts'
 import { OFFICIAL_SITE_ORIGIN } from './packages/core/src/shared/siteOrigin'
@@ -33,6 +33,7 @@ import {
   desktopPreloadEntry,
   extensionPreloadEntry,
 } from './scripts/build/product-build-entries.mts'
+import { editionAliases, editionGuard } from './scripts/edition/edition.mjs'
 import {
   EMDASH_EXTERNAL,
   SESSIONPAGE_NODE18_BANNER,
@@ -129,6 +130,7 @@ const changelogUrls = {
 }
 
 const workspaceAliases = {
+  ...editionAliases(),
   '@gugu/core': fileURLToPath(new URL('./packages/core/src', import.meta.url)),
   '@': fileURLToPath(new URL('./apps/desktop/src', import.meta.url)),
 }
@@ -166,6 +168,9 @@ const sessionMainVite: ElectronOptions['vite'] = {
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
     __GUGU_ERROR_REPORTING_ENDPOINT__: JSON.stringify(process.env.GUGU_ERROR_REPORTING_ENDPOINT ?? ''),
+    __GUGU_PRODUCT_EVENTS_HOST__: JSON.stringify(process.env.GUGU_PRODUCT_EVENTS_HOST ?? ''),
+    __GUGU_PRODUCT_EVENTS_KEY__: JSON.stringify(process.env.GUGU_PRODUCT_EVENTS_KEY ?? ''),
+    __GUGU_OFFICIAL_SERVER_PACKAGES__: JSON.stringify(hasOfficialServerPackages(bakedSupabaseUrl)),
     // 给别的机器装哪条通道的 server:跟这次构建连的库走(scripts/build/build-env-preflight.mts serverChannelForDb)。
     __GUGU_SERVER_CHANNEL__: JSON.stringify(serverChannelForDb(process.env.VITE_SUPABASE_URL || bakedSupabaseUrl || null)),
   },
@@ -188,7 +193,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
       // 找自己的文件,打进主进程包会断;根 dependencies 声明两者,electron-builder 原样带进包。
       // sharp draws image previews in the plain-Node server (core local/files/nodeImagePreview); never loaded in Electron.
       // The desktop-only Cursor reader ships as an npm dependency with its license and uses the same native SQLite module.
-      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'classic-level', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
+      external: ['ws', '@playwright/mcp', 'playwright-core', 'cursor-history', 'sharp', './server-boot.cjs', ...EMDASH_EXTERNAL],
       output: {
         paths: id => id.replaceAll('\\', '/').endsWith('/server-boot.cjs') ? './server-boot.cjs' : id,
         // Electron 28 = Node 18:`globalThis.crypto` 不是全局,会话页 runtime 裸用
@@ -610,7 +615,6 @@ function phoneAppsPlugin(outDir: string) {
 export default defineConfig(({ command }) => ({
   root: 'apps/desktop',
   envDir: '../..',
-  publicDir: '../../public',
   // vite-plugin-electron 在 build 模式的 config 钩子里把 base 钉成 './'(file:// 加载要相对路径);
   // 分进程构建时它不在插件表里,这里显式给,dev 不动(dev 下相对 base 无意义,vite 会告警)。
   ...(isElectronTarget && command === 'build' ? { base: './' } : {}),
@@ -665,6 +669,8 @@ export default defineConfig(({ command }) => ({
     // 数组形式:顺序有意义。会话页的精确子路径别名必须排在咕咕的 '@' 之前。
     alias: [
       ...sessionAliases,
+      // @@@edition — without these the renderer falls back to tsconfig paths and ignores GUGU_EDITION_DIR.
+      ...Object.entries(editionAliases()).map(([find, replacement]) => ({ find, replacement })),
       { find: '@gugu/core', replacement: workspaceAliases['@gugu/core'] },
       { find: '@', replacement: workspaceAliases['@'] },
     ],
@@ -720,6 +726,7 @@ export default defineConfig(({ command }) => ({
     ),
   },
   plugins: [
+    editionGuard(),
     startupFirstFrame(isElectronTarget),
     pdfjsResources(),
     colorMixFallback(),

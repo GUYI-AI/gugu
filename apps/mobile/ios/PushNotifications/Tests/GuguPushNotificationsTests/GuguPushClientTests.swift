@@ -431,6 +431,29 @@ private func proof(_ scope: GuguPushRetirementScope, kind: GuguPushCleanupKind =
         #expect(f.provider.revocations.last?.ticket == first.ticket)
     }
 
+    @Test func leavingAnAccountNeverHoldsTheNextOneBack() async throws {
+        let f = Fixture(); _ = try await f.client.register(expectedBinding: f.current)
+        f.provider.failRevoke = true
+        #expect(await code { try await f.client.leave(expectedBinding: f.current) } == "revocation_unknown")
+        #expect(f.provider.revocations.count == 1)
+        f.current = binding(ownerB); f.client.invalidate()
+        #expect(try await f.client.register(expectedBinding: f.current).serverRegistered)
+    }
+
+    @Test func leavingWithARegistrationInFlightDoesNotHoldTheNextOneBack() async throws {
+        let f = Fixture(); f.provider.delayRegister = true
+        let register = Task { await code { _ = try await f.client.register(expectedBinding: f.current) } }
+        await waitUntil { f.provider.registerGate != nil }
+        let leaving = Task { await code { try await f.client.leave(expectedBinding: f.current) } }
+        await waitUntil { f.platform.unregisters == 1 }
+        f.provider.registerGate?.resume(throwing: URLError(.timedOut))
+        f.provider.registerGate = nil; f.provider.delayRegister = false
+        #expect(await leaving.value == "revocation_unknown")
+        #expect(await register.value == "registration_unknown")
+        f.current = binding(ownerB); f.client.invalidate()
+        #expect(try await f.client.register(expectedBinding: f.current).serverRegistered)
+    }
+
     @Test func cancellationBeforeTokenReturnPreventsProviderWrite() async {
         let f = Fixture(); f.platform.delayToken = true
         let task = Task { await code { _ = try await f.client.register(expectedBinding: f.current) } }

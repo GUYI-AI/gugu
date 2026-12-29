@@ -3,8 +3,8 @@ import { hostCopy } from '../host-locale-store'
 import { hostText } from '../../shared/host-localization'
 interface VaultPullHost { presence(): 'active' | 'idle' | 'locked'; notify(title: string, body: string): void
   /** The owner's vault change hint (every write advances the head revision and says so): `changed` on each hint and on each
-   * (re)subscription, so what was written while away is pulled too. Returns its stop. */
-  changes(changed: () => void): Promise<() => void>
+   * (re)subscription, so what was written while away is pulled too. Returns its stop, settled once it has left. */
+  changes(changed: () => void): Promise<() => Promise<void>>
   /** The person may be at this machine now: Gugu came to the front, or the screen was unlocked. Returns its stop. */
   atMachine(listener: () => void): () => void }
 
@@ -68,15 +68,18 @@ export function createVaultPulling(sync: Pick<VaultSync, 'view' | 'refresh' | 'c
   const pull = () => { forced = true; schedule(0) }
   const hearing = host.changes(pull).catch(() => undefined)
   const away = host.atMachine(() => schedule(0))
-  const stopPulling = () => { stopped = true; clearTimeout(timer); away(); void hearing.then(stop => stop?.()) }
-  signal.addEventListener('abort', stopPulling, { once: true })
+  // The channel's leave is awaited (stop): the account shown again right after subscribes the same topic, and must not get
+  // the channel still leaving (realtime-channel.ts) — its hints would never come.
+  let left: Promise<void> | undefined
+  const stopPulling = () => { stopped = true; clearTimeout(timer); away(); return left ??= hearing.then(stop => stop?.()) }
+  signal.addEventListener('abort', () => { void stopPulling() }, { once: true })
   pull()
   return {
     /** The settings page or a prompt asked: pull soon, at most every 10 seconds. */
     soon: () => { if (Date.now() - last > 10_000) pull() },
     /** A local save: the first one creates the vault, so pull now. */
     now: pull,
-    /** Abort the account first, then wait for any in-flight sync file writes. */
-    stop: async () => { stopPulling(); await flight },
+    /** Abort the account first, then wait for the hint channel to have left and any in-flight sync file writes. */
+    stop: async () => { await stopPulling(); await flight },
   }
 }

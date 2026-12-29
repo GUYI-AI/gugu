@@ -3,7 +3,7 @@ import type { AuditInput, AuditReceipt, AuditRecord, CredentialGrant, Credential
 import { VaultError } from './contracts'
 import { EncryptedVaultAudit } from './audit'
 import { sealedJson } from './crypto'
-import { auditInput, binding, credentialInputSchema, grantSchema, payloadSchema, uuid, identity, httpsOrigin, type VaultDocument, type VaultPayload } from './schema'
+import { auditInput, binding, credentialInputSchema, grantSchema, payloadSchema, hash, uuid, identity, httpsOrigin, type VaultDocument, type VaultPayload } from './schema'
 import { VaultFile } from './vault-file'
 import { captureBrowserSink, performCredentialUse } from './browser-use'
 import { OutcomeAuditIssuer } from './outcome-audit'
@@ -14,6 +14,9 @@ import { anySignal } from '@gugu/core/shared/anySignal'
 
 const activeRoots = new Map<string, object>()
 const safe = (error: unknown): VaultError => error instanceof VaultError ? error : new VaultError('STORAGE_FAILED')
+/** Which vault.json this is: every write of it seals anew. */
+const digest = ({ payload }: VaultDocument): string => hash(payload.tag + payload.ciphertext)
+const replaced = (error: unknown): boolean => safe(error).code === 'REPLACED'
 
 /** Main-process service. The vault opens on first use with the Keychain-wrapped key; there is no person setup/unlock step.
  * Lock only drops in-memory keys and secrets; the next operation reopens. Local verification is required only to reveal plaintext. */
@@ -78,7 +81,7 @@ export class LocalPasswordVault {
   }
   state(): VaultState { return { status: this.#failure ? 'unavailable' : this.#key ? 'unlocked' : 'locked', epoch: this.#epoch, ...(this.#failure ? { reason: this.#failure } : {}) } }
   private run<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.#queue.then(async () => { if (this.#disposed) throw new VaultError('UNAVAILABLE'); try { return await operation() } catch (error) { throw safe(error) } })
+    const result = this.#queue.then(async () => { if (this.#disposed) throw new VaultError('UNAVAILABLE'); try { return await operation() } catch (error) { if (replaced(error)) await this.close(); throw safe(error) } })
     this.#queue = result.catch(() => undefined)
     return result
   }
@@ -112,19 +115,23 @@ export class LocalPasswordVault {
     this.#transientKeys.clear()
     this.#key?.fill(0); this.#key = undefined; this.#document = undefined
   }
-  private async record(input: AuditInput): Promise<string> {
+  /** `prune`: false for all but the first of several written in one go. */
+  private async record(input: AuditInput, prune = true): Promise<string> {
     const { key, document, epoch } = this.unlocked()
     try {
+      await this.kept()
       const existing = await this.#audit.existing(document, key, this.#dependencies.accountId, input)
       this.current(epoch)
       if (existing) return existing
+      if (prune) await this.#audit.prune(document, key, this.#dependencies.accountId)
       const entry = this.#audit.prepare(document, key, this.#dependencies.accountId, input)
-      await this.#audit.persist(entry)
+      await this.#audit.persist(entry, () => this.#file.assertKept(document))
       this.current(epoch)
       return entry.id
     } catch (error) {
       if (this.#epoch !== epoch) throw new VaultError('CANCELLED')
       if (this.#file.disk.feature?.signal.aborted) throw new VaultError('UNAVAILABLE')
+      if (replaced(error)) throw error
       await this.fail(); throw new VaultError('AUDIT_FAILED')
     }
   }
@@ -142,18 +149,22 @@ export class LocalPasswordVault {
       try {
         key = await this.#dependencies.keys.unwrap(document.localKey, binding(document, 'local')); this.#transientKeys.add(key); this.current(epoch)
         this.#file.payload(document, key)
+        await this.#dependencies.sync?.opened(digest(document)); this.current(epoch)
         this.#key = key; this.#document = document; this.#failure = undefined
       } catch (error) { key?.fill(0); throw safe(error) }
       finally { if (key) this.#transientKeys.delete(key) }
       return
     }
+    await this.create(epoch, held)
+  }
+  private async create(epoch: string, held?: VaultFeatureOperation): Promise<void> {
     const feature = held ?? await this.feature('save')
     const key = randomBytes(32)
     try {
       await this.#file.disk.withFeature(feature, async () => {
         await feature.wait(() => this.#file.assertEmpty())
         const created = await feature.wait(() => this.#file.make(key, randomUUID(), { credentials: [], operations: [] }))
-        this.current(epoch)
+        await this.#dependencies.sync?.opened(digest(created)); this.current(epoch)
         await feature.wait(() => this.#file.create(created)); this.current(epoch)
         this.#key = key; this.#document = created
         await this.record({ id: randomUUID(), action: 'setup', source: 'lifecycle', outcome: 'completed' })
@@ -164,6 +175,7 @@ export class LocalPasswordVault {
   /** Revocation and zeroing happen synchronously, before any I/O or queued cleanup. */
   lock(reason: LockReason = 'explicit'): Promise<void> {
     let entry: ReturnType<EncryptedVaultAudit['prepare']> | undefined
+    const document = this.#document
     try { if (this.#key && this.#document) entry = this.#audit.prepare(this.#document, this.#key, this.#dependencies.accountId, { id: randomUUID(), action: 'lock', source: 'lifecycle', outcome: 'completed' }) }
     catch { this.#failure = 'AUDIT_FAILED' }
     this.#epoch = randomUUID(); this.wipe()
@@ -172,7 +184,8 @@ export class LocalPasswordVault {
     // Observe rejection immediately even if another operation still owns the queue.
     const settled = cleanup.then(() => true, () => false)
     return this.run(async () => {
-      try { if (entry) await this.#audit.persist(entry); if (!await settled) throw new VaultError('UNAVAILABLE') }
+      // Another vault is there now: the end of this one is not among its records, and is no failure.
+      try { if (entry) await this.#audit.persist(entry, () => this.#file.assertKept(document!)).catch(error => { if (!replaced(error)) throw error; this.#file.forget() }); if (!await settled) throw new VaultError('UNAVAILABLE') }
       catch { this.#failure = 'AUDIT_FAILED'; throw new VaultError('AUDIT_FAILED') }
     })
   }
@@ -183,6 +196,15 @@ export class LocalPasswordVault {
       const payload = this.#file.payload(document, key)
       try { return payload.credentials.map(value => summary(value, epoch)) }
       finally { for (const item of payload.credentials) { item.account = ''; item.password = ''; for (const field of item.fields) field.value = '' } }
+    })
+  }
+  /** The password files are gone (`DATA_MISSING`), and it goes on without them: a new, empty vault. Nothing where one is there. */
+  startEmpty(context: object): Promise<void> {
+    this.person(context)
+    return this.run(async () => {
+      await this.gates(); this.#file.forget()
+      try { await this.open(undefined, true) }
+      catch (error) { if (safe(error).code !== 'DATA_MISSING') throw error; await this.create(this.#epoch) }
     })
   }
   private check(reference: CredentialReference, payload: VaultPayload, managing = false) {
@@ -213,9 +235,11 @@ export class LocalPasswordVault {
     const sensitive = { credentialId: '', clear() { for (const item of payload.credentials) { item.account = ''; item.password = ''; for (const field of item.fields) field.value = '' } } }
     this.#activeSecrets.add(sensitive)
     const detach = feature?.onInvalidate(() => sensitive.clear()), current = () => { this.current(epoch); feature?.assertCurrent() }
-    const publish = this.#dependencies.sync ? (change: Parameters<ManagementRuntime['publish']>[0]) => this.#dependencies.sync!.publish(change) : () => Promise.resolve()
-    return { key, epoch, payload, cleanup, publish, release: () => { detach?.(); sensitive.clear(); this.#activeSecrets.delete(sensitive) }, check: reference => this.check(reference, payload, true), current, record: event => this.record(event),
-      persist: async value => { current(); const next = { ...document, payload: sealedJson(key, value, binding(document, 'data')) }; await this.#file.persist(next); current(); this.#document = next } }
+    // In the cloud and not yet in vault.json. When it ends so, what is open is behind the cloud, as another vault.json would be.
+    let ahead = false
+    const publish = async (change: Parameters<ManagementRuntime['publish']>[0]) => { if (this.#dependencies.sync) { await this.#dependencies.sync.publish(change); ahead = true } }
+    return { key, epoch, payload, cleanup, publish, release: () => { detach?.(); sensitive.clear(); this.#activeSecrets.delete(sensitive); if (ahead) void this.#dependencies.sync!.opened(digest(document)) }, check: reference => this.check(reference, payload, true), current, record: event => this.record(event),
+      persist: async value => { current(); const next = { ...document, payload: sealedJson(key, value, binding(document, 'data')) }; await this.#file.persist(next); ahead = false; await this.#dependencies.sync?.wrote(digest(next)); current(); this.#document = next } }
   }
   save(context: object, operationId: string, input: CredentialInput, previous?: CredentialReference, creator?: CredentialGrant): Promise<CredentialSummary> {
     this.person(context)
@@ -230,6 +254,7 @@ export class LocalPasswordVault {
     return this.run(async () => {
       let runtime: ReturnType<LocalPasswordVault['management']> | undefined, feature: VaultFeatureOperation | undefined
       try {
+        await this.gates(); await this.kept()
         const held = feature = await this.feature('save'); held.onInvalidate(() => sensitive.clear())
         return await this.#file.disk.withFeature(held, async () => {
           await held.wait(() => this.gates()); await held.wait(() => this.open(held, true)); runtime = this.management(revocation.cleanup, held)
@@ -248,7 +273,7 @@ export class LocalPasswordVault {
     const revocation = this.revoke(reference, 'delete')
     return this.run(async () => {
       let runtime: ReturnType<LocalPasswordVault['management']> | undefined
-      try { await this.gates(); await this.open(undefined, true); runtime = this.management(revocation.cleanup); await deleteCredential(runtime, operationId, reference) }
+      try { await this.gates(); await this.kept(); await this.open(undefined, true); runtime = this.management(revocation.cleanup); await deleteCredential(runtime, operationId, reference) }
       catch (error) { if (['STORAGE_FAILED', 'DATA_DAMAGED', 'AUDIT_FAILED'].includes(safe(error).code)) await this.fail(); throw safe(error) }
       finally { runtime?.release() }
     }).finally(revocation.release)
@@ -260,7 +285,7 @@ export class LocalPasswordVault {
     const copy = grants.map(grant => ({ subject: grant.subject, level: grant.level }))
     return this.run(async () => {
       let runtime: ReturnType<LocalPasswordVault['management']> | undefined
-      try { await this.gates(); await this.open(undefined, true); runtime = this.management(Promise.resolve(true)); return await updateGrants(runtime, reference, copy) }
+      try { await this.gates(); await this.kept(); await this.open(undefined, true); runtime = this.management(Promise.resolve(true)); return await updateGrants(runtime, reference, copy) }
       catch (error) { if (['STORAGE_FAILED', 'DATA_DAMAGED', 'AUDIT_FAILED'].includes(safe(error).code)) await this.fail(); throw safe(error) }
       finally { runtime?.release() }
     })
@@ -282,13 +307,19 @@ export class LocalPasswordVault {
       let runtime: ReturnType<LocalPasswordVault['management']> | undefined
       const revocations: ReturnType<LocalPasswordVault['revoke']>[] = []
       try {
-        await this.gates(); await this.open(undefined, true)
+        await this.gates(); await this.kept(); await this.open(undefined, true)
         const { key, document, epoch } = this.unlocked(), before = this.#file.payload(document, key)
+        // Pulled again from the start: what is here already stays as it is, and its uses go on.
+        changes = changes.filter(({ id, value }) => {
+          const old = before.credentials.find(item => item.id === id)
+          return !old || !value || JSON.stringify(old) !== JSON.stringify(payloadSchema.shape.credentials.element.safeParse({ ...value, id, version: old.version }).data)
+        })
         for (const change of changes) {
           const old = before.credentials.find(item => item.id === change.id)
           if (old) revocations.push(this.revoke({ id: old.id, version: old.version, epoch }, change.value ? 'edit' : 'delete'))
         }
         for (const item of before.credentials) { item.account = ''; item.password = ''; for (const field of item.fields) field.value = '' }
+        if (!changes.length) return
         await Promise.all(revocations.map(revocation => revocation.cleanup))
         runtime = this.management(Promise.resolve(true))
         const { payload } = runtime, events: AuditInput[] = []
@@ -302,18 +333,22 @@ export class LocalPasswordVault {
             credential: { id: change.id, version: parsed?.data.version ?? old!.version }, origin: parsed?.data.origin ?? old!.origin })
         }
         await runtime.persist(payload)
-        for (const event of events) await this.record(event)
+        for (const [index, event] of events.entries()) await this.record(event, index === 0)
       } catch (error) { if (['STORAGE_FAILED', 'DATA_DAMAGED', 'AUDIT_FAILED'].includes(safe(error).code)) await this.fail(); throw safe(error) }
       finally { runtime?.release(); for (const revocation of revocations) revocation.release() }
     })
   }
+  /** Whether this computer can check who is at it, and so show a kept value. */
+  get canReveal() { return !!this.#dependencies.keys.verifyPerson }
   /** Person-only plaintext for the settings eye button, after local system verification (Touch ID or login password). */
   reveal(context: object, reference: CredentialReference): Promise<CredentialSecrets> {
     this.person(context)
     return this.run(async () => {
       await this.gates(); await this.open(undefined, true)
       const epoch = this.#epoch
-      await this.#dependencies.keys.verifyPerson(); this.current(epoch)
+      const { keys } = this.#dependencies
+      if (!keys.verifyPerson) throw new VaultError('UNAVAILABLE')
+      await keys.verifyPerson(); this.current(epoch)
       const { key, document } = this.unlocked(), payload = this.#file.payload(document, key)
       try {
         const value = this.check(reference, payload, true)
@@ -366,13 +401,36 @@ export class LocalPasswordVault {
       })
     }).finally(() => feature?.release())
   }
+  /** password_run, for the trusted host only, after the person's approval of that one run: one saved value, named by
+   * `name` (`password`, `account` or a field's id). */
+  releaseForRun(reference: CredentialReference, name: string, audit: { agentId: string; sessionId: string; requestId: string }): Promise<string> {
+    let feature: VaultFeatureOperation | undefined
+    return this.run(async () => {
+      const held = feature = await this.feature('use')
+      return this.#file.disk.withFeature(held, async () => {
+        await held.wait(() => this.gates()); await held.wait(() => this.open(held))
+        const { key, document, epoch } = this.unlocked(), payload = this.#file.payload(document, key)
+        try {
+          const item = this.check(reference, payload)
+          held.assertCurrent(); this.current(epoch)
+          const value = name === 'password' ? item.password : name === 'account' ? item.account : item.fields.find(field => field.id === name)?.value
+          if (!value) throw new VaultError('STALE_REFERENCE')
+          await this.record({ id: randomUUID(), action: 'use', source: 'local-person', decision: 'allow-once', outcome: 'completed', agentId: audit.agentId,
+            sessionId: audit.sessionId, requestId: audit.requestId, credential: { id: item.id, version: item.version }, origin: item.origin })
+          return value
+        } finally {
+          for (const item of payload.credentials) { item.account = ''; item.password = ''; for (const field of item.fields) field.value = '' }
+        }
+      })
+    }).finally(() => feature?.release())
+  }
   /** For the trusted approval/browser coordinator only. This method never accepts passwords or raw errors. */
   appendAudit(input: AuditInput, { effectPossible }: { effectPossible: boolean }): Promise<AuditReceipt> {
     let validated: AuditInput
     try { validated = auditInput(input) } catch { return Promise.resolve({ status: effectPossible ? 'uncertain' : 'unavailable', code: 'AUDIT_FAILED', retry: false, retainIsolatedLogin: true }) }
     return this.run(async () => {
       try { await this.gates(); await this.open(); return { status: 'recorded', recordId: await this.record(validated) } }
-      catch { await this.fail(); return { status: effectPossible ? 'uncertain' : 'unavailable', code: 'AUDIT_FAILED', retry: false, retainIsolatedLogin: true } }
+      catch (error) { await (replaced(error) ? this.close() : this.fail()); return { status: effectPossible ? 'uncertain' : 'unavailable', code: 'AUDIT_FAILED', retry: false, retainIsolatedLogin: true } }
     })
   }
   /** `plan`: which values, in the order of the page's targets; built by the trusted host from the approved request. */
@@ -436,16 +494,12 @@ export class LocalPasswordVault {
     this.person(context)
     return this.run(async () => { await this.gates(); await this.open(undefined, true); const { document, key, epoch } = this.unlocked(); const records = await this.#audit.read(document, key, this.#dependencies.accountId); this.current(epoch); return records })
   }
-  clearAudit(context: object): Promise<void> {
-    this.person(context)
-    return this.run(async () => {
-      const epoch = this.#epoch
-      try {
-        await this.gates(); await this.open(undefined, true)
-        this.unlocked(); await this.#audit.clear(); this.#outcomes.clear(); this.current(epoch)
-        await this.record({ id: randomUUID(), action: 'clear', source: 'local-person', outcome: 'completed' })
-      } catch { await this.fail(); throw new VaultError('AUDIT_FAILED') }
-    })
+  /** Before a change begins, so that none of it (its cloud copy goes first) is sent when it cannot be written here. */
+  private async kept(): Promise<void> { if (this.#document) await this.#file.assertKept(this.#document) }
+  /** Another vault took this one's place on the disk: the next use opens that one. */
+  private async close(): Promise<void> {
+    this.#epoch = randomUUID(); this.wipe(); this.#file.forget()
+    try { await this.#dependencies.invalidate({ epoch: this.#epoch, reason: 'replaced' }) } catch { /* As in `fail`. */ }
   }
   private async fail(reason: VaultState['reason'] = 'AUDIT_FAILED'): Promise<void> {
     this.#epoch = randomUUID(); this.wipe(); this.#failure = reason

@@ -1,4 +1,4 @@
-import { CancelledError, QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useIsFetching, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type QueryOptions, type UseQueryResult } from '@tanstack/react-query'
+import { CancelledError, QueryClient, QueryObserver, hashKey, keepPreviousData, onlineManager, replaceEqualDeep, useQueries, useQuery, type Query, type QueryCacheNotifyEvent, type QueryFunctionContext, type QueryKey, type QueryOptions, type UseQueryResult } from '@tanstack/react-query'
 import { useMemo, useRef, useSyncExternalStore } from 'react'
 import { observeRendererSession } from './sessionPublication'
 import { link } from './connection/link'
@@ -59,9 +59,9 @@ export function valueOf<V>(reading: Reading<V>): V | undefined {
 }
 
 /** The reading's own retry, for a 「重试」 drawn by hand beside its failure (none before the first answer). */
-export function retryOf(reading: Reading<unknown>): (() => void) | undefined {
+export function retryOf(reading: Reading<unknown>): (() => Promise<void>) | undefined {
   const retry = reading.state === 'unknown' ? undefined : reading.retry
-  return retry ? () => void retry() : undefined
+  return retry ? () => retry() : undefined
 }
 
 type Scope = 'account' | 'device'
@@ -74,10 +74,19 @@ type Teller = 'log' | 'events' | 'head'
 
 type Later<A extends unknown[]> = A extends unknown[] ? A : never
 
+/**
+ * What a computer keeps for the account it serves (this one's session host or another machine's: its Apps, connections,
+ * sessions, settings, projects). Asked even while the browser says offline: that computer answers, or the read fails loud.
+ */
+export const ofMachine = { scope: 'account', networkMode: 'always' } as const
+
 type Definition<A extends unknown[], V> = {
   /** Unique; part of every key and of the snapshot. Change it when the value's shape changes. */
   name: string
-  /** `account`: the reader gets the account id and the cache and snapshot leave with the account. `device`: this device's data. */
+  /**
+   * Whose data it is, ❌ who answers it: would two accounts on this computer read different answers? `account`: yes; the reader
+   * gets the account id and the cache and snapshot leave with the account. `device`: no (its fonts, the public App market).
+   */
   scope: Scope
   /** How long a value is fresh (ms); past it, a mount or `refresh` reads again in the background. Default 0. */
   fresh?: number
@@ -97,8 +106,9 @@ type Definition<A extends unknown[], V> = {
    * `kept`: the part of a value the snapshot holds, when the first frame needs less than a read brings (a value whose size
    * grows with what the account has would otherwise outgrow `maxBytes` and leave the first frame empty). What it leaves
    * out must read as "not read yet" to every reader; the restored entry is read again at once, as any restored one.
+   * `of`: which entries are kept (a paged list: what its first frame shows, ❌ later pages pushing it out). Default: all.
    */
-  persist?: { maxBytes: number; maxEntries: number; kept?: (value: V) => V }
+  persist?: { maxBytes: number; maxEntries: number; kept?: (value: V) => V; of?: (...args: Later<A>) => boolean }
   /** What tells that its entries changed (@@@told-again), where it differs, per entry. Left out: nothing tells. */
   toldBy?: Teller | ((...args: Later<A>) => Teller | undefined)
   /** `refresh` shares a read already on its way instead of cancelling it (for reads that are retried and polled). */
@@ -313,7 +323,7 @@ queryClient.getQueryCache().subscribe((event: ReplicaCacheEvent) => {
   }
   if (event.type === 'added') seedFromLocal(event.query.queryKey)
   const persist = definitions.get(name)?.persist
-  if (event.type === 'updated' && event.action.type === 'success' && persist && !restoring) {
+  if (event.type === 'updated' && event.action.type === 'success' && persist && !restoring && (persist.of?.(...event.query.queryKey.slice(2)) ?? true)) {
     writeSnapshotEntry(event.query.queryKey, event.query.state.data, event.query.state.dataUpdatedAt, persist)
   }
   if (event.type === 'observerAdded' || event.type === 'observerRemoved') followWatch(event.query, event.type === 'observerAdded' ? 1 : -1)
@@ -356,10 +366,12 @@ function holdFeed(name: string, owner: string, args: unknown[]): string {
     stop = () => undefined
   }
   watches.set(id, { users: 1, stop })
-  const held = queryClient.getQueryCache().findAll({ queryKey: [name, owner] })
-    .filter((entry) => entry.state.data !== undefined && feedId(name, owner, entry.queryKey.slice(2)) === id)
-  // As `refresh`: a read already on its way began before the feed listened, so it is replaced (unless the model shares reads).
-  for (const entry of held) void queryClient.invalidateQueries({ queryKey: entry.queryKey, exact: true }, { cancelRefetch: !definition.refreshJoinsRead })
+  // Opening one feed (e.g. message stars) can cover many cached pages. Invalidate the group
+  // in one pass so each page does not trigger another search through the entire cache.
+  void queryClient.invalidateQueries({
+    queryKey: [name, owner],
+    predicate: (entry) => entry.state.data !== undefined && feedId(name, owner, entry.queryKey.slice(2)) === id,
+  }, { cancelRefetch: !definition.refreshJoinsRead })
   return id
 }
 
@@ -478,30 +490,62 @@ function forgetAccount(id: string): void {
   try { localStorage.removeItem(SNAPSHOT_PREFIX + id) } catch { /* nothing stored */ }
 }
 
+/** The account held lost its session without a sign-out; its next one has not arrived. */
+let lapsed = false
+
+/**
+ * The same person is back after their session ended (expired, revoked, the account disabled): what was read stands, but a
+ * read the ended session was refused, or one still on its way from it, is not this session's answer. Where nothing was
+ * read the entry is read from nothing; a value is kept, its failure cleared, and marked to be read again. Returns those
+ * entries: they are read again once the account is live.
+ */
+function forgetEndedSessionReads(id: string): Query[] {
+  // A `reread` on its way holds no entry's fetch: taken out of the line, its answer is put nowhere.
+  for (const hash of rereads.keys()) if ((JSON.parse(hash) as QueryKey)[1] === id) rereads.delete(hash)
+  const ended = (query: Query) => definitions.has(String(query.queryKey[0])) && query.queryKey[1] === id
+    && (query.state.error !== null || lastFailure.has(query.queryHash) || query.state.fetchStatus !== 'idle')
+  const forgotten = queryClient.getQueryCache().findAll({ predicate: ended })
+  for (const query of forgotten) {
+    lastFailure.delete(query.queryHash)
+    failing.delete(query.queryHash)
+    readAgainAfter.get(query.queryHash)?.settle()
+    readAgainAfter.delete(query.queryHash)
+    if (query.state.data === undefined) {
+      query.reset() // stops the read on its way without an outcome
+    } else {
+      void query.cancel({ silent: true })
+      query.setState({ status: 'success', error: null, errorUpdatedAt: 0, fetchFailureCount: 0, fetchFailureReason: null, fetchStatus: 'idle' })
+      query.invalidate()
+    }
+  }
+  return forgotten
+}
+
 /** The account follows the published session: only a real sign-out or another person clears; a merely absent session holds. */
-let identityGeneration: string | null = null
-export function followRendererSession(event: string, userId: string | null, generation?: string): void {
+export function followRendererSession(event: string, userId: string | null): void {
   if (userId) {
-    if (account.id && (account.id !== userId || (generation !== undefined && identityGeneration !== null && identityGeneration !== generation))) forgetAccount(account.id)
-    identityGeneration = generation ?? identityGeneration
+    if (account.id && account.id !== userId) forgetAccount(account.id)
+    const forgotten = account.id === userId && lapsed ? forgetEndedSessionReads(userId) : []
+    lapsed = false
     // The account moves first, then its kept entries are restored: `subscribe` followers hear them as this account's.
     const arriving = account.id !== userId
     setAccount({ id: userId, live: true })
+    // A surface reads again as the account turns live; a holder (`hold`) hears no such change, so what it holds is read here.
+    for (const { queryKey } of forgotten) void queryClient.refetchQueries({ queryKey, exact: true, type: 'active' }, { cancelRefetch: false })
     if (arriving) hydrateSnapshot(userId)
     return
   }
   if (event === 'SIGNED_OUT') {
-    identityGeneration = null
     if (account.id) forgetAccount(account.id)
+    lapsed = false
     setAccount({ id: null, live: false })
     return
   }
+  if (account.live) lapsed = true
   setAccount({ id: account.id, live: false })
 }
 
-const readIdentityGeneration = (user: { app_metadata?: Record<string, unknown> }) => String(user.app_metadata?.gugu_identity_generation ?? 0)
-observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null,
-  session ? readIdentityGeneration(session.user) : undefined))
+observeRendererSession(({ event, session }) => followRendererSession(event, session?.user.id ?? null))
 
 function subscribeAccount(listener: () => void): () => void {
   accountListeners.add(listener)
@@ -717,6 +761,37 @@ function retryOfKey(key: QueryKey): Retry {
 }
 
 /**
+ * A pull on a page (@@@asked-for): every reading on screen is read again. Rejects when one stays unread: its read failed,
+ * or waits for a link that is down. One that had nothing to show before the pull is not counted: it says so where it
+ * would be, and on a phone some never answer (a computer's own settings). Settled when none is being read any more, not by the reads' promises: a paused one
+ * answers its promise at once, or never. Rejects too when one is still being read after `patienceMs`: the read carries
+ * on by itself, and nothing here goes on watching it.
+ */
+export async function refreshShown(patienceMs: number): Promise<void> {
+  const cache = queryClient.getQueryCache()
+  const shown = cache.findAll({ type: 'active', predicate: (query) => definitions.has(String(query.queryKey[0])) })
+  const blank = new Set(shown.filter((query) => query.state.status === 'error' && query.state.data === undefined))
+  for (const { queryKey } of shown) {
+    refreshAsked(definitions.get(String(queryKey[0]))!, { queryKey, exact: true }).catch(() => undefined) // the reading says it
+  }
+  let stop = () => {}
+  let late: ReturnType<typeof setTimeout> | undefined
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const settled = () => { if (shown.every((query) => query.state.fetchStatus !== 'fetching')) resolve() }
+      stop = cache.subscribe(settled)
+      late = setTimeout(() => reject(new Error('still reading')), patienceMs)
+      settled()
+    })
+  } finally {
+    clearTimeout(late)
+    stop()
+  }
+  const unread = shown.find((query) => !blank.has(query) && (query.state.fetchStatus === 'paused' || query.state.status === 'error'))
+  if (unread) throw unread.state.error ?? new Error('offline')
+}
+
+/**
  * Read again every model of a group (`tags`), for the owner each is scoped to; arguments as `refresh` (left out = any).
  * The one fan-out: ❌ a function per feature that lists the models to refresh.
  */
@@ -919,7 +994,7 @@ function readingOfState(state: { data: unknown; error: Error | null } | undefine
 const readingOf = <V>(result: UseQueryResult<V>, key: QueryKey): Reading<V> => readingOfState(result, result.isStale, key, result.isPlaceholderData)
 
 /** No subject: asks nothing, and nothing of the model is asked about it (its functions of the arguments have none to go by). */
-const IDLE: { queryKey: QueryKey } = { queryKey: ['read-model:idle'] }
+const IDLE = { queryKey: ['read-model:idle'], subscribed: false }
 
 /**
  * The reading for these arguments; `null` = no subject (`unknown`, nothing requested). Account models read only while the session is live.
@@ -1001,9 +1076,8 @@ export function replicaAccount(): AccountState { return account }
 /** Whether a read of this model's entry (arguments left out match any) is on its way now: e.g. a check running. */
 export function useReplicaFetching<A extends unknown[], V>(model: Replica<A, V>, args: Partial<A> | null): boolean {
   useSyncExternalStore(subscribeAccount, accountSnapshot)
-  const owner = model.key(...([] as unknown as A))?.[1] ?? null
-  return useIsFetching({
-    queryKey: [model.name],
-    predicate: (query) => args !== null && owner !== null && query.queryKey[1] === owner && argsMatch(query.queryKey, args),
-  }, queryClient) > 0
+  // A cache-wide fetching observer queues a timer for every unrelated row mounting or unmounting.
+  // Subscribe to changes in this model only. The same argument mask applies to the snapshot.
+  const subscribe = (changed: () => void) => args === null ? () => {} : model.subscribe(args, changed)
+  return useSyncExternalStore(subscribe, () => args !== null && model.entries(...args).some(entry => entry.fetching))
 }

@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
 import { hydrateLife, step } from '../../../packages/core/src/local/session-life/step.ts'
-import type { Attempt, AuthEpoch, Gen, Seq } from '../../../packages/core/src/local/session-life/types.ts'
+import type { Attempt, Gen, Seq } from '../../../packages/core/src/local/session-life/types.ts'
 import { pending } from './sessionLife/cases'
 
-const next: Gen = { auth: 1 as AuthEpoch, attempt: 2 as Attempt }
+const next: Gen = { attempt: 2 as Attempt }
 
 it('applies the persisted stop barrier after sign-in and keeps holding its rows while a newer row starts', () => {
   const prior = { reason: 'user-stop' as const, barrier: 10 as Seq }
@@ -20,7 +20,7 @@ it('applies the persisted stop barrier after sign-in and keeps holding its rows 
 })
 
 it('tears down the failed generation before clearing the hold for a new configuration', () => {
-  const gen: Gen = { auth: next.auth, attempt: 1 as Attempt }
+  const gen: Gen = { attempt: 1 as Attempt }
   const cause = { name: 'TeardownFault', message: 'Fixture teardown failed' }
   const residue = { gen, have: { identity: { kind: 'private' as const } } }
   const [failed] = step(hydrateLife({ archived: false, hold: null }), {

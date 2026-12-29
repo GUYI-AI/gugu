@@ -29,3 +29,7 @@ export function usePasswordCommand() {
   const clear = useCallback(() => setError(''), [])
   return { busy, error, run, clear }
 }
+
+/** What the page says for each way the password files are gone from this computer. */
+export const MISSING_TEXT = { DATA_MISSING: 'passwords.missingInstruction', DATA_MISSING_SYNCED: 'passwords.missingSynced', DATA_MISSING_UNOPENED: 'passwords.missingUnopened' } as const
+export const isMissing = (code: string): code is keyof typeof MISSING_TEXT => code in MISSING_TEXT

@@ -13,7 +13,8 @@ const CJK_GAP = new RegExp(`(?<=[${CJK}])\\s+(?=[${CJK}])`, 'g')
  * @@@quote-line-text - a quoted message as the one line every quote shows (in a bubble, a topic's original message, the
  * draft's quote), never empty after the sender:
  * - an original that is gone (retracted, deleted, no words left) says so, one sentence for all of them, whether it is
- *   loaded or not;
+ *   loaded or not; one whose words were not read yet (`unloaded`, a session's quote of a message it did not receive) is
+ *   only named, ❌ never said to be gone;
  * - a voice message, a picture (attached, or Markdown that is only one) and a file are named by their kind (a file also
  *   by its name);
  * - a widget by its text, a composer card by its text with the card's head in the sender's place (`card`);
@@ -21,13 +22,14 @@ const CJK_GAP = new RegExp(`(?<=[${CJK}])\\s+(?=[${CJK}])`, 'g')
  *   that is only a code block by its first line of code.
  * `words` replaces the message's own words when the quote shows something else: an excerpt, or a system notice's text.
  */
-export function quoteLineText(t: TFunction<'messaging'>, quoted: { id: string; content: string | null | undefined; gone?: boolean }, words?: string | null): {
+export function quoteLineText(t: TFunction<'messaging'>, quoted: { id: string; content: string | null | undefined; gone?: boolean; unloaded?: boolean }, words?: string | null): {
   card: NonNullable<ReturnType<typeof composerCardPreview>>['type'] | null
   text: string
 } {
   const gone = { card: null, text: t('quoteLine.gone') }
   const raw = quoted.content ?? ''
-  if (quoted.gone || !raw.trim()) return gone
+  if (quoted.gone) return gone
+  if (!raw.trim()) return quoted.unloaded ? { card: null, text: t('quoteLine.unloaded') } : gone
   if (words == null) {
     if (parseVoiceAttachmentContent(raw)) return { card: null, text: t('quoteLine.voice') }
     // The quoted file is the quoted message's own: a copy in a reply names it, the message is where it lives.

@@ -9,9 +9,9 @@ const MAX_SAID_LENGTH = 280;
 const JSON_RPC_INTERNAL_ERROR = /^Internal error:\s*/;
 /**
  * Status line in front of an HTTP error body: codex's `unexpected status <code> <reason>: <body>` (codex-rs `error.rs`,
- * with `, url: …` and later parts dropped), or a bare `<code> {json}` as claude records `errorDetails`.
+ * with `, url: …` and later parts dropped), Claude's `<code> {json}` or Pi's `<code>: {json}`.
  */
-const STATUS_LINE = /^(?:unexpected status (\d{3})[^:]*:\s*([\s\S]*?)(?:,\s*url:\s[\s\S]*)?|(\d{3})\s+(\{[\s\S]*\}))$/;
+const STATUS_LINE = /^(?:unexpected status (\d{3})[^:]*:\s*([\s\S]*?)(?:,\s*url:\s[\s\S]*)?|(\d{3}):?\s+(\{[\s\S]*\}))$/;
 
 /** The status the failing side reported beside its words: Codex's lifted `httpStatusCode`, a record's `statusCode`. */
 function dataStatus(data: unknown): number | undefined {
@@ -55,4 +55,13 @@ export function upstreamSaid(text: string, data?: unknown): string | undefined {
   if (!first || first.startsWith('<')) return undefined;
   const sentence = Array.from(redactAll(first)).slice(0, MAX_SAID_LENGTH).join('');
   return status === undefined || new RegExp(`\\b${status}\\b`).test(sentence) ? sentence : `${sentence} (HTTP ${status})`;
+}
+
+/**
+ * Whether these are the words Pi has for a reply that stopped early: pi-ai's own for a stream closed too soon, one wording per
+ * provider API (`Stream ended without finish_reason`), and Node's `terminated` for a connection that dropped while the reply was
+ * coming in, alone or with the cause and its code behind it (`terminated: other side closed (UND_ERR_SOCKET)`, pi-ai `withCauseDetail`). Pi's bridge rejects the prompt with the words Pi records, so the live turn and the saved one are read by this one rule.
+ */
+export function isReplyCut(words: string | undefined): boolean {
+  return /^(?:terminated(?:: .*\b(?:UND_ERR_[A-Z_]+|ECONNRESET|ECONNABORTED|ETIMEDOUT|EPIPE|ENOTCONN|ENETDOWN|ENETUNREACH|EHOSTUNREACH)\)?)?$|[\w .-]*\b[Ss]tream (?:ended|closed) (?:before|without) )/.test(words ?? '');
 }

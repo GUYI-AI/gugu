@@ -6,8 +6,7 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const guide = 'Use the existing decision and outlets documented in notificationModels.shouldNotify; do not add an independent alert path.';
 const outlets: Record<string, string> = {
-  'apps/desktop/electron/session/main/core/agent-hooks/notification.ts': 'Agent waits, decided by shouldNotify; banner owns sound.',
-  'apps/desktop/electron/session/main/core/apps/app-notifications.ts': 'Explicit App/device banners obey grants, preferences and the shared limiter.',
+  'apps/desktop/electron/session/main/core/apps/app-notifications.ts': 'Explicit App/device banners obey grants, preferences and the shared limiter; agent waits are decided by shouldNotify in agent-hooks/notification.ts.',
   'apps/desktop/electron/main.ts': 'Desktop platform badge and taskbar overlay.',
   'apps/desktop/electron/app-notification-host.ts': 'Desktop banners use the notification gate, including tray, auth expiry and password vault notices.',
   'apps/desktop/src/lib/sync/alerts.ts': 'Chat banners decided by shouldNotify.',
@@ -53,9 +52,11 @@ describe('notification outlets', () => {
       'apps/desktop/src/lib/sync/alerts.ts',
       'apps/desktop/src/lib/agent-wait/agent-watch-alerts.ts',
       'apps/desktop/src/store/chat.tsx',
+      // The unread badge's one sum (the tray badge and each account process take it): chatAttention underneath.
+      'packages/core/src/shared/chat-list/attention.ts',
     ]) {
       expect(readFileSync(join(root, path), 'utf8'), `${path}: ${guide}`)
-        .toMatch(/import\s*{[^}]*\bshouldNotify\b[^}]*}\s*from\s*['"][^'"]*notificationModels['"]|import\s*{[^}]*\bchatAttention\b[^}]*}\s*from\s*['"][^'"]*chatModels['"]/s);
+        .toMatch(/import\s*{[^}]*\bshouldNotify\b[^}]*}\s*from\s*['"][^'"]*notificationModels['"]|import\s*{[^}]*\bchatAttention\b[^}]*}\s*from\s*['"][^'"]*chatModels['"]|import\s*{[^}]*\bbadgeOf\b[^}]*}\s*from\s*['"][^'"]*chat-list\/attention['"]/s);
     }
   });
 });

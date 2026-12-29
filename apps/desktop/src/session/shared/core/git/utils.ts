@@ -1,22 +1,10 @@
 import type { GitBranchRef, GitObjectRef, GitRemote, MergeBaseRange } from '@gugu/session-core/git';
+import { toRefString } from '@gugu/session-core/git/diff-target';
 import type { ProjectSettings } from '../project-settings/project-settings';
 import { DEFAULT_REMOTE_NAME, type ConfiguredRemotes, type GitRef } from './types';
 
 export function mergeBaseRange(base: GitObjectRef, head: GitObjectRef): MergeBaseRange {
   return { base, head };
-}
-
-function toRefString(ref: GitObjectRef): string {
-  switch (ref.kind) {
-    case 'branch':
-      return ref.branch.type === 'remote'
-        ? `${ref.branch.remote.name}/${ref.branch.branch}`
-        : ref.branch.branch;
-    case 'commit':
-      return ref.sha;
-    case 'tag':
-      return ref.name;
-  }
 }
 
 export function gitRefToString(ref: GitRef): string {

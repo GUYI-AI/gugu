@@ -17,6 +17,8 @@ export function publishNativeConversationVisibility(key: string, value: NativeCo
   own.entries = entries
   for (const listener of own.listeners) listener()
 }
+/** This session's messages are drawn somewhere right now. */
+export function isSessionOnScreen(sessionId: string): boolean { return [...state().entries.values()].some(entry => entry.sessionId === sessionId) }
 export function useNativeConversationVisibility(): State['entries'] {
   return useSyncExternalStore(listener => { state().listeners.add(listener); return () => { state().listeners.delete(listener) } }, () => state().entries)
 }

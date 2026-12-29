@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { SessionCapabilityBundle } from '../capabilities/session-bundle-materialization';
 
 /**
  * The one SessionStart hook Gugu gives a harness (Claude Code, Codex): it prints what the session is told when it
@@ -17,13 +18,25 @@ export const SESSION_CONTEXT_AUTH_ENV = 'GUGU_SESSION_CONTEXT_AUTH';
 /** Appended to a grant's MCP URL; the host answers it (`gugu-mcp-host.ts` SESSION_CONTEXT_SUFFIX). */
 export const SESSION_CONTEXT_PATH = '/session-context';
 
+/** Harnesses whose SessionStart hook reads the session context itself, on start, resume and compaction. */
+export const SESSION_CONTEXT_BY_HOOK: ReadonlySet<string> = new Set(['claude', 'codex']);
+
 /**
- * Harnesses with no SessionStart hook: the host reads the same context once when it opens the session and hands it
- * over as `SessionCapabilityBundle.sessionContext`. Antigravity's hook events are PreToolUse, PostToolUse,
- * PreInvocation, PostInvocation and Stop only (antigravity.google/docs/hooks); its ACP server takes the text as
- * `_meta.antigravity.systemPrompt.append` (advertised by `initialize` since 1.5.x).
+ * Every other harness has no SessionStart hook: the host reads the same context once when it opens the session. These
+ * take it in their system prompt, as `SessionCapabilityBundle.sessionContext`. Antigravity's hook events are
+ * PreToolUse, PostToolUse, PreInvocation, PostInvocation and Stop only (antigravity.google/docs/hooks); its ACP server
+ * takes the text as `_meta.antigravity.systemPrompt.append` (advertised by `initialize` since 1.5.x). The rest get it
+ * after their identity block, through whatever carries their prompt blocks.
  */
-export const SESSION_CONTEXT_AT_OPEN: ReadonlySet<string> = new Set(['antigravity']);
+export const SESSION_CONTEXT_IN_SYSTEM_PROMPT: ReadonlySet<string> = new Set(['antigravity']);
+
+/** The bundle a harness without the hook opens with, once the host has read its session context. */
+export function withSessionContext<T extends SessionCapabilityBundle>(harness: string, bundle: T, sessionContext: string | undefined): T {
+  if (SESSION_CONTEXT_BY_HOOK.has(harness)) throw new Error(`session context: ${harness} reads it through its SessionStart hook`);
+  if (!sessionContext) return bundle;
+  if (SESSION_CONTEXT_IN_SYSTEM_PROMPT.has(harness)) return { ...bundle, sessionContext };
+  return { ...bundle, promptBlocks: { ...bundle.promptBlocks, identity: `${bundle.promptBlocks.identity ?? ''}${sessionContext}\n` } };
+}
 
 /** The env a harness process needs for the hook, from the URL and Authorization value of Gugu's own MCP grant. */
 export function sessionContextEnv(mcpUrl: string, authorization: string): Record<string, string> {

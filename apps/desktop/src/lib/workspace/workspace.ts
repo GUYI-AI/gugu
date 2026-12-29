@@ -4,7 +4,6 @@ import { viewStateCache } from '../../session/renderer/lib/stores/view-state-cac
 import { useSelect } from '../selectStore'
 import { rendererLogger } from '../log'
 import { replicaAccount } from '../replica'
-import { observeRendererSession } from '../sessionPublication'
 import { migrateLegacyLayout } from './workspace-migration'
 
 /**
@@ -15,7 +14,7 @@ import { migrateLegacyLayout } from './workspace-migration'
  *   folds, a preview's zoom: the interface's own settings, each by name), `modules` (the machine a module looks at), and one
  *   node per chat, session and project (`chats/<id>`, `sessions/<id>`, `projects/<id>`).
  * - Stored as one view-state entry per node (`workspace:<account>/<node>`): changing one chat rewrites that chat's node,
- *   not the document. Every node is handed over before the first frame, with the rest of the view state.
+ *   not the document. Every node is read before the account is drawn, with the rest of the view state.
  * - Never evicted by size or count: layout is not a cache. A node goes when what it describes goes (`forgetWorkspace`: a
  *   chat left or deleted, a session deleted for good, a project removed). An archived session keeps its node: it can be
  *   restored. A node over NODE_WARN_BYTES is said once and kept.
@@ -34,7 +33,6 @@ const nodeName = (node: WorkspaceNode) => (typeof node === 'string' ? node : `${
 /** The account whose document is read and written: the one the replica follows. None known (signed out): memory only. */
 const accountNow = () => replicaAccount().id ?? null
 const keyOf = (node: WorkspaceNode, account: string | null) => `workspace:${account ?? '@nobody'}/${nodeName(node)}`
-export const workspacePrefix = (account: string) => `workspace:${account}/`
 
 /** One field of a node; undefined = never written (the reader's default). */
 export function readWorkspace<T>(node: WorkspaceNode, field: string, account: string | null = accountNow()): T | undefined {
@@ -82,10 +80,12 @@ export const useInterface = <T>(name: string, initial: T): [T, (value: T) => voi
 
 /**
  * Keep a MobX value in a field: written whenever it changes structurally, never at once (register after restoring, so
- * the restored value is not written back). Returns the disposer; the field stays, it is what comes back next time.
+ * the restored value is not written back). Returns the disposer; the field stays, it is what comes back next time. It is
+ * the account's it was registered under: once another is shown, nothing more is written.
  */
 export function keepInWorkspace(node: WorkspaceNode, field: string, get: () => unknown): () => void {
-  return reaction(get, (value) => writeWorkspace(node, field, value), { equals: comparer.structural, fireImmediately: false })
+  const account = accountNow()
+  return reaction(get, (value) => { if (account === null || account === accountNow()) writeWorkspace(node, field, value) }, { equals: comparer.structural, fireImmediately: false })
 }
 
 // Nodes whose chat, session or project is gone, by account (their keys): they take no writes (a view unmounting after the
@@ -117,15 +117,11 @@ function takeLegacy(account: string | null): void {
   for (const { key, reason } of stuck) log.error({ key, reason }, 'old layout entry could not move into the workspace; left as it was')
   if (moved.length || stuck.length) log.info({ moved: moved.length, stuck: stuck.length }, 'old layout moved into the workspace')
 }
-let documentAccount = accountNow()
-takeLegacy(documentAccount)
-// Another person signs in (or the first account of a start that knew none): readers select by the account, so they are
-// told the document changed.
-observeRendererSession(() => {
-  const next = accountNow()
-  if (next === documentAccount) return
-  documentAccount = next
+if (viewStateCache.holds(accountNow())) takeLegacy(accountNow())
+// Another person's document is here (or the first account's of a start): readers select by the account, so they are told
+// the document changed.
+viewStateCache.onAccount((account) => {
   gone.clear()
-  takeLegacy(next)
+  takeLegacy(account)
   viewStateCache.changes.set(viewStateCache.changes.get() + 1)
 })

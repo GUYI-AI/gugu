@@ -1,8 +1,10 @@
 // @@@share-poster (#903) - Pure canvas composition logic (no React) for share poster generation.
 // Kept in a separate .ts file to avoid react-refresh "only export components" warnings.
 
+import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { writeImageBlobToClipboard } from '../lib/imageClipboard'
 import { i18n } from '../i18n'
+import { brand } from '../lib/brand'
 import { normalizeAvatarUrl, reportInvalidAvatarUrl } from '@gugu/core/shared/ui/avatarUrl'
 
 /**
@@ -34,7 +36,6 @@ interface PosterOptions {
   variant?: 'contact'
 }
 
-const ACCENT = '#ff6040'
 const BG_TOP = '#111114'
 const BG_CARD = '#1a1a1e'
 const TEXT_PRIMARY = 'rgba(255,255,255,0.9)'
@@ -52,6 +53,9 @@ function normalizePosterMemberAvatarUrls(urls: Array<string | null>): Array<stri
  * Draws a share poster onto an off-screen canvas and returns it.
  * The caller can then call canvas.toBlob() / canvas.toDataURL() as needed.
  */
+/** #rrggbb at a fraction of its strength. */
+const faded = (hex: string, alpha: number): string => `rgba(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(',')},${alpha})`
+
 function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageElement>): HTMLCanvasElement {
   const W = opts.width ?? 360
   const isContact = opts.variant === 'contact'
@@ -59,6 +63,8 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
   const QR_SIZE = isContact ? 144 : 140
   const PADDING = isContact ? 24 : 28
 
+  // The poster is always dark.
+  const { wordmark, highlight: accent, posterDot } = brand(), mark = images.get('brand')
   const canvas = document.createElement('canvas')
   // Render at 2× for retina sharpness
   canvas.width = W * 2
@@ -75,7 +81,7 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
 
   // Top gradient strip (brand accent → dark)
   const grad = ctx.createLinearGradient(0, 0, W, 0)
-  grad.addColorStop(0, 'rgba(255,96,64,0.18)')
+  grad.addColorStop(0, faded(accent, 0.18))
   grad.addColorStop(1, 'rgba(17,17,20,0)')
   ctx.fillStyle = grad
   if (!isContact) ctx.fillRect(0, 0, W, 120)
@@ -84,13 +90,14 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
   ctx.font = `600 22px ${POSTER_FONT_STACK}`
   ctx.fillStyle = TEXT_PRIMARY
   ctx.textBaseline = 'top'
-  ctx.fillText('咕咕', PADDING, PADDING)
+  if (mark) ctx.drawImage(mark, PADDING, PADDING - 3, 28, 28)
+  ctx.fillText(wordmark, PADDING + (mark ? 36 : 0), PADDING)
 
   // Accent dot after brand name
   ctx.beginPath()
   ctx.arc(PADDING + 44 + 5, PADDING + 10, 3, 0, Math.PI * 2)
-  ctx.fillStyle = ACCENT
-  if (!isContact) ctx.fill()
+  ctx.fillStyle = accent
+  if (!isContact && posterDot) ctx.fill()
 
   // ── Title ───────────────────────────────────────────────────────────────────
   ctx.font = `600 18px ${POSTER_FONT_STACK}`
@@ -219,7 +226,7 @@ function drawSharePoster(opts: PosterOptions, images: Map<string, HTMLImageEleme
   }
 
   // Accent corner bar
-  ctx.fillStyle = ACCENT
+  ctx.fillStyle = accent
   if (!isContact) ctx.fillRect(0, 0, 3, H)
 
   // Reset
@@ -240,6 +247,8 @@ export async function createSharePosterCanvas(opts: PosterOptions): Promise<HTML
   const loaded = await Promise.all(urls.map((u) => preloadImage(u)))
   const images = new Map<string, HTMLImageElement>()
   urls.forEach((u, i) => images.set(u, loaded[i]))
+  const { posterMark } = brand()
+  if (posterMark) images.set('brand', await preloadImage(posterMark))
   return drawSharePoster({ ...opts, memberAvatarUrls }, images)
 }
 
@@ -252,14 +261,15 @@ export async function copyPosterToClipboard(canvas: HTMLCanvasElement): Promise<
 }
 
 /**
- * Triggers a PNG download of the poster canvas.
+ * Saves the poster as a PNG the way every save goes: the phone's WebView ignores an `<a download>` link.
  */
-export function downloadPoster(canvas: HTMLCanvasElement, filename = 'gugu-share.png'): void {
-  const url = canvas.toDataURL('image/png')
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  a.click()
+export async function downloadPoster(canvas: HTMLCanvasElement, filename = 'gugu-share.png'): Promise<{ saved: boolean }> {
+  return saveWithFeedback('share-poster', filename, async (task) => {
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((value) => value ? resolve(value) : reject(new Error('Could not encode poster as PNG')), 'image/png')
+    })
+    return task.save(blob, filename)
+  })
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────────────

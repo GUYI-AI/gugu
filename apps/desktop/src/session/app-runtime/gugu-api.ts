@@ -1,7 +1,7 @@
 import type { AppFileEntry, AppFileRef, AppFileText, AppFolderRules, AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { AppBoundSchedules, AppScheduleReceipt } from '@shared/extensions/bound-schedules';
 import type {
-  ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
+  ExtensionAgentCard, ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
 } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndex, AppSessionIndexOptions, AppSessionRead, AppSessionReadOptions } from '@shared/extensions/app-sessions';
 import type { AppSurfaceBounds, AppSurfaceEvent, AppSurfaceScreen, AppSurfaceUpdate } from '@shared/extensions/app-surface';
@@ -79,8 +79,10 @@ export interface GuguFiles {
   writeText(file: FileRef, text: string): Promise<{ entry: Entry }>;
   /** Whether it is there now. */
   exists(file: FileRef): Promise<boolean>;
-  /** Unsaved edits, kept on the file's machine for after a crash: no `text` reads them, `null` drops them. */
-  draft(file: FileRef, text?: string | null): Promise<string | null>;
+  /** Unsaved edits, kept on the file's machine for after a crash: no `text` reads them, `null` drops them. `base`: the file's text they were typed against. */
+  draft(file: FileRef, text?: string | null, options?: { base?: string }): Promise<string | null>;
+  /** The same edits with that text (`base: null` where the writer gave none). @since 86 */
+  draftWithBase(file: FileRef): Promise<{ text: string; base: string | null } | null>;
   /** Shows it in this computer's file manager. */
   reveal(file: FileRef): Promise<void>;
   /** The programs of this computer it can open in. */
@@ -343,7 +345,7 @@ interface GuguProjectionDriver {
 interface GuguProjectionSource {
   /** What `projection.mount` takes. */
   readonly id: string;
-  /** A picture: base64 PNG, JPEG or WebP, at most 512 KB; `width` and `height` are the input's coordinates. Answers its sequence. */
+  /** A picture: base64 PNG, JPEG or WebP; `width` and `height` are the input's coordinates. Answers its sequence. */
   publish(frame: Omit<ProjectionFrame, 'sequence'>): Promise<number>;
   /** The pointer, the target's name and what is being done, over the picture that shows; `null`: nothing. @since 58 */
   present(presentation: ProjectionPresentation | null): Promise<void>;
@@ -436,7 +438,7 @@ export interface GuguApi {
     to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true;
     offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; preselect?: string;
   }): Promise<{ to: Target; id?: string; deferred?: boolean } | { cancelled: true }>;
-  /** gugu's sheet of the person's own agents, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. @since 31 */
+  /** gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. @since 31 */
   pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): Promise<{ agent: string; written?: unknown } | { cancelled: true }>;
   /** Brings a message up in its chat. `not-found`: not in its chat. */
   showMessage(id: string): Promise<unknown>;
@@ -494,6 +496,10 @@ export interface GuguApi {
 
   /** @internal `<gugu-device-picker>` calls it. */
   chooseDevice(box: Box & { viewport: number }): Promise<unknown>;
+  /** @internal `<gugu-agent-picker>` calls it from its press. */
+  chooseAgent(agentId?: string): Promise<ExtensionAgentCard | null>;
+  /** @internal `<gugu-agent-picker>` draws its value with it. */
+  agentCard(agentId: string): Promise<ExtensionAgentCard | null>;
 
   readonly files: GuguFiles;
   readonly navigation: GuguNavigation;

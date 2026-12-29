@@ -2,23 +2,24 @@ import { useCapability } from '../../lib/installationCapabilities'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../store/auth'
+import { useMobileShell } from '../../hooks/useMobileShell'
 import { SegmentedTabs } from '../ui/SegmentedTabs'
 import { RANGE_PRESETS, rangeFor, type RangePreset } from '../../lib/usage/derive'
 import { useCreditData } from './useUsageData'
 import { UsageCredits } from './UsageCredits'
 import { ActivitySection } from './ActivitySection'
-import { TeamUsageCredits } from '@/features/team/TeamUsageCredits'
-import { useTeamAccount } from '@/features/team/context'
+import { edition } from '@gugu/edition/renderer'
 import './usage.css'
 
 /**
  * #986:用量共用一套时间段。积分按账户算,设备筛选只属于下面的活跃区块。
- * 团队账号只换积分那块:团队按自然月记账,显示本月已用 / 我的上限 / 消耗明细。
+ * 受管账号只换积分那块,由 edition 画;手机上这里不画,edition 在自己的页签里画。
  */
 export function UsageSection() {
   const { t } = useTranslation('settings')
-  const teamAccount = useTeamAccount()
+  const managed = edition.account.useManaged()
   const billing = useCapability('billing')
+  const mobile = useMobileShell()
   const [preset, setPreset] = useState<RangePreset>('30d')
   return (
     <div className="gg-usage" data-testid="usage-section">
@@ -31,7 +32,7 @@ export function UsageSection() {
         />
       </div>
       <ActivitySection preset={preset} />
-      {billing && (teamAccount ? <TeamUsageCredits /> : <ConfiguredCreditUsage preset={preset} />)}
+      {billing && (managed ? !mobile && <edition.usage.Credits /> : <ConfiguredCreditUsage preset={preset} />)}
     </div>
   )
 }

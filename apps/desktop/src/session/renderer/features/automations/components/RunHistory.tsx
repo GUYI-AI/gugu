@@ -48,8 +48,8 @@ export function RunHistory({ automation }: RunHistoryProps) {
     : runs.state === 'value' && runs.error ? runs.error : counts.state === 'value' ? counts.error : null;
 
   return (
-    <section className="flex h-full flex-col rounded-lg bg-background-1">
-      <div className="flex w-full gap-1.5 border-b p-2">
+    <section className="flex h-full flex-col">
+      <div className="flex w-full gap-1.5 border-b pb-2">
         {filters.map(({ value, label }) => {
           return (
             <button
@@ -80,8 +80,9 @@ export function RunHistory({ automation }: RunHistoryProps) {
           );
         })}
       </div>
-      {failure ? <div className="px-2 pt-2"><RefreshFailed error={failure} onRetry={retry} /></div> : null}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {failure ? <div className="pt-2"><RefreshFailed error={failure} onRetry={retry} /></div> : null}
+      {/* A run's text starts under the page's own edge; its hover band hangs 8 outside. */}
+      <div className="-mx-2 min-h-0 flex-1 overflow-y-auto pt-1">
         {historyRuns === null ? (
           runs.state === 'unknown' ? (
             Array.from({ length: RUN_PAGE_SIZE }, (_, index) => (
@@ -109,10 +110,12 @@ export function RunHistory({ automation }: RunHistoryProps) {
           />
         )}
       </div>
-      <Pagination className="border-t py-1">
+      {(hasPrevPage || hasNextPage) && <Pagination className="border-t py-1">
         <PaginationContent>
           <PaginationItem>
             <PaginationPrevious
+              text={translate('automations.previousPage')}
+              aria-label={translate('automations.previousPage')}
               onClick={hasPrevPage ? () => setPage((p) => p - 1) : undefined}
               aria-disabled={!hasPrevPage}
               className={!hasPrevPage ? 'pointer-events-none opacity-50' : ''}
@@ -125,13 +128,15 @@ export function RunHistory({ automation }: RunHistoryProps) {
           </PaginationItem>
           <PaginationItem>
             <PaginationNext
+              text={translate('automations.nextPage')}
+              aria-label={translate('automations.nextPage')}
               onClick={hasNextPage ? () => setPage((p) => p + 1) : undefined}
               aria-disabled={!hasNextPage}
               className={!hasNextPage ? 'pointer-events-none opacity-50' : ''}
             />
           </PaginationItem>
         </PaginationContent>
-      </Pagination>
+      </Pagination>}
     </section>
   );
 }

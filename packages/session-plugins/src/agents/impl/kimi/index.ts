@@ -1,4 +1,5 @@
 import { standardEffortLabels } from '../../helpers/reasoning-effort-labels';
+import { KIMI_ALL_TOOLS } from './text-only-tools';
 import { platformModel } from './platform-model';
 import {
   definePlugin,
@@ -263,9 +264,16 @@ export const provider = registerPluginBehavior(plugin, {
   auth: { checkStatus: kimiAuthStatus },
   sessionBundle: { materialize: materializeKimiSessionBundle, platformModel },
   mcp: kimiMcpAdapter(),
-  acp: createNativeAcpBehavior(() => ({
-    args: ['acp'],
-  })),
+  acp: {
+    ...createNativeAcpBehavior(() => ({
+      args: ['acp'],
+    })),
+    // Measured on Kimi Code 2.11.0: a disabled tool is left out of the request.
+    textOnly: {
+      modeId: KIMI_PERMISSION_MODES['read-only'].id,
+      env: { KIMI_CODE_TOOLS_DISABLED: KIMI_ALL_TOOLS.join(',') },
+    },
+  },
   prompt: {
     buildCommand: buildKimiCommand,
   },

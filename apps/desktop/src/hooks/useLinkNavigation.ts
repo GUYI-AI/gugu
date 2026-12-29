@@ -13,6 +13,8 @@ import { readMobileShell } from './useMobileShell'
 import { opensInImageViewer } from '../lib/imageViewer'
 import { chatFileMetadata } from '../lib/fileMetadataReplica'
 import { SERVER_LOGIN_APPROVE_EVENT } from '../lib/inAppLinks'
+import type { QrScanRoute } from '../lib/qrScanRoute'
+import { edition } from '@gugu/edition/renderer'
 import { UI_EVENTS } from '../lib/uiEvents'
 import { readableTopic } from '../lib/readableTopic'
 import { chatService } from '../lib/chat'
@@ -37,6 +39,8 @@ interface LinkNavigationState {
   openApp: (chatId: string, appId: string, tab: string) => void
   openAppDetail?: (target: ExtensionAppDetailLink) => void | Promise<void>
   openOwnApp: (appId: string, tab: string) => void
+  /** A share link's route: where a scan of the same code goes (the group's join confirm, the add-friend search). */
+  openShareRoute: (route: QrScanRoute) => void
 }
 
 type LinkTarget = LinkNavigation['target']
@@ -97,6 +101,8 @@ function routeLinkRequest(
     // The host's task list brings up sessions (openLinkWith → its sessionProject / bringUp).
     case 'session': return Promise.resolve(undefined)
     case 'server-login': return openServerLoginTarget(target)
+    case 'share': state.openShareRoute(target.route); return Promise.resolve(undefined)
+    case 'account-link': edition.links.open(target.link); return Promise.resolve(undefined)
     case 'chat': return openChatTarget(target, state, isCurrent, request.closes)
     default: return Promise.reject(new Error('This target is not available in the chat shell'))
   }

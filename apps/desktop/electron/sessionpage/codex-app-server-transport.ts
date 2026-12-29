@@ -18,6 +18,7 @@ import {
 import { onErrorEvent } from '@gugu/session-shared'
 import { ensurePrivateSocketDir } from '../session/main/utils/private-socket-dir'
 import { createLogger } from '../lib/logger'
+import { homePath } from '@gugu/core/local/state/localData'
 
 function codexTransportLogger() {
   return createLogger('sessionpage/codex-app-server-transport')
@@ -311,7 +312,7 @@ export function resolveCodexAppServerSpawn(
 export async function removeRetiredCodexCapabilityRuns(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<{ found: number; removed: number }> {
-  const root = join(resolveGuguHome(env), 'runtime-sessions', 'codex-capability-runs')
+  const root = homePath(resolveGuguHome(env), 'runtime-sessions', 'codex-capability-runs')
   let entries: string[]
   try {
     entries = await readdir(root)

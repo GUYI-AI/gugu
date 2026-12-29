@@ -373,7 +373,7 @@ async function renderChatArea({ support = null, ...chatState }: {
 
 describe('direct message controls', () => {
   const activeChat = chat({ peer_user_id: 'agent-1' })
-  const support = { serviceId: 'agent-1', chatId: activeChat.id, questions: [] }
+  const support = { serviceId: 'agent-1', chatId: activeChat.id, questions: [], feedback: [] }
   const message = mineMessage({ wakes: ['agent-1'] })
 
   it.each([
@@ -433,17 +433,16 @@ describe('消息读失败', () => {
     expect(harness.container.textContent).not.toContain('正在读取消息')
   })
 
-  it('一行都没有:占满列表说读不到与重试,原文收在「查看详情」里;欢迎页不出现;点重试按这条线重读', async () => {
+  it('一行都没有:占满列表的失败行说读不到、读的那一处拿到的原文与重试;欢迎页不出现;点重试按这条线重读', async () => {
     const refreshMessages = vi.fn(async () => {})
     await renderChatArea({ activeChat: agentChat(), messages: [], messagesError: new Error('column messages_view.sent_by_agent does not exist'), refreshMessages })
 
     const failure = harness.container.querySelector('[data-testid="chat-load-failed"]')
     expect(failure).not.toBeNull()
     expect(failure?.getAttribute('data-inline')).toBeNull()
-    expect(failure?.textContent).toContain('无法加载聊天记录')
-    expect(failure?.textContent, '原文默认不摆给人看').not.toContain('sent_by_agent')
-    await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="chat-load-details-toggle"]')!)
-    expect(harness.container.querySelector('[data-testid="chat-load-details"]')?.textContent).toContain('sent_by_agent')
+    // This suite renders the phone (capacitor): the words centred, not the computer's one line (components/ui/ReadFailed).
+    expect(failure?.querySelector('.gg-read-failed-message')?.textContent).toBe('无法加载聊天记录')
+    expect(failure?.querySelector('.gg-read-failed-reason')?.textContent).toBe('column messages_view.sent_by_agent does not exist')
     expect(harness.container.querySelector('[data-testid="agent-first-conversation-empty"]')).toBeNull()
     await clickElement(harness.container.querySelector<HTMLElement>('[data-testid="chat-load-retry"]')!)
     expect(refreshMessages).toHaveBeenCalledWith('chat-1')

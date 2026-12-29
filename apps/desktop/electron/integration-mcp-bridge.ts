@@ -8,6 +8,9 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js'
 import type { AcpMcpServer } from './acp-engine-utils'
+import { sessionSandbox } from './foundation/session-sandbox'
+import { admitSandboxedTool } from './permissions/sandboxed-tools'
+import { sessionpageSessionOfGrantKey } from './stable-mcp-persistence'
 import { errorFields, GuguMcpHost, type GuguMcpHostPersistence } from './gugu-mcp-host'
 import { createLogger } from './lib/logger'
 import { anySignal } from '@gugu/core/shared/anySignal'
@@ -47,6 +50,8 @@ export type IntegrationUpstream =
 interface IntegrationGrantContext {
   ownerUserId: string
   subjectId: string
+  /** The grant key of the session it serves. */
+  session: string
   entries: () => Promise<readonly IntegrationBridgeEntry[]>
 }
 
@@ -97,10 +102,10 @@ export function createIntegrationMcpHost(persistence?: GuguMcpHostPersistence): 
       })
       server.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         const entries = await getContext().entries()
-        const entry = entries.find(({ integrationId }) => request.params.name.startsWith(`${integrationId}__`))
+        const entry = entries.find(({ integrationId, bare }) => bare || request.params.name.startsWith(`${integrationId}__`))
         if (!entry) throw new Error('This app is no longer connected in Gugu; reconnect it.')
         const { upstream, integrationId } = entry
-        const params = { ...request.params, name: request.params.name.slice(integrationId.length + 2) }
+        const params = entry.bare ? request.params : { ...request.params, name: request.params.name.slice(integrationId.length + 2) }
         const signal = anySignal([grantSignal, extra.signal])
         return trackRequest(
           upstream.kind === 'local'
@@ -118,19 +123,25 @@ export function createIntegrationMcpHost(persistence?: GuguMcpHostPersistence): 
       toolScope: 'integration:connected-apps',
     }),
     persistence,
+    undefined,
+    undefined,
+    // These act on the owner's accounts, from outside the sandbox.
+    ({ session }, tool, args) => admitSandboxedTool(sessionSandbox(sessionpageSessionOfGrantKey(session) ?? ''), `connected__${tool}`, args),
   )
 }
 
 export interface IntegrationBridgeEntry {
   integrationId: string
   upstream: IntegrationUpstream
+  /** This entry is a server of its own (a signed-in library connector): its tools keep their names. */
+  bare?: true
 }
 
 export async function listConnectedTools(entries: readonly IntegrationBridgeEntry[], signal: AbortSignal,
   request: { sessionId?: string; requestId: string | number }): Promise<Tool[]> {
   const tools: Tool[] = []
   const unavailable: string[] = []
-  for (const { integrationId, upstream } of entries) {
+  for (const { integrationId, upstream, bare } of entries) {
     signal.throwIfAborted()
     try {
     const listed = upstream.kind === 'local' ? await upstream.tools.list(signal) : await withUpstream(upstream, signal, async (client) => {
@@ -146,7 +157,7 @@ export async function listConnectedTools(entries: readonly IntegrationBridgeEntr
       } while (cursor)
       return all
     })
-    tools.push(...listed.map((tool) => ({ ...tool, name: `${integrationId}__${tool.name}` })))
+    tools.push(...(bare ? listed : listed.map((tool) => ({ ...tool, name: `${integrationId}__${tool.name}` }))))
     } catch (error) {
       signal.throwIfAborted()
       unavailable.push(integrationId)
@@ -177,6 +188,7 @@ export async function buildIntegrationBridge(
   const grant = await host.grant(`${grantKey}:connected-apps`, {
     ownerUserId,
     subjectId,
+    session: grantKey,
     entries: typeof entries === 'function' ? entries : async () => entries,
   })
   return [{

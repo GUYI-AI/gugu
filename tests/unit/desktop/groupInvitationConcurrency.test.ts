@@ -34,8 +34,8 @@ it.each(['owner', 'agent'])('settles invitations in input order after group crea
   ])
   expect(rpc).toHaveBeenCalledTimes(5)
   for (const id of ['a', 'b', 'c', 'd']) {
-    expect(rpc).toHaveBeenCalledWith('request_group_invitation_as', {
-      p_chat_id: 'chat', p_invitee_user_id: id, p_message: groupInvitationNote('Trip'), p_as_user_id: actor,
+    expect(rpc).toHaveBeenCalledWith('request_group_invitation_as_v2', {
+      p_chat_id: 'chat', p_invitee_user_id: id, p_message: groupInvitationNote('Trip'), p_as_user_id: actor, p_confirmed: false,
     })
   }
   expect(started).toEqual(actor === 'owner' ? ['a', 'b', 'c', 'd'] : ['a'])

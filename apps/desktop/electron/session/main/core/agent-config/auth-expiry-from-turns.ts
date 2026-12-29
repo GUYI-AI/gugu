@@ -51,17 +51,20 @@ export function applyStartToAuthExpiry(
   });
 }
 
+function writeAuthExpiry(effect: AuthExpiryEffect, sessionId: Parameters<AuthExpiryWriter['mark']>[1], writer: AuthExpiryWriter, failure: string): Promise<void> | null {
+  if (!effect) return null;
+  const run = effect.kind === 'mark' ? writer.mark(effect.providerId, sessionId) : writer.clear(effect.providerId, sessionId);
+  return run.catch((error: unknown) => {
+    writer.log(failure, { providerId: effect.providerId, effect: effect.kind, error: String(error) });
+  });
+}
+
 /** 把一条回合的结局落到标记上。写失败只记日志 —— ❌ 冒到会话那一侧(那会把一次状态写失败升级成会话出错)。 */
 export function applyTurnToAuthExpiry(
   event: Parameters<typeof authExpiryEffect>[0],
   writer: AuthExpiryWriter
 ): Promise<void> | null {
-  const effect = authExpiryEffect(event);
-  if (!effect) return null;
-  const run = effect.kind === 'mark' ? writer.mark(effect.providerId, event.sessionId) : writer.clear(effect.providerId, event.sessionId);
-  return run.catch((error: unknown) => {
-    writer.log('auth expiry update failed', { providerId: effect.providerId, effect: effect.kind, error: String(error) });
-  });
+  return writeAuthExpiry(authExpiryEffect(event), event.sessionId, writer, 'auth expiry update failed');
 }
 
 // ── 「编程」(终端)会话这条腿 ───────────────────────────────────────────────────
@@ -85,8 +88,7 @@ export function hookAuthExpiryEffect(event: {
 }
 
 /**
- * 这条终端会话的凭据此刻是不是由宿主提供(咕咕平台模型或自定义模型连接)。答案在宿主那边,由宿主注入 ——
- * ❌ 会话页相对 import 宿主模块(跨 bundle 只会拿到一份读不到的复制品,同 setLoginShellEnvProvider)。
+ * 这条终端会话的凭据此刻是不是由宿主提供(咕咕平台模型或自定义模型连接)。答案在宿主那边,由宿主注入。
  * 没注入 = 当作「是」:宁可不学,❌ 把平台那边的 401 说成用户自己的登录失效。
  */
 let hostCredentialsProbe: ((sessionId: string) => boolean) | null = null;
@@ -104,10 +106,5 @@ export function applyHookToAuthExpiry(
   event: Parameters<typeof hookAuthExpiryEffect>[0],
   writer: AuthExpiryWriter
 ): Promise<void> | null {
-  const effect = hookAuthExpiryEffect(event);
-  if (!effect) return null;
-  const run = effect.kind === 'mark' ? writer.mark(effect.providerId, event.sessionId) : writer.clear(effect.providerId, event.sessionId);
-  return run.catch((error: unknown) => {
-    writer.log('auth expiry update from hook failed', { providerId: effect.providerId, effect: effect.kind, error: String(error) });
-  });
+  return writeAuthExpiry(hookAuthExpiryEffect(event), event.sessionId, writer, 'auth expiry update from hook failed');
 }

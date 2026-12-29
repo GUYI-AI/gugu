@@ -14,10 +14,7 @@ import {
   type OpencodeServeOptions,
   type OpencodeTurnLifecycle,
 } from './opencode-serve-attach-transport'
-import { backendSessionNameFor, findTmuxBackend, type TmuxBackendDeps } from './tmux-backend'
-
-/** 测试缝:tmux 调用与进程探测。生产用默认那一份。 */
-let tmuxBackendDepsForTest: TmuxBackendDeps | undefined
+import { backendSessionNameFor, findTmuxBackend } from './tmux-backend'
 
 const serveLogger = () => createLogger('sessionpage/opencode-serve')
 
@@ -32,6 +29,8 @@ type Binding = {
   env: NodeJS.ProcessEnv
   /** Provider-native fields for the first HTTP session-create request. */
   sessionCreatePatch?: Readonly<{ agent?: string }>
+  /** The model the serve's config names (`provider/model`); every delivered prompt carries it. */
+  promptModel?: string
   /** Native `ses_…` id, learned once the serve creates the session; used to resume the same session on re-boot. */
   nativeSessionId?: string
   /**
@@ -283,9 +282,9 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
       cwd: binding.cwd,
       env: binding.env,
       sessionCreatePatch: binding.sessionCreatePatch,
+      promptModel: binding.promptModel,
       onTurnLifecycle: binding.onTurnLifecycle,
       ...(tmuxBackendName ? { tmuxBackendName } : {}),
-      ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onSessionTitle: binding.onSessionTitle,
     }
     const adopted = tmuxBackendName
@@ -314,11 +313,11 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
     resumeProviderSessionId: string | null,
     options: OpencodeServeOptions,
   ): Promise<OpencodeServeSession | null> {
-    const survivor = await findTmuxBackend(name, 'opencode-serve', tmuxBackendDepsForTest)
+    const survivor = await findTmuxBackend(name, 'opencode-serve')
     if (!survivor) return null
     const port = loopbackPort(survivor.endpoint)
     if (port === null || !resumeProviderSessionId) {
-      await survivor.terminate().catch(() => undefined)
+      await survivor.terminate()
       return null
     }
     const serve = new OpencodeServeSession(port, options)
@@ -330,7 +329,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
       serveLogger().warn({ sessionId: binding.sessionId, err: String(error) }, '接回 tmux 里的 opencode serve 失败 —— 收掉它,新起一台')
       if (this.serves.get(binding.sessionId) === serve) this.serves.delete(binding.sessionId)
       serve.detach()
-      await survivor.terminate().catch(() => undefined)
+      await survivor.terminate()
       return null
     }
   }

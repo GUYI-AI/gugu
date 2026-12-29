@@ -34,9 +34,9 @@ const groups = [
   { id: 'g1', kind: 'group' as const, name: 'Alpha Team', public_id: 208864, avatar_url: null, is_muted: false },
 ]
 
-async function render(options: { mobile?: boolean; contacts?: Parameters<typeof contactsStore>[0] } = {}) {
+async function render(options: { contacts?: Parameters<typeof contactsStore>[0] } = {}) {
   const onOpenGroupChat = vi.fn()
-  await renderWithAppProviders(harness, createNode(Fragment, null, createNode(KeyboardDispatcher, null), createNode(ContactsPanel, { mobile: options.mobile ?? false, onOpenGroupChat })), { shellTab: 'contacts',
+  await renderWithAppProviders(harness, createNode(Fragment, null, createNode(KeyboardDispatcher, null), createNode(ContactsPanel, { onOpenGroupChat })), { shellTab: 'contacts',
     auth: { id: 'owner-1', email: 'owner@example.com', nickname: 'Owner' },
     contacts: { contacts: people, groupChats: groups, ...options.contacts },
     chat: { chats: [] },
@@ -51,17 +51,12 @@ const hits = () => Array.from(results()?.querySelectorAll<HTMLElement>('[data-se
 const titles = () => hits().map((hit) => (hit.querySelector('.gg-list-row-title') ?? hit.querySelector('[data-agent-name]'))?.textContent)
 const sections = () => Array.from(results()?.querySelectorAll('[data-slot="section-label"]') ?? []).map((label) => label.textContent)
 const subtitle = (index: number) => hits()[index]?.querySelector('.gg-list-row-subtitle')?.textContent
-const drawerTitle = () => $('[data-testid="contacts-detail-drawer"] [data-slot="pane-header"]')?.textContent ?? ''
-// 手机首页:结果表在原地顶替菜单(ContactSearch),详情是整页。
-const rows = () => Array.from(results()?.querySelectorAll<HTMLElement>('[data-search-row]') ?? [])
-const rowTitles = () => rows().map((row) => row.querySelector('.gg-list-row-title')?.textContent)
-const detailTitle = () => $('[data-slot="pane"][data-role="detail"] [data-slot="pane-header"]')?.textContent ?? ''
-const browseHidden = () => $('[data-testid="contacts-browse"]')?.className === 'hidden'
+const drawerText = () => $('[data-testid="contacts-detail-drawer"]')?.textContent ?? ''
 const press = (key: string, isComposing = false) => act(async () => {
   input().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, isComposing }))
 })
 
-describe('contacts search (desktop: box in the left column, results in the right area)', () => {
+describe('contacts search (box in the left column, results in the right area)', () => {
   it('finds by the real name while the opened agent shows the naming placeholder', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')
@@ -69,7 +64,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     await typeInto(input(), 'codex5')
     expect(titles()).toEqual(['Codex 5'])
     await press('Enter')
-    expect(drawerTitle()).toBe('正在生成名称…')
+    expect(drawerText()).toContain('正在生成名称…')
   })
 
   it('replaces the right area with results grouped like the left column, and gives the group page back on clear', async () => {
@@ -78,7 +73,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     expect($('[data-testid="contacts-section-pane"]')).toBeTruthy()
 
     await typeInto(input(), 'zs')
-    expect(sections()).toEqual(['个人 · 1'])
+    expect(sections()).toEqual(['个人（1）'])
     expect(titles()).toEqual(['张三'])
     expect($('[data-testid="contacts-section-pane"]')).toBeNull()
     // 左栏的分组照旧在,搜索时哪一组都不亮
@@ -114,7 +109,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     await typeInto(input(), '109592')
     expect(subtitle(0)).toBe('咕咕号 109592')
     await typeInto(input(), '208864')
-    expect(sections()).toEqual(['群聊 · 1'])
+    expect(sections()).toEqual(['群聊（1）'])
     expect(subtitle(0)).toBe('群号 208864')
   })
 
@@ -122,10 +117,10 @@ describe('contacts search (desktop: box in the left column, results in the right
     await render()
     await typeInto(input(), 'al')
     // 分组次序同左栏:设备分组(没有设备表时是通用「Agent」)在前,然后个人、群聊
-    expect(sections()).toEqual(['智能体 · 1', '个人 · 2', '群聊 · 1'])
+    expect(sections()).toEqual(['智能体（1）', '个人（2）', '群聊（1）'])
     expect(titles()).toEqual(['Albot', 'Alan', 'Alba', 'Alpha Team'])
     expect(hits()[0].hasAttribute('data-selected')).toBe(true)
-    expect(drawerTitle()).toBe('')
+    expect(drawerText()).toBe('')
 
     await press('ArrowDown')
     await press('ArrowDown')
@@ -134,7 +129,7 @@ describe('contacts search (desktop: box in the left column, results in the right
     expect(results()).toBeNull()
     expect(input().value).toBe('')
     expect($('[data-testid="contacts-section-nav"][data-selected]')?.dataset.sectionKey).toBe('people')
-    expect(drawerTitle()).toBe('Alba')
+    expect(drawerText()).toContain('Alba')
   })
 
   it('offers a 咕咕号 lookup when a number finds nobody, and seeds the add-contact search with it', async () => {
@@ -169,68 +164,6 @@ describe('contacts search (desktop: box in the left column, results in the right
     expect(titles()).toEqual(['张三'])
     await press('Enter')
     expect($('[data-testid="contacts-section-nav"][data-selected]')?.dataset.sectionKey).toBe('people')
-    expect(drawerTitle()).toBe('张三')
-  })
-})
-
-describe('contacts search (phone home)', () => {
-  it('shows results in place of the menu, keeps them across a detail visit, and leaves sub-pages unfiltered', async () => {
-    const { onOpenGroupChat } = await render({ mobile: true })
-    const menuRow = (label: string) => Array.from(harness.container.querySelectorAll<HTMLElement>('button.gg-row')).find((button) => button.textContent?.startsWith(label))
-
-    // 手机上框收在页头:先点放大镜(ui/HeaderSearch)。
-    expect(input()).toBeNull()
-    await clickElement($('[data-header-search-open]')!)
-    await typeInto(input(), '张')
-    expect(browseHidden()).toBe(true)
-    expect(rowTitles()).toEqual(['张三'])
-
-    await clickElement(rows()[0])
-    expect(detailTitle()).toBe('张三')
-    await clickElement($('[aria-label="返回联系人列表"]')!)
-    expect(input().value).toBe('张')
-    expect(rowTitles()).toEqual(['张三'])
-
-    await typeInto(input(), 'alpha')
-    await clickElement(rows()[0])
-    expect(onOpenGroupChat).toHaveBeenCalledWith(groups[0])
-
-    await typeInto(input(), '')
-    await clickElement(menuRow('个人')!)
-    expect(Array.from(harness.container.querySelectorAll('[data-contact-id]')).map((row) => row.getAttribute('data-contact-id')).sort())
-      .toEqual(['alan', 'alba', 'ls', 'zs'])
-  })
-
-  // 软键盘上的「搜索 / 前往」就是回车。
-  it('opens the first hit on Enter from the header box', async () => {
-    await render({ mobile: true })
-    await clickElement($('[data-header-search-open]')!)
-    await typeInto(input(), '张')
-    expect(detailTitle()).not.toBe('张三')
-    await press('Enter')
-    expect(detailTitle()).toBe('张三')
-  })
-
-  it('uses the keyboard row selection without opening it on a composition Enter', async () => {
-    await render({ mobile: true })
-    await clickElement($('[data-header-search-open]')!)
-    await typeInto(input(), 'al')
-    expect(rowTitles().slice(0, 2)).toEqual(['Alan', 'Alba'])
-    await press('ArrowDown')
-    await press('Enter', true)
-    expect(detailTitle()).toBe('')
-    await press('Enter')
-    expect(detailTitle()).toBe('Alba')
-  })
-
-  it('looks a 咕咕号 up on Enter from the header box when it finds nobody', async () => {
-    const searchUsers = vi.spyOn(contactsService, 'searchUsers').mockResolvedValue([])
-    await render({ mobile: true })
-    await clickElement($('[data-header-search-open]')!)
-    await typeInto(input(), '109601')
-    expect(rowTitles()).toEqual(['用咕咕号 109601 查找'])
-    expect(searchUsers).not.toHaveBeenCalled()
-    await press('Enter')
-    expect(searchUsers).toHaveBeenCalledWith('109601')
+    expect(drawerText()).toContain('张三')
   })
 })

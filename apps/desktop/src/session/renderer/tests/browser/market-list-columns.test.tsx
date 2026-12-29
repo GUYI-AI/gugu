@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
-import type { MarketListItem } from '@shared/extensions/market'
 import { MarketRailList, MarketRailRow, MarketShell, MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { MarketList, MarketRow } from '@renderer/features/apps/panel/desktop-market-list'
+import { AppShelfRow } from '@renderer/features/apps/panel/app-shelf'
 import { MarketFeatured } from '@renderer/features/apps/panel/market-featured'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import '@/i18n/registerMainCatalog'
@@ -9,10 +9,7 @@ import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@renderer/features/apps/panel/app-store.css'
 
-const items = ['alpha', 'beta', 'gamma'].map(id => ({
-  manifest: { id, name: id, subtitle: `${id} subtitle`, defaultLocale: 'en' },
-  cloud: { iconUrl: null, firstRun: false },
-})) as unknown as MarketListItem[]
+const items = ['alpha', 'beta', 'gamma'].map(id => ({ id, name: id, subtitle: `${id} subtitle`, icon: <span />, onOpen: () => {} }))
 
 /** @@@market-list: the column count is what fits the list's own width at 256 or more each, 24 apart; no breakpoints. */
 it.each([1280, 1080, 900, 700, 520])('fits as many 256 px columns as the list is wide (market %i px wide)', async (width) => {
@@ -23,7 +20,7 @@ it.each([1280, 1080, 900, 700, 520])('fits as many 256 px columns as the list is
     await harness.render(
       <div className="mk">
         <MarketShell tabs={<span>Apps</span>}>
-          <MarketFeatured items={items} onOpen={() => {}} />
+          <MarketFeatured picks={items} others={[]} />
           <MarketList title="All apps" testId="list">
             {Array.from({ length: 9 }, (_, i) => (
               <MarketRow key={i} testId={`row-${i}`} name={`App ${i}`} icon={<span />} description="One line" onOpen={() => {}} />
@@ -106,9 +103,9 @@ it('gives every rail the same content column, and puts the tools at the end edge
   expect(installed.toolEnd).toBeCloseTo(installed.listEnd, 0)
 })
 
-/** @@@browse-columns: an App's page and an expert's card open beside the list on the same two columns — the list one
+/** @@@browse-columns: an App's page and the expert forge open beside the list on the same two columns — the list one
  *  width (--mk-browse-list-width), the page the rest — whatever the window, and whether the rail folds or stays. */
-it.each([1080, 968])('opens an App page and an expert card beside a list of one width (market %i px wide)', async (width) => {
+it.each([1080, 968])('opens an App page and the expert forge beside a list of one width (market %i px wide)', async (width) => {
   const measure = async (className: string) => {
     const harness = createReactHarness()
     const { container } = harness
@@ -130,10 +127,36 @@ it.each([1080, 968])('opens an App page and an expert card beside a list of one 
     } finally { harness.cleanup() }
   }
   const apps = await measure('mk-browse')
-  const experts = await measure('mk-browse-pair')
-  for (const pair of [apps, experts]) {
+  const forge = await measure('mk-browse-pair')
+  for (const pair of [apps, forge]) {
     expect(pair.list).toBe(272)
     expect(pair.gap).toBe(32)
     expect(pair.page).toBeCloseTo(pair.pair - 272 - 32, 0)
   }
+})
+
+it('keeps screenshot captions readable before the images have a natural width', async () => {
+  const harness = createReactHarness()
+  try {
+    harness.container.style.width = '390px'
+    await harness.render(
+      <section className="mk-dsec is-shots">
+        <AppShelfRow prevLabel="Previous" nextLabel="Next">
+          {items.map(({ id }) => (
+            <figure className="mk-shot" key={id}>
+              <figcaption>Compare four stores’ revenue in chat</figcaption>
+              <img alt="" />
+            </figure>
+          ))}
+        </AppShelfRow>
+      </section>,
+    )
+    const captions = harness.container.querySelectorAll('figcaption')
+    expect(captions).toHaveLength(3)
+    for (const caption of captions) {
+      expect(caption.nextElementSibling).toHaveProperty('naturalWidth', 0)
+      expect(caption.clientWidth).toBeGreaterThanOrEqual(120)
+      expect(caption.clientHeight).toBeLessThanOrEqual(5 * parseFloat(getComputedStyle(caption).lineHeight))
+    }
+  } finally { harness.cleanup() }
 })

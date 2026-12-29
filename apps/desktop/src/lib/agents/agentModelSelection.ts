@@ -28,16 +28,16 @@ import { chatService } from '../chat'
 import type { SessionpageSessionCreateModels, SessionpageSessionView } from '@gugu/session-core/session-record/contract'
 import { rpcOn } from '@/session/renderer/lib/ipc'
 import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
-import { fetchCreateModels, fetchPhoneCreateModels } from '@/components/session-watch/sessionpage-rpc'
+import { fetchCreateModels } from '@/components/session-watch/sessionpage-rpc'
 
 export interface PlatformCatalogModel {
   id: string
   displayName: string
   protocols: ModelAccessProtocol[]
   enabled: boolean
-  /** 目录 `requires_membership`(#7056):这一档(免费档)用不了、要开会员。只认 true,旧服务端不带 ⇒ false。 */
+  /** 目录 `requires_membership`(#7056):这一档(免费档)用不了、要开会员。只认 true。 */
   requiresMembership: boolean
-  /** 目录 `hidden`(#7056):他在设置「模型」页关掉了这一条。只认 true,旧服务端不带 ⇒ false。 */
+  /** 目录 `hidden`(#7056):他在设置「模型」页关掉了这一条。只认 true。 */
   hidden: boolean
   /** What a model menu shows and the effort picker intersects (#6447). */
   creditMultiplier?: number | null
@@ -48,7 +48,7 @@ export interface PlatformCatalogModel {
   defaultContextLength?: number
   /** The reasoning levels this model accepts (#6447); null = the catalog does not say. */
   reasoningEfforts?: string[] | null
-  /** The catalog's default level, one of `reasoningEfforts` (gugu-dev#1556); absent from older servers. */
+  /** The catalog's default level, one of `reasoningEfforts` (gugu-dev#1556); absent when the model has none. */
   defaultReasoningEffort?: string
 }
 
@@ -191,8 +191,7 @@ export type SessionCreateVia = 'local' | 'machine' | 'phone'
 
 /** 一台机器上某个 harness 能跑哪些模型:目录与订阅凭据都问那台实际所在的设备。`sessionView` null = 那台按自己的「终端」开关定。 */
 export async function fetchSessionCreateModels(deviceId: string, harness: string, sessionView: SessionpageSessionView | null, model: string | null, via: SessionCreateVia): Promise<SessionpageSessionCreateModels> {
-  if (via === 'machine') return fetchCreateModels(deviceId, harness, sessionView, model)
-  if (via === 'phone') return fetchPhoneCreateModels(deviceId, harness, sessionView, model)
+  if (via !== 'local') return fetchCreateModels(deviceId, harness, sessionView, model, via === 'phone')
   const result = await rpcOn(null).sessionTimeline.sessionCreateModels({ harness, ...(sessionView ? { sessionView } : {}), ...(model ? { model } : {}) })
   if (!result.ok) throw new Error(result.error.message)
   return result.value

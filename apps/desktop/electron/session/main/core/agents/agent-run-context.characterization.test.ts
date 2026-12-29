@@ -195,7 +195,7 @@ it('can start ACP offline on lone 0.145, then both use the managed winner after 
     cli: { kind: 'resolved', path: managedCodex },
     connectionId: chat.connectionId, credentialEnv: chat.credentialEnv, configRootEnv: chat.configRootEnv,
   });
-  expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', 'fixture-registry', { keepSelection: true, signal: undefined });
+  expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', 'fixture-registry', { signal: undefined });
   expect((await resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: {} })).cli).toEqual(terminal.cli);
   expect(io.install).toHaveBeenCalledTimes(1);
 });
@@ -214,7 +214,7 @@ it.each([1, 127])('replaces a broken automatic Codex whose version probe exits %
   });
   const result = await resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: { preflightOnly: true } });
   expect(result.cli).toEqual({ kind: 'resolved', path: managedCodex });
-  expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined, { keepSelection: true, signal: undefined });
+  expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined, { signal: undefined });
   expect(io.compatibility).toHaveBeenLastCalledWith(expect.objectContaining({ executable: managedCodex }));
 });
 

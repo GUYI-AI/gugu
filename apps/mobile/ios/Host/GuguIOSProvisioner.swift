@@ -52,7 +52,7 @@ final class GuguIOSProvisioner {
                                 let group = try result.get(); try self.check()
                                 let saved = try self.store.admit("requests", id: key, fingerprint: fingerprint) {
                                     ["kind": "spawn", "operationId": UUID().uuidString.lowercased(), "provisionId": UUID().uuidString.lowercased(),
-                                     "displayName": validated["title"]!, "modelId": model, "prompt": validated["prompt"]!,
+                                     "displayName": validated["title"]!, "modelId": model, "prompt": validated["prompt"]!, "locale": GuguPhoneText.current, "firstTurnLater": validated["fileNames"] != nil,
                                      "birthGroupChatId": group as Any? ?? NSNull(), "status": "pending"]
                                 }
                                 self.start(key, saved, done)
@@ -68,7 +68,8 @@ final class GuguIOSProvisioner {
         do {
             guard let operation = saved["operationId"] as? String, let provision = saved["provisionId"] as? String,
                   let name = saved["displayName"] as? String, let model = saved["modelId"] as? String, saved["prompt"] is String else { throw Self.failure("invalid_journal", "Provision intent is incomplete") }
-            perform(.startProvision(operationId: operation, provisionId: provision, displayName: name, modelId: model)) { result in
+            // The greeting's language. The backend refuses a retry that differs, so a request saved before there was one goes without.
+            perform(.startProvision(operationId: operation, provisionId: provision, displayName: name, modelId: model, locale: saved["locale"] as? String)) { result in
                 switch result {
                 case .failure(let error): done(.failure(error))
                 case .success:
@@ -159,7 +160,11 @@ final class GuguIOSProvisioner {
         let complete: () -> Void = {
             do {
                 let id = try GuguIOSStableID.strings(saved["operationId"] as! String, "initial-task")
-                self.admit(agent, saved["prompt"] as! String, id) { result in self.queue.async {
+                // A first turn with files is sent by the caller once they are in the agent's DM (`fileNames`, as on Android).
+                let admitFirst: (@escaping (Result<Void, Error>) -> Void) -> Void = { done in
+                    saved["firstTurnLater"] as? Bool == true ? done(.success(())) : self.admit(agent, saved["prompt"] as! String, id, done)
+                }
+                admitFirst { result in self.queue.async {
                     do {
                         _ = try result.get(); try self.check()
                         guard let latest = try self.store.record("agents", id: agentId) else { throw Self.failure("invalid_journal", "Native session disappeared before admission receipt") }
@@ -219,7 +224,10 @@ final class GuguIOSProvisioner {
         return row
     }
     private func validate(_ input: [String: Any]) throws -> [String: Any] {
-        guard let prompt = input["prompt"] as? String, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        let fileNames = input["fileNames"]
+        if let fileNames { guard let names = fileNames as? [String], !names.isEmpty, names.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else { throw Self.failure("invalid_args", "fileNames must name the first turn's files") } }
+        let prompt = (input["prompt"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard fileNames != nil || !prompt.isEmpty,
               (input["harness"] as? String ?? "pi") == "pi", (input["transport"] as? String ?? "acp") == "acp",
               (input["sessionView"] as? String ?? "general") == "general", input["permissionMode"] == nil, input["effort"] == nil else { throw Self.failure("unsupported", "Unsupported phone task input or runtime options") }
         for key in ["projectId", "project_id"] { if let value = input[key] as? String, value != projectId { throw Self.failure("invalid_args", "Task belongs to another phone project") } }
@@ -228,11 +236,13 @@ final class GuguIOSProvisioner {
             if let value = input[key], !(value is NSNull), !(value is String) { throw Self.failure("invalid_args", "Task model and chat identifiers must be strings") }
         }
         let name = (input["title"] as? String ?? input["displayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ["prompt": prompt.trimmingCharacters(in: .whitespacesAndNewlines), "title": (name?.isEmpty == false ? name! : "手机任务智能体"),
+        var validated: [String: Any] = ["prompt": prompt, "title": (name?.isEmpty == false ? name! : GuguPhoneText.say("newAgentName")),
             "model": input["model"] ?? NSNull(), "chatId": input["chat_id"] ?? input["chatId"] ?? NSNull()]
+        if let fileNames { validated["fileNames"] = fileNames }
+        return validated
     }
     static func summary(_ agent: [String: Any], projectId: String) -> [String: Any] {
-        ["conversationId": agent["sessionId"] ?? NSNull(), "projectId": projectId, "title": agent["displayName"] ?? "手机任务智能体", "harness": "pi", "runtime": "acp",
+        ["conversationId": agent["sessionId"] ?? NSNull(), "projectId": projectId, "title": agent["displayName"] ?? GuguPhoneText.say("newAgentName"), "harness": "pi", "runtime": "acp",
          "agentStatus": agent["status"] ?? "idle", "status": ["status": agent["status"] ?? "idle", "detail": "plain"], "lastInteractedAt": agent["lastActiveAt"] ?? NSNull(),
          "supported": true, "agent": ["userId": agent["agentUserId"] ?? NSNull()], "chatId": agent["chatId"] ?? NSNull(), "isPinned": false,
          "parentConversationId": NSNull(), "spawnedByConversationId": NSNull(), "unseen": agent["agentStatusSeen"] as? Int != 1]

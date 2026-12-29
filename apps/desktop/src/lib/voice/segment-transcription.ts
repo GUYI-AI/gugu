@@ -5,8 +5,16 @@ const ROUTE = '/v1/audio/transcriptions'
 const MODEL = 'gpt-transcribe'
 const UPLOAD_TIMEOUT_MS = 15000
 export const BYTES_PER_SECOND = 24000 * 2
-/** The gateway drops an upstream connection idle this long; after that the first upload pays a new one (~0.7 s). */
-export const WARM_AFTER_IDLE_MS = 240_000
+/**
+ * The gateway closes an upstream connection after this much idle time, and the next upload waits for a new one. This
+ * mirrors the gateway's own setting: change both together, or uploads get slow again without any error.
+ */
+const GATEWAY_IDLE_LIMIT_MS = 90_000
+/**
+ * The first upload can come a whole segment (20 s) after the recording starts, and the connection must still be open
+ * then, with 10 s to spare.
+ */
+export const WARM_AFTER_IDLE_MS = GATEWAY_IDLE_LIMIT_MS - 30_000
 /**
  * Not a format, so the service refuses the warm-up with a 400 and it is never billed. The audio is empty as well: a
  * service that accepted the format would still refuse a file with no audio, where 0.1 s of silence is billed as 1 s.

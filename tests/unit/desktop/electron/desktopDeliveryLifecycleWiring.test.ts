@@ -7,7 +7,7 @@ type LiveEvent = { guguAgentUserId: string; sessionId: string }
 type AgentStatus = { reading?: { running: boolean } }
 
 function setup() {
-  const emdash = { setLocalSessionDeliveryBridge: vi.fn(), markDeliveryLive: vi.fn(), failDeliveryLive: vi.fn() }
+  const emdash = { setLocalSessionDeliveryBridge: vi.fn(), markDeliveryLive: vi.fn(), failDeliveryLive: vi.fn(), emitSessionHostEvent: vi.fn() }
   const createLocalSessionDeliveryBridge = vi.fn(() => ({ label: 'bridge' }))
   const withSessionLiveInboxKick = vi.fn((_bridge: unknown, _live: (agentId: string, sessionId: string) => void) => 'wrapped')
   const codexAppServerRegistry = { setLiveHooks: vi.fn((_hooks: { onLive: (event: LiveEvent) => void }) => {}) }
@@ -19,8 +19,7 @@ function setup() {
   const agentStatusFeed = {
     subscribe: vi.fn((_listener: (id: string, entry: AgentStatus | null, previous: AgentStatus | null, version: number) => void) => {}),
   }
-  const send = vi.fn()
-  let mainWindow: { webContents: { send: typeof send } } | undefined = { webContents: { send } }
+  const agentStatusFeedEvent = { name: 'agent-status-feed' }
   const onSessionpageSessionLive = vi.fn()
   const kickInboxForAgent = vi.fn()
   const error = vi.fn()
@@ -28,7 +27,7 @@ function setup() {
   const globals = {
     emdash, createLocalSessionDeliveryBridge, withSessionLiveInboxKick, codexAppServerRegistry,
     opencodeServeAttachSessionDelivery, droidDaemonSessionDelivery,
-    claudeSessionDelivery, agentStatusFeed, get mainWindow() { return mainWindow },
+    claudeSessionDelivery, agentStatusFeed, agentStatusFeedEvent,
     onSessionpageSessionLive, kickInboxForAgent, createLogger,
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
@@ -45,9 +44,9 @@ function setup() {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const hooks = runInNewContext(`${helperJs}\nexports`, { exports: {}, require: () => globals })
-  runInNewContext(outputText, Object.assign(globals, hooks, { state: globals }))
+  runInNewContext(outputText, Object.assign(globals, hooks))
   return {
-    ...globals, error, send, closeWindow: () => { mainWindow = undefined },
+    ...globals, error,
     localLive: withSessionLiveInboxKick.mock.calls[0][1],
     codex: codexAppServerRegistry.setLiveHooks.mock.calls[0][0],
     opencode: opencodeServeAttachSessionDelivery.setLiveHooks.mock.calls[0][0],
@@ -98,12 +97,8 @@ describe('desktop delivery lifecycle wiring', () => {
     f.status('a', null, running, 2)
     f.status('a', stopped, running, 3)
     f.status('a', stopped, stopped, 4)
-    expect(f.send).toHaveBeenNthCalledWith(3, 'agent-status-feed', { agentUserId: 'a', entry: stopped, version: 3 })
+    expect(f.emdash.emitSessionHostEvent).toHaveBeenNthCalledWith(3, f.agentStatusFeedEvent, { agentUserId: 'a', entry: stopped, version: 3 })
     expect(f.kickInboxForAgent).toHaveBeenCalledExactlyOnceWith('a', 'agent-stopped')
-    expect(f.send.mock.invocationCallOrder[2]).toBeLessThan(f.kickInboxForAgent.mock.invocationCallOrder[0])
-    f.closeWindow()
-    f.status('b', stopped, running, 5)
-    expect(f.send).toHaveBeenCalledTimes(4)
-    expect(f.kickInboxForAgent).toHaveBeenLastCalledWith('b', 'agent-stopped')
+    expect(f.emdash.emitSessionHostEvent.mock.invocationCallOrder[2]).toBeLessThan(f.kickInboxForAgent.mock.invocationCallOrder[0])
   })
 })

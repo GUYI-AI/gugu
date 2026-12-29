@@ -152,10 +152,13 @@ function preserveActivityIds(previous: readonly RenderUnit[], next: RenderUnit[]
     for (const event of (row.data as AgentActivityGroup).events) old.set(event.id, row.id);
   }
   const ids = new Map<string, string>();
+  // After a split the old header can be the next group's natural key. Reserve those
+  // keys before matching, otherwise the first fragment steals a later fragment's fold.
+  const natural = new Set(next.filter(row => row.kind === 'agent-activity').map(row => row.id));
   const used = new Set<string>();
   for (const row of next) if (row.kind === 'agent-activity') {
     const group = row.data as AgentActivityGroup;
-    const stable = group.events.map(event => old.get(event.id)).find(id => id && !used.has(id));
+    const stable = group.events.map(event => old.get(event.id)).find(id => id && !used.has(id) && (id === row.id || !natural.has(id)));
     if (stable) { ids.set(group.id, stable); used.add(stable); }
   }
   const rename = (group: AgentActivityGroup): AgentActivityGroup => ids.has(group.id) ? { ...group, id: ids.get(group.id)! } : group;

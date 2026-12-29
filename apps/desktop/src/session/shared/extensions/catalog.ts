@@ -50,6 +50,7 @@ export const CAPABILITY_RISK = {
   'agents:read:all-machines': 'high',
   'agents:history': 'high',
   'agents:history:all': 'high',
+  'agents:history:all-machines': 'high',
   'agents:control': 'high',
   'agents:control:all': 'high',
   'agents:control:all-machines': 'high',

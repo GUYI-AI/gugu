@@ -10,19 +10,19 @@ The client does not decide this at build time. At startup each process (Electron
 { "release": "20261215190000", "capabilities": ["billing", "platform_models", "cloud_computer", "..."] }
 ```
 
-A community installation answers no capabilities, so every entry below is absent rather than failing when used.
+A community installation offers none of the official services; it names only what it runs itself, such as
+`collab_files`. Whatever it does not name is absent from the client rather than failing when used.
 
 | Capability | What the client shows or calls only when it is offered |
 |---|---|
 | `platform_models` | Official model catalog and credentials, voice input, account tools |
 | `cloud_computer` | Cloud computer and platform-held connection credentials |
-| `billing` | Membership, credits and usage, referral prompts, device free credits, team credits and top-up, team model funding, dashboard links and dashboard-handoff |
-| `team_org` | Team accounts: team context, team panel and settings, team menu credits; account migration into a team; team read tools for agents (also need `billing`). Without it a team-marked account is served as a personal one |
+| `billing` | Membership, credits and usage, referral prompts, device free credits, dashboard links and dashboard-handoff |
 | `mobile_push` | iOS and Android remote registration and original-session push cleanup. Local notification cleanup and Auth sign-out remain available without push. |
 | `feedback` | Feedback actions, diagnostic collection, private uploads and report submission |
 | `support` | The customer-support conversation: finding the support account and confirming questions sent to it |
 | `hosted_agents` | Agents hosted by the installation. Listed by the backend; no client feature reads it yet |
-| `collab_files` | Live documents in chat folders (the collaborative document service at `/files/`). Without it, opening a document live is refused (`unavailable`) rather than shown empty; a document's text is read through the attachments function, which answers it from the service where there is one and from the folder row where there is not |
+| `collab_files` | Live documents in chat folders (the collaborative document service at `/files/`). Without it, Markdown documents open read-only using the text returned by the attachments function. Documents that require live editing report `unavailable`. When the service is enabled, it remains the source of the current text |
 
 Code reads capabilities through `packages/core/src/cloud/optionalServices.ts`: `useCapability(name)` (or
 `useCapabilityAnswer(name)` where "not answered yet" must wait) in React (`apps/desktop/src/lib/installationCapabilities.ts`),

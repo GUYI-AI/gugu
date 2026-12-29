@@ -11,8 +11,9 @@ closed; an absent set is valid for a new context that has not read any chat.
 Authorization checks the exact native owner/installation, current cloud Agent
 owner/device, then each source chat through the existing Agent-as
 `list_member_ids` operation. It rechecks the native epoch and registry source set
-after asynchronous reads. A source set changed during that check requires a new
-explicit check; it is not silently treated as empty.
+after asynchronous reads. When a chat was added during that check, the whole
+check runs again over every source it has now, a bounded number of times; any
+other change fails it. No source is let through unchecked.
 
 The production backend supplies this authority to the scheduler and in-process
 host. The model request is checked before dispatch and again before its reply

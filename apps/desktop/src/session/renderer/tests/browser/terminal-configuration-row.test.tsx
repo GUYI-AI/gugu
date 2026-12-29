@@ -59,7 +59,7 @@ afterEach(async () => {
 it('takes a terminal\'s configuration in through its app row: the ticked groups first, then the review', async () => {
   // Import counts are read per signed-in account.
   await renderWithAppProviders(harness, <QueryClientProvider client={queryClient}>
-    <LocalImportSources providers={[sessions, configuration]} ownerId="fixture" jobs={[]} results={[]} />
+    <LocalImportSources providers={[sessions, configuration]} ownerId="fixture" jobs={[]} results={{ state: 'value', value: [], stale: false, error: null }} />
   </QueryClientProvider>, { auth: { id: 'terminal-configuration-row', nickname: 'Fixture', avatarUrl: '' }, contacts: {} })
   // One row for the app; its configuration is a category inside it, ❌ a section of its own.
   await expect.poll(() => harness.container.querySelectorAll('.gg-import-source').length).toBe(1)

@@ -1,12 +1,13 @@
 import { useContext, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
-import { PhoneChatChevronLeft, X } from '@/lib/icons'
+import { X } from '@/lib/icons'
 import { PhoneConversationHeading } from '@/mobile/chat/PhoneConversationHeading'
 import { PhoneTopicHeadDragContext } from '@/mobile/chat/phoneTopicHeadDrag'
 import { useChatStore } from '@/store/chatContext'
 import { IconButton } from '../ui/IconButton'
 import { PaneHeader } from '../ui/Pane'
+import { PhoneBackButton } from './PhoneBackButton'
 import '@/mobile/chat/room-composer-catalog'
 import '@/mobile/chat/phone-topic-drawer.css'
 
@@ -56,11 +57,7 @@ export function ChatPageHeader({ chat, name, avatar, isAgent, source, sourceName
       // agent 单聊:小鸟比头栏高几像素,允许它探出头栏(见 tokens.css .gg-agent-header)。
       overflow: 'hidden',
     }}
-    leading={mobile && onBack ? (
-      <IconButton size="lg" aria-label={t('chatArea.backToList')} title={t('common.back')} onClick={onBack}>
-        <PhoneChatChevronLeft />
-      </IconButton>
-    ) : null}
+    leading={mobile && onBack ? <PhoneBackButton conversationId={(chat.kind === 'topic' ? chat.source_chat_id : chat.id) ?? null} label={t('chatArea.backToList')} onBack={onBack} /> : null}
     title={heading}
     subtitle={!mobile && sourceName ? <span data-phone-header-source="">{sourceName}</span> : undefined}
     actions={actions}

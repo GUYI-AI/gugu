@@ -12,7 +12,7 @@ import {
   sessionConfigRootView,
   UNVERIFIED_SESSION_BUNDLE_DELIVERY,
 } from '../../helpers/session-bundle';
-import { agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, agentHomeSegments, platformModelAcceptsImages, positiveWindow } from '@gugu/session-core/agents/plugins';
 import type {
   GeneratedArtifact,
   SessionBundleDescriptor,
@@ -378,7 +378,7 @@ export const kimiSessionBundleDescriptor = {
    * 属已知边界,别声称覆盖到了。
    *
    * ⚠️ 这里**不动** `coexistence.pause`:kimi 是双腿的家,pause 记 ACP 腿更强的 `protocol-cancel`,
-   * 中断键只由本字段记录(判据见 core 的 `tuiInterruptSurfaceRequirement`)。
+   * 中断键只由本字段记录(判据见 core 的 `declaresSessionTuiLeg`)。
    */
   // ⚠️ 与 `surfaces` / `sessionpage` 同一个开关 —— registry 的校验器明写「tui interrupt
   //    declared without a tui surface: the bytes have nowhere to go」。取证照旧留着,
@@ -679,7 +679,7 @@ export const kimiSessionBundleDescriptor = {
  * 两处各写一遍,改了一处就是「hook 写 A、会话读 B」,而两边都不报错。
  */
 function guguKimiConfigPath(bundle: SessionCapabilityBundle, basename: string): string {
-  const guguHome = bundle.env.GUGU_HOME?.trim();
+  const guguHome = agentHomesHome(bundle.env);
   if (!guguHome) {
     throw new Error('Kimi session adapter requires bundle.env.GUGU_HOME');
   }

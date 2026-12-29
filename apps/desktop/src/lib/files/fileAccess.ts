@@ -1,10 +1,12 @@
+import type { FileOption, FilePick } from '../../../shared/chat-file-actions'
+import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { cloudFileProviders, filePreviewCacheKey, requestFileUpload } from '@gugu/core/cloud/fileProviders'
 import { createFileMetadataLoader } from '@gugu/core/cloud/fileMetadata'
-import { attachmentRequest } from '@gugu/core/cloud/attachmentsApi'
+import { attachmentRequest, attachmentSha256 } from '@gugu/core/cloud/attachmentsApi'
 import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
 import { link } from '../connection/link'
-import { createCachedFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
+import { blobBytes, createBlobFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
 import { createFileResolver, fileReadError, parseFileMetadata, requireFileRange, snapshotBlob, FILE_CHUNK_BYTES, type FileBytes, type FileContext, type FileMetadata, type FilePreview, type FileProviders, type FileReadFailure, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentsEndpoint } from '../attachmentServer'
 import { budgetedCacheWriter } from '../attachmentCacheBudget'
@@ -13,6 +15,7 @@ import { getRendererSession, observeRendererSession } from '../sessionPublicatio
 
 export const attachmentCache = () => caches.open('gugu-attachments-v1')
 export const attachmentCacheOrigin = 'https://attachments.gugu.invalid'
+export const fullKey = (accountId: string, sha: string) => `${attachmentCacheOrigin}/account/${encodeURIComponent(accountId)}/sha256/${sha}`
 const log = rendererLogger('attachments')
 export const ATTACHMENT_CACHE_BYTES = 10 * 1024 ** 3
 const CHUNK_PREFIX = `${attachmentCacheOrigin}/chunks/`
@@ -166,11 +169,17 @@ function mainCloudProviders(): CloudProviders {
   }
 }
 const cloud: CloudProviders = mainKeepsFiles ? mainCloudProviders()
-  : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createCachedFileSink(chunks, size), imageCache })
+  : cloudFileProviders({ endpoint, metadata, cache: chunks, sink: async size => createBlobFileSink(size), imageCache })
 export const resolveFile = createFileResolver({ ...cloud,
+  // @@@phone-kept-copy - With no main process (the phone, the web) this machine's bytes of a sha are the copy the page kept;
+  // without it, sharing or opening a file already on screen downloaded all of it again.
   async here(sha256, context) {
-    const file = await storedBytes(context, sha256)
-    return file ? servedBytes(context, file) : null
+    if (mainKeepsFiles) {
+      const file = await storedBytes(context, sha256)
+      return file ? servedBytes(context, file) : null
+    }
+    const kept = await keptAttachmentCopy(sha256, '')
+    return kept ? blobBytes(kept) : null
   },
   async local(context) {
     const revision = await native('local', context) as FileRevision | null
@@ -181,6 +190,15 @@ export const resolveFile = createFileResolver({ ...cloud,
     return file ? nativeBytes(context, file) : null
   },
 })
+
+/** Where there is no main process, the page's own kept copy, checked against the sha. On the desktop main keeps every copy. */
+export async function keptAttachmentCopy(sha256: string, contentType: string): Promise<Blob | null> {
+  if (mainKeepsFiles) return null
+  const hit = await (await attachmentCache()).match(fullKey(fileReader().accountId, sha256))
+  if (!hit) return null
+  const blob = await hit.blob()
+  return await attachmentSha256(blob) === sha256 ? blob.slice(0, blob.size, contentType || blob.type) : null
+}
 
 /**
  * The one way to the bytes of `sha256` the main process holds on this machine (its file store, an original this machine sent,
@@ -238,4 +256,18 @@ export async function localFileRevision(itemId: string): Promise<FileRevision | 
   const file = await resolveFile({ item_id: itemId }, fileReader(), { localOnly: true, signal: fileReadSignal() })
   if (file?.status !== 'ready') return null
   try { return file.revision } finally { await file.dispose() }
+}
+
+/** Preserve the original reader through a menu pick. No URL or local path crosses this boundary. */
+export function desktopFileOptions(source: AttachmentSource) {
+  const ref = attachmentFileRef(source)
+  if (!ref || !mainKeepsFiles || !getRendererSession()?.user.id) return null
+  const actor = fileReader(source.kind === 'message' ? source.as : null)
+  const signal = fileReadSignal()
+  return async (pick?: FilePick | 'menu'): Promise<FileOption[]> => {
+    signal.throwIfAborted()
+    const options = await native('file-actions', { actor, ref }, { pick })
+    signal.throwIfAborted()
+    return options as FileOption[]
+  }
 }

@@ -1,5 +1,6 @@
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute } from 'node:path'
 import { resolveGuguHome } from './paths'
+import { homePath } from './localData'
 
 const SERVICE_PERMISSION_STORAGE = 'service-permissions'
 export const PASSWORD_VAULT_STORAGE = 'password-vault-v1'
@@ -11,8 +12,8 @@ interface ProtectedPrivateStorage {
   readonly paths: readonly string[]
 }
 
-export const privateServicePermissionDirectory = () => join(resolveGuguHome(), 'private-service-permissions')
-export const privatePasswordVaultDirectory = () => join(resolveGuguHome(), 'private', 'password-vault', 'v1')
+export const privateServicePermissionDirectory = () => homePath(resolveGuguHome(), 'private-service-permissions')
+export const privatePasswordVaultDirectory = () => homePath(resolveGuguHome(), 'private', 'password-vault', 'v1')
 const registered = new Map<string, ProtectedPrivateStorage>()
 let servingAgentFiles = false
 

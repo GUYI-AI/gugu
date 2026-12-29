@@ -1,6 +1,8 @@
 import { isElementVisible } from '@/lib/elementVisibility'
 /**
- * Native App surfaces yield to overlays in their host window.
+ * #7274 页签里的网页是画在界面**之上**的独立 view(browser-page-views.ts):咕咕自己的菜单、弹窗、提示、拖拽落点
+ * 压到网页那一块上时,z-index 再高也盖不住它。所以页面一变(@@@occlusion-watch)页签就看一眼「网页那一块上面有没有别的东西」,
+ * 有就报 `occluded`:网页收起、占位换成一张截图,浮层照常画在上面。同 VS Code 内置浏览器的做法。
  *
  * 两种看法,缺一不可:
  * - **采样**:在那一块上撒一张网格,每个点问 `elementsFromPoint` —— 占位在那一点上、却不在最上面,就是被盖住了。

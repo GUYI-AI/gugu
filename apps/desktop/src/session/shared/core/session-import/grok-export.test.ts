@@ -40,6 +40,13 @@ describe('reading what a Bot wrote', () => {
     expect(JSON.stringify(bot)).not.toContain('real-secret-value');
   });
 
+  it('keeps the code in a skill that only names a secret', () => {
+    const instructions = 'DB_PASSWORD = os.environ["DB_PASSWORD"]';
+    const [bot] = parseGrokExport(JSON.stringify({ format: GROK_EXPORT_FORMAT, version: 1,
+      bots: [{ name: 'Desk', skills: [{ name: 'Query', description: 'd', instructions }] }] }));
+    expect(bot!.skills[0]!.instructions).toBe(instructions);
+  });
+
   it('joins an export split over two blocks and keeps a repeated skill once', () => {
     const part = (skills: object[]) => JSON.stringify({ format: GROK_EXPORT_FORMAT, version: 1, bots: [{ name: 'Desk', skills }] });
     const one = { name: 'Brief', description: 'd', instructions: 'Say it.' };

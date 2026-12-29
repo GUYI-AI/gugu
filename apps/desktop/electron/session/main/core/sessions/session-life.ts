@@ -1,22 +1,23 @@
-import { heldRows, hydrateLife, OUTCOME_UNKNOWN, retryBackoffMs, shouldStartAfterOutage, shouldStartOnHydrate, step } from '@gugu/core/local/session-life/step';
+import { heldRows, hydrateLife, OUTCOME_UNKNOWN, retryBackoffMs, shouldStartAfterOutage, shouldStartOnHydrate, START_RETRIES, step } from '@gugu/core/local/session-life/step';
 import { STAGES } from '@gugu/core/local/session-life/types';
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission';
 import { isSqliteBusy } from '@gugu/core/shared/sqliteBusy';
+import { readMessageQuote } from '@gugu/core/shared/ui/messageQuote';
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract';
 import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { toSerializedError } from '@gugu/session-shared/result';
 import { randomUUID } from 'node:crypto';
 import type {
-  Attempt, AuthEpoch, Effect, Event, Gen, Hold, InterruptEvent, Life,
+  Attempt, Effect, Event, Gen, Hold, InterruptEvent, Life,
   PendingView, Receipt, RunStageEffect, Seq, SerializedError, StageOut, StageResult,
   StageName,
 } from '@gugu/core/local/session-life/types';
 import type { Logger } from '@gugu/session-shared/logger';
+import { CONNECTION_CHANGED } from '../agents/connection-launches';
 import type { LifeStatus, LifeView, NativeInputRetryOptions, NativeInputRetryResult } from '@shared/core/sessions/session-life';
-import { discardable, isCompact, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
+import { discardable, isCompact, isContinuation, isInserted, type LegAdapter, type LegStartStep, type PendingRow, type QueuedRevision } from './session-life-adapter';
 import type { EnqueuePending } from './session-pending';
 import { LifeEvents, UncommittedLifeEvent } from './session-life-events';
-import { SessionLifeOwnerDrain } from './session-life-drain';
 import type { NativeInputEvidence, NativeInputLookup } from '@gugu/core/local/agent/deliveryIdentity';
 
 export interface LifeStore {
@@ -46,8 +47,6 @@ export interface SessionLifePorts {
   adapter(sessionId: string): LegAdapter;
   /** The runtime forks whose life depends on this session; a fork's own parent, or null for a persisted session. */
   forks(sessionId: string): readonly string[];
-  /** Every open side chat, entered (sent to) or not. */
-  allForks(): readonly string[];
   parentOf(sessionId: string): string | null;
   /** Hydrate and receipt recovery require the canonical binding to name this account (unknown owner = false). */
   ownedBy(sessionId: string, userId: string): Promise<boolean>;
@@ -60,9 +59,6 @@ export interface SessionLifePorts {
   publish(view: LifeView): void;
   removed(sessionId: string): void;
   failed(sessionId: string, error: unknown): void;
-  /** Throws (session_outside_home) for a session whose agent identity is in another Gugu home: starting or queueing it would
-   * provision a second identity (@@@session-outside-home, session-name.ts `assertSessionInHome`). */
-  refuseOutsideHome(sessionId: string): void;
   /** Row receipts and lifecycle transitions, one line each, so a message's fate can be read from the host log. */
   logger: Pick<Logger, 'info'>;
   now(): number;
@@ -102,14 +98,17 @@ interface Entry {
   /** What the leg reported of the stage in `since`; cleared whenever the stage changes. */
   step: LegStartStep | null;
   run: Run | null;
+  /** What a reconfigure under way will say to carry on the reply it ends, until the person says something instead. */
+  continuation?: ReplyContinuation;
   /** IO ownership only. Life, not this promise, answers whether a session can accept a message. */
   effects: Promise<void>;
 }
 
+type ReplyContinuation = Readonly<{ text: string; messageId: string }>;
+
 interface ResendConfirmation {
   token: string;
   account: string;
-  epoch: number;
   recoveryEpoch: number;
   seq: Seq;
   isCurrent?: () => boolean;
@@ -117,14 +116,12 @@ interface ResendConfirmation {
 
 interface RecoveryScope {
   account: string | null;
-  epoch: number;
   recoveryEpoch: number;
   observed: Entry | undefined;
 }
 
 interface RecoveryAttempt {
   account: string;
-  epoch: number;
   recoveryEpoch: number;
   resend: boolean;
   options: NativeInputRetryOptions;
@@ -145,7 +142,7 @@ interface RecoveryObservation {
   lookupError?: unknown;
 }
 
-function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
+function same(a: Gen, b: Gen): boolean { return a.attempt === b.attempt; }
 /** A creation's start (its run `gen`, once seen) read from `life`: bound, ended, its identity's failure, or null meanwhile. */
 function startIdentity(life: Life, gen: Gen | null): 'bound' | 'ended' | Error | null {
   if (life.kind === 'starting' || life.kind === 'ready') {
@@ -174,11 +171,11 @@ function resendableFailure(row: PendingRow): boolean {
 function claimResendConfirmation(
   scope: RecoveryScope, messageId: string, resend: boolean, options: NativeInputRetryOptions,
 ): ResendConfirmation | undefined {
-  const { observed, account, epoch, recoveryEpoch } = scope;
+  const { observed, account, recoveryEpoch } = scope;
   const confirmation = resend && options.confirmation !== undefined ? observed?.resendConfirmations.get(messageId) : undefined;
   if (resend && options.confirmation !== undefined) {
     if (!confirmation || confirmation.token !== options.confirmation || confirmation.account !== account
-      || confirmation.epoch !== epoch || confirmation.recoveryEpoch !== recoveryEpoch) {
+      || confirmation.recoveryEpoch !== recoveryEpoch) {
       throw new Error('The resend confirmation expired; check this message again');
     }
     // Claim before any await: a second click cannot reuse the same consent.
@@ -221,7 +218,6 @@ function checkRecoveryBinding(
  * external IO is ordered per session, while interrupts can abort a pending stage immediately.
  */
 export class SessionLife {
-  private readonly ownerDrain = new SessionLifeOwnerDrain();
   private readonly entries = new Map<string, Entry>();
   /** IO of a removed entry still running: a new entry of the same id starts behind it. */
   private readonly draining = new Map<string, Promise<void>>();
@@ -236,17 +232,16 @@ export class SessionLife {
    */
   private readonly restartWaiting = new Set<string>();
   private readonly restartStarting = new Set<string>();
-  /** A failed start's next retry (retryBackoffMs of its consecutive start failures); a run that comes up resets it. */
-  private readonly startRetries = new Map<string, { failures: number; timer: ReturnType<typeof setTimeout> }>();
-  private epoch = 0;
+  /**
+   * A failed start's consecutive failures and its next retry (retryBackoffMs), none once START_RETRIES ran out: a start
+   * for anything else that fails again does not begin them anew. A run that comes up resets it.
+   */
+  private readonly startRetries = new Map<string, { failures: number; timer: ReturnType<typeof setTimeout> | null }>();
   private account: string | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
   private authSettled = false;
   /** The last queued auth transition; null = idle. The only fact saying whether a transition is in progress. */
   private tail: Promise<void> | null = null;
-  /** v3.1 #7: from leave's first interrupt until the epoch advances, nothing may start a run. */
-  private leaving = false;
-  private identityMigrationPause: { owner: string; epoch: number } | null = null;
   /** #3884: the host process is quitting; see beginHostQuit. Never reset: the process is ending. */
   private quitting = false;
 
@@ -254,8 +249,8 @@ export class SessionLife {
 
   /**
    * #3884 The host is quitting (an update install or a quit) and is about to close the MCP endpoints and the runtime an
-   * engine needs. From here on nothing starts. A start in flight is stopped the way a sign-out of the current owner stops
-   * it: its rows stay queued and the next host starts it when the same owner signs in (enter → signed-in). Otherwise the
+   * engine needs. From here on nothing starts. A start in flight is held (interrupt sign-out): its rows stay queued and
+   * the next host starts it when the same owner signs in (enter → signed-in). Otherwise the
    * engine fails its handshake on an endpoint the quit just closed, and after the restart the session says it could not
    * start. Ready sessions are left to the host's own teardown.
    */
@@ -270,11 +265,10 @@ export class SessionLife {
     if (ownerUserId !== null) this.send(sessionId, { k: 'interrupt', reason: 'sign-out', ownerUserId });
   }
 
-  /** A host-owned input keeps its original signed-in epoch across asynchronous preparation and routing. */
+  /** A host-owned input keeps its signed-in owner across asynchronous preparation and routing. */
   inputOwnerFence(ownerUserId: string): () => void {
-    const epoch = this.epoch;
     const assert = () => {
-      if (!ownerUserId || this.account !== ownerUserId || this.epoch !== epoch || this.leaving || this.tail !== null) {
+      if (!ownerUserId || this.account !== ownerUserId || this.tail !== null) {
         throw Object.assign(new Error('The original attachment input owner is no longer active'), { code: 'attachment_creation_unverified' });
       }
     };
@@ -294,42 +288,14 @@ export class SessionLife {
     return entry;
   }
 
-  /**
-   * The caller must await this before it replaces or clears its credentials: old-epoch teardown still uses them.
-   * A rejection means sign-out did not complete (epoch unchanged); the caller decides whether to retry.
-   */
-  signOut(): Promise<void> { return this.transition(() => this.leave()); }
-
-  /** A native auth permit names the outgoing epoch. A later account cannot be
-   * signed out by an older writer waiting to reach this transition queue. */
-  leaveForAuthChange(expected: string | null, next: string | null, qualify: () => Promise<void>): Promise<void> {
-    return this.transition(async () => {
-      await qualify()
-      if (this.account !== null && this.account !== expected) throw new Error('Session account changed before auth transition')
-      if (expected !== next) await this.leave()
-    })
-  }
-
-  /** Account closure never signs out a newer account and requires proof for
-   * removed forks and late start results as well as the current entries. */
-  async stopOwnerForClosure(userId: string): Promise<void> {
-    await this.transition(async () => {
-      if (this.account !== null && this.account !== userId) throw new Error('Session account changed before closure preparation');
-      await this.leave();
-    });
-    // A late native result may never return. Keep its proof pending without
-    // holding the identity transition queue hostage to that old account.
-    await this.ownerDrain.drain(userId);
-  }
-
-  signIn(userId: string, qualify?: () => Promise<void>): Promise<void> {
-    return this.transition(async () => { await qualify?.(); await this.enter(userId); });
+  signIn(userId: string): Promise<void> {
+    return this.transition(() => this.enter(userId));
   }
 
   /**
-   * The account's credentials under these sessions change (a subscription switch, v3.2): the sign-out window, scoped to
-   * them. They are held (interrupt sign-out, so no settle restarts one on the old credentials), `swap` runs once all are
-   * down, then the same account signs back in — a session with a queued head starts on the new credentials (row 14).
+   * The account's credentials under these sessions change (a subscription switch, v3.2). They are held (interrupt
+   * sign-out, so no settle restarts one on the old credentials), `swap` runs once all are down, then the same account
+   * signs back in — a session with a queued head starts on the new credentials (row 14).
    */
   rotate(sessionIds: readonly string[], swap: () => Promise<void>): Promise<void> {
     return this.transition(async () => {
@@ -350,40 +316,8 @@ export class SessionLife {
     });
   }
 
-  /** Stop old-identity connections while retaining persistent sessions and side
-   * chats. Unlike signing out, migration must not delete any runtime fork. */
-  pauseForIdentityMigration(owner: string): Promise<void> {
-    return this.transition(async () => {
-      if (this.account !== owner || this.identityMigrationPause) throw new Error('Identity migration owner changed');
-      this.leaving = true;
-      try {
-        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'interrupt', reason: 'sign-out', ownerUserId: owner });
-        for (const [sessionId, entry] of this.entries) {
-          await this.drain(entry);
-          if (!terminal(entry.life)) throw new Error(`Session ${sessionId} did not stop for identity migration`);
-        }
-        this.epoch += 1;
-        this.identityMigrationPause = { owner, epoch: this.epoch };
-      } catch (error) {
-        this.leaving = false;
-        for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
-        throw error;
-      }
-    });
-  }
-
-  resumeAfterIdentityMigration(owner: string): Promise<void> {
-    return this.transition(async () => {
-      const paused = this.identityMigrationPause;
-      if (!paused || paused.owner !== owner || this.account !== owner || paused.epoch !== this.epoch) return;
-      this.identityMigrationPause = null;
-      this.leaving = false;
-      for (const sessionId of this.entries.keys()) this.send(sessionId, { k: 'signed-in', userId: owner });
-    });
-  }
-
   private transition(run: () => Promise<void>): Promise<void> {
-    // Idle: run now, so a sign-out's interrupts land before the caller replaces its credentials.
+    // Idle: run now, so a credential switch's interrupts are sent before the caller goes on.
     const next = this.tail ? this.tail.then(run) : run();
     const tail: Promise<void> = next.catch(() => undefined).then(() => {
       this.authSettled = true;
@@ -393,42 +327,11 @@ export class SessionLife {
     return next;
   }
 
-  private async leave(): Promise<void> {
-    const ownerUserId = this.account;
-    if (ownerUserId === null) return;
-    this.leaving = true;
-    try {
-      // A side chat exists only for this account's run: every open one ends (an unsent one too, or the next account
-      // would start it on this account's parent binding) instead of waiting for a sign-in that cannot reach it.
-      for (const sessionId of new Set([...this.entries.keys(), ...this.ports.allForks()])) {
-        this.send(sessionId, this.ports.parentOf(sessionId) === null
-          ? { k: 'interrupt', reason: 'sign-out', ownerUserId } : { k: 'interrupt', reason: 'delete' });
-      }
-      for (const [sessionId, entry] of this.entries) {
-        await this.drain(entry);
-        if (this.entries.get(sessionId) !== entry) continue; // a fork's delete removed it
-        if (!terminal(entry.life)) throw new Error(`Session ${sessionId} did not finish sign-out teardown`);
-      }
-    } finally {
-      // v3.1 #10: a failed leave leaves the epoch where it was and reopens the account to starts.
-      this.leaving = false;
-    }
-    // Old-epoch receipts remain valid through teardown; only terminal sessions cross the epoch.
-    this.epoch += 1;
-    this.account = null;
-    this.identityMigrationPause = null;
-    this.entries.clear();
-    // The old account's failed starts go with it: no retry timer of theirs may fire into the next account.
-    for (const sessionId of [...this.startRetries.keys()]) this.dropStartRetry(sessionId);
-    this.restartWaiting.clear();
-    this.restartStarting.clear();
-  }
-
   private async enter(userId: string): Promise<void> {
     if (this.account === userId) return;
-    await this.leave();
+    // A change of account ends the process: a second account never enters this one.
+    if (this.account !== null) throw new Error('This process already serves another account');
     this.account = userId;
-    this.epoch += 1;
     for (const sessionId of this.ports.sessions()) {
       // v3.1 #8: only boot hydrate filters by owner; old rows of unknown or foreign bindings stay put.
       if (!await this.ports.ownedBy(sessionId, userId)) continue;
@@ -454,11 +357,10 @@ export class SessionLife {
    * one re-delivers only into ready{free}, the one state where a head must be pumped (invariant 3).
    */
   enqueue(input: EnqueuePending): { seq: Seq; state: PendingRow['state'] } {
-    // A queued row wakes the session into identity just as a start does: refused before it is queued (@@@session-outside-home).
-    this.ports.refuseOutsideHome(input.sessionId);
     const result = this.insert(this.waiting(input));
     const sessionId = input.sessionId;
     if (result.inserted) {
+      if (input.delivery?.origin === 'manual') this.dropContinuation(sessionId);
       const before = this.entries.get(sessionId)?.version;
       this.deliver(sessionId, result.seq);
       // A new row is part of the projection whatever the state did with it (a failed or busy session keeps it queued
@@ -515,7 +417,7 @@ export class SessionLife {
   }
 
   private deliver(sessionId: string, seq: Seq): void {
-    const refused = this.account === null ? 'no account is signed in' : this.leaving ? 'sign-out is in progress'
+    const refused = this.account === null ? 'no account is signed in'
       : this.quitting ? 'the app is quitting' : null;
     if (refused) {
       // The row stays queued; a later sign-in of its owner or an explicit start consumes it.
@@ -528,10 +430,7 @@ export class SessionLife {
   /** Explicit user intent may enter identity to establish a previously unresolved binding. */
   start(sessionId: string, origin: 'user-open' | 'retry' | 'reconfigure' = 'user-open'): void {
     if (this.account === null) throw new Error('Sign in before starting this session');
-    if (this.leaving) throw new Error('Sign-out is in progress; this session cannot start now');
     if (this.quitting) throw new Error('The app is quitting; this session starts after the restart');
-    // Never a start for a session whose identity is in another Gugu home: it would provision a second one (@@@session-outside-home).
-    this.ports.refuseOutsideHome(sessionId);
     // A page remount or a delivery wake isn't permission to replace a legacy terminal, even after Stop killed it.
     const { life } = this.entry(sessionId);
     if (origin === 'user-open' && life.kind === 'failed' && life.hold.reason === 'start-failed'
@@ -624,7 +523,7 @@ export class SessionLife {
   }
 
   private mayRestart(sessionId: string): boolean {
-    if (this.account === null || this.leaving || this.quitting) return false;
+    if (this.account === null || this.quitting) return false;
     const entry = this.entries.get(sessionId);
     return !!entry && shouldStartAfterOutage(entry.life, this.ports.store(sessionId).pending(sessionId));
   }
@@ -632,7 +531,7 @@ export class SessionLife {
   /** The one way a failed start starts again: through the restart gate, in the order asked. */
   private restartFailedStart(sessionId: string): void {
     const retry = this.startRetries.get(sessionId);
-    if (retry) clearTimeout(retry.timer);
+    if (retry?.timer) clearTimeout(retry.timer);
     this.restartWaiting.add(sessionId);
     this.pumpRestarts();
   }
@@ -649,11 +548,16 @@ export class SessionLife {
     }
   }
 
-  /** A start failed for a passing reason and its rows still wait: start it again after its backoff. */
+  /** A start failed for a passing reason and its rows still wait: start it again after its backoff, START_RETRIES times. */
   private scheduleStartRetry(sessionId: string): void {
     const previous = this.startRetries.get(sessionId);
-    if (previous) clearTimeout(previous.timer);
+    if (previous?.timer) clearTimeout(previous.timer);
     const failures = (previous?.failures ?? 0) + 1;
+    if (failures > START_RETRIES) {
+      this.startRetries.set(sessionId, { failures, timer: null });
+      if (previous?.timer) this.ports.logger.info('session-life: start retries ran out', { sessionId, failures });
+      return;
+    }
     const delayMs = retryBackoffMs(failures);
     const timer = setTimeout(() => {
       if (this.startRetries.get(sessionId)?.timer === timer && this.mayRestart(sessionId)) this.restartFailedStart(sessionId);
@@ -666,7 +570,7 @@ export class SessionLife {
   /** A session that came up or went away has no failed start left to retry. */
   private dropStartRetry(sessionId: string): void {
     const retry = this.startRetries.get(sessionId);
-    if (retry) { clearTimeout(retry.timer); this.startRetries.delete(sessionId); }
+    if (retry) { if (retry.timer) clearTimeout(retry.timer); this.startRetries.delete(sessionId); }
   }
 
   /** After each committed transition: the restart gate's slots and a failed start's retry follow the session's life. */
@@ -697,7 +601,7 @@ export class SessionLife {
     const cause = life.kind === 'failed' ? life.hold.cause.message
       : life.kind === 'archived' ? 'The session is archived'
       : life.hold ? `The session is held: ${life.hold.reason}` : 'The pending session has no active runtime';
-    if (this.account === null || this.leaving) return { state: 'blocked', cause: 'The session is signed out' };
+    if (this.account === null) return { state: 'blocked', cause: 'The session is signed out' };
     const mayRecover = shouldStartAfterOutage(life, store.pending(sessionId))
       || (life.kind === 'dormant' && life.hold === null && shouldStartOnHydrate(life, store.pending(sessionId)));
     if (!mayRecover) {
@@ -708,10 +612,54 @@ export class SessionLife {
     return { state: 'started', cause };
   }
 
+  /**
+   * @@@reconfigure-in-one-stop - the session is `stopping` from this call until `record` has written the new settings, so
+   * nothing waiting is sent to the engine that is going away, or on half-written settings. `endReply` ends the running
+   * reply before the engine stops, and says whether it was cut short: then `continueWith` goes ahead of what waits.
+   * However this ends, the stop settles as every stop does, and what waits starts the session again. Stopped by the
+   * person meanwhile, it stays stopped.
+   */
+  async reconfigure(sessionId: string, { endReply, record, continueWith }: {
+    endReply: () => Promise<boolean>; record: () => Promise<void>; continueWith?: ReplyContinuation;
+  }): Promise<void> {
+    const entry = this.entry(sessionId);
+    const heldBefore = this.read(sessionId).hold === 'user-stop';
+    if (continueWith) entry.continuation = continueWith;
+    const ended = this.chain(sessionId, entry, endReply);
+    this.send(sessionId, { k: 'interrupt', reason: 'reconfigure' });
+    await this.chain(sessionId, entry, async () => {
+      try {
+        const cut = await ended;
+        await record();
+        if (cut && entry.continuation) this.enqueue({ sessionId, ...entry.continuation, kind: 'ordinary', turn: { kind: 'prompt', origin: 'manual', continues: true } });
+      } finally { entry.continuation = undefined; }
+    });
+    if (heldBefore || this.read(sessionId).hold !== 'user-stop') this.start(sessionId, 'reconfigure');
+  }
+
+  /** The person's stop, or a message of theirs, takes the place of the line that would carry on their cut reply. */
+  private dropContinuation(sessionId: string): void {
+    const entry = this.entries.get(sessionId);
+    if (entry) entry.continuation = undefined;
+    for (const row of this.ports.store(sessionId).unaccepted(sessionId)) {
+      if (row.state === 'queued' && isContinuation(row)) this.send(sessionId, { k: 'discard-row', seq: row.seq });
+    }
+  }
+
   interrupt(sessionId: string, event: InterruptEvent): Promise<void> {
     const entry = this.entry(sessionId);
+    if (event.reason === 'user-stop') this.dropContinuation(sessionId);
     this.send(sessionId, event);
     return this.drain(entry); // the entry, not the id: a delete removes it from the map before its IO ends
+  }
+
+  /**
+   * The session's workspace is torn down (the app quits, its project closes): what runs stops, and stays stopped until its
+   * person starts it again. A failed start runs nothing, and its failure is not theirs: it stays as it is, so the
+   * next message starts the session.
+   */
+  async stopForTeardown(sessionId: string): Promise<void> {
+    if (this.entry(sessionId).life.kind !== 'failed') await this.interrupt(sessionId, { k: 'interrupt', reason: 'user-stop' });
   }
 
   /** A person discards their own message they stopped before it went, or a settled one: it is gone, and nothing sends it later. */
@@ -738,6 +686,7 @@ export class SessionLife {
     const rows = store.unaccepted(sessionId).filter(row => ids.includes(row.message.id));
     if (rows.some(row => !discardable(row))) throw new Error(`Session ${sessionId}: only the person's own waiting messages change`);
     if (!store.reviseQueued(sessionId, revision)) return false;
+    if (revision.kind === 'insert') this.dropContinuation(sessionId);
     const entry = this.entry(sessionId);
     const before = entry.version;
     // While a stop is still settling a delivery is kept, not sent: insert asks it to start again once stopped instead.
@@ -765,11 +714,11 @@ export class SessionLife {
 
   private async recoverUnknownRow(sessionId: string, messageId: string,
     findEcho: NativeInputLookup, resend: boolean, options: NativeInputRetryOptions = {}): Promise<NativeInputRetryResult | void> {
-    const account = this.account, epoch = this.epoch;
+    const account = this.account;
     const observed = this.entries.get(sessionId), recoveryEpoch = observed?.recoveryEpoch ?? 0;
-    const scope = { account, epoch, recoveryEpoch, observed };
+    const scope = { account, recoveryEpoch, observed };
     const confirmation = claimResendConfirmation(scope, messageId, resend, options);
-    if (!account || this.leaving || !await this.ports.ownedBy(sessionId, account) || !this.recoveryAccountMatches(scope)) {
+    if (!account || !await this.ports.ownedBy(sessionId, account) || this.account !== account) {
       return refuseRecovery(resend, 'This account cannot resend this input');
     }
     const entry = this.entry(sessionId);
@@ -792,16 +741,12 @@ export class SessionLife {
     // Another click or a receipt may have consumed this exact row while history was read.
     if (!store.unaccepted(sessionId).some(current => current.seq === row.seq && current.state === row.state)) return;
     return this.completeRecovery({ sessionId, messageId, entry, store, row }, {
-      account, epoch, recoveryEpoch, resend, options, confirmation,
+      account, recoveryEpoch, resend, options, confirmation,
     }, findEcho, observation);
   }
 
-  private recoveryAccountMatches(scope: RecoveryScope): boolean {
-    return this.account === scope.account && this.epoch === scope.epoch && !this.leaving;
-  }
-
   private recoveryEntryMatches(sessionId: string, entry: Entry, scope: RecoveryScope): boolean {
-    return (!scope.observed || scope.observed === entry) && this.recoveryAccountMatches(scope)
+    return (!scope.observed || scope.observed === entry) && this.account === scope.account
       && this.entries.get(sessionId) === entry && entry.recoveryEpoch === scope.recoveryEpoch
       && entry.life.kind !== 'archived' && entry.life.kind !== 'stopping'
       && !((entry.life.kind === 'dormant' || entry.life.kind === 'failed') && entry.life.hold?.reason === 'sign-out');
@@ -811,7 +756,7 @@ export class SessionLife {
     recovery: RecoveryRow, attempt: RecoveryAttempt, findEcho: NativeInputLookup, observation: RecoveryObservation,
   ): NativeInputRetryResult | void {
     const { sessionId, messageId, entry, store, row } = recovery;
-    const { account, epoch, recoveryEpoch, resend, options, confirmation } = attempt;
+    const { account, recoveryEpoch, resend, options, confirmation } = attempt;
     const { evidence, bindingChanged, lookupFailed, lookupError } = checkRecoveryBinding(row, findEcho, confirmation, observation);
     if (evidence.state !== 'received' && (!resend || evidence.state === 'incomplete' && (!confirmation || bindingChanged))) {
       this.recordUnresolvedInput(recovery, evidence);
@@ -819,7 +764,7 @@ export class SessionLife {
         // Automatic reconciliation never reaches this branch or obtains a confirmation.
         if (options.allowConfirmation && evidence.state === 'incomplete' && !bindingChanged) {
           const token = randomUUID();
-          entry.resendConfirmations.set(messageId, { token, account, epoch, recoveryEpoch, seq: row.seq, isCurrent: findEcho.isCurrent });
+          entry.resendConfirmations.set(messageId, { token, account, recoveryEpoch, seq: row.seq, isCurrent: findEcho.isCurrent });
           return { kind: 'confirmation-required', confirmation: token, reason: evidence.reason, ...(evidence.detail ? { detail: evidence.detail } : {}) };
         }
         throw lookupFailed ? lookupError : new Error(`Native delivery cannot be checked: ${evidence.reason}`);
@@ -914,6 +859,7 @@ export class SessionLife {
 
   /** Stop retires insert cancellation attempts before idle; the queued messages themselves still drain at idle. */
   stopTurn(sessionId: string): void {
+    this.dropContinuation(sessionId);
     const entry = this.entries.get(sessionId);
     if (entry && retireInsertCancellations(entry)) this.publish(sessionId, entry);
   }
@@ -921,7 +867,15 @@ export class SessionLife {
   /** Lifecycle facts only (status feed, session_get): no pending rows read. */
   status(sessionId: string): LifeStatus {
     const entry = this.known(sessionId);
-    return { kind: entry.life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: entry.life.kind === 'dormant' && entry.life.lastExit?.processExited === true };
+    const { life } = entry;
+    return { kind: life.kind, stage: stageOf(entry), resumes: entry.resumes, processExited: life.kind === 'dormant' && life.lastExit?.processExited === true,
+      ...(life.kind === 'failed' && life.hold.reason === 'start-failed' && life.hold.awaitsPerson ? { awaitsPerson: true as const } : {}) };
+  }
+
+  /** Why its last start failed, while it is held for that; null otherwise. */
+  startFailure(sessionId: string): string | null {
+    const { life } = this.known(sessionId);
+    return life.kind === 'failed' && life.hold.reason === 'start-failed' ? life.hold.cause.message : null;
   }
 
   private known(sessionId: string): Omit<Entry, 'events'> {
@@ -945,18 +899,18 @@ export class SessionLife {
 
   /** A stopped history read may not cross a start, even if it stops again before
    * the first page arrives. Keep the entry identity as well as its published
-   * version so delete/recreate and account restarts cannot pass an ABA check.
+   * version so delete/recreate and a sign-in during the drain cannot pass an ABA check.
    * This deliberately does not read or serialize the pending input projection. */
   async stoppedReadFence(sessionId: string): Promise<(() => boolean) | null> {
     const entry = this.entry(sessionId);
-    if (entry.life.kind !== 'dormant' || this.leaving) return null;
-    const version = entry.version, epoch = this.epoch;
+    if (entry.life.kind !== 'dormant') return null;
+    const version = entry.version, account = this.account;
     await this.drain(entry);
-    if (this.entries.get(sessionId) !== entry || entry.version !== version || this.epoch !== epoch
-      || entry.life.kind !== 'dormant' || this.leaving)
+    if (this.entries.get(sessionId) !== entry || entry.version !== version || this.account !== account
+      || entry.life.kind !== 'dormant')
       throw Object.assign(new Error('The stopped session changed while preparing history'), { code: 'scope_changed' });
     return () => this.entries.get(sessionId) === entry && entry.version === version
-      && this.epoch === epoch && !this.leaving && entry.life.kind === 'dormant';
+      && this.account === account && entry.life.kind === 'dormant';
   }
 
   private async drain(entry: Entry): Promise<void> {
@@ -979,7 +933,7 @@ export class SessionLife {
     persist: (effects: readonly Effect[]) => void = effects => this.ports.store(sessionId).commit(sessionId, effects)): void {
     const previous = entry.life;
     const oldRun = entry.run;
-    const next: Gen = { auth: this.epoch as AuthEpoch, attempt: (entry.attempt + 1) as Attempt };
+    const next: Gen = { attempt: (entry.attempt + 1) as Attempt };
     const [life, effects] = step(previous, event, this.ports.store(sessionId).pending(sessionId), { next });
     const committed = [...effects, ...effects.flatMap((effect): Effect[] => effect.e === 'dispatch'
       ? [{ e: 'write-receipt', seq: effect.seq, receipt: { state: 'dispatching', attempt: effect.gen.attempt } }] : [])];
@@ -1030,7 +984,7 @@ export class SessionLife {
       entry.attempt += 1;
       entry.resumes = this.ports.store(sessionId).read(sessionId).resumes;
       if (this.account === null) throw new Error('Session start has no account owner');
-      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ownerDrain.track(this.account, this.ports.adapter(sessionId)), unlisten: null };
+      entry.run = { gen: life.gen, abort: new AbortController(), adapter: this.ports.adapter(sessionId), unlisten: null };
     } else if (effects.some(effect => effect.e === 'dispatch')) {
       entry.reconfigured = false;
     }
@@ -1038,8 +992,8 @@ export class SessionLife {
 
   private queueEffects(sessionId: string, entry: Entry, effects: readonly Effect[], committed: readonly Effect[], oldRun: Run | null, removed: boolean): void {
     const run = entry.run;
-    const current = entry.effects.then(() => this.runEffects(sessionId, entry, effects, oldRun, run)).catch((error: unknown) => { this.ports.failed(sessionId, error); });
-    entry.effects = current;
+    void this.chain(sessionId, entry, () => this.runEffects(sessionId, entry, effects, oldRun, run)).catch((error: unknown) => { this.ports.failed(sessionId, error); });
+    const current = entry.effects;
     if (removed) {
       this.draining.set(sessionId, current);
       void current.then(() => { if (this.draining.get(sessionId) === current) this.draining.delete(sessionId); })
@@ -1049,10 +1003,20 @@ export class SessionLife {
       if (this.entries.get(sessionId) === entry && committed.some(effect => effect.e === 'write-receipt' && effect.receipt.state === 'unknown')) {
         this.reconcileNativeInputs(sessionId);
       }
+    }).catch((error: unknown) => this.ports.failed(sessionId, error));
+  }
+
+  /** Runs `work` behind the session's IO. A stop settles once nothing is left behind it, failed work included. */
+  private chain<T>(sessionId: string, entry: Entry, work: () => Promise<T>): Promise<T> {
+    const done = entry.effects.then(work);
+    const current: Promise<void> = done.then(() => {}, () => {});
+    entry.effects = current;
+    void current.then(() => {
       if (this.entries.get(sessionId) === entry && entry.effects === current && entry.life.kind === 'stopping') {
         this.send(sessionId, { k: 'settled', gen: entry.life.gen });
       }
     }).catch((error: unknown) => this.ports.failed(sessionId, error));
+    return done;
   }
 
   private async runEffects(sessionId: string, entry: Entry, effects: readonly Effect[], oldRun: Run | null, run: Run | null): Promise<void> {
@@ -1162,9 +1126,12 @@ export class SessionLife {
         return;
       case 'channel-lost': {
         // #552: one redelivery per row. A row that already lost a channel once fails on the second loss.
-        const lostBefore = this.ports.store(sessionId).row(sessionId, effect.seq).failure !== null;
+        // A restart for a changed connection is not a loss: it neither uses that redelivery nor forgets an earlier loss.
+        const earlier = this.ports.store(sessionId).row(sessionId, effect.seq).failure;
+        const restart = result.cause.name === CONNECTION_CHANGED;
+        const lostBefore = !restart && earlier !== null && earlier.name !== CONNECTION_CHANGED;
         this.send(sessionId, { k: 'receipt', gen: run.gen, seq: effect.seq, nativeReceiptId: null,
-          result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: result.cause });
+          result: lostBefore ? 'rejected-before-admission' : 'channel-lost', cause: restart ? earlier ?? result.cause : result.cause });
         return;
       }
     }
@@ -1261,13 +1228,19 @@ function shouldPublishLife(previous: Life, life: Life, effects: readonly Effect[
   return previous !== life || effects.length > 0 || retiredRetries;
 }
 
+/** Files, comments and a quote cannot be put back in the composer from the row: such a message is not offered a cancel. */
+function onlyWords(row: PendingRow): boolean {
+  const { delivery, text } = row.message;
+  return row.state === 'queued' && discardable(row) && !delivery?.attachments?.length && !delivery?.annotations?.length && !readMessageQuote(text);
+}
+
 function pendingItem(row: PendingRow, life: Life, held: boolean, insertCancellationRetry: boolean): LifeView['pending']['items'][number] {
   return { seq: row.seq, messageId: row.message.id, preview: row.message.text.slice(0, 160), text: row.message.text, kind: row.kind, sentAt: row.sentAt,
     ...(row.message.delivery?.annotations?.length ? { annotations: row.message.delivery.annotations } : {}),
     ...(row.message.delivery?.waits ? { waits: true as const } : {}), ...(row.message.delivery?.queueEdit ? { queueEdit: row.message.delivery.queueEdit } : {}),
     ...(isInserted(row) ? { inserted: true as const,
       ...(insertCancellationRetry && row.state === 'queued' && !held ? { insertCancellationRetry: true as const } : {}),
-    } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row),
+    } : {}), ...(held ? { held: true as const } : {}), discardable: discardable(row) || settledByHand(row), ...(onlyWords(row) ? { returnable: true as const } : {}),
     resendable: (row.state === 'unknown' || resendableFailure(row)) && life.kind !== 'archived' && life.kind !== 'stopping', state: row.state, failure: row.state === 'failed' ? row.failure?.message ?? null : null };
 }
 

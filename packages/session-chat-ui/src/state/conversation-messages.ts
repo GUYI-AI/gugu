@@ -103,7 +103,7 @@ export function conversationMessages(turns: readonly TranscriptTurn[], cache?: C
     const quoted = reply?.messageId.replace(/^msg:/, '') ?? (item as ChatMessage).sentReplyTo;
     if (!quoted) return data;
     const original = messages.get(quoted);
-    if (!original) return { ...data, conversationReply: { itemId: quoted, text: reply?.preview ?? '', unloaded: true,
+    if (!original) return { ...data, conversationReply: { itemId: quoted, messageId: quoted, text: reply?.preview ?? '', unloaded: true,
       ...(reply?.from ? { from: reply.from } : {}), ...(reply?.fromId ? { fromId: reply.fromId } : {}) } };
     // A delivered message later in the transcript can identify the destination of an earlier send.
     const chatId = original.sentChat ? groups.get(original.sentChat) : original.chatId;

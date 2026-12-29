@@ -21,11 +21,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { SshKeyInstallOutcome } from '../../src/session/shared/ssh-prompt'
-import { describePrompt, type SshTarget } from './ssh-install/logic'
+import { describePrompt, quotedOptionPath, type SshTarget } from './ssh-install/logic'
 import { quoteShellArg } from '../foundation/shell-escape'
 import type { SpawnSsh } from './ssh-install/runner'
 import { systemSpawnSsh } from './ssh-install/system'
 import { openAskpassWorkspace } from './ssh-prompts'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export type { SshKeyInstallOutcome }
 
@@ -112,7 +113,7 @@ export function parseInstallOutput(result: { code: number | null; stdout: string
 /** 这台机器以后都带上这把钥匙:`-o IdentityFile=<咕咕的钥匙>`,已经有了就不重复加。 */
 export function withGuguIdentity(options: readonly string[] | undefined, keyPath: string): string[] {
   const next = [...(options ?? [])]
-  const flag = `IdentityFile=${keyPath}`
+  const flag = `IdentityFile=${quotedOptionPath(keyPath)}`
   for (let i = 0; i < next.length - 1; i++) if (next[i] === '-o' && next[i + 1] === flag) return next
   next.push('-o', flag)
   return next
@@ -130,7 +131,7 @@ export function verifyKeySshArgs(target: SshTarget, keyPath: string): string[] {
     '-o', 'ConnectTimeout=15',
     '-o', 'PreferredAuthentications=publickey',
     '-o', 'IdentitiesOnly=yes',
-    '-o', `IdentityFile=${keyPath}`,
+    '-o', `IdentityFile=${quotedOptionPath(keyPath)}`,
     '-o', 'LogLevel=ERROR',
   ]
   if (target.port !== undefined) args.push('-p', String(target.port))
@@ -279,5 +280,5 @@ export async function installGuguKeyWithPassword(options: {
 
 /** 咕咕钥匙放在哪:咕咕数据目录下的 ssh/(❌ ~/.ssh —— 那是用户自己的)。 */
 export function guguKeyDir(userData: string): string {
-  return path.join(userData || os.homedir(), 'ssh')
+  return dataPath(userData || os.homedir(), 'ssh')
 }

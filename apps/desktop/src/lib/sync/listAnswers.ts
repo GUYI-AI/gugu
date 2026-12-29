@@ -5,8 +5,8 @@
  */
 import { peopleFromRows, type Identity } from '../account/displayIdentity'
 import type { GroupMemberRole } from '@gugu/core/shared/types/chat'
-import type { ListRow } from './conversation'
-import { count, decimal, list, optionalText, readListRow, record, text } from './wire'
+import type { ListRow } from '@gugu/core/shared/chat-list/conversation'
+import { count, decimal, list, optionalText, readListRow, record, text } from '@gugu/core/shared/chat-list/wire'
 
 /** `peer`: my name for the direct conversation's other side; `group`: for the group. */
 type Alias = { chat_id: string; peer_user_id: string | null; alias: string | null }

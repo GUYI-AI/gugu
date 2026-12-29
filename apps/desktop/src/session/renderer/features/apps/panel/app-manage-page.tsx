@@ -62,6 +62,8 @@ interface AppManagePageProps {
   machine?: string;
   api: ManagePageApi;
   readOnly?: boolean;
+  /** Why every control is off, said under the head. */
+  readOnlyReason?: string;
   backLabel: string;
   notice?: InstalledRowNotice;
   origin?: AppOrigin;
@@ -248,7 +250,7 @@ export function AppManagePage(props: AppManagePageProps) {
         {agentToolsRows()}
         {manifest.contributes.skills ? (
           <Row title={translate('apps.manageSkills')} testId="app-manage-skills"
-            note={!api.agentSkills ? translate('apps.addsSkillsText') : <ReadingSlot reading={skills} placeholder="w-40" failed={() => translate('apps.loadFailed')}>
+            note={!api.agentSkills ? translate('apps.addsSkillsText') : <ReadingSlot reading={skills} placeholder="w-40" kind="item" failed={() => translate('apps.loadFailed')}>
               {(names) => translate(names.length > 0 ? 'apps.manageSkillsNote' : 'apps.addsSkillsText', { skills: names.join(listJoin) })}
             </ReadingSlot>} />
         ) : null}
@@ -353,7 +355,7 @@ export function AppManagePage(props: AppManagePageProps) {
     permissionsSection(),
     api.appData && onClearData ? { id: 'data', label: translate('apps.manageData'), body: (
       <Row title={translate('apps.manageDataRow')} note={translate('apps.manageDataNote')} testId="app-manage-data">
-        <span className="mg-value"><ReadingSlot reading={dataBytes} placeholder="w-12" failed={() => translate('apps.manageDataUnreadable')}>
+        <span className="mg-value"><ReadingSlot reading={dataBytes} placeholder="w-12" kind="item" failed={() => translate('apps.manageDataUnreadable')}>
           {(bytes) => (bytes === 0 ? translate('apps.manageDataNone') : formatSize(bytes))}
         </ReadingSlot></span>
         <Button type="button" variant="outline" size="sm" disabled={readOnly} onClick={onClearData} data-testid="app-manage-data-clear">{translate('apps.manageDataClear')}</Button>
@@ -455,7 +457,7 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
 }) {
   const {
     onBack, backLabel, resource, manifest, iconDataUrl, machine, origin, enabled, translate, readOnly = false, lifecycle, upToDate,
-    updateError, pending, pendingPercent, onLifecycle, onOpen, docked = false, onOpenInWindow, onForward, onToggleEnabled,
+    updateError, pending, pendingPercent, onLifecycle, onOpen, docked = false, onOpenInWindow, onForward, onToggleEnabled, readOnlyReason,
   } = options;
   return <div className="mg-top">
     <AppProductBack label={backLabel} onBack={onBack} testId="app-manage-back" />
@@ -473,6 +475,7 @@ function AppManageHeader({ options, name, headingRef, justUpdated }: {
         </fieldset>
       </header>
     </ResourceMenu>
+    {readOnlyReason ? <div className="mk-banner" role="status" data-testid="app-manage-read-only">{readOnlyReason}</div> : null}
     {!enabled && onToggleEnabled ? <div className="mk-banner" data-testid="app-manage-off">{translate('apps.manageEnabledOffNote')}</div> : null}
     {manageStatusBanners(options, justUpdated)}
   </div>;

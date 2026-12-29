@@ -30,7 +30,10 @@ vi.mock('@renderer/features/sessions/session-view-context', () => ({
   useWorkspace: () => ({ path: '/fixture' }),
 }))
 vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage: (key: string) => key }))
-vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }))
+vi.mock('@renderer/localization/use-session-messages', () => {
+  const messages = { translate: (key: string) => key }
+  return { useSessionMessages: () => messages }
+})
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn() }))
 vi.mock('@renderer/lib/hooks/useTheme', () => ({ useTheme: () => ({ effectiveTheme: 'emlight' }) }))
 vi.mock('@renderer/lib/codemirror/languages', () => ({ loadLanguage: async () => null }))
@@ -46,7 +49,7 @@ vi.mock('@renderer/features/sessions/diff-view/main-panel/image-diff-view', () =
 vi.mock('@renderer/utils/logger', () => ({ log: { error: vi.fn(), warn: vi.fn() } }))
 vi.mock('@/lib/userFacingError', () => ({ messageForUser: () => '' }))
 vi.mock('@/lib/loading/LoadingIndicator', () => ({ LoadingIndicator: () => null }))
-vi.mock('@/lib/icons', () => ({ AlignJustify: () => null, Columns2: () => null }))
+vi.mock('@/lib/icons', () => ({ AlignJustify: () => null, Columns2: () => null, CircleAlert: () => null }))
 
 const host = document.createElement('div')
 let root: ReturnType<typeof createRoot>

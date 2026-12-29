@@ -22,6 +22,7 @@ vi.mock('@/platform', async original => {
 })
 vi.mock('@/lib/notices', () => ({ notify: fakes.notify, dismissNotice: vi.fn() }))
 vi.mock('@/lib/devicePreferences', () => ({ readDevicePreferences: () => ({ voiceInputLanguage: 'auto' }) }))
+vi.mock('@/lib/voice/voice-consent', () => ({ hasVoiceConsent: () => true }))
 vi.mock('@/lib/voice/microphone', () => ({ captureMicrophone: async () => ({ stop: async () => {} }) }))
 
 const USER = 'fixture-first-account'

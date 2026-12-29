@@ -183,8 +183,9 @@ describe('Codex bridge native preparation', () => {
     const opening = h.request('session/resume', { sessionId: 'same-thread', cwd: dir, mcpServers: [] }).catch(() => undefined);
     await awaitFact('native initializing', () => h.stderr().includes('NATIVE_INITIALIZE_PENDING') || undefined, { producer: h.processChild });
     h.stdin.end();
-    await awaitFact('native SIGTERM on cancellation', () => existsSync(join(dir, 'release-resume.signals')) || undefined, { producer: h.processChild });
-    expect(readFileSync(join(dir, 'release-resume.signals'), 'utf8')).toBe('SIGTERM\n');
+    const signals = join(dir, 'release-resume.signals');
+    // The file exists a moment before its line is written.
+    expect(await awaitFact('native SIGTERM on cancellation', () => (existsSync(signals) && readFileSync(signals, 'utf8')) || undefined, { producer: h.processChild })).toBe('SIGTERM\n');
     await opening;
   });
   it('session/list also recovers a busy backfill lease without reporting upgrade', async () => {

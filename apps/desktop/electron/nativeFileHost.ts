@@ -1,12 +1,14 @@
+import type { ChatFileActions, FilePick } from '../shared/chat-file-actions'
 import { randomUUID } from 'node:crypto'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
-import { transferBudgetFull } from '@gugu/core/cloud/transferBudget'
+import { transferRefusalCode } from '@gugu/core/cloud/transferBudget'
 import type { AttachmentDeclareRequest, createAttachmentUploadHost } from './attachmentUploadHost'
 import type { SelectedProjectFile, ProjectFileMessage } from './projectFilePublication'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { fileReadFailure, fileRefKey, requireFileRange, requireFileRevision, type FileBytes, type FileContext, type FilePreview, type FileProviders, type FileRevision } from '@gugu/core/shared/fileResolver'
 
 type NativeFileHostDependencies = {
+  fileActions?: ChatFileActions
   attachments?: ReturnType<typeof createAttachmentUploadHost>
   owner(): Promise<string | null>
   alive(scope: number): boolean
@@ -60,6 +62,7 @@ type FileHandle = {
 }
 
 type NativeFileReadRequest = {
+  pick?: FilePick | 'menu'
   op: string
   id?: string
   revision?: FileRevision
@@ -171,6 +174,10 @@ class NativeFileCapabilities {
     const key = JSON.stringify([context.actor.accountId, context.actor.actorId, fileRefKey(context.ref)])
     const reader = { scope, owner, epoch, key }
     switch (request.op) {
+      case 'file-actions':
+        if (!this.deps.fileActions) throw new Error('Desktop file actions are unavailable')
+        await this.check(scope, owner, epoch)
+        return this.deps.fileActions(context, request.pick, scope)
       case 'cloud':
       case 'cloud-preview':
       case 'cloud-expired-preview':
@@ -365,9 +372,8 @@ export function registerNativeFileIpc(ipc: IpcMain, host: ReturnType<typeof crea
       // keeps only an error's message: the sender is told what the rule says, as an upload's refusal tells it.
       const { hint, details } = error as { hint?: unknown; details?: unknown }
       if (hint === 'workspace_rule_denied') return { refused: { code: hint, message: (error as Error).message, details: typeof details === 'string' ? details : undefined } }
-      // So does a used-up transfer allowance (`@@@transfer-full`): the sender is told which one.
-      const full = transferBudgetFull(error)
-      if (full) return { refused: { code: `${full.scope}_${full.kind}_full`, message: (error as Error).message } }
+      const code = transferRefusalCode(error)
+      if (code) return { refused: { code, message: (error as Error).message } }
       throw error
     }
   })

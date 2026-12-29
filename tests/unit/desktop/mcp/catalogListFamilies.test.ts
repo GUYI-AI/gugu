@@ -6,7 +6,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { createDesktopGuguMcpHost, guguListedTools, guguMcpTools, LISTING_CONTEXT } from '../../../../apps/desktop/electron/acp-engine-utils'
 import { registerGuguCatalogTools, type CatalogTool } from '../../../../apps/desktop/electron/mcp/gugu-catalog-tools'
-import { describeToolFamilies } from '../../../../apps/desktop/electron/mcp/register-gugu-tool.mjs'
+import { describeToolFamilies, registerGuguTool } from '../../../../apps/desktop/electron/mcp/register-gugu-tool.mjs'
 import { CLAUDE_CODE_MCP_TOOL_DESCRIPTION_BUDGET } from '../../../../apps/desktop/shared/mcp/mcp-tool-description-budget.mjs'
 
 /**
@@ -110,9 +110,39 @@ describe('the rows', () => {
     expect(await list({ name: 'group_', rows: '2' })).toMatchObject({ total: 3, rows: '1-2', next: '3-3' })
   })
 
+  it('on a tie, a tool found by its name or keywords comes before one that only says the words; an App\'s skill stays first', async () => {
+    const server = new McpServer({ name: 'catalog', version: '1' })
+    tool(server, 'html_preview', 'Draw a page.')
+    tool(server, 'chart_draw', 'Charts.')
+    registerGuguTool(server, { name: 'canvas', description: 'A surface.', schema: z.object({}), keywords: 'draw 画图' },
+      async () => ({ content: [] }), async (work) => work)
+    registerGuguCatalogTools(server, async () => [], undefined,
+      () => [{ name: 'sketch', extensionId: 'sketch', description: 'How to draw.', dir: '/apps/sketch' } as never])
+    const list = await listOf(server)
+    expect((await list({ name: 'draw' })).items.map((row) => row.skill ?? nameOf(row))).toEqual(['sketch', 'chart_draw', 'canvas', 'html_preview'])
+    const [found] = (await list({ name: '画图' })).items
+    expect(found).toEqual({ call: 'canvas()', about: 'A surface.' })
+  })
+
   it('words still search everything, an exact name still gives the definition', async () => {
     const list = await catalog()
     expect((await list({ name: 'group' })).items.map(nameOf)).toEqual(['group_one', 'group_two', 'group_three', 'html_preview', 'notes__read', 'notes__write', 'notes__native'])
     expect(await list({ name: 'group_one' })).toMatchObject({ name: 'group_one', description: 'group_one. More.' })
   })
+})
+
+it('finds the existing js entry by task and shows the first step in the short catalog row', async () => {
+  const list = await real()
+  const description = (await guguMcpTools()).find(tool => tool.name === 'js')!.description!
+  expect(description.length).toBeLessThanOrEqual(200)
+  for (const name of ['browser', 'Browser Use', 'browser_use', 'computer', 'Computer Use', 'computer_use', 'cua', 'js', '浏览器', '操作电脑', '桌面应用', '截图']) {
+    const result = await list({ name })
+    const row = result.items[0]
+    expect(result.items.filter(item => item.call?.startsWith('js(')), name).toEqual([row])
+    expect(row, name).toMatchObject({ native: true, about: expect.stringContaining('await cua.getState()') })
+    expect(row!.about).toContain('Browser Use')
+    expect(row!.about).toContain('Computer Use')
+    expect(row!.about).not.toContain('操作电脑')
+  }
+  expect((await list()).items.some(row => row.call?.startsWith('js('))).toBe(false)
 })

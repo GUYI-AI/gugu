@@ -5,7 +5,7 @@ import type { AppDb } from '@main/db/client'
 const mock = vi.hoisted(() => ({ db: undefined as AppDb | undefined }))
 vi.mock('@main/db/client', () => ({ get db() { if (!mock.db) throw new Error('Missing fixture'); return mock.db } }))
 const { initializeSessionArchival, sessionArchivalInventory, sessionArchivalState, sessionMessageRefused, setSessionArchival } = await import('./session-archival')
-const { getListedSessions, getSessions } = await import('./getSessions')
+const { getSessions } = await import('./getSessions')
 let fixture: Awaited<ReturnType<typeof openFixture>>
 beforeEach(async () => {
   fixture = await openFixture(); mock.db = fixture.db
@@ -20,8 +20,7 @@ describe('atomic local archival journal', () => {
     const visible = (await getSessions()).map((session) => session.id)
     expect(visible).toContain('normal')
     expect(visible).not.toContain('s')
-    // Titles come from the listing reader; the lifecycle reader carries none (@@@session-outside-home).
-    expect(await getListedSessions({ includeArchived: true })).toEqual(expect.arrayContaining([
+    expect(await getSessions({ includeArchived: true })).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 's', title: 'Fixture', archivedAt: '2026-10-28T09:00:00Z' }),
       expect.objectContaining({ id: 'normal', title: 'Normal peer', archivedAt: null }),
     ]))

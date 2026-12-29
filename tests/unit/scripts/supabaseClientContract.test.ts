@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   extractClientDataContract,
-  extractClientEdgeFunctions,
   extractClientRpcContract,
 } from '../../../scripts/checks/supabase-client-contract.mjs'
 
@@ -47,10 +46,6 @@ describe('supabase client contract source rule', () => {
     const extraRpc = () => ({ name: 'send', args: ['p_extra'], sites: ['transport.ts:1'] })
     expect(extractClientRpcContract([rpc], rpc, () => true, { extraRpc }).get('send'))
       .toEqual({ args: ['p_extra', 'p_id'], sites: ['call.ts:1', 'transport.ts:1'] })
-
-    const edge = tree('client.functions.invoke(request.endpoint)')
-    expect(() => extractClientEdgeFunctions([edge])).toThrow(/cannot read 1 Edge Function call site/)
-    expect([...extractClientEdgeFunctions([edge], { reviewedNames: () => ['team-accounts'] })]).toEqual(['team-accounts'])
 
     const data = tree("db.from('users').select('id')")
     const unproved = new Error('schema not provable')

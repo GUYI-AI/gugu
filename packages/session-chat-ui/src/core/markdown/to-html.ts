@@ -32,7 +32,7 @@ import {
   type MarkdownDialectOptions,
 } from '@gugu/session-shared/markdown/dialect';
 import { fileLabelParts } from '@gugu/session-shared/markdown';
-import { parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
+import { classifyFileLink, parseGroupFileLink } from '@gugu/core/shared/ui/guguLink';
 import type { Element, ElementContent, Root as HastRoot } from 'hast';
 import { toHtml } from 'hast-util-to-html';
 import type { Nodes, Root, RootContent } from 'mdast';
@@ -109,6 +109,32 @@ function fileLinkChip(link: Element, files?: FileLinkReadings): Element | null {
   return mentionChip({ type: 'mention', syntax: 'at-bracket', label: label || href, name: label, target: href, mentionKind: 'file' }, files);
 }
 
+const PICTURE_FILE = /\.(?:png|jpe?g|gif|webp|svg|bmp|avif)$/i;
+
+/**
+ * The files of a paragraph that is only pictures on the agent's computer: drawn, not named. A web address stays a chip,
+ * since opening a reply must not call on a stranger's server; so does a picture inside a sentence.
+ */
+function pictureFiles(node: Element): string[] | null {
+  if (node.tagName !== 'p') return null;
+  const files: string[] = [];
+  for (const child of node.children) {
+    if (child.type === 'text' ? !child.value.trim() : child.type === 'element' && child.tagName === 'br') continue;
+    const src = child.type === 'element' && child.tagName === 'img' ? child.properties.src : undefined;
+    const link = typeof src === 'string' ? classifyFileLink(src) : undefined;
+    if (link?.kind !== 'workspace-file' || !PICTURE_FILE.test(link.path)) return null;
+    files.push(link.path);
+  }
+  return files.length ? files : null;
+}
+
+/** A paragraph `pictureFiles` named, its images now chips: the row they are drawn in. */
+function pictureRow(paragraph: Element, files: readonly string[]): Element {
+  const chips = paragraph.children.filter((child): child is Element => child.type === 'element' && child.tagName !== 'br');
+  chips.forEach((chip, at) => { chip.properties.dataGgPicture = files[at]; });
+  return element('div', { className: ['gg-md-pictures'], ...(chips.length > 1 ? { dataMany: '' } : {}) }, chips);
+}
+
 function imageChip(image: Element, slot: boolean): Element {
   const src = typeof image.properties.src === 'string' ? image.properties.src : '';
   const alt = typeof image.properties.alt === 'string' && image.properties.alt ? image.properties.alt : src;
@@ -150,7 +176,10 @@ function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, f
         return { type: 'element', tagName: 'div', properties: { className: ['gg-md-table-scroll'], ...line }, children: [{ ...child, properties: table }] };
       });
     };
+    // Read while the images are still images; the rows are built once they are chips.
+    const pictures = wholeDocument ? [] : tree.children.map((child) => (child.type === 'element' ? pictureFiles(child) : null));
     visit(tree);
+    pictures.forEach((files, at) => { if (files) tree.children[at] = pictureRow(tree.children[at] as Element, files); });
   };
 }
 
@@ -236,7 +265,7 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
     if (child.position?.start.offset !== undefined) byOffset.set(child.position.start.offset, child);
   }
   const claimed = new Set<RootContent>();
-  type Group = { hast: ElementContent[]; md: RootContent[]; figure?: Figure };
+  type Group = { hast: ElementContent[]; md: RootContent[]; figure?: Drawn };
   const groups: Group[] = [];
   const blocks: (Block | { group: number })[] = [];
   let open: Group | null = null;
@@ -251,7 +280,7 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
       continue;
     }
     // A figure is a run of its own: the words written after it repaint without it (a page would load again).
-    const figure = node.type === 'element' ? figureOf(node) : null;
+    const figure = node.type === 'element' ? picturesOf(node) ?? figureOf(node) : null;
     if (!open || figure) {
       open = figure ? { hast: [], md: [], figure } : { hast: [], md: [] };
       groups.push(open);
@@ -424,6 +453,8 @@ function dressPre(pre: Element, body: { figures: readonly FigureKind[]; frontmat
 
 export type FigureKind = 'mermaid' | 'svg' | 'html-render';
 type Figure = { kind: FigureKind; source: string };
+type Drawn = Figure | { kind: 'pictures'; source: string };
+const picturesOf = (node: Element): Drawn | null => { const files = pictureFiles(node); return files && { kind: 'pictures', source: files.join('\n') }; };
 const FIGURES: readonly FigureKind[] = ['mermaid', 'svg', HTML_RENDER_LANGUAGE];
 const FIGURE_CLASS: Record<FigureKind, string> = { mermaid: 'gg-md-mermaid', svg: 'gg-md-svg-box', 'html-render': 'gg-md-html-render' };
 

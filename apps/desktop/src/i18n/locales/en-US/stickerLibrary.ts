@@ -4,6 +4,7 @@ export default {
   moveFirst: 'Move to front', addSticker: 'Add sticker', rename: 'Rename', delete: 'Delete', menu: 'Sticker options',
   saved: 'Saved to stickers', alreadySaved: 'Already in your stickers', deleted: 'Sticker deleted',
   undo: 'Undo', deleteUndone: 'Sticker restored', undone: 'Save undone', sendNow: 'Send {{name}}',
+  readFailed: 'Your stickers could not be loaded',
   emptyResults: 'No matching stickers', retry: 'Refresh library',
   statuses: {
     busy: 'Other images are being prepared. Try again shortly.',
@@ -13,7 +14,6 @@ export default {
   faults: {
     revoked: 'Your current account cannot access this library. Check your sign-in.',
     offline: 'Could not reach your library. No new changes have been confirmed.',
-    requiresMigration: 'This server needs the sticker-library migration. Your existing files have not been changed.',
     invalidResponse: 'The server returned unexpected library data.',
     uncertain: 'Change not confirmed. Refresh the library before trying again.',
     sourceChanged: 'The original changed or is no longer available to copy. Reopen it to continue.',

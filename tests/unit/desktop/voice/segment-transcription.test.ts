@@ -103,7 +103,7 @@ it('rejects a failed response', async () => {
   await expect(transcribe([second()], '', recording.signal)).rejects.toThrow()
   expect(await transcribe([second()], '', recording.signal)).toBe('完整')
 })
-it('opens the connection at the start of a recording only after four idle minutes, and never waits for it', async () => {
+it('opens the connection at the start of a recording only after an idle minute, and never waits for it', async () => {
   vi.resetModules()
   vi.useFakeTimers()
   const { segmentTranscriber: fresh, WARM_AFTER_IDLE_MS, WARM_UP_FORMAT } = await import('../../../../apps/desktop/src/lib/voice/segment-transcription')
@@ -128,6 +128,30 @@ it('opens the connection at the start of a recording only after four idle minute
   vi.advanceTimersByTime(WARM_AFTER_IDLE_MS)
   await record()
   expect(request).toHaveBeenCalledTimes(2)
+})
+it.each([59, 60, 75, 89, 120])('uploads the first segment over an open connection after %i idle seconds', async idle => {
+  // The gateway closes a connection idle for 90 seconds, and the longest first segment is uploaded 20 seconds in.
+  vi.resetModules()
+  vi.useFakeTimers()
+  const { segmentTranscriber: fresh } = await import('../../../../apps/desktop/src/lib/voice/segment-transcription')
+  const used: number[] = []
+  vi.stubGlobal('fetch', async () => { used.push(Date.now()); return Response.json({ text: '完整' }) })
+  const invoke = async (body: Record<string, unknown>) => ({
+    session_id: body.session_id, relay_url: 'https://relay.example.test/', token: 'fixture',
+    callable_routes: { '/v1/audio/transcriptions': ['gpt-transcribe'] }, renew_at: new Date(Date.now() + 300_000).toISOString(),
+  })
+  const record = async () => {
+    const recording = new AbortController()
+    const transcriber = fresh('fixture', {}, invoke)
+    await transcriber.open(recording.signal)
+    vi.advanceTimersByTime(20_000)
+    await transcriber.transcribe([second()], '', recording.signal)
+    recording.abort()
+  }
+  await record()
+  vi.advanceTimersByTime(idle * 1000)
+  await record()
+  expect(used.at(-1)! - used.at(-2)!).toBeLessThan(90_000)
 })
 it.each([
   ['offline', async () => { throw new TypeError('offline') }],

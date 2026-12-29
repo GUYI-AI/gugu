@@ -1,6 +1,7 @@
-export const BROWSER_PARTITION_PREFIX = 'persist:gugu-browser';
-/** 改名前的分区前缀。只用来把磁盘上的旧分区目录搬到新名字下(见 browser-partition-cleanup.ts)。 */
-export const LEGACY_BROWSER_PARTITION_PREFIX = 'persist:emdash-browser';
+import { shortId, shortName } from './short-id';
+
+/** The built-in browser's (@@@short-partitions): `b-<account>-…` is an account's, `b-p…`, `b-i-…`, `b-c-…` the computer's. */
+export const BROWSER_PARTITION_PREFIX = 'persist:b';
 
 export const DEFAULT_BROWSER_PROFILE_ID = 'default';
 export const BROWSER_ISOLATED_PROFILE_ID = 'isolated-per-session';
@@ -15,8 +16,6 @@ export const DEFAULT_BROWSER_PROFILES: BrowserProfile[] = [
 ];
 
 export type BrowserProfileSelection = string;
-
-const BROWSER_PROFILE_PARTITION = `${BROWSER_PARTITION_PREFIX}-profile`;
 
 type BrowserNavigationProtocol = 'about:' | 'file:' | 'http:' | 'https:';
 
@@ -290,38 +289,65 @@ export function makeBrowserSessionIdentity(input: {
   };
 }
 
-export function browserProfilePartition(profileId: string): string {
-  if (profileId === DEFAULT_BROWSER_PROFILE_ID) return BROWSER_PROFILE_PARTITION;
-  return `${BROWSER_PARTITION_PREFIX}-profile-${profileId}`;
+/** Every partition of an account's built-in browser starts with this. */
+export const accountBrowserPrefix = (accountId: string): string => `${BROWSER_PARTITION_PREFIX}-${shortId(accountId)}-`;
+
+const prefixOf = (accountId: string | null): string => accountId === null ? `${BROWSER_PARTITION_PREFIX}-` : accountBrowserPrefix(accountId);
+
+/** `accountId`: whose sign-ins; null: the computer's, while the accounts' sessions run in the window. */
+export function browserProfilePartition(profileId: string, accountId: string | null): string {
+  const base = `${prefixOf(accountId)}p`;
+  if (profileId === DEFAULT_BROWSER_PROFILE_ID) return base;
+  return `${base}-${shortName(profileId)}`;
 }
 
-function makeIsolatedBrowserPartition(identity: BrowserSessionIdentity): string {
-  return [
-    BROWSER_PARTITION_PREFIX,
-    'isolated',
-    partitionComponent(identity.projectId),
-    partitionComponent(identity.workspaceId),
-    partitionComponent(identity.sessionId),
-  ].join('-');
+/** By the session, or the chat where there is none. */
+const isolatedBrowserPartition = (accountId: string | null, place: string): string => `${prefixOf(accountId)}i-${shortId(place)}`;
+
+function makeIsolatedBrowserPartition(identity: BrowserSessionIdentity, accountId: string | null): string {
+  if (accountId !== null || identity.sessionId) {
+    return isolatedBrowserPartition(accountId, partitionComponent(identity.sessionId || identity.workspaceId));
+  }
+  // The computer's chat page keeps its own kind: it goes to whoever is signed in, a session's page with its session.
+  return `${BROWSER_PARTITION_PREFIX}-c-${shortId(partitionComponent(identity.workspaceId))}`;
+}
+
+const UUID = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const OLD_ACCOUNT_DIR = new RegExp(`^(?:gugu|emdash)-browser-account-(${UUID})-(profile|isolated)(?:-(.+))?$`);
+const OLD_PROFILE_DIR = /^(?:gugu|emdash)-browser-profile(?:-(.+))?$/;
+const OLD_ISOLATED_DIR = new RegExp(`^(?:gugu|emdash)-browser-isolated-.*?(${UUID})(-unknown)?$`);
+
+/**
+ * The folder name a partition of an earlier naming has now; null for any other, which stays: the retired ones by tab.
+ * An earlier name carried the whole ids, `…-account-<id>-isolated-<session>` or `…-isolated-<project>-<chat>-<session>`.
+ */
+export function renamedBrowserPartitionDir(name: string): string | null {
+  const dir = (partition: string) => partition.slice('persist:'.length);
+  const account = OLD_ACCOUNT_DIR.exec(name);
+  if (account) {
+    const [, accountId, kind, rest] = account as unknown as [string, string, string, string | undefined];
+    if (kind === 'profile') return dir(browserProfilePartition(rest ?? DEFAULT_BROWSER_PROFILE_ID, accountId));
+    return rest ? dir(isolatedBrowserPartition(accountId, rest)) : null;
+  }
+  const profile = OLD_PROFILE_DIR.exec(name);
+  if (profile) return dir(browserProfilePartition(profile[1] ?? DEFAULT_BROWSER_PROFILE_ID, null));
+  const isolated = OLD_ISOLATED_DIR.exec(name);
+  if (!isolated) return null;
+  const [, place, unknown] = isolated as unknown as [string, string, string | undefined];
+  return unknown ? `${dir(BROWSER_PARTITION_PREFIX)}-c-${shortId(place)}` : dir(isolatedBrowserPartition(null, place));
 }
 
 export function browserPartitionForProfile(
   identity: BrowserSessionIdentity,
-  profileId: BrowserProfileSelection
+  profileId: BrowserProfileSelection,
+  accountId: string | null
 ): string {
-  if (profileId === BROWSER_ISOLATED_PROFILE_ID) return makeIsolatedBrowserPartition(identity);
-  return browserProfilePartition(profileId);
+  if (profileId === BROWSER_ISOLATED_PROFILE_ID) return makeIsolatedBrowserPartition(identity, accountId);
+  return browserProfilePartition(profileId, accountId);
 }
 
 export function isNamedBrowserProfileId(value: string): boolean {
   return value !== BROWSER_ISOLATED_PROFILE_ID && /^[a-z0-9][a-z0-9-]{0,63}$/.test(value);
-}
-
-/** A named profile's partition (the default or one the person made); isolated and old per-tab partitions are not. */
-export function isNamedBrowserProfilePartition(partition: string): boolean {
-  if (partition === BROWSER_PROFILE_PARTITION) return true;
-  const prefix = `${BROWSER_PROFILE_PARTITION}-`;
-  return partition.startsWith(prefix) && isNamedBrowserProfileId(partition.slice(prefix.length));
 }
 
 export function normalizeBrowserProfileSelection(
@@ -351,6 +377,7 @@ export function browserProfileLabel(
 
 export function createBrowserSessionSnapshot(input: {
   identity: BrowserSessionIdentity;
+  accountId: string | null;
   profileId?: BrowserProfileSelection;
   currentUrl?: string;
   now?: number;
@@ -364,7 +391,7 @@ export function createBrowserSessionSnapshot(input: {
   return {
     ...input.identity,
     profileId,
-    partition: browserPartitionForProfile(input.identity, profileId),
+    partition: browserPartitionForProfile(input.identity, profileId, input.accountId),
     currentUrl: normalized.ok ? normalized.url : BROWSER_DEFAULT_URL,
     title: '',
     isLoading: false,

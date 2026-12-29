@@ -108,3 +108,16 @@ it('navigates immediately and retains the pending draft while a slow creation fi
   expect(mocks.placeFolderFile).toHaveBeenCalledOnce();
   expect(container.textContent).not.toContain('brief.txt');
 });
+
+// The next send makes another agent, so words the outbox took must never be in the box again: both would go.
+it('a first message the outbox took does not come back to the box when its host cannot be reached', async () => {
+  outbox.dispose();
+  let tries = 0;
+  outbox = installSessionInputOutbox({ send: async () => { tries += 1; throw new Error('offline'); } });
+  await userEvent.keyboard('{Enter}');
+  await until('the first message is tried', () => tries > 0);
+  await act(async () => {});
+  expect(text()).toBe('');
+  expect(container.textContent).not.toContain('brief.txt');
+  expect(mocks.create).toHaveBeenCalledOnce();
+});

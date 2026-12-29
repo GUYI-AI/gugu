@@ -35,6 +35,7 @@
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import { mathBlock, mathContent, mathError } from './math.css';
+import { offscreenMeasureHost } from '../measure-host';
 
 /** A typeset formula: the HTML that was measured, and the box it filled. */
 type MathMetrics = {
@@ -51,7 +52,7 @@ type MathMetrics = {
 const MAX_CACHE_ENTRIES = 300;
 const metricsCache = new Map<string, MathMetrics>();
 
-let measureHost: HTMLElement | null = null;
+const measureHost = offscreenMeasureHost('data-chat-math-measure');
 
 function escapeHtml(value: string): string {
   return value
@@ -86,25 +87,6 @@ function typeset(tex: string): { html: string; failed: boolean } {
   }
 }
 
-/**
- * A detached-but-laid-out host on `document.body`.
- *
- * It must be in the layout tree — `visibility: hidden` rather than
- * `display: none` — because a display:none subtree has no boxes to read. It is
- * kept and reused rather than created per call so a transcript full of formulas
- * does not thrash the document, and re-created if something else removes it.
- */
-function getMeasureHost(): HTMLElement {
-  if (measureHost?.isConnected) return measureHost;
-  const host = document.createElement('div');
-  host.setAttribute('data-chat-math-measure', '');
-  host.style.cssText =
-    'position:absolute;top:0;left:-99999px;visibility:hidden;pointer-events:none;contain:layout style;';
-  document.body.appendChild(host);
-  measureHost = host;
-  return host;
-}
-
 function measure(
   tex: string,
   fontSize: number,
@@ -112,7 +94,7 @@ function measure(
 ): MathMetrics {
   const { html, failed } = typeset(tex);
 
-  const host = getMeasureHost();
+  const host = measureHost.get();
   // The wrapper reproduces the painted context: the same class, the same font
   // size, and — for display math — the same available width, since that is what
   // decides whether the formula overflows and needs a scroll track.
@@ -209,7 +191,6 @@ export function horizontalScrollbarThickness(): number {
  */
 export function clearMathMeasure(): void {
   metricsCache.clear();
-  if (measureHost?.isConnected) measureHost.remove();
-  measureHost = null;
+  measureHost.drop();
 }
 

@@ -162,6 +162,34 @@ describe('a running turn that sent only a picture', () => {
     } finally { timeline.dispose(); }
   });
 
+  it('keeps one live copy behind a later closed record turn, including on unchanged pushes', async () => {
+    const root = await record('codex', ['', 'another prompt']);
+    const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'codex', providerSessionId: THREAD, roots: [root] }), { sessionId: 'S' });
+    try {
+      const before = (await timeline.getSnapshot()).turns;
+      expect(before).toHaveLength(2);
+      const running = { ...runtime, referenceId: 'turn:live' };
+      timeline.syncActiveTurn(running);
+      const snapshot = await timeline.getSnapshot();
+      expect(snapshot.turns.map(turn => turn.id)).toEqual([before[1]!.id, running.id]);
+      expect(snapshot.turns[1]!.items).toEqual(running.items);
+
+      const updates: string[][] = [];
+      const stop = timeline.subscribe(snapshot.cursor, result => {
+        if (!result.ok) throw new Error('Unexpected reset');
+        updates.push(result.batch.turns.map(turn => turn.id));
+      });
+      for (let i = 0; i < 4; i++) timeline.syncPendingRequests([]);
+      expect(timeline.getCursor()).toEqual(snapshot.cursor);
+      expect(updates).toEqual([]);
+      timeline.syncActiveTurn({ ...running, items: [...running.items,
+        { kind: 'message', id: 'reply', seq: 1, role: 'assistant', text: 'new' }] });
+      timeline.syncPendingRequests([]);
+      expect(updates).toEqual([[running.id]]);
+      stop();
+    } finally { await timeline.dispose(); }
+  });
+
   it('a prompt the host had not seen restores the record once; the next update compares none of its turns again', async () => {
     const root = await record('claude', Array.from({ length: 20 }, (_, i) => `prompt ${i}`));
     const timeline = await createSessionTimeline(createSessionRecordSource({ harness: 'claude', providerSessionId: SESSION, roots: [root] }), { sessionId: 'S' });

@@ -7,6 +7,7 @@ import {
   htmlRenderRootCss,
 } from '@gugu/session-chat-ui/html-render'
 import { endPictures, keepPainting, pictureOf, showAtSize } from './sessionpage/host-api/app-look'
+import type { PagePictures } from './page-picture-window'
 import type { CardPreviewRequest, HtmlPreviewRequest, HtmlPreviewResult } from './mcp/gugu-html-preview-tool'
 
 /**
@@ -97,7 +98,10 @@ export async function previewHtmlRender({ html, width, appearance }: HtmlPreview
   }
 }
 
-export async function previewAppCard(request: CardPreviewRequest, agentId: string, signal: AbortSignal, checkScope: (chatId: string, itemId: string) => Promise<{ chatId: string; itemId: string }>): Promise<HtmlPreviewResult> {
+async function previewAppCard(request: CardPreviewRequest, agentId: string, signal: AbortSignal, checkScope: (chatId: string, itemId: string) => Promise<{ chatId: string; itemId: string }>): Promise<HtmlPreviewResult> {
   const { renderAppCardPreview } = await import('./sessionpage/host-api/app-look')
   return renderAppCardPreview(request, agentId, HTML_PREVIEW_THEMES[request.appearance].background, signal, checkScope)
 }
+
+/** Drawn by this process, which opens windows. */
+export const pagePictures: Pick<PagePictures, 'html' | 'card'> = { html: previewHtmlRender, card: previewAppCard }

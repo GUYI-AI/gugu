@@ -57,7 +57,7 @@ export function senderFilePlace(senderId: string | null | undefined): LinkFilePl
   return { local: read && tasks.length > 0 && tasks.every(row => row.deviceId === here) }
 }
 
-type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
+type LinkActions = Pick<MessageActionTarget, 'linkKind' | 'fileSource' | 'onOpenLinkSystem' | 'onOpenLinkWithApp' | 'onRevealLink' | 'onCopyLink'>
 
 /**
  * The link rows of a message's menu (@@@link-menu) for the link under the pointer, in group and task messages alike: what
@@ -75,6 +75,9 @@ export function messageLinkActions(link: HTMLAnchorElement | null, placeOf: () =
   const localPath = localFileUrlPath(href)
   if (localPath) return { linkKind: 'path', onRevealLink: act(() => showLocalPath(localPath)), onCopyLink: act(() => copy(localPath)) }
   const file = classifyFileLink(href)
+  if (file.kind === 'group-file') return {
+    linkKind: 'other', fileSource: { kind: 'item', itemId: file.itemId }, onCopyLink: act(() => copy(href)),
+  }
   if (file.kind !== 'workspace-file') return { linkKind: 'other', onCopyLink: act(() => copy(href)) }
   const place = placeOf()
   const { path, reveal, openWithApp } = placedFile(place, file.path)

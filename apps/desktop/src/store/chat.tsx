@@ -12,7 +12,7 @@ import { chatService } from '../lib/chat'
 import { isLifecycleCancellation } from '../lib/authBoundedFetch'
 import { useAuth } from './auth'
 import { useToast, type ToastType } from '../components/toastContext'
-import { chatAttention } from '@gugu/core/shared/ui/chatModels'
+import { badgeOf } from '@gugu/core/shared/chat-list/attention'
 import { writeRead } from '../lib/readWriter'
 import { useGroupCreation } from './useGroupCreation'
 import { optimisticReplyFields, upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
@@ -24,8 +24,12 @@ import { bindMessageWindows, seedCacheFromDisk } from './chatDiskWindow'
 import { platform } from '../platform'
 import { bindOutboxActions, createOutboxWiring, type OutboxWiring } from './chatOutboxWiring'
 import { useChatUnreadStreamNavigation } from '../lib/chatUnreadStreamNavigation'
-import { ChatStoreProvider, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftMentionsStore, useTextDraftStore, useDraftQuotesStore, useDraftWhispersStore } from './chatContext'
+import { ChatStoreProvider, useChatStoreHandle, type ChatContextValue, type SendMessageOptions, type SendAttachmentOptions, useDraftAttachmentsStore, useDraftStore } from './chatContext'
 import { attachChatLine } from '../lib/chatLineChannel'
+import { publishShellStores } from '../lib/shellStores'
+import { conversationShown } from '../lib/conversationChannel'
+import { prepareUnreadOpen, type OpeningRead } from '../lib/conversationReads'
+import { clearUnreadReminder, useUnreadReminders } from '../lib/messages/unreadReminder'
 import { isChatShown, isAppActive, onChatsSeen } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
 import { useChatLine, type ChatConversationAccess } from './useChatConversation'
@@ -41,6 +45,15 @@ import { rendererLogger } from '../lib/log'
 import { enqueueReaction, registerReactions, wishReaction } from '../lib/outbox/kinds/reaction'
 const storeLog = rendererLogger('chat/store')
 const NOT_READ: ListLoad = { read: false, state: 'idle' }
+const NO_IDENTITIES: ReturnType<typeof imSelectors.identitiesById> = {}
+
+/** The session page's React root reads this store too (lib/shellStores.ts). */
+function PublishShellChat() {
+  const handle = useChatStoreHandle()
+  useLayoutEffect(() => { publishShellStores({ chat: handle }) }, [handle])
+  return null
+}
+
 export function ChatProvider({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
   const { user: authenticatedUser } = useAuth(), user = active ? authenticatedUser : null
   const { toast } = useToast()
@@ -52,13 +65,14 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const [chats, setChats] = useState<ChatItem[]>([])
   const chatsRef = useRef<ChatItem[]>(chats)
   const publishChats = useCallback((rows: ChatItem[]) => { chatsRef.current = rows; setChats(rows) }, [])
-  const [identitiesById, setIdentitiesById] = useState<ReturnType<typeof imSelectors.identitiesById>>({})
+  // null until the identity library has been read: a name not held before that is not known to be missing.
+  const [identities, setIdentities] = useState<ReturnType<typeof imSelectors.identitiesById> | null>(null)
+  const identitiesById = identities ?? NO_IDENTITIES, identitiesRead = identities !== null
   const [profilesById, setProfilesById] = useState<ReturnType<typeof imSelectors.profilesById>>({})
   const [activeChatId, setActiveChatIdState] = useActiveChatTransitionState()
   const [chatsLoad, setChatsLoad] = useState<ListLoad>(NOT_READ) // failed = 最近一次读失败了(#2118:空着不是「没有」)
   const { track: trackMessageRead, noteFreshRead: noteFreshMessageRead, failureOf: messageReadFailureOf } = useMessageReadFailures() // #7199 读失败按会话、按最新一次读记
-  const { dropTextDraft, ...textDraftContext } = useTextDraftStore(userId)
-  const draftMentionContext = useDraftMentionsStore(userId), draftQuoteContext = useDraftQuotesStore(), draftWhisperContext = useDraftWhispersStore()
+  const { dropTextDraft, ...draftContext } = useDraftStore(userId)
   // @@@draft-attachment (#1872) - per-chat queued-attachment store (state/set/get/drop live in the hook).
   const { dropDraftAttachments, ...draftAttachmentContext } = useDraftAttachmentsStore()
   const onRemovedRef = useRef<(chatId: string) => void>(() => undefined)
@@ -78,6 +92,15 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // Who reads the account log's events: they outlive the account they are told about.
   const accountListeners = useMemo(() => createAccountListeners(requests), [])
   const imRepositoryScope = useMemo(() => ({ accountId: userId, disposed: false }), [userId])
+  const opening = useRef<OpeningRead | undefined>(undefined)
+  const prepareUnread = useCallback((id: string) => {
+    if (!userId) return
+    const start = prepareUnreadOpen(userId, id)
+    if (!start) return
+    return () => {
+      if (!imRepositoryScope.disposed && !opening.current?.matches(userId, id)) opening.current = start()
+    }
+  }, [userId, imRepositoryScope])
   const outboxRef = useRef<OutboxWiring | null>(null)
   // Live mirrors for the debug bridge; async window reads are fenced by their observer and snapshot epoch.
   const activeChatIdRef = useRef<string | null>(null)
@@ -130,7 +153,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     }
     imRepositoryRef.current = repository
     bindMessageWindows(userId, cache)
-    subscribeIdentities(repository, setIdentitiesById, setProfilesById) // the names before the rows that draw them
+    subscribeIdentities(repository, setIdentities, setProfilesById) // the names before the rows that draw them
     accountRef.current = createAccountList({
       repository, listeners: accountListeners, publish: publishChats, load: setChatsLoad, alerts: () => alertsRef.current,
       removed: chatId => onRemovedRef.current(chatId),
@@ -158,6 +181,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
     const stopOffering = userId ? provideImRepositoryOpener(userId, { open: getImRepository, now: () => imRepositoryRef.current }) : undefined
     return () => {
       imRepositoryScope.disposed = true
+      opening.current = undefined
       stopOffering?.()
       requests.done('account open')
       accountRef.current?.stop()
@@ -222,7 +246,15 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
 
   // What may make a conversation read (@@@in-view): its window follows its end again, it is put on screen, the app is back.
   const inView = useCallback((chatId: string) => accountRef.current?.inView(chatId), [])
-  useEffect(() => onChatsSeen(ids => ids.forEach(inView)), [inView])
+  useEffect(() => onChatsSeen(ids => {
+    for (const id of ids) {
+      if (userId) {
+        conversationShown(userId, id)
+        clearUnreadReminder(id, userId)
+      }
+      inView(id)
+    }
+  }), [inView, userId])
   const setFollowingTail = useCallback<ChatConversationAccess['setFollowingTail']>((chatId, viewport, following) => {
     cache.setFollowingTail(chatId, viewport, following)
     if (following) inView(chatId)
@@ -303,7 +335,9 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const openMessageWindow = useCallback(async (chatId: string, observer: WindowObserver) => {
     const epoch = getMessageSnapshotEpoch(chatId)
     const current = () => !imRepositoryScope.disposed && epoch === getMessageSnapshotEpoch(chatId) && observer.current()
-    return openConversationWindow({ chatId, userId: userId!, cache, getRepository: getImRepository, observer: { ...observer, current },
+    const early = opening.current?.chatId === chatId ? opening.current : undefined
+    if (early) opening.current = undefined
+    return openConversationWindow({ chatId, early, userId: userId!, cache, getRepository: getImRepository, observer: { ...observer, current },
       commit: (rows, hasOlder) => { cache.establishTail(chatId, rows); cache.history(chatId).setHasOlder(hasOlder); applyFreshMessageSnapshot(chatId, rows, epoch) } })
   }, [applyFreshMessageSnapshot, cache, getImRepository, getMessageSnapshotEpoch, imRepositoryScope, userId])
   // One read and revision owner per observed chat, shared by every surface.
@@ -342,6 +376,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   }
   // ── Actions ────────────────────────────────────────────────────────────────
   const setActiveChatId = useCallback((id: string | null) => {
+    if (opening.current?.chatId !== id) opening.current = undefined
     if (activeChatIdRef.current === id) return
     activeChatIdRef.current = id
     setActiveChatIdState(id)
@@ -390,7 +425,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         seq: -1,
         content: content.trim(),
         content_type: opts.contentType ?? 'text', ...(opts.annotations?.length ? { annotations: opts.annotations } : {}),
-        ...optimisticReplyFields(cache.rows(targetChatId), opts.replyToMessageId ?? null), // @@@2015 乐观回复带全引用预览,回声前空名会触发 #1624
+        ...optimisticReplyFields(() => cache.rows(targetChatId), opts.replyToMessageId ?? null), // @@@2015 乐观回复带全引用预览,回声前空名会触发 #1624
         thread_root_id: null,
         is_thread_root: false,
         retracted_at: null,
@@ -483,7 +518,8 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   const setAlias = useCallback<ChatContextValue['setAlias']>((of, alias) => { accountRef.current?.named(of, alias) }, [])
   const markRead = useCallback(async (chatId: string, seq: number) => (await openAccount()).markRead(chatId, seq), [openAccount])
 
-  const { chats: listedChats, hideConversation } = useLocalConversationHiding(userId, chats)
+  const { chats: visibleChats, hideConversation } = useLocalConversationHiding(userId, chats)
+  const listedChats = useUnreadReminders(userId, visibleChats)
   /** Dissolves a group or deletes a topic, for everybody. A dissolution is told before the row leaves (my agents of it show on their own). */
   const deleteChat = useCallback(async (chatId: string) => {
     const account = await openAccount()
@@ -502,7 +538,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
   // ── Dock / 托盘角标:与通知同一把尺 —— 群与话题只算叫到你的；列表内仍安静显示全部未读 ──────
   useEffect(() => {
     if (!platform.capabilities.badge) return
-    platform.setBadge(listedChats.reduce((sum, c) => sum + chatAttention(c).askingYou, 0))
+    platform.setBadge(badgeOf(listedChats))
   }, [listedChats])
 
   const conversationActions = useCallback<ChatConversationAccess['actions']>((chatId, viewport = {}) => ({
@@ -531,9 +567,9 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       readChatWindow(id)
       return cache.view(id, viewport)
     },
-    subscribe: subscribeChatWindow,
+    prepareUnread, subscribe: subscribeChatWindow,
     actions: conversationActions, setFollowingTail, errorOf: messageReadFailureOf,
-  }), [cache, readChatWindow, subscribeChatWindow, conversationActions, setFollowingTail, messageReadFailureOf])
+  }), [cache, readChatWindow, prepareUnread, subscribeChatWindow, conversationActions, setFollowingTail, messageReadFailureOf])
   const line = useChatLine(activeChatId, conversations, chats)
   messagesRef.current = line.messages
   loadingMessagesRef.current = line.loadingMessages
@@ -545,7 +581,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       value={{
         getImRepository,
         subscribeAccountRevision, conversations,
-        identitiesById, profilesById,
+        identitiesById, identitiesRead, profilesById,
         chats: listedChats,
         activeChatId,
         ...line,
@@ -563,11 +599,11 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
         leaveGroup,
         setChatNotificationLevel,
         setAlias, markRead,
-        ...textDraftContext,
-        ...draftMentionContext, ...draftQuoteContext, ...draftWhisperContext,
+        ...draftContext,
         ...draftAttachmentContext,
       }}
     >
+      <PublishShellChat />
       {children}
     </ChatStoreProvider>
   )

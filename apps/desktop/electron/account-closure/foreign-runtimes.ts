@@ -34,14 +34,14 @@ function alive(pid: number): boolean {
 }
 /** Read-only. Ownership uncertainty keeps cleanup pending; this path never
  * invokes the startup reaper and never sends a terminating signal. */
-export const assertNoLiveAccountEngines = (owner: string) => requireClosureRuntimeProof(owner, {
+export const assertNoLiveAccountEngines = (owner: string, env: NodeJS.ProcessEnv = process.env) => requireClosureRuntimeProof(owner, {
   currentMainPid: process.pid,
-  ownerAgentIds: async id => new Set((await listAgents(process.env, { includeGuests: true }))
+  ownerAgentIds: async id => new Set((await listAgents(env, { includeGuests: true }))
     .filter(agent => agentOwnerUserId(agent) === id).map(agent => agent.gugu_user_id).filter(Boolean)),
-  foreignAgentIds: async id => new Set((await listAgents(process.env, { includeGuests: true }))
+  foreignAgentIds: async id => new Set((await listAgents(env, { includeGuests: true }))
     .filter(agent => agentOwnerUserId(agent) && agentOwnerUserId(agent) !== id).map(agent => agent.gugu_user_id).filter(Boolean)),
   async records() {
-    const root = enginePidDir()
+    const root = enginePidDir(env)
     let files: string[]
     try { files = await readdir(root) }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }

@@ -33,6 +33,16 @@ describe('device voice call transport', () => {
     expect(rpc.call.mock.calls[2][2]).toEqual({ type: 'realtime', streamId, command: { type: 'audio', id: 'call', pcm: 'AQI=' } })
   })
 
+  it('waits for the ticket when a call starts, and not in the reports after it', async () => {
+    rpc.call.mockResolvedValue({ result: true })
+    const transport = deviceVoiceCallTransport('mac')
+    const report = { type: 'state', id: 'call', sessionId: 'session', active: true } as const
+    await transport.request(report)
+    await transport.request(report)
+    await transport.request({ ...report, active: false })
+    expect(rpc.call.mock.calls.map(call => call[3].timeoutMs)).toEqual([25_000, 5_000, 5_000])
+  })
+
   it('uploads consecutive bounded chunks before starting recognition', async () => {
     rpc.call.mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce({ result: { text: '你好' } })
     const transport = deviceVoiceCallTransport('mac')
@@ -82,6 +92,30 @@ describe('device voice call transport', () => {
 
 
 describe('desktop voice call transport', () => {
+  it('ends speech after its last audio, even when the reply comes first', async () => {
+    const listeners = new Set<(data: unknown) => void>()
+    const send = (pcm: Uint8Array, id = 'tts') => { for (const listener of listeners) listener({ id, pcm, sampleRate: 24_000 }) }
+    const invoke = vi.fn(async () => {})
+    vi.stubGlobal('window', { electronAPI: { invoke, eventOn: (_channel: string, listener: (data: unknown) => void) => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    } } })
+    let ended = false
+    const speech = desktopVoiceCallTransport.request({ type: 'synthesize', id: 'tts', text: '你好' }).then(() => { ended = true })
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledOnce())
+    send(Uint8Array.of(1, 2))
+    send(new Uint8Array(), 'another')
+    await new Promise(resolve => setTimeout(resolve))
+    expect(ended).toBe(false)
+    send(new Uint8Array())
+    await speech
+    expect(listeners.size).toBe(0)
+    invoke.mockRejectedValueOnce(new Error('refused'))
+    await expect(desktopVoiceCallTransport.request({ type: 'synthesize', id: 'tts', text: '你好' })).rejects.toThrow('refused')
+    expect(listeners.size).toBe(0)
+    vi.unstubAllGlobals()
+  })
+
   it('cancels the backend request when its signal aborts', async () => {
     const invoke = vi.fn().mockImplementation((_channel: string, request: { type: string }) => {
       if (request.type === 'cancel') return Promise.resolve()

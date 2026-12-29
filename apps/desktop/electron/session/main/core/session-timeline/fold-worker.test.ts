@@ -21,9 +21,12 @@ vi.mock('./fold', () => ({
   openFold: (request: FoldRequest) => new Promise((resolve) => {
     const entry = { session: request.sessionId, request, renamed: 0, writing: false, finish: () => {}, written: () => {} };
     // A fold with nothing in it yet, as a feed reads one; `recordRenamed` counted.
-    const fold = { dispose: () => {}, subscribe: () => () => {}, recordRenamed: () => { entry.renamed += 1; }, tail: () => [],
-      questions: () => new Map(), journalLines: () => [], epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: () => [],
-      recentActions: () => [], agents: [], awaiting: () => [], lineage: () => [], missingRefs: () => [], partialLines: () => [] };
+    const lines: string[] = [];
+    let tell = (_change: object) => {};
+    const fold = { dispose: () => {}, subscribe: (listener: (change: object) => void) => { tell = listener; return () => {}; },
+      catchUp: async () => { lines.push('gugu:read'); tell({}); }, recordRenamed: () => { entry.renamed += 1; }, tail: () => [],
+      questions: () => new Map(), journalLines: () => lines, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: () => [],
+      recentActions: () => [], agents: [], awaiting: () => [], missingRefs: () => [], partialLines: () => [] };
     entry.finish = () => resolve({ fold, write: () => new Promise<void>((done) => { entry.writing = true; entry.written = done; }) });
     folds.push(entry);
   }),
@@ -116,6 +119,26 @@ describe('the fold process', () => {
     expect(folds.filter((fold) => fold.session === 'acp')).toHaveLength(1);
   });
 
+  it('sends what a catch-up read before it answers it', async () => {
+    port.emit('message', { id: ++id, open: { sessionId: 'caught', checkpoint: '/archive/caught.json', turns: '/archive/caught.turns',
+      journal: null, locator: { harness: 'claude', providerSessionId: 'caught', roots: [] } } });
+    await settle();
+    const live = folds.at(-1)!;
+    live.finish();
+    await settle();
+    live.written();
+    await settle();
+    const { feed } = (port.sent.findLast((reply) => 'opened' in reply) as { opened: { feed: number } }).opened;
+
+    const asked = ++id;
+    port.emit('message', { id: asked, feed, call: { catchUp: true } });
+    await settle();
+    const push = port.sent.findIndex((reply) => (reply.push as { journalKeys?: string[] } | undefined)?.journalKeys?.includes('gugu:read'));
+    const answer = port.sent.findIndex((reply) => reply.id === asked && 'result' in reply);
+    expect(push).toBeGreaterThan(-1);
+    expect(push).toBeLessThan(answer);
+  });
+
   // A restart removes the session's archive once its timeline is closed (`restartSession`): a fold still writing then
   // would put the old run's checkpoint and turns back.
   it('answers the close of a fold\'s last feed only once the fold wrote all it will', async () => {
@@ -202,5 +225,25 @@ describe('the fold process', () => {
     live.written();
     await vi.waitFor(() => expect(port.sent.filter((reply) => reply.id === dropping)).toEqual([{ id: dropping, result: null }]));
     expect(existsSync(dirname(checkpoint))).toBe(false);
+  });
+
+  // Read whole before `started` is said: a process that runs out of memory reading it has said only this.
+  it('says a session is read from when its turn comes, before anything is read, and not while it waits', async () => {
+    // What the cases before left running gives its place back first.
+    for (const fold of folds) { fold.finish(); await settle(); fold.written(); }
+    await settle();
+    const began = () => port.sent.filter((reply) => 'began' in reply).map((reply) => reply.id);
+    const before = began().length;
+    const ids = ['began-a', 'began-b', 'began-c'].map((session) => { ask(session, 'open'); return id; });
+    await settle();
+    expect(began().slice(before)).toEqual(ids.slice(0, 2));
+    for (let next = 0; next < 3; next += 1) {
+      const fold = folds.findLast((one) => one.session === ['began-a', 'began-b', 'began-c'][next])!;
+      fold.finish();
+      await settle();
+      fold.written();
+      await settle();
+    }
+    expect(began().slice(before)).toEqual(ids);
   });
 });

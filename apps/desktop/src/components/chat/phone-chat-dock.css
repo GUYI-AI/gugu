@@ -1,8 +1,18 @@
 /* The slot already supplies 8px below the composer; the phone wrapper supplies only the native safe area. Where the
    keyboard covers that safe area it is no longer padded (@@@phone-keyboard-inset): the WebView keeps reporting it. */
 .gg-phone-chat-dock { --phone-composer-bottom-pad: max(0px, calc(env(safe-area-inset-bottom) - var(--phone-keyboard-inset, 0px))); }
-/* The phone chat has one continuous opaque dock; its overlay still lets the transcript scroll. */
-[data-phone-chat-surface] .gg-phone-chat-dock { background-color: var(--bg); }
+/* The phone chat has one continuous opaque dock; its overlay still lets the transcript scroll. A message goes out over
+   16px, half above the dock and half in the 8px over the composer. At rest the last message ends above that. */
+[data-phone-chat-surface] .gg-phone-chat-dock::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -8px 0 0;
+  background: linear-gradient(to bottom, transparent, var(--bg) 16px);
+  pointer-events: none;
+}
+/* A running row stands on the dock's own top edge: solid from there down. */
+[data-phone-chat-surface] .gg-phone-chat-dock[data-running-status]::before { background: linear-gradient(to bottom, transparent, var(--bg) 8px); }
 /* An empty running row collapses: the spacing is the content's margin, and :empty hides the content (no :has(): WebView < 105 drops it). */
 .gg-phone-chat-dock [data-running-bar-content]:empty { display: none; }
 /* The running strip already owns its spacing. Do not stack a desktop 42px

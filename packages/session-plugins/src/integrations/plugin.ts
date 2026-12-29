@@ -13,13 +13,9 @@ export const INTEGRATION_PLUGIN_CAPABILITIES = {
   auth: integrationAuthCapability,
 } as const;
 
-export type IntegrationCapabilities = typeof INTEGRATION_PLUGIN_CAPABILITIES;
-
 export const INTEGRATION_PLUGIN_ASSETS = {
   icon: iconAsset,
 } as const;
-
-export type IntegrationAssets = typeof INTEGRATION_PLUGIN_ASSETS;
 
 const playbookSchema = z.object({
   title: localizedTextSchema,
@@ -44,8 +40,6 @@ const metadataSchema = z.object({
 
 export type IntegrationPlaybook = z.infer<typeof playbookSchema>;
 
-export type IntegrationPluginMetadata = z.infer<typeof metadataSchema>;
-
 export const {
   definePlugin: defineIntegrationPlugin,
   registerPluginBehavior: registerIntegrationPluginBehavior,
@@ -55,5 +49,4 @@ export const {
   INTEGRATION_PLUGIN_ASSETS
 );
 
-export type IntegrationPluginDefinition = ReturnType<typeof defineIntegrationPlugin>;
 export type IntegrationPluginProvider = ReturnType<typeof registerIntegrationPluginBehavior>;

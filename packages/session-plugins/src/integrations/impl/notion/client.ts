@@ -1,9 +1,9 @@
 import { err, ok, type Result } from '@gugu/session-shared';
+import { toHostedMcpError } from '../../helpers/hosted-mcp';
 import { readMcpOAuthCredentials, type McpOAuthCredentials } from '../../helpers/mcp-oauth';
 import { listMcpToolNames, withMcpClient } from '../../helpers/mcp-tool-client';
 import type { IntegrationCredentials } from '../../host';
 import type { IntegrationError } from '../../types';
-import { toNotionIntegrationError } from './error';
 import { NOTION_RECONNECT_MESSAGE } from './types';
 
 /** Tools the issue picker calls; a connection without them cannot serve it. */
@@ -32,6 +32,6 @@ export async function verifyNotionCredentials(
     }
     return ok(undefined);
   } catch (error) {
-    return err(toNotionIntegrationError(error, 'Failed to verify Notion authorization.'));
+    return err(toHostedMcpError(error, 'Notion', 'Failed to verify Notion authorization.'));
   }
 }

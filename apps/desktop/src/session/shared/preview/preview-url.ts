@@ -20,7 +20,32 @@
  * 浏览器自己就会把 `../` 归一化、把 `/x` 指到根上 —— 这正是「让平台干平台的活」。
  */
 
+import { dropDriveSlash } from '@gugu/session-shared/canonical-path';
+
 export const PREVIEW_SCHEME = 'gugu-preview';
+
+/** `gugu-preview://<id>/…`: a preview address (has an id, parses). Its origin is that preview's own, never the app's. */
+export function isPreviewPageUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === `${PREVIEW_SCHEME}:` && !!url.hostname;
+  } catch {
+    return false;
+  }
+}
+
+/** The phone's preview origins, answered by its WebView client (GuguPreviewOrigins.java): `https://<id>.preview.gugu.invalid`. */
+export const PHONE_PREVIEW_DOMAIN = '.preview.gugu.invalid';
+
+/** `https://<id>.preview.gugu.invalid/…`: a phone preview address. Its origin is that preview's own, never the app's. */
+export function isPhonePreviewPageUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && /^[0-9a-f]{32}\.preview\.gugu\.invalid$/.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * 注册给 `registerSchemesAsPrivileged` 的那一条。**住在这个零依赖模块里是有原因的**:
@@ -35,8 +60,8 @@ export function previewSchemePrivilege() {
       standard: true,
       secure: true,
       supportFetchAPI: true,
-      // CORS-enabled: the renderer fetches this machine's bytes of a sha here (createBytesPreview). Each kind of response
-      // decides whom it lets read it: a sha address only the renderer's own origin, never a previewed page.
+      // CORS-enabled: the renderer fetches this machine's bytes of a sha here (createBytesPreview). Who may read an
+      // address is the request gate's call (preview-protocol.ts), not these responses' CORS headers.
       corsEnabled: true,
       // 视频要按字节范围取才能拖进度条;没有它,预览里的 <video> 只能从头播。
       stream: true,
@@ -137,8 +162,7 @@ export function resolvePreviewRequest(root: PreviewRoot, pathname: string): stri
   const rest = decoded.replace(/^\/+/, '');
 
   if (root.kind === 'machine') {
-    const absolute = /^[A-Za-z]:\//.test(rest) ? rest : '/' + rest;
-    const parts = splitAbsolutePath(absolute);
+    const parts = splitAbsolutePath(dropDriveSlash('/' + rest));
     if (!parts) return null;
     const flattened = flatten([], parts.segments);
     return flattened ? joinParts({ prefix: parts.prefix, segments: flattened }) : null;

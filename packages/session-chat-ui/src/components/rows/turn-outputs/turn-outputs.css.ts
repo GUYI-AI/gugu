@@ -116,7 +116,7 @@ globalStyle(`${document} strong`, {
   overflowWrap: 'anywhere', fontSize: vars.typeChromeFontSize, lineHeight: '18px', fontWeight: 500,
 });
 globalStyle(`${document} small`, { fontSize: vars.typeChromeTinyFontSize, lineHeight: '14px', color: vars.fgMuted, marginTop: 2, overflowWrap: 'anywhere' });
-export const menu = style({ position: 'absolute', top: 6, right: 6, containerType: 'inline-size', width: 28 });
+export const menu = style({ position: 'absolute', top: 6, right: 6 });
 export const videoReference = style([image, { opacity: .28, transform: 'scale(1.14)', filter: 'grayscale(1) blur(8px)' }]);
 export const videoArtwork = style({ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center' });
 export const videoPlay = style([pill, {

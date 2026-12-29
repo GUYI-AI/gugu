@@ -5,7 +5,13 @@
   gap: 12px;
 }
 
+.phone-market-tabs {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 .phone-market-tabs [role="tablist"] {
+  min-width: max-content;
   justify-content: space-between;
   background: var(--muted);
   border-radius: var(--radius-surface);
@@ -13,7 +19,8 @@
 }
 
 .phone-market-tabs [role="tab"] {
-  flex: 1 1 0;
+  flex: 1 0 auto;
+  white-space: nowrap;
   justify-content: center;
   min-height: 36px;
 }
@@ -147,25 +154,10 @@
 }
 
 .phone-market-install-error {
-  margin: 0 2px 8px 30px;
+  margin: 0 2px 8px 38px;
   color: var(--danger-fg);
   font-size: var(--font-caption);
   overflow-wrap: anywhere;
-}
-
-.phone-market-check {
-  display: grid;
-  width: 18px;
-  height: 18px;
-  place-items: center;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-document);
-}
-
-.phone-market-check[data-checked] {
-  border-color: var(--fg);
-  background: var(--fg);
-  color: var(--bg);
 }
 
 .phone-market-install-submit {

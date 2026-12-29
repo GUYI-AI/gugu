@@ -28,10 +28,10 @@ final class GuguIOSRealtimeHost {
     private var shared: String { "gugu:\(binding.deviceId):rpc" }
 
     init(binding: GuguIOSHostBinding, transport: GuguIOSRealtimeTransport, protocolVersion: Int, minimumProtocol: Int,
-         sessionHostProtocol: Int, check: @escaping () throws -> Void, invoke: @escaping Invoke, command: @escaping () -> Void, connectivity: @escaping (Bool) -> Void) {
+         check: @escaping () throws -> Void, invoke: @escaping Invoke, command: @escaping () -> Void, connectivity: @escaping (Bool) -> Void) {
         self.binding = binding; self.transport = transport; self.protocolVersion = protocolVersion; self.minimumProtocol = minimumProtocol
         self.check = check; self.invoke = invoke; self.command = command; self.connectivity = connectivity
-        sessions = GuguIOSSessionHost(protocolVersion: sessionHostProtocol, invoke: invoke)
+        sessions = GuguIOSSessionHost(protocolVersion: protocolVersion, invoke: invoke)
     }
     /// The host's tasks changed: the windows readers opened here read on what they subscribed to.
     func timelinesChanged() { sessions.changed() }
@@ -62,12 +62,12 @@ final class GuguIOSRealtimeHost {
     private func sharedMessage(_ value: [String: Any]) {
         guard !stopped, (try? check()) != nil, let request = request(value) else { return }
         guard request.type == "taskhost.attach" else {
-            reply(shared, request, error("client_outdated", "请更新发起调用的那台设备上的咕咕")); return
+            reply(shared, request, error("client_outdated", GuguPhoneText.say("callerDeviceOutdated"))); return
         }
         guard let body = request.body as? [String: Any], let asker = body["asker"] as? String,
               asker.range(of: "^[A-Za-z0-9_-]{8,64}$", options: .regularExpression) != nil,
               let version = body["protocol"] as? Int, version >= minimumProtocol else {
-            reply(shared, request, error("client_outdated", "发起调用的一端版本太旧或连接信息无效")); return
+            reply(shared, request, error("client_outdated", GuguPhoneText.say("callerInvalid"))); return
         }
         if peers[asker] != nil {
             peers[asker]?.lastAsked = Date()
@@ -101,12 +101,12 @@ final class GuguIOSRealtimeHost {
             return
         }
         guard request.type == "taskhost.call", let body = request.body as? [String: Any], let channel = body["channel"] as? String, let args = body["args"] as? [Any] else {
-            reply(peerName(asker), request, error(request.type.hasPrefix("device.action") ? "device_scope_mismatch" : "unknown_method", "请通过这台手机上的任务智能体委托本机工作")); return
+            reply(peerName(asker), request, error(request.type.hasPrefix("device.action") ? "device_scope_mismatch" : "unknown_method", GuguPhoneText.say("askTaskAgent"))); return
         }
         do {
             let fingerprint = try GuguHostJournal.digest(["channel": channel, "args": args])
             if let prior = peers[asker]?.requests[request.id] {
-                if prior != fingerprint { reply(peerName(asker), request, error("duplicate_conflict", "原请求编号不能更换内容")) }
+                if prior != fingerprint { reply(peerName(asker), request, error("duplicate_conflict", GuguPhoneText.say("requestReused"))) }
                 return
             }
             peers[asker]?.requests[request.id] = fingerprint
@@ -115,9 +115,9 @@ final class GuguIOSRealtimeHost {
                 guard !self.stopped, self.peers[asker]?.joined == true, (try? self.check()) != nil else { return }
                 if let failure = result["error"] as? [String: Any] { self.reply(self.peerName(asker), request, ["error": failure]) }
                 else if result.keys.contains("result") { self.reply(self.peerName(asker), request, ["result": ["value": result["result"]!]]) }
-                else { self.reply(self.peerName(asker), request, self.error("invalid_backend_reply", "本机任务没有返回可核验结果")) }
+                else { self.reply(self.peerName(asker), request, self.error("invalid_backend_reply", GuguPhoneText.say("resultUnverifiable"))) }
             } }
-        } catch { reply(peerName(asker), request, self.error("invalid_args", "本机任务请求无法编码")) }
+        } catch { reply(peerName(asker), request, self.error("invalid_args", GuguPhoneText.say("requestUnreadable"))) }
     }
     private struct Request { let type: String; let id: String; let body: Any }
     private func request(_ value: [String: Any]) -> Request? {

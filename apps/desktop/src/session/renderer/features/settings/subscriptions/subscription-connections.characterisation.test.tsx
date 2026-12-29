@@ -70,6 +70,7 @@ vi.mock('@renderer/lib/ui/dialog', () => ({
   Dialog: ({ children, open }: { children?: ReactNode; open: boolean }) => open ? children : null,
   DialogContent: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   DialogContentArea: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+  DialogFooter: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   DialogHeader: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   DialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
 }));

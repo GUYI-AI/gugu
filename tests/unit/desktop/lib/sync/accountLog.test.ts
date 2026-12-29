@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAccountListeners, createAccountLog, headOf, PAGE, PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
+import { headOf, PAGE } from '@gugu/core/shared/accountLog'
+import { createAccountListeners, createAccountLog, PAGES } from '../../../../../apps/desktop/src/lib/account/accountLog'
 import { createClock } from '../../../../../apps/desktop/src/lib/connection/clock'
 
 /** The log of a server that has said `head` numbers, and one account reading it. */

@@ -17,6 +17,7 @@ export type GroupRowFacts = {
   calls: number
   /** 其余新消息(chatLineNews)。 */
   news: boolean
+  marked?: boolean
   /** 人在前、Agent 在后。 */
   members: Identity[]
   humans: number
@@ -38,6 +39,7 @@ export function useGroupRowFacts(): (group: ContactGroupChat) => GroupRowFacts {
       activityAt: chat ? chatActivityAt(chat) : null,
       calls,
       news: !!chat && chatLineNews(chat, calls),
+      marked: chat?.marked_unread,
       members: [...humans, ...agents],
       humans: humans.length,
       agents: agents.length,

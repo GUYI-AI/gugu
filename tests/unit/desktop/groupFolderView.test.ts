@@ -35,7 +35,7 @@ it('shortens only the actual home directory and preserves Windows path spelling'
 
 it('counts only my group agents at the exact path on the same device', () => {
   const agent = (id: string, deviceId: string, path: string, ownerId = 'owner'): ContactWithProfile => ({
-    id, type: 'agent', display_name: id, avatar: null, bio: null, agent_public: null, desired_status: null,
+    id, type: 'agent', display_name: id, avatar: null, bio: null, desired_status: null,
     owner_user_id: ownerId, device_id: deviceId, project_path: path,
   })
   const contacts = [

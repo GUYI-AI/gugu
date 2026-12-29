@@ -47,8 +47,8 @@ function host(teardown: LegAdapter['teardown'] = async () => {}) {
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
       }, dispatch, teardown,
       onExit: (_have, cb) => { exits.push(cb); return () => {}; }, onAgent: () => () => {} }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
-    markRead: async () => {}, letGo: async () => {}, reportFailure, publish: () => {}, removed: () => {}, failed, refuseOutsideHome: () => {}, now: Date.now });
+    forks: () => [], parentOf: () => null, ownedBy: async () => true,
+    markRead: async () => {}, letGo: async () => {}, reportFailure, publish: () => {}, removed: () => {}, failed, now: Date.now });
   const startFailures = () => failed.mock.calls.map(([, error]) => String(error)).filter(text => text.includes('Start stage'));
   return { owner, stages, exits, dispatch, letGo: async () => {}, reportFailure, startFailures,
     handshake: (next: () => Promise<void>) => { handshake = next; },
@@ -94,7 +94,6 @@ it('a start in flight when the host quits holds its row; the next host delivers 
   expect(next.dispatch).toHaveBeenCalledOnce();
   expect(next.dispatch.mock.calls[0]![1].message.id).toBe('scheduled');
   expect(next.reportFailure).not.toHaveBeenCalled();
-  await next.owner.signOut();
 });
 
 it('while the host quits nothing starts, and a scheduled recovery waits instead of spending a reservation', async () => {
@@ -112,7 +111,6 @@ it('while the host quits nothing starts, and a scheduled recovery waits instead 
   const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
   expect(lifeStore.row('s', row.seq).state).toBe('accepted');
   expect(next.dispatch).toHaveBeenCalledOnce();
-  await next.owner.signOut();
 });
 
 it('a start the lifecycle makes on its own during the quit (an engine exit with input waiting) runs no stage', async () => {
@@ -134,7 +132,6 @@ it('a start the lifecycle makes on its own during the quit (an engine exit with 
   const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
   expect(lifeStore.row('s', second.seq).state).toBe('accepted');
   expect(next.dispatch.mock.calls.map(([, sent]) => sent.message.id)).toEqual(['second']);
-  await next.owner.signOut();
 });
 
 /**
@@ -161,7 +158,6 @@ async function quitThenRestart(teardown: LegAdapter['teardown']) {
   const reopened = next.owner.read('s').kind;
   next.send('after-restart'); await next.owner.quiescent('s');
   const delivered = next.dispatch.mock.calls.map(([, sent]) => sent.message.id);
-  await next.owner.signOut();
   return { ended, reopened, delivered };
 }
 
@@ -197,5 +193,47 @@ it('#1995 a worker that exits for good (no restart left) leaves its ready sessio
   await old.owner.quiescent('s');
   expect(old.owner.read('s').kind).toBe('dormant');
   expect(lifeStore.read('s').hold).toBeNull();
-  await old.owner.signOut();
+});
+
+/** The app quits: starts are held, then every open session is torn down with its workspace, as the host does. */
+async function quit(old: ReturnType<typeof host>) {
+  old.owner.beginHostQuit();
+  await old.owner.stopForTeardown('s');
+  await old.owner.quiescent('s');
+}
+
+it('a session whose start failed starts on the next message after the app was quit and opened again, not before', async () => {
+  const old = host(); await old.owner.signIn('A');
+  old.handshake(async () => { throw new Error('engine missing'); });
+  old.send('first'); await old.owner.quiescent('s');
+  expect(old.owner.read('s').kind).toBe('failed');
+  await quit(old);
+
+  const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
+  expect(next.owner.read('s')).toMatchObject({ kind: 'failed' });
+  expect(next.owner.read('s').awaitsPerson).toBeUndefined();
+  expect(next.stages).toEqual([]);
+  next.send('second'); await next.owner.quiescent('s');
+  expect(next.dispatch.mock.calls.map(([, sent]) => sent.message.id)).toEqual(['first', 'second']);
+});
+
+it('a failed start the person stopped still waits for them after the app was quit and opened again', async () => {
+  const old = host(); await old.owner.signIn('A');
+  old.handshake(async () => { throw new Error('engine missing'); });
+  old.send('first'); await old.owner.quiescent('s');
+  await old.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+  await quit(old);
+  const next = host(); await next.owner.signIn('A'); next.send('second'); await next.owner.quiescent('s');
+  expect(next.owner.read('s')).toMatchObject({ kind: 'failed', awaitsPerson: true });
+  expect(next.stages).toEqual([]);
+});
+
+it.each(['stopped by the person', 'idle', 'running'])('a session %s when the app quits is as before when it opens again: at rest, not started', async (was) => {
+  const old = host(); await old.owner.signIn('A');
+  if (was !== 'idle') { old.send('first'); await old.owner.quiescent('s'); expect(old.owner.read('s').kind).toBe('ready'); }
+  if (was === 'stopped by the person') await old.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+  await quit(old);
+  const next = host(); await next.owner.signIn('A'); await next.owner.quiescent('s');
+  expect(next.owner.read('s')).toMatchObject({ kind: 'dormant', hold: 'user-stop' });
+  expect(next.stages).toEqual([]);
 });

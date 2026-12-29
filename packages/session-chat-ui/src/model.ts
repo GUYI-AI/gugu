@@ -27,7 +27,7 @@ import type { TranscriptionOutput } from '@session-chat/state/transcription-outp
  * a person sees four looks (`InputSendStatus`): on its way (a ring), the host has it and the agent has not taken it in
  * (`receiving`, three dots), delivered (nothing), failed (a line with its resend).
  */
-export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'awaiting-choice' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean; retrying?: boolean };
+export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'awaiting-choice' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean; retrying?: boolean; returnable?: boolean };
 
 export type {
   AcpPermissionRequest,
@@ -123,7 +123,8 @@ export type ChatMessage = {
    * (the delivery's `reply_to`, or the `reply_to_message_id` the agent passed to message_send) —
    * ❌ guessed from "the previous input" (owner 10-28: 参数里有什么就传什么). `from` is the quoted
    * message's own sender (an agent or a person), `self` marks a quote of this agent's own earlier send,
-   * `chatId` the group the quoted message was said in (absent for a DM).
+   * `chatId` the group the quoted message was said in (absent for a DM). `unloaded`: the quoted message is not in this
+   * transcript; its `messageId` is what the host reads it by (`MeasureCtx.quotedMessage`), and until then it is not gone.
    */
   conversationReply?: { itemId: string; messageId?: string; text: string; from?: string; fromId?: string; self?: boolean; chatId?: string; unloaded?: boolean };
   /** The `reply_to_message_id` (without `msg:`) of the message_send this `:sent:` row came from. */
@@ -141,6 +142,8 @@ export type ChatMessage = {
   conversationFull?: boolean;
   /** View-only: the closing reply of a finished turn — the only agent bubble with the time / copy row (design 0 `tail`). */
   conversationTail?: boolean;
+  /** The last bubble of a turn still running: it keeps the action row's room, so the page does not move when the turn ends. */
+  conversationTailHeld?: boolean;
   /** View-only: the closing actions are rendered after this reply’s artifacts. */
   conversationActionsMoved?: true;
   /**
@@ -157,7 +160,7 @@ export type ChatMessage = {
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
   conversationProcess?: Pick<TurnProcessItem, 'id' | 'live' | 'starting' | 'sending' | 'placeholder' | 'startedAt' | 'endedAt'
-    | 'idleMs' | 'outcome' | 'steps' | 'empty' | 'toggleId'>;
+    | 'idleMs' | 'outcome' | 'steps' | 'empty' | 'toggleId' | 'foldedMessageIds'>;
   /**
    * View-only split of one agent-conversation reply (owner 0 号图): `head` draws the name and the
    * process line, each `body` only a bubble. The process steps go between them, so they never land
@@ -176,6 +179,8 @@ export type ChatMessage = {
     kind: 'question-answer' | 'human-tool-result';
     key: import('./localization').ChatTranslationKey;
     values?: import('./localization').ChatTranslationValues;
+    /** A question's answers, `null` where skipped: worded when drawn. */
+    answers?: import('@gugu/session-core/session-record/question-answer').QuestionAnswerWords;
   };
 };
 
@@ -199,6 +204,8 @@ export type ChatToolCall = {
   error?: string;
   /** Short one-line synopsis shown alongside the tool name. */
   inputSummary?: string;
+  /** The chat file (`gugu-file://…`) the call opened: the row shows its name in place of a synopsis. */
+  file?: string;
   /**
    * The arguments the agent handed the tool, shown in the expanded request
    * panel. Absent when the provider reported none — the row then has nothing to
@@ -540,10 +547,6 @@ export type TurnProcessItem = {
   /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
   toggleId?: string;
   turnId: string;
-  /** This segment explicitly chose silence; a status label, never an assistant reply. */
-  silent?: boolean;
-  /** Existing completion copy content, shown inline only for explicit silence. */
-  silentCopyText?: string;
   /** A retained acknowledgement with no expandable agent activity. */
   empty?: boolean;
   /**
@@ -559,6 +562,8 @@ export type TurnProcessItem = {
   withBody?: boolean;
   /** 对话布局:过程行上写的「· N 步」(折在这条头下面的行数)。还没出回复、只有头的那一轮也要写(owner 0 号图「执行中 · 9m16s · 39 步」)。 */
   steps?: number;
+  /** What the agent said inside this line. Closed and on screen, the line has read them. */
+  foldedMessageIds?: readonly string[];
   /** No body to expand. A real turn can be running before its first step arrives. */
   placeholder?: boolean;
   /** No turn has opened for this prompt. */
@@ -634,6 +639,8 @@ export type SessionConditionItem = {
   hasVisibleHistory: boolean;
   /** 运行时/provider 自己那句原文，给排查用（悬停可见），❌ 不摊进正文。 */
   detail: string;
+  /** What was raised, shown under the row only once the reader opens 详情; absent = the row has no such word. */
+  raw?: string;
   /**
    * 宿主已经按界面语言写好的那句话，替换 code 的默认说法。只给「这一刻的状态」要带数字 / 名字的条件用
    * （例如别的机器断线时「和 Linux 1 的连接断了，5 秒后重连」，#6264）；缺省 = 按 code 取默认文案。
@@ -748,4 +755,8 @@ export type ChatItem =
   | ChatExecute
   | ChatDiff
   | ChatResourceLink
-  | ChatPlan;
+  | ChatPlan
+  | ChatApprovalReceipt;
+
+/** The answered approval card of a call, standing on its own ahead of the work it allowed or refused. */
+export type ChatApprovalReceipt = { kind: 'approval-receipt'; id: string; call: ToolNode };

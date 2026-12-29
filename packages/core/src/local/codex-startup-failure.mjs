@@ -1,5 +1,5 @@
 export const CODEX_PROVIDER_STARTUP_KINDS = ['provider-missing', 'provider-mismatch', 'provider-policy']
-export const CODEX_STARTUP_KINDS = ['version', 'missing', 'permission', 'configuration', 'protocol', 'exited', 'timeout', 'unknown', ...CODEX_PROVIDER_STARTUP_KINDS]
+export const CODEX_STARTUP_KINDS = ['version', 'missing', 'permission', 'configuration', 'protocol', 'exited', 'timeout', 'unreachable', 'unknown', ...CODEX_PROVIDER_STARTUP_KINDS]
 const known = value => CODEX_STARTUP_KINDS.includes(value) ? value : null
 const providerErrors = {
   modelProviderNotConfigured: 'provider-missing',
@@ -35,6 +35,8 @@ export function codexStartupKind(value, native = false, depth = 0) {
   if (typeof value !== 'string') return native ? 'unknown' : null
   const providerCode = value.match(/\bgugu-codex-provider:(provider-(?:missing|mismatch|policy))\b/)
   if (providerCode) return providerCode[1]
+  // Codex's own 15 s wait for ChatGPT ran out. Its "discovery failed" also covers HTTP refusals, so it stays unknown.
+  if (value.includes('workspace routing discovery timed out')) return 'unreachable'
   if (/local Codex app-server exited \(code=/.test(value)) return 'exited'
   if (/local Codex app-server \S+ timed out after \d+ms/.test(value)) return 'timeout'
   if (value.includes('Invalid JSONL from Codex app-server stdout:')) return 'protocol'

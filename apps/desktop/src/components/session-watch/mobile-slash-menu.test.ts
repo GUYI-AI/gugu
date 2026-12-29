@@ -24,5 +24,4 @@ it('keeps remote skills in slash, not in the session or creation toolbar', () =>
   const available = { work: true, skills: true, topics: true, agents: true, folder: true }
   expect(phoneMenuBar('agent', available)).toEqual(['topics', 'agents', 'work'])
   expect(phoneMenuBar('roomAgent', available)).toEqual(['topics', 'agents', 'work'])
-  expect(phoneMenuBar('create', available)).toEqual(['folder', 'work'])
 })

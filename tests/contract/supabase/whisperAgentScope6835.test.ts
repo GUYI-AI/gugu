@@ -1,5 +1,5 @@
 /** #6835 悄悄话对 agent 的可见域,对着迁移完的真库:MCP 这一侧的真 handler(message_history / message_search)
- * + 库那一侧的 chat.message_history_as / message_search_as。MCP 拿的是主人的 JWT(主人看得见寄给主人的悄悄话),
+ * + 库那一侧的 chat.message_history_as / message_search_as。MCP 拿的是主人的 JWT(主人看得见寄给自己的、也看得见寄给自己名下 agent 的悄悄话),
  * 可见域必须按 agent 本人判:同一主人名下两个 agent,A 收到的悄悄话 B 读不到、搜不到,A 自己读得到;
  * 发给主人本人的悄悄话,两个 agent 都看不到;不透露「这里有一条悄悄话」(不留占位)。
  * 每条用例 BEGIN…ROLLBACK;loopback 护栏防止它碰共享库/生产库。
@@ -135,18 +135,18 @@ describe('#6835 whispers in an agent\'s own view, against the migrated database'
     expect(JSON.stringify(await a.read('message_history'))).not.toContain(toOwner)
   })
 
-  // 阳控:三行都在库里(上面的「看不见」不是空表);主人自己的令牌看得见公开那条和寄给他的那条 ——
-  // 寄给主人的那条正是「主人看得见、agent 看不见」的一格。
-  it('阳控:all three rows exist, and the owner\'s own token sees the open line and the one whispered to the owner', async () => {
+  // 阳控:三行都在库里(上面的「看不见」不是空表);主人自己的令牌三条都看得见(gugu-supabase #56:悄悄话一方是我的
+  // agent,我也看得见)。所以上面 A、B 看不见的,都是按 agent 本人判掉的,不是主人的令牌本来就读不到。
+  it('阳控:all three rows exist, and the owner\'s own token sees every one of them, the whisper to their agent included', async () => {
     const r = await room()
     const open = await post(r, 'psst 6835 everyone', null)
-    await post(r, 'psst 6835 for A', r.a)
+    const toA = await post(r, 'psst 6835 for A', r.a)
     const toOwner = await post(r, 'psst 6835 for the owner', r.owner)
     const { rows: all } = await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM chat.messages WHERE chat_id = $1`, [r.group])
     expect(all[0]!.n).toBe(3)
     await asUser(r.owner)
     const { rows } = await db.query<{ id: string }>(`SELECT id FROM chat.messages_view WHERE chat_id = $1`, [r.group])
     await db.query('RESET role')
-    expect(rows.map((row) => row.id).sort()).toEqual([open, toOwner].sort())
+    expect(rows.map((row) => row.id).sort()).toEqual([open, toA, toOwner].sort())
   })
 })

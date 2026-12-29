@@ -22,7 +22,7 @@ it('takes the device id its account process reported and writes no device row', 
     getAuth: async () => ({ accessToken: 'token', userId: 'account-a' }),
     loadEmdashBridge: () => null,
     deviceActionsRuntime: () => ({ capability: () => ({}) }) as never,
-    localCapabilitiesOnce: async () => ({}) as never,
+    localCapabilities: () => ({}) as never,
     warn: () => undefined,
   })
   await expect(host.localDeviceId()).resolves.toBe('device-of-account-a')

@@ -32,7 +32,7 @@ export type { SessionLiveReply } from './live-reply';
  * person answers it wherever they follow that session, and the first answer settles it (`respond`). `kind` says how a
  * surface draws it; `payload` is that kind's own.
  */
-export const ASK_SOURCES = ['harness-permission', 'harness-question', 'agent-question', 'app-install', 'device-capability', 'password'] as const;
+export const ASK_SOURCES = ['harness-permission', 'harness-question', 'agent-question', 'app-install', 'device-capability', 'sandbox-host', 'password'] as const;
 export type AskSource = (typeof ASK_SOURCES)[number];
 export type AskOrigin = { source: AskSource; payload?: unknown };
 
@@ -157,8 +157,10 @@ export type RecordBoundary = { messageId?: string } & (
   /**
    * 没做完：harness 自己记下的报错（claude 的 `isApiErrorMessage` 行）。`detail` = what the failing side recorded it said;
    * `status` = the HTTP status the record keeps beside it (opencode / copilot `statusCode`), when it keeps one.
+   * `retries` = this harness may try again by itself, and its record does not say so: what the agent does next, with nobody
+   * asking again, is still this turn.
    */
-  | { kind: 'turn_failed'; creditExhausted?: true; teamCreditReason?: import('./team-credits').TeamCreditStopReason; detail?: string; status?: number });
+  | { kind: 'turn_failed'; detail?: string; status?: number; retries?: true });
 
 /**
  * 一条解码后的记录。`key` 是跨来源身份键：同一件事从两个来源各报一次也只算一次。
@@ -246,6 +248,11 @@ export interface SessionRecordSourceEvents {
    * from, when the source can tell; a fold's first read lets settled turns go by it (`TurnFold.settled`).
    */
   onEntries(entries: RecordEntry[], size?: number): void;
+  /**
+   * Asked between the pieces of a long read: settles once the next piece may be sent; undefined, or absent: now. A file
+   * is read faster than its turns are stored, and what waits to be stored is held in memory (`TurnFold.room`).
+   */
+  room?(): Promise<void> | undefined;
   /** 记录整份换掉了（分叉、被删重建、库被重置）。首次读取发现分叉时，须等重置完成才交付重读的条目。 */
   onReset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void | Promise<void>;
   /** A live source can no longer follow its record. Keep existing history and expose the failure. */
@@ -267,9 +274,6 @@ export type SessionRecordResume = {
   readonly fingerprint: string;
 };
 
-/** Native primary-file lineage, used only to prove a fork's inherited prefix; never persisted. */
-export type RecordLineageNode = { uuid: string; parentUuid: string | null };
-
 export interface SessionRecordSource {
   readonly locator: SessionRecordLocator;
   /**
@@ -289,7 +293,6 @@ export interface SessionRecordSource {
   catchUp?(): Promise<void>;
   /** The record is not written yet: the source gave no entries and reads it once `catchUp` finds it. */
   awaiting?(): boolean;
-  getLineage?(): readonly RecordLineageNode[] | null;
   stop(): void;
   /** The record file as it is now (a snapshot source also finds a `.zst` archive); a filled-in picture is read back from it. */
   recordPath?(): Promise<string | null>;
@@ -318,6 +321,15 @@ export type { SettlementOption } from '../../../core/src/shared/questionAnswer.t
  * 原契约只带结算状态、不带提问内容 ⇒ 手机拿到 pending 也只能干瞪眼）。
  * 全部可选：宿主没填时手机如实说「请在桌面端回答」，❌ 不渲染任何猜出来的按钮。
  */
+/** What a permission request asks to do, where the card can say it better than a tool name. */
+export type ApprovalFacts = { about?: 'command' | 'edit' | 'read'; purpose?: string; files?: readonly string[] };
+
+/**
+ * The same facts as a host sends them. A read goes in a field of its own, never as an `about` value: a client looks
+ * `about` up among the values it knows, and one released before reads had cards must still draw its generic card.
+ */
+export type ApprovalWireFacts = { about?: 'command' | 'edit'; purpose?: string; files?: readonly string[]; readFiles?: readonly string[] };
+
 export type Settlement = {
   itemId: string;
   /** 这是审批还是提问 —— 决定卡片形态，也回填 `sessionTimeline.sessionRespond` 的 `kind`。 */
@@ -326,9 +338,16 @@ export type Settlement = {
   title?: string;
   /** 次要说明（命令行、路径、提问的补充）。 */
   detail?: string;
+  /** An approval's explanation, where `detail` says what would be touched. Absent on older hosts. */
+  description?: string;
   /** The requesting tool's name (`Bash`, `Edit`), for the card's question. Absent on older hosts. */
   tool?: string;
   subject?: PermissionSubject | null;
+  /** What an approval is about (`ApprovalWireFacts`): absent on older hosts. */
+  about?: ApprovalWireFacts['about'];
+  purpose?: string;
+  files?: readonly string[];
+  readFiles?: readonly string[];
   /** 可选项。空或缺省 ⇒ 手机不渲染可点按钮。 */
   options?: readonly SettlementOption[];
   /**
@@ -442,13 +461,14 @@ export type TimelineInsert = {
 
 /**
  * A held message's delivery, for the page: on its way (`receiving`), taken (`accepted`), held by a failed start until the
- * person chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
+ * person retries or chooses (`awaiting-choice`), or not got to the agent (`failed`), or not known to have been (`unknown`). `failure`
  * is the host's own words; the page says them to the person. An item without it is a message delivered.
  */
 export type InsertDelivery =
   | { state: 'receiving' }
   | { state: 'accepted' }
-  | { state: 'awaiting-choice' }
+  /** returnable: only words, so cancelling it puts all of it back in the composer. */
+  | { state: 'awaiting-choice'; returnable?: true }
   | { state: 'failed'; resendable: boolean; discardable?: true; failure: string }
   | { state: 'unknown'; resendable: boolean; discardable?: true; failure: string | null };
 
@@ -603,8 +623,13 @@ export type PendingRequest = {
   kind: 'permission' | 'question';
   title: string;
   detail?: string;
+  description?: string;
   tool?: string;
   subject?: PermissionSubject | null;
+  about?: ApprovalWireFacts['about'];
+  purpose?: string;
+  files?: readonly string[];
+  readFiles?: readonly string[];
   options: readonly SettlementOption[];
   /** Host-owned structured question, answerable on every harness. */
   questions?: readonly SettlementQuestion[];
@@ -624,7 +649,6 @@ export type JournalFoldChange = { readonly missing?: readonly JournalMissing[]; 
 export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
-  getRecordLineage?(): readonly RecordLineageNode[] | null;
   readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
   /** The newest turns, the stored ones among them read from the store (@@@no-resident-turns). */
   getSnapshot(options?: { limit?: number }): Promise<TimelineSnapshot>;
@@ -643,8 +667,9 @@ export interface SessionTimeline {
    * the stored turns as `slimTurn` leaves them, for a reader of messages and ids only.
    */
   pages(options?: { slim?: boolean }): AsyncIterable<TranscriptTurn[]>;
-  /** 从 cursor 之后持续推；订阅那一刻先补一次缺口。 */
-  subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean }): () => void;
+  /** Subscribe from the cursor, catching up immediately. Local readers replacing entire turns opt into
+   * wholeTurns. Transport subscribers still get only the items that changed. */
+  subscribe(cursor: RecordCursor | null, listener: (result: TimelineAfterResult) => void, options?: { terminalPatch?: boolean; wholeTurns?: boolean }): () => void;
   /** compare-and-set：pending → resolved 只成功一次。终端提问的认领没有 optionId(答案写进终端,不记在这里)。 */
   settle(input: { itemId: string; optionId: string | null; by: string; note?: string }): SettleResult;
   /** 把记录读到此刻的文件尾(读完才返回)。判「选择器还开着没有」之前先调它。 */
@@ -722,12 +747,13 @@ export interface SessionTimeline {
 // 会话页的读写都在会话页路由表上(手机和别的电脑开 `taskhost.*` 窗口问)。agent 的 session_* 跨机器动作(owner
 // 2026-09-30)是同一张表上的 `agentSession.<动作>(caller, action)`,经 `taskhost.call` 一问一答:载荷是本机工具的那一份
 // (`SessionAction`,外加 locate / peers / app_install),应答是那个动作的结果(id 裸的,发起方在 MCP 边界编码)。
-// 另一台机器上的 App 调用方只收 `message`、`spawn` 和 `app_call`;`app_call` 也只收 App(agent 在自己那台机器上有
+// 另一台机器上的 App 调用方只收 `message`、`spawn`、`app_history` 和 `app_call`;后两个也只收 App(`app_call`:agent 在自己那台机器上有
 // 文件工具、有自己的工具)。一条会话工作副本里的文件经 `app_call` 的 `filesList` / `filesRead` 读。
 
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
+  'app_history',
 ] as const;
 
 /** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
@@ -788,6 +814,8 @@ export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
 } };
 /** App 调用方给一条会话发消息(会话 id 由发起方从那台机器的会话列表里取)。 */
 export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string } & AppMessageOptions;
+/** App 调用方读那台机器上一个 agent 的一页对话(`agents:history:all-machines`);`before` 是上一页给的游标。答一页,超过 `APP_CALL_MAX_BYTES` 就少给几轮。 */
+export type AppHistoryAction = { action: 'app_history'; session_ids: [string]; before?: number };
 
 /**
  * App 调用方让那台机器替它的页面做一个「跟着会话的机器」的动词(页面在那台机器的一条会话里;owner 10-16「程序跟着数据」):
@@ -866,7 +894,6 @@ export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as 
 export type SessionOptionDimension = (typeof SESSION_OPTION_DIMENSIONS)[number];
 
 export type SessionpageSessionCancelRequest = { conversationId: string; turnId?: string };
-export type SessionpageSessionDeleteRequest = { conversationId: string };
 /** 三格都可选,给了哪格改哪格;`archived: true` 只归档(手机上不列归档的,取消归档在桌面做)。 */
 export type SessionpageSessionUpdateRequest = {
   conversationId: string;
@@ -911,6 +938,8 @@ export type SessionpageSessionSummary = {
   nativeUnreadKeys?: string[];
   /** Only deliberate owner notifications contribute a numeric notification badge. */
   nativeOwnerNotificationUnreadCount?: number;
+  /** Only unread explicit sends on a live host. A notice has no IM message to jump to. */
+  nativeOwnerNotifications?: import('./native-read').NativeOwnerNotice[];
   nativeUnreadAliases?: Record<string, string>;
   conversationId: string;
   projectId: string;
@@ -1017,7 +1046,7 @@ export type SessionpageScheduleDigest = {
  */
 /** 展示(产品词):编程 = 终端腿,通用 = 聊天腿。与桌面 composer 的 SessionView 同一套词。 */
 export type SessionpageSessionView = 'code' | 'general';
-export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access' | 'own';
+export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access';
 
 export type SessionpageHarnessOption = {
   id: string;
@@ -1039,6 +1068,8 @@ export type SessionpageHarnessOption = {
    * 空数组 = 这家没声明档位,界面不摆,会话用它自己的默认。
    */
   permissionModes: SessionpagePermissionMode[];
+  /** A new chat of it can be put in the sandbox on that computer. */
+  sandbox?: boolean;
   /**
    * 手机端读得了这家的会话吗:宿主 `locate.ts` 的记录格式表里有它,或它给通用展示(记录就是咕咕自己的日志)。
    * 装了、也能起,但只有终端展示、读侧又不认它的记录格式 ⇒ 从手机建出来的会话手机上打不开。
@@ -1066,6 +1097,8 @@ export type SessionpageSessionCreateLastUsed = {
 
 /** 新建会话前的选项：项目 + harness + 上次用的那一套。都从**那台机器**上现读。 */
 export type SessionpageSessionCreateOptions = {
+  /** The host can attach an account expert before admitting the first turn. */
+  supportsExpert?: boolean;
   projects: SessionpageProjectSummary[];
   harnesses: SessionpageHarnessOption[];
   /** 这台机器上一条新建过的会话都没有 = null。 */
@@ -1134,7 +1167,8 @@ export type SessionpageSessionCreateModels = {
   /** 咕咕那一组缺席的原因（产品定性原话）；在场时 null。 */
   guguReason: string | null;
   /**
-   * `selected`(这家自家的默认模型)在那台机器上有没有凭据(#6264)—— 与桌面 composer 定默认值用的同一个读数。
+   * 请求点名的自家模型(没点名就是 `selected`,这家自家的默认)在那台机器上跑不跑得动(#6264):有凭据,或引擎
+   * 不要凭据就给跑。与桌面 composer 定默认值用的同一个读数,它答得出时盖过下面的账号读数。
    * 有的家(codex)没登录也报得出自家目录,光看 `harnessState: ready` 会把默认按在一个一跑就 401 的模型上。
    * 旧版机器端不报 = 缺席,按 `unknown` 处理(维持原行为)。
    */
@@ -1196,6 +1230,10 @@ export type GuguCatalogReason =
   | 'key-rejected'
   /** The provider says the selected route has no API key. */
   | 'key-missing'
+  /** The computer that runs the session holds a key for this model and cannot decrypt it: enter it again. */
+  | 'key-unreadable'
+  /** The saved connection the session's model is on was deleted: switch the model and try again. */
+  | 'connection-removed'
   /** 认不出的串(老版本宿主送来的原文):与 `service-unavailable` 同一句,❌ 原样显示。 */
   | 'unknown';
 
@@ -1205,21 +1243,11 @@ export function guguCatalogReasonCode(reason: Exclude<GuguCatalogReason, 'unknow
   return `${GUGU_CATALOG_REASON_PREFIX}${reason}`;
 }
 
-/** 老版本宿主报的中文定性原话 → 码(它们在界面上本来就说得通,只是不能翻译)。 */
-const LEGACY_GUGU_CATALOG_REASONS: ReadonlyArray<[string, GuguCatalogReason]> = [
-  [GUGU_CATALOG_EMPTY_REASON, 'none-for-agent'],
-  ['咕咕模型尚未对这个 Agent 开通', 'not-routable'],
-  ['咕咕模型在 Chat UI 会话里还用不了', 'no-identity-chat'],
-  ['咕咕模型在终端会话里还用不了', 'no-identity-terminal'],
-  ['Agent 运行时尚未连接', 'runtime-not-connected'],
-  ['咕咕模型目录还没接上(宿主未就绪)', 'host-not-ready'],
-];
-
 const GUGU_CATALOG_REASONS = new Set<GuguCatalogReason>([
   'not-routable', 'no-identity-chat', 'no-identity-terminal', 'previous-terminal', 'previous-terminal-stopped', 'runtime-not-connected', 'host-not-ready',
   'none-for-agent', 'signed-out', 'service-unavailable', 'unreachable', 'membership-required', 'model-unavailable',
   'conversion-add-provider-timeout', 'conversion-switch-provider-timeout', 'conversion-listen-timeout', 'conversion-start-failed',
-  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing',
+  'team-monthly-cap-reached', 'team-credits-exhausted', 'key-rejected', 'key-missing', 'key-unreadable', 'connection-removed',
 ]);
 
 /** 读一格 `catalogError` / `guguReason`:null = 没有要说的;其余一定落在某个码上。 */
@@ -1230,7 +1258,7 @@ export function guguCatalogReasonKind(raw: string | null | undefined): GuguCatal
     const kind = text.slice(GUGU_CATALOG_REASON_PREFIX.length) as GuguCatalogReason;
     return GUGU_CATALOG_REASONS.has(kind) ? kind : 'unknown';
   }
-  return LEGACY_GUGU_CATALOG_REASONS.find(([sentence]) => sentence === text)?.[1] ?? 'unknown';
+  return text === GUGU_CATALOG_EMPTY_REASON ? 'none-for-agent' : 'unknown';
 }
 
 /** 一个不带前缀的原因(转录里「回合失败」那一格的 `guguReason`,#7103)→ 认得的原因;认不出 ⇒ `unknown`。 */
@@ -1250,6 +1278,8 @@ export function guguReasonInText(text: string | null | undefined): GuguCatalogRe
 }
 
 export type SessionpageSessionCreateRequest = {
+  /** The installed account copy, never a market slug or an instruction supplied by the client. */
+  expertId?: string;
   /** 支持持久创建重试的宿主使用同一个请求 id，避免回复丢失后重复建身份。 */
   clientRequestId?: string;
   /** 可选的预设名字；不提供时由宿主命名。 */
@@ -1269,6 +1299,8 @@ export type SessionpageSessionCreateRequest = {
    * 不给 = harness 自己的默认。机器端按 spawn 同一套规则解释，❌ 平台 id 不在目录里不会降级成 BYOK。
    */
   model?: string;
+  /** Run it in the sandbox; absent = not. */
+  sandbox?: boolean;
   /** 第一句话。空的不建 —— 一条没有开场白的会话建出来就是个空壳。 */
   prompt: string;
   /**
@@ -1315,8 +1347,8 @@ export type SessionpageSessionCreateResult = {
    * 第一句话在转录里,失败原因是其后的一行、可以再试一次 —— ❌ 留一条点不开的死行。老宿主不带这一格。
    */
   startFailure?: string;
-  /** 这条会话此刻的摘要(与 `sessionsList` 同一个投影,读数由这台机器写):发起方拿它直接画页头。老宿主不带这一格。 */
-  session?: SessionpageSessionSummary;
+  /** 这条会话此刻的摘要(与 `sessionsList` 同一个投影,读数由这台机器写):发起方拿它直接画页头。 */
+  session: SessionpageSessionSummary;
   /** A phone host's answer: its agent's chat with the owner (DM), where the person's files for the session go. */
   chatId?: string;
 };
@@ -1410,7 +1442,7 @@ export type SessionpageSessionOlderRequest = { conversationId: string; beforeTur
 export type SessionpageOpenedFileReadRequest = { conversationId: string; path: string; offset: number; length: number };
 /** 读到的一段。`etag` 在文件被改时变:几段对不上 = 读的时候文件变了。`data` 是 base64。 */
 export type SessionpageOpenedFileChunk = { size: number; etag: string; data: string };
-/** 手机一次看的文件最多这么大:附件卡指的是给人看的汇报、网页、文档,不是任意大文件。 */
+/** 手机预览的文件最多这么大(整份读进页面内存里画)。更大的只能「下载」:分块边读边写到手机上,不受这个数限制。 */
 export const OPENED_FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 export type SessionpageSessionSubscribeRequest = {

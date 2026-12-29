@@ -129,36 +129,5 @@ export function busyForVersionSwitch(
   return runtime !== 'pty' || home === 'host';
 }
 
-/** 要人来处理的是需要你或出错。一群 agent 里要人来处理的那一种,取最急的(紧急度同 agentStatusUrgency:需要你先于出错);都不要人 = null。 */
+/** 要人来处理的是需要你或出错。一群 agent 里取最急的那一种:需要你先于出错;都不要人 = null。 */
 export type AgentAttention = 'needs_user' | 'error' | null;
-
-/** 读数或显示态都可以传进来:只认「需要你」「出错」两个词。 */
-export function mostUrgentAttention(statuses: Iterable<string | null>): AgentAttention {
-  let attention: AgentAttention = null;
-  for (const status of statuses) {
-    if (status === 'needs_user') return 'needs_user';
-    if (status === 'error') attention = 'error';
-  }
-  return attention;
-}
-
-/**
- * 紧急度:需要你 > 出错 > 在跑 > 做完未读 > 空闲 > 没有状态源。
- * 多条状态汇成一个(一个任务的多条会话、一个群的多个 agent)只按它取最高 —— ❌ 在别处另排。
- */
-export function agentStatusUrgency(
-  reading: Pick<AgentStatusReading, 'status' | 'detail'> | null,
-  unseen = false,
-): number {
-  if (reading === null) return 0;
-  switch (reading.status) {
-    case 'needs_user':
-      return 5;
-    case 'error':
-      return 4;
-    case 'working':
-      return 3;
-    case 'idle':
-      return unseen && reading.detail === 'done' ? 2 : 1;
-  }
-}

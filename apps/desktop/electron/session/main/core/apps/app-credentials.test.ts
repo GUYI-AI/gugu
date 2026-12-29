@@ -14,7 +14,7 @@ function setup(over: Partial<AppCredentialDeps> = {}) {
     picked: (_app, site) => picks.get(site) ?? null,
     pick: (_app, site, id) => { if (id) picks.set(site, id); else picks.delete(site); },
     saved: async () => [mona, work],
-    secret: async (id) => `token-${id}`,
+    secret: async (id, site) => (site === 'github.com' ? `token-${id}` : null),
     connectorDefault: async () => 'c-work',
     save: vi.fn(async () => 'c-new'),
     ask: vi.fn(async () => undefined),

@@ -11,7 +11,7 @@ export const appCredentials = createAppCredentials({
   picked: (appId, site) => appsService().credentialChoice(appId, site),
   pick: (appId, site, credentialId) => appsService().setCredentialChoice(appId, site, credentialId),
   saved: (site) => hostPasswordVault.list(site),
-  secret: (credentialId) => hostPasswordVault.secret(credentialId),
+  secret: (credentialId, site) => hostPasswordVault.secret(credentialId, site),
   save: (input) => hostPasswordVault.save(input),
   ask: (page, ask) => invokeInEmbedder(page.embedderId, APP_CHOOSE_CREDENTIAL_METHOD, ask).then(() => undefined),
   connectorDefault: defaultAppGitHubCredential,

@@ -19,8 +19,6 @@ const issuesDescriptorSchema = z.object({
   requiredInputs: z.array(issueRequiredInputSchema).default([]),
 });
 
-export type IssuesDescriptor = z.infer<typeof issuesDescriptorSchema>;
-
 export type IIssuesBehavior = {
   searchIssues(
     host: ConnectedIntegrationHostContext,

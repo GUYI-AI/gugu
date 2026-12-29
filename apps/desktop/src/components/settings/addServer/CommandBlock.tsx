@@ -1,4 +1,5 @@
 import { translateSessionMessage } from '@renderer/localization/locale-store';
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 import { rendererLogger } from '@/lib/log';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { messageForUser } from '@/lib/userFacingError';
@@ -31,7 +32,7 @@ export function CommandBlock({ command, testId, copyButtonRef, inline = false }:
     try { await platform.writeClipboardText(command) } catch (error) { rendererLogger('actions/CommandBlock').error({ error: error }, 'action failed'); toast({ title: translateSessionMessage('session.copyFailed'), description: messageForUser(error), tier: 'error' }); return }
     setCopied(true)
     if (timer.current) clearTimeout(timer.current)
-    timer.current = setTimeout(() => setCopied(false), 1500)
+    timer.current = setTimeout(() => setCopied(false), COPY_CONFIRMATION_MS)
   }, [command])
   const copyLabel = copied ? t('devices.addServer.copied') : t('devices.addServer.copy')
   const CopyIcon = copied ? Check : Copy

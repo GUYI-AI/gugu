@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
 import { PhoneSheetHandle } from '../PhoneSheetHandle'
-import { Check } from '@/lib/icons'
+import { SelectionCheckbox } from '@/components/contacts/ContactSearch'
 import { messageForUser } from '@/lib/userFacingError'
 import { rendererLogger } from '@/lib/log'
 import { PhoneAgentInstallUnconfirmed } from './phoneAgentInstall'
@@ -15,7 +15,8 @@ export type PhoneMarketInstallRow = {
   id: string
   name: string
   status?: 'offline' | 'checking' | 'unavailable' | 'installed' | 'update'
-  install?: () => Promise<boolean>
+  /** True: installed. False: it failed. 'cancelled': the person said no on the permission sheet, and nothing was asked of the computer. */
+  install?: () => Promise<boolean | 'cancelled'>
 }
 
 export function PhoneMarketInstallSummary({ rows }: { rows: readonly (PhoneMarketInstallRow & { present: boolean })[] }) {
@@ -56,16 +57,18 @@ export function PhoneMarketInstallSheet({ rows, onClose }: {
     try {
       for (const row of chosen) {
         setRunning(row.id)
-        let result: InstallResult
+        let result: InstallResult | undefined
         try {
-          result = await row.install?.() === true ? { state: 'installed' } : { state: 'failed' }
+          const installed = await row.install?.()
+          // Cancelled is no result: the row goes back to what the computer reads, still chosen.
+          if (installed !== 'cancelled') result = installed ? { state: 'installed' } : { state: 'failed' }
         } catch (error) {
           const reason = messageForUser(error)
           log.warn({ deviceId: row.id, error: reason }, 'Device installation did not complete')
           result = error instanceof PhoneAgentInstallUnconfirmed ? { state: 'unconfirmed' } : { state: 'failed', reason }
         }
         setResults(current => ({ ...current, [row.id]: result }))
-        if (result.state === 'installed') setSelected(current => new Set([...current].filter(id => id !== row.id)))
+        if (result?.state === 'installed') setSelected(current => new Set([...current].filter(id => id !== row.id)))
         else complete = false
       }
     } finally {
@@ -88,9 +91,7 @@ export function PhoneMarketInstallSheet({ rows, onClose }: {
             <Button role="checkbox" aria-checked={checked} variant="ghost"
               className="phone-market-install-device" disabled={!!running || !row.install || installed}
               data-testid={`phone-market-install-device-${row.id}`} onClick={() => toggle(row.id)}>
-              <span className="phone-market-check" data-checked={checked || undefined} aria-hidden>
-                {checked && <Check size={14} />}
-              </span>
+              <SelectionCheckbox checked={checked} />
               <span className="phone-market-install-name">{row.name}</span>
               {state && <span className="phone-market-status">{t(`phoneMarket.deviceState.${state}`)}</span>}
             </Button>

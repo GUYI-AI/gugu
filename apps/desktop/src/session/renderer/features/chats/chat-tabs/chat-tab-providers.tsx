@@ -96,7 +96,7 @@ export const chatTabProvider = createTabProvider<typeof CHAT_TAB_KIND, ChatTabSt
 });
 
 /** A chat file the person opened (not an App's own chat file): its tab is named and marked by the file, whichever App shows it. */
-const showsFile = (item: PanelItem, apps: InstalledApps | null) => !!item.itemId && !apps?.isChatFile(item.kind, item.fileName);
+const showsFile = (item: PanelItem, apps: InstalledApps | null) => (!!item.itemId || !!item.preview) && !apps?.isChatFile(item.kind, item.fileName);
 
 /** A panel tab's name as its strip says it: what its page called itself, else the file's name, else the App's tab title. */
 function usePanelPresentation(chatId: string, tabId: string, item: PanelItem) {

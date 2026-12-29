@@ -7,6 +7,9 @@ import { ThemeProvider } from '@gugu/session-ui/react/primitives';
 import { appSettingsModel, LOCAL_SETTINGS_HOST_KEY } from '@renderer/features/settings/app-settings-client';
 import { useContextThresholds } from '@renderer/features/sessions/session-config/use-context-thresholds';
 import { enUSMessages } from '@renderer/localization/messages';
+import { followRendererSession } from '@/lib/replica';
+
+followRendererSession('SIGNED_IN', 'me');
 
 const agents = [
   { id: 'codex', name: 'Codex', icon: <span data-testid="codex-icon" /> },

@@ -1,21 +1,17 @@
-import { useEffect, useId, useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { ChevronRight } from '@/lib/icons'
-import type { GroupChatSettings, GroupJoinMode, UpdateGroupChatSettingsInput } from '@gugu/core/shared/types/chat'
+import type { GroupChatSettings, UpdateGroupChatSettingsInput } from '@gugu/core/shared/types/chat'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
 import { joinModeDescription } from './chatPresentation'
-import { SettingsNavRow, SettingsToggleRow } from './groupSettingsUi'
+import { SettingsNavRow, SettingsSelectRow, SettingsToggleRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
 import {
   settingsCenteredRowStyle,
   settingsInputStyle,
   settingsMutedTextStyle,
-  settingsRowStyle,
-  settingsRowSubtitleStyle,
-  settingsRowTitleStyle,
+  settingsRowLabelStyle,
   settingsSectionLabelStyle,
-  settingsSelectStyle,
 } from './groupSettingsStyles'
 
 const firstSectionLabelStyle: CSSProperties = { ...settingsSectionLabelStyle, marginTop: 0 }
@@ -39,7 +35,6 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
 }) {
   const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
-  const policyDescription = useId()
   const [maxMembersDraft, setMaxMembersDraft] = useState(String(settings.max_members))
   const [limitInvalid, setLimitInvalid] = useState(false)
   useEffect(() => { setMaxMembersDraft(String(settings.max_members)) }, [settings.max_members])
@@ -61,25 +56,8 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
   const content = (
     <>
       <div className="gg-room-manage-section" style={firstSectionLabelStyle}>{t('group.settings.sectionJoin')}</div>
-      <div className="gg-room-manage-policy" style={settingsRowStyle}>
-        <div>
-          <div style={settingsRowTitleStyle}>{t('group.settings.joinMode')}</div>
-          <div id={policyDescription} className={mobile ? 'sr-only' : undefined} style={settingsRowSubtitleStyle}>{joinModeDescription(settings.join_mode, t)}</div>
-        </div>
-        {mobile && <span className="gg-room-manage-policy-value" aria-hidden="true">
-          {joinModes.find(([value]) => value === settings.join_mode)?.[1]}<ChevronRight size={16} />
-        </span>}
-        <select
-          className={mobile ? 'gg-room-manage-policy-control' : undefined}
-          value={settings.join_mode}
-          onChange={(event) => { void onUpdate({ join_mode: event.target.value as GroupJoinMode }) }}
-          aria-label={t('group.settings.joinMode')}
-          aria-describedby={mobile ? policyDescription : undefined}
-          style={settingsSelectStyle}
-        >
-          {joinModes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-      </div>
+      <SettingsSelectRow title={t('group.settings.joinMode')} description={joinModeDescription(settings.join_mode, t)}
+        value={settings.join_mode} options={joinModes} onChange={(next) => { void onUpdate({ join_mode: next }) }} />
       <SettingsToggleRow
         title={t('group.settings.allowMemberInvite')}
         description={t('group.settings.allowMemberInviteDescription')}
@@ -115,7 +93,7 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
 
       <div className="gg-room-manage-section" style={settingsSectionLabelStyle}>{t('group.settings.sectionMembers')}</div>
       <div style={settingsCenteredRowStyle}>
-        <div style={settingsRowTitleStyle}>{t('group.settings.memberLimit')}</div>
+        <div className="gg-room-row-label" style={settingsRowLabelStyle}>{t('group.settings.memberLimit')}</div>
         <div style={limitStyle}>
           <span>{totalMembers ?? <Unknown className="w-[2ch]" />} /</span>
           <input
@@ -124,6 +102,7 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
             aria-label={t('group.settings.memberLimit')}
             value={maxMembersDraft}
             onChange={(event) => setMaxMembersDraft(event.target.value)}
+            className="gg-room-number"
             aria-invalid={limitInvalid || undefined}
             onBlur={commitMaxMembers}
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}

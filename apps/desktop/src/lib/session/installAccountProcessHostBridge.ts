@@ -1,17 +1,18 @@
-// @@@account-process-bridge — desktop, accounts in their own processes (GUGU_ACCOUNT_PROCESS_MODE=1): every reader of
+// @@@account-process-bridge — desktop: every reader of
 // the session host — the session page and the shell surfaces built on its stores (first run, market, agent cards) — reaches
 // the signed-in account's process over the local link (account-process-host-bridge.ts). Installed once at renderer boot,
-// before anything renders, so no reader ever falls back to the window's preload, which serves no sessions in this mode.
+// before anything renders, so no reader ever falls back to the window's preload, which serves no sessions.
 import { i18n } from '@/i18n'
 import { createAccountProcessHostBridge } from '@/lib/session/account-process-host-bridge'
 import { accountProcessHome } from '@/lib/devices/accountProcessHome'
 import { openMachineSessionHostPipe } from '@/lib/remoteSessionHost'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
-import { SESSION_HOST_BRIDGE_KEY } from '@/session/renderer/lib/electron-api'
+import { publishSessionHostBridge } from '@/session/renderer/lib/electron-api'
 
 export function installAccountProcessHostBridge(): void {
   const electron = window.electronAPI
-  if (!electron?.accountProcessMode) return
+  // Only the desktop has one: the web app installs its own host bridge.
+  if (!electron) return
   const { bridge, client } = createAccountProcessHostBridge({
     window: electron,
     home: accountProcessHome,
@@ -31,6 +32,6 @@ export function installAccountProcessHostBridge(): void {
     }),
     deliverPortToPage: (channel, port) => window.postMessage({ kind: channel }, '*', [port]),
   })
-  ;(window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = bridge
+  publishSessionHostBridge(bridge)
   void client.connect().catch(() => undefined)
 }

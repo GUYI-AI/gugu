@@ -6,7 +6,7 @@ import { readsWholeChat } from '@gugu/core/shared/ui/chatModels'
 import { createClock } from '../connection/clock'
 import { rendererLogger } from '../log'
 import type { CellTable } from './cells'
-import { lineOf, readTo, type Setting } from './conversation'
+import { lineOf, readTo, type Setting } from '@gugu/core/shared/chat-list/conversation'
 
 const log = rendererLogger('sync/local-writes')
 
