@@ -586,7 +586,7 @@ export const extensionManifestSchema = z
         } else if (value < EXTENSION_API_VERSION_MIN_SUPPORTED) {
           ctx.addIssue({ code: 'custom', message: olderInterface(value) });
         }
-      }).describe('The API you wrote it for. An older gugu is given your last version for its own.'),
+      }).describe('The API you wrote it for; app_create writes this gugu\'s when you leave it out. An older gugu is given your last version for its own.'),
     /**
      * The oldest gugu this bundle runs on — `{ "gugu": ">=0.2.40" }` or `"^0.2.40"`.
      * Optional for hand-installed folders; the market requires it at publish time,
