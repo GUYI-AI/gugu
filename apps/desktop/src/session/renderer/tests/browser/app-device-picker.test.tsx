@@ -121,6 +121,18 @@ it('keeps a row\'s own pick in that element, and leaves the App\'s alone (own)',
   await vi.waitFor(() => expect(second!.device?.name).toBe('Studio'))
 })
 
+it('shows a long computer name whole, with every name of the list starting at the same edge', async () => {
+  const name = 'living-room-workstation-ubuntu'
+  runInAction(() => remoteHostsStore.hosts.set(STUDIO, { ...remoteHostsStore.hosts.get(STUDIO)!,
+    device: { ...remoteHostsStore.hosts.get(STUDIO)!.device, label: name, isOnline: false, lastSeenAt: new Date(Date.now() - 4 * 3600_000).toISOString() } }))
+  await userEvent.click(guest.querySelector('gugu-device-picker')!)
+  await expect.element(page.getByRole('menuitem', { name: new RegExp(name) })).toBeVisible()
+  const shown = (text: string) => [...document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-content"] span[title]')].find(span => span.textContent === text)!
+  expect(shown(name).scrollWidth).toBeLessThanOrEqual(shown(name).clientWidth)
+  expect(shown(name).getBoundingClientRect().left).toBe(shown('This computer').getBoundingClientRect().left)
+  await userEvent.keyboard('{Escape}')
+})
+
 it('closes on Escape with nothing picked', async () => {
   runInAction(() => remoteHostsStore.hosts.delete(STUDIO))
   const before = reported.length

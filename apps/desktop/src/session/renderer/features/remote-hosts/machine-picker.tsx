@@ -19,7 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
-import { MenuRowName, MenuSearch, searchableMenuClassName, menuRowCheckClassName, useMenuSearch } from '@/components/ui/Menu';
+import { MenuSearch, searchableMenuClassName, menuRowCheckClassName, useMenuSearch } from '@/components/ui/Menu';
 import { menuNote } from '@gugu/session-ui/styles/recipes/menu';
 import {
   sessionComposerTrayChipClassName,
@@ -59,6 +59,9 @@ function MachineDot({ machine }: { machine: MachineChoice }) {
   );
 }
 
+/** The dot's place in a row that has none, so every name of a list with dots starts at the same edge. */
+const noDot = <span aria-hidden="true" className="size-1.5 shrink-0" />;
+
 /** 机器种类图标:它说的是「这是哪一类机器」,不是装饰。 */
 function MachineKindIcon({ machine, className }: { machine: MachineChoice; className?: string }) {
   const Icon = machine.kind === 'cloudComputer' ? Cloud : machine.kind === 'server' ? Server : machine.kind === 'phone' ? Smartphone : Monitor;
@@ -66,14 +69,14 @@ function MachineKindIcon({ machine, className }: { machine: MachineChoice; class
 }
 
 /**
- * 一台机器的一行:种类图标 · (别的机器才有的)在线点 · 名字 · 紧跟着淡色的状态(machineMeta,`MenuRowName`)。选择器菜单与安装卡的设备表同一副,
+ * 一台机器的一行:种类图标 · (别的机器才有的)在线点 · 名字 · 紧跟着淡色的状态(machineMeta)。选择器菜单与安装卡的设备表同一副,
  * ❌ 各处再拼一个;`trailing` 是行尾的勾(安装卡多选)。外层的行容器由用处给(菜单项 / label)。
  * `twoLine`:手机的菜单里一行放不下名字和「离线 · X 前」(名字被挤成「Ma…」),状态排到名字下面一行。
  */
-export function MachineRow({ machine, meta, trailing, hideConnectionDot, twoLine }: { machine: MachineChoice; meta: ReactNode; trailing?: ReactNode; hideConnectionDot?: boolean; twoLine?: boolean }) {
+export function MachineRow({ machine, meta, trailing, hideConnectionDot, twoLine, amongDots }: { machine: MachineChoice; meta: ReactNode; trailing?: ReactNode; hideConnectionDot?: boolean; twoLine?: boolean; amongDots?: boolean }) {
   const lead = <>
     <MachineKindIcon machine={machine} className="size-3.5" />
-    {!machine.isLocal && !hideConnectionDot ? <MachineDot machine={machine} /> : null}
+    {!machine.isLocal && !hideConnectionDot ? <MachineDot machine={machine} /> : amongDots ? noDot : null}
   </>;
   if (twoLine) return (
     <>
@@ -85,12 +88,14 @@ export function MachineRow({ machine, meta, trailing, hideConnectionDot, twoLine
       {trailing ? <span className="flex shrink-0 pl-2">{trailing}</span> : null}
     </>
   );
+  // The name is what tells rows apart: where both do not fit, the state gives way first.
   return (
     <>
       {lead}
-      <MenuRowName title={machine.label} state={meta ? <small title={typeof meta === 'string' ? meta : undefined} data-slot="machine-meta" className="text-foreground-muted">{meta}</small> : null}>
-        {machine.label}
-      </MenuRowName>
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span title={machine.label} className="min-w-0 truncate">{machine.label}</span>
+        {meta ? <small title={typeof meta === 'string' ? meta : undefined} data-slot="machine-meta" className="min-w-0 shrink-[9999] truncate text-foreground-muted">{meta}</small> : null}
+      </span>
       {trailing ? <span className="flex shrink-0 pl-2">{trailing}</span> : null}
     </>
   );
@@ -113,11 +118,12 @@ function TriggerIcon({ account, machine, className }: { account: IconComponent |
 }
 
 /** The optional non-machine first row (the account's own connections, or every device at once), set apart from the machines. */
-function AccountRow({ account, selected, onSelect }: { account: NonMachineChoice; selected: boolean; onSelect: (id: string) => void }) {
+function AccountRow({ account, selected, onSelect, amongDots }: { account: NonMachineChoice; selected: boolean; onSelect: (id: string) => void; amongDots: boolean }) {
   const Icon = account.icon ?? User;
   return <>
     <DropdownMenuItem data-device-id={account.id} data-selected={selected ? 'true' : 'false'} onClick={() => onSelect(account.id)}>
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      {amongDots ? noDot : null}
       <span className="min-w-0 truncate">{account.label}</span>
       {selected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
     </DropdownMenuItem>
@@ -206,6 +212,7 @@ export function MachinePicker({
   const { search, shown } = useMenuSearch(ordered, (machine) => machine.label);
   const selected = machines.find((m) => m.id === selectedId) ?? null;
   const hasOtherMachines = machines.some((m) => !m.isLocal);
+  const amongDots = hasOtherMachines && !hideConnectionDot;
   const compact = size === 'compact';
   // 规范:已记忆设备离线或不可用时**仍显示该设备和真实状态** ⇒ 标签直接用那台的名字,
   // ❌ 离线时改写成「本机」—— 那正是「静默回落」的观感版本。
@@ -301,6 +308,7 @@ export function MachinePicker({
           {hasOtherMachines ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem onClick={onAddMachine} data-testid="machine-picker-add">
             <Plus className="size-3.5" />
+            {amongDots ? noDot : null}
             <span>{translate('session.deviceAdd')}</span>
           </DropdownMenuItem>
         </>
@@ -314,10 +322,11 @@ export function MachinePicker({
         anchor={popup ? { getBoundingClientRect: () => popup.at } : undefined}
         side={side ?? (compact ? 'top' : 'bottom')}
         align={align}
-        className={searchableMenuClassName}
+        // A computer's name is shown whole: the list is as wide as its rows, not the ordinary menu's fixed width.
+        className={cn(searchableMenuClassName, 'w-max min-w-[240px] max-w-[min(420px,calc(100vw-16px))]')}
       >
         {search ? <MenuSearch {...search} /> : null}
-        {account ? <AccountRow account={account} selected={accountSelected} onSelect={onSelect} /> : null}
+        {account ? <AccountRow account={account} selected={accountSelected} onSelect={onSelect} amongDots={amongDots} /> : null}
         {ordered.length === 0 ? (
           <div className={menuNote}>{translate('session.deviceEmpty')}</div>
         ) : (
@@ -346,7 +355,7 @@ export function MachinePicker({
                   onSelect(machine.id);
                 }}
               >
-                <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} twoLine={twoLineRows} />
+                <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} twoLine={twoLineRows} amongDots={amongDots} />
                 {isSelected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
               </DropdownMenuItem>
             );
