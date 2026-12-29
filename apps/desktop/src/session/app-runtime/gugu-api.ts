@@ -1,7 +1,7 @@
 import type { AppFileEntry, AppFileRef, AppFileText, AppFolderRules, AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { AppBoundSchedules, AppScheduleReceipt } from '@shared/extensions/bound-schedules';
 import type {
-  ExtensionAgentCard, ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
+  ExtensionAgentCard, ExtensionDeviceCard, ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
 } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndex, AppSessionIndexOptions, AppSessionRead, AppSessionReadOptions } from '@shared/extensions/app-sessions';
 import type { AppSurfaceBounds, AppSurfaceEvent, AppSurfaceScreen, AppSurfaceUpdate } from '@shared/extensions/app-surface';
@@ -438,7 +438,7 @@ export interface GuguApi {
     to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true;
     offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; preselect?: string;
   }): Promise<{ to: Target; id?: string; deferred?: boolean } | { cancelled: true }>;
-  /** gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. @since 31 */
+  /** gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. `unavailable` on a page an agent works. @since 31 */
   pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): Promise<{ agent: string; written?: unknown } | { cancelled: true }>;
   /** Brings a message up in its chat. `not-found`: not in its chat. */
   showMessage(id: string): Promise<unknown>;
@@ -494,8 +494,12 @@ export interface GuguApi {
   /** A program of your own command: runs `work` as the agent of that request (`request.params._meta`). */
   withCall<T>(meta: Json | undefined, work: () => T): T;
 
-  /** @internal `<gugu-device-picker>` calls it. */
-  chooseDevice(box: Box & { viewport: number }): Promise<unknown>;
+  /** @internal `<gugu-device-picker>` calls it; with `own`, it answers the computer picked, or null. */
+  chooseDevice(box: Box & { viewport: number; own?: boolean; value?: string }): Promise<ExtensionDeviceCard | null>;
+  /** @internal `<gugu-device-picker own>` draws its value with it. */
+  deviceCard(deviceId?: string): Promise<ExtensionDeviceCard | null>;
+  /** @internal `<gugu-member-picker>` calls it from its press. */
+  chooseMember(chat: string, memberId?: string): Promise<ExtensionMember | null>;
   /** @internal `<gugu-agent-picker>` calls it from its press. */
   chooseAgent(agentId?: string): Promise<ExtensionAgentCard | null>;
   /** @internal `<gugu-agent-picker>` draws its value with it. */

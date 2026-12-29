@@ -95,7 +95,7 @@ beforeEach(() => {
   document.body.appendChild(frame)
   posted = vi.fn()
   Object.defineProperty(frame.contentWindow!, 'postMessage', { value: posted, configurable: true })
-  start(['files:read', 'files:write', 'agents:tools', 'scripts:run:all-machines'])
+  start(['files:read', 'files:write', 'agents:tools', 'scripts:run:all-machines', 'chat:read'])
 })
 afterEach(() => {
   host?.dispose()
@@ -137,6 +137,7 @@ const gestureCalls: Record<string, Record<string, unknown>> = {
   credentialsChoose: { site: 'github.com' },
   chooseDevice: { x: 0, y: 0, width: 9, height: 9, viewport: 9 },
   chooseAgent: {},
+  chooseMember: { chat: '00000000-0000-4000-8000-000000000001' },
   pickAgent: {},
   approveScripts: { scripts: [{ name: 'Find', script: 'ls\n' }] },
   taskMessage: { intent: 'pause' },

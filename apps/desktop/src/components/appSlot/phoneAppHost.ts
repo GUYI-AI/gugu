@@ -11,7 +11,7 @@ import { platform } from '../../platform'
 import { currentTextScale } from '../../mobile/textScale'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
-import { answerAgentPick, chooseAgentAsk, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
+import { pickOne } from '../../session/shared/extensions/app-pick-core'
 import { pickDispatchTarget } from '@/lib/dispatchAsk'
 import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
@@ -497,9 +497,15 @@ export function hostAppFrame(
         return Promise.resolve(undefined)
       }
       case 'pickAgent':
-        return Promise.resolve().then(() => pickDispatchTarget(pickAgentAsk(args))).then((picked) => answerAgentPick(args, picked, (name, given) => cloudForApp.write(cloudApp(), name, given)))
       case 'chooseAgent':
-        return Promise.resolve().then(() => pickDispatchTarget(chooseAgentAsk(args))).then((picked) => (picked && 'agent' in picked.to ? phoneAgentCard(picked.to.agent) : null))
+      case 'chooseMember':
+        return pickOne(method, args, {
+          open: pickDispatchTarget,
+          agentCard: phoneAgentCard,
+          members: files.members,
+          chat: files.chat,
+          write: (name, given) => cloudForApp.write(cloudApp(), name, given),
+        })
       case 'agentCard':
         return phoneAgentCard(String(args.agentId ?? ''))
       case 'showMessage':

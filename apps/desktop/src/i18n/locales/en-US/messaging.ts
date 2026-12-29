@@ -360,6 +360,8 @@ export default {
     "textPlaceholder": "Describe the task",
     "chooseAgent": "Choose an agent",
     "searchAgents": "Search agents",
+    "chooseMember": "Choose a member",
+    "searchMembers": "Search members",
     "choose": "Choose",
     "offlineComputer": "{{computer}} · Offline",
     "visible": "Visible to everyone in the chat (by default only they see it)"

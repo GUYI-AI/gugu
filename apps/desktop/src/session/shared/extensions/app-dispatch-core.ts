@@ -95,7 +95,7 @@ export interface DispatchCall {
  * The agent a sheet ticks to begin with (`dispatch` 85, `pickAgent` 31): one of the person's agents, `user:<uuid>` or its
  * bare uuid. The sheet ticks it only when it lists it; otherwise nothing is ticked, as without it (DispatchSheet).
  */
-function preselectOf(value: unknown): string | null {
+export function preselectOf(value: unknown): string | null {
   if (!named(value)) return null;
   if (typeof value !== 'string' || !value) invalid('preselect is one of your agents: its user:<uuid>');
   return personId(value.replace(/^user:/, ''));
@@ -239,8 +239,11 @@ export interface DispatchAsk {
   visible: boolean;
   /** Phone only: the default computer for a new agent; the person can change it in the existing machine picker. */
   spawnOn?: string | null;
-  /** A pick offers the person's own agents without sending a message: `gugu.pickAgent` in the App's words, `'gugu'` in the sheet's own. */
-  pick?: AgentPickWords | 'gugu';
+  /**
+   * A pick of one without sending a message: `gugu.pickAgent` (the person's own agents) in the App's words; in the sheet's
+   * own, `'gugu'` one of those agents and `'member'` one of `chat`'s people and agents.
+   */
+  pick?: AgentPickWords | 'gugu' | 'member';
 }
 
 /** The chosen target and the final text from the host sheet. */
@@ -250,33 +253,3 @@ export type DispatchPicked =
 
 /** All of `gugu.pickAgent`'s sheet is the App's words: the host knows only that a person picks one of their agents. */
 export interface AgentPickWords { title: string; subject: string; body: string; action: string; search: string; empty: string }
-
-/** `gugu.pickAgent({ title, subject, body, action, search, empty, preselect?, write? })`, as the sheet is asked. */
-export function pickAgentAsk(args: Record<string, unknown>): DispatchAsk {
-  const word = (key: keyof AgentPickWords) => {
-    const value = args[key];
-    if (typeof value !== 'string' || !value.trim() || value.length > 1000) invalid(`pickAgent: ${key} is text of 1 to 1000 characters`);
-    return value;
-  };
-  const pick = { title: word('title'), subject: word('subject'), body: word('body'), action: word('action'), search: word('search'), empty: word('empty') };
-  return { pick, draft: false, offers: ['my-agent'], text: '', pills: [], chat: null, preselect: preselectOf(args.preselect), visible: false };
-}
-
-/** `<gugu-agent-picker>`'s press: the same sheet in gugu's own words, its current value ticked. */
-export function chooseAgentAsk(args: Record<string, unknown>): DispatchAsk {
-  return { pick: 'gugu', draft: false, offers: ['my-agent'], text: '', pills: [], chat: null, preselect: preselectOf(args.preselect), visible: false };
-}
-
-/** A completed pick can also authorize the requested write with the picked agent's bare id. */
-export async function answerAgentPick(
-  args: Record<string, unknown>,
-  picked: DispatchPicked,
-  write: (name: unknown, given: Record<string, unknown>) => Promise<unknown>,
-): Promise<{ agent: string; written?: unknown } | { cancelled: true }> {
-  if (!picked || !('agent' in picked.to)) return { cancelled: true };
-  const agent = picked.to.agent;
-  const asked = args.write as { name?: unknown; args?: Record<string, unknown>; agent?: unknown } | undefined;
-  if (!asked) return { agent };
-  if (typeof asked.agent !== 'string' || !asked.agent) invalid('pickAgent: write.agent names the argument for the agent');
-  return { agent, written: await write(asked.name, { ...asked.args, [asked.agent]: agent.replace(/^user:/, '') }) };
-}

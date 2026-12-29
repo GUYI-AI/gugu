@@ -1,5 +1,5 @@
-import { agentCardOf, type AgentCardIdentity } from '@shared/extensions/agent-card';
-import type { ExtensionAgentCard } from '@shared/extensions/bridge-protocol';
+import { agentCardOf, deviceCardOf, type AgentCardIdentity } from '@shared/extensions/agent-card';
+import type { ExtensionAgentCard, ExtensionDeviceCard } from '@shared/extensions/bridge-protocol';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -230,6 +230,12 @@ export async function ownAgentCard(agentId: string): Promise<ExtensionAgentCard 
     }),
   ]);
   return agentCardOf(identity, me.userId, devices, faces[id] ?? null);
+}
+
+/** `<gugu-device-picker own>` (89): a computer of this account as its button shows it; no id: this one; null: not theirs. */
+export async function ownDeviceCard(deviceId: string | undefined): Promise<ExtensionDeviceCard | null> {
+  const { otherMachines } = await import('@main/core/sessions/session-family');
+  return deviceCardOf(await otherMachines().deviceRows(), deviceId);
 }
 
 /**

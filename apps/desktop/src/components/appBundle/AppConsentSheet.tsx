@@ -143,6 +143,7 @@ function InstallConsentSheet() {
         <MachineRow
           machine={choice}
           meta={disabledReason ?? machineMeta(choice, translateSessionMessage)}
+          amongDots={Boolean(ask.alsoOn?.length)}
           trailing={<Check aria-hidden="true" className={`size-3.5 ${ticked ? '' : 'invisible'}`} />}
         />
       </label>
