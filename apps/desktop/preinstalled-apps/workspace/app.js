@@ -2543,8 +2543,9 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ]),
     // Another App: a file's, not a folder's.
     ...(folder ? [] : [{ separator: true }, { text: t.anotherApp, alone: t.openWith, run: () => openInHost(entry, true) }]),
-    // The file manager is one of the programs (Finder, Explorer or Files, with its icon): it shows a file in its folder.
-    ...(copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry)] : []),
+    // A folder's programs are the project's (VS Code, Finder, the terminal…). A file's are the system's for that file: the
+    // host adds them here and runs them (folder-file-actions.ts @@@one-open-in), for a chat's file and a working copy's alike.
+    ...(folder && copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry)] : []),
   ]
   return [
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
@@ -2588,8 +2589,9 @@ function removeItem(entry) {
     : folder && !knownBelow(entry.id) ? t.confirmRemoveFolderAll : folder && under(entry.id).length ? counted('confirmRemoveFolder', { n: under(entry.id).length }) : t.confirmRemove }
 }
 
-// 「用 VS Code、访达、终端打开」: this computer's programs, each drawn with its icon (the row's `program`). A file or folder
-// of a working copy has them, and so does a project's folder itself: its row where one is picked, the top of the path, the list's empty space.
+// 「用 VS Code、访达、终端打开」: this computer's programs for a folder, each drawn with its icon (the row's `program`). A working
+// copy's folder has them, and so does a project's folder itself: its row where one is picked, the top of the path, the list's
+// empty space. A file's programs are the host's (fileMenuItems).
 let openInApps = []
 const onThisComputer = (copy = copyOf()) => !!copy?.root && copy.thisMachine !== false
 // Asked again with each context and after each open (the program last used comes first); main keeps the scan of what is installed.
@@ -2648,8 +2650,9 @@ const makeHereItems = (then = () => {}) => [
 // Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
-  // The host resolves this chat file for the signed-in reader, and keeps the system actions on this computer.
-  const fileRow = !touchPane?.matches && !isFolder(entry) && !inCopy(entry) && entry.type === 'binary' ? entry : undefined
+  // Every file's menu is the host's file menu too: it resolves the file (a chat's for the signed-in reader, a working copy's
+  // on this computer) and adds where it opens outside gugu, its folder and its copies (folder-file-actions.ts @@@one-open-in).
+  const fileRow = !touchPane?.matches && !isFolder(entry) ? entry : undefined
   toggleMenu(anchor, items(said === true), { ...context, entry, fileRow })
   const opened = state.menuOpened
   if (said === undefined) {

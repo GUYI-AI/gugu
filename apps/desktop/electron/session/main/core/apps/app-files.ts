@@ -791,18 +791,32 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
   return local.localPath(await localFolder(page, ref), { ref, follow });
 }
 
-/** The programs a working copy's file can be opened in on this computer. */
+/**
+ * Where a working copy's file is on this computer, for the host's file menu (@@@one-open-in): its programs and its folder
+ * are the host's rows, run on this path. Null for a chat's file and one on another computer, which this computer opens
+ * by its link or not at all. Read-checked as `files.openIn` was: `files:read`, and an outside file only as opened.
+ */
+export async function appFileHerePath(page: DesktopFilePage, ref: AppFileRef): Promise<string | null> {
+  if (isChat(ref) || (await sessionElsewhere(ref)) || (await folderElsewhere(ref))) return null;
+  return localPathOf(page, ref, 'opening', true);
+}
+
+/** The programs a working copy's folder can be opened in on this computer (the project's own list). */
 export async function appOpenInApps(page: DesktopFilePage): Promise<Array<{ id: string; label: string }>> {
   const { invokeInEmbedder } = await import('./app-bridge-relay');
   return invokeInEmbedder(page.embedderId ?? null, APP_OPEN_IN_MENU_METHOD, {}) as Promise<Array<{ id: string; label: string }>>;
 }
 
-/** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
+/**
+ * 「用 VS Code 打开」: a working copy's folder in a program of this computer, as the project's tab menu opens the project.
+ * A file is not opened here: its programs are the system's for that file, in the host's file menu (@@@one-open-in).
+ */
 export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown; app?: unknown }): Promise<void> {
   const ref = fileRefOf(args.ref);
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
+  if (!(await fs.stat(target)).isDirectory()) throw new AppFileError('invalid', "files.openIn opens a folder; a file's programs are in gugu's menu for it (showContextMenu with its file)");
   const desktop = await desktopOpenIn();
   await desktop.openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));

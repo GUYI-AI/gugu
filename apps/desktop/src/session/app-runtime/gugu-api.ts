@@ -85,10 +85,10 @@ export interface GuguFiles {
   draftWithBase(file: FileRef): Promise<{ text: string; base: string | null } | null>;
   /** Shows it in this computer's file manager. */
   reveal(file: FileRef): Promise<void>;
-  /** The programs of this computer it can open in. */
+  /** The programs of this computer a working copy's folder can open in. */
   openInApps(): Promise<{ id: string; label: string }[]>;
-  /** Opens it in one of them; `{ workspace, id: '.' }` the whole folder. */
-  openIn(file: FileRef, app: string): Promise<void>;
+  /** Opens a folder in one of them; `{ workspace, id: '.' }` the whole working copy. A file's programs are gugu's own rows in `showContextMenu` with that file. */
+  openIn(folder: FileRef, app: string): Promise<void>;
   /** Whether a terminal can open in a chat's mounted folder: `{ ok: false, reason }` why not; `null`: not offered here. @since 80 */
   terminalOffer(place: { workspace: string }): Promise<{ ok: true } | { ok: false; reason: string } | null>;
   /** gugu's terminal, in that folder. @since 80 */

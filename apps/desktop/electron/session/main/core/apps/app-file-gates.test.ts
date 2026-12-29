@@ -66,7 +66,7 @@ vi.mock('@main/core/workspaces/workspace-runtime', () => ({
   },
 }));
 
-const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, appOpenInApps, openAppFileIn, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
+const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, appOpenInApps, openAppFileIn, appFileHerePath, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
 const { appFileDraft, draftHere } = await import('./app-files');
 const { setWindowWorkspaceRequest } = await import('./app-workspace-account');
 const { events } = await import('@main/lib/events');
@@ -500,10 +500,8 @@ describe('reveal and Open in, to a program of this computer', () => {
     const file = path.join(outside, 'mine.txt');
     fs.writeFileSync(file, 'x');
     await expect(revealAppFile(page(), { ref: { workspace, id: file } })).rejects.toThrow(/handed|Not permitted|absolute/i);
-    await expect(openAppFileIn(page(), { ref: { workspace, id: file }, app: 'vscode' })).rejects.toThrow(/handed|Not permitted|absolute/i);
-    expect(f.openIn).not.toHaveBeenCalled();
-    await openAppFileIn(handedPage(file), { ref: { workspace, id: file }, app: 'vscode' });
-    expect(f.openIn).toHaveBeenCalledWith({ app: 'vscode', path: file });
+    await expect(appFileHerePath(page(), { workspace, id: file })).rejects.toThrow(/handed|Not permitted|absolute/i);
+    expect(await appFileHerePath(handedPage(file), { workspace, id: file })).toBe(file);
   });
 
   it('a file outside opened for an agent or an App, not by the person: not revealed, not opened in a program or another tab', async () => {
@@ -536,9 +534,17 @@ describe('reveal and Open in, to a program of this computer', () => {
     f.capabilities.add('files:read');
     fs.writeFileSync(path.join(f.root, 'a.txt'), 'x');
     fs.symlinkSync(path.join(f.root, 'a.txt'), path.join(f.root, 'alias'));
-    await openAppFileIn(page(), { ref: { workspace, id: 'alias' }, app: 'vscode' });
-    expect(f.openIn).toHaveBeenCalledWith({ app: 'vscode', path: path.join(f.root, 'a.txt') });
+    expect(await appFileHerePath(page(), { workspace, id: 'alias' })).toBe(path.join(f.root, 'a.txt'));
     await expect(openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, app: 'nope' })).rejects.toMatchObject({ code: 'invalid' });
+  });
+
+  it("Open in opens a folder only: a file's programs are the host's file menu (@@@one-open-in)", async () => {
+    f.capabilities.add('files:read');
+    fs.writeFileSync(path.join(f.root, 'a.txt'), 'x');
+    await expect(openAppFileIn(page(), { ref: { workspace, id: 'a.txt' }, app: 'vscode' })).rejects.toMatchObject({ code: 'invalid', message: expect.stringMatching(/opens a folder/) });
+    expect(f.openIn).not.toHaveBeenCalled();
+    // A chat's file is on no path of this computer: the host reads it by its link.
+    expect(await appFileHerePath(page(), { chat: 'c-1', id: 'i-1' } as never)).toBeNull();
   });
 
   it('asks the page owner for the menu without handing it the file', async () => {

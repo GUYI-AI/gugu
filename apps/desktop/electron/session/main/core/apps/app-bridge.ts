@@ -1487,7 +1487,14 @@ const pageDispatchHandlers = {
     if (!menu.file) return showAppContextMenu(caller.pageId, menu);
     // API 68: the host's file menu for the page's own file, its quotes into the page's conversation (as 60's Cite).
     const page = thePage(caller);
-    return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, menu.file.ref), embedderId: page.embedderId });
+    const ref = menu.file.ref;
+    // A working copy's file row: the host's rows for it run on its path here (@@@one-open-in), read as files.openIn read it.
+    // One the page may not read gets the App's rows only, as a chat file the host cannot read does (app-context-menu.ts).
+    const local = menu.file.row && isWorkspace(ref)
+      ? await (await import('@main/core/apps/app-files')).appFileHerePath(asCallingAgent(caller, await caller.resourcePage({ ref }), { ref }), ref)
+        .catch((error: unknown) => { log.warn('No system rows for this file', { error: error instanceof Error ? error.message : String(error) }); return null; })
+      : null;
+    return showAppContextMenu(caller.pageId, menu, { ...await pageFile(page, ref), embedderId: page.embedderId, local });
   },
   async chooseDevice(caller, args) {
     const page = thePage(caller);
