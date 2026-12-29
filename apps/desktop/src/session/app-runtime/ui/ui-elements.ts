@@ -60,7 +60,7 @@ export const HOST_ELEMENTS = {
     members: { value: '`device:<id>` of the picked computer; `undefined`: this one', 'the `change` event': 'another computer was picked' },
   },
   'gugu-agent-picker': {
-    says: 'a button showing one of the person\'s agents (face, name, computer, offline); a press opens gugu\'s sheet of all their agents by computer. The way to let them pick an agent: ❌ a list or `<select>` of your own. Drawing `value` needs `agents:read`',
+    says: 'a button showing one of the person\'s agents (face, name, computer, offline); a press opens gugu\'s sheet of all their agents by computer. The way to let them pick an agent: ❌ a list or `<select>` of your own. Drawing `value` needs `agents:read:all-machines`',
     since: 87,
     attributes: { value: { says: '`user:<uuid>`: the agent it shows; absent: none yet' } },
     members: {

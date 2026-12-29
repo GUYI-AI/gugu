@@ -908,6 +908,15 @@ describe('extension host method routing', () => {
     expect(hooks.credentials.choose).toHaveBeenCalledTimes(1);
   });
 
+  it('reads an agent card by id only with the reach that lists every computer', async () => {
+    await bind();
+    for (const narrow of ['agents:read', 'agents:read:all'] as const) {
+      hooks.capabilities.clear();
+      hooks.capabilities.add(narrow);
+      expect(await call(PAGE, 'agentCard', { agentId: `user:${AGENT}` })).toMatchObject({ ok: false, code: 'denied' });
+    }
+  });
+
   it('opens the host’s list of computers at the element, and tells the App only the picked one', async () => {
     const { setPickedDevices } = await import('./app-bridge');
     await bind();

@@ -30,6 +30,7 @@ export function agentCardOf(identity: AgentCardIdentity | null | undefined, owne
     face,
     computer: cloud || !device ? null : device.label.trim() || null,
     thisComputer: rows.some((row) => row.is_current_device === true),
-    online: cloud || rows.some((row) => deviceAcceptsWork(row)),
+    // A computer not known (no device on the profile, the list not read yet) is not called off, as the sheet does not.
+    online: cloud || !device || rows.some((row) => deviceAcceptsWork(row)),
   }
 }

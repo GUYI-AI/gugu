@@ -18,6 +18,11 @@ describe('agentCardOf', () => {
   it('never names the assistant\'s cloud computer, which wakes on use', () => {
     expect(agentCardOf(identity(), 'me', [device('studio', { is_online: false, cloud_computer: 'asleep' })], null)).toMatchObject({ computer: null, online: true })
   })
+  it('does not call a computer it does not know off', () => {
+    for (const [one, devices] of [[identity({ device_id: null }), [device('studio')]], [identity(), []]] as const) {
+      expect(agentCardOf(one, 'me', devices, null)).toMatchObject({ computer: null, thisComputer: false, online: true })
+    }
+  })
   it('answers nothing for what is not the person\'s agent', () => {
     for (const one of [null, identity({ owner_user_id: 'other' }), identity({ type: 'human' }), identity({ removed_at: '2026-01-01' })]) {
       expect(agentCardOf(one, 'me', [device('studio')], null)).toBeNull()

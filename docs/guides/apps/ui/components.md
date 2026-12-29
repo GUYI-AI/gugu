@@ -79,7 +79,7 @@ show()
 - `<gugu-device-picker>` (API 81): a button that opens gugu's list of the person's computers and keeps the pick for your App until it restarts; hidden on a phone; needs no permission. What the pick is for: `apps/computer`.
   - `value`: `device:<id>` of the picked computer; `undefined`: this one
   - the `change` event: another computer was picked
-- `<gugu-agent-picker>` (API 87): a button showing one of the person's agents (face, name, computer, offline); a press opens gugu's sheet of all their agents by computer. The way to let them pick an agent: ❌ a list or `<select>` of your own. Drawing `value` needs `agents:read`.
+- `<gugu-agent-picker>` (API 87): a button showing one of the person's agents (face, name, computer, offline); a press opens gugu's sheet of all their agents by computer. The way to let them pick an agent: ❌ a list or `<select>` of your own. Drawing `value` needs `agents:read:all-machines`.
   - `value`: `user:<uuid>`: the agent it shows; absent: none yet
   - `value`: the same, readable and settable
   - `agent`: `{ agentId, name, computer, thisComputer, online }` of what it shows, or `null`

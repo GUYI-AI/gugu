@@ -970,8 +970,11 @@ export const BRIDGE_VERBS = {
   chooseDevice: { needs: null, gesture: true, hosts: ['page'] },
   /** `<gugu-agent-picker>` was pressed: the person picks in gugu's sheet; the page hears only that agent. */
   chooseAgent: { needs: null, gesture: true, hosts: ['page', 'phone'] },
-  /** `<gugu-agent-picker value>`: the face, name and computer of an agent the page already names. */
-  agentCard: { needs: 'agents:read', hosts: ['page', 'phone'] },
+  /**
+   * `<gugu-agent-picker value>`: the face, name and computer of an agent the page already names by id. Any of the person's,
+   * on any computer: the reach that reads all of those (`listAgents`), ❌ plain `agents:read` (the App's own agents).
+   */
+  agentCard: { needs: 'agents:read:all-machines', hosts: ['page', 'phone'] },
   /**
    * What the app is showing right now.
    *

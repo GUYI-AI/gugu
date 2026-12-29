@@ -7,7 +7,7 @@
 Hands a card to its owner, to whom the person picks, or to an agent they keep for it. In `manifest.json`:
 
 ```json
-{ "permissions": { "capabilities": ["chat:relay", "agents:read", "agents:control"] } }
+{ "permissions": { "capabilities": ["chat:relay", "agents:read:all-machines", "agents:control:all-machines"] } }
 ```
 
 `main.html`:
@@ -98,6 +98,7 @@ You never see the others. The press is in gugu's sheet, not on your page, so wha
 For an agent your App keeps using (a setting: "who answers"), place `<gugu-agent-picker>` (`apps/ui/components`), as
 the example does: it shows the chosen agent's face, name and computer, says when that computer is off, and opens the
 same sheet. Set `value` to the `user:<uuid>` you saved (unset for none yet) and save it again on `change`.
+The person may pick an agent on any of their computers, hence `:all-machines` in the example: to show it, and to tell it.
 
 ## Common mistakes
 
