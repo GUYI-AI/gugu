@@ -148,7 +148,7 @@ export const DispatchSheet = observer(function DispatchSheet() {
     const rows = agentRows.filter((row) => here.has(row.id))
     return { id: `computer:${section.key}`, recalled: true,
       title: isOffline(section) ? t('dispatchPick.offlineComputer', { computer: name }) : name,
-      items: isOffline(section) ? rows.map((row) => ({ ...row, face: (size) => <span className="opacity-40">{row.face(size)}</span> })) : rows }
+      items: isOffline(section) ? rows.map((row) => ({ ...row, face: (size) => <span className="flex opacity-40">{row.face(size)}</span> })) : rows }
   })
   const sections: PickSection<PickItem>[] = [
     { id: 'chat-agents', title: t('dispatchPick.chatAgents', { chat: asked.chat?.name ?? '' }), recalled: true, items: offers.has('agent-in-chat') ? memberRows('agent') : [] },
