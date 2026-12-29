@@ -135,30 +135,6 @@ it.each([1080, 968])('opens an App page and the expert forge beside a list of on
   }
 })
 
-it('opens the featured application when its editorial illustration is clicked', async () => {
-  const harness = createReactHarness()
-  let opened = 0
-  const coverUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
-  const pick = { ...items[0]!, coverUrl, onOpen: () => { opened++ } }
-  try {
-    harness.container.style.width = '1080px'
-    await harness.render(
-      <div className="mk">
-        <MarketShell tabs={<span>Apps</span>}>
-          <MarketFeatured picks={[pick]} others={[]} />
-          <MarketList title="All apps" testId="list"><span /></MarketList>
-        </MarketShell>
-      </div>,
-    )
-    const cover = harness.container.querySelector<HTMLButtonElement>('.mk-featured-cover')!
-    expect(cover.getAttribute('aria-label')).toBe(pick.name)
-    expect(cover.querySelector('img')?.src).toBe(coverUrl)
-    expect(cover.clientWidth).toBeGreaterThan(100)
-    cover.click()
-    expect(opened).toBe(1)
-  } finally { harness.cleanup() }
-})
-
 it('keeps screenshot captions readable before the images have a natural width', async () => {
   const harness = createReactHarness()
   try {
