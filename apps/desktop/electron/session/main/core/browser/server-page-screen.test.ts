@@ -334,4 +334,24 @@ describe('Server browser over the real pipe adapter', () => {
     await page.stopScreen();
     expect(await taken()).toBe(own);
   });
+  it('sets the viewer\'s size again for each new document, and not after the last viewer has left', async () => {
+    const chrome = fakeChrome(() => false);
+    const page = new PageTarget(chrome.connection, 'sized');
+    await page.watch();
+    await page.control({ action: 'resize', width: 390, height: 700, scale: 2 });
+    const sizes = () => chrome.commands.filter(command => command.method === 'Emulation.setDeviceMetricsOverride');
+    const watch = sizes()[0]!.sessionId!;
+    const said = async (method: string, params: Record<string, unknown> = {}) => {
+      chrome.deliver({ method, sessionId: watch, params });
+      await turn();
+      return sizes().length;
+    };
+    expect(await said('Page.domContentEventFired')).toBe(2);
+    expect(sizes()[1]).toMatchObject({ sessionId: watch, params: { width: 390, height: 700, deviceScaleFactor: 2 } });
+    // A frame inside the page stopping is not the page.
+    expect(await said('Page.frameStoppedLoading', { frameId: 'inner' })).toBe(2);
+    expect(await said('Page.frameStoppedLoading', { frameId: 'main' })).toBe(3);
+    await page.stopScreen();
+    expect(await said('Page.domContentEventFired')).toBe(3);
+  });
 });

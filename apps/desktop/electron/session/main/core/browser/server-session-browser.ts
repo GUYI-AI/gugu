@@ -189,8 +189,8 @@ export class PageTarget extends EventEmitter implements LeasablePage {
   private destroyed = false;
   /** The host's own session: navigation and loading state for the shared navigation guard, never lent. */
   private watchSession: string | null = null;
-  /** A viewer's size is on the page, held by the watch session. */
-  private sized = false;
+  /** The size a viewer gave the page, held by the watch session. */
+  private size: Record<string, unknown> | null = null;
   /** Who a dialog goes to while the page is watched (@@@remote-hand), and the one they have not answered. */
   private asker: ((value: ProjectionAsk | null) => boolean) | null = null;
   private asked: string | null = null;
@@ -270,7 +270,7 @@ export class PageTarget extends EventEmitter implements LeasablePage {
       if (sessionId && !this.children.has(sessionId)) throw new Error('unknown session');
       // @@@capture-keeps-the-size - A clipped capture puts the page's metrics back to those of the session that took it: by
       // the agent's, which set none, a viewer's screen density was gone. The session that holds the size takes it.
-      const holds = this.sized && !sessionId && method === 'Page.captureScreenshot' ? this.watchSession : null;
+      const holds = this.size && !sessionId && method === 'Page.captureScreenshot' ? this.watchSession : null;
       return this.connection.send(method, params, holds || sessionId || this.session);
     },
     on: (event: string, listener: Parameters<EventEmitter['on']>[1]) => this.native.on(event, listener),
@@ -288,6 +288,12 @@ export class PageTarget extends EventEmitter implements LeasablePage {
     if (message.method === 'Page.javascriptDialogOpening') { this.onDialog(params); return; }
     if (message.method === 'Page.javascriptDialogClosed') { if (this.asked) this.asker?.(null); this.asked = null; return; }
     if (message.method === 'Page.frameNavigated') { this.onDocument(params.frame); return; }
+    // @@@new-document-keeps-the-size - A new document is laid out at the viewer's size but filmed at the window's until
+    // the size is set again: once it is parsed, and for one that back or forward brings back whole, once it has stopped.
+    if (this.size && (message.method === 'Page.domContentEventFired'
+      || message.method === 'Page.frameStoppedLoading' && params.frameId === this.mainFrame)) {
+      void this.connection.send('Emulation.setDeviceMetricsOverride', this.size, this.watchSession!).catch(() => {});
+    }
     this.onFrameEvent(message.method, params);
   }
 
@@ -395,7 +401,7 @@ export class PageTarget extends EventEmitter implements LeasablePage {
 
   async stopScreen(): Promise<void> {
     this.capture.stop();
-    this.sized = false;
+    this.size = null;
     // The size a viewer gave the page goes with the last of them. Not waited for: a busy page answers late.
     if (this.watchSession && !this.destroyed) void this.connection.send('Emulation.clearDeviceMetricsOverride', {}, this.watchSession).catch(() => {});
   }
@@ -481,11 +487,12 @@ export class PageTarget extends EventEmitter implements LeasablePage {
       }
       case 'reload': await this.connection.send('Page.reload', {}, session); return;
       case 'stop': await this.connection.send('Page.stopLoading', {}, session); return;
-      case 'resize':
-        await this.connection.send('Emulation.setDeviceMetricsOverride',
-          { width: control.width, height: control.height, deviceScaleFactor: control.scale, mobile: false }, session);
-        this.sized = true;
+      case 'resize': {
+        const size = { width: control.width, height: control.height, deviceScaleFactor: control.scale, mobile: false };
+        await this.connection.send('Emulation.setDeviceMetricsOverride', size, session);
+        this.size = size;
         return;
+      }
     }
   }
 
