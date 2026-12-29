@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ListenMode } from '@gugu/core/shared/types/chat'
-import { Bot, CheckCircle, Copy, Plus } from '@/lib/icons'
+import { Bot, CheckCircle, Copy, FileText, Plus, RotateCcw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { isImeComposing } from '@/lib/ime'
 import { formatRelativeTime } from '@/i18n/format'
@@ -9,22 +9,19 @@ import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { Chip } from '../ui/Chip'
 import { Field } from '../ui/Field'
-import { SegmentedTabs } from '../ui/SegmentedTabs'
 import { useToast } from '../toastContext'
 import { WebhookDialog } from './GroupWebhookPages'
-import { SettingsNavRow, SettingsToggleRow } from './groupSettingsUi'
-import { settingsDangerRowStyle, settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
+import { IntegrationDelete, IntegrationHeader, IntegrationLink, IntegrationRow, IntegrationSection, IntegrationSwitch, IntegrationTitle } from './IntegrationDetails'
+import { settingsErrorStyle, settingsReadOnlyBoxStyle, settingsRowSubtitleStyle, settingsRowTitleStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
 import { copyTextWithFeedback } from '../../lib/copyTextWithFeedback'
 import { GROUP_BOT_LIMIT, GROUP_BOT_NAME_MAX, GROUP_BOT_ORIGIN_MAX, groupBotInstructions, groupBotPollLine, isOwnBot, type GroupBot } from '../../lib/groups/groupBots'
 import { groupBotList, type GroupBotsState } from './useGroupBots'
 
 // gugu-dev#2745 群详情 → 机器人:列表(还没有 / 有几个 / 满 10 个)、新建框、接入页(还没连上 / 已接通)、设置页。
-// 设计稿 sha256 367c43588b989a9e…(12-17)。照群管理里 Webhook 那几页画。设置只有创建者进得去;收到什么由群主和管理员改。
 
 type Head = (title: ReactNode, action?: ReactNode) => ReactNode
 type Viewer = { id: string | null; canManage: boolean }
 
-const firstSectionStyle: CSSProperties = { ...settingsSectionLabelStyle, marginTop: 0 }
 const rowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, margin: '0 -8px', padding: '10px 8px', borderRadius: 'var(--radius-control)' }
 const rowTextStyle: CSSProperties = { flex: 1, minWidth: 0 }
 const rowLineStyle: CSSProperties = { color: 'var(--muted-fg)', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
@@ -38,8 +35,6 @@ const statusCardStyle: CSSProperties = { display: 'flex', alignItems: 'center', 
 const statusLineStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, fontSize: 'var(--font-caption)', color: 'var(--muted-fg)', marginTop: 2 }
 const linkedStyle: CSSProperties = { color: 'var(--ok-fg)' }
 const instructionsStyle: CSSProperties = { ...settingsReadOnlyBoxStyle, fontSize: 'var(--font-caption)', maxHeight: 360, overflowY: 'auto' }
-const recordStyle: CSSProperties = { display: 'grid', gridTemplateColumns: '84px 1fr', rowGap: 6, color: 'var(--muted-fg)', padding: '4px 0 12px' }
-const recordValueStyle: CSSProperties = { color: 'var(--fg)' }
 const pictureRowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 12 }
 const fullCountStyle: CSSProperties = { ...settingsRowSubtitleStyle, flexShrink: 0 }
 
@@ -246,6 +241,53 @@ export function GroupBotConnect({ chatId, bots, botId, head, bodyStyle }: {
   )
 }
 
+function BotProfile({ bot, bots, groupName, own }: {
+  bot: GroupBot
+  bots: GroupBotsState
+  groupName: string | null
+  own: boolean
+}) {
+  const { t } = useTranslation('messaging')
+  const [editing, setEditing] = useState(false)
+  const [drafts, setDrafts] = useState<{ name?: string; origin?: string; bio?: string }>({})
+  const commit = (field: 'name' | 'origin' | 'bio') => {
+    const next = drafts[field]
+    setDrafts((current) => ({ ...current, [field]: undefined }))
+    if (next === undefined) return
+    const was = bot[field] ?? ''
+    if (next.trim() === was || (field === 'name' && !next.trim())) return
+    void (field === 'origin' ? bots.setOrigin(bot, next) : bots.setProfile(bot, field === 'name' ? { display_name: next } : { bio: next }))
+  }
+  const field = (name: 'name' | 'origin' | 'bio', label: string, value: string, max?: number) => (
+    <Field.Root>
+      <Field.Label>{label}</Field.Label>
+      <Field.Input autoFocus={name === 'name'} data-testid={`group-bot-${name}`} maxLength={max} disabled={!own} value={drafts[name] ?? value}
+        onChange={(event) => setDrafts((current) => ({ ...current, [name]: event.target.value }))} onBlur={() => commit(name)}
+        onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) event.currentTarget.blur() }} />
+    </Field.Root>
+  )
+  return (
+    <>
+      <IntegrationHeader avatar={<Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={54} isAgent />}
+        name={bot.name} subtitle={<span data-testid="group-bot-group">{groupName && t('group.bots.inNamedGroup', { name: groupName })}</span>}
+        editLabel={t('group.bots.editProfile')} editing={editing} onEdit={own ? setEditing : undefined} />
+      {own && editing ? (
+        <div className="flex flex-col gap-4">
+          <div><PictureButton onPick={(file) => { void bots.setAvatar(bot, file) }} /></div>
+          {field('name', t('group.bots.name'), bot.name, GROUP_BOT_NAME_MAX)}
+          {field('origin', t('group.bots.originOptional'), bot.origin ?? '', GROUP_BOT_ORIGIN_MAX)}
+          {field('bio', t('group.bots.bioOptional'), bot.bio ?? '')}
+        </div>
+      ) : (
+        <IntegrationSection>
+          <IntegrationRow label={t('group.bots.origin')}>{bot.origin || '—'}</IntegrationRow>
+          <IntegrationRow label={t('group.bots.bio')}>{bot.bio || '—'}</IntegrationRow>
+        </IntegrationSection>
+      )}
+    </>
+  )
+}
+
 /** 设置: the creator's page. 收到什么 is the group managers' to change; the creator sees it like everyone else. */
 export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodyStyle, onConnect, onDeleted }: {
   groupName: string | null
@@ -260,27 +302,11 @@ export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodySty
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const bot = bots.bots?.find((entry) => entry.id === botId) ?? null
-  const [drafts, setDrafts] = useState<{ name?: string; origin?: string; bio?: string }>({})
+  const listenId = useId()
   const [confirming, setConfirming] = useState<'reset' | 'delete' | null>(null)
   const [busy, setBusy] = useState(false)
   if (!bot) return <>{head(t('group.bots.title'))}<div style={bodyStyle}>{bots.error ? <div role="alert" style={settingsErrorStyle}>{bots.error}</div> : null}</div></>
   const own = isOwnBot(bot, viewer.id)
-  const commit = (field: 'name' | 'origin' | 'bio') => {
-    const next = drafts[field]
-    setDrafts((current) => ({ ...current, [field]: undefined }))
-    if (next === undefined) return
-    const was = field === 'name' ? bot.name : field === 'origin' ? bot.origin ?? '' : bot.bio ?? ''
-    if (next.trim() === was || (field === 'name' && !next.trim())) return
-    void (field === 'origin' ? bots.setOrigin(bot, next) : bots.setProfile(bot, field === 'name' ? { display_name: next } : { bio: next }))
-  }
-  const field = (name: 'name' | 'origin' | 'bio', label: string, value: string, max?: number) => (
-    <Field.Root>
-      <Field.Label>{label}</Field.Label>
-      <Field.Input data-testid={`group-bot-${name}`} maxLength={max} disabled={!own} value={drafts[name] ?? value}
-        onChange={(event) => setDrafts((current) => ({ ...current, [name]: event.target.value }))} onBlur={() => commit(name)}
-        onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) event.currentTarget.blur() }} />
-    </Field.Root>
-  )
   const confirm = async () => {
     setBusy(true)
     if (confirming === 'reset') {
@@ -301,46 +327,41 @@ export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodySty
   const listenLabel = (mode: ListenMode) => t(mode === 'passive' ? 'group.bots.listenPassive' : 'group.bots.listenActive')
   return (
     <>
-      {head(bot.name)}
+      {head(<IntegrationTitle parent={t('group.bots.title')} title={t('group.bots.detailTitle')} />)}
       <div style={bodyStyle} data-testid="group-bot-settings">
-        <div style={firstSectionStyle}>{t('group.bots.sectionProfile')}</div>
-        <div style={pictureRowStyle}>
-          <Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={48} isAgent />
-          {own ? <PictureButton onPick={(file) => { void bots.setAvatar(bot, file) }} /> : null}
-        </div>
-        {/* The create dialog's spacing: a field's title sits with its own input, not the one above. */}
-        <div className="mt-4 flex flex-col gap-4">
-          {field('name', t('group.bots.name'), bot.name, GROUP_BOT_NAME_MAX)}
-          {field('origin', t('group.bots.originOptional'), bot.origin ?? '', GROUP_BOT_ORIGIN_MAX)}
-          {field('bio', t('group.bots.bioOptional'), bot.bio ?? '')}
-        </div>
+        <BotProfile key={bot.id} bot={bot} bots={bots} groupName={groupName} own={own} />
 
-        <div style={settingsSectionLabelStyle}>{t('group.bots.connect')}</div>
-        <div style={recordStyle}>
-          <span>{t('group.bots.lastPoll')}</span>
-          <span style={recordValueStyle} data-testid="group-bot-last-poll">{bot.lastPolledAt ? formatRelativeTime(bot.lastPolledAt, { mode: 'elapsed' }) : t('group.bots.neverPolled')}</span>
-        </div>
-        {own ? <div className="flex gap-2">
-          <Button variant="secondary" size="sm" data-testid="group-bot-open-instructions" onClick={() => onConnect(bot.id)}>{t('group.bots.instructionsLabel')}</Button>
-          <Button variant="secondary" size="sm" data-testid="group-bot-reset" onClick={() => setConfirming('reset')}>{t('group.bots.reset')}</Button>
-        </div> : null}
+        <IntegrationSection title={t('group.bots.connection')}>
+          <IntegrationRow label={t('group.bots.lastPoll')}>
+            <span data-testid="group-bot-last-poll">{bot.lastPolledAt ? formatRelativeTime(bot.lastPolledAt, { mode: 'elapsed' }) : t('group.bots.neverPolled')}</span>
+          </IntegrationRow>
+          {own && <>
+            <IntegrationLink icon={<FileText size={17} />} label={t('group.bots.instructionsLabel')} testId="group-bot-open-instructions" onClick={() => onConnect(bot.id)} />
+            <IntegrationLink icon={<RotateCcw size={17} />} label={t('group.bots.reset')} testId="group-bot-reset" onClick={() => setConfirming('reset')} />
+          </>}
+        </IntegrationSection>
 
-        <div className="mt-4">
-          <SettingsNavRow title={t('group.bots.inGroup')} value={groupName ?? ''} testId="group-bot-group" />
-          <SettingsNavRow title={t('group.bots.receives')} testId="group-bot-receives"
-            value={viewer.canManage
-              ? <SegmentedTabs ariaLabel={t('group.bots.receives')} value={listen} onChange={(mode) => { void bots.setListenMode(bot, mode) }}
-                items={(['passive', 'active'] as const).map((mode) => ({ value: mode, label: listenLabel(mode) }))} />
-              : listenLabel(listen)} />
-        </div>
+        <IntegrationSection title={groupName ? t('group.bots.groupMessages', { name: groupName }) : t('group.bots.receives')}>
+          {viewer.canManage ? (
+            <div role="radiogroup" aria-label={t('group.bots.receives')} data-testid="group-bot-receives" className="divide-y divide-[var(--border)]">
+              {(['passive', 'active'] as const).map((mode) => (
+                <label key={mode} className="flex min-h-11 cursor-pointer items-center gap-3 py-2">
+                  <input type="radio" name={listenId} value={mode} checked={listen === mode} className="size-4 shrink-0 accent-[var(--fg)] dark:[color-scheme:dark]"
+                    onChange={() => { void bots.setListenMode(bot, mode) }} />
+                  {listenLabel(mode)}
+                </label>
+              ))}
+            </div>
+          ) : <div data-testid="group-bot-receives" className="py-3">{listenLabel(listen)}</div>}
+        </IntegrationSection>
 
-        {own ? <>
-          <div style={settingsSectionLabelStyle}>{t('group.bots.sectionSwitch')}</div>
-          <SettingsToggleRow title={t('group.bots.disable')} ariaLabel={t('group.bots.disable')}
-            description={bot.disabled ? t('group.bots.disabledOn') : undefined}
-            checked={bot.disabled} onChange={(next) => { void bots.setDisabled(bot, next) }} />
-          <Button variant="ghost" data-testid="group-bot-delete" className="gg-row w-full border-0 leading-[var(--lh-body)]" style={settingsDangerRowStyle} onClick={() => setConfirming('delete')}>{t('group.bots.delete')}</Button>
-        </> : null}
+        {own && <>
+          <IntegrationSection title={t('group.bots.sectionSwitch')}>
+            <IntegrationSwitch label={t('group.bots.disable')} checked={bot.disabled} onChange={(next) => { void bots.setDisabled(bot, next) }}
+              hint={t(bot.disabled ? 'group.bots.disabledOn' : 'group.bots.disableHint')} />
+          </IntegrationSection>
+          <IntegrationDelete label={t('group.bots.delete')} hint={t('group.bots.deleteHint')} testId="group-bot-delete" onClick={() => setConfirming('delete')} />
+        </>}
         {bots.error ? <div role="alert" style={settingsErrorStyle}>{bots.error}</div> : null}
       </div>
       {confirming ? (
