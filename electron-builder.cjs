@@ -592,6 +592,8 @@ module.exports = {
     category: 'Network',
     target: [{ target: 'AppImage', arch: ['x64'] }]
   },
+  // AppImage 里菜单项那一行不带启动开关(打包器默认会带):要什么开关由 AppRun 每次启动按本机情况决定。
+  appImage: { executableArgs: [] },
   publish: {
     provider: 'generic',
     url: t.feedUrl,

@@ -23,6 +23,14 @@ const { LinuxTargetHelper } = builderRequire('app-builder-lib/out/targets/LinuxT
     computeDesktopEntry(options: Configuration['linux']): Promise<string>
   }
 }
+const { default: AppImageTarget } = builderRequire('app-builder-lib/out/targets/appimage/AppImageTarget') as {
+  default: new (
+    name: string,
+    packager: InstanceType<typeof LinuxPackager>,
+    helper: InstanceType<typeof LinuxTargetHelper>,
+    outDir: string,
+  ) => { desktopEntry: { value: Promise<string> } }
+}
 const repoRoot = path.resolve(__dirname, '../../..')
 const configFile = path.join(repoRoot, 'electron-builder.cjs')
 
@@ -55,4 +63,14 @@ test.each([
   expect(entry).toContain(`Icon=${name}\n`)
   expect(entry).toMatch(new RegExp(`^Exec=.*/${name}"? %U$`, 'm'))
   expect(entry).toContain(`MimeType=x-scheme-handler/${name};\n`)
+})
+
+test('the menu entry packed into the AppImage passes no launch switches of its own', async () => {
+  const config = require(configFile) as Configuration
+  const info = new Packager({ projectDir: repoRoot, config })
+  await info.validateConfig()
+  const linux = new LinuxPackager(info)
+  const target = new AppImageTarget('appImage', linux, new LinuxTargetHelper(linux), path.join(repoRoot, 'release'))
+
+  expect(await target.desktopEntry.value).toMatch(/^Exec=AppRun %U$/m)
 })
