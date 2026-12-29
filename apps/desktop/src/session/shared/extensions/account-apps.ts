@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { compareExtensionVersions } from './manifest'
 
 /**
  * The person's Apps as their account keeps them (`identity.user_settings`, scope `apps`): one record per App identity
@@ -78,8 +79,9 @@ function mergeSet(base: readonly string[] | undefined, local: readonly string[],
 }
 
 /**
- * Where both sides differ from the base, or there is no base: the account's value, except that taking something away
- * stands (switched off, not given to agents, permissions agreed to on either side kept as agreed).
+ * Where both sides differ from the base, or there is no base: the newer version of the App; for the rest the account's
+ * value, except that taking something away stands (switched off, not given to agents, permissions agreed to on either
+ * side kept as agreed).
  */
 function mergeField<K extends keyof AppState>(key: K, base: AppState[K] | undefined, local: AppState[K], remote: AppState[K]): AppState[K] {
   if (sameField(key, local, remote)) return remote
@@ -88,6 +90,7 @@ function mergeField<K extends keyof AppState>(key: K, base: AppState[K] | undefi
   }
   if (base !== undefined && sameField(key, local, base)) return remote
   if (base !== undefined && sameField(key, remote, base)) return local
+  if (key === 'code') return compareExtensionVersions((local as AppCode).version, (remote as AppCode).version) > 0 ? local : remote
   if (key === 'enabled' || key === 'everyAgent') return false as AppState[K]
   if (key === 'permissions') {
     const [a, b] = [local as AppState['permissions'], remote as AppState['permissions']]
@@ -106,13 +109,14 @@ export type AppStep =
 
 /**
  * One App: what the account says (`remote`), what is installed here (`local`), what this computer last took (`base`).
+ * `local` undefined is an App known not to be here: never put in, or uninstalled (one that only cannot be read is not asked about).
  * Uninstalling anywhere removes it everywhere; installing it again after that brings it back.
  */
 export function reconcileApp(remote: AppRecord | undefined, local: AppState | undefined, base: AppBase | undefined): AppStep {
   if (!local) {
     if (!remote || isRemoved(remote)) return { kind: 'keep', record: remote }
-    // Had it and it is gone: the person uninstalled it here. Never had it (or it was removed before): install.
-    if (base && !isRemoved(base) && base.code) return { kind: 'keep', record: { removed: true } }
+    // Had it and the person uninstalled it here. Never had it (or it was removed before): install.
+    if (base && !isRemoved(base)) return { kind: 'keep', record: { removed: true } }
     return { kind: 'install', record: remote }
   }
   if (!remote) return { kind: 'keep', record: local }

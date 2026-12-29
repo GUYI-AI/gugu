@@ -133,6 +133,12 @@ export async function syncAccountApps(machine: AccountAppsMachine): Promise<void
   const bases = readBases(file);
   const base = bases[account.userId] ?? {};
   const before = installedHere(machine);
+  const removed = new Set(machine.service.removedApps());
+  const readable = new Set([...before.values()].map(({ appId }) => appId));
+  // Not found here is not uninstalled: an App this computer took, or whose folder is here, and that cannot be read now is
+  // unknown, and neither side is touched until it reads again or the person uninstalls it.
+  const unknown = (key: string) => !before.has(key) && !removed.has(key)
+    && ((!!base[key] && !isRemoved(base[key])) || (!readable.has(idOfKey(key)) && machine.service.isInstalled(idOfKey(key))));
 
   // A record this build cannot read is a newer gugu's: left alone, here and in the account.
   const remote = new Map<string, AppRecord | undefined>();
@@ -144,7 +150,7 @@ export async function syncAccountApps(machine: AccountAppsMachine): Promise<void
   }
 
   const steps = [...new Set([...remote.keys(), ...before.keys(), ...Object.keys(base)])]
-    .filter((key) => !unread.has(key))
+    .filter((key) => !unread.has(key) && !unknown(key))
     .flatMap((key) => {
       const record = remote.get(key);
       const here = before.get(key);
@@ -213,7 +219,7 @@ export async function syncAccountApps(machine: AccountAppsMachine): Promise<void
 
 /** What of this computer the account keeps: the same text means a change on disk is none of the account's. */
 export const snapshotOf = (machine: AccountAppsMachine): string =>
-  JSON.stringify([...installedHere(machine)].map(([key, { state }]) => [key, state]));
+  JSON.stringify([[...installedHere(machine)].map(([key, { state }]) => [key, state]), machine.service.removedApps()]);
 
 /**
  * Keeps passing: on each call of the returned function (the account said something changed) and when this computer's Apps

@@ -259,6 +259,7 @@ export class AppsService {
   private readonly fullDisclosureFile: JsonFile<string[]>;
   private readonly dockFile: JsonFile<string[]>;
   private readonly defaultInstallsFile: JsonFile<string[]>;
+  private readonly removedFile: JsonFile<string[]>;
   private readonly hiddenTabsFile: JsonFile<Record<string, string[]>>;
   private readonly autoUpdateOffFile: JsonFile<string[]>;
   private readonly givenHereFile: JsonFile<Record<string, string[]>>;
@@ -292,6 +293,7 @@ export class AppsService {
     this.disabledFile = jsonFile(rootDir, DISABLED_FILENAME, '[]', stringList(DISABLED_FILENAME, 'extension ids'));
     this.fullDisclosureFile = jsonFile(rootDir, FULL_DISCLOSURE_FILENAME, '[]', stringList(FULL_DISCLOSURE_FILENAME, 'extension ids'));
     this.defaultInstallsFile = jsonFile(rootDir, '.default-installs.json', '[]', stringList('.default-installs.json', 'App ids'));
+    this.removedFile = jsonFile(rootDir, '.removed-apps.json', '[]', stringList('.removed-apps.json', 'App keys'));
     this.dockFile = jsonFile(rootDir, DOCK_FILENAME, '[]', stringList(DOCK_FILENAME, 'App ids'));
     this.hiddenTabsFile = jsonFile(rootDir, HIDDEN_TABS_FILENAME, '{}', mapOf<string[]>(HIDDEN_TABS_FILENAME, 'hidden tab names', (tabs) => Array.isArray(tabs) && tabs.every((tab: unknown) => typeof tab === 'string')));
     this.approvedScriptsFile = jsonFile(rootDir, APPROVED_SCRIPTS_FILENAME, '{}', mapOf<string[]>(APPROVED_SCRIPTS_FILENAME, 'script digests',
@@ -535,6 +537,10 @@ export class AppsService {
     }
     this.applyFirstInstallDefaults(manifest, firstInstall);
     this.markInstalledByDefault(manifest.id, false);
+    const { identity, previousIdentity } = approval;
+    // Another publisher's App took the id: the one it replaced is removed, as by uninstalling it.
+    if (previousIdentity && identity && appKey(previousIdentity) !== appKey(identity)) this.recordRemoved(previousIdentity, true);
+    if (identity) this.recordRemoved(identity, false);
     const installed = this.get(manifest.id);
     this.forgetAuthorities(manifest.id);
     if (approval.resetUnreadBinding) this.forgetConversationUnreadBindings(manifest.id);
@@ -1129,7 +1135,23 @@ export class AppsService {
 
     const trash = path.join(this.rootDir, `${TRASH_PREFIX}${appId}-${randomHex()}`);
     fs.renameSync(target, trash);
+    if (identity) this.recordRemoved(identity, true);
     removeTreeSync(trash);
+  }
+
+  /**
+   * The Apps removed here and not put back, as `appKey`. Only the person's removal is recorded: an App that is merely
+   * not found or cannot be read was not removed by anyone (account-apps-sync.ts).
+   */
+  removedApps(): string[] {
+    return this.removedFile.read();
+  }
+
+  private recordRemoved(app: AppIdentity, removed: boolean): void {
+    const keys = this.removedFile.read();
+    const key = appKey(app);
+    if (keys.includes(key) === removed) return;
+    this.removedFile.write(removed ? [...keys, key] : keys.filter((one) => one !== key));
   }
 
   /**

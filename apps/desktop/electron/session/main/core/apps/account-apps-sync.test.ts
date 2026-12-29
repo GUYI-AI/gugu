@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -165,6 +165,72 @@ describe('one person, two computers', () => {
 
     expect(has('server')).toBe(false);
     expect(rows[KEY]).toEqual({ removed: true });
+  });
+
+  it('does not take an App that cannot be read, or whose folder is gone, for one the person uninstalled', async () => {
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+    const folder = computers.desk!.service.get('notes').rootDir;
+    const manifest = path.join(folder, 'manifest.json');
+    const text = readFileSync(manifest, 'utf8');
+
+    writeFileSync(manifest, '{ broken');
+    await sync('desk', 'server', 'desk');
+    expect(has('server')).toBe(true);
+    expect(rows[KEY]).not.toHaveProperty('removed');
+
+    // Another computer removing it meanwhile leaves the unreadable one as it is, to be removed once it reads.
+    writeFileSync(manifest, text);
+    await sync('desk');
+    writeFileSync(manifest, '{ broken');
+    computers.server!.service.uninstall('notes');
+    await sync('server', 'desk');
+    expect(rows[KEY]).toEqual({ removed: true });
+    writeFileSync(manifest, text);
+    await sync('desk', 'server');
+    expect(has('desk')).toBe(false);
+    expect(rows[KEY]).toEqual({ removed: true });
+
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+    rmSync(computers.desk!.service.get('notes').rootDir, { recursive: true });
+    await sync('desk', 'server');
+    expect(has('server')).toBe(true);
+    expect(rows[KEY]).not.toHaveProperty('removed');
+  });
+
+  it('removes everywhere an App the person uninstalled while it could not be read', async () => {
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+    writeFileSync(path.join(computers.desk!.service.get('notes').rootDir, 'manifest.json'), '{ broken');
+
+    computers.desk!.service.uninstall('notes');
+    await sync('desk', 'server');
+
+    expect(has('server')).toBe(false);
+    expect(rows[KEY]).toEqual({ removed: true });
+  });
+
+  it.each([['desk', 'server'], ['server', 'desk']])('keeps the newer version when neither computer took the other\'s (%s syncs first)', async (first, second) => {
+    install('desk', '1.0.0');
+    install('server', '1.1.0');
+
+    await sync(first, second, first);
+
+    expect(warnings).toEqual([]);
+    for (const name of ['desk', 'server']) expect(state(name)!.code.version).toBe('1.1.0');
+    expect((rows[KEY] as { code: { version: string } }).code.version).toBe('1.1.0');
+  });
+
+  it('keeps the newer version when both computers changed it since they last agreed', async () => {
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+    install('desk', '1.2.0');
+    install('server', '1.1.0');
+
+    await sync('desk', 'server', 'desk');
+
+    for (const name of ['desk', 'server']) expect(state(name)!.code.version).toBe('1.2.0');
   });
 
   it('leaves alone a record a newer gugu wrote', async () => {
