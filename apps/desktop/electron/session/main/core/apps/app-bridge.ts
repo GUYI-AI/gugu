@@ -988,6 +988,13 @@ const scriptDigest = (script: string) => createHash('sha256').update(script).dig
 export function setPickedDevices(next: Readonly<Record<string, ExtensionDevice>>): void {
   const previous = windowApps.pickedDevices;
   windowApps.pickedDevices = next;
+  // A computer newly picked in an App gets the App too.
+  const picked = Object.entries(next).filter(([extensionId, { id }]) => previous[extensionId]?.id !== id);
+  if (picked.length) {
+    void Promise.all([import('./account-apps-machine'), import('@shared/extensions/machine-call')]).then(([{ appPicked }, { appDeviceId }]) => {
+      for (const [extensionId, { id }] of picked) appPicked(extensionId, { device: appDeviceId(id) });
+    });
+  }
   for (const [id, { extensionId }] of bindings) if (!isDeepStrictEqual(previous[extensionId], next[extensionId])) pushContext(id);
 }
 
