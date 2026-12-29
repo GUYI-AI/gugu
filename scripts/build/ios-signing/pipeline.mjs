@@ -26,6 +26,21 @@ export function deviceSigningArguments(team, bundle, identity, keychain, config)
     `OTHER_CODE_SIGN_FLAGS=--keychain ${keychain}`]
 }
 
+// The tools write private logs. Only these fixed milestones go to stderr.
+export function runUploadSteps(run, ipa, auth, channel) {
+  const started = performance.now()
+  const mark = event => {
+    if (channel === 'beta') {
+      console.error('ios-timing ' + JSON.stringify({ mode: 'upload', event, at: new Date().toISOString(), elapsedMs: Math.round(performance.now() - started) }))
+    }
+  }
+  mark('validate-start')
+  run('validate', '/usr/bin/xcrun', ['altool', '--validate-app', ipa, ...auth])
+  mark('validated')
+  run('upload', '/usr/bin/xcrun', ['altool', '--upload-package', ipa, ...auth])
+  mark('uploaded')
+}
+
 function main() {
   const mode = process.argv[2]
   if (!['dry-run', 'release', 'upload'].includes(mode)) throw new Error('Usage: pipeline.mjs dry-run|release|upload; see README.md')
@@ -58,8 +73,7 @@ function main() {
       // Only metadata is passed here. altool reads its own key from a protected external directory.
       required('API_PRIVATE_KEYS_DIR')
       const auth = ['--api-key', required('ASC_KEY_ID'), '--api-issuer', required('ASC_ISSUER_ID')]
-      run('validate', '/usr/bin/xcrun', ['altool', '--validate-app', ipa, ...auth])
-      run('upload', '/usr/bin/xcrun', ['altool', '--upload-package', ipa, ...auth])
+      runUploadSteps(run, ipa, auth, env.CHANNEL)
       receipt.status = 'uploaded-awaiting-processing'
     } else {
       const versions = versionSettings(required('IOS_VERSION'), required('IOS_BUILD'))
