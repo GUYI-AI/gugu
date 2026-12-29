@@ -241,6 +241,53 @@ export function GroupBotConnect({ chatId, bots, botId, head, bodyStyle }: {
   )
 }
 
+function BotProfile({ bot, bots, groupName, own }: {
+  bot: GroupBot
+  bots: GroupBotsState
+  groupName: string | null
+  own: boolean
+}) {
+  const { t } = useTranslation('messaging')
+  const [editing, setEditing] = useState(false)
+  const [drafts, setDrafts] = useState<{ name?: string; origin?: string; bio?: string }>({})
+  const commit = (field: 'name' | 'origin' | 'bio') => {
+    const next = drafts[field]
+    setDrafts((current) => ({ ...current, [field]: undefined }))
+    if (next === undefined) return
+    const was = bot[field] ?? ''
+    if (next.trim() === was || (field === 'name' && !next.trim())) return
+    void (field === 'origin' ? bots.setOrigin(bot, next) : bots.setProfile(bot, field === 'name' ? { display_name: next } : { bio: next }))
+  }
+  const field = (name: 'name' | 'origin' | 'bio', label: string, value: string, max?: number) => (
+    <Field.Root>
+      <Field.Label>{label}</Field.Label>
+      <Field.Input autoFocus={name === 'name'} data-testid={`group-bot-${name}`} maxLength={max} disabled={!own} value={drafts[name] ?? value}
+        onChange={(event) => setDrafts((current) => ({ ...current, [name]: event.target.value }))} onBlur={() => commit(name)}
+        onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) event.currentTarget.blur() }} />
+    </Field.Root>
+  )
+  return (
+    <>
+      <IntegrationHeader avatar={<Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={54} isAgent />}
+        name={bot.name} subtitle={<span data-testid="group-bot-group">{groupName && t('group.bots.inNamedGroup', { name: groupName })}</span>}
+        editLabel={t('group.bots.editProfile')} editing={editing} onEdit={own ? setEditing : undefined} />
+      {own && editing ? (
+        <div className="flex flex-col gap-4">
+          <div><PictureButton onPick={(file) => { void bots.setAvatar(bot, file) }} /></div>
+          {field('name', t('group.bots.name'), bot.name, GROUP_BOT_NAME_MAX)}
+          {field('origin', t('group.bots.originOptional'), bot.origin ?? '', GROUP_BOT_ORIGIN_MAX)}
+          {field('bio', t('group.bots.bioOptional'), bot.bio ?? '')}
+        </div>
+      ) : (
+        <IntegrationSection>
+          <IntegrationRow label={t('group.bots.origin')}>{bot.origin || '—'}</IntegrationRow>
+          <IntegrationRow label={t('group.bots.bio')}>{bot.bio || '—'}</IntegrationRow>
+        </IntegrationSection>
+      )}
+    </>
+  )
+}
+
 /** 设置: the creator's page. 收到什么 is the group managers' to change; the creator sees it like everyone else. */
 export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodyStyle, onConnect, onDeleted }: {
   groupName: string | null
@@ -255,29 +302,11 @@ export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodySty
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const bot = bots.bots?.find((entry) => entry.id === botId) ?? null
-  const [editing, setEditing] = useState(false)
   const listenId = useId()
-  const [drafts, setDrafts] = useState<{ name?: string; origin?: string; bio?: string }>({})
   const [confirming, setConfirming] = useState<'reset' | 'delete' | null>(null)
   const [busy, setBusy] = useState(false)
   if (!bot) return <>{head(t('group.bots.title'))}<div style={bodyStyle}>{bots.error ? <div role="alert" style={settingsErrorStyle}>{bots.error}</div> : null}</div></>
   const own = isOwnBot(bot, viewer.id)
-  const commit = (field: 'name' | 'origin' | 'bio') => {
-    const next = drafts[field]
-    setDrafts((current) => ({ ...current, [field]: undefined }))
-    if (next === undefined) return
-    const was = field === 'name' ? bot.name : field === 'origin' ? bot.origin ?? '' : bot.bio ?? ''
-    if (next.trim() === was || (field === 'name' && !next.trim())) return
-    void (field === 'origin' ? bots.setOrigin(bot, next) : bots.setProfile(bot, field === 'name' ? { display_name: next } : { bio: next }))
-  }
-  const field = (name: 'name' | 'origin' | 'bio', label: string, value: string, max?: number) => (
-    <Field.Root>
-      <Field.Label>{label}</Field.Label>
-      <Field.Input autoFocus={name === 'name'} data-testid={`group-bot-${name}`} maxLength={max} disabled={!own} value={drafts[name] ?? value}
-        onChange={(event) => setDrafts((current) => ({ ...current, [name]: event.target.value }))} onBlur={() => commit(name)}
-        onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) event.currentTarget.blur() }} />
-    </Field.Root>
-  )
   const confirm = async () => {
     setBusy(true)
     if (confirming === 'reset') {
@@ -300,22 +329,7 @@ export function GroupBotSettings({ groupName, bots, botId, viewer, head, bodySty
     <>
       {head(<IntegrationTitle parent={t('group.bots.title')} title={t('group.bots.detailTitle')} />)}
       <div style={bodyStyle} data-testid="group-bot-settings">
-        <IntegrationHeader avatar={<Avatar name={bot.name} avatarUrl={bot.avatar} seed={bot.id} size={54} isAgent />}
-          name={bot.name} subtitle={<span data-testid="group-bot-group">{groupName && t('group.bots.inNamedGroup', { name: groupName })}</span>}
-          editLabel={t('group.bots.editProfile')} editing={editing} onEdit={own ? setEditing : undefined} />
-        {own && editing ? (
-          <div className="flex flex-col gap-4">
-            <div><PictureButton onPick={(file) => { void bots.setAvatar(bot, file) }} /></div>
-            {field('name', t('group.bots.name'), bot.name, GROUP_BOT_NAME_MAX)}
-            {field('origin', t('group.bots.originOptional'), bot.origin ?? '', GROUP_BOT_ORIGIN_MAX)}
-            {field('bio', t('group.bots.bioOptional'), bot.bio ?? '')}
-          </div>
-        ) : (
-          <IntegrationSection>
-            <IntegrationRow label={t('group.bots.origin')}>{bot.origin || '—'}</IntegrationRow>
-            <IntegrationRow label={t('group.bots.bio')}>{bot.bio || '—'}</IntegrationRow>
-          </IntegrationSection>
-        )}
+        <BotProfile key={bot.id} bot={bot} bots={bots} groupName={groupName} own={own} />
 
         <IntegrationSection title={t('group.bots.connection')}>
           <IntegrationRow label={t('group.bots.lastPoll')}>

@@ -203,13 +203,7 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
           </div>
         </IntegrationSection>
 
-        <IntegrationSection title={t('group.webhooks.sectionRecord')}>
-          <IntegrationRow label={t('group.webhooks.createdBy')}>{hook.createdByName ?? t('group.webhooks.creatorGone')}</IntegrationRow>
-          <IntegrationRow label={t('group.webhooks.createdAt')}><time dateTime={hook.createdAt} title={when(hook.createdAt) ?? undefined}>{formatCalendarDay(hook.createdAt)}</time></IntegrationRow>
-          <IntegrationRow label={t('group.webhooks.lastUsedAt')}>{hook.lastUsedAt
-            ? <time dateTime={hook.lastUsedAt} title={when(hook.lastUsedAt) ?? undefined}>{formatRelativeTime(hook.lastUsedAt)}</time>
-            : t('group.webhooks.neverUsed')}</IntegrationRow>
-        </IntegrationSection>
+        <WebhookActivity hook={hook} />
         <details className="text-[length:var(--font-body)]">
           <summary className="cursor-pointer py-3">{t('group.webhooks.sectionHow')}</summary>
           <div style={exampleStyle}>{`curl -X POST '${url}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"text":"${t('group.webhooks.exampleText')}"}'`}</div>
@@ -234,6 +228,19 @@ export function GroupWebhookDetail({ webhooks, destination, webhookId, head, bod
           busy={busy} error={webhooks.error} onSave={(ids) => { void saveTargets(ids) }} onClose={() => setEditingTargets(false)} />
       ) : null}
     </>
+  )
+}
+
+function WebhookActivity({ hook }: { hook: GroupWebhook }) {
+  const { t } = useTranslation('messaging')
+  return (
+    <IntegrationSection title={t('group.webhooks.sectionRecord')}>
+      <IntegrationRow label={t('group.webhooks.createdBy')}>{hook.createdByName ?? t('group.webhooks.creatorGone')}</IntegrationRow>
+      <IntegrationRow label={t('group.webhooks.createdAt')}><time dateTime={hook.createdAt} title={when(hook.createdAt) ?? undefined}>{formatCalendarDay(hook.createdAt)}</time></IntegrationRow>
+      <IntegrationRow label={t('group.webhooks.lastUsedAt')}>{hook.lastUsedAt
+        ? <time dateTime={hook.lastUsedAt} title={when(hook.lastUsedAt) ?? undefined}>{formatRelativeTime(hook.lastUsedAt)}</time>
+        : t('group.webhooks.neverUsed')}</IntegrationRow>
+    </IntegrationSection>
   )
 }
 
