@@ -41,6 +41,26 @@ describe('sign-in card of an Agent on a server', () => {
     const bottom = (element: Element) => element.getBoundingClientRect().bottom
     expect(Math.max(...[...host.querySelectorAll('button')].map(bottom))).toBeLessThan(bottom(host.querySelector('[data-password-request]')!))
   })
+  it('holds the window only while the approval menu is open and releases it on an outside press', async () => {
+    const approval: PasswordApproval = { ...login, remember: 'auto' }
+    scope.passwordVaultBeta = { invoke: async () => ({ ok: true, snapshot: { items: [], approvals: [approval], saves: [] } }), subscribe: () => () => {} }
+    await mount(approval)
+    const trigger = () => host.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')
+    await expect.poll(trigger).not.toBeNull()
+    const held = () => document.documentElement.hasAttribute('data-layer-open')
+    expect(held()).toBe(false)
+    trigger()!.click()
+    const menu = host.querySelector<HTMLElement>('[role="menu"]')!
+    menu.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    expect(held()).toBe(true)
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    expect(menu.isConnected).toBe(false)
+    expect(held()).toBe(false)
+    trigger()!.click()
+    expect(held()).toBe(true)
+    dispose?.()
+    expect(held()).toBe(false)
+  })
   it('has no such line without an account, or when the inputs already show it', async () => {
     await mount({ ...login, maskedAccount: '' })
     expect(host.textContent).not.toContain('Account')

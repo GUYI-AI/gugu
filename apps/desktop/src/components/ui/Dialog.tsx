@@ -4,7 +4,7 @@ import { useLayoutEffect, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from '@/lib/cn'
-import { useKeyboardInsetRef, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
+import { OpenLayer, useKeyboardInsetRef, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
 import { useOverlayScrimRef, useProbedRef } from '@/lib/overlayOcclusion'
 import { X } from '@/lib/icons'
@@ -31,18 +31,24 @@ function DialogPortal(props: DialogPrimitive.Portal.Props) {
   return <DialogPrimitive.Portal container={container} {...props} />
 }
 
+/** The scrim of every dialog, sheet and drawer: it lies under the window's title bar row (@@@window-layer), and the
+ *  window does not drag beneath it, so a press there reaches the layer (@@@open-layer). A surface that is not shown
+ *  holds nothing. */
 function DialogBackdrop({
   className,
   ref,
   ...props
 }: Omit<DialogPrimitive.Backdrop.Props, 'className'> & ClassNameProp) {
   return (
-    <DialogPrimitive.Backdrop
-      ref={useOverlayScrimRef(ref)}
-      data-slot="dialog-backdrop"
-      className={cn('gg-dialog-backdrop', className)}
-      {...props}
-    />
+    <>
+      <OpenLayer reach="scrim" />
+      <DialogPrimitive.Backdrop
+        ref={useOverlayScrimRef(ref)}
+        data-slot="dialog-backdrop"
+        className={cn('gg-dialog-backdrop gg-window-layer', className)}
+        {...props}
+      />
+    </>
   )
 }
 

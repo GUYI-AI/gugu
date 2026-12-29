@@ -23,6 +23,7 @@
     "./icons": "./src/icons.tsx",
     "./icon-bodies": "./src/icon-bodies.ts",
     "./file-mark": "./src/file-mark.tsx",
+    "./react/surface-shown": "./src/react/lib/surface-shown.ts",
     "./react/primitives": "./src/react/primitives/index.ts",
     "./react/components": "./src/react/components/index.ts",
     "./styles/sprinkles": "./src/styles/utilities/sprinkles.css.ts",
