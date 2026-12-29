@@ -117,3 +117,24 @@ it('refuses invalid PNG scanline filters even if the chunk CRC is correct', asyn
   writeFileSync(path, Buffer.concat([valid.subarray(0, 33), chunk, valid.subarray(-12)]))
   expect(() => stageApplicationIcons(root, source)).toThrow(/filter/)
 })
+
+it('accepts optional ancillary metadata but rejects repeated headers, premature end and unknown critical chunks', async () => {
+  const { source, picture: path, root } = fixture()
+  const valid = await picture('blue')
+  function insert(chunk: Buffer) {
+    writeFileSync(path, Buffer.concat([valid.subarray(0, 33), chunk, valid.subarray(33)]))
+    return stageApplicationIcons(root, source)
+  }
+  function chunk(type: string, bytes = Buffer.alloc(0)) {
+    const buffer = Buffer.alloc(bytes.length + 12)
+    buffer.writeUInt32BE(bytes.length)
+    buffer.write(type, 4)
+    bytes.copy(buffer, 8)
+    buffer.writeUInt32BE(crc32(buffer.subarray(4, -4)), buffer.length - 4)
+    return buffer
+  }
+  expect(insert(chunk('tEXt', Buffer.from('Title\0Sample')))).toMatch(/^[a-f0-9]{64}$/)
+  for (const invalid of [valid.subarray(8, 33), chunk('IEND'), chunk('QXYZ')]) {
+    expect(() => insert(invalid)).toThrow(/Unexpected PNG chunk/)
+  }
+})
