@@ -75,7 +75,7 @@ export async function recordLiveSessionSetting(
     // A custom model's Fast is this record itself (the model forwarder reads it per request), on any harness.
     if (setting.dimension === 'fast' && setting.value && row.provider !== 'claude' && row.provider !== 'codex'
       && !customModelRefFromOption((row.config as { model?: string } | null)?.model)) {
-      throw new Error('Fast is unavailable for this harness');
+      throw new Error('Fast is unavailable for this agent type');
     }
     const current = row.config;
     if (!current || typeof current !== 'object') {

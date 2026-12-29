@@ -114,7 +114,7 @@ function createEnsureAgentInstalled(deps: EnsureAgentInstalledDeps) {
   const inFlight = new Map<string, { done: Promise<void>; controller: AbortController; waiting: number }>();
 
   async function installOnce(provider: string, signal: AbortSignal): Promise<void> {
-    deps.log?.info({ provider }, '这台机器上还没装这个 agent,先安装');
+    deps.log?.info({ provider }, '这台机器上还没装这类智能体,先安装');
     const startedAt = Date.now();
     let result: InstallResult;
     try {
@@ -123,7 +123,7 @@ function createEnsureAgentInstalled(deps: EnsureAgentInstalledDeps) {
       throw new AgentInstallFailedError(provider, error instanceof Error ? error : new Error(String(error)));
     }
     if (!result.success) throw new AgentInstallFailedError(provider, result.error);
-    deps.log?.info({ provider, elapsedMs: Date.now() - startedAt }, 'agent 安装完成');
+    deps.log?.info({ provider, elapsedMs: Date.now() - startedAt }, '智能体安装完成');
   }
 
   return async function ensureAgentInstalled(provider: string, signal?: AbortSignal): Promise<void> {

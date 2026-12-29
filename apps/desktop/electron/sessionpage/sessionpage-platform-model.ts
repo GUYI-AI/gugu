@@ -969,7 +969,7 @@ export async function assertUserModelAllowed(
   if (!allowlist || allowlist.models.includes(model)) return
   throw new Error(
     `你的 ~/${allowlist.file} ${allowlist.pointer} 排除了该模型 '${model}'。`
-    + '请移除该限制或在引擎设置中加入该模型。',
+    + '请移除该限制或在智能体设置中加入该模型。',
   )
 }
 

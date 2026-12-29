@@ -176,7 +176,7 @@ describe('turnProcessLabel', () => {
   });
   it.each([
     ['starting', 'Starting'],
-    ['starting:engine', 'starting engine'],
+    ['starting:engine', 'starting agent'],
     ['restoring', 'Restoring'],
     ['restoring:session', 'Restoring · opening session'],
     ['connecting', 'Connecting to Gugu model service'],

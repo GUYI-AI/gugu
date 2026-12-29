@@ -72,7 +72,7 @@ describe('iOS-only calendar navigation availability', () => {
     if (target !== 'both-present') {
       expect(calendarButton()).toBeUndefined(); expect(retryButton()).toBeNull()
       expect(native.status).not.toHaveBeenCalled()
-      expect(harness.container.textContent).toContain('此安装包暂未提供本机日历权限。')
+      expect(harness.container.textContent).toContain('此安装包暂未提供这台手机的日历权限。')
     }
   })
 })
@@ -122,7 +122,7 @@ describe('iOS calendar page owner gate', () => {
 
   it('renders a failed native publication with safe copy and an explicit retry', async () => {
     native.publication = failed(); await render()
-    expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe('上一轮本机连接还未结束，请重试。')
+    expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe('这台手机上一轮连接还未结束，请重试。')
     expect(harness.container.textContent).not.toContain('synthetic-access-secret')
     await clickElement(retryButton()!)
     expect(native.retry).toHaveBeenCalledOnce()
@@ -185,7 +185,7 @@ describe('iOS calendar page owner gate', () => {
   it('makes an unexpected retry rejection visible without leaking internal errors', async () => {
     native.retry.mockRejectedValueOnce(new Error('synthetic-access-secret'))
     await render(); await clickElement(retryButton()!)
-    expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe('未能重新核验本机身份，请重试。')
+    expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe('未能重新核验这台手机的身份，请重试。')
     expect(retryButton()?.disabled).toBe(false)
     expect(harness.container.textContent).not.toContain('synthetic-access-secret')
   })

@@ -271,7 +271,7 @@ function appendPermissionFlags(args: string[], ctx: CommandContext, spec: Standa
       : mode === 'read-only'
         ? spec.readOnlyFlag
         : mode === 'ai-review' ? spec.aiReviewFlag : spec.editFlag;
-  if (mode === 'ai-review' && !permissionFlag) throw new Error('This harness cannot route approvals to an AI reviewer');
+  if (mode === 'ai-review' && !permissionFlag) throw new Error('This agent type cannot route approvals to an AI reviewer');
   if (permissionFlag) args.push(...splitFlag(permissionFlag));
   return autoApproved;
 }

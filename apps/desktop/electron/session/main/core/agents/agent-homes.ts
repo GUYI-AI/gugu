@@ -342,7 +342,7 @@ const imports = new Map<string, ReturnType<typeof importHarnessHomeOnce>>();
  */
 export async function importHarnessHome(providerId: string, groups: readonly AgentHomeGroupId[], skip = false, automatic = false, signInSource?: AgentSignInSource) {
   const home = homeFor(providerId);
-  if (!home) throw new Error('This harness has no managed configuration root');
+  if (!home) throw new Error('This agent type has no managed configuration root');
   const existing = imports.get(home.configRoot);
   if (existing) return existing;
   const pending = importHarnessHomeOnce(home, providerId, skip ? [] : groups, skip, automatic, signInSource);
@@ -418,11 +418,11 @@ async function importHarnessHomeOnce(home: AgentHome, providerId: string, groups
 }
 export async function diffHarnessHome(providerId: string) {
   const home = homeFor(providerId);
-  if (!home) throw new Error('This harness has no managed configuration root');
+  if (!home) throw new Error('This agent type has no managed configuration root');
   return diffAgentHome(home);
 }
 export async function reimportHarnessHome(providerId: string, decisions: readonly { id: string; revision: string }[]) {
   const home = homeFor(providerId);
-  if (!home) throw new Error('This harness has no managed configuration root');
+  if (!home) throw new Error('This agent type has no managed configuration root');
   return reimportAgentHome(home, new Set(decisions.map((entry) => entry.id)), new Map(decisions.map((entry) => [entry.id, entry.revision])));
 }

@@ -549,7 +549,7 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
         if (!hasBoundary) {
           const at = Date.now();
           const turn: TranscriptTurn = { id: boundaryId, seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
-            items: [{ kind: 'context-reset', id: `${boundaryId}:context-reset`, seq: 0, at, reason: 'The session continued in a new engine session.' }] };
+            items: [{ kind: 'context-reset', id: `${boundaryId}:context-reset`, seq: 0, at, reason: 'The agent continued in a new session.' }] };
           await write({ k: 'turn', key: boundaryId, at, turn: encodeJournalTurn(turn, false) });
         }
       } finally {

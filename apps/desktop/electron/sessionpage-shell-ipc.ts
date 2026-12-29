@@ -187,7 +187,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
   ) => {
     const path = requiredSessionpageFilePath(filePath)
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
-    if (!target) throw new Error('这个智能体在本机没有可打开的任务会话映射')
+    if (!target) throw new Error('这个智能体在这台电脑上没有可打开的任务会话映射')
     const emdash = loadEmdashBridge()
     if (!emdash) throw new Error('任务页运行时不可用')
     if (!(await emdash.emdashSessionExists(target))) {

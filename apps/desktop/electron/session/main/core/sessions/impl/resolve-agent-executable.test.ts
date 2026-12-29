@@ -151,7 +151,7 @@ describe('resolveAgentExecutable', () => {
     it('fails loudly when automatic resolution finds no harness', async () => {
       resolveCommandPathMock.mockResolvedValue(null);
       await expect(resolveExecutable()).rejects.toThrow(
-        'claude not installed: Could not resolve harness "claude" before spawn.\n'
+        'claude not installed: Could not resolve "claude" before spawn.\n'
         + 'Checked:\n'
         + '  - PATH lookup: claude\n'
         + 'Fix: install the claude CLI, add it to the Desktop App PATH, or choose a valid executable path in agent settings, then retry.'

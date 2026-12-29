@@ -1,6 +1,6 @@
 export default {
   "storageUnreachable": {
-    "title": "Local storage disconnected: copy anything you haven't sent, then reload (updating to iOS 26.5 or later prevents this).",
+    "title": "Storage on this device disconnected: copy anything you haven't sent, then reload (updating to iOS 26.5 or later prevents this).",
     "reload": "Reload"
   },
   "firstInstallImport": {
@@ -71,7 +71,7 @@ export default {
       "self_invite": "You cannot use your own invitation code.",
       "not_eligible": "This account is not currently eligible.",
       "unavailable": "Could not confirm the invitation source. The entered source is kept. Try again.",
-      "storage_error": "The local draft could not be saved. You can still confirm or continue."
+      "storage_error": "The draft could not be saved on this device. You can still confirm or continue."
     }
   },
   "installedManager": {
@@ -445,11 +445,11 @@ export default {
     "create": {
       "pickMachine": "Choose machine",
       "placeholder": "Describe the task…",
-      "harness": "Harness",
+      "harness": "Agent type",
       "model": "Model",
       "permission": {
         "plan": { "name": "Plan only", "desc": "Produces a plan only; does not run tools" },
-        "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands the harness settings don't allow" },
+        "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands its own settings don't allow" },
         "edit": { "name": "Accept edits", "desc": "Approves file edits and file commands; asks for the rest" },
         "ai-review": { "name": "Approve for me", "desc": "Reviews approval requests for you. Repeated denials can require your help." },
         "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" }
@@ -465,21 +465,21 @@ export default {
       "modelGuguAllHidden": "All Gugu models are turned off in settings",
       "modelHarnessState": {
         "ready": "No options in this group",
-        "auth-required": "This harness is not signed in on the device. Sign in on the computer and try again",
-        "not-installed": "This harness is not installed on the device",
-        "unsupported": "This harness cannot report a model list",
+        "auth-required": "This agent type is not signed in on the device. Sign in on the computer and try again",
+        "not-installed": "This agent type is not installed on the device",
+        "unsupported": "This agent type cannot report a model list",
         "unknown": "The device has not finished checking. Try again later",
-        "unavailable": "This harness cannot start on the device"
+        "unavailable": "This agent type cannot start on the device"
       },
       "harnessStatus": {
         "not-detected": "Not installed",
         "detected-but-broken": "Fails to start",
-        "unwatchable": "This phone view cannot read this harness's records yet"
+        "unwatchable": "This phone view cannot read this agent type's records yet"
       },
       "blocked": {
         "loading": "Reading the folders on this machine…",
-        "no_usable_harness": "No usable harness on this machine.",
-        "pick_harness": "Select a usable harness first."
+        "no_usable_harness": "No usable agent type on the selected device.",
+        "pick_harness": "Select a usable agent type first."
       },
       "creating": "Creating the agent on the device",
       "loadingOptions": "Reading available options on this machine",
@@ -769,7 +769,7 @@ export default {
       "terminal": "Allow starting agents in terminal (TUI) mode",
       "terminalDescription": "When on, a new agent lets you pick General or Terminal; General stays the default. Existing agents are unchanged.",
       "helpImprove": "Help improve Gugu",
-      "helpImproveDescription": "Automatically send error summaries (error type, code location, version, system, time of the error) and usage steps (such as what was pressed on the home page, whether an agent engine installed, whether an agent was created, and how long it took). Your chats and files are never included.",
+      "helpImproveDescription": "Automatically send error summaries (error type, code location, version, system, time of the error) and usage steps (such as what was pressed on the home page, whether an agent type installed, whether an agent was created, and how long it took). Your chats and files are never included.",
       "helpImproveFailed": "Could not save. Try again.",
       "trayBadge": "Tray badge",
       "trayBadgeAria": "Show the unread count on the tray icon",
