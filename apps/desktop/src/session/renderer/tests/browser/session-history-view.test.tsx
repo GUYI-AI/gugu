@@ -444,6 +444,16 @@ describe('会话历史(按目录分节)核心合同', () => {
     expect(mocks.permanentlyDeleteSessions).not.toHaveBeenCalled();
   });
 
+  it('导入切换设备后展示对应主机的会话', async () => {
+    mocks.list.mockResolvedValue(pageOf([]));
+    mocks.remoteList.mockResolvedValue(pageOf([local({ key: 'local:remote', title: '远程会话示例' })]));
+    render(<AgentImportDialog onClose={() => {}} />);
+    const dialog = screen.getByTestId('agent-import-dialog');
+    await dialog.getByRole('combobox').click();
+    await screen.getByRole('option', { name: 'd22' }).click();
+    await expect.element(dialog.getByText('远程会话示例')).toBeVisible();
+  });
+
   it('导入默认不勾选，选择后才能导入', async () => {
     mocks.list.mockResolvedValue(pageOf([local({ key: 'local:test', title: '原会话名' })]));
     render(<AgentImportDialog onClose={() => {}} />);

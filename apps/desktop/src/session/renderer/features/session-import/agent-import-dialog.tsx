@@ -4,6 +4,7 @@ import { replica, refreshFailure, retryOf, useReplica } from '@/lib/replica';
 import { rpcOn } from '@renderer/lib/ipc';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@renderer/lib/ui/dialog';
 import { Button } from '@renderer/lib/ui/button';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { useDebounce } from '@renderer/lib/hooks/useDebounce';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -91,12 +92,15 @@ export default observer(function AgentImportDialog({ onClose }: { onClose: () =>
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent className="flex h-[min(680px,85vh)] flex-col gap-3 overflow-hidden p-5 sm:max-w-xl" data-testid="agent-import-dialog">
       <DialogHeader><DialogTitle>{translate('sessionImport.agents')}</DialogTitle></DialogHeader>
-      {(choices.length > 1 || !device) && <select aria-label={translate('sessionHistory.machineFilter')}
-        className="max-w-full self-start rounded-md border border-border bg-transparent px-2 py-1 text-sm"
-        disabled={busy} value={machine} onChange={event => setMachine(event.target.value)}>
-        {!device && <option disabled value={machine}>{translate('sessionHistory.localUnavailable')}</option>}
-        {choices.map(choice => <option value={choice.id} key={choice.id}>{choice.label}</option>)}
-      </select>}
+      {(choices.length > 1 || !device) && <Select value={machine} disabled={busy}
+        onValueChange={value => { if (value) setMachine(value); }}>
+        <SelectTrigger className="max-w-full self-start" aria-label={translate('sessionHistory.machineFilter')}>
+          <SelectValue>{device?.label ?? translate('sessionHistory.localUnavailable')}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {choices.map(choice => <SelectItem value={choice.id} key={choice.id}>{choice.label}</SelectItem>)}
+        </SelectContent>
+      </Select>}
       {blocked && !busy ? <><p role="alert">{translate('sessionImport.remoteUnreachable', { device: device?.label ?? machine })}</p>
           <Button onClick={onClose}>{translate('common.close')}</Button></>
         : <ImportPicker key={machine} machine={machine} label={device?.label ?? machine} busy={busy} setBusy={setBusy} onClose={onClose} />}
@@ -147,7 +151,7 @@ function ImportPicker({ machine, label, busy, setBusy, onClose }: {
       <Button className="self-start" variant="ghost" onClick={() => setPreview(null)}>{translate('common.back')}</Button>
       <div className="min-h-0 flex-1"><SessionPreviewPane session={preview} source={source} describeError={error => describe(error, 'preview')} /></div>
     </> : <>
-      <SearchInput autoFocus value={search} placeholder={translate('sessionImport.find')} aria-label={translate('sessionImport.find')}
+      <SearchInput containerClassName="bg-[var(--input-bg)]" autoFocus value={search} placeholder={translate('sessionImport.find')} aria-label={translate('sessionImport.find')}
         onChange={event => { setSearch(event.target.value); setLimit(batch); }} />
       <div className="flex gap-1">{engines.map(engine =>
         <Button key={engine} size="sm" variant={filter === engine ? 'outline' : 'ghost'} aria-pressed={filter === engine}

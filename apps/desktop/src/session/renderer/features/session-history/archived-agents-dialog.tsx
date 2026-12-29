@@ -132,7 +132,7 @@ export const ArchivedAgentsDialog = observer(function ArchivedAgentsDialog({ onC
       <button className="gg-icon-btn gg-ghost" aria-label={translate('common.close')} onClick={onClose}><X size={18} /></button>
     </div>
     <div className={current ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
-      <div className="px-6"><SearchInput containerClassName="h-10" value={query} onChange={event => setQuery(event.target.value)}
+      <div className="px-6"><SearchInput containerClassName="h-10 bg-[var(--input-bg)]" value={query} onChange={event => setQuery(event.target.value)}
         placeholder={translate('archive.search')} aria-label={translate('archive.search')} /></div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
         <ArchiveList agents={shown} onView={select} onRemove={remove} restoreButton={restoreButton} />
