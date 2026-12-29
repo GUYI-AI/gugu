@@ -80,7 +80,7 @@ import { waitingInQueue } from '@/lib/agents/pendingSessionDeliveries'
 import { hostRowPrompts, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { hostEmitsInserts } from '@/lib/agents/hostEmitsInserts'
 import { useSessionLifeView } from './useSessionLifeView'
-import { heldByFailedStart, useHostStartFailure } from './useHostStartFailure'
+import { useHostStartFailure } from './useHostStartFailure'
 import { lifeAtRest, type LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
@@ -186,7 +186,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { deviceId, sessionId, local, reachable: hostReachable, harness, projectId })
   const workOwnsPermissions = composerWorkControlsPermissions(mobile, permissionsInWork, composerControls, options)
   const { senderInputs, life, draftKey, queue, deliveries } = useSessionComposerQueue(timeline,
-    { deviceId, sessionId, local, phoneHost, hostReachable, pendingFirstPrompt, steers: options.steers })
+    { deviceId, sessionId, local, phoneHost, hostReachable, steers: options.steers })
   const quotes = usePhoneSessionQuotes({ deviceId, sessionId, timeline, draftText, setDraftText, queue: queue.props, onLoadOlder, editor, view })
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
   const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId, deviceId, sessionId,
@@ -289,16 +289,13 @@ function composerWorkControlsPermissions(mobile: boolean, permissionsInWork: boo
 }
 
 function useSessionComposerQueue(timeline: AgentWatchTimeline,
-  { deviceId, sessionId, local, phoneHost, hostReachable, pendingFirstPrompt, steers }:
-    SessionLocation & Required<Pick<SessionConversationProps, 'hostReachable' | 'pendingFirstPrompt'>>
+  { deviceId, sessionId, local, phoneHost, hostReachable, steers }:
+    SessionLocation & Required<Pick<SessionConversationProps, 'hostReachable'>>
     & { steers: ConversationOptions['steers'] },
 ) {
   const senderInputs = useQueuedSessionInputs(sessionId)
   const account = useSessionInputAccount()
-  // A phone host draws no held message in its timeline: the page draws its rows from this view, so reads it at once.
-  const held = useMemo(() => heldByFailedStart(timeline.turns), [timeline.turns])
-  const life = useSessionLifeView({ deviceId, local, phoneHost }, sessionId, hostReachable,
-    phoneHost || held || timeline.queuedPrompts.length > 0 || !!pendingFirstPrompt || senderInputs.length > 0)
+  const life = useSessionLifeView({ deviceId, local, phoneHost }, sessionId, hostReachable)
   const draftKey = `${account}/${deviceId}/${sessionId}`
   // The waiting messages are their host's (queued on another surface, or held by a stop); every change goes to it.
   // This surface queues none of its own: a send while the agent works goes in now.

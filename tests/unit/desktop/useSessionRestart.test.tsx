@@ -25,10 +25,10 @@ afterEach(async () => { await act(() => root.unmount()); vi.useRealTimers(); vi.
 
 let recovery: ReturnType<typeof useSessionRestart>
 let row: ReturnType<typeof useHostStartFailure>
-// The page's parts as SessionTimelinePage and SessionConversation wire them, with nothing held that would ask for a read.
+// The page's parts as SessionTimelinePage and SessionConversation wire them, with a record the host could not find.
 function Probe() {
   recovery = useSessionRestart({ deviceId: 'd', projectId: 'p', sessionId: 's', missing: true, online: true, local: false, onReady: () => {} })
-  const life = useSessionLifeView({ deviceId: 'd', local: false }, 's', true, false)
+  const life = useSessionLifeView({ deviceId: 'd', local: false }, 's', true)
   row = useHostStartFailure(life.view, { deviceId: 'd', sessionId: 's', local: false, phoneHost: false, machine: null, onError: () => {} })
   return null
 }
@@ -55,4 +55,12 @@ it('says a restart that failed with nothing held once, in the row, and only its 
   await act(() => root.render(<Probe />))
   await act(async () => { await recovery.startFresh(); await vi.advanceTimersByTimeAsync(0) })
   expect(recovery.error).toContain('the machine refused')
+})
+
+it('says why on opening a start that already failed, and offers a fresh one for the missing record', async () => {
+  host.getUnarchivedSession.mockResolvedValue([{ firstUtterance: 'hi' }])
+  host.lifeView.mockResolvedValue(view('failed', 4, { failure: { at: null, message: 'Agent session failed to resume thread t (exit code 1).' } }))
+  await act(() => root.render(<Probe />))
+  expect(row.condition).toMatchObject({ label: 'Agent session failed to resume thread t (exit code 1).' })
+  expect(recovery.canStartFresh).toBe(true)
 })
