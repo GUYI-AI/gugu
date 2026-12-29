@@ -87,7 +87,7 @@ export function readCommittedGroup(group: DisplayTurnGroup, host: SegmentCtx, se
     folderFileSize: (id: string) => value(queries.pictures, sizes, id), expanded: open, isTurnProcessExpanded: open, isBubbleExpanded: open,
     pendingToolCallIds: () => permissions, chatName: denyRowRead, translate: denyRowRead, deliveredMessage: denyRowRead,
     plan: denyRowRead, liveSubagent: denyRowRead, permissionFor: denyRowRead, terminalSnapshot: denyRowRead,
-    condition: denyRowRead, pendingStarting: denyRowRead, backgroundTasks: denyRowRead,
+    condition: denyRowRead, pendingStarting: denyRowRead, retrySince: denyRowRead, backgroundTasks: denyRowRead,
   } satisfies { [K in keyof Required<SegmentCtx>]: SegmentCtx[K] };
   const output = projectGroup(group, inputs, segmenters, defs, seam);
   if (old) output.units = keepUnchangedUnits(old.output.units, output.units);

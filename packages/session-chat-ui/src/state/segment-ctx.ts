@@ -44,6 +44,10 @@ export function segmentCtxFor(context: ChatContext, state: ChatState, caches: Ch
     // once the turn holds it, the host's own word for the next turn says it (`setTurnStarting`).
     pendingStarting: () => state.session.state.pendingPrompt?.starting ?? state.session.state.pendingMessages.find(input => input.starting)?.starting
       ?? state.session.state.turnStarting ?? undefined,
+    retrySince: turnId => {
+      const retry = state.session.state.retrying;
+      return retry?.turnId === turnId ? retry.since : undefined;
+    },
     backgroundTasks: () => {
       const sessions = state.session.state.backgroundTasks;
       if (sessions.commands.length === 0 && sessions.subagents.length === 0) return null;

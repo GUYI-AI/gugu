@@ -292,7 +292,8 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     current.resumedIdleMs += resumedIdle;
     resumedIdle = 0;
     if (resumedAt !== undefined) { resumed = { segment: current, at: resumedAt }; resumedAt = undefined; }
-    if (item.kind === 'session-notice' && at !== undefined && previousAt !== undefined) current.idleMs += Math.max(0, at - previousAt);
+    // A provider warning can arrive during an active retry. Only a hook notice marks idle time here.
+    if (hook && item.kind === 'session-notice' && at !== undefined && previousAt !== undefined) current.idleMs += Math.max(0, at - previousAt);
     current.items.push(item);
     current.endedAt = 'completedAt' in item ? item.completedAt ?? at : at;
     previousAt = at;

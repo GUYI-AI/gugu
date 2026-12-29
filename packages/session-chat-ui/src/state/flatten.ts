@@ -314,6 +314,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
   function emitTurn({ turn, items, hidden, latest, live, run, opened, openedItems, rewound }: DisplayTurnGroup) {
     if (!emitTurnLead(turn, items, hidden, latest)) return;
+    const retrySince = ctx.active ? ctx.retrySince?.(turn.id) : undefined;
     const completionResult = completedTurnResult(turn, ctx.active);
     const outsideProcess = (rows: readonly ChatItem[]) => rows.filter(item => !openedItems.has(item) && (ctx.active || !successfulFileDiff(item)));
     let inlineCompletion = false;
@@ -433,7 +434,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           const sending = block.live && turn.sending;
           const starting = sending ? ctx.pendingStarting?.() : undefined;
           const said = output.rest.filter(item => item.id !== standIn?.id && item.kind === 'message' && item.role === 'assistant').map(item => item.id);
-          return { id: block.id, toggleId: toggle, ...(block.live ? { live: true } : {}),
+          return { id: block.id, toggleId: toggle, ...(block.live ? { live: true, retrySince } : {}),
             startedAt: block.startedAt, endedAt: block.endedAt, ...(idleMs ? { idleMs } : {}),
             ...(sending ? { sending, starting } : {}),
             ...(block === blocks.at(-1) && turn.outcome && !stoppedForMessage(turn) ? { outcome: turn.outcome.kind } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }), ...(said.length ? { foldedMessageIds: said } : {}) };
@@ -501,7 +502,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       };
       if (pending) {
         emitOps(planRows(outsideProcess(items.slice(0, pending.at))), turn.id);
-        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(turn.sending ? { starting: ctx.pendingStarting?.() } : {}) });
+        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, retrySince, ...(turn.sending ? { starting: ctx.pendingStarting?.() } : {}) });
         emitTurnOutputs();
       } else if (!ctx.active && latest && isEmptyAgentTurn(turn)) {
         for (const item of items.filter(itemIsUser)) processItem(item);
