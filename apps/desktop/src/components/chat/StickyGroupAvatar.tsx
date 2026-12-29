@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useContext, useLayoutEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AvatarTrackContext, ROW_BODY_ATTR } from './avatarTrack'
 
@@ -138,13 +138,19 @@ export function GroupAvatarSlot({ wide, groupedWithPrev, groupedWithNext, childr
 }
 
 function StickyGroupAvatar({ width, continuesGroup, children }: { width: string; continuesGroup: boolean; children: ReactNode }) {
-  const host = useContext(AvatarTrackContext)
-  const gutterRef = useRef<HTMLDivElement | null>(null)
-  const track = host?.track ?? null, want = host?.want
-  useLayoutEffect(() => { if (!want) return; want(true); return () => want(false) }, [want])
+  const mountTrack = useContext(AvatarTrackContext)
+  const [slot, setSlot] = useState<Pick<Track, 'track' | 'gutter'> | null>(null)
+  const attach = useCallback((gutter: HTMLDivElement | null) => {
+    if (!gutter || !mountTrack) return
+    const track = mountTrack(gutter)
+    setSlot({ track, gutter })
+    return () => track.remove()
+  }, [mountTrack])
   useLayoutEffect(() => {
-    const gutter = gutterRef.current, row = track?.parentElement, list = row?.parentElement
-    if (!track || !gutter || !row || !list) return
+    if (!slot) return
+    const { track, gutter } = slot
+    const row = track.parentElement, list = row?.parentElement
+    if (!row || !list) return
     const entry: Track = { track, gutter, row, list, continuesGroup, rowsAt: -1 }
     watchList(list)
     const entries = tracksByList.get(list) ?? new Set<Track>()
@@ -159,15 +165,15 @@ function StickyGroupAvatar({ width, continuesGroup, children }: { width: string;
       observer.unobserve(track)
       if (!entries.size) { tracksByList.delete(list); observer.unobserve(list) }
     }
-  }, [track, continuesGroup])
+  }, [slot, continuesGroup])
   // A bubble drawn on its own (no MessageRow: a preview, a test) has no group to span: its avatar sits in its gutter.
-  if (!host) return <div className={`${width} shrink-0`}>{children}</div>
+  if (!mountTrack) return <div className={`${width} shrink-0`}>{children}</div>
   return (
     <>
-      <div ref={gutterRef} className={`${width} shrink-0 self-stretch`} />
-      {track && createPortal(
+      <div ref={attach} className={`${width} shrink-0 self-stretch`} />
+      {slot && createPortal(
         <div data-chat-dock-reads="" className="pointer-events-auto sticky bottom-[calc(var(--chat-dock-avatar-h,0px)+var(--spacing)*1.5)]">{children}</div>,
-        track,
+        slot.track,
       )}
     </>
   )
