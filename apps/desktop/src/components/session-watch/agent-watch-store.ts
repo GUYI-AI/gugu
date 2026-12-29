@@ -254,8 +254,8 @@ function liveBatchState(state: AgentWatchTimeline, batch: TimelineBatch) {
     queuedPrompts: batch.queuedPrompts ?? state.queuedPrompts,
     liveReply: batch.liveReply !== undefined ? batch.liveReply : state.liveReply,
     subagents: batch.subagents !== undefined ? mergeSubagents(state.subagents, batch.subagents) : state.subagents,
-    // Every batch of a host that knows it carries it whole; absent = nothing reports on the session now.
-    runtime: batch.runtime ?? null,
+    // Publication notices keep the cursor and omit runtime. Losing the runtime advances the record.
+    runtime: batch.runtime ?? (batch.from === batch.cursor.seq ? state.runtime : null),
   }
 }
 
