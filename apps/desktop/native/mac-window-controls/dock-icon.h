@@ -19,9 +19,11 @@ static BOOL GuguDockIdentifier(NSString *key) {
 // The common artwork is opaque and full bleed. Draw it on the same inset canvas
 // in both processes so a running icon and a pinned icon have identical geometry.
 static NSImage *GuguDockImage(NSBundle *app, NSString *key) {
-  if (!GuguDockIdentifier(key) || [key isEqualToString:@"default"]) return nil;
+  if (!GuguDockIdentifier(key)) return nil;
   NSURL *directory = [app.resourceURL URLByAppendingPathComponent:@"application-icons" isDirectory:YES];
-  NSURL *url = [directory URLByAppendingPathComponent:[key stringByAppendingString:@".png"]];
+  NSURL *url = [key isEqualToString:@"default"]
+    ? [app.resourceURL URLByAppendingPathComponent:@"icon.icns"]
+    : [directory URLByAppendingPathComponent:[key stringByAppendingString:@".png"]];
   NSImage *source = [[NSImage alloc] initWithContentsOfURL:url];
   if (!source.valid) return nil;
   return [NSImage imageWithSize:NSMakeSize(512, 512) flipped:NO drawingHandler:^BOOL(NSRect rect) {

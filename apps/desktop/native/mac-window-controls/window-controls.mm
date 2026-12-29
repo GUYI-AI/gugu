@@ -146,7 +146,6 @@ static napi_value DaemonStart(napi_env env, napi_callback_info info) {
   return result;
 }
 
-// Use nil for restoration so macOS chooses the installed light, dark or tinted icon.
 static napi_value SetApplicationIcon(napi_env env, napi_callback_info info) {
   @autoreleasepool {
     napi_value arg, result;
@@ -171,11 +170,20 @@ static napi_value SetApplicationIcon(napi_env env, napi_callback_info info) {
     if (reset) {
       // An upgrade may drop all icons and the plug-in. Clear only our single
       // marker, never a directory, and create nothing on a stock installation.
-      if (unlink(selection.fileSystemRepresentation) != 0 && errno != ENOENT) {
-        napi_throw_error(env, nullptr, strerror(errno));
-        return nullptr;
+      if (applied || [NSFileManager.defaultManager fileExistsAtPath:selection.path]) {
+        // nil can expose the old plug-in tile until quit. Use the original icon
+        // that afterPack ships, without a second layer of Finder decoration.
+        NSImage *original = GuguDockImage(app, key);
+        if (!original) {
+          napi_throw_error(env, nullptr, "Cannot load the installed application icon");
+          return nullptr;
+        }
+        if (unlink(selection.fileSystemRepresentation) != 0 && errno != ENOENT) {
+          napi_throw_error(env, nullptr, strerror(errno));
+          return nullptr;
+        }
+        NSApp.applicationIconImage = original;
       }
-      if (applied) NSApp.applicationIconImage = nil;
     } else {
       NSImage *image = GuguDockImage(app, key);
       if (!image) {
