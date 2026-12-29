@@ -4,6 +4,8 @@ import { IDBFactory, IDBIndex, IDBKeyRange, IDBObjectStore as FakeStore } from '
 import { messageItemFromRow } from '@gugu/core/cloud/messageItem'
 import type { ImMessageBatch } from '../../../../apps/desktop/src/session/shared/core/im-messages'
 import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
+import { chatDb } from '../../../../apps/desktop/src/lib/supabase'
+import { confirmRejoinedView } from '../../../../apps/desktop/src/lib/conversationReads'
 import { initializeMessages, ingestMessages, readMessageCoverage } from '../../../../apps/desktop/src/lib/messageIngest'
 import { eraseClosedImAccount } from '../../../../apps/desktop/src/lib/imRepository'
 import { openLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
@@ -332,6 +334,35 @@ it.each([null, 0])('accepts two windows opening from view %s when both return th
   await first.ingest(f.a, { writes: [{ type: 'chatAccess', access: { chatId, unreadable: true } }] })
   await expect(second.ingest(f.a, opening)).rejects.toThrow('Conversation access changed')
   expect(await f.open().windows(f.a, [chatId], 10)).toEqual([])
+})
+
+it('a late quote check cannot replace a newer view or erase its messages', async () => {
+  const { a, open } = fixture()
+  initializeMessages(a)
+  await ingestMessages(a, batch(a, 'previous'))
+  await ingestMessages(a, { writes: [{ type: 'chatAccess', access: { chatId: 'room', unreadable: true } }] })
+  const asked = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const rpc = vi.spyOn(chatDb, 'rpc').mockImplementation((async (name: string) => {
+    expect(name).toBe('open_chat')
+    asked.resolve()
+    await resume.promise
+    return { data: { ev: 1, latest_seq: 0, view_v: 1, changed: [], latest: [], reads: [], people: [],
+      room: { roster: { v: 1 }, settings: { v: 1 }, tasks: { v: 0 }, announcements: { v: 0 } } }, error: null }
+  }) as never)
+  const signal = new AbortController().signal
+  const checking = confirmRejoinedView(a, 'room', signal)
+  await asked.promise
+  const other = open()
+  const fresh = batch(a, 'newer')
+  fresh.writes[0] = { type: 'chatAccess', access: { chatId: 'room', viewV: 2 } }
+  await other.ingest(a, fresh)
+  resume.resolve()
+  await expect(checking).rejects.toThrow('Conversation access changed')
+  expect((await other.coverage(a, 'room')).viewV).toBe(2)
+  expect((await other.windows(a, ['room'], 10)).map(row => row.id)).toEqual(['newer'])
+  await confirmRejoinedView(a, 'room', signal)
+  expect(rpc).toHaveBeenCalledTimes(1)
 })
 
 it('takes an opening snapshot after an already queued departure, even on an immediate rejoin', async () => {

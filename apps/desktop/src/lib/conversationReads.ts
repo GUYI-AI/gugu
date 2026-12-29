@@ -97,6 +97,24 @@ export async function openConversation(viewerId: string, chatId: string, early?:
   return opened
 }
 
+/** A fresh, authorized reference after rejoining can precede opening the room. Confirm its view
+ * through the same membership-checked open. Do not publish a page, move the read position or clear individual hides. */
+export async function confirmRejoinedView(viewerId: string, chatId: string, signal: AbortSignal) {
+  signal.throwIfAborted()
+  const generation = messageWindowGeneration(viewerId)
+  const coverage = readMessageCoverage(viewerId, chatId)
+  if (!(await coverage).departed) return false
+  signal.throwIfAborted()
+  const { batch, opened } = await askFromStore(viewerId, chatId, coverage)
+  signal.throwIfAborted()
+  if (generation !== messageWindowGeneration(viewerId)) throw new DOMException('Conversation account changed', 'AbortError')
+  await ingestMessages(viewerId, {
+    openedFrom: batch.openedFrom,
+    writes: [{ type: 'chatAccess', access: { chatId, viewV: opened.viewV } }],
+  })
+  return true
+}
+
 type OpenAnswer = ReturnType<typeof openedBatch> & { sent: PeopleAsk }
 
 async function askFromStore(viewerId: string, chatId: string, coverage: ReturnType<typeof readMessageCoverage>) {
