@@ -575,9 +575,10 @@ function install(): void {
     for (const picker of devicePickers) void picker.read();
     for (const picker of personPickers) void picker.read();
   });
-  // A computer goes on and off without the page hearing of it: what a picker shows is read again now and then.
+  // A computer goes on and off, and a person leaves a chat, without the page hearing of it: what a picker shows is read
+  // again now and then.
   setInterval(() => {
-    for (const picker of personPickers) if (picker instanceof GuguAgentPicker) void picker.read();
+    for (const picker of personPickers) void picker.read();
     for (const picker of devicePickers) if (picker.hasAttribute('own')) void picker.read();
   }, 30_000);
 }

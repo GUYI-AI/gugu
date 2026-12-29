@@ -11,11 +11,15 @@ const element = (id: string) => document.getElementById(id) as HTMLElement & { v
 const button = (id: string) => element(id).shadowRoot!.querySelector('button')!;
 const text = (id: string) => [...button(id).querySelectorAll('[part="name"], [part="where"]')].map((part) => part.textContent);
 
+let roster = members;
+/** What ui.js looks at again now and then. */
+const every = vi.spyOn(window, 'setInterval');
+
 beforeAll(async () => {
   Object.assign(window, { gugu: {
     getContext: async () => ({ locale: 'en-US', themeMode: 'light', chat: { id: 'group', name: 'group', kind: 'group' } }),
     onContextChanged: () => () => {},
-    chooseAgent, chooseMember, agentCard: async () => agent, chats: { members: async () => ({ members }) },
+    chooseAgent, chooseMember, agentCard: async () => agent, chats: { members: async () => ({ members: roster }) },
   } });
   await import('@/session/app-runtime/ui/ui-entry');
   document.body.innerHTML = '<gugu-agent-picker id="agent"></gugu-agent-picker><gugu-member-picker id="member"></gugu-member-picker>';
@@ -49,4 +53,14 @@ it('reads the value it is given, and drops a pick from a chat it no longer shows
   answer(members[1]!);
   await until('the press is over', () => button('member').ariaExpanded === 'false');
   expect(element('member').value).toBe('user:lin');
+});
+
+it('shows a member who left the chat as gone at its next look', async () => {
+  element('member').removeAttribute('chat');
+  element('member').value = 'user:a';
+  await until('the member is read', () => text('member').join() === 'Writer,Agent');
+  roster = members.filter((member) => member.id !== 'user:a');
+  const look = every.mock.calls.find((call) => call[1] === 30_000)![0] as () => void;
+  look();
+  await until('the member is gone', () => element('member').member === null && text('member').join() !== 'Writer,Agent');
 });
