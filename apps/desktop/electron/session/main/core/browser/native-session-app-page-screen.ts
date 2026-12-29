@@ -11,6 +11,7 @@ import { heldTaskPage } from './held-task-page';
 import { isExternalHttpUrl } from './browser-window-open';
 import { nativePageKeyboard } from './native-page-input';
 import { holdRemoteHand } from './page-remote-hand';
+import { leavePage } from './page-leaving';
 import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 
@@ -125,11 +126,12 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
       case 'resize': return;
       case 'navigate': {
         if (!isExternalHttpUrl(control.url)) throw new Error('Only web pages open here');
-        await this.page.loadURL(new URL(control.url).href); return;
+        const { href } = new URL(control.url);
+        await leavePage(this.page, () => this.page.loadURL(href)); return;
       }
-      case 'back': if (this.page.navigationHistory.canGoBack()) this.page.navigationHistory.goBack(); return;
-      case 'forward': if (this.page.navigationHistory.canGoForward()) this.page.navigationHistory.goForward(); return;
-      case 'reload': this.page.reload(); return;
+      case 'back': if (this.page.navigationHistory.canGoBack()) leavePage(this.page, () => this.page.navigationHistory.goBack()); return;
+      case 'forward': if (this.page.navigationHistory.canGoForward()) leavePage(this.page, () => this.page.navigationHistory.goForward()); return;
+      case 'reload': leavePage(this.page, () => this.page.reload()); return;
       case 'stop': this.page.stop(); return;
     }
   }
