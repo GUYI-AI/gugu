@@ -18,6 +18,8 @@ import { openInWindow, windowResources, type ResourceRequest } from '../window-r
 import { pageDialogsOf } from './browser-page-dialogs'
 import { leavingEnded, mayLeave } from './page-leaving'
 import { computerPageView, NO_LOGS, type ComputerPageAction } from './computer-page-view'
+import { nativePageKeyboard } from './native-page-input'
+import type { LeasablePage } from './page-protocol'
 import { createComputerTabDirectory, type ComputerTab, type ComputerTabCaller, type Chats } from './computer-tab-directory'
 import { readLocalComputerPanes } from './computer-pane-read'
 import { screenOf } from '../../../../../shared/device-kind'
@@ -86,15 +88,16 @@ const pageKeyOf = (pane: ComputerPaneTab) => {
 
 const addressOf = ({ scope, scopeId, tabId }: ComputerPaneTab) => ({ kind: scope, id: scopeId, tabId })
 
-interface LocalTab extends ComputerTab {
-  /** Its page, as long as it is this tab's. */
-  page(): WebContents | undefined
+type LocalTab = ComputerTab & {
   /** Closes it; answers whether it is still there. */
   shut(signal: AbortSignal): Promise<boolean>
-  /** Its row in this computer's window; none on a Gugu server. */
-  pane?: ComputerPaneTab
   projectId?: string
-}
+} & (
+  /** A tab of this computer's window: its row there, and its page, as long as it is this tab's. */
+  | { pane: ComputerPaneTab; page(): WebContents | undefined }
+  /** A Gugu server's: no window, and its page is that of the server's own browser. */
+  | { pane?: undefined; page(): LeasablePage | undefined }
+)
 function resolvePage(row: ComputerPaneTab): WebContents | undefined {
   return row.kind === 'app' ? nativeApp(row) : row.kind === 'browser' ? browserPage(row) : undefined
 }
@@ -110,7 +113,7 @@ const serverBrowser = async () => (await import('../apps/session-app-page-host')
 /** On a Gugu server: its own page, and the tabs beside the session on the desktop that shows it. */
 async function serverTabs(sessionId: string, signal: AbortSignal): Promise<LocalTab[]> {
   const [browser, { desktopSessionTabs }] = await Promise.all([serverBrowser(), sessionActions()])
-  const own = await browser.existingPage(sessionId) as unknown as WebContents | null
+  const own = await browser.existingPage(sessionId)
   const beside = await desktopSessionTabs(sessionId, signal), picture = beside.find(tab => tab.kind === 'task-page')
   const address = (tabId: string) => ({ kind: 'session' as const, id: sessionId, tabId })
   return [
@@ -178,24 +181,28 @@ const holdIfWatched = ({ address, kind, pane }: LocalTab, signal: AbortSignal) =
 /** The page of a tab of this window, borrowed: worked by fixed commands, drawn while it is held. */
 function borrow(tab: LocalTab, signal: AbortSignal) {
   const { pane, page: pageNow } = tab
-  const page = pageNow()
-  if (!page || pane && String(page.id) !== tab.pageKey) throw new Error('That tab is not available')
+  /** This window's page of the tab; none on a Gugu server. */
+  const contents = tab.pane ? tab.page() : undefined
+  const page: LeasablePage | undefined = tab.pane ? contents : tab.page()
+  if (!page || contents && String(contents.id) !== tab.pageKey) throw new Error('That tab is not available')
   signal.throwIfAborted()
   const live = () => {
     signal.throwIfAborted()
     if (pageNow() !== page) throw new Error('The page is no longer open in that tab')
   }
   // A browser tab runs on while nobody looks at it; an App's page is drawn for as long as it is lent (`wake`).
-  const runtime = pane?.kind === 'browser' ? acquireBrowserPage(page) : undefined
+  const runtime = contents && pane?.kind === 'browser' ? acquireBrowserPage(contents) : undefined
   if (pane?.kind === 'browser' && !runtime) throw new Error('That tab is not available')
   // A web tab just opened has no address yet; an App's page always has.
   const own = tab.kind === 'app' ? new URL(page.getURL()).host : undefined
   let view: ReturnType<typeof computerPageView>
   try {
     view = computerPageView(page, runtime
-      ? { ready: runtime.ready, capture: params => runtime.capture(params), dialogs: pageDialogsOf(page) }
+      ? { ready: runtime.ready, capture: params => runtime.capture(params), dialogs: pageDialogsOf(contents!) }
       : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
-        ...(own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}) })
+        // An App's page is a <webview>: its keys go through its own WebContents (@@@native-page-input).
+        ...(contents && own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own,
+          nativeKeys: (method: string, params: Record<string, unknown>) => nativePageKeyboard(contents, method, params, { skipIfUnhandled: true }) } : {}) })
   } catch (error) { runtime?.dispose(); throw error }
   const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane?.browserId) setAgentBrowserState(pane.browserId, state) }
   show('lent')
@@ -203,7 +210,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
   return {
     onClose(close: () => void) {
       page.once('destroyed', close)
-      const unbind = tab.kind === 'app' ? ownAppPageResource(page.id, {
+      const unbind = contents && tab.kind === 'app' ? ownAppPageResource(contents.id, {
         close,
         layout: () => { if (pageNow() !== page) close() },
       }) : undefined
@@ -222,15 +229,16 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
       runtime?.setActive(true)
       show('driving')
       worked?.()
-      const go = action.kind === 'navigate' ? () => page.loadURL(action.url)
-        : action.kind === 'history' ? { reload: () => page.reload(), back: () => page.navigationHistory.goBack(), forward: () => page.navigationHistory.goForward() }[action.go] : undefined
-      if (go) mayLeave(page, go)
+      // How this window does that step again, should the page stop to ask whether to leave (@@@page-leaving).
+      const go = !contents ? undefined : action.kind === 'navigate' ? () => contents.loadURL(action.url)
+        : action.kind === 'history' ? { reload: () => contents.reload(), back: () => contents.navigationHistory.goBack(), forward: () => contents.navigationHistory.goForward() }[action.go] : undefined
+      if (go) mayLeave(contents!, go)
       try {
-        const answer = await view.act(action, request), binding = tab.kind === 'app' && action.kind === 'logs' ? bindings.get(page.id) : undefined
+        const answer = await view.act(action, request), binding = contents && tab.kind === 'app' && action.kind === 'logs' ? bindings.get(contents.id) : undefined
         if (!binding?.reports.length) return answer
         return [...binding.reports.splice(0).map(said => `App reported ${said}`), ...(answer === NO_LOGS ? [] : [answer])].join('\n')
       } finally {
-        if (go) leavingEnded(page, go)
+        if (go) leavingEnded(contents!, go)
         runtime?.setActive(false); show('lent')
       }
     },

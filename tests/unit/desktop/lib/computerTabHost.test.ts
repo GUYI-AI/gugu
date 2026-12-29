@@ -61,7 +61,9 @@ describe('computer tabs on this computer', () => {
 
     const lease = await api.borrow(row!.link, request())
     expect(f.view.mock.calls[0]![0]).toBe(app)
-    const { allows } = f.view.mock.calls[0]![1] as { allows(url: string): boolean }
+    const { allows, nativeKeys } = f.view.mock.calls[0]![1] as { allows(url: string): boolean; nativeKeys?: unknown }
+    // A <webview>: its keys go through its own WebContents. No other page is lent that way.
+    expect(nativeKeys).toBeTypeOf('function')
     expect(['gugu-ext://synthetic/other.html', 'gugu-ext://another/index.html', 'https://example.com/'].map(allows)).toEqual([true, false, false])
 
     await lease.act({ kind: 'ax', full: false }, request())
@@ -105,6 +107,7 @@ describe('computer tabs on this computer', () => {
 
       expect((await api.list(request())).map(({ title, canBorrow }) => [title, canBorrow])).toEqual([['Order', true], ['Beside', false]])
       await (await api.borrow(link, request())).closeTab(request())
+      expect(f.view.mock.calls[0]![1]).not.toHaveProperty('nativeKeys')
       expect(f.server.closeSession).toHaveBeenCalledExactlyOnceWith('mine')
       expect(f.beside).toHaveBeenLastCalledWith('mine', expect.anything(), 'picture')
     } finally { vi.unstubAllEnvs() }
@@ -127,6 +130,7 @@ describe('computer tabs on this computer', () => {
 
       const lease = await api.borrow(link, request())
       expect(f.view.mock.calls[0]![0]).toBe(web)
+      expect(f.view.mock.calls[0]![1]).not.toHaveProperty('nativeKeys')
       f.act.mockResolvedValueOnce('Order — https://shop.example/')
       const done = new AbortController()
       expect(await lease.act({ kind: 'ax', full: false }, done.signal)).toBe('Order — https://shop.example/')

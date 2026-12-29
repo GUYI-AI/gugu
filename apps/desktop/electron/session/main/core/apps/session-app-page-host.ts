@@ -3,7 +3,7 @@ import { appsService } from './apps-root';
 import { appPageProtocol, desktopSessionPages, log, nativeSessionPageForScreen, projectEvents,
   serverBrowserFactory, sessionEvents, sessionActions } from '../session-extension-services';
 import type { ServerSessionBrowser, SessionAppPageScreenTarget } from '../browser/server-session-browser';
-import { app, BrowserWindow, type WebContents } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import { appPagePresentation } from '../app-pages/bindings';
 import type { SessionAppPageNative, SessionAppPageRect } from './app-session-app-pages';
 import { borrowTaskPageInWindow, taskPageLeaseWindow } from './task-page-lease-window';
@@ -136,7 +136,7 @@ async function serverSessionAppPage(sessionId: string, url: string | undefined, 
   const context = await agentSessionContext(sessionId);
   signal.throwIfAborted();
   if (!context) throw new Error('The task has no page on this computer');
-  const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal) as unknown as WebContents;
+  const contents = await (await accountSessionBrowser()).pageFor(sessionId, url, signal);
   const [{ leasePageProtocol }] = await appPageProtocol();
   signal.throwIfAborted();
   void showTaskPage(sessionId);

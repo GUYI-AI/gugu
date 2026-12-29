@@ -1,8 +1,7 @@
-import type { WebContents } from 'electron'
 import { z } from 'zod'
 import { ariaLines, centreOf, readNodes, type AXNode } from './page-outline'
-import { nativePageKeyboard } from './native-page-input'
 import { leasePageProtocol } from './leased-page-protocol'
+import type { LeasablePage } from './page-protocol'
 import { dialogWords, type PageDialogs } from './browser-page-dialogs'
 import { cssPixelScreenshot } from './css-pixel-screenshot'
 
@@ -95,12 +94,17 @@ function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
  * One borrowed page, worked by fixed commands. The page protocol stays in here: a script gets numbers, text and
  * pictures, never the debugger, and cannot name a command of its own. `allows` is what the page may show while it is held.
  */
-export function computerPageView(page: WebContents, options: {
+export function computerPageView(page: LeasablePage, options: {
   ready: Promise<void>; capture(params: Record<string, unknown>): Promise<unknown>; allows?(url: string): boolean
   /** A phone's page: a click is a finger's tap. */
   touch?: boolean
   /** Who holds the dialogs of a page a person may be looking at (browser-page-dialogs.ts). Without it, the page protocol does. */
   dialogs?: Pick<PageDialogs, 'waiting' | 'answer'>
+  /**
+   * Where keys and text go when the page protocol's `Input` does not keep them in the page: an App's <webview>, whose
+   * lender gives its own WebContents (native-page-input.ts). Without it, the page protocol gives them.
+   */
+  nativeKeys?(method: string, params: Record<string, unknown>): Promise<void>
 }) {
   const { protocol, cleanup } = leasePageProtocol(page, options)
   let counter = 0
@@ -228,17 +232,17 @@ export function computerPageView(page: WebContents, options: {
       return inner ? holding(inner) : session
     }
     /**
-     * @@@keys-stay-in-page - Where an action's keys and text go: the element of `id`, else the cursor. An App's page is a
-     * <webview>, so they go through its own WebContents (native-page-input.ts). That does not reach another site's frame,
-     * which its own session does.
+     * @@@keys-stay-in-page - Where an action's keys and text go: the element of `id`, else the cursor. `nativeKeys` does
+     * not reach another site's frame, which that frame's own session does.
      */
     const keyboard = async (id?: number) => {
-      if (page.getType() !== 'webview') return cdp
+      const { nativeKeys } = options
+      if (!nativeKeys) return cdp
       const session = (id === undefined ? undefined : lineOf(id).frame.session) ?? await holding()
       if (session) return within({ session })
       return (method: string, params: Record<string, unknown>) => {
         signal.throwIfAborted()
-        return nativePageKeyboard(page, method, params, { skipIfUnhandled: true })
+        return nativeKeys(method, params)
       }
     }
     const onNode = async (id: number, functionDeclaration: string, args: unknown[] = []) => {
