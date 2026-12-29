@@ -372,7 +372,9 @@ export function createFileResolver(providers: FileProviders) {
           check()
           const file = await get()
           check()
-          return file.verifiedBlob?.()
+          const blob = await file.verifiedBlob?.()
+          check()
+          return blob
         },
         async *stream() {
           check()
@@ -467,7 +469,7 @@ export async function shownFileBlob(file: FileHandle): Promise<{ blob: Blob; ack
 
 /** Only already-verified snapshots reach this display adapter. */
 export async function snapshotBlob(file: FileBytes, contentType: string): Promise<Blob> {
-  if (file.verifiedBlob) return file.verifiedBlob().slice(0, file.size, contentType)
+  if (file.verifiedBlob) return (await file.verifiedBlob()).slice(0, file.size, contentType)
   let offset = 0
   return streamedBlob({ async pull(controller) {
     if (offset === file.size) { controller.close(); return }
