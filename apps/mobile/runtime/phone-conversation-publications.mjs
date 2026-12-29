@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { isServerRefusal } from '../../../packages/core/src/shared/serverRefusal.ts'
 
 /** The owner's own words, typed on a page: not a delivery from another agent or chat. */
 export const isPhoneOwnerInput = (store, job) => job.route?.kind === 'task' && job.route.personalAdmission === 'owner-input' && job.route.senderUserId === store.state.ownerId
@@ -101,7 +102,8 @@ export function createPhoneConversationPublisher({ store, deviceId, cloud, isRea
           delete entry.receipt
           entry.errorCode = error.code ?? 'publication_unavailable'
           warn({ code: entry.errorCode, messageId: entry.id })
-          if (entry.errorCode === 'native_conversation_publication_denied' && generation === refused) refused.add(entry.id)
+          // A refusal is not asked again on a timer, only after the next sign-in renewal (identityChanged) or restart.
+          if (isServerRefusal(error) && generation === refused) refused.add(entry.id)
           else retry()
           // A revoked/removed Agent must not block another task's later real message.
           // Each pending item is attempted at most once in this pump invocation.
