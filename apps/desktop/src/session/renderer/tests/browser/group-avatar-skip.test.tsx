@@ -1,4 +1,4 @@
-import { act, useState } from 'react'
+import { act, Profiler, StrictMode, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { GroupAvatarSlot } from '@/components/chat/StickyGroupAvatar'
@@ -133,4 +133,41 @@ it('places an own message\'s avatar on its gutter while an ancestor is scaled', 
   expect(Number.parseFloat(layer(1).style.width)).toBeCloseTo(gutter.offsetWidth, 0)
   // And it spans the group's bubbles in layout px: their on-screen span, unscaled.
   expect(Number.parseFloat(layer(1).style.height) * 0.5).toBeCloseTo(expected(1), 0)
+})
+
+it('mounts the avatar in the first follow-up commit and releases its track when the group grows', async () => {
+  const commits: boolean[] = []
+  const onRender = () => { commits.push(!!host.querySelector('[data-avatar-track] button')) }
+  let clicks = 0
+  const render = (groupedWithNext: boolean) => act(async () => root.render(
+    <StrictMode><Profiler id="row" onRender={onRender}>
+      <div style={{ position: 'relative' }}>
+        <MessageRow messageId="0">
+          <div onClick={() => clicks++}>
+            <GroupAvatarSlot wide={false} groupedWithPrev={false} groupedWithNext={groupedWithNext}>
+              <button>Avatar</button>
+            </GroupAvatarSlot>
+            <div data-message-bubble-row="">Message</div>
+          </div>
+        </MessageRow>
+      </div>
+    </Profiler></StrictMode>
+  ))
+  await render(false)
+  expect(commits.indexOf(true)).toBe(1)
+  const track = layer(0), body = row(0).querySelector('[data-row-body]')
+  expect(track.nextElementSibling).toBe(body)
+  const button = track.querySelector('button')!
+  button.focus()
+  expect(document.activeElement).toBe(button)
+  button.click()
+  expect(clicks).toBe(1)
+
+  await render(true)
+  expect(track.isConnected).toBe(false)
+  expect(layer(0)).toBeNull()
+  await render(false)
+  expect(row(0).querySelectorAll('[data-avatar-track]')).toHaveLength(1)
+  expect(layer(0).querySelector('button')).not.toBeNull()
+  expect(layer(0).nextElementSibling).toBe(body)
 })
