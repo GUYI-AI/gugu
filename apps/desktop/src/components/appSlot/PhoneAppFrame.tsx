@@ -87,7 +87,6 @@ export function PhoneAppFrame({
   const { user } = useAuth()
   const guguNumber = user ? user.gugu_number ?? null : undefined
   const { i18n } = useTranslation()
-  const { t } = useTranslation('messaging')
   const { subscribeAccountRevision } = useChatStore('subscribeAccountRevision')
 
   const { installed, app, missing } = usePhoneAppPage(appId, tabName)
@@ -194,18 +193,7 @@ export function PhoneAppFrame({
 
   // Uninstalled, or switched off (161 10-16: the phone has switches now) while its page was what was drawn here: said in
   // the sentence the desktop says it — not a blank page.
-  if (missing) {
-    const withheld = installed.state === 'value' ? installed.value.withheld(appId) : null
-    return (
-      <div hidden={hidden} className="min-h-0 flex-1" data-testid={missingTestId}>
-        <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]">{withheld?.message ?? t('chatArea.openWith.unavailable')}</p>
-        {/* The market offers no install of a withheld App: the way there would end nowhere. */}
-        {withheld ? null : <div className="!px-4">
-          <Button variant="secondary" data-testid="phone-app-missing-apps" onClick={() => void followLink({ kind: 'app-detail', extensionId: appId })}>{t('chatArea.openWith.goToApps')}</Button>
-        </div>}
-      </div>
-    )
-  }
+  if (missing) return <MissingPage installed={installed} appId={appId} hidden={hidden} testId={missingTestId} />
   if (installed.state === 'error') return <div hidden={hidden} className="min-h-0 flex-1 p-4"><RefreshFailed reading={installed} /></div>
   if (!app) return <div hidden={hidden} className="relative min-h-0 flex-1">{placeholder}</div>
   const documentKey = `${app.version}:${app.src}`
@@ -247,6 +235,23 @@ type PhoneFrameHost = ReturnType<typeof hostAppFrame>
 type WorkingCopyPreview = {
   path: string
   readFileChunk: (input: SessionpageOpenedFileReadRequest) => Promise<SessionpageOpenedFileChunk>
+}
+
+/** What stands where the page was: the edition's words when it withholds the App, else that it is unavailable, with the
+ *  way to the market. The market offers no install of a withheld App, so that one has no way there. */
+function MissingPage({ installed, appId, hidden, testId }: {
+  installed: ReturnType<typeof useInstalledApps>; appId: string; hidden: boolean; testId: string
+}) {
+  const { t } = useTranslation('messaging')
+  const withheld = installed.state === 'value' ? installed.value.withheld(appId) : null
+  return (
+    <div hidden={hidden} className="min-h-0 flex-1" data-testid={testId}>
+      <p className="!p-4 text-[length:var(--font-body)] text-[var(--text-secondary)]">{withheld?.message ?? t('chatArea.openWith.unavailable')}</p>
+      {withheld ? null : <div className="!px-4">
+        <Button variant="secondary" data-testid="phone-app-missing-apps" onClick={() => void followLink({ kind: 'app-detail', extensionId: appId })}>{t('chatArea.openWith.goToApps')}</Button>
+      </div>}
+    </div>
+  )
 }
 
 function usePhoneAppPage(appId: string, tabName: string) {
