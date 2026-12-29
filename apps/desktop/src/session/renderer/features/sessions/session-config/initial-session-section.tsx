@@ -650,7 +650,8 @@ function useInitialSessionOrigin(
   const machine = remoteHost?.deviceId ?? null;
   const machineDevice = machine ? remoteHostsStore.device(machine) : null;
   const remoteGeneralOnly = machine !== null && machineDevice?.directTerminal !== true;
-  const preferredSessionpageLeg = remoteGeneralOnly ? 'acp' : sessionpageLegOfView(sessionViewPreference);
+  // With the switch off a pick made earlier, or a stored automation's, is not what this box creates.
+  const preferredSessionpageLeg = remoteGeneralOnly || !terminalEnabled ? 'acp' : sessionpageLegOfView(sessionViewPreference);
   const {
     providerId,
     providerOverride,

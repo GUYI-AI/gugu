@@ -15,10 +15,8 @@
  *   Specificity is zero (:where() selectors) so any host override wins
  *   regardless of stylesheet load order.
  *
- * HOST OVERRIDE (chat-theme.css)
- *   The optional chat-theme.css preset rebinds colors and radii to the session-page
- *   design-system tokens. Font families are emitted by ChatRoot from ChatConfig
- *   because pretext must measure the same glyphs the browser renders.
+ * Font families are emitted by ChatRoot from ChatConfig because pretext must measure
+ * the same glyphs the browser renders.
  */
 
 import { DEFAULT_CONFIG, toThemeVars } from '@session-chat/core/config';
@@ -44,8 +42,7 @@ export const vars = createGlobalThemeContract(
     bg3: 'chat-bg-3',
     // @@@state-ladder-mix 交互三态。以前没有这一格,各组件从 bg1/bg2/bg3 这条**表面**阶梯上
     // 各挑一级当 hover(diff 挑 bg3、turn-outcome 挑 bg2),于是同一种「行悬浮」在对话流里深浅不一,
-    // 而且与会话页其它部分完全不同源。这三个由 chat-theme.css 桥到 --em-surface-*,
-    // 最终落到咕咕那条唯一的阶梯上。
+    // 而且与会话页其它部分完全不同源。
     bgHover: 'chat-bg-hover',
     bgPress: 'chat-bg-press',
     bgSelected: 'chat-bg-selected',

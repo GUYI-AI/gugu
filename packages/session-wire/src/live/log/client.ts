@@ -23,14 +23,6 @@ export class LiveLogClient {
     });
   }
 
-  get writtenOffset(): number {
-    return this.materializer.writtenOffset;
-  }
-
-  isReady(): boolean {
-    return this.follower.isReady();
-  }
-
   seed(snapshot: LiveSnapshot<LiveLogSnapshotData>): void {
     this.follower.seed(snapshot);
   }

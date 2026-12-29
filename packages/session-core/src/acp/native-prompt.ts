@@ -134,8 +134,3 @@ export function indexPromptTurns(turn: { id: string; referenceId?: string; items
 export function sameHostPrompt(a: HostPrompt | null | undefined, b: HostPrompt | null | undefined): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
-
-export function originalNativePrompt(nativeText: string, index: NativePromptIndex): string | null | undefined {
-  const prompt = index.get(hash(nativeText));
-  return prompt === undefined || prompt === null ? prompt : prompt.text;
-}

@@ -204,3 +204,17 @@ it('shows an account made by phone its number alone, verified by text message', 
   await clickAction(host, 'sendCode')
   expect(state.request).toHaveBeenCalledExactlyOnceWith('sms')
 })
+
+it.each([
+  { server: 'the service this build ships with', own: null, offered: true },
+  { server: 'a server the person typed', own: { url: 'https://own.example.test', anonKey: 'anon' }, offered: false },
+])('offers Google linking only where Google exists: $server', async ({ own, offered }) => {
+  vi.stubGlobal('guguOwnServer', own)
+  try {
+    const { host } = await openMethods(['email'])
+    expect(host.textContent).toContain('loginMethods.changeEmail')
+    expect(host.textContent!.includes('loginMethods.linkGoogle')).toBe(offered)
+    expect(host.textContent!.includes('Google')).toBe(offered)
+    expect(host.textContent!.includes('loginMethods.intro')).toBe(offered)
+  } finally { vi.unstubAllGlobals() }
+})

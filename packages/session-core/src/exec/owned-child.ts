@@ -181,7 +181,7 @@ export function taskkillFailure(
 }
 
 /** 信号 0 只问存在与否(负 pid = 整组);EPERM = 存在但不归我们发信号。 */
-function processAlive(pid: number): boolean {
+export function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;

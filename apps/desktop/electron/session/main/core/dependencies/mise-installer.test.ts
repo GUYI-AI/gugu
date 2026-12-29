@@ -426,6 +426,20 @@ describe('application-owned mise lifecycle', () => {
       });
     });
 
+    it('after Node is installed, the package still says what has arrived, under the word already shown', async () => {
+      const run = mocks.run.getMockImplementation()!;
+      mocks.run.mockImplementation(async (command, args, options) => {
+        if (args[0] === 'install') {
+          options.onOutput?.('node@24.21.0  installing  2.0s');
+          options.onOutput?.('npm:@vendor/js-agent@4.5.6  fetching  9.0s  14/59 pkgs · 6.0 MiB');
+        }
+        return run(command, args, options);
+      });
+      const seen: Array<[string, number | undefined]> = [];
+      await runMiseOperation({ mise: { target: npmTarget, operation: 'install', source: automatic }, onProgress: (report) => { seen.push([report.phase, report.bytesDone]); } });
+      expect(seen).toContainEqual(['installing', 6 * 1024 ** 2]);
+    });
+
     it('npm 的 registry 补充不改变探测和真实子进程的代理/NO_PROXY', async () => {
       const selection = vi.spyOn(selectionModule, 'selectInstallSources');
       mocks.env = { HTTPS_PROXY: 'http://127.0.0.1:7897', HTTP_PROXY: 'http://127.0.0.1:7897', NO_PROXY: '.internal.test' };

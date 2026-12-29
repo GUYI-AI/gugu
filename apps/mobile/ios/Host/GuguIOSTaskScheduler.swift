@@ -239,9 +239,7 @@ final class GuguIOSTaskScheduler {
                 try self.check(); let agent = try self.validate(agent)
                 let session = agent["sessionId"] as! String, agentId = agent["agentUserId"] as! String
                 let host = try self.host(agent), context = try self.selector(agent, host: host)
-                let history = try self.lifecycle.journal(binding: self.binding).jobs(in: context, everyEpoch: true)
-                if history.contains(where: { ($0["context"] as? [String: Any])?["jobId"] as? String == jobId }) {
-                    let previous = try host.viewTask(jobId: jobId)
+                if let previous = try host.timelineRecord(context).jobs.first(where: { ($0["context"] as? [String: Any])?["jobId"] as? String == jobId }) {
                     guard previous["status"] as? String == "interrupted" else { throw Self.failure("invalid_args", "Native execution is not interrupted") }
                 }
                 let id = try GuguIOSStableID.strings("phone-task-retry", self.binding.ownerId, session, jobId)

@@ -17,6 +17,7 @@
  * (内存,不持有任何跨进程/跨崩溃真值:进程死,守卫与工作同死,游标未推进,重启重拉)。
  */
 import { egress } from '../../shared/egress'
+import { fetchInChunks } from '../../shared/inChunks'
 import { createHash } from 'node:crypto'
 import { isSqliteBusy } from '../../shared/sqliteBusy'
 import { getSupabaseAnonKey, getSupabaseUrl } from '../../cloud/config'
@@ -224,6 +225,12 @@ const PULL_LIMIT = 80
 
 // ── 缺省云端实现 ────────────────────────────────────────────────────────────────
 async function identityRpc(name: string, body: Record<string, unknown>, accessToken: string, schema = 'identity'): Promise<unknown> {
+  const response = await identityRequest(name, body, accessToken, schema)
+  // A function returning void answers 204 with no body.
+  return response.status === 204 ? null : response.json()
+}
+
+async function identityRequest(name: string, body: Record<string, unknown>, accessToken: string, schema: string, headers: Record<string, string> = {}): Promise<Response> {
   const response = await egress.fetch(`${getSupabaseUrl().replace(/\/+$/, '')}/rest/v1/rpc/${name}`, {
     method: 'POST',
     headers: {
@@ -232,12 +239,12 @@ async function identityRpc(name: string, body: Record<string, unknown>, accessTo
       Authorization: `Bearer ${accessToken}`,
       'Accept-Profile': schema,
       'Content-Profile': schema,
+      ...headers,
     },
     body: JSON.stringify(body),
   })
   if (!response.ok) throw new Error(`${name} failed: HTTP ${response.status} ${await response.text().catch(() => '')}`)
-  // A function returning void answers 204 with no body.
-  return response.status === 204 ? null : response.json()
+  return response
 }
 
 async function fetchUnreadViaRpc(
@@ -255,10 +262,31 @@ async function fetchUnreadViaRpc(
   return rows.map(unreadRowFromRpc)
 }
 
-/** One read for a whole roster: the agents pull_agent_inbox_v2 has rows for. A waking host pulls only these. */
+/** One read for a whole roster: the agents pull_agent_inbox_v2 has rows for. A waking host pulls only these.
+ * `ask` is the host's own line to `agents_with_inbox`, with the exact row count. Batches stay within the API row limit,
+ * and a truncated answer is an error, also when a server has a smaller limit. */
+export async function readInboxRoster(
+  agentUserIds: readonly string[],
+  ask: (batch: string[]) => Promise<{ data: unknown; count: number | null }>,
+): Promise<string[]> {
+  return fetchInChunks(agentUserIds, async (batch) => {
+    const { data, count } = await ask(batch)
+    if (!Array.isArray(data) || count !== data.length) throw new Error('Incomplete inbox roster')
+    const requested = new Set(batch)
+    return (data as Array<{ agent_user_id: string }>).map((row) => {
+      if (!requested.delete(row?.agent_user_id)) throw new Error('Invalid inbox roster')
+      return row.agent_user_id
+    })
+  }, 1000)
+}
+
 export async function agentsWithInbox(agentUserIds: readonly string[], accessToken: string): Promise<string[]> {
-  const rows = (await identityRpc('agents_with_inbox', { p_agent_user_ids: agentUserIds }, accessToken)) as Array<{ agent_user_id: string }>
-  return rows.map(row => row.agent_user_id)
+  return readInboxRoster(agentUserIds, async (batch) => {
+    const response = await identityRequest('agents_with_inbox', { p_agent_user_ids: batch }, accessToken, 'identity', { Prefer: 'count=exact' })
+    // PostgREST says the exact count after the slash of `Content-Range: 0-4/5` (`*/0` for none).
+    const count = /\/(\d+)$/.exec(response.headers.get('content-range') ?? '')?.[1]
+    return { data: await response.json(), count: count === undefined ? null : Number(count) }
+  })
 }
 
 /** pull_agent_inbox_v2 必须回这两列(gugu-supabase #129 的 delta):没回就是库和客户端不配套,❌ 当成「文件已删」悄悄交下去。 */

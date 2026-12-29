@@ -55,18 +55,6 @@ export type AnyPluginCapability = {
 
 export type CapabilityMap = Record<string, AnyPluginCapability>;
 
-export type InferPluginDescriptorType<TCapability> = TCapability extends {
-  _descriptor: infer TDescriptor;
-}
-  ? TDescriptor
-  : never;
-
-export type InferPluginBehaviorType<TCapability> = TCapability extends {
-  _behavior: infer TBehavior;
-}
-  ? TBehavior
-  : never;
-
 type DefaultedKeys<TCaps extends CapabilityMap> = {
   [K in keyof TCaps]: TCaps[K]['_hasDefault'] extends true ? K : never;
 }[keyof TCaps];

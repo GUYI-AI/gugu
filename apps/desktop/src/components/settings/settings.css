@@ -379,10 +379,16 @@ div.gg-settings-identity {
 .gg-settings-identity-number { display: inline-flex; align-items: center; gap: var(--spacing-xs); min-width: 0; }
 .gg-settings-identity-number > span:first-child { flex-shrink: 0; }
 .gg-settings-nav-pane[data-mobile] div.gg-settings-identity {
+  position: relative;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: var(--spacing-md);
   row-gap: var(--spacing-xs);
   padding: var(--spacing-sm) 0 var(--spacing-lg);
 }
+.gg-settings-identity-more { grid-column: 3; grid-row: 1 / span 2; color: var(--faint-fg); }
+.gg-settings-identity-open { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The number's copy button stays its own target above the one that opens the account. */
+.gg-settings-identity-id button { z-index: 1; }
 .gg-settings-nav-pane[data-mobile] .gg-settings-identity-name {
   font-size: var(--font-title);
   line-height: var(--lh-title);

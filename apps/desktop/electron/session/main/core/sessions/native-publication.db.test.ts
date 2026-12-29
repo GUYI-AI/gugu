@@ -159,6 +159,28 @@ it('parks only an explicit publication denial across clocks, new admissions and 
   expect(pendingNativePublications()[0]).toMatchObject({ id: entry.id, chatId: 'dm-a' });
   expect(pendingNativePublications().every(item => !item.ack)).toBe(true);
 });
+it('keeps a record whose binding is gone without retrying it on a timer', async () => {
+  vi.useFakeTimers();
+  const entry = queueNativePublication(owner, 's', at, fixture.db);
+  let agentUserId = 'agent-b';
+  const context = vi.fn(async () => ({ ...owner, agentUserId }));
+  const publish = vi.fn(async () => ({ accountRevision: '3', already: false }));
+  const deps = { context, address, publish, failed: vi.fn() };
+  host = startNativeConversationPublicationHost(deps);
+  await host.flush(); await vi.advanceTimersByTimeAsync(90_000);
+  expect(context).toHaveBeenCalledTimes(1);
+  host.authRefreshed(); await host.flush();
+  expect(context).toHaveBeenCalledTimes(1);
+  host.dispose(); host = startNativeConversationPublicationHost(deps);
+  await host.flush(); await vi.advanceTimersByTimeAsync(90_000);
+  expect(context).toHaveBeenCalledTimes(2);
+  expect(pendingNativePublications()).toMatchObject([{ id: entry.id }]);
+  expect(publish).not.toHaveBeenCalled();
+  agentUserId = 'agent-a';
+  host.identityChanged(); await host.flush();
+  expect(pendingNativePublications()).toEqual([]);
+});
+
 it('allows one new attempt per identity notification and host restart, keeping the original UUID', async () => {
   const entry = queueNativeInput(owner, 's', 'input-a', at, fixture.db);
   const publish = vi.fn(async (_sent: import('./native-publication-journal').NativePublication) => { throw publicationDenied(); });

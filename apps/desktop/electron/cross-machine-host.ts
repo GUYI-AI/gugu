@@ -4,10 +4,11 @@ import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cl
 import { isCloudComputerNotOpen, wakeCloudComputerUntilOnline, type CloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { listMyMounts, mountsOf, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
+import { createGroupAdmin } from '@gugu/core/cloud/groupAdmin'
 import { hostText } from '../shared/host-localization'
 import { hostCopy } from './foundation/host-locale-store'
 import { createLogger } from './lib/logger'
-import { makeIdentityClient, supabase } from './supabase'
+import { makeChatClient, makeIdentityClient, supabase } from './supabase'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
 import { createCrossMachineSessions, CrossMachineError, type CrossMachineSessions } from './cross-machine-sessions'
 import { appInstallFrom } from './device-action-results'
@@ -212,6 +213,11 @@ export function installOtherMachines({ emdash, readAuth, crossMachine }: Pick<Cr
         crossMachine().thisDevice(),
       ])
       return mountsOf(mounts, chatId).filter((mount) => mount.deviceId === here.deviceId).map((mount) => mount.path)
+    },
+    newAgentPolicy: async (chatId, startingAgentId) => {
+      const auth = await readAuth()
+      if (!auth?.accessToken || !auth.userId) throw new Error('this machine is not signed in to 咕咕, so it cannot ask the group')
+      return (await createGroupAdmin(makeChatClient(auth.accessToken), startingAgentId ?? auth.userId).checkInvitePolicy(chatId, ['agent'])).answer
     },
     appSpawn: (app, deviceId, action) => crossMachine().appSpawn(app, deviceId, action),
     sessions: (since, options) => crossMachine().sessionsElsewhere(since, options),

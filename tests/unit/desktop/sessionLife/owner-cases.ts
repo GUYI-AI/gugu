@@ -418,5 +418,3 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.deepEqual(r.marked, [message]); assert.deepEqual(r.dispatched, [message]);
   } },
 ];
-
-export { rig as sessionLifeOwnerFixture };

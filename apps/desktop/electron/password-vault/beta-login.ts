@@ -17,7 +17,6 @@ import type { VaultBrowserSink, VaultFillPlan, VaultFillValue } from './contract
 import { openPasswordRequest } from './beta-messages'
 import { credentialWebsiteOrigin } from '../foundation/credential-website'
 import { busy, invalid, resolveFill, type FillBusy, type FillInvalid, type FillRequest, type FillSource } from './fill-plan'
-export type { FillEntry, FillInvalid, FillRequest } from './fill-plan'
 
 /** How the card names a value for the person's own lookups: `account`, `password`, or the field's id. */
 const keyOf = (value: VaultFillValue, index: number) => value.kind === 'account' || value.kind === 'password' ? value.kind : value.kind === 'typed' ? `typed:${index}` : value.id

@@ -18,7 +18,6 @@ import type {
   GitRepoUpdate,
   GitSequences,
   IGitRepository,
-  SubscribedSnapshot,
 } from './types';
 import { classifyGitWatchEvents, type WorktreeWatchEffects } from './watch/classifier';
 
@@ -212,18 +211,6 @@ export class GitRepository implements IGitRepository {
       unsubscribeRemotes();
       this.releaseIfUnused();
     };
-  }
-
-  async subscribeWithSnapshot(
-    cb: (update: GitRepoUpdate) => void
-  ): Promise<SubscribedSnapshot<GitRepoSnapshot>> {
-    const unsubscribe = this.subscribe(cb);
-    try {
-      return { snapshot: await this.getSnapshot(), unsubscribe };
-    } catch (error) {
-      unsubscribe();
-      throw error;
-    }
   }
 
   registerWorktree(id: string, registration: WorktreeWatchRegistration): Unsubscribe {

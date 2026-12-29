@@ -10,12 +10,16 @@
 // (scripts/checks/check-session-shell-port.mjs 守着,判语法形状不判清单)。桌面版 main 的 handler 与网页版壳
 // 的应答表都引这份常量,漏一条是编译期 / lint 期的事,不是上线后的 `No handler registered`。
 import type { FeedbackContext } from '../../../../../shared/feedback-attachments'
+import { defineEvent } from './events'
 
 /**
  * Whether this machine's agents are held by its device runtime (the window's presence dots ask it). Answered by the
  * machine holding the runtime's instance lease; other computers of the same person ask it over their device link.
  */
 export const AGENT_HOLDING_CHANNEL = 'agent-status-feed:holding';
+/** The status of each agent whose session this machine holds: one snapshot, then each change (agent-status-feed.ts). */
+export const AGENT_STATUS_FEED_SNAPSHOT_CHANNEL = 'agent-status-feed:snapshot';
+export const agentStatusFeedEvent = defineEvent<{ agentUserId: string; entry: unknown; version: number }>('agent-status-feed');
 
 /** Which session an agent of mine maps to on the machine holding its sessions (`{ projectId, sessionId, view, … }`). */
 export const AGENT_CONTEXT_CHANNEL = 'sessionpage:agent-context';

@@ -14,6 +14,7 @@ import { readWorkspaceChunk } from './sessionpage/host-api/project-files'
 import { rememberProjectFile } from './heldFileRecords'
 import { importProjectFile } from './projectFileImport'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
+import { attachmentDownloadName, nameRoom } from '@gugu/core/shared/attachmentDownloadName.mjs'
 import { createLogger } from './lib/logger'
 import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { FilesPlatform } from '../src/session/shared/extensions/app-files-core'
@@ -145,7 +146,7 @@ export function createProjectFilePublisher(deps: {
     const { data, ...selected } = file, bytes = new Uint8Array(data)
     const directory = await mkdtemp(join(tmpdir(), 'gugu-pasted-'))
     try {
-      const path = await requireAgentFileAccess(join(directory, sanitizeRemoteFileName(file.name)))
+      const path = await requireAgentFileAccess(join(directory, attachmentDownloadName(sanitizeRemoteFileName(file.name), nameRoom(directory))))
       await writeFile(path, bytes, { mode: 0o600 })
       return await use({ ...selected, path })
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error

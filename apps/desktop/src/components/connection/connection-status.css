@@ -44,8 +44,7 @@
 @media (prefers-reduced-motion: reduce) {
   .gg-conn-glyph[data-state='connecting'] .gg-conn-glyph-inner { animation: none; }
 }
-.gg-conn-word,
-.gg-conn-sep { flex: none; }
+.gg-conn-word { flex: none; }
 .gg-conn-subject,
 .gg-conn-detail {
   min-width: 0;

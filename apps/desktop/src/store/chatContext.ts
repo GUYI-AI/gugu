@@ -5,7 +5,7 @@ import type { UnreadLocatorCommit } from '../lib/chatUnreadLocatorWindow'
 import type { ChatConversationAccess } from './useChatConversation'
 import type { HistoryWindow } from './chatHistoryWindow'
 import type { ShellChatList } from '../lib/shellTab'
-import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from 'react'
+import { createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type SetStateAction } from 'react'
 import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared/types/chat'
 import type { AttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
@@ -16,6 +16,7 @@ import type { CapturedUnreadEntry, ConversationOpening } from '../lib/chatUnread
 import type { AccountRevisionEvent } from '../lib/account/accountEvents'
 import type { Named } from '../lib/sync/accountList'
 import type { AccountRevisionListener, AccountRevisionResync } from '../lib/account/accountLog'
+import { ChatContext } from './chatStoreContext'
 import { createDraftWriter } from './chatDraftWrites'
 import { readChatDrafts, writeChatDraft, type DraftRecord } from './chatDraftStorage'
 import { forgetConversation } from '../lib/viewStateTable'
@@ -172,7 +173,7 @@ export interface ChatContextValue {
   loadOlderMessages: () => Promise<void>
   setFollowingTail: (following: boolean | undefined) => void
   /** chatId: the id to give the group (its face is drawn from it before it exists); omitted → a new one. */
-  createGroupChat: (name: string, memberIds: string[], groupPrompt?: string | null, chatId?: string) => Promise<string>
+  createGroupChat: (name: string, memberIds: string[], groupPrompt?: string | null, chatId?: string, confirmed?: boolean) => Promise<string>
   removeMessage: (messageId: string) => void
   deleteMessage: (messageId: string) => Promise<void>
   appendMessage: (msg: MessageItem) => void
@@ -199,81 +200,12 @@ export interface ChatContextValue {
   setDraftAttachments: (chatId: string, attachments: SetStateAction<DraftAttachment[]>) => void
 }
 
-const EMPTY_CHAT_STORE: ChatContextValue = {
-  conversations: { read: () => { throw new Error('ChatProvider conversation is unavailable') },
-    subscribe: () => () => undefined, setFollowingTail: () => undefined, actions: () => EMPTY_CHAT_STORE, errorOf: () => null },
-  getImRepository: async () => { throw new Error('ChatProvider repository is unavailable') },
-  subscribeAccountRevision: () => () => undefined,
-  identitiesById: {},
-  identitiesRead: false,
-  profilesById: {},
-  chats: [],
-  activeChatId: null,
-  activeChat: null,
-  messages: [],
-  loadingChats: false,
-  chatsLoadFailed: false,
-  chatsRead: false,
-  loadingMessages: false, messageWindowReady: false,
-  messagesError: null,
-  hasMoreOlder: false,
-  loadingOlder: false,
-  loadNewerMessages: async () => {},
-  loadMessageAnchor: async () => {},
-  markMessageVisible: () => {},
-  returnToLatestMessages: async () => {},
-  memberReadSeqs: {},
-  memberJoinSeqs: {},
-  drafts: {},
-  draftMentions: {},
-  draftAttachments: {},
-  draftQuotes: {},
-  setDraftQuote: () => {},
-  draftWhispers: {},
-  setDraftWhisper: () => {},
-  takeDraftAudience: () => ({}),
-  returnDraftAudience: () => true,
-  openUnreadChat: async () => {},
-  jumpToUnreadEntry: async () => {},
-  setActiveChatId: () => {},
-  sendMessage: async () => undefined,
-  forwardMessage: async () => { throw new Error('Chat store is not ready') },
-  createTopic: async () => { throw new Error('Chat store is not ready') },
-  sendAttachmentsToChat: async () => undefined,
-  sendAttachments: async () => undefined,
-  sendMessageToChat: async () => undefined,
-  retrySend: () => {},
-  discardSend: () => {},
-  toggleReaction: async () => {},
-  refreshChats: async () => {},
-  readChatRows: async () => [],
-  refreshMessages: async () => {},
-  loadOlderMessages: async () => {},
-  setFollowingTail: () => {},
-  createGroupChat: async () => '',
-  removeMessage: () => {},
-  deleteMessage: async () => {},
-  appendMessage: () => {},
-  upsertChat: () => {},
-  pinChat: async () => {},
-  deleteChat: async () => {},
-  hideConversation: () => {},
-  leaveGroup: async () => {},
-  setChatNotificationLevel: async () => {},
-  setAlias: () => {},
-  markRead: async () => {},
-  setDraft: () => {},
-  keepDraft: () => {},
-  setDraftMentions: () => {},
-  setDraftAttachments: () => {},
-}
-
 // @@@chat-store-slices — 这份 value 身兼会话列表、当前会话消息、草稿、几十个动作;挂在普通 context 上时
 // 任何一格变了(草稿每 300ms 落盘一次、别的会话的预览被打补丁)全部 25 个消费者都重渲,
 // 其中包括每条气泡里的元指示行。现在 context 里只放一个身份稳定的句柄,消费者按**自己读的那几格**订阅:
 // `useChatStore('chats', 'identitiesById')` 只在这两格换身份时重渲。不传键 = 订阅整份(与从前等价)。
 type ChatStoreValue = ChatContextValue & ReturnType<typeof createDraftWriter>
-type ChatStoreHandle = { store: SelectStore<ChatStoreValue>; writer: ReturnType<typeof createDraftWriter> }
+export type ChatStoreHandle = { store: SelectStore<ChatStoreValue>; writer: ReturnType<typeof createDraftWriter> }
 
 function createChatStoreHandle(value: ChatContextValue, inheritedWriter?: ReturnType<typeof createDraftWriter>): ChatStoreHandle {
   const { writeDraft, registerDraftEditor } = inheritedWriter ?? createDraftWriter(() => handle.store.get())
@@ -282,7 +214,11 @@ function createChatStoreHandle(value: ChatContextValue, inheritedWriter?: Return
   return handle
 }
 
-const ChatContext = createContext<ChatStoreHandle>(createChatStoreHandle(EMPTY_CHAT_STORE))
+export function useChatStoreHandle(): ChatStoreHandle {
+  const handle = useContext(ChatContext)
+  if (!handle) throw new Error('The chat store is read outside ChatStoreProvider')
+  return handle
+}
 
 /** 把 provider 这一轮算出的整份 value 交给句柄(@@@select-store):同一轮里往下渲染的消费者读到的就是这一份,
  * 不会出现「父组件已是新值、子组件还是旧 store」的混合帧;没在这一轮渲染的订阅者在 layout 阶段收到通知。 */
@@ -296,18 +232,18 @@ export function ChatStoreProvider({ value, draftWriter, children }: { value: Cha
 export function useChatStore(): ChatStoreValue
 export function useChatStore<K extends keyof ChatStoreValue>(...keys: K[]): Pick<ChatStoreValue, K>
 export function useChatStore(...keys: (keyof ChatStoreValue)[]): Partial<ChatStoreValue> {
-  const { store } = useContext(ChatContext)
+  const { store } = useChatStoreHandle()
   return useSelect(store, (value) => keys.length === 0 ? value : Object.fromEntries(keys.map((key) => [key, value[key]])) as Partial<ChatStoreValue>, keys.length === 0 ? Object.is : sameShallow)
 }
 
 /** 只在回调里读、不订阅(读的那一刻的整份值):外壳和点开时才要会话列表的 hook 用它,每条消息就不必把整棵壳重渲一遍。 */
 export function useChatStoreReader(): () => ChatStoreValue {
-  return useContext(ChatContext).store.get
+  return useChatStoreHandle().store.get
 }
 
 /** 当前会话(还在会话列表里时)与某条会话在不在列表里,给外壳的手机会话层直接读(lib/shellTab @@@phone-chat-layer / -trail),不经谁转手。 */
 export function useActiveChatListedSource(): ShellChatList {
-  const { store } = useContext(ChatContext)
+  const { store } = useChatStoreHandle()
   return useMemo(() => ({
     activeId: () => store.get().activeChat?.id ?? null,
     listed: (chatId: string) => store.get().chats.some((chat) => chat.id === chatId),
@@ -317,7 +253,7 @@ export function useActiveChatListedSource(): ShellChatList {
 
 /** 只订阅从 store 里算出来的一个值:值不变(浅比较),别的会话来消息也不重渲。 */
 export function useChatStoreSelect<T>(select: (store: ChatStoreValue) => T): T {
-  return useSelect(useContext(ChatContext).store, select)
+  return useSelect(useChatStoreHandle().store, select)
 }
 
 /**
@@ -326,7 +262,7 @@ export function useChatStoreSelect<T>(select: (store: ChatStoreValue) => T): T {
  */
 export function useStoreValueBy<T>(read: (store: ChatStoreValue) => T, signature: (store: ChatStoreValue) => unknown): T {
   const get = useChatStoreReader()
-  const current = useSelect(useContext(ChatContext).store, signature, isDeepEqual)
+  const current = useSelect(useChatStoreHandle().store, signature, isDeepEqual)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature is the dependency
   return useMemo(() => read(get()), [current])
 }

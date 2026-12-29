@@ -124,7 +124,7 @@
    整页(@@@wide-invalidation)。也 ❌ 写成 `:root[data-layer-open] *`:<html> 上的属性一变,通配后代让整页每个元素
    重算样式(名片、菜单一开一关各一次整页重算,owner 11-26「点开到按钮可点之间卡顿」)。只点名拖拽区自己:
    下面就是产品里声明 `-webkit-app-region: drag` 的全部写法,新加拖拽区用其中之一。 */
-:root[data-layer-open] :is(.window-drag-region, .gg-pane-header, .gg-titlebar, .qc-head, .gugu-auth-page, .gugu-auth-window-drag, .\[-webkit-app-region\:drag\]) {
+:root[data-layer-open] :is(.window-drag-region, .gg-pane-header, .gg-titlebar, .gugu-auth-page, .gugu-auth-window-drag, .\[-webkit-app-region\:drag\]) {
   -webkit-app-region: no-drag !important;
 }
 
@@ -1562,8 +1562,6 @@ body.barcode-scanner-active #root {
    从 app-conversation.css(原 assistant-today.css)原样搬来(owner 10-28 批的 token 方案:颜色只在 tokens.css 里写),
    深色 → 浅色 → 手机纯色覆盖,最后是健康页调色。电脑的两套渐变保留。
    尺寸、形状、圆角仍在 app-conversation.css。助理自己的渐变 / 玻璃是它独有的视觉,保留原名、不并进通用角色。 */
-.ta-dialog,
-.ta-phone,
 [data-ta-menu],
 [data-ta-scope] {
   --ta-tint: oklch(0.74 0.1 var(--ta-tint-h));
@@ -1589,8 +1587,6 @@ body.barcode-scanner-active #root {
   --ta-muted: color-mix(in oklab, var(--fg) 80%, var(--muted-fg));
   --ta-faint: color-mix(in oklab, var(--fg) 62%, var(--muted-fg));
 }
-[data-theme='light'] .ta-dialog,
-[data-theme='light'] .ta-phone,
 [data-theme='light'] [data-ta-menu],
 [data-theme='light'] [data-ta-scope] {
   /* 浅色:蓝到桃色的面板、半透明白色卡片。 */
@@ -1620,18 +1616,18 @@ body.barcode-scanner-active #root {
 /* #1284 手机回到中性纯色，引导页的变量与外壳一起覆盖。 */
 [data-phone-shell],
 [data-phone-shell][data-ta-scope],
-[data-phone-shell] :is(.ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]),
-:root[data-phone-root] :is(.ta-dialog, [data-ta-menu]),
+[data-phone-shell] :is([data-ta-menu], [data-ta-scope]),
+:root[data-phone-root] [data-ta-menu],
 [data-theme='light'] [data-phone-shell],
-[data-theme='light'][data-phone-root] :is(.ta-dialog, [data-ta-menu]),
-[data-theme='light'] [data-phone-shell] :is(.ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]) {
+[data-theme='light'][data-phone-root] [data-ta-menu],
+[data-theme='light'] [data-phone-shell] :is([data-ta-menu], [data-ta-scope]) {
   --ta-app-bg: var(--bg);
   --ta-panel-bg: var(--bg);
   --ta-tint-wash: color-mix(in oklab, var(--fg) 4%, transparent);
 }
 [data-theme='light'] [data-phone-shell],
-[data-theme='light'][data-phone-root] :is(.ta-dialog, [data-ta-menu]),
-[data-theme='light'] [data-phone-shell] :is(.ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]) {
+[data-theme='light'][data-phone-root] [data-ta-menu],
+[data-theme='light'] [data-phone-shell] :is([data-ta-menu], [data-ta-scope]) {
   --ta-bubble-other: var(--muted);
 }
 
@@ -2021,7 +2017,7 @@ body.barcode-scanner-active #root {
 /* Opaque backing keeps retained tabs out of the translucent page snapshots. */
 ::view-transition-group(mobile-page) { background: var(--bg); }
 ::view-transition-group(mobile-page), ::view-transition-old(mobile-page), ::view-transition-new(mobile-page),
-.gg-mobile-motion, .gg-sheet-content[data-sheet-mobile='true'], .gg-sheet-backdrop[data-sheet-mobile='true'] {
+.gg-sheet-content[data-sheet-mobile='true'], .gg-sheet-backdrop[data-sheet-mobile='true'] {
   animation-duration: var(--mobile-motion-duration);
   animation-timing-function: var(--mobile-motion-ease);
 }
@@ -2058,7 +2054,7 @@ body.barcode-scanner-active #root {
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(mobile-page), ::view-transition-old(mobile-page), ::view-transition-new(mobile-page) { animation: none; }
 }
-.gg-mobile-motion, .gg-sheet-content[data-sheet-mobile='true'], .gg-sheet-backdrop[data-sheet-mobile='true'] {
+.gg-sheet-content[data-sheet-mobile='true'], .gg-sheet-backdrop[data-sheet-mobile='true'] {
   transition-duration: var(--mobile-motion-duration);
   transition-timing-function: var(--mobile-motion-ease);
 }

@@ -3,7 +3,7 @@ import { ipcMain } from 'electron'
 import type { DeviceRuntimeHost, DeviceRuntimeIdentityClient, RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { createDeviceCommandHoldingResolver } from '@gugu/core/local/agent/deviceCommandRuntime'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
-import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS, agentNamesFromPeers } from '../src/session/shared/lib/ipc/shell-port'
+import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, AGENT_STATUS_FEED_SNAPSHOT_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS, agentNamesFromPeers } from '../src/session/shared/lib/ipc/shell-port'
 import type { FeedbackContext } from '../shared/feedback-attachments'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { hostCopy } from './host-locale-store'
@@ -178,7 +178,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     if (deviceRuntimeHost()?.getRuntimeLease()?.ownerId !== auth.userId) throw new Error('Agent holding owner changed')
     return Object.fromEntries(holdings)
   })
-  ipcMain.handle('agent-status-feed:snapshot', () => agentStatusFeed.snapshot())
+  deps.handleShellChannel(AGENT_STATUS_FEED_SNAPSHOT_CHANNEL, () => agentStatusFeed.snapshot())
 
   deps.handleShellChannel(OPEN_AGENT_FILE_CHANNEL, async (
     _event,

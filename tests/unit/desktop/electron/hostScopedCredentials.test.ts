@@ -5,13 +5,8 @@ import { RuntimeAuthExpiredError, type RuntimeAuthProvider } from '@gugu/core'
 import type { GuguMcpContext } from '../../../../apps/desktop/electron/acp-engine-utils'
 
 const mocks = vi.hoisted(() => ({
-  invokeRendererAuth: vi.fn(async () => 'PRIMARY_RENDERER_TOKEN'),
   resolveNodeBin: vi.fn(() => '/usr/bin/node'),
   mcpContexts: [] as GuguMcpContext[],
-}))
-
-vi.mock('../../../../apps/desktop/electron/ipc-bridge', () => ({
-  invokeRendererAuth: mocks.invokeRendererAuth,
 }))
 
 vi.mock('@gugu/core/cloud/config', () => ({
@@ -109,7 +104,6 @@ describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
       .resolves.toEqual(['A_TOKEN', 'B_TOKEN'])
     expect(mocks.mcpContexts.map((context) => context.kind === 'social' ? context.guguHome : null))
       .toEqual(['/tmp/a-home', '/tmp/b-home'])
-    expect(mocks.invokeRendererAuth).not.toHaveBeenCalled()
   })
 
   it.each(deepConsumers)('$name observes B1 -> B2 on its next operation without affecting A', async ({ run }) => {
@@ -126,8 +120,6 @@ describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
     expect(await run(A)).toBe('A_TOKEN')
     token = 'B2_TOKEN'
     expect(await run(B)).toBe('B2_TOKEN')
-
-    expect(mocks.invokeRendererAuth).not.toHaveBeenCalled()
   })
 
   const authFailures = [
@@ -157,7 +149,6 @@ describe('host-scoped task runtime credentials (#1755 slice 1)', () => {
       await expect(consumer.run(context)).rejects.toThrow(failure.message)
       expect(provider.getAuth).toHaveBeenCalledTimes(1)
       expect(mocks.resolveNodeBin).not.toHaveBeenCalled()
-      expect(mocks.invokeRendererAuth).not.toHaveBeenCalled()
     },
   )
 })

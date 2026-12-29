@@ -99,13 +99,40 @@ describe('local session dispatch readiness', () => {
     const runOnDevice = vi.fn(async () => 'started')
     const dispatcher = runInNewContext(`${helper}\nexports.createLocalSessionActionDispatcher`, {
       exports: {}, process: { env: {} }, require: (name: string) => imports[name] ?? {},
-    })({ remoteCaller: async () => 'caller', crossMachine: () => ({ isThisDevice: async () => false, runOnDevice }) }) as Action
+    })({
+      remoteCaller: async () => 'caller', crossMachine: () => ({ isThisDevice: async () => false, runOnDevice }),
+      emdash: { assertTerminalModeAllowed: async () => {} },
+    }) as Action
     const signal = new AbortController().signal
     const spawn = { action: 'spawn', prompt: 'go', sandbox: true, device: 'device:b' }
     await expect(dispatcher({}, { sessionId: 'boxed' }, spawn, signal)).rejects.toThrow('its own folder')
     expect(runOnDevice).not.toHaveBeenCalled()
     await expect(dispatcher({}, { sessionId: 'open' }, spawn, signal)).resolves.toBe('started')
     expect(runOnDevice).toHaveBeenCalledWith('device:b', 'caller', { action: 'spawn', prompt: 'go', sandbox: true }, signal)
+  })
+
+  it('sends no terminal spawn to another computer while this one refuses it, named or inherited', async () => {
+    const imports: Record<string, unknown> = {
+      './activity-summary-query': { createActivitySummaryQuery: () => vi.fn() },
+      './foundation/session-sandbox': { sessionSandbox: () => undefined },
+    }
+    const helper = compile(readFileSync(new URL('local-session-actions.ts', electron), 'utf8'))
+    const runOnDevice = vi.fn(async () => 'started')
+    const caller = { transport: 'acp' }
+    const assertTerminalModeAllowed = vi.fn(async (runtime: string) => { if (runtime === 'pty') throw new Error('terminal is off') })
+    const dispatcher = runInNewContext(`${helper}\nexports.createLocalSessionActionDispatcher`, {
+      exports: {}, process: { env: {} }, require: (name: string) => imports[name] ?? {},
+    })({
+      remoteCaller: async () => caller, crossMachine: () => ({ isThisDevice: async () => false, runOnDevice }),
+      emdash: { assertTerminalModeAllowed },
+    }) as Action
+    const signal = new AbortController().signal
+    const spawn = (extra: object) => dispatcher({}, { sessionId: 'session' }, { action: 'spawn', prompt: 'go', device: 'device:b', ...extra }, signal)
+    await expect(spawn({ transport: 'pty' })).rejects.toThrow('terminal is off')
+    caller.transport = 'pty'
+    await expect(spawn({})).rejects.toThrow('terminal is off')
+    expect(runOnDevice).not.toHaveBeenCalled()
+    await expect(spawn({ transport: 'acp' })).resolves.toBe('started')
   })
 
   it('throws before wiring and after teardown, while passing all action inputs unchanged when installed', async () => {

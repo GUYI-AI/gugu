@@ -23,6 +23,8 @@ import { askSaveTarget, loadFileHandlers, setFolderFileActions } from './host-ap
 import { sanitizeRemoteFileName } from '../remoteFileOpen'
 import { openedCopy, savedCopy } from '../openedFile'
 import { hostCopy } from '../host-locale-store'
+import type { MacHelperClient } from '../device-actions/native/mac-helper-client'
+import { macFileIcons } from '../device-actions/native/mac-file-icons'
 import { chatFileActions } from '../chatFileActions'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
@@ -34,8 +36,9 @@ import { dataPath } from '@gugu/core/local/state/localData'
 import { sessionDataDirFor } from '../../shared/session-layout'
 
 export function installDesktopFileHost({
-  readAuth, requireAuth, accountProcessDevice, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
+  macHelper, readAuth, requireAuth, accountProcessDevice, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
 }: {
+  macHelper: () => MacHelperClient | null
   readAuth: RuntimeAuthProvider['getAuth']
   requireAuth: () => Promise<RuntimeAuth>
   accountProcessDevice?: (owner: string) => Promise<string | null>
@@ -90,6 +93,7 @@ export function installDesktopFileHost({
   subscribeBackendRecovered(resumeDeclaredUploads)
   // Main carries the desktop's file reads: its backend answering again is the windows' cue to read what the line failed.
   subscribeBackendRecovered(() => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('files:back') })
+  const icons = new Map<string, string>()
   const fileActions = chatFileActions({
     labels: () => hostCopy().fileActions,
     metadata: context => desktopFiles.providers.metadata(context),
@@ -108,7 +112,18 @@ export function installDesktopFileHost({
     programs: async (path, name) => {
       try {
         const handlers = await loadFileHandlers()
-        return await (path ? handlers.fileHandlers(path) : handlers.handlersForDownload(name))
+        const programs = await (path ? handlers.fileHandlers(path) : handlers.handlersForDownload(name))
+        const helper = process.platform === 'darwin' ? macHelper() : null
+        if (!helper) return programs
+        const missing = programs.map(program => program.id).filter(id => !icons.has(id))
+        if (missing.length) {
+          try {
+            for (const [id, icon] of await macFileIcons(helper, missing, 40)) icons.set(id, icon)
+          } catch (error) {
+            createLogger('files').warn({ error }, 'Cannot load application icons')
+          }
+        }
+        return programs.map(program => ({ ...program, icon: icons.get(program.id) }))
       }
       catch (error) { createLogger('files').warn({ error }, 'Cannot list file handlers'); return [] }
     },

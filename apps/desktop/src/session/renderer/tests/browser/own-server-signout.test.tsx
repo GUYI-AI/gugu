@@ -34,3 +34,18 @@ it.each([['the mark', OwnServerButton], ['the phone’s mark', PhoneOwnServerBut
   await until('the server is left', () => leave.mock.calls.length === 1)
   expect(logout).toHaveBeenCalledTimes(2)
 })
+
+it('goes back to the official server without signing out where the host keeps every server’s sign-ins', async () => {
+  const leave = vi.fn(async () => {})
+  host.guguOwnServer = { url: 'https://gugu.example.test', anonKey: 'anon' }
+  host.guguOwnServerHost = { probe: vi.fn(), connect: vi.fn(), leave, keepsSignIns: true }
+  const logout = vi.spyOn(sessionCoordinator, 'logout').mockResolvedValue({ success: true })
+  harness = createReactHarness()
+  await harness.render(<OwnServerButton />)
+  await userEvent.click(page.getByTestId('own-server-mark'))
+  // Its words no longer say it signs out.
+  await expect.element(page.getByTestId('own-server-leave')).not.toHaveTextContent(/退出|Sign out/)
+  await userEvent.click(page.getByTestId('own-server-leave'))
+  await until('the server is left', () => leave.mock.calls.length === 1)
+  expect(logout).not.toHaveBeenCalled()
+})

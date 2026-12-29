@@ -109,6 +109,7 @@ function InstallTaskRow({ task, name, onRetry, onCancel }: { task: InstallTask; 
   const { translate } = useSessionMessages()
   const installing = task.state === 'installing'
   const progress = useAgentInstallProgress(task.id, installing)
+  const line = installProgressLine(progress, translate)
   return (
     <div className="first-run-install-task">
       <div className="first-run-install-task-heading">
@@ -119,7 +120,9 @@ function InstallTaskRow({ task, name, onRetry, onCancel }: { task: InstallTask; 
       {installing && task.local ? <p className="first-run-install-task-line" data-testid="install-progress-heading">{installReason(t, name, task.id, task.local)}</p> : null}
       {/* A failed task makes the whole card the alert; a Cancel that did not go through speaks for itself. */}
       {task.error ? <p className="first-run-install-task-line" role={task.state === 'failed' ? undefined : 'alert'}>{task.error}</p> : null}
-      {task.state === 'failed' ? null : <InstallProgressTrack ratio={installProgressLine(progress, translate)?.ratio} compact className="first-run-install-task-bar mt-2 h-1" />}
+      {task.state === 'failed' ? null : <InstallProgressTrack ratio={line?.ratio} compact className="first-run-install-task-bar mt-2 h-1" />}
+      {/* How far the download is: a bar alone cannot tell a slow one from one that has stopped. */}
+      {installing && line?.detail ? <p className="first-run-install-task-line" data-testid="install-progress-detail">{line.detail}</p> : null}
     </div>
   )
 }

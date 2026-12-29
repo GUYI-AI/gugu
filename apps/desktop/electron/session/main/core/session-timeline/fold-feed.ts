@@ -2,7 +2,6 @@ import type { AgentState, TranscriptItem, TranscriptTurn } from '@gugu/session-c
 import {
   learnable,
   type FoldChange,
-  type RecordLineageNode,
   type Settlement,
   type TimelineSegment,
   type TurnFeed,
@@ -30,7 +29,6 @@ export class FoldFeed implements TurnFeed {
   private questionMap = new Map<string, Settlement>();
   private recent: readonly { id: string; name: string; at: number }[] = [];
   private waiting = false;
-  private lineageValue: readonly RecordLineageNode[] | null = null;
   private journalKeys = new Set<string>();
   private missing: readonly JournalMissing[] = [];
   private partial: readonly string[] = [];
@@ -68,7 +66,6 @@ export class FoldFeed implements TurnFeed {
     this.recent = push.recentActions;
     this.agents = push.agents;
     this.waiting = push.awaiting;
-    this.lineageValue = push.lineage;
     if (push.journalKeys) this.journalKeys = new Set(push.journalKeys);
     this.missing = push.missing;
     this.partial = push.partial;
@@ -125,7 +122,6 @@ export class FoldFeed implements TurnFeed {
 
   awaiting(): boolean { return this.waiting; }
 
-  lineage(): readonly RecordLineageNode[] | null { return this.lineageValue; }
 
   hostEndsChanged(): void {
     if (this.hostEnds && !this.disposed) this.link.post({ feed: this.id, hostEnds: this.hostEnds.read() });

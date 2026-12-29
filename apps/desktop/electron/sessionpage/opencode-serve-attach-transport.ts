@@ -273,6 +273,8 @@ export interface OpencodeServeOptions {
   env: NodeJS.ProcessEnv
   /** Provider-native session-create fields, kept separate from the serve process environment. */
   sessionCreatePatch?: Readonly<{ agent?: string }>
+  /** The model the serve's config names (`provider/model`). */
+  promptModel?: string
   /** How long to wait for the HTTP API to actually answer before failing loud. */
   readyTimeoutMs?: number
   /** How long a 2xx-admitted prompt has to actually start a turn before we call it a silent drop. */
@@ -292,6 +294,12 @@ export interface OpencodeServeOptions {
   tmuxBackendDeps?: TmuxBackendDeps
   /** 这一家给这条会话起了名(`session.updated`,见 `opencodeFamilyUpdatedTitle`)。 */
   onSessionTitle?: (title: string) => void
+}
+
+/** `provider/model` as `prompt_async` takes it; the provider id ends at the first slash, as the engine reads its config. */
+function modelRef(model: string) {
+  const [providerID, ...modelID] = model.split('/')
+  return { providerID, modelID: modelID.join('/') }
 }
 
 /**
@@ -317,6 +325,7 @@ export class OpencodeServeSession {
   private readonly cwd: string
   private readonly env: NodeJS.ProcessEnv
   private readonly sessionCreatePatch: Readonly<{ agent?: string }> | undefined
+  private readonly promptModel: string | undefined
   private readonly readyTimeoutMs: number
   private readonly turnStartTimeoutMs: number
   private readonly onTurnLifecycle?: (lifecycle: OpencodeTurnLifecycle) => void
@@ -333,8 +342,11 @@ export class OpencodeServeSession {
   private sse: http.ClientRequest | null = null
   private disposed = false
   private busy = false
-  /** What a status answer may settle: each busy frame starts a new one. Null from a prompt's POST to the next busy frame. */
+  /** What a status answer may settle: each busy frame starts a new one. Null from a prompt's POST to the next busy
+   * frame. Losing the stream lifts that once every POST has been answered: the busy frame still owed may be lost with
+   * it, so the next subscription asks. An unanswered prompt may not have started, and must not be read as ended. */
   private turn: object | null = {}
+  private unansweredPrompts = 0
   /** Waiters for the next terminal turn signal (idle → resolve, error → reject), created before each POST. */
   private turnWaiters: Array<{ resolve: () => void; reject: (error: Error) => void }> = []
   /** Waiters for the next busy transition (turn-start confirmation). */
@@ -348,6 +360,7 @@ export class OpencodeServeSession {
     this.cwd = options.cwd
     this.env = options.env
     this.sessionCreatePatch = options.sessionCreatePatch
+    this.promptModel = options.promptModel
     this.readyTimeoutMs = options.readyTimeoutMs ?? 20_000
     this.turnStartTimeoutMs = options.turnStartTimeoutMs ?? 30_000
     this.onTurnLifecycle = options.onTurnLifecycle
@@ -507,10 +520,14 @@ export class OpencodeServeSession {
     this.turn = null
     const turnStarted = wasBusy ? Promise.resolve() : this.awaitBusy(this.turnStartTimeoutMs)
 
+    this.unansweredPrompts += 1
     const status = await this.postJson(`/session/${providerSessionId}/prompt_async`, {
       ...(currentAgent ? { agent: currentAgent } : {}),
+      // @@@serve-prompt-model - A delivered message runs the model the session has in Gugu. Without it the engine keeps
+      // the model of the last message, which may be an earlier choice or one picked in the TUI.
+      ...(this.promptModel ? { model: modelRef(this.promptModel) } : {}),
       parts: [{ type: 'text', text }],
-    })
+    }).finally(() => { this.unansweredPrompts -= 1 })
     if (status < 200 || status >= 300) {
       throw new Error(`opencode serve: prompt_async returned ${status}, expected 2xx`)
     }
@@ -648,6 +665,7 @@ export class OpencodeServeSession {
       // /event would be asked again at once, forever.
       res.on('close', () => {
         if (this.disposed) return
+        if (!this.unansweredPrompts) this.turn ??= {}
         serveLogger().warn({ port: this.port, status: res.statusCode }, 'opencode serve /event stream ended')
         this.noticeBackendGone()
         if (res.statusCode === 200 && this.isAlive()) this.connectEventStream()

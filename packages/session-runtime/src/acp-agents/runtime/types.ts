@@ -6,13 +6,11 @@ import type {
 } from '@gugu/session-core/acp';
 import type { HarnessAsk } from '@gugu/session-core/acp';
 import type { AcpProcessHost } from '@gugu/session-core/acp/node';
-import type { AgentPluginHost, ResolvedAcpProvider } from '@gugu/session-core/agents/plugins';
+import type { AgentPluginHost } from '@gugu/session-core/agents/plugins';
 import type { Logger } from '@gugu/session-shared/logger';
 import type { AttachmentStore } from './attachment-store';
 
 export type AcpStartInput = AcpRuntimeStartInput;
-
-export type ResolveAcpProvider = (providerId: string) => ResolvedAcpProvider | null;
 
 export type { ResolvePromptAttachment } from '../session/cell-deps';
 import type { ResolvePromptAttachment } from '../session/cell-deps';
@@ -41,6 +39,10 @@ export interface AcpRuntimeDeps {
   onForkHandshake?: (providerId: string, fork: boolean) => void;
   agentHost: AgentPluginHost;
   host: AcpRuntimeProcessHost;
+  /** The entry of the process that holds a sandboxed session's box (`box/process.ts`). */
+  boxEntry: string;
+  /** A sandboxed program in this session reaches for a host: whether the person allows it. */
+  askSandboxHost: (sessionId: string, host: string, signal: AbortSignal) => Promise<boolean>;
   resolveAttachment: ResolvePromptAttachment;
   /** 多条投递信封合成一条的唯一属主(core 的 mergeDeliveryEnvelopes),由宿主注入。 */
   mergeEnvelopes?: (texts: readonly string[]) => string;

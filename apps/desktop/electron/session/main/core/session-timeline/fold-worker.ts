@@ -178,7 +178,6 @@ const recordOf = ({ locator }: FoldRequest) => locator
 function followRecord(live: Live, request: FoldRequest): void {
   if (recordOf(request) === recordOf(live.request)) return;
   live.request.locator = request.locator;
-  if (request.parentLineage) live.request.parentLineage = request.parentLineage; else delete live.request.parentLineage;
   live.opened.fold.recordRenamed();
 }
 
@@ -286,7 +285,6 @@ function pushOf(live: Live, feed: number, change: FoldChange, whole: boolean): F
     recentActions: fold.recentActions(),
     agents: fold.agents,
     awaiting: fold.awaiting(),
-    lineage: fold.lineage(),
     ...(keysChanged ? { journalKeys: lines } : {}),
     missing: fold.missingRefs(),
     partial: fold.partialLines(),

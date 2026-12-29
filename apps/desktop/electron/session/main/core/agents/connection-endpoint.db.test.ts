@@ -97,6 +97,15 @@ it('keeps a previous verification result on metadata edits and clears it when th
   expect(state.fixture!.secretStore.secrets.size).toBe(1);
 });
 
+it('keeps the protocols a check left unconfirmed until a save confirms them or says there are none', async () => {
+  const input = { name: 'Provider', preset: null, endpoints, models: [{ id: 'm' }] };
+  const saved = await saveCustomModel({ ...input, apiKey: 'fixture-secret', unconfirmedProtocols: ['gemini-generate-content', endpoints[0]!.protocol] });
+  // One that did get an address is confirmed, whatever the form said.
+  expect(saved.unconfirmedProtocols).toEqual(['gemini-generate-content']);
+  expect((await saveCustomModel({ ...input, id: saved.id, name: 'Renamed' })).unconfirmedProtocols).toEqual(['gemini-generate-content']);
+  expect((await saveCustomModel({ ...input, id: saved.id, unconfirmedProtocols: [] })).unconfirmedProtocols).toBeUndefined();
+});
+
 it('rejects a new provider without a device key before storing an account', async () => {
   await expect(saveCustomModel({ name: 'No key', preset: null, endpoints, models: [{ id: 'm' }] }))
     .rejects.toThrow('An API key is required on this device');

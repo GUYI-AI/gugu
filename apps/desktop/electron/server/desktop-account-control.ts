@@ -116,12 +116,18 @@ export function signOutAlone(dataDir: string, generation: string, lock: AccountL
 /**
  * What the account process tells the window, one JSON line each on its report channel (file descriptor 3; stdout and
  * stderr are its log): `needs-grant` (grantIfSignedOut) before it serves, then `ready` once it serves (with its socket),
- * `failed` if it cannot; `device` (reportDeviceToWindow) once its device row is known.
+ * `failed` if it cannot; `device` (reportDeviceToWindow) once its device row is known; `error-summary`
+ * (reportErrorSummaryToWindow) for an error in it.
  */
 export function reportServingToWindow(serving: Promise<AccountReadiness>, write: (line: string) => void): Promise<void> {
   return serving.then((readiness) => write(`${JSON.stringify(readiness.ready
     ? { event: 'ready', socket: readiness.socket }
     : { event: 'failed', error: readiness.error })}\n`))
+}
+
+/** A summary of an error in this process, on the report channel (account-ready.ts reportAccountErrorSummary). */
+export function reportErrorSummaryToWindow(summary: object, area: string | undefined, write: (line: string) => void): void {
+  write(`${JSON.stringify({ event: 'error-summary', summary, area })}\n`)
 }
 
 /** The account's device row, on the report channel, once known (account-ready.ts reportAccountDevice). */

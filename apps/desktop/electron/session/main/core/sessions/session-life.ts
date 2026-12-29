@@ -8,7 +8,7 @@ import { CONTEXT_COMMAND } from '@gugu/session-core/acp/commands';
 import { toSerializedError } from '@gugu/session-shared/result';
 import { randomUUID } from 'node:crypto';
 import type {
-  Attempt, AuthEpoch, Effect, Event, Gen, Hold, InterruptEvent, Life,
+  Attempt, Effect, Event, Gen, Hold, InterruptEvent, Life,
   PendingView, Receipt, RunStageEffect, Seq, SerializedError, StageOut, StageResult,
   StageName,
 } from '@gugu/core/local/session-life/types';
@@ -109,7 +109,6 @@ type ReplyContinuation = Readonly<{ text: string; messageId: string }>;
 interface ResendConfirmation {
   token: string;
   account: string;
-  epoch: number;
   recoveryEpoch: number;
   seq: Seq;
   isCurrent?: () => boolean;
@@ -117,14 +116,12 @@ interface ResendConfirmation {
 
 interface RecoveryScope {
   account: string | null;
-  epoch: number;
   recoveryEpoch: number;
   observed: Entry | undefined;
 }
 
 interface RecoveryAttempt {
   account: string;
-  epoch: number;
   recoveryEpoch: number;
   resend: boolean;
   options: NativeInputRetryOptions;
@@ -145,7 +142,7 @@ interface RecoveryObservation {
   lookupError?: unknown;
 }
 
-function same(a: Gen, b: Gen): boolean { return a.auth === b.auth && a.attempt === b.attempt; }
+function same(a: Gen, b: Gen): boolean { return a.attempt === b.attempt; }
 /** A creation's start (its run `gen`, once seen) read from `life`: bound, ended, its identity's failure, or null meanwhile. */
 function startIdentity(life: Life, gen: Gen | null): 'bound' | 'ended' | Error | null {
   if (life.kind === 'starting' || life.kind === 'ready') {
@@ -174,11 +171,11 @@ function resendableFailure(row: PendingRow): boolean {
 function claimResendConfirmation(
   scope: RecoveryScope, messageId: string, resend: boolean, options: NativeInputRetryOptions,
 ): ResendConfirmation | undefined {
-  const { observed, account, epoch, recoveryEpoch } = scope;
+  const { observed, account, recoveryEpoch } = scope;
   const confirmation = resend && options.confirmation !== undefined ? observed?.resendConfirmations.get(messageId) : undefined;
   if (resend && options.confirmation !== undefined) {
     if (!confirmation || confirmation.token !== options.confirmation || confirmation.account !== account
-      || confirmation.epoch !== epoch || confirmation.recoveryEpoch !== recoveryEpoch) {
+      || confirmation.recoveryEpoch !== recoveryEpoch) {
       throw new Error('The resend confirmation expired; check this message again');
     }
     // Claim before any await: a second click cannot reuse the same consent.
@@ -240,7 +237,6 @@ export class SessionLife {
    * for anything else that fails again does not begin them anew. A run that comes up resets it.
    */
   private readonly startRetries = new Map<string, { failures: number; timer: ReturnType<typeof setTimeout> | null }>();
-  private epoch = 0;
   private account: string | null = null;
   /** A newly installed owner has not yet resolved its first account transition. */
   private authSettled = false;
@@ -269,11 +265,10 @@ export class SessionLife {
     if (ownerUserId !== null) this.send(sessionId, { k: 'interrupt', reason: 'sign-out', ownerUserId });
   }
 
-  /** A host-owned input keeps its original signed-in epoch across asynchronous preparation and routing. */
+  /** A host-owned input keeps its signed-in owner across asynchronous preparation and routing. */
   inputOwnerFence(ownerUserId: string): () => void {
-    const epoch = this.epoch;
     const assert = () => {
-      if (!ownerUserId || this.account !== ownerUserId || this.epoch !== epoch || this.tail !== null) {
+      if (!ownerUserId || this.account !== ownerUserId || this.tail !== null) {
         throw Object.assign(new Error('The original attachment input owner is no longer active'), { code: 'attachment_creation_unverified' });
       }
     };
@@ -337,7 +332,6 @@ export class SessionLife {
     // A change of account ends the process: a second account never enters this one.
     if (this.account !== null) throw new Error('This process already serves another account');
     this.account = userId;
-    this.epoch += 1;
     for (const sessionId of this.ports.sessions()) {
       // v3.1 #8: only boot hydrate filters by owner; old rows of unknown or foreign bindings stay put.
       if (!await this.ports.ownedBy(sessionId, userId)) continue;
@@ -720,11 +714,11 @@ export class SessionLife {
 
   private async recoverUnknownRow(sessionId: string, messageId: string,
     findEcho: NativeInputLookup, resend: boolean, options: NativeInputRetryOptions = {}): Promise<NativeInputRetryResult | void> {
-    const account = this.account, epoch = this.epoch;
+    const account = this.account;
     const observed = this.entries.get(sessionId), recoveryEpoch = observed?.recoveryEpoch ?? 0;
-    const scope = { account, epoch, recoveryEpoch, observed };
+    const scope = { account, recoveryEpoch, observed };
     const confirmation = claimResendConfirmation(scope, messageId, resend, options);
-    if (!account || !await this.ports.ownedBy(sessionId, account) || !this.recoveryAccountMatches(scope)) {
+    if (!account || !await this.ports.ownedBy(sessionId, account) || this.account !== account) {
       return refuseRecovery(resend, 'This account cannot resend this input');
     }
     const entry = this.entry(sessionId);
@@ -747,16 +741,12 @@ export class SessionLife {
     // Another click or a receipt may have consumed this exact row while history was read.
     if (!store.unaccepted(sessionId).some(current => current.seq === row.seq && current.state === row.state)) return;
     return this.completeRecovery({ sessionId, messageId, entry, store, row }, {
-      account, epoch, recoveryEpoch, resend, options, confirmation,
+      account, recoveryEpoch, resend, options, confirmation,
     }, findEcho, observation);
   }
 
-  private recoveryAccountMatches(scope: RecoveryScope): boolean {
-    return this.account === scope.account && this.epoch === scope.epoch;
-  }
-
   private recoveryEntryMatches(sessionId: string, entry: Entry, scope: RecoveryScope): boolean {
-    return (!scope.observed || scope.observed === entry) && this.recoveryAccountMatches(scope)
+    return (!scope.observed || scope.observed === entry) && this.account === scope.account
       && this.entries.get(sessionId) === entry && entry.recoveryEpoch === scope.recoveryEpoch
       && entry.life.kind !== 'archived' && entry.life.kind !== 'stopping'
       && !((entry.life.kind === 'dormant' || entry.life.kind === 'failed') && entry.life.hold?.reason === 'sign-out');
@@ -766,7 +756,7 @@ export class SessionLife {
     recovery: RecoveryRow, attempt: RecoveryAttempt, findEcho: NativeInputLookup, observation: RecoveryObservation,
   ): NativeInputRetryResult | void {
     const { sessionId, messageId, entry, store, row } = recovery;
-    const { account, epoch, recoveryEpoch, resend, options, confirmation } = attempt;
+    const { account, recoveryEpoch, resend, options, confirmation } = attempt;
     const { evidence, bindingChanged, lookupFailed, lookupError } = checkRecoveryBinding(row, findEcho, confirmation, observation);
     if (evidence.state !== 'received' && (!resend || evidence.state === 'incomplete' && (!confirmation || bindingChanged))) {
       this.recordUnresolvedInput(recovery, evidence);
@@ -774,7 +764,7 @@ export class SessionLife {
         // Automatic reconciliation never reaches this branch or obtains a confirmation.
         if (options.allowConfirmation && evidence.state === 'incomplete' && !bindingChanged) {
           const token = randomUUID();
-          entry.resendConfirmations.set(messageId, { token, account, epoch, recoveryEpoch, seq: row.seq, isCurrent: findEcho.isCurrent });
+          entry.resendConfirmations.set(messageId, { token, account, recoveryEpoch, seq: row.seq, isCurrent: findEcho.isCurrent });
           return { kind: 'confirmation-required', confirmation: token, reason: evidence.reason, ...(evidence.detail ? { detail: evidence.detail } : {}) };
         }
         throw lookupFailed ? lookupError : new Error(`Native delivery cannot be checked: ${evidence.reason}`);
@@ -909,18 +899,18 @@ export class SessionLife {
 
   /** A stopped history read may not cross a start, even if it stops again before
    * the first page arrives. Keep the entry identity as well as its published
-   * version so delete/recreate and account restarts cannot pass an ABA check.
+   * version so delete/recreate and a sign-in during the drain cannot pass an ABA check.
    * This deliberately does not read or serialize the pending input projection. */
   async stoppedReadFence(sessionId: string): Promise<(() => boolean) | null> {
     const entry = this.entry(sessionId);
     if (entry.life.kind !== 'dormant') return null;
-    const version = entry.version, epoch = this.epoch;
+    const version = entry.version, account = this.account;
     await this.drain(entry);
-    if (this.entries.get(sessionId) !== entry || entry.version !== version || this.epoch !== epoch
+    if (this.entries.get(sessionId) !== entry || entry.version !== version || this.account !== account
       || entry.life.kind !== 'dormant')
       throw Object.assign(new Error('The stopped session changed while preparing history'), { code: 'scope_changed' });
     return () => this.entries.get(sessionId) === entry && entry.version === version
-      && this.epoch === epoch && entry.life.kind === 'dormant';
+      && this.account === account && entry.life.kind === 'dormant';
   }
 
   private async drain(entry: Entry): Promise<void> {
@@ -943,7 +933,7 @@ export class SessionLife {
     persist: (effects: readonly Effect[]) => void = effects => this.ports.store(sessionId).commit(sessionId, effects)): void {
     const previous = entry.life;
     const oldRun = entry.run;
-    const next: Gen = { auth: this.epoch as AuthEpoch, attempt: (entry.attempt + 1) as Attempt };
+    const next: Gen = { attempt: (entry.attempt + 1) as Attempt };
     const [life, effects] = step(previous, event, this.ports.store(sessionId).pending(sessionId), { next });
     const committed = [...effects, ...effects.flatMap((effect): Effect[] => effect.e === 'dispatch'
       ? [{ e: 'write-receipt', seq: effect.seq, receipt: { state: 'dispatching', attempt: effect.gen.attempt } }] : [])];

@@ -13,13 +13,13 @@ const own = { sender: webContents, senderFrame: webContents.mainFrame }
 beforeEach(() => handlers.clear())
 
 type Leave = (next: null) => Promise<void>
-async function register(leave: Leave | null, clear: (reason: unknown) => Promise<void> = async () => {}, signedIn = 'account-a', terminalsStopped = async () => true, terminalsGivenTimeToStop = async () => {}) {
+async function register(leave: Leave, clear: (reason: unknown) => Promise<void> = async () => {}, signedIn = 'account-a', terminalsStopped = async () => true, terminalsGivenTimeToStop = async () => {}) {
   const { registerAccountSessionIpcHandlers } = await import('../../../../apps/desktop/electron/account-session-ipc')
   const forgetAccount = vi.fn(async () => {})
   registerAccountSessionIpcHandlers({
     state: { mainWindow: window as never, deviceRuntimeHost: null },
     accountId: () => signedIn,
-    humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: leave && { leave }, pageSignIns: null,
+    humanAuthSessionIpc: { write: async () => {}, clear }, accountProcesses: { leave }, pageSignIns: null,
     terminalsStopped, terminalsGivenTimeToStop, mayLeaveAccount: async () => true,
     desktopFiles: { forgetAccount }, getLocalDeviceSelfSnapshot: async () => null,
     serverMode: false, handleShellChannel: () => {},
@@ -74,9 +74,3 @@ it('clears a lost sign-in after its terminals had time to stop, whether or not t
   expect(refused).not.toHaveBeenCalled()
 })
 
-// The window without account processes has no way here (its preload offers none): asked anyway, it refuses.
-it('refuses when the accounts run in this process', async () => {
-  const clear = vi.fn(async () => {})
-  await expect((await register(null, clear)).handle(own, 'account-a')).rejects.toThrow('not decided ahead')
-  expect(clear).not.toHaveBeenCalled()
-})

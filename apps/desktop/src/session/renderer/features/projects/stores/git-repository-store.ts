@@ -143,10 +143,6 @@ export class GitRepositoryStore {
     await Promise.all(this.bindings.map((binding) => binding.resync()));
   }
 
-  refreshLocal(): void {
-    void this.resync();
-  }
-
   refreshRemote(): void {
     void this.resync();
     this.providerRepositoryInfo.invalidate();

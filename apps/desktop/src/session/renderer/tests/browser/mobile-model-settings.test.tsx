@@ -15,6 +15,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices';
 import '@/i18n/registerSettingsCatalog';
 import '@/components/settings/settings.css';
+import '@/components/settings/settings-content.css';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
 // Modules here read the store through app-state-ref, which app-state binds when it loads; this test loaded app-state
@@ -167,4 +168,23 @@ it('a community installation without platform models shows no models provided by
   expect(document.querySelector('[data-testid="settings-model-provided-manage"]')).toBeNull();
   await act(async () => { resetInstallationCapabilitiesForTest({ release: 'official', capabilities: new Set(['platform_models']) }); });
   await expect.element(page.getByTestId('settings-model-provided-manage')).toBeVisible();
+});
+
+// A server without Gugu's own models has no row above the note: the note's pull up towards that row hid its first line.
+it.each([['with', ['platform_models']], ['without', []]] as const)('%s platform models the phone note stays whole below the header', async (_, capabilities) => {
+  resetInstallationCapabilitiesForTest({ release: capabilities.length ? 'official' : 'community', capabilities: new Set(capabilities) });
+  await renderWithAppProviders(harness, <div data-settings-section="model"><Pane paneRole="detail" mobile className="gg-settings-detail">
+    <div className="gg-settings-body"><ModelSection /></div>
+  </Pane></div>, { auth: { id: `note-${capabilities.length}`, nickname: '测试账号', avatarUrl: '' }, contacts: {} });
+  const note = page.getByTestId('settings-models-desktop-only');
+  await expect.element(note).toBeVisible();
+  const top = () => note.element().getBoundingClientRect().top;
+  const body = () => document.querySelector('.gg-settings-body')!.getBoundingClientRect().top;
+  if (capabilities.length) {
+    const row = page.getByTestId('settings-model-provided-manage');
+    await expect.element(row).toBeVisible();
+    await expect.poll(() => Math.round(top() - row.element().getBoundingClientRect().bottom)).toBe(2);
+  } else {
+    await expect.poll(() => top() - body()).toBeGreaterThanOrEqual(0);
+  }
 });

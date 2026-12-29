@@ -1,9 +1,10 @@
 /**
  * 智能体「在干什么」的那一句(要不要由 edition 定,`edition.statusLines`):有人要看时,读这个智能体在本机那条会话最新的
- * 几轮,让设置里选的平台模型写一句,交给 edition 存起来。没人看就不写。
+ * 几轮,让一个模型写一句(走哪个见 sessionpage/utility-model.ts),交给 edition 存起来。没人看就不写。
  *
  * - 请求从主人自己的频道来(订上、重连各读一遍),每个只发给本机一次。
  * - 一次被要很多句时排着写,整台电脑同时最多写 `WRITES_AT_ONCE` 句:每一句都要开一条会话记录、叫一次模型。
+ * - 没有可问的模型(引擎自带登录、安装又不提供咕咕模型)= 撤掉存着的那一句。
  * - 关掉(设置里模型为空)= 撤掉存着的那一句:被要到时撤,关掉的那一下把本机智能体的都撤。
  * - 换了模型、没积分、模型要会员、模型回了用不上的内容:留着上一句。回话用不上的那份内容,这台电脑不再问第二次:
  *   每问一次都花主人的钱。
@@ -11,7 +12,7 @@
 import { mapWithConcurrency } from '@gugu/core/shared/mapWithConcurrency'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { createLogger } from './lib/logger'
-import type { UtilityModelAnswer } from './platform-utility-model'
+import type { UtilityModelAnswer } from './sessionpage/utility-model'
 import {
   parseSessionStatusReply,
   readStatusActivity,
@@ -73,7 +74,9 @@ export function createSessionStatusLines(deps: SessionStatusLineDeps) {
       body: (route, efforts) => sessionStatusRequestBody(route, efforts, { instructions, rounds, english: deps.english() }),
     })
     // 问的这会儿设置改了:回话作废。
-    if (answer.outcome !== 'answered' || (await deps.model()) !== modelId) return
+    if ((await deps.model()) !== modelId) return
+    if (answer.outcome === 'unavailable') return deps.publish(agentUserId, '')
+    if (answer.outcome !== 'answered') return
     const line = parseSessionStatusReply(answer.content ?? '')
     if (line) return deps.publish(agentUserId, line)
     unusable.set(agentUserId, asking)

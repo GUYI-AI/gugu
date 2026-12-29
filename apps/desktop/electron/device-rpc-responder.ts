@@ -17,8 +17,8 @@ import {
 } from '@gugu/core/cloud/deviceRpcResponder'
 import { MIN_CLIENT_PROTOCOL } from '@gugu/core/cloud/serverMachineHealth'
 import { SESSION_HOST_READY_EVENT } from '@shared/lib/ipc/session-host-device-frames'
-import { createDeviceRpcAskers, type DeviceRpcAskerLimits } from './device-rpc-askers'
-import type { ElectronManagedRealtimeChannel, ElectronRealtimeSocket } from './realtime-channel'
+import { createDeviceRpcAskers, type DeviceRpcAskerLimits, type RpcChannel, type RpcSupabaseClient } from './device-rpc-askers'
+import type { ElectronManagedRealtimeChannel } from './realtime-channel'
 import { sendBroadcast, subscribeAuthenticatedElectronRealtimeChannel } from './realtime-channel'
 
 /**
@@ -26,25 +26,6 @@ import { sendBroadcast, subscribeAuthenticatedElectronRealtimeChannel } from './
  * 发到共用 topic,它不报到 —— 也没人等它的应答)。别的请求一律要先报到(协议 9,#7233)。
  */
 const SHARED_TOPIC_REQUESTS = /^taskpage\.preview\./
-
-type RpcChannel = {
-  on: (
-    kind: 'broadcast',
-    filter: { event: string },
-    callback: (payload: unknown) => void
-  ) => RpcChannel
-  subscribe: (callback: (status: string, err?: Error) => void) => RpcChannel
-  send: (message: { type: 'broadcast'; event: string; payload: unknown }) => Promise<unknown>
-}
-
-type RpcSupabaseClient<TChannel> = {
-  realtime: ElectronRealtimeSocket
-  channel: (
-    topic: string,
-    options: { config: { private: boolean; broadcast: { self: boolean; ack: boolean } } }
-  ) => TChannel
-  removeChannel: (channel: TChannel) => unknown
-}
 
 export function createDesktopDeviceRpcSubscription<TChannel>({
   supabase,

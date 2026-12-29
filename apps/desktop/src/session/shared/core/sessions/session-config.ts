@@ -144,6 +144,8 @@ const sessionLaunchFields = {
   spawnedByRemote: spawnedByRemoteSchema.optional(),
   /** It runs in the sandbox, as decided when it was created. */
   sandbox: z.literal(true).optional(),
+  /** Hosts the person allowed this session's sandbox to reach without asking again. */
+  sandboxHosts: z.array(z.string()).optional(),
   /** Original requests for delegated work, including reuse of this agent. No chat content is copied. */
   activitySourceLinks: z.array(z.string()).optional(),
   /** 父会话在别的机器上(见 parentRemoteSchema)。Additive optional。 */

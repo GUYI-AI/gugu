@@ -93,7 +93,7 @@ it('retains the sent HTML bytes after the source changes or disappears and autho
   if (message.kind !== 'message') throw new Error('Expected owner message');
   const file = message.ownerNotification!.files![0]!;
   // Kept once on this machine, in its file store, read-only: not a copy in the session's workspace.
-  expect(file.path).toBe(join(mocks.root, 'file-store', file.sha256, 'report.html'));
+  expect(file.path).toBe(join(mocks.root, 'file-store', file.sha256.slice(0, 32), 'report.html'));
   expect((await stat(file.path)).mode & 0o777).toBe(0o444);
   expect(await readFile(file.path, 'utf8')).toBe('<p>version one</p>');
   expect(await ownerNotificationFile('s', file.path)).toBe(true);

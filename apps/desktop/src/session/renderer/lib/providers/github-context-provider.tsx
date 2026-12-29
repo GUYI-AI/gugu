@@ -14,7 +14,6 @@ import { refreshGitHubAccountState } from '../hooks/useGithubAccounts';
 /** This machine's GitHub sign-in events: a device-flow outcome is said, and a connected account refreshes the lists. */
 export function GithubContextProvider({ children }: { children: React.ReactNode }) {
   const { toast } = useToast();
-
   const handleDeviceFlowSuccess = useCallback(
     (flowUser: GitHubUser) => {
       log.info('[GithubContext] auth success via device flow', { user: flowUser?.login });

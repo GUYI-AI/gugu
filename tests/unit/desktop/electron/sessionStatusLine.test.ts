@@ -299,6 +299,14 @@ describe('when a line is written', () => {
     expect(publish).not.toHaveBeenCalled()
   })
 
+  it('takes the line down where no model can be asked at all', async () => {
+    await listening()
+    pending = ['agent-1']
+    generate.mockResolvedValueOnce({ outcome: 'unavailable', own: true })
+    await ask()
+    expect(publish.mock.calls).toEqual([['agent-1', '']])
+  })
+
   it('says nothing about a session with nothing in it', async () => {
     await listening()
     timelines['session-1'] = []

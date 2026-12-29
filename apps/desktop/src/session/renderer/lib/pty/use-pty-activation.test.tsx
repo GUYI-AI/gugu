@@ -37,7 +37,6 @@ let pty: FrontendPty;
 let hostSize: number[];
 let dataSubscriptions: number;
 let handleInput: (data: string) => void;
-let pasteAction: (() => void) | undefined;
 type MenuReply = { requestId: string; action: TerminalContextMenuAction };
 let contextMenuAction: ((payload: MenuReply) => void) | undefined;
 let handleKey: (event: KeyboardEvent) => boolean;
@@ -83,7 +82,6 @@ describe('terminal activation reasserts the visible pane grid', () => {
     terminalUnmount.mockClear();
     contextMenuAction = undefined;
     eventOn.mockImplementation((channel: { name: string }, callback: (...args: [] | [MenuReply]) => void) => {
-      if (channel.name === 'app:paste') pasteAction = callback;
       if (channel.name === 'terminal-context-menu:action') {
         contextMenuAction = callback;
         return () => { contextMenuAction = undefined; };
@@ -176,8 +174,9 @@ describe('terminal activation reasserts the visible pane grid', () => {
 
   it('uses the terminal paste API for clipboard text instead of raw PTY input', async () => {
     await show(true);
-    expect(pasteAction).toBeTypeOf('function');
-    await act(async () => pasteAction!());
+    pty.ownedContainer.dispatchEvent(new dom.window.MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const { requestId } = showTerminalContextMenu.mock.lastCall![0];
+    await act(async () => contextMenuAction!({ requestId, action: 'paste' }));
     expect(terminalPaste).toHaveBeenCalledWith('first\nsecond');
     expect(sendInput).toHaveBeenCalledWith('remote-task', '\x1b[200~first\nsecond\x1b[201~');
   });

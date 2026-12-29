@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { resolveGuguHome } from '@gugu/core';
+import { resolveToolsHome } from '@gugu/core/local/state/paths';
 import type { Platform } from '@gugu/session-core/deps';
 import { homePath } from '@gugu/core/local/state/localData';
 
@@ -24,13 +24,10 @@ import { homePath } from '@gugu/core/local/state/localData';
  * ❌ 不接管用户已经装好的副本:它们照常被枚举、照常可选,只是不再是咕咕能否装成功的前提。
  * 跟着这台电脑的 Gugu home 走,所以隔离开发实例、beta、正式版天然各用各的(见 main.ts 的 @@@home-unify)。
  *
- * @@@computer-agents - Programs belong to the computer, not to an account or a typed server. Their homes lie about 100
- * characters deeper (`own-server/<hash>/accounts/<id>/home`), which put an engine's own files past Windows' limit of
- * 260 characters. The window names the computer's home in GUGU_TOOLS_HOME; a process without it runs in that home.
- * Only downloaded programs live here: sign-ins, keys and settings stay in the account's folders.
+ * @@@computer-agents - Engines are the computer's, like every program Gugu downloads (paths.ts @@@computer-programs).
  */
 export function managedAgentPrefix(env: NodeJS.ProcessEnv = process.env): string {
-  return homePath(env.GUGU_TOOLS_HOME?.trim() || resolveGuguHome(env), 'agents');
+  return homePath(resolveToolsHome(env), 'agents');
 }
 
 /** Stable application entrypoints into mise's versioned installations. */

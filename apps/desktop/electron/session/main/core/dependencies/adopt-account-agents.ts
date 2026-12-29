@@ -14,6 +14,10 @@ const installs = (agents: string, ...rest: string[]) => path.join(agents, 'mise'
 /** A path as a POSIX launcher spells it, inside single quotes (mise-installer.ts `managedLauncher`). */
 const quoted = (value: string) => value.replaceAll("'", "'\\''");
 
+/** In each quoted path into an install, the agents folder as the launcher spells it. That need not be how the account's
+ * home is named now (a link on the way), and the files move either way. */
+const NAMED_FOLDER = /'(?:[^']|'\\'')*?(?=\/mise\/data\/installs\/)/g;
+
 async function adopt(from: string, to: string, name: string): Promise<boolean> {
   const launcher = path.join(to, 'mise-bin', name);
   if (await exists(launcher)) return false;
@@ -35,7 +39,7 @@ async function adopt(from: string, to: string, name: string): Promise<boolean> {
   // The tool's whole folder: mise removes nothing from a lone version folder it did not put there itself.
   await rename(installs(from, tool), installs(to, tool));
   // Windows launchers are relative to themselves; the others name the folder.
-  await writeFile(launcher + '.tmp', script.replaceAll(quoted(from), quoted(to)));
+  await writeFile(launcher + '.tmp', script.replace(NAMED_FOLDER, () => "'" + quoted(to)));
   await chmod(launcher + '.tmp', 0o755);
   await rename(launcher + '.tmp', launcher);
   await rm(path.join(from, 'mise-bin', name));

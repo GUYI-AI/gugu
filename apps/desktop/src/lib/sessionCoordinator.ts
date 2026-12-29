@@ -26,6 +26,7 @@ import { clearMessageWindows } from './messageWindows'
 import { rendererLogger } from './log'
 
 import type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
+import { onAnotherServer } from './account/pageSignInServer'
 export type { SessionCoordinatorStatus } from './sessionCoordinatorStatus'
 export type SessionCoordinatorSnapshot = { status: SessionCoordinatorStatus; session: Session | null; user: AuthUser | null; error: Error | null }
 interface DecidedSignOut {
@@ -50,6 +51,8 @@ export interface SessionCoordinatorDeps {
    * false when it is not (desktop: tasks are running and the person would rather stay).
    */
   pageSignIns?: {
+    /** The account the app was moved to this server to show (platform.arrivingPageSignIn), once. */
+    arriving?: () => string | null
     open: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
     /** `restoreAside` takes a kept sign-in up without showing its account; `renewed` keeps what that renewed. */
     restoreAside: SessionCoordinatorDeps['restoreSession']
@@ -70,7 +73,7 @@ export interface SessionCoordinatorDeps {
   loadPersistedSession: () => Promise<unknown>
   getPersistedSessionState: () => { bootCandidate: Session | null; warning: Error | null }
   commitPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
-  clearPersistedSession: (session: Session, signal: AbortSignal) => Promise<void>
+  clearPersistedSession: (session: Session, signal: AbortSignal, keepsLogin?: true) => Promise<void>
   clearClosedAccountCache?: (ownerId: string) => Promise<void>
   clearClosedOwnerMemory?: (ownerId: string) => void
   /** The link is up again (lib/connection): the sign-in may have expired meanwhile. */
@@ -198,6 +201,8 @@ export class SessionCoordinator {
   /** The account shown whose sign-in the server ended, until it has been said (takeLostAccount): by the account shown
    *  in its place, or by the login page. */
   private lostAccount: string | null = null
+  /** The account being taken as the page boots on the server it was moved to (arrive). */
+  private arriving = false
   /** Why the window's mirror is cleared: decided where the sign-in ends, read when the queued clear runs. */
   private mirrorEnd: 'lost' | 'signed-out' = 'signed-out'
   private mirrorVersion = 0
@@ -224,7 +229,8 @@ export class SessionCoordinator {
       })
     }).data.subscription
     this.resumeUnsubscribe = this.deps.subscribeResume(() => { void this.reconcileResume() })
-    void this.restore()
+    const arriving = this.deps.pageSignIns?.arriving?.()
+    void (arriving ? this.arrive(arriving) : this.restore())
     return () => this.stop()
   }
   /**
@@ -239,43 +245,12 @@ export class SessionCoordinator {
   }
   getAccessToken(): string | null { return this.snapshot.session?.access_token ?? null }
   /**
-   * #5025 「还不知道是谁」与「没人登录」必须是两个答案。
-   *
-   * 只看会话快照的问法对这两件事都返回 `null`,而主进程的开机归属过滤把 `null` 当成「不知道 ⇒ 全放行」。
-   * 于是 boot-restoring 期间问一次,拿到的是一个**看起来正常、实际上错**的答案:过滤静默失效,日志照常打
-   * 「已重注册 N 条」。真机 29 次冷启动实测,那条 race 中位 1.7s,一次都没触发超时 —— 坏的从来不是等待
-   * 时长,是答案本身。所以这里不返回快照,而是**等状态定下来**再答,并把「定没定」跟归属一起交出去。
-   *
-   * 预算用完仍未定 ⇒ 如实回 `decided:false`,由调用方决定怎么兜底,❌ 不假装是「没登录」。
+   * Who is signed in; null = nobody known. While the session is still being restored the snapshot's null is not an answer,
+   * so the account it is being restored for (read from storage at start) is given instead.
    */
-  waitForDecidedOwner(waitMs: number): Promise<{ decided: boolean; userId: string | null }> {
-    const read = () => {
-      if (this.snapshot.status !== 'boot-restoring')
-        return { decided: true, userId: this.snapshot.session?.user.id ?? null }
-      // 恢复还没落地,但「上一次是谁」在启动那一刻就已经从持久化里同步读出来了(boot candidate)。
-      // 归属判断问的正是这个,所以拿它直接作答,❌ 不必等一次网络刷新。
-      // 拿它作答是安全的:候选若最终恢复失败,应用就是登出态,那时本来也不该按任何账号注册。
-      const candidate = this.deps.getPersistedSessionState().bootCandidate
-      if (candidate) return { decided: true, userId: candidate.user.id }
-      // 没有候选 ⇒ 没有要恢复的东西,restore 很快会落到 anonymous。此时才真的「还不知道」。
-      return { decided: false, userId: null }
-    }
-    const first = read()
-    if (first.decided) return Promise.resolve(first)
-    return new Promise((resolve) => {
-      let unsubscribe: (() => void) | null = null
-      let timer: ReturnType<typeof setTimeout> | null = null
-      let settled = false
-      const finish = () => {
-        if (settled) return
-        settled = true
-        if (timer !== null) clearTimeout(timer)
-        unsubscribe?.()
-        resolve(read())
-      }
-      timer = setTimeout(finish, Math.max(0, waitMs))
-      unsubscribe = this.subscribe(() => { if (this.snapshot.status !== 'boot-restoring') finish() })
-    })
+  ownerId(): string | null {
+    if (this.snapshot.status !== 'boot-restoring') return this.snapshot.session?.user.id ?? null
+    return this.deps.getPersistedSessionState().bootCandidate?.user.id ?? null
   }
 
   beginInteractiveLogin(): number { this.choices += 1; return ++this.interactiveAttempt }
@@ -365,6 +340,61 @@ export class SessionCoordinator {
       throw error
     }
     return 'switched'
+  }
+
+  /**
+   * @@@arriving - The app was moved to this server to show one account kept here (spaces.switchTo): it is taken instead of
+   * the one this page showed last, which is not drawn on the way. One that cannot be taken leaves the boot as it was.
+   */
+  private async arrive(accountId: string): Promise<void> {
+    this.arriving = true
+    try {
+      await this.deps.loadPersistedSession()
+      if (this.deps.getPersistedSessionState().bootCandidate?.user.id !== accountId) {
+        const result = await this.switchAccount(accountId)
+        if (result === 'switched') return
+        if (result === 'needs-sign-in') this.lostAccount = accountId
+      }
+    } catch (error) {
+      rendererLogger('auth/session').error({ error: String(error) }, 'The account moved here to be shown could not be taken')
+    } finally { this.arriving = false }
+    if (!this.active) return
+    await this.restore()
+    // Nobody to show on this server: the login page says which account is to be signed in again, as for a lost sign-in.
+    if (this.snapshot.status === 'anonymous' && this.lostAccount === accountId) this.setSnapshot({ ...this.snapshot, status: 'expired' })
+  }
+
+  /**
+   * The account shown goes out of this page, signed in as it was: for a move to another server (@@@kept-server), whose
+   * page must not find it. From here nothing renews or lands. Resolves to null when the person stays, else to what puts
+   * it back should the move not happen.
+   */
+  async setAside(): Promise<(() => Promise<void>) | null> {
+    const shown = this.snapshot.session
+    if (!shown) return async () => {}
+    const leave = this.deps.pageSignIns?.leave
+    if (leave && !await leave(shown, shown)) return null
+    // A renewal under way has retired the token it started with: it lands, and is kept, first.
+    await this.refreshFlight?.settled
+    // The native host renews the login by itself (Android): what is stored may be newer than what this page holds.
+    await this.deps.loadPersistedSession()
+    const stored = this.deps.getPersistedSessionState().bootCandidate
+    const session = stored?.user.id === shown.user.id ? stored : this.snapshot.session
+    if (!session || this.snapshot.session?.user.id !== shown.user.id) return null
+    this.nextGeneration(true)
+    this.leaving = true
+    try {
+      await this.deps.clearPersistedSession(session, this.generationAbort.signal, true)
+    } catch (error) {
+      // What is stored stays and the page takes it again: ❌ nothing held here is written over it.
+      this.leaving = false
+      await this.restore()
+      throw error
+    }
+    return async () => {
+      this.leaving = false
+      await this.acceptSession('TOKEN_REFRESHED', session, false, { generation: this.nextGeneration(true) })
+    }
   }
 
   logout(): Promise<{ success: boolean }> {
@@ -680,10 +710,13 @@ export class SessionCoordinator {
     this.scheduleRetry(purpose, work, retry)
   }
 
+  /** Booting, with no account being moved here (arrive): what the page showed last is what it shows. */
+  private get awaitingFirstSession(): boolean { return this.snapshot.status === 'boot-restoring' && !this.arriving }
+
   private async handleAuthChange(event: string, session: Session | null): Promise<void> {
     if (!this.active || event === 'PASSWORD_RECOVERY' || this.leaving) return
     if (session) {
-      if (event === 'INITIAL_SESSION' && this.snapshot.status === 'boot-restoring')
+      if (event === 'INITIAL_SESSION' && this.awaitingFirstSession)
         await this.acceptSession(event, session, true, { generation: this.generation })
       else if ((event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED')
         && this.workIsCurrent(sessionWork(this.generation, session)))
@@ -915,7 +948,7 @@ export class SessionCoordinator {
         return []
       }
       const kept = await this.deps.pageSignIns?.list() ?? []
-      return kept.filter(row => !row.signedOut && row.accountId !== this.lostAccount)
+      return kept.filter(row => !row.signedOut && !onAnotherServer(row) && row.accountId !== this.lostAccount)
         .sort((a, b) => Number(a.space?.kind === 'organization') - Number(b.space?.kind === 'organization'))
         .map(row => row.accountId)
     } catch (error) {
@@ -1075,7 +1108,8 @@ export const sessionCoordinator = new SessionCoordinator({
     forget: platform.forgetPageSignIn,
     // ❌ not iOS: it has no account deletion, and its discover rejects, which would stop every switch.
     deleting: platform.kind === 'electron' || Capacitor.getPlatform() === 'android' ? deletionUnderWay : undefined,
-    leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))) } } : {}),
+    leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))),
+    arriving: platform.arrivingPageSignIn } } : {}),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,
   publishSession: publishRendererSession,
@@ -1088,7 +1122,7 @@ export const sessionCoordinator = new SessionCoordinator({
   loadPersistedSession: () => Promise.resolve(mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY)),
   getPersistedSessionState: () => mainAuthSessionStorage.getState(),
   commitPersistedSession: (session, signal) => mainAuthSessionStorage.commit(session, signal),
-  clearPersistedSession: (session, signal) => mainAuthSessionStorage.remove(session, signal),
+  clearPersistedSession: (session, signal, keepsLogin) => mainAuthSessionStorage.remove(session, signal, keepsLogin),
   clearClosedAccountCache: async ownerId => {
     if (platform.kind === 'capacitor') {
       await closedPhoneOwnerQuiesceEntry.get()(ownerId)

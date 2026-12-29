@@ -8,7 +8,7 @@ import {
   CreditReadContractError, creditMeta, priceState, rpcRows, sameCreditMeta,
 } from '../../../../apps/desktop/src/lib/billing/v2/contract'
 import {
-  addCreditDecimals, compareCreditDecimals, creditDecimal, formatCreditDecimal, subtractCreditDecimals,
+  creditDecimal, formatCreditDecimal,
 } from '../../../../apps/desktop/src/lib/billing/v2/decimal'
 
 const from = '2026-11-01T00:00:00+08:00'
@@ -66,16 +66,6 @@ describe('v2 decimal amounts', () => {
     ['-12.34500000', '-12.35'], ['-0.01000000', '-0.01'],
   ])('formats %s exactly at the presentation boundary', (value, expected) => {
     for (const locale of ['en-US', 'zh-CN'] as const) expect(formatCreditDecimal(creditDecimal(value), locale)).toBe(expected)
-  })
-
-  it('adds and subtracts eight-decimal amounts without a Number intermediate', () => {
-    const large = creditDecimal('9007199254740993.00000001')
-    const tiny = creditDecimal('0.00000001')
-    expect(addCreditDecimals(large, tiny)).toBe('9007199254740993.00000002')
-    expect(subtractCreditDecimals(large, tiny)).toBe('9007199254740993')
-    expect(compareCreditDecimals(large, creditDecimal('9007199254740993'))).toBe(1)
-    expect(compareCreditDecimals(creditDecimal('-1'), tiny)).toBe(-1)
-    expect(compareCreditDecimals(tiny, tiny)).toBe(0)
   })
 
   it.each([null, 1, '', ' ', '1e3', 'NaN', '1.000000001', '10000000000000000000000'])('rejects a non-contract amount %s', (value) => {

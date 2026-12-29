@@ -4,9 +4,7 @@
  *
  * 不碰 node / electron:渲染层(设置 → 聊天渠道)与主进程(把本机旧连接交给管家)共用。
  */
-import { egress } from '../shared/egress'
-import { CloudComputerError, cloudComputerErrorFromResponse } from './cloudComputer'
-import { anySignal } from '../shared/anySignal'
+import { CloudComputerError, createCloudRequest } from './cloudComputer'
 
 export type ChatChannelKind = 'wechat' | 'feishu' | 'dingtalk' | 'telegram'
 
@@ -72,34 +70,13 @@ export function createChatChannelsClient(options: {
   fetch?: typeof globalThis.fetch
   requestTimeoutMs?: number
 }): ChatChannelsClient {
-  // This client owns a total operation deadline, including the response body.
-  const doFetch = options.fetch ?? ((input: string | URL | Request, init?: RequestInit) => egress.fetch(input, { ...init, timeoutMs: 0 }))
-  const timeoutMs = options.requestTimeoutMs ?? 20_000
+  const send = createCloudRequest(options)
   const request = async <T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<T> => {
-    const headers: Record<string, string> = { Authorization: `Bearer ${await options.accessToken()}` }
-    if (options.anonKey) headers.apikey = options.anonKey
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
-    const timeout = AbortSignal.timeout(timeoutMs)
-    let response: Response
-    let raw: string
-    try {
-      response = await doFetch(`${options.baseUrl}/channels${path}`, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: anySignal([signal, timeout]),
-      })
-      raw = await response.text()
-    } catch (error) {
-      if (signal?.aborted) throw error
-      if (timeout.aborted) throw new CloudComputerError(0, 'network', `channels ${method} ${path} got no answer within ${Math.round(timeoutMs / 1000)} s`)
-      throw new CloudComputerError(0, 'network', error instanceof Error ? error.message : String(error))
-    }
-    if (!response.ok) throw cloudComputerErrorFromResponse(response.status, raw)
+    const { status, raw } = await send(`channels ${method} ${path}`, method, `${options.baseUrl}/channels${path}`, body, signal)
     try {
       return JSON.parse(raw) as T
     } catch {
-      throw new CloudComputerError(response.status, 'bad_response', `channels ${method} ${path} returned non-JSON: ${raw.slice(0, 200)}`)
+      throw new CloudComputerError(status, 'bad_response', `channels ${method} ${path} returned non-JSON: ${raw.slice(0, 200)}`)
     }
   }
   return {

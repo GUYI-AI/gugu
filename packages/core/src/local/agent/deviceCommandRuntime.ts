@@ -39,7 +39,6 @@ import {
   type AgentInboxReaderDeps,
 } from './agentInboxReader'
 import type { AppInboxPort } from './appInbox'
-import type { AgentDeliveredMessageRead } from './deliveredReadMarkers'
 import {
   deviceCommandAgentUserId,
   latestClaimerForAgent,
@@ -317,8 +316,6 @@ export interface HandleAgentDeliverDeviceCommandOptions {
   signal?: AbortSignal
   reportRuntimeState?: (state: AgentRuntimeStateReport) => Promise<void> | void
   onRuntimeStateReportError?: (error: unknown) => void
-  // @@@delivered-read-eager (#800) - injectable so cursor advance is unit-testable without a live RPC.
-  markDeliveredRead?: (input: AgentDeliveredMessageRead) => Promise<void> | void
   // @@@agent-init-held (#1594) - the command's created_at, bounding the transient-infrastructure
   // held-retry window: a transient network failure re-queues (held) only within
   // AGENT_INIT_HELD_TIMEOUT_MS of creation (withinAgentInitHeldWindow), else it lands a terminal failure.
@@ -623,7 +620,6 @@ export async function handleAgentDeliverDeviceCommand(
     env,
     runtimeBridge,
     ...(appSource ? { appSource } : {}),
-    markDeliveredRead: options.markDeliveredRead,
     overrides: options.readerDeps,
   })
   try {
@@ -661,7 +657,6 @@ export function agentInboxDepsFromBridge(input: {
   ownerUserId?: string
   env?: NodeJS.ProcessEnv
   runtimeBridge: AgentRuntimeBridge
-  markDeliveredRead?: (read: AgentDeliveredMessageRead) => Promise<void> | void
   overrides?: Partial<AgentInboxReaderDeps>
   /** The App this command named: its failure to answer is this command's. */
   appSource?: string
@@ -689,9 +684,6 @@ export function agentInboxDepsFromBridge(input: {
     ...(bridge.wakeAgentSession ? { wake: (agentUserId: string) => bridge.wakeAgentSession!(agentUserId) } : {}),
     ...(bridge.deliveryToolNames
       ? { deliveryToolNames: (agentUserId: string) => bridge.deliveryToolNames!(agentUserId) }
-      : {}),
-    ...(input.markDeliveredRead
-      ? { markRead: async (read: AgentDeliveredMessageRead) => { await input.markDeliveredRead!(read) } }
       : {}),
     ...input.overrides,
   }

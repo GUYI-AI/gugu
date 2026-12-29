@@ -348,19 +348,6 @@ export function sameSelection(a: SelectedSource, b: SelectedSource): boolean {
   return sourceKey(a) === sourceKey(b) && (a.registry ?? null) === (b.registry ?? null);
 }
 
-export function registryKey(registry: string | undefined): string {
-  return `registry:${registry ?? 'default'}`;
-}
-
-/**
- * Replaces which-copy while keeping where-to-download, or vice versa. The two halves of a
- * selection are set from two different menu groups and must not clobber each other.
- */
-export function withCopyChoice(current: SelectedSource, next: SelectedSource): SelectedSource {
-  const registry = current.registry;
-  return registry === undefined ? next : { ...next, registry };
-}
-
 export function withRegistryChoice(
   current: SelectedSource,
   registry: string | undefined,

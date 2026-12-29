@@ -15,7 +15,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { Buildings, ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, LogIn, MessageSquare, Plus, Settings, UserRound } from '@/lib/icons'
+import { Buildings, ChevronLeft, ChevronRight, HomeAngle2, Link, LogIn, MessageSquare, Plus, Settings, UserRound, WalletCards } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuRowName, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowStateClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName, searchableMenuClassName } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
@@ -241,10 +241,10 @@ export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: {
         <IconButton aria-label={joinOptions.label} onClick={onCreateOrJoin} data-testid="me-space-create-or-join"><Plus /></IconButton>
       </Hint>}
     </div>
-    {rows.map(({ space, title, subtitle }) => <MeRow key={space.accountId} data-testid="me-space"
+    {rows.map(({ space, title, subtitle, elsewhere }) => <MeRow key={space.accountId} data-testid="me-space"
       data-account={space.accountId} data-signed-out={space.signedOut || undefined}
-      icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || space.kind === 'personal' ? subtitle : null}
-      onClick={() => { if (space.signedOut) onSignInAgain(space); else onSwitch(space) }} />)}
+      icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || elsewhere || space.kind === 'personal' ? subtitle : null}
+      onClick={() => { if (space.signedOut && !elsewhere) onSignInAgain(space); else onSwitch(space) }} />)}
   </div>
 }
 
@@ -292,7 +292,7 @@ function MeUsage({ signedIn, balance, low, managed, onClick }: {
 }) {
   const { t } = useTranslation('main')
   const failed = signedIn && balance === null
-  const row = <MeRow icon={<Gauge size={22} />} data-testid="sidebar-usage" onClick={onClick}
+  const row = <MeRow icon={<WalletCards size={22} />} data-testid="sidebar-usage" onClick={onClick}
     label={signedIn ? managed?.label ?? t('usagePopover.credits') : t('shell.usageMenu')}
     trailing={<span className="gg-me-credits" data-low={low || undefined}>
       {!signedIn ? t('usagePopover.signedOut')

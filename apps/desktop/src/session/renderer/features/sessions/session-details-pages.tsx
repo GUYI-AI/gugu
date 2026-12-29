@@ -5,31 +5,41 @@ import { WebhookRow } from '@/components/chat/WebhookEntry';
 import { DetailsPage, DetailsRow } from '@/components/details/DetailsParts';
 import type { AgentDetails } from '@/lib/agentDetailsBridge';
 import { agentPageSlotKey, readShellSlots, type AgentPage, type AgentPageSlotElement } from '@/lib/shellSlots';
-import { FileText, Users } from '@/lib/icons';
+import { FileText, GitFork, Users } from '@/lib/icons';
 import { useTranslation } from 'react-i18next';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { AgentFamilyPage, familyOf } from './agent-family-page';
 import { AgentFoldersPage, AgentFoldersRow } from './agent-folders-details';
 
 /**
- * The agent details' rows that open a page of their own over the details: 「指令」 and 「所在的群」 (my agent's, drawn
- * by the shell into the element left here), 「设备与文件夹」 (its one folder chat) and 「Webhook」 (its private chat takes
- * webhooks on the group's chain, the recipient fixed to the agent). `over` is the open page, replacing the details until
- * its back; `rows` sit at the top of the details' list.
+ * The shell draws instructions and groups for the owner. Folders, webhooks and child agents use the same
+ * page navigation. The selected page replaces the details list until the user goes back.
  */
-export function useSessionDetailsPages({ folderChat, privateChat, agentId, agentName, owned, groups, instructions }: {
-  folderChat: string | null; privateChat: string | null; agentId: string | undefined; agentName: string;
+export function useSessionDetailsPages({ sessionId, folderChat, privateChat, agentId, agentName, owned, groups, instructions }: {
+  sessionId: string; folderChat: string | null; privateChat: string | null; agentId: string | undefined; agentName: string;
   /** My agent: it has the pages that change it. */
   owned: boolean;
   groups: AgentDetails['groups'];
   instructions: InstructionsNav;
 }) {
   const { t } = useTranslation('agents');
-  const [page, setPage] = useState<AgentPage | 'folders' | 'webhooks' | null>(null);
+  const { translate } = useSessionMessages();
+  const family = familyOf(sessionId);
+  const [page, setPage] = useState<AgentPage | 'folders' | 'webhooks' | 'children' | null>(null);
   const back = useCallback(() => setPage(null), []);
-  const over = owned && agentId && (page === 'instructions' || page === 'groups') ? <ShellPage key={page} agentId={agentId} page={page} nav={instructions} onBack={back} />
-    : page === 'folders' && folderChat ? <AgentFoldersPage chatId={folderChat} onBack={back} />
-      : page === 'webhooks' && privateChat ? <DetailsPage testId="session-details-webhooks">
+  function selectedPage() {
+    if (owned && agentId && (page === 'instructions' || page === 'groups')) {
+      return <ShellPage key={page} agentId={agentId} page={page} nav={instructions} onBack={back} />;
+    }
+    if (page === 'folders' && folderChat) return <AgentFoldersPage chatId={folderChat} onBack={back} />;
+    if (page === 'webhooks' && privateChat) {
+      return <DetailsPage testId="session-details-webhooks">
         <AgentDmWebhookPages key={privateChat} chatId={privateChat} agentName={agentName} onBack={back} />
-      </DetailsPage> : null;
+      </DetailsPage>;
+    }
+    if (page === 'children' && family) return <AgentFamilyPage family={family} sessionId={sessionId} title={translate('details.family')} onBack={back} />;
+    return null;
+  }
   const rows: ReactNode = <>
     {owned ? <DetailsRow icon={<FileText />} label={t('settings.instructions.title')} testId="session-details-instructions" chevron
       onClick={() => setPage('instructions')} /> : null}
@@ -38,8 +48,10 @@ export function useSessionDetailsPages({ folderChat, privateChat, agentId, agent
       onClick={groups === 0 ? undefined : () => setPage('groups')} /> : null}
     {folderChat ? <AgentFoldersRow chatId={folderChat} inPrivateChat={folderChat === privateChat} onOpen={() => setPage('folders')} /> : null}
     {owned && privateChat ? <WebhookRow chatId={privateChat} onOpen={() => setPage('webhooks')} testId="session-details-webhooks-row" /> : null}
+    {family ? <DetailsRow icon={<GitFork />} label={translate('details.family')} testId="session-details-children"
+      end={family.entries.length} chevron onClick={() => setPage('children')} /> : null}
   </>;
-  return { over, rows };
+  return { over: selectedPage(), rows };
 }
 
 /** The room the shell draws one of its pages into (components/AgentDetailsHost). */

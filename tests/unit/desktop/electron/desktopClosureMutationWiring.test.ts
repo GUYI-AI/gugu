@@ -12,7 +12,7 @@ function setup(serverMode = false) {
   const desktopClosureHost = vi.fn(() => ({ requireAuthWrite, underAuth }))
   const operation = vi.fn(async () => 'written')
   const accountChanged = vi.fn(async () => undefined)
-  const state = { pushedHumanAuth: undefined as unknown, humanAuthRevision: 0 }
+  const state = { pushedHumanAuth: undefined as unknown }
   let hooks: { mutate: Mutation; set: (auth: unknown) => void } | null = null
   const globals = {
     SERVER_MODE: serverMode, accountProcessHost: serverMode ? null : { accountChanged }, desktopClosureReady: boot, desktopClosureHost,

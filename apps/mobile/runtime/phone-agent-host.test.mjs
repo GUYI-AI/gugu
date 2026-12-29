@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { IN_FILTER_CHUNK } from '../../../packages/core/src/shared/inChunks.ts'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, readFile, mkdir, writeFile, appendFile, rename, utimes, readdir } from 'node:fs/promises'
@@ -6,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { REQUEST_CONCURRENCY } from '../../../packages/core/src/shared/mapWithConcurrency.ts'
 import { startPhoneAgentHost } from './phone-agent-host.mjs'
 import { runTurn } from './pi-session.mjs'
 import { admitPhoneJob, openPhoneAgentStore } from './phone-agent-store.mjs'
@@ -23,7 +25,7 @@ const chatId = 'a540c592-971b-4bcf-89c3-944484a14640'
 const groupId = '0c44ad9d-8fed-4285-ab8c-469c91101cf6'
 const inboxJob = (journal, messageId) => Object.values(journal.jobs).find(job => job.agentUserId === agentId && job.route?.kind === 'chat' && job.route.sourceMessageId === messageId)
 
-function fakeCloud() {
+function fakeCloud(readAgents = data => ({ data, error: null })) {
   const commands = []
   const calls = []
   const messages = []
@@ -44,6 +46,7 @@ function fakeCloud() {
         else devices.push(structuredClone(row))
         return { data: { device_id: row.device_id, created: !existing }, error: null }
       }
+      if (name === 'agents_with_inbox') return { data: args.p_agent_user_ids.map(agent_user_id => ({ agent_user_id })), count: args.p_agent_user_ids.length, error: null }
       if (name === 'fetch_fair_pending_device_commands') return { data: commands.filter((command) => command.status === 'pending'), error: null }
       if (name === 'recheck_device_command_execution') return { data: true, error: null }
       if (name === 'recover_orphaned_device_commands') return { data: 0, error: null }
@@ -54,7 +57,7 @@ function fakeCloud() {
       let patch
       let counted = false
       const result = () => {
-        if (table === 'active_users') return { data: users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)), error: null }
+        if (table === 'active_users') return readAgents(users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)))
         if (table === 'gugu_devices') {
           const matching = devices.filter((device) => filters.every(([key, value]) => key === 'capabilities->>runtimes' ? device.capabilities?.runtimes != null : device[key] === value))
           if (patch) { calls.push(['update_device', { patch, filters }]); for (const device of matching) Object.assign(device, patch) }
@@ -94,7 +97,7 @@ function fakeCloud() {
         },
         order: () => query,
         single: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] : answer.data } },
-        maybeSingle: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] ?? null : answer.data } },
+        maybeSingle: async () => { const answer = await result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] ?? null : answer.data } },
         then: (success, failure) => Promise.resolve(result()).then(success, failure),
       }
       return query
@@ -131,7 +134,7 @@ function fakeCloud() {
       if (name === 'mark_read_on_deliver') { delivered.push(...inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1)); return {} }
       if (name === 'chat_facts') return [{ kind: 'dm', group_prompt: null, source_chat_id: null }]
       if (name === 'list_member_ids') return [{ user_id: agentId }, { user_id: ownerId }]
-      if (name === 'add_group_agent') return { chat_id: args.p_chat_id, status: 'pending_approval' }
+      if (name === 'add_group_agent_v2') return { chat_id: args.p_chat_id, status: 'pending_approval' }
       if (name === 'send_message_idempotent') { if (!messages.some((message) => message.p_message_id === args.p_message_id)) messages.push(args); return [{ id: args.p_message_id }] }
       throw new Error(`unexpected ${schema} RPC ${name}`)
     },
@@ -139,17 +142,22 @@ function fakeCloud() {
   return { cloud, commands, calls, messages, notices, inboxRows, history, devices, users }
 }
 
-async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, onEmit = () => undefined } = {}) {
+async function fixture(runTurn, { readAgents, nativeCall = async () => ({ ok: true }), cancelTurn = () => true, actionFactory = async () => ({ tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }), prepare = async () => undefined, onRpcStart = () => undefined, onSessionReply = () => undefined, onEmit = () => undefined } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'gugu-phone-host-'))
   const previousHome = process.env.GUGU_AGENT_HOME
   process.env.GUGU_AGENT_HOME = root
-  const fake = fakeCloud()
+  const fake = fakeCloud(readAgents)
+  const cleanup = async () => {
+    if (previousHome === undefined) delete process.env.GUGU_AGENT_HOME
+    else process.env.GUGU_AGENT_HOME = previousHome
+    await rm(root, { recursive: true })
+  }
   const events = []
   const sessionReplies = []
   let authChanged
   let connectivityChanged
   const config = { ownerId, deviceId, installId, supabaseUrl: 'https://test.invalid', supabaseAnonKey: 'public', accessToken: 'private', refreshToken: 'private', grants: { calendar: true, photos: true }, deviceRow: { device_id: deviceId, user_id: ownerId, label: '测试手机', hostname: 'test-phone', platform: 'android', capabilities: { actions: { v: 1, actions: [] } } } }
-  await prepare({ root, ...fake, events })
+  await prepare({ root, ...fake, events, authChanged: (...args) => authChanged(...args) })
   const host = await startPhoneAgentHost(config, {
     runTurn, cancelTurn, emit: (event) => { events.push(event); onEmit(event) }, nativeCall,
     cloudFactory: (_config, onSession) => { authChanged = onSession; return fake.cloud },
@@ -157,7 +165,7 @@ async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cance
     resolveIdentities: async () => new Map([[ownerId, { displayName: '主人', guguNumber: 1, isAgent: false }], [agentId, { displayName: '手机智能体', guguNumber: 2, isAgent: true }]]),
     rpcFactory: async (handlers) => {
       connectivityChanged = handlers.onConnectivity
-      await onRpcStart({ ...handlers, events, ...fake })
+      await onRpcStart({ ...handlers, root, events, ...fake })
       return { close: async () => undefined, requester: {
         call: async (_device, _type, body) => {
           if (body.channel === 'agentSession.locate') return { result: { value: { session_ids: body.args[1].session_ids } } }
@@ -167,8 +175,8 @@ async function fixture(runTurn, { nativeCall = async () => ({ ok: true }), cance
         },
       } }
     },
-  })
-  return { ...fake, root, config, host, events, sessionReplies, authChanged: (...args) => authChanged(...args), connectivityChanged: (connected) => connectivityChanged(connected), async close() { await host.close(); if (previousHome === undefined) delete process.env.GUGU_AGENT_HOME; else process.env.GUGU_AGENT_HOME = previousHome; await rm(root, { recursive: true }) } }
+  }).catch(async error => { await cleanup(); throw error })
+  return { ...fake, root, config, host, events, sessionReplies, authChanged: (...args) => authChanged(...args), connectivityChanged: (connected) => connectivityChanged(connected), async close() { await host.close(); await cleanup() } }
 }
 const until = async (predicate, events) => {
   const deadline = Date.now() + 5_000
@@ -276,6 +284,46 @@ test('the phone session list carries the owner exchange\'s latest words, as the 
     assert.equal(nativeLastMessage?.text, 'OK')
     assert.equal(nativeLastMessage.activityVersion, 1)
     assert.ok(Number.isFinite(Date.parse(nativeLastMessage.at)))
+  } finally { await fx.close() }
+})
+
+test('phone startup overlaps reports up to the request limit and retries only the failed agent', async () => {
+  const ids = Array.from({ length: REQUEST_CONCURRENCY + 1 }, () => randomUUID())
+  const batches = [], pending = []
+  let connected = false, failed = false
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, ids)
+      const rpc = context.cloud.identity.rpc
+      context.cloud.identity.rpc = async (name, args) => {
+        if (name !== 'set_agent_runtime_state') return rpc(name, args)
+        const id = args.p_agent_user_id
+        await new Promise(resolve => {
+          pending.push({ id, resolve })
+          if (pending.length === 1) setImmediate(() => {
+            const batch = pending.splice(0)
+            batches.push({ connected, ids: batch.map(item => item.id) })
+            for (const item of batch.reverse()) item.resolve()
+          })
+        })
+        if (id === ids[0] && !failed) {
+          failed = true
+          return { error: { message: 'test report unavailable' } }
+        }
+        return rpc(name, args)
+      }
+    },
+    onRpcStart: () => { connected = true },
+  })
+  try {
+    assert.deepEqual(batches, [
+      { connected: false, ids: ids.slice(0, REQUEST_CONCURRENCY) },
+      { connected: false, ids: ids.slice(REQUEST_CONCURRENCY) },
+      { connected: true, ids: [ids[0]] },
+    ])
+    assert.equal(fx.events.filter(event => event.type === 'host_log' && event.message === 'test report unavailable').length, 1)
+    assert.equal(fx.host.state().ready, true)
+    assert.deepEqual(inboxCalls(fx), ids)
   } finally { await fx.close() }
 })
 
@@ -1162,7 +1210,7 @@ test('native hostCall creation reuses clientRequestId across transports and repo
     assert.equal(first.agentUserId, agentId); assert.equal(first.chatId, chatId)
     await fx.host.handle({ type: 'host_call', ownerId, id: randomUUID(), channel: 'sessionTimeline.sessionCreate', args })
     assert.equal(fx.commands.length, 1)
-    assert.equal(fx.calls.filter(([name]) => name === 'add_group_agent').length, 1)
+    assert.equal(fx.calls.filter(([name]) => name === 'add_group_agent_v2').length, 1)
     await assert.rejects(fx.host.invoke('sessionTimeline.sessionCreate', [{ ...args[0], prompt: 'changed intent' }], randomUUID()), /cannot change/)
   } finally { await fx.close() }
 })
@@ -1629,6 +1677,98 @@ const seedInboxAgents = async ({ root, users }, ids = [agentId, inboxAgentB]) =>
   await store.save()
 }
 
+for (const size of [0, 2, IN_FILTER_CHUNK + 1]) test(`phone startup verifies ${size} retained identities in bounded batches before RPC opens`, async () => {
+  const ids = Array.from({ length: size }, () => randomUUID())
+  const batches = []
+  let round, restoring = true
+  const fx = await fixture(async () => assert.fail('no model turn expected'), {
+    prepare: context => seedInboxAgents(context, ids),
+    readAgents: async rows => {
+      if (restoring) {
+        // All reads issued before the first reply belong to the same round.
+        if (!round) {
+          batches.push([])
+          round = new Promise(resolve => setImmediate(() => { round = null; resolve() }))
+        }
+        batches.at(-1).push(rows.length)
+        await round
+      }
+      return { data: rows.reverse(), error: null }
+    },
+    onRpcStart: () => { restoring = false },
+  })
+  try {
+    assert.deepEqual({ requests: batches.flat().length, rounds: batches.length },
+      { requests: Math.ceil(size / IN_FILTER_CHUNK), rounds: size ? 1 : 0 })
+    assert.deepEqual(batches.flat(), size > IN_FILTER_CHUNK ? [IN_FILTER_CHUNK, 1] : size ? [size] : [])
+    assert.deepEqual(inboxCalls(fx), ids)
+  } finally { await fx.close() }
+})
+
+// active_users.id is text. The fixture always has the lower-case id, even if the upper-case one is absent.
+for (const exact of [true, false]) test(`phone startup checks the exact text id when the upper-case row is ${exact ? 'visible' : 'missing'}`, async () => {
+  const id = agentId.toUpperCase()
+  let availableAtOpen
+  const fx = await fixture(async () => assert.fail('no model turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [id])
+      if (!exact) context.users.splice(context.users.findIndex(row => row.id === id), 1)
+    },
+    onRpcStart: async ({ root }) => { availableAtOpen = !(await openPhoneAgentStore(root, ownerId)).state.agents[id].ownershipError },
+  })
+  try {
+    assert.equal(availableAtOpen, exact)
+    assert.deepEqual(inboxCalls(fx), exact ? [id] : [])
+  } finally { await fx.close() }
+})
+
+test('phone startup checks each identity by id and checks ownership again before delivery', async () => {
+  const [missing, human, foreign, moved, later] = Array.from({ length: 5 }, () => randomUUID())
+  const fx = await fixture(async () => assert.fail('no model turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [missing, human, foreign, moved, later, agentId])
+      const users = context.users
+      users.splice(users.findIndex(user => user.id === missing), 1)
+      users.find(user => user.id === human).type = 'human'
+      users.find(user => user.id === foreign).owner_user_id = randomUUID()
+      users.find(user => user.id === moved).device_id = 'other-phone'
+    },
+    onRpcStart: ({ users }) => { users.find(user => user.id === later).device_id = 'other-phone' },
+  })
+  try {
+    assert.deepEqual(inboxCalls(fx), [agentId])
+    const { agents } = (await openPhoneAgentStore(fx.root, ownerId)).state
+    for (const id of [missing, human, foreign, moved, later]) assert.ok(agents[id].ownershipError)
+    assert.equal(agents[agentId].ownershipError, undefined)
+  } finally { await fx.close() }
+})
+
+for (const [failure, reply, reason] of [
+  ['duplicate', rows => ({ data: [...rows, rows[0]], error: null }), /duplicate/i],
+  ['unexpected', rows => ({ data: [...rows, { ...rows[0], id: randomUUID() }], error: null }), /unexpected/i],
+  ['unreadable', () => ({ data: null, error: null }), /identity/i],
+  ['denied', () => ({ data: null, error: { message: 'identity service denied' } }), /identity service denied/],
+]) test(`phone startup stops before RPC on ${failure} identity results`, async () => {
+  let opened = false
+  await assert.rejects(fixture(async () => assert.fail('no model turn expected'), {
+    prepare: seedInboxAgents, readAgents: reply, onRpcStart: () => { opened = true },
+  }).then(fx => fx.close()), reason)
+  assert.equal(opened, false)
+})
+
+test('phone startup cannot admit a late batch after losing authentication', async () => {
+  let lost, opened = false
+  await assert.rejects(fixture(async () => assert.fail('no model turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context)
+      lost = () => context.authChanged(null, Object.assign(new Error('session ended'), { permanent: true }))
+    },
+    readAgents: async data => { await lost(); return { data, error: null } },
+    onRpcStart: () => { opened = true },
+  }).then(fx => fx.close()), /authentication changed/)
+  assert.equal(opened, false)
+})
+
 for (const unavailable of ['missing', 'moved']) test(`startup retains ${unavailable} phone identity and local history without executing it`, async () => {
   let sessionId
   const fx = await fixture(async () => assert.fail('unavailable identity must not run'), { prepare: async context => {
@@ -1748,6 +1888,112 @@ const advanceInbox = async (t, ms) => {
   await flushInbox()
 }
 const inboxCalls = fx => fx.calls.filter(([name]) => name === 'pull_agent_inbox_v2').map(([, args]) => args.p_agent_user_id)
+
+function answerPhoneRoster(context, answer) {
+  const { identity } = context.cloud
+  const original = identity.rpc
+  identity.rpc = async (name, args, options) => {
+    if (name !== 'agents_with_inbox') return original(name, args, options)
+    assert.equal(options?.count, 'exact')
+    context.calls.push([name, args])
+    return answer(args.p_agent_user_ids)
+  }
+}
+const rosterReads = fx => fx.calls.filter(([name]) => name === 'agents_with_inbox').map(([, args]) => args.p_agent_user_ids)
+
+test('a quiet phone roster is checked once, still notices a move and never gates direct delivery', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  t.mock.method(performance, 'now', () => Date.now())
+  const third = randomUUID()
+  let nudge
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [agentId, inboxAgentB, third])
+      answerPhoneRoster(context, () => ({ data: [], count: 0, error: null }))
+    },
+    onRpcStart: ({ onCommand, users }) => {
+      nudge = onCommand
+      users.find(row => row.id === third).device_id = 'moved'
+    },
+  })
+  try {
+    assert.deepEqual(rosterReads(fx), [[agentId, inboxAgentB, third]])
+    assert.deepEqual(inboxCalls(fx), [])
+    assert.equal(fx.host.state().sessions.find(session => session.agentUserId === third).status, 'error')
+    await advanceInbox(t, 30_000)
+    assert.equal(rosterReads(fx).length, 1)
+    fx.commands.push({ id: randomUUID(), type: 'agent.deliver', status: 'pending', created_at: new Date().toISOString(), payload: { agent_user_id: agentId } })
+    await nudge()
+    assert.deepEqual(inboxCalls(fx), [agentId])
+    assert.equal(rosterReads(fx).length, 1)
+    fx.connectivityChanged(false)
+    fx.connectivityChanged(true)
+    await flushInbox()
+    assert.deepEqual(rosterReads(fx).at(-1), [agentId, inboxAgentB])
+    assert.deepEqual(inboxCalls(fx), [agentId])
+  } finally { await fx.close() }
+})
+
+test('quiet phone inboxes share fresh identity reads after the channel opens', async () => {
+  const ids = Array.from({ length: IN_FILTER_CHUNK + 1 }, () => randomUUID())
+  const chunks = []
+  let opened = false
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, ids)
+      answerPhoneRoster(context, () => ({ data: [], count: 0 }))
+    },
+    onRpcStart: () => { opened = true },
+    readAgents: rows => {
+      if (opened) chunks.push(rows.length)
+      return { data: rows.reverse(), error: null }
+    },
+  })
+  try {
+    assert.deepEqual(rosterReads(fx), [ids])
+    assert.deepEqual(chunks, [IN_FILTER_CHUNK, 1])
+    assert.deepEqual(inboxCalls(fx), [])
+  } finally { await fx.close() }
+})
+
+test('a sparse phone roster pulls only named agents, in local order', async () => {
+  const third = randomUUID()
+  const fx = await fixture(async () => assert.fail('no turn expected'), { prepare: async context => {
+    await seedInboxAgents(context, [agentId, inboxAgentB, third])
+    answerPhoneRoster(context, () => ({ data: [{ agent_user_id: third }, { agent_user_id: agentId }], count: 2, error: null }))
+  } })
+  try {
+    assert.deepEqual(rosterReads(fx), [[agentId, inboxAgentB, third]])
+    assert.deepEqual(inboxCalls(fx), [agentId, third])
+  } finally { await fx.close() }
+})
+
+for (const [kind, failure] of [
+  ['denied', { error: { message: 'roster denied' } }],
+  ['truncated', { data: [], count: 1 }],
+  ['not counted', { data: [], count: null }],
+  ['foreign', { data: [{ agent_user_id: ownerId }], count: 1 }],
+  ['duplicate', { data: [{ agent_user_id: agentId }, { agent_user_id: agentId }], count: 2 }],
+]) test(`a ${kind} phone roster cannot declare any agent covered`, async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  t.mock.method(performance, 'now', () => Date.now())
+  const fx = await fixture(async () => assert.fail('no turn expected'), { prepare: async context => {
+    await seedInboxAgents(context)
+    let first = true
+    answerPhoneRoster(context, () => {
+      if (first) { first = false; return failure }
+      return { data: [{ agent_user_id: inboxAgentB }], count: 1 }
+    })
+  } })
+  try {
+    assert.deepEqual(inboxCalls(fx), [])
+    assert.equal(fx.events.some(event => event.type === 'host_log' && event.level === 'warn' && event.message.includes('roster')), true)
+    await advanceInbox(t, 30_000)
+    assert.deepEqual(rosterReads(fx), [[agentId, inboxAgentB], [agentId, inboxAgentB]])
+    assert.deepEqual(inboxCalls(fx), [inboxAgentB])
+  } finally { await fx.close() }
+})
+
 
 for (const failFirst of [false, true]) test(`startup scans each agent once before any retry (first scan fails: ${failFirst})`, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })

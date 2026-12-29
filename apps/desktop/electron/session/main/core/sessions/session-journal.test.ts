@@ -154,6 +154,25 @@ it('keeps a revert point learned after the turn committed, and reverts to it', a
   // The revert is a line of its own; the timeline takes the turns out (`TurnFold`).
   await revertJournal('S', 'native-7');
   expect((await v2Lines()).at(-1)).toMatchObject({ k: 'revert', anchor: 'native-7', startedAt: null });
+  expect(await journalTurns('S')).toEqual([]);
+});
+
+it.each(['anchor', 'time'])('cuts feedback history by %s before accepting a new branch', async (mode) => {
+  const { appendJournalTurn } = await import('./session-journal');
+  const add = (id: string, openedAt: number, text = id) => appendJournalTurn('S', {
+    id, seq: openedAt, initiator: 'user', startedAt: openedAt - 50, openedAt,
+    items: [{ id, kind: 'message', seq: 0, role: 'user', text, revertAnchor: id }],
+  });
+  await add('kept', 100);
+  await add('anchor', 200);
+  await add('removed', 300);
+  await add('kept', 100, 'updated'); // Late revision, still before the cut.
+  if (mode === 'anchor') await revertJournal('S', 'anchor');
+  else await revertJournal('S', 'native-only', 200);
+  await add('reported', 400);
+  const visible = await journalTurns('S');
+  expect(visible.map(turn => turn.id)).toEqual(['kept', 'reported']);
+  expect(visible[0]?.items[0]).toMatchObject({ text: 'updated' });
 });
 
 const live = (startedAt: number): TranscriptTurn => ({ ...committed(undefined), startedAt, outcome: undefined, endedAt: undefined });

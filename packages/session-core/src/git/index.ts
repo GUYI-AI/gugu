@@ -1,8 +1,7 @@
 export { GitRuntime, type GitRuntimeOptions } from './git-runtime';
-export { classifyCloneRepositoryError, gitErrorMessage, isNotRepositoryInspectionError, toGitCommandError } from './errors';
+export { gitErrorMessage, isNotRepositoryInspectionError, toGitCommandError } from './errors';
 export { computeBaseRef } from './utils';
 export type {
-  CloneRepositoryError,
   CommitError,
   FetchError,
   FetchPrForReviewError,
@@ -31,9 +30,7 @@ export type {
   GitChangeStatus,
   GitStatusData,
   GitStatusError,
-  GitStatusFingerprint,
   GitStatusModel,
-  GitStatusUntrackedMode,
 } from './models/status';
 export type {
   FetchPrForReviewOptions,
@@ -57,7 +54,6 @@ export type {
   IGitRuntime,
   IGitWorktree,
   RepoLease,
-  SubscribedSnapshot,
   WorktreeLease,
 } from './types';
 export {

@@ -26,7 +26,7 @@ vi.mock('./fold', () => ({
     const fold = { dispose: () => {}, subscribe: (listener: (change: object) => void) => { tell = listener; return () => {}; },
       catchUp: async () => { lines.push('gugu:read'); tell({}); }, recordRenamed: () => { entry.renamed += 1; }, tail: () => [],
       questions: () => new Map(), journalLines: () => lines, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: () => [],
-      recentActions: () => [], agents: [], awaiting: () => [], lineage: () => [], missingRefs: () => [], partialLines: () => [] };
+      recentActions: () => [], agents: [], awaiting: () => [], missingRefs: () => [], partialLines: () => [] };
     entry.finish = () => resolve({ fold, write: () => new Promise<void>((done) => { entry.writing = true; entry.written = done; }) });
     folds.push(entry);
   }),

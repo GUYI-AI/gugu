@@ -8,7 +8,6 @@ import { backfillGitHubAccount } from '@main/core/github/services/project-github
 import { openFileSystem } from '@main/core/runtime/files-helpers';
 import { runtimeManager } from '@main/core/runtime/runtime-manager';
 import type { MachineRuntime } from '@main/core/runtime/types';
-import { PROJECT_CONFIG_FILE } from '@shared/core/project-settings/project-settings';
 import type { LocalProject } from '@shared/projects';
 import { ensureEmdashGitExcludedSafe } from './ensure-emdash-excluded';
 import { ProjectProvider, type ProjectProviderTransport } from './project-provider';
@@ -117,9 +116,7 @@ function buildProvider(
   const transport: ProjectProviderTransport = {
     ...transportMeta,
     fileSystem: projectFileSystem,
-    projectConfigPath: files.path.join(repoPath, PROJECT_CONFIG_FILE),
     resolveProjectPath: (relativePath) => files.path.join(repoPath, relativePath),
-    configPathForDirectory: (directoryPath) => files.path.join(directoryPath, PROJECT_CONFIG_FILE),
     settings,
   };
   const releaseProjectLeases = async () => {
@@ -132,7 +129,6 @@ function buildProvider(
     repoPath,
     transport,
     git,
-    runtimeLease.value.git,
     async () => {
       await releaseProjectLeases();
       await dispose();

@@ -28,8 +28,8 @@ import { installNodeEgress } from './egress/install-node'
 import { egressErrorText } from './foundation/egress/error-text'
 import { configureNodeNetwork } from '@gugu/core/local/node-network.mjs'
 import { stopAccountProcess } from './account-stop'
-import { grantIfSignedOut, followDesktopControl, takingNotices, parseDesktopAccountInput, reportDeviceToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
-import { accountServing, accountWindowCalls, type VoiceCallAnnouncement, onAccountDevice, reportAccountDevice } from './account-ready'
+import { grantIfSignedOut, followDesktopControl, takingNotices, parseDesktopAccountInput, reportDeviceToWindow, reportErrorSummaryToWindow, reportServingToWindow, changeSignInUnderLock, signOutAlone, withServerSignInLock } from './server/desktop-account-control'
+import { accountServing, accountWindowCalls, type VoiceCallAnnouncement, onAccountDevice, onAccountErrorSummary, reportAccountDevice } from './account-ready'
 import { launcherFact } from '../shared/launcher-facts'
 import type { ConfirmedSleep } from './session/main/core/activity/confirmed-sleep'
 import { takeWindowAppearance } from './foundation/window-appearance'
@@ -312,6 +312,7 @@ async function runDesktopAccount(): Promise<void> {
   }, report)
   void reportServingToWindow(accountServing(), report)
   onAccountDevice((deviceId) => reportDeviceToWindow(deviceId, report))
+  onAccountErrorSummary((summary, area) => reportErrorSummaryToWindow(summary, area, report))
   applyAccountEnv(input.account, process.env, input.directory, input.directory)
   if (grant) await redeemDesktopGrant(grant, input.account, input.directory)
   await reportRegisteredDevice(input.account)

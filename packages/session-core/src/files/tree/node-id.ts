@@ -25,14 +25,6 @@ export class NodeIdAssigner {
     return id === undefined ? undefined : this.get(id);
   }
 
-  getIdByPath(path: string): NodeId | undefined {
-    return this.pathToId.get(path);
-  }
-
-  getDevIno(id: NodeId): DevIno | undefined {
-    return this.records.get(id)?.devIno;
-  }
-
   tombstoneForDevIno(devIno: DevIno): Tombstone | undefined {
     return this.tombstonesByDevIno.get(devIno);
   }
@@ -171,19 +163,6 @@ export class NodeIdAssigner {
       removed.push(record.node);
     }
     return removed;
-  }
-
-  reset(nodes: Array<{ node: FileNode; devIno?: DevIno }>): void {
-    this.pathToId.clear();
-    this.records.clear();
-    this.childrenByParent.clear();
-    this.devInoToId.clear();
-    this.tombstonesByDevIno.clear();
-    this.nextId = 1;
-    for (const { node, devIno } of nodes) {
-      this.setRecord(node.id, node, devIno);
-      this.nextId = Math.max(this.nextId, node.id + 1);
-    }
   }
 
   private setRecord(id: NodeId, node: FileNode, devIno?: DevIno): void {

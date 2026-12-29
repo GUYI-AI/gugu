@@ -5,7 +5,19 @@ import { runProgram } from './run-program';
 const ANSI = /\u001b\[[0-?]*[ -/]*[@-~]/g;
 /** 剩余时间上限,口径同 `install-progress-meter.ts` 的同名常量。 */
 const MAX_PLAUSIBLE_ETA_SECONDS = 6 * 60 * 60;
-const BYTE_UNITS: Record<string, number> = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3 };
+const BYTE_UNITS: Record<string, number> = { B: 1, kB: 1e3, KB: 1e3, MB: 1e6, GB: 1e9, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3 };
+
+/**
+ * The byte counts on a tool line. aube (npm packages) gives no total, only what has arrived of the packages finished:
+ * `12/59 pkgs · 1.3 MiB`, whose first pair counts packages and never makes a fraction.
+ */
+function transferred(text: string): { bytesDone?: number; bytesTotal?: number } {
+  const size = (value: string, unit: string) => Number(value) * BYTE_UNITS[unit]!;
+  const both = /(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\s+(B|kB|KB|MB|GB|KiB|MiB|GiB)\b/.exec(text);
+  if (both) return { bytesDone: size(both[1]!, both[3]!), bytesTotal: size(both[2]!, both[3]!) };
+  const arrived = /\bpkgs\s*·\s*(\d+(?:\.\d+)?)\s+(B|kB|KB|MB|GB|KiB|MiB|GiB)\b(?!\/s)/.exec(text);
+  return arrived ? { bytesDone: size(arrived[1]!, arrived[2]!) } : {};
+}
 
 /**
  * Pinned mise's captured-stderr protocol, measured on v2026.9.12. Never invent a denominator.
@@ -28,11 +40,10 @@ export function miseProgress(line: string, elapsedMs: number): InstallProgressRe
     : /\bdownloading\b|\bfetching\b/.test(text) ? 'downloading'
     : /\bextracting\b|\binstalling\b|\bnode -v\b|\bnpm -v\b/.test(text) ? 'installing' : undefined;
   if (!phase) return undefined;
-  const bytes = /(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\s+(B|KB|MB|GB|KiB|MiB|GiB)\b/.exec(text);
-  const rate = /(\d+(?:\.\d+)?)\s+(B|KB|MB|GB|KiB|MiB|GiB)\/s\b/.exec(text);
-  const bytesDone = bytes ? Number(bytes[1]) * BYTE_UNITS[bytes[3]!]! : undefined;
-  const bytesTotal = bytes ? Number(bytes[2]) * BYTE_UNITS[bytes[3]!]! : undefined;
+  const rate = /(\d+(?:\.\d+)?)\s+(B|kB|KB|MB|GB|KiB|MiB|GiB)\/s\b/.exec(text);
   const bytesPerSecond = rate ? Number(rate[1]) * BYTE_UNITS[rate[2]!]! : undefined;
+  const transfer = transferred(text);
+  const { bytesDone, bytesTotal } = transfer;
   // 剩余时间:mise 自己不报,但同一行里分子、分母、速度都是它的一手计数,除出来就是事实 ——
   // ❌ 不是估算。实测(2026-09-23,antigravity-acp 316 MB 的 zip)那一行长这样:
   // `downloading  12.0s  29.0/316.0 MB · 2.6 MB/s`。三样缺一样就不报。
@@ -41,7 +52,7 @@ export function miseProgress(line: string, elapsedMs: number): InstallProgressRe
     : undefined;
   return {
     phase, elapsedMs,
-    ...(bytes ? { bytesDone, bytesTotal } : {}),
+    ...transfer,
     ...(bytesPerSecond !== undefined ? { bytesPerSecond } : {}),
     // 与 `install-progress-meter.ts` 同一条上限:算得出但不可信的剩余时间(起步那几秒)不报。
     ...(eta !== undefined && eta <= MAX_PLAUSIBLE_ETA_SECONDS ? { etaSeconds: eta } : {}),
@@ -97,9 +108,12 @@ export class MiseCommandError extends Error {
   }
 }
 
-/** A mise tool line without its elapsed-seconds column (which ticks on its own): two equal values mean nothing moved. */
+/**
+ * A mise tool line without the columns that change on their own: two equal values mean nothing moved. The elapsed
+ * seconds tick, and the download rate is an average that keeps falling while not one byte arrives.
+ */
 export function miseLineActivity(line: string): string {
-  return line.replace(ANSI, '').replace(/\b\d+(?:\.\d+)?s\b/g, '');
+  return line.replace(ANSI, '').replace(/\s*·\s*\d+(?:\.\d+)?\s+[A-Za-z]+\/s\b/g, '').replace(/\b\d+(?:\.\d+)?s\b/g, '');
 }
 
 /**

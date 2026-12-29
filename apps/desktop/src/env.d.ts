@@ -55,6 +55,8 @@ interface Window {
     describePageSignIn?: (accountId: string, space: import('../shared/account-process-mode').PageSpace) => Promise<void>
     forgetPageSignIn?: (accountId: string) => Promise<void>
     lostPageSignIn?: (accountId: string, disabled?: boolean) => Promise<void>
+    moveToPageSignIn?: (accountId: string, server: string | null) => Promise<void>
+    arrivingPageSignIn?: () => string | null
     openPageSignIn?: (accountId: string) => Promise<{ access_token: string; refresh_token: string } | null>
     renewPageSignIn?: (accountId: string, tokens: { access_token: string; refresh_token: string }) => Promise<void>
     leavePageSignIn?: (next: unknown) => Promise<boolean>

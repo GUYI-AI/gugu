@@ -223,7 +223,7 @@ const CommitFilesList = observer(function CommitFilesList({ commit }: { commit: 
       ? _activeDiff.path
       : undefined;
 
-  const openPreview = (change: GitChange) => {
+  const openChange = (change: GitChange, intent: 'navigate' | 'newTab') => {
     sessionView.activePane.open(
       'diff',
       {
@@ -238,26 +238,7 @@ const CommitFilesList = observer(function CommitFilesList({ commit }: { commit: 
         },
         status: change.status,
       },
-      { intent: 'navigate' }
-    );
-  };
-
-  const openDiff = (change: GitChange) => {
-    sessionView.activePane.open(
-      'diff',
-      {
-        activeFile: {
-          path: change.path,
-          type: 'git',
-          group: 'git',
-          originalRef,
-          modifiedRef,
-          commitOriginalSha: originalSha,
-          commitModifiedSha: commit.hash,
-        },
-        status: change.status,
-      },
-      { intent: 'newTab' }
+      { intent }
     );
   };
 
@@ -273,8 +254,8 @@ const CommitFilesList = observer(function CommitFilesList({ commit }: { commit: 
                 rootPath={workspace.path}
                 isActive={change.path === activePath}
                 className="h-7"
-                onClick={() => openPreview(change)}
-                onDoubleClick={() => openDiff(change)}
+                onClick={() => openChange(change, 'navigate')}
+                onDoubleClick={() => openChange(change, 'newTab')}
                 onMouseEnter={() => prefetchDiff(change.path)}
               />
             ))}

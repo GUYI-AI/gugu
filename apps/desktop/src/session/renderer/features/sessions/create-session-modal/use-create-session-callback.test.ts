@@ -72,6 +72,8 @@ vi.mock('@renderer/localization/use-session-messages', () => ({
 vi.mock('@renderer/lib/shell-port', () => ({ shellPort: () => ({ ensureAgentAddress: mocks.ensureAddress }) }));
 vi.mock('@renderer/features/sessions/acp/acp-chat-resource-manager', () => ({ findAcpChatStore: () => ({ chatState: { session: { setPendingPrompt: mocks.drawn } } }) }));
 vi.mock('../leave-session-view', () => ({ leaveSessionView: mocks.leave }));
+// Asking about the sandbox rule opens the account's database: nothing to ask here.
+vi.mock('@/lib/groups/inviteConfirm', () => ({ confirmNewAgent: async () => ({ confirmed: false }) }));
 vi.mock('../expert-agent-face', () => ({ giveExpertFaceAtBirth: () => {} }));
 vi.mock('@/lib/sessionPublication', async original => ({ ...(await original<object>()), getRendererSession: () => ({ user: { id: 'owner' } }) }));
 vi.mock('@renderer/utils/logger', () => ({ log: { error: mocks.logError, warn: mocks.logWarn } }));

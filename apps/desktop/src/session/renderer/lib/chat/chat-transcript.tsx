@@ -320,7 +320,4 @@ function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number, st
 export type {
   ChatView,
   ChatCommands,
-  ChatContext,
-  ChatState,
-  TranscriptTurn,
 } from '@gugu/session-chat-ui';
