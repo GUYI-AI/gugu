@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   deferred: [] as string[],
   release: vi.fn(async (_sessionId: string) => {}),
   releaseUnreported: vi.fn(async (_sessionId: string) => {}),
+  markLost: vi.fn(async (_sessionId: string) => {}),
   exit: null as null | ((exit: { cause: Error; code: number | undefined; signal: undefined }) => void),
   provision: vi.fn(async (_input: object) => ({ guguAgentUserId: 'agent' })),
   status: null as null | ((change: { sessionId: string; reading: { status: string } }) => void),
@@ -33,7 +34,7 @@ vi.mock('./session-deferred-messages', () => ({
   withDeferredMessagesBeforeAdmission: async (_sessionId: string, text: string, admit: (text: string) => Promise<unknown>) =>
     admit([...mocks.deferred.splice(0), text].join('\n\n')),
 }));
-vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true, releaseUnusedClaim: mocks.release, releaseUnreportedClaim: mocks.releaseUnreported }));
+vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true, releaseUnusedClaim: mocks.release, releaseUnreportedClaim: mocks.releaseUnreported, markLostRecord: mocks.markLost }));
 vi.mock('./pty-engine-life', () => ({ claimPtyEngine: () => {}, onPtyEngineExit: (_id: string, cb: typeof mocks.exit) => { mocks.exit = cb; return () => {}; }, releasePtyEngine: () => {} }));
 vi.mock('./session-delivery-live', () => ({ clearDeliveryLive: () => {}, untilDeliveryLive: async () => {} }));
 vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => {} } }));
@@ -64,6 +65,7 @@ beforeEach(() => {
   mocks.deferred = [];
   mocks.release.mockClear();
   mocks.releaseUnreported.mockClear();
+  mocks.markLost.mockClear();
 });
 
 describe('terminal leg delivery', () => {
@@ -170,5 +172,13 @@ describe('a first terminal start whose engine ends', () => {
     await run('channel', null);
     await run('channel', 'thread-1', 'itself');
     expect(mocks.releaseUnreported).not.toHaveBeenCalled();
+  });
+
+  it('asks for the record only after a resume whose engine ended by itself', async () => {
+    await run('channel', null, 'itself');
+    await run('channel', 'thread-1');
+    expect(mocks.markLost).not.toHaveBeenCalled();
+    await run('process', 'thread-1', 'itself');
+    expect(mocks.markLost).toHaveBeenCalledExactlyOnceWith('s');
   });
 });

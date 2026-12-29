@@ -35,7 +35,7 @@ vi.mock('@main/lib/events', () => ({
   events: { emit: mocks.emit },
 }));
 
-import { releaseUnreportedClaim, releaseUnusedClaim, spawnPtySession } from './hydrateSession';
+import { markLostRecord, releaseUnreportedClaim, releaseUnusedClaim, spawnPtySession } from './hydrateSession';
 
 const providerSessionIdOf = (fixture: Awaited<ReturnType<typeof openFixture>>, id: string) =>
   (
@@ -204,6 +204,31 @@ describe('spawnPtySession 的启动认领', () => {
       await writeFile(record, `${JSON.stringify({ type: 'user', uuid: 'u1', sessionId: 'started', message: { role: 'user', content: 'typed early' } })}\n`);
       await releaseUnusedClaim('started');
       expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+    });
+
+    it('marks a resume missing once its record is not where a resume reads it: nowhere, or only an archive', async () => {
+      const id = '00000000-0000-4000-8000-000000000369';
+      vi.stubEnv('CODEX_HOME', join(root, 'codex'));
+      const rollout = (folder: string) => join(root, 'codex', folder, `rollout-2026-01-01T00-00-00-${id}.jsonl`);
+      const write = async (path: string) => {
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, `${JSON.stringify({ type: 'session_meta', payload: { id } })}\n`);
+      };
+      await write(rollout('sessions/2026/01/01'));
+      await markLostRecord('dangling');
+      expect(providerSessionStateOf(fixture, 'dangling')).toBeUndefined();
+
+      await rm(rollout('sessions/2026/01/01'));
+      await write(rollout('archived_sessions'));
+      await markLostRecord('dangling');
+      expect(providerSessionStateOf(fixture, 'dangling')).toBe('missing');
+      expect(providerSessionIdOf(fixture, 'dangling')).toBe(id);
+    });
+
+    it('does not call a harness with no record file of its own missing', async () => {
+      fixture.sqlite.exec(`UPDATE sessions SET provider = 'hermes' WHERE id = 'started'`);
+      await markLostRecord('started');
+      expect(providerSessionStateOf(fixture, 'started')).toBeUndefined();
     });
 
     it('keeps the id of a harness whose records are in no file of their own', async () => {

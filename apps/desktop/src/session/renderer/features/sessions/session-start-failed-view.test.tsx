@@ -317,3 +317,32 @@ it('stops the previous terminal only on request, then waits for a separate retry
   act(() => button('session-start-retry').click());
   expect(retry).toHaveBeenCalledTimes(1);
 });
+
+describe('SessionStartFailedView — the engine no longer has the record', () => {
+  const failure = {
+    sessionId: 's', retrying: false, runtimeUpgrade: null,
+    message: 'Agent session failed to resume thread t (exit code 1). Retry restoring this task; if the original thread was deleted, start a new task.',
+  } as SessionStartupFailure;
+
+  it('says so and continues in a new engine session, with the retry kept beside it', async () => {
+    const retry = vi.fn();
+    const startFresh = vi.fn().mockRejectedValueOnce(new Error('the machine refused')).mockResolvedValue(undefined);
+    await render(<SessionStartFailedView failure={failure} onRetry={retry} onStartFresh={startFresh} />);
+    expect(button('session-start-failure-detail').textContent).toBe(translateSessionMessage('transcript.condition.providerSessionMissing'));
+    expect(button('session-start-fresh').textContent).toBe(translateSessionMessage('transcript.condition.startFresh'));
+
+    await act(async () => { button('session-start-fresh').click(); });
+    expect(container!.querySelector('[role="alert"]')!.textContent).toContain('the machine refused');
+    await act(async () => { button('session-start-fresh').click(); });
+    expect(startFresh).toHaveBeenCalledTimes(2);
+    expect(container!.querySelector('[role="alert"]')).toBeNull();
+
+    button('session-start-retry').click();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a failure with a reason of its own as it is', async () => {
+    await render(<SessionStartFailedView failure={{ ...failure, message: 'Error: gugu-models:membership-required' }} onRetry={vi.fn()} onStartFresh={vi.fn()} />);
+    expect(container!.querySelector('[data-testid="session-start-fresh"]')).toBeNull();
+  });
+});

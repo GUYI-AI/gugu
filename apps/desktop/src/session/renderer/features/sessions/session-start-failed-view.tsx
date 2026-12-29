@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { messageForUser } from '@/lib/userFacingError';
 import { observer } from 'mobx-react-lite';
 import { useAgents } from '@renderer/lib/stores/use-agents';
 import { Unknown } from '@/components/ui/Unknown';
@@ -132,6 +133,7 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
   onRetry,
   providerId,
   onSwitchModel,
+  onStartFresh,
 }: {
   failure: SessionStartupFailure;
   onRetry: () => void;
@@ -139,9 +141,14 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
   providerId?: string | null;
   /** 打开这条会话的模型菜单;给了才摆「换模型」。 */
   onSwitchModel?: () => void;
+  /** 引擎那侧的记录找不到了:给了就按这个原因说,出口是换一条新的引擎会话(重试仍在,记录回来了还接得上)。 */
+  onStartFresh?: () => Promise<void>;
 }) {
   const { translate } = useSessionMessages();
   const reason = failureReason(failure.message);
+  if (onStartFresh && !reason && !failure.runtimeUpgrade) {
+    return <LostRecordView key={failure.sessionId} onStartFresh={onStartFresh} onRetry={onRetry} retrying={failure.retrying} />;
+  }
   if (!failure.runtimeUpgrade && reason && guguReasonCopy(reason).named) {
     return (
       <ModelStartFailedView
@@ -186,6 +193,48 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
     </div>
   );
 });
+
+/** 宿主给的原话这时只会叫人重试或另建任务,所以换成这一句;终端里引擎自己那句还在画面上。 */
+function LostRecordView({ onStartFresh, onRetry, retrying }: {
+  onStartFresh: () => Promise<void>;
+  onRetry: () => void;
+  retrying: boolean;
+}) {
+  const { translate } = useSessionMessages();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = () => {
+    setBusy(true);
+    setError(null);
+    void onStartFresh()
+      .catch((cause: unknown) => setError(messageForUser(cause)))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div
+      className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3"
+      role="status"
+      data-testid="session-start-failed"
+      data-reason="record-missing"
+    >
+      <p className="max-w-[32ch] text-center text-[length:var(--font-caption)] leading-normal opacity-60">
+        {translate('sessionError.sessionStartFailed')}
+      </p>
+      <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
+        {translate('transcript.condition.providerSessionMissing')}
+      </p>
+      <div className="flex items-center gap-2">
+        <Button type="button" size="sm" variant="secondary" disabled={busy || retrying} onClick={run} data-testid="session-start-fresh">
+          {translate('transcript.condition.startFresh')}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" disabled={busy || retrying} onClick={onRetry} data-testid="session-start-retry">
+          {translate(retrying ? 'sessionError.sessionStartRetrying' : 'sessionError.sessionStartRetry')}
+        </Button>
+      </div>
+      {error && <p role="alert" className="max-w-[64ch] text-center text-sm">{error}</p>}
+    </div>
+  );
+}
 
 /**
  * 原因说的是某个咕咕模型(要会员 #7092 / 下架了 #7103):说**模型**,❌「这个任务没能启动」—— 任务没坏,
