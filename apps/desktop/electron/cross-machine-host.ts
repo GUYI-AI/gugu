@@ -226,6 +226,7 @@ export function installOtherMachines({ emdash, readAuth, crossMachine }: Pick<Cr
     archive: (deviceId, sessionId, removeSocialIdentity) => crossMachine().archiveOn(deviceId, sessionId, removeSocialIdentity),
     appMessage: (app, deviceId, sessionId, text, how) => crossMachine().appMessage(app, deviceId, sessionId, text, how),
     appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
+    appHistory: (app, deviceId, sessionId, before) => crossMachine().appHistory(app, deviceId, sessionId, before),
     runScript: async (on, script) => runScript(await scriptTarget(on, (deviceId) => crossMachine().isThisDevice(deviceId)), script),
   })
 }
@@ -248,6 +249,7 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
       app: (caller, action) => emdash.answerAppMessage(caller, action),
       appSpawn: (caller, action) => emdash.spawnAgentForApp({ extensionId: caller.extensionId, extensionName: caller.extensionName, prompt: action.prompt, ...action.spawn }),
       appCall: (caller, action) => emdash.answerAppCall(caller, action),
+      appHistory: (caller, action) => emdash.answerAppHistory(caller, action),
     })
   })
   installOtherMachines({ emdash, readAuth, crossMachine })

@@ -508,6 +508,7 @@ describe('archiveSession', () => {
         },
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
 
       const outcome = await archiveSession('p1', 'parent', { withChildren: true });
@@ -538,6 +539,7 @@ describe('archiveSession', () => {
         },
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
       expect(await archiveSession('p1', 'parent', { withChildren: true })).toEqual({
         archived: [
@@ -555,6 +557,7 @@ describe('archiveSession', () => {
         archive: vi.fn(),
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
       expect((await archiveSession('p1', 'second', { withChildren: true })).unreached).toEqual([
         { deviceId: null, label: null, detail: 'other machines were not asked (not signed in)' },
@@ -565,7 +568,7 @@ describe('archiveSession', () => {
     it('不勾「连同子会话」就只动点名的这一条,别的机器一台都不问', async () => {
       insertSession('only');
       const sessions = vi.fn();
-      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall });
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall, appHistory: vi.fn() });
       await archiveSession('p1', 'only');
       expect(sessions).not.toHaveBeenCalled();
     });

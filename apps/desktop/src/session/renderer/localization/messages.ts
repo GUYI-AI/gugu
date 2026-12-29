@@ -345,6 +345,8 @@ const enUSCoreMessages = {
     'Read what the agents this App started have said: the whole conversation, including anything you pasted into it',
   'apps.permissionsAgentsHistoryAll':
     'Read all agent and CLI conversations and their context metadata on {computer} or another of your computers, including anything you pasted into them',
+  'apps.permissionsAgentsHistoryAllMachines':
+    'Read the conversations of the agents on ALL your computers, not just {computer}, and all CLI conversations and their context metadata, including anything you pasted into them',
   // Says what it costs, because that is the part the person cannot see coming.
   'apps.permissionsAgentsControl':
     'Start agents (and have a new one join a chat you are in), and stop and give work to the ones it started. Starting one and giving it work both use your quota',
@@ -1928,6 +1930,7 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'apps.permissionsAgentsReadAllMachines': '查看你所有电脑（不只是{computer}）上的智能体：它们是谁，以及各自处于忙碌、等待你还是已结束状态',
   'apps.permissionsAgentsHistory': '读取此应用启动的智能体的完整对话，包括你粘贴进去的内容',
   'apps.permissionsAgentsHistoryAll': '读取{computer}或你其他电脑上所有智能体和 CLI 的完整对话及上下文元信息，包括你粘贴进去的内容',
+  'apps.permissionsAgentsHistoryAllMachines': '读取你所有电脑（不只是{computer}）上智能体的完整对话，以及所有 CLI 对话及上下文元信息，包括你粘贴进去的内容',
   'apps.permissionsAgentsControl': '启动智能体（可让新智能体加入你所在的对话），停止它启动的智能体并向其分派任务。启动和分派任务都会消耗你的额度',
   'apps.permissionsAgentsControlAll': '在{computer}上启动、停止任意智能体并向其分派任务。启动和分派任务都会消耗你的额度',
   'apps.permissionsAgentsControlAllMachines': '在{computer}上启动、停止任意智能体并向其分派任务，并可向你所有其他电脑上的智能体发送消息。分派任务会消耗你的额度',

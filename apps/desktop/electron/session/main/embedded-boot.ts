@@ -184,8 +184,8 @@ import { loadAcpForkHandshakes } from '@main/core/agents/fork-legs'
 import { hasPendingSessionNames, loadSessionNames, setSessionNamer, setSessionNameOwner } from '@main/core/sessions/session-name'
 import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
-import { answerAppCall, answerAppMessage } from '@main/core/apps/app-call-from-machine'
-export { answerAppMessage, answerAppCall, spawnAgentForApp, setAgentSessionHost }
+import { answerAppCall, answerAppHistory, answerAppMessage } from '@main/core/apps/app-call-from-machine'
+export { answerAppMessage, answerAppCall, answerAppHistory, spawnAgentForApp, setAgentSessionHost }
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { setLogFileOwner } from '@main/lib/file-logger'
 import { sessionProcess } from '@main/core/sessions/session-process'

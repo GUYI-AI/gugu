@@ -247,7 +247,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 87 (agent-card.ts): `<gugu-agent-picker>`, gugu's button for picking one of the person's agents: its face, name and computer
 // on the button, and `gugu.pickAgent`'s sheet grouped by computer behind it (the sheet groups for `pickAgent` too). An older
 // host leaves the element empty.
-export const EXTENSION_API_VERSION = 87;
+// 88 (manifest.ts): `agents:history:all-machines`: `readAgentHistory` reads an agent on the person's other online computers
+// too, asked of that computer. An older host refuses a manifest naming it.
+export const EXTENSION_API_VERSION = 88;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;

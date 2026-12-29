@@ -85,7 +85,7 @@ const hooks = vi.hoisted(() => ({
     get: vi.fn(), list: vi.fn(), read: vi.fn(),
     schedules: vi.fn(), control: vi.fn(), watch: vi.fn(),
   },
-  agents: { visible: vi.fn(), list: vi.fn(), readHistory: vi.fn(), stop: vi.fn() },
+  agents: { visible: vi.fn(), list: vi.fn(), readHistory: vi.fn(), readElsewhere: vi.fn(), stop: vi.fn() },
   notify: vi.fn(),
   contextMenu: vi.fn(),
   chatList: vi.fn(),
@@ -202,6 +202,7 @@ vi.mock('./app-agents', () => ({
   visibleAgentsForApp: hooks.agents.visible,
   listAgentsForApp: hooks.agents.list,
   readAgentHistoryForApp: hooks.agents.readHistory,
+  readAgentHistoryElsewhere: hooks.agents.readElsewhere,
   stopAgentForApp: hooks.agents.stop,
 }));
 vi.mock('./app-notification-window', () => ({ showAppNotification: hooks.notify }));
@@ -1024,6 +1025,12 @@ describe('extension host method routing', () => {
     expect(hooks.agents.visible).toHaveBeenCalledExactlyOnceWith({ scope: 'own', extensionId: APP });
     expect(hooks.agents.readHistory).toHaveBeenCalledExactlyOnceWith({ ...args, visibleAgents });
     expect(await answerCall(program, 'readAgentHistory', { ...args, before: '0' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
+    // `:all-machines` and an agent not here: its own computer reads it.
+    hooks.reach = 'all-machines';
+    hooks.agents.readElsewhere.mockResolvedValueOnce({ messages: [], nextCursor: null });
+    expect(await answerCall(program, 'readAgentHistory', { agentId: 'user:elsewhere' })).toEqual(ok({ messages: [], nextCursor: null }));
+    expect(hooks.agents.readElsewhere).toHaveBeenCalledExactlyOnceWith({ app: { extensionId: APP, extensionName: 'Notebook' }, agentId: 'user:elsewhere' });
     expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
   });
 

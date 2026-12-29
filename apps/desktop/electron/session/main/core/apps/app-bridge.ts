@@ -1712,13 +1712,18 @@ const appDispatchHandlers = {
     const { extensionId: appId } = caller;
     // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
     // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
-    const { visibleAgentsForApp, readAgentHistoryForApp } = await import('@main/core/apps/app-agents');
-    const visibleAgents = await visibleAgentsForApp({ scope: agentScope(appId, 'agents:history'), extensionId: appId });
+    const { visibleAgentsForApp, readAgentHistoryForApp, readAgentHistoryElsewhere } = await import('@main/core/apps/app-agents');
+    const scope = agentScope(appId, 'agents:history');
+    const visibleAgents = await visibleAgentsForApp({ scope, extensionId: appId });
     // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
     // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
     const before = args.before;
     if (before !== undefined && typeof before !== 'number') throw Object.assign(new Error('before must be a number, or absent'), { code: 'invalid' });
-    return await readAgentHistoryForApp({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
+    const read = { agentId: String(args.agentId ?? ''), ...(before === undefined ? {} : { before }) };
+    if (scope === 'all-machines' && !visibleAgents.has(read.agentId)) {
+      return await readAgentHistoryElsewhere({ app: { extensionId: appId, extensionName: appsService().get(appId).manifest.name }, ...read });
+    }
+    return await readAgentHistoryForApp({ ...read, visibleAgents });
   },
   async listAgents(caller, args) {
     const { extensionId: appId } = caller;
