@@ -405,9 +405,13 @@ async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick,
     await host.heartbeat()
     await host.models.recover()
     await restorePhoneHostAgents(host)
-    await connectPhoneHostRpc(host, rpcFactory, provider, tick, reconcileInboxes)
+    // A wake could otherwise claim a newer command while its predecessor is still marked running.
+    // The unconditional first tick covers earlier wakes. Wakes during that read must request a rerun.
+    let recovered = false
+    await connectPhoneHostRpc(host, rpcFactory, provider, () => recovered ? tick() : undefined, reconcileInboxes)
     await host.heartbeat(); host.publish()
     await recoverOrphanedDeviceCommands(host.cloud.identity, deviceId)
+    recovered = true
     await tick()
     await recoverPhoneHostAdmissions(host)
     host.startupComplete = true

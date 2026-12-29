@@ -1677,6 +1677,68 @@ const seedInboxAgents = async ({ root, users }, ids = [agentId, inboxAgentB]) =>
   await store.save()
 }
 
+for (const hint of ['at connect', 'during recovery']) test(`a command wake ${hint} cannot overtake an older orphan on this phone`, async () => {
+  const older = { id: randomUUID(), type: 'agent.stop', status: 'running', claimed_by: null, created_at: '2026-01-01T00:00:00Z', payload: { agent_user_id: agentId } }
+  const newer = { id: randomUUID(), type: 'agent.retire', status: 'pending', created_at: '2026-01-01T00:00:01Z', payload: { agent_user_id: agentId } }
+  let wake
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [agentId])
+      context.commands.push(older, newer)
+      const { identity } = context.cloud
+      const rpc = identity.rpc
+      identity.rpc = async (name, args) => {
+        if (name === 'recover_orphaned_device_commands') {
+          if (hint === 'during recovery') await wake()
+          older.status = 'pending'
+          return { data: 1, error: null }
+        }
+        const result = await rpc(name, args)
+        // The server returns the oldest pending command for this agent.
+        if (name === 'fetch_fair_pending_device_commands') result.data = result.data.slice(0, 1)
+        return result
+      }
+    },
+    onRpcStart: async ({ onCommand }) => {
+      wake = onCommand
+      if (hint === 'at connect') await wake()
+    },
+  })
+  try {
+    assert.equal(older.status, 'done')
+    assert.deepEqual(older.result, { stopped: true })
+    assert.equal(newer.status, 'done')
+    assert.deepEqual(newer.result, { retired: true })
+    assert.equal(fx.host.state().ready, true)
+  } finally { await fx.close() }
+})
+
+test('a wake during the first post-recovery read still requests a second pass', async () => {
+  const command = { id: randomUUID(), type: 'agent.stop', status: 'pending', created_at: new Date().toISOString(), payload: { agent_user_id: agentId } }
+  let wake, inserted = false
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [agentId])
+      const { identity } = context.cloud
+      const rpc = identity.rpc
+      identity.rpc = async (name, args) => {
+        const result = await rpc(name, args)
+        if (name === 'fetch_fair_pending_device_commands' && !inserted) {
+          inserted = true
+          context.commands.push(command)
+          void wake()
+        }
+        return result
+      }
+    },
+    onRpcStart: ({ onCommand }) => { wake = onCommand },
+  })
+  try {
+    assert.equal(command.status, 'done')
+    assert.deepEqual(command.result, { stopped: true })
+  } finally { await fx.close() }
+})
+
 for (const size of [0, 2, IN_FILTER_CHUNK + 1]) test(`phone startup verifies ${size} retained identities in bounded batches before RPC opens`, async () => {
   const ids = Array.from({ length: size }, () => randomUUID())
   const batches = []
