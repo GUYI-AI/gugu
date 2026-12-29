@@ -47,7 +47,10 @@ function installMacDockTile(context) {
     path.resolve(__dirname, '../../apps/desktop/native/mac-window-controls/dock-tile.m'),
     '-o', executable,
   ], { stdio: 'inherit' })
-  execFileSync('/usr/bin/lipo', [executable, '-verify_arch', 'arm64', 'x86_64'])
+  const archs = execFileSync('/usr/bin/lipo', ['-archs', executable], { encoding: 'utf8' }).trim().split(/\s+/)
+  if (!archs.includes('arm64') || !archs.includes('x86_64')) {
+    throw new Error(`Missing native Dock host architecture: ${archs.join(', ')}`)
+  }
 }
 
 module.exports = { installMacDockTile, dockTilePath, hasDockIcons }
