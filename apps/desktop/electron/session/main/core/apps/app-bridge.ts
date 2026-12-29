@@ -12,6 +12,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { BrowserWindow, clipboard, ipcMain, session, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { endPictures, pictureOf } from './app-look-picture';
 import { hardenAppDocumentPreferences, resolveAppBridgePreload } from '../app-pages/webview';
+import { embedderOf } from '../../../../foundation/view-page-host';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
@@ -466,7 +467,7 @@ function createSurfaceBinding(
     ...personOpened(filePath, input.byHost, input.operator),
     itemId: input.itemId ?? null,
     pageId: input.webContentsId,
-    embedderId: contents.hostWebContents?.id ?? null,
+    embedderId: embedderOf(contents)?.id ?? null,
     operator: input.operator ?? { kind: 'person' },
     ...(input.modal ? { modal: input.modal } : {}),
     ...(surface ? { surface } : {}),
@@ -736,7 +737,7 @@ export function updateAppSurfaceLayout(
   if (!metrics.visible && binding.embedderId !== null) {
     const guest = webContents.fromId(webContentsId);
     const embedder = webContents.fromId(binding.embedderId);
-    if (guest && !guest.isDestroyed() && guest.isFocused?.() && guest.hostWebContents?.id === binding.embedderId && embedder && !embedder.isDestroyed()) embedder.focus();
+    if (guest && !guest.isDestroyed() && guest.isFocused?.() && embedderOf(guest)?.id === binding.embedderId && embedder && !embedder.isDestroyed()) embedder.focus();
   }
   // A resize drag fires continuously; re-pushing an identical context would turn
   // one drag into a stream of events every surface has to ignore.

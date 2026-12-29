@@ -1,4 +1,5 @@
 import { liveWindowController } from './live-window-controller';
+import { commandAppPage, destroyAppPage, layoutAppPage, mountAppPage, snapshotAppPage, zoomAppPage } from '../app-pages/app-page-views';
 import { getMainWindow } from '../../../../foundation/main-window';
 import type { ChatFileRef, MemberChange } from '@shared/extensions/app-files-core';
 import * as fs from 'node:fs';
@@ -508,6 +509,17 @@ export const appsController = createRPCController({
    * Only the renderer can measure this, and only for the surface it draws — the
    * webContents id is the surface, so a report can never describe someone else's.
    */
+  /** An App's tab page in a view of its own (@@@app-page-view). */
+  mountPage: (args: Parameters<typeof mountAppPage>[0]) => {
+    try { return { success: true as const, webContentsId: mountAppPage(args) }; }
+    catch (error) { log.warn('An App page could not be created', { error: String(error) }); return { success: false as const, error: String(error) }; }
+  },
+  layoutPage: (args: Parameters<typeof layoutAppPage>[0]) => { layoutAppPage(args); },
+  snapshotPage: async (pageId: string) => ({ dataUrl: await snapshotAppPage(pageId) }),
+  pageCommand: (args: { pageId: string; command: 'focus' | 'reload' }) => { commandAppPage(args.pageId, args.command); },
+  setPageZoom: (args: { pageId: string; factor: number }) => { zoomAppPage(args.pageId, args.factor); },
+  releasePage: (pageId: string) => { destroyAppPage(pageId); },
+
   reportLayout: async (args: {
     webContentsId: number;
     visible: boolean;

@@ -42,11 +42,11 @@ function findSessionView(sessionId: string): WorkspaceViewModel | undefined {
 }
 
 
-/** A page's <webview> (by webContents id), in the main window or a window of its own (aux-window-host.tsx); null if none. */
+/** A page's element (its <webview>, or the box its view is over; by webContents id), in the main window or a window of its own (aux-window-host.tsx); null if none. */
 export function pageElement(webContentsId: number | null): BrowserWebviewElement | null {
   if (webContentsId === null) return null;
   for (const doc of auxWindows.documents()) {
-    for (const view of doc.querySelectorAll<BrowserWebviewElement>('webview')) {
+    for (const view of doc.querySelectorAll<BrowserWebviewElement>('webview, [data-app-page]')) {
       try {
         if (view.getWebContentsId() === webContentsId) return view;
       } catch {

@@ -47,6 +47,7 @@ export const NAMESPACE_ROUTES = {
   extensions: {
     bindSurface: W, retargetSurface: W, invokeCommand: W, reportLayout: W, setAppState: W, setPickedDevices: W,
     programNotifiedElsewhere: W, downloadWorkingCopyFile: W, saveFile: W, captureWidget: W,
+    mountPage: W, layoutPage: W, snapshotPage: W, pageCommand: W, setPageZoom: W, releasePage: W,
     liveWindowSources: A, observeLiveWindowSources: A, unobserveLiveWindowSources: A, watchLiveWindow: A,
     sendLiveWindow: A, unwatchLiveWindow: A,
     variants: A, switchVariant: A, openLink: A, resourceLink: A, list: A, activate: A, appInChat: A, groupFileOpener: A,

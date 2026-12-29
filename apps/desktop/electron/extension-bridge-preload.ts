@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { installProcessMetricsResponder } from './process-metrics-responder';
-
 import {
+  APP_PAGE_VIEW_ARGUMENT,
   BACKGROUND_PAGE_ARG,
   EXTENSION_API_VERSION,
   EXTENSION_BRIDGE_CHANNEL,
@@ -14,6 +14,11 @@ import {
 import { SYNC_PORT_CHANNEL, SYNC_PORT_REQUEST, SYNC_PORT_WINDOW_MESSAGE } from '../src/session/shared/extensions/app-runtime-protocol';
 import { hostEventHub, hostMembers } from '../src/session/shared/extensions/host-calls';
 import { escapeIsFree } from '../src/session/shared/escape-is-free';
+
+/** To whoever embeds this page: its `<webview>`, or the main process for a page in a view of its own. */
+const toHost = process.argv.includes(APP_PAGE_VIEW_ARGUMENT)
+  ? (channel: string) => ipcRenderer.send(channel)
+  : (channel: string) => ipcRenderer.sendToHost(channel);
 
 installProcessMetricsResponder(ipcRenderer, process, 'app');
 
@@ -50,9 +55,9 @@ async function call(method: string, args?: unknown): Promise<unknown> {
     gesture,
   } satisfies ExtensionBridgeRequest)) as ExtensionBridgeResponse;
   if (response.ok) {
-    if (messageView && ['setTabTitle', 'setTabBadge'].includes(method)) ipcRenderer.sendToHost('gugu-widget-changed');
+    if (messageView && ['setTabTitle', 'setTabBadge'].includes(method)) toHost('gugu-widget-changed');
     // 64 The widget's content is drawn: its host shows the page in place of the last picture (extension-view-layer.tsx).
-    if (messageView && method === 'ready') ipcRenderer.sendToHost('gugu-page-ready');
+    if (messageView && method === 'ready') toHost('gugu-page-ready');
     return response.value;
   }
   // Carrying the code out means an extension can tell "the user said no" apart
@@ -74,20 +79,20 @@ let messageView = false;
 if (PerformanceObserver.supportedEntryTypes.includes('paint')) {
   const firstPaint = new PerformanceObserver(list => {
     if (list.getEntries().some(entry => entry.name === 'first-contentful-paint')) {
-      ipcRenderer.sendToHost('gugu-page-painted');
+      toHost('gugu-page-painted');
       firstPaint.disconnect();
     }
   });
   firstPaint.observe({ type: 'paint', buffered: true });
 }
 const widgetInput = (event: Event) => {
-  if (messageView && event.isTrusted) ipcRenderer.sendToHost('gugu-widget-changed');
+  if (messageView && event.isTrusted) toHost('gugu-widget-changed');
 };
 window.addEventListener('input', widgetInput, true);
 window.addEventListener('pointerup', widgetInput, true);
 // Esc pressed in this page never reaches the host window. What the page or a field here used is not for the host.
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && escapeIsFree(event.target)) ipcRenderer.sendToHost('gugu-guest-escape');
+  if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && escapeIsFree(event.target)) toHost('gugu-guest-escape');
 });
 ipcRenderer.on(EXTENSION_BRIDGE_EVENT_CHANNEL, (_event: unknown, payload: ExtensionHostEvent) => {
   // A message's widget page sits in its list's scroller: a wheel it does not use scrolls the list natively.

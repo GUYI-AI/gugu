@@ -136,23 +136,28 @@ function handleDidAttachWebview(attached: WebContents): void {
   // webview attaches, while its URL can still be empty that early.
   const appId = appIdForSession(attached.session);
   if (appId) {
-    browserWebContentsRegistry.bindAppShortcuts(attached, (command) => {
-      const exit = PAGE_EXIT_COMMANDS.find((id) => id === command);
-      if (exit) {
-        void import('@main/core/app-pages/bindings')
-          .then(({ forwardPageExit }) => forwardPageExit(attached.id, exit))
-          .catch((error: unknown) => log.warn('Leaving an App page failed', { error: String(error) }));
-        return true;
-      }
-      if (command !== 'app.navigateBack' && command !== 'app.navigateForward') return false;
-      void import('@main/core/app-pages/bindings')
-        .then(({ forwardSurfaceNavigation }) => forwardSurfaceNavigation(attached.id, command === 'app.navigateBack' ? -1 : 1))
-        .catch((error: unknown) => log.warn('App tab navigation failed', { error: String(error) }));
-      return true;
-    });
+    bindAppPageShortcuts(attached);
     return;
   }
   // 准入那一步只放行扩展的分区;走到这里的不该存在 —— 关掉,❌ 留一个没人收紧过的客体。
   attached.close();
   log.warn('Closed a webview outside every known surface');
+}
+
+/** The host's shortcuts that work from inside an App page. */
+export function bindAppPageShortcuts(attached: WebContents): void {
+  browserWebContentsRegistry.bindAppShortcuts(attached, (command) => {
+    const exit = PAGE_EXIT_COMMANDS.find((id) => id === command);
+    if (exit) {
+      void import('@main/core/app-pages/bindings')
+        .then(({ forwardPageExit }) => forwardPageExit(attached.id, exit))
+        .catch((error: unknown) => log.warn('Leaving an App page failed', { error: String(error) }));
+      return true;
+    }
+    if (command !== 'app.navigateBack' && command !== 'app.navigateForward') return false;
+    void import('@main/core/app-pages/bindings')
+      .then(({ forwardSurfaceNavigation }) => forwardSurfaceNavigation(attached.id, command === 'app.navigateBack' ? -1 : 1))
+      .catch((error: unknown) => log.warn('App tab navigation failed', { error: String(error) }));
+    return true;
+  });
 }

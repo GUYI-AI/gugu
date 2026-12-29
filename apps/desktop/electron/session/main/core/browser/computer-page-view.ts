@@ -70,9 +70,6 @@ function chord(said: string) {
   return { modifiers, key: last, windowsVirtualKeyCode: last.toUpperCase().charCodeAt(0), text: modifiers & ~8 ? undefined : last }
 }
 
-/** The element that has a document's keyboard, through shadow roots and the same site's frames. */
-const FOCUSED = `(() => { let at = document.activeElement; for (let inside; (inside = at?.shadowRoot?.activeElement ?? at?.contentDocument?.activeElement);) at = inside; return at })()`
-
 /** What code run in the page answered, or its own reason for refusing. */
 function valueOf(reply: unknown): unknown {
   const { result, exceptionDetails } = reply as { result: { value?: unknown; description?: string }; exceptionDetails?: unknown }
@@ -100,11 +97,6 @@ export function computerPageView(page: LeasablePage, options: {
   touch?: boolean
   /** Who holds the dialogs of a page a person may be looking at (browser-page-dialogs.ts). Without it, the page protocol does. */
   dialogs?: Pick<PageDialogs, 'waiting' | 'answer'>
-  /**
-   * Where keys and text go when the page protocol's `Input` does not keep them in the page: an App's <webview>, whose
-   * lender gives its own WebContents (native-page-input.ts). Without it, the page protocol gives them.
-   */
-  nativeKeys?(method: string, params: Record<string, unknown>): Promise<void>
 }) {
   const { protocol, cleanup } = leasePageProtocol(page, options)
   let counter = 0
@@ -223,34 +215,12 @@ export function computerPageView(page: LeasablePage, options: {
       }
     }
     const focus = (id: number) => { const { frame, node } = lineOf(id); return within(frame)('DOM.focus', { backendNodeId: node.backendDOMNodeId }) }
-    /** The session of the other site's frame that holds the cursor, however deep; `session` itself where none does. */
-    const holding = async (session?: string): Promise<string | undefined> => {
-      const { result } = await within({ session })('Runtime.evaluate', { expression: FOCUSED }) as { result: { objectId?: string } }
-      if (!result.objectId) return session
-      const { node } = await within({ session })('DOM.describeNode', { objectId: result.objectId }) as { node: { frameId?: string } }
-      const inner = node.frameId && apart.get(node.frameId)
-      return inner ? holding(inner) : session
-    }
-    /**
-     * @@@keys-stay-in-page - Where an action's keys and text go: the element of `id`, else the cursor. `nativeKeys` does
-     * not reach another site's frame, which that frame's own session does.
-     */
-    const keyboard = async (id?: number) => {
-      const { nativeKeys } = options
-      if (!nativeKeys) return cdp
-      const session = (id === undefined ? undefined : lineOf(id).frame.session) ?? await holding()
-      if (session) return within({ session })
-      return (method: string, params: Record<string, unknown>) => {
-        signal.throwIfAborted()
-        return nativeKeys(method, params)
-      }
-    }
     const onNode = async (id: number, functionDeclaration: string, args: unknown[] = []) => {
       const { frame, node } = lineOf(id)
       const { object } = await within(frame)('DOM.resolveNode', { backendNodeId: node.backendDOMNodeId }) as { object: { objectId: string } }
       return valueOf(await within(frame)('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true }))
     }
-    const key = async (send: Awaited<ReturnType<typeof keyboard>>, said: string) => {
+    const key = async (send: typeof cdp, said: string) => {
       const { text: typed, ...event } = chord(said)
       await send('Input.dispatchKeyEvent', { ...event, type: typed ? 'keyDown' : 'rawKeyDown', ...(typed ? { text: typed } : {}) })
       await send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' })
@@ -301,9 +271,8 @@ export function computerPageView(page: LeasablePage, options: {
           return true
         }`, [action.text])
         if (set) return
-        const send = await keyboard(action.index)
-        if (action.text) await send('Input.insertText', { text: action.text })
-        else await key(send, 'Backspace')
+        if (action.text) await cdp('Input.insertText', { text: action.text })
+        else await key(cdp, 'Backspace')
       },
       select: async action => {
         const found = await onNode(action.index, `function (text, prefix, suffix, selection) {
@@ -330,12 +299,11 @@ export function computerPageView(page: LeasablePage, options: {
       },
       type: async action => {
         if (action.index !== null) await into(action.index)
-        const send = await keyboard(typeof action.index === 'number' ? action.index : undefined)
-        await send('Input.insertText', { text: action.text })
+        await cdp('Input.insertText', { text: action.text })
       },
       key: async action => {
         if (action.index !== null) await into(action.index)
-        await key(await keyboard(typeof action.index === 'number' ? action.index : undefined), action.key)
+        await key(cdp, action.key)
       },
       navigate: async action => {
         const { errorText } = await cdp('Page.navigate', { url: action.url }) as { errorText?: string }
