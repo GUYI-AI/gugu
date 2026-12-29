@@ -11,21 +11,22 @@ export const groupAgentKey = (agent: SidebarGroupAgent) => 'group-agent:' + agen
 
 /** A DM has all the usual conversation actions. Without one, the native session is still a selectable agent. */
 export function projectGroupAgents(
-  agents: readonly SidebarGroupAgent[], chats: readonly (Pick<ChatItem, 'id' | 'kind' | 'peer_user_id'> & Partial<Pick<ChatItem, 'name' | 'alias'>>)[],
+  agents: readonly SidebarGroupAgent[], chats: readonly (Pick<ChatItem, 'id' | 'kind' | 'peer_user_id'> & Partial<Pick<ChatItem, 'name' | 'alias' | 'hidden'>>)[],
   groupId: string | null, filters: readonly SidebarFilter[], rosters: Readonly<Record<string, readonly string[]>>,
 ) {
   const direct = new Map<string, GroupAgentRow>()
   const sessions = new Map<string, GroupAgentRow>()
   const selected = new Map<string, GroupAgentRow>()
   if (agents.length) {
-    const dm = new Map(chats.flatMap(chat => chat.kind === 'dm' && chat.peer_user_id ? [[chat.peer_user_id, chat.id] as const] : []))
+    const dm = new Map(chats.flatMap(chat => chat.kind === 'dm' && chat.peer_user_id ? [[chat.peer_user_id, chat] as const] : []))
     const byAgent = new Map<string, GroupAgentRow>()
     for (const agent of agents) {
       if (groupId && agent.home.chatId !== groupId) continue
+      const chat = dm.get(agent.agentId)
+      if (chat?.hidden) continue
       const row = { ...agent, otherGroups: [] as string[] }
       byAgent.set(row.agentId, row)
-      const id = dm.get(row.agentId)
-      if (id) direct.set(id, row)
+      if (chat) direct.set(chat.id, row)
       else if (matchesSidebarFilters(filters, 'groupAgent', false, row.unread)) sessions.set(groupAgentKey(row), row)
     }
     const names = new Map(chats.filter(chat => chat.kind === 'group').map(chat => [chat.id, groupDisplayName(chat)]))

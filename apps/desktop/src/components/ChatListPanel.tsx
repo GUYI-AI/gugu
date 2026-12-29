@@ -265,8 +265,9 @@ export function ChatListPanel({
   const listedByActivity = (chat: ChatItem) => hasSearchQuery || isChatListed(chat, { identitiesById, activeChatId: selectedChatId, hasDraft: Boolean(drafts[chat.id]?.trim()) })
   const visibleIds = new Set(visibleConversationRows(chats).map(chat => chat.id))
   const isListed = (chat: ChatItem) =>
-    chat.id !== shownAsLead && (grouped.direct.has(chat.id) ||
-      ((hasSearchQuery || visibleIds.has(chat.id)) && oneListShows(chat, listedByActivity(chat), agentHomes)))
+    (hasSearchQuery || visibleIds.has(chat.id))
+      && chat.id !== shownAsLead
+      && (grouped.direct.has(chat.id) || oneListShows(chat, listedByActivity(chat), agentHomes))
   // A topic is never a row of this list: the desktop one list leaves it to the inner column (oneListShows), the phone to
   // the conversation's own picker (#446); its calls are counted on its source row (chatLineCalls).
   // #2548 one list: the pinned agents' DM rows sit at the very top, newest interaction first, above the pinned conversations.

@@ -21,6 +21,11 @@ it('prefers a real DM and groups namesakes by creation, not by current membershi
   expect(a.open).not.toHaveBeenCalled()
 })
 
+it('never brings back a hidden DM as either a conversation or a standalone session', () => {
+  const rows = projectGroupAgents([a], [{ ...dm, hidden: true }], null, ['groupAgent'], {})
+  expect(rows.selected.size).toBe(0)
+})
+
 it('intersects native unread with the agent filter and never invents a mention', () => {
   const rows = projectGroupAgents([b, c], [], null, ['groupAgent', 'unread'], {})
   expect([...rows.sessions.keys()]).toEqual([groupAgentKey(b)])
