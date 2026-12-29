@@ -89,6 +89,7 @@ export type ChatSessionState = {
   setPendingMessages(messages: readonly PendingPrompt[]): void;
   setTerminals(terminals: readonly TerminalState[]): void;
   setGenerating(generating: boolean): void;
+  setRetrying(retry: TurnRetry | null): void;
   /**
    * The host's one word for whether the turn it draws next is still starting, and at which phase: its agent's lifecycle
    * is not working yet. The live line reads it once no input copy carries the phase (the turn holds the input), as the
@@ -136,6 +137,7 @@ export type ChatSessionSnapshot = {
    * 「跑完了没」—— 跑完之前没有哪一段算最终回复,也就没有哪一段该有复制按钮。
    */
   readonly generating: boolean;
+  readonly retrying: TurnRetry | null;
   /** See `setTurnStarting`. */
   readonly turnStarting: PendingPrompt['starting'] | null;
   /**
@@ -174,6 +176,8 @@ export type ConnectSessionSource = {
     pendingPermissions: readonly AcpPermissionRequest[];
     /** runtime 投影出来的忙态(见 session-runtime machine `projectSessionState`)。 */
     isGenerating?: boolean;
+    activeTurnId?: string | null;
+    retrying?: { since: number } | null;
   }>;
   terminals?: LiveReadable<readonly TerminalState[]>;
 };
@@ -357,6 +361,8 @@ function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {
   );
 }
 
+type TurnRetry = { turnId: string; since: number };
+
 function createSessionState(transcript: TranscriptApi): ChatSessionState {
   const [deliveries, writeDelivery] = createStore<Record<string, DeliveryMessagePresentation | undefined>>(Object.create(null));
   const [bodySizes, setBodySizes] = createSignal<ReadonlyMap<string, BodySize>>(new Map());
@@ -369,6 +375,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     equals: (before, next) => before.size === next.size && [...before].every(id => next.has(id)),
   });
   const [pendingMessages, setPendingMessages] = createSignal<readonly PendingPrompt[]>([]);
+  const [retrying, setRetrying] = createSignal<TurnRetry | null>(null);
   const [generating, setGenerating] = createSignal(false);
   const [turnStarting, setTurnStarting] = createSignal<PendingPrompt['starting'] | null>(null);
   const [condition, setCondition] = createSignal<SessionCondition | null>(null);
@@ -402,6 +409,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
       return pendingPrompt();
     },
     get pendingMessages() { return pendingMessages(); },
+    get retrying() { return retrying(); },
     get generating() {
       return generating();
     },
@@ -429,6 +437,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     setPendingPrompt,
     setPendingMessages,
     setNativePublicationFailures: ids => setNativePublicationFailures(new Set(ids)),
+    setRetrying,
     setGenerating,
     setTurnStarting,
     setCondition,
@@ -490,6 +499,8 @@ export function connectSession(
     const snapshot = source.sessionState.getSnapshot();
     state.session.setPermissions(snapshot?.pendingPermissions ?? []);
     state.session.setGenerating(snapshot?.isGenerating ?? false);
+    state.session.setRetrying(snapshot?.activeTurnId && snapshot.retrying
+      ? { turnId: snapshot.activeTurnId, since: snapshot.retrying.since } : null);
   };
 
   const syncPlan = (): void => {

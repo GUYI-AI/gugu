@@ -100,6 +100,17 @@ describe('initial non-conversation transcript', () => {
     expect(ids(units)).toContain('c1');
   });
 
+  it.each([false, true])('shows a provider retry only on its live turn (conversation %s)', agentConversation => {
+    const real = turn('live', [user('input')], undefined, { startedAt: 1000 })
+    const render = (turnId?: string) => {
+      const ctx = ctxWith({ active: true, agentConversation, retrySince: id => id === turnId ? 4000 : undefined })
+      return turnProcessLabel(header(flattenTier([real], ctx, SEGMENTERS))!, 7000, defaultChatTranslator)
+    }
+    expect(render('live')).toBe('Retrying for 3s')
+    expect(render('other')).toBe('Working for 6s')
+    expect(render()).toBe('Working for 6s')
+  })
+
   it.each([false, true])('uses the send date but only times real work across midnight (conversation %s)', agentConversation => {
     const sentAt = new Date(2026, 9, 16, 23, 59).getTime();
     const openedAt = sentAt + 4 * 3600000;

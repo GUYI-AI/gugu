@@ -75,12 +75,12 @@ afterEach(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true })
 })
 
-function start(historyMode: string | undefined, recordPath?: string) {
+function start(historyMode: string | undefined, recordPath?: string, preload: string[] = []) {
   const raw = join(tmpdir(), `codex-receipt-anchor-${process.pid}-${Date.now()}`)
   mkdirSync(raw, { recursive: true })
   dir = realpathSync(raw)
   const fake = cachedFixtureExecutable('fake-codex.cjs', FAKE_CODEX)
-  const child = spawn(process.execPath, [ADAPTER], {
+  const child = spawn(process.execPath, [...preload, ADAPTER], {
     cwd: dir,
     env: {
       ...process.env,
@@ -198,6 +198,21 @@ describe('Codex ACP turn completion', () => {
     return awaitFact('turn end', () => rig.idle()[0])
   }
 
+  it('bounds a retry even when Codex sends no more notifications', async () => {
+    // Shorten just the retry window in the bridge child. No environment switch in production.
+    const clock = 'const timer = globalThis.setTimeout; globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms === 300000 ? 5 : ms, ...args)'
+    const rig = start('paginated', undefined, ['--import', 'data:text/javascript,' + encodeURIComponent(clock)])
+    const sessionId = await openSession(rig)
+    const retry = { message: 'Reconnecting... waiting for network' }
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt(`OUTCOME ${JSON.stringify({ retry })}`) }), 'receipt')
+    expect(await awaitFact('retry budget exhausted', () => rig.idle()[0])).toMatchObject({
+      stopReason: 'error', error: { message: expect.stringContaining(retry.message) }, _meta: { guguRevert: { before: 'turn-1' } },
+    })
+    await rig.reply(rig.send('session/prompt', { sessionId, prompt: prompt('FINISH') }), 'next receipt')
+    expect(await awaitFact('next turn', () => rig.idle()[1])).toMatchObject({ stopReason: 'end_turn' })
+    expect(rig.idle()).toHaveLength(2)
+  })
+
   it('defaults a missing native status to completed', async () => {
     expect(await completeWith({})).toEqual({
       sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn',
@@ -303,6 +318,23 @@ describe('Codex ACP native notifications', () => {
     await awaitFact('turn end', () => rig.idle()[0])
     return rig.updates
   }
+
+  it('keeps one retry warning per outage and lets the same turn resume', async () => {
+    const retry = { method: 'error', params: { willRetry: true, error: { message: 'Reconnecting... waiting for network', additionalDetails: 'Connection failed: error sending request' } } }
+    const output = { method: 'item/agentMessage/delta', params: { itemId: 'answer', delta: 'ok' } }
+    const updates = await updatesFrom([
+      ...Array(8).fill(retry),
+      { ...retry, params: { ...retry.params, turnId: 'previous' } },
+      output, retry, output,
+    ])
+    expect(updates.filter(u => u.sessionUpdate === 'notice')).toHaveLength(2)
+    const states = updates.filter(u => Object.hasOwn(u._meta ?? {}, 'guguRetrying'))
+    expect(states).toMatchObject([
+      { _meta: { guguRetrying: { since: expect.any(Number) } } }, { _meta: { guguRetrying: null } },
+      { _meta: { guguRetrying: { since: expect.any(Number) } } }, { _meta: { guguRetrying: null } },
+    ])
+    expect(updates.filter(u => u.state === 'idle')).toMatchObject([{ stopReason: 'end_turn' }])
+  })
 
   it('clears retry on current-turn output and filters messages from other threads', async () => {
     const updates = await updatesFrom([

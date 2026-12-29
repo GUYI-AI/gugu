@@ -160,7 +160,7 @@ export type ChatMessage = {
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
   conversationProcess?: Pick<TurnProcessItem, 'id' | 'live' | 'starting' | 'sending' | 'placeholder' | 'startedAt' | 'endedAt'
-    | 'idleMs' | 'outcome' | 'steps' | 'empty' | 'toggleId' | 'foldedMessageIds'>;
+    | 'idleMs' | 'retrySince' | 'outcome' | 'steps' | 'empty' | 'toggleId' | 'foldedMessageIds'>;
   /**
    * View-only split of one agent-conversation reply (owner 0 号图): `head` draws the name and the
    * process line, each `body` only a bubble. The process steps go between them, so they never land
@@ -571,6 +571,7 @@ export type TurnProcessItem = {
   starting?: StartPhase;
   outcome?: TranscriptTurnOutcome['kind'];
   idleMs?: number;
+  retrySince?: number;
   /** Work start on the runtime clock, or the boundary of a later segment. Never use the view mount time. */
   startedAt?: number;
   /** 这一轮什么时候结束的（并进来的话是最后一个回合的 `endedAt`）。缺席 = 不知道。 */
