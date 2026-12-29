@@ -7,7 +7,7 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { platformOptionId } from '@shared/platform-model-id';
 import { resolveSpawnModelSelection } from '../spawn-model-selection';
 
-export { carriedPlatformModel, resolveCreateModelChoice, resolveSpawnModelSelection } from '../spawn-model-selection';
+export { carriedPlatformModel, resolveSpawnModelSelection } from '../spawn-model-selection';
 
 // Read the same settings the new-session box writes.
 // L11 复核 58 / 真源原则 13: the composer writes the only newSessionMemory. Never read it from the session hosting the page.

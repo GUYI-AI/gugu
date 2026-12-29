@@ -3,10 +3,9 @@ import type { SerializedError } from '@gugu/session-shared/result'
 declare const brand: unique symbol
 type Brand<T, B extends string> = T & { readonly [brand]: B }
 
-export type AuthEpoch = Brand<number, 'AuthEpoch'>
 export type Attempt = Brand<number, 'Attempt'>
 export type Seq = Brand<number, 'PendingSeq'>
-export type Gen = Readonly<{ auth: AuthEpoch; attempt: Attempt }>
+export type Gen = Readonly<{ attempt: Attempt }>
 export type Timing = 'next-tool-call' | 'idle-only'
 export type { SerializedError }
 

@@ -1,6 +1,7 @@
 import { annotationPromptText } from '@gugu/session-core/acp/client';
 import type { InputAdmissionPayload } from './input-admission';
 import type { SessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission';
+import { questionAnswerDelivery } from '@gugu/core/shared/questionAnswer';
 import { questionAnswerError } from '@gugu/session-core/session-record';
 import { getAcpRuntimeClient } from '@main/core/acp/runtime-process/host';
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader';
@@ -160,10 +161,14 @@ async function sendTerminalSessionText(
   };
   // 冷着的终端腿(app 重启后没起、被停过)由 session-direct 的路由自己唤醒再投(#6546),
   // 这里 ❌ 再拉一遍 —— owner 2026-09-06 真机撞的那格(codex 终端腿)现在走的是同一条恢复。
+  const saidAt = Date.now();
   const result = await sendMessage(params);
   if (result.status === 'outcome-unknown') {
     throw new SessionWriteError('session_not_live', '这条会话没有接住这条消息(投递结果未知)');
   }
+  // Sent at once, these words carry no mark of being the person's (one would make a resend look like another message), so
+  // the question cards they answer are closed here; an after-turn send is marked and closes them when it is accepted.
+  if (!afterTurn) (await import('@main/core/asks')).withdrawHarnessQuestions(target.id, saidAt);
   return { accepted: result.status === 'queued' ? 'queued' : 'started' };
 }
 
@@ -271,7 +276,7 @@ export function prepareQuestionAnswer(
 }
 
 /**
- * 把手机上的回答写成发给 agent 的一句话。每题一行:题目 → 选中的选项,自己写的另起一段标明。
+ * 把手机上的回答写成发给 agent 的一条消息:和聊天会话同一种回答块,记录与列表按读者的语言读它;块后那句只说给模型。
  * 回答与题目对不上(份数不同、选了不存在的选项、一题什么都没答)⇒ `answer_invalid`,❌ 猜着补。
  */
 export function questionAnswerText(questions: readonly SettlementQuestion[], answers: readonly QuestionAnswer[]): string {
@@ -280,18 +285,14 @@ export function questionAnswerText(questions: readonly SettlementQuestion[], ans
   }
   const invalid = questionAnswerError(questions, answers);
   if (invalid) throw new SessionWriteError('answer_invalid', invalid);
-  const lines = questions.map((question, index) => {
-    const { selected, other, skipped } = answers[index];
+  questions.forEach((question, index) => {
     // 多选一项都不勾是合法回答;单选必须有一个选项或自己写的一段。
-    if (skipped && !question.multiSelect) {
+    if (answers[index].skipped && !question.multiSelect) {
       throw new SessionWriteError('answer_invalid', `第 ${index + 1} 题没有回答`);
     }
-    const typed = other?.trim();
-    const parts = [...(selected.length > 0 ? [selected.join('、')] : []), ...(typed ? [`(我自己写的)${typed}`] : [])];
-    if (parts.length === 0) parts.push('(一项都没选)');
-    return `- ${question.question} → ${parts.join(';')}`;
   });
-  return ['我在咕咕的提问卡里回答了你刚才的提问(终端里的选择框已经替我关掉了):', ...lines].join('\n');
+  return questionAnswerDelivery({ state: 'answered', questions: questions.map((question) => question.question), answers },
+    'The owner answered the question you just asked on their Gugu question card, which closed the terminal selector for them; they did not decline it.');
 }
 
 /**

@@ -3,7 +3,7 @@ import { ipcMain } from 'electron'
 import type { DeviceRuntimeHost, DeviceRuntimeIdentityClient, RuntimeAuth, RuntimeAuthProvider } from '@gugu/core'
 import { createDeviceCommandHoldingResolver } from '@gugu/core/local/agent/deviceCommandRuntime'
 import type { EventDefinition } from '../src/session/shared/lib/ipc/events'
-import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS, agentNamesFromPeers } from '../src/session/shared/lib/ipc/shell-port'
+import { AGENT_CONTEXT_CHANNEL, AGENT_HOLDING_CHANNEL, AGENT_STATUS_FEED_SNAPSHOT_CHANNEL, OPEN_AGENT_FILE_CHANNEL, SESSION_SHELL_CHANNELS, agentNamesFromPeers } from '../src/session/shared/lib/ipc/shell-port'
 import type { FeedbackContext } from '../shared/feedback-attachments'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { hostCopy } from './host-locale-store'
@@ -178,7 +178,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
     if (deviceRuntimeHost()?.getRuntimeLease()?.ownerId !== auth.userId) throw new Error('Agent holding owner changed')
     return Object.fromEntries(holdings)
   })
-  ipcMain.handle('agent-status-feed:snapshot', () => agentStatusFeed.snapshot())
+  deps.handleShellChannel(AGENT_STATUS_FEED_SNAPSHOT_CHANNEL, () => agentStatusFeed.snapshot())
 
   deps.handleShellChannel(OPEN_AGENT_FILE_CHANNEL, async (
     _event,
@@ -187,7 +187,7 @@ export function registerSessionpageAgentIpcHandlers(deps: SessionpageAgentIpcDep
   ) => {
     const path = requiredSessionpageFilePath(filePath)
     const target = await readSessionpageOpenTarget(requiredSessionpageAgentId(agentUserId))
-    if (!target) throw new Error('这个智能体在本机没有可打开的任务会话映射')
+    if (!target) throw new Error('这个智能体在这台电脑上没有可打开的任务会话映射')
     const emdash = loadEmdashBridge()
     if (!emdash) throw new Error('任务页运行时不可用')
     if (!(await emdash.emdashSessionExists(target))) {

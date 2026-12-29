@@ -2,11 +2,10 @@
  * #6699 Windows 标题栏行属于窗口外框:模态开着时它也不被盖住,整行点得到、拖得动。
  *
  * 修之前 Sheet(咕咕所有模态的原语)的遮罩与视口 `fixed inset-0`、z 在 --z-modal:盖住标题栏行,窗口按钮不可点;
- * 它们还退订了拖拽,而 Electron 的拖拽区按文档顺序做矩形相减 —— 遮罩一铺过标题栏行,模态期间窗口就拖不动。
  * 现在全窗口层挂 `.gg-window-layer`(tokens.css @@@window-layer),从标题栏行下沿铺起。
  *
  * 真 Chromium、真 CSS、真窗口 chrome(WindowControls)、真 Sheet。判:
- *   · 遮罩、视口的上沿 = 标题栏行下沿(拖拽区的矩形相减由盒子决定,盒子不进这一行,行的拖拽区就还在);
+ *   · 遮罩、视口的上沿 = 标题栏行下沿，独立标题栏本身仍可拖动。
  *   · 沿标题栏行取几个点,最上层都是标题栏自己;窗口关闭钮点得到;
  *   · 卡片按整窗写的上限(`calc(100dvh - 32px)`)在矮一截的层里也不顶回标题栏。
  * `other`(不画标题栏行)那一格:层从窗口顶沿铺起,几何不变 —— 规则只在有这一行时起作用的阴性对照。
@@ -110,6 +109,7 @@ it.each(['win', 'linux', 'other'] as const)('%s: an open Sheet lies below the ti
 
   if (hasWindowTitlebarRow(platform)) {
     const bar = document.querySelector<HTMLElement>('.gg-titlebar')!;
+    expect(getComputedStyle(bar).getPropertyValue('-webkit-app-region')).toBe('drag');
     for (const x of [innerWidth * 0.3, innerWidth * 0.5, innerWidth * 0.7]) {
       expect(hitInside(x, row / 2, bar), `title bar row is topmost at x=${Math.round(x)}`).toBe(true);
     }

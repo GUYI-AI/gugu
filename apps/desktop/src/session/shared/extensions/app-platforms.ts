@@ -28,6 +28,7 @@ export const PHONE_CAPABILITY_SUPPORT = {
   'agents:read:all-machines': 'available',
   'agents:history': 'agent',
   'agents:history:all': 'available',
+  'agents:history:all-machines': 'available',
   'agents:control': 'available',
   'agents:control:all': 'agent',
   'agents:control:all-machines': 'available',

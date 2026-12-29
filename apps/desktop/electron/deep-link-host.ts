@@ -1,6 +1,8 @@
 import { app, type BrowserWindow } from 'electron'
 import { guguLinkScheme } from '@gugu/core/shared/ui/guguLink'
 import { setRelaunchArgs } from './desktop-relaunch'
+import { createLogger } from './lib/logger'
+import { writeAppImageDesktopEntry } from './linux-appimage-desktop-entry'
 import { OpenedLinkMailbox } from './opened-link-mailbox'
 
 /** Read the window on demand; the host can replace it. */
@@ -52,6 +54,14 @@ export function registerDefaultDesktopProtocol(scheme: string, isTestMode: boole
   // @@@deeplink-register #6387 Electron-builder also declares the scheme, so installed tiers on one machine handle their own links.
   if (isTestMode) return
   if (!process.defaultApp) {
+    // Linux only registers a handler that has a desktop entry, so an AppImage writes its own first.
+    if (process.platform === 'linux') {
+      try {
+        writeAppImageDesktopEntry(process)
+      } catch (error) {
+        createLogger('deep-link').error({ err: error }, 'no desktop entry written: gugu links will not open this AppImage')
+      }
+    }
     app.setAsDefaultProtocolClient(scheme)
   } else if (process.argv.length >= 2) {
     // Use getAppPath(). Resolving argv[1] here uses the userData working directory (@@@app-cwd).

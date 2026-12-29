@@ -44,9 +44,8 @@ import type { McpServerOwner } from '@gugu/session-core/mcp'
 import type { FileActor, FileContext, FileRef, ResolvedFile } from '@gugu/core/shared/fileResolver'
 import type { GuguMcpRequestTracker } from './gugu-mcp-host'
 import { anySignal } from '@gugu/core/shared/anySignal'
-import { deviceKind } from '../shared/device-kind'
-import { PAGE_PICTURE_WINDOW_CALL, pagePicturesInWindow } from './page-picture-window'
-import { callWindow } from './server/window-calls'
+import { pagePicturesInWindow } from './page-picture-window'
+import { windowAsker } from './foundation/server/window-calls'
 import { nodeScaleImage } from '@gugu/core/local/files/nodeImagePreview'
 
 export type AcpMcpServer =
@@ -207,7 +206,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
 
 export type DesktopGuguMcpHost = GuguMcpHost<GuguMcpContext>
 
-export { applyGuguToolsOff, guguToolsOff, setGuguToolsOffReader } from './sessionpage/gugu-tools-off'
+export { guguToolsOff } from './sessionpage/gugu-tools-off'
 
 // 侧边聊天(分叉)不带扩展,与原生条目同一条规矩。
 function appsFor(context: GuguMcpContext): SessionAppCatalog | null {
@@ -300,8 +299,9 @@ function buildGuguMcpServer(off: ReadonlySet<string>, ...[getContext, grantSigna
   // Electron is loaded only when a page is drawn: this server is also built where there is none (listing, tests).
   registerGuguHtmlPreviewTool(server, async (request, signal) => {
     // An account process of the desktop opens no window: its window draws the picture (page-picture-window.ts).
-    const pictures = process.env.GUGU_SERVER_MODE === '1' && deviceKind() === 'desktop'
-      ? pagePicturesInWindow(ask => callWindow(PAGE_PICTURE_WINDOW_CALL, ask))
+    const askPicture = windowAsker('pagePicture')
+    const pictures = askPicture
+      ? pagePicturesInWindow(askPicture)
       : (await import('./html-render-preview')).pagePictures
     if (!('card' in request)) return pictures.html(request, signal)
     const context = getContext(), catalog = appsFor(context)

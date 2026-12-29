@@ -1,5 +1,4 @@
 /* Shared connector and first-run page styles. Colours live in tokens.css. */
-.ta-phone,
 [data-ta-menu],
 [data-ta-scope] {
   /* 渐变底与玻璃卡片;品牌色仍由助理的主题色提供。 */
@@ -42,16 +41,6 @@
   --ta-radius-card: 24px;
   --ta-radius-control: 999px;
   --ta-radius-thread: 999px;
-}
-
-/* 手机壳:与咕咕手机壳同档 —— 页标题 20/28 600、行标题 15/22、触控 44(AGENTS.md「触控 ≥44px」)。 */
-.ta-phone {
-  --ta-fs-page: var(--font-size-xl);
-  --ta-lh-page: var(--lh-page);
-  --ta-fs-row: var(--font-title);
-  --ta-lh-row: var(--lh-title);
-  --ta-h-control: var(--control-h-touch);
-  --ta-h-circle: var(--control-h-touch);
 }
 
 .ta-page-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-inline: 4px; }

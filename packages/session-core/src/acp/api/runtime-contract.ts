@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { previewActivitySourceSchema } from '../../session-record/preview-activity';
 import { agentRunContextSchema } from '../../agents/agent-run-context';
 import { acpStartInputSchema } from './commands';
+import { harnessAskSchema } from '../harness-ask';
 import { terminalStateSchema } from '../models/terminals';
 import { promptInputSchema } from '../models/prompt';
 import { sessionNoticeCodeSchema, transcriptTurnSchema } from '../models/turns';
@@ -51,7 +52,7 @@ export const acpPlatformInjectionSchema = z.object({
   })).optional(),
   /**
    * 签发响应的 `callable_routes`(#6921):网关路由原文 → 这枚令牌在那条路由上能调的模型。
-   * 适配器据此决定开不开 harness 自己的内置工具(codex 联网搜索)。缺席 = 老服务端 = 没有。
+   * 适配器据此决定开不开 harness 自己的内置工具(codex 联网搜索)。缺席 = 没有。
    * ⚠️ 与 `contextWindow` 同一条理由:zod 会静默丢掉没声明的键。
    */
   callableRoutes: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
@@ -182,33 +183,17 @@ export const acpRuntimeApiContract = defineContract({
     key: z.void(),
     event: z.object({ sessionId: z.string().min(1) }),
   }),
-  /**
-   * The host prepares each native prompt's notice (an assistant's resource changes) in its own module graph,
-   * so the runtime asks for it per provider request (#881). Off until the host calls `enableNativePromptPreparation`.
-   */
-  nativePromptPreparationRequested: eventStream({
+  /** A question the harness asked without waiting for it (`harness-ask.ts`). */
+  agentAsked: eventStream({
     key: z.void(),
-    event: z.object({ sessionId: z.string().min(1), requestId: z.string().min(1) }),
+    event: z.object({ sessionId: z.string().min(1), ask: harnessAskSchema }),
   }),
-  /** The provider request that carried the prepared notice was sent (`accepted`) or abandoned. */
-  nativePromptPreparationSettled: eventStream({
+  /** A program in a sandboxed session reaches for a host: the person is asked there. `host: null` = no longer waited for. */
+  sandboxHostAsked: eventStream({
     key: z.void(),
-    event: z.object({ requestId: z.string().min(1), accepted: z.boolean() }),
+    event: z.object({ sessionId: z.string().min(1), requestId: z.string().min(1), host: z.string().nullable() }),
   }),
-  enableNativePromptPreparation: procedure({
-    input: z.object({}),
-    output: z.void(),
-  }),
-  /** `ok: false`: the runtime no longer waits for this request; the host releases what it prepared. */
-  resolveNativePromptPreparation: procedure({
-    input: z.object({
-      requestId: z.string().min(1),
-      available: z.boolean(),
-      text: z.string().optional(),
-      beforeText: z.string().optional(),
-    }),
-    output: z.object({ ok: z.boolean() }),
-  }),
+  answerSandboxHost: procedure({ input: z.object({ requestId: z.string().min(1), allow: z.boolean() }), output: z.void() }),
   /**
    * 一条回合提交了(#5381)。主进程订阅它把历史落盘 —— 会话页不再把「用户会不会丢历史」
    * 交给 provider 的重放去决定(实测:claude 的适配器在上下文压缩之后只重放最后一次压缩边界
@@ -286,10 +271,11 @@ export const acpRuntimeApiContract = defineContract({
       /** #6387 扩展的「附带」:随下一轮进去、进转录;同键替换(见 SessionCell.setTurnContext)。 */
       turnContext: z.object({ key: z.string().min(1), text: z.string().min(1) }).optional(),
       /**
-       * #7103 这一轮来要票、咕咕没签出来:原因码(`gugu-models:<原因>`),宿主在回绝取票**之前**递;
-       * 同一轮里后来签出来了递 null 撤掉。见 SessionCell.noteCredentialRefusal。
+       * #7103 咕咕拒了这一轮,宿主在把回绝交给 harness **之前**递:取票没签出来 = 原因码(`gugu-models:<原因>`)和宿主照
+       * 界面语言说的那句;网关按积分回绝请求 = `credits_exhausted` 和网关的原句。同一轮里后来放行了递 null 撤掉。
+       * 见 SessionCell.noteCredentialRefusal。
        */
-      credentialRefusal: z.string().min(1).nullable().optional(),
+      credentialRefusal: z.object({ code: z.string().min(1), said: z.string().min(1) }).nullable().optional(),
       voiceCallId: z.uuid().optional(),
       voiceCallActive: z.boolean().optional(),
       voiceCallPrompt: z.string().trim().min(1).max(4_000).optional(),

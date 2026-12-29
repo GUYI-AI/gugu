@@ -72,11 +72,11 @@ it('uses the original input owner and UUID at settlement, then keeps reply IDs a
   expect(new Set(pendingNativePublications().map(entry => entry.id)).size).toBe(3);
 });
 
-it('publishes attachment-only personal replies and owner notifications, excluding background and NO_REPLY', () => {
+it('publishes attachment-only personal replies and owner notifications, excluding background', () => {
   const turn: TranscriptTurn = { ...record(), initiator: 'agent', trigger: { kind: 'delivery' }, items: [
     { kind: 'message', id: 'background', seq: 0, role: 'assistant', text: 'group work' },
     { kind: 'message', id: 'owner', seq: 1, role: 'user', text: 'my input', _meta: { guguOrigin: 'manual' } },
-    { kind: 'message', id: 'empty', seq: 2, role: 'assistant', text: '[NO_REPLY]' },
+    { kind: 'message', id: 'empty', seq: 2, role: 'assistant', text: '' },
     { kind: 'message', id: 'file', seq: 3, role: 'assistant', text: '', attachments: [{ id: 'f', name: 'file.png', mimeType: 'image/png' }] },
     { kind: 'message', id: 'delivery', seq: 4, role: 'user', text: 'another delivery', _meta: { guguOrigin: 'communication' } },
     { kind: 'message', id: 'background-again', seq: 5, role: 'assistant', text: 'group work again' },
@@ -159,6 +159,28 @@ it('parks only an explicit publication denial across clocks, new admissions and 
   expect(pendingNativePublications()[0]).toMatchObject({ id: entry.id, chatId: 'dm-a' });
   expect(pendingNativePublications().every(item => !item.ack)).toBe(true);
 });
+it('keeps a record whose binding is gone without retrying it on a timer', async () => {
+  vi.useFakeTimers();
+  const entry = queueNativePublication(owner, 's', at, fixture.db);
+  let agentUserId = 'agent-b';
+  const context = vi.fn(async () => ({ ...owner, agentUserId }));
+  const publish = vi.fn(async () => ({ accountRevision: '3', already: false }));
+  const deps = { context, address, publish, failed: vi.fn() };
+  host = startNativeConversationPublicationHost(deps);
+  await host.flush(); await vi.advanceTimersByTimeAsync(90_000);
+  expect(context).toHaveBeenCalledTimes(1);
+  host.authRefreshed(); await host.flush();
+  expect(context).toHaveBeenCalledTimes(1);
+  host.dispose(); host = startNativeConversationPublicationHost(deps);
+  await host.flush(); await vi.advanceTimersByTimeAsync(90_000);
+  expect(context).toHaveBeenCalledTimes(2);
+  expect(pendingNativePublications()).toMatchObject([{ id: entry.id }]);
+  expect(publish).not.toHaveBeenCalled();
+  agentUserId = 'agent-a';
+  host.identityChanged(); await host.flush();
+  expect(pendingNativePublications()).toEqual([]);
+});
+
 it('allows one new attempt per identity notification and host restart, keeping the original UUID', async () => {
   const entry = queueNativeInput(owner, 's', 'input-a', at, fixture.db);
   const publish = vi.fn(async (_sent: import('./native-publication-journal').NativePublication) => { throw publicationDenied(); });

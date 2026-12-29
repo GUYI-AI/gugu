@@ -9,7 +9,7 @@ vi.mock('../../../../../apps/desktop/src/lib/agentModelSelection', async (origin
   fetchSessionCreateModels: reads.harness, fetchPlatformModelCatalog: reads.catalog,
 }))
 
-const agents = ['a', 'b', 'c'].map((id) => ({ id, name: id, deviceId: 'mac', local: true }))
+const agents = ['a', 'b', 'c'].map((id) => ({ id, name: id, deviceId: 'mac', via: 'local' as const }))
 
 beforeEach(() => {
   reads.harness.mockReset().mockResolvedValue({ harnessState: 'ready', models: [

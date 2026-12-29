@@ -46,12 +46,13 @@ type HostSessionDigestEntry = DeviceSessionDigestEntry & Required<Pick<DeviceSes
   'status' | 'isPinned' | 'isPinnedToSidebar' | 'unseen' | 'parentConversationId'
 >>
 
-// Heartbeat reads a DB-limited metadata view for offline devices; messages and timeline content stay local.
-// #3340 Keep the limit in the database so heartbeat work stays bounded as sessions grow. Offline phones get state only, never message or timeline content.
+// Heartbeat reads a limited metadata view for offline devices; messages and timeline content stay local.
+// #3340 Heartbeat work does not grow with the sessions: the list keeps its rows and reads only the moved ones
+// (`@@@session-list-projection`). Offline phones get state only, never message or timeline content.
 export function sessionpageSessionDigest(limit: number): HostSessionDigestEntry[] {
   refreshDigestAgents()
   const agents = digestAgents
-  const { projects, sessions } = listSessionStates(limit, { schedules: false })
+  const { projects, sessions } = listSessionStates(limit)
   const names = projectNames(projects)
   return sessions.map(session => ({
     nativeInputVersion: session.nativeInputVersion,

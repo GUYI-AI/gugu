@@ -9,7 +9,8 @@ import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { personalConversationMessages, noteNativeConversationActivity, truncateNativeConversationActivity } from './session-conversation-activity';
 
 type JournalDb = Pick<AppDb, 'select' | 'insert'>;
-const keyFor = (sessionId: string) => `native-conversation-read:${sessionId}`;
+export const READ_KEY_PREFIX = 'native-conversation-read:';
+const keyFor = (sessionId: string) => `${READ_KEY_PREFIX}${sessionId}`;
 function read(sessionId: string, source: JournalDb = db): NativeReadJournal {
   const record = source.select({ value: kv.value }).from(kv).where(eq(kv.key, keyFor(sessionId))).get();
   if (!record) return {};

@@ -1,7 +1,7 @@
 import type { IssuesPluginProvider } from '@gugu/session-plugins/issues';
 import { err, ok, type Result } from '@gugu/session-shared';
 import { match, P } from 'ts-pattern';
-import { GITHUB_PROVIDER_ID, toGitHubAccount } from '@main/core/github/accounts/github-accounts';
+import { githubAccountService } from '@main/core/github/accounts/github-account-service-instance';
 import type { GitHubApiAuthContext } from '@main/core/github/services/github-api-auth-service';
 import { githubApiAuthService } from '@main/core/github/services/github-api-auth-service-instance';
 import { githubApiBaseUrlForHost } from '@main/core/github/services/github-api-base-url';
@@ -13,7 +13,6 @@ import {
   toIssueProviderCapabilities,
   toLinkedIssue,
 } from '@main/core/issues/plugin-issue-adapter';
-import { providerAccountRegistry } from '@main/core/provider-accounts/provider-account-registry-instance';
 import { log } from '@main/lib/logger';
 import {
   type IssueListError,
@@ -76,15 +75,10 @@ async function resolveGitHubPluginCredentials(
 }
 
 async function getDefaultLinkedAccountConnection(capabilities: IssueProviderCapabilities) {
-  const defaultAccountId = await providerAccountRegistry.getDefaultAccountId(GITHUB_PROVIDER_ID);
-  if (!defaultAccountId) return null;
-
-  const account = (await providerAccountRegistry.listAccounts(GITHUB_PROVIDER_ID))
-    .map(toGitHubAccount)
-    .find((candidate) => candidate.id === defaultAccountId);
+  const account = (await githubAccountService.listAccounts()).find((candidate) => candidate.isDefault);
   if (!account) return null;
 
-  const token = await githubApiAuthService.getToken(account.host, { accountId: account.id });
+  const token = await githubApiAuthService.getToken(account.host, { accountId: account.accountId });
   if (!token.success) return null;
 
   return {
@@ -125,8 +119,7 @@ export function createGitHubPluginIssueProvider(plugin: IssuesPluginProvider): I
   return {
     type: 'github',
     capabilities,
-    isConfigured: async () =>
-      (await providerAccountRegistry.listAccounts(GITHUB_PROVIDER_ID)).length > 0,
+    isConfigured: async () => (await githubAccountService.listAccounts()).length > 0,
     checkConnection: async () => {
       const linkedAccountConnection = await getDefaultLinkedAccountConnection(capabilities);
       if (linkedAccountConnection) return linkedAccountConnection;

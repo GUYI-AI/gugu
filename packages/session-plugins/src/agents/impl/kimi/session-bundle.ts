@@ -185,7 +185,6 @@ export const kimiSessionBundleDescriptor = {
   // 托管侧:实测证明 env 注入的模型在 kimi 内部是 `__kimi_env_model__`,
   // `support_efforts` 挂不上去 ⇒ 档位只能落 config.toml(dd0463a634)。
   injectionMode: 'managed-config-root',
-  projectSettings: ['.kimi-code', '.agents'],
   platform: harnessPlatform,
   // `KIMI_CODE_HOME` 与 `CODEX_HOME` / `QWEN_HOME` 同类:用户把数据根挪过家时唯一的告知方式;它也是 `kimi login` 拿到的那份环境。
   shellEnv: { passThrough: ['KIMI_API_KEY', 'KIMI_CODE_HOME'] },
@@ -379,7 +378,7 @@ export const kimiSessionBundleDescriptor = {
    * 属已知边界,别声称覆盖到了。
    *
    * ⚠️ 这里**不动** `coexistence.pause`:kimi 是双腿的家,pause 记 ACP 腿更强的 `protocol-cancel`,
-   * 中断键只由本字段记录(判据见 core 的 `tuiInterruptSurfaceRequirement`)。
+   * 中断键只由本字段记录(判据见 core 的 `declaresSessionTuiLeg`)。
    */
   // ⚠️ 与 `surfaces` / `sessionpage` 同一个开关 —— registry 的校验器明写「tui interrupt
   //    declared without a tui surface: the bytes have nowhere to go」。取证照旧留着,

@@ -33,40 +33,18 @@ const sidebarGroupInsetX = 'px-3';
 export const sidebarRowContentInsetX = 'pl-2';
 
 /**
- * 分区头(置顶 / 项目 / 任务)的外框。
+ * 内侧栏分区头的外框。
  *
  * `pl-5` = 内容列(list body 12 + 8);`pr-2` 让右侧那枚 size-6 小钮里的 16px 字形右缘
  * 落在 12px 上 —— 与搜索行右端的 ⌘K 键帽、设置行右端的键帽同一条竖线(8 + (24-16)/2 = 12)。
- * 三个分区头引用同一个常量,❌ 各写一遍。`group/ghdr` 是分区头的 hover 组名:折叠箭头(SidebarGroupToggle)悬停整条头才出现。
  */
-export const sidebarGroupHeaderClass = 'group/ghdr flex h-8 items-center justify-between pr-2 pl-5';
+export const sidebarGroupHeaderClass = 'flex h-8 items-center justify-between pr-2 pl-5';
 
-/**
- * 分区头标题(置顶 / 项目 / 任务)的角色 —— MicroLabel 自带 text-xs,咕咕字阶只有 14/12,
- * 这里落在 14 档(text-sm)。三个分区头引用同一个常量,❌ 各写一遍手抄同一串覆盖类:
- * 手抄三份正是「项目」曾经掉队成 12px、和「任务」的 14px 不一致的成因。
- */
-export const sidebarGroupTitleClass = 'font-medium text-sm text-foreground-muted';
+/** The two collapsible section titles share the same typography and contrast. */
+export const sidebarGroupTitleClass = 'font-medium text-sm text-foreground-muted whitespace-nowrap';
 
 /** 标题旁的数量(状态分组「需要你 3」、收起的分区头「置顶 3」)。@@@sidebar-type-scale — 归 12(text-xs)。 */
 export const sidebarCountClass = 'text-xs leading-none tabular-nums text-foreground-muted select-none';
-
-/**
- * 行尾键帽的显隐 —— 指针落到这一行(或键盘停在这一行)才出现,静止态不画。
- *
- * 为什么不常驻:侧栏里挂键帽的是搜索、资源库、设置三行,三行同时在屏上,于是同一副 ⌘ 方块
- * 在一条竖线上重复三遍,成了永久家具。而键帽回答的那个问题(「这一项的键位是什么」)只在
- * 用户看向这一项时才被问起 —— owner 2026-09-15 圈的正是这三处(「不应该常驻且重复出现」)。
- * 侧栏里本来就是这么办事的:会话行的置顶/归档钮、分区头的折叠箭头、项目行的小钮,
- * 全是悬浮才现身;这一条只是把行尾键帽并回同一条规矩。
- *
- * 用 `opacity-0` 而不是不渲染:键帽照旧占住行尾那一格,标题的截断宽度、以及右缘那条竖线
- * (见 sidebarGroupHeaderClass)因此一格不动 —— 指针进出时行内不会抖。
- *
- * ⚠️ 用它的行必须自己声明 `group/row`,与会话行 / 项目行同一个组名,❌ 别另起一个。
- */
-export const sidebarRowShortcutClass =
-  'opacity-0 group-hover/row:opacity-100 group-row-kbd-focus:opacity-100';
 
 /**
  * 行尾动作(置顶 / 归档)与它底下那格时间的显隐 —— **两者互为补集**,所以配方写在一起。

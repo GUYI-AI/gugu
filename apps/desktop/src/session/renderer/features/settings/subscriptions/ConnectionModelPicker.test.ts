@@ -21,7 +21,7 @@ describe('model list answers from protocol probes', () => {
         { step: 'gemini-generate-content', reason: 'model-not-found' },
       ],
     })).toEqual({
-      kind: 'listed', models: ['example-model'], endpoints: [endpoint], undecided: ['openai-chat-completions'],
+      kind: 'listed', models: ['example-model'], windows: {}, endpoints: [endpoint], undecided: ['openai-chat-completions'], unconfirmed: ['openai-chat-completions'],
     })
   })
 

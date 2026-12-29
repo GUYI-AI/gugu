@@ -17,7 +17,6 @@ import { icon } from './icon';
 
 const sessionBundle = {
   injectionMode: 'runtime' as const,
-  projectSettings: ['.devin'],
   platform: PLATFORM_NOT_WIRED,
   surfaces: ['acp', 'tui'],
   sessionpage: {
@@ -49,7 +48,7 @@ const sessionBundle = {
     memory: { kind: 'native', channel: 'agents-md' },
     // ⚠️ `pause` 保持 ACP 腿的 `protocol-cancel`,**不**改成 `interrupt-key`:一维只记得下一个
     // channel,而 protocol-cancel 是更强的那条。TUI 腿的中断键单独记在下面的 `sessionTuiInterrupt`
-    // 里(判据见 tui-coexistence.ts 的 `tuiInterruptSurfaceRequirement`:按「有没有 pty 可写」判,
+    // 里(判据见 core 的 `declaresSessionTuiLeg`:按「有没有 pty 可写」判,
     // 不按 pause 的 channel 判)。
     // ⚠️ No `introspection`: Devin registers no MCP behavior, and the one config Gugu reads back
     // for it is `.devin/hooks.v1.json`, where `readHooks` answers nothing but whether Gugu's *own*

@@ -1,4 +1,5 @@
 import { CUSTOM_MODEL_PROBE_DEADLINE_MS, chatModel, type ModelProtocol } from '@gugu/session-core/models/custom-model';
+import { leavesProtocolUnconfirmed } from '@gugu/session-core/workspace-server/agent-config';
 import { requestEndpoint } from './connection-endpoint-request';
 import type { ConnectionModelList, CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 
@@ -20,6 +21,29 @@ function endpointRequest(input: Endpoint) {
   }
   headers.set('authorization', `Bearer ${input.apiKey}`);
   return { root, headers };
+}
+
+/** How providers name a model's window: Anthropic and Gemini state input alone; DeepSeek and Kimi count output in it too. */
+const INPUT_FIELDS = ['max_input_tokens', 'inputTokenLimit'];
+const TOTAL_FIELDS = ['context_window', 'context_length'];
+/** Left for the answer out of a window that counts it: Claude Code's `max_tokens`; at most a quarter of a small window. */
+const OUTPUT_RESERVE = 32_000;
+
+const statedTokens = (entry: object, fields: string[]) => fields.map((field) => Reflect.get(entry, field) as unknown)
+  .find((value): value is number => Number.isSafeInteger(value) && (value as number) > 0);
+
+function inputWindow(entry: object): number | undefined {
+  const total = statedTokens(entry, TOTAL_FIELDS);
+  return statedTokens(entry, INPUT_FIELDS) ?? (total && total - Math.min(OUTPUT_RESERVE, Math.floor(total / 4)));
+}
+
+/** The input windows a model list states, by model id; nothing for a list that states none. */
+function listedWindows(entries: readonly { id: string }[], name: (id: string) => string): { windows?: Record<string, number> } {
+  const windows = entries.flatMap((entry) => {
+    const window = inputWindow(entry);
+    return window ? [[name(entry.id), window] as const] : [];
+  });
+  return windows.length ? { windows: Object.fromEntries(windows) } : {};
 }
 
 /**
@@ -47,16 +71,13 @@ export async function listEndpointModels(
     const gemini = input.protocol === 'gemini-generate-content';
     const data = gemini ? content?.models : content?.data;
     if (!Array.isArray(data)) return { kind: 'unlisted', reason: 'no-list' };
-    const models = [
-      ...new Set(
-        data
-          .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
-            entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
-          .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry))
-          .map(({ id }) => gemini ? id.trim().replace(/^models\//, '') : id.trim())
-      ),
-    ].sort((a, b) => a.localeCompare(b));
-    return models.length > 0 ? { kind: 'listed', models } : { kind: 'unlisted', reason: 'no-list' };
+    const offered = data
+      .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
+        entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
+      .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry));
+    const name = (id: string) => gemini ? id.trim().replace(/^models\//, '') : id.trim();
+    const models = [...new Set(offered.map(({ id }) => name(id)))].sort((a, b) => a.localeCompare(b));
+    return models.length > 0 ? { kind: 'listed', models, ...listedWindows(offered, name) } : { kind: 'unlisted', reason: 'no-list' };
   }, trace);
   return result.ok ? result.value : { kind: 'unlisted', reason: result.reason };
 }
@@ -91,10 +112,14 @@ async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelI
   const result = await requestEndpoint<ModelAnswer>(fetchImpl, root + probe.path, { method: 'POST', headers, body: JSON.stringify(probe.payload) }, input.env, async (response) => {
     if (response.ok) return 'connected';
     if (response.status === 401 || response.status === 403) return 'unauthorized';
+    if (UNAVAILABLE_STATUS.has(response.status)) return 'unavailable';
     return await saysModelNotServed(response) ? 'model-not-found' : 'refused';
   }, { protocol: input.protocol, deadline: input.deadline });
   return result.ok ? result.value : result.reason;
 }
+
+/** Rate limits and gateway failures say nothing about whether the address speaks the protocol. */
+const UNAVAILABLE_STATUS = new Set([429, 502, 503, 504]);
 
 const MODEL_NOT_SERVED = /model_not_found|"(?:UnsupportedModel|ModelNotOpen)"|not_found_error[^}]{0,200}\bmodel\b|\bmodels?\b[^"\n]{0,160}\b(?:not found|does not exist|not supported)\b/i;
 
@@ -121,7 +146,9 @@ export async function askEndpointsForModel(
   const deadline = AbortSignal.timeout(CUSTOM_MODEL_PROBE_DEADLINE_MS);
   const answers = await Promise.all(endpoints.map(({ protocol, baseUrl }) =>
     sendMinimal(fetchImpl, { endpoint: baseUrl, protocol, apiKey: input.apiKey, env: input.env, deadline }, input.modelId)));
-  return (['connected', 'model-not-found', 'unauthorized'] as const).find((answer) => answers.includes(answer)) ?? answers[0] ?? 'unreachable';
+  return (['connected', 'model-not-found', 'unauthorized'] as const).find((answer) => answers.includes(answer))
+    // One endpoint that gave no verdict keeps another's refusal from being the answer.
+    ?? answers.find((answer) => answer !== 'connected' && leavesProtocolUnconfirmed(answer)) ?? answers[0] ?? 'unreachable';
 }
 
 /**
@@ -161,7 +188,10 @@ export async function probeEndpointProtocols(
   // What the last OpenAI-shaped list said is the reported reason, as before Gemini lists were read.
   const lastOpenAi = listed[openaiBases.length - 1];
   if (!models.length) failures.push({ step: 'models', reason: lastOpenAi?.kind === 'unlisted' ? lastOpenAi.reason : 'no-list' });
-  if (input.listOnly) return { endpoints: [], models, failures };
+  // An address can list on several of its shapes and state windows on one; the first to state a model's is kept.
+  const windows: Record<string, number> = Object.assign({}, ...listed.map(list => list.kind === 'listed' ? list.windows : undefined).reverse());
+  const stated = Object.keys(windows).length ? { windows } : {};
+  if (input.listOnly) return { endpoints: [], models, ...stated, failures };
   const modelId = input.modelId ?? models[0];
   if (!modelId) {
     for (const protocol of order) failures.push({ step: protocol, reason: 'no-model' });
@@ -172,7 +202,7 @@ export async function probeEndpointProtocols(
   // asked one after another and the asking stopped there. A protocol that did carry it is never hidden by another's word.
   const firstUnserved = all.findIndex((answer) => answer.unserved);
   const answers = firstUnserved >= 0 && !all.some((answer) => answer.connected) ? all.slice(0, firstUnserved + 1) : all;
-  return probeOutcome(answers, models, failures);
+  return { ...probeOutcome(answers, models, failures), ...stated };
 }
 
 async function probeProtocol(
@@ -182,14 +212,15 @@ async function probeProtocol(
   fetchImpl: Fetch | undefined,
   request: { apiKey: string; env: NodeJS.ProcessEnv | undefined; deadline: AbortSignal },
 ) {
-  let last: ProbeReason = 'unreachable';
+  let last: ProbeReason | undefined;
   let refusedAt: string | undefined;
   for (const endpoint of basesFor(protocol)) {
     const result = await sendMinimal(fetchImpl, { endpoint, protocol, ...request }, modelId);
     if (result === 'connected') return { protocol, connected: endpoint, refusedAt };
     // 401/403: this path exists and only the key was refused. A later base's 404 for the same protocol does not take that back.
     if (result === 'unauthorized') refusedAt ??= endpoint;
-    if (last !== 'unauthorized') last = result;
+    // Nor does it settle a base that gave no verdict: the protocol stays unconfirmed.
+    if (last !== 'unauthorized' && !(result === 'refused' && last && leavesProtocolUnconfirmed(last))) last = result;
     if (result === 'model-not-found') return { protocol, unserved: endpoint, refusedAt, last };
     // The deadline has passed: there is no time left for this protocol's other base.
     if (result === 'timeout') break;

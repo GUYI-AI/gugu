@@ -4,10 +4,10 @@
 
 ## Example
 
-Hands a card to its owner, or lets the person pick someone. In `manifest.json`:
+Hands a card to its owner, to whom the person picks, or to an agent they keep for it. In `manifest.json`:
 
 ```json
-{ "permissions": { "capabilities": ["chat:relay"] } }
+{ "permissions": { "capabilities": ["chat:relay", "agents:read:all-machines", "agents:control:all-machines"] } }
 ```
 
 `main.html`:
@@ -17,6 +17,7 @@ Hands a card to its owner, or lets the person pick someone. In `manifest.json`:
 <meta charset="utf-8">
 <h3 id="title"></h3>
 <div class="row"><button class="primary" id="owner">Tell the owner</button><button id="other">Hand to…</button></div>
+<div class="row"><gugu-agent-picker id="helper"></gugu-agent-picker><button id="ask">Ask this agent</button></div>
 <p role="status" id="note"></p>
 <script type="module" src="app.js"></script>
 ```
@@ -40,6 +41,11 @@ async function hand(options) {
 }
 document.querySelector('#owner').addEventListener('click', () => hand({ to: { chat: chat.id, member: card.owner } }))
 document.querySelector('#other').addEventListener('click', () => hand({})) // no `to`: gugu asks whom
+const helper = document.querySelector('#helper') // the agent this page asks
+document.querySelector('#ask').addEventListener('click', () => {
+  if (helper.value) hand({ to: { agent: helper.value } })
+  else note.textContent = 'Choose an agent first'
+})
 ```
 
 ## The call
@@ -84,10 +90,15 @@ Refused: `not-found` (left the chat, yourself, gone), `rate-limited`, `denied`, 
 To ask which agent, without sending anything, as "play as this one":
 
 <!-- table: calls pickAgent -->
-- `gugu.pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): { agent: string; written?: unknown } | { cancelled: true }` (in a click or key; a page only; API 31): gugu's sheet of the person's own agents, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names.
+- `gugu.pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): { agent: string; written?: unknown } | { cancelled: true }` (in a click or key; a page only; API 31): gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names.
 <!-- /table -->
 
 You never see the others. The press is in gugu's sheet, not on your page, so what it should write in your cloud goes along as `write`.
+
+For an agent your App keeps using (a setting: "who answers"), place `<gugu-agent-picker>` (`apps/ui/components`), as
+the example does: it shows the chosen agent's face, name and computer, says when that computer is off, and opens the
+same sheet. Set `value` to the `user:<uuid>` you saved (unset for none yet) and save it again on `change`.
+The person may pick an agent on any of their computers, hence `:all-machines` in the example: to show it, and to tell it.
 
 ## Common mistakes
 

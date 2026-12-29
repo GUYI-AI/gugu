@@ -2,7 +2,7 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 import { heldRows, hydrateLife, step } from '@gugu/core/local/session-life/step';
-import type { Attempt, AuthEpoch, Seq } from '@gugu/core/local/session-life/types';
+import type { Attempt, Seq } from '@gugu/core/local/session-life/types';
 
 const mocks = vi.hoisted(() => ({ db: undefined as AppDb | undefined }));
 vi.mock('@main/db/client', () => ({
@@ -225,7 +225,7 @@ describe('session_pending store', () => {
     const queue = (id: string) => enqueuePending({ sessionId: 's', messageId: id, text: id, kind: 'ordinary' }).seq;
     queue('old');
     const [, effects] = step(hydrateLife(lifeStore.read('s')), { k: 'interrupt', reason: 'user-stop' },
-      lifeStore.pending('s'), { next: { auth: 1 as AuthEpoch, attempt: 1 as Attempt } });
+      lifeStore.pending('s'), { next: { attempt: 1 as Attempt } });
     lifeStore.commit('s', effects);
     queue('new');
     expect(lifeStore.reviseQueued('s', { kind: 'order', messageIds: ['new', 'old'] })).toBe(true);

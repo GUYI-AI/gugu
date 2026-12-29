@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { clickElement, createReactHarness, selectValue, typeInto } from '../../../support/testHarness'
+import { clickElement, createReactHarness, chooseOption, typeInto } from '../../../support/testHarness'
 import type { AuthUser } from '@/store/auth'
 import { i18n } from '@/i18n'
 import { clearViewState } from '@/lib/viewStateTable'
 import { followRendererSession } from '@/lib/replica'
 import { edition } from '@gugu/edition/renderer'
+import { platform } from '@/platform'
 
 const fixtures = vi.hoisted(() => ({
   updateNickname: vi.fn(),
@@ -126,9 +127,7 @@ it('shows the personal sign-in methods unless the edition puts others in their p
 
 it('requires a description before saving a custom occupation', async () => {
   await harness.render(<Editor />)
-  const occupation = harness.container.querySelector<HTMLSelectElement>('#settings-account-occupation')
-  if (!occupation) throw new Error('Missing occupation editor')
-  await selectValue(occupation, 'other')
+  await chooseOption(i18n.t('account.occupation', { ns: 'settings' }), i18n.t('firstRun.occupation.other', { ns: 'main' }))
   const other = input('[data-testid="settings-account-occupation-other"]')
   expect(other.getAttribute('aria-invalid')).toBe('true')
   await clickElement(button('account.save'))
@@ -158,4 +157,26 @@ it('identifies sign-out rather than quitting the app while the request is pendin
   await clickElement(action)
   expect.soft(action.textContent).toBe('正在退出登录…')
   await act(async () => pending.resolve({ success: true }))
+})
+
+it('signs out to switch where only one account can be signed in', async () => {
+  await harness.render(<Editor />)
+  await clickElement(button('account.switch'))
+  expect(fixtures.logout).toHaveBeenCalledOnce()
+})
+
+it('lists the accounts signed in here to switch, and signs no one out', async () => {
+  const row = (accountId: string, email: string) => ({ accountId, email, space: null, signedOut: false })
+  Object.assign(platform, {
+    listPageSignIns: async () => [row(owner.id, owner.email), row('account-other', 'other@example.test')],
+    openPageSignIn: async () => null,
+  })
+  try {
+    await harness.render(<Editor />)
+    await clickElement(button('account.switch'))
+    const rows = () => [...document.querySelectorAll('[data-testid="switch-account-row"]')]
+    await vi.waitFor(() => expect(rows().map(node => node.getAttribute('data-account'))).toEqual(['account-other', owner.id, 'another']))
+    expect(rows().filter(node => node.getAttribute('aria-current') === 'true').map(node => node.getAttribute('data-account'))).toEqual([owner.id])
+    expect(fixtures.logout).not.toHaveBeenCalled()
+  } finally { Object.assign(platform, { listPageSignIns: undefined, openPageSignIn: undefined }) }
 })

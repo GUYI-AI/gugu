@@ -18,7 +18,7 @@ export type AppSettingsKeyApi<K extends AppSettingsKey> = ReturnType<typeof useA
  * the whole set once); a surface draws `<Unknown/>` then — never the schema default dressed as the stored value.
  */
 export function useAppSettingsKey<K extends AppSettingsKey>(key: K) {
-  // #6264 跟机器走的那几组(默认 tmux、仓库)在「选了别的机器」时读写那台机器;读模型里另起一份(主机参数),
+  // #6264 跟机器走的那几组(仓库)在「选了别的机器」时读写那台机器;读模型里另起一份(主机参数),
   // ❌ 动本机那一份(整个窗口都在读)。那台机器离线就不问(问不到,只会挂满超时),上次读到的照画(只读)。
   const host = useSettingsHost();
   const remote = host.remote;

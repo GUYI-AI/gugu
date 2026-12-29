@@ -10,7 +10,8 @@ export { MAIN_AUTH_STORAGE_KEY } from '../../shared/auth-storage-keys'
 const mainAuthStorage = window.localStorage
 type NativeAuthStorage = {
   get(options: { key: string }): Promise<{ value: string | null }>
-  write(options: { key: string; value: string }): Promise<void>
+  /** `keepsLogin`: the main login is put away, not ended; the native side clears this device only (iOS). */
+  write(options: { key: string; value: string; keepsLogin?: true }): Promise<void>
   remove(options: { key: string }): Promise<void>
 }
 const nativeAuthStorage = registerPlugin<NativeAuthStorage>('GuguAuthStorage')
@@ -129,19 +130,20 @@ export const mainAuthSessionStorage = {
       bootCandidate = session
     })
   },
-  remove(session: Session, signal: AbortSignal): Promise<void> {
+  /** `keepsLogin`: the login stays good and is kept elsewhere (sessionCoordinator.setAside). */
+  remove(session: Session, signal: AbortSignal, keepsLogin?: true): Promise<void> {
     return ordered(async () => {
       if (signal.aborted) return
       if (Capacitor.isNativePlatform()) {
         const result = await nativeAuthStorage.get({ key: MAIN_AUTH_STORAGE_KEY })
         if (result.value === null) throw new Error('Native auth storage is uninitialized during cleanup')
         const current = readEnvelope(result.value)
-        if (current.session && !sameSession(current.session, session) && !sameIOSLogin(current.session, session)) throw new Error('Persisted auth session changed before cleanup')
-        if (current.session) await nativeAuthStorage.write({ key: MAIN_AUTH_STORAGE_KEY, value: JSON.stringify({ state: 'RETIRED_EMPTY' }) })
+        if (current.session && !sameSession(current.session, session) && !sameIOSLogin(current.session, session)) throw Object.assign(new Error('Persisted auth session changed before cleanup'), { code: 'auth_storage_invalid' })
+        if (current.session) await nativeAuthStorage.write({ key: MAIN_AUTH_STORAGE_KEY, value: JSON.stringify({ state: 'RETIRED_EMPTY' }), ...(keepsLogin && { keepsLogin }) })
         cleanLegacyStorage()
       } else {
         const raw = mainAuthStorage.getItem(MAIN_AUTH_STORAGE_KEY)
-        if (raw && !sameSession(readStoredSession(raw), session)) throw new Error('Persisted auth session changed before cleanup')
+        if (raw && !sameSession(readStoredSession(raw), session)) throw Object.assign(new Error('Persisted auth session changed before cleanup'), { code: 'auth_storage_invalid' })
         mainAuthStorage.removeItem(MAIN_AUTH_STORAGE_KEY)
       }
       bootCandidate = null

@@ -173,7 +173,7 @@ describe('#6006 live minimap inputs', () => {
     await until('no rail for one input', () => ticks().length === 0);
   });
 
-  it('keeps only humans in a busy live turn, with no hidden input reply or silence token in previews', async () => {
+  it('keeps only humans in a busy live turn, with no hidden input reply in previews', async () => {
     state.transcript.activeTurn.set(turn('live', [
       message('human', 'user', 'Human before agent flood'),
       message('peer', 'user', delivery('session-direct', 'Agent session message')),
@@ -181,17 +181,15 @@ describe('#6006 live minimap inputs', () => {
       message('agent-group', 'user', delivery('chat', 'Agent group message', 'group', 'agent')),
       message('timer', 'user', delivery('scheduled', 'Scheduled work')),
       message('person', 'user', delivery('chat', 'Human group follow-up')),
-      message('silence', 'assistant', '[NO_REPLY]'),
     ]));
     await until('only 3 human minimap ticks', () => ticks().length === 3);
-    expect(ticks().map((tick) => tick.getAttribute('aria-label')).join('\n')).not.toMatch(/Agent session|Agent group|Scheduled work|NO_REPLY/);
+    expect(ticks().map((tick) => tick.getAttribute('aria-label')).join('\n')).not.toMatch(/Agent session|Agent group|Scheduled work/);
     await page.elementLocator(tickFor('Human before agent flood')).hover();
     await until('human preview opens', () => !!document.querySelector('[data-slot="preview-card-content"]'));
     expect(document.querySelector('[data-slot="preview-card-content"]')?.textContent).not.toContain('Agent-only answer');
     await page.elementLocator(tickFor('Human group follow-up')).hover();
     await until('human sender preview opens', () => document.querySelector('[data-slot="preview-card-content"]')?.textContent?.includes('Human group follow-up') === true);
     expect(document.querySelector('[data-slot="preview-sender"]')?.textContent).toContain('Coordinator');
-    expect(document.querySelector('[data-slot="preview-card-content"]')?.textContent).not.toContain('[NO_REPLY]');
     await expectJump('Human group follow-up', 'person');
     state.transcript.history.seed([parent, { ...turn('live', state.transcript.state.activeTurnSnapshot!.items), outcome: { kind: 'done' } }]);
     state.transcript.activeTurn.set(null);

@@ -263,9 +263,7 @@ async function applyDirectorySymlinkOverlay(
   }
   const target = within(guguRootOf(guguHome, overlay.path), overlay.path, 'Session directory overlay')
   await mkdir(target, { recursive: true })
-  const suffixes = overlay.includeSuffixes
   for (const entry of await readdir(overlay.sourcePath)) {
-    if (suffixes && !suffixes.some((suffix) => entry.endsWith(suffix))) continue
     // The session's own file, or a link it already made.
     if (await pathKind(resolve(target, entry)) !== 'missing') continue
     const sourcePath = resolve(overlay.sourcePath, entry)

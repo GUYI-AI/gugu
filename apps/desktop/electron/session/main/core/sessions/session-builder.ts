@@ -54,8 +54,7 @@ export async function buildSessionFromWorkspace(
     session,
     workspace,
     projectPath,
-    settings,
-    projectId
+    settings
   );
 
   const { sessions: sessionProvider, terminals: terminalProvider } =

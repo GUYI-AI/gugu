@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cdp } from 'vitest/browser';
 import { CLISpinner } from '@renderer/lib/components/cliSpinner';
 import { TabCloseButton } from '@renderer/features/tabs/tab-bar/tab-close-button';
-import { ANIMATION_WINDOW_SEEN_EVENT } from '@gugu/session-shared/animation-visibility';
+import { ANIMATION_WINDOW_SEEN_EVENT, isAnimationWindowVisible } from '@gugu/session-shared/animation-visibility';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import '@renderer/index.css';
 import '@gugu/session-shared/animation-visibility.css';
@@ -22,6 +22,10 @@ afterEach(async () => {
   vi.restoreAllMocks();
   await cdp().send('Emulation.setEmulatedMedia', { features: [] });
 });
+// @@@listen-first - as the app does before its first render (main.tsx): this installs the window-visibility listener.
+// Left to the spinner's effect, it may not be there when a test hides the window (the glyph turns by CSS alone, so
+// "the strip turns" holds before that effect has run), and an unheard hide leaves it turning for good.
+isAnimationWindowVisible();
 function mount(node: React.ReactNode): HTMLElement {
   const host = document.createElement('div');
   document.body.append(host);

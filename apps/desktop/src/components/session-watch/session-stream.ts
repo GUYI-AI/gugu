@@ -119,6 +119,7 @@ function createFollow(first: FollowParams): SessionFollow {
       return reading
     },
     fillHeld: createHeldTurnReader({
+      scope: () => ({ run: state.run, epoch: state.stream.timeline.cursor?.epoch ?? null, closed: state.closed }),
       pages: {
         snapshot: (limit) => follow.params.client.fetchSnapshot(deviceId, sessionId, limit),
         older: (beforeTurnId, limit) => follow.params.client.fetchOlder(deviceId, sessionId, beforeTurnId, limit),
@@ -257,6 +258,6 @@ export function syncingCachedTimeline(key: StreamKey, streams: ReturnType<typeof
 }
 
 /** The copy held of this session was reconciled with its machine: only then is a row not in it known to be new. */
-export function sessionStreamSynced(key: { deviceId: string; sessionId: string }): boolean {
+function sessionStreamSynced(key: { deviceId: string; sessionId: string }): boolean {
   return follows.get(sessionStreamKey(key))?.state().synced === true
 }

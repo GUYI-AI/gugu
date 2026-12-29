@@ -61,6 +61,13 @@ The UI does not wait for it. Both confirmed operations remove only that original
 transaction's deferred metadata; any failure retains metadata without asserting
 success. A later login cannot supply credentials or acquire its cleanup result.
 
+An emptied envelope is not always a sign-out. The phone keeps several accounts
+signed in, and puts the shown one away (`keepsLogin`) before the app moves to
+another server, so that the page there finds no login. This device stops as above,
+but the login stays good: no cleanup metadata is written, no push installation is
+closed and no Auth session is revoked. Only the caller knows the difference, so
+it says so with the write.
+
 Local writes persist `localStopComplete: false`, stop native execution, and only
 then persist `true`. This phase is separate from verified `cleanupComplete` and
 cannot authorize closure preparation or cancellation. The commit lock checks the

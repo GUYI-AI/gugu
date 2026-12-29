@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { log } from '@renderer/utils/logger';
-import { ArrowRight, ArrowUp, ChevronLeft, Monitor } from '@/lib/icons';
+import { ArrowRight, ArrowUp, Monitor } from '@/lib/icons';
 import { followLink } from '@/lib/guguLinks';
 import { NEW_SESSION_DRAFT_KEY, composerDrafts } from '@renderer/features/sessions/composer-drafts';
 import { rpc } from '@renderer/lib/ipc';
@@ -14,6 +14,7 @@ import { AppSettingsForm } from './app-settings-form';
 import { LOCAL_HOST, useInstalledApps } from './installed-apps';
 import { Unknown } from '@/components/ui/Unknown';
 import { openApp } from './app-dock';
+import { AppProductBack } from './panel/app-product-header';
 import './panel/app-store.css';
 import './app-settings-page.css';
 
@@ -56,9 +57,7 @@ export function AppSettingsPage({ manifest, active }: { manifest: ExtensionManif
 
   return <main className="tool-app-page" aria-label={text.name}>
     <div className="tool-app-content">
-      {installed.state !== 'value' ? <Unknown className="mk-back w-16" /> : main && !main.hostSettings ? <button type="button" className="mk-back" data-testid="app-settings-back" onClick={() => openApp(manifest.id)}>
-        <ChevronLeft className="size-3.5" />{t('common.back')}
-      </button> : null}
+      {installed.state !== 'value' ? <Unknown className="mk-back w-16" /> : main && !main.hostSettings ? <AppProductBack label={t('common.back')} testId="app-settings-back" onBack={() => openApp(manifest.id)} /> : null}
       <header className="tool-app-header">
         {installed.state !== 'value' ? <Unknown className="tool-app-icon" />
           : installed.value.appIcons[manifest.id] ? <img className="tool-app-icon" src={installed.value.appIcons[manifest.id]} alt="" />

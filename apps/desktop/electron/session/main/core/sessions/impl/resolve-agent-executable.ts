@@ -254,14 +254,14 @@ export async function resolveAgentExecutable({
   // that finishes on its own — so this failure is reported as transient and retryable instead.
   if (harnessIsBeingReplaced(rememberedPaths, ctx)) {
     throw new HarnessUpdatingError(providerId, harnessName, [
-      `Harness "${harnessName}" is present but not runnable — it is being updated or reinstalled.`,
+      `"${harnessName}" is present but not runnable — it is being updated or reinstalled.`,
       ...checked,
       'This clears itself once the install finishes. Wait a minute, then retry.',
     ].join('\n'));
   }
 
   throw new HarnessNotInstalledError(providerId, harnessName, [
-    `Could not resolve harness "${harnessName}" before spawn.`,
+    `Could not resolve "${harnessName}" before spawn.`,
     ...checked,
     `Fix: install the ${harnessName} CLI, add it to the Desktop App PATH, or choose a valid executable path in agent settings, then retry.`,
   ].join('\n'));

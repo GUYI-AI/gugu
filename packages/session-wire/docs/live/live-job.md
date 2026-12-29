@@ -5,7 +5,7 @@ need both a final result and a stream of progress updates.
 
 ## State Shape
 
-`liveJobStateSchema(progress, result, error)` creates a schema for:
+A job's live state is:
 
 ```ts
 type LiveJobState<P, R, E> =
@@ -86,12 +86,6 @@ await contractClient.build.cancel(jobId);
 detach();
 ```
 
-Use `createLiveJobReplica()` when a consumer wants a `result` promise, progress
-callbacks, ref-counted attachment, and terminal-state retention. If the job fails,
-`ReplicaJob.result` rejects with `LiveJobFailedError`; if it is cancelled, it
-rejects with `LiveJobCancelledError`. Progress emitted by a seed is suppressed so
-reattaching clients do not replay old progress as fresh events.
-
 ## Contract Endpoint
 
 The API contract layer can expose a job directly:
@@ -123,32 +117,10 @@ const controller = createController(api, {
 });
 ```
 
-The typed client exposes a live job client handle. Use it directly for
-low-level forwarding, or wrap it in `createLiveJobReplica()` when a consumer wants
-ref-counted local state:
-
-```ts
-const jobs = createLiveJobReplica(api.build, contractClient.build, { retentionMs: 30_000 });
-const lease = await jobs.start({ target: 'desktop' });
-const handle = await lease.ready();
-
-handle.onProgress((progress) => console.log(progress.step));
-console.log(await handle.result);
-
-await lease.release();
-
-const reattachedLease = jobs.acquire(handle.jobId);
-const reattached = await reattachedLease.ready();
-console.log(await reattached.result);
-await reattachedLease.release();
-await jobs.dispose();
-```
-
-`ReplicaJob` exposes `jobId`, `ready`, `result`, `getState()`,
-`onProgress(cb)`, and `cancel()`. The `LiveJobReplica` manager owns ref counting,
-subscription sharing, and terminal-state retention.
+The typed client exposes a live job client handle: `start(input)`, `handle(jobId)`
+for snapshots and attachment, and `cancel(jobId)`.
 
 Cancellation at the procedure/wire level is documented in
 [serving](../api/serving.md#cancellation). Job cancellation is domain-level:
-`ReplicaJob.cancel()` calls the generated `<path>.cancel` procedure, which calls
+`cancel(jobId)` calls the generated `<path>.cancel` procedure, which calls
 `LiveJob.cancel(jobId)`.

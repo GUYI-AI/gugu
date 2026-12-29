@@ -101,17 +101,14 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
       },
       modelRootPath: `workspace:${workspaceId}`,
     };
+    const routed = () =>
+      appState.navigation.currentViewId === 'session' &&
+      (appState.navigation.viewParamsStore['session'] as { sessionId?: string } | undefined)?.sessionId === this.sessionId;
     this.paneLayout = sessionTabView.createPaneLayoutStore(sessionCtx, {
       isPrimaryChatTab: (entry) => isSessionConversationTab(entry, this.sessionId),
       // 一条会话一条页签条:分屏只有并排一种(spec session-page「并排」)。
       onActiveTabChange: (tabId) => {
-        if (!tabId) return;
-        appState.history.push({
-          kind: 'tab',
-          projectId: sessionData.projectId,
-          sessionId: this.sessionId,
-          tabId,
-        });
+        if (tabId) appState.history.showSessionTab(projectId, this.sessionId, tabId, routed());
       },
     });
     // agent 打开的、从对话里点开的开在这条会话自己的对话右边(spec session-page「并排」)。
@@ -133,9 +130,6 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
     // 只认路由时,重启后没被选中的那块一直是空的,点它一下对话才出来(owner 2026-10-09 实机截图)。
     // 「在屏上」只在 app/sessions-on-screen.ts 一处定义,这里问的是「它的页在不在屏上」。
     // 那台机器不应答、或工作区正在准备时,没有工作区也画这一页(drawnWithoutWorkspace):对话读它的记录,工作区的页签等它来。
-    const routed = () =>
-      appState.navigation.currentViewId === 'session' &&
-      (appState.navigation.viewParamsStore['session'] as { sessionId?: string } | undefined)?.sessionId === this.sessionId;
     this._disposers.push(
       reaction(
         () => (_sessionPageStore.state === 'provisioned' || drawnWithoutWorkspace(_sessionPageStore)) && sessionPageOnScreen(this.sessionId),
@@ -409,14 +403,6 @@ export class WorkspaceViewModel implements ILifecycle, WorkspaceSurface {
   // -------------------------------------------------------------------------
   // Actions
   // -------------------------------------------------------------------------
-
-  activateLastTabOfKind(kind: 'session' | 'file' | 'diff' | 'browser' | 'terminal'): void {
-    const tabId = [...this.activePane.tabOrder]
-      .reverse()
-      .find((id) => this.activePane.entries.get(id)?.kind === kind);
-    if (!tabId) return;
-    this.activePane.setActiveTab(tabId);
-  }
 
   setSidebarTab(v: SidebarTab): void {
     this.sidebarTab = v;

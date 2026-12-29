@@ -105,38 +105,23 @@ describe('while accounts change', () => {
 })
 
 describe('starting again on the data of the account signed in', () => {
-  const restart = (serverMode: boolean, terminalsGivenTimeToStop = vi.fn(async () => {})) => {
-    const deps = { log: { error: vi.fn() }, serverMode, exitForSupervisor: vi.fn(), terminalsGivenTimeToStop, relaunch: vi.fn(async () => {}) }
+  const restart = () => {
+    const deps = { log: { error: vi.fn() }, exitForSupervisor: vi.fn() }
     return { deps, ask: createAccountRestart(deps) }
   }
 
-  it('the desktop restarts once however often it is asked, after its terminals had their time', async () => {
-    const stopped = Promise.withResolvers<void>()
-    const { deps, ask } = restart(false, vi.fn(() => stopped.promise))
-    ask(); ask()
-    expect(deps.relaunch).not.toHaveBeenCalled()
-    stopped.resolve()
-    await vi.waitFor(() => expect(deps.relaunch).toHaveBeenCalledTimes(1))
-    ask()
-    await Promise.resolve()
-    expect(deps.terminalsGivenTimeToStop).toHaveBeenCalledTimes(1)
-    expect(deps.exitForSupervisor).not.toHaveBeenCalled()
-  })
-
-  it('a server leaves at once, for its supervisor to start it again', () => {
-    const { deps, ask } = restart(true)
+  it('a server leaves once however often it is asked, for its supervisor to start it again', () => {
+    const { deps, ask } = restart()
     ask(); ask()
     expect(deps.exitForSupervisor).toHaveBeenCalledTimes(1)
-    expect(deps.terminalsGivenTimeToStop).not.toHaveBeenCalled()
-    expect(deps.relaunch).not.toHaveBeenCalled()
   })
 
-  it('one that failed is said, and can be asked for again', async () => {
-    const { deps, ask } = restart(false)
-    deps.relaunch.mockRejectedValueOnce(new Error('no executable'))
+  it('one that failed is said, and can be asked for again', () => {
+    const { deps, ask } = restart()
+    deps.exitForSupervisor.mockImplementationOnce(() => { throw new Error('no signal') })
     ask()
-    await vi.waitFor(() => expect(deps.log.error).toHaveBeenCalledTimes(1))
+    expect(deps.log.error).toHaveBeenCalledTimes(1)
     ask()
-    await vi.waitFor(() => expect(deps.relaunch).toHaveBeenCalledTimes(2))
+    expect(deps.exitForSupervisor).toHaveBeenCalledTimes(2)
   })
 })

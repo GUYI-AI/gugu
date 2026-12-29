@@ -144,6 +144,20 @@ function fillKeyOf(item: TranscriptItem): JournalRef | null {
   return item.kind === 'background-command-done-tool-call' ? { r: `done:${item.toolCallId}` } : keyOf(item);
 }
 
+/** Every item a turn line writes out, the children of its groups included. */
+function eachWrittenItem(turn: JournalTurnBody, take: (item: TranscriptItem) => void): void {
+  const visit = (item: TranscriptItem): void => {
+    if (item.kind === 'tool-group') { for (const child of item.children as TranscriptItem[]) visit(child); return; }
+    take(item);
+  };
+  const element = (one: JournalElement): void => {
+    if ('o' in one) { visit(one.o); return; }
+    const children = (one.s as { children?: unknown }).children;
+    if (one.r.startsWith('group:') && Array.isArray(children)) for (const child of children as JournalElement[]) element(child);
+  };
+  for (const one of turn.items) element(one);
+}
+
 /**
  * @@@fill-kept - The agent's items a turn line holds whole, by name (`refName`, as `encodeJournalTurn` takes `whole`): a
  * fill of what the record turned out not to hold (`journal-fill.ts`), or a turn kept whole. A later line of the turn
@@ -152,17 +166,10 @@ function fillKeyOf(item: TranscriptItem): JournalRef | null {
  */
 export function wholeNames(turn: JournalTurnBody): Set<string> {
   const names = new Set<string>();
-  const visit = (item: TranscriptItem): void => {
-    if (item.kind === 'tool-group') { for (const child of item.children as TranscriptItem[]) visit(child); return; }
+  eachWrittenItem(turn, (item) => {
     const key = fillKeyOf(item);
     if (key) names.add(refName(key));
-  };
-  const element = (one: JournalElement): void => {
-    if ('o' in one) { visit(one.o); return; }
-    const children = (one.s as { children?: unknown }).children;
-    if (one.r.startsWith('group:') && Array.isArray(children)) for (const child of children as JournalElement[]) element(child);
-  };
-  for (const one of turn.items) element(one);
+  });
   return names;
 }
 
@@ -222,20 +229,13 @@ export function journalV5Converter(undone: UndoneFills): (lines: AsyncIterable<s
     const names = undone.get(key);
     if (!names) return;
     const now = new Map<string, TranscriptItem[]>();
-    const visit = (item: TranscriptItem): void => {
-      if (item.kind === 'tool-group') { for (const child of item.children as TranscriptItem[]) visit(child); return; }
+    eachWrittenItem(turn, (item) => {
       const ref = fillKeyOf(item);
       const name = ref ? refName(ref) : null;
       if (name === null || !names.has(name)) return;
       const list = now.get(name);
       if (list) list.push(item); else now.set(name, [item]);
-    };
-    const element = (one: JournalElement): void => {
-      if ('o' in one) { visit(one.o); return; }
-      const children = (one.s as { children?: unknown }).children;
-      if (one.r.startsWith('group:') && Array.isArray(children)) for (const child of children as JournalElement[]) element(child);
-    };
-    for (const one of turn.items) element(one);
+    });
     if (now.size === 0) return;
     const kept = held.get(key) ?? new Map<string, TranscriptItem[]>();
     for (const [name, items] of now) kept.set(name, items);

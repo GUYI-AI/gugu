@@ -11,7 +11,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives';
-import { until } from '../../../../../../../tests/support/awaitCondition';
+import { until, waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition';
 import { Sheet, PAGE_MODAL_FRAME } from '@/components/ui/Sheet';
 import { captureOcclusions, findOcclusion } from '@/lib/overlayOcclusion';
 import { ModalRenderer } from '@renderer/lib/modal/modal-renderer';
@@ -143,6 +143,55 @@ it('the old way is what the occlusion probe catches: the global store from insid
   } finally {
     reports.stop();
     modalStore.closeModal();
+  }
+});
+
+/**
+ * Two phone sheets, the second short and over the first: its scrim is what covers the first one's center. `under` swaps
+ * them: a short first sheet and a tall second one kept below it, whose center only the first one's scrim covers.
+ */
+function TwoSheets({ under = false }: { under?: boolean }) {
+  const [second, setSecond] = useState(false);
+  return <>
+    <Sheet onClose={() => undefined} testId="first-sheet" ariaLabel="first" mobileFitContent={under}>
+      <button type="button" data-testid="open-second" onClick={() => setSecond(true)}>next</button>
+    </Sheet>
+    {second && <Sheet onClose={() => undefined} testId="second-sheet" ariaLabel="second" mobileFitContent={!under} zIndex={under ? 1 : undefined}><div style={{ height: 40 }}>confirm</div></Sheet>}
+  </>;
+}
+
+const openBoth = async (node: ReactNode) => {
+  await page.viewport(390, 844);
+  mount(node);
+  const sheet = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+  await until('the first sheet is open', () => sheet('first-sheet') !== null);
+  // Before the first sheet's own probe has run: it waits two frames and the entrance animation.
+  document.querySelector<HTMLButtonElement>('[data-testid="open-second"]')!.click();
+  await until('the second sheet is open', () => sheet('second-sheet') !== null);
+  await waitForEntranceSettled(sheet('first-sheet')!);
+  await waitForEntranceSettled(sheet('second-sheet')!);
+  return { first: sheet('first-sheet')!, second: sheet('second-sheet')! };
+};
+
+it('a sheet opened over another does not count as covering it by mistake, its scrim included', async () => {
+  const reports = captureOcclusions();
+  try {
+    const { first, second } = await openBoth(<TwoSheets />);
+    expect(centerHit(first)?.getAttribute('data-slot'), 'the later scrim is what covers the first').toBe('dialog-backdrop');
+    expect(findOcclusion(first, 'test')).toBeNull();
+    expect(findOcclusion(second, 'test')).toBeNull();
+  } finally {
+    reports.stop();
+  }
+});
+
+it('a sheet opened under an earlier one is still reported, though only the earlier scrim covers it', async () => {
+  const reports = captureOcclusions();
+  try {
+    const { second } = await openBoth(<TwoSheets under />);
+    expect(findOcclusion(second, 'test')?.hit).toContain('dialog-backdrop');
+  } finally {
+    reports.stop();
   }
 });
 

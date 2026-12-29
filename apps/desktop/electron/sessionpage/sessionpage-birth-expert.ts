@@ -17,10 +17,10 @@ export async function putOnBirthExpert(input: {
   const { expert } = input
   if (!expert) return
   const { error } = await makeIdentityClient(input.accessToken).rpc('use_expert', {
-    p_agent_user_id: input.agentUserId, p_expert_id: expert.expertId, p_team_id: expert.teamId ?? null,
+    p_agent_user_id: input.agentUserId, p_expert_id: expert.expertId, p_team_id: null,
   })
   if (error) {
-    input.log.error({ agentUserId: input.agentUserId, expertId: expert.expertId, teamId: expert.teamId ?? null, error: error.message },
+    input.log.error({ agentUserId: input.agentUserId, expertId: expert.expertId, error: error.message },
       'agent born carrying an expert: use_expert failed — the agent runs without it')
   }
 }

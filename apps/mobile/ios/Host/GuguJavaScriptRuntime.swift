@@ -128,6 +128,23 @@ final class GuguJavaScriptRuntime {
         }
     }
 
+    /// What waits on a session, from the queued inputs of this phone: `{view, queue}`, the rule the Android host shares.
+    func lifeView(_ input: [String: Any]) throws -> [String: Any] { try queueRule("lifeView", input) }
+    /// Whether a message the host takes now joins the queue above the composer (`phoneWaits`, shared likewise).
+    func waits(_ input: [String: Any]) throws -> Bool { try queueRule("waits", input)["waits"] as? Bool == true }
+    private func queueRule(_ rule: String, _ input: [String: Any]) throws -> [String: Any] {
+        let json = try Self.json(input)
+        return try queue.sync {
+            guard let text = context.objectForKeyedSubscript("GuguIOSRuntime")?.invokeMethod(rule, withArguments: [json]),
+                  text.isString, let data = text.toString()?.data(using: .utf8),
+                  let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                scriptError = nil
+                throw GuguHostFailure(code: "runtime_not_ready", message: "Waiting inputs could not be read")
+            }
+            return value
+        }
+    }
+
     func start(_ command: [String: Any]) throws {
         let json = try Self.json(command)
         queue.async { [weak self] in

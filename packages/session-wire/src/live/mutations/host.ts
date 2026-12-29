@@ -11,7 +11,6 @@ import type {
   MutationInput,
 } from '../../api/define';
 import { WireError } from '../../api/protocol';
-import type { WireInstrumentation } from '../../observability';
 import {
   LiveModelMutationContext,
   createGroupInstance,
@@ -36,7 +35,6 @@ export type LiveModelHostOptions<Group extends LiveModelDef> = {
   mutations?: LiveModelHostMutationHandlers<Group>;
   generation?: number;
   idempotency?: MutationResultCacheOptions | false;
-  instrumentation?: WireInstrumentation;
 };
 
 export type LiveInstance<Group extends LiveModelDef = LiveModelDef> = LiveModelInstance<Group> & {
@@ -157,13 +155,7 @@ export function createLiveModelHost<Group extends LiveModelDef>(
           : err(result.error as MutationError<Mutation>);
       };
       if (!mutationCache) return execute();
-      return mutationCache.run(envelope.mutationId, execute, {
-        onDedupe: () =>
-          options.instrumentation?.mutationDeduped?.({
-            mutationId: envelope.mutationId,
-            path: `${contract.id}.${String(name)}`,
-          }),
-      });
+      return mutationCache.run(envelope.mutationId, execute);
     },
     dispose() {
       mutationCache?.clear();

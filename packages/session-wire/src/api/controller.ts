@@ -6,11 +6,7 @@ import { LiveJob, type LiveJobContext } from '../live/job';
 import { isLiveModelHost, type LiveModelHost, createMutationId } from '../live/mutations';
 import type { LiveSource } from '../live/protocol';
 import {
-  isLiveJobReplica,
-  isLiveLogReplica,
   isLiveModelProvider,
-  type LiveJobReplica,
-  type LiveLogReplica,
   type LiveModelProvider,
 } from '../live/replica';
 import type { BlobSource, WireFile } from './blob-channel';
@@ -113,8 +109,7 @@ type LiveLogImpl<Def extends EndpointDef> = (key: LiveLogKey<Def>) => LiveSource
 
 type LiveLogEntryImpl<Def extends EndpointDef> =
   | LiveLogImpl<Def>
-  | LiveLogClientHandle
-  | LiveLogReplica;
+  | LiveLogClientHandle;
 
 type EventStreamImpl<Def extends EventStreamEndpointDef> = (
   key: EventStreamKey<Def>
@@ -139,7 +134,7 @@ type EndpointImpl<Def extends EndpointDef> = Def extends { kind: 'procedure' }
       : Def extends LiveModelDef
         ? GroupImpl<Def>
         : Def extends LiveJobEndpointDef
-          ? JobImpl<Def> | LiveJobClientHandle<Def> | LiveJobReplica<Def>
+          ? JobImpl<Def> | LiveJobClientHandle<Def>
           : Def extends DownloadFileEndpointDef
             ? DownloadFileImpl<Def>
             : Def extends UploadFileEndpointDef
@@ -240,12 +235,6 @@ export function createController<Defs extends ContractDefinitions>(
           if (!impl) {
             throw new WireError('MISSING_HANDLER', `Live log '${fullPath}' requires a resolver`);
           }
-          if (isLiveLogReplica(impl) && impl.def.id !== def.id) {
-            throw new WireError(
-              'CONTRACT_MISMATCH',
-              `Live log replica for '${fullPath}' was created for '${impl.def.id}'`
-            );
-          }
           liveEntries.set(def.id, {
             resolve: createLiveLogResolver(impl),
           });
@@ -268,7 +257,6 @@ export function createController<Defs extends ContractDefinitions>(
           const impl = entryImpl as
             | JobImpl<LiveJobEndpointDef>
             | LiveJobClientHandle
-            | LiveJobReplica
             | undefined;
           if (!impl) {
             throw new WireError('MISSING_HANDLER', `Job '${fullPath}' requires a handler`);
@@ -282,32 +270,6 @@ export function createController<Defs extends ContractDefinitions>(
             });
             liveEntries.set(def.id, {
               resolve: (key) => impl.handle((key as { jobId: string }).jobId).asLiveSource(),
-            });
-            break;
-          }
-          if (isLiveJobReplica(impl)) {
-            if (impl.def.id !== def.id) {
-              throw new WireError(
-                'CONTRACT_MISMATCH',
-                `Live job replica for '${fullPath}' was created for '${impl.def.id}'`
-              );
-            }
-            procedureEntries.set(`${fullPath}.start`, async (input) => {
-              const lease = await impl.start(input as never);
-              try {
-                const job = await lease.ready();
-                return { jobId: job.jobId };
-              } finally {
-                await lease.release();
-              }
-            });
-            procedureEntries.set(`${fullPath}.cancel`, async (input) => {
-              const parsed = jobKeySchema.parse(input);
-              await impl.cancel(parsed.jobId);
-              return undefined;
-            });
-            liveEntries.set(def.id, {
-              resolve: (key) => impl.resolve((key as { jobId: string }).jobId),
             });
             break;
           }
@@ -488,7 +450,6 @@ export { encodeTopic, splitTopic } from './topics';
 function createLiveLogResolver(
   impl: LiveLogEntryImpl<EndpointDef>
 ): (key: unknown) => LiveSource | null | undefined {
-  if (isLiveLogReplica(impl)) return (key) => impl.resolve(key as never);
   if (isLiveLogClientHandle(impl)) return (key) => impl.handle(key as never).asLiveSource();
   return impl as (key: unknown) => LiveSource | null | undefined;
 }

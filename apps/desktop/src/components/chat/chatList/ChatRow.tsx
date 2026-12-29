@@ -1,17 +1,19 @@
 import { markdownPlainText, type PreviewLinkName } from '@/lib/markdownPlainText'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
-import { memo, type KeyboardEventHandler, type ReactNode } from 'react'
+import { memo, useEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BellOff, PanelLeft } from '@/lib/icons'
 import { ListRow } from '../../ui/ListRow'
 import { useAuth } from '../../../store/auth'
 import { previewLinkName } from '../composerLinkNamesModel'
-import { useChatStore, useChatStoreReader } from '../../../store/chatContext'
+import { useChatStore, useChatStoreReader, useChatStoreSelect } from '../../../store/chatContext'
 import { ChatRowContextMenu } from '../ChatRowContextMenu'
+import { useNearViewport } from '../useNearViewport'
 import { warmRowAuthority } from '../useGroupChatSettings'
 import { chatPreviewText } from '../../../lib/systemNoticeText'
+import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { formatCalendarDay } from '@/i18n/format'
-import { Avatar } from '../../Avatar'
+import { Avatar, AVATAR_PX } from '../../Avatar'
 import { chatLineNews } from '@/lib/chatLineUnread'
 import { AvatarUnread } from '../../AvatarUnread'
 import { ONE_LIST_AVATAR_PX } from '../../../lib/sidebarOneList'
@@ -93,6 +95,16 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const account = useAuth().user?.id, getStore = useChatStoreReader()
   const resolveLink: PreviewLinkName = link => previewLinkName(account, getStore, link)
   const menu = useRowContextMenu()
+  const element = useRef<HTMLDivElement>(null)
+  const startRead = useRef<(() => void) | undefined>(undefined)
+  const unread = !picking && !pinnedHome && chat.kind === 'group' && chat.first_unread?.message_id
+  // Phone lists mount every row. Warm only the visible unread groups' local cursors, never their network reads.
+  const prepare = useChatStoreSelect(store => store.conversations.prepareUnread)
+  const visible = useNearViewport(element, !!prepare && !!unread, '0px', true)
+  useEffect(() => {
+    if (visible && unread) startRead.current = prepare?.(chat.id)
+    return () => { startRead.current = undefined }
+  }, [chat.id, unread, visible, prepare])
   const longPress = useLongPress(at => { if (mobile && !picking) menu.openMenu(at) })
   const { identity: peerIdentity, isAgent: isAgentChat } = useConversationPeer(chat, identitiesById)
   // @@@5856 这四处判的都是「这是不是一个**场所**」(有自己的名字/头像/成员),不是「是不是群」。
@@ -102,13 +114,15 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const peerName = isRoom ? '' : resolveOrLoud(peerIdentity?.display_name, `chat-list peer ${chat.peer_user_id ?? 'missing'} for chat ${chat.id}`)
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
-  const preview = chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
+  const preview = supportNoticeTitle(chat, useSupport()) || chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
   const newsDot = chatLineNews(chat, unreadCount)
+  const faceSize = mobile || oneList ? ONE_LIST_AVATAR_PX : AVATAR_PX.sm
   // The phone pushes a separate page. Keep the current chat for navigation, not a persistent row tint.
 
   return (
     <>
       <ListRow
+        ref={element}
         data-chat-id={chat.id}
         data-chat-row={chat.id}
         data-chat-kind={chat.kind}
@@ -122,7 +136,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         role="option"
         aria-selected={picking ? picked : isActive}
         // The menu lies over the rows: the one it is about stays tinted while it is open.
-        data-popup-open={mobile && menu.menuPos ? '' : undefined}
+        data-popup-open={menu.menuPos ? '' : undefined}
         tabIndex={tabIndex}
         onClick={(event) => picking ? actions.toggle(chat.id) : actions.activate(chat, event.metaKey || event.ctrlKey)}
         onDoubleClick={actions.openInWindow && !picking ? () => actions.openInWindow!(chat) : undefined}
@@ -130,18 +144,27 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
         onContextMenu={picking ? preventMenu : menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
         {...(mobile && !picking ? longPress : {})}
+        onClickCapture={event => {
+          if (mobile && !picking) longPress.onClickCapture(event)
+          if (unread && !event.defaultPrevented) startRead.current?.()
+          startRead.current = undefined
+        }}
         leading={
           // Avatar — agent status lives in the corner badge (AvatarStatusBadge); the old
           // top-right dot was consolidated into it (#793 follow-up).
-          <SelectableLeading picked={picked}><AvatarUnread calls={unreadCount} news={newsDot} marked={chat.marked_unread} latest={latestCall}><Avatar
-            name={shownName}
-            avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
-            seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
-            size={mobile || oneList ? ONE_LIST_AVATAR_PX : 'sm'}
-            isAgent={isAgentChat}
-            agentStatus={isAgentChat ? agentStatus : undefined}
-            variant={isRoom ? 'group' : 'default'}
-          /></AvatarUnread></SelectableLeading>
+          <SelectableLeading picked={picked}>
+            <AvatarUnread calls={unreadCount} news={newsDot} marked={chat.marked_unread} latest={latestCall}>
+              <Avatar
+                name={shownName}
+                avatarUrl={isRoom ? chat.avatar : peerIdentity?.avatar}
+                seed={isRoom ? chat.id : chat.peer_user_id ?? undefined}
+                size={faceSize}
+                isAgent={isAgentChat}
+                agentStatus={isAgentChat ? agentStatus : undefined}
+                variant={isRoom ? 'group' : 'default'}
+              />
+            </AvatarUnread>
+          </SelectableLeading>
         }
         title={
           <>

@@ -2,9 +2,7 @@ import { app, ipcMain, type BrowserWindow } from 'electron'
 import type { DeviceRuntimeHost, RuntimeAuthProvider } from '@gugu/core'
 import type { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
-import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
-import { invokeRendererAuth } from './ipc-bridge'
-import { createBootOwnerReader } from './sessionpage/boot-owner'
+import { agentStatusFeedEvent, SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
 import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
@@ -15,9 +13,9 @@ import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-w
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import { installDesktopSessionIdentity, startNativeInbox, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
-import { createDesktopSessionAdmission } from './account-closure-host'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
 import { provisionSessionpageAgentForSession, setSessionpageAgentCardRevoker } from './sessionpage/emdash-agent-provisioning'
+import { reportAgentSandboxes } from './sessionpage/agent-sandbox-report'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
 import { createDesktopSessionTuiHostContext, createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
 import { createHostLocalSessionSource } from './sessionpage/local-session-source'
@@ -45,7 +43,6 @@ import type { createAppGatewayRuntimeHost } from './app-gateway-runtime-host'
 
 type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 type Account = ReturnType<typeof createAccountAuth>
-type Closure = Parameters<typeof createDesktopSessionAdmission>[0]['desktopClosureHost']
 type PasswordVault = Parameters<typeof installDesktopPasswordVaultHost>[0]
 type Identity = Parameters<typeof installDesktopSessionIdentity>[0]
 type FirstTurn = Parameters<typeof createLandChatPageFirstTurn>[0]
@@ -78,7 +75,6 @@ interface SessionReadyState {
 interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   'crossMachine' | 'deviceActionCaller' | 'deviceActionsRuntime' | 'getSessionpageLocalDelivery' | 'localSessionPeers'> {
   state: SessionReadyState
-  SERVER_MODE: boolean
   accountId: Account['accountId']
   readAuth: Account['auth']
   desktopAuthProvider: Account['provider']
@@ -90,7 +86,7 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   ensureSessionpageSessionReady: Parameters<typeof installCrossMachineSessionHost>[0]['ensureSessionpageSessionReady']
   kickInboxForAgent: Parameters<typeof subscribeToLocalSessionStatus>[1]
   settleSessionLifeSources: Parameters<typeof installSessionLifeSourceHost>[1]
-  desktopClosureHost: () => ReturnType<Closure> & { isSealed(owner: string): Promise<boolean> }
+  desktopClosureHost: () => { isSealed(owner: string): Promise<boolean> }
   appPresence: PasswordVault['appPresence']
   notifyPasswordVault: PasswordVault['notify']
   tellRenamedAgentsSession: Identity['tellRenamedAgentsSession']
@@ -113,27 +109,25 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   refreshPlatformCredentials: () => void
   watchSessionLifeBoot: (boot: Promise<void>) => void
   liveTmuxSessionIds: Parameters<typeof restorePlatformRelaySessions>[0]['liveSessions']
-  rendererAccountKnown: Promise<void>
   startSessionpageAgentRehydration: (rehydration: Promise<void>) => void
   fatalSessionpageBoot: (error: unknown) => void
   reportMissingProject: Parameters<typeof createDesktopSessionTuiHostContext>[0]['reportMissingProject']
   bootRosterLog: Parameters<typeof startSessionBootRoster>[0]['log']
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
-    'SERVER_MODE' | 'emdash' | 'authProvider' |
-    'bootOwnerWithin' | 'getSessionpageAuth'>
+    'emdash' | 'authProvider' | 'getSessionpageAuth'>
 }
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   const {
-    state, SERVER_MODE, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
+    state, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
     getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
     notifyAgentRenamed, revokeAgentCards, getLocalDeviceSelfSnapshot, envelopeSenderIdentities, handleShellChannel,
     integrationMcp, currentAppGatewayHost, appActionsFor, runLocalSessionAction, sessionSocialBridge,
     loadEmdashBridge, autonomyDebugLogger, createDeviceSessionpageBridge, desktopClosureReady, resumeAccountClosureV2,
-    watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds, rendererAccountKnown,
+    watchPlatformCredentialsBoot, refreshPlatformCredentials, watchSessionLifeBoot, liveTmuxSessionIds,
     startSessionpageAgentRehydration, fatalSessionpageBoot, reportMissingProject, bootRosterLog, reportBootFailure, continuation,
   } = deps
 
@@ -149,7 +143,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       crossMachine,
       crossMachineRequester: () => state.crossMachineRequester,
       mainWindow: () => state.mainWindow,
-      SERVER_MODE,
       desktopClosureBootReady: () => state.desktopClosureBootReady,
       isAccountSealed: (owner) => desktopClosureHost().isSealed(owner),
       deviceActionsRuntime,
@@ -162,12 +155,16 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     installOtherMachines({ emdash, readAuth, crossMachine })
     installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
     installPasswordVault(emdash)
+    // Closing an account needs no session host here: the accounts' own processes hold the sessions.
+    state.desktopClosureBootReady = true
+    desktopClosureReady.resolve()
+    resumeAccountClosureV2()
   }
 
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
     const localDelivery = getSessionpageLocalDelivery()
     installLocalSessionLiveHooks(emdash, onSessionpageSessionLive)
-    const bootOwnerWithin = createBootOwnerReader(() => state.serverAuth, invokeRendererAuth)
+    const bootOwnerWithin = async () => state.serverAuth!.signedInUserId() // only a server hosts sessions, and it holds its sign-in
     const sessionMessageRouter = createSessionMessageRouter({
       sessionpagePlatformRecovery: () => state.sessionpagePlatformRecovery,
       localDelivery,
@@ -192,7 +189,8 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       ensureSessionpageSessionReady,
     })
     installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
-    subscribeToLocalSessionStatus(() => state.mainWindow, kickInboxForAgent)
+    // This process has no window of its own: the window that shows the account hears it over the local link.
+    subscribeToLocalSessionStatus((change) => emdash.emitSessionHostEvent(agentStatusFeedEvent, change), kickInboxForAgent)
     installSessionLifeSourceHost(emdash, settleSessionLifeSources, async (from, spawnerId, text, delivery) => {
       if (delivery) {
         await emdash.runSessionAction(from, { action: 'message', session_ids: [spawnerId], text, delivery })
@@ -233,12 +231,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     state.watchOwnerConnections = ownerConnections.watch
     emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { sessionDatabaseReaders?.stop(); ownerConnections.dispose() })
-    emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission({
-      serverMode: SERVER_MODE,
-      accountId,
-      bootReady: () => state.desktopClosureBootReady,
-      desktopClosureHost,
-    }))
     // 退役助理的项目登记清理(desktop-project-host)。
     installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)
@@ -276,6 +268,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
     emdash.setEmdashIdentityProvisioner(request =>
       provisionSessionpageAgentForSession({ surface: 'acp', ...request }, sessionpageIdentityDeps))
+    reportAgentSandboxes(sessionpageIdentityDeps)
     const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
       state.primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost(),
     ])
@@ -310,9 +303,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // conversationId 为 null = 运行时整个没了,把 Chat UI 这一批全结清(终端会话那批的进程还活着,
     // 一起撤会把它们打成每轮 401)。
     emdash.setEmdashPlatformRelease((sessionId, expectedAccessSessionId) =>
-      sessionpagePlatformHooks.release(sessionId, expectedAccessSessionId),
-      (sessionId, generation) => sessionpagePlatformHooks.releaseForClosure?.(sessionId, generation)
-        ?? Promise.reject(new Error('Platform closure release unavailable')))
+      sessionpagePlatformHooks.release(sessionId, expectedAccessSessionId))
     emdash.setEmdashPlatformCheckpoint((sessionId) => sessionpagePlatformHooks.checkpoint(sessionId))
     const sessionTuiHostContext = createDesktopSessionTuiHostContext({
       emdash,
@@ -399,7 +390,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     void emdashBoot.catch(() => undefined)
       .then(() => restorePlatformRelaySessions({
         authProvider: desktopAuthProvider(), liveSessions: liveTmuxSessionIds, bootTasks: emdash.sessionBootTasks,
-        desktopAuthKnown: SERVER_MODE ? undefined : rendererAccountKnown,
       }))
       .catch((error: unknown) => createLogger('stable-endpoint').error({ err: error }, '认回重启前的平台会话失败'))
     // The same for sessions on the user's own models: after boot, because every request reads the database.
@@ -420,7 +410,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        SERVER_MODE, emdash, bootOwnerWithin, getSessionpageAuth,
+        emdash, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

@@ -4,8 +4,6 @@ import { lifeIsStarting, startPhase, type LifeView } from '@/session/shared/core
 import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery'
 import { hostHeadRow } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
-import { startFailureText } from '@renderer/features/sessions/gugu-reason'
-import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { lifeNewer, lifeReadable, readLifeVia, watchLife } from '@renderer/features/sessions/stores/session-life-views'
 import { machineRpc } from './sessionpage-rpc'
 import { phoneLifeRoute } from './useSessionLifeView'
@@ -14,10 +12,8 @@ import { phoneLifeRoute } from './useSessionLifeView'
 type RestartAttempt = { key: string; after: LifeView | null }
 
 /** Restart is the desktop's existing host action; only its lifecycle, never a local timer, says Starting. */
-export function useSessionRestart({ deviceId, projectId, sessionId, missing, online, local, machine, onReady }: {
+export function useSessionRestart({ deviceId, projectId, sessionId, missing, online, local, onReady }: {
   deviceId: string; projectId: string; sessionId: string; missing: boolean; online: boolean; local: boolean
-  /** The name of the other computer it runs on; null = this one. */
-  machine: string | null
   onReady(): void | Promise<void>
 }) {
   const key = `${deviceId}:${sessionId}:${local}`
@@ -30,7 +26,7 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
   const restarted = useRef<RestartAttempt | null>(null)
   const recheck = useRef(() => {})
   const baseline = useRef<{ key: string; view: LifeView } | null>(null)
-  const route = useMemo(() => phoneLifeRoute(deviceId, local), [deviceId, local])
+  const route = useMemo(() => phoneLifeRoute(deviceId, local, false), [deviceId, local])
   // Held while the hook lives: the baseline and an attempt's answers are views of one mirror entry, so their versions
   // compare (`lifeNewer`) unless the link came back between them.
   useEffect(() => watchLife(route, sessionId), [route, sessionId])
@@ -46,7 +42,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     const host = machineRpc(deviceId, local)
     void Promise.all([host.sessions.getUnarchivedSession(projectId, sessionId), readLifeVia(route, sessionId)]).then(([rows, life]) => {
       if (active) baseline.current = { key, view: life }
-      const absent = rows[0]?.providerSessionState === 'missing' || life.kind === 'dormant'
+      // A terminal resume of a lost thread only exits, so the host holds it as a failed start, not as 'missing'.
+      const absent = rows[0]?.providerSessionState === 'missing' || life.kind === 'dormant' || life.kind === 'failed'
       if (active) setEligible(absent && !lifeIsStarting(life) && life.kind !== 'ready'
         && canStartFreshSession('provider_session_missing', rows[0]?.firstUtterance) ? key : null)
     }, () => { if (active) setEligible(null) })
@@ -57,8 +54,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     if (attempt?.key !== key || !online) return
     let active = true
     let settling = false
-    // The host's pushes and, when the link comes back (a new epoch: a restarted host counts from 1), a fresh read.
-    const release = watchLife(route, sessionId, () => true)
+    // The hook's watch above brings the host's pushes and, when the link comes back (a new epoch: a restarted host counts
+    // from 1), a fresh read.
     const life = lifeReadable(route, sessionId)
     const settle = async () => {
       settling = true
@@ -82,11 +79,11 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     const stop = life.subscribe(look)
     void readLifeVia(route, sessionId).then(look, look)
     look()
-    return () => { active = false; stop(); release() }
+    return () => { active = false; stop() }
   }, [attempt, key, route, sessionId, online])
 
-  const start = async (fresh: boolean) => {
-    if (inFlight.current?.key === key || !online || (fresh && eligible !== key)) return
+  const start = async () => {
+    if (inFlight.current?.key === key || !online || eligible !== key) return
     const after = view?.key === key ? view.value : baseline.current?.key === key ? baseline.current.view : null
     const request = { key, after }
     inFlight.current = request
@@ -94,12 +91,10 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     setBusy(key); setError(null); setView(null)
     try {
       const host = machineRpc(deviceId, local)
-      if (fresh) {
-        await host.sessions.restartSession(projectId, sessionId)
-        restarted.current = request
-        // The host may have pushed its final resting view before this acknowledgement; no other push need follow.
-        recheck.current()
-      } else await host.sessions.lifeStart(sessionId, 'retry')
+      await host.sessions.restartSession(projectId, sessionId)
+      restarted.current = request
+      // The host may have pushed its final resting view before this acknowledgement; no other push need follow.
+      recheck.current()
     } catch (cause) {
       // Once the host has progressed, its lifecycle settles this attempt even if the RPC acknowledgement is lost.
       if (current.current === key && inFlight.current === request && observed.current !== request) {
@@ -123,10 +118,9 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     busy: busy === key || (attempt?.key === key && life?.kind !== 'failed'),
     refreshing: attempt?.key === key && life?.kind === 'ready',
     pendingPrompt,
-    // A failed start says the same line as the desktop chat panel: its error as is.
-    error: error?.key === key ? error.message
-      : life?.failure ? startFailureText(life.failure.message, translateSessionMessage, machine) : null,
-    startFresh: () => start(true),
-    retry: life?.kind === 'failed' ? () => start(false) : null,
+    // What this page's own restart call raised. A start the host holds as failed is the conversation's row
+    // (useHostStartFailure), ❌ said a second time here.
+    error: error?.key === key ? error.message : null,
+    startFresh: start,
   }
 }

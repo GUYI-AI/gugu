@@ -4,7 +4,8 @@ import { GrowingList, scrollingAncestor, type GrowingListWindow } from '@gugu/se
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
-import { Archive, MessageSquare, Pin, PinOff } from '@/lib/icons'
+import { TopicHash } from './TopicHash'
+import { Archive, Pin, PinOff } from '@/lib/icons'
 import { cn } from '@/session/renderer/utils/utils'
 import {
   SidebarMenuAction, SidebarMenuRow, sidebarRowActionsSlotClass, sidebarRowContentInsetX,
@@ -84,11 +85,11 @@ function selectTopicRows(topics: readonly ChatItem[], others: readonly TopicSumm
   return { needle, rows, unjoined, calling, active }
 }
 
-/** The icon in the agents' face cell and the agents' own title: both lists of the column share one name column, and a long name
+/** The # in the agents' face cell and the agents' own title: both lists of the column share one name column, and a long name
  * runs to its end under the pointer. */
 function TopicRowName({ name }: { name: string }) {
   return <>
-    <span className="flex size-[18px] shrink-0 items-center justify-center text-foreground-muted"><MessageSquare className="size-4" /></span>
+    <TopicHash />
     <SidebarSessionTitle title={name} className="text-left text-foreground" />
   </>
 }

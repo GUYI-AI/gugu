@@ -1,4 +1,5 @@
 import { EyeOff } from '@/lib/icons'
+import { reportMessageAction } from '../safety/reportRequest'
 import { notifyCopied } from '@/lib/copyFeedback'
 import { reportUnreadableMessage } from '@/lib/messages/unreadableMessage'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -37,6 +38,8 @@ import { selectionActions, type QuoteSelection } from './messageQuoteContent'
 import { openCommentLine } from '@renderer/features/sessions/annotations/selection-line'
 import { MessageQuote } from './MessageQuote'
 import { parseComposerCard } from '@gugu/core/shared/ui/agentCardModels'
+import { supportNotice } from '@/features/support/customerSupport'
+import { useSupport } from '@/features/support/supportContext'
 import { MessageActionRow } from './MessageActionBar'
 import { DeferredEmojiQuickPicker } from './messageActionModules'
 import { MsgMoreMenu } from './MsgMoreMenu'
@@ -189,6 +192,7 @@ export const MessageBubble = memo(function MessageBubble({
       ...fileActions,
       onDelete: () => { onDelete(msg.id); close() },
       onSelect: onEnterSelectMode ? () => { onEnterSelectMode(msg); close() } : undefined,
+      onReport: reportMessageAction(msg, avatarName, close),
       onOpenTopic: onOpenTopic && canSourceTopic(msg) ? () => { onOpenTopic(msg.id); close() } : undefined,
     }
   }
@@ -237,7 +241,8 @@ export const MessageBubble = memo(function MessageBubble({
 
   // gugu-dev#181 Agent 卡 自己就是一个面,❌ 再套一层气泡。
   // A pending new-agent card (@@@pending-agent-card) is laid out as the card the host's row will be, ❌ a text bubble.
-  const card = msg.content_type === 'card' && !msg.unreadable ? msg.local_agent_card || parseComposerCard(msg.content) : null
+  const notice = supportNotice(useSupport(), msg)
+  const card = notice ?? (msg.content_type === 'card' && !msg.unreadable ? msg.local_agent_card || parseComposerCard(msg.content) : null)
   const { emoji, sticker, bubbleless } = messageExpression(msg, mediaAttachment, !!album, streaming)
   const bubbleStyle = card ? { maxWidth: 'calc(100cqw - var(--gg-msg-actions-w, 0px))' } : buildBubbleStyle(msg.is_mine, !!msg.is_whisper, compactMobile, groupedWithPrev, bubbleless)
 

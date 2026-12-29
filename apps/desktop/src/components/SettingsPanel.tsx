@@ -1,6 +1,6 @@
 import { useSettingsSectionsForAccount } from './settings/sectionsForAccount'
 import { PasswordSection } from './settings/PasswordSection'
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useAuth } from '../store/auth'
 import { membershipSettingsSection } from '../lib/billing/settingsDestination'
 import { AboutSection } from './settings/AboutSection'
@@ -74,12 +74,13 @@ const sessionOverlayOpen = (): boolean =>
 
 export function SettingsPanel({
   mobile = false, inline = false, onClose, initialSection = 'account', section, onSectionChange, pane, onPaneChange,
-  appDetail, onHandledAppDetail, addCustomModel, onCustomModelDialogClose,
+  appDetail, onHandledAppDetail, addCustomModel, onCustomModelDialogClose, onCreateAgent,
 }: {
   addCustomModel?: boolean
   onCustomModelDialogClose?: () => void
   appDetail?: import('@gugu/core/shared/ui/guguLink').ExtensionAppDetailLink
   onHandledAppDetail?: () => void
+  onCreateAgent?: () => void
   mobile?: boolean
   // @@@1787 owner:「我的」是底部 tab 之一 → 移动端作 tab 页内联渲染(无 Sheet 壳),nav 层保留底部 tab 栏
   inline?: boolean
@@ -113,7 +114,7 @@ export function SettingsPanel({
   const setMobilePane = onPaneChange ?? setInternalPane
   const [marketInstalled, setMarketInstalled] = useState(false)
   const [detailPage, setDetailPage] = useState<SettingsDetailState>(null)
-  const passwordActions = useRef<HTMLDivElement>(null)
+  const [passwordActions, setPasswordActions] = useState<HTMLDivElement | null>(null)
   const navShown = mobile && mobilePane === 'nav'
   const attachBody = usePanelScroll(navShown ? 'nav' : `${activeSection}:${detailPage?.key ?? ''}`)
   const [parentSection, setParentSection] = useState<ActiveSection | null>(null)
@@ -140,10 +141,10 @@ export function SettingsPanel({
       case 'about':    return <AboutSection />
       case 'help':     return <HelpSection />
       case 'permissions': return <PermissionsSection />
-      case 'passwords': return <PasswordSection actionsHost={() => passwordActions.current} />
+      case 'passwords': return <PasswordSection actionsHost={mobile ? undefined : passwordActions} />
       case 'apps':     return <Suspense fallback={null}><PhoneMarketplace key={requestedSection}
         initialArea={marketConnections ? 'connectors' : 'agents'} appDetail={appDetail} onHandledAppDetail={onHandledAppDetail}
-        showMarketTabs={!detailPage} installedOpen={marketInstalled} onCloseInstalled={() => setMarketInstalled(false)} /></Suspense>
+        onCreateAgent={onCreateAgent} showMarketTabs={!detailPage} installedOpen={marketInstalled} onCloseInstalled={() => setMarketInstalled(false)} /></Suspense>
       case 'phone':    return <PhoneDeviceActionsPage />
       case 'sessions':
       case 'interface':
@@ -193,7 +194,7 @@ export function SettingsPanel({
               ) : undefined}
               actions={!mobile ? (
                 <>
-                {activeSection === 'passwords' && <div ref={passwordActions} />}
+                {activeSection === 'passwords' && <div ref={setPasswordActions} />}
                 {/* @@@1787 owner: ✗ 是桌面弹窗逻辑;移动端出口统一为左上返回箭头(SettingsNav onBack),✗ 只留桌面 */}
                 <ModalClose label={t('settings.close')} onClose={() => onClose?.()} />
                 </>

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { HERE_HOST } from '@/components/appSlot/hereHost';
-import { expertCatalog, localizedCatalog, withMarket, type Expert, type ExpertCatalog } from '@/lib/experts';
+import { expertCatalog, expertMatches, localizedCatalog, usedFirst, withMarket, type Expert, type ExpertCatalog } from '@/lib/experts';
 import { replica, useReplica, valueOf, type Reading } from '@/lib/replica';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { base64ToBytes } from '@shared/lib/base64';
@@ -65,6 +65,19 @@ export function useExpertMarket(): ExpertMarketReading {
 
 export function useExpertCatalog(): ExpertCatalog | undefined {
   return useExpertMarket().catalog;
+}
+
+/** The same localized, recently used first list in the desktop menu and phone sheet. */
+export function useExpertPickerList(query: string) {
+  const reading = useExpertMarket();
+  const { catalog } = reading;
+  const { translate } = useSessionMessages();
+  const categoryLabel = (category: Expert['category']) => translate(`expert.category.${category}` as 'expert.category.engineering');
+  const rows = useMemo(() => {
+    if (!catalog) return [];
+    return usedFirst(catalog, catalog.experts.filter((expert) => expertMatches(expert, query, categoryLabel)));
+  }, [catalog, query, translate]);
+  return { ...reading, rows };
 }
 
 /** The market's version of an expert, whole. */

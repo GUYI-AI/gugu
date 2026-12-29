@@ -121,6 +121,28 @@ describe('shared projection surface in Chromium', () => {
       expect.objectContaining({ kind: 'pointer', action: 'down' }), expect.objectContaining({ kind: 'pointer', action: 'up' }),
     ]);
   });
+  it('asks for the next picture once one is in place, and shows at most one per display frame', async () => {
+    const s = await setup(), image = s.root.querySelector('img')!;
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
+    const context = canvas.getContext('2d')!;
+    const picture = (color: string) => { context.fillStyle = color; context.fillRect(0, 0, 640, 480); return canvas.toDataURL().split(',')[1]!; };
+    const [first, second] = [picture('red'), picture('blue')];
+    const send = (sequence: number, data: string) => s.emit({ type: 'frame', generation: 'a', frame: { sequence, width: 640, height: 480, mime: 'image/png', data } });
+    const acks = () => s.packets.flatMap(packet => packet.type === 'ack' ? [packet.frame] : []);
+    s.emit({ type: 'state', generation: 'a', state: 'connecting' });
+    send(1, first);
+    // No display frame has passed yet: the next picture can already travel and decode.
+    await vi.waitFor(() => expect(acks()).toEqual([1]));
+    expect(image.src).toContain(first);
+    send(2, second);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(image.src).toContain(first); expect(acks()).toEqual([1]);
+    for (const callback of frames.splice(0)) callback(performance.now());
+    await vi.waitFor(() => expect(acks()).toEqual([1, 2]));
+    expect(image.src).toContain(second);
+  });
   it('keeps a thumbnail read-only, admits enlarged input, then freezes the last picture without receiving new frames', async () => {
     const s = await setup(false); await s.paint();
     const image = s.root.querySelector('img')!;
@@ -191,16 +213,19 @@ describe('shared projection surface in Chromium', () => {
     expect(s.input.value).toBe('');
   });
 
-  it('focus loss replaces the input generation and requires a fresh picture', async () => {
+  it('focus loss hands the source back once and keeps the picture', async () => {
     const s = await setup();
     await s.paint();
     s.input.focus();
     s.input.blur();
-    expect(s.watches()).toBe(2);
-    expect(s.input.disabled).toBe(true);
-    s.emit({ type: 'frame', generation: 'a', frame: { sequence: 2, width: 1, height: 1, mime: 'image/png', data: 'YQ==' } });
-    expect(s.input.disabled).toBe(true);
-    await s.paint();
+    // Nothing was sent from here, so there is nothing to hand back.
+    expect(s.packets.filter(packet => packet.type === 'release')).toEqual([]);
+    s.input.focus();
+    s.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    s.input.blur();
+    window.dispatchEvent(new FocusEvent('blur'));
+    expect(s.packets.filter(packet => packet.type === 'release')).toEqual([{ type: 'release', generation: 'a' }]);
+    expect(s.watches()).toBe(1);
     expect(s.input.disabled).toBe(false);
   });
 

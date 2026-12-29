@@ -1,23 +1,22 @@
-import { refreshFailure } from '@/lib/replica';
 import React from 'react';
 import { SettingsInfoTitle } from '@/components/settings/SettingsInfoTitle';
 import { Unknown } from '@/components/ui/Unknown';
 import { replica, useReplica } from '@/lib/replica';
+import { customModels } from '@renderer/features/sessions/session-config/custom-models';
 import { useAppSettingsKey } from '@renderer/features/settings/use-app-settings-key';
+import { customModelOptionId, customModelRefFromOption } from '@gugu/session-core/models/custom-model';
 import { invokeOnMachine } from '@renderer/lib/ipc';
 import { Input } from '@renderer/lib/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@renderer/lib/ui/select';
 import {
   parseSessionTitleModelOptions,
-  SESSION_TITLE_DEFAULT_MODEL,
   SESSION_TITLE_INSTRUCTIONS_MAX,
   SESSION_TITLE_MODELS_CHANNEL,
 } from '@shared/core/sessions/session-title-namer';
 import { DEFAULT_SESSION_AUTO_APPROVE } from '@shared/core/sessions/default-session-autonomy';
-import { SESSION_STATUS_DEFAULT_MODEL } from '@shared/core/sessions/session-status-line';
+import { INSTALLATION_DEFAULT_MODEL } from '@shared/core/app-settings';
 import { InfoTooltip } from '@renderer/lib/ui/info-tooltip';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { DeviceSettingsNotice } from './DeviceSettingsScope';
 import { ResetToDefaultButton } from './ResetToDefaultButton';
 import { SettingSwitch, SettingValue } from './SettingControls';
 import { SettingsRow } from '@/components/settings/SettingsPrimitives';
@@ -51,19 +50,23 @@ const sessionTitleModels = replica({
   persist: { maxBytes: 4096, maxEntries: 1 },
 });
 
-/** 一项「用哪个平台模型」的设置(按积分计费,null = 不用模型)。档位不够的列出来但不能选。 */
-const PlatformModelSettingRow: React.FC<{
+/** 一项「用哪个模型」的设置:安装默认、服务器目录里的平台模型(档位不够的列出来但不能选)或本机连接里的模型;null = 不用模型。 */
+const ModelSettingRow: React.FC<{
   field: 'titleModel' | 'statusModel';
-  defaultModel: string;
   title: React.ReactNode;
-  description?: React.ReactNode;
   offLabel: string;
-  /** 辅助模型那一组里的样子:出厂值列成「默认(推荐)」,没有单独的恢复按钮。 */
-  auxiliary: boolean;
-}> = ({ field, defaultModel, title, description, offLabel, auxiliary }) => {
+}> = ({ field, title, offLabel }) => {
   const sessions = useAppSettingsKey('sessions');
   const catalog = useReplica(sessionTitleModels, []);
+  const connections = useReplica(customModels, [null]);
   const { translate } = useSessionMessages();
+  const connectionOptions = connections.state === 'value'
+    ? connections.value.filter((connection) => !connection.removed && !connection.pendingImport && connection.keySaved)
+      .flatMap((connection) => connection.models.map((model) => ({
+        id: customModelOptionId({ connectionId: connection.id, modelId: model.id }),
+        label: model.label || model.id, source: connection.name, requiresMembership: false,
+      })))
+    : null;
   // 能选的排前面,要会员的排后面(各自保持目录里的顺序):免费档一打开就看得到自己能用的那几个。目录没读到 = null。
   // 买不了会员的账号不列要会员的:列出来也只是一个解不开的锁。
   const canPurchase = useAccountCanPurchase();
@@ -71,97 +74,82 @@ const PlatformModelSettingRow: React.FC<{
     ? [...catalog.value.filter((option) => !option.requiresMembership), ...catalog.value.filter((option) => canPurchase && option.requiresMembership)]
     : null;
   const modelName = (id: string) => {
+    const connectionModel = customModelRefFromOption(id);
+    if (connectionModel) return connectionOptions?.find(option => option.id === id)?.label ?? connectionModel.modelId ?? id;
     if (catalog.state !== 'value') return id;
     return catalog.value.find(option => option.id === id)?.displayName ?? id;
   };
   // 目录还没读到时画占位，读失败才只剩 id。
-  const labelOf = (value: string): React.ReactNode =>
-    value === MODEL_OFF
-      ? offLabel
-      : catalog.state === 'unknown' ? <Unknown className="w-24" /> : modelName(value);
+  const labelOf = (value: string): React.ReactNode => {
+    if (value === INSTALLATION_DEFAULT_MODEL) return translate('customModels.defaultRecommended');
+    if (value === MODEL_OFF) return offLabel;
+    return (customModelRefFromOption(value) ? connections.state : catalog.state) === 'unknown' ? <Unknown className="w-24" /> : modelName(value);
+  };
+  // Only what the server's catalog and the person's connections list: a stored choice in neither is not added. A list
+  // not read (or failed) adds none, and its state is said below them.
+  const listed: { id: string; source?: string; requiresMembership: boolean }[] = [];
+  if (ordered) listed.push(...ordered);
+  if (connectionOptions) listed.push(...connectionOptions);
 
   return (
     <SettingsRow
       title={title}
-      description={description}
       control={
-        <SettingValue reading={sessions.settings} placeholder="h-8 w-[252px]">
-          {({ value }) => {
-            const current = value[field];
-            // Options: the catalog's, and the current choice when the catalog does not list it; catalog not read (or failed):
-            // the current choice alone, with the catalog's state said below it.
-            const own = current ? [{ id: current, requiresMembership: false }] : [];
-            const listed: { id: string; requiresMembership: boolean }[] = ordered === null
-              ? own
-              : current && !ordered.some((option) => option.id === current) ? [...own, ...ordered] : ordered;
-            return (
-              <>
-                {!auxiliary && <ResetToDefaultButton
-                  visible={sessions.isFieldOverridden(field)}
-                  defaultLabel={catalog.state === 'unknown' ? undefined : modelName(defaultModel)}
-                  onReset={() => sessions.resetField(field)}
-                  disabled={sessions.isSaving}
-                />}
-                <Select
-                  value={auxiliary && current === defaultModel ? '__recommended__' : current ?? MODEL_OFF}
-                  onValueChange={next => { if (next === '__recommended__') sessions.resetField(field); else sessions.update({ [field]: next === MODEL_OFF ? null : String(next) }) }}
-                  disabled={sessions.isSaving}
-                >
-                  <SelectTrigger className={auxiliary ? "gg-auxiliary-model-select" : "w-[220px] shrink-0 gap-2"}>
-                    <SelectValue>{auxiliary && current === defaultModel ? translate('customModels.defaultRecommended') : labelOf(current ?? MODEL_OFF)}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent align="end" className="min-w-max">
-                    {auxiliary && <SelectItem value="__recommended__">{translate('customModels.defaultRecommended')}</SelectItem>}
-                    {listed.map((option) => (
-                      <SelectItem key={option.id} value={option.id} disabled={option.requiresMembership}>
-                        <span className="flex items-center gap-2">
-                          {labelOf(option.id)}
-                          {option.requiresMembership ? (
-                            <span className="text-xs text-muted-foreground">{translate('sessionDefaults.titleModelMembership')}</span>
-                          ) : null}
-                        </span>
-                      </SelectItem>
-                    ))}
-                    {catalog.state === 'unknown' ? <Unknown className="m-2 w-24" /> : catalog.state === 'error' ? (
-                      <div className="p-2 text-sm text-muted-foreground">{translate('sessionDefaults.titleModelsLoadFailed')}</div>
-                    ) : null}
-                    <SelectItem value={MODEL_OFF}>{offLabel}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </>
-            );
-          }}
+        <SettingValue reading={sessions.settings} placeholder="h-8 w-[200px]">
+          {({ value }) => (
+            <Select
+              value={value[field] ?? MODEL_OFF}
+              onValueChange={next => { if (next === INSTALLATION_DEFAULT_MODEL) sessions.resetField(field); else sessions.update({ [field]: next === MODEL_OFF ? null : String(next) }) }}
+              disabled={sessions.isSaving}
+            >
+              <SelectTrigger className="gg-auxiliary-model-select">
+                <SelectValue>{labelOf(value[field] ?? MODEL_OFF)}</SelectValue>
+              </SelectTrigger>
+              <SelectContent align="end" className="min-w-max">
+                <SelectItem value={INSTALLATION_DEFAULT_MODEL}>{labelOf(INSTALLATION_DEFAULT_MODEL)}</SelectItem>
+                {listed.map((option) => (
+                  <SelectItem key={option.id} value={option.id} disabled={option.requiresMembership}>
+                    <span className="flex items-center gap-2">
+                      {option.source ? <span className="flex flex-col"><span>{labelOf(option.id)}</span><span className="text-xs text-muted-foreground">{option.source}</span></span> : labelOf(option.id)}
+                      {option.requiresMembership ? (
+                        <span className="text-xs text-muted-foreground">{translate('sessionDefaults.titleModelMembership')}</span>
+                      ) : null}
+                    </span>
+                  </SelectItem>
+                ))}
+                {catalog.state === 'unknown' || connections.state === 'unknown' ? <Unknown className="m-2 w-24" /> : catalog.state === 'error' || connections.state === 'error' ? (
+                  <div className="p-2 text-sm text-muted-foreground">{translate('sessionDefaults.titleModelsLoadFailed')}</div>
+                ) : null}
+                <SelectItem value={MODEL_OFF}>{offLabel}</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
         </SettingValue>
       }
     />
   );
 };
 
-/** #7337 用哪个平台模型给新会话起名;「不起名」= 标题留在 harness 起的名或第一句话上。 */
-export const SessionTitleModelRow: React.FC<{ auxiliary?: boolean }> = ({ auxiliary = false }) => {
+/** #7337 用哪个模型给新会话起名;「不起名」= 标题留在 harness 起的名或第一句话上。 */
+export const SessionTitleModelRow: React.FC = () => {
   const { translate } = useSessionMessages();
   return (
-    <PlatformModelSettingRow
+    <ModelSettingRow
       field="titleModel"
-      defaultModel={SESSION_TITLE_DEFAULT_MODEL}
-      title={auxiliary ? <SettingsInfoTitle label={translate('customModels.sessionNaming')} hint={translate('customModels.auxiliaryFallback')} /> : translate('sessionDefaults.titleModel')}
-      description={auxiliary ? undefined : translate('sessionDefaults.titleModelDescription')}
+      title={<SettingsInfoTitle label={translate('customModels.sessionNaming')} hint={translate('customModels.auxiliaryFallback')} />}
       offLabel={translate('sessionDefaults.titleModelOff')}
-      auxiliary={auxiliary}
     />
   );
 };
 
-/** 用哪个平台模型写「智能体在干什么」那一句;只给 edition 要这一句的账号看。 */
+/** 用哪个模型写「智能体在干什么」那一句;只给 edition 要这一句的账号看。 */
 export const SessionStatusModelRow: React.FC = () => {
   const { translate } = useSessionMessages();
   return (
-    <PlatformModelSettingRow
+    <ModelSettingRow
       field="statusModel"
-      defaultModel={SESSION_STATUS_DEFAULT_MODEL}
       title={<SettingsInfoTitle label={translate('customModels.statusLine')} hint={translate('customModels.statusLineHint')} />}
       offLabel={translate('customModels.statusLineOff')}
-      auxiliary
     />
   );
 };
@@ -269,24 +257,5 @@ export const IdleCompactionRow: React.FC = () => {
       description={translate('sessionDefaults.idleCompactionDescription')}
       control={<SettingSwitch api={sessions} field="idleCompaction" resetLabel={translate('reset.on')} />}
     />
-  );
-};
-
-export const EnableTmuxRow: React.FC = () => {
-  const project = useAppSettingsKey('project');
-  const { translate } = useSessionMessages();
-  return (
-    <>
-      <SettingsRow
-        title={translate('sessionDefaults.enableTmux')}
-        description={translate('sessionDefaults.enableTmuxDescription')}
-        control={<SettingSwitch api={project} field="tmuxByDefault" resetLabel={translate('reset.off')} />}
-      />
-      <DeviceSettingsNotice
-        setting="project"
-        error={refreshFailure(project.settings)}
-        hasData={project.settings.state === 'value'}
-      />
-    </>
   );
 };

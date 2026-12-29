@@ -9,11 +9,13 @@ import { PhoneMarketAction, PhoneMarketFilters, PhoneMarketRow } from './PhoneMa
 
 export type PhoneConnectorCatalogMode = 'market' | 'installed'
 
-export function PhoneMarketConnectorCatalog({ apps, connectionKnown, mode, open, icon }: {
+export function PhoneMarketConnectorCatalog({ apps, connectionKnown, mode, open, openable, icon }: {
   apps: readonly ConnectedApp[]
   connectionKnown: boolean
   mode: PhoneConnectorCatalogMode
   open?: (app: ConnectedApp) => void
+  /** Which rows `open` takes; absent = every row. */
+  openable?: (app: ConnectedApp) => boolean
   icon: (app: ConnectedApp, size: number) => ReactNode
 }) {
   const { t, i18n } = useTranslation('main')
@@ -34,16 +36,19 @@ export function PhoneMarketConnectorCatalog({ apps, connectionKnown, mode, open,
     <PhoneMarketFilters<'all' | AppCategoryId> search={t('phoneMarket.searchConnectors')} query={query} onQueryChange={setQuery}
       choices={choices} category={activeCategory} onCategoryChange={setCategory} />
     <div>
-      {rows.map(app => <PhoneMarketRow key={app.id} name={app.name} description={app.description} icon={icon(app, 40)}
-        testId={`phone-market-connector-${app.id}`} onOpen={open ? () => open(app) : undefined} action={
-          app.state === 'connected'
-            ? <span className="phone-market-status">{t('phoneMarket.connected')}</span>
-            : app.saved || app.connectionStatus ? <span className="phone-market-status">
-              {app.connectionStatus ?? assistant(`connectors.${app.state}`)}
-            </span> : mode === 'market' && connectionKnown && open
-              ? <PhoneMarketAction label={t('phoneMarket.connect')} name={app.name} onClick={() => open(app)} />
-              : undefined
-        } />)}
+      {rows.map(app => {
+        const onOpen = open && (!openable || openable(app)) ? () => open(app) : undefined
+        return <PhoneMarketRow key={app.id} name={app.name} description={app.description} icon={icon(app, 40)}
+          testId={`phone-market-connector-${app.id}`} onOpen={onOpen} action={
+            app.state === 'connected'
+              ? <span className="phone-market-status">{t('phoneMarket.connected')}</span>
+              : app.saved || app.connectionStatus ? <span className="phone-market-status">
+                {app.connectionStatus ?? assistant(`connectors.${app.state}`)}
+              </span> : mode === 'market' && connectionKnown && onOpen
+                ? <PhoneMarketAction label={t('phoneMarket.connect')} name={app.name} onClick={onOpen} />
+                : undefined
+          } />
+      })}
       {!rows.length && <SettingsNote role="status">{t(mode === 'installed' && !query.trim() ? 'phoneMarket.noInstalled' : 'phoneMarket.noResults')}</SettingsNote>}
     </div>
   </div>

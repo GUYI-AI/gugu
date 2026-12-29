@@ -1,12 +1,9 @@
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
 import { fencedLineMask } from '@gugu/core/shared/markdownFences';
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { ToolNode, TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/client';
 import { messageReferenceId } from '../acp/client';
-import { z } from 'zod';
-import { compareTurns, transcriptTurnOutcomeSchema, withoutHelpLink } from '../acp/models/turns';
-import { previewActivitySourceSchema } from './preview-activity';
+import { compareTurns, withoutHelpLink } from '../acp/models/turns';
 import type { PreviewActivity, PreviewActivitySources } from './preview-activity';
 
 /**
@@ -28,7 +25,7 @@ export function messagePreviewTopic(chatId: string, agentId: string): string {
   return `gugu:preview:${chatId}:${agentId}`;
 }
 
-/** working 栏的状态键(`agentRunningVerb.ts`)+ `messaging`(咕咕发消息工具)。 */
+/** 卡片上「此刻在做什么」的状态键;`messaging` 是咕咕发消息工具。 */
 export type MessagePreviewStateKey =
   | 'reading'
   | 'searching'
@@ -73,18 +70,6 @@ export type MessagePreviewPayload = {
 export type MessagePreviewProjection = Pick<MessagePreviewPayload, 'running' | 'now' | 'ended' | 'entries' | 'error' | 'activityVersion'>;
 
 export const MESSAGE_PREVIEW_MAX_ENTRIES = 6;
-const previewStateSchema = z.enum(['reading', 'searching', 'editing', 'executing', 'thinking', 'running', 'messaging']);
-const previewActivity = { activityVersion: z.literal(1).optional(), activity: previewActivitySourceSchema.nullable().optional() };
-/** Private worker projection: no transcript, tool arguments, output or thinking crosses this boundary. */
-export const messagePreviewProjectionSchema = z.object({
-  running: z.boolean(), now: previewStateSchema.nullable(), ended: transcriptTurnOutcomeSchema.nullable(),
-  activityVersion: z.literal(1).optional(),
-  entries: z.array(z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('prompt'), id: z.string(), messageId: z.string().nullable(), ...previewActivity }),
-    z.object({ kind: z.literal('text'), id: z.string(), text: z.string(), truncated: z.boolean(), at: z.number().nullable(), ...previewActivity }),
-    z.object({ kind: z.literal('tool'), id: z.string(), state: previewStateSchema, count: z.number().int().positive() }),
-  ])).max(MESSAGE_PREVIEW_MAX_ENTRIES),
-});
 /** 原话只留尾部 70 字(卡片一行约 23 个汉字,约 3 行)。 */
 export const MESSAGE_PREVIEW_TEXT_LIMIT = 70;
 
@@ -133,7 +118,6 @@ function tailOfReply(text: string): string {
 function pushItemEntries(
   item: TranscriptItem,
   turn: TranscriptTurn,
-  lastItem: TranscriptItem | undefined,
   activity: (item: TranscriptItem) => PreviewActivity,
   push: (entry: MessagePreviewEntry) => void,
 ): void {
@@ -143,8 +127,6 @@ function pushItemEntries(
       push({ kind: 'prompt', id: messageId ? `${item.id}:${messageId}` : item.id, messageId, ...activity(item) });
     }
   } else if (item.kind === 'message' && item.role === 'assistant' && item.text.trim() !== '') {
-    // 一回合只说了 `[NO_REPLY]` = 它不回:卡片给群里的人看,❌ 把这一声推出去。还在写的那条按前缀判,免得标记一个字一个字地闪出来。
-    if (isGuguSilence(item.text, { streaming: turn.outcome === undefined && item === lastItem })) return;
     // Line breaks stay: the card needs them to tell Markdown's headings, lists and tables from the words.
     // A blank line stays too: it is what ends a table.
     const text = withoutLinkTargets(item.text).replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -209,7 +191,7 @@ export function projectMessagePreview(
     } : {};
     const items = [...turn.items].sort((a, b) => a.seq - b.seq);
     lastItem = items.at(-1);
-    for (const item of items) pushItemEntries(item, turn, lastItem, activity, push);
+    for (const item of items) pushItemEntries(item, turn, activity, push);
   }
 
   const last = ordered.at(-1);

@@ -39,11 +39,11 @@ const HOST_CATALOG = {
     hostErrors: {
       secretsAway: '暂时读不出保存的密钥，请重试。',
       noKeychain: '这台电脑没有系统钥匙串，存不了密钥和登录信息。请装好并解锁钥匙串，再重启咕咕。',
-      agentNotOnDevice: '这个智能体不在当前设备上运行。',
+      agentNotOnDevice: '这个智能体不在这台设备上运行。',
       modelSessionUnknown: '模型默认已更新，但暂时无法确定该智能体的当前会话（{detail}）。请稍后重试。',
       modelRuntimeUnavailable: '模型默认已更新，但任务页运行时不可用，当前会话未能切换。',
       agentRuntimeNotConnected: '智能体运行时尚未连接。',
-      engineWithoutGuguModels: '这个智能体的引擎不支持咕咕提供的模型。',
+      engineWithoutGuguModels: '这类智能体不支持咕咕提供的模型。',
       guguModelNotOpen: '这个咕咕模型尚未对当前智能体开放（{model} / {protocol}）。',
       membershipRequired: '咕咕 {model} 需要开通会员。',
       membershipUnbuyable: '当前账号无法使用咕咕 {model}。如有需要，请联系管理员。',
@@ -89,6 +89,7 @@ const HOST_CATALOG = {
       closeToTray: {
         title: '咕咕 仍在后台运行',
         body: '点击咕咕图标或重新打开应用以恢复窗口；如需退出，请在图标菜单中选择「退出咕咕」。',
+        macBody: '点击菜单栏里的咕咕图标恢复窗口。要退出，请右键点击程序坞里的咕咕图标，选择「退出」。',
       },
       authExpired: {
         title: '咕咕登录已失效，请在该设备重新登录',
@@ -113,26 +114,17 @@ const HOST_CATALOG = {
       alerts: '消息',
       quiet: '静音消息',
       backgroundWatch: '后台运行',
-      phoneAgent: '手机智能体',
+      backgroundWatchDescription: '咕咕在后台运行时一直挂着的那一条通知',
     },
     /** 安卓那张合起来的消息卡:所有会话的新消息一张卡,标题是总数,展开后的小字是来自几个会话;群那一行写谁说的。{count}、{author}、{body} 由原生填。 */
     chatCard: {
       messagesOne: '{count} 条新消息',
       messagesOther: '{count} 条新消息',
-      conversationsOne: '来自 {count} 个会话',
-      conversationsOther: '来自 {count} 个会话',
+      conversationsOne: '来自 {count} 个对话',
+      conversationsOther: '来自 {count} 个对话',
       authorSaid: '{author}：{body}',
-      unsureOne: '{count} 个会话有新消息',
-      unsureOther: '{count} 个会话有新消息',
-    },
-    /**
-     * 「后台守着」那条常驻通知的第二行(product spec)。标题由渲染层给(在看管几台机器),
-     * 这一行回答「它凭什么常驻在我的通知栏里」—— 说给用户的好处,不说前台服务这类机制。
-     * ⚠️ 必须给:不给的话插件会填它自带的默认句 "App will start faster" ——
-     * 一句英文,而且讲的是它作者关心的事(2026-09-16 在模拟器通知栏里实际看到)。
-     */
-    backgroundWatch: {
-      text: '有人需要你回复时及时通知你',
+      unsureOne: '{count} 个对话有新消息',
+      unsureOther: '{count} 个对话有新消息',
     },
     /**
      * 会话页那一侧(electron/session/main)写给人看的字,由宿主整块注入(session/main/core/host-copy.ts)。
@@ -142,6 +134,11 @@ const HOST_CATALOG = {
      */
     sessionHost: {
       finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
+      /** 给 agent 的话里点到一档权限时,用界面上的叫法(和渲染层 sessionSettings.permission* 一字不差;`own` 只剩老会话记着,界面上没有这一项)。 */
+      permissionTier: {
+        plan: '规划', 'read-only': '每次询问', edit: '自动接受编辑', 'ai-review': '替我批准', 'full-access': '完全访问',
+        own: '用 {agent} 自己的设置',
+      },
       /** 密码卡的结果,咕咕系统交给发起请求的 agent;会话里人也看得到。id 不进正文(放投递的上下文格)。 */
       passwordRequest: {
         filled: '本人已在卡片上填好，值已填进你标签页里的输入框，不会返回给你。现在按页面上的按钮（登录、保存）继续，再看结果。',
@@ -186,21 +183,20 @@ const HOST_CATALOG = {
         feishuPersonalUnconfirmed: '飞书未能确认个人账号的授权，请重新连接。',
         authorizationInvalid: '授权已失效，请重新连接。',
       },
+      /** 本机关着「终端（TUI）模式」时,谁要新建终端会话都收到这一句(人和智能体都读得到)。 */
+      terminalModeOff: '电脑「{computer}」没有开启「允许以终端（TUI）模式启动智能体」，所以没有新建终端会话。请改用通用（ACP）模式（session_spawn 传 transport: "acp"），或在那台电脑的设置 → 通用里开启它。',
       /** 沙盒开不起来、会话不能进沙盒时给人看的话。 */
       sandbox: {
-        untested: '{agent} 还没在沙盒里测过，所以不能在沙盒里运行。请换一个智能体，或者在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
-        root: '咕咕现在以 root 身份运行，沙盒拦不住智能体读只有 root 能读的系统文件，所以不能开。请用普通用户运行咕咕，或者在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
-        account: '沙盒还不支持用账号登录的智能体。请让这个会话改用咕咕额度，或你自己添加的模型；不需要沙盒的话，在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
-        homeFolder: '这个会话的文件夹包含你的整个主目录，所以不能在沙盒里运行。请换一个项目文件夹。',
-        chatOnly: '终端还不支持沙盒，所以开着沙盒的会话只能用聊天。',
-        repositoryOutside: '看不了这里的改动：这个文件夹里开过沙盒，而它的 git 仓库在文件夹外面。请在终端里用 git 查看：{folder}',
-        terminalDefault: '终端还不支持沙盒。请改用聊天，或者在 市场 → 智能体 → 高级 里关掉这个智能体的沙盒。',
+        untested: '{agent} 还没在隔离运行里测过，所以不能隔离运行。请换一个智能体，或者新建一个不开隔离运行的聊天。',
+        account: '隔离运行还不支持用账号登录的智能体。请让这个会话改用咕咕额度，或你自己添加的模型；不需要隔离运行的话，新建一个不开隔离运行的聊天。',
+        homeFolder: '这个会话的文件夹包含你的整个主目录，所以不能隔离运行。请换一个项目文件夹。',
+        chatOnly: '终端还不支持隔离运行，所以开着隔离运行的会话只能用聊天。',
         /** 起沙盒的那个进程说的,随这一次的计划带过去。 */
         start: {
-          missing: '沙盒没能启动：这台电脑缺少它要的东西（{missing}）。请装好再重试。',
-          ubuntu: '沙盒没能启动：这台 Ubuntu 默认不让程序建立沙盒。请在终端里运行下面这条命令（要管理员密码），再重试。它只放行沙盒用的 bwrap，并且一直有效；代价是别的程序也能借 bwrap 建立隔离环境。\n\n{command}\n\n如果咕咕跑在容器里，请让管理容器的人放开这个限制。',
-          denied: '沙盒没能启动：系统不让程序建立沙盒。这在容器里常见，请让管理容器的人放开。',
-          linkedFolder: '沙盒没能启动：智能体要用的程序 {file} 装在一个软链接文件夹里，沙盒里找不到它。请把它装到普通文件夹里，或者在 市场 → 智能体 → 高级 里关掉沙盒，再新建一个会话。',
+          missing: '隔离运行没能启动：这台电脑缺少它要的东西（{missing}）。请装好再重试。',
+          ubuntu: '隔离运行没能启动：这台 Ubuntu 默认不让程序建立隔离环境。请在终端里运行下面这条命令（要管理员密码），再重试。它只放行隔离运行用的 bwrap，并且一直有效；代价是别的程序也能借 bwrap 建立隔离环境。\n\n{command}\n\n如果咕咕跑在容器里，请让管理容器的人放开这个限制。',
+          denied: '隔离运行没能启动：系统不让程序建立隔离环境。这在容器里常见，请让管理容器的人放开。',
+          linkedFolder: '隔离运行没能启动：智能体要用的程序 {file} 装在一个软链接文件夹里，隔离运行时找不到它。请把它装到普通文件夹里，或者新建一个不开隔离运行的聊天。',
         },
       },
       sessionOptions: {
@@ -226,7 +222,24 @@ const HOST_CATALOG = {
       stopped: '手机宿主已停止',
       taskCancelled: '任务已取消',
       phoneTaskCancelled: '手机任务已取消',
-      agentNotOnThisPhone: '此智能体当前不属于这个账号或这台手机，已停止执行；本机任务和历史已保留。',
+      // Why a task could not be prepared, by the class of the failure (`phoneRequestFailure`).
+      preparationFailed: {
+        dns: '手机上的任务没做成：网络地址解析不了。',
+        timeout: '手机上的任务没做成：网络一直超时。',
+        connection_reset: '手机上的任务没做成：网络连接总是断开。',
+        unreachable: '手机上的任务没做成：连不上服务。',
+        network: '手机上的任务没做成：网络不通。',
+        service: '手机上的任务没做成：服务暂时不可用。',
+        authorization: '手机上的任务没做成：登录或授权过期了。',
+        quota: '手机上的任务没做成：额度用完了。',
+      },
+      // What the agent that asked for a task reads when it ends without an answer.
+      taskNotice: {
+        failed: '手机上的任务没做成。',
+        cancelled: '手机上的任务已取消。',
+        interrupted: '手机上的任务中断了，不确定做没做成，请到手机上看一下。',
+      },
+      agentNotOnThisPhone: '此智能体当前不属于这个账号或这台手机，已停止执行；这台手机上的任务和历史已保留。',
       agentGone: '这台手机已不再持有该智能体',
       phoneAgentsOnly: '这台手机只能创建手机智能体',
       deviceMismatch: '手机设备登记信息与当前宿主不一致',
@@ -264,10 +277,10 @@ const HOST_CATALOG = {
       callerOutdated: '请更新发起调用的那台电脑上的咕咕',
       callerDeviceOutdated: '请更新发起调用的那台设备上的咕咕',
       callerInvalid: '发起调用的一端版本太旧或连接信息无效',
-      askTaskAgent: '请通过这台手机上的任务智能体委托本机工作',
+      askTaskAgent: '请把手机上的事交给这台手机的任务智能体',
       requestReused: '原请求编号不能更换内容',
-      resultUnverifiable: '本机任务没有返回可核验结果',
-      requestUnreadable: '本机任务请求无法编码',
+      resultUnverifiable: '这台手机上的任务没有返回可核验结果',
+      requestUnreadable: '发给这台手机的请求无法编码',
       calendarNotConnected: '咕咕还不能用这台手机的日历。请用户在咕咕的「我的 → 本机控制」里连接日历，然后再试一次。',
       calendarAccessChanged: '日历连接有变动，智能体看不到上面的对话了。可以接着发消息。',
       skillsMax: '每个任务最多配置 {count} 个 Skill',
@@ -307,6 +320,15 @@ const HOST_CATALOG = {
         cancel: '取消',
         onlyOnPhone: '手机操作需要主人在这台手机的任务页确认，其他智能体不能代替主人批准',
         invalidOption: '这条手机操作的确认选项无效',
+        // The person's answer as their line in the chat.
+        confirmationApproved: '允许：{question}',
+        confirmationDeclined: '拒绝：{question}',
+        // What the agent that asked for the action is sent back, in its own conversation.
+        resultDone: '手机上问过：{question}已允许，并已做完。',
+        resultDeclined: '手机上问过：{question}已拒绝，没有执行。',
+        resultFailed: '手机上问过：{question}已允许，但没做成。',
+        resultUnconfirmed: '手机上问过：{question}已允许，但不确定做没做成，请到手机上看一下。',
+        resultExpired: '手机上问过：{question}确认过期了，没有执行。',
         notThisTask: '这条手机操作不属于当前主人和任务上下文',
       },
     },
@@ -322,7 +344,7 @@ const HOST_CATALOG = {
       hoursAgo: '{count} 小时前',
       daysAgo: '{count} 天前',
       serverHasNone: '「{device}」是咕咕 server，不提供设备动作；要用屏幕、剪贴板、通知这些，请调用户自己的电脑或手机',
-      otherDevice: '设备能力只能由这台设备上的任务 Agent 使用。请在这台设备上创建任务 Agent：session_spawn device="device:{id}"。若任务宿主未启用，请主人先到那台设备开启任务宿主；不能由其他设备代调。',
+      otherDevice: '设备能力只能由这台设备上的任务智能体使用。请在这台设备上创建任务智能体：session_spawn device="device:{id}"。若任务宿主未启用，请主人先到那台设备开启任务宿主；不能由其他设备代调。',
       offline: '「{device}」现在离线（最后在线：{seen}），这次没有发出去；那台设备上的咕咕开着、联网后再试',
       listUnreadable: '「{device}」读取动作清单失败，这次没有发出去：{detail}',
       notSupported: '「{device}」上的咕咕还不支持被调用动作（版本太旧或还没接入），更新那台设备上的咕咕后再试',
@@ -515,7 +537,7 @@ const HOST_CATALOG = {
     sshInstall: {
       logConnect: '── 连接 {machine} ──',
       logDownload: '── 在 {machine} 上下载 ──',
-      logDesktopDownload: '── 该设备无法连接下载站,改由本机下载后传输 ──',
+      logDesktopDownload: '── 该设备无法连接下载站,改由这台电脑下载后传输 ──',
       logService: '── 注册常驻服务 ──',
       logLogin: '── 登录 ──',
       needsFetcher: '安装失败:需要 curl 或 wget 其中之一',
@@ -552,6 +574,16 @@ const HOST_CATALOG = {
         unreachable: '咕咕:无法连接咕咕服务。请稍后重新发送',
         serviceUnavailable: '咕咕:咕咕服务出错。请稍后重新发送',
       },
+      /**
+       * 启动被拒、只有主人能解决时,发在来源聊天里的那一句。消息留着、能启动后自己送达,所以 ❌ 叫人重发;
+       * 群里人人看得到,所以点明要谁处理。`allowance` 的 {said} 是版本自己说的那句(`funding.stop`),那里的「你」指主人。
+       */
+      startHeld: {
+        membership: '咕咕:这个智能体用的咕咕模型需要开通会员。请它的主人开通会员或换一个模型。消息已保留，能启动后自动送达，不用重发',
+        membershipUnbuyable: '咕咕:这个智能体主人的账号无法使用它用的咕咕模型。请主人换一个模型，如有需要请联系管理员。消息已保留，能启动后自动送达，不用重发',
+        modelUnavailable: '咕咕:这个智能体用的模型当前不可用。请它的主人换一个模型。消息已保留，能启动后自动送达，不用重发',
+        allowance: '咕咕:这个智能体要它的主人处理：{said}消息已保留，能启动后自动送达，不用重发',
+      },
     },
   },
   'en-US': {
@@ -582,7 +614,7 @@ const HOST_CATALOG = {
       modelSessionUnknown: "The default model was updated, but the agent's current session could not be determined ({detail}). Try again later.",
       modelRuntimeUnavailable: 'The default model was updated, but the task runtime is not available, so the current session was not switched.',
       agentRuntimeNotConnected: 'The agent runtime is not connected yet.',
-      engineWithoutGuguModels: "This agent's engine does not support Gugu models.",
+      engineWithoutGuguModels: "This agent type does not support Gugu models.",
       guguModelNotOpen: 'This Gugu model is not available to this agent ({model} / {protocol}).',
       membershipRequired: 'Gugu {model} requires a membership.',
       membershipUnbuyable: 'Gugu {model} is unavailable to the current account. Contact your administrator if you need this.',
@@ -624,6 +656,7 @@ const HOST_CATALOG = {
       closeToTray: {
         title: 'Gugu is still running in the background',
         body: 'Click the Gugu icon or reopen the app to restore it; to quit, choose Quit Gugu from the icon menu.',
+        macBody: 'Click the Gugu icon in the menu bar to restore the window. To quit, right-click Gugu in the Dock and choose Quit.',
       },
       authExpired: {
         title: 'Your Gugu sign-in expired',
@@ -647,7 +680,7 @@ const HOST_CATALOG = {
       alerts: 'Messages',
       quiet: 'Silent messages',
       backgroundWatch: 'Background running',
-      phoneAgent: 'Phone agent',
+      backgroundWatchDescription: 'The one notification that stays while Gugu runs in the background',
     },
     chatCard: {
       messagesOne: '{count} new message',
@@ -658,12 +691,12 @@ const HOST_CATALOG = {
       unsureOne: 'New messages in {count} conversation',
       unsureOther: 'New messages in {count} conversations',
     },
-    /** 见 zh-CN 那条的说明:插件不给正文就会填一句英文默认句,所以这一行必须自己写。 */
-    backgroundWatch: {
-      text: 'Notifies you when someone needs your reply',
-    },
     sessionHost: {
       finderFailed: 'Could not reveal the file. Check that Finder can open.',
+      permissionTier: {
+        plan: 'Plan', 'read-only': 'Ask for approval', edit: 'Accept edits', 'ai-review': 'Approve for me', 'full-access': 'Full access',
+        own: 'Use {agent}\'s own settings',
+      },
       passwordRequest: {
         filled: 'Filled in on the card. The values are in the inputs on your tab and are not returned to you. Press the page\u2019s button (Sign in, Save) now and check the result.',
         unavailable: 'The values were not filled in: the page may have changed. Check that your tab is still on that page and request again if needed.',
@@ -705,19 +738,17 @@ const HOST_CATALOG = {
         feishuPersonalUnconfirmed: 'Feishu could not confirm the authorization of your personal account. Connect again.',
         authorizationInvalid: 'The authorization is no longer valid. Connect again.',
       },
+      terminalModeOff: 'No terminal session was created: "Allow starting agents in terminal (TUI) mode" is off on the computer "{computer}". Use General (ACP) mode instead (session_spawn: pass transport "acp"), or turn it on in Settings → General on that computer.',
       sandbox: {
-        untested: '{agent} has not been tested in the sandbox, so it cannot run there. Choose another agent, or turn the sandbox off in Marketplace → Agents → Advanced, then start a new session.',
-        root: 'Gugu is running as root, and the sandbox cannot keep an agent away from system files that only root can read. Run Gugu as an ordinary user, or turn the sandbox off in Marketplace → Agents → Advanced, then start a new session.',
-        account: 'The sandbox does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need the sandbox, turn it off in Marketplace → Agents → Advanced, then start a new session.',
-        homeFolder: 'This session\'s folder contains your whole home folder, so it cannot run in the sandbox. Choose a project folder instead.',
-        chatOnly: 'Terminals do not support the sandbox yet, so a sandboxed session can only be a chat.',
-        repositoryOutside: 'Changes cannot be shown here: a sandbox has run in this folder, and its git repository is outside the folder. Use git in a terminal to see them: {folder}',
-        terminalDefault: 'Terminals do not support the sandbox yet. Use a chat instead, or turn off the sandbox for this agent in Marketplace → Agents → Advanced.',
+        untested: '{agent} has not been tested with Run isolated, so it cannot run isolated. Choose another agent, or start a new chat with Run isolated off.',
+        account: 'Run isolated does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need it, start a new chat with Run isolated off.',
+        homeFolder: 'This session\'s folder contains your whole home folder, so it cannot run isolated. Choose a project folder instead.',
+        chatOnly: 'Terminals do not support Run isolated yet, so an isolated session can only be a chat.',
         start: {
-          missing: 'The sandbox could not start: this computer is missing something it needs ({missing}). Install it, then try again.',
-          ubuntu: 'The sandbox could not start: this Ubuntu does not let programs make a sandbox by default. Run the command below in a terminal (it asks for an administrator password), then try again. It allows only bwrap, which the sandbox uses, and the change is permanent. The cost is that other programs can then use bwrap to isolate themselves too.\n\n{command}\n\nIf this is a container, ask whoever manages it to allow this.',
-          denied: 'The sandbox could not start: the system does not let programs make one. This is common in containers. Ask whoever manages it to allow this.',
-          linkedFolder: 'The sandbox could not start: the agent needs {file}, which is installed in a linked folder and cannot be found in the sandbox. Install it in an ordinary folder, or turn the sandbox off in Marketplace → Agents → Advanced, then start a new session.',
+          missing: 'The isolated run could not start: this computer is missing something it needs ({missing}). Install it, then try again.',
+          ubuntu: 'The isolated run could not start: this Ubuntu does not let programs make an isolated environment by default. Run the command below in a terminal (it asks for an administrator password), then try again. It allows only bwrap, which Run isolated uses, and the change is permanent. The cost is that other programs can then use bwrap to isolate themselves too.\n\n{command}\n\nIf this is a container, ask whoever manages it to allow this.',
+          denied: 'The isolated run could not start: the system does not let programs make an isolated environment. This is common in containers. Ask whoever manages it to allow this.',
+          linkedFolder: 'The isolated run could not start: the agent needs {file}, which is installed in a linked folder and cannot be found there. Install it in an ordinary folder, or start a new chat with Run isolated off.',
         },
       },
       sessionOptions: {
@@ -741,6 +772,21 @@ const HOST_CATALOG = {
       stopped: 'The phone agent host has stopped',
       taskCancelled: 'The task was cancelled',
       phoneTaskCancelled: 'The phone task was cancelled',
+      preparationFailed: {
+        dns: 'This phone task could not finish: the network address could not be resolved.',
+        timeout: 'This phone task could not finish: the network connection kept timing out.',
+        connection_reset: 'This phone task could not finish: the network connection kept dropping.',
+        unreachable: 'This phone task could not finish: the service could not be reached.',
+        network: 'This phone task could not finish: the network was unreachable.',
+        service: 'This phone task could not finish: the service was unavailable.',
+        authorization: 'This phone task could not finish: the sign-in or authorization expired.',
+        quota: 'This phone task could not finish: the available quota ran out.',
+      },
+      taskNotice: {
+        failed: 'The task on the phone did not finish.',
+        cancelled: 'The task on the phone was cancelled.',
+        interrupted: 'The task on the phone was interrupted, so the result is not confirmed. Check the phone.',
+      },
       agentNotOnThisPhone: 'This agent no longer belongs to this account or this phone, so it has stopped. Its tasks and history on this phone are kept.',
       agentGone: 'This agent is no longer on this phone',
       phoneAgentsOnly: 'This phone can only create phone agents',
@@ -821,6 +867,13 @@ const HOST_CATALOG = {
         cancel: 'Cancel',
         onlyOnPhone: 'Only the owner can confirm this, on the task page of this phone.',
         invalidOption: 'That is not one of the answers to this phone action.',
+        confirmationApproved: 'Allowed: {question}',
+        confirmationDeclined: 'Declined: {question}',
+        resultDone: 'Asked on the phone: {question} Allowed, and done.',
+        resultDeclined: 'Asked on the phone: {question} Declined, so nothing was done.',
+        resultFailed: 'Asked on the phone: {question} Allowed, but it did not work.',
+        resultUnconfirmed: 'Asked on the phone: {question} Allowed, but it is not certain that it happened. Check the phone.',
+        resultExpired: 'Asked on the phone: {question} The time to confirm ran out, so it was not done.',
         notThisTask: 'This phone action belongs to another account or task.',
       },
     },
@@ -1046,6 +1099,12 @@ const HOST_CATALOG = {
         membershipUnbuyable: 'Gugu: the current account cannot use this Gugu model. Switch models and send again. Contact your administrator if you need it.',
         unreachable: 'Gugu: cannot reach the Gugu service. Resend later',
         serviceUnavailable: 'Gugu: the Gugu service returned an error. Resend later',
+      },
+      startHeld: {
+        membership: "Gugu: the Gugu model this agent uses needs a membership. Its owner needs to get one or switch models. The message is kept and will be delivered once the agent can start; no need to resend",
+        membershipUnbuyable: "Gugu: the account of this agent's owner cannot use its Gugu model. The owner needs to switch models, and can contact their administrator. The message is kept and will be delivered once the agent can start; no need to resend",
+        modelUnavailable: "Gugu: the model this agent uses is currently unavailable. Its owner needs to switch models. The message is kept and will be delivered once the agent can start; no need to resend",
+        allowance: "Gugu: this agent needs its owner: {said} The message is kept and will be delivered once the agent can start; no need to resend",
       },
     },
   },

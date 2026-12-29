@@ -350,6 +350,17 @@ describe('application-owned mise lifecycle', () => {
     expect(await readFile(launcher(), 'utf8')).toBe('previous launcher');
   });
 
+  it("waits for another account's install of the same agent to end, then installs", async () => {
+    const work = path.join(home, 'agents/mise/operations/agent');
+    await mkdir(work, { recursive: true });
+    const release = await lockfile.lock(work, { realpath: false });
+    const running = runMiseOperation({ mise: { target, operation: 'install' } });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(mocks.run).not.toHaveBeenCalled();
+    await release();
+    expect(await running).toMatchObject({ success: true });
+  });
+
   it('reports a lock-release failure after publication without hiding that the new entry is active', async () => {
     const lock = lockfile.lock;
     vi.spyOn(lockfile, 'lock').mockImplementationOnce(async (...args) => {
@@ -415,6 +426,20 @@ describe('application-owned mise lifecycle', () => {
       });
     });
 
+    it('after Node is installed, the package still says what has arrived, under the word already shown', async () => {
+      const run = mocks.run.getMockImplementation()!;
+      mocks.run.mockImplementation(async (command, args, options) => {
+        if (args[0] === 'install') {
+          options.onOutput?.('node@24.21.0  installing  2.0s');
+          options.onOutput?.('npm:@vendor/js-agent@4.5.6  fetching  9.0s  14/59 pkgs · 6.0 MiB');
+        }
+        return run(command, args, options);
+      });
+      const seen: Array<[string, number | undefined]> = [];
+      await runMiseOperation({ mise: { target: npmTarget, operation: 'install', source: automatic }, onProgress: (report) => { seen.push([report.phase, report.bytesDone]); } });
+      expect(seen).toContainEqual(['installing', 6 * 1024 ** 2]);
+    });
+
     it('npm 的 registry 补充不改变探测和真实子进程的代理/NO_PROXY', async () => {
       const selection = vi.spyOn(selectionModule, 'selectInstallSources');
       mocks.env = { HTTPS_PROXY: 'http://127.0.0.1:7897', HTTP_PROXY: 'http://127.0.0.1:7897', NO_PROXY: '.internal.test' };
@@ -425,12 +450,33 @@ describe('application-owned mise lifecycle', () => {
       expect(childEnv).toEqual(await installerEnvironment('https://registry.npmjs.org', { ...sampledEnv, NPM_CONFIG_REGISTRY: 'https://registry.npmjs.org' }));
     });
 
-    it('node 与包一条命令一起装,下载源经 NPM_CONFIG_REGISTRY 递给 mise', async () => {
+    it('a missing Node comes first, from the faster mirror, then from the other one when that fails', async () => {
+      vi.spyOn(selectionModule, 'sampleInstallArchive').mockImplementation(async (url) =>
+        ({ bytes: 1, elapsedMs: 1, bytesPerSecond: url.includes('npmmirror') ? 2 : 1 }));
+      const original = mocks.run.getMockImplementation()!;
+      let missing = true;
+      mocks.run.mockImplementation(async (command, args, options) => {
+        if (args[0] === 'ls' && args[2] === 'node' && missing) return '[]';
+        if (args[1] === 'node@24.21.0') {
+          if (options.env.MISE_NODE_MIRROR_URL.includes('npmmirror')) throw new Error('mirror down');
+          missing = false;
+        }
+        return original(command, args, options);
+      });
+      expect((await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } })).success).toBe(true);
+      const installs = mocks.run.mock.calls.filter((call) => call[1][0] === 'install');
+      expect(installs.map((call) => [call[1], call[2].env.MISE_NODE_MIRROR_URL])).toEqual([
+        [['install', 'node@24.21.0'], 'https://registry.npmmirror.com/-/binary/node/'],
+        [['install', 'node@24.21.0'], 'https://nodejs.org/dist/'],
+        [['install', 'npm:@vendor/js-agent@4.5.6'], undefined],
+      ]);
+    });
+
+    it('下载源经 NPM_CONFIG_REGISTRY 递给 mise', async () => {
       const result = await runMiseOperation({ mise: { target: npmTarget, operation: 'install' } });
       expect(result.success).toBe(true);
       const install = mocks.run.mock.calls.find((call) => call[1][0] === 'install')!;
-      // 顺序有意义:mise 把 node 当安装依赖,它没装好就直接拒绝装包(实测)。
-      expect(install[1]).toEqual(['install', 'node@24.21.0', 'npm:@vendor/js-agent@4.5.6']);
+      expect(install[1]).toEqual(['install', 'npm:@vendor/js-agent@4.5.6']);
       expect(install[2].env.NPM_CONFIG_REGISTRY).toBe('https://registry.npmjs.org');
       // 托管配置写下去的就是解析器给的那份(钉着 node)。
       expect(await readFile(path.join(home, 'agents/mise/operations/agent/global.toml'), 'utf8'))

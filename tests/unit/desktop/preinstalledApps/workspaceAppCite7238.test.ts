@@ -134,6 +134,7 @@ const gugu = {
   files: {
     // A working copy's unsaved edits kept on its machine (`gugu.files.draft`): none.
     draft: vi.fn(async (): Promise<string | null> => null),
+    draftWithBase: vi.fn(async () => null),
     readText: vi.fn(async (_ref: { id: string }) => ({ entry: codeEntry, content: CODE, exact: true })),
     writeText: vi.fn(async (_entry: unknown, _text: string) => {}),
     onChanged: vi.fn((..._args: Parameters<ReturnType<typeof filesApi>['onChanged']>) => () => {}),

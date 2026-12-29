@@ -30,7 +30,7 @@ const entry = path.resolve(__dirname, '../../../../apps/desktop/electron/session
 interface SessionProjectionSources {
   getSessions: (options?: { includeArchived?: boolean }) => Promise<unknown[]>
   getProjects: () => Promise<unknown[]>
-  listSessionStates: (limit: number, options: { schedules: boolean }) => { projects: unknown[]; sessions: unknown[] }
+  listSessionStates: (limit: number) => { projects: unknown[]; sessions: unknown[] }
   agentIdsBySession: () => Promise<Map<string, string>>
   sessionPlatformModels?: (ids: readonly string[]) => Promise<Map<string, SessionPlatformModel | undefined>>
   sessionReportedModels?: (ids: readonly string[]) => Promise<Map<string, ReportedSessionModel>>
@@ -243,7 +243,7 @@ describe('real session host boot entry', () => {
     try {
       sqlite.exec(`CREATE TABLE editor_buffers (
         id TEXT PRIMARY KEY, project_id TEXT NOT NULL, workspace_id TEXT NOT NULL,
-        file_path TEXT NOT NULL, content TEXT NOT NULL, updated_at INTEGER NOT NULL
+        file_path TEXT NOT NULL, content TEXT NOT NULL, updated_at INTEGER NOT NULL, base TEXT, base_id TEXT
       )`)
       const db = drizzle(sqlite, { schema })
       const serviceFile = path.resolve(__dirname, '../../../../apps/desktop/electron/session/main/core/editor/editor-buffer-service.ts')
@@ -260,8 +260,8 @@ describe('real session host boot entry', () => {
         require: (id: string) => imports[id] ?? requireBuiltin(id),
       })
       const editor = new serviceModule.exports.EditorBufferService()
-      await editor.saveBuffer('project', 'workspace', 'old.txt', 'unsaved text absent from disk')
-      await editor.saveBuffer('project', 'workspace', 'recent.txt', 'recent unsaved text')
+      await editor.saveBuffer('project', 'workspace', 'old.txt', 'unsaved text absent from disk', null, null)
+      await editor.saveBuffer('project', 'workspace', 'recent.txt', 'recent unsaved text', null, null)
       sqlite.prepare('UPDATE editor_buffers SET updated_at = ? WHERE file_path = ?')
         .run(Date.now() - 8 * 24 * 60 * 60 * 1000, 'old.txt')
 
@@ -270,12 +270,12 @@ describe('real session host boot entry', () => {
       })
 
       expect(await editor.listBuffers('project', 'workspace')).toEqual(expect.arrayContaining([
-        { filePath: 'old.txt', content: 'unsaved text absent from disk' },
-        { filePath: 'recent.txt', content: 'recent unsaved text' },
+        { filePath: 'old.txt', content: 'unsaved text absent from disk', baseId: null, base: null },
+        { filePath: 'recent.txt', content: 'recent unsaved text', baseId: null, base: null },
       ]))
       await editor.clearBuffer('project', 'workspace', 'old.txt')
       expect(await editor.listBuffers('project', 'workspace')).toEqual([
-        { filePath: 'recent.txt', content: 'recent unsaved text' },
+        { filePath: 'recent.txt', content: 'recent unsaved text', baseId: null, base: null },
       ])
     } finally { sqlite.close() }
   })
@@ -509,7 +509,7 @@ describe('real session host boot entry', () => {
     })
     expect(initial).not.toHaveProperty('agentUserId')
     expect(result.digest(2)).toEqual([initial])
-    expect(listSessionStates).toHaveBeenLastCalledWith(2, { schedules: false })
+    expect(listSessionStates).toHaveBeenLastCalledWith(2)
     expect(agentIdsBySession).toHaveBeenCalledOnce()
     roster.resolve(new Map([['task', 'user:agent-1']]))
     await new Promise<void>(resolve => setImmediate(resolve))

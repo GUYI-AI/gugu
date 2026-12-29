@@ -10,6 +10,7 @@
   ],
   "exports": {
     "./content-menu": "./src/content-menu.ts",
+    "./open-layer": "./src/open-layer.ts",
     "./voice-level": "./src/voice-level.ts",
     "./canonical-path": "./src/canonical-path.ts",
     "./copy-confirmation": "./src/copy-confirmation.ts",
@@ -19,7 +20,6 @@
     "./animation-visibility": "./src/animation-visibility.ts",
     "./running-glyph.css": "./src/running-glyph.css",
     "./logger/context-node": "./src/logger/context-node.ts",
-    "./logger/transport": "./src/logger/transport/index.ts",
     "./logger/context": "./src/logger/context.ts",
     "./package.json": "./package.json",
     "./logger/pino": "./src/logger/pino/index.ts",

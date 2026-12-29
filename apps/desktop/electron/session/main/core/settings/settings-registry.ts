@@ -2,10 +2,8 @@ import { DEFAULT_SESSION_VIEW } from '@shared/core/sessions/new-session-defaults
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_BROWSER_PROFILE_ID, DEFAULT_BROWSER_PROFILES } from '@shared/browser'
-import type { AppSettings, AppSettingsKey } from '@shared/core/app-settings'
+import { INSTALLATION_DEFAULT_MODEL, type AppSettings, type AppSettingsKey } from '@shared/core/app-settings'
 import { DEFAULT_SESSION_AUTO_APPROVE } from '@shared/core/sessions/default-session-autonomy'
-import { SESSION_STATUS_DEFAULT_MODEL } from '@shared/core/sessions/session-status-line'
-import { SESSION_TITLE_DEFAULT_MODEL } from '@shared/core/sessions/session-title-namer'
 import { TERMINAL_FONT_SIZE_DEFAULT } from '@shared/core/terminals/terminal-settings'
 
 type SettingsDefaultsMap = {
@@ -15,9 +13,6 @@ type SettingsDefaultsMap = {
 const SETTINGS_DEFAULTS = {
   autoReviewModel: null,
   contextThresholds: {},
-  project: {
-    tmuxByDefault: false
-  },
   localProject: () => ({
     defaultProjectsDirectory: join(homedir(), 'Documents'),
     writeAgentConfigToGitIgnore: true
@@ -29,9 +24,9 @@ const SETTINGS_DEFAULTS = {
     preserveNameCapitalization: false,
     idleCompaction: true,
     includeIssueContextByDefault: true,
-    titleModel: SESSION_TITLE_DEFAULT_MODEL,
+    titleModel: INSTALLATION_DEFAULT_MODEL,
     titleInstructions: '',
-    statusModel: SESSION_STATUS_DEFAULT_MODEL
+    statusModel: INSTALLATION_DEFAULT_MODEL
   },
   notifications: {
     enabled: true,

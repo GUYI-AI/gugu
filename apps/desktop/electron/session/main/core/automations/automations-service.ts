@@ -5,8 +5,6 @@ import { sessionEvents } from '@main/core/sessions/session-events';
 import { db } from '@main/db/client';
 import { automationRuns, automations, sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
-import { HookCore, type Hookable } from '@main/lib/hookable';
-import { log } from '@main/lib/logger';
 import type {
   Automation,
   CreateAutomationParams,
@@ -42,19 +40,7 @@ import { mapAutomationRunRowToAutomationRun } from './utils';
 
 const headRun = alias(automationRuns, 'head_run');
 
-type AutomationsServiceHooks = {
-  'automation:created': (automation: Automation) => void | Promise<void>;
-  'automation:updated': (automation: Automation) => void | Promise<void>;
-  'automation:enabled': (automation: Automation) => void | Promise<void>;
-  'run:started': (run: AutomationRun) => void | Promise<void>;
-  'run:stopped': (run: AutomationRun) => void | Promise<void>;
-  'run:step-completed': (run: AutomationRun) => void | Promise<void>;
-};
-
-export class AutomationsService implements Hookable<AutomationsServiceHooks> {
-  private readonly _hooks = new HookCore<AutomationsServiceHooks>((name, e) =>
-    log.error(`AutomationsService: ${String(name)} hook error`, e)
-  );
+export class AutomationsService {
   private readonly deletingAutomationIds = new Set<string>();
   private readonly startingAutomationCounts = new Map<string, number>();
   private readonly lifecycleOffs: Array<() => void> = [];
@@ -63,7 +49,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
 
   private readonly scheduler = new AutomationScheduler({
     onRunStep: (run) => {
-      this._hooks.callHookBackground('run:step-completed', run);
       events.emit(automationRunChangedChannel, { automationId: run.automationId, run });
     },
     onScheduledRunChanged: (automationId) => {
@@ -73,10 +58,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
     if (!this.executor) throw new Error('AutomationsService ran an automation before start');
     return this.executor(automation, run, onStep);
   });
-
-  on<K extends keyof AutomationsServiceHooks>(name: K, handler: AutomationsServiceHooks[K]) {
-    return this._hooks.on(name, handler);
-  }
 
   start(executor: AutomationRunExecutor): void {
     this.executor = executor;
@@ -95,10 +76,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
     this.scheduler.stop();
   }
 
-  notifyRunStep(run: AutomationRun): void {
-    this._hooks.callHookBackground('run:step-completed', run);
-  }
-
   async listAutomations(projectId?: string): Promise<Automation[]> {
     return (await withAgentSessions(await repoListAutomations(projectId))).filter((automation) => !automation.agentSession?.archived);
   }
@@ -111,7 +88,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
 
   async createAutomation(params: CreateAutomationParams): Promise<Automation> {
     const automation = await repoCreateAutomation(params);
-    this._hooks.callHookBackground('automation:created', automation);
     events.emit(automationChangedChannel, { automationId: automation.id });
     void this.scheduler.reload();
     return automation;
@@ -122,7 +98,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
     input: Parameters<typeof repoCreateAgentSchedule>[0]
   ): Promise<{ automation: Automation; nextRun: AutomationRun | null }> {
     const created = await repoCreateAgentSchedule(input);
-    this._hooks.callHookBackground('automation:created', created.automation);
     events.emit(automationChangedChannel, { automationId: created.automation.id });
     return created;
   }
@@ -141,7 +116,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
       }
       void this.scheduler.reload();
     }
-    this._hooks.callHookBackground('automation:updated', automation);
     events.emit(automationChangedChannel, { automationId: id });
     return automation;
   }
@@ -149,7 +123,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
   async renameAutomation(id: string, name: string): Promise<Automation> {
     const automation = await renameInRepo(id, name);
     if (!automation) throw new Error('automation_not_found');
-    this._hooks.callHookBackground('automation:updated', automation);
     events.emit(automationChangedChannel, { automationId: id });
     return automation;
   }
@@ -166,7 +139,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
     } else {
       await skipQueuedCronRuns(id, 'disabled');
     }
-    this._hooks.callHookBackground('automation:enabled', automation);
     events.emit(automationChangedChannel, { automationId: id });
     void this.scheduler.reload();
   }
@@ -289,7 +261,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
 
       this.scheduler.executeNow(automation, run);
 
-      this._hooks.callHookBackground('run:started', run);
       return run;
     } finally {
       const remainingStarts = (this.startingAutomationCounts.get(id) ?? 1) - 1;
@@ -314,8 +285,6 @@ export class AutomationsService implements Hookable<AutomationsServiceHooks> {
     } else {
       throw new Error('run_not_stoppable');
     }
-    this._hooks.callHookBackground('run:stopped', stopped);
-    this._hooks.callHookBackground('run:step-completed', stopped);
     return stopped;
   }
 

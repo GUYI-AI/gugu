@@ -19,28 +19,9 @@ export { deliverPasswordBetaDecision, deliverPasswordBetaSaveResult, deliverPass
 export { runPasswordCommand } from './password-run-exec'
 export { passwordRunRefusal } from './password-run-gate'
 export { installPasswordBetaHost, passwordBetaAgent, passwordBetaRemoteHandlers, passwordVaultOwnerChanged } from '../password-vault/beta-host'
-import { answerPasswordWindowCall, passwordAccountProcessLost } from '../password-vault/beta-host'
-import { PASSWORD_WINDOW_CALL } from '../password-vault/server-delivery'
-import { answerComputerPageRequest, type ComputerPageRequest } from '@main/core/browser/computer-tabs'
-import { takeBack } from '@main/core/lent-to-account'
-import { answerTaskPageRequest, type TaskPageRequest } from '@main/core/apps/task-page-window'
-import { answerAppSurfaceRequest, answerAppWindow, answerPageLink } from '@main/core/apps/app-link-answers'
-import type { AppSurfaceRequest } from '@main/core/apps/app-surface-window'
 export { resumePageLinks } from '@main/core/apps/app-link-answers'
-export { setAppSurfaceWindow } from '@main/core/apps/app-surface-window'
-import { answerNotificationWindow } from '@main/core/apps/app-notification-window'
-export { setNotificationWindow } from '@main/core/apps/app-notification-window'
-import { answerAppLink } from '@main/core/apps/app-link-events'
-export { setAppLinkWindow } from '@main/core/apps/app-link-events'
-export { setPageLink } from '@main/core/apps/app-page-link'
 export { syncAppBackgrounds } from '@main/core/apps/app-background'
-export { setAppWindowCall, flushPendingAppStorage } from '@main/core/apps/app-window-link'
-export { setComputerPageWindow } from '@main/core/browser/computer-tabs'
-export { setTaskPageWindow } from '@main/core/apps/task-page-window'
-import { answerAppIconCall } from '@main/core/apps/app-icon'
-import { answerScaleImage } from '../imagePreview'
-export { setAppIconHost } from '@main/core/apps/app-icon'
-import { answerWindowCall as answerRelayWindowCall } from '@main/core/apps/app-bridge-relay'
+export { flushPendingAppStorage } from '@main/core/apps/app-window-link'
 import { passwordVaultForHost } from '../password-vault/beta-host'
 import { accountAppWorkspace as answerAccountWorkspace } from '@main/core/session-timeline/app-workspace'
 import type { AppAccountRequest } from '@main/core/apps/app-workspace-account'
@@ -77,7 +58,6 @@ export {
   bootEmdashModule,
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
-  setSessionAdmissionPreparation,
   connectionLocal,
   readCurrentActivityInput,
   readCurrentOwnerPanelInput,
@@ -132,6 +112,8 @@ export {
   // 同 runEmdashExtensionAction 那条教训:漏在这张清单外只会在真有人跨机器时才炸。
   runRemoteSessionAction,
   sessionCallerFacts,
+  // A spawn for another computer asks this one's terminal switch before it leaves (local-session-actions.ts).
+  assertTerminalModeAllowed,
   localSessionIds,
   // 宿主的唤醒入口要读它:引擎进程在不在跑、归宿主还是 tmux(漏在这里只会在唤醒时才发现)。
   sessionProcess,
@@ -150,6 +132,7 @@ export {
   answerAppMessage,
   spawnAgentForApp,
   answerAppCall,
+  answerAppHistory,
   // @@@2374 —— `gugu_session` 的 app_* 动作分派。宿主(main.ts)按 `EmdashBridgeModule`
   // 调它,而那只是个 TS 类型:漏在这张清单外**不会**有任何编译期或加载期报错,直到 agent 真
   // 去建/装扩展,才在回合中间收到一句被压缩过的 `Jt.runEmdashExtensionAction is not a
@@ -218,7 +201,6 @@ export {
   // 手机看管 agent 的设备 RPC 处理器。经桥拿 ⇒ 与 router / conversation provider 同一份实例;
   // 宿主直接 import 会打出第二份,写侧的运行时状态就都看不见了。
   createSessionpageSessionDeviceRpcHandlers,
-  captureSessionpageProjectionViewer,
   // 随心跳上云的会话状态摘要:机器离线后手机只剩它可读。同上,经桥拿。
   sessionpageSessionDigest,
   // server 换版看的忙闲(activity.json)。同上,经桥拿。
@@ -237,10 +219,7 @@ export {
   // 注入给会话页；不注入时会话页的导入入口自动隐藏。
   setEmdashLocalSessionSource,
   type LocalSessionSource,
-  // @@@2374 — 宿主把自己的 renderer 通道交给扩展 relay。❌ 别让会话页这侧相对 import
-  // `electron/ipc-bridge`:那样只会把它复制进本 bundle,复制品的窗口永不被赋值,
-  // 于是 setTabTitle / setTabBadge / openBrowserTab / reportError / compose
-  // 五个动词一律「Renderer not ready」(实机实证)。
+  // @@@2374 — 宿主把自己的 renderer 通道交给扩展 relay(app-bridge-relay.ts)。
   setAppHostWindowChannel,
   setUserPathRefresher,
   setLoginShellEnvProvider,
@@ -259,24 +238,8 @@ export { bootWindowHost, setWindowAppAccount } from '@main/window-host-boot'
 export const accountAppWorkspace = async (input: AppAccountRequest): Promise<unknown> =>
   input?.kind === 'passwordRun' ? mayRunPasswordCommand(input) : answerAccountWorkspace(input)
 export { setWindowWorkspaceRequest } from '@main/core/apps/app-workspace-account'
-// @@@window-calls 窗口替自己的账号进程答它问的那几件(server/window-calls.ts):App 图标、App 与会话的动作,以及密码库(只答它显示的账号)。
-export function answerWindowCall(method: string, params: unknown, account: string): Promise<unknown> {
-  if (method === 'appNotification') return answerNotificationWindow(params, account)
-  if (method === 'appLink') return answerAppLink(params, account)
-  if (method === 'appBridge') return answerPageLink(params, account)
-  if (method === 'appPage') return answerAppWindow(params, account)
-  if (method === 'computerPage') return answerComputerPageRequest(params as ComputerPageRequest, account)
-  if (method === 'taskPage') return answerTaskPageRequest(params as TaskPageRequest, account)
-  if (method === 'appSurface') return answerAppSurfaceRequest(params as AppSurfaceRequest, account)
-  if (method === 'appIcon') return answerAppIconCall(params)
-  if (method === 'scaleImage') return answerScaleImage(params, account)
-  return method === PASSWORD_WINDOW_CALL ? answerPasswordWindowCall(params, account) : answerRelayWindowCall(method, params)
-}
-/** The link to an account's process of this computer is gone: what it held or waited for in this window ends. */
-export function accountLinkLost(account: string): void {
-  takeBack(account)
-  passwordAccountProcessLost(account)
-}
+// @@@window-capabilities 窗口替自己的账号进程答它问的那些事,一张表(server/window-capabilities.ts)。
+export { windowAnswers } from './window-answers'
 // @@@session-data-dir 这个进程开着哪个账号的会话数据;换成别的账号要重启进它的目录(device-runtime-start.ts)。
 export { sessionDataOfAnotherAccount } from '@main/db/session-data-dir'
 export { onAnotherAccountShown } from '@main/core/view-state/controller'

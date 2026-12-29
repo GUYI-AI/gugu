@@ -239,8 +239,8 @@ export interface DispatchAsk {
   visible: boolean;
   /** Phone only: the default computer for a new agent; the person can change it in the existing machine picker. */
   spawnOn?: string | null;
-  /** A `gugu.pickAgent` prompt offers the person's own agents without sending a message. */
-  pick?: AgentPickWords;
+  /** A pick offers the person's own agents without sending a message: `gugu.pickAgent` in the App's words, `'gugu'` in the sheet's own. */
+  pick?: AgentPickWords | 'gugu';
 }
 
 /** The chosen target and the final text from the host sheet. */
@@ -260,6 +260,11 @@ export function pickAgentAsk(args: Record<string, unknown>): DispatchAsk {
   };
   const pick = { title: word('title'), subject: word('subject'), body: word('body'), action: word('action'), search: word('search'), empty: word('empty') };
   return { pick, draft: false, offers: ['my-agent'], text: '', pills: [], chat: null, preselect: preselectOf(args.preselect), visible: false };
+}
+
+/** `<gugu-agent-picker>`'s press: the same sheet in gugu's own words, its current value ticked. */
+export function chooseAgentAsk(args: Record<string, unknown>): DispatchAsk {
+  return { pick: 'gugu', draft: false, offers: ['my-agent'], text: '', pills: [], chat: null, preselect: preselectOf(args.preselect), visible: false };
 }
 
 /** A completed pick can also authorize the requested write with the picked agent's bare id. */

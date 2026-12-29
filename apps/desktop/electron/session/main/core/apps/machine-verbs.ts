@@ -63,7 +63,8 @@ export const machineVerbs = {
   filesDraft: async (_appId, args) => {
     const ref = fileRefOf(args.ref);
     if (!isWorkspace(ref) || !('id' in ref)) throw invalid('A draft is of a working copy\'s file, by its path');
-    return (await import('./app-files')).draftHere(ref as never, args.text);
+    const { draftCall, draftHere } = await import('./app-files');
+    return draftHere(ref as never, draftCall(args));
   },
   // The capability was judged where the page is; a write carries no handed file, so nothing outside the working copy.
   filesWriteChunk: async (_appId, args) => {

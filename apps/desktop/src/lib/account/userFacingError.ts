@@ -12,6 +12,7 @@ const CONVERSATION_FAILURES = {
   GHH01: 'groupSettings.hideHistoryRetired',
   native_conversation_publication_denied: 'nativePublication.denied',
   dm_friendship_required: 'humanDm.friendshipRequired',
+  contact_blocked: 'safety.refused',
   conversation_delete_owner_required: 'conversationDelete.ownerRequired',
   conversation_dm_identity_unverified: 'conversationDelete.identityUnverified',
   conversation_agent_in_use: 'conversationDelete.agentInUse',

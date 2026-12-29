@@ -78,10 +78,6 @@ export function pickMacDmgFile(files: UpdateFileEntry[], arch: string): UpdateFi
   return match
 }
 
-// @@@2177 曾有 readFeedBaseUrl():从打包内 app-update.yml 读 feed base。自 #2177 起自动更新源恒为
-// 稳定 feed(main.ts setFeedURL 覆盖打包值),dmg 下载必须用同一个 base,再读打包值只会指向 beta 目录
-// → 已删除,base 由 updateFeeds.ts 的 STABLE_UPDATE_FEED_URL 单点提供。
-
 /**
  * 下载 dmg 到 destDir 并做 sha512(base64) 校验;校验不过删文件报错。返回落盘路径。
  * HTTP 栈处理 CDN 重定向,正文仍流式落盘并校验。

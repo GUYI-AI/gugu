@@ -78,7 +78,7 @@ async function show(onBeforeSend?: () => void, opensFiles?: OpenedFiles) {
   const onSend = vi.fn(async (_text: string, _annotations?: unknown[]) => {})
   harness = createReactHarness()
   await renderWithAppProviders(harness, <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="device" sessionId="task" agentName="Test agent" agentUserId="agent" sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={onSend} onBeforeSend={onBeforeSend} opensFiles={opensFiles} pendingSends={[]} sending={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={onSend} onBeforeSend={onBeforeSend} opensFiles={opensFiles}
     agentWorking={false} onStop={() => {}} stopping={false} onLoadOlder={async () => {}} />)
   return onSend
 }

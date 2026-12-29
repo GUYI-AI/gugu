@@ -109,7 +109,6 @@ const unverifiedAutonomy: Degradation = {
 
 export const piSessionBundleDescriptor = {
   injectionMode: 'runtime',
-  projectSettings: ['.pi'],
   platform: harnessPlatform,
   shellEnv: {
     passThrough: [
@@ -232,7 +231,7 @@ export const piSessionBundleDescriptor = {
   },
   coexistence: {
     /**
-     * TUI 腿的回传通道(主干见 `session-core/.../capabilities/tui-coexistence.ts`):
+     * TUI 腿的回传通道:
      * `PI_EXTENSION_CONTENT` 落到 `.pi/extensions/gugu-hook.ts`(behavior 的
      * `createFileDropPlugin`,由 `hook-config-service.ts:72 ensureHooksInstalled` 每次 spawn
      * 前写盘),扩展挂 `pi.on('agent_start')` / `agent_end` / `session_shutdown` / uncaughtException,

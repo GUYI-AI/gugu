@@ -12,51 +12,7 @@
  * 只为 Tailwind 兼容存在，而 `--radius-md` 的取值这一轮从 6 变成了 8，本文件的 `, 6px` 兜底
  * 于是成了一句过期的话。改用语义名，兜底也跟着对上。Refs #5265, #5410.
  */
-.xp {
-  --xp-fast: 120ms ease-out;
-  --xp-hover: var(--color-row-hover);
-  --xp-press: var(--color-row-press);
-  --xp-hairline: var(--border);
-  --xp-radius: var(--radius-control, 8px);
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-  min-width: 0;
-  color: var(--foreground);
-}
-
-/* ── toolbar: underline tabs · search · one quiet button ─────────────────── */
-.xp-segment-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 2px;
-  border: 0;
-  border-bottom: 1px solid transparent;
-  background: transparent;
-  color: var(--foreground-muted);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--xp-fast), border-color var(--xp-fast);
-}
-.xp-segment-btn:hover {
-  color: var(--foreground);
-}
-/* Active by a single 1px marker, not by weight as well (calm-ui: one or the other). */
-.xp-segment-btn.active {
-  color: var(--foreground);
-  border-bottom-color: var(--foreground);
-}
-.xp-segment-btn:focus-visible:not([data-pointer-focus]) {
-  outline: 1px solid var(--border-primary);
-  outline-offset: -1px;
-  border-radius: var(--radius-control, 8px);
-}
-
-/* ── the glyph: an icon tile like 智能体's, or the App's icon. The detail dialog is portaled outside .xp: no --xp-* here. */
+/* ── the glyph: an icon tile like 智能体's, or the App's icon. The detail dialog is portaled: no --xp-* here. */
 .xp-glyph {
   display: inline-flex;
   align-items: center;

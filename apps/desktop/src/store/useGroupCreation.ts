@@ -11,9 +11,9 @@ export function useGroupCreation({ userId, opened, toast }: {
   opened: (chat: ChatItem) => void
   toast: (message: string, type?: ToastType) => void
 }) {
-  return useCallback(async (name: string, memberIds: string[], groupPrompt?: string | null, chatId?: string): Promise<string> => {
+  return useCallback(async (name: string, memberIds: string[], groupPrompt?: string | null, chatId?: string, confirmed?: boolean): Promise<string> => {
     if (!userId) throw new Error('Not authenticated')
-    const result = await chatService.createGroupChat(name, userId, memberIds, groupPrompt, chatId)
+    const result = await chatService.createGroupChat(name, userId, memberIds, groupPrompt, chatId, confirmed)
     if (result.invitation_errors.length) {
       toast(i18n.t('createGroup.invitesFailed', { ns: 'contacts', count: result.invitation_errors.length }), 'error')
     } else if (result.invitations.length) {

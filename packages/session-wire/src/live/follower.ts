@@ -1,6 +1,7 @@
 import { log as ambientLog, type Logger } from '@gugu/session-shared/logger';
-import type { WireInstrumentation, WireResyncReason } from '../observability';
 import type { LiveCursor, LiveSnapshot, LiveUpdate } from './protocol';
+
+export type WireResyncReason = 'generation' | 'sequence-gap' | 'patch-failed' | 'validation';
 
 export type LiveFollowerApplyResult =
   | { ok: true }
@@ -12,7 +13,6 @@ export interface LiveMaterializer<T> {
 }
 
 type LiveFollowerOptions = {
-  instrumentation?: WireInstrumentation;
   logger?: Logger;
   topic?: string;
   label: string;
@@ -116,7 +116,6 @@ export class LiveFollower<T> {
 
   protected triggerResync(reason: WireResyncReason, details: Record<string, unknown> = {}): void {
     const event = { topic: this.options.topic, reason, details };
-    this.options.instrumentation?.resync?.(event);
     const first = this.resyncDiagnostics === null;
     const diagnostics = this.resyncDiagnostics ??= { events: 0, reasons: {} };
     diagnostics.events += 1;

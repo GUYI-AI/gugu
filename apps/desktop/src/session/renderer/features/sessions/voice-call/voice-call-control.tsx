@@ -42,6 +42,7 @@ import { notify, dismissNotice, type NoticeSpec } from '@/lib/notices'
 import { billingLinksAvailable } from '@/lib/appLinks'
 import { creditExhaustionPrompt } from '@/lib/billing/creditExhaustion'
 import { openMembershipPage } from '../session-config/use-composer-model-options'
+import { appState } from '@renderer/lib/stores/app-state-ref';
 
 const voiceCallAvailability = replica({
   name: 'agentVoiceCallAvailability',
@@ -393,7 +394,7 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
             returnToSession: () => {
               const target = { sessionId: store.sessionId, projectId: store.projectId }
               revealSessionpage()
-              showOnScreen({ kind: 'session', ...target })
+              appState.history.step(() => showOnScreen({ kind: 'session', ...target }))
               openSessionInSessionWhenReady(target)
             },
             controls: {

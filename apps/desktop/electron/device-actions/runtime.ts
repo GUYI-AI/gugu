@@ -29,6 +29,7 @@ import { createWindowActions, createWindowActionsAnswer, type ComputerActions, t
 import { createAllFamilies } from './families'
 import { createDeviceActionGrantsStore, defaultDeviceActionGrantsFile } from './grants-store'
 import { execFileAsync, runJxa } from './mac-scripts'
+import { macFileIcons } from './native/mac-file-icons'
 import { createMacHelperClient, type MacHelperClient } from './native/mac-helper-client'
 import { createDeviceActionsProvider } from './provider'
 
@@ -220,8 +221,7 @@ export function createDeviceActionsRuntime(input: {
     if (wanted.length === 0) return
     for (const appPath of wanted) icons.set(appPath, undefined)
     try {
-      const out = (await deps.macHelper().call('icons.files', { paths: wanted, size: 96 }, { timeoutMs: 10_000 })) as { icons?: Array<{ path: string; mimeType: string; data: string }> }
-      for (const icon of out.icons ?? []) icons.set(icon.path, `data:${icon.mimeType};base64,${icon.data}`)
+      for (const [appPath, icon] of await macFileIcons(deps.macHelper(), wanted, 96)) icons.set(appPath, icon)
     } catch (error) {
       input.log.warn({ err: String(error) }, 'device actions: app icons unavailable, using generic icons')
     }

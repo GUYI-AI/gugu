@@ -14,6 +14,7 @@ function namesReason(value: unknown): boolean {
 /** Only the gateway's own refusal is evidence that credits interrupted this turn: it picks the Top up action, never the words. */
 export function isCreditExhaustion(outcome: import('../acp/models/turns/turn').TranscriptTurnOutcome): boolean {
   if (outcome.kind !== 'error' || outcome.signInRequired || namesReason(outcome.detail)) return false;
+  if (outcome.creditsExhausted) return true;
   const text = outcome.said ?? '';
   if (/^咕咕积分用完了[。！]/.test(text)) return true;
   const detail = outcome.detail ?? '';

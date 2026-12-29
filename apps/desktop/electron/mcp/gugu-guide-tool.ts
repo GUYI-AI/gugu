@@ -60,7 +60,7 @@ export const MOVED_TOPICS: Readonly<Record<string, string>> = {
 
 const GUIDE_DESCRIPTIONS = {
   // One tool for the index and the guides (MCP surface review 11-16: guide_topics was 7 calls in 454 sessions).
-  guide_read: 'Read one how-to guide in full; without a topic, the guides there are, one line each.',
+  guide_read: 'Read one how-to guide in full; without a topic, the guides there are, one line each. `picture: true`: the picture of a page that says it has one, alone.',
 } as const
 
 // apps/ui 那张图:这一版的样子,由 main 在隐藏页里现画(extension-look-picture.ts)。只有能开隐藏页的宿主给得出 ——
@@ -77,21 +77,21 @@ export function registerGuguGuideTools(server: McpServer): void {
     'guide_read',
     {
       description: GUIDE_DESCRIPTIONS.guide_read,
-      inputSchema: z.object({ topic: z.string().min(1).optional() }).strict(),
+      inputSchema: z.object({ topic: z.string().min(1).optional(), picture: z.boolean().optional() }).strict(),
     },
-    async ({ topic }) => {
+    async ({ topic, picture: wanted }) => {
       if (!topic) return { content: [{ type: 'text', text: JSON.stringify(GUIDE_TOPICS.map(({ topic, about }) => ({ topic, about }))) }] }
       const guide = GUIDE_TOPICS.find((entry) => entry.topic === topic)
       if (!guide) throw new Error(MOVED_TOPICS[topic] ? `${topic} is gone: read ${MOVED_TOPICS[topic]}` : `no guide named ${topic}; guide_read without a topic lists them`)
-      if (guide.picture !== 'look' || !lookPicture) return { content: [{ type: 'text', text: guide.text }] }
-      // The picture fails loudly into the answer, never silently: the text still stands on its own.
-      const picture = await lookPicture().catch((error: unknown) => error instanceof Error ? error : new Error(String(error)))
-      if (picture instanceof Error) {
-        return { content: [{ type: 'text', text: `${guide.text}\n(The picture of the look could not be drawn here: ${picture.message})` }] }
-      }
+      // @@@picture-on-request - a caller that prints an answer as text prints a picture in it as base64, tens of thousands of
+      // tokens that push the page's own words out. So a page is words, and its picture is asked for and answered alone.
+      if (!wanted) return { content: [{ type: 'text', text: guide.text }] }
+      if (guide.picture !== 'look') throw new Error(`${topic} has no picture`)
+      // The picture fails loudly into the answer, never silently: the page still stands on its own.
+      const picture = await (lookPicture?.() ?? Promise.reject(new Error('this host draws no pages'))).catch((error: unknown) => error instanceof Error ? error : new Error(String(error)))
+      if (picture instanceof Error) return { content: [{ type: 'text', text: `The picture of the look could not be drawn here: ${picture.message}` }] }
       return {
         content: [
-          { type: 'text', text: guide.text },
           { type: 'text', text: `Picture: ${picture.label}` },
           { type: 'image', data: picture.data, mimeType: picture.mimeType },
         ],

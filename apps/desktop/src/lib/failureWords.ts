@@ -2,7 +2,7 @@ import { transferBudgetText } from './files/transferBudgetText'
 import { messageForUser, serverDenial } from './userFacingError'
 
 /** An error's own words, as raised: what a failure line says. */
-export function rawError(error: unknown): string {
+function rawError(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 

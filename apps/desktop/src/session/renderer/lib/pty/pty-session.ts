@@ -1,6 +1,7 @@
 import { makeAutoObservable, onBecomeObserved, runInAction } from 'mobx';
 import { events, rpc } from '@renderer/lib/ipc';
 import { FrontendPty, loadXterm } from '@renderer/lib/pty/pty';
+import { log } from '@renderer/utils/logger';
 import { ptyStartedChannel } from '@shared/events/appEvents';
 
 type PtySessionStatus = 'disconnected' | 'connecting' | 'ready';
@@ -96,6 +97,13 @@ export class PtySession {
     });
 
     return this.connectPromise;
+  }
+
+  /** Connects a connected terminal anew: prepares it again (a shell that is gone is started) and subscribes again. */
+  reconnect(): void {
+    if (!this.pty) return;
+    this.dispose();
+    void this.connect().catch((error: unknown) => log.warn('PtySession: could not reconnect', { ptySessionId: this.ptySessionId, error: String(error) }));
   }
 
   dispose() {

@@ -54,7 +54,6 @@ async function render(
   connectionRead: 'ready' | 'pending' | 'failed' = 'ready'
 ) {
   harness.container.toggleAttribute('data-phone-shell', mobile)
-  harness.container.classList.toggle('ta-phone', mobile)
   harness.container.style.cssText = `width:${mobile ? 390 : 640}px;height:760px;overflow:auto;background:var(--bg);`
   await renderWithAppProviders(
     harness,

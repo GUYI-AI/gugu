@@ -49,10 +49,6 @@ export function createPushedRuntimeAuthProvider(
   }
 }
 
-export interface HumanAuthChangePermit {
-  leave(): Promise<void>
-  mutate<T>(operation: () => Promise<T>): Promise<T>
-}
 interface HumanAuthSessionHost<Mirror extends { access_token: string; refresh_token?: string | null }, Written, Cleared> {
   toAuth: (tokens: { accessToken: string; refreshToken?: string | null }) => RuntimeAuth | null
   set: (auth: PushedRuntimeAuth) => void
@@ -60,16 +56,13 @@ interface HumanAuthSessionHost<Mirror extends { access_token: string; refresh_to
   revoke: () => void
   persist: (mirror: Mirror) => Promise<Written>
   erase: () => Promise<Cleared>
-  /** session-life tears the old account down before its credentials are replaced or cleared (contract v3.1 #10). */
+  /** The account being left is recorded before its credentials are replaced or cleared. */
   leaveIfChanging: (nextUserId: string | null) => Promise<void>
-  enter: () => Promise<void>
   /** Everyone else learns of the change after it is recorded, whether persistence succeeded or not. */
   changed: () => void
   /** Optional native account-closure barrier. Runtime drains happen before it;
    * only the short in-memory and on-disk credential mutation is serialized. */
   mutate?<T>(nextUserId: string | null, operation: () => Promise<T>): Promise<T>
-  /** Native eligibility and source generation are captured before lifecycle effects. */
-  prepareChange?(nextUserId: string | null): Promise<HumanAuthChangePermit>
 }
 
 /**
@@ -83,8 +76,7 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
   return {
     async write(mirror: Mirror): Promise<Written> {
       const next = host.toAuth({ accessToken: mirror.access_token, refreshToken: mirror.refresh_token })
-      const change = await host.prepareChange?.(next?.userId ?? null)
-      await (change ? change.leave() : host.leaveIfChanging(next?.userId ?? null))
+      await host.leaveIfChanging(next?.userId ?? null)
       let changed = false
       try {
         const operation = async () => {
@@ -94,14 +86,13 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
           host.revoke()
           return host.persist(mirror)
         }
-        return await (change ? change.mutate(operation) : mutate(next?.userId ?? null, operation))
+        return await mutate(next?.userId ?? null, operation)
       } finally {
-        if (changed) { host.changed(); await host.enter() }
+        if (changed) host.changed()
       }
     },
     async clear(reason: unknown): Promise<Cleared> {
-      const change = await host.prepareChange?.(null)
-      await (change ? change.leave() : host.leaveIfChanging(null))
+      await host.leaveIfChanging(null)
       let changed = false
       try {
         const operation = async () => {
@@ -110,7 +101,7 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
           host.revoke()
           return host.erase()
         }
-        return await (change ? change.mutate(operation) : mutate(null, operation))
+        return await mutate(null, operation)
       } finally {
         if (changed) host.changed()
       }
@@ -127,7 +118,6 @@ interface DesktopAccountChangeEffects {
   wakeQuestions: () => Promise<unknown>
   notifyExternalImport: () => void
   resumeDeclaredUploads: () => void
-  invalidateProjection: () => void
   accountId: () => string | null
   adoptCloudSessionNames: () => Promise<void> | undefined
   notifyNativeFiles: (owner: string | null) => Promise<unknown>
@@ -154,7 +144,6 @@ export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeE
     void effects.wakeQuestions()
     effects.notifyExternalImport()
     effects.resumeDeclaredUploads()
-    effects.invalidateProjection()
     void effects.state.emdashBridgeModule?.setSessionNameOwner(effects.accountId())
       .then(() => effects.adoptCloudSessionNames())
       .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))

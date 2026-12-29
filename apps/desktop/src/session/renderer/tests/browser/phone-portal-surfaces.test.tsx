@@ -50,7 +50,7 @@ it('desktop portalled menus keep the desktop row, not the phone touch row', asyn
 
 it('the search surface stays steady under hover and a keyboard press', async () => {
   document.documentElement.dataset.theme = 'light'
-  await harness.render(<div data-phone-shell="" className="ta-phone"><Button variant="ghost" className="gg-phone-nav-search">Search</Button></div>)
+  await harness.render(<div data-phone-shell=""><Button variant="ghost" className="gg-phone-nav-search">Search</Button></div>)
   const button = harness.container.querySelector('button')!
   const background = getComputedStyle(button).backgroundColor
   await userEvent.hover(button)

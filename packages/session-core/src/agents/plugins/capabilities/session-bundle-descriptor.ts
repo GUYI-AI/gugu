@@ -20,24 +20,6 @@ import type { AcpConfigRoot, SessionCredentialLifecycleBySurface } from './sessi
 import type { SessionCoexistence } from './session-bundle-coexistence';
 import type { ExtensionDelivery } from './session-bundle-extension';
 
-/**
- * 投递单元的维度名 —— 与 `SESSION_COEXISTENCE_DIMENSIONS` 同一套路、同一目的:
- * 给「这个概念在抽象里到底有没有槽位」提供一个**编不出来的**判据。
- *
- * `satisfies` 把每一项钉在 `units` 的真实键上,写错一个字母当场不编译。
- * 答案键的维度想声称「我在抽象里有落点」,就得指得出落在哪个具名槽位,
- * 而不是往一张手写字符串表里贴个名字。
- */
-type SessionBundleUnitDimension = keyof SessionBundleDescriptor['units'];
-
-export const SESSION_BUNDLE_UNIT_DIMENSIONS = [
-  'mcp',
-  'env',
-  'model',
-  'autonomy',
-  'promptBlocks',
-] as const satisfies readonly SessionBundleUnitDimension[];
-
 export interface SessionBundleDescriptor {
   /**
    * 这一家把设置递给引擎走哪条路 —— **必答，没有默认值**。
@@ -51,12 +33,6 @@ export interface SessionBundleDescriptor {
    *    就得声明成托管，于是整份复制被夹带进来（#4834 实测：一夜 70 GB）。
    */
   injectionMode: AgentInjectionMode;
-  /**
-   * Files and folders of a project this harness runs something from: its settings, hooks, plugins, MCP servers. A sandboxed
-   * agent of any harness may not write them, since this one, started outside, would act on them. Always answered; `[]` = none
-   * known. Instructions (`AGENTS.md`) are not here: they are words, and the project's own.
-   */
-  projectSettings: readonly string[];
   /** 平台额度怎么送进这一家(见 `HarnessPlatform`)。**必答**:没接的给 `{ kind: 'unsupported' }`。 */
   platform: HarnessPlatform;
   /** The legacy custom connection can supply credentials while the CLI selects its own model. */

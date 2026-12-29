@@ -172,7 +172,6 @@ export class PrStore {
 
     const first = await tryRange();
     if (first) return first;
-
     await rpc.gitRepository.fetch(this.projectId, this.workspaceId);
     const prNumber = prNumberFromIdentifier(pr.identifier);
     if (prNumber) {

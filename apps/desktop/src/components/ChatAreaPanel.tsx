@@ -27,7 +27,6 @@ import { resolveGroupRunningIndicator } from '../lib/agentRunningStatusModels'
 import { groupRunningTokens, latestSpokeAt } from '../lib/groupRunningTokenModels'
 import { useReadReceiptPanel } from '@/hooks/useReadReceiptPanel'
 import { useMessageDelivery } from '@/hooks/useMessageDelivery'
-import { useGroupBotMap } from './chat/useGroupBots'
 import { ProductTourGroup } from './productTour/ProductTourGroup'
 import { RunningBarSlot, RunningTokenBar } from './RunningTokenBar'
 import { useAgentDisplayStatuses } from '../hooks/useAgentDisplayStatus'
@@ -291,8 +290,8 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const messageMemberProfiles = useMessageMemberProfiles({ chat: activeChat, userId: user?.id, roster: groupCollabSnapshot, agentStatuses: shownAgentStatuses, identitiesById, messages })
 
   // @@@acp-stream (#966)/@@@1577 — 流式首 chunk 引导 started activity（#2115 god-file 抽取,行为不变,详见 hook 头注）。
-  const { recipientFacts, deliveryWaits } = useMessageDelivery(messages, memberReadSeqs, messageMemberProfiles, memberJoinSeqs, useGroupBotMap(activeChatId))
-  const { readReceiptHandle, receiptOf } = useReadReceiptPanel({ chatId: activeChatId, messages, memberReadSeqs, memberProfiles: messageMemberProfiles, recipientFacts, deliveryWaits })
+  const recipientFacts = useMessageDelivery(messages, messageMemberProfiles, memberJoinSeqs)
+  const { readReceiptHandle, receiptOf } = useReadReceiptPanel({ chatId: activeChatId, messages, memberReadSeqs, memberProfiles: messageMemberProfiles, recipientFacts })
   const groupSettings = useGroupChatSettings(isRoomChatSurface ? activeChatId : null, groupRoleRevision(groupCollabSnapshot, user?.id), authorityRevision)
   const messageListenEditControlsFor = useListenModeEditControls({ chatId: isRoomChatSurface ? activeChatId : null, currentUserId: user?.id ?? null, settings: groupSettings.settings, onAuthorityReload: groupSettings.reload, onReload: loadGroupCollab })
   const drawerMemberProfiles = useMemo(() => Object.values(messageMemberProfiles).filter((profile) => profile.membership !== 'former'), [messageMemberProfiles])
@@ -302,7 +301,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     messages: listedMessages,
     mobile,
     flashMessageId,
-    memberReadSeqs, deliveryWaits, recipientFacts,
+    memberReadSeqs, recipientFacts,
     isRoomChat: isRoomChatSurface,
     memberProfiles: messageMemberProfiles,
     onReaction: handleReaction,
@@ -329,7 +328,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     flashMessageId,
     listedMessages,
     mobile,
-    memberReadSeqs, deliveryWaits, recipientFacts,
+    memberReadSeqs, recipientFacts,
     isRoomChatSurface,
     messageMemberProfiles,
     handleReaction,
@@ -427,7 +426,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
     <AgentCardMentionScope chatId={activeChat.id} candidates={composerGroupMembers}
       enabled={isRoomChatSurface && authStatus === 'authenticated' && present && tabs.chatUp && !selectMode && !groupCollabError && !whisperTo && (!quoteText || (!!quoteText.source && !quoteText.source.is_whisper))}
       revealComposer={mobile && tabs.infoShown ? closeInfoTab : undefined} insert={setMentionToInsert}>
-    <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-phone-room-chat={mobile && isRoomChatSurface || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
+    <div ref={surfaceElement} data-chat-surface={activeChatId} data-phone-chat-surface={mobile || undefined} data-phone-room-chat={mobile && isRoomChatSurface || undefined} data-phone-topic={mobile && isTopic || undefined} data-phone-picker-open={mobile && phonePickerOpen || undefined}
       style={{
         flex: 1,
         minWidth: 0,

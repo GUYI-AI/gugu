@@ -137,31 +137,6 @@ function observeDocument(contents: WebContents): void {
   contents.once('destroyed', () => unbindAppSurface(contents.id));
 }
 
-/** Internal host entry, absent from App verbs: derive all scope from this live webContents. */
-export async function captureSessionpageProjectionViewer(webContentsId: number) {
-  const binding = bindings.get(webContentsId), contents = webContents.fromId(webContentsId);
-  if (!binding || !contents || contents.isDestroyed() || !sessionOfBinding(binding)) throw new Error('Projection viewer page is unavailable');
-  const page = appProjections.viewerPage(pageCaller(binding, webContentsId, false));
-  try {
-    const version = appsService().get(binding.extensionId).manifest.version;
-    const deviceId = knownSessionMachine(page.sessionId)?.deviceId;
-    if (!deviceId) throw new Error('Projection task has no remote host');
-    const assertCurrent = () => {
-      try {
-        page.assertCurrent();
-        const service = appsService();
-        if (contents.isDestroyed() || bindings.get(webContentsId) !== binding || service.get(binding.extensionId).manifest.version !== version
-          || !service.isEnabled(binding.extensionId) || !service.hasCapability(binding.extensionId, 'agents:tools')
-          || knownSessionMachine(page.sessionId)?.deviceId !== deviceId) {
-          throw new Error('Projection viewer App or page changed');
-        }
-      } catch (error) { page.release(); throw error; }
-    };
-    assertCurrent();
-    return Object.freeze({ ...page, deviceId, version, assertCurrent });
-  } catch (error) { page.release(); throw error; }
-}
-
 function backgroundCaller(appId: string, webContentsId: number): BridgeCaller {
   const filePage = () => ({ pageId: webContentsId, extensionId: appId, handed: null });
   return {
@@ -1698,6 +1673,19 @@ const appDispatchHandlers = {
     ]);
     return await answerAgentPick(args, await pickDispatchTarget(thePage(caller).embedderId, pickAgentAsk(args)), (name, given) => cloud.write(cloudAppOf(caller), name, given));
   },
+  async chooseAgent(caller, args) {
+    const page = thePage(caller);
+    if (page.operator.kind === 'agent') throw Object.assign(new Error('An agent is picked only on a page the person works'), { code: 'unavailable' });
+    const [{ pickDispatchTarget }, { chooseAgentAsk }, { ownAgentCard }] = await Promise.all([
+      import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@main/core/apps/app-files'),
+    ]);
+    const picked = await pickDispatchTarget(page.embedderId, chooseAgentAsk(args));
+    return picked && 'agent' in picked.to ? await ownAgentCard(picked.to.agent) : null;
+  },
+  async agentCard(_caller, args) {
+    const { ownAgentCard } = await import('@main/core/apps/app-files');
+    return await ownAgentCard(String(args.agentId ?? ''));
+  },
   async chatsMembers(caller, args) {
     const [files, { chatOf }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/app-messages-core')]);
     // As whoever reads this chat's messages for this caller: an agent's call only a chat it handed (or a handed file's).
@@ -1724,13 +1712,18 @@ const appDispatchHandlers = {
     const { extensionId: appId } = caller;
     // 可见集合从 listAgents 那条同一条路算出来,而不是另写一遍过滤:「能看见谁」只有一个答案。
     // history 的范围独立于 read 的范围——一个扩展可以只声明 history:all,所以这里查的是 history 自己那档。
-    const { visibleAgentsForApp, readAgentHistoryForApp } = await import('@main/core/apps/app-agents');
-    const visibleAgents = await visibleAgentsForApp({ scope: agentScope(appId, 'agents:history'), extensionId: appId });
+    const { visibleAgentsForApp, readAgentHistoryForApp, readAgentHistoryElsewhere } = await import('@main/core/apps/app-agents');
+    const scope = agentScope(appId, 'agents:history');
+    const visibleAgents = await visibleAgentsForApp({ scope, extensionId: appId });
     // 游标原样过桥:它是运行时的 seq,不是这一层能编的东西。给了非数就当没给
     // ——❌ 别 `Number(x) || undefined` 悄悄把一个坏游标变成「从头读」。
     const before = args.before;
     if (before !== undefined && typeof before !== 'number') throw Object.assign(new Error('before must be a number, or absent'), { code: 'invalid' });
-    return await readAgentHistoryForApp({ agentId: String(args.agentId ?? ''), visibleAgents, ...(before === undefined ? {} : { before }) });
+    const read = { agentId: String(args.agentId ?? ''), ...(before === undefined ? {} : { before }) };
+    if (scope === 'all-machines' && !visibleAgents.has(read.agentId)) {
+      return await readAgentHistoryElsewhere({ app: { extensionId: appId, extensionName: appsService().get(appId).manifest.name }, ...read });
+    }
+    return await readAgentHistoryForApp({ ...read, visibleAgents });
   },
   async listAgents(caller, args) {
     const { extensionId: appId } = caller;
@@ -2152,22 +2145,6 @@ const fileDispatchHandlers = {
 } satisfies Partial<Record<ExtensionBridgeMethod, DispatchHandler>>;
 
 const surfaceDispatchHandlers = {
-  async projectionMediaOpen(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return await appProjectionViewers.acquire(caller, args.sourceId);
-  },
-  async projectionMediaAnswer(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return await appProjectionViewers.answer(caller, args);
-  },
-  async projectionMediaSign(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return appProjectionViewers.sign(caller, args);
-  },
-  async projectionMediaClose(caller, args) {
-    const { appProjectionViewers } = await import('./projection-viewer-host');
-    return await appProjectionViewers.release(caller, args.id);
-  },
   async appSurfaceScreen(_caller, args) {
     const window = appSurfaceWindow();
     return window ? window({ op: 'screen', args }) : (await import('./app-surface-host')).appSurfaceScreen(args);

@@ -118,10 +118,20 @@ export interface FamilyContext {
 
 export type ActionRunContext = FamilyContext & DeviceActionRunContext
 
+/** Start the Mac app a family drives, hidden and in the background, unless it is running. */
+export async function launchHidden(ctx: FamilyContext, processName: string, bundleId: string) {
+  const running = await ctx.deps.exec('/usr/bin/pgrep', ['-x', processName], { signal: ctx.signal, timeoutMs: 5000 })
+  if (running.code === 0) return
+  await ctx.deps.exec('/usr/bin/open', ['-g', '-j', '-b', bundleId], { signal: ctx.signal, timeoutMs: 15_000 })
+}
+
 export const ok = (data: unknown): Outcome => ({ ok: true, data })
 export const fail = (code: DeviceActionErrorCode, message: string): Outcome => ({ ok: false, code, message })
 export const bad = (message: string): Outcome => fail('invalid_args', message)
 export const str = (args: Args, key: string): string => (typeof args[key] === 'string' ? (args[key] as string).trim() : '')
+export const strArray = (args: Args, key: string): string[] | undefined =>
+  Array.isArray(args[key]) && (args[key] as unknown[]).every((v) => typeof v === 'string') ? (args[key] as string[]).map((v) => v.trim()) : undefined
+export const preview = (text: string, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text)
 export const num = (args: Args, key: string): number | undefined =>
   typeof args[key] === 'number' && Number.isFinite(args[key]) ? (args[key] as number) : undefined
 export const bool = (args: Args, key: string): boolean | undefined => (typeof args[key] === 'boolean' ? (args[key] as boolean) : undefined)

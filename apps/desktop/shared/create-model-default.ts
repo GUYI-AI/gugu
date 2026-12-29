@@ -29,8 +29,17 @@ export function defaultCreateModel(models: SessionpageSessionCreateModels): stri
 export function canUseOwnCreateModels(models: SessionpageSessionCreateModels): boolean {
   return models.harnessState === 'ready'
     && models.models.some((m) => m.source === 'harness')
-    && models.selectedCredential !== 'uncredentialed'
-    && models.harnessAuth !== 'signed-out'
+    && !createModelLacksSignIn(models)
+}
+
+/**
+ * Whether the own model the host judged still needs a sign-in on that machine. The model's reading comes before the
+ * account's: an engine with free models runs them while its account reads signed out.
+ */
+export function createModelLacksSignIn(models: SessionpageSessionCreateModels): boolean {
+  if (models.harnessState === 'auth-required') return true
+  if (models.selectedCredential === 'credentialed') return false
+  return models.selectedCredential === 'uncredentialed' || models.harnessAuth === 'signed-out'
 }
 
 /** 宿主送来的一行(蛇形字段)进不进新建页的模型清单 —— 判据就是 `offeredInModelPicker` 那一个。 */

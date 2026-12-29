@@ -169,13 +169,17 @@ vi.mock('@main/core/session-timeline/service', () => ({
 }));
 /** 别的机器报来的会话(界面那份列表的行)与没问到的机器。 */
 let elsewhere: { sessions: Array<Record<string, unknown>>; unreached: Array<Record<string, unknown>> } = { sessions: [], unreached: [] };
+/** Another computer's answer to a read of one of its agents' conversations. */
+const readThere = vi.fn<(...args: unknown[]) => Promise<unknown>>();
 vi.mock('@main/core/sessions/session-family', () => ({
-  otherMachines: () => ({ sessions: async () => elsewhere }),
+  otherMachines: () => ({ sessions: async () => elsewhere, appHistory: readThere }),
 }));
 
 // 告诉一个 agent 一件事不在这里:不在 chat 里的 gugu.send 和 session_message 同一条投递(真源 §4 F16,10-01),见 extension-send。
 const {
+  answerAppHistory,
   heardAgentEvent,
+  readAgentHistoryElsewhere,
   readAgentHistoryForApp,
   stopAgentForApp,
   listAgentsForApp,
@@ -194,6 +198,7 @@ beforeEach(() => {
   recordTurns.clear();
   recordFailure.clear();
   recordCalls = [];
+  readThere.mockReset();
   // What a Stop hook said for 'mine' is main's memory: each case starts with none (a new prompt drops it).
   heardAgentEvent({ type: 'start', sessionId: 'mine', projectId: 'p', timestamp: 0, payload: {} } as never);
 });
@@ -720,5 +725,54 @@ describe(':all-machines:别的机器上的智能体来自那台机器的会话�
     elsewhere = { sessions: [remote('there')], unreached: [] };
     const { agents } = await listAgentsForApp({ ...app, scope: 'all' });
     expect(agents).toEqual([]);
+  });
+});
+
+describe('agents:history:all-machines:别的机器上的智能体,对话由那台机器读', () => {
+  const app = { extensionId: 'agent-notes', extensionName: 'Notes' };
+  const there = () => ({ deviceId: 'dev-b', label: 'Studio', session: { conversationId: 's-there', agent: { userId: 'there' } } });
+  const caller = { kind: 'app' as const, deviceId: 'dev-a', deviceLabel: 'this box', ...app };
+
+  it('asks the computer the agent is on, and answers its page as it is', async () => {
+    elsewhere = { sessions: [there()], unreached: [] };
+    const page = { messages: [], nextCursor: 3 };
+    readThere.mockResolvedValue(page);
+    await expect(readAgentHistoryElsewhere({ app, agentId: 'user:there', before: 7 })).resolves.toBe(page);
+    expect(readThere.mock.calls).toEqual([[app, 'dev-b', 's-there', 7]]);
+  });
+
+  it('keeps that computer\'s code, names the agent as the App does, and calls any other code failed', async () => {
+    elsewhere = { sessions: [there()], unreached: [] };
+    readThere.mockRejectedValueOnce(Object.assign(new Error('session:s-there is not open there'), { code: 'unavailable' }));
+    await expect(readAgentHistoryElsewhere({ app, agentId: 'user:there' })).rejects.toMatchObject({ code: 'unavailable', message: 'user:there is not open there' });
+    readThere.mockRejectedValueOnce(Object.assign(new Error('too old'), { code: 'SESSION_DEVICE_OUTDATED' }));
+    await expect(readAgentHistoryElsewhere({ app, agentId: 'user:there' })).rejects.toMatchObject({ code: 'failed', message: 'too old' });
+  });
+
+  it('is not-found only when every computer answered; one that did not makes it failed', async () => {
+    await expect(readAgentHistoryElsewhere({ app, agentId: 'user:gone' })).rejects.toMatchObject({ code: 'not-found' });
+    elsewhere = { sessions: [], unreached: [{ deviceId: 'dev-c', label: 'Laptop', detail: 'offline' }] };
+    await expect(readAgentHistoryElsewhere({ app, agentId: 'user:gone' })).rejects.toMatchObject({ code: 'failed', message: expect.stringContaining('Laptop') });
+    expect(readThere).not.toHaveBeenCalled();
+  });
+
+  it('answers another computer\'s App with the same page as one here, and refuses a session that is no agent', async () => {
+    openPanelAgent('mine');
+    recordTurns.set('mine', [turn(1, [['user', 'hi'], ['assistant', 'yes']])]);
+    await expect(answerAppHistory(caller, { action: 'app_history', session_ids: ['mine'] }))
+      .resolves.toEqual(await readAgentHistoryForApp({ agentId: 'user:mine', visibleAgents: VISIBLE }));
+    await expect(answerAppHistory(caller, { action: 'app_history', session_ids: ['nobody'] })).rejects.toMatchObject({ code: 'not-found' });
+  });
+
+  it('asks for fewer turns until the page fits in one call, and the cursor goes on from there', async () => {
+    openPanelAgent('mine');
+    const long = 'x'.repeat(40 * 1024);
+    recordTurns.set('mine', Array.from({ length: 60 }, (_, i) => turn(i + 1, [['assistant', long]])));
+    const page = await answerAppHistory(caller, { action: 'app_history', session_ids: ['mine'] });
+    expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(1024 * 1024);
+    expect(page.messages.length).toBe(25);
+    expect(page.nextCursor).toBe(36);
+    recordTurns.set('mine', [turn(1, [['assistant', 'x'.repeat(2 * 1024 * 1024)]])]);
+    await expect(answerAppHistory(caller, { action: 'app_history', session_ids: ['mine'] })).rejects.toMatchObject({ code: 'failed' });
   });
 });

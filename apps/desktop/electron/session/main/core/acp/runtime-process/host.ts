@@ -32,7 +32,6 @@ import { publishNativeMessagePreviewChanged } from '../../session-timeline/nativ
 import { createHistoryReverter } from './history-revert';
 import { commitLeftRunningTurns, keepLeftHeldTurnsWhole, revertJournal } from '@main/core/sessions/session-journal';
 import { watchRunningTurns } from '../running-turns';
-import { connectNativePromptPreparation } from './native-prompt-preparation';
 import { applyStartToAuthExpiry, applyTurnToAuthExpiry, type AuthExpiryWriter } from '@main/core/agent-config/auth-expiry-from-turns';
 import { clearProviderSessionMissing, markProviderSessionMissing } from '@main/core/sessions/mark-provider-session-missing';
 import { isResidentNeverRun } from '@main/core/sessions/never-run-session';
@@ -181,8 +180,8 @@ export type AcpAnnounceSessionInput = {
   voiceCallId?: string;
   voiceCallActive?: boolean;
   voiceCallPrompt?: string;
-  /** #7103 这一轮取票被咕咕拒的原因码 / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
-  credentialRefusal?: string | null;
+  /** #7103 咕咕拒了这一轮(取票被拒,或网关按积分回绝) / null 撤掉,见 SessionCell.noteCredentialRefusal。 */
+  credentialRefusal?: { code: string; said: string } | null;
 };
 
 /** The private-contract calls both runtime clients carry on top of their public contract. */
@@ -255,6 +254,26 @@ const acpWorker = lazyWorker(
         })
       );
       handle.scope.add(
+        await handle.client.agentAsked.subscribe(undefined, {
+          onEvent: ({ sessionId, ask }) => {
+            void import('../../sessions/agent-question').then(({ postHarnessQuestion }) => postHarnessQuestion(sessionId, ask))
+              .catch((error: unknown) => log.error('A question the agent asked could not be shown', { sessionId, error: String(error) }));
+          },
+        })
+      );
+      handle.scope.add(
+        await handle.client.sandboxHostAsked.subscribe(undefined, {
+          onEvent: (event) => {
+            void import('../sandbox-host-ask').then(({ onSandboxHostAsked }) => onSandboxHostAsked(event,
+              (allow) => handle.client.answerSandboxHost({ requestId: event.requestId, allow })))
+              .catch((error: unknown) => log.error('A host the sandbox asks about was not answered', { sessionId: event.sessionId, error: String(error) }));
+          },
+        })
+      );
+      const withdrawHostAsks = () => void import('../sandbox-host-ask').then(({ withdrawSandboxHostAsks }) => withdrawSandboxHostAsks());
+      handle.scope.add(withdrawHostAsks);
+      handle.scope.add(handle.onRestarted(withdrawHostAsks));
+      handle.scope.add(
         await handle.client.forkHandshake.subscribe(undefined, {
           onEvent: ({ providerId, fork }) => recordAcpForkHandshake(providerId, fork),
         })
@@ -295,8 +314,6 @@ const acpWorker = lazyWorker(
           void conversationPreviews.update(event).catch((error: unknown) => log.error('Failed to update personal conversation preview', { sessionId: event.sessionId, error }));
         },
       }));
-      // #881 Each provider request's turn admission is answered here, in the host, for the runtime.
-      handle.scope.add(await connectNativePromptPreparation(handle.client, log));
       // #3005 The worker starts with idle compaction on; tell it the person's setting before any timer can fire.
       void pushIdleCompactionSetting(handle.client as AcpRuntimeProcessClient);
       handle.scope.add(

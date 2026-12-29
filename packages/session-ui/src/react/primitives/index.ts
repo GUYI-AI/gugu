@@ -4,10 +4,8 @@
 // ── Single-component primitives (named exports) ───────────────────────────────
 export { Box } from './box';
 export { Button, type ButtonProps } from './button';
-export { Input, type InputProps } from './input';
-export { Textarea, type TextareaProps } from './textarea';
 export { ScrollContainer, type ScrollContainerProps } from './scroll-container';
-export { Surface, useSurfaceLevel, type SurfaceProps } from './surface/surface';
+export { Surface, type SurfaceProps } from './surface/surface';
 export { Text, type TextProps } from './typography/Text';
 export { Heading, type HeadingProps } from './typography/Heading';
 export { textVariants, type TextVariantProps } from './typography/typography.variants.css';
@@ -16,14 +14,14 @@ export { textVariants, type TextVariantProps } from './typography/typography.var
 export { Dialog, type DialogSize } from './dialog';
 export { Popover } from './popover';
 export { DropdownMenu } from './dropdown-menu';
-export { Combobox, useComboboxAnchor } from './combobox/combobox';
+export { Combobox } from './combobox/combobox';
 export { OpenLayer } from './open-layer';
+export { keyboardInset, readsKeyboardInset, setKeyboardInset, useKeyboardInsetRef } from './keyboard-inset';
 export { menuShowsSearch } from './menu-search-rule';
 
 // ── Non-namespaced compound helpers (remain as named exports) ─────────────────
 export {
   ComboboxPopup,
-  ComboboxPopupDismiss,
   type ComboboxPopupItem,
   type ComboboxPopupHandle,
 } from './combobox/combobox-popup';
@@ -35,17 +33,10 @@ export {
   type HoverCardRowProps,
   type HoverCardProps,
 } from './hover-card';
-export {
-  SplitButton,
-  type SplitButtonProps,
-  type SplitButtonOption,
-  type SplitButtonOptionTone,
-} from './split-button';
 
 // ── Theme / provider ──────────────────────────────────────────────────────────
 export {
   ThemeProvider,
-  useTheme,
   usePortalThemeClass,
   THEME_MANIFEST,
   type ThemeId,
@@ -56,4 +47,3 @@ export {
 // 弹层落在哪一层浮层容器,由宿主按树声明(默认 = Base UI 的 document.body)。见 lib/portal-container。
 export { UiPortalContainerProvider, useUiPortalContainer, useUiPopupZIndex } from '../lib/portal-container';
 export { controlVariants, type ControlVariantProps } from '@session-ui/styles/recipes/control';
-export { inputVariants, type InputVariantProps } from '@session-ui/styles/recipes/input';

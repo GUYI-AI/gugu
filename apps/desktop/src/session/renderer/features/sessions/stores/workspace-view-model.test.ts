@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import { SessionStore } from '@renderer/features/sessions/page-sessions-store';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { releaseSessionPtyManager } from '@renderer/features/sessions/stores/session-pty-manager';
 import { appState } from '@renderer/lib/stores/app-state';
 import { writeWorkspace } from '@/lib/workspace/workspace';
 import type { Session } from '@shared/core/sessions/sessions';
@@ -211,8 +210,6 @@ function terminalRegistryEntries(): {
 }
 
 afterEach(() => {
-  // Release the session manager first so the reconciler disposes cleanly.
-  releaseSessionPtyManager('conversation-1');
   sessionRegistry.release('conversation-1');
   terminalRegistry.release('conversation-1');
   terminalRegistryEntries().delete('conversation-1');

@@ -2,8 +2,9 @@
 // 界面减法 #51: the far-left rail is gone; my avatar at the foot of the sidebar (a MeSlot the session page leaves) opens my
 // menu, which holds the rail's places: 联系人, 市场, the dock's Apps, 设置.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
-import { MeHost } from '../../../../apps/desktop/src/components/me/MeMenu'
+import { MeHost, SpaceMark } from '../../../../apps/desktop/src/components/me/MeMenu'
 import { ME_SLOT_PREFIX } from '../../../../apps/desktop/src/components/me/MeSlot'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
@@ -43,6 +44,38 @@ afterEach(async () => {
   await act(async () => readShellSlots()!.setSlot(`${ME_SLOT_PREFIX}test`, null))
 })
 
+it('draws each account from its own picture and follows the theme without borrowing the shown account’s brand', async () => {
+  const harness = createReactHarness()
+  const previous = document.documentElement.dataset.theme
+  const account = { accountId: 'other', email: null, signedOut: false }
+  const person = { ...account, kind: 'personal', name: null }
+  const organization = { ...account, kind: 'organization', name: 'Design Studio' }
+  const render = (space: object) => harness.render(createNode(SpaceMark, { space }))
+  const image = () => harness.container.querySelector('img')
+  try {
+    document.documentElement.dataset.theme = 'light'
+    await render({ ...person, avatarUrl: 'https://example.test/portrait.png' })
+    expect(image()?.src).toBe('https://example.test/portrait.png')
+    await render(person)
+    expect(image()?.dataset.face).toBe('human')
+    await render({ ...organization, logo: 'light.png', logoDark: 'dark.png' })
+    expect(image()?.getAttribute('src')).toBe('light.png')
+    await act(async () => { document.documentElement.dataset.theme = 'dark' })
+    expect(image()?.getAttribute('src')).toBe('dark.png')
+    await render({ ...organization, logo: 'only.png' })
+    expect(image()?.getAttribute('src')).toBe('only.png')
+    await render(organization)
+    expect(image()).toBeNull()
+    expect(harness.container.textContent).toBe('D')
+    await render({ ...organization, name: null, email: 'work@example.test' })
+    expect(harness.container.textContent).toBe('W')
+  } finally {
+    harness.cleanup()
+    if (previous === undefined) delete document.documentElement.dataset.theme
+    else document.documentElement.dataset.theme = previous
+  }
+})
+
 describe('my menu at the foot of the sidebar', () => {
   it('is drawn into the slot: my avatar and, open, my name; on the rail the avatar only', async () => {
     const { harness } = await renderMe()
@@ -76,7 +109,7 @@ describe('my menu at the foot of the sidebar', () => {
     }
   })
 
-  it('反馈 is a button of its own on 设置\'s line: it opens feedback and not the settings', async () => {
+  it('the feedback row opens feedback once and leaves settings closed', async () => {
     const opened = vi.fn()
     window.addEventListener(UI_EVENTS.sessionpageOpenFeedback, opened)
     const { harness, onTabChange } = await renderMe()
@@ -84,6 +117,7 @@ describe('my menu at the foot of the sidebar', () => {
       await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
       const feedback = byTestId('me-feedback')!
       expect(feedback.tagName).toBe('BUTTON')
+      expect(feedback.querySelector('svg')).not.toBeNull()
       expect(feedback.parentElement!.closest('button'), 'no button inside a button').toBeNull()
       expect(feedback.getAttribute('aria-label')).toBe('问题反馈')
       await clickElement(feedback)
@@ -91,6 +125,18 @@ describe('my menu at the foot of the sidebar', () => {
       expect(onTabChange).not.toHaveBeenCalled()
     } finally {
       harness.cleanup(); window.removeEventListener(UI_EVENTS.sessionpageOpenFeedback, opened)
+    }
+  })
+
+  it('keeps settings without a feedback row when the installation lacks feedback', async () => {
+    resetInstallationCapabilitiesForTest({ release: 'community', capabilities: new Set() })
+    const { harness } = await renderMe()
+    try {
+      await clickElement(slot.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!)
+      expect(byTestId(AUTOMATION_TEST_IDS.sidebarSettingsNav)).not.toBeNull()
+      expect(byTestId('me-feedback')).toBeNull()
+    } finally {
+      harness.cleanup()
     }
   })
 

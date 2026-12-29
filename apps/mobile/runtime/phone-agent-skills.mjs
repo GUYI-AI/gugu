@@ -5,19 +5,9 @@ import { hostText } from '../../desktop/shared/host-localization.ts'
 const failure = (code, message) => Object.assign(new Error(message), { code })
 const result = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const idPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-const revisionSchema = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }
 const idSchema = { type: 'string', pattern: idPattern }
 
-export const PHONE_SKILL_LIMITS = Object.freeze({ maxSkills: 20, maxNameChars: 80, maxDescriptionChars: 512, maxInstructionChars: 16384, maxTotalBytes: 131072 })
-const PHONE_SKILL_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['id', 'name', 'description', 'instructions', 'enabled'],
-  properties: { id: idSchema, name: { type: 'string', minLength: 1, maxLength: PHONE_SKILL_LIMITS.maxNameChars }, description: { type: 'string', maxLength: PHONE_SKILL_LIMITS.maxDescriptionChars }, instructions: { type: 'string', minLength: 1, maxLength: PHONE_SKILL_LIMITS.maxInstructionChars }, enabled: { type: 'boolean' } },
-}
-export const PHONE_SKILLS_SCHEMAS = {
-  get: { type: 'object', additionalProperties: false, required: ['conversationId'], properties: { conversationId: idSchema } },
-  set: { type: 'object', additionalProperties: false, required: ['conversationId', 'expectedRevision', 'skills'], properties: { conversationId: idSchema, expectedRevision: revisionSchema, skills: { type: 'array', maxItems: PHONE_SKILL_LIMITS.maxSkills, items: PHONE_SKILL_SCHEMA } } },
-  response: { type: 'object', additionalProperties: false, required: ['conversationId', 'revision', 'updatedAt', 'skills', 'editable', 'busy', 'limits'], properties: { conversationId: idSchema, revision: revisionSchema, updatedAt: { type: ['string', 'null'], format: 'date-time' }, skills: { type: 'array', maxItems: PHONE_SKILL_LIMITS.maxSkills, items: PHONE_SKILL_SCHEMA }, editable: { type: 'boolean' }, busy: { type: 'boolean' }, limits: { type: 'object', additionalProperties: false, required: Object.keys(PHONE_SKILL_LIMITS), properties: Object.fromEntries(Object.entries(PHONE_SKILL_LIMITS).map(([key, value]) => [key, { const: value }])) } } },
-}
+const PHONE_SKILL_LIMITS = Object.freeze({ maxSkills: 20, maxNameChars: 80, maxDescriptionChars: 512, maxInstructionChars: 16384, maxTotalBytes: 131072 })
 
 const object = (value, keys, required = keys) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some((key) => !keys.includes(key)) || required.some((key) => !Object.hasOwn(value, key))) throw failure('invalid_args', 'Skill 配置字段无效')

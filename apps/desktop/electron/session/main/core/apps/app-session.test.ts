@@ -331,7 +331,7 @@ describe('configureExtensionSession', () => {
         vi.stubEnv('GUGU_SERVER_ACCOUNT', account);
         configureAppSession(bundle(['export.arxiv.org']));
         releaseAppSession(APP_ID);
-        return sessions.get(`persist:gugu-extension-${account}.${APP_ID}`);
+        return sessions.get(appPartition(APP_ID, account));
       });
       expect(used).toEqual([expect.any(FakeSession), expect.any(FakeSession)]);
       expect(used[0]).not.toBe(used[1]);

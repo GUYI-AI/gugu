@@ -1,5 +1,4 @@
 export {
-  applySessionRuntimeCommand,
   clearRuntimeVersionProbeCache,
   assertSessionRuntimeCompatible,
   assertSessionSurfaceDeclared,

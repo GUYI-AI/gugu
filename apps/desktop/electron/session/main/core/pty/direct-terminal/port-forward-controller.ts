@@ -208,10 +208,4 @@ export const remotePortsController = createRPCController({
     portForwards.releaseHolder(browserId);
     return ok();
   },
-
-  status: (args: { deviceId: string; remotePort: number }) => {
-    const remotePort = validPort(args?.remotePort);
-    if (remotePort === null) return err({ type: 'invalid' as const });
-    return ok({ link: portForwards.status(String(args?.deviceId ?? ''), remotePort) });
-  },
 });

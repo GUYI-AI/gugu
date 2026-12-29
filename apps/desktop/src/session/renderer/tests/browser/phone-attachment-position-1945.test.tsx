@@ -28,6 +28,7 @@ import '@/mobile/phone-look.css'
 const fixture = vi.hoisted(() => ({ theme: 'light' as 'light' | 'dark' }))
 // The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
 // failed read, which the page says and chooses nothing for.
+vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }))
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/store/theme', async original => ({ ...await original<object>(),
   useTheme: () => ({ theme: fixture.theme, preference: fixture.theme, setTheme: vi.fn() }) }))
@@ -75,7 +76,7 @@ function GroupTaskComposer() {
 function Composer({ surface }: { surface: Surface }) {
   if (surface === 'agent') return <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="machine"
     sessionId="position-session" agentName="Codex" agentUserId="agent" harness="codex" sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()}
     agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
   if (surface === 'new-task') return <GroupTaskComposer />
   return <ChatMessageComposer chatId={`position-${surface}`} isGroupChat={surface !== 'single'} onSend={vi.fn()} />

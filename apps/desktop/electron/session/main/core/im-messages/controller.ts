@@ -14,9 +14,3 @@ export const imMessagesController = createRPCController({
   coverage: (accountId: string, chatId: string) => localStore().coverage(accountId, chatId),
   clearAccount: (accountId: string) => localStore().clearAccount(accountId),
 })
-
-/** Imported only by the native trusted-deleted receiver. The RPC namespace
- * above intentionally exposes no retirement or unretirement command. */
-export function retireNativeImMessageAccount(accountId: string): void {
-  localStore().retireAccount(accountId)
-}

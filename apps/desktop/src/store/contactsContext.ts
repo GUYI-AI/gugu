@@ -1,14 +1,15 @@
 import type { RequestItem } from '../lib/requests/requestItems'
-import { createContext, useContext } from 'react'
-import { createSelectStore, useSelect, type SelectStore } from '../lib/selectStore'
-import type { ContactGroup, ContactGroupChat, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
+import { useContext, type Context } from 'react'
+import { useSelect } from '../lib/selectStore'
+import { ContactsContext, ContactsHandleContext } from './contactsStoreContexts'
+import type { ContactGroupChat, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
 
 // #2118 — 每个列表的加载态真值:空态 CTA 只能在成功的权威快照为空时出现;idle/loading 不能闪假空,
 // error 必须 fail-loud(不能把基础设施失败伪装成「没有对象」)。
 export type ContactsLoadStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 /** A list of requests whose last read failed: why, and reading it again. */
-export interface RequestFailure {
+interface RequestFailure {
   source: string
   error: Error
   retry: () => Promise<void>
@@ -16,7 +17,6 @@ export interface RequestFailure {
 
 export interface ContactsContextValue {
   contacts: ContactUser[]
-  groups: ContactGroup[]
   groupChats: ContactGroupChat[]
   /** 「新的请求」: every request from every source, as one kind of item (lib/requests/requestItems). */
   requests: readonly RequestItem[]
@@ -27,17 +27,12 @@ export interface ContactsContextValue {
   requestsStatus: ContactsLoadStatus
   sentRequests: FriendRequest[]
   loadingContacts: boolean
-  loadingGroups: boolean
-  // #2118 — contacts / groupChats 各自的三态(注意 loadingGroups 是联系人标签 groups,≠ 群聊 groupChats)。
+  // #2118 — contacts / groupChats 各自的三态。
   contactsStatus: ContactsLoadStatus
   groupChatsStatus: ContactsLoadStatus
   sendRequest: (targetUserId: string, message?: string | null) => Promise<void>
   refreshContacts: () => Promise<void>
-  refreshGroups: () => Promise<void>
   refreshRequests: () => Promise<void>
-  createGroup: (name: string) => Promise<string | null>
-  renameGroup: (groupId: string, name: string) => Promise<void>
-  deleteGroup: (groupId: string) => Promise<void>
   updateContactAlias: (contactId: string, alias: string) => Promise<void>
   setAgentDesiredStatus: (agentId: string, desiredStatus: 'online' | 'offline') => Promise<void>
   updateAgentProfile: (agentId: string, fields: { name?: string; bio?: string; avatar?: string | null }) => Promise<void>
@@ -47,49 +42,25 @@ export interface ContactsContextValue {
   removeContact: (contactId: string) => Promise<void>
 }
 
-const EMPTY_CONTACTS: ContactsContextValue = {
-  contacts: [],
-  groups: [],
-  groupChats: [],
-  requests: [],
-  requestFailures: [],
-  pendingRequestCount: 0,
-  requestsStatus: 'idle',
-  sentRequests: [],
-  loadingContacts: false,
-  loadingGroups: false,
-  contactsStatus: 'idle',
-  groupChatsStatus: 'idle',
-  sendRequest: async () => {},
-  refreshContacts: async () => {},
-  refreshGroups: async () => {},
-  refreshRequests: async () => {},
-  createGroup: async () => null,
-  renameGroup: async () => {},
-  deleteGroup: async () => {},
-  updateContactAlias: async () => {},
-  setAgentDesiredStatus: async () => {},
-  updateAgentProfile: async () => {},
-  uploadAgentAvatar: async () => {},
-  removeOwnedAgent: async () => {},
-  removeContact: async () => {},
+export { ContactsContext, ContactsHandleContext }
+
+function useProvided<T>(context: Context<T | null>): T {
+  const value = useContext(context)
+  if (!value) throw new Error('Contacts are read outside ContactsProvider')
+  return value
 }
-export const ContactsContext = createContext<ContactsContextValue>(EMPTY_CONTACTS)
 
 export function useContactsStore(): ContactsContextValue {
-  return useContext(ContactsContext)
+  return useProvided(ContactsContext)
 }
-
-/** 通讯录的读取句柄(@@@select-store):只订阅一格;外壳不随通讯录的每次更新整棵重渲。 */
-export const ContactsHandleContext = createContext<SelectStore<ContactsContextValue>>(createSelectStore(EMPTY_CONTACTS))
 
 const NO_CONTACTS: ContactsContextValue['contacts'] = []
 
-/** 只订阅通讯录名单;enabled 为假时不读名单(桌面壳也调手机壳的 hook,那时名单用不上,❌ 跟着每次通讯录更新整棵重渲)。 */
+/** 只订阅通讯录名单(@@@select-store:外壳不随通讯录的每次更新整棵重渲);enabled 为假时不读名单(桌面壳也调手机壳的 hook,那时名单用不上,❌ 跟着每次通讯录更新整棵重渲)。 */
 export function useContactList(enabled = true): ContactsContextValue['contacts'] {
-  return useSelect(useContext(ContactsHandleContext), (value) => (enabled ? value.contacts : NO_CONTACTS), Object.is)
+  return useSelect(useProvided(ContactsHandleContext), (value) => (enabled ? value.contacts : NO_CONTACTS), Object.is)
 }
 
 export function usePendingRequestCount(): number {
-  return useSelect(useContext(ContactsHandleContext), (value) => value.pendingRequestCount)
+  return useSelect(useProvided(ContactsHandleContext), (value) => value.pendingRequestCount)
 }

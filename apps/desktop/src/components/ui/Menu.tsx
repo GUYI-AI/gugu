@@ -20,7 +20,7 @@ import * as menu from '@gugu/session-ui/styles/recipes/menu'
 import { useBackLayer } from './sheetStack'
 import { useMobileShell } from '../../hooks/useMobileShell'
 import { useUiPortalContainer, useUiPopupZIndex, OpenLayer, menuShowsSearch } from '@gugu/session-ui/react/primitives'
-import { useProbedRef } from '@/lib/overlayOcclusion'
+import { useOverlayScrimRef, useProbedRef } from '@/lib/overlayOcclusion'
 import { IconButton } from './IconButton'
 import { TooltipContent, TooltipRoot, TooltipTrigger } from './Tooltip'
 
@@ -35,6 +35,8 @@ const mainMenuWidth = 'w-[240px] [:root[data-phone-root]_&]:w-max [:root[data-ph
 const submenuWidth = 'w-[200px]'
 const mainMenuPopup = cn(menuPopup, mainMenuWidth, viewportMenuWidth)
 const submenuPopup = cn(menuPopup, submenuWidth, viewportMenuWidth)
+// With an icon and a product edition, reserve space before async choices arrive.
+const wideSubmenuPopup = cn(menuPopup, 'w-[260px]', viewportMenuWidth)
 const menuItem = cn('gg-menu-item', menu.menuRow)
 const menuItemIcon = cn('gg-menu-item-icon', menu.menuRowIcon)
 const menuItemLabel = cn('gg-menu-item-label', menu.menuRowLabel)
@@ -103,6 +105,7 @@ type MenuProps = MenuAnchorProps & {
   open?: boolean
   /** Replaces the default menu surface: the caller draws its own popup (the phone long-press layer). */
   popupClassName?: string
+  popupRef?: (popup: HTMLDivElement | null) => void
   /** Renders a backdrop beneath the popup; a press on it is an outside press. */
   backdropClassName?: string
 }
@@ -121,11 +124,13 @@ export function Menu({
   ariaLabel,
   open = true,
   popupClassName,
+  popupRef,
   backdropClassName,
 }: MenuProps) {
   const portalContainer = useUiPortalContainer()
   const layerStyle = useMenuLayerStyle(zIndexProp)
-  const probe = useProbedRef<HTMLDivElement>('app-menu')
+  const probe = useProbedRef<HTMLDivElement>('app-menu', popupRef)
+  const scrim = useOverlayScrimRef<HTMLDivElement>()
   const pointAnchor = useMemo(() => (
     elementAnchor || x === undefined || y === undefined
       ? null
@@ -152,7 +157,7 @@ export function Menu({
     >
       <MenuPrimitive.Trigger nativeButton={false} render={<span hidden />} />
       <MenuPrimitive.Portal container={portalContainer}>
-        {backdropClassName && <MenuPrimitive.Backdrop className={backdropClassName} />}
+        {backdropClassName && <MenuPrimitive.Backdrop ref={scrim} className={backdropClassName} />}
         <MenuPrimitive.Positioner
           className="gg-menu-positioner outline-none"
           anchor={elementAnchor ?? pointAnchor}
@@ -348,11 +353,13 @@ type MenuSearchState = NonNullable<ReturnType<typeof useMenuSearch>['search']>
 
 /** A row that opens a nested menu beside it (header ⋯ →「话题」); the nested popup uses the same surface and rows.
  * `search` puts a MenuSearch over the rows (a long list); the caller filters the children by its value. */
-export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, search, children }: {
+export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, wide, onIntent, search, children }: {
   icon?: ReactNode
   label: ReactNode
   popupStyle?: CSSProperties
   popupClassName?: string
+  wide?: boolean
+  onIntent?: () => void
   search?: MenuSearchState
   'data-testid'?: string
   children: ReactNode
@@ -361,14 +368,14 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
   const submenuPositionerStyle = useMenuLayerStyle()
   return (
     <MenuPrimitive.SubmenuRoot>
-      <MenuPrimitive.SubmenuTrigger className={cn('group/menu-item', menuItem, menu.menuSubmenuRow)} data-testid={testId}>
+      <MenuPrimitive.SubmenuTrigger onPointerEnter={onIntent} onFocus={onIntent} className={cn('group/menu-item', menuItem, menu.menuSubmenuRow)} data-testid={testId}>
         {icon != null && <span className={menuItemIcon}>{icon}</span>}
         {isPlainLabel(label) ? <MenuTextLabel>{label}</MenuTextLabel> : <span className={menuItemLabel}>{label}</span>}
         <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />
       </MenuPrimitive.SubmenuTrigger>
       <MenuPrimitive.Portal container={portalContainer}>
         <MenuPrimitive.Positioner className="gg-menu-positioner" positionMethod="fixed" collisionPadding={8} style={submenuPositionerStyle}>
-          <MenuPrimitive.Popup className={cn(submenuPopup, search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={popupStyle}>
+          <MenuPrimitive.Popup className={cn(wide ? wideSubmenuPopup : submenuPopup, search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={popupStyle}>
             {search && <MenuSearch {...search} />}
             {children}
           </MenuPrimitive.Popup>
@@ -471,9 +478,10 @@ export function DropdownMenuContent({
 }: DropdownMenuContentProps) {
   const portalContainer = useUiPortalContainer()
   const layerStyle = useMenuLayerStyle(zIndexProp)
+  const scrimRef = useOverlayScrimRef(backdropRef)
   return (
     <MenuPrimitive.Portal container={portalContainer}>
-      {backdropClassName && <MenuPrimitive.Backdrop ref={backdropRef} className={backdropClassName} style={layerStyle} />}
+      {backdropClassName && <MenuPrimitive.Backdrop ref={scrimRef} className={backdropClassName} style={layerStyle} />}
       <MenuPrimitive.Positioner
         className="gg-menu-positioner"
         positionMethod="fixed"

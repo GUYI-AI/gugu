@@ -6,7 +6,8 @@
  * Before: the page polled `lifeView` and took a view only when `next.version > afterVersion`. The restarted host's
  * views stayed below that number, so the page stayed busy and never showed the host's answer.
  *
- * Can it judge false: put the version comparison back and the restarted host's failure never shows (busy stays true).
+ * Can it judge false: put the version comparison back and the page never takes the restarted host's answer (busy stays
+ * true).
  */
 import React from 'react'
 import { act } from 'react'
@@ -28,7 +29,6 @@ vi.mock('./sessionpage-rpc', () => ({
       getUnarchivedSession: async () => [{ providerSessionState: 'missing', firstUtterance: 'hello' }],
       lifeView: async () => host.view,
       restartSession: async () => { host.restarts += 1; await host.restart() },
-      lifeStart: async () => {},
     },
   }),
   onMachineEvent: (_deviceId: string, _event: unknown, cb: (view: unknown) => void) => {
@@ -57,7 +57,7 @@ const ready = vi.fn()
 function Probe() {
   latest = useSessionRestart({
     deviceId: 'device-restart', projectId: 'project-restart', sessionId: 's-restart',
-    missing: true, online: true, local: false, machine: 'Studio', onReady: ready,
+    missing: true, online: true, local: false, onReady: ready,
   })
   return null
 }
@@ -81,8 +81,9 @@ describe('a restart from the session page across a host restart', () => {
       host.link(true)
     })
     await flush()
-    expect(latest!.error).toContain('Resource not found')
+    // The page took the host's answer: no longer busy. The failure itself is the conversation's row (useHostStartFailure).
     expect(latest!.busy).toBe(false)
+    expect(latest!.canStartFresh).toBe(false)
     act(() => root.unmount())
   })
 

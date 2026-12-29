@@ -762,10 +762,6 @@ public class GuguPhoneActionsPlugin extends Plugin {
         return Math.max(min, Math.min(max, v));
     }
 
-    private static String nz(String value) {
-        return value == null ? "" : value;
-    }
-
     private static Long parseId(String value) {
         if (value == null) return null;
         try {

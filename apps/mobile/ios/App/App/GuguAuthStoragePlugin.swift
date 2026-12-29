@@ -21,6 +21,7 @@ public final class GuguAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
         let key: String
         let value: String
         let session: GuguIOSStoredSession?
+        let keepsLogin: Bool
         let call: CAPPluginCall
     }
     private var writes: [PendingWrite] = []
@@ -80,8 +81,11 @@ public final class GuguAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
         let session: GuguIOSStoredSession?
         do { session = key == "sb-main" ? try GuguIOSOwnerKeychain.decode(Data(value.utf8)) : nil }
         catch { call.reject("Invalid main auth envelope", "AUTH_STORAGE_INVALID"); return }
+        // Only an emptied main login can be one that is put away rather than ended.
+        let keepsLogin = call.getBool("keepsLogin") ?? false
+        guard !keepsLogin || (key == "sb-main" && session == nil) else { call.reject("Only an emptied main login keeps its login"); return }
         queue.async {
-            self.writes.append(PendingWrite(key: key, value: value, session: session, call: call))
+            self.writes.append(PendingWrite(key: key, value: value, session: session, keepsLogin: keepsLogin, call: call))
             self.startNextWrite()
         }
     }
@@ -110,7 +114,8 @@ public final class GuguAuthStoragePlugin: CAPPlugin, CAPBridgedPlugin {
             }
         }
         if pending.key == "sb-main", let ownerSession {
-            ownerSession.prepareLocalMainWrite(nextOwnerId: pending.session?.ownerId, nextAccessToken: pending.session?.accessToken) { prepared($0.map { Optional.some($0) }) }
+            ownerSession.prepareLocalMainWrite(nextOwnerId: pending.session?.ownerId, nextAccessToken: pending.session?.accessToken,
+                                               keepsLogin: pending.keepsLogin) { prepared($0.map { Optional.some($0) }) }
         } else { prepared(.success(nil)) }
     }
 

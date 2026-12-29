@@ -15,13 +15,14 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { Buildings, ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, Plus, Settings, UserRound } from '@/lib/icons'
+import { Buildings, ChevronLeft, ChevronRight, Link, LogIn, MessageSquare, Plus, Settings, UserRound, WalletCards } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuRowName, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowStateClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName, searchableMenuClassName } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { Popover } from '../ui/Popover'
 import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
+import { OrganizationMark } from '../OrganizationMark'
 import { NameOrNotConnected, NotConnectedDot } from '@/components/connection/LinkDown'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { followLink } from '../../lib/guguLinks'
@@ -216,19 +217,19 @@ function MeRow({ icon, label, state, badge, trailing, ...button }: MeRowProps) {
   )
 }
 
-/** A space's mark in its row: an organization's face (its name's colour, as a group's), a neutral house for a personal account. */
+/** Every row draws only what that account's page supplied, even while a different account is shown. */
 export function SpaceMark({ space }: { space: Space }) {
-  if (space.kind === 'organization') return <Avatar name={space.name ?? space.email ?? ''} seed={space.accountId} variant="group" size={28} />
-  return <span className="gg-me-space-personal" aria-hidden="true"><HomeAngle2 size={16} /></span>
+  if (space.kind === 'organization') return <OrganizationMark name={space.name ?? space.email ?? ''} logo={space.logo} logoDark={space.logoDark} />
+  return <span className="flex" aria-hidden="true"><Avatar name="" seed={space.accountId} avatarUrl={space.avatarUrl} isAgent={false} size={28} /></span>
 }
 
 /**
  * @@@me-spaces - the other accounts signed in on this computer, in my menu (accounts in their own processes; shuxue
  * msg:7735419f, the plain switcher): the ones a click switches to, as the menu's last group, next to my avatar
  * (msg:1dd21c22); one row each, personal first. ❌ A row for the account shown (msg:a8284c0e): 「个人」 is there only
- * while an organization is shown, to go back. ❌ 「团队」 beside an organization's name: its drawn face says it, a personal
- * account has the house. One this computer can no longer sign in is faded and says so — a click signs it in again. Create
- * or join a team is the group's 「+」.
+ * while an organization is shown, to go back. ❌ 「团队」 beside an organization's name: its mark says it. A personal
+ * account shows its own picture. One this computer can no longer sign in is faded and says so — a click signs it in again. Create
+ * or join a team is the group's 「+」; with no other account its row stands alone in the group's place (shuxue 12-28).
  */
 export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
   const joinOptions = edition.me.useJoinOptions()
@@ -241,10 +242,10 @@ export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: {
         <IconButton aria-label={joinOptions.label} onClick={onCreateOrJoin} data-testid="me-space-create-or-join"><Plus /></IconButton>
       </Hint>}
     </div>
-    {rows.map(({ space, title, subtitle }) => <MeRow key={space.accountId} data-testid="me-space"
+    {rows.map(({ space, title, subtitle, elsewhere }) => <MeRow key={space.accountId} data-testid="me-space"
       data-account={space.accountId} data-signed-out={space.signedOut || undefined}
-      icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || space.kind === 'personal' ? subtitle : null}
-      onClick={() => { if (space.signedOut) onSignInAgain(space); else onSwitch(space) }} />)}
+      icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || elsewhere || space.kind === 'personal' ? subtitle : null}
+      onClick={() => { if (space.signedOut && !elsewhere) onSignInAgain(space); else onSwitch(space) }} />)}
   </div>
 }
 
@@ -263,7 +264,7 @@ export function MeCreateOrJoin({ options, onBack, onPick }: { options: JoinOptio
     </ButtonPrimitive>
     <div className={menuSeparatorClassName} role="separator" />
     {options.rows.map(({ kind, title, subtitle }) => <Fragment key={kind}>
-      {row(kind === 'create' ? <Plus size={22} /> : <Link size={22} />, title, subtitle, () => onPick(kind), `me-space-${kind}`)}
+      {row(kind === 'create' ? <Plus size={22} /> : kind === 'enter' ? <LogIn size={22} /> : <Link size={22} />, title, subtitle, () => onPick(kind), `me-space-${kind}`)}
     </Fragment>)}
   </div>
 }
@@ -292,7 +293,7 @@ function MeUsage({ signedIn, balance, low, managed, onClick }: {
 }) {
   const { t } = useTranslation('main')
   const failed = signedIn && balance === null
-  const row = <MeRow icon={<Gauge size={22} />} data-testid="sidebar-usage" onClick={onClick}
+  const row = <MeRow icon={<WalletCards size={22} />} data-testid="sidebar-usage" onClick={onClick}
     label={signedIn ? managed?.label ?? t('usagePopover.credits') : t('shell.usageMenu')}
     trailing={<span className="gg-me-credits" data-low={low || undefined}>
       {!signedIn ? t('usagePopover.signedOut')
@@ -307,8 +308,8 @@ function MeUsage({ signedIn, balance, low, managed, onClick }: {
 }
 
 /**
- * Whether other accounts are signed in here. shuxue msg:1dd21c22: with no other account the menu is today's, plus
- * the create-or-join row; with one, the others are a group at the menu's foot, next to my avatar.
+ * Whether other accounts are signed in here. shuxue msg:1dd21c22: with one, the others are a group at the menu's foot,
+ * next to my avatar; with none, the create-or-join row is what stands there.
  */
 function useHasOtherSpaces(shownId: string | null): boolean {
   return useSpaces(shownId).some(space => space.accountId !== shownId)
@@ -344,7 +345,7 @@ function keepClearOfHead(head: HTMLDivElement) {
 
 /**
  * The rows of my menu (shuxue 12-26 msg:79c7f584, the short list): one line each, what is opened most nearest my avatar.
- * My credits and 设置 stay in sight while the rest scrolls; 反馈 is a button of its own at the end of 设置's line.
+ * Only credits and settings stay pinned so the other rows have room to scroll in short windows.
  */
 function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, managed, balance, low, joinOptions, switcher, others, close, onCreateOrJoin, onSwitch, onSignInAgain }: MeMenuProps & {
   billing: boolean; feedback: boolean; managed: ManagedMenu | null; balance: string | null | undefined; low: boolean; joinOptions: JoinOptions | null
@@ -355,26 +356,26 @@ function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, mana
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
   const hotkeyText = useHotkeyText()
   const showSessions = () => onTabChange('tasks')
+  const accounts = !switcher ? null
+    : others ? <MeSpaces shownId={user?.id ?? null} onSwitch={onSwitch} onSignInAgain={onSignInAgain} onCreateOrJoin={onCreateOrJoin} />
+      : joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} trailing={<ChevronRight size={14} />} data-testid="me-space-create-or-join" onClick={onCreateOrJoin} />
   return (<>
     <div ref={keepClearOfHead} className="gg-me-head">
       {billing && <MeUsage signedIn={!!user} balance={balance} low={low} managed={managed}
         onClick={() => { close(); if (managed) managed.openUsage(); else window.dispatchEvent(new CustomEvent(UI_EVENTS.openSettings, { detail: { section: 'usage' } })) }} />}
-      <div className="gg-me-settings">
-        <MeRow icon={<Settings size={22} />} label={t('shell.settings')}
-          data-testid={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
-        {feedback && <ButtonPrimitive type="button" className={cn('gg-me-feedback', menuButtonRowClassName)} aria-label={t('shell.feedback')} data-testid="me-feedback"
-          onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }}>{t('shell.feedbackShort')}</ButtonPrimitive>}
-      </div>
+      <MeRow icon={<Settings size={22} />} label={t('shell.settings')}
+        data-testid={AUTOMATION_TEST_IDS.sidebarSettingsNav} onClick={() => { close(); onTabChange('settings') }} />
     </div>
-    {switcher && !others && joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} trailing={<ChevronRight size={14} />} data-testid="me-space-create-or-join" onClick={onCreateOrJoin} />}
+    {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedbackShort')} aria-label={t('shell.feedback')} data-testid="me-feedback"
+      onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
     <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} trailing={hotkeyText('app.goContacts')} badge={pendingContactsCount}
       data-testid={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
     <MeRow icon={<AppsIcon />} label={t('shell.apps')}
       data-testid={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
     <MeApps showSessions={showSessions} close={close} />
-    {switcher && others && <>
+    {accounts && <>
       <div className={menuSeparatorClassName} role="separator" />
-      <MeSpaces shownId={user?.id ?? null} onSwitch={onSwitch} onSignInAgain={onSignInAgain} onCreateOrJoin={onCreateOrJoin} />
+      {accounts}
     </>}
   </>)
 }
@@ -427,7 +428,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
     </Popover.Root>
     {/* The organization's page opens from its own icon at the foot, in the row when open and above my avatar on the rail. */}
     {managed && <Hint label={managed.entry.label} side={rail ? 'right' : 'top'}>
-      <IconButton size="md" tone="strong" className="!size-7" aria-label={managed.entry.label} onClick={managed.entry.open} data-testid="sidebar-organization">
+      <IconButton size="md" tone="strong" className="!size-7" aria-label={managed.entry.label} onClick={managed.entry.open} data-testid="sidebar-organization" data-sidebar-foot-rider="">
         <Buildings />
       </IconButton>
     </Hint>}

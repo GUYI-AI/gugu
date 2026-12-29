@@ -14,13 +14,6 @@ const octokitLog = {
   error: (...input: unknown[]) => log.debug('Octokit request failed:', ...input),
 };
 
-export class GitHubApiAuthErrorException extends Error {
-  constructor(readonly authError: GitHubApiAuthError) {
-    super(authError.message);
-    this.name = 'GitHubApiAuthErrorException';
-  }
-}
-
 /** A client for one piece of work: the token is read each time and kept nowhere. */
 export async function getOctokit(
   host: string,

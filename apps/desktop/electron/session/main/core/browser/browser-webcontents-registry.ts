@@ -35,13 +35,19 @@ import {
 } from '@shared/events/browserEvents';
 import { COMMANDS, type CommandId } from '@shared/commands';
 import { effectiveAliases, getEffectiveHotkey } from '@shared/effective-hotkey';
+import { drivenPages } from './native-page-input';
 import { leavePage } from './page-leaving';
 import { userAgentForBrowserUrl } from './browser-user-agent';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { decideWindowOpen, isExternalHttpUrl } from './browser-window-open';
 import { browserMenuTarget, copyTextThenNotify } from './browser-context-menu';
 
-type BrowserPlacement = { window: () => BrowserWindow | null; origin: () => { x: number; y: number } };
+type BrowserPlacement = {
+  window: () => BrowserWindow | null;
+  origin: () => { x: number; y: number };
+  /** An App is drawing the page inside its own tab. */
+  drawnInApp: () => boolean;
+};
 
 type RegisteredBrowserSession = {
   browserId: string;
@@ -139,6 +145,8 @@ export class BrowserWebContentsRegistry {
     contents.on('before-input-event', (event, input) => {
       const browserId = this.browserIdByWebContentsId.get(contents.id);
       if (browserId && (input.code === 'Space' || input.key === ' ') && input.type === 'keyUp') events.emit(browserAnnotationSpaceChannel, { browserId, pressed: false });
+      // A key an agent types into the page is the page's: gugu's shortcuts are the person's.
+      if (drivenPages.has(contents)) return;
       const command = getBrowserShortcutKey(input, this.browserShortcuts);
       if (command === 'session.tabNext' || command === 'session.tabPrev') {
         const direction = command === 'session.tabNext' ? 'next' : 'previous';
@@ -190,7 +198,8 @@ export class BrowserWebContentsRegistry {
         const host = placement.window();
         if (host && !host.isDestroyed()) host.webContents.focus();
       }
-      events.emit(browserFocusedChannel, { browserId: boundBrowserId });
+      // A click on a page inside an App is a click in that App: following it to the page's own tab would take the App away.
+      if (!placement.drawnInApp()) events.emit(browserFocusedChannel, { browserId: boundBrowserId });
     });
 
     webContents.once('destroyed', () => {

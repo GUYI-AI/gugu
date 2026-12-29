@@ -48,6 +48,19 @@ it('keeps the envelope of a message from a chat and moves only its words to the 
   expect((await spillLargePrompt('short', wrap)).prompt).toBe(wrap('short'));
 });
 
+it('moves a message the command line cannot carry to the file, with its envelope if that cannot be carried either', async () => {
+  const oneLine = (text: string) => !text.includes('\n');
+  const inside = await spillLargePrompt('two\nlines', (text) => `[${text}]`, oneLine);
+  expect(inside.prompt).toMatch(/^\[.*Read the file at .*\]$/);
+  expect(readFileSync(fileIn(inside.prompt), 'utf8')).toBe('two\nlines');
+
+  const whole = await spillLargePrompt('hello', (text) => `<from>\n${text}\n</from>`, oneLine);
+  expect(oneLine(whole.prompt)).toBe(true);
+  expect(readFileSync(fileIn(whole.prompt), 'utf8')).toBe('<from>\nhello\n</from>');
+
+  expect((await spillLargePrompt('one line', undefined, oneLine)).prompt).toBe('one line');
+});
+
 it('fails when the file cannot be written instead of passing the message on the command line', async () => {
   vi.stubEnv('TMPDIR', join(dir, 'missing'));
   await expect(spillLargePrompt('字'.repeat(5_500))).rejects.toThrow('ENOENT');

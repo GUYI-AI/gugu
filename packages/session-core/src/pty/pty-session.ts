@@ -13,7 +13,6 @@ export interface PtySessionOptions {
 
 export class PtySession {
   readonly output: LiveLog;
-  readonly startedAt = Date.now();
   private disposed = false;
   private exitInfo: PtyExitInfo | null = null;
 
@@ -34,10 +33,6 @@ export class PtySession {
       this.options.onExit?.(this.exitInfo);
       this.options.onStateChange?.();
     });
-  }
-
-  get exitStatus(): PtyExitInfo | null {
-    return this.exitInfo;
   }
 
   get exited(): boolean {
@@ -63,10 +58,6 @@ export class PtySession {
     if (this.disposed) return;
     this.kill();
     this.disposed = true;
-  }
-
-  getPid(): number | undefined {
-    return this.process.getPid?.();
   }
 }
 

@@ -119,9 +119,8 @@ describe('desktop startup delegates', () => {
     expect(deps.mainRendererDocument()).toBe(3)
   })
 
-  it('starts the device runtime with live host, owner and window ports', () => {
+  it('starts the device runtime with live host and owner ports', () => {
     const startDeviceRuntime = vi.fn<(deps: {
-      mainWindow(): object | null
       deviceRuntimeHost(): object | null
       setDeviceRuntimeHost(host: object): void
       signedInProvider(): unknown
@@ -129,9 +128,9 @@ describe('desktop startup delegates', () => {
     const noop = () => undefined
     const signedInProvider = vi.fn(noop)
     const globals = {
-      startDeviceRuntime, state: { mainWindow: null as object | null, deviceRuntimeHost: null as object | null }, signedIn: { provider: signedInProvider }, anotherAccount: noop, restartForAccount: noop,
-      SERVER_MODE: false, accountProcessHost: null, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
-      loadEmdashBridge: noop, ensureServerTunnelEndpoint: noop, desktopClosureHost: noop,
+      startDeviceRuntime, state: { deviceRuntimeHost: null as object | null }, signedIn: { provider: signedInProvider }, anotherAccount: noop, restartForAccount: noop,
+      SERVER_MODE: true, ACCOUNT_HELD: false, stableMcpPersistence: noop, integrationMcp: { serversFor: noop }, integrationMcpLogger: {},
+      loadEmdashBridge: noop, ensureServerTunnelEndpoint: noop,
       createPrimaryDeviceRpcHandlers: noop, uploadHeldFile: noop, deviceLabelOption: noop, localCapabilities: noop, localDeviceId: noop,
       createDeviceSessionpageBridge: noop, onLocalAgentRosterRemoved: noop, claimFreeCreditsForOwner: noop,
       showAuthExpiredNotification: noop, serverDeviceRemovedHandler: noop,
@@ -140,14 +139,11 @@ describe('desktop startup delegates', () => {
     expect(startDeviceRuntime).not.toHaveBeenCalled()
     start()
     const deps = startDeviceRuntime.mock.calls[0][0]
-    const host = {}, window = {}
+    const host = {}
     deps.setDeviceRuntimeHost(host)
-    globals.state.mainWindow = window
     expect(deps.deviceRuntimeHost()).toBe(host)
-    expect(deps.mainWindow()).toBe(window)
     expect(deps.signedInProvider).toBe(signedInProvider)
     expect(signedInProvider).not.toHaveBeenCalled()
-    expect(startDeviceRuntime.mock.calls[0][0]).toMatchObject({ accountProcessesOwnDevice: false })
   })
 
   it('builds the device bridge only on demand and passes the live auth and device sources', async () => {
@@ -193,8 +189,8 @@ describe('desktop startup delegates', () => {
     const createDesktopClosureV2Host = vi.fn(createFactory)
     const globals = {
       createDesktopClosureV2Host, desktopClosureReady: boot, loadEmdashBridge,
-      desktopClosureHost: noop, localDeviceId: noop, bootedSessionLife: noop, signedIn: { accountId },
-      state: { pushedHumanAuth: pending },
+      desktopClosureHost: noop, signedIn: { accountId },
+      closureAccounts: {}, state: { pushedHumanAuth: pending },
     }
     const read = wiring<() => Promise<object>>('desktopClosureV2Host', globals)
     const [readDeps] = createDesktopClosureV2Host.mock.calls[0]

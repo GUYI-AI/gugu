@@ -10,6 +10,7 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 import { collapseSystemMessages, getCurrentTools } from '@earendil-works/pi-ai/utils/transcript'
 import { getSystemMessageText } from '@earendil-works/pi-ai'
 import { readNativeTimeline } from './timeline.mjs'
+import { phoneLifeView, phoneWaits } from '../phone-life-view.mjs'
 import { nativeChatDelivery } from './delivery.mjs'
 import { mergeDeliveryEnvelopes } from '../../../../packages/core/src/local/agent/deliveryEnvelope.ts'
 import { communicationTools, communicationToolNames } from './communication-tools.mjs'
@@ -17,6 +18,8 @@ import { createRefusedCallGuard } from '../phone-tool-loop.mjs'
 import { PHONE_GUIDE_RULE, phoneGuideTool } from '../phone-guides.mjs'
 import { phoneLinkedTextTool } from '../phone-file-text.mjs'
 import { modelHistory } from '../phone-model-history.mjs'
+import { phoneReadTools } from '../phone-table.mjs'
+import { fillTablePieces } from '../phone-table-pieces.mjs'
 import { disclosureRow } from '../../../../packages/core/src/local/agent/deliveryDisclosure.ts'
 import { agentFailureReason } from '../../../../packages/core/src/shared/agentQuotaReason.ts'
 
@@ -143,7 +146,7 @@ async function run(command) {
   const communicate = (name, args, toolCallId, signal) => native('communication.invoke', { context, name, args, toolCallId }, signal)
   const tools = [
     ...calendarTools(command.tools, (toolCallId, actionName, args, signal, confirmation) => native('tool.execute', { context, toolCallId, actionName, args, confirmation }, signal)),
-    ...(command.communicationTools === true ? [...communicationTools(communicate), phoneLinkedTextTool(communicate, __guguDecode)] : []),
+    ...(command.communicationTools === true ? [...communicationTools(communicate), ...phoneReadTools(phoneLinkedTextTool(communicate, __guguDecode))] : []),
     phoneGuideTool(),
   ]
   const model = { id: command.modelId, api: 'openai-completions', provider: 'gugu' }
@@ -153,6 +156,7 @@ async function run(command) {
   let loop = null
   const guard = createRefusedCallGuard((reason) => { loop = reason; agent.abort() })
   agent.subscribe(async (event) => {
+    fillTablePieces(event, agent.state.messages)
     guard(event)
     await native('journal.event', { context, event, ...(event.type === 'message_end' ? { messages: agent.state.messages } : {}) })
     __guguNativeEvent(JSON.stringify({ context, event }))
@@ -213,6 +217,8 @@ globalThis.GuguIOSRuntime = Object.freeze({
     )
   },
   mergeDeliveries: envelopes => mergeDeliveryEnvelopes(envelopes),
+  lifeView: json => JSON.stringify(phoneLifeView(JSON.parse(json))),
+  waits: json => JSON.stringify({ waits: phoneWaits(JSON.parse(json)) }),
   // The chat's failure notice for a failed turn, the row Android and desktop post (`deliveryDisclosureMessage`), or for a
   // message the phone could not read (`reason: deliveryRejected`); Swift derives its stable id and posts it.
   failureNotice(id, json) {

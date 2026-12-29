@@ -1,7 +1,11 @@
 import { act } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
-import type { FileProgress } from '@gugu/core/shared/fileResolver'
+import { createFileResolver, FILE_CHUNK_BYTES, type FileProgress } from '@gugu/core/shared/fileResolver'
+import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
+import { createBlobFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
+import { blobSha256 } from '@gugu/core/shared/fileDigest'
+import { attachmentBytes } from '@/lib/attachmentBytes'
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract'
 import { bytesToBase64 } from '@shared/lib/base64'
 import { readWorkspaceFileBytes } from '@renderer/features/sessions/workspace-backend/read-workspace-bytes'
@@ -27,8 +31,8 @@ vi.mock('@renderer/features/sessions/workspace-backend/workspace-backend', async
 
 const resolve = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/fileAccess', async original => ({
-  ...await original<object>(), mainKeepsFiles: true, fileReader: () => ({ accountId: 'test' }), resolveFile: resolve,
-  knownFileRecord: async () => null,
+  ...await original<object>(), mainKeepsFiles: true, fileReader: () => ({ accountId: 'test', actorId: 'test' }), resolveFile: resolve,
+  knownFileRecord: async () => null, keptAttachmentCopy: async () => null,
   fileMetadata: async () => ({ status: 'ready', revision: { source: 'managed-object', sha256: null, file_name: 'notes.txt', content_type: 'text/plain', size_bytes: size } }),
 }))
 
@@ -82,6 +86,117 @@ function transfer(total: number) {
     await act(async () => { input.enqueue(new Uint8Array(length)); await until('provider emitted the bytes', () => done === received) })
   }
 }
+
+it('says a stalled metadata read has paused without giving it a byte count', async () => {
+  const opening = Promise.withResolvers<{ status: 'missing'; sha256: null }>()
+  resolve.mockImplementationOnce((_ref, _actor, options: { progress: FileProgress }) => {
+    options.progress(0, 0, true)
+    return opening.promise
+  })
+  try {
+    await show(1100, false, 0)
+    expect(loading()?.textContent).toContain('File transfer paused')
+    expect(loading()?.textContent).not.toContain('0 B')
+    expect(bar()).toBeNull()
+  } finally {
+    await host.render(null)
+    opening.resolve({ status: 'missing', sha256: null })
+  }
+})
+
+it('keeps the shared quiet period and restores real progress on reopening a two-lane read', async () => {
+  setLocalePreference('en-US')
+  host = createReactHarness()
+  const total = 12_552_583, split = 12 * FILE_CHUNK_BYTES
+  const end = '--><p>end</p>'
+  const bytes = new TextEncoder().encode('<p>start</p><!--'.padEnd(total - end.length, ' ') + end)
+  const revision = { source: 'managed-object' as const, content_type: 'text/html', file_name: 'report.html',
+    sha256: await blobSha256(new Blob([bytes])), size_bytes: total }
+  const file = { kind: 'file' as const, fileName: revision.file_name, mimeType: revision.content_type, sizeBytes: total,
+    source: { kind: 'message' as const, messageId: 'html' }, fileMetadata: { status: 'ready' as const, revision } }
+
+  // Each lane stops one byte short. Only the second lane can finish a chunk before the view reopens.
+  const front = Promise.withResolvers<void>(), back = Promise.withResolvers<void>()
+  const lastByte = Promise.withResolvers<void>(), rest = Promise.withResolvers<void>()
+  const putting = Promise.withResolvers<void>(), commit = Promise.withResolvers<void>(), next = Promise.withResolvers<void>()
+  const sign = vi.fn<typeof fetch>(async () => Response.json({ ...revision, status: 'ready', url: 'https://object.invalid/html', download_id: 'html' }))
+  const object = vi.fn<typeof fetch>(async (_url, init) => {
+    const range = new Headers(init?.headers).get('range')
+    const second = range === `bytes=${split}-`
+    if (!second && range !== `bytes=0-${split - 1}`) throw new Error('Unexpected HTML range')
+    const from = second ? split : 0, to = second ? total : split, cut = from + FILE_CHUNK_BYTES - 1
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(bytes.slice(from, cut)) },
+      async pull(controller) {
+        if (second) {
+          back.resolve()
+          await lastByte.promise
+          controller.enqueue(bytes.slice(cut, cut + 1))
+        } else front.resolve()
+        await rest.promise
+        controller.enqueue(bytes.slice(second ? cut + 1 : cut, to))
+        controller.close()
+      },
+    }, { highWaterMark: 0 })
+    return new Response(body, { status: 206, headers: { 'content-range': `bytes ${from}-${to - 1}/${total}` } })
+  })
+  const entries = new Map<string, Map<number, Uint8Array>>()
+  let chunkWrites = 0
+  const cache: FileChunkCache = {
+    async get(key, index) {
+      if (index === 13) next.resolve()
+      return entries.get(key)?.get(index) ?? null
+    },
+    async put(key, index, part) {
+      chunkWrites++
+      if (index === 12) { putting.resolve(); await commit.promise }
+      if (!entries.has(key)) entries.set(key, new Map())
+      entries.get(key)!.set(index, part)
+    },
+    async clear(key) { entries.delete(key) },
+  }
+  const cloud = cloudFileProviders({
+    metadata: async () => ({ ...revision, status: 'ready' }),
+    endpoint: async () => ({ supabaseUrl: 'https://signer.invalid', token: 'fixture', anonKey: 'fixture', fetch: sign }),
+    fetch: object, cache, sink: async size => createBlobFileSink(size),
+  })
+  resolve.mockImplementation(createFileResolver({ ...cloud, local: async () => null, ssh: async () => null }))
+  const open = () => renderWithAppProviders(host, <MessageFilePreview fill file={file} onClose={() => {}} />)
+  // Freeze the quiet period and transport deadlines. Only stream pulls and cache writes drive the assertions.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    await open()
+    await act(async () => { await Promise.all([front.promise, back.promise]) })
+    expect(loading()?.hasAttribute('data-quiet')).toBe(true)
+    expect(loading()?.textContent).toBe('')
+    expect(bar()).toBeNull()
+    await act(async () => { lastByte.resolve(); await putting.promise })
+    expect(bar()).toBeNull()
+    await act(async () => { commit.resolve(); await next.promise })
+    expect(bar()?.value).toBeCloseTo(FILE_CHUNK_BYTES / total, 6)
+    await host.render(null)
+    await open()
+    expect.soft(loading()?.textContent).toContain('512.0 KB')
+    expect.soft(bar()?.value).toBeCloseTo(FILE_CHUNK_BYTES / total, 6)
+    await host.render(null)
+    const done = attachmentBytes(file.source, 'shown', undefined, file.fileMetadata)
+    rest.resolve()
+    const result = await done
+    if (result.status !== 'ready') throw new Error('HTML did not finish')
+    await result.acknowledged
+    expect(await blobSha256(result.blob)).toBe(revision.sha256)
+    expect(resolve).toHaveBeenCalledOnce()
+    expect(sign).toHaveBeenCalledOnce()
+    expect(object).toHaveBeenCalledTimes(2)
+    expect(chunkWrites).toBe(Math.ceil(total / FILE_CHUNK_BYTES))
+    expect(entries.size).toBe(0)
+  } finally {
+    lastByte.resolve()
+    commit.resolve()
+    rest.resolve()
+    vi.useRealTimers()
+  }
+})
 
 it.each([1100, 375])('reports bytes, not a guessed total, while reading a video at %ipx', async width => {
   const receive = transfer(size)

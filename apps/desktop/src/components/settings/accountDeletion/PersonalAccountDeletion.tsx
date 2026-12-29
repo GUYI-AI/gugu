@@ -4,6 +4,8 @@ import { formatCredits } from '@/lib/billing/spendingPowerCopy'
 import { Button } from '../../ui/Button'
 import { Field } from '../../ui/Field'
 import { AskSheet, AskText } from '../../ui/Ask'
+import { isPhoneAccount } from '@gugu/core/shared/accountEmail'
+import { useAuth } from '@/store/auth'
 import { Checkbox } from '@renderer/lib/ui/checkbox'
 import { SessionUiTheme } from '@/components/sessionpage/SessionUiTheme'
 import { useTheme } from '@/store/theme'
@@ -15,6 +17,8 @@ import './account-deletion.css'
 /** The approved single-dialog flow. A native operation owns every side effect. */
 export function PersonalAccountDeletion({ view, onCancel }: { view: AccountDeletionView; onCancel: () => void }) {
   const { t } = useTranslation('settings')
+  const byPhone = isPhoneAccount(useAuth().user?.email)
+  const codeLabel = t(byPhone ? 'accountDeletion.smsCode' : 'accountDeletion.code')
   const { theme } = useTheme()
   const ready = view.phase === 'ready'
   const busy = !['ready', 'unconfirmed', 'local-pending'].includes(view.phase)
@@ -53,10 +57,10 @@ export function PersonalAccountDeletion({ view, onCancel }: { view: AccountDelet
       <span className="min-w-0">{t('accountDeletion.compactWaive', { amount: formatCredits(view.remainingCredits!) })}</span>
     </label>}
     <Field.Root invalid={!!view.error}>
-      <Field.Label className="sr-only">{t('accountDeletion.code')}</Field.Label>
+      <Field.Label className="sr-only">{codeLabel}</Field.Label>
       <Field.InputGroup className="gg-account-deletion-code">
         <Field.Input variant="bare" value={view.code} onValueChange={value => view.onCode(value.replace(/\D/g, ''))}
-          placeholder={t('accountDeletion.code')} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={!ready} />
+          placeholder={codeLabel} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={!ready} />
         <Button variant="ghost" size="sm" disabled={!ready || view.remainingCredits === null} onClick={view.onResend}>
           {t(view.codeSent ? 'accountDeletion.resend' : 'accountDeletion.sendCode')}
         </Button>

@@ -14,14 +14,14 @@ type ProjectFileChunk = { revision: FileRevision; offset: number; etag: string; 
 type ProjectFileReader = (request: ReadRequest) => Promise<ProjectFileChunk>
 
 /** Where a held file is on this device: this device's own store, or its project's root (`host_root`) the record names. */
-export async function heldFileRoot(revision: { host_project_id?: string; host_root?: string | null }, store: () => Promise<string>): Promise<string> {
-  if (revision.host_project_id === DEVICE_STORE) return store()
+export async function heldFileRoot(revision: { host_project_id?: string; host_root?: string | null; host_account_id?: string }, store: (accountId: string) => Promise<string>): Promise<string> {
+  if (revision.host_project_id === DEVICE_STORE) return store(revision.host_account_id!)
   if (!revision.host_root) throw new Error('The root of this file\'s project on this device is not known')
   return revision.host_root
 }
 
 /** The host chooses the path from the file record (readProjectFile). No reader path or write operation is accepted. */
-type HeldFileDeps = { identity(): Promise<{ accountId: string; deviceId: string }>; store(): Promise<string>; env?: NodeJS.ProcessEnv; later: ProjectFileLookup }
+type HeldFileDeps = { identity(): Promise<{ accountId: string; deviceId: string }>; store(accountId: string): Promise<string>; accountEnv(accountId: string): NodeJS.ProcessEnv; later: ProjectFileLookup }
 /**
  * Only the device's own account reads its held files; the path is the file record's (`heldFileRoot`). A read starts from
  * the database's record of the file (`later`, then cached); its later parts (`resumed`: they name the etag the start
@@ -31,10 +31,11 @@ async function heldFile(deps: HeldFileDeps, ref: FileRef, callerId: string, resu
   fileRefKey(ref)
   const identity = await deps.identity()
   if (identity.accountId !== callerId) throw new Error('File reader is not the device owner')
-  const revision = await readProjectFile(ref, identity.accountId, identity.deviceId, deps.env, resumed ? undefined : deps.later)
+  const env = deps.accountEnv(identity.accountId)
+  const revision = await readProjectFile(ref, identity.accountId, identity.deviceId, env, resumed ? undefined : deps.later)
   if (!revision) throw new Error('Local file revision is unavailable')
   const root = await heldFileRoot(revision, deps.store)
-  const stillHeld = async () => JSON.stringify(await deps.identity()) === JSON.stringify(identity) && !!await readProjectFile(ref, identity.accountId, identity.deviceId, deps.env)
+  const stillHeld = async () => JSON.stringify(await deps.identity()) === JSON.stringify(identity) && !!await readProjectFile(ref, identity.accountId, identity.deviceId, env)
   return { revision, root, stillHeld }
 }
 
@@ -151,12 +152,12 @@ async function openHeldFile(revision: FileRevision, root: string, progress?: Fil
  */
 export function localProjectFileProvider(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>
-  read: ReturnType<typeof createProjectFileReader>; store(): Promise<string>; env?: NodeJS.ProcessEnv
+  read: ReturnType<typeof createProjectFileReader>; store(accountId: string): Promise<string>; accountEnv(accountId: string): NodeJS.ProcessEnv
 }) {
   return async (context: FileContext, authorized?: FileRevision) => {
     const identity = await deps.identity()
     if (context.actor.actorId !== identity.accountId || context.actor.accountId !== identity.accountId) return null
-    const revision = await readProjectFile(context.ref, identity.accountId, identity.deviceId, deps.env, authorized && (async () => authorized))
+    const revision = await readProjectFile(context.ref, identity.accountId, identity.deviceId, deps.accountEnv(identity.accountId), authorized && (async () => authorized))
     if (!revision) return null
     return { revision, async open() {
       if (context.download) return openProjectFileSource(revision, request => deps.read(request, context.actor.actorId))

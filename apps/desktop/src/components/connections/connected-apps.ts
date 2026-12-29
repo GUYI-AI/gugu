@@ -16,7 +16,8 @@ export function connectionAccountDisplayName(value: unknown): string | null {
 
 /**
  * Normalize each provider's real connection state before displaying, counting or sorting apps. The chat channels are the
- * `chatChannels` reading: not read yet and unreadable (or a read again failing) are not "not connected"; no cloud computer (`absent`) is none.
+ * `chatChannels` reading: not read yet and unreadable (or a read again failing) are not "not connected". WeChat is left out
+ * only when the installation answered that it has none (no cloud computer, or no such kind); ❌ for a read that failed.
  */
 export function connectedApps(items: readonly IntegrationMetadata[], services: Reading<ChatChannelsValue>,
   applicationName: (id: ChatChannelKind) => string, wechatDescription: string,
@@ -24,8 +25,9 @@ export function connectedApps(items: readonly IntegrationMetadata[], services: R
   const apps = new Map(items.map(integration => [integration.id, { id: integration.id, name: integration.name,
     description: integration.description ?? '', catalog: integration.catalog,
     integration, state: stateFor(integration.id), saved: !!configured[integration.id] } as ConnectedApp]))
-  const connection = services.state === 'value' && !('absent' in services.value)
-    ? services.value.channels.find(item => item.kind === 'wechat') : undefined
+  const list = services.state === 'value' && !('absent' in services.value) ? services.value : null
+  if (services.state === 'value' && !list?.kinds.includes('wechat')) return [...apps.values()]
+  const connection = list?.channels.find(item => item.kind === 'wechat')
   const health = connection?.health.state
   // Unreadable, or read before and its read again failing: the health read before is not known now (❌ drawn as current).
   const failed = refreshFailure(services) !== null
