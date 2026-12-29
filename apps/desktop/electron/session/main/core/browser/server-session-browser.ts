@@ -170,7 +170,6 @@ export class PipeConnection extends EventEmitter {
 /** One task's page as a WebContents-shaped object; each `attach` is one flattened CDP session on its target. */
 /** @internal exported for tests */
 export class PageTarget extends EventEmitter implements LeasablePage {
-  readonly ordered = true;
   private captureCommand(method: string, params: Record<string, unknown> | undefined): Promise<unknown> {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     return this.connection.send(method, params, this.watchSession);
@@ -327,6 +326,13 @@ export class PageTarget extends EventEmitter implements LeasablePage {
     const id = randomUUID(), address = URL.canParse(url ?? '') ? new URL(url!) : null;
     const site = address?.protocol === 'http:' || address?.protocol === 'https:' ? address.host : '';
     if (this.asker?.({ id, kind: type === 'beforeunload' ? 'leave' : type, message: String(message ?? ''), site })) this.asked = id;
+  }
+
+  /** Run in the page's own document and the frames of its own site: where the keyboard is, as far as those reach. */
+  async inFocus(code: string): Promise<unknown> {
+    if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
+    const answer = await this.connection.send('Runtime.evaluate', { expression: code, returnByValue: true, userGesture: true }, this.watchSession) as { result?: { value?: unknown } };
+    return answer.result?.value;
   }
 
   prompts(ask: (value: ProjectionAsk | null) => boolean) {
@@ -504,11 +510,12 @@ export interface SessionAppPageScreenTarget {
   feedback?: import('@shared/browser-page-feedback').BrowserPageFeedback;
   /** The page shown, when that is not this object itself: targets of one surface share one screen. */
   readonly surface?: object;
-  /** `input` has handed its command to the page, in call order, before it first waits (Chrome's pipe). */
-  readonly ordered?: boolean;
   startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void>;
   stopScreen(): Promise<void>;
+  /** Commands reach the page in the order of these calls, though one may be answered after the next is made. */
   input(method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText', params: Record<string, unknown>): Promise<unknown>;
+  /** What `code` comes to in the frame that has the keyboard. */
+  inFocus(code: string): Promise<unknown>;
   state(): SessionAppPageState;
   control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>;
   /**

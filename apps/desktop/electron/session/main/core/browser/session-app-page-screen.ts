@@ -1,6 +1,9 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionInput } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
+import { PROJECTION_COPY_LENGTH } from '@shared/extensions/projection-ask';
+import { randomUUID } from 'node:crypto';
 import { AppProjections } from '../app-pages/projection-resources';
+import { pageCopyScript } from './page-copy-script';
 import type { SessionAppPageScreenTarget } from './server-session-browser';
 
 /**
@@ -48,7 +51,7 @@ export function sessionAppPageInput(input: ProjectionInput, frame: Pick<Projecti
       if (input.action === 'up') held.buttons.delete(input.button);
       const type = input.action === 'move' ? 'mouseMoved' : input.action === 'down' ? 'mousePressed' : 'mouseReleased';
       return [{ method: 'Input.dispatchMouseEvent', params: { type, ...at(input.x, input.y), modifiers, buttons: buttons(),
-        button: input.action === 'move' ? ([...held.buttons][0] ?? 'none') : input.button, ...(input.action === 'move' ? {} : { clickCount: 1 }) } }];
+        button: input.action === 'move' ? ([...held.buttons][0] ?? 'none') : input.button, ...(input.action === 'move' ? {} : { clickCount: input.clicks ?? 1 }) } }];
     }
     case 'wheel':
       return [{ method: 'Input.dispatchMouseEvent', params: { type: 'mouseWheel', ...at(input.x, input.y), modifiers, deltaX: input.deltaX, deltaY: input.deltaY } }];
@@ -65,8 +68,21 @@ function sessionAppPageKeyInput(input: Extract<ProjectionInput, { kind: 'key' }>
   // Enter acts (submits a form, adds a line) through the character it types: a key-down without it does nothing.
   // Everything else that types arrives as text; the rest acts on its key code alone.
   const typed = input.action === 'down' && input.key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : null;
+  // The editing shortcuts are the browser's menu's on some systems, which this key does not pass: named, they are done.
+  const chord = input.action === 'down' && (modifiers & (MODIFIER_BITS.control | MODIFIER_BITS.meta)) && !(modifiers & MODIFIER_BITS.alt);
+  const letter = chord ? input.key.toLowerCase() : '';
+  const command = letter === 'a' ? 'selectAll' : letter === 'y' ? 'redo' : letter === 'z' ? (modifiers & MODIFIER_BITS.shift ? 'redo' : 'undo') : undefined;
   return [{ method: 'Input.dispatchKeyEvent', params: { type: input.action === 'down' ? (typed ? 'keyDown' : 'rawKeyDown') : 'keyUp', key: input.key, modifiers,
-    ...(code === undefined ? {} : { windowsVirtualKeyCode: code, nativeVirtualKeyCode: code }), ...typed } }];
+    ...(code === undefined ? {} : { windowsVirtualKeyCode: code, nativeVirtualKeyCode: code }), ...typed, ...(command ? { commands: [command] } : {}) } }];
+}
+
+/** Copy and cut: what is taken goes to the clipboard of who pressed, not to this computer's. */
+function takesCopy(input: ProjectionInput): 'copy' | 'cut' | null {
+  if (input.kind !== 'key' || input.action !== 'down') return null;
+  const held = input.modifiers ?? [];
+  if (!(held.includes('control') || held.includes('meta')) || held.includes('alt') || held.includes('shift')) return null;
+  const key = input.key.toLowerCase();
+  return key === 'c' ? 'copy' : key === 'x' ? 'cut' : null;
 }
 
 /** Releases for everything a viewer still holds. */
@@ -100,16 +116,35 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
     });
     void starting.catch(() => { void close(); });
   };
+  // An input waits for the one before it to have left, which for a copy is after the page said what there is to take.
+  let turn: Promise<unknown> = Promise.resolve();
   const handle = screens.open({ extensionId: SESSION_APP_PAGE, sessionId }, {
-    // A server page's commands are on Chrome's pipe when input() returns and Chrome applies them in that order; a tab
-    // on this computer takes each input only after the one before it (Enter must not overtake the text before it).
-    ordered: page.ordered,
+    // Every page takes its commands in the order they are sent, so none waits for the answer to the one before.
+    ordered: true,
     async input(input, { frame, viewer }) {
       const own = held.get(viewer) ?? { buttons: new Set(), keys: new Set() };
       held.set(viewer, own);
-      await Promise.all(sessionAppPageInput(input, frame, own).map(command => page.input(command.method, command.params)));
+      const copying = takesCopy(input);
+      let answered: Promise<unknown> | undefined;
+      const left = turn.then(async () => {
+        if (copying) {
+          const text = await page.inFocus(pageCopyScript(copying === 'cut'));
+          // With nothing to take the key is the page's own, as Ctrl+C is a web terminal's.
+          if (typeof text === 'string' && text && text.length <= PROJECTION_COPY_LENGTH) {
+            handle.ask({ id: randomUUID(), kind: 'copy', text });
+            return;
+          }
+        }
+        answered = Promise.all(sessionAppPageInput(input, frame, own).map(command => page.input(command.method, command.params)));
+        answered.catch(() => {});
+      });
+      turn = left.catch(() => {});
+      await left;
+      await answered;
     },
     async disconnect(viewer) {
+      // What this viewer pressed has to have left before it can be let go.
+      await turn;
       const own = held.get(viewer);
       held.delete(viewer);
       // All at once, as in input(): one the page does not answer must not hold the next back until someone presses again.

@@ -32,7 +32,8 @@ export function installProjectionPresentation(surface: HTMLElement, pageCaption:
     if (current.action) action.dataset.phase = current.action.phase; else delete action.dataset.phase;
     cursor.hidden = !current.cursor;
     if (!current.cursor) return;
-    const { width, height } = current.frame, box = surface.getBoundingClientRect();
+    // Its own layout size: a viewer's zoom scales the layer with the picture.
+    const { width, height } = current.frame, box = { width: surface.clientWidth, height: surface.clientHeight };
     const scale = Math.min(box.width / width, box.height / height);
     cursor.style.left = `${(box.width - width * scale) / 2 + current.cursor.x * scale}px`;
     cursor.style.top = `${(box.height - height * scale) / 2 + current.cursor.y * scale}px`;

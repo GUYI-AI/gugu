@@ -23,7 +23,9 @@ export type ProjectionInputOutcome = { status: 'applied' } | { status: 'rejected
 
 type Modifiers = Array<'alt' | 'control' | 'meta' | 'shift'>;
 export type ProjectionInput =
-  | { kind: 'pointer'; action: 'move' | 'down' | 'up'; x: number; y: number; button: 'left' | 'middle' | 'right'; modifiers?: Modifiers }
+  /** `clicks`: this press is the second or third of a double or triple click. */
+  | { kind: 'pointer'; action: 'move' | 'down' | 'up'; x: number; y: number; button: 'left' | 'middle' | 'right'; modifiers?: Modifiers; clicks?: 2 | 3 }
+  /** A web page's deltas are in its own CSS pixels, as the frame is. */
   | { kind: 'wheel'; x: number; y: number; deltaX: number; deltaY: number; modifiers?: Modifiers }
   | { kind: 'key'; action: 'down' | 'up'; key: string; modifiers?: Modifiers }
   | { kind: 'text'; text: string; source?: 'typing' | 'ime' | 'paste' };
@@ -97,9 +99,11 @@ export function projectionInput(raw: unknown): ProjectionInput {
   switch (value.kind) {
     case 'pointer':
       if (point(value.x) && point(value.y) && typeof value.action === 'string' && ['move', 'down', 'up'].includes(value.action)
-        && typeof value.button === 'string' && ['left', 'middle', 'right'].includes(value.button)) return {
+        && typeof value.button === 'string' && ['left', 'middle', 'right'].includes(value.button)
+        && (value.clicks === undefined || value.clicks === 2 || value.clicks === 3)) return {
         kind: value.kind, action: value.action as 'move' | 'down' | 'up', x: value.x, y: value.y,
         button: value.button as 'left' | 'middle' | 'right', ...withModifiers,
+        ...(value.clicks === undefined ? {} : { clicks: value.clicks }),
       };
       break;
     case 'wheel':

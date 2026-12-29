@@ -14,9 +14,13 @@ export type ProjectionAsk = { id: string } & (
   /** Only told: no box to choose a file or to print opens anywhere, and a download stays on the page's computer. */
   | { kind: 'file' }
   | { kind: 'print' }
-  | { kind: 'download'; name: string });
+  | { kind: 'download'; name: string }
+  /** What the viewer copied or cut on the page, for the viewer's own clipboard. */
+  | { kind: 'copy'; text: string });
 
 const TEXT = 16 * 1024;
+/** More than this is not carried to a viewer's clipboard. */
+export const PROJECTION_COPY_LENGTH = 256 * 1024;
 const text = (value: unknown, max = TEXT): value is string => typeof value === 'string' && value.length <= max;
 const COPIES = ['copy', 'copy-link', 'copy-image-url'] as const, DOES = ['open-link', 'open-image', 'reload'] as const;
 
@@ -41,6 +45,9 @@ export function projectionAsk(raw: unknown): ProjectionAsk {
       }) };
     }
     case 'file': case 'print': return { id, kind: value.kind };
+    case 'copy':
+      if (!text(value.text, PROJECTION_COPY_LENGTH)) throw bad();
+      return { id, kind: 'copy', text: value.text };
     case 'download':
       if (!text(value.name, 512)) throw bad();
       return { id, kind: 'download', name: value.name };

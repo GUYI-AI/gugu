@@ -2,7 +2,7 @@ import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionFrame, type
 import { browserPageInputRefusal } from '@shared/browser-page-feedback';
 import { projectionClient, ProjectionInputNotSent } from './projection-client';
 import type { ProjectionHost } from './projection-source';
-import { installLocalTouchViewing } from './projection-local-touch';
+import { installPictureTouch, type ProjectionZoom } from './projection-touch';
 import { installProjectionAsk } from './projection-ask-view';
 import { installProjectionPresentation, type ProjectionPageCaption } from './projection-presentation-view';
 type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
@@ -14,7 +14,15 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   painted?(frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null): void;
   /** A host presentation can watch a thumbnail without admitting picture input. */
   interactive?: boolean;
-  localTouchViewing?: boolean;
+  /**
+   * How fingers act on the picture: on a web page they scroll and zoom as in a phone's browser, on a computer's screen
+   * they look around it. Left out, a finger is a mouse, for pictures an App takes input from.
+   */
+  touch?: 'page' | 'screen';
+  /** The zoom it opens with and keeps up to date, for a host that shows the same picture again. */
+  zoom?: ProjectionZoom;
+  /** A key that is this viewer's own action (a browser's back or reload) rather than the page's: what it does. */
+  shortcut?(event: KeyboardEvent): (() => void) | null;
   /** Shared host pictures can display decorations, with the host's page actions written by this in the viewer's language;
    * App pages may keep their own existing chrome. */
   decorations?: ProjectionPageCaption;
@@ -41,8 +49,12 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   notice.dataset.projectionNotice = '';
   notice.hidden = true;
   notice.style.cssText = 'box-sizing:border-box;position:absolute;z-index:1;left:8px;bottom:36px;max-width:calc(100% - 16px);padding:4px 8px;border-radius:var(--radius-capsule, 10px);background:var(--bg-on-picture, CanvasText);color:var(--color-white, Canvas);font:var(--font-caption, 12px)/1.4 var(--font-family-system, system-ui);pointer-events:none';
-  surface.append(image, input, notice);
-  const presentation = options.decorations ? installProjectionPresentation(surface, options.decorations) : null;
+  // What a viewer's zoom moves: the picture and what is drawn on it, not what is said over it.
+  const stage = document.createElement('div');
+  stage.style.cssText = 'position:absolute;inset:0';
+  stage.append(image);
+  surface.append(stage, input, notice);
+  const presentation = options.decorations ? installProjectionPresentation(stage, options.decorations) : null;
   root.append(surface);
   let frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null = null;
   let ready = false;
@@ -133,7 +145,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     ...(event.altKey ? ['alt' as const] : []), ...(event.ctrlKey ? ['control' as const] : []),
     ...(event.metaKey ? ['meta' as const] : []), ...(event.shiftKey ? ['shift' as const] : []),
   ];
-  const point = (event: MouseEvent, clamp = false) => {
+  const point = (event: { clientX: number; clientY: number }, clamp = false) => {
     if (!frame || !ready || !interactive || frozen) return null;
     const box = image.getBoundingClientRect();
     const ratio = frame.width / frame.height;
@@ -145,36 +157,62 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     if (!clamp && (x < 0 || y < 0 || x > 1 || y > 1)) return null;
     return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
   };
-  if (options.localTouchViewing) installLocalTouchViewing(surface, {
-    point: event => point(event), send, focus: () => input.focus({ preventScroll: true }), signal: lifetime.signal,
+  let last = { button: '', x: 0, y: 0, time: -Infinity, clicks: 0 };
+  // A press soon after one in the same place is a double click, then a triple one: the page is told, as by its own mouse.
+  const clicksAt = (which: string, event: { clientX: number; clientY: number; timeStamp: number }, apart: number) => {
+    const again = which === last.button && event.timeStamp - last.time < 500 && Math.hypot(event.clientX - last.x, event.clientY - last.y) <= apart;
+    last = { button: which, x: event.clientX, y: event.clientY, time: event.timeStamp, clicks: again ? last.clicks % 3 + 1 : 1 };
+  };
+  const clicks = () => last.clicks > 1 ? { clicks: last.clicks as 2 | 3 } : {};
+  const markPressed = (event: { clientX: number; clientY: number }) => {
+    const around = surface.getBoundingClientRect();
+    pressed = { x: event.clientX - around.left, y: event.clientY - around.top };
+  };
+  /** Page pixels in one screen pixel of the picture as it is shown now. */
+  const pagePixels = () => {
+    const box = image.getBoundingClientRect();
+    return frame ? Math.max(frame.width / box.width, frame.height / box.height) : 1;
+  };
+  if (options.touch) installPictureTouch(surface, {
+    web: options.touch === 'page', stage, zoom: options.zoom ?? { scale: 1, x: 0, y: 0 }, point, send, signal: lifetime.signal,
+    pagePixels,
+    click: (which, event, at) => {
+      markPressed(event);
+      input.focus({ preventScroll: true });
+      // Fingers land further apart than a mouse does.
+      clicksAt(which, event, 24);
+      send({ kind: 'pointer', action: 'down', button: which, ...at, ...clicks() });
+      send({ kind: 'pointer', action: 'up', button: which, ...at, ...clicks() });
+    },
   });
+  const byTouch = (event: PointerEvent) => !!options.touch && event.pointerType === 'touch';
   surface.addEventListener('pointerdown', event => {
-    if (options.localTouchViewing && event.pointerType === 'touch') return;
+    if (byTouch(event)) return;
     // A press on the picture is a press to type there, whether or not it can be sent now: the keyboard stays with it.
     event.preventDefault();
     if (!interactive || event.button > 2) return;
-    const around = surface.getBoundingClientRect();
-    pressed = { x: event.clientX - around.left, y: event.clientY - around.top };
+    markPressed(event);
     input.focus({ preventScroll: true });
     const at = point(event);
     if (!at) { if (!ready || frozen) say('notSent'); return; }
     button = event.button === 1 ? 'middle' : event.button === 2 ? 'right' : 'left';
     surface.setPointerCapture(event.pointerId);
-    send({ kind: 'pointer', action: 'down', button, ...at, modifiers: modifiers(event) });
+    clicksAt(button, event, 5);
+    send({ kind: 'pointer', action: 'down', button, ...at, modifiers: modifiers(event), ...clicks() });
   });
   surface.addEventListener('pointermove', event => {
-    if (options.localTouchViewing && event.pointerType === 'touch') return;
+    if (byTouch(event)) return;
     const at = point(event, surface.hasPointerCapture(event.pointerId));
     if (at) send({ kind: 'pointer', action: 'move', button, ...at, modifiers: modifiers(event) });
   });
   surface.addEventListener('pointerup', event => {
-    if (options.localTouchViewing && event.pointerType === 'touch') return;
+    if (byTouch(event)) return;
     const at = point(event, true);
-    if (at) send({ kind: 'pointer', action: 'up', button, ...at, modifiers: modifiers(event) });
+    if (at) send({ kind: 'pointer', action: 'up', button, ...at, modifiers: modifiers(event), ...clicks() });
     if (surface.hasPointerCapture(event.pointerId)) surface.releasePointerCapture(event.pointerId);
   });
   surface.addEventListener('pointercancel', event => {
-    if (options.localTouchViewing && event.pointerType === 'touch') return;
+    if (byTouch(event)) return;
     const at = point(event, true);
     if (at) send({ kind: 'pointer', action: 'up', button, ...at, modifiers: modifiers(event) });
   });
@@ -183,7 +221,10 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     const at = point(event);
     if (!at) return;
     event.preventDefault();
-    send({ kind: 'wheel', ...at, deltaX: event.deltaX, deltaY: event.deltaY, modifiers: modifiers(event) });
+    // A web page's scroll is told in the page's own pixels: what is on the picture moves as far as the wheel was turned.
+    const scale = options.touch === 'page' ? pagePixels() : 1;
+    const turned = (delta: number) => Math.max(-10_000, Math.min(10_000, delta * scale));
+    send({ kind: 'wheel', ...at, deltaX: turned(event.deltaX), deltaY: turned(event.deltaY), modifiers: modifiers(event) });
   }, { passive: false });
   input.addEventListener('compositionstart', () => {
     composing = true;
@@ -209,10 +250,17 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     if (text) send({ kind: 'text', text, source: 'paste' });
     input.value = '';
   });
+  /** A key that answers what the page asked, or is this viewer's own shortcut, goes no further. */
+  const takenHere = (event: KeyboardEvent, action: 'down' | 'up') => {
+    if (action === 'down' && asks.key(event)) return true;
+    const own = options.shortcut?.(event);
+    if (own && action === 'down' && !event.repeat) own();
+    return !!own;
+  };
   for (const [eventName, action] of [['keydown', 'down'], ['keyup', 'up']] as const) {
     input.addEventListener(eventName, event => {
       if (event.isComposing || composing || event.key === 'Process' || event.key === 'Dead' || event.getModifierState('AltGraph')) return;
-      if (action === 'down' && asks.key(event)) { event.preventDefault(); return; }
+      if (takenHere(event, action)) { event.preventDefault(); return; }
       // The local paste event carries the committed text; forwarding the shortcut would paste it twice.
       if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') || (event.shiftKey && event.key === 'Insert')) return;
       // Printable characters come from input/composition, so Chinese input and paste are never typed twice.
