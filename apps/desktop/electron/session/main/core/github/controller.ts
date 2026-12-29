@@ -54,19 +54,7 @@ export const githubController = createRPCController({
   },
 
   listAccounts: (): Promise<GitHubAccountSummary[]> =>
-    Result.tryAsync(async () => {
-      // @@@3130 gh accounts are registered on the first read of the account list, not at boot: on a fresh profile
-      // a boot-time write asked for the macOS Keychain password before the person had done anything.
-      // The dynamic import keeps the encrypted secret store (electron.safeStorage) out of this module's load graph.
-      const { githubAccountReconciliationService } = await import(
-        '@main/core/github/accounts/github-account-reconciliation-instance'
-      );
-      // A failed import must not hide the accounts already registered.
-      await githubAccountReconciliationService.reconcileOnce().catch((error: unknown) => {
-        log.warn('Failed to reconcile GitHub accounts:', error);
-      });
-      return githubAccountService.listAccounts();
-    }).unwrapOrElse((error) => {
+    Result.tryAsync(() => githubAccountService.listAccounts()).unwrapOrElse((error) => {
       log.error('Failed to list GitHub accounts:', error);
       return [];
     }),

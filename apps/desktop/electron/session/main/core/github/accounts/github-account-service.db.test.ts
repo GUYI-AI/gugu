@@ -7,15 +7,18 @@ describe('GitHubAccountService', () => {
   let fixture: RegistryFixture;
   let service: GitHubAccountService;
   let importCliAccounts: () => Promise<GitHubAccount[]>;
+  let beforeList: () => Promise<void>;
 
   beforeEach(async () => {
     fixture = await openRegistryFixture('empty');
     importCliAccounts = async () => [];
+    beforeList = async () => {};
     service = new GitHubAccountService(
       fixture.registry,
       {
         importAccounts: () => importCliAccounts(),
-      }
+      },
+      () => beforeList()
     );
   });
 
@@ -38,6 +41,21 @@ describe('GitHubAccountService', () => {
       }, fixture.vault)
     ).account;
   }
+
+  // The connected status and the account list are this one read; a removal answers from what is stored.
+  it('registers before the list is read, ❌ when answering a removal', async () => {
+    let registered = 0;
+    beforeList = async () => {
+      registered += 1;
+      await upsertAccount('from-gh', '7', 'ghe.example.com');
+    };
+    const account = await upsertAccount('monalisa', '42');
+
+    await expect(service.removeAccount(account.id)).resolves.toEqual([]);
+    expect(registered).toBe(0);
+    await expect(service.listAccounts()).resolves.toMatchObject([{ login: 'from-gh' }]);
+    expect(registered).toBe(1);
+  });
 
   it('lists linked accounts with exactly one default account marker', async () => {
     const first = await upsertAccount('monalisa', '42');
