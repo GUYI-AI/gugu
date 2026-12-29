@@ -1,6 +1,5 @@
 import { fetchInChunks } from '../../../packages/core/src/shared/inChunks.ts'
 import { agentReceiptNote } from '../../../packages/core/src/shared/agentReceiptNote.ts'
-import { archiveIdentity } from '../../../packages/core/src/cloud/agentIdentityRemoval.ts'
 import { SessionInputAdmissionError, sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { archiveAgentRecord, agentsForOwner } from '../../../packages/core/src/local/state/agentOwner.ts'
 import { randomUUID } from 'node:crypto'
@@ -721,7 +720,7 @@ async function createPhoneAgentFromCommand(host, command, signal) {
         // Readers may overlap the first admitted job. Establish its context before either
         // sees the session, so first initialization cannot look like a permission rotation.
         const agent = existing ?? { agentUserId: input.agentUserId, ownerId, deviceId, sessionId: randomUUID(), contextEpoch: randomUUID(), displayName: identity.display_name ?? input.displayName, guguNumber: identity.gugu_number ?? null, chatId: uuid(input.chatId, 'chatId'), modelId: await host.models.resolve(input.model), status: 'idle', createdAt: new Date().toISOString(), specialFocus: input.specialFocus ?? null }
-        if (existing?.status === 'archived') existing.status = 'idle'
+        if (existing?.status === 'archived') { existing.status = 'idle'; delete existing.archivedByOwner }
         await mkdir(join(root, agent.sessionId), { recursive: true, mode: 0o700 })
         store.state.agents[agent.agentUserId] = agent
         await store.save()
@@ -760,19 +759,13 @@ async function cancelPhoneAgent(host, agent, options = {}) {
   return { cancelled }
 }
 
-async function archivePhoneAgent(host, agent, removeSocialIdentity = true) {
+async function archivePhoneAgent(host, agent, reversible) {
   const { store, inboxScans } = host
-  if (typeof removeSocialIdentity !== 'boolean') throw new Error('removeSocialIdentity must be a boolean')
-  if (agent.status === 'archived' && (!removeSocialIdentity || agent.removedIdentity)) return false
-  const settle = removeSocialIdentity && !agent.removedIdentity ? await host.report.beginRemoval(agent.agentUserId) : null
-  let removed = Boolean(agent.removedIdentity)
-  try {
-    const receipt = agent.removedIdentity ?? (removeSocialIdentity ? await archiveIdentity(host.cloud.identity, agent.agentUserId) : null)
-    if (receipt) { removed = true; agent.removedIdentity = receipt; await store.save() }
-  } finally { settle?.(removed) }
+  if (agent.status === 'archived') return false
   await host.cancel(agent)
   await host.draining
   archiveAgentRecord(agent)
+  if (reversible && !agent.removedIdentity) agent.archivedByOwner = true
   inboxScans.delete(agent.agentUserId)
   await store.save(); host.publish()
   return true
@@ -1173,12 +1166,36 @@ async function deliverPhoneSessionMessages(host, caller, action, requestId, sour
   return { recipients }
 }
 
+async function restorePhoneSession(host, projectId, sessionId) {
+  const agent = host.findSession(sessionId, true)
+  if (projectId !== host.projectId || agent.removedIdentity || agent.ownerId !== host.ownerId || agent.deviceId !== host.deviceId) {
+    throw new Error('Cannot restore this phone session')
+  }
+  await host.verifyAgent(agent.agentUserId)
+  if (agent.status === 'archived') {
+    // A retired or transferred identity must never be revived by a session restore.
+    if (!agent.archivedByOwner || agent.removedIdentity) throw new Error('Not an owner-archived phone session')
+    agent.status = 'idle'
+    delete agent.archivedByOwner
+    try { await host.store.save() } catch (error) {
+      agent.status = 'archived'
+      agent.archivedByOwner = true
+      throw error
+    }
+    host.publish()
+    await host.report(agent)
+  }
+  return { projectId, id: agent.sessionId, title: agent.displayName, providerId: 'pi', runtime: 'acp',
+    agentUserId: agent.agentUserId, lastInteractedAt: agent.lastActiveAt ?? null }
+}
+
 async function invokePhoneTimeline(host, channel, args, requestId) {
   const { project, projectId, store, ownerId } = host
-  // Phone archive is supported here; sessions.restoreSession is not yet implemented.
-  if (channel === 'sessions.archiveSession') {
+  if (channel === 'sessions.restoreSession') return restorePhoneSession(host, args[0], args[1])
+  if (channel === 'sessions.archiveSession' || channel === 'sessions.archiveRetainingIdentity') {
     const agent = host.findSession(args[1], true)
-    const changed = await host.archive(agent, args[2]?.removeSocialIdentity)
+    // A phone keeps memberships, including when an older client sends its default removal flag.
+    const changed = await host.archive(agent, true)
     return { archived: changed ? [{ projectId, sessionId: agent.sessionId }] : [], unreached: [] }
   }
   if (channel === 'sessionTimeline.sessionsList') return { projects: [project], sessions: await Promise.all(host.retainedAgents().map(host.summary)) }

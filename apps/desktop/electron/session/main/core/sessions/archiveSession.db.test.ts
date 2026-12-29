@@ -202,6 +202,23 @@ describe('archiveSession', () => {
     expect(identityHost.restore).not.toHaveBeenCalled();
   });
 
+  it.each(['57014', '55P03', 'PGRST301', '42501', 'PT409'])('keeps the original request after a lost reply and retry failure %s', async code => {
+    insertSession('lost');
+    identityHost.detachmentTarget.mockResolvedValue(target);
+    detach.mockRejectedValueOnce(new Error('lost response'))
+      .mockRejectedValueOnce(Object.assign(new Error('retry failed'), { code }));
+    await expect(archiveSession('p1', 'lost')).rejects.toThrow('agent_detach_pending');
+    await retryDetachedArchives();
+    expect(archivedAt('lost')).toBeNull();
+    await expect(archiveSession('p1', 'lost', { removeSocialIdentity: false })).rejects.toThrow('agent_detach_pending');
+    await retryDetachedArchives();
+    expect(detach).toHaveBeenCalledTimes(3);
+    expect(detach.mock.calls[2]).toEqual(detach.mock.calls[0]);
+    expect(archivedAt('lost')).toBeTruthy();
+    await retryDetachedArchives();
+    expect(detach).toHaveBeenCalledTimes(3);
+  });
+
   it('does not replay a definite refusal or rebind an ambiguous archive to another identity', async () => {
     insertSession('denied');
     identityHost.detachmentTarget.mockResolvedValue(target);

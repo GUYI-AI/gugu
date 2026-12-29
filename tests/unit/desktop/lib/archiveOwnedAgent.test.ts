@@ -84,11 +84,22 @@ function retire(agentId = 'assistant') {
 describe('owned agent cloud removal', () => {
   it.each(['phone', 'server'])('never removes an unreachable %s identity as a fallback', async (kind) => {
     mocks.device.capabilities.host_kind = kind
+    mocks.phone.mockRejectedValue(new DeviceRpcTimeoutError('offline'))
     mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
     await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).rejects.toThrow(
-      kind === 'phone' ? 'toast.archiveHostUpgrade' : 'toast.archiveAgentDeviceOffline')
+      'toast.archiveAgentDeviceOffline')
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
-    expect(mocks.phone).not.toHaveBeenCalled()
+    expect(mocks.phone.mock.calls.some(([, channel]) => channel === 'sessions.archiveSession')).toBe(false)
+  })
+
+  it('keeps phone memberships even if the default choice is remembered', async () => {
+    mocks.device.capabilities.host_kind = 'phone'
+    mocks.device.is_online = true
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+    mocks.phone.mockResolvedValueOnce({ projectId: 'project', sessionId: 'session' }).mockResolvedValueOnce({ archived: [], unreached: [] })
+    await confirmOwnedAgentArchive('ordinary', 'Phone agent', archiveOwnedAgent)
+    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'keep', description: 'confirmations.archivePhoneAgents' }))
+    expect(mocks.phone).toHaveBeenLastCalledWith('retired-host', 'sessions.archiveSession', ['project', 'session', { withChildren: false, removeSocialIdentity: false }])
   })
 
   it('asks the registered host for a retained archive and never uses legacy removal', async () => {

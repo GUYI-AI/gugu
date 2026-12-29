@@ -58,6 +58,7 @@ export default {
     "archiveAgents": "Their conversation history, files and configuration are kept.\n{{names}}",
     "moreNames": "and {{count}} more",
     "archiveAgentsNoTask": "These agents have no linked device and cannot be restored after removal from groups and contacts: {{names}}",
+    "archivePhoneAgents": "These agents run on a phone and keep their identity, group memberships and contacts when archived: {{names}}",
     "archiveAgentsRetired": "Retired assistant, keeps its identity, group memberships and contact relationships: {{names}}",
     "archiveAgentsTitle": "Archive {{count}} agents",
     "archiveRetiredAssistant": "This assistant is retired. Archiving keeps its identity, group memberships and contact relationships.",

@@ -8,7 +8,9 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
   const record = (name: string) => { calls.push(name) }
   const sessionOwner = Promise.withResolvers<void>()
   const boot = Promise.withResolvers<void>()
+  const retryDetachedArchives = vi.fn(async () => {})
   const bridge = {
+    retryDetachedArchives,
     setSessionMessageRouter: () => record('message-router'),
     setSessionNameOwner: (owner: string) => { record('task-owner:' + owner); return sessionOwner.promise },
     connectionLocal: { setOwnerConnectionControl: () => record('owner-connections') },
@@ -81,7 +83,11 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     installCrossMachineSessionHost: () => record('session-host-actions'), ensureSessionpageSessionReady: noop, subscribeToLocalSessionStatus: noop,
     kickInboxForAgent: noop, installSessionLifeSourceHost: noop, settleSessionLifeSources: noop,
     getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
-    startSessionpageAgentArchivalSync: () => { record('archival-sync'); return { stop: noop } }, installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
+    startSessionpageAgentArchivalSync: (deps: { retryDetachedArchives: typeof retryDetachedArchives }) => {
+      expect(deps.retryDetachedArchives).toBe(retryDetachedArchives)
+      record('archival-sync')
+      return { stop: noop }
+    }, installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
     tellRenamedAgentsSession: noop, accountId: () => 'owner',
     startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop } },
     startNativeInbox: () => { record('native-inbox'); return { dispose: noop, identityChanged: () => record('publication-identity-changed'), authRefreshed: () => record('publication-auth-refreshed') } },

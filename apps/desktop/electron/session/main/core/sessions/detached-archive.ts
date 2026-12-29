@@ -35,6 +35,7 @@ export async function detachBeforeArchive(sessionId: string): Promise<SessionArc
   if (!host.detachmentTarget) throw new Error('This host cannot archive an agent while retaining its identity')
   const target = await host.detachmentTarget(sessionId)
   let pending = pendingDetachment(sessionId)
+  const replay = pending !== undefined
   if (!target && !pending) return undefined
   if (!target || pending && (target.userId !== pending.userId || target.deviceId !== pending.deviceId)) {
     throw new Error('Pending archive no longer matches this device and agent')
@@ -51,9 +52,9 @@ export async function detachBeforeArchive(sessionId: string): Promise<SessionArc
   try {
     await target.detach(pending.operation, pending.live)
   } catch (error) {
-    // A PostgreSQL/PostgREST refusal rolled back. A lost reply may have committed.
+    // A refusal proves rollback only for this attempt. On replay the original may have committed.
     const code = (error as { code?: string })?.code
-    if (typeof code === 'string' && /^(?:[A-Z0-9]{5}|PGRST[0-9A-Z]{3})$/.test(code)) {
+    if (!replay && typeof code === 'string' && /^(?:22[A-Z0-9]{3}|23[A-Z0-9]{3}|42501|40P01|40001|55000|55P03|57014|P0001|PT409|PGRST202|PGRST301)$/.test(code)) {
       clearDetachment(sessionId)
       throw error
     }

@@ -58,6 +58,7 @@ export default {
     "archiveAgents": "保留各自的对话历史、文件和配置。\n{{names}}",
     "moreNames": "等 {{count}} 个",
     "archiveAgentsNoTask": "以下智能体没有关联设备，移出群聊和通讯录后无法恢复：{{names}}",
+    "archivePhoneAgents": "以下智能体在手机上运行，归档后保留身份、群聊和通讯录关系：{{names}}",
     "archiveAgentsRetired": "已退役的助理，归档保留身份、群席位和联系人关系：{{names}}",
     "archiveAgentsTitle": "归档 {{count}} 个智能体",
     "archiveRetiredAssistant": "该助理已退役。归档将保留身份、群席位和联系人关系。",
