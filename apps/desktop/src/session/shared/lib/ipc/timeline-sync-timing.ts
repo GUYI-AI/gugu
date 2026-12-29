@@ -20,7 +20,6 @@ export class TimelineSyncTiming {
   readonly round = ++serial
   readonly called = performance.now()
   sent?: number
-  shown?: number
   applied?: number
   reply?: Reply
   push?: Reply
@@ -62,17 +61,25 @@ export function noteSubscribeSend(input: unknown): void {
   if (timing) timing.sent = performance.now()
 }
 
+function receipt(value: object, frame?: FrameReceipt): Reply {
+  const ms = 'syncHostMs' in value ? value.syncHostMs : null
+  return { frame, hostMs: typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null }
+}
+
 export function noteSyncFrame(message: HostWsServerMessage, frame?: FrameReceipt): void {
   if (!pending.size) return
-  const push = message.t === 'event' && typeof message.channel === 'string' && message.channel.startsWith('session-timeline:push.')
-  const body = push ? message.data : message.t === 'result' && message.ok ? message.value : null
-  if (!body || typeof body !== 'object') return
-  const value = !push && 'value' in body ? body.value : body
+  if (message.t === 'event') {
+    const data = message.data
+    const timing = find(data)
+    if (timing && message.channel === 'session-timeline:push.' + timing.subscription
+      && data && typeof data === 'object' && 'result' in data) timing.push = receipt(data, frame)
+    return
+  }
+  if (message.t !== 'result' || !message.ok) return
+  const body = message.value
+  if (!body || typeof body !== 'object' || !('value' in body)) return
+  const value = body.value
+  if (!value || typeof value !== 'object' || !('current' in value) || value.current !== true) return
   const timing = find(value)
-  if (!timing || !value || typeof value !== 'object') return
-  if (push) {
-    if (message.channel !== 'session-timeline:push.' + timing.subscription || !('result' in value)) return
-  } else if (!('current' in value) || value.current !== true) return
-  const ms = 'syncHostMs' in value ? value.syncHostMs : null
-  timing[push ? 'push' : 'reply'] = { frame, hostMs: typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null }
+  if (timing) timing.reply = receipt(value, frame)
 }

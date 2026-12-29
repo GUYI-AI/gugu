@@ -60,6 +60,8 @@ type SessionFollow = {
   params: FollowParams
   followers: number
   timing?: TimelineSyncTiming
+  /** The mounted label can span several attempts, each with its own request timing. */
+  labelShownAt?: number
   copies: Copies
   /** Hear a held turn's whole read fail: every page showing the stream. */
   readFailed: Set<(error: unknown) => void>
@@ -278,18 +280,18 @@ export function syncingCachedTimeline(key: StreamKey, streams: ReturnType<typeof
 /** Only the mounted status counts. A disconnect, tab close or error is not a successful dismissal. */
 export function timelineLabelCommitted(key: StreamKey, shown: boolean): void {
   const follow = follows.get(sessionStreamKey(key))
-  const timing = follow?.timing
-  if (!follow || !timing) return
+  if (!follow) return
   const now = performance.now()
   if (shown) {
-    timing.shown ??= now
+    follow.labelShownAt ??= now
     return
   }
+  const { timing, labelShownAt } = follow
+  follow.labelShownAt = undefined
   const { stream } = follow.state()
-  if (timing.shown !== undefined && timing.applied !== undefined && stream.link !== 'lost' && !stream.error) {
-    timelineLog.info({ round: timing.round, shownMs: now - timing.shown, applyToHideMs: now - timing.applied }, 'cached timeline label removed')
+  if (labelShownAt !== undefined && timing?.applied !== undefined && stream.link !== 'lost' && !stream.error) {
+    timelineLog.info({ round: timing.round, shownMs: now - labelShownAt, applyToHideMs: now - timing.applied }, 'cached timeline label removed')
   }
-  timing.shown = undefined
 }
 
 /** The copy held of this session was reconciled with its machine: only then is a row not in it known to be new. */
