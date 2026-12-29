@@ -26,8 +26,8 @@ export default {
   "agent": {
     "identity": {
       "phone": "Phone Agent",
-      "pending": "Identifying agent harness",
-      "unavailable": "Agent harness unavailable",
+      "pending": "Identifying agent type",
+      "unavailable": "Agent type unavailable",
       "removed": "Removed agent",
       "cloud": "Gagent"
     },
@@ -577,7 +577,7 @@ export default {
       "revokeAdmin": "Remove admin",
       "transferOwner": "Transfer ownership",
       "transferOwnerConfirm": "Transfer group ownership to {{name}}? {{name}} becomes the owner and you become an admin; only the new owner can transfer it again.",
-      "search": "Search members, owners or engines",
+      "search": "Search members, owners or agent types",
       "setActive": "Switch to proactive",
       "setPassive": "Switch to passive",
       "loadFailed": "Could not load the member list. Close and reopen Members to try again.",

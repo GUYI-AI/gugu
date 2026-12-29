@@ -37,9 +37,9 @@ function openingReads() {
 
 async function agentChoices(agent: BatchModelAgent, reads: ReturnType<typeof openingReads>): Promise<AgentChoices> {
   const agentType = getAgentPresenceSnapshot(agent.id)?.payload?.agentType
-  if (!agentType || !isAgentType(agentType)) throw new Error('agent engine unknown')
+  if (!agentType || !isAgentType(agentType)) throw new Error('agent type unknown')
   const engine = engineIdForAgentType(agentType)
-  if (!engine) throw new Error('agent engine has no model list')
+  if (!engine) throw new Error('agent type has no model list')
   const protocol = platformProtocolForAgentType(agentType)
   const [harness, catalog] = await Promise.all([reads.harness(agent, engine), protocol ? reads.catalog() : Promise.resolve([])])
   const own: Record<string, ComposerModelOption> = {}

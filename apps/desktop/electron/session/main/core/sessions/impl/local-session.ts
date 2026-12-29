@@ -1308,7 +1308,7 @@ export class LocalSessionProvider implements SessionProvider {
         alive: () => ptySessionRegistry.get(ptySessionId) === pty,
         screenText: () => ptySessionRegistry.screenText(ptySessionId, SCREEN_LINES),
         report: ({ lines, alive }) => {
-          log.error('LocalSessionProvider: the terminal harness did not take the first message', {
+          log.error('LocalSessionProvider: the terminal agent did not take the first message', {
             sessionId: session.id,
             providerId: session.providerId,
             harnessVersion: compatibleRuntime.harnessVersion,

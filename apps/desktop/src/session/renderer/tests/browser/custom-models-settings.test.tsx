@@ -1427,10 +1427,10 @@ it('aligns a pending channel icon with saved rows and leaves 14px after the impo
     models: [{ id: 'relay-model' }], discovered: { source: 'codex-provider', keyLast4: '1234', keyAvailable: true } };
   state.rows = [candidate];
   render(<div className="gg-model-page"><CustomModelsGroup /></div>);
-  await expect.element(page.getByRole('button', { name: 'Use it', exact: true })).toBeVisible();
+  await expect.element(page.getByRole('button', { name: 'Use', exact: true })).toBeVisible();
   const row = document.querySelector('[data-custom-connection]')!;
   expect(row.querySelector('.gg-settings-row-leading svg')).not.toBeNull();
-  await userEvent.click(page.getByRole('button', { name: 'Use it', exact: true }));
+  await userEvent.click(page.getByRole('button', { name: 'Use', exact: true }));
   await until('the confirmation form finishes moving', settled);
   const note = document.querySelector('.gg-model-import-description')!;
   const provider = page.getByTestId('custom-model-provider').element().closest('.gg-model-field')!;

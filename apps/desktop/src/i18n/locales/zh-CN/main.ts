@@ -1,6 +1,6 @@
 export default {
   "storageUnreachable": {
-    "title": "本机存储断开了：请先复制保存还没发出的内容，再重新加载；升级到 iOS 26.5 或以上可避免。",
+    "title": "这台设备的存储断开了：请先复制保存还没发出的内容，再重新加载；升级到 iOS 26.5 或以上可避免。",
     "reload": "重新加载"
   },
   "firstInstallImport": {
@@ -70,7 +70,7 @@ export default {
       "self_invite": "不能填写自己的邀请码。",
       "not_eligible": "此账号当前不符合确认条件。",
       "unavailable": "无法确认邀请来源，已填写的来源仍保留。请重试。",
-      "storage_error": "本机草稿未保存，仍可确认来源或继续注册。"
+      "storage_error": "草稿未能保存在这台设备上，仍可确认来源或继续注册。"
     }
   },
   "installedManager": {
@@ -209,7 +209,7 @@ export default {
     "unchanged": "无变化",
     "userChanged": "本机已修改",
     "guguChanged": "{{brand}}已修改",
-    "bothChanged": "两处均已修改，勾选以本机版本覆盖",
+    "bothChanged": "两处均已修改，勾选以这台电脑上的版本覆盖",
     "userAdded": "本机新增",
     "userDeleted": "本机已删除 · {{brand}}中保留"
   }
@@ -430,11 +430,11 @@ export default {
     "create": {
       "pickMachine": "选择设备",
       "placeholder": "输入任务内容",
-      "harness": "引擎",
+      "harness": "智能体类型",
       "model": "模型",
       "permission": {
         "plan": { "name": "只出方案", "desc": "仅生成方案，不执行工具" },
-        "read-only": { "name": "每次询问", "desc": "改文件、跑命令前先问（harness 设置里已允许的除外）" },
+        "read-only": { "name": "每次询问", "desc": "改文件、跑命令前先问（它自己的设置里已允许的除外）" },
         "edit": { "name": "自动接受编辑", "desc": "自动允许改文件和文件操作，其余先问" },
         "ai-review": { "name": "替我批准", "desc": "由审查替你批准请求；连续被拒时会请你处理。" },
         "full-access": { "name": "完全访问", "desc": "改文件、跑命令都不问" }
@@ -450,21 +450,21 @@ export default {
       "modelGuguAllHidden": "咕咕模型已在设置中全部关闭",
       "modelHarnessState": {
         "ready": "此组暂无可选项",
-        "auth-required": "此设备上的引擎尚未登录，请在电脑上登录后重试",
-        "not-installed": "该设备未安装此引擎",
-        "unsupported": "此引擎不支持读取模型列表",
+        "auth-required": "该设备上的这类智能体尚未登录，请在电脑上登录后重试",
+        "not-installed": "该设备未安装此类智能体",
+        "unsupported": "此类智能体不支持读取模型列表",
         "unknown": "该设备尚未完成检测，请稍后重试",
-        "unavailable": "此引擎无法在该设备上启动"
+        "unavailable": "此类智能体无法在该设备上启动"
       },
       "harnessStatus": {
         "not-detected": "未安装",
         "detected-but-broken": "无法启动",
-        "unwatchable": "手机端暂不支持读取此 harness 的记录"
+        "unwatchable": "手机端暂不支持读取此类智能体的记录"
       },
       "blocked": {
         "loading": "正在读取此机器上的文件夹…",
-        "no_usable_harness": "所选设备上没有可用的引擎。",
-        "pick_harness": "请先选择可用的 harness。"
+        "no_usable_harness": "所选设备上没有可用的智能体类型。",
+        "pick_harness": "请先选择可用的智能体类型。"
       },
       "creating": "正在该设备上创建智能体",
       "loadingOptions": "正在读取此机器的可用选项",
@@ -754,7 +754,7 @@ export default {
       "terminal": "允许以终端（TUI）模式启动智能体",
       "terminalDescription": "开启后，新建智能体时可以选「通用」或「终端」，默认仍是通用；已有智能体不受影响。",
       "helpImprove": "帮助改进咕咕",
-      "helpImproveDescription": "自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间）和使用步骤（如在首页点了什么、引擎是否装好、智能体是否建成、用时），不含对话和文件内容。",
+      "helpImproveDescription": "自动发送错误摘要（错误类型、代码位置、版本、系统、出错时间）和使用步骤（如在首页点了什么、智能体类型是否装好、智能体是否建成、用时），不含对话和文件内容。",
       "helpImproveFailed": "保存失败，请重试。",
       "trayBadge": "托盘角标",
       "trayBadgeAria": "在托盘图标上显示未读数",
@@ -840,7 +840,7 @@ export default {
       "sessions": "会话",
       "remoteDescription": "从同账号的其他电脑导入。会话仍保留在原来的电脑上。",
       "groupPick": {
-        "title": "把 {{count}} 个 {{source}} agent 放到哪",
+        "title": "把 {{count}} 个 {{source}} 智能体放到哪",
         "body": "放进一个群，就能在群里一起看它们、给它们派活。",
         "new": "新建群（推荐）",
         "newName": "{{source}} 导入",
@@ -1023,7 +1023,7 @@ export default {
       "unreachable": "无法打开系统设置。请在系统「设置 → 应用 → 咕咕 → 权限」中开启相机。"
     },
     "toast": {
-      "openChatFailed": "无法打开会话，请检查网络后重试",
+      "openChatFailed": "无法打开对话，请检查网络后重试",
       "qrUnrecognized": "无法识别的二维码",
       "scanCameraPermissionDenied": "相机权限被拒绝",
       "scanFailed": "扫码失败：{{reason}}",

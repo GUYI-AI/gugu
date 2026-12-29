@@ -96,7 +96,7 @@ export default {
       "hostSilent": "{{machine}} 无响应，无法读取近期活动",
       "promptElsewhere": "来自其他来源的消息",
       "promptFailed": "无法读取这条消息",
-      "recordNotFound": "此设备无法读取该智能体的记录",
+      "recordNotFound": "这台设备无法读取该智能体的记录",
       "toolCount": "{{state}} ×{{count}}",
       "unavailable": "暂时无法获取近期活动"
     },

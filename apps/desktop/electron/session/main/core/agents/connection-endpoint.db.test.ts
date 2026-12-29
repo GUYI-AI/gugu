@@ -311,7 +311,7 @@ it('records Fast for a custom model on any harness, and still refuses it for a h
   for (const id of ['custom', 'native']) await recordSessionPlatformModel(id, null);
   await recordLiveSessionSetting('custom', { dimension: 'fast', value: true });
   expect(state.fixture!.db.select().from(sessions).where(eq(sessions.id, 'custom')).get()!.config).toMatchObject({ fastMode: true });
-  await expect(recordLiveSessionSetting('native', { dimension: 'fast', value: true })).rejects.toThrow('Fast is unavailable for this harness');
+  await expect(recordLiveSessionSetting('native', { dimension: 'fast', value: true })).rejects.toThrow('Fast is unavailable for this agent type');
 });
 it('migration reuses credential references, restores the original official endpoint, preserves models and is idempotent after downgrade strips the marker', async () => {
   const old = await legacy('dsh');

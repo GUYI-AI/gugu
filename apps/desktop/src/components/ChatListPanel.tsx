@@ -659,7 +659,7 @@ export function ChatListPanel({
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
       {mobile && selection.active ? <PhoneSelectionHeader count={selection.selected.length} onCancel={selection.exit} onSelectAll={selection.selectAll} /> : <PaneHeader
-        title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
+        title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.titlebar.items.messages')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
         style={mobile ? undefined : NAV_HEADER_STYLE}

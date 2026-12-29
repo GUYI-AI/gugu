@@ -310,7 +310,7 @@ describe('session start with a first message', () => {
     for (const failure of ['first attempt', 'second attempt']) {
       state.session.setTurnStarting('starting:engine')
       state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'receiving' } })])
-      await until('the host delivery names the recipient', () => !!header(host)?.textContent?.includes('Sending to Ada · starting engine'))
+      await until('the host delivery names the recipient', () => !!header(host)?.textContent?.includes('Sending to Ada · starting agent'))
       expect(header(host)?.textContent).not.toMatch(/\d+s/)
       expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
       state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'failed', failure, resendable: true } })])

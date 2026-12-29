@@ -136,7 +136,7 @@ it('renders all four real category rows and queues only the selected category or
   state.enqueue.mockClear()
   await clickElement(importAll())
   // Tasks make agents: nothing is queued before the person says which group they go into.
-  await expect.poll(() => document.querySelector('[data-testid="import-group-prompt"]')?.textContent).toContain('把 1 个 Codex agent 放到哪')
+  await expect.poll(() => document.querySelector('[data-testid="import-group-prompt"]')?.textContent).toContain('把 1 个 Codex 智能体放到哪')
   // No group of theirs yet: only the two answers, no 「放进已有的群…」.
   expect(document.querySelector('[data-testid="import-group-new"]')?.textContent).toBe('新建群（推荐）')
   expect(document.querySelector('[data-testid="import-group-existing-open"]')).toBeNull()
