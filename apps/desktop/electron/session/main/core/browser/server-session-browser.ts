@@ -1,4 +1,5 @@
 import { browserAnnotationScript, type BrowserAnnotationTarget } from '@shared/browser-annotation';
+import type { LeasablePage } from './page-protocol';
 import { type ChildProcess } from 'node:child_process';
 import { spawn, execFile } from '@gugu/core/local/childProcess';
 import { EventEmitter } from 'node:events';
@@ -20,7 +21,7 @@ import { isExternalHttpUrl } from './browser-window-open';
  * another process's display, no third-party browser service. The user agent does not announce HeadlessChrome.
  *
  * The browser speaks CDP over `--remote-debugging-pipe` (no port). Each page is handed to the shared
- * `createPageProtocol` as a WebContents-shaped object (`SessionAppPageContents`): the same restricted page protocol,
+ * `createPageProtocol` as a `LeasablePage`: the same restricted page protocol,
  * maintenance rules and lease teardown as a desktop tab — this file only supplies the page.
  */
 
@@ -29,27 +30,6 @@ type CdpMessage = { id?: number; method?: string; params?: Record<string, unknow
 /** One painted picture of a task page: JPEG, and the page's CSS pixel size it maps input to. */
 export type SessionAppPageScreenFrame = { data: string; width: number; height: number;
   feedback?: ReturnType<typeof import('@shared/browser-page-feedback').browserFrameFeedback> };
-
-/** The subset of Electron's `WebContents` / `Debugger` that `createPageProtocol` uses. */
-interface SessionAppPageContents {
-  readonly debugger: {
-    attach(protocolVersion?: string): void;
-    detach(): void;
-    isAttached(): boolean;
-    sendCommand(method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown>;
-    on(event: 'message' | 'detach', listener: (...args: never[]) => void): unknown;
-    removeListener(event: 'message' | 'detach', listener: (...args: never[]) => void): unknown;
-  };
-  isDestroyed(): boolean;
-  once(event: 'destroyed', listener: () => void): unknown;
-  /** 'destroyed', and the navigation events the shared guard watches. */
-  on(event: string, listener: (...args: unknown[]) => void): unknown;
-  removeListener(event: string, listener: (...args: unknown[]) => void): unknown;
-  getTitle(): string;
-  getURL(): string;
-  isLoading(): boolean;
-  readonly navigationHistory: { getAllEntries(): { url: string }[]; getActiveIndex(): number; removeEntryAtIndex(index: number): boolean };
-}
 
 type PendingReply = {
   method: string;
@@ -187,7 +167,7 @@ export class PipeConnection extends EventEmitter {
 
 /** One task's page as a WebContents-shaped object; each `attach` is one flattened CDP session on its target. */
 /** @internal exported for tests */
-export class PageTarget extends EventEmitter implements SessionAppPageContents {
+export class PageTarget extends EventEmitter implements LeasablePage {
   readonly ordered = true;
   private captureCommand(method: string, params: Record<string, unknown> | undefined): Promise<unknown> {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
@@ -276,8 +256,8 @@ export class PageTarget extends EventEmitter implements SessionAppPageContents {
       if (sessionId && !this.children.has(sessionId)) throw new Error('unknown session');
       return this.connection.send(method, params, sessionId || this.session);
     },
-    on: (event: 'message' | 'detach', listener: (...args: never[]) => void) => this.native.on(event, listener as (...args: unknown[]) => void),
-    removeListener: (event: 'message' | 'detach', listener: (...args: never[]) => void) => this.native.removeListener(event, listener as (...args: unknown[]) => void),
+    on: (event: string, listener: Parameters<EventEmitter['on']>[1]) => this.native.on(event, listener),
+    removeListener: (event: string, listener: Parameters<EventEmitter['on']>[1]) => this.native.removeListener(event, listener),
   };
   private attaching: Promise<void> = Promise.resolve();
 
@@ -508,9 +488,9 @@ export interface SessionAppPageScreenTarget {
 
 export interface ServerSessionBrowser {
   /** This task's page (opened at `url` the first time), as the shared page protocol's contents. */
-  pageFor(sessionId: string, url: string | undefined, signal: AbortSignal): Promise<SessionAppPageContents>;
+  pageFor(sessionId: string, url: string | undefined, signal: AbortSignal): Promise<PageTarget>;
   /** The task's page if it has one already; watching never opens one. */
-  existingPage(sessionId: string): Promise<SessionAppPageScreenTarget | null>;
+  existingPage(sessionId: string): Promise<PageTarget | null>;
   /** The task ended: close its page. */
   closeSession(sessionId: string): Promise<void>;
   /** A password login in a private context (server-private-login.ts); on success the task's page opens the site. */
@@ -633,7 +613,7 @@ export function createServerSessionBrowser(options: {
       const { connection } = await browser();
       const outcome = await runPrivateLogin((method, params, session) => connection.send(method, params, session), connection, input);
       if (outcome.status === 'submitted_unconfirmed') {
-        const page = await this.existingPage(sessionId) as PageTarget | null;
+        const page = await this.existingPage(sessionId);
         await page?.control({ action: 'navigate', url: input.origin }).catch(() => {});
       }
       return outcome;

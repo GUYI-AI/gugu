@@ -6,16 +6,19 @@ vi.mock('electron', () => ({ nativeImage: {} }))
 vi.mock('@main/core/browser/leased-page-protocol', () => ({ leasePageProtocol: () => ({ protocol: { send, close: vi.fn(), onMessage: (listener: typeof heard.tell) => { heard.tell = listener } }, cleanup: vi.fn() }) }))
 
 import { computerPageView } from '@main/core/browser/computer-page-view'
+import { nativePageKeyboard } from '@main/core/browser/native-page-input'
 
 const signal = new AbortController().signal
 const node = (id: number, role: string, name: string, parent?: number, children: number[] = []) => ({
   nodeId: String(id), parentId: parent && String(parent), childIds: children.map(String), ignored: false, role: { value: role }, name: { value: name }, backendDOMNodeId: id,
 })
-function open(answers: Record<string, (params: Record<string, never>, session?: string, signal?: AbortSignal) => unknown>, touch = false, dialogs?: Parameters<typeof computerPageView>[1]['dialogs'], shown: object = {}) {
+function open(answers: Record<string, (params: Record<string, never>, session?: string, signal?: AbortSignal) => unknown>, touch = false, dialogs?: Parameters<typeof computerPageView>[1]['dialogs'], appPage?: object) {
   send.mockReset()
   send.mockImplementation(async (method: string, params: Record<string, never>, session?: string, signal?: AbortSignal) => answers[method]?.(params, session, signal) ?? {})
-  const page = Object.assign(new EventEmitter(), { getTitle: () => 'Tea', getURL: () => 'https://tea.example/', isDestroyed: () => false, isLoadingMainFrame: () => false, getType: () => 'window' }, shown)
-  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), touch, dialogs })
+  const page = Object.assign(new EventEmitter(), { getTitle: () => 'Tea', getURL: () => 'https://tea.example/', isDestroyed: () => false, isLoadingMainFrame: () => false }, appPage)
+  // An App's page is lent with its own WebContents for keys and text (computer-tabs.ts).
+  const nativeKeys = appPage && ((method: string, params: Record<string, unknown>) => nativePageKeyboard(page as never, method, params, { skipIfUnhandled: true }))
+  return computerPageView(page as never, { ready: Promise.resolve(), capture: async () => ({}), touch, dialogs, nativeKeys })
 }
 const sent = (method: string) => send.mock.calls.filter(([name]) => name === method)
 
@@ -51,7 +54,7 @@ describe('working a page', () => {
   })
 
   /** An App's page: what it is given through its own WebContents. */
-  const appPage = () => ({ getType: () => 'webview', insertText: vi.fn(async () => {}), sendInputEvent: vi.fn(), mainFrame: { executeJavaScript: async () => 0 } })
+  const appPage = () => ({ insertText: vi.fn(async () => {}), sendInputEvent: vi.fn(), mainFrame: { executeJavaScript: async () => 0 } })
   const typed = async (view: ReturnType<typeof open>) => {
     await view.act({ kind: 'type', index: null, text: 'hello' }, signal)
     await view.act({ kind: 'key', index: null, key: 'ArrowUp' }, signal)
