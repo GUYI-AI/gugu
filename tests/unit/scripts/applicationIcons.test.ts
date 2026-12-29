@@ -37,7 +37,7 @@ describe('packaged server icon catalog', () => {
     })
 
   it.each(['http://alpha.example.invalid', alpha + '/', alpha + '?x=1', alpha + '/nested', alpha + ':443',
-    'https://user@alpha.example.invalid', '*.example.invalid'])('rejects noncanonical origin %s', origin => {
+    'https://user@alpha.example.invalid', '*.example.invalid', 'https://*.example.invalid'])('rejects noncanonical origin %s', origin => {
     expect(() => validateApplicationIcons({ icons: [{ id: 'first' }], servers: { [origin]: 'first' } })).toThrow()
   })
 

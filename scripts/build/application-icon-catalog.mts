@@ -11,7 +11,7 @@ function validId(id: unknown): id is string {
 
 function isOrigin(key: string): boolean {
   const url = URL.parse(key)
-  return url?.protocol === 'https:' && url.origin === key
+  return url?.protocol === 'https:' && url.origin === key && !url.hostname.includes('*')
 }
 
 /** The only accepted mapping is a complete canonical origin to one packaged identifier. */

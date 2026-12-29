@@ -56,14 +56,22 @@ application identity and upgrade channel.
 
 - On Windows, check the running window and tray, installed shortcuts and
   copies that were pinned before the upgrade. Only links matching the
-  installation are eligible. Check separately on each Windows shell.
+  installation are eligible. Check the visible taskbar tile after quitting
+  and reopening. Windows can still show a cached pinned image even when the
+  shortcut points to the new icon.
 - On macOS, try the Dock while running, then pin the app, quit and sign in
   again. The Dock extension reads the last applied identifier and uses
   artwork from the installed bundle. Finder keeps the signed app's original
-  icon. Check the app and plug-in signatures after packaging.
+  icon. Check the app and plug-in signatures after packaging. Adding the
+  extension can trigger a system notice even for users of unlisted servers.
+  Check the tile before the first launch and after the first quit on update.
 - On Android, upgrade from a version with the original launcher activity,
   check that one launcher entry remains, and test app links, notifications,
   and launcher shortcuts. Repeat after dropping the currently selected icon.
+  A new set of icon identifiers creates a new set of launcher aliases with
+  one enabled default. The package replacement receiver restores the last
+  applied identifier if still present. The default can appear briefly during
+  this handoff. Check both retained and removed identifiers.
 - On iPhone and iPad, check the system icon change prompt, relaunch on the
   same server, and switch back to the primary icon. OS support for changes
   and launcher refresh timing can vary.
