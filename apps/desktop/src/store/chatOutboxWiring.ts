@@ -348,10 +348,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     if (!active) return
     const user = io.user()
     if (!user) return
-    // @@@4439 ack-seq-jump — 权威 row 经 store 的单行摄入 chokepoint 落窗:appendMessage 在合并时
-    // 检测权威 seq 是否越过窗口旧尾,越过即异步重验证被跳过的区间(交错落库的入站行不得沉到增量
-    // 游标下方——那会让 realtime/下一次发送/reload 三路取数永久漏掉它)。重验证不阻塞本函数:
-    // #1884 的水位推进与侧栏预览都不依赖它。
+    // The local store resolved any intervening channel changes before the outbox settled.
     io.appendMessage(persisted)
     // #1884 自己刚发的消息自己已读——立即推水位,不等频道回声。
     io.sent(persisted)
@@ -417,7 +414,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         return delivered
       }
       const confirmed = await confirmSentMessage(await io.getImRepository(), record, delivered as MessageItem)
-      if (record.operation?.kind === 'attachment') recordSent(record, confirmed, record.operation.commit)
+      if (confirmed && record.operation?.kind === 'attachment') recordSent(record, confirmed, record.operation.commit)
       return confirmed
     },
     prepare: async (record) => {
@@ -465,6 +462,8 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     onState: reflectState,
     onSent: (record, acknowledged) => {
+      // A deleted message still settled. Retire its optimistic row without appending or previewing it.
+      if (acknowledged === null) return removeRow(record)
       if (record.operation?.kind === 'topic') {
         const topic = acknowledged as CreatedTopic
         if (!topicResults.has(record.clientMessageId)) openTopicChat(topic.chat_id)
