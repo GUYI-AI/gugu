@@ -54,7 +54,6 @@ vi.mock('@/lib/replica', async original => {
 vi.mock('@renderer/features/sessions/voice-call/voice-call', () => ({
   AgentVoiceCall: class {
     constructor(options: ConstructorParameters<typeof AgentVoiceCall>[0]) { mocks.connect(options) }
-    setPreferences() {}
     async start() {}
     mute() {}
     close() {}
@@ -62,7 +61,13 @@ vi.mock('@renderer/features/sessions/voice-call/voice-call', () => ({
 }))
 
 const callButton = () => page.getByRole('button', { name: /^(语音通话|Voice call)$/ })
-const startCall = () => act(async () => { await page.getByRole('button', { name: /^(开始通话|Start call)$/ }).click() })
+const startCall = async (nth = 1) => {
+  await act(async () => { await callButton().click() })
+  await vi.waitFor(() => expect(mocks.connect).toHaveBeenCalledTimes(nth))
+}
+const openSettings = () => act(async () => { await page.getByRole('button', { name: /^(通话设置|Call settings)$/ }).click() })
+const pickMode = (name: RegExp) => act(async () => { await page.getByRole('radio', { name }).click() })
+const closeSettings = () => act(async () => { await page.getByRole('button', { name: /^(关闭|Close)$/ }).click() })
 
 it('reports an already-ended mobile delegation without retrying Stop or removing the next prompt', async () => {
   const harness = createReactHarness()
@@ -72,7 +77,6 @@ it('reports an already-ended mobile delegation without retrying Stop or removing
     setLocalePreference('zh-CN')
     await harness.render(<LocalizationProvider><VoiceCallSlot sessionId="session" /><VoiceCallEntry mobileOwnerId="test-owner" eligible reachable deviceId="phone-host" sessionId="session" send={vi.fn()}
       mobileState={{ idle: false, waiting: false, activeTurnId: 'session:1', queued: [{ id: 'next' }] }} /></LocalizationProvider>)
-    await act(async () => { await callButton().click() })
     await startCall()
     const realtime = mocks.connect.mock.calls[0]![0].realtime!
     const result = await realtime.cancel('request', 'session:1')
@@ -84,36 +88,28 @@ it('reports an already-ended mobile delegation without retrying Stop or removing
   }
 })
 
-it('starts only from the dialog, with the mode of the last call selected', async () => {
+it('starts on one press in the mode last chosen in the call settings', async () => {
   const harness = createReactHarness()
   const render = (id: string) => harness.render(<LocalizationProvider>
     <VoiceCallSlot sessionId={id} />
     <VoiceCallEntry mobileOwnerId="test-owner" key={id} panel={harness.container} eligible reachable deviceId="phone-host" sessionId={id} send={vi.fn()} />
   </LocalizationProvider>)
-  const dial = () => act(async () => { await callButton().click() })
   const chosen = (name: RegExp) => expect.element(page.getByRole('radio', { name })).toHaveAttribute('aria-checked', 'true')
   try {
     setLocalePreference('zh-CN')
     await render('first')
-    await dial()
-    await chosen(/普通模式/)
-    await act(async () => { await page.getByRole('radio', { name: /实时模式/ }).click() })
-    await act(async () => { await page.getByRole('button', { name: '关闭' }).click() })
-    expect(readCallDefaults('test-owner').mode).toBeNull()
-    expect(mocks.connect).not.toHaveBeenCalled()
-    await dial()
-    await chosen(/普通模式/)
-    await act(async () => { await page.getByRole('radio', { name: /实时模式/ }).click() })
     await startCall()
-    expect(mocks.connect.mock.calls[0]![0].realtime).toBeDefined()
-    await render('second')
-    await dial()
+    expect(mocks.connect.mock.calls[0]![0].realtime).toBeUndefined()
+    await openSettings()
+    await chosen(/普通模式/)
+    await pickMode(/实时模式/)
     await chosen(/实时模式/)
+    await closeSettings()
     expect(mocks.connect).toHaveBeenCalledOnce()
-    await act(async () => { await page.getByRole('radio', { name: /普通模式/ }).click() })
-    await startCall()
-    expect(mocks.connect.mock.calls[1]![0].realtime).toBeUndefined()
-    expect(readCallDefaults('test-owner').mode).toBe('single')
+    expect(readCallDefaults('test-owner').mode).toBe('dual')
+    await render('second')
+    await startCall(2)
+    expect(mocks.connect.mock.calls[1]![0].realtime).toBeDefined()
   } finally {
     harness.cleanup()
   }
@@ -128,7 +124,6 @@ it('says what the other side is doing, and for how long the call has run', async
       <VoiceCallSlot sessionId="session" />
       <VoiceCallEntry mobileOwnerId="test-owner" panel={harness.container} eligible reachable deviceId="host" sessionId="session" send={vi.fn()} />
     </LocalizationProvider>)
-    await act(async () => { await callButton().click() })
     await startCall()
     const { activity } = mocks.connect.mock.calls[0]![0]
     const bar = document.querySelector<HTMLElement>('[data-voice-call-doing]')!
@@ -137,7 +132,7 @@ it('says what the other side is doing, and for how long the call has run', async
       expect(bar.textContent).toBe(`${words}0:00`)
     }
     await expect.element(page.getByRole('button', { name: '挂断' })).toBeVisible()
-    expect([...bar.closest('section')!.querySelectorAll('button')].map(button => button.ariaLabel)).toEqual(['静音', '挂断'])
+    expect([...bar.closest('section')!.querySelectorAll('button')].map(button => button.ariaLabel)).toEqual(['静音', '通话设置', '挂断'])
     act(() => activity(0, 'listening'))
     await act(async () => { await page.getByRole('button', { name: '静音' }).click() })
     expect(bar.textContent).toBe('麦克风已静音0:00')
@@ -164,14 +159,13 @@ it('offers a retry in standard mode after a live connection failed', async () =>
       <VoiceCallSlot sessionId="session" />
       <VoiceCallEntry mobileOwnerId="test-owner" panel={harness.container} eligible reachable deviceId="host" sessionId="session" send={vi.fn()} />
     </LocalizationProvider>)
-    await act(async () => { await callButton().click() })
     await startCall()
     const first = mocks.connect.mock.calls[0]![0]
     act(() => { first.error('realtimeFailed'); first.closed() })
     await act(async () => { await page.getByText('用普通模式重试').click() })
-    expect(mocks.connect).toHaveBeenCalledOnce()
-    await startCall()
+    await vi.waitFor(() => expect(mocks.connect).toHaveBeenCalledTimes(2))
     expect(mocks.connect.mock.calls[1]![0].realtime).toBeUndefined()
+    expect(readCallDefaults('test-owner').mode).toBe('single')
   } finally {
     harness.cleanup()
   }
@@ -210,8 +204,9 @@ it.each(['zh-CN', 'en-US'] as const)('keeps the live rate and checkmark visible 
       <VoiceCallSlot sessionId="test-rate" />
       <VoiceCallEntry mobileOwnerId="test-owner" panel={harness.container} eligible reachable deviceId="phone-host" sessionId="test-rate" send={vi.fn()} />
     </LocalizationProvider>)
-    await act(async () => { await callButton().click() })
-    await act(async () => { await page.getByRole('radio', { name: zh ? /实时模式/ : /Live/ }).click() })
+    await startCall()
+    await openSettings()
+    await pickMode(zh ? /实时模式/ : /Live/)
     await check()
   } finally {
     harness.cleanup()
