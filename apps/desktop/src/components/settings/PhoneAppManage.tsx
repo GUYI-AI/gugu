@@ -147,6 +147,7 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
     readOnly={busy || remote?.device.is_online === false}
     readOnlyReason={remote?.device.is_online === false ? t('connection.computerOffline') : undefined}
     permissionsNote={remote ? undefined : translate(builtIn ? 'apps.permissionsNoteBuiltIn' : 'apps.permissionsNotePhone')}
+    uninstallNote={remote ? undefined : translate('apps.manageUninstallNotePhone')}
     iconDataUrl={store.appIcons[appId]} enabled={enabled} switching={busy}
     lifecycle={appLifecycle({ installed, enabled, preinstalled: builtIn, canOpen: Boolean(main) && !builtIn }, translate)}
     locale={locale} translate={translate} hostKey={hostKey}
