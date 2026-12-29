@@ -36,6 +36,10 @@ const HOST_CATALOG = {
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
+      olderSessions: {
+        title: '发现旧版任务资料',
+        detail: '继续使用本账号原有的任务。如果你在旧版中新增或修改过任务，这些更改尚未导入。如需找回，请先退出咕咕，备份下方整个资料文件夹，再联系支持。\n\n{root}',
+      },
       previousRunning: { title: '上一个账号还没停下来', detail: '它一停，这个账号就会自动打开。如果一直没好，请重启电脑。' },
     },
     fatalBoot: {
@@ -614,6 +618,10 @@ const HOST_CATALOG = {
     },
     accountProcess: {
       title: "This account's tasks could not start",
+      olderSessions: {
+        title: 'Task data from an older version found',
+        detail: 'Gugu will use the tasks already stored for this account. If you added or edited tasks in the older version, those changes have not been imported. To recover them, quit Gugu, back up the entire folder below, and contact support.\n\n{root}',
+      },
       previousRunning: { title: 'The previous account is still stopping', detail: 'This account opens by itself once it has stopped. If that never happens, restart the computer.' },
     },
     fatalBoot: {
