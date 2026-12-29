@@ -16,7 +16,10 @@ function fixture() {
   return {
     res,
     async generate(...ids: string[]) {
-      writeFileSync(path.join(shared, 'application-icons.json'), JSON.stringify({ icons: ids.map(id => ({ id })), servers: {} }))
+      writeFileSync(path.join(shared, 'application-icons.json'), JSON.stringify({
+      icons: ids.map(id => ({ id })),
+      servers: Object.fromEntries(ids.map((id, i) => ['https://server' + i + '.example.invalid', id])),
+    }))
       await prepareAndroidApplicationIcons(root, manifest, res)
       return readFileSync(manifest, 'utf8')
     },

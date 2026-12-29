@@ -192,7 +192,8 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     await reapDesktopStartupEngines(reapLog)
     installPasskeys()
     await removeRetiredDesktopCodexRuns(retiredRunsLog)
-    if (!SERVER_MODE && app.isPackaged) await applyDesktopApplicationIcon()
+    // Set the window icon now. Explorer shortcut work must not hold the first frame.
+    if (!SERVER_MODE && app.isPackaged) void applyDesktopApplicationIcon()
     prepareRenderer()
     let sessionModule: EmdashBridgeModule
     try {

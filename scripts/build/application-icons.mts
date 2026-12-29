@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, lstat } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { ApplicationIconCatalog } from '../../apps/desktop/shared/application-icon'
@@ -21,8 +21,9 @@ export function validateApplicationIcons({ icons, servers }: ApplicationIconCata
     throw new Error('Expected an application icon list and server map')
   }
   const ids = new Set<string>()
-  for (const { id } of icons) {
-    if (!validId(id) || ids.has(id)) throw new Error('Invalid or repeated application icon identifier')
+  for (const icon of icons) {
+    const id = icon?.id
+    if (!validId(id) || ids.has(id)) throw new Error('Invalid or duplicate application icon id')
     ids.add(id)
   }
   const used = new Set<string>()
@@ -32,6 +33,25 @@ export function validateApplicationIcons({ icons, servers }: ApplicationIconCata
   }
   if (ids.size !== used.size) throw new Error('Unreferenced application icon')
   return [...ids]
+}
+
+export async function readApplicationIconIds(directory: string) {
+  const config = await readFile(join(directory, 'apps/desktop/shared/application-icons.json'), 'utf8')
+  return validateApplicationIcons(JSON.parse(config))
+}
+
+async function removeGeneratedIcons(directory: string): Promise<void> {
+  const state = await lstat(directory).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (!state) return
+  if (!state.isDirectory()) throw new Error('Expected an application icon output directory')
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (/^[a-z][a-z0-9]{0,31}\.(?:png|ico)$/.test(entry.name)) {
+      if (!entry.isFile()) throw new Error('Unexpected application icon output type')
+      await unlink(join(directory, entry.name))
+    }
+  }
 }
 
 // @@@application-icon-ico - Windows supports PNG payloads in ICO entries. Each row
@@ -70,11 +90,11 @@ async function iconPng(input: string): Promise<Buffer> {
 }
 
 export async function prepareApplicationIcons(directory = root, target: 'mobile' | 'win32' | 'darwin' = 'mobile', output?: string) {
-  const config = await readFile(join(directory, 'apps/desktop/shared/application-icons.json'), 'utf8')
-  const ids = validateApplicationIcons(JSON.parse(config))
   const out = output ?? join(directory, '.local/application-icons')
+  // A new build can retire a channel, including the last one. Clear only generated icon files.
+  await removeGeneratedIcons(out)
+  const ids = await readApplicationIconIds(directory)
   if (ids.length) await mkdir(out, { recursive: true })
-  // Do not enumerate a staging directory. A later build can remove a channel.
   for (const id of ids) {
     const png = await iconPng(join(directory, 'assets/application-icons', id + '.png'))
     await writeFile(join(out, id + '.png'), png)

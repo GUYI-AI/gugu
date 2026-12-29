@@ -19,7 +19,10 @@ function fixture(cleanup: (dispose: () => void) => void) {
   const config = path.join(generated, 'AlternateIcons.xcconfig')
   mkdirSync(shared, { recursive: true })
   const prepare = (...ids: unknown[]) => {
-    writeFileSync(path.join(shared, 'application-icons.json'), JSON.stringify({ icons: ids.map(id => ({ id })), servers: {} }))
+    writeFileSync(path.join(shared, 'application-icons.json'), JSON.stringify({
+      icons: ids.map(id => ({ id })),
+      servers: Object.fromEntries(ids.map((id, i) => ['https://server' + i + '.example.invalid', id])),
+    }))
     return prepareIOSApplicationIcons(root)
   }
   return { root, input, catalog, config, prepare }

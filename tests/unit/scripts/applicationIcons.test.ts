@@ -82,6 +82,11 @@ describe('packaged server icon catalog', () => {
       const png = await sharp(join(out, id + '.png')).metadata()
       expect(png).toMatchObject({ width: 1024, height: 1024, format: 'png', hasAlpha: false })
     }
+    const config = join(dir, 'apps/desktop/shared/application-icons.json')
+    await writeFile(join(out, 'keep.txt'), 'unrelated')
+    await writeFile(config, JSON.stringify({ icons: [], servers: {} }))
+    await prepareApplicationIcons(dir)
+    expect(await readdir(out)).toEqual(['keep.txt'])
   })
 
   it('fails on missing, wrong-sized or transparent artwork', async () => {

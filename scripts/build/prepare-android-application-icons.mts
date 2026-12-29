@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readApplicationIconIds } from './application-icons.mts'
 
 const activity = 'app.gugu.chat.MainActivity'
 const launcher = `<intent-filter>
@@ -65,17 +66,7 @@ async function render(input: string, name: string, res: string) {
 }
 
 export async function prepareAndroidApplicationIcons(root: string, output: string, res: string): Promise<void> {
-  const { icons } = JSON.parse(await readFile(path.join(root, 'apps/desktop/shared/application-icons.json'), 'utf8'))
-  if (!Array.isArray(icons)) throw new Error('Expected an application icon list')
-  const ids = new Set<string>()
-  for (const entry of icons) {
-    const id = entry?.id
-    if (typeof id !== 'string' || !/^[a-z][a-z0-9]{0,31}$/.test(id) || id === 'auto' || id === 'default' || ids.has(id)) {
-      throw new Error('Invalid or duplicate application icon id')
-    }
-    ids.add(id)
-  }
-
+  const ids = await readApplicationIconIds(root)
   // The same build directory can be used for a smaller or empty catalog next time.
   for (const folder of ['mipmap-xxxhdpi', 'mipmap-anydpi-v26', 'drawable-xxxhdpi']) {
     const directory = path.join(res, folder)
@@ -88,7 +79,7 @@ export async function prepareAndroidApplicationIcons(root: string, output: strin
     await render(path.join(root, '.local/application-icons', `${id}.png`), `gugu_channel_${id}`, res)
   }
   await mkdir(path.dirname(output), { recursive: true })
-  await writeFile(output, manifest([...ids]))
+  await writeFile(output, manifest(ids))
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

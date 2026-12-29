@@ -2,22 +2,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
+import { readApplicationIconIds } from './application-icons.mts'
 
 const info = { author: 'xcode', version: 1 }
-
-function iconIds(root: string): string[] {
-  const { icons } = JSON.parse(readFileSync(path.join(root, 'apps/desktop/shared/application-icons.json'), 'utf8'))
-  if (!Array.isArray(icons)) throw new Error('Expected an application icon list')
-  const ids = new Set<string>()
-  for (const entry of icons) {
-    const id = entry?.id
-    if (typeof id !== 'string' || !/^[a-z][a-z0-9]{0,31}$/.test(id) || id === 'default' || id === 'auto' || ids.has(id)) {
-      throw new Error('Invalid or duplicate application icon id')
-    }
-    ids.add(id)
-  }
-  return [...ids]
-}
 
 async function iconPng(input: string): Promise<Buffer> {
   const bytes = readFileSync(input)
@@ -34,7 +21,7 @@ export async function prepareIOSApplicationIcons(root: string): Promise<void> {
   const catalog = path.join(generated, 'AlternateIcons.xcassets')
   // An empty or failed build must never carry a previous build's private icons.
   rmSync(generated, { recursive: true, force: true })
-  const ids = iconIds(root)
+  const ids = await readApplicationIconIds(root)
   mkdirSync(catalog, { recursive: true })
   writeFileSync(path.join(catalog, 'Contents.json'), JSON.stringify({ info }) + '\n')
   const names: string[] = []
