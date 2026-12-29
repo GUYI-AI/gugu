@@ -277,6 +277,12 @@ const startDroidDaemon: HostStart = async (ctx, info, platformPromise) => {
   }
 }
 
+/** 自己账号选的模型,按这一家的写法进会话配置;平台与连接的模型已经在 `platform.spawnEnv` 的配置文档里,❌ 再给一份。 */
+function ownModelInConfig(info: SessionTuiStartInfo, platform: SessionpagePlatformModel) {
+  const { configDialect } = resolveSessionTuiStartupPolicy(info.providerId)
+  return configDialect && info.model && notOnPlatform(platform) ? { dialect: configDialect, model: info.model } : null
+}
+
 // opencode 跑推理的不是用户看的 pty,而是 gugu 持有的 `opencode serve`;pty 里只跑
 // `opencode attach <url> --session <id>` 渲染。所以和 codex app-server 同一个道理:平台中转、
 // 指定模型、能力包必须落到 **serve** 那个进程的 env(OPENCODE_CONFIG_CONTENT),而不是 attach 客户端。
@@ -306,6 +312,9 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       // is the only place that interprets the exact tier into its permission rules.
       autonomy: { permissionMode: resolveSessionPermissionMode(info) },
       additionalEnv: { ...platform.env, ...platform.spawnEnv },
+      // 推理在 serve 里,投递的消息不带模型:选的模型从它的配置进去。
+      // @@@serve-model-history - 配置只管还没有消息的会话;有消息的,引擎沿用历史里最后一条的模型。
+      model: ownModelInConfig(info, platform),
       promptBlocks: {
         platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned.chatContext)}`,
       },
@@ -451,10 +460,6 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
   const platformForBundle = await platformPromise
   const hostSettings = platformForBundle.settingsDocumentPath
   if (hostSettings && platformForBundle.model) await noteHostInjectedModel(info.sessionId, platformForBundle.model, process.env)
-  // 自己账号选的模型;平台与连接的模型已经在 `platform.spawnEnv` 的配置文档里,❌ 再给一份。
-  const ownModelInConfig = startupPolicy.configDialect && info.model && notOnPlatform(platformForBundle)
-    ? { dialect: startupPolicy.configDialect, model: info.model }
-    : null
   const bootstrap = {
     runtime,
     sessionKey: info.sessionId,
@@ -463,7 +468,7 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
     additionalEnv: { ...platformForBundle.env, ...platformForBundle.spawnEnv },
     // 这条腿上模型走这一家自己的配置文件时,`platform.spawnEnv` 里一个模型键都没有
     // (宿主刻意不发),模型声明整份从这里下去 —— 判据与理由见 `sessionBundleModelFor`。
-    model: hostSettings ? null : sessionBundleModelFor(info.providerId, 'tui', platformForBundle) ?? ownModelInConfig,
+    model: hostSettings ? null : sessionBundleModelFor(info.providerId, 'tui', platformForBundle) ?? ownModelInConfig(info, platformForBundle),
     promptBlocks: {
       platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned?.chatContext)}`,
     },
