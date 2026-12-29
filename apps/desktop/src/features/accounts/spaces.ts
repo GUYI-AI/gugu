@@ -12,7 +12,7 @@ import { sessionCoordinator } from '@/lib/sessionCoordinator'
  * signed in on this device (the kept page sign-ins), what each page said it is (personal, or which organization),
  * and whether the server ended its sign-in. Personal first, then organizations by name: ⌘⌥1…9 take them in this order.
  */
-export type Space = {
+export type Space = Pick<PageSpace, 'avatarUrl' | 'logo' | 'logoDark'> & {
   accountId: string
   kind: PageSpace['kind']
   /** The organization's name; null for a personal account (and for one whose page has not said yet). */
@@ -33,18 +33,19 @@ export type Space = {
 
 const log = rendererLogger('accounts/spaces')
 
-let listed: readonly ListedPageSignIn[] = []
+let read = 0
 let snapshot: readonly Space[] = []
 const listeners = new Set<() => void>()
 
 const ordered = (a: Space, b: Space) => (a.kind === b.kind ? 0 : a.kind === 'personal' ? -1 : 1)
   || (a.name ?? a.email ?? a.accountId).localeCompare(b.name ?? b.email ?? b.accountId)
 
-function publish(): void {
+function publish(listed: readonly ListedPageSignIn[]): void {
   const rows = new Map<string, Space>()
   // One row an account: should two servers know one by the same id, the server in use has it.
   for (const row of [...listed].sort((a, b) => Number(onAnotherServer(b)) - Number(onAnotherServer(a)))) rows.set(row.accountId, {
     accountId: row.accountId, kind: row.space?.kind ?? 'personal', name: row.space?.kind === 'organization' ? row.space.name : null,
+    avatarUrl: row.space?.avatarUrl, logo: row.space?.logo, logoDark: row.space?.logoDark,
     email: row.space?.address ?? (accountEmail(row.email) || null), address: row.space?.address, signedOut: row.signedOut, disabled: row.disabled,
     ...(row.server ? { server: row.server } : {}),
   })
@@ -68,8 +69,10 @@ export const spaces = {
   /** Reads the accounts signed in here again (the menu opens, the shown account changed). */
   async refresh(): Promise<void> {
     if (!platform.listPageSignIns) return
-    listed = await platform.listPageSignIns()
-    publish()
+    // A slow read started before a save or sign-out cannot bring the old row back.
+    const turn = ++read
+    const listed = await platform.listPageSignIns()
+    if (turn === read) publish(listed)
   },
   subscribe(listener: () => void): () => void { listeners.add(listener); return () => listeners.delete(listener) },
   getSnapshot: (): readonly Space[] => snapshot,

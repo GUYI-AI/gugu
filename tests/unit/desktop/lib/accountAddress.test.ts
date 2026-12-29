@@ -31,3 +31,13 @@ it('a server sign-in records no address for a sign-in email that reaches nobody'
   expect(emailFromAccessToken(token('me@example.com'))).toBe('me@example.com')
   expect(emailFromAccessToken(token(INTERNAL))).toBeNull()
 })
+
+it('does not restore pictures from a slow listing after sign-out', async () => {
+  const first = Promise.withResolvers<unknown[]>()
+  test.listPageSignIns.mockReturnValueOnce(first.promise).mockResolvedValueOnce([])
+  const earlier = spaces.refresh()
+  await spaces.refresh()
+  first.resolve([row('old', 'old@example.test', { kind: 'personal', name: null, avatarUrl: 'https://example.test/old.png' })])
+  await earlier
+  expect(spaces.getSnapshot()).toEqual([])
+})

@@ -106,14 +106,22 @@ function sloganOf({ slogan, sloganEn }: OrganizationBrand): Localized | null {
   return first ? { "zh-CN": first, "en-US": sloganEn || first } : null
 }
 
+export type OrganizationLogos = Partial<Pick<OrganizationBrand, "logo" | "logoDark">>
+
+/** One uploaded mark serves both themes. Without either, only the app itself uses the default app icon. */
+export function organizationLogo({ logo, logoDark }: OrganizationLogos): Themed | null {
+  const light = logo || logoDark, dark = logoDark || logo
+  return light && dark ? { light, dark } : null
+}
+
+export const organizationInitial = (name: string) => Array.from(name.trim())[0]?.toUpperCase() ?? ""
+
 /** The whole brand an organization's choices make, stored or still a draft: what is left empty stays the app's own. */
 export function dressBrand(own: OrganizationBrand | null): Brand {
   if (!own) return DEFAULT_BRAND
   const base = DEFAULT_BRAND
   const name = own.name ? everywhere(own.name) : base.name
-  // One uploaded mark serves both themes.
-  const light = own.logo ?? own.logoDark, dark = own.logoDark ?? own.logo
-  const mark = light && dark ? { light, dark } : null
+  const mark = organizationLogo(own)
   const line = sloganOf(own)
   return {
     name,

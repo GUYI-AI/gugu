@@ -3,28 +3,12 @@ import path from 'node:path'
 import { createLogger } from '../lib/logger'
 import { ifPresent, removeStoredFile } from '../server/stored-path'
 import { checkedAccountId } from './account-processes'
-import type { ListedPageSignIn, PageSpace, ReachableSpace } from '../../shared/account-process-mode'
+import type { ListedPageSignIn, PageSpace } from '../../shared/account-process-mode'
+import { readPageSpace } from '../../shared/page-space'
 import { dataPath } from '@gugu/core/local/state/localData'
 
 /** One signed-in account's page sign-in, as the window keeps it. */
 export type PageSignIn = { accountId: string; email: string | null; accessToken: string; refreshToken: string }
-
-function readReach(value: unknown): ReachableSpace[] {
-  if (!Array.isArray(value)) throw new Error('The spaces an account can enter are a list')
-  return value.slice(0, 100).map((entry: unknown) => {
-    const { accountId, name, key } = (entry ?? {}) as Partial<Record<'accountId' | 'name' | 'key', unknown>>
-    if (typeof accountId !== 'string' || typeof name !== 'string' || typeof key !== 'string') throw new Error('A space an account can enter is an account, a name and a key')
-    return { accountId: accountId.slice(0, 64), name: name.slice(0, 200), key: key.slice(0, 200) }
-  })
-}
-
-export function readPageSpace(value: unknown): PageSpace {
-  const raw = value as { kind?: unknown; name?: unknown; reach?: unknown } | null
-  if (!raw || (raw.kind !== 'personal' && raw.kind !== 'organization') || (raw.name !== null && typeof raw.name !== 'string')) throw new Error('A space is a kind (personal or organization) and a name')
-  const { address } = raw as { address?: unknown }
-  return { kind: raw.kind, name: raw.name === null ? null : raw.name.slice(0, 200), ...(raw.reach === undefined ? {} : { reach: readReach(raw.reach) }),
-    ...(typeof address === 'string' ? { address: address.slice(0, 320) } : {}) }
-}
 
 /**
  * @@@page-sign-ins - accounts in their own processes (design §1): the page shows one account and holds one sign-in
@@ -109,7 +93,7 @@ export function createPageSignIns(userData: string) {
       return { accountId, email: told(accountId, 'email', email), accessToken: tokens.accessToken as string, refreshToken: tokens.refreshToken as string }
     },
     /** The page says what the account it shows is (personal, or which organization): kept beside its sign-in. */
-    describe(accountId: string, described: PageSpace): void {
+    describe(accountId: string, described: unknown): void {
       if (!ifPresent(() => fs.statSync(rowFileOf(accountId)))) return
       writeFile(spaceFileOf(accountId), JSON.stringify(readPageSpace(described)))
     },

@@ -24,6 +24,10 @@ export type AccountProcessHome = { accountId: string; deviceId: string | null; d
 
 /** What a signed-in account is, as its page said while it showed it: the switcher's row for it. Not a secret. */
 export type PageSpace = {
+  /** A personal account's public picture, or an organization's small local marks. No sign-in or file access is needed. */
+  avatarUrl?: string
+  logo?: string
+  logoDark?: string
   kind: 'personal' | 'organization'; name: string | null; reach?: ReachableSpace[]
   /** The address the person knows the account by, where it signs in under another (an organization's account). */
   address?: string
