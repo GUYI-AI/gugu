@@ -13,7 +13,7 @@ import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { cn } from '@renderer/utils/utils';
 import { SidebarContainer, SidebarContent } from './sidebar-primitives';
 import { sessionKeyboardNav } from './session-keyboard-nav';
-import { publishSidebarChatView } from '@/lib/sidebarChatsBridge';
+import { CHAT_SELECTION_HEAD, CHAT_SELECTION_FOOT, publishSidebarChatView } from '@/lib/sidebarChatsBridge';
 import { SidebarOneListEmpty } from './sidebar-one-list-empty';
 import { useNativeConversationChat } from '@/hooks/useNativeConversationChat';
 import { sessionPagesOnScreen } from '@renderer/app/sessions-on-screen';
@@ -71,6 +71,9 @@ function useSidebarListPaint() {
   }, [paint, scrollRef]);
   return { scrollRef, clipId, clip, labelId, label };
 }
+
+const setSelectionHead = (node: HTMLDivElement | null) => readShellSlots()?.setSlot(CHAT_SELECTION_HEAD, node);
+const setSelectionFoot = (node: HTMLDivElement | null) => readShellSlots()?.setSlot(CHAT_SELECTION_FOOT, node);
 
 function setCallSlot(element: HTMLDivElement | null) {
   if (!element) return;
@@ -211,6 +214,7 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
           <SidebarOneListTop collapsed={railed} onCreateAgent={handleNewSession} />
           <div ref={setCallSlot} data-call-slot="" data-compact={railLayout || undefined}
             className="h-0 shrink-0 overflow-hidden px-(--sidebar-line) has-[button]:h-13" />
+          <div ref={setSelectionHead} data-sidebar-selection-head="" className="shrink-0 empty:hidden" />
           {!railLayout && <SidebarConversationFilters />}
           {/* @@@sidebar-single-scroller — the list's one scroll container, with one content layer in it: the chat list
               (ChatListPanel, @@@sidebar-chat-window) virtualises its lines against these two. It must be a **block**: as a
@@ -251,6 +255,7 @@ export const LeftSidebar: React.FC = observer(function LeftSidebar() {
               <SidebarOneListEmpty />
             </div>
           </div>
+          <div ref={setSelectionFoot} className="shrink-0 empty:hidden" />
         </SidebarContent>
       </SidebarContainer>
       <SidebarOneListFoot />
