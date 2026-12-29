@@ -59,9 +59,6 @@ function MachineDot({ machine }: { machine: MachineChoice }) {
   );
 }
 
-/** A list of computers is as wide as its rows, not a menu's fixed width: the name is what a person picks by. */
-export const computerListWidthClassName = 'w-max max-w-[min(420px,calc(100vw-16px))]';
-
 /** The dot's place in a row that has none, so every name of a list with dots starts at the same edge. */
 const noDot = <span aria-hidden="true" className="size-1.5 shrink-0" />;
 
@@ -325,7 +322,8 @@ export function MachinePicker({
         anchor={popup ? { getBoundingClientRect: () => popup.at } : undefined}
         side={side ?? (compact ? 'top' : 'bottom')}
         align={align}
-        className={cn(searchableMenuClassName, computerListWidthClassName, 'min-w-[240px]')}
+        className={searchableMenuClassName}
+        fitRows
       >
         {search ? <MenuSearch {...search} /> : null}
         {account ? <AccountRow account={account} selected={accountSelected} onSelect={onSelect} amongDots={amongDots} /> : null}
