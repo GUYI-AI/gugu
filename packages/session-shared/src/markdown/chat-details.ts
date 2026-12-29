@@ -71,53 +71,95 @@ function pairedSections(tree: Root, lines: string[], fenced: boolean[]): Section
   return sections;
 }
 
+// Parse one Markdown document so a link or footnote can use a definition on either
+// side of a disclosure. Only the breaks at our own line numbers stand for tags.
+function disclosureDocument(lines: string[], sections: Section[]) {
+  const text: string[] = [];
+  const origins: { line: number; column: number }[] = [];
+  const boundaries = new Map<number, Section | 'close'>();
+  const boundary = (tag: Section | 'close') => {
+    text.push('', '***', '');
+    boundaries.set(text.length - 1, tag);
+  };
+  const append = (line: number, column = 0, value = lines[line]!) => {
+    text.push(value);
+    origins[text.length] = { line, column };
+  };
+  const write = (from: number, to: number, entries: Section[]) => {
+    for (const section of entries) {
+      const { first, body, last, children } = section;
+      while (from < first) append(from++);
+      boundary(section);
+      if (body > last) {
+        const line = lines[last]!.trimEnd();
+        const column = line.indexOf('</summary>') + '</summary>'.length;
+        append(last, column, line.slice(column, -END.length));
+      } else {
+        write(body, last, children);
+      }
+      boundary('close');
+      from = last + 1;
+    }
+    while (from < to) append(from++);
+  };
+  write(0, lines.length, sections);
+  return { source: text.join('\n'), origins, boundaries };
+}
+
 /** Turn just the two fixed tags into structure before the usual chat transforms and sanitizer. */
 export function remarkChatDetails(this: Processor) {
   return (tree: Root, file: { value: unknown }) => {
     const source = String(file.value);
     if (!source.includes('<details>') || !source.includes(END)) return;
-    const lines = source.split('\n');
-    const sections = pairedSections(tree, lines, fencedLineMask(source));
+    const lines = source.split(/\r\n?|\n/);
+    const sections = pairedSections(tree, lines, fencedLineMask(lines.join('\n')));
     if (!sections.length) return;
     const offsets = [0];
-    for (const line of lines) offsets.push(offsets.at(-1)! + line.length + 1);
+    for (const end of source.matchAll(/\r\n?|\n/g)) offsets.push(end.index + end[0].length);
 
-    // CommonMark consumes through the next blank line, even past a closing tag.
-    // Parse intervening blocks with the same grammar and keep coordinates in the original source.
-    const parse = (from: number, to: number, column = 0, end = offsets[to]) => {
-      const start = offsets[from]! + column;
-      const part = this.parse(source.slice(start, end)) as Root;
-      const place = (node: Nodes) => {
-        if (node.position) for (const point of [node.position.start, node.position.end]) {
-          point.line += from;
-          point.column += column;
-          if (point.offset !== undefined) point.offset += start;
-        }
-        if ('children' in node) node.children.forEach(place);
-      };
-      part.children.forEach(place);
-      return part.children as Blockquote['children'];
-    };
-    const blocks = (from: number, to: number, entries: Section[]): Blockquote['children'] => {
-      const result: Blockquote['children'] = [];
-      for (const { first, title, last, body, children } of entries) {
-        if (first > from) result.push(...parse(from, first));
-        const line = lines[last]!.trimEnd();
-        const end = offsets[last]! + line.length;
-        const content = body > last
-          ? parse(last, last, line.indexOf('</summary>') + '</summary>'.length, end - END.length)
-          : blocks(body, last, children);
-        result.push({
-          type: 'blockquote', data: { hName: 'details' },
-          position: { start: { line: first + 1, column: 1, offset: offsets[first] },
-            end: { line: last + 1, column: line.length + 1, offset: end } },
-          children: [{ type: 'paragraph', data: { hName: 'summary' }, children: [{ type: 'text', value: title }] }, ...content],
-        });
-        from = last + 1;
+    const doc = disclosureDocument(lines, sections);
+    const parsed = this.parse(doc.source) as Root;
+    const place = (node: Nodes) => {
+      if (node.position) for (const point of [node.position.start, node.position.end]) {
+        const origin = doc.origins[point.line];
+        if (!origin) continue;
+        point.line = origin.line + 1;
+        point.column += origin.column;
+        point.offset = offsets[origin.line]! + point.column - 1;
       }
-      if (from < to) result.push(...parse(from, to));
-      return result;
+      if ('children' in node) node.children.forEach(place);
     };
-    tree.children = blocks(0, lines.length, sections);
+
+    const result: Blockquote['children'] = [];
+    const stack = [result];
+    for (const node of parsed.children as Blockquote['children']) {
+      const line = node.position?.start.line;
+      const tag = node.type === 'thematicBreak' && line && doc.boundaries.get(line);
+      const parent = stack.at(-1)!;
+      if (!tag) {
+        place(node);
+        parent.push(node);
+        continue;
+      }
+      doc.boundaries.delete(line);
+      if (tag === 'close') {
+        if (stack.length === 1) return;
+        stack.pop();
+        continue;
+      }
+      const { first, title, last } = tag;
+      const length = lines[last]!.trimEnd().length;
+      const children: Blockquote['children'] = [
+        { type: 'paragraph', data: { hName: 'summary' }, children: [{ type: 'text', value: title }] },
+      ];
+      parent.push({
+        type: 'blockquote', data: { hName: 'details' }, children,
+        position: { start: { line: first + 1, column: 1, offset: offsets[first] },
+          end: { line: last + 1, column: length + 1, offset: offsets[last]! + length } },
+      });
+      stack.push(children);
+    }
+    // If another Markdown construct swallowed a boundary, leave the original text readable.
+    if (!doc.boundaries.size) tree.children = result;
   };
 }

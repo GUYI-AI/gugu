@@ -436,6 +436,33 @@ describe('standalone chat details', () => {
     expect(documentToHtml(compact, { trust: 'document' })).toContain('<details>');
   });
 
+  it('resolves reference links across disclosures, including inside the body', () => {
+    const root = rendered('[Source][ref]\n\n<details><summary>Notes</summary>[Inside][ref]</details>\n\n[ref]: https://example.com');
+    expect(root.querySelector(':scope > p > a')?.getAttribute('href')).toBe('https://example.com');
+    expect(root.querySelector('details a')?.getAttribute('href')).toBe('https://example.com');
+  });
+
+  it('shares footnotes and definitions between the body and the surrounding paragraphs', () => {
+    const root = rendered([
+      'Before[^a]', '', '<details><summary>Notes</summary>', 'Inside[^a]', '',
+      '[ref]: https://example.com', '</details>', '', '[After][ref]', '', '[^a]: Footnote text',
+    ].join('\n'));
+    expect(root.querySelectorAll('sup a')).toHaveLength(2);
+    expect(root.querySelector('details sup a')).not.toBeNull();
+    expect(root.querySelector('li')?.textContent).toContain('Footnote text');
+    expect(root.querySelector('details + p a')?.getAttribute('href')).toBe('https://example.com');
+  });
+
+  it('keeps authored thematic breaks and nested references at their original depth', () => {
+    const root = rendered([
+      '***', '<details><summary>Outer</summary>', '***', '<details><summary>Inner</summary>[Link][ref]</details>',
+      '</details>', '***', '', '[ref]: https://example.com',
+    ].join('\r\n'));
+    expect(root.querySelectorAll(':scope > hr')).toHaveLength(2);
+    expect(root.querySelectorAll('details > hr')).toHaveLength(1);
+    expect(root.querySelector('details details a')?.getAttribute('href')).toBe('https://example.com');
+  });
+
   it.each([
     '<details><summary>Unclosed nested</summary>\nInner',
     '<details open><summary>Attributed</summary>\nInner\n</details>',
