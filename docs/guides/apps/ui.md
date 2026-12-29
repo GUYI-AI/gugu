@@ -7,7 +7,7 @@ where gugu can draw one.
 More of the interface:
 
 <!-- table: pages ui -->
-- `apps/ui/components`: gugu's components: icons, people, times, files, empty states
+- `apps/ui/components`: gugu's components: icons, people, times, files, empty states, pickers
 - `apps/ui/markdown`: Markdown
 - `apps/ui/menus`: Menus, dialogs, toasts, the clipboard and Back
 - `apps/ui/settings`: Settings, the person's prompts, and Apps without a page

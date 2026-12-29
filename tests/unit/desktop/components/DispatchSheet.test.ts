@@ -102,7 +102,7 @@ describe('DispatchSheet', () => {
       let picked: Promise<unknown> = Promise.resolve()
       await act(async () => { picked = ask({ draft: false, offers: ['my-agent'], text: '', pick, preselect: 'user:a-off' }) })
       const sections = [...document.body.querySelectorAll('[data-pick-section]')]
-      expect(sections.map((s) => s.getAttribute('data-pick-section'))).toEqual(['computer:second', 'computer:first', 'computer:offline'].sort((a, b) => Number(a.endsWith('offline')) - Number(b.endsWith('offline'))))
+      expect(sections.map((s) => s.getAttribute('data-pick-section'))).toEqual(['computer:first', 'computer:second', 'computer:offline'])
       expect(document.body.textContent).toContain('Offline computer · 离线')
       expect(rowIds().at(-1)).toBe('agent:user:a-off')
       expect(ticked()).toEqual(['agent:user:a-off'])
