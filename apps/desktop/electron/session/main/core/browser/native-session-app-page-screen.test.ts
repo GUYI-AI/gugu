@@ -5,6 +5,7 @@ vi.mock('@main/lib/logger', () => ({ log: { warn: mocks.warn } }));
 vi.mock('./browser-webcontents-registry', () => ({ browserWebContentsRegistry: { browsersOfSession: mocks.pages } }));
 vi.mock('./browser-page-runtime', () => ({ acquireBrowserPage: mocks.acquire }));
 import { nativeSessionAppPageForScreen } from './native-session-app-page-screen';
+import { leavingAgain } from './page-leaving';
 
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
@@ -103,4 +104,22 @@ it('holds the next input until the page has the key, so text cannot overtake Ent
   const stuck = screen.input('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a' });
   await vi.advanceTimersByTimeAsync(500);
   await stuck;
+});
+
+it('its toolbar\'s steps can be done again, so a page that asks before being left gets its question asked', async () => {
+  const reload = vi.fn(), goBack = vi.fn(), loadURL = vi.fn(async () => {});
+  const page = Object.assign(new EventEmitter(), {
+    isDestroyed: () => false, reload, loadURL, navigationHistory: { canGoBack: () => true, canGoForward: () => false, goBack },
+    // The page's own record of its last `beforeunload`: the app moved it, not the page.
+    executeJavaScriptInIsolatedWorld: vi.fn(async () => 'app'),
+  });
+  mocks.pages.mockReturnValue([{ browserId: 'page', webContents: page }]);
+  const screen = nativeSessionAppPageForScreen('owned')!;
+  for (const [control, done] of [[{ action: 'reload' }, reload], [{ action: 'back' }, goBack],
+    [{ action: 'navigate', url: 'https://example.org/next' }, loadURL]] as const) {
+    await screen.control(control);
+    const again = await leavingAgain(page as never);
+    await again?.();
+    expect(done).toHaveBeenCalledTimes(2);
+  }
 });

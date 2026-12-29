@@ -6,6 +6,12 @@ type Point = { x: number; y: number; click?: string };
 type Snapshot = { target: ProjectionTarget; stamp: number; cursor?: Point; action?: ProjectionHostAction };
 const pages = new WeakMap<object, BrowserPageFeedback>();
 
+/** What a viewer says for what a page asks its person, in the viewer's language. */
+export function browserPageAskWords(locale: string) {
+  const copy = hostCatalog(matchSupportedLocale(locale) ?? FALLBACK_LOCALE);
+  return { ...copy.browserFeedback.ask, dialog: copy.sessionHost.pageDialog };
+}
+
 /** A page action in one language: a viewer passes its own, since the page may be on another computer. */
 export function browserPageActionCaption(locale: string, page: ProjectionPageAction, phase: ProjectionHostAction['phase']): string {
   const copy = hostCatalog(matchSupportedLocale(locale) ?? FALLBACK_LOCALE).browserFeedback;

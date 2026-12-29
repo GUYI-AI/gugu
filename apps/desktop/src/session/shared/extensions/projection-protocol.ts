@@ -1,4 +1,5 @@
 import { projectionTarget, type ProjectionTarget, type ProjectionPresentationPacket } from './projection-presentation';
+import type { ProjectionAsk } from './projection-ask';
 
 /** The preview feed of still frames, for a page on this computer or another, and shared input semantics. */
 const PROJECTION_TEXT_LENGTH = 64 * 1024;
@@ -37,12 +38,16 @@ export type ProjectionViewerPacket =
   /** The viewer's person started composing text: it takes the source now, and the composed text goes in only while it still has it. */
   | { type: 'compose'; generation: string }
   /** The viewer's person looked away: release what it held. The pictures go on. */
-  | { type: 'release'; generation: string };
+  | { type: 'release'; generation: string }
+  /** What the person chose to what the page asked: `ok`, `cancel`, or a menu row. */
+  | { type: 'answer'; generation: string; id: string; choice: string };
 
 export type ProjectionHostPacket =
   | { type: 'state'; generation: string; state: 'connecting' | 'live' | 'closed'; reason?: string; sourceId?: string }
   | { type: 'frame'; generation: string; frame: ProjectionFrame }
-  | ProjectionPresentationPacket;
+  | ProjectionPresentationPacket
+  /** What the page asks of this viewer now; `null` once it asks nothing. */
+  | { type: 'ask'; generation: string; ask: ProjectionAsk | null };
 
 export type ProjectionSourceEvent =
   | { type: 'refresh'; id: string }
@@ -126,6 +131,11 @@ export function projectionViewerPacket(raw: unknown): ProjectionViewerPacket {
     throw new Error('Invalid projection viewer packet');
   }
   if (value.type === 'release' || value.type === 'compose') return { type: value.type, generation: value.generation };
+  if (value.type === 'answer') {
+    const { id, choice } = value;
+    if (typeof id !== 'string' || id.length > 64 || typeof choice !== 'string' || choice.length > 32) throw new Error('Invalid projection packet');
+    return { type: 'answer', generation: value.generation, id, choice };
+  }
   if (typeof value.frame !== 'number' || !Number.isSafeInteger(value.frame) || value.frame < 1) {
     throw new Error('Invalid projection viewer packet');
   }

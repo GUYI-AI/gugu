@@ -42,6 +42,8 @@ import { userAgentForBrowserUrl } from './browser-user-agent';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { decideWindowOpen, isExternalHttpUrl } from './browser-window-open';
 import { browserMenuTarget, copyTextThenNotify } from './browser-context-menu';
+import { askRemotePerson } from './page-remote-hand';
+import type { ProjectionMenuItem } from '@shared/extensions/projection-ask';
 
 type BrowserPlacement = {
   window: () => BrowserWindow | null;
@@ -378,6 +380,8 @@ export class BrowserWebContentsRegistry {
 
     webContents.on('context-menu', (event, params) => {
       event.preventDefault();
+      // Pressed on another computer: the menu is that viewer's, and nothing opens on this screen.
+      if (this.offerContextMenuAway(webContents, params)) return;
       this.showBrowserContextMenu(webContents, params, placement);
     });
 
@@ -404,6 +408,22 @@ export class BrowserWebContentsRegistry {
     if (!normalized.ok || !isExternalHttpUrl(normalized.url)) return false;
     copyTextThenNotify(normalized.url, () => events.emit(browserLinkCopiedChannel, { kind: 'url', url: normalized.url }));
     return true;
+  }
+
+  /** The page's right-click menu for a viewer on another computer (@@@remote-hand); false when nobody there pressed. */
+  private offerContextMenuAway(webContents: WebContents, params: Electron.ContextMenuParams): boolean {
+    const selection = (params.selectionText ?? '').trim(), target = browserMenuTarget(params);
+    const items: ProjectionMenuItem[] = [
+      ...(selection ? [{ id: 'copy' as const, text: selection }] : []),
+      ...(target?.kind === 'link' ? [{ id: 'copy-link' as const, text: target.url }, { id: 'open-link' as const }] : []),
+      ...(target?.kind === 'image' ? [{ id: 'copy-image-url' as const, text: target.url }, { id: 'open-image' as const }] : []),
+      { id: 'reload' },
+    ];
+    return !!askRemotePerson(webContents, { kind: 'menu', items }, (choice) => {
+      if (webContents.isDestroyed()) return;
+      if (choice === 'reload') void leavePage(webContents, () => webContents.reload());
+      else if (target && (choice === 'open-link' || choice === 'open-image')) void leavePage(webContents, () => webContents.loadURL(target.url));
+    });
   }
 
   private showBrowserContextMenu(webContents: WebContents, params: Electron.ContextMenuParams, placement: BrowserPlacement): void {

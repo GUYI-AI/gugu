@@ -3,6 +3,7 @@ import { browserPageInputRefusal } from '@shared/browser-page-feedback';
 import { projectionClient, ProjectionInputNotSent } from './projection-client';
 import type { ProjectionHost } from './projection-source';
 import { installLocalTouchViewing } from './projection-local-touch';
+import { installProjectionAsk } from './projection-ask-view';
 import { installProjectionPresentation, type ProjectionPageCaption } from './projection-presentation-view';
 type PendingProjectionText = { id: number; text: string; state: 'not-sent' | 'unconfirmed'; reason?: string };
 export type ProjectionViewState = 'connecting' | 'live' | 'input-paused' | 'closed';
@@ -67,13 +68,30 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   let displayFrame: Promise<void> = Promise.resolve();
   const lifetime = new AbortController();
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-  const say = (why: Parameters<typeof browserPageInputRefusal>[1] | null) => {
+  const tellOnPicture = (words: string | null) => {
     clearTimeout(noticeTimer);
-    notice.hidden = !why;
-    if (!why) return;
-    notice.textContent = browserPageInputRefusal(document.documentElement.lang || navigator.language, why);
+    notice.hidden = !words;
+    if (!words) return;
+    notice.textContent = words;
     noticeTimer = setTimeout(() => { notice.hidden = true; }, 6_000);
   };
+  const say = (why: Parameters<typeof browserPageInputRefusal>[1] | null) =>
+    tellOnPicture(why && browserPageInputRefusal(document.documentElement.lang || navigator.language, why));
+  let pressed = { x: 0, y: 0 };
+  const asks = installProjectionAsk(surface, {
+    answer: (id, choice) => { void client?.answer(id, choice).catch(options.error); },
+    pressed: () => pressed,
+    copyPicture: () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      canvas.getContext('2d')!.drawImage(image, 0, 0);
+      const png = new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('No picture')), 'image/png'));
+      void navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).catch(options.error);
+    },
+    tell: tellOnPicture,
+    report: error => options.error?.(error),
+  });
   const pause = (error: unknown) => {
     ready = false;
     options.state?.('input-paused');
@@ -135,6 +153,8 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     // A press on the picture is a press to type there, whether or not it can be sent now: the keyboard stays with it.
     event.preventDefault();
     if (!interactive || event.button > 2) return;
+    const around = surface.getBoundingClientRect();
+    pressed = { x: event.clientX - around.left, y: event.clientY - around.top };
     input.focus({ preventScroll: true });
     const at = point(event);
     if (!at) { if (!ready || frozen) say('notSent'); return; }
@@ -192,6 +212,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   for (const [eventName, action] of [['keydown', 'down'], ['keyup', 'up']] as const) {
     input.addEventListener(eventName, event => {
       if (event.isComposing || composing || event.key === 'Process' || event.key === 'Dead' || event.getModifierState('AltGraph')) return;
+      if (action === 'down' && asks.key(event)) { event.preventDefault(); return; }
       // The local paste event carries the committed text; forwarding the shortcut would paste it twice.
       if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') || (event.shiftKey && event.key === 'Insert')) return;
       // Printable characters come from input/composition, so Chinese input and paste are never typed twice.
@@ -219,6 +240,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
       },
       painted,
       presentation: value => presentation?.update(value),
+      ask: value => asks.show(value),
       state: changed,
       error: pause,
     });

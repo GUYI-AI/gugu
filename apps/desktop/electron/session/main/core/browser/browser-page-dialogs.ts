@@ -3,6 +3,7 @@ import { dialog, type BrowserWindow, type MessageBoxOptions, type WebContents } 
 import { sessionHostCopy } from '@main/core/host-copy';
 import { log } from '@main/lib/logger';
 import { leavingAgain, leavingBegun, leavingEnded } from './page-leaving';
+import { askRemotePerson } from './page-remote-hand';
 
 /**
  * #72 浏览器页签里网页弹的 JS 对话框(alert / confirm / prompt)。
@@ -43,6 +44,8 @@ type PageDialog = {
   showing: AbortController | null;
   /** agent 经 CDP 收到了它、会来答。 */
   agent: boolean;
+  /** 另一台电脑上正在动这张网页的人在看它时,收回的办法(@@@remote-hand):这期间本机不弹。 */
+  away?: () => void;
 };
 
 export type PageDialogs = {
@@ -97,6 +100,8 @@ export function wirePageDialogs(
   const close = (current: PageDialog) => {
     current.showing?.abort();
     current.showing = null;
+    current.away?.();
+    current.away = undefined;
     if (pending === current) pending = null;
   };
 
@@ -152,9 +157,22 @@ export function wirePageDialogs(
     pending = current;
   };
 
-  const ask = (current: PageDialog) => {
+  const askHere = (current: PageDialog) => {
     if (page.onScreen()) show(current);
     else if (!current.agent) answerInBackground(current);
+  };
+
+  const ask = (current: PageDialog) => {
+    const away = askRemotePerson(webContents, { kind: current.type as 'alert' | 'confirm' | 'leave', message: current.message, site: current.site }, (choice) => {
+      if (pending !== current) return;
+      current.away = undefined;
+      // 那一端不在了,或这台电脑的人动了手:回到本机的规矩。
+      if (choice === null) return askHere(current);
+      close(current);
+      reply(current, choice === 'ok');
+    });
+    if (away) current.away = away;
+    else askHere(current);
   };
 
   emitter.on(RUN_DIALOG, (info: DialogInfo, callback: DialogCallback) => {
@@ -233,10 +251,10 @@ export function wirePageDialogs(
 
   const dialogs: PageDialogs = {
     pageShown() {
-      if (pending && page.onScreen()) show(pending);
+      if (pending && !pending.away && page.onScreen()) show(pending);
     },
     hostChanged() {
-      if (!pending) return;
+      if (!pending || pending.away) return;
       // 旧窗上那个收回来(窗被销毁时 Electron 的对话框永远不结束,不收就再也挂不上新窗)。
       pending.showing?.abort();
       pending.showing = null;

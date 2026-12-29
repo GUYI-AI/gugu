@@ -19,6 +19,11 @@ const HOST_CATALOG = {
       finished: '网页操作已结束',
       /** 人在画面上的输入没送到网页时,画面上写的那一句。 */
       input: { notSent: '刚才的输入没有送到', unconfirmed: '不确定刚才的输入有没有送到，请看一下网页' },
+      /** 网页在问什么的时候，看着它的那一端说的话（另一台电脑上的网页）。 */
+      ask: {
+        file: '这个网页要选文件，只能在网页所在的电脑上选', print: '打印只能在网页所在的电脑上做', download: '已下载到网页所在的电脑：{name}',
+        copy: '复制', copyLink: '复制链接', copyImage: '复制图片地址', openLink: '打开链接', openImage: '打开图片', reload: '重新加载', copyPicture: '复制画面截图',
+      },
       running: {
         move: '正在移动光标', scroll: '正在滚动', click: '正在点击', type: '正在输入',
         key: '正在按键', navigate: '正在打开网页', reload: '正在刷新网页', view: '正在查看网页',
@@ -593,6 +598,11 @@ const HOST_CATALOG = {
       operating: 'Working in the page',
       finished: 'Finished working in the page',
       input: { notSent: 'Your input was not sent.', unconfirmed: 'Your input may not have arrived. Check the page.' },
+      ask: {
+        file: 'This page wants a file. Choose it on the computer the page is on.', print: 'Printing works only on the computer the page is on.',
+        download: 'Downloaded to the computer the page is on: {name}',
+        copy: 'Copy', copyLink: 'Copy Link', copyImage: 'Copy Image Address', openLink: 'Open Link', openImage: 'Open Image', reload: 'Reload', copyPicture: 'Copy Screenshot',
+      },
       running: {
         move: 'Moving the pointer', scroll: 'Scrolling', click: 'Clicking', type: 'Typing',
         key: 'Pressing a key', navigate: 'Opening the page', reload: 'Reloading the page', view: 'Reading the page',
