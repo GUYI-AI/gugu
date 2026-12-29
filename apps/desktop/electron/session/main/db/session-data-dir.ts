@@ -260,7 +260,7 @@ function completedSplit(backup: string): boolean {
   return plan.files.every(name => data.includes(name));
 }
 
-function checkedDatabaseFile(dir: string): string {
+function checkedDatabaseFile(dir: string): string | undefined {
   for (const name of data) {
     const info = lstatSync(join(dir, name), { throwIfNoEntry: false });
     if (info && !(journalFolders.includes(name) ? info.isDirectory() : info.isFile() && info.nlink === 1)) {
@@ -268,14 +268,15 @@ function checkedDatabaseFile(dir: string): string {
     }
   }
   const files = databases.filter(name => existsSync(join(dir, name)));
-  if (files.length !== 1) throw new Error('Expected one session database after desktop upgrade');
-  return join(dir, files[0]);
+  if (files.length > 1) throw new Error('Both session databases exist after desktop upgrade');
+  return files.length ? join(dir, files[0]) : undefined;
 }
 
 // Track the older database and WAL across launches. Reading SQLite can
 // itself change the SHM file. Use metadata alone and remember the version the person dismissed.
 function reportRollback(root: string, report: ReportOlderSessions) {
   const file = checkedDatabaseFile(root);
+  if (!file) throw new Error('Missing shared session database after desktop upgrade');
   const stamp = JSON.stringify([file, file + '-wal'].map(path => {
     const info = lstatSync(path, { throwIfNoEntry: false });
     return info && [basename(path), info.ino, info.size, info.mtimeMs];
@@ -291,16 +292,26 @@ function reopenDesktopAccount(root: string, current: string, report?: ReportOlde
       !lstatSync(backup).isDirectory() || !completedSplit(backup)) {
     throw new Error('Shared session data reappeared after account upgrade');
   }
-  // This account must already have a store at its own path. A conflicting owner in the message
-  // cache is evidence of a misplaced store. Nothing at the root is ever assigned to this account.
+  checkExistingAccount(root, current);
+  reportRollback(root, report);
+}
+
+// A first sign-in can come after the downgrade. makeAccountDirectory creates the directory as usual,
+// and the account process starts its own empty database. Only an existing store has any ownership to verify.
+function checkExistingAccount(root: string, current: string) {
+  const dir = sessionDataDirFor(root, current);
+  const parent = lstatSync(dirname(dir), { throwIfNoEntry: false });
+  if (parent && !parent.isDirectory()) throw new Error('Expected an accounts directory, not a link');
+  if (!lstatSync(dir, { throwIfNoEntry: false })) return;
   const target = accountDirectory(root, current);
   holdTarget(target);
-  const account = new Database(checkedDatabaseFile(target), { readonly: true, fileMustExist: true });
+  const file = checkedDatabaseFile(target);
+  if (!file) return;
+  const account = new Database(file, { readonly: true, fileMustExist: true });
   try {
     account.prepare('SELECT id FROM sessions LIMIT 0').all();
     if (messageAccounts(account).some(owner => owner !== current)) throw new Error('Session database names a different account');
   } finally { account.close(); }
-  reportRollback(root, report);
 }
 
 const upgradeBackup = (root: string) => join(root, 'legacy-session-data');

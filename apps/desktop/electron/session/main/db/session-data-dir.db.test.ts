@@ -298,6 +298,21 @@ it('reopens an account added after the split in its own directory, without givin
   expect(await boot(dir)).toEqual(['b']);
 });
 
+it.each(['absent', 'empty'])('starts a new account with an %s directory after the downgrade, leaving shared tasks in place', async stateOfDir => {
+  const older = await rootAfterSplit();
+  try {
+    const target = join(state.root, 'accounts', 'B');
+    if (stateOfDir === 'empty') mkdirSync(target);
+    const make = await desktopWindow(), notice = vi.fn();
+    expect(make(state.root, 'B', notice)).toBe(target);
+    expect(notice).toHaveBeenCalledWith(state.root, expect.any(Function));
+    expect(existsSync(join(target, 'gugu4.db'))).toBe(false);
+    expect(existsSync(join(target, 'session-journal'))).toBe(false);
+    expect(await boot(target)).toEqual([]);
+    expect(older.prepare('SELECT id FROM sessions').pluck().all()).toEqual(['n']);
+  } finally { older.close(); }
+});
+
 it('remembers the dismissed notice across restarts until the older desktop writes again', async () => {
   const older = await rootAfterSplit();
   try {
@@ -318,8 +333,6 @@ it('does not take a directory or a different account as proof that the split com
   const backup = join(state.root, 'legacy-session-data'), plan = join(backup, 'summary.json');
   const target = join(state.root, 'accounts', 'A', 'gugu4.db');
   const original = readFileSync(plan);
-  expect(() => make(state.root, 'B', notice)).toThrow();
-  expect(existsSync(join(state.root, 'accounts', 'B'))).toBe(false);
   mkdirSync(join(state.root, 'accounts', 'B'));
   const misplaced = new Database(join(state.root, 'accounts', 'B', 'gugu4.db'));
   await initializeDatabase(misplaced);
@@ -331,8 +344,10 @@ it('does not take a directory or a different account as proof that the split com
   writeFileSync(plan, JSON.stringify({ accounts: ['A'] }));
   expect(() => make(state.root, 'A', notice)).toThrow();
   writeFileSync(plan, original);
+  writeFileSync(join(state.root, 'accounts', 'A', 'emdash4.db'), 'second');
+  expect(() => make(state.root, 'A', notice)).toThrow(/Both session databases/);
+  rmSync(join(state.root, 'accounts', 'A', 'emdash4.db'));
   renameSync(target, target + '.kept');
-  expect(() => make(state.root, 'A', notice)).toThrow();
   writeFileSync(target, 'not a database');
   expect(() => make(state.root, 'A', notice)).toThrow();
   rmSync(target);
