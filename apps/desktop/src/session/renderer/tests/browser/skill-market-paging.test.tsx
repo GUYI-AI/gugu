@@ -13,6 +13,7 @@ import '@/i18n/registerMainCatalog'
 import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@renderer/features/apps/panel/app-store.css'
+import '@/components/settings/mobile-app-market.css'
 
 const said = vi.hoisted(() => [] as { tier?: string; title?: unknown; description?: unknown }[])
 vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: (notice: object) => said.push(notice) }))
@@ -123,7 +124,18 @@ it.each([390, 1000])('reserves skill facts until the detail arrives at %d px', a
   const real = window.fetch.bind(window)
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
     String(input).includes('skill-market?op=skill') ? response.promise : real(input, init))
-  await renderWithAppProviders(harness, <SkillPage id="o/r/skill-7" hostKey="local" onBack={() => {}} />)
+  if (width === 390) {
+    await renderWithAppProviders(harness, surfaces.phone.view)
+    const open = () => document.querySelector<HTMLButtonElement>('[data-testid="phone-skill-o/r/skill-7"] .phone-market-row-main')
+    await until('skill-7 is listed', () => !!open())
+    await act(async () => open()!.click())
+    await until('the phone skill sheet has settled', () => {
+      const sheet = document.querySelector('[data-testid="phone-skill-product"][data-sheet-mobile="true"]')
+      return !!sheet && !sheet.hasAttribute('data-starting-style') && sheet.getAnimations().every(animation => animation.playState === 'finished')
+    })
+  } else {
+    await renderWithAppProviders(harness, <SkillPage id="o/r/skill-7" hostKey="local" onBack={() => {}} />)
+  }
   const placeholder = '[data-testid="skill-page"] [data-unknown][aria-busy=true]'
   await until('the shared placeholder occupies the unread body', () => rows(placeholder) > 0)
   expect(document.body.textContent).not.toContain('Reading the skill')
