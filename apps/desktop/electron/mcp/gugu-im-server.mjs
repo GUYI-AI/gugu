@@ -2573,7 +2573,12 @@ async function handleGroupBot({ action, ...fields }, deps) {
   }
   if (action === 'create') {
     const directories = botTokenDirectories(deps)
-    const created = await bots.create(await requireChat(args, deps), args.name, args.origin ?? null)
+    const chatId = await requireChat(args, deps)
+    // The database takes a bot as the owner's own addition, and a bot is never sandboxed: the rule is asked in this agent's name.
+    if ((await groupAdmin(deps).checkInvitePolicy(chatId, ['agent'])).answer !== 'allow') {
+      throw new Error('沙盒规则：这个群里有别人，机器人没开沙盒，要主人在咕咕里亲自添加 / With others in this group, the sandbox rule has your owner add a bot, which is not sandboxed, in Gugu (invite_confirmation_required)')
+    }
+    const created = await bots.create(chatId, args.name, args.origin ?? null)
     return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(directories, created.id, created.token) })
   }
   const [botId] = await resolveRecipientAddresses(decodeRecipientList([args.bot], 'bot'), deps, 'bot')

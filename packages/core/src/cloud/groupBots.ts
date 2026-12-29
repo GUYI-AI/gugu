@@ -82,11 +82,11 @@ export function createGroupBots(chat: GroupAdminRpcClient, identity: GroupAdminR
       return list('my_bots', await rpcData(identity.rpc('my_bots', {}))).map(myBotFromRow)
     },
     /** The token comes back once, here; the database keeps only its hash. */
-    async create(chatId: string, name: string, origin: string | null): Promise<{ id: string; token: string }> {
-      const rows = list('create_group_bot', await rpcData(identity.rpc('create_group_bot', { p_chat_id: chatId, p_display_name: name, p_origin: origin })))
+    async create(chatId: string, name: string, origin: string | null, confirmed = false): Promise<{ id: string; token: string }> {
+      const rows = list('create_group_bot_v2', await rpcData(identity.rpc('create_group_bot_v2', { p_chat_id: chatId, p_display_name: name, p_origin: origin, p_confirmed: confirmed })))
       const row = (rows[0] ?? {}) as Record<string, unknown>
       const id = text(row.agent_user_id), token = text(row.token)
-      if (rows.length !== 1 || !id || !token) throw new Error('create_group_bot: database returned no bot')
+      if (rows.length !== 1 || !id || !token) throw new Error('create_group_bot_v2: database returned no bot')
       return { id, token }
     },
     async rotate(botId: string): Promise<string> {

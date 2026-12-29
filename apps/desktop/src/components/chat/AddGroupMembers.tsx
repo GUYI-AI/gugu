@@ -16,6 +16,7 @@ import { MEMBER_PICKER_SHEET, MemberPicker } from '../member-picker/MemberPicker
 import { Sheet } from '../ui/Sheet'
 import { GroupInviteActions, GroupInviteCode } from './GroupInviteShare'
 import { groupInviteLinkFor } from '../../lib/groupInviteShareUrl'
+import { confirmInvite } from '../../lib/groups/inviteConfirm'
 import { groupBotPollLine } from '../../lib/groups/groupBots'
 import { useGroupBots } from './useGroupBots'
 
@@ -45,6 +46,8 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
   const members = useMemo(() => new Set([...snapshot.humans.map((h) => h.id), ...snapshot.agents.map((a) => a.id)]), [snapshot.agents, snapshot.humans])
   const requests = useReplica(myAgentJoinRequests, [chatId])
   const [busy, setBusy] = useState(false)
+  // Said once the additions start: while the person is still being asked nothing has, and the button keeps its own words (greyed).
+  const [busyLabel, setBusyLabel] = useState<string>()
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   // Inviting into a topic is not sharing the group: no link or code there.
@@ -78,7 +81,11 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
     setNotice(null)
     try {
       const outside = ids.filter((id) => !members.has(id))
-      const results = await Promise.allSettled(outside.map((id) => chatService.inviteGroupMember(chatId, id)))
+      // Asked once for everybody picked, before the first of them is added; on a no they stay picked.
+      const go = await confirmInvite(chatId, outside, 'add')
+      if (!go) return ids
+      setBusyLabel(t('group.picker.adding'))
+      const results = await Promise.allSettled(outside.map((id) => chatService.inviteGroupMember(chatId, id, go.confirmed)))
       if (outside.length) await onReload()
       const failed = outside.filter((_, i) => results[i].status === 'rejected')
       const statusOf = (...statuses: string[]) => outside.filter((_, i) => { const r = results[i]; return r.status === 'fulfilled' && statuses.includes(r.value.status) })
@@ -101,6 +108,7 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
       setError(groupJoinError({ message: reasonOf(err) }).message)
     } finally {
       setBusy(false)
+      setBusyLabel(undefined)
     }
   }
 
@@ -127,7 +135,7 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
         underlineMobileSources={mobile}
         confirmLabel={(count) => topic ? t('topic.sendInvitation') : count > 0 ? t('group.picker.addWithCount', { count }) : t('group.picker.add')}
         busy={busy}
-        busyLabel={t('group.picker.adding')}
+        busyLabel={busyLabel}
         lockedIds={topic?.members ?? members}
         group={group}
         initialSelectedIds={initialSelectedIds}

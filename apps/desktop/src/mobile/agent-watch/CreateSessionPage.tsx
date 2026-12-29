@@ -68,6 +68,7 @@ import { ChevronDown, Folder } from '@/lib/icons'
 import { PhoneAgentsGlyph } from '../composer/PhoneSessionGlyphs'
 import { Unknown } from '@/components/ui/Unknown'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
+import { confirmNewAgent } from '../../lib/groups/inviteConfirm'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import '../../components/session-watch/phone-conversation.css'
@@ -415,6 +416,16 @@ const CreateOnMachine = observer(function CreateOnMachine({
         return
       }
       setCreateError(null)
+      // Asked before anything is created (@@@invite-confirm); a try that already made its agent was asked then. On a no
+      // the words and files are back in the box.
+      if (agentCardGroup && !(draftKey && createdAwaitingFiles.get(draftKey))) {
+        const go = await confirmNewAgent(agentCardGroup.chatId, selection.sandbox).catch((error: unknown) => { setCreateError(messageForUser(error)); return null })
+        if (!go) {
+          runtime.thread.composer.setText(originalText)
+          await submittedDraft?.restore(originalText, files)
+          return
+        }
+      }
       setPendingText(text)
       const sentAt = Date.now()
       let submittedPhoneRequest: SessionpageSessionCreateRequest | null = null

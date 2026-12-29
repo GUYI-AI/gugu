@@ -55,6 +55,8 @@ export async function createGroupWithInvitations(
   identities: readonly GroupCreationIdentity[],
   groupPrompt?: string | null,
   newChatId?: string,
+  /** The person was asked about the sandbox rule for everyone selected, and agreed. */
+  confirmed = false,
 ): Promise<GroupCreationResult> {
   const selected = [...new Map(identities.filter((row) => row.id !== owner).map((row) => [row.id, row])).values()]
   if (selected.some((row) => !['human', 'agent'].includes(row.type))) throw new Error('Selected group identity does not exist')
@@ -68,7 +70,7 @@ export async function createGroupWithInvitations(
   // tool's unbounded input serial, and collect each batch in selection order.
   const batches = actor === owner ? [external] : external.map(target => [target])
   for (const batch of batches) {
-    const outcomes = await Promise.allSettled(batch.map(target => admin.invite(chatId, target.id, groupInvitationNote(result.name))))
+    const outcomes = await Promise.allSettled(batch.map(target => admin.invite(chatId, target.id, groupInvitationNote(result.name), confirmed)))
     outcomes.forEach((outcome, index) => {
       if (outcome.status === 'fulfilled') result.invitations.push(outcome.value)
       // Creation already committed. Keep the chat ID and each failure rather than retrying creation.

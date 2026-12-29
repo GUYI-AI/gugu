@@ -4,6 +4,8 @@ import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { BirthGroup } from '@shared/core/sessions/create-session'
 import { chatService } from '@/lib/chat'
 import { notify } from '@/lib/notices'
+import { confirmNewAgent } from '@/lib/groups/inviteConfirm'
+import { messageForUser } from '@/lib/userFacingError'
 import { useAuth } from '@/store/auth'
 import { useChatStore } from '@/store/chatContext'
 import { Button } from '@/components/ui/Button'
@@ -45,10 +47,22 @@ export function ImportGroupPrompt({ source, count, onPick, onClose }: {
     }
   }
 
+  /** Agents imported into a group that exists are asked about as new ones there (@@@invite-confirm). */
+  async function pick(chatId: string) {
+    if (busy) return
+    setBusy(true)
+    try {
+      if (await confirmNewAgent(chatId)) return onPick({ chatId, asTask: false })
+    } catch (error) {
+      notify({ tier: 'error', title: messageForUser(error) })
+    }
+    setBusy(false)
+  }
+
   if (query !== null) return (
     <ChatPickSheet title={t('settings.dataImport.groupPick.existingTitle')} testId="import-group-existing" zIndex="var(--z-settings-modal)"
       single sections={pickSections([{ id: 'groups', items: groups }], query)} selected={new Set()}
-      onToggle={(chatId) => onPick({ chatId, asTask: false })} query={query} onQuery={setQuery}
+      onToggle={(chatId) => { void pick(chatId) }} query={query} onQuery={setQuery}
       placeholder={messaging('forward.searchChats')} empty={messaging('forward.noResults')} actionLabel="" onAction={() => {}}
       onClose={() => setQuery(null)} />
   )

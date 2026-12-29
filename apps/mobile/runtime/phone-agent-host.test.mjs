@@ -134,7 +134,7 @@ function fakeCloud(readAgents = data => ({ data, error: null })) {
       if (name === 'mark_read_on_deliver') { delivered.push(...inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1)); return {} }
       if (name === 'chat_facts') return [{ kind: 'dm', group_prompt: null, source_chat_id: null }]
       if (name === 'list_member_ids') return [{ user_id: agentId }, { user_id: ownerId }]
-      if (name === 'add_group_agent') return { chat_id: args.p_chat_id, status: 'pending_approval' }
+      if (name === 'add_group_agent_v2') return { chat_id: args.p_chat_id, status: 'pending_approval' }
       if (name === 'send_message_idempotent') { if (!messages.some((message) => message.p_message_id === args.p_message_id)) messages.push(args); return [{ id: args.p_message_id }] }
       throw new Error(`unexpected ${schema} RPC ${name}`)
     },
@@ -1210,7 +1210,7 @@ test('native hostCall creation reuses clientRequestId across transports and repo
     assert.equal(first.agentUserId, agentId); assert.equal(first.chatId, chatId)
     await fx.host.handle({ type: 'host_call', ownerId, id: randomUUID(), channel: 'sessionTimeline.sessionCreate', args })
     assert.equal(fx.commands.length, 1)
-    assert.equal(fx.calls.filter(([name]) => name === 'add_group_agent').length, 1)
+    assert.equal(fx.calls.filter(([name]) => name === 'add_group_agent_v2').length, 1)
     await assert.rejects(fx.host.invoke('sessionTimeline.sessionCreate', [{ ...args[0], prompt: 'changed intent' }], randomUUID()), /cannot change/)
   } finally { await fx.close() }
 })

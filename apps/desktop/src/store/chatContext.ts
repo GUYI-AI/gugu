@@ -173,7 +173,7 @@ export interface ChatContextValue {
   loadOlderMessages: () => Promise<void>
   setFollowingTail: (following: boolean | undefined) => void
   /** chatId: the id to give the group (its face is drawn from it before it exists); omitted → a new one. */
-  createGroupChat: (name: string, memberIds: string[], groupPrompt?: string | null, chatId?: string) => Promise<string>
+  createGroupChat: (name: string, memberIds: string[], groupPrompt?: string | null, chatId?: string, confirmed?: boolean) => Promise<string>
   removeMessage: (messageId: string) => void
   deleteMessage: (messageId: string) => Promise<void>
   appendMessage: (msg: MessageItem) => void

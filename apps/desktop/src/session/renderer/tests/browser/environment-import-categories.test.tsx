@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   update: vi.fn(),
   createGroup: vi.fn(async (name: string) => ({ chat_id: `group:${name}` })),
   chats: [] as Array<{ id: string; kind: 'group'; name: string }>,
+  confirmNewAgent: vi.fn(async (): Promise<{ confirmed: boolean } | null> => ({ confirmed: false })),
   listIcons: vi.fn(async () => ({
     codex: { kind: 'svg' as const, variants: [{ minSize: 0, light: '<svg viewBox="0 0 16 16"><path d="M4 8h8" /></svg>' }] },
   })),
@@ -58,6 +59,7 @@ vi.mock('@renderer/features/settings/subscriptions/agent-home-upgrade-notice', a
 })
 vi.mock('@/components/settings/data-import/import-sync', () => ({ syncImports: vi.fn() }))
 vi.mock('@/lib/chat', () => ({ chatService: { createGroupChat: state.createGroup } }))
+vi.mock('@/lib/groups/inviteConfirm', () => ({ confirmNewAgent: state.confirmNewAgent }))
 vi.mock('@/store/chatContext', async load => ({ ...await load<typeof import('@/store/chatContext')>(), useChatStore: () => ({ chats: state.chats, identitiesById: {} }) }))
 vi.mock('@/store/auth', async load => ({ ...await load<typeof import('@/store/auth')>(), useAuth: () => ({ user: { id: 'fixture' } }) }))
 
@@ -157,8 +159,13 @@ it('offers the person\'s own groups only behind 「放进已有的群…」, pic
   await answerGroupPrompt('existing-open')
   await expect.poll(() => document.querySelector('[data-testid="import-group-existing"] [data-pick-row="chat-weekly"]')).toBeTruthy()
   expect(document.querySelector('[data-testid="import-group-existing"]')?.textContent).toContain('选一个群')
+  state.confirmNewAgent.mockResolvedValueOnce(null)
+  await clickElement(document.querySelector<HTMLElement>('[data-testid="import-group-existing"] [data-pick-row="chat-weekly"]')!)
+  await expect.poll(() => state.confirmNewAgent.mock.calls.length).toBe(1)
+  expect(state.enqueue).not.toHaveBeenCalled()
   await clickElement(document.querySelector<HTMLElement>('[data-testid="import-group-existing"] [data-pick-row="chat-weekly"]')!)
   await expect.poll(() => state.enqueue.mock.calls.length).toBe(4)
+  expect(state.confirmNewAgent).toHaveBeenLastCalledWith('chat-weekly')
   expect(state.createGroup).not.toHaveBeenCalled()
   expect(state.enqueue.mock.calls.map(call => [call[1].provider.category, call[1].group?.chatId ?? null])).toEqual([
     ['tasks', 'chat-weekly'], ['configuration', null], ['skills', null], ['connectors', null],

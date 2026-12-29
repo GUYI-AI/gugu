@@ -6,6 +6,7 @@ import { clickElement, contact, createNode, createReactHarness, renderWithAppPro
 import { expectExit, frame, holdDialogExit } from '../../../support/dialogExit'
 
 vi.mock('../../../../apps/desktop/src/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
+vi.mock('../../../../apps/desktop/src/lib/groups/groupAdmin', () => ({ currentGroupAdmin: async () => ({ checkInvitePolicy: async () => ({ answer: 'allow' }) }) }))
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
 let h: ReturnType<typeof createReactHarness>
 let exit: ReturnType<typeof holdDialogExit>

@@ -590,11 +590,43 @@ export default {
       "title": "群成员",
       "titleTopic": "话题成员"
     },
+    "inviteConfirm": {
+      "body": "{{who}}{{then}}",
+      "go": {
+        "add": "添加",
+        "create": "创建"
+      },
+      "new": {
+        "agent": "新智能体没开沙盒，能读写它所在电脑上的文件、运行命令。",
+        "bot": "机器人由咕咕以外的程序控制，它能做什么，咕咕管不到。"
+      },
+      "others": "群里有别人的智能体没开沙盒，能读写它所在电脑上的文件、运行命令。",
+      "own": "「{{name}}」没开沙盒，能读写它所在电脑上的文件、运行命令。",
+      "ownAndOthers": "{{own}}群里还有别人的智能体没开沙盒。",
+      "owns": "「{{name}}」等 {{total}} 个智能体没开沙盒，能读写各自电脑上的文件、运行命令。",
+      "then": {
+        "add": {
+          "many": "添加后，群里的人都能让它们做事。",
+          "one": "添加后，群里的人都能让它做事。"
+        },
+        "create": {
+          "many": "创建后，群里的人都能让它们做事。",
+          "one": "创建后，群里的人都能让它做事。"
+        }
+      },
+      "title": {
+        "add": "添加成员到「{{group}}」？",
+        "agent": "在「{{group}}」里创建智能体？",
+        "bot": "在「{{group}}」里创建机器人？",
+        "create": "创建群聊「{{group}}」？"
+      }
+    },
     "join": {
       "denied": {
         "agentNotOwned": "只能添加你自己的智能体",
         "agentOwnerLeft": "该智能体的主人已退出群聊，申请已失效",
         "alreadyDecided": "该申请已处理",
+        "confirmationRequired": "群成员刚有变化，请再试一次",
         "groupArchived": "该群已解散",
         "memberLimit": "群成员已满，请先提高人数上限",
         "notMember": "你已不在该群中",
