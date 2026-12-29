@@ -1,5 +1,7 @@
 import { currentAuthSessionSignal } from '../authSessionLoss'
-import { chatSendTimings } from '../chatSendTiming'
+import {
+  sendTiming, startSendAttempt, noteSendHeaders, noteSendBody, noteSendRenewal, type ChatSendTiming,
+} from '../chatSendTiming'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
 import { observeLoginOtpFetch } from '../loginOtpTransport'
@@ -47,15 +49,19 @@ async function fetchWithSignals(
   init: RequestInit | undefined,
   signals: ReadonlyArray<AbortSignal | null | undefined>,
   next: typeof globalThis.fetch,
+  timing?: ChatSendTiming,
 ): Promise<Response> {
-  if (requestPath(input) === '/rest/v1/rpc/send_message_with_overlays' && typeof init?.body === 'string') {
-    try { const timing = chatSendTimings.get(JSON.parse(init.body).p_message_id); if (timing) timing.http ??= performance.now() } catch { /* Diagnostics must not change request validation. */ }
-  }
+  const attempt = startSendAttempt(timing)
   // PostgREST reads the finite body after fetch resolves; keep that read inside the same deadline and signal cleanup.
   const toLink = reportToLink(input, signals)
   return next(input, { ...init, signal: anySignal(signals) }).then((response) => {
+    noteSendHeaders(attempt, response)
     toLink.answered(response)
-    return requestPath(input).startsWith('/rest/v1/') && response.body ? response.clone().arrayBuffer().then(() => response) : response
+    if (!requestPath(input).startsWith('/rest/v1/') || !response.body) return response
+    return response.clone().arrayBuffer().then(() => {
+      noteSendBody(attempt)
+      return response
+    })
   }, (error: unknown) => {
     toLink.failed()
     throw error
@@ -157,8 +163,9 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   // (修订派发按 consumer 退避,历史窗口清 loading)。读写都是约 30s 失败:超时不再让 postgrest-js 自带的
   // 读重试(1/2/4s 退避 3 次)再叠三个 30s,见 restDeadlineError。storage 上传下载可以合法地很久,不在此列。
   const deadline = path.startsWith('/rest/v1/') ? AbortSignal.timeout(REST_NETWORK_TIMEOUT_MS) : null
+  const timing = sendTiming(path, init)
   const send = (requestInit: RequestInit | undefined, sessionBoundary: AbortSignal) =>
-    fetchWithSignals(input, requestInit, [callerSignal, sessionBoundary, deadline], transport)
+    fetchWithSignals(input, requestInit, [callerSignal, sessionBoundary, deadline], transport, timing)
       // 按「哪个 signal 触发了」认超时,不按 fetch 抛出的错误对象认:WebView <116 的 fetch 不管 signal.reason,
       // 一律抛「The user aborted a request.」的 AbortError(mac1 WebView 113 实测),超时会被当成生命周期取消悄悄吞掉。
       .catch((error: unknown) => {
@@ -188,7 +195,9 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   // A command acknowledgement can be lost after commit. This opt-in path may
   // renew credentials for later reads, but it never dispatches that body again.
   if (dispatch === 'once') return renewingLater(owner, sent, boundary, response)
+  const renewing = performance.now()
   const next = await waitFor(gaveUp => owner.rejected(sent, gaveUp))
+  noteSendRenewal(timing, renewing)
   // 重发绑此刻的边界(同一个人换证不重建边界,#7408,这里就是原来那个;换了人的证上面已经拒了)。
   return !next || next === sent ? response : send(withBearer(init, next), currentAuthSessionSignal())
 }

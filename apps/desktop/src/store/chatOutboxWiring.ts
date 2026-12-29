@@ -39,7 +39,7 @@ import { outbox as accountOutbox } from '../lib/outbox'
 import { i18n } from '@/i18n'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { rendererLogger } from '@/lib/log'
-import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
+import { chatSendTimings, finishChatSendTiming, startChatSendTiming } from '../lib/chatSendTiming'
 import { settleSentFileSource } from '../lib/messages/sentFileSource'
 import { addEntry } from '../lib/notification-center'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
@@ -681,7 +681,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
         updatedAt: nowIso,
       }
       if (input.beforeDeliver) beforeDeliverHooks.set(record.clientMessageId, input.beforeDeliver)
-      chatSendTimings.set(input.id, { submit: input.submittedAt ?? performance.now() })
+      startChatSendTiming(input.id, input.submittedAt)
       try {
         await outbox.enqueue(record)
         if (!active) chatSendTimings.delete(input.id)
