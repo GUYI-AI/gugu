@@ -3,7 +3,7 @@ import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { MarketShellSlot } from './market-rail';
 
-export type FeaturedItem = { id: string; name: string; subtitle: string; coverUrl?: string; icon: ReactNode; onOpen: () => void };
+export type FeaturedItem = { id: string; name: string; subtitle: string; icon: ReactNode; onOpen: () => void };
 
 /** The market's top card: `picks` turn one at a time, with the pictures of a few `others` around the one shown. */
 export function MarketFeatured(props: { picks: readonly FeaturedItem[]; others: readonly FeaturedItem[] }) {
@@ -58,12 +58,8 @@ function Slides({ picks, others }: { picks: readonly FeaturedItem[]; others: rea
     <section className="mk-featured" ref={root} aria-label={translate('apps.recommended')}
       onPointerEnter={() => setPaused(true)} onPointerLeave={e => setPaused(e.currentTarget.matches(':focus-within'))}
       onFocus={() => setPaused(true)} onBlur={e => setPaused(e.currentTarget.matches(':hover'))}>
-      <div className="mk-featured-art" aria-hidden={current.coverUrl ? undefined : true} data-slide={picks.indexOf(current)}>
-        {current.coverUrl
-          ? <Button type="button" variant="ghost" className="mk-featured-cover" onClick={current.onOpen} aria-label={name}>
-              <img src={current.coverUrl} alt="" decoding="async" />
-            </Button>
-          : icons.map(({ id, icon }) => <Fragment key={id}>{icon}</Fragment>)}
+      <div className="mk-featured-art" aria-hidden data-slide={picks.indexOf(current)}>
+        {icons.map(({ id, icon }) => <Fragment key={id}>{icon}</Fragment>)}
       </div>
       <div className="mk-featured-copy">
         <span className="mk-market-sub">{translate('apps.recommended')}</span>
