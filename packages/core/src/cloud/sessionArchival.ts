@@ -44,3 +44,19 @@ export async function syncAgentSessionArchival(agentUserId: string, deviceId: st
     throw new Error('Agent session archival receipt does not match the persisted operation')
   }
 }
+
+/** An online detach is one transaction. Never fall back to archive_user on unsupported servers. */
+export async function detachAgentSession(agentUserId: string, deviceId: string, token: string, operation: AgentSessionArchivalOperation, live: 'archived_at'): Promise<void> {
+  const edge = operation.intervals[0]
+  if (!edge || edge.restoredAt !== null || !edge.archivedAt || edge.archivedAt !== operation.archivedAt || operation.intervals.length !== 1) {
+    throw new Error('Expected one open agent archive interval')
+  }
+  const args = agentSessionArchivalRpcArgs(agentUserId, deviceId, operation, { id: edge.id, edge: live })
+  const receipt = await request('rpc/archive_agent_detached', token, { method: 'POST', body: JSON.stringify(args) }) as {
+    agent_user_id?: string; operation_id?: string; revision?: number; archived_at?: string
+  } | null
+  if (receipt?.agent_user_id !== agentUserId || receipt.operation_id !== operation.operationId || receipt.revision !== operation.revision
+    || typeof receipt.archived_at !== 'string' || !Number.isFinite(Date.parse(receipt.archived_at))) {
+    throw new Error('Detached archive receipt does not match this operation')
+  }
+}

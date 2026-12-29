@@ -308,7 +308,7 @@ describe('session orchestration', () => {
   beforeEach(async () => {
     fixture = await openFixture('empty');
     // These sessions have no social identity: the host reports none to remove.
-    setSessionIdentityHost({ archive: async () => null, release: async () => {}, restore: async () => {} });
+    setSessionIdentityHost({ detachmentTarget: async () => null, archive: async () => null, release: async () => {}, restore: async () => {} });
     mocks.db = fixture.db;
     mocks.startSession.mockReset();
     mocks.stopSession.mockReset();

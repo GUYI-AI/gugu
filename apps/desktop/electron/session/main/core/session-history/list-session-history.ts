@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { appShutdownSignal } from '@main/app/app-shutdown';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
+import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { codexImportIdentities } from '@main/core/session-import/codex-import-identity';
 import { log } from '@main/lib/logger';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
@@ -105,7 +106,8 @@ function countDescendants(rows: GuguJoinedRow[]): Map<string, number> {
 function toGuguRow(
   joined: GuguJoinedRow,
   titles: Map<string, string>,
-  descendants: Map<string, number>
+  descendants: Map<string, number>,
+  agentUserId = joined.session.config?.agentUserId
 ): SessionHistoryRow {
   const { session } = joined;
   const standalone = isImplicitSessionHomeProjectId(session.projectId);
@@ -128,7 +130,7 @@ function toGuguRow(
     childCount: descendants.get(session.id) ?? 0,
     parentTitle: parentId ? (titles.get(parentId) ?? null) : null,
     gugu: {
-      ...(session.config?.agentUserId && { agentUserId: session.config.agentUserId }),
+      ...(agentUserId && { agentUserId }),
       projectId: session.projectId,
       sessionId: session.id,
       runtime: (session.runtime as SessionRuntime | null) ?? 'pty',
@@ -203,7 +205,10 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
 
   const titles = new Map(guguJoined.map(({ session }) => [session.id, sessionName(session)]));
   const descendants = countDescendants(guguJoined);
-  const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants));
+  const bindings = params.status === 'archived' && guguJoined.some(({ session }) => session.archivedAt)
+    ? await agentIdsBySession(process.env) : null;
+  const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants,
+    bindings?.get(joined.session.id)?.replace(/^user:/, '')));
 
   // Codex resumes in its managed home. A binding alone must not hide the original needed to repair it.
   const imported = new Set<string>();

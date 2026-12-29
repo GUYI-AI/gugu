@@ -308,9 +308,10 @@ export function stopBackgroundTask(deviceId: string, sessionId: string, stopId: 
 /** 重命名 / 置顶 / 归档(桌面侧栏同三条)。 */
 export function updateSession(
   deviceId: string,
-  input: { conversationId: string; title?: string; pinned?: boolean; archived?: true },
+  input: { conversationId: string; title?: string; pinned?: boolean; archived?: true; removeSocialIdentity?: boolean },
 ): Promise<{ title: string; isPinned: boolean; archived: boolean }> {
-  return value(rpc(deviceId).sessionTimeline.sessionUpdate(input))
+  const timeline = rpc(deviceId).sessionTimeline
+  return value(input.archived && input.removeSocialIdentity !== false ? timeline.archiveRetainingIdentity(input) : timeline.sessionUpdate(input))
 }
 
 /**

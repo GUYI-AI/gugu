@@ -127,6 +127,8 @@ export const sessionTimelineController = createRPCController({
   sessionSend: (request: SessionpageSessionSendRequest) => service.send(sessionSendInput(request)),
   sessionRespond: (input: SessionpageSessionRespondRequest) => service.respond(input),
   sessionCancel: (input: SessionpageSessionCancelRequest) => service.cancel(input.conversationId, input.turnId),
+  archiveRetainingIdentity: (input: SessionpageSessionUpdateRequest) =>
+    service.updateSession({ conversationId: input.conversationId, archived: true, removeSocialIdentity: true }),
   sessionUpdate: (input: SessionpageSessionUpdateRequest) => service.updateSession(input),
   sessionOptions: (input: SessionpageSessionOptionsRequest) => service.sessionOptions(input),
   sessionSetOption: (input: SessionpageSessionSetOptionRequest) => service.setSessionOptionValue(input),

@@ -8,6 +8,7 @@ import { projectManager } from '@main/core/projects/project-manager';
 import { cleanupDetachedSessions, sessionWorkspaceManager } from './session-workspace-manager';
 import { log } from '@main/lib/logger';
 import { setSessionArchival, sessionArchivalState, serializeSessionArchival } from './session-archival';
+import { clearDetachment, detachBeforeArchive, pendingArchiveSessions, pendingDetachment } from './detached-archive';
 import { sessionIdentityHost } from './session-identity-host';
 import { archiveTimestamp, type RemovedSessionIdentity } from '@gugu/core/shared/sessionArchival';
 import { archiveOnOtherMachine, familyOf } from './session-family';
@@ -28,7 +29,7 @@ import { summaryRuntime } from './session-row-readers';
  * spec session-graph:归档的归属键是**这条会话自己**。用户看见的标签说「归档 Agent」——界面上
  * 会话列表的一行就是一个 Agent(2026-11-29 口径)——而产品动的是这条 conversation。
  *
- * 移出身份先取得云端收据,再本地封住投递并停 runtime;保留身份时沿原离线同步。
+ * 移出群和通讯录时先在云端提交归档区间，再复用同一区间停本机任务。普通归档仍可离线。
  *
  * 返回**这一次真正收走的行**(子会话在前、点名的在后;已经归档的不算):归档提示里的「撤销」按这份清单
  * 原样放回(#6083),❌ 由渲染侧自己猜范围。
@@ -82,8 +83,22 @@ async function archiveOne(projectId: string, sessionId: string, skipTransportSto
   return serializeSessionArchival(sessionId, () => archiveOneLocked(projectId, sessionId, skipTransportStop, removeSocialIdentity, confirmedRemoval));
 }
 
+// Recover only requests that were durably prepared but never committed. Recheck after
+// acquiring the session lock so a late timer cannot archive a just-restored session.
+export async function retryDetachedArchives(): Promise<void> {
+  for (const { projectId, sessionId } of pendingArchiveSessions()) {
+    try {
+      await serializeSessionArchival(sessionId, async () => {
+        if (pendingDetachment(sessionId)) await archiveOneLocked(projectId, sessionId, false);
+      });
+    } catch (error) {
+      log.warn('[session] pending detached archive could not be confirmed', { error });
+    }
+  }
+}
+
 /** Caller holds serializeSessionArchival. */
-export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity = true, confirmedRemoval?: RemovedSessionIdentity): Promise<ArchivedSessionRef[]> {
+export async function archiveOneLocked(projectId: string, sessionId: string, skipTransportStop: boolean, removeSocialIdentity = true, confirmedRemoval?: RemovedSessionIdentity, permanent = false): Promise<ArchivedSessionRef[]> {
   const [row] = await db
     .select({ runtime: sessions.runtime, archivedAt: sessions.archivedAt })
     .from(sessions)
@@ -91,15 +106,22 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
     .limit(1);
   if (!row) return [];
   const previous = sessionArchivalState(sessionId)!;
-  if (row.archivedAt && !removeSocialIdentity) return [];
+  if (row.archivedAt && !permanent && !confirmedRemoval && !previous.removedIdentity) return [];
+  const mustRemove = permanent || !!confirmedRemoval;
+  const detached = !mustRemove && !previous.removedIdentity && (removeSocialIdentity || pendingDetachment(sessionId))
+    ? await detachBeforeArchive(sessionId) : undefined;
   // No local half state: failed/offline identity removal leaves this task unarchived.
   if (confirmedRemoval && previous.removedIdentity && confirmedRemoval.userId !== previous.removedIdentity.userId) throw new Error('Removed identity does not match the archival receipt');
-  const removedIdentity = previous.removedIdentity ?? (removeSocialIdentity ? await sessionIdentityHost().archive(sessionId, confirmedRemoval) : null);
+  const removedIdentity = previous.removedIdentity ?? (mustRemove ? await sessionIdentityHost().archive(sessionId, confirmedRemoval) : null);
   if (row.archivedAt && !removedIdentity) return [];
   // session-life archives first: it refuses later deliveries and fails the queued rows before the flag lands.
   if (!row.archivedAt) await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'archive' });
   const archivedAt = row.archivedAt && previous.removedIdentity
-    ? row.archivedAt : setSessionArchival(sessionId, true, new Date().toISOString(), removedIdentity);
+    ? row.archivedAt : db.transaction(() => {
+      const at = setSessionArchival(sessionId, true, detached?.archivedAt, removedIdentity, detached?.id);
+      if (detached || mustRemove) clearDetachment(sessionId);
+      return at;
+    });
 
   events.emit(sessionChangedChannel, {
     sessionId,
