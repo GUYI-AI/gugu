@@ -55,7 +55,7 @@ document.querySelector('#ask').addEventListener('click', () => {
 ## The call
 
 <!-- table: calls dispatch -->
-- `gugu.dispatch(text: string, options?: { to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true; offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; preselect?: string }): { to: Target; id?: string; deferred?: boolean } | { cancelled: true }`: Hands words to someone: a member, an agent, a new agent, or a composer. No `to`: the person picks in gugu's sheet; `preselect` (85), one of their agents, is ticked there when the sheet lists it.
+- `gugu.dispatch(text: string, options?: { to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true; offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; arrival?: string; preselect?: string }): { to: Target; id?: string; deferred?: boolean } | { cancelled: true }`: Hands words to someone: a member, an agent, a new agent, or a composer. No `to`: the person picks in gugu's sheet; `preselect` (85), one of their agents, is ticked there when the sheet lists it.
 <!-- /table -->
 
 ### Without `to`
@@ -82,6 +82,10 @@ A program and the background page always say `to`. In a tool's call on a file an
 ### Pills
 
 `refs`, up to 20: `{ file, at?, label? }`, files of one chat. `at` is the place, in your own words (`{ slide: 3 }`): the App the pill opens gets it as its `onLink` `query`. With `refs` the text may be empty.
+
+### A line for the agent alone
+
+`arrival` (API 90), with `to: { agent }`: what the agent should know about this message and the person need not read, such as how to answer it. One line, at most 200 characters. It is told beside the message, as your App's words under your App's name, in place of the line that says the person reads what the agent prints: say so yourself if they do.
 
 ### Almost never
 

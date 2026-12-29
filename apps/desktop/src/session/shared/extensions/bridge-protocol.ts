@@ -252,7 +252,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 89: `<gugu-device-picker own>` holds its own pick, one a row of a list; `<gugu-member-picker>` picks one person or agent of a
 // chat in gugu's sheet. An older host keeps one pick an App and leaves the member picker empty. `gugu.pickAgent` is
 // `unavailable` on a page an agent works, as the two pickers are.
-export const EXTENSION_API_VERSION = 89;
+// 90 (app-dispatch-core.ts): `gugu.dispatch(text, { to: { agent }, arrival })`: a line the agent reads beside the message, as
+// that App's words, and not part of the message. An older host ignores it.
+export const EXTENSION_API_VERSION = 90;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;

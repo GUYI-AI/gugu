@@ -11,7 +11,7 @@ import { log, remoteMachines, sessionActions } from '../session-extension-servic
 import { subscribeAppCloudRealtime } from './app-cloud-realtime';
 import type { AppMessageAction, AppMessageOptions, AppMessageReceipt, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import type { AppComposeDetail } from '@shared/extensions/app-runtime-protocol';
-import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
+import { appArrivalOf, type DispatchAsk, type DispatchPicked } from '@shared/extensions/app-dispatch-core';
 import type { AgentReach } from '@shared/extensions/manifest';
 
 /** The codes an App reads off a failed send — the same whether the agent is here or on another computer. */
@@ -193,7 +193,7 @@ async function tellSessionFromApp(
   const { messageSessionFrom } = await sessionActions();
   return messageSessionFrom(
     (messageId, content) =>
-      buildExtensionEnvelope({ extensionId: appId, extensionName: appName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()) }),
+      buildExtensionEnvelope({ extensionId: appId, extensionName: appName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()), arrival: options.arrival }),
     sessionId,
     said,
     delivery,
@@ -216,7 +216,7 @@ async function messageAgentFromHostApp(
   const { extensionId: appId } = app;
   const to = args.agentId;
   // Checked where the call is read (`dispatchCallOf`); a built-in App names its own.
-  const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}) };
+  const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}), ...(args.arrival ? { arrival: args.arrival } : {}) };
   const { visibleAgentsForApp, sessionsElsewhere } = await import('@main/core/apps/app-agents');
   const sessionId = (await visibleAgentsForApp({ scope: reach, extensionId: appId })).get(to);
   if (sessionId) return tellSessionFromApp(app, sessionId, args.text, { ...how, ...options, to });
@@ -250,5 +250,7 @@ export async function answerAppMessage(caller: RemoteAppCaller, action: AppMessa
   const agents = await visibleAgentsForApp({ scope: 'all', extensionId: caller.extensionId });
   if (![...agents.values()].includes(sessionId)) throw new AppSendError('not-found', `session:${sessionId} is not an agent on this machine`);
   const { delivery, key } = action;
-  return tellSessionFromApp(caller, sessionId, action.text, { delivery, key, to: `session:${sessionId}` });
+  // Read again here: what arrives from another computer goes into this agent's envelope.
+  const arrival = appArrivalOf(action.arrival);
+  return tellSessionFromApp(caller, sessionId, action.text, { delivery, key, arrival, to: `session:${sessionId}` });
 }
