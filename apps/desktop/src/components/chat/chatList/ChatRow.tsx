@@ -118,7 +118,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
   const displayName = chatDisplayName(chat, peerName)
   const shownName = useShownAgentName({ name: displayName, createdAt: isAgentChat ? peerIdentity?.created_at ?? undefined : undefined })
   const preview = supportNoticeTitle(chat, useSupport()) || chatPreviewText(chat, latestCall, resolveLink) || (!latestCall && !isRoom && !chat.last_message_at && peerIdentity?.type === 'human' ? t('chatPreview.empty') : '')
-  const newsDot = chatLineNews(chat, unreadCount)
+  const newsDot = !!groupAgent?.unread || chatLineNews(chat, unreadCount)
   const faceSize = mobile || oneList ? ONE_LIST_AVATAR_PX : AVATAR_PX.sm
   // The phone pushes a separate page. Keep the current chat for navigation, not a persistent row tint.
 

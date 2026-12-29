@@ -19,10 +19,13 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/store/devicesContext', async (original) => ({ ...(await original<object>()), useDevicesStore: () => ({ devices: [] }) }));
-vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await original<object>()), useAgentDisplayStatuses: () => ({}) }));
+const followed = vi.hoisted(() => vi.fn((_ids: readonly string[]) => ({})));
+vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await original<object>()), useAgentDisplayStatuses: followed }));
+const rosters = vi.hoisted(() => ({ 'g-1': ['bulk-79'] }));
+vi.mock('@/lib/rosterChanges', async (original) => ({ ...(await original<object>()), useRosters: () => rosters }));
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
 
-const models = vi.hoisted(() => ({ read: vi.fn(async () => ({ groups: [], unread: [] })) }));
+const models = vi.hoisted(() => ({ read: vi.fn(async (_agents: readonly { id: string }[]) => ({ groups: [], unread: [] })) }));
 vi.mock('@/components/chat/selection/batchAgentModels', () => ({ readBatchModelMenu: models.read, setBatchModel: vi.fn() }));
 
 const { ChatListPanel } = await import('@/components/ChatListPanel');
@@ -81,9 +84,74 @@ it('opens an existing group session without creating a DM and narrows namesakes 
     await act(async () => button('model').click());
     await until('the agent model menu', () => !!document.querySelector('[data-testid="conversation-batch-model-menu"]'));
     expect(models.read).toHaveBeenCalledWith([expect.objectContaining({ id: 'agent-1', name: 'Writer · Design', deviceId: 'host' })]);
-    expect(document.body.textContent).toContain(i18n.t('chatList.modelGroupScope', { ns: 'messaging' }));
+    expect(document.querySelector('[data-testid="conversation-batch-model-menu"]')!.textContent).toBe('');
+    const rightClick = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    row.dispatchEvent(rightClick);
+    expect(rightClick.defaultPrevented).toBe(true);
     await act(async () => row.click());
     expect(open).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => {
+      removeEntry();
+      toggleSidebarFilter('groupAgent');
+      publishSidebarGroupAgents([]);
+      publishSidebarChatView({ focusedChatId: null, groups: [] });
+    });
+  }
+});
+
+it('uses the group session activity and unread mark even when the agent has a quiet DM', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 360px; overflow-y: auto;';
+  publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  publishSidebarGroupAgents(['writer', 'editor', 'reader'].map((id, i) => ({
+    agentId: id, sessionId: 's-' + id, title: id, time: base - i * 1000,
+    home: { chatId: 'g-0', name: 'Planning' }, lit: false, unread: i < 2, open: vi.fn(),
+  })));
+  toggleSidebarFilter('groupAgent');
+  toggleSidebarFilter('unread');
+  try {
+    const dm = chat({ id: 'writer-dm', peer_user_id: 'writer', created_at: new Date(base - 5000).toISOString() });
+    const writer = contactWithProfile({ type: 'agent', id: 'writer', display_name: 'Writer' });
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
+      { chat: { chats: [groups[0]!, dm], activeChatId: null }, contacts: { contacts: [writer] } });
+    await until('the mixed unread rows', () => mounted().length === 2);
+    expect(mounted()).toEqual(['writer-dm', 'group-agent:editor']);
+  } finally {
+    await act(async () => {
+      toggleSidebarFilter('unread');
+      toggleSidebarFilter('groupAgent');
+      publishSidebarGroupAgents([]);
+      publishSidebarChatView({ focusedChatId: null, groups: [] });
+    });
+  }
+});
+
+it('follows unmounted group agents and includes them and their other groups in Select All', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 360px; overflow-y: auto;';
+  const removeEntry = installOwnedAgentEntry({ open: () => false, owns: id => id.startsWith('bulk-') });
+  const contacts = Array.from({ length: 80 }, (_, i) =>
+    contactWithProfile({ type: 'agent', id: 'bulk-' + i, display_name: 'Writer ' + i, device_id: 'host' }));
+  publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  publishSidebarGroupAgents(contacts.map((_, i) => ({
+    agentId: 'bulk-' + i, sessionId: 's-' + i, title: 'Writer ' + i, time: 100 - i,
+    home: { chatId: 'g-0', name: 'Planning' }, lit: false, unread: false, open: vi.fn(),
+  })));
+  toggleSidebarFilter('groupAgent');
+  try {
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
+      { chat: { chats: groups.slice(0, 2), activeChatId: null }, contacts: { contacts } });
+    await until('window ready', () => mounted()[0] === 'group-agent:bulk-0');
+    expect(mounted()).not.toContain('group-agent:bulk-79');
+    expect(followed.mock.lastCall?.[0]).toContain('bulk-79');
+    const row = harness.container.querySelector<HTMLElement>('[data-chat-row]')!;
+    await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 70, clientY: 90 })); });
+    await act(async () => page.getByRole('menuitem', { name: 'Select', exact: true }).click());
+    await act(async () => page.getByRole('button', { name: i18n.t('chatList.selectAll', { ns: 'messaging' }) }).click());
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="conversation-batch-model"]')!.click());
+    await until('model list includes the last agent', () => models.read.mock.calls.at(-1)?.[0]?.length === contacts.length);
+    expect(document.body.textContent).toContain(i18n.t('chatList.modelGroupScope', { ns: 'messaging', names: 'Group 1' }));
   } finally {
     await act(async () => {
       removeEntry();

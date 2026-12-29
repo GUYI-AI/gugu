@@ -26,6 +26,7 @@ vi.mock('./sidebar-chats-section', () => ({
 }));
 // Opening and lighting a row are the rows' own (their files' tests); here only what the walk is handed is recorded.
 const walked = vi.hoisted(() => ({ opened: [] as string[], lit: null as string | null }));
+vi.mock('@renderer/app/screen-layout-actions', () => ({ openInWindow: ({ sessionId }: { sessionId: string }) => walked.opened.push('window:' + sessionId) }));
 vi.mock('./sidebar-session-item', () => ({ openSidebarSession: (_projectId: string, sessionId: string) => walked.opened.push(`task:${sessionId}`) }));
 vi.mock('./one-list-session-row', () => ({
   OneListSessionRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
@@ -36,7 +37,7 @@ vi.mock('./one-list-session-row', () => ({
 vi.mock('./inner-sidebar-scope', async (original) => {
   const { agentFamilies } = await import('./chat-agents');
   const entries = ['writer', 'archived', 'removed', 'other', 'pending'].map(id =>
-    ({ id, projectId: 'work', time: 10, agentUserId: id, bornInChatId: 'room' }));
+    ({ id, projectId: 'work', time: 0, createdAt: '2026-12-01T12:00:00Z', agentUserId: id, bornInChatId: 'room' }));
   return { ...(await original<object>()), sidebarFamilies: { get: () => agentFamilies(entries) } };
 });
 vi.mock('@/lib/shellIdentity', () => ({ useShellIdentity: () => ({ ownerId: 'me' }) }));
@@ -84,8 +85,10 @@ describe('rows that are not a conversation yet', () => {
       expect(readSidebarGroupAgents().map(row => row.agentId)).toEqual(['writer']);
       const writer = readSidebarGroupAgents()[0]!;
       expect(writer.lit).toBe(true);
+      expect(writer.time).toBe(Date.parse('2026-12-01T12:00:00Z'));
       writer.open();
-      expect(walked.opened).toEqual(['task:writer']);
+      writer.openWindow?.();
+      expect(walked.opened).toEqual(['task:writer', 'window:writer']);
     } finally {
       await act(async () => toggleSidebarFilter('groupAgent'));
     }

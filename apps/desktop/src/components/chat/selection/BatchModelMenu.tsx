@@ -17,8 +17,8 @@ const log = rendererLogger('chat/batch-model')
  * 换模型 on the batch bar: one menu, a group per harness naming the agents it changes, each listing the models all of
  * them can take. The lists are read when the menu opens.
  */
-export function BatchModelMenu({ agents, trigger, disabled, showScope }: {
-  showScope?: boolean
+export function BatchModelMenu({ agents, trigger, disabled, otherGroups = [] }: {
+  otherGroups?: readonly string[]
   agents: readonly { id: string; name: string }[]
   trigger: ReactElement
   disabled: boolean
@@ -65,7 +65,9 @@ export function BatchModelMenu({ agents, trigger, disabled, showScope }: {
     <DropdownMenu.Root onOpenChange={(open) => { if (open) read() }}>
       <DropdownMenu.Trigger disabled={disabled} render={trigger} />
       <DropdownMenu.Content side="top" align="center" className={searchableMenuClassName} data-testid="conversation-batch-model-menu">
-        {showScope && <div className="max-w-64 whitespace-normal px-3 py-2 text-xs text-[var(--muted-fg)]">{t('chatList.modelGroupScope')}</div>}
+        {otherGroups.length > 0 && <div className="max-w-64 whitespace-normal px-3 py-2 text-xs text-[var(--muted-fg)]">
+          {t('chatList.modelGroupScope', { names: shortNameList(otherGroups).join(t('chatList.nameSeparator')) })}
+        </div>}
         {menu === null ? <DropdownMenuItem disabled>{t('common.loading')}</DropdownMenuItem>
           : <BatchModelList menu={menu} onPick={(targets, choice) => void pick(targets, choice)} />}
       </DropdownMenu.Content>

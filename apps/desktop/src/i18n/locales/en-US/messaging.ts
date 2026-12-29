@@ -226,7 +226,7 @@ export default {
     }
   },
   "chatList": {
-    "modelGroupScope": "Changing an agent’s model also affects the other groups it belongs to.",
+    "modelGroupScope": "The selected agents will also use their new models in {{names}}.",
     "otherGroupCount": "+{{count}} groups",
     "selectMany": "Select",
     "selectedCount": "{{count}} selected",

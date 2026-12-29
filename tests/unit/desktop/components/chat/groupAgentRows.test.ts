@@ -21,6 +21,13 @@ it('prefers a real DM and groups namesakes by creation, not by current membershi
   expect(a.open).not.toHaveBeenCalled()
 })
 
+it('ignores dissolved groups and stale roster entries in the cross-group count', () => {
+  const rooms = ['active', 'closed'].map(id => ({ kind: 'group' as const, id, name: id, peer_user_id: null }))
+  const rows = projectGroupAgents([a], rooms, null, ['groupAgent'],
+    { active: ['a'], closed: ['a'], absent: ['a'] }, new Set(['closed']))
+  expect(rows.sessions.get(groupAgentKey(a))?.otherGroups).toEqual(['active'])
+})
+
 it('never brings back a hidden DM as either a conversation or a standalone session', () => {
   const rows = projectGroupAgents([a], [{ ...dm, hidden: true }], null, ['groupAgent'], {})
   expect(rows.selected.size).toBe(0)

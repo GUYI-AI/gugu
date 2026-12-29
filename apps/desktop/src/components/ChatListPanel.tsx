@@ -198,8 +198,9 @@ export function ChatListPanel({
   const matchesFilters = (chat: ChatItem) => {
     if (!filtering) return true
     const identity = identitiesById[chat.peer_user_id ?? '']
-    const type = grouped.direct.has(chat.id) ? 'groupAgent' : chat.kind === 'group' ? 'group' : identity?.type
-    return matchesSidebarFilters(filters, type, explicitCalls.has(chat.id), chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0))
+    const agent = grouped.direct.get(chat.id)
+    const type = agent ? 'groupAgent' : chat.kind === 'group' ? 'group' : identity?.type
+    return matchesSidebarFilters(filters, type, explicitCalls.has(chat.id), !!agent?.unread || chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0))
   }
   // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
   const agentHomes = useAgentHomes(chats, sidebarPins)
@@ -238,12 +239,13 @@ export function ChatListPanel({
   // A row's time is also that of what lives under it (its topics, my agents living in it): a message there moves the row.
   const roomAgentActivity = useSidebarRoomAgentActivity()
   const living = useMemo(() => livingActivity(chats, roomAgentActivity), [chats, roomAgentActivity])
-  const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY)
+  const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY, grouped.direct.get(chat.id)?.time ?? 0)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
-  // the peers of the private chats. A group row draws none; only the phone's running count follows group members.
+  // private peers plus the filtered group agents, even outside the virtual window. Only phones count running group members.
   const groupSeats = useGroupAgentSeats(mobile ? chats : [], activityOf)
-  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat()), [groupSeats, membership.agentIds])
+  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat(),
+    Array.from(grouped.sessions.values(), agent => agent.agentId)), [groupSeats, membership.agentIds, grouped.sessions])
   const agentStatuses = useAgentDisplayStatuses(followed)
   const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   // 侧栏那一份不搜:搜索是 ⌘K 那一个面板(gugu-dev#181 ⑯);这里只有对话页自己那个搜索框。
@@ -315,6 +317,8 @@ export function ChatListPanel({
   const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))
   // A conversation in a window of its own; an agent of mine opens its task's window (only offered where windows exist).
   const openRowInWindow = useStableHandler((chat: ChatItem) => {
+    const groupedWindow = grouped.direct.get(chat.id)?.openWindow
+    if (groupedWindow) return groupedWindow()
     if (chat.kind === 'dm' && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, undefined, undefined, undefined, 'window')) return
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage?.openChatInWindow) throw new Error('sessionpage view request bridge cannot open a conversation in a window')
@@ -472,7 +476,10 @@ export function ChatListPanel({
     // #2304 a just-created agent's row is walked where it is drawn, among the conversations — ❌ at an end, which is
     // neither where the eye finds it nor where its conversation will be.
     const body: WalkRow[] = sidebarLines.map((line) => line.fresh
-      ? { id: sidebarLineKey(line), lit: () => Boolean(line.fresh?.lit), open: () => line.fresh?.open() }
+      ? { id: sidebarLineKey(line), lit: () => Boolean(line.fresh?.lit), open: () => {
+        line.fresh?.open()
+        showChatRow(sidebarLineKey(line))
+      } }
       : chatRow(line.row))
     return [...head.map(end), ...body, ...tail.map(end)]
   }
@@ -494,7 +501,11 @@ export function ChatListPanel({
     for (let i = start + direction; i >= 0 && i < rows.length; i += direction) if (accepts(rows[i]!)) return rows[i]
     return undefined
   }
-  const unreadIds = useMemo(() => new Set(visibleChats.filter(chat => chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0)).map(chat => chat.id)), [visibleChats, lineCalls])
+  const unreadIds = useMemo(() => {
+    const ids = new Set(visibleChats.filter(chat => chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0)).map(chat => chat.id))
+    for (const [id, agent] of grouped.selected) if (agent.unread) ids.add(id)
+    return ids
+  }, [visibleChats, lineCalls, grouped.selected])
   useCommandProvider({
     scopeId: 'session',
     surface: 'shell',
@@ -631,7 +642,9 @@ export function ChatListPanel({
             return (
               <div key={item.key} data-index={item.index} data-tray-line={item.index === lastPin ? 'last' : undefined} ref={lineWindow.measureElement} style={lineStyle(item.start - windowMargin)}>
                 {line.row ? renderChatRow(line.row, line.join) : 'agentId' in line.fresh
-                  ? <GroupSessionRow agent={line.fresh} selection={selection} focused={focusedChatId === item.key} focus={setFocusedChatId} navigate={navigateRow} />
+                  ? <GroupSessionRow agent={line.fresh} selection={selection}
+                    status={shownAgent.status(line.fresh.agentId, agentStatuses[line.fresh.agentId] ?? 'pending')}
+                    focused={focusedChatId === item.key} focus={setFocusedChatId} navigate={navigateRow} />
                   : <FreshAgentRow agent={line.fresh} />}
               </div>
             )

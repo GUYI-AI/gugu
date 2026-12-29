@@ -217,6 +217,13 @@ it('selects the creation group and forgets it when the agent filter is removed',
     await remove.click();
     await choose();
     await expect.element(group).toHaveTextContent(/All groups|全部群/);
+    await group.click();
+    await page.getByRole('menuitemcheckbox', { name: 'Planning' }).click();
+    publishSidebarGroupAgents([]);
+    await expect.element(group).toHaveTextContent(/All groups|全部群/);
+    await group.click();
+    await expect.element(page.getByRole('menuitemcheckbox', { name: /All groups|全部群/ })).toHaveAttribute('aria-checked', 'true');
+    await userEvent.keyboard('{Escape}');
     await remove.click();
   } finally {
     publishSidebarGroupAgents([]);

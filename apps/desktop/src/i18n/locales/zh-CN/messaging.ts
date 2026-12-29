@@ -226,7 +226,7 @@ export default {
     }
   },
   "chatList": {
-    "modelGroupScope": "换模型会同时影响该智能体所在的其他群。",
+    "modelGroupScope": "换模型后，所选智能体在 {{names}} 也会使用新模型。",
     "otherGroupCount": "+{{count}} 群",
     "selectMany": "多选",
     "selectedCount": "已选 {{count}} 个",

@@ -9,7 +9,7 @@ import type { AgentType } from '@gugu/core/shared/types/chat'
 import type { ComposerModelOption } from '@gugu/session-ui/react/components'
 import { assembleComposerModelOptions, composerModelSelection } from '@/session/renderer/features/sessions/session-config/use-composer-model-options'
 import { ownModelTag } from '@/session/renderer/features/sessions/session-config/custom-model-options'
-import { getAgentPresenceSnapshot } from '../../../lib/agentPresenceStore'
+import { getAgentPresenceSnapshot, subscribeAgentPresence } from '../../../lib/agentPresenceStore'
 import { fetchPlatformModelCatalog, fetchSessionCreateModels, platformProtocolForAgentType, readAgentModelSelection, setAgentModelSelection, type SessionCreateVia } from '../../../lib/agentModelSelection'
 import { agentModelSelection } from '../../../lib/agentModelReplicas'
 
@@ -35,8 +35,24 @@ function openingReads() {
   }
 }
 
+// Select All includes rows outside the mounted window. Share the presence store's batched read, even
+// when the menu opens before its first answer. A missing answer must not hold the other agents forever.
+function firstAgentType(id: string) {
+  return new Promise<AgentType | null | undefined>((resolve) => {
+    const finish = (type?: AgentType | null) => {
+      clearTimeout(timer)
+      stop()
+      resolve(type)
+    }
+    const timer = setTimeout(() => finish(getAgentPresenceSnapshot(id)?.payload?.agentType), 5_000)
+    const stop = subscribeAgentPresence(id, ({ payload, error }) => {
+      if (payload || error) finish(payload?.agentType)
+    })
+  })
+}
+
 async function agentChoices(agent: BatchModelAgent, reads: ReturnType<typeof openingReads>): Promise<AgentChoices> {
-  const agentType = getAgentPresenceSnapshot(agent.id)?.payload?.agentType
+  const agentType = getAgentPresenceSnapshot(agent.id)?.payload?.agentType ?? await firstAgentType(agent.id)
   if (!agentType || !isAgentType(agentType)) throw new Error('agent type unknown')
   const engine = engineIdForAgentType(agentType)
   if (!engine) throw new Error('agent type has no model list')

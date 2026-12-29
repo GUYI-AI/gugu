@@ -1,3 +1,5 @@
+import { activityMs, groupDisplayName } from '@gugu/core/shared/ui/chatModels';
+import { openInWindow } from '@renderer/app/screen-layout-actions';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroupsRead';
@@ -71,9 +73,11 @@ export const SidebarOneList = observer(function SidebarOneList() {
     const identity = identities?.[agentUserId];
     if (!identity || !isOwnedAgent(identity, owner) || gone(agentUserId) || !profiles?.[agentUserId]) return [];
     return [{
-      agentId: agentUserId, projectId: entry.projectId, home, title: identity.display_name, sessionId: entry.id, time: entry.time,
+      agentId: agentUserId, projectId: entry.projectId, home: { ...home, name: groupDisplayName(home) },
+      title: identity.display_name, sessionId: entry.id, time: entry.time || activityMs(null, entry.createdAt),
       lit: focused === entry.id, unread: !!entry.unseen,
       open: (beside?: boolean) => openSidebarSession(entry.projectId, entry.id, beside),
+      openWindow: () => openInWindow({ kind: 'session', projectId: entry.projectId, sessionId: entry.id }),
     }];
   });
   const groupOrder = JSON.stringify(groupRows);

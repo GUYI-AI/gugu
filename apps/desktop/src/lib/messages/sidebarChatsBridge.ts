@@ -129,6 +129,7 @@ export type SidebarGroupAgent = {
   readonly lit: boolean
   readonly unread: boolean
   readonly open: (beside?: boolean) => void
+  readonly openWindow?: () => void
 }
 
 const GROUP_AGENTS_KEY = '__GUGU_SIDEBAR_GROUP_AGENTS__'

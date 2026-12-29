@@ -84,8 +84,8 @@ function BirthGroupPicker() {
   const label = translate('sidebar.birthGroup');
   const name = selected && groups.get(selected);
   useEffect(() => {
-    if (selected && agents.length && !name) setSidebarBirthGroup(null);
-  }, [selected, agents.length, name]);
+    if (selected && name === undefined) setSidebarBirthGroup(null);
+  }, [selected, name]);
   return (
     <DropdownMenu.Root modal={false}>
       <DropdownMenu.Trigger aria-label={label} render={

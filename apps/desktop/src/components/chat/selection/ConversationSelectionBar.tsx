@@ -42,7 +42,7 @@ const badge = (count: number | undefined) => count === undefined ? null : <span 
 /** The model button opens its menu; every other button runs. */
 function ActionButton({ action, batch, button }: { action: BarAction; batch: BatchConversationActions; button: ReactElement }) {
   if (action.id !== 'model') return button
-  return <BatchModelMenu key={batch.actions.models.map(agent => agent.id).join(',')} showScope={batch.groupedModels} agents={batch.actions.models} disabled={action.disabled} trigger={button} />
+  return <BatchModelMenu key={batch.actions.models.map(agent => agent.id).join(',')} otherGroups={batch.otherGroups} agents={batch.actions.models} disabled={action.disabled} trigger={button} />
 }
 
 const COMPOSERS = '[data-slot="composer"], [data-chat-composer], [data-chat-composer-host], [data-testid="prompt-editor"]'
