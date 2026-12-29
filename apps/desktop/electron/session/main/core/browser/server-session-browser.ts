@@ -324,6 +324,8 @@ export class PageTarget extends EventEmitter implements LeasablePage {
 
   async stopScreen(): Promise<void> {
     this.capture.stop();
+    // The size a viewer gave the page goes with the last of them. Not waited for: a busy page answers late.
+    if (this.watchSession && !this.destroyed) void this.connection.send('Emulation.clearDeviceMetricsOverride', {}, this.watchSession).catch(() => {});
   }
 
   /** The person's own input on this page: they act on it directly, as on a page in their own window. */

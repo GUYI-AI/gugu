@@ -45,8 +45,7 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
   const large = active && presentation.mode === 'enlarged'
   const both = sources.length > 1
   const source = sources.find(item => item.id === selectedId)
-  const ended = source?.status === 'finished'
-  const zoom = usePhoneWatchZoom(picture, selectedId, large, source?.kind === 'computer', !ended)
+  const zoom = usePhoneWatchZoom(picture, selectedId, large, source?.kind === 'computer')
   const smallAction = usePhoneWatchSmallAction()
   const lastError = useRef(onError)
   lastError.current = onError
@@ -179,7 +178,7 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
       </div>}
       <div ref={picture} data-phone-watch-picture data-live-window-stale={!connected || undefined} {...zoom}>
         {sources.map(source => <div key={source.id} data-phone-watch-source hidden={source.id !== selectedId}
-          inert={source.id !== selectedId || source.status === 'finished' || !connected}>{source.picture}</div>)}
+          inert={source.id !== selectedId}>{source.picture}</div>)}
         <LiveWindowDisconnected connected={connected} />
       </div>
       {!large && <div data-phone-watch-gesture onPointerDown={begin} onPointerMove={move} onPointerUp={end}

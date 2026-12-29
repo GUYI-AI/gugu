@@ -16,7 +16,10 @@ const screens = new AppProjections(() => {});
 /** The projection principal of a task's page: gugu's own, not an App's. */
 const SESSION_APP_PAGE = 'gugu:task-page';
 
+type Resize = Extract<SessionAppPageControl, { action: 'resize' }>;
 type Open = { sessionId: string; id: string; viewers: number; page: SessionAppPageScreenTarget; close(): Promise<void>;
+  /** The size each viewer gave the page, the latest last. A viewer that leaves takes its size with it. */
+  sizes: Map<object, Resize>;
   /** A viewer is about to connect: it has no picture yet, so the next `refresh` paints one at once. */
   connecting(): void };
 const open = new WeakMap<object, Promise<Open>>();
@@ -31,7 +34,7 @@ const KEY_CODES: Record<string, number> = {
 };
 
 /** What is held down per viewer, so leaving releases exactly that. */
-export type HeldInput = { buttons: Set<'left' | 'middle' | 'right'>; keys: Set<string> };
+export type HeldInput = { buttons: Set<'left' | 'middle' | 'right'>; keys: Set<string>; pointer?: { x: number; y: number } };
 
 /** One person's input, as Chromium input on the page's CSS pixels (the frame's input space). */
 export function sessionAppPageInput(input: ProjectionInput, frame: Pick<ProjectionFrame, 'width' | 'height'>, held: HeldInput): CdpInput[] {
@@ -40,6 +43,7 @@ export function sessionAppPageInput(input: ProjectionInput, frame: Pick<Projecti
   const buttons = () => [...held.buttons].reduce((bits, name) => bits | BUTTON_BITS[name], 0);
   switch (input.kind) {
     case 'pointer': {
+      held.pointer = at(input.x, input.y);
       if (input.action === 'down') held.buttons.add(input.button);
       if (input.action === 'up') held.buttons.delete(input.button);
       const type = input.action === 'move' ? 'mouseMoved' : input.action === 'down' ? 'mousePressed' : 'mouseReleased';
@@ -68,7 +72,8 @@ function sessionAppPageKeyInput(input: Extract<ProjectionInput, { kind: 'key' }>
 /** Releases for everything a viewer still holds. */
 export function releaseHeld(held: HeldInput): CdpInput[] {
   const out: CdpInput[] = [];
-  for (const button of held.buttons) out.push({ method: 'Input.dispatchMouseEvent', params: { type: 'mouseReleased', x: 0, y: 0, button, buttons: 0, clickCount: 1 } });
+  // Where the pointer was last: a drag cut short ends there, not at the page's corner.
+  for (const button of held.buttons) out.push({ method: 'Input.dispatchMouseEvent', params: { type: 'mouseReleased', ...(held.pointer ?? { x: 0, y: 0 }), button, buttons: 0, clickCount: 1 } });
   for (const key of held.keys) out.push({ method: 'Input.dispatchKeyEvent', params: { type: 'keyUp', key } });
   held.buttons.clear(); held.keys.clear();
   return out;
@@ -122,7 +127,7 @@ async function openScreen(sessionId: string, page: SessionAppPageScreenTarget): 
   // A moved cursor never decorates the previous picture; the capture paints the page again with it (@@@page-frames).
   offFeedback = page.feedback?.subscribe(() => handle.present(null)) ?? (() => {});
   page.once('destroyed', () => { void close(); });
-  return { sessionId, id: handle.id, viewers: 0, page, close, connecting: () => { connecting = true; } };
+  return { sessionId, id: handle.id, viewers: 0, page, close, sizes: new Map(), connecting: () => { connecting = true; } };
 }
 
 /**
@@ -158,15 +163,22 @@ export async function connectSessionAppPageScreen(sessionId: string, page: () =>
   const report = () => state(screen.page.state());
   screen.page.on('state', report);
   report();
+  const self = {};
   return {
     receive: viewer.receive,
-    control: (control) => screen.page.control(control),
+    control: (control) => {
+      if (control.action === 'resize') { screen.sizes.delete(self); screen.sizes.set(self, control); }
+      return screen.page.control(control);
+    },
     close() {
       if (closed) return;
       closed = true;
       screen.page.off('state', report);
       viewer.close();
       screen.viewers -= 1;
+      // Those still watching get the latest of their own sizes back; the last to leave takes the screen down with it.
+      const held = screen.sizes.delete(self) ? [...screen.sizes.values()].pop() : undefined;
+      if (held && screen.viewers > 0) void screen.page.control(held).catch(() => {});
       if (screen.viewers === 0 && open.get(surface) === entry) {
         open.delete(surface);
         void screen.close().catch(() => {});
