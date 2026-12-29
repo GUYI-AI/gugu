@@ -10,7 +10,7 @@ vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhe
 vi.mock('@main/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() } }));
 
 const { AppsService } = await import('./apps-service');
-const { syncAccountApps } = await import('./account-apps-sync');
+const { accountAppsNotHere, syncAccountApps, wantOn } = await import('./account-apps-sync');
 
 /** Two computers of one person, each with its own Apps folder, sharing the account's rows. */
 
@@ -66,9 +66,19 @@ function computer(name: string): AccountAppsMachine {
   };
 }
 
-const sync = (...names: string[]) => names.reduce((previous, name) => previous.then(() => syncAccountApps(computers[name]!)), Promise.resolve());
+async function sync(...names: string[]): Promise<void> {
+  for (const name of names) await syncAccountApps(computers[name]!);
+}
 const state = (name: string) => computers[name]!.service.accountState('notes');
 const has = (name: string) => computers[name]!.service.isInstalled('notes');
+/** The person needs it on `name`: asked from the desk, as a pick there would. */
+const want = (name: string) => wantOn(computers.desk!, KEY, name);
+/** `desk`'s App, needed on `server` too: both have it and agree. */
+async function share(): Promise<void> {
+  await sync('desk');
+  await want('server');
+  await sync('server', 'desk');
+}
 
 beforeEach(() => {
   base = mkdtempSync(path.join(tmpdir(), 'gugu-account-apps-'));
@@ -79,14 +89,70 @@ beforeEach(() => {
 });
 
 describe('one person, two computers', () => {
-  it('installs on the other computer what one installed, with the same settings and permissions', async () => {
+  it('puts nothing on another computer until the person needs it there', async () => {
+    install('desk', '1.0.0');
+    await sync('desk', 'server', 'desk', 'server');
+    expect(has('server')).toBe(false);
+    expect((await accountAppsNotHere(computers.server!)).map(({ appId, record }) => [appId, record.code.name])).toEqual([['notes', 'Notes']]);
+
+    await want('server');
+    await sync('server');
+    expect(state('server')).toEqual(state('desk'));
+    expect(rows[KEY]).not.toHaveProperty('wanted');
+    expect(await accountAppsNotHere(computers.server!)).toEqual([]);
+  });
+
+  it('does not offer again an App just taken off here, before the account heard of it', async () => {
+    install('desk', '1.0.0');
+    await sync('desk');
+    computers.desk!.service.uninstall('notes');
+    expect(await accountAppsNotHere(computers.desk!)).toEqual([]);
+  });
+
+  it('asks nothing of the account for an App it does not have', async () => {
+    await want('server');
+    expect(rows).toEqual({});
+  });
+
+  it('stops every computer waiting for an App once the person uninstalls it', async () => {
+    install('desk', '1.0.0');
+    await sync('desk');
+    await want('server');
+
+    computers.desk!.service.uninstall('notes');
+    await sync('desk', 'server');
+    expect(has('server')).toBe(false);
+    expect(rows[KEY]).toEqual({ removed: true });
+
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+    expect(has('server')).toBe(false);
+  });
+
+  it('does not put back an App taken off before the account heard this computer had it', async () => {
+    install('desk', '1.0.0');
+    await sync('desk');
+    await want('server');
+    // Installed by the person and taken off again with no pass in between.
+    install('server', '1.0.0');
+    computers.server!.service.uninstall('notes');
+
+    await sync('server', 'desk', 'server');
+
+    expect(has('server')).toBe(false);
+    expect(has('desk')).toBe(false);
+    expect(rows[KEY]).toEqual({ removed: true });
+    expect(computers.server!.service.removedApps()).toEqual([]);
+  });
+
+  it('installs where it is needed with the same settings and permissions', async () => {
     install('desk', '1.0.0');
     const { service } = computers.desk!;
     service.setSettings('notes', { folder: 'work' });
     service.setPermissionGranted('notes', 'files:write', false);
     service.setGivenHere(service.identityOf('notes')!, [HERE_ALL]);
 
-    await sync('desk', 'server');
+    await share();
 
     expect(warnings).toEqual([]);
     expect(state('server')).toEqual(state('desk'));
@@ -95,7 +161,7 @@ describe('one person, two computers', () => {
 
   it('carries each later change both ways', async () => {
     install('desk', '1.0.0');
-    await sync('desk', 'server');
+    await share();
 
     computers.server!.service.setPermissionGranted('notes', 'example.com', false);
     computers.server!.service.setSettings('notes', { folder: 'travel' });
@@ -112,7 +178,7 @@ describe('one person, two computers', () => {
 
   it('keeps both withdrawals made on two computers before either heard of the other', async () => {
     install('desk', '1.0.0');
-    await sync('desk', 'server');
+    await share();
 
     computers.desk!.service.setPermissionGranted('notes', 'files:write', false);
     computers.server!.service.setPermissionGranted('notes', 'example.com', false);
@@ -121,9 +187,9 @@ describe('one person, two computers', () => {
     for (const name of ['desk', 'server']) expect(state(name)!.revoked).toEqual(expect.arrayContaining(['files:write', 'example.com']));
   });
 
-  it('removes it everywhere, keeps it removed, and brings it back when installed again', async () => {
+  it('removes it everywhere, keeps it removed, and brings it back where needed once installed again', async () => {
     install('desk', '1.0.0');
-    await sync('desk', 'server');
+    await share();
 
     computers.server!.service.uninstall('notes');
     await sync('server', 'desk', 'server', 'desk');
@@ -133,13 +199,14 @@ describe('one person, two computers', () => {
 
     install('desk', '1.0.0');
     await sync('desk', 'server');
-    expect(has('desk')).toBe(true);
+    expect(has('server')).toBe(false);
+    await share();
     expect(has('server')).toBe(true);
   });
 
   it('upgrades the other computer, and one that cannot fetch keeps trying without pushing its old version', async () => {
     install('desk', '1.0.0');
-    await sync('desk', 'server');
+    await share();
     install('desk', '1.1.0');
     offline.add('desk');
     await sync('desk', 'server', 'server');
@@ -169,7 +236,7 @@ describe('one person, two computers', () => {
 
   it('does not take an App that cannot be read, or whose folder is gone, for one the person uninstalled', async () => {
     install('desk', '1.0.0');
-    await sync('desk', 'server');
+    await share();
     const folder = computers.desk!.service.get('notes').rootDir;
     const manifest = path.join(folder, 'manifest.json');
     const text = readFileSync(manifest, 'utf8');
@@ -192,7 +259,7 @@ describe('one person, two computers', () => {
     expect(rows[KEY]).toEqual({ removed: true });
 
     install('desk', '1.0.0');
-    await sync('desk', 'server');
+    await share();
     rmSync(computers.desk!.service.get('notes').rootDir, { recursive: true });
     await sync('desk', 'server');
     expect(has('server')).toBe(true);
@@ -201,7 +268,7 @@ describe('one person, two computers', () => {
 
   it('removes everywhere an App the person uninstalled while it could not be read', async () => {
     install('desk', '1.0.0');
-    await sync('desk', 'server');
+    await share();
     writeFileSync(path.join(computers.desk!.service.get('notes').rootDir, 'manifest.json'), '{ broken');
 
     computers.desk!.service.uninstall('notes');
@@ -224,7 +291,7 @@ describe('one person, two computers', () => {
 
   it('keeps the newer version when both computers changed it since they last agreed', async () => {
     install('desk', '1.0.0');
-    await sync('desk', 'server');
+    await share();
     install('desk', '1.2.0');
     install('server', '1.1.0');
 

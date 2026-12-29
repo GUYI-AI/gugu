@@ -284,6 +284,46 @@ describe('app_* 的动作分派', () => {
     expect(result).toEqual(expect.objectContaining({ installed: true, outcome: 'confirmed', asked: true }));
   });
 
+  const owned = {
+    id: 'reader', name: 'Reader', version: '1.0.0', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', platforms: ['desktop'],
+    entry: 'main.html', permissions: { capabilities: ['files:read'] }, contributes: { tabs: [{ name: 'main', title: 'Read', entry: 'main.html' }] },
+  };
+
+  it('asks nothing for what the person agreed to on another computer, unless it goes to a chat that agreement does not reach', async () => {
+    const source = path.join(workDir, 'reader-source');
+    inspectDirectory.mockReturnValue({ manifest: owned, manifestDigest: 'digest-a' });
+    list.mockReturnValue({ extensions: [], invalid: [] });
+    revokedPermissions.mockReturnValue([]);
+    installFromDirectory.mockReturnValue({ manifest: owned, rootDir: path.join(workDir, 'reader') });
+    const requestInstallConsent = vi.fn().mockResolvedValue({ outcome: 'confirmed' });
+    const agreedInAccount = vi.fn().mockResolvedValue({ everyAgent: true });
+    const dependencies = { requestInstallConsent, agreedInAccount, notifyInstalledChanged: vi.fn().mockResolvedValue(undefined), afterInstall: vi.fn() };
+
+    const result = await runAppAgentAction({ action: 'install', source_dir: source }, dependencies);
+
+    expect(result).toMatchObject({ installed: true, asked: false });
+    expect(requestInstallConsent).not.toHaveBeenCalled();
+    expect(agreedInAccount).toHaveBeenCalledWith({ publisher: INSTALLING_ACCOUNT.id, id: 'reader' }, owned, 'folder');
+
+    agreedInAccount.mockResolvedValue({ everyAgent: false });
+    await runAppAgentAction({ action: 'install', source_dir: source, chat_id: '0a000000-0000-4000-8000-0000000000c1' }, dependencies);
+    expect(requestInstallConsent).toHaveBeenCalledTimes(1);
+    await runAppAgentAction({ action: 'install', source_dir: source }, { ...dependencies, agreedInAccount: async () => null });
+    expect(requestInstallConsent).toHaveBeenCalledTimes(2);
+  });
+
+  it('app_install {app} puts in one only the account has, then answers as for one installed here', async () => {
+    list.mockReturnValue({ extensions: [], invalid: [] });
+    const takeFromAccount = vi.fn(async () => { list.mockReturnValue({ extensions: [{ manifest: owned }], invalid: [] }); });
+
+    await expect(runAppAgentAction({ action: 'install', app: 'reader' }, { takeFromAccount })).resolves.toMatchObject({ installed: true, id: 'reader' });
+    expect(takeFromAccount).toHaveBeenCalledWith('reader');
+
+    list.mockReturnValue({ extensions: [], invalid: [] });
+    await expect(runAppAgentAction({ action: 'install', app: 'reader' }, { takeFromAccount: async () => { throw new Error('that computer is offline'); } }))
+      .rejects.toThrow("was not installed from your owner's account: that computer is offline");
+  });
+
   it('carries the older interface version through the real consent prompt before installing', async () => {
     const manifest = parseExtensionManifest({
       id: 'reader', name: 'Reader', version: '2.1.24', apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',

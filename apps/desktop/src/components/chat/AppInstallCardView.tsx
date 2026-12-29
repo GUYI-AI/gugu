@@ -29,7 +29,7 @@ function AppInstallApproval({ itemId, original, agent, machine, busy, respond }:
   // A rename is display-only; the original request still supplies every identity and consent field.
   const requester = original.request.requester
   const ask = requester ? { ...original, request: { ...original.request, requester: { ...requester, name: agent } } } : original
-  const words = appInstallWords(ask, translateSessionMessage)
+  const words = appInstallWords(ask, translateSessionMessage, machine)
   const resolve = (optionId: string) => void answerAppInstall({
     itemId, ask, optionId, machine, respond: async answer => {
       const result = await respond({ ...answer, itemId, kind: 'permission' })

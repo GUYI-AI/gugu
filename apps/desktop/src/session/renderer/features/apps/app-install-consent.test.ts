@@ -127,7 +127,7 @@ describe('extension installation consent contract', () => {
   it('asks where the person is: the shell sheet takes it, the view never changes, its answer settles it (摩擦单 F6)', async () => {
     const promise = ask();
     const shown = events[0] as Ask;
-    expect(shown).toMatchObject({ type: 'ask', title: 'Install Reader?', description: 'apps.consentAllComputers\n\nWorkspace read', confirmLabel: 'Install' });
+    expect(shown).toMatchObject({ type: 'ask', title: 'Install Reader?', description: 'apps.consentOtherComputers\n\nWorkspace read', confirmLabel: 'Install' });
     expect(revealed).not.toHaveBeenCalled();
     // Control: an answer to another ask does not settle this one.
     answer('another', 'confirmed');
@@ -145,7 +145,7 @@ describe('extension installation consent contract', () => {
   it("names a chat package's sender, and gives up after the one consent window (#6646)", async () => {
     vi.useFakeTimers();
     const promise = ask({ attachment: { from: 'Bob' } });
-    expect((events[0] as Ask).description).toBe('apps.consentFromAttachment:Bob\n\napps.consentAllComputers\n\nWorkspace read');
+    expect((events[0] as Ask).description).toBe('apps.consentFromAttachment:Bob\n\napps.consentOtherComputers\n\nWorkspace read');
     await vi.advanceTimersByTimeAsync(279_999);
     await expect(settled(promise)).resolves.toEqual(stillOpen);
     await vi.advanceTimersByTimeAsync(1);
@@ -165,13 +165,13 @@ describe('extension installation consent contract', () => {
 
   it('an App from the market: the first line says it came from the market', () => {
     void ask({ market: { source: { repo: 'shuxueshuxue/promo-skills', path: '.', commit: '6f46446' + 'a'.repeat(33) } } });
-    expect((events[0] as Ask).description).toBe('apps.consentFromMarket\n\napps.consentAllComputers\n\nWorkspace read');
+    expect((events[0] as Ask).description).toBe('apps.consentFromMarket\n\napps.consentOtherComputers\n\nWorkspace read');
   });
 
   it('says a computer install reaches all the computers; an update and a phone installing on itself do not', () => {
-    expect(installConsentPrompt(request, request.manifest).description).toContain('apps.consentAllComputers');
-    expect(installConsentPrompt({ ...request, installed: { version: '0.9.0' } as never }, request.manifest).description).not.toContain('apps.consentAllComputers');
-    expect(installConsentPrompt(request, request.manifest, true).description).not.toContain('apps.consentAllComputers');
+    expect(installConsentPrompt(request, request.manifest).description).toContain('apps.consentOtherComputers');
+    expect(installConsentPrompt({ ...request, installed: { version: '0.9.0' } as never }, request.manifest).description).not.toContain('apps.consentOtherComputers');
+    expect(installConsentPrompt(request, request.manifest, true).description).not.toContain('apps.consentOtherComputers');
   });
 
   // D-31 An agent's install: the same ask as its approval in the agent's session — answered there first, the sheet here goes.

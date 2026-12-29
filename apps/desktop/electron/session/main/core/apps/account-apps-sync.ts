@@ -2,16 +2,17 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { appKey } from '@shared/extensions/app-identity';
 import {
-  appRecordSchema, baseAfter, isRemoved, reconcileApp, sameRecord,
-  type AppBase, type AppCode, type AppRecord, type AppState, type AppStep,
+  appRecordSchema, baseAfter, isRemoved, reconcileApp, sameRecord, withWanted,
+  type AppBase, type AppCode, type AppEntry, type AppRecord, type AppState, type AppStep,
 } from '@shared/extensions/account-apps';
 import { HERE_ALL } from '@shared/extensions/host-actions';
 import type { AppsService } from './apps-service';
 
 /**
  * This computer's Apps kept the same as the account's (`@shared/extensions/account-apps.ts` says how). A pass reads both,
- * applies here what the account changed through the entrances the person's own clicks use, then writes what only this
- * computer changed. The base is kept per account beside the Apps, and moved only past what was really applied or written.
+ * applies here what the account changed through the entrances the person's own clicks use, installs what the person needs
+ * here, then writes what only this computer changed. The base is kept per account beside the Apps, and moved only past
+ * what was really applied or written.
  */
 
 const BASE_FILE = '.account-sync.json';
@@ -124,16 +125,15 @@ async function applyStep(machine: AccountAppsMachine, key: string, step: AppStep
   await applyState(machine, appId, step.record);
 }
 
-/** One pass. */
-export async function syncAccountApps(machine: AccountAppsMachine): Promise<void> {
-  const account = await machine.account();
-  if (!account) return;
-  const [rows, deviceId] = [await account.read(), await machine.deviceId()];
-  const file = path.join(machine.service.root, BASE_FILE);
-  const bases = readBases(file);
-  const base = bases[account.userId] ?? {};
-  const before = installedHere(machine);
-  const removed = new Set(machine.service.removedApps());
+/** What each App of this computer and of the account asks of this computer. */
+function planSteps({ machine, rows, base, before, removed, deviceId }: {
+  machine: AccountAppsMachine;
+  rows: Records;
+  base: Record<string, AppBase>;
+  before: Map<string, Here>;
+  removed: Set<string>;
+  deviceId: string | null;
+}) {
   const readable = new Set([...before.values()].map(({ appId }) => appId));
   // Not found here is not uninstalled: an App this computer took, or whose folder is here, and that cannot be read now is
   // unknown, and neither side is touched until it reads again or the person uninstalls it.
@@ -149,7 +149,7 @@ export async function syncAccountApps(machine: AccountAppsMachine): Promise<void
     else unread.add(key);
   }
 
-  const steps = [...new Set([...remote.keys(), ...before.keys(), ...Object.keys(base)])]
+  return [...new Set([...remote.keys(), ...before.keys(), ...Object.keys(base), ...removed])]
     .filter((key) => !unread.has(key) && !unknown(key))
     .flatMap((key) => {
       const record = remote.get(key);
@@ -160,22 +160,17 @@ export async function syncAccountApps(machine: AccountAppsMachine): Promise<void
       const local = here && (here.pinned && theirs ? { ...here.state, code: theirs.code } : here.state);
       // What gugu put in by itself takes a removal, however late it arrived.
       const taken = here?.byDefault && record && isRemoved(record) ? undefined : base[key];
-      return [{ key, record, here, step: reconcileApp(record, local, taken) }];
+      const asked = { wanted: !!deviceId && !!theirs?.wanted?.includes(deviceId), uninstalled: removed.has(key) };
+      return [{ key, record, here, step: reconcileApp(record, local, taken, asked) }];
     });
-  // Removals first: an id changes publisher by removing one and installing the other.
-  steps.sort((a, b) => Number(b.step.kind === 'uninstall') - Number(a.step.kind === 'uninstall'));
+}
 
-  for (const { key, step, here } of steps) {
-    try {
-      await applyStep(machine, key, step, here);
-    } catch (error) {
-      machine.warn('an App is not yet as the account has it', { app: key, error: error instanceof Error ? error.message : String(error) });
-    }
-  }
-
-  const after = installedHere(machine);
-  const changes = steps.flatMap(({ key, record, step }) => {
+/** What the account is to be told: each record that differs from what it has. */
+function changesOf(steps: ReturnType<typeof planSteps>, after: Map<string, Here>, deviceId: string | null) {
+  return steps.flatMap(({ key, record, step }) => {
     let next = step.kind === 'uninstall' ? record : step.record;
+    // This computer has it now: it no longer waits for it.
+    if (next && !isRemoved(next) && deviceId && after.has(key) && next.wanted?.includes(deviceId)) next = waitingFor(next, next.wanted.filter((id) => id !== deviceId));
     if (!next || sameRecord(next, record)) return [];
     if (!isRemoved(next)) {
       // The computer named for the bytes is one that has them: this one, when the bytes written are its own.
@@ -186,6 +181,51 @@ export async function syncAccountApps(machine: AccountAppsMachine): Promise<void
     }
     return [{ key, from: record, to: next }];
   });
+}
+
+/** Moves the base past what this computer now has of each step, and drops the notes of removals the account heard. */
+function keepBase(machine: AccountAppsMachine, base: Record<string, AppBase>, done: ReturnType<typeof planSteps>,
+  after: Map<string, Here>, removed: Set<string>): void {
+  for (const { key, record, step } of done) {
+    const written = step.kind === 'uninstall' ? record : step.record;
+    const here = after.get(key);
+    const theirs = written && !isRemoved(written) ? written : undefined;
+    const local = here && (here.pinned && theirs ? { ...here.state, code: theirs.code } : here.state);
+    const next = baseAfter(written, local, base[key]);
+    if (next) base[key] = next;
+    else delete base[key];
+    // The account says removed, or has no such App: this computer's note of the removal has done its work.
+    if (removed.has(key) && !here && (!written || isRemoved(written))) machine.service.forgetRemoved(key);
+  }
+}
+
+/** One pass; why each App that is not yet as the account has it is not. */
+export async function syncAccountApps(machine: AccountAppsMachine): Promise<Map<string, string>> {
+  const failed = new Map<string, string>();
+  const account = await machine.account();
+  if (!account) return failed;
+  const [rows, deviceId] = [await account.read(), await machine.deviceId()];
+  const file = path.join(machine.service.root, BASE_FILE);
+  const bases = readBases(file);
+  const base = bases[account.userId] ?? {};
+  const before = installedHere(machine);
+  const removed = new Set(machine.service.removedApps());
+  const steps = planSteps({ machine, rows, base, before, removed, deviceId });
+  // Removals first: an id changes publisher by removing one and installing the other.
+  steps.sort((a, b) => Number(b.step.kind === 'uninstall') - Number(a.step.kind === 'uninstall'));
+
+  for (const { key, step, here } of steps) {
+    try {
+      await applyStep(machine, key, step, here);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      failed.set(key, why);
+      machine.warn('an App is not yet as the account has it', { app: key, error: why });
+    }
+  }
+
+  const after = installedHere(machine);
+  const changes = changesOf(steps, after, deviceId);
 
   const refused = new Set<string>();
   if (changes.length) {
@@ -201,20 +241,47 @@ export async function syncAccountApps(machine: AccountAppsMachine): Promise<void
     });
   }
 
-  for (const { key, record, step } of steps) {
-    if (refused.has(key)) continue;
-    const written = step.kind === 'uninstall' ? record : step.record;
-    const here = after.get(key);
-    const theirs = written && !isRemoved(written) ? written : undefined;
-    const local = here && (here.pinned && theirs ? { ...here.state, code: theirs.code } : here.state);
-    const next = baseAfter(written, local, base[key]);
-    if (next) base[key] = next;
-    else delete base[key];
-  }
+  keepBase(machine, base, steps.filter(({ key }) => !refused.has(key)), after, removed);
   bases[account.userId] = base;
   fs.mkdirSync(machine.service.root, { recursive: true });
   fs.writeFileSync(`${file}.tmp`, `${JSON.stringify(bases, null, 2)}\n`, { mode: 0o600 });
   fs.renameSync(`${file}.tmp`, file);
+  return failed;
+}
+
+function waitingFor({ wanted: _wanted, ...record }: AppEntry, wanted: string[]): AppEntry {
+  return wanted.length ? { ...record, wanted } : record;
+}
+
+/**
+ * The person needs this App on computer `deviceId`: the account says so, and that computer installs it in its next pass
+ * (at once when online). An App the account does not have is left alone.
+ */
+export async function wantOn(machine: AccountAppsMachine, key: string, deviceId: string): Promise<void> {
+  const account = await machine.account();
+  if (!account) return;
+  await account.write((latest) => withWanted(latest, key, deviceId));
+}
+
+/** An App of the account's that this computer does not have. */
+export interface AccountApp {
+  key: string;
+  appId: string;
+  record: AppEntry;
+}
+
+export async function accountAppsNotHere(machine: AccountAppsMachine): Promise<AccountApp[]> {
+  const account = await machine.account();
+  if (!account) return [];
+  const rows = await account.read();
+  // Taken off here and the account not told yet: it is going, not one to open again.
+  const removed = new Set(machine.service.removedApps());
+  return Object.entries(rows).filter(([key]) => !removed.has(key)).flatMap(([key, value]) => {
+    const record = appRecordSchema.safeParse(value);
+    const appId = idOfKey(key);
+    if (!record.success || isRemoved(record.data) || record.data.code.origin === 'preinstalled' || machine.service.isInstalled(appId)) return [];
+    return [{ key, appId, record: record.data }];
+  });
 }
 
 /** What of this computer the account keeps: the same text means a change on disk is none of the account's. */
@@ -225,8 +292,9 @@ export const snapshotOf = (machine: AccountAppsMachine): string =>
  * Keeps passing: on each call of the returned function (the account said something changed) and when this computer's Apps
  * change on disk, whichever process wrote them. One pass at a time; what arrives meanwhile is one more after it.
  */
-export function followAccountApps(machine: AccountAppsMachine): { changed(): Promise<void>; stop(): void } {
+export function followAccountApps(machine: AccountAppsMachine): { changed(): Promise<void>; why(key: string): string | undefined; stop(): void } {
   let running: Promise<void> | null = null;
+  let failed = new Map<string, string>();
   let again = false;
   let seen: string | null = null;
   let debounce: ReturnType<typeof setTimeout> | null = null;
@@ -241,7 +309,7 @@ export function followAccountApps(machine: AccountAppsMachine): { changed(): Pro
         again = false;
         try {
           const started = snapshotOf(machine);
-          await syncAccountApps(machine);
+          failed = await syncAccountApps(machine);
           // What changed here meanwhile — by this pass or by the person — is looked at once more; a pass that changes
           // nothing here ends it.
           seen = snapshotOf(machine);
@@ -265,6 +333,7 @@ export function followAccountApps(machine: AccountAppsMachine): { changed(): Pro
 
   return {
     changed,
+    why: (key) => failed.get(key),
     stop: () => {
       if (debounce) clearTimeout(debounce);
       watcher.close();

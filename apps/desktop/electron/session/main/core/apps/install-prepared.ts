@@ -38,6 +38,8 @@ interface PreparedInstall {
 export interface InstallDependencies {
   requestInstallConsent?: (request: AppInstallConsentRequest) => Promise<AppInstallConsentResult>;
   notifyInstalledChanged?: () => Promise<void>;
+  /** What the person agreed to for this App on another of their computers (account-apps-machine.ts). */
+  agreedInAccount?: (identity: AppIdentity, manifest: ExtensionManifest, origin: AppOrigin) => Promise<{ everyAgent: boolean } | null>;
   /** False means the bundle is installed but open pages could not refresh. */
   afterInstall?: (installed: InstalledApp) => boolean | void | Promise<boolean | void>;
 }
@@ -64,6 +66,16 @@ export function notGivenNoteOf(done: { notGivenAt?: { id: string; name: string }
   } : null;
 }
 
+/** An account that cannot be read asks the person, as for any install. */
+const agreedElsewhere: NonNullable<InstallDependencies['agreedInAccount']> = async (identity, manifest, origin) => {
+  try {
+    return await (await import('./account-apps-machine')).agreedInAccount(identity, manifest, origin);
+  } catch (error) {
+    log.warn(`the account could not be read for ${manifest.id}: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
+};
+
 /**
  * One install, wherever its files came from (161 10-15: one path, never one per caller): the consent bound to the manifest
  * digest, the files landed (`installFromDirectory`), what it gives here recorded before it goes live (a session asking about
@@ -77,7 +89,13 @@ export async function installPrepared(prepared: PreparedInstall, consent: Instal
   const first = appsService().isFirstInstallOf(manifest.id, prepared.places.identity);
   const grant = await given.installGrant(manifest, first, prepared.places.chatId, prepared.places.identity);
   const ask: Omit<AppInstallConsentRequest, 'sourceDir'> = { manifest, manifestDigest, ...prepared.sheet, ...(grant ? { given: grant } : {}) };
-  const asks = prepared.asks || grant !== null;
+  const { identity, chatId } = prepared.places;
+  const agreed = identity && !appsService().isInstalled(manifest.id)
+    ? await (dependencies.agreedInAccount ?? agreedElsewhere)(identity, manifest, prepared.origin)
+    : null;
+  // Agreed on another computer: not asked again, unless it is also for a chat that agreement does not reach.
+  const covered = !!agreed && (agreed.everyAgent || !chatId);
+  const asks = !covered && (prepared.asks || grant !== null);
   let notGivenAt: { id: string; name: string } | null = null;
   let refreshed = true;
   const done = await agreeThenInstall(ask, asks, consent, () => (dependencies.requestInstallConsent ?? requestAppInstallConsent)({ sourceDir: prepared.dir, ...ask }), async () => {

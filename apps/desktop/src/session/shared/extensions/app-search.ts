@@ -9,8 +9,11 @@ import { queryScore, queryWords } from './query-score';
  * the computer holds — never a request of its own.
  */
 
-/** What this session can do with an App now: installed (on, switched off, not given to this agent, unusable) or only in the market. */
-export const APP_SEARCH_STATES = ['on', 'off', 'not_given', 'unavailable', 'market'] as const;
+/**
+ * What this session can do with an App now: installed (on, switched off, not given to this agent, unusable), in the person's
+ * account but not on this computer, or only in the market.
+ */
+export const APP_SEARCH_STATES = ['on', 'off', 'not_given', 'unavailable', 'account', 'market'] as const;
 export type AppSearchState = (typeof APP_SEARCH_STATES)[number];
 
 /** An App's risk is its loudest declared permission (catalog.ts's two tiers); `none` = it declares none. */

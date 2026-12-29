@@ -699,7 +699,10 @@ export class AppsService {
     const stored = this.settingsFile.read();
     const given = this.givenHere(identity);
     return {
-      code: { origin, version: manifest.version, digest: manifestDigest, ...(publisher ? { publisher } : {}) },
+      code: {
+        origin, version: manifest.version, digest: manifestDigest, ...(publisher ? { publisher } : {}),
+        name: manifest.name, ...(manifest.subtitle ? { subtitle: manifest.subtitle } : {}),
+      },
       permissions: { capabilities: [...(agreed?.capabilities ?? [])], network: [...(agreed?.network ?? [])] },
       revoked: this.revokedPermissions(appId),
       enabled: this.isEnabled(appId),
@@ -1145,6 +1148,12 @@ export class AppsService {
    */
   removedApps(): string[] {
     return this.removedFile.read();
+  }
+
+  /** The account has this removal now. */
+  forgetRemoved(key: string): void {
+    const keys = this.removedFile.read();
+    if (keys.includes(key)) this.removedFile.write(keys.filter((one) => one !== key));
   }
 
   private recordRemoved(app: AppIdentity, removed: boolean): void {

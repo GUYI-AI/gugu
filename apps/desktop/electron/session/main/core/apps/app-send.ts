@@ -13,6 +13,7 @@ import type { AppMessageAction, AppMessageOptions, AppMessageReceipt, RemoteAppC
 import type { AppComposeDetail } from '@shared/extensions/app-runtime-protocol';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
 import type { AgentReach } from '@shared/extensions/manifest';
+import { appDeviceId } from '@shared/extensions/machine-call';
 
 /** The codes an App reads off a failed send — the same whether the agent is here or on another computer. */
 const APP_SEND_CODES = ['denied', 'invalid', 'not-found', 'rate-limited', 'failed'] as const satisfies readonly AppSendError['code'][];
@@ -135,6 +136,10 @@ export async function dispatchForApp(
   const agentsHere = () => visibleAgentsForApp({ scope: 'all', extensionId: appId });
   const sheet = args.to === undefined || args.to === null ? await agentsHere() : null;
   const here = desktopDispatchHere(page, sheet);
+  // The person hands work to an agent or starts one on a computer: that computer gets this App too.
+  const picked = async (choice: { agent: string } | { device: string }) => {
+    if (!page.as) (await import('./account-apps-machine')).appPicked(appId, choice);
+  };
   return dispatchFromApp(
     {
       account,
@@ -154,11 +159,14 @@ export async function dispatchForApp(
           // Named by the call: within the App's own reach. Picked by the person: any of theirs, here or on its computer.
           const reach = agent.named ? appsService().agentReach(appId, 'agents:control') : 'all-machines';
           const receipt = await messageAgentFromHostApp(app, reach, { agentId: agent.agent, text, ...how }, { from: effects.from });
+          await picked({ agent: agent.agent });
           return { agent: agent.agent, ...receipt };
         },
         async spawn(prompt, spawn, selectedDevice) {
           // Checked where the call is read (app-dispatch-core `spawnOf`): a wrong field is refused there, never dropped here.
-          const { agentId } = await spawnAgentForApp({ ...app, bySession: effects.from, prompt, ...spawn, ...(selectedDevice ? { device: `device:${selectedDevice}` } : {}) });
+          const device = selectedDevice ? `device:${selectedDevice}` : spawn.device;
+          if (device) await picked({ device: appDeviceId(device) });
+          const { agentId } = await spawnAgentForApp({ ...app, bySession: effects.from, prompt, ...spawn, ...(device ? { device } : {}) });
           return agentId;
         },
       },

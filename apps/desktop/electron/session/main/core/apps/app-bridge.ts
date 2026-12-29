@@ -1521,6 +1521,8 @@ const pageDispatchHandlers = {
     const { invokeInEmbedder } = await import('./app-bridge-relay');
     const picked = await invokeInEmbedder(page.embedderId, APP_CHOOSE_DEVICE_METHOD, ask);
     if (held === undefined || typeof picked !== 'string') return undefined;
+    // A computer picked in this App gets the App too.
+    if (picked !== LOCAL_DEVICE) (await import('./account-apps-machine')).appPicked(caller.extensionId, { device: picked });
     const { ownDeviceCard } = await import('@main/core/apps/app-files');
     return await ownDeviceCard(picked === LOCAL_DEVICE ? undefined : picked);
   },
@@ -1578,7 +1580,12 @@ async function dispatchPick(verb: PickVerb, caller: BridgeCaller, args: Record<s
     import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-pick-core'), import('@main/core/apps/app-files'), import('@main/core/apps/app-send'),
   ]);
   return await pickOne(verb, args, {
-    open: (ask) => pickDispatchTarget(page.embedderId, ask),
+    open: async (ask) => {
+      const picked = await pickDispatchTarget(page.embedderId, ask);
+      // Their agent picked in this App: its computer gets the App too.
+      if (picked && 'agent' in picked.to) (await import('./account-apps-machine')).appPicked(caller.extensionId, { agent: picked.to.agent });
+      return picked;
+    },
     agentCard: files.ownAgentCard,
     members: files.chatMembersOf,
     chat: files.surfaceChatOf,

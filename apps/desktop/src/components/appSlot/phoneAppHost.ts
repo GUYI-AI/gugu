@@ -13,6 +13,7 @@ import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type Mem
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
 import { pickOne } from '../../session/shared/extensions/app-pick-core'
 import { pickDispatchTarget } from '@/lib/dispatchAsk'
+import { phonePicked } from './phonePicked'
 import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
   APP_FRAME_MARKER,
@@ -500,7 +501,11 @@ export function hostAppFrame(
       case 'chooseAgent':
       case 'chooseMember':
         return pickOne(method, args, {
-          open: pickDispatchTarget,
+          open: async (ask) => {
+            const picked = await pickDispatchTarget(ask)
+            if (picked && 'agent' in picked.to) phonePicked(hosted.binding.extensionId, { agent: picked.to.agent })
+            return picked
+          },
           agentCard: phoneAgentCard,
           members: files.members,
           chat: files.chat,

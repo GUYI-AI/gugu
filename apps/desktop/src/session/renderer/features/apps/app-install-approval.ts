@@ -7,6 +7,7 @@ import {
 import { safeParseExtensionManifest } from '@shared/extensions/manifest';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import { askInShell, installConsentPrompt } from './install-consent';
+import { computerNamed } from './app-consent';
 
 /**
  * D-31 An agent's App install, asked as an approval in its session, answered from this device — the session page here or on
@@ -61,20 +62,23 @@ export function answeredTooLate(result: unknown): boolean {
 }
 
 /**
- * How a surface's approval band words an App install: who asks for what, for which group (an install the session's computer
- * has narrowed adds just that one), and its two answers. An App goes on all the person's computers, so none is named.
+ * How a surface's approval band words an App install: who asks for what, on which computer, for which group (an install the
+ * session's computer has narrowed adds just that one), and its two answers. `machine`: the computer the session runs on, when it
+ * is not this one.
  */
 export function appInstallWords(
   ask: AppInstallAsk,
-  translate: (key: SessionMessageLookupKey, params?: Readonly<Record<string, string | number>>) => string
+  translate: (key: SessionMessageLookupKey, params?: Readonly<Record<string, string | number>>) => string,
+  machine?: string
 ): { title: string; label: (optionId: string) => string | undefined } {
   const name = (ask.request.manifest as { name?: string }).name ?? '';
   const { requester, given } = ask.request;
+  const computer = computerNamed(translate, ask.request.machine ?? machine);
   return {
     title: requester
       ? given && !given.first
-        ? translate('apps.installAskBandForGroup', { agent: requester.name, name, group: given.chat.name })
-        : translate('apps.installAskBand', { agent: requester.name, name })
+        ? translate('apps.installAskBandForGroup', { agent: requester.name, name, computer, group: given.chat.name })
+        : translate('apps.installAskBand', { agent: requester.name, name, computer })
       : translate('apps.installConfirmTitle', { name }),
     label: (optionId) =>
       optionId === APP_INSTALL_OPTION

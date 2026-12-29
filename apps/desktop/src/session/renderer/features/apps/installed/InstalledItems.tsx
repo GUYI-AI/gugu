@@ -48,6 +48,13 @@ function ItemTile({ item, selected, managing, onSelect }: {
       {!managing && (
         <div className="gg-installed-actions">
           {item.busy && !item.busyLabel && <LoadingIndicator size="inline" />}
+          {item.openHere && !item.busyLabel && <Button size="sm" variant="secondary" aria-disabled={item.busy || undefined}
+            onClick={() => {
+              if (item.busy) return
+              void item.openHere?.().catch((error: unknown) => notify({ tier: 'error', title: messageForUser(error) }))
+            }}>
+            {t('installedManager.openHere')}
+          </Button>}
           {(item.update || item.busyLabel) && <Button size="sm" variant="secondary" aria-disabled={item.busy || undefined}
             onFocus={() => { updateHadFocus.current = true }} onBlur={() => { updateHadFocus.current = false }}
             onClick={() => {
@@ -239,7 +246,8 @@ export function InstalledItems({ items, groupHeads, groupLabels, loading, error,
             {t('installedManager.confirmRemove')}
           </Button>
         </>}>
-        <AskText>{t('installedManager.removeDescription', { count: removable.length, section: phrase, device: remoteLabel ?? t('installedManager.thisComputer') })}</AskText>
+        <AskText>{section === 'apps' ? t('installedManager.removeAppsDescription', { count: removable.length })
+          : t('installedManager.removeDescription', { count: removable.length, section: phrase, device: remoteLabel ?? t('installedManager.thisComputer') })}</AskText>
       </AskSheet>}
     </section>
   )

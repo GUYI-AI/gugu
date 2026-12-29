@@ -41,7 +41,7 @@ export function installConsentPrompt(
       description: `${translateSessionMessage(request.removeVariant.active ? 'apps.removeActiveVariantBody' : 'apps.removeVariantBody', values)}${request.removeVariant.active ? `\n\n${asked.description}` : ''}`,
       confirmLabel: translateSessionMessage('apps.removeVariantConfirm'), ...(request.removeVariant.active && asked.details ? { details: asked.details } : {}), variant: 'default' };
   }
-  const reach = request.installed || onPhoneItself ? asked : { ...asked, description: `${translateSessionMessage('apps.consentAllComputers')}\n\n${asked.description}` };
+  const reach = request.installed || onPhoneItself ? asked : { ...asked, description: `${translateSessionMessage('apps.consentOtherComputers')}\n\n${asked.description}` };
   const prompt = request.market ? withMarketSource(reach, translateSessionMessage) : reach;
   if (request.attachment) {
     // Whoever sent it may be gone (an agent whose profile was rebuilt): say so, not an empty name (摩擦单 F30).

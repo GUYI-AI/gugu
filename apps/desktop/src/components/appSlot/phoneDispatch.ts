@@ -12,6 +12,7 @@ import { composeSessionDraft } from '@/lib/composeDraft'
 import { AppSendError, type AppDispatchPlatform, type DispatchAgent } from '../../session/shared/extensions/app-send-core'
 import { grantedReach, type ExtensionCapability } from '../../session/shared/extensions/manifest'
 import { phoneAppCaller } from './phoneProgramCall'
+import { phonePicked } from './phonePicked'
 
 /** Read the phone's existing directory; never open another set of machine subscriptions for an App. */
 export function phoneDispatch(app: { extensionId: string; extensionName: string }, capabilities: readonly ExtensionCapability[], context: { deviceId?: string; chatId?: string | null; agents?: readonly string[] }) {
@@ -61,12 +62,14 @@ export function phoneDispatch(app: { extensionId: string; extensionName: string 
         throw new AppSendError('not-found', `${agent.agent} is not an agent this App started; agents:control:all-machines or the person's sheet pick reaches other agents`)
       }
       const receipt = await request(row.deviceId, { action: 'message', session_ids: [row.session.conversationId], text, ...how })
+      phonePicked(app.extensionId, { agent: agent.agent })
       return { agent: agent.agent, ...receipt }
     },
     async spawn(prompt, spawn, selectedDevice) {
       const { device, ...options } = spawn
       const deviceId = selectedDevice ?? (device !== undefined ? appDeviceId(device) : spawnOn)
       if (!deviceId || !visibleMachines(workspaceDevices(readCachedDevices()), (device) => isCloudComputer(device, null)).some((device) => device.device_id === deviceId && device.is_online)) throw new AppSendError('failed', 'No online computer is available to start this agent')
+      phonePicked(app.extensionId, { device: deviceId })
       const receipt = await request(deviceId, { action: 'spawn', prompt, spawn: options })
       return receipt.agentId
     },

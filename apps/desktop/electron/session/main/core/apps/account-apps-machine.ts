@@ -5,10 +5,12 @@ import { readUserSettingsConfig, updateUserSettingsConfig } from '@gugu/core/clo
 import { dataPath } from '@gugu/core/local/state/localData';
 import { REMOTE_WORKSPACE_CHUNK_BYTES, type AppBundleAction } from '@gugu/session-core/session-record/contract';
 import { FOLDER_PACKAGE_MAX_BYTES } from '@shared/extensions/host-actions';
-import type { AppCode } from '@shared/extensions/account-apps';
+import { agreedTo, type AppCode } from '@shared/extensions/account-apps';
+import { appKey, type AppIdentity } from '@shared/extensions/app-identity';
+import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { log } from '@main/lib/logger';
 import { remoteMachines } from '../session-extension-services';
-import { followAccountApps, type AccountAppsMachine } from './account-apps-sync';
+import { accountAppsNotHere, followAccountApps, wantOn, type AccountApp, type AccountAppsMachine } from './account-apps-sync';
 import { accountSettingsClient, currentAccountAccessToken } from './account-token';
 import { applyInstalledApp } from './app-after-install';
 import { packInstalledApp, unpackAppArchive } from './app-archive';
@@ -116,9 +118,60 @@ function accountAppsMachine(): AccountAppsMachine {
 }
 
 let following: ReturnType<typeof followAccountApps> | null = null;
+const follower = () => (following ??= followAccountApps(accountAppsMachine()));
 
 /** Keeps this computer's Apps as the account has them; call it again when the account says its settings changed. */
 export function accountAppsChanged(): Promise<void> {
-  following ??= followAccountApps(accountAppsMachine());
-  return following.changed();
+  return follower().changed();
+}
+
+/** The account's Apps this computer does not have. */
+export function accountOnlyApps(): Promise<AccountApp[]> {
+  return accountAppsNotHere(accountAppsMachine());
+}
+
+/**
+ * The person opens, or an agent of this computer asks for, an App of the account's that is not here: put in as the account
+ * has it, with nothing asked (they agreed to it already). Throws why when it did not get here.
+ */
+export async function takeFromAccount(appId: string): Promise<void> {
+  const machine = accountAppsMachine();
+  const found = (await accountAppsNotHere(machine)).filter((each) => each.appId === appId);
+  if (found.length !== 1) throw new Error(found.length ? `your account has two Apps called ${appId}` : `your account has no App called ${appId}`);
+  const thisDevice = await machine.deviceId();
+  if (!thisDevice) throw new Error('this computer is not registered to your account yet');
+  await wantOn(machine, found[0]!.key, thisDevice);
+  await accountAppsChanged();
+  if (!appsService().isInstalled(appId)) throw new Error(follower().why(found[0]!.key) ?? 'it could not be installed');
+}
+
+/**
+ * The person picked, in App `appId`, an agent or a computer: that computer gets the App too, set as here. A pick of this
+ * computer asks for nothing.
+ */
+export async function wantAppOn(appId: string, deviceId: string): Promise<void> {
+  const machine = accountAppsMachine();
+  const identity = appsService().identityOf(appId);
+  if (!identity || deviceId === await machine.deviceId()) return;
+  // What is here reaches the account first: an App just installed may not be there yet.
+  await accountAppsChanged();
+  await wantOn(machine, appKey(identity), deviceId);
+}
+
+/** The person picked, in App `appId`, one of their agents or computers (`wantAppOn`). The pick never waits on it. */
+export function appPicked(appId: string, picked: { agent: string } | { device: string }): void {
+  void (async () => {
+    const deviceId = 'device' in picked ? picked.device : await (await import('./app-files')).ownAgentDevice(picked.agent);
+    if (deviceId) await wantAppOn(appId, deviceId);
+  })().catch((error: unknown) => log.warn('account apps: the picked computer was not asked to install', { appId, error: String(error) }));
+}
+
+/**
+ * What the person agreed to for this App on another of their computers, when it covers this install: the same source and
+ * nothing more declared. Null asks them as ever.
+ */
+export async function agreedInAccount(identity: AppIdentity, manifest: ExtensionManifest, origin: AppCode['origin']): Promise<{ everyAgent: boolean } | null> {
+  const found = (await accountAppsNotHere(accountAppsMachine())).find((each) => each.key === appKey(identity));
+  if (!found || found.record.code.origin !== origin || !agreedTo(found.record.permissions, manifest.permissions)) return null;
+  return { everyAgent: found.record.everyAgent };
 }

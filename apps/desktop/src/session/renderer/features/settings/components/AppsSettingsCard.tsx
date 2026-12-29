@@ -33,9 +33,12 @@ import {
   setAutoUpdate,
   setDisclosure as setDisclosureOn,
   useInstalledApps,
+  LOCAL_HOST,
   WORKSPACE_APP_ID,
   type AppDisclosureLevel,
 } from '@renderer/features/apps/installed-apps';
+import { useAccountApps } from '@renderer/features/apps/installed/use-account-apps';
+import { useTranslation } from 'react-i18next';
 import { useReplica, refreshFailure } from '@/lib/replica';
 import { writeOver } from '../../../../../lib/messages/replicaWrite';
 import { Unknown } from '@/components/ui/Unknown';
@@ -118,6 +121,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   onOpenInstalledApp?: (appId: string) => void;
 }) {
   const { translate, locale } = useSessionMessages();
+  const { t } = useTranslation('main');
   const inventoryOnly = !!renderInstalledApps;
   // #6264 资源库看的是哪台咕咕:本机是全局那份清单与 `rpc.extensions`;另一台咕咕桌面是它自己的那份,
   // 动作经设备 RPC 转到它的主进程,它自己的窗口跟着补上 / 撤下 tab。页面长相不变。
@@ -142,7 +146,9 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // #6387
   const agentStatusReading = useReplica(appAgentStatus, [host.key], { read: !machineOffline });
   const agentStatus = agentStatusReading.state === 'value' ? agentStatusReading.value : null;
-  const inventoryError = refreshFailure(installed) ?? refreshFailure(revokedReading) ?? refreshFailure(agentStatusReading);
+  // Only the Installed page of this computer lists what the account has and this computer does not.
+  const elsewhere = useAccountApps(inventoryOnly && host.key === LOCAL_HOST, onOpenInstalledApp);
+  const inventoryError = refreshFailure(installed) ?? refreshFailure(revokedReading) ?? refreshFailure(agentStatusReading) ?? elsewhere.failure;
   const notice = deviceScopeNotice(
     { remote, error: inventoryError, hasData: installed.state === 'value', cloud: remoteHostsStore.cloudScope(remote?.deviceId) },
     translate
@@ -908,6 +914,18 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         },
       });
     }
+    // What the account has and this computer does not, once read; one that just landed is drawn above.
+    if (elsewhere.reading.state === 'value') items.push(...elsewhere.reading.value.filter((app) => !items.some((item) => item.id === app.id)).map((app): InstalledItem => ({
+      id: `account:${app.id}`,
+      name: app.name,
+      version: app.version,
+      group: t('installedManager.elsewhereGroup'),
+      icon: (size) => <AppMonogram name={app.name} appId={app.id} style={{ width: size, height: size }} />,
+      busy: elsewhere.opening === app.id,
+      busyLabel: elsewhere.opening === app.id ? t('installedManager.openingHere') : undefined,
+      open: () => { void elsewhere.open(app.id).catch((error: unknown) => toast({ title: messageForUser(error), tier: 'error' })); },
+      openHere: () => elsewhere.open(app.id),
+    })));
     return renderInstalledApps(items, { loading: installed.state === 'unknown', error: installed.state === 'error' });
   }
 

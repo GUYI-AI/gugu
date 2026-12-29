@@ -26,7 +26,7 @@ export function hostAskWords(
   machine?: string
 ): { title: string; label: (optionId: string) => string | undefined; about?: ComposerPermissionRequest['about'] } | null {
   const install = appInstallAskOf(origin);
-  if (install) return { ...appInstallWords(install, translate), about: 'app' };
+  if (install) return { ...appInstallWords(install, translate, machine), about: 'app' };
   const capability = deviceCapabilityAskOf(origin);
   if (capability) return { ...deviceCapabilityWords(capability, translate, machine), about: 'device' };
   const host = sandboxHostAskOf(origin);
