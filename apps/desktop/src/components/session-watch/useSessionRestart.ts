@@ -110,7 +110,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     }
   }
   const life = view?.key === key ? view.value : null
-  const starting = startPhase(life)
+  // Only a live attempt is starting: one a failed read ended leaves its last view, which nothing will update.
+  const starting = attempt?.key === key ? startPhase(life) : undefined
   const head = life && starting ? hostHeadRow(life) : undefined
   const pendingPrompt: PendingPrompt | null = head?.going
     ? { id: head.messageId, text: head.body, starting, held: true, ...(head.sentAt !== undefined ? { sentAt: head.sentAt } : {}) }

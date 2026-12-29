@@ -149,4 +149,32 @@ describe('a restart from the session page across a host restart', () => {
     expect(latest!.busy).toBe(false)
     act(() => root.unmount())
   })
+
+  it('drops the queued prompt it showed as starting when the read after the link came back fails', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    host.view = view(9, 'dormant')
+    host.readError = null
+    host.restart = async () => {}
+    const root = createRoot(document.createElement('div'))
+    await act(async () => { root.render(<Probe />) })
+    await flush()
+    await act(async () => { await latest!.startFresh() })
+    await act(async () => {
+      host.push({ ...view(10, 'starting'), stage: null,
+        pending: { count: 1, items: [{ seq: 1, messageId: 'm-head', text: 'hello', state: 'queued' }] as never } })
+    })
+    await flush()
+    expect(latest!.pendingPrompt?.id).toBe('m-head')
+    await act(async () => {
+      host.link(false)
+      host.readError = 'host unreachable'
+      host.link(true)
+    })
+    await flush()
+    expect(latest!.pendingPrompt).toBe(null)
+    expect(latest!.busy).toBe(false)
+    expect(latest!.canStartFresh).toBe(true)
+    host.readError = null
+    act(() => root.unmount())
+  })
 })
