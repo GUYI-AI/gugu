@@ -249,7 +249,9 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // host leaves the element empty.
 // 88 (manifest.ts): `agents:history:all-machines`: `readAgentHistory` reads an agent on the person's other online computers
 // too, asked of that computer. An older host refuses a manifest naming it.
-export const EXTENSION_API_VERSION = 88;
+// 89: `<gugu-device-picker own>` holds its own pick, one a row of a list; `<gugu-member-picker>` picks one person or agent of a
+// chat in gugu's sheet. An older host keeps one pick an App and leaves the member picker empty.
+export const EXTENSION_API_VERSION = 89;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -373,8 +375,14 @@ export interface AppScript { name: string; script: string }
 export interface AppScriptRun { code: number | null; stdout: string; stderr: string; ended: 'exit' | 'timeout' | 'too-much-output' }
 export const SCRIPT_TIMEOUT_MS = 20_000, SCRIPT_OUTPUT_MAX = 4 * 1024 * 1024, SCRIPT_MAX_CHARS = 64 * 1024, SCRIPTS_PER_ASK = 16;
 
-/** `<gugu-device-picker>`'s box in the page's CSS px, and the page's width, for the host to open its list there. */
-export interface ChooseDeviceArgs { x: number; y: number; width: number; height: number; viewport: number }
+/**
+ * `<gugu-device-picker>`'s box in the page's CSS px, and the page's width, for the host to open its list there. `own`: the
+ * element's own pick, not the App's; `value`: the computer it holds.
+ */
+export interface ChooseDeviceArgs { x: number; y: number; width: number; height: number; viewport: number; own?: boolean; value?: string }
+
+/** The computer a `<gugu-device-picker own>` shows. */
+export interface ExtensionDeviceCard extends ExtensionDevice { thisComputer: boolean }
 
 /** One of the person's agents as `<gugu-agent-picker>`'s button shows it. */
 export interface ExtensionAgentCard {
@@ -970,6 +978,10 @@ export const BRIDGE_VERBS = {
   showContextMenu: { needs: null, hosts: ['page', 'phone'] },
   /** `<gugu-device-picker>` was pressed: the host's list opens at it. The pick arrives as `context.device`; the list never does. */
   chooseDevice: { needs: null, gesture: true, hosts: ['page'] },
+  /** `<gugu-device-picker own value>`: the name of one computer the page holds by id, as picking it told the page. */
+  deviceCard: { needs: null, hosts: ['page'] },
+  /** `<gugu-member-picker>` was pressed: the person picks in gugu's sheet; the page hears only that member. */
+  chooseMember: { needs: 'chat:read', gesture: true, hosts: ['page', 'phone'] },
   /** `<gugu-agent-picker>` was pressed: the person picks in gugu's sheet; the page hears only that agent. */
   chooseAgent: { needs: null, gesture: true, hosts: ['page', 'phone'] },
   /**

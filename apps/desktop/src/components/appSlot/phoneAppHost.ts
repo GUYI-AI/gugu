@@ -11,7 +11,7 @@ import { platform } from '../../platform'
 import { currentTextScale } from '../../mobile/textScale'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
-import { answerAgentPick, chooseAgentAsk, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
+import { answerAgentPick, chooseAgentAsk, chooseMemberAsk, pickAgentAsk, pickedMember } from '../../session/shared/extensions/app-dispatch-core'
 import { pickDispatchTarget } from '@/lib/dispatchAsk'
 import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
@@ -502,6 +502,13 @@ export function hostAppFrame(
         return Promise.resolve().then(() => pickDispatchTarget(chooseAgentAsk(args))).then((picked) => (picked && 'agent' in picked.to ? phoneAgentCard(picked.to.agent) : null))
       case 'agentCard':
         return phoneAgentCard(String(args.agentId ?? ''))
+      case 'chooseMember':
+        return Promise.resolve().then(async () => {
+          const chat = chatOf(args)
+          const [members, read] = await Promise.all([files.members(chat), files.chat(chat)])
+          const picked = await pickDispatchTarget(chooseMemberAsk({ id: chat, name: read.name, members }, args))
+          return pickedMember(members, picked)
+        })
       case 'showMessage':
         return files.messageToShow(args as never).then((detail) => hooks.showMessage(detail))
       case 'showSession': {

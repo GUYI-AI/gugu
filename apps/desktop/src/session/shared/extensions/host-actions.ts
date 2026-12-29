@@ -142,7 +142,10 @@ export const APP_PICK_DISPATCH_TARGET_METHOD = 'extensions.pickDispatchTarget';
 
 /** API 81 `<gugu-device-picker>`: the host's list of computers, opened at the element in the window that draws the page. */
 export const APP_CHOOSE_DEVICE_METHOD = 'extensions.chooseDevice';
+/** `value` with `own`: a device's bare id, `LOCAL_DEVICE` this computer, '' none yet. Answered in the same words; null: not changed. */
 export interface AppChooseDeviceAsk extends ChooseDeviceArgs { extensionId: string; webContentsId: number }
+/** This computer, as the list of computers says it (`LOCAL_DEVICE_SCOPE`). */
+export const LOCAL_DEVICE = 'local';
 /** API 82 `gugu.approveScripts`: the shell's consent sheet in the window that draws the page, each script's text under its details; true: yes. */
 export const APP_APPROVE_SCRIPTS_METHOD = 'extensions.approveScripts';
 export interface AppApproveScriptsAsk { extensionId: string; scripts: AppScript[] }

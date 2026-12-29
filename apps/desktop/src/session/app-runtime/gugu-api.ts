@@ -1,7 +1,7 @@
 import type { AppFileEntry, AppFileRef, AppFileText, AppFolderRules, AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { AppBoundSchedules, AppScheduleReceipt } from '@shared/extensions/bound-schedules';
 import type {
-  ExtensionAgentCard, ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
+  ExtensionAgentCard, ExtensionDeviceCard, ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
 } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndex, AppSessionIndexOptions, AppSessionRead, AppSessionReadOptions } from '@shared/extensions/app-sessions';
 import type { AppSurfaceBounds, AppSurfaceEvent, AppSurfaceScreen, AppSurfaceUpdate } from '@shared/extensions/app-surface';
@@ -494,8 +494,12 @@ export interface GuguApi {
   /** A program of your own command: runs `work` as the agent of that request (`request.params._meta`). */
   withCall<T>(meta: Json | undefined, work: () => T): T;
 
-  /** @internal `<gugu-device-picker>` calls it. */
-  chooseDevice(box: Box & { viewport: number }): Promise<unknown>;
+  /** @internal `<gugu-device-picker>` calls it; with `own`, it answers the computer picked, or null. */
+  chooseDevice(box: Box & { viewport: number; own?: boolean; value?: string }): Promise<ExtensionDeviceCard | null>;
+  /** @internal `<gugu-device-picker own>` draws its value with it. */
+  deviceCard(deviceId?: string): Promise<ExtensionDeviceCard | null>;
+  /** @internal `<gugu-member-picker>` calls it from its press. */
+  chooseMember(chat: string, memberId?: string): Promise<ExtensionMember | null>;
   /** @internal `<gugu-agent-picker>` calls it from its press. */
   chooseAgent(agentId?: string): Promise<ExtensionAgentCard | null>;
   /** @internal `<gugu-agent-picker>` draws its value with it. */

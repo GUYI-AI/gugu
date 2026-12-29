@@ -90,6 +90,37 @@ it('opens the host’s list at the pressed element and hands the App the one com
   expect(changes).toEqual([`device:${STUDIO}`, undefined])
 })
 
+it('keeps a row\'s own pick in that element, and leaves the App\'s alone (own)', async () => {
+  const card = (id: string | undefined) => id === `device:${STUDIO}` ? { id, name: 'Studio', online: true, thisComputer: false } : { id: 'device:here', name: 'Air', online: true, thisComputer: true }
+  const gugu = (window as unknown as { gugu: Record<string, unknown> }).gugu
+  gugu.deviceCard = async (id?: string) => card(id)
+  // As main does it: the list takes the computer's bare id (`local` this one, '' none yet) and answers in the same words.
+  gugu.chooseDevice = async (at: { x: number; y: number; width: number; height: number; own?: boolean; value?: string }) => {
+    const box = guest.getBoundingClientRect()
+    const held = at.value === 'device:here' ? 'local' : at.value?.slice('device:'.length) ?? ''
+    const picked = await chooseAppDevice(guest, null, { ...at, x: at.x - box.x, y: at.y - box.y, viewport: box.width, own: at.own, value: held, extensionId: 'atlas', webContentsId: 1 })
+    return picked === null ? undefined : card(picked === 'local' ? undefined : `device:${picked}`)
+  }
+  const rows = document.createElement('div')
+  rows.innerHTML = '<p>Nightly <gugu-device-picker own></gugu-device-picker></p><p>Backup <gugu-device-picker own></gugu-device-picker></p>'
+  guest.append(rows)
+  const [first, second] = [...rows.querySelectorAll('gugu-device-picker')] as (HTMLElement & { value?: string; device: { name: string } | null })[]
+  const changes: (string | undefined)[] = []
+  first!.addEventListener('change', () => changes.push(first!.value))
+  const before = reported.length
+  await vi.waitFor(() => expect(first!.device?.name).toBe('Air'))
+
+  await userEvent.click(first!)
+  await userEvent.click(page.getByRole('menuitem', { name: /Studio/ }))
+  await vi.waitFor(() => expect(changes).toEqual([`device:${STUDIO}`]))
+  expect(first!.device?.name).toBe('Studio')
+  expect([second!.value, second!.device?.name]).toEqual([undefined, 'Air'])
+  expect(reported, 'the App\'s own pick is not moved').toHaveLength(before)
+
+  second!.value = `device:${STUDIO}`
+  await vi.waitFor(() => expect(second!.device?.name).toBe('Studio'))
+})
+
 it('closes on Escape with nothing picked', async () => {
   runInAction(() => remoteHostsStore.hosts.delete(STUDIO))
   const before = reported.length

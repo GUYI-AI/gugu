@@ -53,7 +53,7 @@ import {
   callRefusal,
   type CallRefusalCaller,
 } from '@shared/extensions/bridge-protocol';
-import { APP_APPROVE_SCRIPTS_METHOD, APP_CHOOSE_DEVICE_METHOD, APP_FOLDER_TERMINAL_OFFER_METHOD, type AppApproveScriptsAsk, type AppChooseDeviceAsk, type AppHostActionResult } from '@shared/extensions/host-actions';
+import { APP_APPROVE_SCRIPTS_METHOD, APP_CHOOSE_DEVICE_METHOD, APP_FOLDER_TERMINAL_OFFER_METHOD, LOCAL_DEVICE, type AppApproveScriptsAsk, type AppChooseDeviceAsk, type AppHostActionResult } from '@shared/extensions/host-actions';
 import { requireHost } from '../app-pages/bridge-host';
 import { appContextMenuOf } from '@shared/extensions/app-context-menu';
 import { APP_FILE_SELECTION_METHOD, parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference, type FileSelectionAsk } from '@shared/extensions/file-selection';
@@ -1300,6 +1300,14 @@ async function machineCall(caller: BridgeCaller, method: MachineVerb, args: Reco
     : sessionId ? { sessionId } : {});
 }
 
+/** The computer a `<gugu-device-picker own>` holds, as the list of computers names it. */
+async function heldComputer(value: unknown): Promise<string> {
+  if (!value) return '';
+  const [{ ownDeviceCard }, { appDeviceId }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/machine-call')]);
+  const deviceId = appDeviceId(value);
+  return (await ownDeviceCard(deviceId))?.thisComputer ? LOCAL_DEVICE : deviceId;
+}
+
 /** Each page's files named for its conversation (`selectionTarget`), read once per file. */
 const selectionNames = new WeakMap<SurfaceBinding, Map<string, FileReference | null>>();
 
@@ -1492,13 +1500,22 @@ const pageDispatchHandlers = {
   async chooseDevice(caller, args) {
     const page = thePage(caller);
     if (page.operator.kind === 'agent') throw Object.assign(new Error('A computer is picked only on a page the person works'), { code: 'unavailable' });
-    const { x, y, width, height, viewport } = args as Partial<ChooseDeviceArgs>;
+    const { x, y, width, height, viewport, own, value } = args as Partial<ChooseDeviceArgs>;
     const box = [x, y, width, height, viewport].map(Number);
     if (!box.every(Number.isFinite) || box[4]! <= 0) throw Object.assign(new Error("chooseDevice takes the element's box and the page's width"), { code: 'invalid' });
-    const ask: AppChooseDeviceAsk = { x: box[0]!, y: box[1]!, width: box[2]!, height: box[3]!, viewport: box[4]!, extensionId: caller.extensionId, webContentsId: caller.pageId };
+    // An element's own pick: the list opens on the computer it holds, and answers with the one picked there.
+    const held = own !== true ? undefined : await heldComputer(value);
+    const ask: AppChooseDeviceAsk = { x: box[0]!, y: box[1]!, width: box[2]!, height: box[3]!, viewport: box[4]!, extensionId: caller.extensionId, webContentsId: caller.pageId,
+      ...(held === undefined ? {} : { own: true, value: held }) };
     const { invokeInEmbedder } = await import('./app-bridge-relay');
-    await invokeInEmbedder(page.embedderId, APP_CHOOSE_DEVICE_METHOD, ask);
-    return undefined;
+    const picked = await invokeInEmbedder(page.embedderId, APP_CHOOSE_DEVICE_METHOD, ask);
+    if (held === undefined || typeof picked !== 'string') return undefined;
+    const { ownDeviceCard } = await import('@main/core/apps/app-files');
+    return await ownDeviceCard(picked === LOCAL_DEVICE ? undefined : picked);
+  },
+  async deviceCard(_caller, args) {
+    const [{ ownDeviceCard }, { appDeviceId }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/machine-call')]);
+    return await ownDeviceCard(args.device === undefined ? undefined : appDeviceId(args.device));
   },
   /** API 82 The person's yes in the shell's sheet, which shows each script's text, is all that makes a script runnable. */
   async approveScripts(caller, args) {
@@ -1685,6 +1702,16 @@ const appDispatchHandlers = {
   async agentCard(_caller, args) {
     const { ownAgentCard } = await import('@main/core/apps/app-files');
     return await ownAgentCard(String(args.agentId ?? ''));
+  },
+  async chooseMember(caller, args) {
+    const page = thePage(caller);
+    if (page.operator.kind === 'agent') throw Object.assign(new Error('A member is picked only on a page the person works'), { code: 'unavailable' });
+    const [{ pickDispatchTarget }, { chooseMemberAsk, pickedMember }, { chatOf }, files] = await Promise.all([
+      import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@shared/extensions/app-messages-core'), import('@main/core/apps/app-files'),
+    ]);
+    const chat = chatOf(args);
+    const [members, read] = await Promise.all([files.chatMembersOf(chat), files.surfaceChatOf(chat)]);
+    return pickedMember(members, await pickDispatchTarget(page.embedderId, chooseMemberAsk({ id: chat, name: read.name, members }, args)));
   },
   async chatsMembers(caller, args) {
     const [files, { chatOf }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/app-messages-core')]);

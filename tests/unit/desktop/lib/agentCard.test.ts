@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { agentCardOf, type AgentCardIdentity } from '../../../../apps/desktop/src/session/shared/extensions/agent-card'
+import { chooseMemberAsk, pickedMember } from '../../../../apps/desktop/src/session/shared/extensions/app-dispatch-core'
+import { agentCardOf, deviceCardOf, type AgentCardIdentity } from '../../../../apps/desktop/src/session/shared/extensions/agent-card'
 
 const device = (device_id: string, over: Partial<Device> = {}) => ({ device_id, label: device_id, is_online: true, capabilities: { terminals: [], runtimes: [] }, ...over }) as Device
 const identity = (over: Partial<AgentCardIdentity> = {}): AgentCardIdentity => ({ id: 'a', display_name: 'Kip', type: 'agent', owner_user_id: 'me', device_id: 'studio', removed_at: null, ...over })
@@ -27,5 +28,30 @@ describe('agentCardOf', () => {
     for (const one of [null, identity({ owner_user_id: 'other' }), identity({ type: 'human' }), identity({ removed_at: '2026-01-01' })]) {
       expect(agentCardOf(one, 'me', [device('studio')], null)).toBeNull()
     }
+  })
+})
+
+/** `<gugu-device-picker own>`'s button: one of the account's computers by id, or this one. */
+describe('deviceCardOf', () => {
+  const rows = [device('11111111-1111-4111-8111-111111111111', { label: 'Studio', is_online: false }), device('22222222-2222-4222-8222-222222222222', { label: 'Air', is_current_device: true })]
+  it('names the computer asked for, or this one without an id', () => {
+    expect(deviceCardOf(rows, '11111111-1111-4111-8111-111111111111')).toEqual({ id: 'device:11111111-1111-4111-8111-111111111111', name: 'Studio', online: false, thisComputer: false })
+    expect(deviceCardOf(rows, undefined)).toEqual({ id: 'device:22222222-2222-4222-8222-222222222222', name: 'Air', online: true, thisComputer: true })
+  })
+  it('answers nothing for a computer that is not the account\'s', () => {
+    expect(deviceCardOf(rows, '33333333-3333-4333-8333-333333333333')).toBeNull()
+  })
+})
+
+/** `<gugu-member-picker>`'s sheet: that chat's people and agents, and the one member picked. */
+describe('picking a member of a chat', () => {
+  const members = [{ id: 'user:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Lin', kind: 'human' as const }, { id: 'user:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Kip', kind: 'agent' as const }]
+  const chat = { id: 'c', name: 'Duty', members }
+  it('offers its members alone, the one held ticked', () => {
+    expect(chooseMemberAsk(chat, { preselect: members[1]!.id })).toMatchObject({ pick: 'member', offers: ['agent-in-chat', 'person-in-chat'], chat, preselect: members[1]!.id })
+  })
+  it('answers the member picked, and null when the sheet is closed', () => {
+    expect(pickedMember(members, { to: { chat: 'c', member: members[0]!.id }, visible: false, text: '' })).toBe(members[0])
+    expect(pickedMember(members, null)).toBeNull()
   })
 })

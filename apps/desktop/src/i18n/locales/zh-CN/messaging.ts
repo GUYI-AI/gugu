@@ -360,6 +360,8 @@ export default {
     "textPlaceholder": "描述要完成的任务",
     "chooseAgent": "选择智能体",
     "searchAgents": "搜索智能体",
+    "chooseMember": "选择成员",
+    "searchMembers": "搜索成员",
     "choose": "选择",
     "offlineComputer": "{{computer}} · 离线",
     "visible": "群里所有人可见（默认只有对方看得到）"
