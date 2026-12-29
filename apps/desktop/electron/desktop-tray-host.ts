@@ -92,8 +92,8 @@ export function createDesktopTrayHost({ state, appearance, focusMainWindow, setD
   }
 
   function startTray(): void {
-    installed = appearance?.() ?? null
-    if (installed && process.platform === 'win32') state.mainWindow?.setIcon(installed.icon)
+    installed = process.platform === 'win32' ? appearance?.() ?? null : null
+    if (installed) state.mainWindow?.setIcon(installed.icon)
     tray = new Tray(loadTrayIcon())
     refreshTrayChrome()
     applyUnreadBadge()

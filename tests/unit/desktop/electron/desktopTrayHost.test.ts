@@ -109,7 +109,8 @@ describe('desktop tray wiring', () => {
     f.labels.tooltip = '咕咕'
     f.host.refreshTrayChrome()
     expect(f.tray.setContextMenu).not.toHaveBeenCalled()
-    expect(f.tray.setToolTip).toHaveBeenLastCalledWith(distributor ? 'Pine' : '咕咕')
+    expect(f.tray.setToolTip).toHaveBeenLastCalledWith('咕咕')
+    expect(f.mainWindow.setIcon).not.toHaveBeenCalled()
     expect(f.tray.on.mock.calls.map(([event]) => event)).toEqual(['click', 'right-click'])
     for (const [i, [, open]] of f.tray.on.mock.calls.entries()) {
       open()

@@ -169,69 +169,6 @@ static napi_value BundleServerDomain(napi_env env, napi_callback_info) {
   }
 }
 
-// Finder owns the application directory's custom icon. Keep the operation scoped
-// to this bundle and never edit a resource in Contents.
-static napi_value BundleIcon(napi_env env, napi_callback_info info) {
-  @autoreleasepool {
-    NSImage* image = [NSWorkspace.sharedWorkspace iconForFile:NSBundle.mainBundle.bundlePath];
-    NSRect rect = NSMakeRect(0, 0, 1024, 1024);
-    CGImageRef cg = [image CGImageForProposedRect:&rect context:nil hints:nil];
-    NSData* bytes = cg ? [[[NSBitmapImageRep alloc] initWithCGImage:cg]
-        representationUsingType:NSBitmapImageFileTypePNG properties:@{}] : nil;
-    napi_value result;
-    if (!bytes.length || napi_create_buffer_copy(env, bytes.length, bytes.bytes, nullptr, &result) != napi_ok) {
-      napi_throw_error(env, nullptr, "Could not read the Finder icon");
-      return nullptr;
-    }
-    return result;
-  }
-}
-
-static napi_value RestoreBundleIcon(napi_env env, napi_callback_info info) {
-  napi_value arg, result;
-  size_t count = 1, size = 0;
-  void* data = nullptr;
-  if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) != napi_ok || count != 1 ||
-      napi_get_buffer_info(env, arg, &data, &size) != napi_ok || !size) return nullptr;
-  @autoreleasepool {
-    NSImage* image = [[NSImage alloc] initWithData:[NSData dataWithBytes:data length:size]];
-    BOOL restored = image && [NSWorkspace.sharedWorkspace setIcon:image forFile:NSBundle.mainBundle.bundlePath options:0];
-    napi_get_boolean(env, restored, &result);
-    return result;
-  }
-}
-
-@interface GuguAppMenuTitle : NSObject
-+ (void)apply:(NSString*)title;
-@end
-
-@implementation GuguAppMenuTitle
-+ (void)apply:(NSString*)title {
-  NSMenuItem* item = NSApp.mainMenu.itemArray.firstObject;
-  if (item.submenu) item.title = item.submenu.title = title;
-}
-@end
-
-static napi_value SetAppMenuTitle(napi_env env, napi_callback_info info) {
-  napi_value arg;
-  size_t count = 1, length = 0;
-  if (napi_get_cb_info(env, info, &count, &arg, nullptr, nullptr) != napi_ok || count != 1 ||
-      napi_get_value_string_utf8(env, arg, nullptr, 0, &length) != napi_ok || !length) return nullptr;
-  @autoreleasepool {
-    NSMutableData* bytes = [NSMutableData dataWithLength:length + 1];
-    if (napi_get_value_string_utf8(env, arg, (char*)bytes.mutableBytes, bytes.length, &length) != napi_ok) return nullptr;
-    NSString* title = [[NSString alloc] initWithBytes:bytes.bytes length:length encoding:NSUTF8StringEncoding];
-    if (!title.length) return nullptr;
-    // @@@app-menu-install - Electron 45 queues Menu::SetApplicationMenu at order 0 in
-    // the default run-loop mode. A synchronous write would rename the outgoing menu.
-    NSRunLoop* loop = NSRunLoop.currentRunLoop;
-    [loop cancelPerformSelectorsWithTarget:[GuguAppMenuTitle class]];
-    [loop performSelector:@selector(apply:) target:[GuguAppMenuTitle class]
-                 argument:title order:1 modes:@[NSDefaultRunLoopMode]];
-  }
-  return nullptr;
-}
-
 static napi_value Init(napi_env env, napi_value exports) {
   napi_value setter;
   napi_create_function(env, "setSpacing", NAPI_AUTO_LENGTH, SetSpacing, nullptr, &setter);
@@ -243,12 +180,6 @@ static napi_value Init(napi_env env, napi_value exports) {
   napi_set_named_property(env, exports, "daemonStart", observer);
   napi_create_function(env, "bundleServerDomain", NAPI_AUTO_LENGTH, BundleServerDomain, nullptr, &observer);
   napi_set_named_property(env, exports, "bundleServerDomain", observer);
-  napi_create_function(env, "bundleIcon", NAPI_AUTO_LENGTH, BundleIcon, nullptr, &observer);
-  napi_set_named_property(env, exports, "bundleIcon", observer);
-  napi_create_function(env, "restoreBundleIcon", NAPI_AUTO_LENGTH, RestoreBundleIcon, nullptr, &observer);
-  napi_set_named_property(env, exports, "restoreBundleIcon", observer);
-  napi_create_function(env, "setAppMenuTitle", NAPI_AUTO_LENGTH, SetAppMenuTitle, nullptr, &observer);
-  napi_set_named_property(env, exports, "setAppMenuTitle", observer);
   return exports;
 }
 

@@ -278,7 +278,7 @@ import { createMenuCloseRouting } from './menu-close-routing'
 import './linux-pointer-media' // load order only: used by ./desktop-startup-environment
 import './linux-notification-service' // load order only: used by ./app-notification-host
 import { hostCopy } from './host-locale-store'
-import { installedAppearance, type InstalledAppearance } from './installed-appearance'
+import { installedAppearance } from './installed-appearance'
 import { createDesktopTrayHost } from './desktop-tray-host'
 import { registerDeviceFreeCreditsHost } from './device-free-credits-host'
 import { registerWebImageHost } from './web-image-host'
@@ -449,14 +449,8 @@ const state = {
   }),
 }
 const focusMainWindow = createMainWindowFocus({ get window() { return state.mainWindow } })
-let installed: InstalledAppearance | null | undefined
-function desktopAppearance() {
-  if (SERVER_MODE || !app.isReady()) return null
-  if (installed === undefined) installed = installedAppearance(__GUGU_TIER__)
-  return installed
-}
 const trayHost = createDesktopTrayHost({
-  appearance: desktopAppearance,
+  appearance: () => installedAppearance(__GUGU_TIER__),
   state,
   focusMainWindow,
   setDockBadge: (count) => app.setBadgeCount(count),
@@ -590,7 +584,6 @@ const { refresh: refreshApplicationMenu, keyboardChanged } = createDesktopMenuHo
   state,
   focusMainWindow,
   menuCloseRouting,
-  installedName: () => desktopAppearance()?.name,
 })
 
 const {

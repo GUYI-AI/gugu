@@ -80,21 +80,6 @@ describe('application menu file zoom (#1625)', () => {
     expect(menu.items[0].submenu!.items.map((item) => item.label)).toContain('设置…')
   })
 
-  it.each([true, false])('labels only the named Mac actions and keeps their native roles (locked: %s)', locked => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
-    applyApplicationMenu({
-      locked, settingsLabel: 'Settings', openSettings: () => {}, closeFromMenu: () => {},
-      productLabels: { about: 'About Pine', hide: 'Hide Pine', quit: 'Quit Pine' },
-    })
-    const app = setApplicationMenu.mock.lastCall![0].items[0]
-    expect(app.role).toBe('appMenu')
-    expect(app.label).toBe('Gugu')
-    expect(app.submenu!.items.filter(item => item.role).map(item => [item.role, item.label])).toEqual([
-      ['about', 'About Pine'], ['services', 'Services'], ['hide', 'Hide Pine'],
-      ['hideOthers', 'Hide Others'], ['unhide', 'Show All'], ['quit', 'Quit Pine'],
-    ])
-  })
-
   it('a zoom click asks the focused file viewer first, then falls back to window zoom', async () => {
     const window = new FakeBrowserWindow()
     zoomItem(apply('darwin', true), 'Zoom In').click!({}, window, {})
