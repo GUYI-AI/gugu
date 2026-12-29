@@ -1,7 +1,7 @@
 import { browserAnnotationScript, type BrowserAnnotationInspection, type BrowserAnnotationTarget } from '@shared/browser-annotation';
 import type { HtmlPreviewAnnotationRequest } from '@shared/preview/html-preview-annotation';
 import { isPreviewPageUrl } from '@shared/preview/preview-url';
-import { resolveBrowserHostWindow } from './browser-page-views';
+import { resolveBrowserHostWindow } from './placed-page';
 
 /** The named iframe is kept in its opaque sandbox. Only the host reads and captures its visible contents. */
 export async function inspectHtmlPreviewAnnotation(args: HtmlPreviewAnnotationRequest, senderId: number): Promise<BrowserAnnotationInspection> {
