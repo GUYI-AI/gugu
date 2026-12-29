@@ -4,7 +4,7 @@ import { ProjectionPresentationState, type ProjectionPresentation, type Projecti
 
 export class ProjectionInputNotSent extends Error {}
 
-/** Renderers ACK after paint, not after receiving bytes. Input goes out at once, in order. */
+/** Renderers ACK once a picture is decoded and in place, not after receiving bytes. Input goes out at once, in order. */
 export async function projectionClient(host: ProjectionHost, id: string, options: {
   paint(frame: ProjectionFrame, current: () => boolean): Promise<void>;
   state?(state: 'connecting' | 'live' | 'closed', reason?: string): void;
