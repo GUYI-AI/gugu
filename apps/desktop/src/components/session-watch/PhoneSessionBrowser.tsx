@@ -36,7 +36,7 @@ export const PhoneSessionBrowser = observer(function PhoneSessionBrowser({ devic
     let view: Awaited<ReturnType<typeof mountProjection>> | null = null;
     let gone = false;
     void mountProjection(transport.host, picture.current, `${deviceId}:${sessionId}`, {
-      state: next => { if (!gone) setState(next); }, painted: next => { if (!gone) setFrame(next); }, error: error => { if (!gone) setError(messageForUser(error)); },
+      state: next => { if (!gone) setState(next); }, painted: next => { if (!gone) setFrame(next); },
     }).then(value => { if (gone) void value.close(); else view = value; }, error => { if (!gone) { setState('closed'); setError(messageForUser(error)); } });
     return () => { gone = true; void view?.close(); };
   }, [transport, deviceId, sessionId, visibility.shown]);
@@ -67,7 +67,7 @@ export const PhoneSessionBrowser = observer(function PhoneSessionBrowser({ devic
         <div ref={picture} className="absolute inset-0" />{annotations.overlay}
       </BrowserPictureFrame>
       {state === 'live' && error && <p role="alert" className="absolute bottom-4 left-4 rounded-lg bg-background p-2 text-sm">{error}</p>}
-      {state !== 'live' && <div role={error ? 'alert' : 'status'} className="absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-foreground-muted">
+      {state !== 'live' && <div role={error ? 'alert' : 'status'} className="pointer-events-none absolute inset-0 flex items-center justify-center p-4 text-center text-sm text-foreground-muted">
         {error ?? translate(state === 'closed' ? 'browser.sessionUnavailable' : 'browser.preparingSession')}
       </div>}
     </div>

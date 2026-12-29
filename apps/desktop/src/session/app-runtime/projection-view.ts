@@ -1,4 +1,5 @@
-import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionInput } from '@shared/extensions/projection-protocol';
+import { PROJECTION_HELD, PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionInput } from '@shared/extensions/projection-protocol';
+import { browserPageInputRefusal } from '@shared/browser-page-feedback';
 import { projectionClient, ProjectionInputNotSent } from './projection-client';
 import type { ProjectionHost } from './projection-source';
 import { installLocalTouchViewing } from './projection-local-touch';
@@ -24,17 +25,28 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   image.alt = '';
   image.draggable = false;
   image.style.cssText = 'display:block;width:100%;height:100%;object-fit:contain;user-select:none';
-  // A focus proxy lets the platform IME commit text normally, with no second input form.
+  /**
+   * @@@picture-keeps-keyboard - A focus proxy lets the platform IME commit text normally, with no second input form. It is
+   * disabled only while the host shows the picture to be watched: a picture that takes input keeps the keyboard through
+   * every connection state and failed input, and says on itself what did not arrive.
+   */
   const input = document.createElement('textarea');
   input.setAttribute('aria-label', 'Input');
   input.autocomplete = 'off';
   input.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;resize:none';
-  surface.append(image, input);
+  // Why the last input did not reach the page, said on the picture it was meant for.
+  const notice = document.createElement('div');
+  notice.setAttribute('role', 'alert');
+  notice.dataset.projectionNotice = '';
+  notice.hidden = true;
+  notice.style.cssText = 'box-sizing:border-box;position:absolute;z-index:1;left:8px;bottom:36px;max-width:calc(100% - 16px);padding:4px 8px;border-radius:var(--radius-capsule, 10px);background:var(--bg-on-picture, CanvasText);color:var(--color-white, Canvas);font:var(--font-caption, 12px)/1.4 var(--font-family-system, system-ui);pointer-events:none';
+  surface.append(image, input, notice);
   const presentation = options.decorations ? installProjectionPresentation(surface, options.decorations) : null;
   root.append(surface);
   let frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null = null;
   let ready = false;
   let interactive = options.interactive !== false;
+  input.disabled = !interactive;
   let frozen = false;
   let freezing: Promise<void> | undefined;
   surface.style.pointerEvents = interactive ? 'auto' : 'none';
@@ -54,12 +66,20 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
    */
   let displayFrame: Promise<void> = Promise.resolve();
   const lifetime = new AbortController();
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const say = (why: Parameters<typeof browserPageInputRefusal>[1] | null) => {
+    clearTimeout(noticeTimer);
+    notice.hidden = !why;
+    if (!why) return;
+    notice.textContent = browserPageInputRefusal(document.documentElement.lang || navigator.language, why);
+    noticeTimer = setTimeout(() => { notice.hidden = true; }, 6_000);
+  };
   const pause = (error: unknown) => {
     ready = false;
-    input.disabled = true;
     options.state?.('input-paused');
     options.error?.(error);
     if (recoveryAttempts++ < 3) void client?.reset().catch(options.error);
+    else options.state?.('closed', error instanceof Error ? error.message : String(error));
   };
   // Losing the focus hands the source back, with whatever keys and buttons were down there; the picture stays.
   const letGo = () => { void client?.release().catch(pause); };
@@ -68,17 +88,22 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   const send = (value: ProjectionInput) => {
     const text = value.kind === 'text' ? { id: ++nextText, text: value.text, state: 'not-sent' as const } : undefined;
     if (text) pendingText.set(text.id, text);
-    if (!ready || !client || !interactive || frozen) return;
+    // What the person waits to see arrive; a moving pointer and a released key or button are not.
+    const meant = value.kind === 'text' || value.kind === 'wheel' || ((value.kind === 'key' || value.kind === 'pointer') && value.action === 'down');
+    const tell = (why: Parameters<typeof say>[0]) => { if (meant) say(why); };
+    if (!ready || !client || !interactive || frozen) { tell('notSent'); return; }
     const operation = client.input(value, () => { if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: 'unconfirmed' }); });
     if (observed.has(operation)) return;
     observed.add(operation);
     void operation.then(result => {
-      if (result.status === 'applied') { if (text) pendingText.delete(text.id); return; }
+      if (result.status === 'applied') { if (text) pendingText.delete(text.id); tell(null); return; }
+      tell(result.status === 'unknown' ? 'unconfirmed' : result.reason === PROJECTION_HELD ? 'held' : 'notSent');
       if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: result.status === 'rejected' ? 'not-sent' : 'unconfirmed', reason: result.reason });
       if (result.status === 'unknown') pause(new Error(result.reason));
       else options.error?.(new Error(result.reason));
     }, (error: unknown) => {
       if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: error instanceof ProjectionInputNotSent ? 'not-sent' : 'unconfirmed', reason: error instanceof ProjectionInputNotSent ? PROJECTION_NOT_SENT : PROJECTION_UNCONFIRMED });
+      tell(error instanceof ProjectionInputNotSent ? 'notSent' : 'unconfirmed');
       if (error instanceof ProjectionInputNotSent) options.error?.(error);
       else pause(error);
     });
@@ -104,10 +129,12 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   });
   surface.addEventListener('pointerdown', event => {
     if (options.localTouchViewing && event.pointerType === 'touch') return;
-    const at = point(event);
-    if (!at || event.button > 2) return;
+    // A press on the picture is a press to type there, whether or not it can be sent now: the keyboard stays with it.
     event.preventDefault();
+    if (!interactive || event.button > 2) return;
     input.focus({ preventScroll: true });
+    const at = point(event);
+    if (!at) { if (!ready || frozen) say('notSent'); return; }
     button = event.button === 1 ? 'middle' : event.button === 2 ? 'right' : 'left';
     surface.setPointerCapture(event.pointerId);
     send({ kind: 'pointer', action: 'down', button, ...at, modifiers: modifiers(event) });
@@ -168,7 +195,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   }
   try {
     const changed = (state: 'connecting' | 'live' | 'closed', reason?: string) => {
-      ready = state === 'live'; input.disabled = !ready || !interactive || frozen; options.state?.(state, reason);
+      ready = state === 'live'; options.state?.(state, reason);
     };
     const painted = (next: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null) => {
       frame = next; if (next) recoveryAttempts = 0; options.painted?.(next);
@@ -191,7 +218,8 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
   } catch (error) { lifetime.abort(); presentation?.close(); surface.remove(); throw error; }
   const freeze = () => {
     if (freezing) return freezing;
-    frozen = true; interactive = false; ready = false; input.disabled = true; surface.style.pointerEvents = 'none';
+    // The last picture stays, with the keyboard if it had it; nothing typed there goes anywhere from now on.
+    frozen = true; ready = false;
     lifetime.abort();
     // Closing the watch releases held input. Keep its last decoded picture until the presentation is closed.
     freezing = Promise.resolve(client.close());
@@ -201,14 +229,14 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     pendingText: () => [...pendingText.values()].map(entry => ({ ...entry })),
     discardPendingText: (id: number) => pendingText.delete(id),
     setInteractive(value: boolean) {
-      if (frozen || interactive === value) return;
-      interactive = value; input.disabled = !ready || !interactive; surface.style.pointerEvents = value ? 'auto' : 'none';
+      if (interactive === value) return;
+      interactive = value; input.disabled = !value; surface.style.pointerEvents = value ? 'auto' : 'none';
       if (!value) { input.blur(); letGo(); }
     },
     freeze,
     close: async () => {
       try { await freeze(); }
-      finally { presentation?.close(); surface.remove(); }
+      finally { clearTimeout(noticeTimer); presentation?.close(); surface.remove(); }
     },
   });
 }

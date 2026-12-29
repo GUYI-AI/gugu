@@ -71,7 +71,6 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
       decorations: (page, phase) => browserPageActionCaption(getLocaleSnapshot().resolvedLocale, page, phase),
       state: (next) => { if (!gone) setState(next); },
       painted: (next) => { if (!gone) setFrame(next); },
-      error: () => setState('closed'),
     }).then((view) => { if (gone) void view.close(); else mounted = view; }, () => setState('closed'));
     return () => { gone = true; offState(); setWatchId(null); void mounted?.close(); };
   }, [resource, visible]);

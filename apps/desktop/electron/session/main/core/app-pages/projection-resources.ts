@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ProjectionInputFailure } from './projection-input';
 import { liveWindowSourcesChanged } from './live-window-source-changes';
 import {
-  projectionFrame, projectionViewerPacket, isProjectionRelease,
+  projectionFrame, projectionViewerPacket, isProjectionRelease, PROJECTION_HELD,
   type ProjectionFrame, type ProjectionInput, type ProjectionInputOutcome,
 } from '@shared/extensions/projection-protocol';
 import { openAppProgramAccess } from '../sessions/app-session-calls';
@@ -199,7 +199,7 @@ export class AppProjections {
             && (frame.width !== resource.geometry?.width || frame.height !== resource.geometry.height)) {
             throw new Error('Projection geometry changed');
           }
-          if (resource.driver && resource.driver !== driver) throw new Error('Projection is controlled by another viewer');
+          if (resource.driver && resource.driver !== driver) throw new ProjectionInputFailure(PROJECTION_HELD, false, { status: 'rejected', reason: PROJECTION_HELD });
           resource.driver = driver;
           started = true;
           return { outcome: resource.source.input(packet.input, { frame, signal, viewer: driver }) };

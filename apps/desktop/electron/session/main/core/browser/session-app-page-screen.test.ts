@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import { PROJECTION_HELD, type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageScreenFrame, SessionAppPageScreenTarget } from './server-session-browser';
 import { connectSessionAppPageScreen, releaseHeld, sessionAppPageInput, type HeldInput } from './session-app-page-screen';
 
@@ -157,12 +157,12 @@ describe('a task page watched from another computer', () => {
     await two.receive({ type: 'ack', generation: b!, frame: 1 });
     const input = { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } as const;
     await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 1, input });
-    await expect(two.receive({ type: 'input', generation: b!, frame: 1, sequence: 1, input })).rejects.toThrow('controlled by another viewer');
+    await expect(two.receive({ type: 'input', generation: b!, frame: 1, sequence: 1, input })).rejects.toMatchObject({ outcome: { status: 'rejected', reason: PROJECTION_HELD } });
     // The first one looks away: its button is let go, the other drives, and neither has to watch again.
     await one.receive({ type: 'release', generation: a! });
     expect(first.page.input).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mouseReleased', button: 'left' }));
     await two.receive({ type: 'input', generation: b!, frame: 1, sequence: 2, input });
-    await expect(one.receive({ type: 'input', generation: a!, frame: 1, sequence: 2, input })).rejects.toThrow('controlled by another viewer');
+    await expect(one.receive({ type: 'input', generation: a!, frame: 1, sequence: 2, input })).rejects.toMatchObject({ outcome: { status: 'rejected', reason: PROJECTION_HELD } });
     await two.receive({ type: 'release', generation: b! });
     await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 3, input });
     for (const list of packets) expect(list.filter(packet => packet.type === 'state' && packet.state === 'connecting')).toHaveLength(1);

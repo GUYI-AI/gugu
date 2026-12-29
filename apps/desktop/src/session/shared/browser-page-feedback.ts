@@ -13,6 +13,11 @@ export function browserPageActionCaption(locale: string, page: ProjectionPageAct
   return copy[phase][page];
 }
 
+/** What a picture says when the person's input did not reach the page: another viewer has it, or it may have. */
+export function browserPageInputRefusal(locale: string, why: 'held' | 'notSent' | 'unconfirmed'): string {
+  return hostCatalog(matchSupportedLocale(locale) ?? FALLBACK_LOCALE).browserFeedback.input[why];
+}
+
 /** The real page object is the key. App arguments never choose the target or another page's feedback. */
 export function browserPageFeedback(page: object): BrowserPageFeedback {
   let feedback = pages.get(page);
