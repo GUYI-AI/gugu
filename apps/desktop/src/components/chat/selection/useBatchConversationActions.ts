@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
-import { useChatStore } from '../../../store/chatContext'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { useChatStore, type ChatContextValue } from '../../../store/chatContext'
 import { useContactsStore } from '../../../store/contactsContext'
 import { useToast } from '../../toastContext'
 import { useMarkChatsRead } from '../../../hooks/useMarkChatsRead'
@@ -18,6 +19,21 @@ import type { GroupAgentRow } from '../chatList/groupAgentRows'
 import { batchActions, type SelectedConversation } from './batchActions'
 
 const log = rendererLogger('chat/batch')
+
+/** A group session can have no DM. Check the live owner and profile for both kinds of row. */
+function selectedAgent(
+  chat: ChatItem | undefined, grouped: GroupAgentRow | undefined,
+  identities: ChatContextValue['identitiesById'], profiles: ChatContextValue['profilesById'],
+): Pick<SelectedConversation, 'agent' | 'onMachine'> {
+  const unavailable = { agent: null, onMachine: false }
+  const id = chat ? chat.peer_user_id : grouped?.agentId
+  if (!id || (chat && chat.kind !== 'dm') || !isOwnedAgentPeer(id)) return unavailable
+  const peer = identities[id]
+  const profile = profiles[id]
+  if (peer?.type !== 'agent' || peer.removed_at || !profile || profile.session_archived_at) return unavailable
+  const name = chat ? chatDisplayName(chat, peer.display_name) : peer.display_name
+  return { agent: { id, name: grouped ? `${name} · ${grouped.home.name}` : name }, onMachine: !!profile.device_id }
+}
 
 /**
  * The selected conversations as the batch bar sees them, and what each of its buttons does. Only the bar calls this: it
@@ -46,15 +62,7 @@ export function useBatchConversationActions(selectedIds: readonly string[], grou
       const chat = byId.get(id)
       const grouped = groupAgents?.get(id)
       if (!chat && !grouped) continue
-      const peerId = chat ? chat.peer_user_id : grouped?.agentId
-      const peer = peerId ? identitiesById[peerId] : undefined
-      // The same rule as the row menu: an agent of mine as the owned agent entry says, and archivable once its profile
-      // says it is not archived already.
-      const owned = (!chat || chat.kind === 'dm') && peer?.type === 'agent' && isOwnedAgentPeer(peer.id) && !peer.removed_at ? peer : undefined
-      const profile = owned && profilesById[owned.id]
-      const active = !!profile && !profile.session_archived_at
       const scope = chat ? chatsInReadScope(chats, id) : []
-      const name = owned && chat ? chatDisplayName(chat, owned.display_name) : owned?.display_name
       rows.push({
         id,
         sessionOnly: !chat,
@@ -62,8 +70,7 @@ export function useBatchConversationActions(selectedIds: readonly string[], grou
         pinned: !!chat?.is_pinned,
         muted: chat?.notification_level === 'none',
         canHide: !!chat && conversationCanHide(chat.kind),
-        agent: owned && active && name != null ? { id: owned.id, name: grouped ? `${name} · ${grouped.home.name}` : name } : null,
-        onMachine: !!profile?.device_id,
+        ...selectedAgent(chat, grouped, identitiesById, profilesById),
       })
     }
   }
