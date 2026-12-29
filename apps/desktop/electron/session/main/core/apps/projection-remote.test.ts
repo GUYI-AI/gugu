@@ -187,6 +187,22 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     expect(c.source.disconnect).toHaveBeenCalled();
   });
 
+  it("a task page's watch stays through an ended picture, and hears of the next one", async () => {
+    let say!: (packet: ProjectionHostPacket) => void;
+    const closed = vi.fn();
+    const c = twoComputers({}, undefined, async (_session, send) => { say = send; return { receive: async () => {}, close: closed }; });
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await watchRemoteProjection('device-d22', { session: owner.sessionId, page: true }, packet => packets.push(packet));
+    say({ type: 'state', generation: 'one', state: 'closed' });
+    say({ type: 'state', generation: 'two', state: 'connecting' });
+    expect(packets.map(packet => packet.type === 'state' && packet.state)).toEqual(['closed', 'connecting']);
+    expect(c.host.size()).toBe(1);
+    viewer.close();
+    await tick();
+    expect(c.host.size()).toBe(0);
+    expect(closed).toHaveBeenCalledOnce();
+  });
+
   it('the asking connection going away ends its viewers there', async () => {
     const c = twoComputers();
     await watch([], c.resource.id);

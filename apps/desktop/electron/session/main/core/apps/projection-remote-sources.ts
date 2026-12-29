@@ -15,6 +15,6 @@ export const appProjectionSources: ProjectionRemoteSources = {
     if (inWindow) return inWindow;
     const [{ connectSessionAppPageScreen }, { sessionAppPageForScreen }] = await Promise.all([
       nativeSessionScreenModule(), import('./session-app-page-host')]);
-    return connectSessionAppPageScreen(session, () => sessionAppPageForScreen(session), send, state, presentation);
+    return connectSessionAppPageScreen(session, shown => sessionAppPageForScreen(session, shown), send, state, presentation);
   },
 };

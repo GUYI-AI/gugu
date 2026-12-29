@@ -306,4 +306,15 @@ describe('Server browser over the real pipe adapter', () => {
       .toEqual(['watch-first', 'watch-second']);
     page.destroy();
   });
+
+  it('a watch begun with no page shows the one the task opens', async () => {
+    const chrome = fakeChrome(() => false);
+    const browser = createServerSessionBrowser({ binary: () => null, profile: '/unused', spawn: chrome.spawn, log: { info() {}, warn() {} } });
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('server-waiting', () => browser.existingPage('server-waiting'), packet => packets.push(packet));
+    expect(packets.map(packet => packet.type === 'state' && packet.state)).toEqual(['connecting', 'closed']);
+    await browser.pageFor('server-waiting', undefined, new AbortController().signal);
+    await vi.waitFor(() => expect(chrome.commands.map(command => command.method)).toContain('Page.startScreencast'));
+    viewer.close();
+  });
 });

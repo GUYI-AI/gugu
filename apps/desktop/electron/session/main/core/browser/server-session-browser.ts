@@ -1,5 +1,6 @@
 import { browserAnnotationScript, type BrowserAnnotationTarget } from '@shared/browser-annotation';
 import type { LeasablePage } from './page-protocol';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import { type ChildProcess } from 'node:child_process';
 import { spawn, execFile } from '@gugu/core/local/childProcess';
 import { EventEmitter } from 'node:events';
@@ -648,6 +649,8 @@ export function createServerSessionBrowser(options: {
       throw error;
     }
     target.once('destroyed', () => { if (current()) pages.delete(sessionId); });
+    // Whoever watches this task while it had no page hears of this one.
+    liveWindowSourcesChanged(sessionId);
     return target;
   }
 

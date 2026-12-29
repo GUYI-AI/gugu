@@ -97,9 +97,12 @@ let serverBrowser: ServerSessionBrowser | null = null;
 /** The page this session's agent holds, through `js` or through an App. */
 export const sessionTaskPage = (sessionId: string) => heldTaskPage(sessionId) ?? appSessionAppPages.describeSession(sessionId).at(0);
 
-/** A task's page on this Gugu server, for another computer to watch and take over; null when it has none. */
-export async function sessionAppPageForScreen(sessionId: string): Promise<SessionAppPageScreenTarget | null> {
-  return serverBrowser ? serverBrowser.existingPage(sessionId) : nativeSessionPageForScreen(sessionId);
+/**
+ * A task's page on this Gugu server, for another computer to watch and take over; null when it has none. A desktop
+ * session can have several: `shown` is the one watched now.
+ */
+export async function sessionAppPageForScreen(sessionId: string, shown?: object): Promise<SessionAppPageScreenTarget | null> {
+  return serverBrowser ? serverBrowser.existingPage(sessionId) : nativeSessionPageForScreen(sessionId, shown);
 }
 
 /** The person sees the task's page where they look at this task, and can take it over there. */

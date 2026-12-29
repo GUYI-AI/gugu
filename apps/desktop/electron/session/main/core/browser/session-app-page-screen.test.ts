@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import { type ProjectionHostPacket, type ProjectionInput } from '@shared/extensions/projection-protocol';
 import { PROJECTION_COPY_LENGTH } from '@shared/extensions/projection-ask';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import type { SessionAppPageScreenFrame, SessionAppPageScreenTarget } from './server-session-browser';
 import { connectSessionAppPageScreen, releaseHeld, sessionAppPageInput, type HeldInput } from './session-app-page-screen';
 
@@ -370,15 +371,78 @@ describe('a task page watched from another computer', () => {
     expect(page.input.mock.calls.map(call => (call[1] as { type: string }).type)).toEqual(['mousePressed', 'mouseReleased']);
   });
 
-  it('watching never opens a page, and a closed page ends its viewers', async () => {
-    await expect(connectSessionAppPageScreen('task-without-page', async () => null, () => {})).rejects.toMatchObject({ code: 'not-found' });
-    const { page, destroy } = fakePage();
+  it('watching never opens a page: with none the viewer is told so, and hears when the task has one', async () => {
+    let current: ReturnType<typeof fakePage> | null = null;
+    const packets: ProjectionHostPacket[] = [], states: unknown[] = [];
+    const resolve = vi.fn(async () => current?.page ?? null);
+    const viewer = await connectSessionAppPageScreen('task-waiting', resolve, packet => packets.push(packet), state => states.push(state));
+    expect(packets.map(packet => packet.type === 'state' && packet.state)).toEqual(['connecting', 'closed']);
+    await expect(viewer.control({ action: 'reload' })).rejects.toMatchObject({ code: 'not-found' });
+    // The size is kept for the page to come.
+    await viewer.control({ action: 'resize', width: 390, height: 700, scale: 2 });
+    current = fakePage();
+    liveWindowSourcesChanged('task-waiting');
+    await vi.waitFor(() => expect(current!.page.startScreen).toHaveBeenCalledOnce());
+    current.paint();
+    await tick();
+    expect(packets.at(-1)).toMatchObject({ type: 'frame' });
+    expect(states).toHaveLength(1);
+    expect(current.page.control).toHaveBeenCalledWith({ action: 'resize', width: 390, height: 700, scale: 2 });
+    viewer.close();
+    await tick();
+    expect(current.page.stopScreen).toHaveBeenCalledOnce();
+    // A watch that ended looks no more.
+    const looked = resolve.mock.calls.length;
+    liveWindowSourcesChanged('task-waiting');
+    await tick();
+    expect(resolve).toHaveBeenCalledTimes(looked);
+  });
+
+  it('the watch moves with the task: to another tab while the first stands, and past a closed page to the next', async () => {
+    const first = fakePage(), second = fakePage(), third = fakePage();
+    let current = first;
     const packets: ProjectionHostPacket[] = [];
-    await connectSessionAppPageScreen('task-screen-2', async () => page, packet => packets.push(packet));
-    destroy();
+    const shown: unknown[] = [];
+    const viewer = await connectSessionAppPageScreen('task-moving', async surface => { shown.push(surface); return current.page; },
+      packet => packets.push(packet));
+    first.paint();
+    await tick();
+    const old = (packets[0] as { generation: string }).generation;
+    await viewer.receive({ type: 'ack', generation: old, frame: 1 });
+    await viewer.receive({ type: 'input', generation: old, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } });
+    await viewer.control({ action: 'resize', width: 390, height: 700, scale: 2 });
+    current = second;
+    liveWindowSourcesChanged('task-moving');
+    await vi.waitFor(() => expect(second.page.startScreen).toHaveBeenCalledOnce());
+    // What was held is let go on the page it was held on, and the viewer is not told of an end between the two.
+    await vi.waitFor(() => expect(first.page.stopScreen).toHaveBeenCalledOnce());
+    expect(first.page.input.mock.calls.map(call => (call[1] as { type: string }).type)).toEqual(['mousePressed', 'mouseReleased']);
+    expect(packets.filter(packet => packet.type === 'state' && packet.state === 'closed')).toEqual([]);
+    expect(second.page.control).toHaveBeenCalledWith({ action: 'resize', width: 390, height: 700, scale: 2 });
+    expect(shown).toContain(first.page);
+    const moved = packets.findLast(packet => packet.type === 'state' && packet.state === 'connecting') as { generation: string };
+    expect(moved.generation).not.toBe(old);
+    // Input against the picture of the page left behind does not reach the new one.
+    await expect(viewer.receive({ type: 'input', generation: old, frame: 1, sequence: 2, input: { kind: 'text', text: 'late' } })).rejects.toThrow();
+    expect(second.page.input).not.toHaveBeenCalled();
+    // The same page again is no move.
+    liveWindowSourcesChanged('task-moving');
+    await tick();
+    expect(second.page.startScreen).toHaveBeenCalledOnce();
+
+    second.page.isDestroyed = () => true;
+    second.destroy();
     await tick();
     expect(packets.at(-1)).toMatchObject({ type: 'state', state: 'closed' });
-    page.isDestroyed = () => true;
-    await expect(connectSessionAppPageScreen('task-screen-2', async () => page, () => {})).rejects.toMatchObject({ code: 'not-found' });
+    current = third;
+    liveWindowSourcesChanged('task-moving');
+    await vi.waitFor(() => expect(third.page.startScreen).toHaveBeenCalledOnce());
+    third.paint();
+    await tick();
+    expect(packets.at(-1)).toMatchObject({ type: 'frame' });
+    viewer.close();
+    await tick();
+    expect(third.page.stopScreen).toHaveBeenCalledOnce();
   });
+
 });

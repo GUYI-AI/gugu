@@ -17,6 +17,7 @@ import {
   type WebContents,
   type WebPreferences,
 } from 'electron';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { PREVIEW_SCHEME } from '@shared/preview/preview-url';
@@ -130,6 +131,13 @@ export class BrowserWebContentsRegistry {
     const conversation = input.conversation ?? (input.sessionId ? { kind: 'session' as const, sessionId: input.sessionId } : undefined);
     const sessionId = conversation?.kind === 'session' ? conversation.sessionId : undefined;
     this.sessionsByBrowserId.set(input.browserId, Object.freeze({ ...input, sessionId, conversation }));
+    this.tabsChanged(input.browserId);
+  }
+
+  /** Whoever watches that session's pages looks again: a tab of it is new, or has a new page. */
+  private tabsChanged(browserId: string): void {
+    const sessionId = this.sessionsByBrowserId.get(browserId)?.sessionId;
+    if (sessionId && this.webContentsByBrowserId.has(browserId)) liveWindowSourcesChanged(sessionId);
   }
 
   browserForConversation(browserId: string, conversation: AnnotationConversation): WebContents | undefined {
@@ -242,6 +250,7 @@ export class BrowserWebContentsRegistry {
     const previous = this.webContentsByBrowserId.get(browserId);
     if (previous && previous.id !== webContentsId) this.browserIdByWebContentsId.delete(previous.id);
     this.webContentsByBrowserId.set(browserId, webContents);
+    this.tabsChanged(browserId);
     this.browserIdByWebContentsId.set(webContentsId, browserId);
     // Creating/restoring a background page is not the person selecting it.
   }

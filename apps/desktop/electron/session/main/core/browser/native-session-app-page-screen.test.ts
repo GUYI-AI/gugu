@@ -155,3 +155,11 @@ it('its toolbar\'s steps can be done again, so a page that asks before being lef
     expect(done).toHaveBeenCalledTimes(2);
   }
 });
+
+it('keeps to the tab already watched when its agent works none, over the one looked at since', () => {
+  const tab = () => ({ isDestroyed: () => false });
+  const newest = tab(), watching = tab();
+  mocks.pages.mockReturnValue([{ browserId: 'newest', webContents: newest }, { browserId: 'watching', webContents: watching }]);
+  expect(nativeSessionAppPageForScreen('owned', watching)!.surface).toBe(watching);
+  expect(nativeSessionAppPageForScreen('owned')!.surface).toBe(newest);
+});
