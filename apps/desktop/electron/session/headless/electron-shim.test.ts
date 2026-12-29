@@ -137,9 +137,10 @@ const RENDERER_ONLY = new Set(['ipcRenderer', 'contextBridge', 'webUtils'])
 const WINDOW_ONLY: Record<string, string> = {
   'app.configureWebAuthn': 'Touch ID passkeys: mac-webauthn-host.ts returns first under GUGU_SERVER_MODE',
   'webContents.fromFrame': 'Touch ID passkeys: mac-webauthn-host.ts returns first under GUGU_SERVER_MODE',
+  'app.getFileIcon': 'restore the Windows executable icon: desktop-ready-stages.ts requires !SERVER_MODE and app.isPackaged',
   'app.userAgentFallback': 'browser-user-agent-bootstrap.ts sets it only outside GUGU_SERVER_MODE; only main.ts loads it',
   'nativeImage.createFromBitmap': 'the tray: desktop-ready-stages.ts starts it in launchDesktop, never on a server',
-  'nativeImage.createFromPath': 'the tray: desktop-ready-stages.ts starts it in launchDesktop, never on a server',
+  'nativeImage.createFromPath': 'desktop-ready-stages.ts only paints window icons and starts the tray outside SERVER_MODE',
   'screen.getDisplayMatching': 'the main window (not created under SERVER_MODE) and App surfaces (app-surface-host.ts throws first under GUGU_SERVER_MODE)',
   'screen.screenToDipRect': 'App surfaces: appSurfaceScreen throws first under GUGU_SERVER_MODE (app-surface-host.ts)',
   'shell.trashItem': 'device actions: a server builds no action families (device-actions/runtime.ts)',
@@ -179,6 +180,10 @@ describe('electron shims: every member main reads', () => {
     expect([...electronMembersIn(`const electron = await import('electron')\nelectron.app.quit()`)]).toEqual(['app.quit'])
     expect([...electronMembersIn(`import { app } from 'electron'\nwatch(app)\napp.quit()`)]).toEqual(['app.quit'])
     expect([...electronMembersIn(`import { app } from 'electron'\nconst f = (app: App) => app.quit()`)]).toEqual([])
+  })
+
+  it('limits file icon lookup to Windows window restoration', () => {
+    expect(used.get('app.getFileIcon')).toEqual(['application-icon-windows.ts'])
   })
 
   it('the server shim has every member main reads', async () => {
