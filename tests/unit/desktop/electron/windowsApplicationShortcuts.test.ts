@@ -76,7 +76,7 @@ describe('Windows shortcut diagnostics', () => {
   it('reports each failure before aggregation and still updates an independent link', async () => {
     const changed = new Set<string>()
     const read = vi.fn((path: string) => {
-      if (path.includes('Desktop')) throw Object.assign(new Error(secret), { code: secret })
+      if (path.startsWith(desktop + '\\')) throw Object.assign(new Error(secret), { code: secret })
       return { ...link, icon: changed.has(path) ? next : exe }
     })
     const write = vi.fn((path: string) => {
