@@ -45,12 +45,16 @@ export const SessionEditedFiles = observer(function SessionEditedFiles() {
         count={files?.length ?? null}
         collapsed={!expanded}
         onToggleCollapsed={() => changesView.toggleExpanded('unstaged')}
-        actions={<ChangesViewModeToggle value={mode} onChange={setMode} label={translate('changes.changed')} />}
+        actions={!!files?.length && <ChangesViewModeToggle value={mode} onChange={setMode} label={translate('changes.changed')} />}
       />
       {expanded && <>
         <div className="text-foreground-muted px-4 pb-2 text-xs">
-          {notRepository} {translate('changes.reviewInGitProject')}{!!files?.length && ` ${translate('changes.sessionEditedFiles')}`}
-          {store?.canLoadOlderHistory && ` ${translate('changes.olderTurnsNotLoaded')}`}
+          {[
+            notRepository,
+            translate('changes.reviewInGitProject'),
+            !!files?.length && translate('changes.sessionEditedFiles'),
+            store?.canLoadOlderHistory && translate('changes.olderTurnsNotLoaded'),
+          ].filter(Boolean).join(translate('changes.sentenceGap'))}
         </div>
         {files?.length === 0 && <EmptyState label={translate('changes.noSessionEdits')} />}
         {!!files?.length && <div className="min-h-0 flex-1 px-1">

@@ -9,6 +9,7 @@ import {
 import {
   openCodeFamilyModePermissionConfig,
   type OpenCodeFamilyPermissionSpec,
+  openCodeFamilyTextOnly,
 } from '../../helpers/opencode-family-permission-config';
 import { opencodeIs2x } from '../../helpers/opencode-family-catalog-probe';
 import { parseOpenCodeFamilyConfig, type OpenCodeFamilyConfigSpec } from '../../helpers/opencode-family-session-config';
@@ -85,7 +86,7 @@ export const opencodeSessionBundleDescriptor = {
       recovery: 'reopen',
       inferenceOwner: 'provider-process',
       reopenEntry: 'host-session-reload',
-      sourceChangeSession: 'replace',
+      sourceChangeSession: 'preserve',
     },
   },
   /**
@@ -211,7 +212,7 @@ export const opencodeSessionBundleDescriptor = {
   coexistence: {
     // 一条由 ACP 腿(surfaces 含 'acp',provider.acp 的 buildSpawn `opencode acp`
     // + connectStdioAcp)提供。双腿家的 pause 记 ACP 腿更强的 protocol-cancel,TUI 腿的
-    // 中断键单独记在上面的 `sessionTuiInterrupt`(判据见 core 的 tuiInterruptSurfaceRequirement):
+    // 中断键单独记在上面的 `sessionTuiInterrupt`(判据见 core 的 declaresSessionTuiLeg):
     //  · cancel:SessionMachine 的 'cancelling' 相 → cell.ts 打 agent.cancel({sessionId}),
     //    进程留着、会话还在,是**暂停**不是停止。
     pause: { kind: 'native', channel: 'protocol-cancel' },
@@ -310,6 +311,7 @@ const OPENCODE_FAMILY_PERMISSION_SPEC: OpenCodeFamilyPermissionSpec & { subagent
   approvalGatedKeys: ['edit', 'bash', 'webfetch', 'websearch', 'external_directory', 'doom_loop'],
   subagentKey: 'task',
 };
+export const OPENCODE_TEXT_ONLY = openCodeFamilyTextOnly('OPENCODE_CONFIG_CONTENT', OPENCODE_FAMILY_PERMISSION_SPEC);
 
 /**
  * @@@opencode-1x-subagent-approval - OpenCode 1.x drops a subagent's permission request over ACP: it looks the child
@@ -348,7 +350,6 @@ function permissionConfig(
   surface: HarnessSessionSurface,
   harnessVersion: string | null | undefined,
 ): Record<string, unknown> {
-  if (autonomy?.permissionMode === 'own') return {};
   const config = openCodeFamilyModePermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy, surface);
   if (surface === 'acp' && autonomy && autonomy.permissionMode !== 'full-access' && !opencodeIs2x(harnessVersion)) {
     return { ...config, agent: { ...config.agent as Record<string, unknown>, ...OPENCODE_1X_SUBAGENTS } };

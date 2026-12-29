@@ -37,13 +37,10 @@ const TOPICS_ALL_KEY = '__GUGU_INNER_SIDEBAR_TOPICS_ALL__'
 const TOPICS_ALL_EVENT = 'gugu:inner-sidebar-topics-all'
 const TOPICS_VIEW_KEY = '__GUGU_INNER_SIDEBAR_TOPICS_VIEW__'
 const TOPICS_VIEW_EVENT = 'gugu:inner-sidebar-topics-view'
-const COLUMN_KEY = '__GUGU_INNER_SIDEBAR_PRESENT__'
-const COLUMN_EVENT = 'gugu:inner-sidebar-present'
 
 const subscribeTo = (event: string) => (listener: () => void) => subscribeWindowSignal(event, listener)
 const subscribeTopicsAll = subscribeTo(TOPICS_ALL_EVENT)
 const subscribeTopicsView = subscribeTo(TOPICS_VIEW_EVENT)
-const subscribeColumn = subscribeTo(COLUMN_EVENT)
 
 /** 这个对话的话题在内层侧栏里全部摊开(搜索图标:搜索框 + 全部话题,原地展开);null = 收回第一级。没变不通知。 */
 export function setInnerSidebarTopicsAll(chatId: string | null): void {
@@ -70,17 +67,6 @@ export function publishInnerSidebarTopicsView(next: InnerSidebarTopicsView): voi
 /** 会话页:这个对话的话题读数;壳还没说过(那一格还没画上)= null。 */
 export function useInnerSidebarTopicsView(chatId: string): InnerSidebarTopicsView | null {
   return useSyncExternalStore(subscribeTopicsView, () => read<Record<string, InnerSidebarTopicsView>>(TOPICS_VIEW_KEY)?.[chatId] ?? null, () => null)
-}
-
-/** 会话页:这一列在这个窗口里有没有(收起着也算有:展开钮就在)。没变不通知。 */
-export function publishInnerSidebarPresent(present: boolean): void {
-  if (read<boolean>(COLUMN_KEY) === present) return
-  write(COLUMN_KEY, COLUMN_EVENT, present)
-}
-
-/** 壳:这个窗口有内层侧栏(焦点挪到哪个群 / 项目,它就画哪个的话题)。手机、弹出窗口、列表栏藏着 = false。 */
-export function useInnerSidebarPresent(): boolean {
-  return useSyncExternalStore(subscribeColumn, () => read<boolean>(COLUMN_KEY) === true, () => false)
 }
 
 /** #2574 一个列表里我的一个智能体自己那一行(和它的私聊),画成什么样:手机会话选择器里独立智能体那一列照着它开。 */

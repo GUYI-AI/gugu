@@ -31,7 +31,7 @@ function harness() {
 afterEach(() => { _resetElectronRealtimeChannelRegistryForTesting(); vi.useRealTimers() })
 
 // One owner broadcast as the main process hears it (the password vault's, the owner connections'); the main process
-// hears no agent changes (@@@task-name-adopt).
+// hears of agents from its page, a server from its own reading of the account log (@@@owned-agents-changed).
 const subscribe = ({ supabase, warn, changed }: Pick<ReturnType<typeof harness>, 'supabase' | 'warn' | 'changed'>) => subscribeDesktopOwnerBroadcast({
   supabase, warn, topic: 'gugu:user:owner-a:vault', event: 'vault_changed', said: '[vault] owner', onChanged: changed,
 })
@@ -86,7 +86,7 @@ describe('main-process owner broadcast', () => {
 // realtime-js: `channel(topic)` hands back the channel already made for that topic, and `subscribe` on one that is not
 // closed does nothing (RealtimeClient.channel, RealtimeChannel.subscribe in @supabase/realtime-js 2.103).
 function realtimeJs() {
-  type Channel = { closed: boolean; bindings: Array<{ event: string; callback: (message: { event: string }) => void }>; status?: (status: string) => void
+  type Channel = { closed: boolean; bindings: Array<{ event: string; callback: (message: { event: string; payload: unknown }) => void }>; status?: (status: string) => void
     on: ReturnType<typeof vi.fn>; subscribe: ReturnType<typeof vi.fn>; unsubscribe: ReturnType<typeof vi.fn> }
   const byTopic = new Map<string, Channel>(), made: Channel[] = []
   const supabase = {
@@ -104,14 +104,14 @@ function realtimeJs() {
     removeChannel: vi.fn((channel: Channel) => { for (const [topic, value] of byTopic) if (value === channel) byTopic.delete(topic) }),
   }
   const send = (channel: Channel, event: string) => {
-    for (const binding of channel.bindings) if (binding.event === '*' || binding.event === event) binding.callback({ event })
+    for (const binding of channel.bindings) if (binding.event === '*' || binding.event === event) binding.callback({ event, payload: { said: event } })
   }
   return { supabase, made, send }
 }
 
 describe('two events on one owner topic', () => {
   const topic = 'gugu:user:owner-a:events'
-  const on = (supabase: ReturnType<typeof realtimeJs>['supabase'], event: string, changed: () => void) => subscribeDesktopOwnerBroadcast({
+  const on = (supabase: ReturnType<typeof realtimeJs>['supabase'], event: string, changed: (heard?: { payload: unknown }) => void) => subscribeDesktopOwnerBroadcast({
     supabase, warn: vi.fn(), topic, event, said: event, onChanged: changed,
   })
 
@@ -134,6 +134,8 @@ describe('two events on one owner topic', () => {
     expect(connections).toHaveBeenCalledOnce()
     send(made[0]!, 'connection_changed')
     expect([vault.mock.calls.length, connections.mock.calls.length]).toEqual([1, 2])
+    // A join says nothing; a broadcast is handed on.
+    expect(connections.mock.calls).toEqual([[undefined], [{ payload: { said: 'connection_changed' } }]])
     send(made[0]!, 'vault')
     expect([vault.mock.calls.length, connections.mock.calls.length]).toEqual([2, 2])
   })

@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   onList: null as null | ((result: { sessions: readonly SessionpageSessionSummary[] }, revision?: number) => void),
   baseline: [] as SessionpageSessionSummary[],
   backgroundWatch: false,
-  setBackgroundWatch: vi.fn(async (_label: string | null) => undefined),
+  setBackgroundWatch: vi.fn(async (_watch: object | null) => undefined),
   subscribed: vi.fn(),
   foreground: null as null | (() => void),
 }))
@@ -23,7 +23,7 @@ vi.mock('@/platform', () => ({
   platform: {
     get systemPermissions() { return mocks.systemPermissions },
     capabilities: { get backgroundWatch() { return mocks.backgroundWatch } },
-    setBackgroundWatch: (label: string | null) => mocks.setBackgroundWatch(label),
+    setBackgroundWatch: (watch: object | null) => mocks.setBackgroundWatch(watch),
     subscribeAppForeground: (callback: () => void) => {
       mocks.foreground = callback
       return () => { if (mocks.foreground === callback) mocks.foreground = null }
@@ -183,7 +183,7 @@ describe('agent watch alert delivery', () => {
     mocks.backgroundWatch = true
     await mount(null, false)
     expect(mocks.setBackgroundWatch, 'up before the Tasks page was ever opened').toHaveBeenCalledTimes(1)
-    expect(typeof mocks.setBackgroundWatch.mock.calls[0][0]).toBe('string')
+    expect(mocks.setBackgroundWatch.mock.calls[0][0]).toMatchObject({ computers: 1 })
     await harness.render(createNode(Probe, { focus: null, page: true }))
     await harness.render(createNode(Probe, { focus: null, page: false }))
     expect(mocks.setBackgroundWatch.mock.calls.some((call) => call[0] === null), 'no tab switch may drop it').toBe(false)

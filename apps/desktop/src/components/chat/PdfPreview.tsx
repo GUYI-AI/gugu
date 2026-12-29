@@ -1,5 +1,5 @@
 import { messageForUser } from '@/lib/userFacingError'
-import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
+import { PreviewNotice } from '../preview/PreviewNotice'
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ListTree, Maximize2, Minimize2, Search, X } from '@/lib/icons'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
@@ -22,7 +22,7 @@ type Loaded = { document: PDFDocumentProxy; viewer: PDFViewer; eventBus: EventBu
  * a page box, the document's outline and find across all pages. pdf.js's own viewer components draw it (the same
  * dependency, one renderer on desktop, phone and remote files); the reading zoom stays the one every view shares.
  */
-export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) {
+export function PdfPreview({ title, data, at }: { title: string; data: ArrayBuffer; at?: FilePlace }) {
   const { t } = useTranslation('messaging')
   const rootRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -226,7 +226,7 @@ export function PdfPreview({ data, at }: { data: ArrayBuffer; at?: FilePlace }) 
           <div ref={containerRef} className="document-preview-pdf-scroller">
             <div ref={pagesRef} className="pdfViewer" data-file-selection />
           </div>
-          {error ? <div className="document-preview-status document-preview-status-error"><span>{error}</span></div> : !loaded ? <div className="document-preview-status"><LoadingIndicator size="inline" />{t('chatArea.filePreview.rendering')}</div> : null}
+          {error ? <PreviewNotice alert name={title}>{error}</PreviewNotice> : !loaded ? <PreviewNotice busy name={title}>{t('chatArea.filePreview.rendering')}</PreviewNotice> : null}
         </div>
       </div>
     </div>

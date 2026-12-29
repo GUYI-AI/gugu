@@ -1,4 +1,6 @@
-import type { ContactGroup, ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
+import type { ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
+import { anySignal } from '@gugu/core/shared/anySignal'
+import { currentAuthSessionSignal } from './authSessionLoss'
 import { contactsService } from './contacts'
 import { listGroupInvitations, type GroupInvitation } from './groupInvitations'
 import { listManagedGroupJoinRequests, type ManagedGroupJoinRequest } from './groupJoinRequests'
@@ -67,19 +69,15 @@ export const personProfile = replica({
   },
 })
 
-/**
- * The account's contact labels (groups of contacts, ≠ group chats). Journal-fed: each change arrives with its value
- * (friendship_changed, change 'contact_group'; `placeContactGroup`), so it is read when the contacts first open and on a skipped stretch.
- */
-export const contactGroups = replica({
-  name: 'contactGroups',
-  scope: 'account',
-  fresh: Infinity,
-  toldBy: 'log',
-  networkRead: ({ signal }, owner: string): Promise<ContactGroup[]> => contactsService.getContactGroups(owner, signal),
-})
-
-const peopleOf = (requests: readonly FriendRequest[]): string[] => [...new Set(requests.flatMap((request) => [request.sender_id, request.receiver_id]))]
+async function readFriendRequests(owner: string, signal: AbortSignal) {
+  const [pending, decided] = await Promise.all([contactsService.getPendingRequests(), contactsService.getDecidedRequests(owner)])
+  signal.throwIfAborted()
+  const ids = [...pending, ...decided].flatMap(request => [request.sender_id, request.receiver_id])
+  const sent = askPeople()
+  // A refusal from a list still takes precedence over a missing identity, even when the identity read finishes first.
+  const [people] = await Promise.allSettled([readRequiredDisplayIdentities(ids, signal)])
+  return { pending, decided, people, sent }
+}
 
 /**
  * Every request of 「新的请求」 that is mine to see: what waits for an answer, mine or theirs (friend requests both ways),
@@ -92,8 +90,17 @@ export const contactRequests = replica({
   fresh: Infinity,
   toldBy: 'log',
   read: async (owner: string): Promise<{ pending: FriendRequest[]; decided: FriendRequest[]; invitations: GroupInvitation[] }> => {
-    const [pending, decided, invitations] = await Promise.all([contactsService.getPendingRequests(), contactsService.getDecidedRequests(owner), listGroupInvitations()])
-    await readRequiredPeople(owner, peopleOf([...pending, ...decided]))
+    // Invitations name their own people. Read the friends' identities independently, but publish only a complete inbox.
+    const stop = new AbortController()
+    const signal = anySignal([currentAuthSessionSignal(), stop.signal])
+    const [{ pending, decided, people, sent }, invitations] = await Promise.all([
+      readFriendRequests(owner, signal), listGroupInvitations(),
+    ]).catch(error => { stop.abort(); throw error })
+    signal.throwIfAborted()
+    if (people.status === 'rejected') throw people.reason
+    const repository = await openedImRepository(owner)
+    signal.throwIfAborted()
+    await repository.putIdentities(people.value, sent)
     return { pending, decided, invitations }
   },
 })
@@ -124,22 +131,10 @@ export const userSearch = replica({
     const sent = askPeople()
     const found = await contactsService.searchUsers(query)
     await (await openedImRepository(owner)).putIdentities(found, sent)
-    return found
+    // Contacts are added between people: an agent is reached through its owner.
+    return found.filter((user) => user.type !== 'agent')
   },
 })
-
-/**
- * One group's value from the account log into the list: replaced where it stands, gone on null, or placed after the last
- * group of its sort order (the read orders by sort order, then creation: a new group is the newest).
- */
-export function placeContactGroup(current: readonly ContactGroup[], groupId: string, group: ContactGroup | null): ContactGroup[] {
-  const at = current.findIndex((each) => each.id === groupId)
-  if (group === null) return at < 0 ? [...current] : current.filter((each) => each.id !== groupId)
-  if (at >= 0 && current[at]!.sort_order === group.sort_order) return current.map((each, index) => (index === at ? group : each))
-  const rest = current.filter((each) => each.id !== groupId)
-  const after = rest.findIndex((each) => each.sort_order > group.sort_order)
-  return after < 0 ? [...rest, group] : [...rest.slice(0, after), group, ...rest.slice(after)]
-}
 
 /**
  * Read again for an event that must be consumed: rejects when the read fails, so the account revision coordinator keeps
@@ -152,10 +147,3 @@ export async function refreshStrictly<A extends unknown[], V>(model: Replica<A, 
   if (reading.state === 'error') throw reading.error
   if (reading.state === 'value' && reading.error) throw reading.error
 }
-
-/** Whether an owned agent answers the people it cannot reply to (its detail page's switch). */
-export const agentFailureAutoReply = replica({
-  name: 'agentFailureAutoReply',
-  scope: 'account',
-  networkRead: ({ signal }, _owner: string, agentUserId: string) => contactsService.readAgentFailureAutoReply(agentUserId, signal),
-})

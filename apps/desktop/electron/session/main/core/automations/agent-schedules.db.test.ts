@@ -253,6 +253,63 @@ describe('到点送回建它的会话', () => {
     expect(listed.schedules[0]).toMatchObject({ active: false, next_run_at: null, last_run: { status: 'done' } });
   });
 
+  // The queue's receipt is `queued` at the moment a message is put in, also when the agent takes it at once.
+  it.each(['while the attempt is still running', 'after the attempt'])(
+    'records a queued message delivered when the agent takes it in %s',
+    async (timing) => {
+      const { run } = await dueOneTimeRun();
+      const record = recordingCallbacks();
+      const scheduler = new AutomationScheduler(record.callbacks, runQueuedAutomation);
+      mocks.messageSessionFrom.mockImplementationOnce(async () => {
+        if (timing === 'while the attempt is still running') scheduler.sessionAccepted(AGENT.sessionId);
+        return { id: 'm', status: 'queued' };
+      });
+      await scheduler.reload();
+      if (timing === 'after the attempt') {
+        await record.when(() => record.steps.some((step) => step.status === 'queued'));
+        scheduler.sessionAccepted(AGENT.sessionId);
+      }
+      await record.when(() => record.steps.some((step) => step.status === 'done'));
+      expect(mocks.messageSessionFrom.mock.calls.map((call) => call[3].receipt.id)).toEqual([run.id, run.id]);
+      scheduler.stop();
+    },
+  );
+
+  it('keeps a waiting message open past its deadline and skips the next occurrence instead of queuing a second copy', async () => {
+    await runAgentScheduleAction(AGENT, { action: 'schedule_create', prompt: 'check', cron: '* * * * *', tz: 'Asia/Shanghai' });
+    mocks.messageSessionFrom.mockResolvedValue({ id: 'm', status: 'queued' });
+    const record = recordingCallbacks();
+    const scheduler = new AutomationScheduler(record.callbacks, runQueuedAutomation);
+    const waits = () => record.steps.filter((step) => step.status === 'queued').length;
+    const outcomes = () => fixture.sqlite
+      .prepare(`SELECT status, json_extract(error, '$.code') AS code FROM automation_runs WHERE status != 'scheduled' ORDER BY scheduled_at`)
+      .all();
+
+    // The first occurrence reaches the busy agent just before the second is due, which is also its deadline.
+    vi.setSystemTime(NOW + 119_500);
+    await scheduler.reload();
+    await record.when(() => waits() === 1);
+    await new Promise<void>((resolve) => setImmediate(resolve)); // the attempt has wound down
+    vi.setSystemTime(NOW + 120_500);
+    await scheduler.reload();
+    const stillWaiting = [{ status: 'queued', code: null }, { status: 'skipped', code: 'previous_running' }];
+    expect(outcomes()).toEqual(stillWaiting);
+
+    // Asked again after the deadline: the message is in the session's queue, so the run is not expired.
+    vi.setSystemTime(NOW + 125_000);
+    await scheduler.reload();
+    await record.when(() => waits() === 2);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(outcomes()).toEqual(stillWaiting);
+
+    mocks.messageSessionFrom.mockResolvedValue({ id: 'm', status: 'delivered' });
+    scheduler.sessionAccepted(AGENT.sessionId);
+    await record.when(() => record.steps.some((step) => step.status === 'done'));
+    expect(outcomes()).toEqual([{ status: 'done', code: null }, { status: 'skipped', code: 'previous_running' }]);
+    expect(new Set(mocks.messageSessionFrom.mock.calls.map((call) => call[3].receipt.id)).size).toBe(1);
+    scheduler.stop();
+  });
+
   it('does not finish a schedule whose stable message is queued but has not been admitted', async () => {
     const { id, run } = await dueOneTimeRun();
     const automation = (await getAutomation(id))!;

@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { useAgentSession } from '@/lib/agents/agentSessionsBridge'
+import { useAgentSession, useAgentSessions } from '@/lib/agents/agentSessionsBridge'
+import { followLink } from '@/lib/guguLinks'
 import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { useDevicesStore } from '@/store/devicesContext'
 import { directoryRows, useLiveDeviceSessions, type SessionDirectoryRow } from '@/session/renderer/lib/remote-sessions/session-directory'
@@ -38,4 +39,21 @@ export function useAgentSessionEntry(agentUserId: string | null): AgentSession |
   const bridged = useAgentSession(!phone ? agentUserId : null)
   const row = useAgentSessionRow(phone ? agentUserId : null)
   return phone ? (row ? { projectId: row.session.projectId, sessionId: row.session.conversationId } : undefined) : bridged
+}
+
+/**
+ * For a list of agents, outside chat: asked about one agent, returns what opens its session. undefined = this account
+ * has no session of that agent to open (the same sources as `useAgentSessionEntry`), so the list offers no entry.
+ */
+export function useAgentSessionOpener(): (agentUserId: string) => (() => void) | undefined {
+  const phone = useMobileShell()
+  const bridged = useAgentSessions()
+  const { devices } = useDevicesStore()
+  const live = useLiveDeviceSessions()
+  return useCallback((agentUserId: string) => {
+    const sessionId = phone
+      ? latestAgentSessionRow(directoryRows(devices, live), agentUserId)?.session.conversationId
+      : bridged.get(agentUserId)?.sessionId
+    return sessionId ? () => void followLink({ kind: 'session', sessionId }) : undefined
+  }, [phone, bridged, devices, live])
 }

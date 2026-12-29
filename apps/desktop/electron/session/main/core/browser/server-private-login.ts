@@ -1,4 +1,5 @@
 import { assertCredentialWebsite } from '../../../../foundation/credential-website';
+import { pageFillScript } from '../../../../foundation/page-fill-script';
 
 /**
  * A password login on a Gugu server (#2481 「本机送」): the person's desktop sent this one account and password,
@@ -14,14 +15,17 @@ interface CdpEvents {
   on(event: 'event', listener: (message: CdpEvent) => void): unknown;
   removeListener(event: 'event', listener: (message: CdpEvent) => void): unknown;
 }
-interface LoginSelection { form: string; account: string; password: string; submitter?: string }
+/** CSS selectors of the two inputs. */
+interface LoginSelection { account: string; password: string }
 export interface PrivateLoginInput {
   url: string; origin: string; selection: LoginSelection; account: string; password: string; signal: AbortSignal;
   /** Tests only: a local site that is not https. */
   website?: (url: string, origin: string) => void;
-  timeouts?: { loadMs?: number; confirmMs?: number };
+  timeouts?: { loadMs?: number; appearMs?: number; confirmMs?: number };
 }
-export type PrivateLoginStatus = 'submitted_unconfirmed' | 'person_interaction_required';
+type PrivateLoginStatus = 'submitted_unconfirmed' | 'person_interaction_required' | 'not_filled';
+/** `error`: why nothing was filled in, for the Agent. `person`: they can still sign in on this page themselves. */
+export interface PrivateLoginOutcome { status: PrivateLoginStatus; cookies: number; error?: string; person?: boolean }
 
 type Paused = { requestId: string; request: { url: string; method: string; postData?: string; hasPostData?: boolean };
   resourceType?: string; frameId?: string; redirectedRequestId?: string };
@@ -40,28 +44,49 @@ function privateLoginRequestAllowed(paused: Paused, state: { mainFrame: string |
   return { allow: true, submits: true };
 }
 
-/** Values arrive as call arguments, never in script source. Returns where the form posts, not what was typed. */
-const FILL = `function (selection, account, password) {
-  const form = this.querySelector(selection.form);
-  if (!(form instanceof HTMLFormElement)) return { error: 'form' };
-  const user = form.querySelector(selection.account), secret = form.querySelector(selection.password);
-  if (!(user instanceof HTMLInputElement) || !(secret instanceof HTMLInputElement) || secret.type !== 'password') return { error: 'fields' };
-  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-  for (const [input, value] of [[user, account], [secret, password]]) {
-    input.focus(); set.call(input, value);
-    input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true }));
-  }
-  return { action: form.action, method: (form.method || 'get').toUpperCase() };
+/** The form the browser itself puts the password input in, and where it posts. Read in the same isolated world as the fill, and past
+ * the page's own inputs: one named `action` or `method` answers `form.action` in place of the form. */
+const FORM = `function (account, password) {
+  const form = document.querySelector(password).form;
+  if (!form) return { error: 'none' };
+  const own = name => Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, name).get.call(form);
+  return document.querySelector(account).form === form ? { action: own('action'), method: own('method').toUpperCase() } : { error: 'apart' };
 }`;
-const SUBMIT = `function (selection) {
-  const form = this.querySelector(selection.form);
-  const submitter = selection.submitter ? this.querySelector(selection.submitter) : null;
-  form.requestSubmit(submitter && form.contains(submitter) ? submitter : undefined);
-  return true;
-}`;
+const SUBMIT = `function (password) { HTMLFormElement.prototype.requestSubmit.call(document.querySelector(password).form); }`;
+const PERSON = 'Open the page in your browser and ask the person to sign in there themselves; do not retry, and never ask for the password in chat.';
+const NOT_FILLED = {
+  unseen: `Nothing was filled in: an input you named cannot be seen on the page at url (transparent, or out of reach). ${PERSON}`,
+  several: `Nothing was filled in: the form of this page has more than one password input, and it is unclear what goes where. ${PERSON}`,
+  inputs: 'Nothing was filled in: each into must match exactly one visible, editable input on the page at url (not inside an embedded page), and 密码 a password input.',
+  none: 'Nothing was filled in: the password input of this page is not in a form, and a Gugu server cannot sign in on such pages yet. Tell the person; do not retry.',
+  apart: 'Nothing was filled in: the account and password inputs are not in the same form.',
+  post: 'Nothing was filled in: the form of this page does not post to its own website.',
+} as const;
 const STATE = `({ url: location.href, passwords: document.querySelectorAll('input[type=password]').length })`;
 
-export async function runPrivateLogin(send: Send, events: CdpEvents, input: PrivateLoginInput): Promise<{ status: PrivateLoginStatus; cookies: number }> {
+const FILL = pageFillScript.toString();
+type InPage = <T>(functionDeclaration: string, ...args: unknown[]) => Promise<T | undefined>;
+/** Types the two values into the page's form once it is clear what goes where, and says where that form posts; else why nothing was typed. */
+async function fillForm(inPage: InPage, input: PrivateLoginInput, website: (url: string, origin: string) => void): Promise<{ action: string } | { why: keyof typeof NOT_FILLED }> {
+  const { account, password } = input.selection;
+  const look = () => inPage<{ documentId: string; passwordInputs: boolean[]; unseen?: undefined } | { unseen: true } | null>(FILL, 'review', [account, password]);
+  let review = await look();
+  // A page that has just loaded may still be fading in.
+  for (const until = Date.now() + (input.timeouts?.appearMs ?? 3_000); review?.unseen && Date.now() < until; review = await look()) await new Promise(resolve => setTimeout(resolve, 200));
+  if (review?.unseen) return { why: 'unseen' };
+  if (!review?.passwordInputs[1]) return { why: 'inputs' };
+  const form = await inPage<{ action: string; method: string } | { error: 'none' | 'apart' }>(FORM, account, password);
+  if (!form || 'error' in form) return { why: form?.error ?? 'inputs' };
+  try { website(form.action, input.origin); } catch { return { why: 'post' }; }
+  if (form.method !== 'POST') return { why: 'post' };
+  if ((await inPage<{ passwords: number }>(FILL, 'passwords', [password]))?.passwords !== 1) return { why: 'several' };
+  // The page may have changed since: an input gone from sight now is not filled in, and nothing is submitted.
+  const filled = await inPage<{ filled?: boolean; unseen?: boolean } | null>(FILL, 'fill', [account, password], [input.account, input.password], review.documentId);
+  if (filled?.filled === true) return form;
+  return { why: filled?.unseen ? 'unseen' : 'inputs' };
+}
+
+export async function runPrivateLogin(send: Send, events: CdpEvents, input: PrivateLoginInput): Promise<PrivateLoginOutcome> {
   const website = input.website ?? assertCredentialWebsite;
   website(input.url, input.origin);
   const { signal } = input;
@@ -102,16 +127,16 @@ export async function runPrivateLogin(send: Send, events: CdpEvents, input: Priv
     signal.throwIfAborted();
     const evaluate = async <T>(expression: string) =>
       (await send('Runtime.evaluate', { expression, returnByValue: true }, session) as { result: { value: T } }).result.value;
-    website((await evaluate<{ url: string }>(STATE)).url, input.origin);
-    const document = (await send('Runtime.evaluate', { expression: 'document' }, session) as { result: { objectId: string } }).result.objectId;
-    const call = async <T>(functionDeclaration: string, args: unknown[]) => (await send('Runtime.callFunctionOn',
-      { objectId: document, functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true }, session) as { result: { value: T } }).result.value;
-    const filled = await call<{ action?: string; method?: string; error?: string }>(FILL, [input.selection, input.account, input.password]);
-    if (!filled.action || filled.method !== 'POST') throw new Error('private_login_form_unavailable');
-    website(filled.action, input.origin);
-    state.submission = filled.action;
+    // Everything until the submission happens in this one world: a navigation ends it, and with it the login.
+    const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: state.mainFrame, worldName: 'gugu-password-fill' }, session) as { executionContextId: number };
+    const inPage = async <T>(functionDeclaration: string, ...args: unknown[]) => (await send('Runtime.callFunctionOn',
+      { executionContextId, functionDeclaration, arguments: args.map(value => ({ value })), returnByValue: true }, session) as { result: { value?: T } }).result.value;
+    website(await inPage<string>('function () { return location.href; }') ?? '', input.origin);
+    const form = await fillForm(inPage, input, website);
+    if ('why' in form) return { status: 'not_filled', cookies: 0, error: NOT_FILLED[form.why], ...(form.why === 'unseen' || form.why === 'several' ? { person: true } : {}) };
+    state.submission = form.action;
     signal.throwIfAborted();
-    await call(SUBMIT, [input.selection]);
+    await inPage(SUBMIT, input.selection.password);
     const until = Date.now() + (input.timeouts?.confirmMs ?? 30_000);
     let status: PrivateLoginStatus = 'person_interaction_required';
     while (Date.now() < until) {

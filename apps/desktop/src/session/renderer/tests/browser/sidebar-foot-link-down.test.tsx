@@ -32,7 +32,7 @@ beforeEach(async () => { await page.viewport(1200, 800); harness = createReactHa
 afterEach(async () => { await act(async () => link.os(true)); harness.cleanup(); writeInterface(WIDTH, SIDEBAR_DEFAULT_WIDTH_PX); });
 
 it.each([
-  ['zh-CN', SIDEBAR_DEFAULT_WIDTH_PX, true], ['zh-CN', SIDEBAR_MIN_WIDTH_PX, false],
+  ['zh-CN', SIDEBAR_DEFAULT_WIDTH_PX, true], ['zh-CN', SIDEBAR_MIN_WIDTH_PX, true],
   ['en-US', SIDEBAR_DEFAULT_WIDTH_PX, false], ['en-US', SIDEBAR_MIN_WIDTH_PX, false], ['en-US', 320, true],
 ])('%s, %i wide: the words drawn %s, whole; no icon covered', async (locale, width, drawn) => {
   await i18n.changeLanguage(locale);

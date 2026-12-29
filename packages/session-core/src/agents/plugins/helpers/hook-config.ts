@@ -271,20 +271,7 @@ export function buildFlatEntry(command: string): Record<string, unknown> {
   return { type: 'command', command };
 }
 
-/** Kiro-style minimal entry: `{ command }` */
-export function buildMinimalEntry(command: string): Record<string, unknown> {
-  return { command };
-}
-
 // ── Merge helpers ───────────────────────────────────────────────────────────
-
-export function mergeFlatEntries(existing: unknown[], command: string): unknown[] {
-  return [...filterUserHooks(existing as Record<string, unknown>[]), buildFlatEntry(command)];
-}
-
-export function mergeMinimalEntries(existing: unknown[], command: string): unknown[] {
-  return [...filterUserHooks(existing as Record<string, unknown>[]), buildMinimalEntry(command)];
-}
 
 // ── TOML config helpers ────────────────────────────────────────────────────
 
@@ -390,7 +377,6 @@ type FlatTomlHookConfigOptions = {
   beforeWrite?: (fs: PluginFs) => Promise<void>;
   afterWrite?: (fs: PluginFs) => Promise<string[]>;
   afterDelete?: (fs: PluginFs) => Promise<void>;
-  stringifyEntry?: (entry: Record<string, unknown>) => string;
 };
 
 /** The entries of a flat TOML `hooks` array; none when the file has no array. */
@@ -407,9 +393,8 @@ export function buildFlatTomlHookConfig(
   entries: Record<string, unknown>[],
   options: FlatTomlHookConfigOptions = {}
 ) {
-  const stringifyEntry = options.stringifyEntry ?? JSON.stringify;
   const hasGuguHook = (config: Record<string, unknown>) =>
-    flatTomlHookEntries(config).some((entry) => stringifyEntry(entry).includes(GUGU_HOOK_MARKER));
+    flatTomlHookEntries(config).some((entry) => JSON.stringify(entry).includes(GUGU_HOOK_MARKER));
 
   return {
     async readHooks(fs: PluginFs): Promise<HookRegistration[]> {
@@ -419,7 +404,7 @@ export function buildFlatTomlHookConfig(
     async writeHooks(fs: PluginFs, _hooks: HookRegistration[]): Promise<string[]> {
       const config = await readTomlConfig(fs, configPath);
       await options.beforeWrite?.(fs);
-      const userHooks = filterUserHooks(flatTomlHookEntries(config), stringifyEntry);
+      const userHooks = filterUserHooks(flatTomlHookEntries(config));
       await writeTomlConfig(fs, configPath, { ...config, hooks: [...userHooks, ...entries] });
       const extraPaths = (await options.afterWrite?.(fs)) ?? [];
       return [configPath, ...extraPaths];
@@ -430,7 +415,7 @@ export function buildFlatTomlHookConfig(
       if (Array.isArray(config.hooks)) {
         await writeTomlConfig(fs, configPath, {
           ...config,
-          hooks: filterUserHooks(flatTomlHookEntries(config), stringifyEntry),
+          hooks: filterUserHooks(flatTomlHookEntries(config)),
         });
       }
       await options.afterDelete?.(fs);

@@ -23,7 +23,6 @@ import {
   sessionCreatedChannel,
 } from '@shared/core/sessions/sessionEvents';
 import { summaryRuntime } from './session-row-readers';
-import { sessionName } from '@main/core/sessions/session-name';
 
 /**
  * spec session-graph:归档的归属键是**这条会话自己**。用户看见的标签说「归档 Agent」——界面上
@@ -160,7 +159,7 @@ async function restoreSessionLocked(projectId: string, sessionId: string): Promi
     projectId,
     changes: { archivedAt: null },
   });
-  const session = mapSessionRowToSession(restored, false, sessionName(restored));
+  const session = mapSessionRowToSession(restored, false);
   await publishProjectVisibility(projectId);
   sessionEvents._emit('session:created', session, Boolean(row.archivedAt && !removedIdentity));
   events.emit(sessionCreatedChannel, { session });

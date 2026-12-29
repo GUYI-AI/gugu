@@ -6,7 +6,7 @@
 //
 // Grok Bot keeps a Bot's setup in its own cloud account and has no export button, so the Bot writes its own: the person
 // sends it GROK_EXPORT_PROMPT and it saves the file into Downloads. Pure text: no file system here.
-import { redactSecrets } from '@gugu/session-shared/logger';
+import { redactContentSecrets } from '@gugu/session-shared/logger';
 
 export const GROK_EXPORT_FORMAT = 'grok-bot-export';
 const OLD_EXPORT_FORMAT = 'openmaus.grok/1';
@@ -157,7 +157,7 @@ function readApp(app: unknown): GrokApp[] {
   const record = isRecord(app) ? app : {};
   const name = typeof app === 'string' ? app.trim() : first(record.name, record.label, record.id, record.slug);
   return name ? [{
-    name: oneLine(redactSecrets(name)),
+    name: oneLine(redactContentSecrets(name)),
     mcpUrl: first(record.mcp_url, record.mcpUrl, record.url),
     headerNames: isRecord(record.headers) ? Object.keys(record.headers).map(oneLine) : [],
   }] : [];
@@ -167,9 +167,9 @@ function readBot(bot: Record<string, unknown>): GrokBot {
   return {
     name: oneLine(first(bot.name)),
     skills: list(bot.skills).flatMap((skill) => isRecord(skill) ? [{
-      name: oneLine(redactSecrets(first(skill.name, skill.title))),
-      description: redactSecrets(first(skill.description, skill.summary)),
-      instructions: redactSecrets(first(skill.instructions, skill.body, skill.content, skill.text)),
+      name: oneLine(redactContentSecrets(first(skill.name, skill.title))),
+      description: redactContentSecrets(first(skill.description, skill.summary)),
+      instructions: redactContentSecrets(first(skill.instructions, skill.body, skill.content, skill.text)),
     }] : []).filter((skill) => skill.name && skill.instructions),
     apps: list(bot.apps ?? bot.plugins ?? bot.integrations).flatMap(readApp),
   };

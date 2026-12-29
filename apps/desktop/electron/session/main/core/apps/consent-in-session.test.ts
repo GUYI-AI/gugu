@@ -4,11 +4,10 @@
 // hook, never by raising a window on mac1). Only an install answered on a sheet that showed it is taken.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ powerMonitor: { getSystemIdleTime: () => 999 } }));
 vi.mock('./app-bridge-relay', () => ({ requestAppInstallConsent: vi.fn(), closeAppInstallConsent: vi.fn() }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
-const { askInstallInSession, IN_USE_IDLE_SECONDS } = await import('./consent-in-session');
+const { askInstallInSession } = await import('./consent-in-session');
 const { log } = await import('@main/lib/logger');
 
 const request = {
@@ -28,7 +27,7 @@ type Asked = {
 type Answer = { optionId: string; by: string; digest?: string } | 'withdrawn' | 'timeout' | 'unavailable';
 
 /** The session timeline as ask / respond see it: `answer` settles the ask as a surface's respond would. */
-function world(options: { idle?: number; window?: (request: unknown) => Promise<{ outcome: string }> } = {}) {
+function world(options: { window?: (request: unknown) => Promise<{ outcome: string }> } = {}) {
   const asked: Asked[] = [];
   let answer: (result: Answer) => void = () => undefined;
   const responses: Record<string, unknown>[] = [];
@@ -53,7 +52,6 @@ function world(options: { idle?: number; window?: (request: unknown) => Promise<
   const closed: string[] = [];
   const dependencies = {
     timeline: async () => timeline as never,
-    idleSeconds: () => options.idle ?? 999,
     window: (sheet: unknown, { raise }: { raise: boolean }) => {
       windows.push({ request: sheet as Record<string, unknown>, raise });
       return options.window ? options.window(sheet) : new Promise<never>(() => undefined);
@@ -77,7 +75,7 @@ describe('an agent’s App install, asked as an approval in its session (D-31)',
     expect(ask.options.map((option) => option.optionId)).toEqual(['install', 'decline']);
     expect(ask.origin.source).toBe('app-install');
     expect(ask.origin.payload.request).toMatchObject({ manifestDigest: 'digest-r', requestId: ask.itemId, requester });
-    expect(w.windows[0]?.request).toMatchObject({ requestId: ask.itemId, requester });
+    expect(w.windows[0]).toMatchObject({ request: { requestId: ask.itemId, requester }, raise: true });
     // Answered on another surface, with what it showed and where the person ticked: the sheet here goes.
     w.answer({ optionId: 'install', by: 'phone', digest: 'digest-r' });
     await expect(result).resolves.toEqual({ outcome: 'confirmed' });
@@ -94,16 +92,6 @@ describe('an agent’s App install, asked as an approval in its session (D-31)',
     expect(refuse({ optionId: 'install', digest: 'digest-r' })).toBeNull();
     // No is no, from any screen.
     expect(refuse({ optionId: 'decline' })).toBeNull();
-  });
-
-  it('comes in front of the person only when they are at this computer', async () => {
-    const away = world({ idle: IN_USE_IDLE_SECONDS });
-    void askInstallInSession('conv-1', request, requester, away.dependencies as never);
-    const here = world({ idle: IN_USE_IDLE_SECONDS - 1 });
-    void askInstallInSession('conv-1', request, requester, here.dependencies as never);
-    await flush();
-    expect(away.windows.map((window) => window.raise)).toEqual([false]);
-    expect(here.windows.map((window) => window.raise)).toEqual([true]);
   });
 
   it("this window's answer goes through the session's respond, with the fingerprint of the sheet it showed", async () => {
@@ -240,5 +228,25 @@ describe('an install agreed to on the App\'s card', () => {
     await installedFromCard({ manifestDigest: 'digest-old', id: 'reader', name: 'Reader', version: '1.2.0' },
       { tell, now: () => Date.now() + 25 * 60 * 60 * 1000 });
     expect(tell).not.toHaveBeenCalled();
+  });
+});
+
+describe('which process has a window to draw the sheet in', () => {
+  afterEach(() => { vi.unstubAllEnvs(); vi.doUnmock('../session-extension-services'); });
+
+  it.each([
+    ['an account’s own process of this computer', 'desktop', 1],
+    ['a Gugu server', 'server', 0],
+  ])('%s', async (_name, kind, sheets) => {
+    vi.resetModules();
+    vi.stubEnv('GUGU_SERVER_MODE', '1');
+    vi.stubEnv('GUGU_DEVICE_KIND', kind);
+    vi.doMock('../session-extension-services', () => ({ consentTimeline: async () => ({ ask: async () => 'withdrawn' }) }));
+    const relay = await import('./app-bridge-relay');
+    vi.mocked(relay.requestAppInstallConsent).mockReset().mockReturnValue(new Promise(() => undefined));
+    vi.mocked(relay.closeAppInstallConsent).mockResolvedValue(undefined);
+    const fresh = await import('./consent-in-session');
+    await fresh.askInstallInSession('conv-1', request, requester);
+    expect(relay.requestAppInstallConsent).toHaveBeenCalledTimes(sheets);
   });
 });

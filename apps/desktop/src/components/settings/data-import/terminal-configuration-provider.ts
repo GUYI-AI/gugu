@@ -1,4 +1,5 @@
 import { i18n } from '@/i18n'
+import { replicaAccount } from '@/lib/replica'
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client'
 import { agentHome, readAgentHomeDiff } from '@renderer/features/settings/subscriptions/ensure-agent-home'
 import { errorText } from '@renderer/features/settings/subscriptions/subscription-queries'
@@ -13,15 +14,16 @@ const FOLLOWS = new Set(['userAdded', 'userChanged'])
 const followed = (diff: AgentHomeDiff, groups: ReadonlySet<string>) =>
   diff.entries.filter((entry) => FOLLOWS.has(entry.state) && groups.has(entry.group))
 
-/** The groups ticked for a CLI's first import, by machine and CLI; until the person changes them, every group but hooks. */
+/** The groups ticked for a CLI's first import, by account, machine and CLI; until the person changes them, every group but hooks. */
 type GroupId = AgentHomeScan['groups'][number]['id']
 const picks = new Map<string, ReadonlySet<GroupId>>()
+const pickKey = (machine: string | null, cli: string) => `${replicaAccount().id}:${machine ?? ''}:${cli}`
 export function pickedGroups(machine: string | null, cli: string, available: readonly GroupId[]): GroupId[] {
-  const picked = picks.get(`${machine ?? ''}:${cli}`)
+  const picked = picks.get(pickKey(machine, cli))
   return available.filter((id) => picked ? picked.has(id) : id !== 'hooks')
 }
 export function pickGroups(machine: string | null, cli: string, groups: Iterable<GroupId>) {
-  picks.set(`${machine ?? ''}:${cli}`, new Set(groups))
+  picks.set(pickKey(machine, cli), new Set(groups))
 }
 
 type Preview = { first: GroupId[] } | { diff: AgentHomeDiff; groups: ReadonlySet<string> }
@@ -41,10 +43,8 @@ export function terminalConfigurationProvider(cli: string, source: Pick<ImportPr
     supportsAutomaticSync: true,
     async scan(deviceId) {
       previews.delete(deviceId)
-      await agentHome.refresh(deviceId, cli)
-      const reading = agentHome.peek(deviceId, cli)
-      if (reading.state === 'error') throw reading.error
-      const home = reading.state === 'value' ? reading.value : null
+      // Read now: `refresh` reads only a home that some surface is showing, and automatic sync runs with none.
+      const home = await agentHome.reread(deviceId, cli)
       if (!home?.sourceReadable) return null
       if (home.needsImport) {
         const available = home.groups.filter(({ count }) => count > 0)

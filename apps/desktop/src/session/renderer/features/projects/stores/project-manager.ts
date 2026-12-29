@@ -8,7 +8,7 @@ import { machineRegistry, type MachineListSource } from '@renderer/lib/machine-r
 import { machineLinkState, subscribeMachineLink } from '@renderer/lib/machine-clients';
 import { readWorkspace } from '@/lib/workspace/workspace';
 import { log } from '@renderer/utils/logger';
-import { projectCreatedChannel, projectDeletedChannel, projectRootRestoredChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
+import { projectCreatedChannel, projectDeletedChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
 import type { LocalProject, OpenProjectError, OpenProjectSuccess } from '@shared/projects';
 import type { ProjectViewSnapshot } from '@shared/view-state';
@@ -41,7 +41,9 @@ export class ProjectManagerStore {
   private _projectMountPromises = new Map<string, Promise<void>>();
   /** ensureMounted 在等那台机器连上的项目(同一个项目只等一份)。 */
   private _awaitingLink = new Map<string, Promise<void>>();
-  private readonly loadProjects = loadOnce(() => this._doLoad());
+  private loadProjects = loadOnce(() => this._doLoad());
+  /** Which account's page the list is being read for: a read begun for the one before is dropped. */
+  private _epoch = 0;
   private readonly _stopEvents: Array<() => void> = [];
 
   /** `navigation`: appState.navigation, read when an event or a call needs it (appState creates it after this store). */
@@ -93,13 +95,6 @@ export class ProjectManagerStore {
         this.navigation().revalidate();
       }
     }));
-    this._stopEvents.push(events.on(projectRootRestoredChannel, ({ project }) => {
-      runInAction(() => {
-        this.projects.get(project.id)?.mountedProject?.dispose();
-        this.projects.set(project.id, createUnmountedProject(project, 'idle'));
-      });
-      void this.mountProject(project.id).catch(error => log.error('Failed to mount restored root', { projectId: project.id, error }));
-    }));
     // 会话建在一个还没挂载的项目里:先挂载项目(它读回来的列表里就有这一条),再交给项目的 sessionManager。
     this._stopEvents.push(events.on(sessionCreatedChannel, ({ session }) => {
       const project = this.projects.get(session.projectId);
@@ -130,6 +125,26 @@ export class ProjectManagerStore {
     return this.loadProjects();
   }
 
+  /**
+   * The signed-in account's page went away (sign-out, another account): drop every project and session store. They are
+   * bound to that account's host, and the next mount reads its own list (gugu-dev#3014).
+   */
+  forgetAccount(): void {
+    this._epoch += 1;
+    const projects = [...this.projects.values()];
+    runInAction(() => {
+      this.projects.clear();
+      this.pendingCreationIds.clear();
+    });
+    for (const { mountedProject } of projects) {
+      mountedProject?.sessionManager.forgetSessions();
+      mountedProject?.dispose();
+    }
+    this._projectMountPromises.clear();
+    this._awaitingLink.clear();
+    this.loadProjects = loadOnce(() => this._doLoad());
+  }
+
   async ensureProjectLoaded(projectId: string): Promise<void> {
     if (!this.projects.has(projectId)) {
       const project = (await rpcOn(machineRegistry.machineOf(projectId)).projects.getProjects()).find((candidate) => candidate.id === projectId);
@@ -144,7 +159,9 @@ export class ProjectManagerStore {
   }
 
   private async _doLoad(): Promise<void> {
+    const epoch = this._epoch;
     const rawProjects = await rpc.projects.getProjects();
+    if (epoch !== this._epoch) return;
     const toMount: string[] = [];
     runInAction(() => {
       // #581 本机的清单说了算:别的机器先登记过的同一个 id(它的账号副本 / 应答里写着这台电脑的项目)换成本机这一份,
@@ -297,6 +314,8 @@ export class ProjectManagerStore {
       readWorkspace(['projects', projectId], 'view'),
     ])
       .then(async ([openResult, savedSnapshot]) => {
+        // Forgotten meanwhile: an entry under this id now is another account's (the session home has one id for all).
+        if (this.projects.get(projectId) !== project) return;
         if (!openResult.success) {
           this._applyMountFailure(projectId, openResult.error);
           return;
@@ -312,7 +331,7 @@ export class ProjectManagerStore {
       .catch((err: unknown) => {
         runInAction(() => {
           const current = this.projects.get(projectId);
-          if (current && isUnmountedProject(current)) {
+          if (current === project && isUnmountedProject(current)) {
             current.phase = 'error';
             current.error = err instanceof Error ? err.message : String(err);
             current.errorCode = undefined;
@@ -467,15 +486,6 @@ export class ProjectManagerStore {
       });
       throw err;
     }
-  }
-
-  removeUnregisteredProject(projectId: string): void {
-    runInAction(() => {
-      const store = this.projects.get(projectId);
-      if (store && isUnregisteredProject(store)) {
-        this.projects.delete(projectId);
-      }
-    });
   }
 
   private _setAndOpenProject(id: string, project: LocalProject): void {

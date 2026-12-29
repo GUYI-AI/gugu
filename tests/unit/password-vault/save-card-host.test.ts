@@ -16,7 +16,7 @@ async function fixture() {
   const invoke = async (command: PasswordUiCommand): Promise<PasswordUiReply> => {
     if (command.type === 'save') await saves.saving(request.requestId, async () => { writes++; return { reference: { id: crypto.randomUUID() } } })
     if (command.type === 'reject-save') saves.reject(command.requestId)
-    return { ok: true, snapshot: { items: [], saves: saves.pending(), outcomes: saves.outcomes(), approvals: [], candidates: [] },
+    return { ok: true, snapshot: { items: [], saves: saves.pending(), outcomes: saves.outcomes(), approvals: [] },
       ...(command.type === 'save-draft' ? { draft: saves.draft(command.requestId) } : {}) }
   }
   const handler = passwordSaveCardHandler(async (asked, operation) => { if (asked !== owner) throw new Error('unavailable'); return operation({ saves, items: async () => [], invoke }) })

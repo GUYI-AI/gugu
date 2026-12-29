@@ -4,7 +4,6 @@ import { passwordRequest } from '@session-chat/state/message-presentation';
 import { conversationSpeaker, messageReplyReference } from '@session-chat/state/conversation-density';
 import { Index, Show, createMemo } from 'solid-js';
 import { conversationHeaderLayout } from './conversation-header-layout';
-export { conversationDestinationLayout } from './conversation-destination';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { useSelfIdentity, shownSender, isSelfAddress } from '@session-chat/lib/self-identity';
 import { useChatTranslator } from '@session-chat/localization';
@@ -13,11 +12,11 @@ import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import type { ChatMessage } from '@session-chat/model';
 import { turnProcessExpanded } from '@session-chat/state/turn-fold';
 import { rowTranslator } from '../readable-label';
-import { processRowHeight, backgroundPillLayout } from './process-row-layout';
+import { processButtonLayout } from './process-row-layout';
 import { ConversationProcess } from './ConversationProcess';
 import { SenderName } from './SenderName';
 import { conversationAgentTarget, messageSenderTarget, type MessageSenderTarget } from '@session-chat/lib/sender-target';
-import { BackgroundTasksList, measuredBackgroundListHeight } from '../background-tasks/background-tasks-parts';
+import { BackgroundTasksList, backgroundTasksLabel, measuredBackgroundListHeight } from '../background-tasks/background-tasks-parts';
 import { runningText } from '@session-chat/styles/effects.css';
 import { BACKGROUND_TASKS_TOGGLE } from '@session-chat/state/flatten';
 import { segmentItem } from './DeliveryCard';
@@ -30,14 +29,15 @@ import { ConversationNarration, conversationNarrationHeight } from './Conversati
 import { measureUserMessage } from './user-message-metrics';
 import { conversationGaps } from '@session-chat/core/spacing';
 import { actionGap, conversationGutter, userMessageActionsHeight, type MessageVars } from './metrics';
-import { conversationRoot, conversationHeader, conversationHeadBreak, conversationName, conversationTime, conversationProcessButton, conversationProcessChevron, conversationTimeSeparator } from './conversation-message.css';
+import { conversationRoot, conversationHeader, conversationHeadBreak, conversationName, conversationTime, conversationProcessButton, conversationProcessChevron, conversationTimeSeparator, conversationProcessLine, conversationBackground } from './conversation-message.css';
 
 import { CONVERSATION_PREVIEW_MAX_H, USER_PREVIEW_MAX_H } from '@session-chat/components/engine/row-metrics';
 
 function conversationContext(ctx: MeasureCtx, item: ChatMessage): MeasureCtx {
+  const full = item.role === 'assistant' && ctx.theme.layout?.phone;
   return { ...ctx,
     expandedId: ctx.latestConversationMessageId === item.id || ctx.expanded(conversationBubbleKey(item)) ? item.id : null,
-    theme: { ...ctx.theme, layout: { ...ctx.theme.layout, preset: 'double', userGutter: conversationGutter(ctx.width) } } };
+    theme: { ...ctx.theme, layout: { ...ctx.theme.layout, preset: 'double', userGutter: full ? 0 : conversationGutter(ctx.width) } } };
 }
 
 function conversationVars(item: ChatMessage, vars: MessageVars): MessageVars {
@@ -84,6 +84,12 @@ function replySenderLabel(quote: NonNullable<ChatMessage['conversationReply']>, 
 function conversationQuoteLine(item: ChatMessage, ctx: MeasureCtx): MeasureCtx['quoteLine'] {
   const reference = messageReplyReference(item);
   if (!reference) return undefined;
+  // A receipt identifies a reply, not its original. Never send a short reference to a UUID-only reader.
+  const sent = item.sentReplyTo && item.sentMessages?.[0];
+  if (sent && ctx.commands?.onQuoteLineMount) {
+    const line = ctx.quotedMessage?.('sent:' + sent.id);
+    return { sender: line?.from ?? null, text: line?.content ?? rowTranslator(ctx)('transcript.showOriginalMessage') };
+  }
   // A quoted message this transcript does not hold is read by the host (`messageId`): its sender and words fill what the
   // reference lacks. Until then, or when it cannot be read, it is only not here: ❌ never drawn as gone.
   const messageId = reference.unloaded && reference.messageId ? reference.messageId : undefined;
@@ -164,7 +170,7 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
       <Show when={head().name}>{label => <SenderName class={conversationName} name={label().text} target={senderTarget()} style={{ 'max-width': `${head().nameLimit}px` }} />}</Show>
       <Show when={head().wrap}><span class={conversationHeadBreak} aria-hidden="true" /></Show>
       <Show when={subject() && props.data.conversationProcess}>{process =>
-        <div class={conversationTime} style={{ width: `${head().processWidth}px`, height: `${processRowHeight(props.data.id, process(), head().processCtx)}px` }}>
+        <div class={`${conversationTime} ${conversationProcessLine}`} style={{ width: `${head().processWidth}px`, height: `${processButtonLayout(process(), head().processCtx).height}px` }}>
           <ConversationProcess measureCtx={() => head().processCtx} process={process()} anchorId={props.data.id} expanded={turnProcessExpanded(process().live, props.ctx.viewState.isCollapsed(process().toggleId ?? process().id))} />
           <ProcessBackgroundPill ownerId={props.data.id} ctx={{ ...props.ctx, measureCtx: () => head().processCtx }} />
         </div>
@@ -188,16 +194,13 @@ function attachedBackground(ownerId: string, ctx: RenderCtx) {
 
 /** 还在跑的后台任务与过程行同一行(owner 2026-10-27 原型):回复的头、只有过程的那一行(turn-process)都用这一颗。 */
 export function ProcessBackgroundPill(props: { ownerId: string; ctx: RenderCtx }) {
+  const translate = useChatTranslator();
   return <Show when={attachedBackground(props.ownerId, props.ctx)}>{sessions =>
-    <span style={{ display: 'inline-flex', 'align-items': 'center', gap: '9px', 'margin-left': '-9px', 'padding-left': '9px', 'box-sizing': 'border-box' }}>
+    <span class={conversationBackground}>
       <span class={conversationTimeSeparator} aria-hidden="true" />
       <button type="button" class={conversationProcessButton} data-slot="background-tasks-pill"
-        style={{ width: `${backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.width}px`, height: `${backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.height}px` }}
         data-collapse-id={BACKGROUND_TASKS_TOGGLE} data-collapse-anchor={props.ownerId} aria-expanded={sessions().expanded}>
-        {/* The text slot is the measured width and nothing more: it must not shrink below its own content. A rendering a
-            hair wider than the canvas measure (another font, another pixel ratio) would otherwise wrap the last glyph, and
-            the second line spills out of this one-line box over the process header above it. */}
-        <span class={runningText} style={{ 'white-space': 'pre-wrap', 'line-height': '22px', 'flex-shrink': 0 }}>{backgroundPillLayout(props.ownerId, props.ctx.measureCtx!())!.text}</span>
+        <span class={runningText}>{backgroundTasksLabel(translate, sessions().commands.length, sessions().subagents.length)}</span>
         <span class={conversationProcessChevron} aria-hidden="true">›</span>
       </button>
     </span>

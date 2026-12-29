@@ -1,3 +1,7 @@
+import { observer } from 'mobx-react-lite'
+import { PhoneExpertPicker } from './PhoneExpertPicker'
+import { expertCatalog, isInstalled } from '@/lib/experts'
+import { expertChoices, pickExpert } from '@renderer/features/sessions/expert-choice'
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
 import { creationMessageId } from '@shared/core/sessions/session-life'
 import type { FirstPrompt } from '../../components/session-watch/use-timeline-session'
@@ -14,7 +18,6 @@ import {
 } from '@assistant-ui/react'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type {
-  SessionpageSessionCreateModels,
   SessionpageSessionSummary,
   SessionpageSessionCreateRequest,
   SessionpageSessionCreateResult,
@@ -24,9 +27,11 @@ import { ThreadComposer } from '@/components/assistant-ui/thread.aui'
 import { ComposerExtrasProvider } from '@/components/assistant-ui/composer-extras'
 import { Button } from '@/components/ui/Button'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
-import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
+import { platform } from '@/platform'
+import { agentOpensFiles, isAgentHostDevice, isPhoneDevice, opensFile } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
+import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
@@ -44,7 +49,7 @@ import { guguReasonInText, remoteFailureKind } from '@gugu/session-core/session-
 import { withFileLinkLines, type LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
 import { guguReasonText } from '@renderer/features/sessions/gugu-reason'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { SessionpageRpcError, createSession, createPhoneSession, ensureAgentChatOn, machineRpc } from '../../components/session-watch/sessionpage-rpc'
+import { SessionpageRpcError, createSession, ensureAgentChatOn, machineRpc } from '../../components/session-watch/sessionpage-rpc'
 import { placeFolderFile, type FolderFileTarget } from '@/lib/attachmentsEndpoint'
 import { composerDrafts } from '@renderer/features/sessions/composer-drafts'
 import { openFolderProjectOnHost } from '@renderer/features/sessions/open-folder-project'
@@ -58,21 +63,25 @@ import { creationFailureDiagnostic } from './create-failure-diagnostic'
 import { Sheet } from '@/components/ui/Sheet'
 import { useNewTaskPlace } from '../chat/usePhoneGroupTaskFolder'
 import { AgentCreationBody } from '@renderer/features/sessions/agent-creation-body'
-import { AgentPlaceTriggerContent, MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
+import { MemoryReadFailed, agentPlaceTriggerClassName } from '@renderer/features/sessions/agent-place'
+import { ChevronDown, Folder } from '@/lib/icons'
+import { PhoneAgentsGlyph } from '../composer/PhoneSessionGlyphs'
 import { Unknown } from '@/components/ui/Unknown'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
+import { confirmNewAgent } from '../../lib/groups/inviteConfirm'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import '../../components/session-watch/phone-conversation.css'
 import {
   createBlocker,
   createModelNeedsSignIn,
+  runsOnOwnSignIn,
+  withPickedModel,
   initialSelection,
   lastUsedDropped,
   reconcileModel,
   selectedModelName,
   submittedCreationSelection,
-  toSessionSummary,
   type CreateSelection,
   type LastUsedItem,
 } from '../../components/session-watch/create-session-form'
@@ -141,9 +150,10 @@ async function sendFirstTurnAfterCreation({ draftKey, deviceId, phone, request, 
   const folderChatId = request.chatId ?? (phone ? result.chatId : await ensureAgentChatOn(deviceId, { projectId: result.projectId, sessionId: result.conversationId }))
   if (!folderChatId) throw new Error('The agent chat of this session is not available')
   const linked = await Promise.all(files.map(file => holdTurnFile(file, { folderChatId })))
-  // The new session's first message, under the id the opened session draws it by.
+  // The new session's first message, under the id the opened session draws it by. A phone takes only the request's own id
+  // (a UUID, made once with it): a try after a lost answer is the same message.
   const sent = await enqueueSessionInput({ deviceId, sessionId: result.conversationId, text: withFileLinkLines(text, linked), queued: false,
-    id: creationMessageId({ id: result.conversationId, initialMessageId: undefined }, 0) })
+    id: phone ? request.initialMessageId : creationMessageId({ id: result.conversationId, initialMessageId: undefined }, 0) })
   if (draftKey) createdAwaitingFiles.delete(draftKey)
   return sent
 }
@@ -177,39 +187,37 @@ function editingMachineFor(place: Pick<ReturnType<typeof useNewTaskPlace>, 'mach
 
 export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: CreateSessionPageProps & { agentCardGroup?: AgentCardGroup | null }) {
   const { t } = useTranslation('main')
-  const { t: tFlow } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones, loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
-  const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
+  const phoneAgents = usePhoneAgentsOffered()
+  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()], [hosts, phones, phoneAgents])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null
   const submittedDeviceId = awaitingDeviceId(draftKey)
   // Every Agent is born with a folder (owner 12-04); the folder decides its computer, in a group and outside one (12-06).
-  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, !loading)
+  const place = useNewTaskPlace(agentCardGroup?.chatId ?? null, rows, !loading, draftKey)
   const { machine } = place
   const previous = useRef<{ ownerId: typeof ownerId; machine?: typeof machine }>({ ownerId })
   if (previous.current.ownerId !== ownerId) previous.current = { ownerId }
   if (machine) previous.current.machine = machine
   // The computer chosen before stays while it cannot take work (gone offline, being created on), as it is now: the draft
   // stays and the page says why it cannot send.
-  const kept = previous.current.machine && rows.find((row) => row.device.device_id === previous.current.machine!.device.device_id)
+  const kept = place.phoneOff ? undefined : previous.current.machine && rows.find((row) => row.device.device_id === previous.current.machine!.device.device_id)
   const editingMachine = editingMachineFor(place, kept, submittedDeviceId)
   const target = (busy: boolean, configuration?: CreationConfiguration) => (
     <CreateTarget machine={machine ?? kept} machineLabel={machineLabel}
       conversationKey={`create:${ownerId ?? 'signed-out'}:${agentCardGroup?.chatId ?? ''}`}
-      busy={busy} configuration={configuration} place={{ ...place.control, label: placeLabel(place.where) }} scopeChatId={agentCardGroup?.chatId ?? null} />
+      busy={busy} configuration={configuration} newAgent scopeChatId={agentCardGroup?.chatId ?? null} />
   )
 
   // Nothing to start in: said above the input, which stays (a send asks for the folder).
   const placeNotice = !loading && error && devices.length === 0 ? (
     <AgentWatchNote title={t('agentWatch.machines.loadFailed')} tone="danger"><DeviceDirectoryRetry /></AgentWatchNote>
   ) : place.readFailed ? <div className="gg-phone-place-read-failed"><MemoryReadFailed shown retry={place.retry} /></div>
-  : place.unavailable && !loading && !error ? <>
-    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{tFlow(agentCardGroup ? 'noGroupComputer' : 'noOnlineComputer')}</p>
-    {!agentCardGroup && <PhoneHostSetupEntry />}
-  </> : null
+  : place.unavailable && !loading && !error ? <NoPlaceNotice group={!!agentCardGroup} phoneAgents={phoneAgents} />
+  : place.phoneStart && <PhoneStartNotice {...place.phoneStart} />
   return (
     <CreateOnMachine
       key={ownerId ?? 'signed-out'}
@@ -231,7 +239,7 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
 }
 
 /** Device choices change catalogs while retaining the existing composer and native composition. */
-function CreateOnMachine({
+const CreateOnMachine = observer(function CreateOnMachine({
   device,
   cwd,
   draftKey,
@@ -245,7 +253,7 @@ function CreateOnMachine({
 }: {
   /** The chosen place's machine; none while the place is unread or not chosen yet (a send asks for the folder). */
   device: Device | null
-  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'hasFolder' | 'waiting' | 'control' | 'collisionParent' | 'placeReady' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
+  folder: Pick<ReturnType<typeof useNewTaskPlace>, 'where' | 'hasFolder' | 'waiting' | 'control' | 'collisionParent' | 'placeReady' | 'unavailable' | 'pickerOpen' | 'askFolder' | 'consumePickedForSend'>
   /** Why there is nothing to start in, said above the input. */
   placeNotice: ReactNode
   /** The shared control row is locked while a creation is in flight or unconfirmed. */
@@ -282,7 +290,9 @@ function CreateOnMachine({
   const optionsReading = useReplica(sessionCreateOptions, online && deviceId ? [deviceId, via] : null)
   const options = optionsReading.state === 'value' ? optionsReading.value : null
   const optionsReadError = optionsReading.state === 'error' ? optionsReading.error : null
-  const optionsError = optionsReadError && messageForUser(optionsReadError, { fallback: t('agentWatch.create.optionsFailed') })
+  const readFailedText = (error: unknown) => (error as { code?: unknown }).code === 'server_outdated'
+    ? t('agentWatch.create.failure.machine-outdated') : t('agentWatch.create.optionsFailed')
+  const optionsError = optionsReadError && messageForUser(optionsReadError, { fallback: readFailedText(optionsReadError) })
   // Read before, read again failed: the options stay offered, the failure is said with the same retry (❌ shown as current).
   const optionsFailure = refreshFailure(optionsReading)
   useEffect(() => {
@@ -307,52 +317,68 @@ function CreateOnMachine({
   // 展示不由手机选:那台电脑按自己的「终端」开关定。
   const harness = picked.harness
   const model = picked.model
-  const modelsReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, model, via] : null)
-  // 同一家同一腿只是换模型时**不清空**清单(清了会闪没,reconcile 还会把刚选的模型清掉):新读数到之前画上一份。
-  const [keptModels, setKeptModels] = useState<{ key: string; value: SessionpageSessionCreateModels } | null>(null)
-  const lastModels = keptModels?.key === catalogKey ? keptModels.value : null
-  if (modelsReading.state === 'value' && modelsReading.value !== lastModels) setKeptModels({ key: catalogKey, value: modelsReading.value })
-  const models = modelsReading.state === 'value' ? modelsReading.value : lastModels && lastModels.harness === harness ? lastModels : null
-  const modelsState: 'idle' | 'loading' | 'ready' | 'failed' = !online || !harness ? 'idle' : modelsReading.state === 'value' ? 'ready' : modelsReading.state === 'error' ? 'failed' : 'loading'
+  // The list is the machine's for this agent. What depends on a model (its sign-in, efforts, speed, review) is that
+  // model's own read: the list's own when none is named.
+  const listReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, null, via] : null)
+  const list = listReading.state === 'value' ? listReading.value : null
+  const pickedReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, model, via] : null)
+  const pickedRead = pickedReading.state === 'value' ? pickedReading.value : null
   // A submitted creation is sent as it was: its selection stays (the controls are locked meanwhile).
-  const selection = submittedAttempt && !chosen ? picked : reconcileModel(picked, models, modelTouched.current, options?.lastUsed)
+  const sentAsIs = !!submittedAttempt && !chosen
+  // Whether a model on the machine's own sign-in is still kept is its own read's answer: not read, it stays as picked.
+  const verdictOwed = !pickedRead && !!list && runsOnOwnSignIn(picked, list)
+  // The pick as the list settles it: no model named, or one that cannot run or is no longer offered, becomes the default.
+  const settled = sentAsIs || verdictOwed ? picked
+    : reconcileModel(picked, list && pickedRead ? withPickedModel(list, pickedRead) : pickedRead ?? list, modelTouched.current, options?.lastUsed)
+  // The default it fell back to has a read of its own.
+  const modelReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, settled.model, via] : null)
+  const modelRead = modelReading.state === 'value' ? modelReading.value : null
+  const models = list ? withPickedModel(list, modelRead) : modelRead
+  const modelsState: 'idle' | 'loading' | 'ready' | 'failed' = !online || !harness ? 'idle' : models ? 'ready' : listReading.state === 'error' ? 'failed' : 'loading'
+  // Until the model's own read is in, its efforts are unknown: the chosen one is kept, not checked against an empty list.
+  const unchecked = { ...settled, effort: picked.effort }
+  const selection = sentAsIs ? picked : modelRead ? reconcileModel(unchecked, models, modelTouched.current, options?.lastUsed) : unchecked
   /** 正在建的那句话;建成或失败后清空。它同时也是线程里唯一那条(乐观显示的)用户消息。 */
   const [pendingText, setPendingText] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
   // Opening the model menu reads the list again (what the machine offers may have changed since).
   const refreshModelList = () => {
-    if (!online || !harness || !deviceId || modelsReading.state === 'unknown') return
-    // The menu only needs the list: the directory entry (no model) is read again, its list put into the entry shown.
-    // Reading the selected model's entry again would run its effort probe again.
-    const shown = sessionCreateModels.at(deviceId, harness, null, model, via)
-    const directory = [deviceId, harness, null, null, via] as const
-    void sessionCreateModels.refresh(...directory)
-      .then(() => sessionCreateModels.fetch(...directory))
-      .then((next) => {
-        if (model === null) return
-        shown.set((current) => current && {
-          ...current, models: next.models, harnessState: next.harnessState, harnessReason: next.harnessReason, guguReason: next.guguReason,
-        })
-      }, () => undefined)
+    if (!online || !harness || !deviceId || listReading.state === 'unknown') return
+    // ❌ The picked model's entry: reading it again would run its effort probe again.
+    void sessionCreateModels.refresh(deviceId, harness, null, null, via)
   }
 
   const blocker = options ? createBlocker(options, selection) : null
   const readingModelDefault = (!!cwd || !modelTouched.current) && (!models || models.harness !== harness) && modelsState !== 'failed'
-  const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
-  const modelReadFailed = !!cwd && modelsState === 'failed' && !models
+  const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, modelRead)
+  // A model that runs on the machine's own sign-in waits for its verdict before it is sent; a failed read leaves it unknown.
+  const readingPickedModel = modelReading.state === 'unknown' && !!list && runsOnOwnSignIn(selection, list)
+  const modelReadFailed = !!cwd && modelsState === 'failed'
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
-    : modelNeedsSignIn ? (phone ? tFlow(models?.harnessAuthExpired ? 'errors.modelAuthExpired' : 'errors.modelRequired')
+    : modelNeedsSignIn ? (phone ? tFlow(modelRead?.harnessAuthExpired ? 'errors.modelAuthExpired' : 'errors.modelRequired')
       // There is no sign-in from the phone yet: say where the agent signs in.
-      : tFlow(models?.harnessAuthExpired ? 'errors.computerSignInExpired' : 'errors.computerSignInRequired', {
+      : tFlow(modelRead?.harnessAuthExpired ? 'errors.computerSignInExpired' : 'errors.computerSignInRequired', {
         agent: options?.harnesses.find((option) => option.id === harness)?.name ?? harness, device: device ? machineLabel(device) : null,
       }))
     : null
   const creating = pendingText !== null
   // The native retry journal is device-wide. A different group must never resume that request.
   const otherGroupAttempt = agentCardGroup !== null && phoneAttempt !== null && phoneAttempt.chatId !== agentCardGroup.chatId
-  // No machine yet asks too: the folder decides it. Still reading the place: nothing to ask yet.
-  const canAskForFolder = !folder.placeReady && !folder.waiting && (online || !device) && !phone && !creating && !otherGroupAttempt
-  const canSubmit = folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !modelNeedsSignIn
+  // No machine yet asks too: the folder decides it. Still reading the place, or no place at all: nothing to ask.
+  const canAskForFolder = !folder.placeReady && !folder.waiting && !folder.unavailable && (online || !device) && !phone && !creating && !otherGroupAttempt
+  // The market choice may still be installing. Resolve it against this account's actual
+  // copy. An old computer or a phone host must never silently create a plain agent.
+  const expert = draftKey ? expertChoices.get(draftKey) : null
+  const account = useReplica(expertCatalog, expert ? [] : null)
+  const installed = expert && account.state === 'value' ? account.value.experts.find(row =>
+    expert.marketId ? row.marketId === expert.marketId : row.id === expert.id) : undefined
+  const expertNotice = !expert ? null
+    : submittedAttempt && submittedAttempt.expertId !== installed?.id ? t('phoneMarket.expertPending')
+    : phone || (options && !options.supportsExpert) ? t('phoneMarket.expertComputer')
+    : !installed && account.state === 'value' && isInstalled(expert) ? t('phoneMarket.expertRemoved')
+    : !installed ? translateSessionMessage(account.state === 'error' || refreshFailure(account) ? 'apps.expertsUnavailable' : 'apps.loading')
+    : null
+  const canSubmit = !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !readingPickedModel && !modelNeedsSignIn
   const reloadOptions = () => {
     if (!deviceId) return
     setChosen(null)
@@ -377,15 +403,29 @@ function CreateOnMachine({
       const submittedDraft = draft.current
       // Where this draft keeps what its card already put into a chat's folder, across a try that made no session.
       const creationDraft = draftKey ? composerDrafts.forKey(draftKey) : null
+      const picks = creationDraft?.picks
       submittedDraft?.hold(originalText, files)
+      // Said before a session is made, ❌ a turn spent on a file its agent cannot open.
+      const opened = device ? agentOpensFiles(device) : 'all'
+      const unreadFiles = files.some(({ name, file, contentType }) => !opensFile(opened, { name, type: contentType, size: file?.size }))
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
-      if (!device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt) {
-        setCreateError(blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading'))
+      if (expertNotice || !device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || readingPickedModel || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
+        setCreateError(expertNotice ?? (unreadFiles ? tFlow(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles') : blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading')))
         runtime.thread.composer.setText(originalText)
         await submittedDraft?.restore(originalText, files)
         return
       }
       setCreateError(null)
+      // Asked before anything is created (@@@invite-confirm); a try that already made its agent was asked then. On a no
+      // the words and files are back in the box.
+      if (agentCardGroup && !(draftKey && createdAwaitingFiles.get(draftKey))) {
+        const go = await confirmNewAgent(agentCardGroup.chatId, selection.sandbox).catch((error: unknown) => { setCreateError(messageForUser(error)); return null })
+        if (!go) {
+          runtime.thread.composer.setText(originalText)
+          await submittedDraft?.restore(originalText, files)
+          return
+        }
+      }
       setPendingText(text)
       const sentAt = Date.now()
       let submittedPhoneRequest: SessionpageSessionCreateRequest | null = null
@@ -413,6 +453,7 @@ function CreateOnMachine({
           // 手机任务宿主跑它自己报的那个工作区;电脑上不带 = 那台的任务工作区(或 cwd 那个文件夹)。
           ...(phone && options.projects[0] ? { projectId: options.projects[0].id } : {}),
           ...desktopFolder,
+          ...(installed ? { expertId: installed.id } : {}),
           harness: selection.harness!,
           prompt: withFileLinkLines(text, cardFiles),
           // The host admits the first prompt under this id; the page's optimistic first bubble uses the same one.
@@ -420,6 +461,7 @@ function CreateOnMachine({
           ...(selection.model ? { model: selection.model } : {}),
           ...(selection.permissionMode ? { permissionMode: selection.permissionMode } : {}),
           ...(selection.effort ? { effort: selection.effort } : {}),
+          ...(selection.sandbox ? { sandbox: true } : {}),
           ...(creationThinking(models, selection).fastMode !== undefined ? { fastMode: creationThinking(models, selection).fastMode } : {}),
           ...(agentCardGroup ? { chatId: agentCardGroup.chatId, taskChatId: agentCardGroup.chatId } : {}),
           ...(later ? { fileNames: originals.map((file) => file.name || 'file') } : {}),
@@ -429,7 +471,7 @@ function CreateOnMachine({
           submittedPhoneRequest = request
           setPhoneAttempt(request)
         }
-        const result = awaiting?.result ?? await (phone ? createPhoneSession : createSession)(device.device_id, request)
+        const result = awaiting?.result ?? await createSession(device.device_id, request, phone)
         // That machine's last-used set changed: the next new session there starts from it.
         void sessionCreateOptions.refresh(device.device_id)
         if (phone && !awaiting) {
@@ -443,8 +485,9 @@ function CreateOnMachine({
           firstPrompt = { id: sent.id, text, sentAt }
         }
         submittedDraft?.accepted(originalText, files)
-        creationDraft?.completeHandoff()
-        if (page.active) onCreated(device, result.session ?? toSessionSummary(result, selection.harness!, new Date().toISOString()), firstPrompt, result)
+        if (draftKey && expert && expertChoices.get(draftKey) === expert) expertChoices.set(draftKey, null)
+        if (picks) creationDraft?.completeHandoff(picks)
+        if (page.active) onCreated(device, result.session, firstPrompt, result)
       } catch (err) {
         const code = err instanceof SessionpageRpcError ? err.code : err instanceof Error && 'code' in err && typeof err.code === 'string' ? err.code : null
         // Host errors may include private paths. Log only a locally declared code;
@@ -476,6 +519,7 @@ function CreateOnMachine({
   })
 
   const editorApi = useRef<PromptEditorRef | null>(null)
+  const openAgentSheet = useRef<(() => void) | null>(null)
   // The same one composer and tray as every chat (owner 12-06: one input in and outside groups).
   const phoneTray = { scope: JSON.stringify([deviceId, draftKey]), enabled: !creating }
   const replaceAttachment = draftKey && attachmentAdapter && !createdAwaitingFiles.has(draftKey) && !creating
@@ -509,12 +553,15 @@ function CreateOnMachine({
 
   const composer = runtime.thread.composer
   const { consumePickedForSend } = folder
+  // If the text, files or expert change while picking a folder, wait for another press (an install can fail meanwhile).
+  const asked = useRef<readonly unknown[]>([])
   useEffect(() => {
-    if (!canSubmit || creating || !consumePickedForSend()) return
+    if (!canSubmit || creating || !consumePickedForSend() || !unchanged(asked.current, written(composer.getState(), expert?.id))) return
     composer.send()
-  }, [canSubmit, composer, consumePickedForSend, creating])
+  }, [canSubmit, composer, consumePickedForSend, creating, expert?.id])
   const beforeSubmit = () => {
     if (!canAskForFolder) return canSubmit
+    asked.current = written(composer.getState(), expert?.id)
     folder.askFolder()
     return false
   }
@@ -559,7 +606,7 @@ function CreateOnMachine({
   ) : null
   const optionsNotice = folder.placeReady && online && (!options || optionsFailure) ? (
     <div className={optionsFailure ? 'gg-aw-action-error' : 'gg-aw-create-blocker gg-aw-create-birth-group'} role={optionsFailure ? 'alert' : 'status'} data-testid={optionsFailure ? 'agent-watch-create-options-error' : 'agent-watch-create-options-loading'}>
-      <span>{optionsFailure ? t('agentWatch.create.optionsFailed') : t('agentWatch.create.loadingOptions')}</span>
+      <span>{optionsFailure ? readFailedText(optionsFailure) : t('agentWatch.create.loadingOptions')}</span>
       <Button variant="ghost" size="sm" onClick={reloadOptions} data-testid="agent-watch-create-options-retry">{t('agentWatch.timeline.reload')}</Button>
     </div>
   ) : null
@@ -619,32 +666,46 @@ function CreateOnMachine({
   const controls = <>
     {errorNotice}
     {optionsNotice}
-    {online && harness && modelsReading.state === 'value'
-      ? <RefreshFailed reading={modelsReading} /> : null}
+    {online && harness && listReading.state === 'value'
+      ? <RefreshFailed reading={listReading} /> : null}
     {blockerNotice}
     {pendingCreationNotice}
     {lastUsedNotice}
     {groupRecoveryNotice}
     {placeNotice}
-    {/* The new Agent's place: the desktop's one trigger (「computer · folder」) over the same folder choice. The model is
-        chosen with the composer's Agent key, as the desktop's with its composer model key, and named here in words. */}
+    {expertNotice && <p role="status" className="gg-aw-create-blocker">{expertNotice}</p>}
+    {/* Keep the optional expert in the same column as the folder and model. Its portrait shares their icon axis. */}
     <div className="gg-phone-target-caption" data-testid="phone-task-target-caption">
+      {draftKey && <PhoneExpertPicker key={draftKey} choice={expert} onPick={(next, prompt) => {
+        pickExpert(draftKey, next)
+        if (prompt) composer.setText([composer.getState().text, prompt].filter(Boolean).join('\n'))
+      }} disabled={targetBusy} clearDisabled={creating || (!!installed && submittedAttempt?.expertId === installed.id)} />}
       <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
         aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
         data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
         disabled={targetBusy || folder.control.disabled} onClick={folder.control.onFolder}>
-        <AgentPlaceTriggerContent label={folder.waiting ? null : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')} />
+        <Folder aria-hidden />
+        {folder.waiting ? <Unknown className="w-20" />
+          : <><span className="truncate">{folder.where?.folder ?? folder.where?.device ?? translateSessionMessage('groupAgent.chooseFolder')}</span>
+            {folder.where?.folder && <span className="gg-phone-target-device truncate">{folder.where.device}</span>}</>}
+        <ChevronDown aria-hidden />
       </ButtonPrimitive>
-      {/* owner 12-18: the model stays in sight as words beside the place; while its catalogue is read it holds the unknown
-          slot (❌ a loading sentence above, a raw id, then the name). */}
-      {deviceId && <span className="gg-phone-target-model" data-testid="phone-task-target-model">
+      {/* owner 12-18: the model stays in sight as words by the place; while its catalogue is read it holds the unknown
+          slot (❌ a loading sentence above, a raw id, then the name). A computer that is offline, or whose options could not
+          be read, has no read under way: no words and no slot. */}
+      {deviceId && online && !(optionsError && !options) && <ButtonPrimitive className={`${agentPlaceTriggerClassName} gg-phone-target-model`} data-testid="phone-task-target-model"
+        // Tappable while the default is still read, as the only way to another engine; the sheet lists no model until then,
+        // so none picked here is overwritten by the default.
+        aria-haspopup="dialog" disabled={targetBusy} onClick={() => openAgentSheet.current?.()}>
+        <PhoneAgentsGlyph />
         {readingModelDefault ? <Unknown className="w-16" />
-          : [options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}
-      </span>}
+          : <span className="truncate">{[options?.harnesses.find((option) => option.id === harness)?.name, selectedModelName(models, selection) ?? t('agentWatch.create.modelDefault')].filter(Boolean).join(' · ')}</span>}
+        <ChevronDown aria-hidden />
+      </ButtonPrimitive>}
     </div>
   </>
   const creationControls = target(targetBusy, {
-      options, selection, models, modelsState,
+      options, selection, models, modelsState, openSheet: openAgentSheet,
       onOpenModels: refreshModelList,
       onChange: (next, modelPicked) => {
         modelTouched.current = next.harness === selection.harness && (modelTouched.current || modelPicked === true)
@@ -658,9 +719,9 @@ function CreateOnMachine({
       <AssistantRuntimeProvider runtime={runtime}>
         <AgentCreationBody testId="agent-watch-create-thread"
           draftKey={draftKey ?? ''} controls={controls} hasFolder={folder.hasFolder}
-          prompts={(online || !device) && draftKey ? undefined : []} onStarter={prompt => composer.setText(prompt)}>
+          prompts={(online || !device) && draftKey ? expert?.quickPrompts : []} onStarter={prompt => composer.setText(prompt)}>
           {overlay}
-          <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit}
+          <ComposerExtrasProvider phoneTray={{ ...phoneTray, controls: creationControls }} editorApiRef={editorApi} replaceAttachment={replaceAttachment} composer={VoiceChatComposer} beforeSubmit={beforeSubmit} longPasteAsFile={!device || agentOpensFiles(device) !== 'none'}
             placeholder={t('agentWatch.create.placeholder')} extras={null}>
             <ThreadComposer autoFocus={false} submitOnEnter={false} sendDisabled={folder.pickerOpen || (!canSubmit && !canAskForFolder)} />
           </ComposerExtrasProvider>
@@ -668,7 +729,28 @@ function CreateOnMachine({
       </AssistantRuntimeProvider>
     </AgentWatchScreen>
   )
+})
+
+/** Nothing to start in: no computer online, and no phone agent on this device, or where to set one up. */
+function NoPlaceNotice({ group, phoneAgents }: { group: boolean; phoneAgents: boolean }) {
+  const { t } = useTranslation('mobileTaskFlow')
+  const onPhone = phoneAgents && platform.capabilities.phoneAgentHost
+  return <>
+    <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{t(group ? 'noGroupComputer' : onPhone ? 'noOnlineComputer' : 'connectComputer')}</p>
+    {!group && <PhoneHostSetupEntry />}
+  </>
 }
+
+/** A send waits for this phone to be ready, or it could not be turned on. */
+function PhoneStartNotice({ error, words }: { error: string | null; words: string }) {
+  return error
+    ? <p className="gg-aw-action-error" role="alert" data-testid="phone-agent-starting">{error}</p>
+    : <p className="gg-aw-create-blocker" role="status" data-testid="phone-agent-starting">{words}</p>
+}
+
+/** What a box holds, to tell whether it changed: the expert, the words, and each file itself (an edited picture keeps its id). */
+const written = (box: { text: string; attachments: readonly { id: string; file?: File }[] }, expertId?: string) => [expertId, box.text, ...box.attachments.map((entry) => entry.file ?? entry.id)]
+const unchanged = (was: readonly unknown[], now: readonly unknown[]) => was.length === now.length && was.every((part, i) => part === now[i])
 
 /** A place in words: 「computer · folder」 (the folder with its telling parent when names collide); none chosen = null. */
 function placeLabel(where: { device: string; folder: string | null } | null): string | null {

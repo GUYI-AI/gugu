@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '@shared/core/sessions/sessions';
-import { projectCreatedChannel, projectDeletedChannel, projectRootRestoredChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
+import { projectCreatedChannel, projectDeletedChannel, projectVisibilityChangedChannel } from '@shared/core/projects/projectEvents';
 import { sessionCreatedChannel } from '@shared/core/sessions/sessionEvents';
 import type { LocalProject } from '@shared/projects';
 // 这个模块被 vi.mock 掉了,导进来拿到的就是那份替身 —— 挂载末尾补跑的 revalidate 打在它上面。
@@ -9,6 +9,7 @@ import { appState } from '@renderer/lib/stores/app-state';
 import { createUnmountedProject, isUnregisteredProject } from './project';
 import { ProjectPathConflictError } from './project-creation-error';
 import { ProjectManagerStore } from './project-manager';
+import { disposeAcpChatResources, getAcpChatResourceManager } from '@renderer/features/sessions/acp/acp-chat-resource-manager';
 import { isWorkspaceProject } from '@renderer/features/sessions/session-home-project-constants';
 import type { CanonicalPath } from '@gugu/session-shared/canonical-path';
 
@@ -90,6 +91,10 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => ({ appState: (await im
 vi.mock('@renderer/lib/stores/view-state-cache', () => ({
   viewStateCache: {
     read: vi.fn(() => undefined),
+    holds: () => true,
+    whenHeld: (run: () => void) => run(),
+    onAccount: () => () => {},
+    takeLegacyLayout: () => new Map(),
   },
 }));
 
@@ -278,6 +283,47 @@ describe('ProjectManagerStore project creation', () => {
     } finally { store.dispose(); }
   });
 
+  it('drops what it read for one account with its page, and reads the next one’s (gugu-dev#3014)', async () => {
+    mocks.getProjects.mockResolvedValue([localProject({ id: 'first-account' })]);
+    const store = new ProjectManagerStore(() => appState.navigation);
+    vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
+    await store.load();
+    const forgetSessions = vi.fn();
+    const dispose = vi.fn();
+    store.projects.set('first-account', { mountedProject: { sessionManager: { forgetSessions }, dispose } } as never);
+
+    store.forgetAccount();
+
+    expect(forgetSessions).toHaveBeenCalledOnce();
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(store.projects.size).toBe(0);
+    mocks.getProjects.mockResolvedValue([localProject({ id: 'second-account' })]);
+    await store.load();
+    expect([...store.projects.keys()]).toEqual(['second-account']);
+  });
+
+  it('does not list a project read for the account that went away meanwhile', async () => {
+    let answer: (projects: LocalProject[]) => void = () => {};
+    mocks.getProjects.mockReturnValueOnce(new Promise<LocalProject[]>((resolve) => { answer = resolve; }));
+    const store = new ProjectManagerStore(() => appState.navigation);
+    const reading = store.load();
+
+    store.forgetAccount();
+    answer([localProject({ id: 'first-account' })]);
+    await reading;
+
+    expect(store.projects.size).toBe(0);
+  });
+
+  it('gives a new chat store after the account’s page went away, even one still retained', () => {
+    const first = getAcpChatResourceManager('session-id', 'project-id').acquire('session-id');
+
+    disposeAcpChatResources();
+
+    expect(getAcpChatResourceManager('session-id', 'project-id').acquire('session-id')).not.toBe(first);
+    disposeAcpChatResources();
+  });
+
   it('loads and mounts a project created outside the renderer store', async () => {
     const importedProject = localProject({ id: 'imported-project' });
     mocks.getProjects.mockResolvedValueOnce([importedProject]);
@@ -358,30 +404,6 @@ describe('ProjectManagerStore project creation', () => {
     expect(store.projects.get(project.id)?.name).toBe(project.name);
     expect(mount).toHaveBeenCalledWith(project.id);
     expect(mocks.createProject).not.toHaveBeenCalled();
-  });
-
-  it.each(['/project', '/restored-folder'])('reopens the retained project provider after root recovery at %s', (path) => {
-    const store = new ProjectManagerStore(() => appState.navigation);
-    const project = localProject({ repositoryWorkspaceId: 'retained-root' });
-    const known = createUnmountedProject(project, 'idle');
-    const dispose = vi.fn();
-    known.state = 'mounted';
-    known.mountedProject = { dispose } as never;
-    store.projects.set(project.id, known);
-    const mount = vi.spyOn(store, 'mountProject').mockResolvedValue(undefined);
-    const handler = mocks.eventOn.mock.calls.find(([channel]) => channel === projectRootRestoredChannel)?.[1];
-    if (!handler) throw new Error('Expected root-restored subscription');
-    const restored = localProject({ ...project, path: path as CanonicalPath });
-
-    handler({ project: restored });
-
-    expect(dispose).toHaveBeenCalledTimes(1);
-    expect(store.projects.size).toBe(1);
-    expect(store.projects.get(project.id)?.data).toEqual(restored);
-    expect(store.projects.get(project.id)?.mountedProject).toBeNull();
-    expect(mount).toHaveBeenCalledWith(project.id);
-    expect(mocks.createProject).not.toHaveBeenCalled();
-    store.dispose();
   });
 
   it('hands a session created in a project that is not mounted yet to its task manager once it mounts', async () => {

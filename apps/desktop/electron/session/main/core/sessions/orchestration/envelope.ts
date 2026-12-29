@@ -31,7 +31,7 @@ export function sessionDirectEnvelope(
   sender: EnvelopeSender,
   messageId: string,
   text: string,
-  said: Pick<Extract<SessionAction, { action: 'message' }>, 'then' | 'reply_to_message_id' | 'delivery_at' | 'client_message_at'> = {},
+  said: Pick<Extract<SessionAction, { action: 'message' }>, 'then' | 'reply_to_message_id' | 'delivery_at' | 'client_message_at' | 'context'> = {},
 ): string {
   return buildSessionDirectEnvelope({
     senderSessionId: sender.sessionId,
@@ -41,6 +41,7 @@ export function sessionDirectEnvelope(
     at: formatDeliveryTimestamp(said.client_message_at ?? said.delivery_at ?? new Date().toISOString()),
     then: said.then,
     inReplyTo: said.reply_to_message_id,
+    context: said.context,
   });
 }
 

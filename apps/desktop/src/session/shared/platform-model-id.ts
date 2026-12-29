@@ -10,8 +10,6 @@
  * 抄一份的代价不是多写一行:三份前缀里任何一份漂了，症状是**「以为选了自己的模型，实际按积分计费」**
  * 或反过来 —— 一类事后看日志才会发现的错账。⇒ 单一事实源，三条 bundle 同引。
  *
- * 原路径 `platform-model-options.ts` 继续 re-export 这三个符号，产品侧的 import 一个字不用改。
- *
  * 「平台模型在活会话上怎么寻址」那一组(`gugu-platform/` 前缀)住在 session-core —— runtime worker
  * 重开后断言模型也要问它(#6196),而 worker 够不着这个目录。这里原样转出(那个模块自身零依赖)。
  */
@@ -21,7 +19,7 @@ export {
   runtimeOptionForPlatformModelId,
 } from '@gugu/session-core/acp/platform-model-address'
 
-/** 平台条目的前缀 —— 与「运行模型」面板(AgentAiModelPane)的 `platform:` 值编码同一套写法。 */
+/** 平台条目的前缀 —— 模型选择器里 `platform:` 值的编码。 */
 export const PLATFORM_OPTION_PREFIX = 'platform:'
 
 /** 把 `billing.platform_models.id` 编成下拉/工具面用的选项 id。 */

@@ -1,14 +1,15 @@
 /**
- * #6264 咕咕 server 的机器上限(owner 2026-09-24):「远程 SSH 不限。其实总机器上限就是 10 台，
- * 但是那个云机器上限就是 3 台」「一开始不用披露，等用户碰到设备上限了再触发」。
+ * #6264 咕咕 server 的机器上限。数值由后端决定:社区版后端默认不设上限
+ * (identity.installation_machine_limits 两列都是 NULL),自建者可以自己设;客户端只在被拒时说明用量和上限。
  *
- * 库在两处拦(GUYI-AI/gugu-supabase 的 identity.gugu_machine_limit_refusal 与设备行触发器 identity.gugu_devices_enforce_machine_limit):
+ * 库在两处拦(GUYI-AI/gugu-backend 的 identity.gugu_machine_limit_refusal 与设备行触发器 identity.gugu_devices_enforce_machine_limit):
  *  · 登录时 —— server-login 的 poll 回 `{ error: 'machine_limit', limit, used, max }`;
  *  · 设备行落库时 —— 心跳被拒 `DEVICE_LIMIT_REACHED: {"limit":…,"used":…,"max":…}`。
  * 这里只管把两种形状读成同一个对象、说成同一句人话(server 终端与日志用;桌面走 i18n,措辞一致)。
  */
 
 import { REMOTE_TUNNEL_OPEN } from './remoteTunnel'
+import { serverCommand } from './serverCommand'
 
 export type MachineLimitKind = 'total' | 'tunnel'
 
@@ -27,10 +28,9 @@ export type MachineLimitRefusal = {
   /** 除了这台之外已经连着几台。 */
   used: number
   max: number
-  /** Older backends omit the request and occupant inventory. */
-  machine_id?: string
-  via?: 'ssh' | 'tunnel'
-  machines?: MachineLimitMachine[]
+  machine_id: string
+  via: 'ssh' | 'tunnel'
+  machines: MachineLimitMachine[]
 }
 
 export const DEVICE_LIMIT_REACHED_PREFIX = 'DEVICE_LIMIT_REACHED'
@@ -56,27 +56,21 @@ export function parseMachineLimitRefusal(value: unknown): MachineLimitRefusal | 
   const limit = record.limit
   const used = count(record.used)
   const max = count(record.max)
-  if ((limit !== 'total' && limit !== 'tunnel') || used === null || max === null) return null
-  let machines: MachineLimitMachine[] | undefined
-  if (record.machines !== undefined) {
-    if (!Array.isArray(record.machines)) return null
-    machines = []
-    for (const value of record.machines) {
-      if (!value || typeof value !== 'object') return null
-      const machine = value as Record<string, unknown>
-      if (typeof machine.machine_id !== 'string' || !machine.machine_id
-        || typeof machine.label !== 'string' || !Array.isArray(machine.device_ids)
-        || machine.device_ids.length === 0
-        || !machine.device_ids.every((id: unknown): id is string => typeof id === 'string' && id.length > 0)) return null
-      machines.push({ machine_id: machine.machine_id, label: machine.label, device_ids: machine.device_ids })
-    }
+  const { machine_id, via } = record
+  if ((limit !== 'total' && limit !== 'tunnel') || used === null || max === null
+    || typeof machine_id !== 'string' || !machine_id || (via !== 'ssh' && via !== 'tunnel')
+    || !Array.isArray(record.machines)) return null
+  const machines: MachineLimitMachine[] = []
+  for (const value of record.machines) {
+    if (!value || typeof value !== 'object') return null
+    const machine = value as Record<string, unknown>
+    if (typeof machine.machine_id !== 'string' || !machine.machine_id
+      || typeof machine.label !== 'string' || !Array.isArray(machine.device_ids)
+      || machine.device_ids.length === 0
+      || !machine.device_ids.every((id: unknown): id is string => typeof id === 'string' && id.length > 0)) return null
+    machines.push({ machine_id: machine.machine_id, label: machine.label, device_ids: machine.device_ids })
   }
-  return {
-    limit, used, max,
-    ...(typeof record.machine_id === 'string' && record.machine_id ? { machine_id: record.machine_id } : {}),
-    ...(record.via === 'ssh' || record.via === 'tunnel' ? { via: record.via } : {}),
-    ...(machines ? { machines } : {}),
-  }
+  return { limit, used, max, machine_id, via, machines }
 }
 
 /** 心跳被拒的那句(`DEVICE_LIMIT_REACHED: {...}`)→ 上限原因;不是这一种错误 = null。 */
@@ -89,7 +83,7 @@ export function machineLimitRefusalFromError(error: unknown): MachineLimitRefusa
   return parseMachineLimitRefusal(end >= 0 ? json.slice(0, end + 1) : json)
 }
 
-/** 哪条上限、用了几台。与确认页(gugu-supabase server-login/page.ts)同一套措辞。 */
+/** 哪条上限、用了几台。与确认页(gugu-backend server-login/page.ts)同一套措辞。 */
 export function machineLimitMessage(refusal: MachineLimitRefusal | null): string {
   if (refusal?.limit === 'tunnel') {
     return `经咕咕云连接（远程隧道）的咕咕 server 最多 ${refusal.max} 台，你已经连了 ${refusal.used} 台。从咕咕桌面用远程 SSH 添加的机器不占这个名额。`
@@ -101,8 +95,8 @@ export function machineLimitMessage(refusal: MachineLimitRefusal | null): string
 }
 
 /** 下一步去哪:server 终端里说的那一句。 */
-export const MACHINE_LIMIT_NEXT_STEP = `在咕咕桌面「设置 → 设备」里移除一台不用的机器，或在「设置 → 会员与额度」升级会员，然后${
-  REMOTE_TUNNEL_OPEN ? '重新执行 gugu-server login' : '重新用远程 SSH 添加这台机器'
+export const MACHINE_LIMIT_NEXT_STEP = `在咕咕桌面「设置 → 设备」里移除一台不用的机器，或在「设置 → 订阅」升级会员，然后${
+  REMOTE_TUNNEL_OPEN ? `重新执行 ${serverCommand()} login` : '重新用远程 SSH 添加这台机器'
 }。`
 
 export interface MachineLimitCheckRpcClient {

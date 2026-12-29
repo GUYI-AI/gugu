@@ -19,7 +19,7 @@ const seq = (value: number) => value as Seq;
 const EXIT: ExitFact = { processExited: true, cause: { name: 'Lost', message: 'adapter exited' }, code: 1, signal: null };
 
 function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrowsOnce?: boolean; markReadFailsOnce?: boolean;
-  failAt?: StageName; failAwaitsPerson?: boolean; exitBeforeFail?: boolean; rejectDispatch?: boolean; holdTeardownOf?: { id: string; until: Promise<void>; entered?: () => void }; lateStartOf?: { id: string; until: Promise<void> }; channelLostTimes?: number; failOnceAt?: StageName; teardownThrowsOnce?: boolean; reportFailureThrowsOnce?: boolean; commitThrowsOnSignOutHold?: boolean; agentStaysBusy?: boolean } = {}) {
+  failAt?: StageName; failAwaitsPerson?: boolean; exitBeforeFail?: boolean; rejectDispatch?: boolean; holdTeardownOf?: { id: string; until: Promise<void> }; channelLostTimes?: number; failOnceAt?: StageName; teardownThrowsOnce?: boolean; reportFailureThrowsOnce?: boolean; agentStaysBusy?: boolean } = {}) {
   const records = new Map<string, { owner: string | null; hold: Hold | null; archived: boolean }>();
   const rows = new Map<Seq, PendingRow>();
   const settled = new Set<Seq>();
@@ -43,7 +43,6 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
   let markFailOnce = options.markReadFailsOnce;
   let teardownThrows = options.teardownThrowsOnce;
   let reportThrows = options.reportFailureThrowsOnce;
-  let commitThrows = options.commitThrowsOnSignOutHold;
   let counter = 0;
   const forks = new Map<string, string>();
   const store: LifeStore = {
@@ -61,7 +60,6 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
       return { inserted: true, seq: s, state: 'queued' };
     },
     commit(id, effects) {
-      if (commitThrows && effects.some(e => e.e === 'write-hold' && e.hold?.reason === 'sign-out')) { commitThrows = false; throw new Error('disk full'); }
       for (const e of effects) {
       if (e.e === 'write-hold') records.get(id)!.hold = e.hold;
       if (e.e === 'delete-row') rows.delete(e.seq);
@@ -75,14 +73,13 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
     remove(id) { records.delete(id); forks.delete(id); for (const row of rows.values()) if (row.sessionId === id) rows.delete(row.seq); },
   };
   const ports: SessionLifePorts = { logger: { ...noopLogger, info: (message, fields) => { facts.push({ message, fields: fields ?? {} }); } }, sessions: () => [...records.keys()].filter(id => !forks.has(id)), store: () => store,
-    forks: id => [...forks].filter(([, parent]) => parent === id).map(([fork]) => fork), allForks: () => [...forks.keys()], parentOf: id => forks.get(id) ?? null,
+    forks: id => [...forks].filter(([, parent]) => parent === id).map(([fork]) => fork), parentOf: id => forks.get(id) ?? null,
     ownedBy: async (id, user) => records.get(id)?.owner === user,
     adapter(sessionId) {
       return { leg: 'acp', timing: 'next-tool-call',
         async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen; signal: AbortSignal }): Promise<StageOut[K]> {
           ctx.signal.throwIfAborted();
           trace.push(`stage:${ctx.gen.attempt}:${at}`);
-          if (at === 'process' && options.lateStartOf?.id === sessionId) await options.lateStartOf.until;
           if (failOnce === at) { failOnce = undefined; throw new Error(`${at} unavailable`); }
           if (options.failAt === at) {
             if (options.exitBeforeFail) exitCallbacks.at(-1)!(EXIT);
@@ -105,13 +102,13 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
           // The agent finishes what it took at once and is idle again, unless the case keeps it working.
           if (!options.agentStaysBusy) for (const idle of agentCallbacks) idle(false);
           return { result: 'accepted', nativeReceiptId: row.message.id }; },
-        async teardown(have) { trace.push('teardown'); if (options.holdTeardownOf?.id === sessionId) { options.holdTeardownOf.entered?.(); await options.holdTeardownOf.until; } if (teardownThrows) { teardownThrows = false; throw new Error('teardown failed'); } for (const lease of Object.values(have)) active.delete(lease); },
+        async teardown(have) { trace.push('teardown'); if (options.holdTeardownOf?.id === sessionId) await options.holdTeardownOf.until; if (teardownThrows) { teardownThrows = false; throw new Error('teardown failed'); } for (const lease of Object.values(have)) active.delete(lease); },
         onExit(_have, cb) { exitCallbacks.push(cb); return () => { trace.push('unlisten'); }; },
         onAgent(_have, cb) { agentCallbacks.push(cb); return () => {}; },
       } satisfies LegAdapter;
     },
     markRead: async row => { if (markFailOnce) { markFailOnce = false; throw new Error('read marker failed'); } marked.push(row.seq); }, letGo: async () => {}, reportFailure: async (_rows, cause) => { if (reportThrows) { reportThrows = false; throw new Error('report failed'); } trace.push(`failure:${cause.name}`); },
-    publish: view => { views.push(view); }, removed: id => { removed.push(id); trace.push(`removed:${id}`); }, failed: (_id, error) => { failures.push(error); }, refuseOutsideHome: () => {}, now: () => 1234,
+    publish: view => { views.push(view); }, removed: id => { removed.push(id); trace.push(`removed:${id}`); }, failed: (_id, error) => { failures.push(error); }, now: () => 1234,
   };
   const owner = new SessionLife(ports);
   function session(id = 's', account: string | null = 'A') { records.set(id, { owner: account, hold: null, archived: false }); }
@@ -122,37 +119,6 @@ function rig(options: { block?: StageName; delayReceipt?: boolean; dispatchThrow
 }
 
 export const ownerCases: readonly { name: string; run: () => Promise<void> }[] = [
-  { name: 'a late A process keeps closure unconfirmed without blocking a later B identity transition', async run() {
-    const held = deferred<void>();
-    const r = rig({ lateStartOf: { id: 's', until: held.promise } }); r.session(); r.session('b', 'B'); await r.owner.signIn('A');
-    r.owner.start('s');
-    while (!r.trace.includes('stage:1:process')) await new Promise(resolve => setTimeout(resolve, 0));
-    let stopped = false;
-    const closing = r.owner.stopOwnerForClosure('A').then(() => { stopped = true; });
-    await r.owner.signIn('B'); r.owner.start('b'); await r.owner.quiescent('b');
-    assert.equal(stopped, false); assert.equal(r.owner.read('b').kind, 'ready');
-    held.resolve(); await closing;
-    assert.equal(r.owner.read('b').kind, 'ready');
-    await r.owner.signOut(); assert.equal(r.active.size, 0);
-  } },
-  { name: 'account closure refuses a stale A stop after B signed in and leaves B running', async run() {
-    const r = rig(); r.session('b', 'B'); await r.owner.signIn('B'); r.owner.start('b'); await r.owner.quiescent('b');
-    const active = r.active.size;
-    await assert.rejects(r.owner.stopOwnerForClosure('A'), /account changed/);
-    assert.equal(r.owner.read('b').kind, 'ready'); assert.equal(r.active.size, active);
-    await r.owner.signOut();
-  } },
-  { name: 'account closure waits for side-chat teardown before removal and before confirming that the account stopped', async run() {
-    const held = deferred<void>(), entered = deferred<void>();
-    const r = rig({ holdTeardownOf: { id: 'f', until: held.promise, entered: () => entered.resolve() } }); r.session(); r.fork('f'); await r.owner.signIn('A');
-    r.owner.start('f'); await r.owner.quiescent('f');
-    let stopped = false;
-    const closing = r.owner.stopOwnerForClosure('A').then(() => { stopped = true; });
-    await entered.promise;
-    assert.equal(stopped, false); assert.ok(r.active.size > 0); assert.equal(r.removed.includes('f'), false);
-    held.resolve(); await closing;
-    assert.equal(r.active.size, 0); assert.equal(r.removed.includes('f'), true);
-  } },
   { name: 'the person\'s own message sent while the agent works waits above the composer, whatever row kind its path writes', async run() {
     const r = rig({ agentStaysBusy: true }); r.session(); await r.owner.signIn('A');
     r.send(); await r.owner.quiescent('s');
@@ -165,7 +131,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     await r.owner.discardRow('s', 'typed-session-direct'); await r.owner.quiescent('s');
     assert.deepEqual(r.owner.read('s').pending.items.filter(item => item.waits).map(item => item.messageId), ['typed-ordinary']);
     await assert.rejects(r.owner.discardRow('s', 'from-an-agent'), /cannot be discarded/);
-    await r.owner.signOut();
   } },
   { name: 'a thrown dispatch leaves the outcome unknown without inventing a process exit', async run() {
     const r = rig({ dispatchThrowsOnce: true }); r.session(); await r.owner.signIn('A');
@@ -173,7 +138,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.equal(r.rows.get(sent.seq)!.state, 'unknown');
     assert.equal(displayStatus(r.owner.status('s'), 'error'), 'error');
     assert.equal(r.owner.read('s').processExited, false);
-    await r.owner.signOut();
   } },
   { name: 'only an owned process exit shows offline; a stale exit cannot take the resumed generation offline', async run() {
     const r = rig(); r.session(); await r.owner.signIn('A');
@@ -189,7 +153,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     oldExit(EXIT); await r.owner.quiescent('s');
     assert.equal(displayStatus(r.owner.status('s'), 'working'), 'working');
     assert.equal(exits().length, 1);
-    await r.owner.signOut();
   } },
   { name: 'committed receipts keep the message identity; an uncertain dispatch is never reinserted', async run() {
     const r = rig({ delayReceipt: true }); r.session(); await r.owner.signIn('A');
@@ -202,7 +165,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.deepEqual(receipts.map(f => (f.fields.receipt as { state: string }).state), ['queued', 'dispatching', 'unknown']);
     assert.ok(receipts.every(f => f.fields.messageId === 'source-uncertain' && f.fields.seq === sent.seq));
     assert.deepEqual(r.dispatched, [sent.seq]); assert.deepEqual(r.marked, []);
-    await r.owner.signOut();
   } },
   { name: 'a definite admission refusal is logged as failed with its original cause', async run() {
     const r = rig({ rejectDispatch: true }); r.session(); await r.owner.signIn('A');
@@ -212,7 +174,7 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
       { state: 'queued' }, { state: 'dispatching', attempt: 1 },
       { state: 'failed', cause: { name: 'Refused', message: 'not admitted' } },
     ]);
-    assert.deepEqual(r.marked, []); await r.owner.signOut();
+    assert.deepEqual(r.marked, []);
   } },
   { name: 'a notice queued before boot sign-in remains startable; archive settles a stranded notice', async run() {
     const r = rig(); r.session();
@@ -223,7 +185,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     await r.owner.signIn('A'); await r.owner.quiescent('s');
     assert.equal(r.rows.get(notice.seq)!.state, 'accepted');
     assert.deepEqual(r.store.pending('s'), { queued: [], dispatching: [], ownIds: {} });
-    await r.owner.signOut();
 
     const archived = rig(); archived.session();
     const stranded = archived.send();
@@ -243,7 +204,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     await assert.rejects(r.owner.discardRow('s', r.rows.get(firstTurn)!.message.id), /cannot be discarded/);
     await assert.rejects(r.owner.discardRow('s', r.rows.get(delivered)!.message.id), /cannot be discarded/);
     await r.owner.discardRow('s', r.rows.get(own)!.message.id);
-    await r.owner.signOut();
   } },
   { name: 'one owner completes seven stages and admits the durable queue in order', async run() {
     const r = rig(); r.session(); const first = r.enqueue(); const second = r.enqueue();
@@ -254,7 +214,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.equal(r.owner.read('s').kind, 'ready');
     assert.equal(r.owner.read('s').pending.count, 0);
     assert.deepEqual(r.failures, []);
-    await r.owner.signOut(); assert.equal(r.active.size, 0);
   } },
   { name: 'stopping at every stage releases leases; a new delivery starts a new attempt and the stop goes on holding the old row', async run() {
     for (const at of STAGES) {
@@ -270,25 +229,7 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
       assert.equal(r.rows.get(old)!.state, 'queued', at);
       assert.equal(r.trace.filter(line => line.endsWith(':identity')).length, 2);
       assert.deepEqual(r.failures, [], at);
-      await r.owner.signOut(); assert.equal(r.active.size, 0);
     }
-  } },
-  { name: 'sign-out accepts a late old-epoch receipt before teardown and never starts it for another account', async run() {
-    const r = rig({ delayReceipt: true }); r.session(); const message = r.enqueue();
-    await r.owner.signIn('A'); await r.dispatchStarted.promise;
-    const signingOut = r.owner.signOut();
-    assert.equal(r.owner.read('s').kind, 'stopping');
-    r.receipt.resolve({ result: 'accepted', nativeReceiptId: 'native' });
-    await signingOut;
-    assert.equal(r.rows.get(message)!.state, 'accepted');
-    assert.deepEqual(r.marked, [message]);
-    assert.equal(r.active.size, 0);
-    const before = r.trace.length;
-    await r.owner.signIn('B');
-    r.exitCallbacks[0]!(EXIT);
-    assert.equal(r.trace.length, before);
-    assert.deepEqual(r.dispatched, [message]);
-    assert.deepEqual(r.failures, []);
   } },
   { name: 'an empty ready exit tears down every lease without restarting', async run() {
     const r = rig(); r.session(); await r.owner.signIn('A'); r.owner.start('s'); await r.owner.quiescent('s');
@@ -376,13 +317,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     await r.owner.interrupt('s', { k: 'interrupt', reason: 'delete' });
     assert.deepEqual(r.removed, ['s', 'f']); assert.deepEqual(r.trace, ['removed:s', 'removed:f']);
   } },
-  { name: 'sign-out ends side chats instead of holding them for a sign-in that cannot reach them, unsent ones too', async run() {
-    const r = rig(); r.session(); r.fork('f'); r.fork('unsent'); await r.owner.signIn('A');
-    r.owner.start('f'); await r.owner.quiescent('f');
-    await r.owner.signOut();
-    assert.deepEqual([...r.removed].sort(), ['f', 'unsent']); assert.equal(r.active.size, 0);
-    assert.equal(r.records.get('s')?.hold?.reason, 'sign-out');
-  } },
   { name: 'a session id re-created right after delete starts only after the deleted entry finished its IO', async run() {
     const held = deferred<void>();
     const r = rig({ holdTeardownOf: { id: 'f', until: held.promise } }); r.session(); r.fork('f'); await r.owner.signIn('A');
@@ -411,7 +345,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     await r.owner.signIn('A');
     assert.equal(r.owner.read('unknown').kind, 'dormant');
     assert.equal(r.owner.read('foreign').kind, 'dormant');
-    await r.owner.signOut();
     assert.deepEqual(r.dispatched, []); assert.deepEqual(r.trace, []);
     assert.equal(r.records.get('unknown')!.hold, null); assert.equal(r.records.get('foreign')!.hold, null);
   } },
@@ -421,28 +354,14 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     const { seq: fresh } = r.send('unknown'); await r.owner.quiescent('unknown');
     assert.deepEqual(r.dispatched, [old, fresh]); assert.equal(r.owner.read('unknown').kind, 'ready');
     assert.deepEqual(r.failures, []);
-    await r.owner.signOut();
   } },
-  { name: 'nothing starts while signing out: a delivery is held loudly and its row stays queued (v3.1 #7)', async run() {
-    const r = rig({ delayReceipt: true }); r.session(); r.session('other'); await r.owner.signIn('A');
-    r.send(); await r.dispatchStarted.promise;
-    const leaving = r.owner.signOut();
-    const { seq: late } = r.send('other');
-    assert.throws(() => r.owner.start('other'), /Sign-out is in progress/);
-    r.receipt.resolve({ result: 'accepted', nativeReceiptId: null }); await leaving;
-    assert.equal(r.rows.get(late)!.state, 'queued'); assert.equal(r.owner.read('other').kind, 'dormant');
-    assert.equal(r.failures.length, 1); assert.match(String(r.failures[0]), /sign-out is in progress/);
-  } },
-  { name: 'auth transitions are ordered: a sign-in requested after another never interleaves with it', async run() {
-    const r = rig(); r.session('a', 'A'); r.session('b', 'B'); const forA = r.enqueue('a'); const forB = r.enqueue('b');
-    const first = r.owner.signIn('A'); const second = r.owner.signIn('B');
-    await Promise.all([first, second]); await r.owner.quiescent('b');
-    // B's sign-in interrupts A's start before admission: A's row waits under A's sign-out hold.
-    assert.deepEqual(r.dispatched, [forB]); assert.equal(r.rows.get(forA)!.state, 'queued');
-    assert.equal(r.owner.read('a').kind, 'dormant'); assert.equal(r.records.get('a')!.hold?.reason, 'sign-out');
-    assert.equal(r.owner.read('b').kind, 'ready'); assert.equal(r.active.size > 0, true);
-    assert.deepEqual(r.failures, []);
-    await r.owner.signOut(); assert.equal(r.active.size, 0);
+  { name: 'a process serves one account: a second one is refused and starts nothing', async run() {
+    const r = rig(); r.session('a', 'A'); r.session('b', 'B'); r.enqueue('a'); r.enqueue('b');
+    await r.owner.signIn('A'); await r.owner.quiescent('a');
+    const dispatched = [...r.dispatched];
+    await assert.rejects(r.owner.signIn('B'), /already serves another account/);
+    assert.deepEqual(r.dispatched, dispatched); assert.equal(r.owner.read('a').kind, 'ready');
+    assert.equal(r.owner.read('b').kind, 'dormant'); assert.deepEqual(r.failures, []);
   } },
   { name: 'a thrown dispatch is an exit: the row becomes unknown, is never replayed, and the next row restarts', async run() {
     const r = rig({ dispatchThrowsOnce: true }); r.session(); await r.owner.signIn('A');
@@ -453,18 +372,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.deepEqual(r.dispatched, [lost, next]);
     assert.equal(r.trace.filter(line => line.endsWith(':identity')).length, 2);
     assert.equal(r.active.size > 0, true); assert.deepEqual(r.failures, []);
-    await r.owner.signOut(); assert.equal(r.active.size, 0);
-  } },
-  { name: 'three concurrent auth transitions run in request order, even one requested between two others', async run() {
-    const r = rig(); r.session('a', 'A'); r.session('b', 'B'); r.session('c', 'C'); r.enqueue('a'); r.enqueue('b'); r.enqueue('c');
-    let third: Promise<void> | null = null;
-    const first = r.owner.signIn('A').then(() => { third = r.owner.signIn('C'); });
-    const second = r.owner.signIn('B');
-    await first; await second; await third; await r.owner.quiescent('c');
-    assert.equal(r.records.get('a')!.hold?.reason, 'sign-out'); assert.equal(r.records.get('b')!.hold?.reason, 'sign-out');
-    const bHold = r.records.get('b')!.hold; assert.ok(bHold?.reason === 'sign-out' && bHold.ownerUserId === 'B');
-    assert.equal(r.owner.read('c').kind, 'ready'); assert.deepEqual(r.failures, []);
-    await r.owner.signOut(); assert.equal(r.active.size, 0);
   } },
   { name: 'a thrown dispatch then the dead run reporting its own exit restarts once; the stale exit drops', async run() {
     const r = rig({ dispatchThrowsOnce: true }); r.session(); await r.owner.signIn('A');
@@ -475,7 +382,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     // The throw empties the queue (dormant, no restart); the stale exit drops; only the next row starts attempt 2.
     assert.equal(r.trace.filter(line => line.endsWith(':identity')).length, 2);
     assert.deepEqual(r.failures, []);
-    await r.owner.signOut(); assert.equal(r.active.size, 0);
   } },
   { name: 'v3.1 #9: a throwing teardown on ready×exit fails the session instead of leaving it starting; retry tears down first', async run() {
     const r = rig({ teardownThrowsOnce: true }); r.session(); await r.owner.signIn('A'); r.owner.start('s'); await r.owner.quiescent('s');
@@ -485,7 +391,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.equal(r.records.get('s')!.hold?.reason, 'effect-fault'); assert.equal(r.failures.length, 1);
     r.owner.start('s'); await r.owner.quiescent('s');
     assert.equal(r.owner.read('s').kind, 'ready'); assert.equal(r.active.size, leases);
-    await r.owner.signOut(); assert.equal(r.active.size, 0);
   } },
   { name: 'v3.1 #9: a throwing report-failure stops the batch: no settled, the never-sent row stays queued', async run() {
     const r = rig({ failAt: 'platform', reportFailureThrowsOnce: true }); r.session(); await r.owner.signIn('A');
@@ -503,13 +408,6 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.ok(hold?.reason === 'start-failed'); assert.equal(hold.stage, 'channel'); assert.equal(hold.cause.message, 'adapter exited');
     assert.equal(r.owner.read('s').kind, 'failed'); assert.equal(r.active.size, 0); assert.deepEqual(r.failures, []);
   } },
-  { name: 'v3.1 #10: a failed leave keeps the epoch and account and reopens starts; the caller can retry', async run() {
-    const r = rig({ commitThrowsOnSignOutHold: true }); r.session(); r.enqueue(); await r.owner.signIn('A'); await r.owner.quiescent('s');
-    await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
-    await assert.rejects(r.owner.signOut(), /disk full/);
-    r.owner.start('s'); await r.owner.quiescent('s'); assert.equal(r.owner.read('s').kind, 'ready');
-    await r.owner.signOut(); assert.equal(r.records.get('s')!.hold?.reason, 'sign-out'); assert.equal(r.active.size, 0);
-  } },
   { name: 'a refetched duplicate of an accepted row retries its failed read marker without dispatching again', async run() {
     const r = rig({ markReadFailsOnce: true }); r.session(); await r.owner.signIn('A');
     const { seq: message } = await r.send('s', 'cloud-1'); await r.owner.quiescent('s');
@@ -518,8 +416,5 @@ export const ownerCases: readonly { name: string; run: () => Promise<void> }[] =
     assert.deepEqual(again, { seq: message, state: 'accepted' });
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.deepEqual(r.marked, [message]); assert.deepEqual(r.dispatched, [message]);
-    await r.owner.signOut();
   } },
 ];
-
-export { rig as sessionLifeOwnerFixture };

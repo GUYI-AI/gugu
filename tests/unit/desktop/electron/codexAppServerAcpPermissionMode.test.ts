@@ -24,6 +24,7 @@ rl.on('line', (line) => {
   if (m.method === 'model/list') result = catalogPages
     ? catalogPages[m.params.cursor ?? 'first']
     : { data: [{ id: 'model-a', model: 'model-a', displayName: 'Model A', supportedReasoningEfforts: [] }, { id: 'codex-auto-review', model: 'codex-auto-review', displayName: 'Reviewer', supportedReasoningEfforts: [] }] }
+  if (m.method === 'thread/resume') result = { thread: { id: m.params.threadId, turns: [] }, model: 'model-b', reasoningEffort: 'high', activePermissionProfile: ':danger-full-access' }
   if (m.method === 'permissionProfile/list') result = { data: [':read-only', ':workspace', ':danger-full-access', 'custom'].map(id => ({ id, allowed: true })) }
   if (process.env.FIXTURE_MODEL_SWITCH && m.method === 'thread/settings/update' && m.params.permissions === 'custom') {
     process.stdout.write(JSON.stringify({ method: 'thread/settings/updated', params: {
@@ -97,6 +98,42 @@ it('#2038 publishes a native mid-session model change through ACP without a mode
   await awaitFact('native model change reaches ACP', () => updates.find(({ update }) =>
     update?.sessionUpdate === 'config_option_update' && update.configOptions?.some(option =>
       option.configId === 'model' && option.currentValue === 'model-b')))
+})
+
+it.each([
+  // [the levels the model switched to lists, the one asked for]
+  [['none', 'low', 'medium', 'high', 'xhigh'], 'high'],
+  [['none', 'low', 'medium'], 'medium'],
+  [['none', 'xhigh'], 'xhigh'],
+])('moves a Persistent chat that switches to a model listing %j to %s, never to off by list order', async (levels, sent) => {
+  const { call, requests } = await startBridge(undefined, { first: { data: [
+    { id: 'model-a', supportedReasoningEfforts: ['low', 'persistent'] }, { id: 'model-b', supportedReasoningEfforts: levels },
+  ] } })
+  await call('session/new', { cwd: dir, mcpServers: [] })
+  await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'effort', value: 'persistent' })
+  await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'model', value: 'model-b' })
+  expect(requests().filter((m) => m.method === 'thread/settings/update').map((m) => m.params).at(-1))
+    .toEqual({ threadId: 'thread-permission', effort: sent })
+})
+
+const LEVELLESS_PAGES = { first: { data: [
+  { id: 'model-a', supportedReasoningEfforts: ['low', 'high'] }, { id: 'model-b', supportedReasoningEfforts: [] },
+] } }
+/** `effort: null` leaves codex on the thread's last level; a collaboration mode without one clears it. */
+const CLEARED = { threadId: 'thread-permission', collaborationMode: { mode: 'default', settings: { model: 'model-b', reasoning_effort: null, developer_instructions: null } } }
+
+it('names no level for a model switched to that lists none', async () => {
+  const { call, requests } = await startBridge(undefined, LEVELLESS_PAGES)
+  await call('session/new', { cwd: dir, mcpServers: [] })
+  await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'effort', value: 'high' })
+  await call('session/set_config_option', { sessionId: 'thread-permission', type: 'id', configId: 'model', value: 'model-b' })
+  expect(requests().filter((m) => m.method === 'thread/settings/update').map((m) => m.params).at(-1)).toEqual(CLEARED)
+})
+
+it('names no level for a thread resumed on a model that lists none', async () => {
+  const { call, requests } = await startBridge(undefined, LEVELLESS_PAGES)
+  expect((await call('session/resume', { sessionId: 'thread-permission', cwd: dir, mcpServers: [] })).error).toBeUndefined()
+  expect(requests().filter((m) => m.method === 'thread/settings/update').map((m) => m.params)).toContainEqual(CLEARED)
 })
 
 it('delivers the session compaction threshold in the native thread/start JSON-RPC request', async () => {

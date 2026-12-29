@@ -14,7 +14,6 @@ import { resolveWorkspaceResourcePath } from './workspace-resource-path';
 import { openBrowserUrlExternally } from '@renderer/features/browser/browser-toolbar-actions';
 import {
   workspaceBackend,
-  workspaceRpc,
 } from '@renderer/features/sessions/workspace-backend/workspace-backend';
 import { watchWorkspacePath } from '@renderer/features/sessions/workspace-backend/watch-directory';
 
@@ -46,7 +45,7 @@ export const HtmlContentRenderer = observer(function HtmlContentRenderer({
 
   const register = useCallback(
     (documentHtml: string): Promise<HtmlPreviewRegistration> => registerHtmlPreview(documentHtml, (content) =>
-      workspaceRpc(projectId).files.createPreview(projectId, workspaceId, filePath, content),
+      workspaceBackend(projectId).createPreview(projectId, workspaceId, filePath, content),
       path => watchWorkspacePath(projectId, workspaceId, path, ({ update }) =>
         onAssetChange.current?.(update.kind === 'resync' ? undefined : [path]))),
     [projectId, workspaceId, filePath]

@@ -10,13 +10,11 @@
     "**/*.css.ts"
   ],
   "exports": {
-    "./react/chat-ui/chat-theme.css": "./src/react/chat-ui/chat-theme.css",
     "./styles/overflow-fade.css": "./src/styles/effects/overflow-fade.css",
     "./styles/utilities/layout": "./src/styles/utilities/layout.css.ts",
     "./styles/recipes/control": "./src/styles/recipes/control.ts",
     "./styles/global-base.css": "./src/styles/base.css",
     "./styles/typography.css": "./src/styles/typography.css",
-    "./styles/recipes/input": "./src/styles/recipes/input.ts",
     "./styles/recipes/card": "./src/styles/recipes/card.css.ts",
     "./styles/recipes/menu": "./src/styles/recipes/menu.css.ts",
     "./theme/semantic.css": "./src/theme/__generated__/semantic.css",
@@ -31,7 +29,6 @@
     "./theme/theme.css": "./src/theme/__generated__/theme.css",
     "./styles/base.css": "./src/styles/theme.base.css",
     "./theme/manifest": "./src/theme/themes/registry.ts",
-    "./react/chat-ui": "./src/react/chat-ui/index.ts",
     "./styles/global": "./src/styles/global.css.ts",
     "./package.json": "./package.json",
     "./react/loading-indicator": "./src/react/components/loading-indicator/LoadingIndicator.tsx",
@@ -56,10 +53,7 @@
     "lottie-web": "5.13.0"
   },
   "peerDependencies": {
-    "@tanstack/react-form": "^1.28.4",
     "@tanstack/react-virtual": "^3.14.2",
-    "mobx": "^6.15.0",
-    "mobx-react-lite": "^4.1.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },

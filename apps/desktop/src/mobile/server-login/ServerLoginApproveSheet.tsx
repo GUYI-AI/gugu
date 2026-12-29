@@ -1,3 +1,4 @@
+import { serverCommand } from '@gugu/core/cloud/serverCommand'
 import { metadataSeparator } from '@/i18n/format'
 import { messageForUser } from '@/lib/userFacingError';
 import { useState } from 'react'
@@ -86,7 +87,7 @@ export function ServerLoginApproveSheet({ code, onDone }: { code: string | null;
             <div className="text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">
               {view.state === 'refused'
                 ? <MachineLimitNotice refusal={view.refusal} />
-                : t(`devices.approveServer.final.${view.state}.body`, { host: view.hostname ?? t('devices.approveServer.thisMachine') })}
+                : t(`devices.approveServer.final.${view.state}.body`, { host: view.hostname ?? t('devices.approveServer.thisMachine'), command: serverCommand() })}
             </div>
             <Button variant="secondary" size="lg" onClick={onDone} data-testid="server-login-approve-close">{t('devices.approveServer.close')}</Button>
           </>
@@ -129,7 +130,7 @@ function RequestBody({
           </div>
         ))}
       </dl>
-      <p className="gg-phone-approve-warning text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">{t('devices.approveServer.warning')}</p>
+      <p className="gg-phone-approve-warning text-[length:var(--font-body)] leading-relaxed text-[var(--text-secondary)]">{t('devices.approveServer.warning', { command: serverCommand() })}</p>
       {view.error && <p className="text-[length:var(--font-body)] text-[var(--danger-fg)]" role="alert">{view.error}</p>}
       <Button variant="primary" size="lg" className={mobile ? "rounded-full" : undefined} disabled={view.busy} onClick={() => onDecide(true)} data-testid="server-login-approve-allow">
         {t('devices.approveServer.allow', { host })}

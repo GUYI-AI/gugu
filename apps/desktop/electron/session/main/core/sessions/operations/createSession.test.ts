@@ -13,15 +13,21 @@ const mocks = vi.hoisted(() => ({
   resolveRun: vi.fn(async (..._args: unknown[]) => ({ cli: { kind: 'resolved', path: '/fixture/codex' } })),
   // The task namer reads the names this host's sessions already carry.
   select: vi.fn(() => ({ from: async () => [] })),
-  recordSessionPlatformModel: vi.fn(async () => {}),
+  writeSessionPlatformModel: vi.fn(),
   checkLocalHarnessAvailable: vi.fn(async () => null as unknown),
   resolveProjectFolder: vi.fn(async () => ({ kind: 'root' }) as unknown),
   provisionIdentity: vi.fn(async (): Promise<unknown> => ({ guguAgentUserId: 'agent-1', chatId: '', admission: Promise.resolve() })),
+  assertTerminalModeAllowed: vi.fn(async (_runtime: string) => {}),
 }));
+
+// The switch itself is in settings/terminal-visibility.test.ts; here: what creation does when it refuses.
+vi.mock('@main/core/settings/terminal-visibility', () => ({ assertTerminalModeAllowed: mocks.assertTerminalModeAllowed }));
 
 // A creation in a chat binds its identity before the row; the chat's answer (mint + admission, one server transaction)
 // comes back as `admission`. The provisioner is the host's, so it is stubbed with both answers.
 vi.mock('@main/core/acp/emdash-mcp-injector', () => ({ getEmdashIdentityProvisioner: () => mocks.provisionIdentity }));
+// The sandbox decision has its own cases, on a real database (sandbox-at-birth.db.test.ts).
+vi.mock('@main/core/acp/sandbox-plan', () => ({ sandboxAtBirth: async () => undefined }));
 vi.mock('@main/core/agents/agent-run-context', () => ({ resolveLocalAgentRunContext: mocks.resolveRun }));
 vi.mock('@main/core/projects/utils', () => ({ resolveWorkspace: async () => ({ path: '/work/repo' }) }));
 
@@ -65,7 +71,7 @@ vi.mock('@main/core/sessions/impl/harness-availability', () => ({
 // 并在下面单独断言它确实被记了。落库语义有 platform-model-selection.db.test.ts 覆盖。
 vi.mock('@main/core/sessions/platform-model-selection', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  recordSessionPlatformModel: mocks.recordSessionPlatformModel,
+  writeSessionPlatformModel: mocks.writeSessionPlatformModel,
 }));
 
 /** 首轮会话:建会话就是建它。 */
@@ -131,6 +137,21 @@ describe('createTask', () => {
     expect(await createSessionStartingNow(params)).toMatchObject({ success: true });
     expect(mocks.transaction).toHaveBeenCalledTimes(1);
     expect(params.sessionConfig.initialSession.initialPrompt).toBe('keep this exact first sentence');
+  });
+
+  it('writes nothing and binds no chat identity when this computer refuses terminal sessions', async () => {
+    mocks.getProject.mockReturnValue({});
+    mocks.assertTerminalModeAllowed.mockRejectedValueOnce(new Error('terminal is off'));
+    const result = await createSessionStartingNow({
+      projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'Test Task', initialSession: { ...initialSession, type: 'pty' } },
+      workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId: 'ws-repo-1' } },
+      birthGroup: { chatId: 'chat-1', asTask: true },
+    });
+    expect(result).toEqual({ success: false, error: { type: 'provision-failed', message: 'terminal is off' } });
+    expect(mocks.assertTerminalModeAllowed).toHaveBeenLastCalledWith('pty');
+    expect(mocks.provisionIdentity).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
   });
 
   it('returns project-not-found when project does not exist', async () => {
@@ -267,7 +288,7 @@ describe('createTask', () => {
       });
       expect(mocks.resolveProjectFolder).toHaveBeenCalledWith('project-1', 'ws-of-project-2');
       expect(mocks.transaction).not.toHaveBeenCalled();
-      expect(mocks.recordSessionPlatformModel).not.toHaveBeenCalled();
+      expect(mocks.writeSessionPlatformModel).not.toHaveBeenCalled();
     });
 
     // #2599 the group is kept on the row: the left sidebar places the agent there, and its identity's first mint joins it —
@@ -320,7 +341,7 @@ describe('createTask', () => {
           error: { type: 'provision-failed', message: 'provision_agent_in_chat failed (400): member_limit_reached' },
         });
         expect(mocks.transaction).not.toHaveBeenCalled();
-        expect(mocks.recordSessionPlatformModel).not.toHaveBeenCalled();
+        expect(mocks.writeSessionPlatformModel).not.toHaveBeenCalled();
       });
 
       it('binds the identity in that chat before the row, on the leg the session runs', async () => {
@@ -473,23 +494,23 @@ describe('createTask', () => {
     // 否则第一次启动读不到选择 —— 那正是「UI 显示咕咕的模型、实际跑用户自己的 key」。
     it('records the composer platform pick for the initial conversation', async () => {
       await createWithInitialSession({ type: 'pty', platformModel: { modelId: 'glm-5.2' } });
-      expect(mocks.recordSessionPlatformModel).toHaveBeenCalledWith('conv-1', { modelId: 'glm-5.2' });
+      expect(mocks.writeSessionPlatformModel).toHaveBeenCalledWith(expect.anything(), 'conv-1', { modelId: 'glm-5.2' });
     });
 
     it('records an explicit harness pick as a decision of its own', async () => {
       // composer 里明确选了「用 Agent 自带的模型」→ 发显式 null → 记下来,启动路径据此一个平台
       // 变量都不注入,即使这个会话的 agent 级 model_access 配着平台模型。
-      mocks.recordSessionPlatformModel.mockClear();
+      mocks.writeSessionPlatformModel.mockClear();
       await createWithInitialSession({ type: 'pty', platformModel: null });
-      expect(mocks.recordSessionPlatformModel).toHaveBeenCalledWith('conv-1', null);
+      expect(mocks.writeSessionPlatformModel).toHaveBeenCalledWith(expect.anything(), 'conv-1', null);
     });
 
     it('records nothing for a creation path that has no composer at all', async () => {
       // 自动化任务创建的任务没有 composer。「没人做过决定」≠「决定是 BYOK」—— 记成后者会把这些
       // 会话永久钉死在 BYOK,而它们本该沿用 agent 级默认(改动前的行为)。
-      mocks.recordSessionPlatformModel.mockClear();
+      mocks.writeSessionPlatformModel.mockClear();
       await createWithInitialSession({ type: 'pty' });
-      expect(mocks.recordSessionPlatformModel).not.toHaveBeenCalled();
+      expect(mocks.writeSessionPlatformModel).not.toHaveBeenCalled();
     });
   });
 

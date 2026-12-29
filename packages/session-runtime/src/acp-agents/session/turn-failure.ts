@@ -1,4 +1,4 @@
-import { isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, upstreamSaid, type AdapterExit, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
+import { isKeyRefusal, isSignInFailure, isCodexRefreshTokenRevoked, isReplyCut, upstreamSaid, type AdapterExit, type HelpLink, type SessionFailure, type TranscriptTurnOutcome } from '@gugu/session-core/acp';
 import { guguCatalogReasonCode, guguReasonInText } from '@gugu/session-core/session-record/contract';
 import { errorDetail, type SerializedError } from '@gugu/session-shared';
 import { redactSecrets } from '@gugu/session-shared/logger';
@@ -32,8 +32,10 @@ type TurnFailureFact =
        * 有的家不答,连接随宿主拆掉,prompt 以「线断了」被拒(codex)。两者是同一件事:人把它停了。
        */
       closeRequested?: boolean;
-      /** 这一轮来要票、咕咕没签出来的原因码(宿主递进来的,见 SessionCell.noteCredentialRefusal)。 */
-      credentialRefusal?: string | null;
+      /** 咕咕拒了这一轮:取票没签出来,或网关按积分回绝了请求(宿主递进来的,见 SessionCell.noteCredentialRefusal)。 */
+      credentialRefusal?: CredentialRefusal | null;
+      /** The page the harness's own record gives for lifting this refusal (antigravity: its log). */
+      helpLink?: HelpLink;
     }
   /**
    * 适配器进程在回合还开着的时候退出了。
@@ -120,10 +122,16 @@ function adapterExitDetail(exit: AdapterExit): string | undefined {
   return [facts.join(', '), exit.stderrTail.trim()].filter(Boolean).join('\n') || undefined;
 }
 
-/** 咕咕拒了这一轮的票(原因码)⇒ 这一轮的终局;不是原因码 ⇒ null。`settledOutcome` 与 prompt 被拒两条路共用。 */
-export function refusedTurnOutcome(code: string | null | undefined): TranscriptTurnOutcome | null {
-  const guguReason = guguReasonInText(code);
-  return guguReason ? { kind: 'error', reason: 'prompt_failed', guguReason } : null;
+/**
+ * 咕咕拒了这一轮:码和拒绝方的那句话。取票被拒 = 原因码(`gugu-models:…`)与宿主照界面语言说的那句;
+ * 网关按积分回绝一次请求 = `credits_exhausted` 与网关的原句。
+ */
+export type CredentialRefusal = { code: string; said: string };
+
+/** 咕咕拒了这一轮的票 ⇒ 这一轮的终局;不是原因码(积分回绝)⇒ null。`settledOutcome` 与 prompt 被拒两条路共用。 */
+export function refusedTurnOutcome(refusal: CredentialRefusal | null | undefined): TranscriptTurnOutcome | null {
+  const guguReason = guguReasonInText(refusal?.code);
+  return refusal && guguReason ? { kind: 'error', reason: 'prompt_failed', guguReason, guguSaid: refusal.said } : null;
 }
 
 /**
@@ -166,6 +174,11 @@ export function classifyTurnFailure(fact: TurnFailureFact): ClassifiedTurnFailur
 
 type PromptFailure = Extract<TurnFailureFact, { at: 'prompt' }>;
 
+/** @@@refusal-code-kept - Claude Code prints the gateway's sentence and drops the code beside it: the host saw it. */
+function creditsRefusal(refusal: CredentialRefusal | null | undefined): { creditsExhausted?: true } {
+  return refusal?.code === 'credits_exhausted' ? { creditsExhausted: true } : {};
+}
+
 function explicitPromptFailure(fact: PromptFailure): TranscriptTurnOutcome | null {
   const refused = fact.hostCredentials ? refusedTurnOutcome(fact.credentialRefusal) : null;
   if (refused) return refused;
@@ -204,10 +217,13 @@ function classifyPromptFailure(fact: PromptFailure): ClassifiedTurnFailure {
       kind: 'error',
       reason: 'prompt_failed',
       ...(detail ? { detail } : {}),
-      ...(signInRequired ? { signInRequired: true } : {}),
-      ...(signInRequired && isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}),
+      ...(signInRequired ? { signInRequired: true, ...(isCodexRefreshTokenRevoked(fact.cause) ? { signInReason: 'revoked' as const } : {}) } : {}),
       ...(said ? { said } : {}),
+      ...(isReplyCut(fact.cause.message) ? { replyCut: true } : {}),
+      ...creditsRefusal(fact.credentialRefusal),
+      ...(fact.helpLink ? { helpLink: fact.helpLink } : {}),
     },
-    provisional,
+    // A refusal the harness recorded a page for is its own word, so final: a later process exit keeps the page.
+    provisional: provisional && !fact.helpLink,
   };
 }

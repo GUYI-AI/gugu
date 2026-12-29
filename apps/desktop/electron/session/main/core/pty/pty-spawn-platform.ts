@@ -5,6 +5,7 @@ import { log } from '@main/lib/logger';
 import { quoteCshArg } from '../../../../foundation/shell-escape';
 import {
   diskWindowsShimReader,
+  quotePowerShell,
   resolveWindowsHandoffLaunch,
   resolveWindowsNodeScriptLaunch,
 } from '@gugu/session-core/exec';
@@ -31,6 +32,8 @@ export type PtySpawnIntent =
   | {
       kind: 'run-command';
       attachOnly?: boolean;
+      /** An agent: its terminal says how it ended. A shell or a script of the person's just closes. */
+      showEnd?: boolean;
       cwd: string;
       command: PtyCommandSpec;
       shellProfile?: ResolvedShellProfile;
@@ -114,8 +117,27 @@ function quoteForCmdExe(input: string): string {
 
 function quoteForPowerShell(input: string): string {
   if (input.length === 0) return "''";
-  if (!/[\s'`"$;&|<>(){}[\],]/.test(input)) return input;
-  return `'${input.replace(/'/g, "''")}'`;
+  if (!/[\s'\u2018\u2019\u201a\u201b`"$;&|<>(){}[\],]/.test(input)) return input;
+  return quotePowerShell(input);
+}
+
+// @@@batch-arguments - cmd.exe reads the arguments of a batch file again: a newline ends the line there, `%VAR%` and
+// `!VAR!` expand, and what stands outside quotes is read as cmd syntax, not text. node-pty quotes only an argument
+// with a blank in it and writes an inner quote as `\"`, which cmd counts as a quote.
+
+/**
+ * A first message a batch launcher hands on as written; any other one goes to a file (see spill-large-prompt).
+ * cmd.exe takes 8191 characters for the whole line, so the message leaves room for the rest of it.
+ */
+export function batchKeeps(message: string): boolean {
+  return message.length <= 6_000
+    && !/[\r\n"%!]/.test(message)
+    && (/[ \t]/.test(message) || !/[&|<>^(),;=*?]/.test(message));
+}
+
+/** An argument cmd.exe would not hand to a batch file as text: it arrives broken or cut off. */
+function batchWouldBreak(argument: string): boolean {
+  return /[\r\n]/.test(argument) || (/[&|<>^]/.test(argument) && (argument.includes('"') || !/[ \t]/.test(argument)));
 }
 
 /**
@@ -398,7 +420,7 @@ function windowsBatchSpawn(
   // 壳只是去跑一个真可执行文件时,**直接跑那一个**。
   //
   // 理由是一条硬上限:`.cmd` 无论谁来起,最终都由 cmd.exe 执行,而 cmd.exe 的命令行上限是
-  // **8191** 字符。这条 argv 上坐着用户的首句话(≤16,384 字符才落盘,见 spill-large-prompt)
+  // **8191** 字符。这条 argv 上坐着用户的首句话(超过 16,384 字节才落盘,见 spill-large-prompt)
   // ⇒ 过壳会炸,而 cmd.exe 只回一句 `The command line is too long.` —— 终端里就这么一行,
   // 看不出是谁太长。直接起壳里那个 `.exe` 走的是 CreateProcess 的 **32767** 上限。
   // (claude 的 13.5 KB 系统提示曾经也在这条 argv 上 —— 2026-09-18 真机实测整条 14052 字符;
@@ -424,7 +446,41 @@ function windowsBatchSpawn(
   if (script && node && /\.(?:exe|com)$/i.test(node)) {
     return { command: node, args: [script.entry, ...args], cwd: intent.cwd, warnings, env: script.env };
   }
+  if (args.some(batchWouldBreak)) {
+    throw new Error(
+      `${path.win32.basename(resolvedCommand)} runs through cmd.exe, which would break or cut off an argument`
+    );
+  }
   return { command: resolvedCommand, args, cwd: intent.cwd, warnings };
+}
+
+/** Whether starting `command` here hands its arguments to a batch file, one that cannot be skipped. */
+export function startsThroughBatch({
+  command,
+  cwd,
+  env,
+  childEnv,
+  platform,
+  shellProfile,
+  fileExists,
+}: {
+  command: string;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  childEnv: NodeJS.ProcessEnv;
+  platform: NodeJS.Platform;
+  shellProfile: PtySpawnIntent['shellProfile'];
+  fileExists?: FileExists;
+}): boolean {
+  if (!isWindows(platform)) return false;
+  const resolved = resolveLocalPtySpawn({
+    platform,
+    env,
+    childEnv,
+    fileExists,
+    intent: { kind: 'run-command', cwd, command: { kind: 'argv', command, args: [] }, shellProfile, tmuxEnabled: false },
+  });
+  return /\.(?:cmd|bat)$/i.test(resolved.command);
 }
 
 function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): ResolvedLocalPtySpawn {
@@ -447,6 +503,7 @@ function resolvePosixSpawn(intent: PtySpawnIntent, env: NodeJS.ProcessEnv): Reso
         binary: getConfiguredTmuxBinary(),
         socketLabel: getConfiguredTmuxSocketLabel(),
         attachOnly: intent.kind === 'run-command' && intent.attachOnly,
+        showEnd: intent.kind === 'run-command' && intent.showEnd,
       })
     : commandLine;
   const withSetup = (commandLine: string) => intent.shellSetup ? `${intent.shellSetup} && ${commandLine}` : commandLine;

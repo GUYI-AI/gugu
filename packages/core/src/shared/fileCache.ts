@@ -1,5 +1,5 @@
 import type { FileSink } from './fileDigest'
-import { requireFileRange } from './fileResolver'
+import { requireFileRange, type FileBytes } from './fileRevision'
 
 /** Existing caches store bounded raw chunks. They never confer file access. */
 export interface FileChunkCache {
@@ -16,37 +16,57 @@ export interface FileChunkCache {
   rest?(key: string): Promise<void>
 }
 
-/** Browser private staging uses the existing cache, with an unguessable temporary namespace. */
-export function createCachedFileSink(cache: FileChunkCache, size: number): FileSink {
+/** An immutable browser snapshot. A reader may need just a range or the whole Blob. */
+export function blobBytes(blob: Blob): FileBytes {
+  const size = blob.size
+  let body: Blob | undefined = blob
+  const get = () => {
+    if (!body) throw new Error('File snapshot is disposed')
+    return body
+  }
+  return {
+    size, verifiedBlob: get,
+    async read(offset, length) {
+      requireFileRange(size, offset, length)
+      const bytes = new Uint8Array(await get().slice(offset, offset + length).arrayBuffer())
+      get()
+      return bytes
+    },
+    async dispose() { body = undefined },
+  }
+}
+
+/**
+ * The provider already keeps resumable chunks. Stream their ordered bytes straight into the
+ * private browser Blob with backpressure. Only copyVerifiedFile can commit it after hashing.
+ */
+export function createBlobFileSink(size: number): FileSink {
   requireFileRange(size, 0, 0)
-  const key = crypto.randomUUID().replaceAll('-', ''), entries: { offset: number; length: number }[] = []
-  let written = 0, committed = false, disposed = false
-  const dispose = async () => { if (!disposed) { disposed = true; await cache.clear(key) } }
+  const pipe = new TransformStream<Uint8Array, Uint8Array>()
+  const writer = pipe.writable.getWriter()
+  const body = new Response(pipe.readable).blob()
+  // An aborted transfer rejects the consumer without a commit waiting for it.
+  body.catch(() => undefined)
+  let written = 0, closed = false
   return {
     async write(bytes) {
       requireFileRange(size, written, bytes.length)
-      if (committed || disposed) throw new Error('File staging is closed')
-      await cache.put(key, entries.length, bytes)
-      if (disposed) { await cache.clear(key); throw new Error('File staging is closed') }
-      entries.push({ offset: written, length: bytes.length }); written += bytes.length
+      if (closed) throw new Error('File staging is closed')
+      await writer.write(new Uint8Array(bytes))
+      written += bytes.length
     },
     async commit() {
-      if (committed || disposed || written !== size) throw new Error('Incomplete file staging')
-      committed = true
-      return { size, dispose, async read(offset, length) {
-        requireFileRange(size, offset, length)
-        if (disposed) throw new Error('File snapshot is disposed')
-        const bytes = new Uint8Array(length)
-        for (const [index, entry] of entries.entries()) {
-          const start = Math.max(offset, entry.offset), end = Math.min(offset + length, entry.offset + entry.length)
-          if (start >= end) continue
-          const part = await cache.get(key, index)
-          if (disposed) throw new Error('File snapshot is disposed')
-          if (!part || part.length !== entry.length) throw new Error('File staging was removed or changed')
-          bytes.set(part.subarray(start - entry.offset, end - entry.offset), start - offset)
-        }
-        return bytes
-      } }
-    }, abort: dispose,
+      if (closed || written !== size) throw new Error('Incomplete file staging')
+      closed = true
+      await writer.close()
+      const blob = await body
+      if (blob.size !== size) throw new Error('File snapshot size changed')
+      return blobBytes(blob)
+    },
+    async abort() {
+      if (closed) return
+      closed = true
+      await writer.abort()
+    },
   }
 }

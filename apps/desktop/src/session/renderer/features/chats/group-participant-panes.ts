@@ -1,6 +1,6 @@
 import { action, makeObservable, observable } from 'mobx';
 import { replicaAccount } from '@/lib/replica';
-import { takeLegacyLocalStorage, takeLegacyLocalStorageForAccount } from '@/lib/viewStateTable';
+import { onViewStateAccount, takeLegacyLocalStorage, takeLegacyLocalStorageForAccount } from '@/lib/viewStateTable';
 import { readWorkspace, writeWorkspace } from '@/lib/workspace/workspace';
 import type { JoinedGroup } from '@/lib/sidebarJoinedGroups';
 import { contentKey, screenLayout, type ScreenBlockContent, type ScreenLayoutStore } from '@renderer/app/screen-layout';
@@ -31,10 +31,11 @@ class GroupParticipantPanes {
   constructor(readonly screen: ScreenLayoutStore) {
     makeObservable(this, { rightWidth: observable, show: action, hide: action, rememberWidth: action, useAccount: action });
     this.load();
+    // The account's saved placements are here (this module may load before them), or another account's.
+    onViewStateAccount((accountId) => this.useAccount(accountId));
   }
 
   useAccount(accountId: string | null): void {
-    if (this.accountId === accountId) return;
     this.accountId = accountId;
     this.placements.clear();
     this.rightWidth = 480;

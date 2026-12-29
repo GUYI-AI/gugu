@@ -3,7 +3,7 @@ import type { CommandItem } from '@gugu/session-ui/react/components';
 import { platform } from '@/platform';
 import { peekInstalledApps } from '@renderer/features/apps/installed-apps';
 import { filterSlashCommands } from '@renderer/features/sessions/acp/slash-command-matching';
-import { openShellSettings } from '@renderer/lib/open-shell-settings';
+import { revealSessionpage } from '@/hooks/useSessionpageReveal';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { withOverrides, type PromptLibrary, type PromptLibraryPrompt } from '@shared/prompt-library';
 
@@ -14,8 +14,8 @@ import { withOverrides, type PromptLibrary, type PromptLibraryPrompt } from '@sh
  * An App prompt's other-language titles ride in the description, so `/` finds it by either title; one the person edited
  * shows their text, one they hid is left out.
  *
- * The person's group has a + to the page its prompts are kept on (`runPromptCommand`), also before they have any; a
- * device without that page has none.
+ * The person's group has a + to the page its prompts are kept on, the skills Installed page (`runPromptCommand`), also
+ * before they have any; a device without that page has none.
  */
 const MANAGE_PROMPTS = 'prompts:manage';
 export function promptSlashItems(mine: readonly PromptLibraryPrompt[], overrides: PromptLibrary['overrides'], mineSection: string, query: string, sharedSection = false): CommandItem[] {
@@ -31,7 +31,10 @@ export function promptSlashItems(mine: readonly PromptLibraryPrompt[], overrides
 
 /** A `/` item that does something itself instead of going into the words (`behavior: 'execute'`). */
 export function runPromptCommand({ id }: CommandItem): void {
-  if (id === MANAGE_PROMPTS) openShellSettings('prompts');
+  if (id !== MANAGE_PROMPTS) return;
+  revealSessionpage();
+  // Loaded on use: apps-location brings the app state, which every composer importing this list would otherwise load.
+  void import('@renderer/features/apps/apps-location').then(({ openAppsLocation }) => openAppsLocation({ tab: 'skills', installed: {} }));
 }
 
 function item(id: string, title: string, otherTitle: string | undefined, text: string, section: string): CommandItem {

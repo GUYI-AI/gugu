@@ -1,4 +1,5 @@
 import { useCapability } from '@/lib/installationCapabilities'
+import { OwnServerButton } from '@/pages/login/OwnServer'
 import { Menubar } from '@base-ui/react/menubar'
 import { useRef, type ReactNode, type RefObject, type SyntheticEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -171,6 +172,9 @@ export function WindowTitleBar({ desktopWindow: dw, controls, navigation, active
           <MenuItem onClick={() => onOpenSettings('about')}>{t('shell.titlebar.items.about')}</MenuItem>
         </TitlebarMenu>
       </Menubar>
+
+      {/* This row covers the sidebar's head, so the own-server mark sits here. */}
+      <OwnServerButton side="bottom" />
 
       {/* 余下的整段都是拖拽区(容器自己的 app-region: drag);双击它最大化 / 还原,与原生标题栏一致。 */}
       <div className="gg-titlebar-spacer" />

@@ -33,7 +33,7 @@ export type HtmlBlock = {
    * The block is one drawn fence, and this its source. A page's box is as tall as the page last reported
    * (`caches.htmlRenderHeight`), so its block is measured again when it reports.
    */
-  figure?: { kind: 'mermaid' | 'svg' | 'html-render'; source: string };
+  figure?: { kind: 'mermaid' | 'svg' | 'html-render' | 'pictures'; source: string };
 };
 
 /**

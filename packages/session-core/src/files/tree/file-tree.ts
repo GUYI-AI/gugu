@@ -18,7 +18,6 @@ import type {
   FileTreeSnapshot,
   FileTreeUpdate,
   IFileTree,
-  SubscribedSnapshot,
 } from './types';
 import { classifyFileTreeWatchEvents } from './watch/classifier';
 
@@ -122,18 +121,6 @@ export class FileTree implements IFileTree {
 
   subscribe(cb: (update: FileTreeUpdate) => void): Unsubscribe {
     return this.collection.subscribe(cb);
-  }
-
-  async subscribeWithSnapshot(
-    cb: (update: FileTreeUpdate) => void
-  ): Promise<Result<SubscribedSnapshot<FileTreeSnapshot>, FileTreeError>> {
-    const unsubscribe = this.subscribe(cb);
-    const snapshot = await this.getSnapshot();
-    if (!snapshot.success) {
-      unsubscribe();
-      return err(snapshot.error);
-    }
-    return ok({ snapshot: snapshot.data, unsubscribe });
   }
 
   async refresh(): Promise<Result<FileTreeSnapshot, FileTreeError>> {

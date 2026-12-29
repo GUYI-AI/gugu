@@ -24,11 +24,12 @@ function keyboard(phase: string) {
   window.dispatchEvent(Object.assign(new Event('gugu:phone-keyboard'), { visible: true, inset: INSET, duration: 285, easing: 'linear', phase }))
 }
 const bottom = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().bottom
-const rootInset = () => document.documentElement.style.getPropertyValue('--phone-keyboard-inset')
+const inset = (selector: string) => getComputedStyle(document.querySelector(selector)!).getPropertyValue('--phone-keyboard-inset')
 
 // @@@phone-keyboard-inset - The product's shell mounts under the first-run page while the keyboard is already up, with no
-// new report: it ends at the keyboard from its first frame, and the root keeps the inset a body-level dialog reads.
-it('a shell mounted between the keyboard\'s target and its rest ends at the keyboard; the root keeps the inset', async () => {
+// new report: it ends at the keyboard from its first frame, and so does a body-level dialog. The variable is on the boxes
+// that read it and nowhere else: inherited from the root, each keyboard move restyled the whole page.
+it('a shell mounted between the keyboard\'s target and its rest ends at the keyboard; only the boxes that read the inset carry it', async () => {
   await page.viewport(375, 720)
   let mountProduct!: () => void
   // Both fill the screen from its top, one over the other, as the first-run page and the product do.
@@ -39,6 +40,7 @@ it('a shell mounted between the keyboard\'s target and its rest ends at the keyb
     return <>
       <PhoneViewportShell mobile data-first-run="" style={over} />
       {product && <PhoneViewportShell mobile data-product="" style={over}>
+        <p data-bystander="">chat</p>
         <Dialog open><DialogContent data-testid="dialog"><DialogTitle>Webhook</DialogTitle></DialogContent></Dialog>
       </PhoneViewportShell>}
     </>
@@ -46,15 +48,16 @@ it('a shell mounted between the keyboard\'s target and its rest ends at the keyb
   harness = createReactHarness()
   await harness.render(<Gate />)
   await act(async () => { keyboard('target') })
-  expect(rootInset()).toBe(`${INSET}px`)
   await act(async () => { mountProduct() })
   await until('the dialog is open', () => document.querySelector('[data-testid="dialog"]') !== null)
-  expect(rootInset()).toBe(`${INSET}px`)
+  expect(inset('[data-testid="dialog"]')).toBe(`${INSET}px`)
+  expect(inset(':root')).toBe('')
+  expect(inset('[data-bystander]')).toBe('')
   expect(bottom('[data-product]')).toBe(720 - INSET)
   expect(bottom('[data-testid="dialog"]')).toBeLessThanOrEqual(720 - INSET)
   // Focus moving does not take it back to no keyboard either.
   await act(async () => { document.dispatchEvent(new FocusEvent('focusin')) })
-  expect(rootInset()).toBe(`${INSET}px`)
+  expect(inset('[data-testid="dialog"]')).toBe(`${INSET}px`)
   expect(bottom('[data-product]')).toBe(720 - INSET)
 })
 

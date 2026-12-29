@@ -1030,6 +1030,31 @@ describe('pluginRegistry', () => {
     expect(remaining, '一家都没有 = 上面的逐格比对在对空集求值').toBeGreaterThan(0);
   });
 
+  it.each([
+    ['full-access', 'full-access'],
+    ['read-only', 'approval-required'],
+    // A session recorded with a tier Pi does not name still asks.
+    ['edit', 'approval-required'],
+    ['own', undefined],
+  ] as const)('starts Pi in the chat panel set to %s with %s', (permissionMode, value) => {
+    const { env } = pluginRegistry.get('pi')!.behavior.sessionBundle!.materialize(
+      { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
+      { ...channelProbeBundle('pi', 'autonomy', false), autonomy: { permissionMode } },
+    );
+    expect(env.GUGU_PI_AUTONOMY).toBe(value);
+  });
+
+  it('tells Pi which MCP servers come from Gugu', () => {
+    const { env } = pluginRegistry.get('pi')!.behavior.sessionBundle!.materialize(
+      { surface: 'acp', lifecycle: 'fresh', cwd: NATIVE_CHANNEL_CWD },
+      { ...channelProbeBundle('pi', 'autonomy', false), mcpServers: [
+        { name: 'gugu', transport: 'http', url: 'http://127.0.0.1:1/mcp' },
+        { name: 'mine', transport: 'http', url: 'http://127.0.0.1:2/mcp', owner: 'user' },
+      ] },
+    );
+    expect(JSON.parse(env.GUGU_PI_MCP_SERVERS!)).toMatchObject([{ name: 'gugu', fromGugu: true }, { name: 'mine', fromGugu: false }]);
+  });
+
   it('declares Pi from its 0.85.1 extension API reading', () => {
     const provider = pluginRegistry.get('pi')!;
     const { units, extension } = provider.capabilities.sessionBundle;
@@ -1088,7 +1113,16 @@ describe('pluginRegistry', () => {
   it('resumes the OpenCode chat session when its billing source changes', () => {
     const descriptor = pluginRegistry.get('opencode')!.capabilities.sessionBundle;
     expect(descriptor.credentialLifecycle?.acp?.sourceChangeSession).toBe('preserve');
-    expect(descriptor.credentialLifecycle?.tui?.sourceChangeSession).toBe('replace');
+    expect(descriptor.credentialLifecycle?.tui?.sourceChangeSession).toBe('preserve');
+  });
+
+  // The serve runs the inference and the messages it is sent carry no model: without a config dialect the
+  // model picked for a terminal start never reaches it.
+  it('writes the own-account model into the config of every harness served over serve/attach', () => {
+    const served = pluginRegistry.getAll()
+      .filter((provider) => provider.capabilities.sessionBundle.sessionpage.tui?.hostAdapter === 'opencode-serve-attach-v1')
+      .map((provider) => [provider.metadata.id, provider.behavior.sessionBundle?.tuiConfigDialect]);
+    expect(served.sort()).toEqual([['kilocode', 'kilocode-config-content'], ['mimocode', 'mimocode-config-content']]);
   });
 
   it('declares MiMo Code as an OpenCode-family serve/attach adapter without workspace plugin delivery', () => {
@@ -1387,9 +1421,11 @@ describe('pluginRegistry', () => {
     // kilocode gains `"--agent","ask",` (+16); every other provider keeps its bytes.
     // OpenCode's terminal runs 2.x only: `["--prompt","foundation prompt"]` → `["--standalone"]` and the first message
     // in `GUGU_OPENCODE_FIRST_PROMPT` (+32); every other provider keeps its bytes.
-    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32);
+    // claude blanks CLAUDE_CODE_EFFORT_LEVEL on every launch: `"--settings","{\"env\":{…}}",` (+61); every other
+    // provider keeps its bytes (the snapshot without that pair hashes as before).
+    expect(bytes).toHaveLength(3304 - 136 + 620 + 237 + 86 + 163 - 114 + 76 - 6 - 2 - 4 + 16 + 32 + 61);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-      '88fce9a4148f52a9c2b6cdfcac24ce3b2a18db4327ca01acc6bbf37efcaec9b9'
+      'c5e5aa2fbcf556fdcedd2c9099e224c844c5fdc0c9ad24e5672a835fa57983f5'
     );
   });
 
@@ -1412,6 +1448,8 @@ describe('pluginRegistry', () => {
         '--dangerously-skip-permissions',
         '--model',
         'glm-5.2',
+        '--settings',
+        '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":""}}',
         'N3 first turn',
       ],
       env: {},
@@ -1433,13 +1471,13 @@ describe('pluginRegistry', () => {
 
     const ultracode = buildCommand({ ...base, effort: 'ultracode' });
     expect(ultracode.args).toContain('--settings');
-    expect(ultracode.args).toContain('{"ultracode":true}');
+    expect(ultracode.args).toContain('{"env":{"CLAUDE_CODE_EFFORT_LEVEL":""},"ultracode":true}');
     expect(ultracode.args).not.toContain('--effort');
 
     const high = buildCommand({ ...base, effort: 'high' });
     expect(high.args).toContain('--effort');
     expect(high.args).toContain('high');
-    expect(high.args).not.toContain('{"ultracode":true}');
+    expect(high.args).toContain('{"env":{"CLAUDE_CODE_EFFORT_LEVEL":""}}');
   });
 
   it('each entry has required string fields', () => {

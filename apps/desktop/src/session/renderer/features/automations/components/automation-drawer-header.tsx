@@ -10,7 +10,7 @@ export function AutomationDrawerHeader({ title, onClose }: { title: string; onCl
       style={{ paddingRight: DRAWER_SAFE_INSET_RIGHT }}
     >
       <MicroLabel>{title}</MicroLabel>
-      <Button variant="ghost" size="sm" onClick={onClose} className="p-0">
+      <Button variant="ghost" size="icon-sm" onClick={onClose} className="-mr-2">
         <X className="size-4" />
       </Button>
     </div>

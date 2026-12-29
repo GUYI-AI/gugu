@@ -143,10 +143,6 @@ export class GitRepositoryStore {
     await Promise.all(this.bindings.map((binding) => binding.resync()));
   }
 
-  refreshLocal(): void {
-    void this.resync();
-  }
-
   refreshRemote(): void {
     void this.resync();
     this.providerRepositoryInfo.invalidate();
@@ -263,15 +259,6 @@ export class GitRepositoryStore {
 
   fetchRemote() {
     return rpc.gitRepository.fetch(this.projectId);
-  }
-
-  publishBranch(branchName: string, workspaceId?: string) {
-    return rpc.gitRepository.publishBranch(
-      this.projectId,
-      branchName,
-      this.pushRemote.name,
-      workspaceId
-    );
   }
 
   private get configuredRemotes(): ConfiguredRemotes {

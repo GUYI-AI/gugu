@@ -12,7 +12,7 @@ import type {
   TurnPatch,
 } from '@gugu/session-core/session-record/contract'
 import { settlementFromWire } from '@gugu/session-core/session-record/contract'
-import type { TranscriptItem, TranscriptTurn } from '@gugu/session-core/acp/client'
+import { compareTurns, type TranscriptItem, type TranscriptTurn } from '@gugu/session-core/acp/client'
 
 /**
  * 手机看管 agent —— 一份会话时间线的纯状态机。
@@ -78,7 +78,7 @@ export function emptyAgentWatchTimeline(): AgentWatchTimeline {
 }
 
 function sortTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
-  return turns.sort((a, b) => (a.seq - b.seq) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return turns.sort((a, b) => compareTurns(a, b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
 function indexSettlements(settlements: readonly Settlement[]): Record<string, Settlement> {
@@ -212,7 +212,7 @@ export function applyBatch(state: AgentWatchTimeline, batch: TimelineBatch): Age
   const byId = new Map<string, TranscriptTurn>()
   for (const turn of state.turns) byId.set(turn.id, turn)
   for (const removedId of batch.removedTurnIds) byId.delete(removedId)
-  const oldestSeq = state.turns.at(0)?.seq
+  const oldest = state.turns.at(0)
   for (const patch of batch.turns) {
     const merged = mergeTurnPatch(byId.get(patch.id), patch)
     if (merged) {
@@ -220,7 +220,7 @@ export function applyBatch(state: AgentWatchTimeline, batch: TimelineBatch): Age
       continue
     }
     // 这一轮在快照窗口之前(更早的还没翻出来):它的变化与手里这份无关,跳过。
-    if (!byId.has(patch.id) && state.hasOlder && oldestSeq !== undefined && patch.seq < oldestSeq) continue
+    if (!byId.has(patch.id) && state.hasOlder && oldest && compareTurns(patch, oldest) < 0) continue
     // 手里既没有这一轮、这批又不完整 ⇒ 中间丢过一批。
     return { ...state, needsSnapshot: 'gap' }
   }

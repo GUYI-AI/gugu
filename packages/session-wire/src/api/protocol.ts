@@ -246,10 +246,6 @@ function serializeErrorDetails(value: unknown): WireErrorDetails | undefined {
   return Object.keys(details).length > 0 ? details : undefined;
 }
 
-export function isWireError(error: unknown, code?: WireErrorCode): error is WireError {
-  return error instanceof WireError && (code === undefined || error.code === code);
-}
-
 export function isWireMessage(value: unknown): value is WireMessage {
   if (typeof value !== 'object' || value === null) return false;
   const message = value as Record<string, unknown>;

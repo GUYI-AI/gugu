@@ -13,10 +13,10 @@ export function groupWebhookUrl(token: string): string {
   return webhookUrlAt(getSupabaseUrl(), token)
 }
 
-/** A current member of the group, one a webhook can point at. */
+/** A current member of the webhook's group or topic, one it can point at. */
 export type WebhookMember = { id: string; type: 'human' | 'agent' }
 
-/** What the target picker starts from: the targets still in the group (the database refuses anyone else). */
+/** What the target picker starts from: the targets still there (the database refuses anyone else). */
 export function pickableTargets(hook: GroupWebhook, members: readonly WebhookMember[]): string[] {
   const present = new Set(members.map((member) => member.id))
   return hook.targetUserIds.filter((id) => present.has(id))

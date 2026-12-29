@@ -58,7 +58,7 @@ export const holderText = ({ machine, outdated }: { machine: string; outdated?: 
     : i18n.t('attachmentView.holderOffline', { ns: 'messaging', machine: name })
 }
 
-/** A teammate's machine is in no device list of this account: the resolver, which answers any reader, is asked again this often. */
+/** Someone else's machine is in no device list of this account: the resolver, which answers any reader, is asked again this often. */
 const HOLDER_ASK_MS = 15_000
 type Waiter = { itemId: string; back: () => void }
 /** One question per machine, however many files wait on it. */
@@ -83,7 +83,7 @@ function askUntilBack(deviceId: string, waiter: Waiter): () => void {
 
 /**
  * When the machine a read waits on is back, what waits reads again by itself. One of this account's machines: its device
- * list sees it go from off to on. A teammate's: the resolver is asked again, for the file that waits on it.
+ * list sees it go from off to on. Someone else's: the resolver is asked again, for the file that waits on it.
  */
 export function useHolderBack(holder: { deviceId: string; itemId?: string; outdated?: true } | null, onBack: () => void) {
   const { devices } = useDevicesStore()

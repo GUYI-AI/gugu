@@ -46,7 +46,7 @@ export function FilterControls({ phone = false, extra }: { phone?: boolean; extr
   const activeOptions = groups.flatMap(group => group.options).filter(option => filters.includes(option.key));
   const showMessages = activeOptions.length === 0;
   return (
-    <div className={phone ? "gg-phone-filters" : "flex flex-wrap items-center justify-start gap-1 pl-3 pr-2 pb-1.5"} data-testid={phone ? "phone-inbox-filters" : undefined}>
+    <div className={phone ? "gg-phone-filters" : "flex flex-wrap items-center justify-start gap-1 pl-(--sidebar-line) pr-2 pb-1.5"} data-testid={phone ? "phone-inbox-filters" : undefined}>
       <DropdownMenu.Root modal={false}>
         <FilterTrigger phone={phone} label={label} allLabel={translate('sidebar.filterMessage.all')} showMessages={showMessages} />
         <DropdownMenu.Content align="start" sideOffset={phone ? 0 : 3} aria-label={label}
@@ -82,7 +82,7 @@ function FilterTrigger({ phone, label, allLabel, showMessages }: { phone: boolea
     aria-label={showMessages ? undefined : label}
     render={
       <Button variant="ghost" size="sm"
-        className={`${filterButtonClass} bg-[var(--muted)] aria-expanded:bg-[var(--card)] ${showMessages ? 'min-w-0 max-w-full !gap-1 !px-2 text-xs' : 'w-6 !px-0'}`}>
+        className={`${filterButtonClass} aria-expanded:bg-[var(--tray-bg)] ${showMessages ? '-ml-2 min-w-0 max-w-full !gap-1 !px-2 text-xs' : 'w-6 !px-0'}`}>
         <ListTree className="size-3.5 shrink-0" />
         {showMessages && <span className="truncate">{allLabel}</span>}
       </Button>

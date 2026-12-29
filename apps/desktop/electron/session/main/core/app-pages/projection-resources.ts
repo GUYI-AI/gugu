@@ -118,22 +118,8 @@ export class AppProjections {
     });
   }
 
-  /** Internal host authority: resolve the real resource, never treat signaling payloads as a grant. */
-  sourceAccess(principal: ProjectionPrincipal, id: string): { signal: AbortSignal; assertCurrent(): void } {
-    const resource = this.resources.get(id);
-    if (!resource || !same(principal, resource.principal)) throw new Error('Projection is not in this App session');
-    const bound = { ...resource.principal };
-    const assertCurrent = () => {
-      this.authorize(bound);
-      resource.controller.signal.throwIfAborted();
-      if (this.resources.get(id) !== resource) throw new Error('Projection resource was replaced');
-    };
-    assertCurrent();
-    return Object.freeze({ signal: resource.controller.signal, assertCurrent });
-  }
-
   connect(principal: ProjectionPrincipal, id: string, connection: ProjectionConnection): {
-    receive(packet: unknown): Promise<void>; close(reason?: string): void; disconnect(): Promise<void>;
+    receive(packet: unknown): Promise<void>; close(reason?: string): void;
   } {
     this.authorize(principal);
     principal = { ...principal };
@@ -150,12 +136,16 @@ export class AppProjections {
         catch (error) { void this.close(id, resource).catch(() => undefined); throw error; }
       }
     };
-    let disconnected: Promise<void> = Promise.resolve();
+    // Behind the inputs already admitted: what a viewer sent before letting go is still sent under that name.
+    const release = (driver: string) => {
+      resource.disconnected.add(driver);
+      const released = resource.queue.then(drain);
+      resource.queue = released.catch(() => { void this.close(id, resource).catch(() => undefined); });
+      return released;
+    };
     const viewer = new ProjectionViewer(randomUUID(), resource.sequence, { ...connection, sourceId: id }, (gone) => {
       resource.viewers.delete(gone);
-      resource.disconnected.add(gone.generation);
-      disconnected = resource.queue.then(drain);
-      resource.queue = disconnected.catch(() => { void this.close(id, resource).catch(() => undefined); });
+      void release(gone.driver);
     });
     if (!viewer.abort.signal.aborted) {
       resource.viewers.add(viewer);
@@ -173,6 +163,7 @@ export class AppProjections {
           resource.source.refresh();
           return;
         }
+        if (packet.type === 'release') return release(viewer.letGo(packet.generation));
         const releasesThisViewer = () => isProjectionRelease(packet.input)
           && packet.generation === viewer.generation && !viewer.abort.signal.aborted;
         const releaseBarrier = async (): Promise<never> => {
@@ -195,6 +186,7 @@ export class AppProjections {
           if (releasesThisViewer()) return releaseBarrier();
           throw error;
         }
+        const driver = viewer.driver;
         const signal = anySignal([viewer.abort.signal, resource.controller.signal]);
         let started = false;
         resource.queued += 1;
@@ -203,16 +195,14 @@ export class AppProjections {
           await drain();
           signal.throwIfAborted();
           this.authorize(principal);
-          // An IME's uncommitted text is for Gugu's own browser pages only; an App's source never sees it.
-          if (packet.input.kind === 'composition' && resource.principal.extensionId !== 'gugu:task-page') throw new Error('Projection input not supported');
           if ((packet.input.kind === 'pointer' || packet.input.kind === 'wheel')
             && (frame.width !== resource.geometry?.width || frame.height !== resource.geometry.height)) {
             throw new Error('Projection geometry changed');
           }
-          if (resource.driver && resource.driver !== viewer.generation) throw new Error('Projection is controlled by another viewer');
-          resource.driver = viewer.generation;
+          if (resource.driver && resource.driver !== driver) throw new Error('Projection is controlled by another viewer');
+          resource.driver = driver;
           started = true;
-          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: viewer.generation }) };
+          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: driver }) };
         });
         const session = dispatched.then(async ({ outcome }) => {
           const result = await outcome;
@@ -239,9 +229,6 @@ export class AppProjections {
         } finally { signal.removeEventListener('abort', abort); }
       },
       close: (reason = 'Viewer closed') => viewer.close(reason),
-      // The direct-media authority must release held native input before its lease.
-      // Keep the uncaught cleanup result even though the resource queue handles failure.
-      disconnect: async () => { viewer.close('Viewer closed'); await disconnected; },
     };
   }
 

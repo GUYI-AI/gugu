@@ -149,6 +149,11 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
     return status === 'working' || status === 'needs_user';
   }
 
+  /** The error this session is stopped on, as the failing side said it; null when it is not, or not since this process began. */
+  currentError(sessionId: string): string | null {
+    return this.logs.get(sessionId)?.state.error ?? null;
+  }
+
   currentReading(sessionId: string): AgentStatusReading | null {
     const entry = this.logs.get(sessionId);
     return entry ? readStatusLog(entry.state) : null;
@@ -290,7 +295,10 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
         written: null,
       };
       this.logs.set(session.id, entry);
-      await this.publish(session.id, entry, readStatusLog(entry.state), false, this.now(), { persist: false });
+      // @@@born-working - 生下来就在跑的会话,这次出生就是它的开工:首轮的 start 读数没变、不再发布,
+      // 进程内的读者(设备在场上报、活动记录)只能从这一笔拿到活动时间。库里的时间建行时已经写了。
+      await this.publish(session.id, entry, readStatusLog(entry.state), false, this.now(),
+        { persist: false, ...(status === 'working' ? { active: true as const } : {}) });
     });
   }
 
@@ -374,6 +382,12 @@ class AgentStatusWriter implements IDisposable, Hookable<AgentStatusWriterHooks>
       }
       return events;
     }, this.now()), writingVersion);
+  }
+
+  /** A session born working can fail before the harness has a chance to end its first turn. */
+  settleFailedStart(sessionId: string, reason: string): Promise<void> {
+    return this.inOrder(sessionId, () => this.apply(sessionId, ({ running }) =>
+      running ? [{ kind: 'Error', sessionId, reason }] : [], this.now()));
   }
 
   /** 宿主停下了在飞的一切(停止键、ACP 取消 / 关闭):被打断,不是做完也不是失败。 */

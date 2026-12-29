@@ -1,4 +1,6 @@
+import { useMemo } from 'react'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { useContactAliases } from '../../hooks/useContactAliases'
 import { readAuthorizedMessageById } from '@/lib/chat'
 import { visibleMessageRows } from '@/lib/messageIngest'
 import { readDisplayIdentities } from '@/lib/identityReadAdapter'
@@ -59,7 +61,10 @@ export function useTopicOrigin(topicId: string | undefined, sourceChatId: string
   sourceMessageId: string | null | undefined, accountId: string | null): Origin | null {
   const args: OriginKey | null = topicId && sourceChatId && sourceMessageId && accountId
     ? [topicId, sourceChatId, sourceMessageId, accountId] : null
-  return valueOf(useReplica(topicOrigin, args)) ?? null
+  const aliases = useContactAliases()
+  const origin = valueOf(useReplica(topicOrigin, args)) ?? null
+  const alias = origin ? aliases[origin.message.sender_user_id ?? ''] : null
+  return useMemo(() => origin && alias ? { ...origin, author: alias } : origin, [origin, alias])
 }
 
 type TopicSource = { chat_id: string; source_message_id?: string | null }

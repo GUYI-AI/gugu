@@ -3,6 +3,7 @@ import { currentDirectory } from './server-boot.cjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { accountLockHolder, type AccountLockDeps } from './server-account-lock'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 /** 从 /proc/<pid>/environ 读 GUGU_TASK_HOST_VERSION(启动器 export 的),读不到退回命令行里的 versions/<版本>/。 */
 export function runningVersionOf(pid: number, read: (file: string) => string | null): string | null {
@@ -31,7 +32,7 @@ export function readAccountRuntime(dataDir: string, deps: AccountLockDeps & {
   if (version) return { pid, version }
   // macOS has no /proc. Its heartbeat must belong to this live PID and still be fresh.
   try {
-    const activity = JSON.parse(read(path.join(dataDir, 'activity.json')) ?? '') as { pid?: unknown; version?: unknown; at?: unknown }
+    const activity = JSON.parse(read(dataPath(dataDir, 'activity.json')) ?? '') as { pid?: unknown; version?: unknown; at?: unknown }
     if (activity.pid === pid && typeof activity.version === 'string' && typeof activity.at === 'number' && (deps.now ?? Date.now)() - activity.at < 60_000) {
       return { pid, version: activity.version }
     }

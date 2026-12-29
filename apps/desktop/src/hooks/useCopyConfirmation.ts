@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { COPY_CONFIRMATION_MS } from '@/lib/copyFeedback'
+import { COPY_CONFIRMATION_MS } from '@gugu/session-shared/copy-confirmation'
 
 /** Call only after the clipboard write succeeds. Changing the target clears the checkmark. */
 export function useCopyConfirmation(target: unknown) {

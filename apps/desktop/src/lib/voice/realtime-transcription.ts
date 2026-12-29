@@ -1,3 +1,4 @@
+import { SPEECH_LEVEL } from '@gugu/session-shared/voice-level'
 import { SegmentCutter } from './segment-cutter'
 import { BYTES_PER_SECOND, type SegmentTranscriber } from './segment-transcription'
 import { DeviceFreeCreditsFullError, VoiceAccessError } from './voice-access'
@@ -60,8 +61,8 @@ interface Segment {
 const FRAME_BYTES = BYTES_PER_SECOND / 10
 const MIN_SPEECH_BYTES = BYTES_PER_SECOND / 5
 const STEP_BYTES = BYTES_PER_SECOND / 100
-/** Mean square of PCM16 audio; it is speech above RMS 0.01 (the worklet's level 0.05). */
-const SPEECH_ENERGY = 0.01 ** 2
+/** Mean square of PCM16 audio at SPEECH_LEVEL. */
+const SPEECH_ENERGY = (SPEECH_LEVEL / 5) ** 2
 function energyOf(chunk: Uint8Array) {
   const view = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength)
   let sum = 0
@@ -337,6 +338,8 @@ export class RealtimeTranscription {
     void this.open()
   }
   get incomplete() { return this.retryable }
+  /** Stop waiting for the words still to come: what is here and the audio stay, as when the wait times out. */
+  stopWaiting() { if (!this.recording && this.finishPromise) this.incompleteResult() }
   retry() {
     if (!this.active || !this.retryable) return Promise.resolve()
     this.retryable = false

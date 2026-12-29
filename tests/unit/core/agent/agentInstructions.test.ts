@@ -35,17 +35,16 @@ describe('agent instructions', () => {
   it('handed to the live session, they are not told again by a delivery, and are in effect once a turn carried them', () => {
     const now = { text: 'Answer in French.', hash: 'h-fr' }
     recordInstructionsTold(AGENT, '')
-    const block = agentInstructionsBlock(now, instructionsTold(AGENT))!
-    recordInstructionsQueued(AGENT, now.hash, block)
+    recordInstructionsQueued(AGENT, now.hash, 'sent-fr')
     expect({ tell: instructionsToTell(AGENT, now), inEffect: instructionsInEffect(AGENT, now) }).toEqual({ tell: null, inEffect: false })
-    expect(instructionsCarried(AGENT, ['Say hi.'])).toBe(false)
-    expect(instructionsCarried(AGENT, [`${block}`, 'Say hi.'])).toBe(true)
+    expect(instructionsCarried(AGENT, ['sent-other'])).toBe(false)
+    expect(instructionsCarried(AGENT, ['sent-other', 'sent-fr'])).toBe(true)
     expect(instructionsInEffect(AGENT, now)).toBe(true)
   })
 
   it('emptied while handed over and not yet carried: the next block takes them back', () => {
     recordInstructionsTold(AGENT, '')
-    recordInstructionsQueued(AGENT, 'h-fr', '<owner_instructions>\nAnswer in French.\n</owner_instructions>')
+    recordInstructionsQueued(AGENT, 'h-fr', 'sent-fr')
     expect(agentInstructionsBlock({ text: '', hash: 'h-empty' }, instructionsTold(AGENT))).toContain('Your owner removed their instructions')
   })
 })

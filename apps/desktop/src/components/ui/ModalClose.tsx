@@ -1,8 +1,10 @@
 import type { CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeft, X } from '@/lib/icons'
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { IconButton } from './IconButton'
 import { MODAL_CLOSE_TOP } from './modalGeometry'
+import { useBackLayer } from './sheetStack'
 
 /**
  * @@@page-modal-close — the ✕ of a page shown as a modal (设置、联系人、App 市场、一个 App 的页): one button, one place.
@@ -21,6 +23,7 @@ export function ModalClose({ onClose, label, floating = false }: { onClose: () =
 
 /** Settings' back from a page inside it (its header's leading button); a page modal's inner page goes back the same way. */
 export function ModalBack({ onBack, label }: { onBack: () => void; label: string }) {
+  useBackLayer(onBack, useMobileShell()) // Android Back does what this button does
   return (
     <IconButton shape="pill" size="lg" className="bg-foreground/[0.06]" data-phone-page-back="" aria-label={label} onClick={onBack}>
       <ChevronLeft />

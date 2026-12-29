@@ -8,7 +8,7 @@ import { ownMessageId } from '../acp/native-prompt';
  * A record gets a turn line by line, after the agent wrote it; the runtime has the whole turn as it happens (calls in
  * flight, the message being written). So while the runtime has a turn in progress, the timeline shows the runtime's,
  * and the turns at the tail that it covers (`coveredBy`) step aside. The first turn from the end that it does not cover
- * stays, and so does everything before it. A turn the runtime let go of stays drawn the same way until the journal has
+ * stays. Earlier turns stay too, except for exact copies by id. A turn the runtime let go of stays drawn until the journal has
  * it as drawn (`foldJournal`), or until the runtime's turn holds its message: a prompt the agent refused is taken
  * back and sent again, and a message is in one turn.
  */
@@ -52,13 +52,18 @@ export function withoutCopiesOf(turns: readonly TranscriptTurn[], turn: Transcri
  */
 export type DrawnTurn = { turn: TranscriptTurn; before: ReadonlySet<string>; until?: number };
 
-/** `turns` with each drawn turn, oldest first, in place of its copies at the tail. */
+/** `turns` with each drawn turn, oldest first, in place of its copies. */
 export function withDrawnTurns(turns: readonly TranscriptTurn[], drawn: readonly DrawnTurn[]): TranscriptTurn[] {
   if (drawn.length === 0) return [...turns];
-  let rest: TranscriptTurn[] = [...turns];
+  let rest = turns;
   // The newest first: its copies are the ones at the tail.
   for (let index = drawn.length - 1; index >= 0; index -= 1) rest = withoutCopiesOf(rest, drawn[index]!.turn, drawn[index]!.before, drawn[index]!.until);
-  return [...rest, ...drawn.map((one) => one.turn)];
+  // A receipt can name a record turn behind an unrelated, already ended turn. That boundary stops the tail
+  // scan, but publishing two versions under one id makes each unchanged update send the other version.
+  const ids = new Set(drawn.map(({ turn }) => turn.id));
+  const result = rest.filter((turn) => !ids.has(turn.id));
+  for (const { turn } of drawn) result.push(turn);
+  return result;
 }
 
 /**

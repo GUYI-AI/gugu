@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { hydrateLife, LifeProtocolError, OUTCOME_UNKNOWN, shouldStartOnHydrate, step } from '../../../../packages/core/src/local/session-life/step.ts'
 import { STAGES } from '../../../../packages/core/src/local/session-life/types.ts'
 import type {
-  AdmittedChannel, Attempt, AuthEpoch, Effect, Event, Gen, Hold, Life, PendingView,
+  AdmittedChannel, Attempt, Effect, Event, Gen, Hold, Life, PendingView,
   ProcessLease, ReceiptEvent, Seq, StageName, StageResult, StepContext, Timing, Transition,
 } from '../../../../packages/core/src/local/session-life/types.ts'
 
 const seq = (value: number) => value as Seq
-const G: Gen = { auth: 1 as AuthEpoch, attempt: 1 as Attempt }
-const NEXT: Gen = { auth: 1 as AuthEpoch, attempt: 2 as Attempt }
-const STALE: Gen = { auth: 0 as AuthEpoch, attempt: 1 as Attempt }
+const G: Gen = { attempt: 1 as Attempt }
+const NEXT: Gen = { attempt: 2 as Attempt }
+const STALE: Gen = { attempt: 0 as Attempt }
 const CTX: StepContext = { next: NEXT }
 const CAUSE = { name: 'StageRejected', message: 'fixture rejected before admission', code: 17 }
 const EXIT = { cause: CAUSE, code: 1, signal: null }
@@ -128,7 +128,7 @@ export const transitionCases: readonly { row: number; name: string; run: () => v
   { row: 40, name: 'start cannot release sign-out archive or delete', run() { for (const r of ['sign-out', 'archive', 'delete'] as const) noChange(stopping(r), start) } },
   { row: 41, name: 'late same-generation stage outputs are torn down individually', run() { for (const at of STAGES) { const out = output(at); const r = decide(stopping('user-stop'), { k: 'stage-ok', gen: G, out }); assert.deepEqual(r[1], [{ e: 'teardown', gen: G, have: { [out.at]: out.value } }]) } } },
   { row: 42, name: 'exit failure and turn observations do not change a stop destination', run() { const s = stopping('archive'); for (const e of [{ k: 'exit', gen: G, exit: EXIT }, { k: 'stage-fail', gen: G, at: 'identity', cause: CAUSE }, { k: 'turn-busy', gen: G }, { k: 'turn-idle', gen: G }] as const) noChange(s, e) } },
-  { row: 43, name: 'old-epoch receipts settle during teardown and accepted alone marks read', run() { const s = stopping('sign-out'); for (const e of [accepted, rejected]) { const r = decide(s, e); assert.equal(r[0], s); assert.equal(r[1].some(x => x.e === 'mark-source-read'), e.result === 'accepted') } } },
+  { row: 43, name: 'receipts settle during sign-out teardown and accepted alone marks read', run() { const s = stopping('sign-out'); for (const e of [accepted, rejected]) { const r = decide(s, e); assert.equal(r[0], s); assert.equal(r[1].some(x => x.e === 'mark-source-read'), e.result === 'accepted') } } },
   { row: 44, name: 'settled uses destination and durable barriers and closes dispatching as unknown', run() { const settled: Event = { k: 'settled', gen: G }; for (const s of [stopping('user-stop'), stoppingFailed()]) { const old = decide(s, settled, pending([5], [10])); assert.ok(old[0].kind === 'dormant' || old[0].kind === 'failed'); effect(old, { e: 'write-receipt', seq: seq(10), receipt: { state: 'unknown' } }); kind(decide(s, settled, pending([20])), 'starting') } kind(decide(stopping('sign-out'), settled, pending([20])), 'dormant'); kind(decide(stopping('archive'), settled, pending([20])), 'archived'); effect(decide(stopping('delete'), settled), { e: 'remove' }); kind(decide(decide(stopping(), start)[0], settled), 'starting'); kind(decide(stopping(), settled), 'dormant') } },
   { row: 45, name: 'archived delivery can only fail the new row', run() { const s = archived(); const r = decide(s, deliver); assert.equal(r[0], s); assert.deepEqual(r[1].map(e => e.e), ['write-receipt', 'report-failure']) } },
   { row: 46, name: 'restore clears archive without auto-starting', run() { kind(decide(archived(), { k: 'restore' }, pending([20])), 'dormant') } },

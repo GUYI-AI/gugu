@@ -1,9 +1,8 @@
-import { join } from 'node:path'
 import { app } from 'electron'
 import { log } from '@main/lib/logger'
 import { initializeDatabase } from '@main/db/initialize'
 import { migrateProjectKind } from '@main/core/projects/operations/migrate-project-kind'
-import { copyClaudeHistoryForMovedFolders, migrateCanonicalPaths, migrateSessionOutputPaths } from '@main/core/projects/operations/migrate-canonical-paths'
+import { canonicalPathMoves, copyClaudeHistoryForMovedFolders, migrateCanonicalPaths, migrateSessionOutputPaths } from '@main/core/projects/operations/migrate-canonical-paths'
 import { loadHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots'
 import { sqlite } from '@main/db/client'
 import { resolveDatabasePath } from '@main/db/path'
@@ -12,6 +11,8 @@ import { backupBeforeSessionNaming, runSessionNamingOnce } from './migrations/se
 import { tmuxBackendStartupSweepSettled } from './core/pty/tmux-backend-startup-sweep'
 import { runPendingAssistantProjectCleanup } from '@main/core/projects/operations/assistant-project-cleanup'
 import { managedConfigRoot } from '@main/core/agents/harness-connections'
+import { dataPath } from '@gugu/core/local/state/localData'
+import { moveSkillSettings } from './core/projects/operations/moved-paths'
 
 export async function initializeSessionHostDatabase(): Promise<void> {
   // Back up before migrating. Export old turns before dropping their table; a failed export stops boot for retry.
@@ -37,23 +38,26 @@ export async function initializeSessionHostDatabase(): Promise<void> {
   await runPendingAssistantProjectCleanup(true)
   // #609 Reclassify app-managed directories as workspaces so their sessions appear in Tasks. Boot can retry safely.
   try {
-    const demoted = migrateProjectKind(join(app.getPath('userData'), 'project-kind-migration.json'))
+    const demoted = migrateProjectKind(dataPath(app.getPath('userData'), 'project-kind-migration.json'))
     if (demoted.length > 0) log.info('project-kind: app-kept directories are workspaces now', { demoted })
   } catch (error) {
     log.error('project-kind: migration failed; retrying next start', { error: String(error) })
   }
   // @@@canonical-path Rewrite aliases to the canonical spelling, retrying on the next boot if needed.
   try {
-    const { moved, conflicts } = migrateCanonicalPaths(join(app.getPath('userData'), 'canonical-path-migration.json'))
-    if (moved.length > 0 || conflicts.length > 0) {
-      const outputs = await migrateSessionOutputPaths(moved)
+    const moves = canonicalPathMoves()
+    if (moves.length > 0) {
+      const outputs = await migrateSessionOutputPaths(moves)
       await loadHarnessConfigRoots()
-      const claude = await copyClaudeHistoryForMovedFolders([managedConfigRoot('claude')], moved)
-      log.info('canonical paths: records now in their one spelling', { moved: moved.length, conflicts: conflicts.length, outputs, claude })
+      const claude = await copyClaudeHistoryForMovedFolders([managedConfigRoot('claude')], moves)
+      log.info('canonical paths: what goes by the folders is at their one spelling', { outputs, claude })
     }
+    const { moved, conflicts } = migrateCanonicalPaths(dataPath(app.getPath('userData'), 'canonical-path-migration.json'))
+    if (moved.length > 0 || conflicts.length > 0) log.info('canonical paths: records now in their one spelling', { moved: moved.length, conflicts: conflicts.length })
   } catch (error) {
     log.error('canonical paths: migration failed; retrying next start', { error: String(error) })
   }
+  await moveSkillSettings().catch((error: unknown) => log.error('skill settings: still at the old paths; retrying next start', { error: String(error) }))
   // Finish file migrations after the tmux sweep.
   await tmuxBackendStartupSweepSettled()
   const migration = { db: sqlite, userData: app.getPath('userData') }

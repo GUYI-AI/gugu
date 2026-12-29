@@ -88,6 +88,8 @@ const noticeKey = (deviceId: string) => `machine:${deviceId}`;
 const users = new Map<string, number>();
 /** 提示已经出现过、还没结束的机器:恢复时才说「已连上」。用户关过的同一状态不再回到卡片叠,由通知中心记(lib/notices)。 */
 const live = new Set<string>();
+/** Machines already seen connected since their last problem: said once, so a second box leaves the 「已连上」 toast up. */
+const settled = new Set<string>();
 /** 在等「会不会自己好」的机器:最新的内容 + 那一个计时。内容变了只换内容,❌ 重新计时(第几次每拨一次就变)。 */
 const pending = new Map<string, { spec: MachineNoticeSpec; timer: ReturnType<typeof setTimeout> }>();
 
@@ -100,6 +102,7 @@ function clearPending(deviceId: string): void {
 
 function show(deviceId: string, spec: MachineNoticeSpec): void {
   live.add(deviceId);
+  settled.delete(deviceId);
   notify({
     key: noticeKey(deviceId),
     title: spec.title,
@@ -140,6 +143,9 @@ export function useMachineNotice(deviceId: string | null, label: string, spec: M
       clearPending(deviceId);
       // 出现过的问题好了:在原来那一条上换成「已连上」(换了状态,关过的也算新的一条)。根本没出现过的(一眨眼就好了)不说。
       if (live.delete(deviceId)) notify({ key: noticeKey(deviceId), title: translate('remoteHost.status.connected', { device: label }), tier: 'success' });
+      // Connected: a card closed before this window opened is over too.
+      else if (!settled.has(deviceId)) dismissNotice(noticeKey(deviceId));
+      settled.add(deviceId);
       return;
     }
     if (!spec.delayed || live.has(deviceId)) {

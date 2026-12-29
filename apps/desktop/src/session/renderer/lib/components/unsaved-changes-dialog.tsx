@@ -1,11 +1,8 @@
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
-import { Button } from '@renderer/lib/ui/button';
-import {
-  DialogContentArea,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@renderer/lib/ui/dialog';
+import { Ask } from '@/components/ui/Ask';
+import { Button } from '@/components/ui/Button';
+import { DialogTitle } from '@renderer/lib/ui/dialog';
+import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 type UnsavedChangesDialogResult = 'save' | 'discard';
 
@@ -16,22 +13,14 @@ type UnsavedChangesDialogArgs = {
 type Props = BaseModalProps<UnsavedChangesDialogResult> & UnsavedChangesDialogArgs;
 
 export function UnsavedChangesDialog({ fileName, onSuccess }: Props) {
+  const { translate } = useSessionMessages();
   return (
-    <>
-      <DialogHeader showCloseButton={false}>
-        <DialogTitle>Unsaved Changes</DialogTitle>
-      </DialogHeader>
-      <DialogContentArea className="pt-0">
-        <p>
-          Do you want to save the changes to <strong>{fileName}</strong>?
-        </p>
-      </DialogContentArea>
-      <DialogFooter>
-        <Button variant="outline" onClick={() => onSuccess('discard')}>
-          Discard
-        </Button>
-        <Button onClick={() => onSuccess('save')}>Save</Button>
-      </DialogFooter>
-    </>
+    <Ask
+      title={<DialogTitle className="gg-askbox-title">{translate('session.unsavedChangesTitle', { name: fileName })}</DialogTitle>}
+      actions={<>
+        <Button onClick={() => onSuccess('discard')}>{translate('session.unsavedChangesDiscard')}</Button>
+        <Button variant="primary" onClick={() => onSuccess('save')}>{translate('common.save')}</Button>
+      </>}
+    />
   );
 }

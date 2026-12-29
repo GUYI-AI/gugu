@@ -26,4 +26,5 @@ export const mimocodeModelCredential = opencodeFamilyModelCredential({
   dataDirName: 'mimocode',
   configFileBase: 'mimocode',
   homeEnvVar: 'MIMOCODE_HOME',
+  modelList: { args: () => ['models', '--verbose', '--pure'], priced: true },
 });

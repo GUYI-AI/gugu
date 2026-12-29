@@ -227,7 +227,7 @@ const plugin = definePlugin(
 );
 
 export const provider = registerPluginBehavior(plugin, {
-  sessionBundle: { materialize: materializeMimocodeSessionBundle, platformModel },
+  sessionBundle: { materialize: materializeMimocodeSessionBundle, platformModel, tuiConfigDialect: 'mimocode-config-content' },
   subscription: mimocodeSubscription,
   // 两件事:#4956 默认预选规则的 modelCredential 判读,以及与 opencode 同形的
   // `mimo auth list` 登录态读数 —— 后者从 #6100 起真的会被问到(capabilities.auth 已声明)。

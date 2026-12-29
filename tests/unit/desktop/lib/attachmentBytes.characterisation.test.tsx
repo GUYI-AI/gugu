@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { FileReadRevokedError, MissingFileObjectError, type FileHandle, type FileMetadata, type FileRevision } from '@gugu/core/shared/fileResolver'
+import { FileReadRevokedError, MissingFileObjectError, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentEnvelope, attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { attachmentBytes, resolveAttachment, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
 import { followRendererSession } from '@/lib/replica'
@@ -13,6 +13,7 @@ import { createReactHarness, message } from '../../../support/testHarness'
 const files = vi.hoisted(() => ({
   resolve: vi.fn(),
   reader: vi.fn(),
+  signal: vi.fn(),
   cache: { match: vi.fn(), delete: vi.fn() },
   keep: vi.fn(),
   local: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('@/lib/fileAccess', async original => ({
   ...await original<object>(),
   attachmentCache: async () => files.cache,
   fileReader: files.reader,
+  fileReadSignal: files.signal,
   mainKeepsFiles: false,
   putAttachment: files.keep,
   resolveFile: files.resolve,
@@ -73,6 +75,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   const accountId = `attachment-reader-${++readerNumber}`
   files.reader.mockReturnValue({ accountId, actorId: accountId })
+  files.signal.mockReturnValue(new AbortController().signal)
   files.kept.mockResolvedValue(null)
   files.local.mockResolvedValue(null)
   files.localUrl.mockResolvedValue(null)
@@ -174,6 +177,149 @@ it('joins a shown read and keeps its bytes only after acknowledgement', async ()
   expect(files.keep).toHaveBeenCalledWith(fullKey(file.reader.accountId, revision.sha256!), blob)
 })
 
+function pendingShown(link = revision) {
+  const started = Promise.withResolvers<FileProgress>()
+  const body = Promise.withResolvers<{ blob: Blob; acknowledged: Promise<void> }>()
+  let report: FileProgress
+  files.resolve.mockImplementationOnce(async (_ref, _actor, options: { progress: FileProgress }) => {
+    report = options.progress
+    return { ...handle(), revision: link }
+  })
+  files.shown.mockImplementationOnce(() => { started.resolve(report); return body.promise })
+  return { started: started.promise, fail: body.reject, finish: () => body.resolve({ blob, acknowledged: Promise.resolve() }) }
+}
+
+it('replays only the latest report to another source for the same bytes before the next chunk', async () => {
+  const pending = pendingShown()
+  const first = attachmentBytes(source, 'shown', undefined, metadata)
+  const report = await pending.started
+  report(1, blob.size)
+  report(2, blob.size, true)
+  const late = vi.fn()
+  const link = { ...revision, file_name: 'another.png' }
+  const second = attachmentBytes({ kind: 'message', messageId: 'other' }, 'shown', undefined, { status: 'ready', revision: link }, late)
+  const atJoin = late.mock.calls.slice()
+  report(3, blob.size)
+  pending.finish()
+  const [a, b] = await Promise.all([first, second])
+  expect(atJoin).toEqual([[2, blob.size, true]])
+  expect(late.mock.calls).toEqual([[2, blob.size, true], [3, blob.size]])
+  if (a.status !== 'ready' || b.status !== 'ready') throw new Error('Expected a shared read')
+  expect(b.blob).toBe(a.blob)
+  expect(b.acknowledged).toBe(a.acknowledged)
+  expect(b.link).toBe(link)
+  const warm = vi.fn()
+  await attachmentBytes(source, 'shown', undefined, metadata, warm)
+  report(4, blob.size)
+  expect(warm).not.toHaveBeenCalled()
+  expect(late).toHaveBeenCalledTimes(2)
+  expect(files.resolve).toHaveBeenCalledOnce()
+  expect(files.shown).toHaveBeenCalledOnce()
+})
+
+it('joins before the first byte without making up a report and preserves a stall with unknown total', async () => {
+  const pending = pendingShown()
+  const first = attachmentBytes(source, 'shown', undefined, metadata)
+  const report = await pending.started
+  const waiting = vi.fn(), late = vi.fn(), linked = vi.fn()
+  const second = attachmentBytes(source, 'shown', linked, metadata, waiting)
+  expect(waiting).not.toHaveBeenCalled()
+  report(0, 0, true)
+  const third = attachmentBytes(source, 'shown', undefined, metadata, late)
+  report(2, 0)
+  pending.finish()
+  await Promise.all([first, second, third])
+  expect(linked).toHaveBeenCalledExactlyOnceWith(revision)
+  expect(waiting.mock.calls).toEqual([[0, 0, true], [2, 0]])
+  expect(late.mock.calls).toEqual(waiting.mock.calls)
+  expect(files.shown).toHaveBeenCalledOnce()
+})
+
+it('waits for an unknown source to resolve and releases its unused handle if the shared read fails', async () => {
+  const pending = pendingShown()
+  const first = attachmentBytes(source, 'shown', undefined, metadata)
+  const report = await pending.started
+  report(1, blob.size)
+  const other = { kind: 'message' as const, messageId: 'unknown' }
+  const unused = handle(), late = vi.fn()
+  files.resolve.mockResolvedValueOnce({ status: 'denied', sha256: null })
+  await expect(attachmentBytes(other, 'shown', undefined, undefined, late)).resolves.toMatchObject({ status: 'denied' })
+  expect(late).not.toHaveBeenCalled()
+  files.resolve.mockResolvedValueOnce(unused)
+  const linked = Promise.withResolvers<void>()
+  const second = attachmentBytes(other, 'shown', () => linked.resolve(), undefined, late)
+  await linked.promise
+  pending.fail(new MissingFileObjectError())
+  await expect(Promise.all([first, second])).resolves.toEqual([{ status: 'missing' }, { status: 'missing' }])
+  expect(late.mock.calls).toEqual([[1, blob.size]])
+  expect(unused.dispose).toHaveBeenCalledOnce()
+  expect(files.shown).toHaveBeenCalledOnce()
+})
+
+it('checks the read again after two cold lookups miss together', async () => {
+  const a = handle(), b = handle()
+  files.resolve.mockResolvedValueOnce(a).mockResolvedValueOnce(b)
+  files.shown.mockResolvedValue({ blob, acknowledged: Promise.resolve() })
+  const both = await Promise.all([attachmentBytes(source, 'shown', undefined, metadata), attachmentBytes(source, 'shown', undefined, metadata)])
+  expect(files.resolve).toHaveBeenCalledTimes(2)
+  expect(files.shown).toHaveBeenCalledOnce()
+  expect(vi.mocked(a.dispose).mock.calls.length + vi.mocked(b.dispose).mock.calls.length).toBe(1)
+  expect(both.every(read => read.status === 'ready')).toBe(true)
+})
+
+it.each(['account', 'revision'])('keeps a pending read separate after a change of %s', async change => {
+  const old = pendingShown()
+  const first = attachmentBytes(source, 'shown', undefined, metadata)
+  const report = await old.started
+  report(1, blob.size)
+  if (change === 'account') files.reader.mockReturnValue({ accountId: 'other', actorId: 'other' })
+  const next = change === 'revision' ? { ...revision, sha256: 'b'.repeat(64) } : revision
+  const current = pendingShown(next)
+  const progress = vi.fn()
+  const second = attachmentBytes(source, 'shown', undefined, { status: 'ready', revision: next }, progress)
+  const update = await current.started
+  report(2, blob.size)
+  update(3, blob.size)
+  old.finish()
+  current.finish()
+  await Promise.all([first, second])
+  expect(progress.mock.calls).toEqual([[3, blob.size]])
+  expect(files.shown).toHaveBeenCalledTimes(2)
+})
+
+it('drops a cancelled read and ignores its late reports during a retry under the same key', async () => {
+  const abort = new AbortController()
+  files.signal.mockReturnValue(abort.signal)
+  const old = pendingShown()
+  const original = vi.fn(), joined = vi.fn()
+  const first = attachmentBytes(source, 'shown', undefined, metadata, original)
+  const report = await old.started
+  const second = attachmentBytes(source, 'shown', undefined, metadata, joined)
+  report(1, blob.size)
+  abort.abort()
+  report(2, blob.size)
+  // The next account generation can read the same key before the old rejection arrives.
+  files.signal.mockReturnValue(new AbortController().signal)
+  const retry = pendingShown()
+  const third = attachmentBytes(source, 'shown', undefined, metadata)
+  old.fail(abort.signal.reason)
+  const [update] = await Promise.all([
+    Promise.race([retry.started, third.then(() => { throw new Error('Retry used the cancelled read') })]),
+    expect(first).rejects.toBe(abort.signal.reason),
+    expect(second).rejects.toBe(abort.signal.reason),
+  ])
+  const late = vi.fn()
+  const fourth = attachmentBytes(source, 'shown', undefined, metadata, late)
+  report(3, blob.size)
+  update(4, blob.size)
+  retry.finish()
+  await Promise.all([third, fourth])
+  expect(original.mock.calls).toEqual([[1, blob.size]])
+  expect(joined.mock.calls).toEqual(original.mock.calls)
+  expect(late.mock.calls).toEqual([[4, blob.size]])
+  expect(files.shown).toHaveBeenCalledTimes(2)
+})
+
 it('evicts the copy and the remembered file when the shown read loses access', async () => {
   const file = handle()
   const server = Promise.withResolvers<void>()
@@ -273,6 +419,62 @@ it.each(['shown', 'unmounted'] as const)('keeps ownership when a decoding replac
     if (mounted) harness.cleanup()
   }
   expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:replacement')
+})
+
+it('draws a thumbnail this run already read as soon as it mounts again, at the address it was drawn at', async () => {
+  vi.useFakeTimers()
+  let made = 0
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => `blob:thumb-${++made}`)
+    static revokeObjectURL = revoke
+  })
+  const file = { kind: 'item', itemId: 'seen' } as const
+  const harness = createReactHarness()
+  files.local.mockResolvedValue(blob)
+  followRendererSession('SIGNED_IN', 'returning-reader')
+  try {
+    await harness.render(<View file={file} given={metadata} variant="thumb" />)
+    await act(() => vi.waitFor(() => expect(harness.container.textContent).toBe('blob:thumb-1')))
+    await harness.render(null)
+    await vi.advanceTimersByTimeAsync(THUMB_GC_MS / 2)
+    // Not yet known to be on screen, and the metadata says more than the row did: the content is the same.
+    await harness.render(<View file={file} given={{ status: 'ready', revision: { ...revision, file_name: 'renamed.png' } }} variant="thumb" enabled={false} />)
+    expect(harness.container.textContent).toBe('blob:thumb-1')
+    expect(files.local).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(THUMB_GC_MS)
+    expect(revoke).not.toHaveBeenCalled()
+    await harness.render(<View file={file} given={{ status: 'denied', sha256: null }} variant="thumb" />)
+    expect(harness.container.textContent).toBe('denied')
+    await vi.advanceTimersByTimeAsync(THUMB_GC_MS)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:thumb-1')
+  } finally {
+    harness.cleanup()
+    followRendererSession('SIGNED_OUT', null)
+    vi.useRealTimers()
+  }
+})
+
+it('takes a kept thumbnail address down with its account', async () => {
+  const revoke = vi.fn()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn(() => 'blob:mine')
+    static revokeObjectURL = revoke
+  })
+  const harness = createReactHarness()
+  files.local.mockResolvedValue(blob)
+  followRendererSession('SIGNED_IN', 'leaving-reader')
+  try {
+    await harness.render(<View file={{ kind: 'item', itemId: 'left' }} given={metadata} variant="thumb" />)
+    await act(() => vi.waitFor(() => expect(harness.container.textContent).toBe('blob:mine')))
+    await harness.render(null)
+    expect(revoke).not.toHaveBeenCalled()
+    followRendererSession('SIGNED_OUT', null)
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:mine')
+  } finally {
+    harness.cleanup()
+    followRendererSession('SIGNED_OUT', null)
+  }
 })
 
 it('waits for a pending thumbnail when its bytes are on another device', async () => {

@@ -114,7 +114,6 @@ export function withSubagentSources(
       await Promise.all([...children.values()].map((child) => child.catchUp?.()));
     },
     ...(root.awaiting ? { awaiting: () => !replacement && root.awaiting!() } : {}),
-    ...(root.getLineage ? { getLineage: () => root.getLineage!() } : {}),
     stamp: root.stamp ? () => root.stamp!() : undefined,
     recordPath: root.recordPath ? () => root.recordPath!() : undefined,
     async resumePoint() {

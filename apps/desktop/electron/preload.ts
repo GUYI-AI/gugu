@@ -1,4 +1,7 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
+import { OWN_SERVER_BUSY_CHANNEL, OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_LOOK_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type BroughtAlong, type OwnServerHost } from '../shared/own-server'
+import { storeLook } from '../shared/brand-storage'
+import { keepServerAnswer } from '@gugu/core/cloud/serverAnswer'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
@@ -16,7 +19,6 @@ import {
 import { UI_EVENTS } from '../shared/ui-events'
 import { MAIN_UI_EVENTS } from '../shared/main-ui-events'
 import { HOST_SYSTEM_LANGUAGES_CHANNEL } from '../shared/host-localization'
-import { accountProcessModeOn } from '../shared/account-process-mode'
 import { FIRST_FRAME_CHANNEL, FIRST_FRAME_GLOBAL, type FirstFrameAnswer, type FirstFrameGlobal, type FirstFrameRequest } from '../shared/first-frame'
 import { documentStorage, removeStoredPreferences, storedPreferenceStrings } from '../shared/device-preferences'
 
@@ -56,8 +58,8 @@ function sendRendererCommandReady(domain: RendererCommandDomain): void {
 }
 
 // @@@sessionpage BOOT lane — the session-page renderer reaches its main-process host through a GENERIC
-// `window.electronAPI` surface: `invoke`/`eventSend`/`eventOn`/`getPathForFile`/`requestWirePort`. We
-// merge those five members into gugu's EXISTING `electronAPI` object (below) so both APIs coexist on one
+// `window.electronAPI` surface: `invoke`/`eventSend`/`eventOn`/`getPathForFile`. We
+// merge those four members into gugu's EXISTING `electronAPI` object (below) so both APIs coexist on one
 // bridge — gugu's colon-namespaced channels (`updates:check`, `window:*`) and the session page's dot-namespaced RPC
 // channels (`viewState.getAll`, `projects.getProjects`) route disjointly through the same
 // `ipcRenderer.invoke`; gugu's named wrappers are untouched (additive keys, no collisions).
@@ -70,33 +72,8 @@ function emdashGetPathForFile(file: File): string {
   return electronWebUtils.getPathForFile(file)
 }
 
-// Inlined wire-port request (mirrors @gugu/session-wire/api requestWirePort, kept out of the preload build so
-// preload stays lean). Bridges a MessageChannelMain port from main into the DOM: `ipcRenderer.once` grabs
-// the transferred port from main's `event.sender.postMessage('<ch>:port', …, [port2])`, then re-posts it
-// into the shared DOM window so the session-page app-world's `awaitWirePort` `message` listener receives it.
-function emdashRequestWirePort(channel: string): Promise<void> {
-  const portChannel = `${channel}:port`
-  const connectChannel = `${channel}:connect`
-  return new Promise<void>((resolve, reject) => {
-    const listener = (event: Electron.IpcRendererEvent, value: unknown): void => {
-      try {
-        const port = (event as unknown as { ports?: unknown[] }).ports?.[0] ?? value
-        window.postMessage({ kind: portChannel }, '*', [port] as unknown as Transferable[])
-        resolve()
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)))
-      }
-    }
-    ipcRenderer.once(portChannel, listener)
-    Promise.resolve(ipcRenderer.invoke(connectChannel)).catch((error: unknown) => {
-      ipcRenderer.removeListener(portChannel, listener)
-      reject(error instanceof Error ? error : new Error(String(error)))
-    })
-  })
-}
-
 contextBridge.exposeInMainWorld('electronAPI', {
-  // @@@sessionpage — generic RPC/event/wire surface the session-page renderer expects (additive).
+  // @@@sessionpage — generic RPC/event surface the session-page renderer expects (additive).
   invoke: ((channel: string, ...args: unknown[]): Promise<unknown> => ipcRenderer.invoke(channel, ...args)) as AttachmentUploadIpc['invoke'] & ((channel: string, ...args: unknown[]) => Promise<unknown>),
   eventSend: (channel: string, data: unknown): void => ipcRenderer.send(channel, data),
   eventOn: (channel: string, cb: (data: unknown) => void): (() => void) => {
@@ -105,7 +82,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener(channel, wrapped)
   },
   getPathForFile: emdashGetPathForFile,
-  requestWirePort: emdashRequestWirePort,
   selectDirectory: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-directory'),
   selectFile: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-file'),
   checkForUpdates: (): Promise<unknown> => ipcRenderer.invoke('updates:check'),
@@ -115,36 +91,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // @@@5758 更新说明走主进程取:渲染层 origin 跨源,下载站不发 CORS 头,fetch 会被拦。
   fetchChangelog: (): Promise<unknown> => ipcRenderer.invoke('updates:changelog'),
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:get-version'),
-  collectFeedback: (context: unknown): Promise<unknown> => ipcRenderer.invoke('feedback:collect', context),
+  collectFeedback: (context: unknown, session: unknown): Promise<unknown> => ipcRenderer.invoke('feedback:collect', context, session),
   getAgentCreationTools: (): Promise<unknown> => ipcRenderer.invoke('agent-creation-tools:list'),
   writeClipboardText: (value: string): Promise<boolean> => ipcRenderer.invoke('clipboard:write-text', value),
   recognizeStickerText: (bytes: Uint8Array): Promise<string | null> => ipcRenderer.invoke('stickers:recognize-text', bytes),
   writeClipboardImage: (png: Uint8Array): Promise<boolean> => ipcRenderer.invoke('clipboard:write-image', png),
-  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean }): Promise<unknown> => {
+  showNotification: (payload: { title: string; body?: string; chatId?: string | null; silent?: boolean; replaces?: string }): Promise<unknown> => {
     return ipcRenderer.invoke('notifications:show', payload)
   },
-  prepareAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:prepare', ownerId),
-  finishAccountIdentityMigration: (ownerId: string): Promise<void> => ipcRenderer.invoke('account-identity-migration:finish', ownerId),
-  // Only while accounts run in their own processes (decided at launch, as main decides it): the window then signs out
-  // through main's decision, and otherwise never touches its sign-in ahead of the ordinary sign-out.
-  // Accounts in their own processes: the session page's host is the account's process (account-process-host-bridge.ts).
-  accountProcessMode: accountProcessModeOn(),
-  commitAccountSignOut: accountProcessModeOn()
-    ? (ownerId: string): Promise<{ cleanupFailed: string | null }> => ipcRenderer.invoke('account-sign-out:commit', ownerId)
-    : undefined,
+  // The window signs out through main's decision, and never touches its sign-in ahead of the ordinary sign-out.
+  commitAccountSignOut: (ownerId: string): Promise<{ cleanupFailed: string | null }> => ipcRenderer.invoke('account-sign-out:commit', ownerId),
   // The accounts signed in here, and one's sign-in for a switch to it (account-process/page-sign-ins.ts).
-  listPageSignIns: accountProcessModeOn()
-    ? (): Promise<ListedPageSignIn[]> => ipcRenderer.invoke('page-sign-ins:list')
-    : undefined,
-  describePageSignIn: accountProcessModeOn()
-    ? (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space)
-    : undefined,
-  openPageSignIn: accountProcessModeOn()
-    ? (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId)
-    : undefined,
-  renewPageSignIn: accountProcessModeOn()
-    ? (accountId: string): Promise<{ access_token: string; refresh_token: string }> => ipcRenderer.invoke('page-sign-ins:renew', accountId)
-    : undefined,
+  listPageSignIns: (): Promise<ListedPageSignIn[]> => ipcRenderer.invoke('page-sign-ins:list'),
+  describePageSignIn: (accountId: string, space: PageSpace): Promise<void> => ipcRenderer.invoke('page-sign-ins:describe', accountId, space),
+  forgetPageSignIn: (accountId: string): Promise<void> => ipcRenderer.invoke('page-sign-ins:forget', accountId),
+  lostPageSignIn: (accountId: string, disabled?: boolean): Promise<void> => ipcRenderer.invoke('page-sign-ins:lost', accountId, disabled),
+  openPageSignIn: (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId),
+  renewPageSignIn: (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens),
+  leavePageSignIn: (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next),
+  moveToPageSignIn: (accountId: string, server: string | null): Promise<void> => ipcRenderer.invoke('page-sign-ins:move', accountId, server),
+  arrivingPageSignIn: (): string | null => ipcRenderer.sendSync('page-sign-ins:arriving'),
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
   onHumanAuthRenewal: (listener: (accessToken: string) => void): (() => void) => {
@@ -153,8 +119,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => { ipcRenderer.removeListener('human-auth-session:renew', handler) }
   },
   // #5906 —— 渲染层把一条设备命令放回 pending 之后说一声(见 main.ts 的同名通道)。
-  // 渲染层建 / 改 / 删了定时任务之后说一声(见 main.ts 的同名通道)。
-  notifyScheduledTasksChanged: (): void => ipcRenderer.send('device-runtime:scheduled-tasks-changed'),
   // @@@2374 — 按域名通用,❌ 不再一域一对方法。原来只有 `auth` 那一对,`extensions` 域
   // 因此在渲染层根本发不出「我准备好了」,主进程于是永远等到超时 —— 扩展的每个宿主动作
   // (改标题/角标、开浏览器 tab、报错、投进对话)都死在这里,而 platform 侧那句
@@ -170,8 +134,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   // @@@window-tone — 无边框窗口露出来的那块底色要跟着咕咕的主题走(见 main.ts 同名注释)。
   // 用 send 不用 invoke:它在首帧前就要发一次,不该让渲染阻塞等主进程应答。
-  syncWindowTone: (tone: 'light' | 'dark', themeColors?: Record<string, string>): void => {
-    ipcRenderer.send('window:sync-tone', tone, themeColors)
+  syncWindowTone: (tone: 'light' | 'dark', themeColors?: Record<string, string>, ground?: string): void => {
+    ipcRenderer.send('window:sync-tone', tone, themeColors, ground)
   },
   relaunchApp: (): Promise<void> => ipcRenderer.invoke('app:relaunch'),
   onAppForeground: (callback: () => void): (() => void) => {
@@ -226,6 +190,21 @@ function readHostSystemLanguages(): readonly string[] {
   return Object.freeze([...answer] as string[])
 }
 
+// @@@own-server - read synchronously: the renderer creates its backend clients while its modules load.
+contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
+// What the server just joined wears, and what it offers, go into this page's storage before anything there reads it.
+const lookStorage = documentStorage(globalThis)
+const brought = lookStorage && ipcRenderer.sendSync(OWN_SERVER_LOOK_CHANNEL) as BroughtAlong | null
+if (lookStorage && brought?.look) storeLook(lookStorage, brought.look)
+if (lookStorage && brought?.answer) keepServerAnswer(lookStorage, brought.url, brought.answer)
+contextBridge.exposeInMainWorld('guguOwnServerHost', {
+  keepsSignIns: true,
+  probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
+  connect: (url, link, look) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url, link, look),
+  busyAgents: () => ipcRenderer.invoke(OWN_SERVER_BUSY_CHANNEL),
+  leave: () => ipcRenderer.invoke(OWN_SERVER_LEAVE_CHANNEL),
+} satisfies OwnServerHost)
+
 contextBridge.exposeInMainWorld('guguHostLocale', {
   // 首帧种子:preload 加载时已同步取好,renderer 启动时零 IPC 等待。
   systemLanguages: readHostSystemLanguages(),
@@ -234,7 +213,7 @@ contextBridge.exposeInMainWorld('guguHostLocale', {
   readSystemLanguages: readHostSystemLanguages,
 })
 
-// @@@first-frame — view state and device preferences are in the first frame: one synchronous read, taken once. It carries
+// @@@first-frame — device preferences are in the first frame: one synchronous read, taken once. It carries
 // what the old preference keys still hold (the one-time move, @@@device-preferences); the keys main settled are deleted.
 function takeFirstFrame(): FirstFrameGlobal {
   // A document without storage of its own (an error page's opaque origin) has no old keys to move.

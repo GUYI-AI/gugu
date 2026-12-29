@@ -7,10 +7,6 @@ export type PluginScope = { kind: 'global' } | { kind: 'workspace'; path: string
 export type IPlugins = {
   /** Install the plugin and return the root-relative paths written. */
   installPlugin(fs: PluginFs, scope: PluginScope): Promise<string[]>;
-  uninstallPlugin(fs: PluginFs, scope: PluginScope): Promise<void>;
-  isPluginInstalled(fs: PluginFs, scope: PluginScope): Promise<boolean>;
-  getPluginVersion(fs: PluginFs, scope: PluginScope): Promise<string>;
-  getPluginPath(fs: PluginFs, scope: PluginScope): Promise<string>;
 };
 
 /**

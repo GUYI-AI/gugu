@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react'
+import { act, type ComponentProps } from 'react'
 import { i18n } from '@/i18n/runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SupportContext } from '@/features/support/supportContext'
@@ -46,11 +46,11 @@ let harness: ReturnType<typeof createReactHarness>
 const onClose = vi.fn()
 const toast = vi.fn()
 
-async function openFeedback(withSupport = false) {
+async function openFeedback(withSupport = false, evidence: ComponentProps<typeof FeedbackModal>['attachments'] = attachments) {
   await renderWithAppProviders(
     harness,
-    <SupportContext.Provider value={withSupport ? { serviceId: 'support', chatId: null, questions: [] } : null}>
-      <FeedbackModal context={{ turn: { id: 'turn-1' } }} attachments={attachments} onClose={onClose} />
+    <SupportContext.Provider value={withSupport ? { serviceId: 'support', chatId: null, questions: [], feedback: [] } : null}>
+      <FeedbackModal context={{ turn: { id: 'turn-1' } }} attachments={evidence} onClose={onClose} />
     </SupportContext.Provider>,
     { toast },
   )
@@ -116,6 +116,49 @@ describe('feedback draft and submission', () => {
     expect(document.querySelector('[data-testid="feedback-thanks"]')?.textContent).toContain('feedback.thanks.reply')
     await clickElement(button('feedback.thanks.done'))
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('keeps only the selected picture when collection failed and never reads the device snapshot', async () => {
+    await openFeedback(false, 'failed')
+    const list = document.querySelector('[data-testid="feedback-attachments"]')!
+    expect(list.textContent).toContain('feedback.attachments.failed')
+    expect(list.textContent).not.toContain('feedback.attachments.device')
+    expect(list.querySelector('[data-sent], [aria-label="feedback.attachments.off"]')).toBeNull()
+    await clickElement(button('feedback.submit'))
+
+    const [report] = fixture.submit.mock.calls[0]!
+    expect(report.diagnostics).toEqual({})
+    expect(report.screenshots.map(file => file.name)).toEqual(['saved.jpg'])
+    expect(fixture.diagnostics).not.toHaveBeenCalled()
+  })
+
+  it('offers the device snapshot when the platform has no attachment collector', async () => {
+    await openFeedback(false, null)
+    expect(document.querySelectorAll('[data-sent="true"]')).toHaveLength(1)
+    expect(button('feedback.attachments.off')).toBeTruthy()
+    await clickElement(button('feedback.submit'))
+
+    const [report] = fixture.submit.mock.calls[0]!
+    expect(report.diagnostics).toEqual({ source: 'test' })
+    expect(report.screenshots.map(file => file.name)).toEqual(['saved.jpg'])
+  })
+
+  it('omits a bundle with no listed contents after trimming', async () => {
+    await openFeedback(false, { ...attachments, items: [] })
+    expect(document.querySelectorAll('[data-sent="true"]')).toHaveLength(1)
+    await clickElement(button('feedback.submit'))
+    const [report] = fixture.submit.mock.calls[0]!
+    expect(report.screenshots.map(file => file.name)).toEqual(['window.jpg', 'saved.jpg'])
+  })
+
+  it('sends the listed diagnostics and pictures by default', async () => {
+    await openFeedback()
+    expect(document.querySelectorAll('[data-sent="true"]')).toHaveLength(2)
+    await clickElement(button('feedback.submit'))
+
+    const [report] = fixture.submit.mock.calls[0]!
+    expect(report.diagnostics).toEqual({ source: 'test' })
+    expect(report.screenshots.map(file => file.name)).toEqual(['window.jpg', 'saved.jpg', 'diagnostics.json.gz'])
   })
 
   it('keeps screenshots and version while omitting diagnostics when the switch is off', async () => {

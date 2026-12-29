@@ -77,15 +77,15 @@ it.each([360, 800])('renders one gateway failure with one recharge action at %sp
   if (import.meta.env.VITE_CREDIT_CAPTURE === '1') await page.screenshot({ element: harness.container, path: `__screenshots__/credit-exhausted-${theme}-${width}.png` })
 })
 
-// modelAccess.test.ts verifies that only the typed reason crosses the team ticket boundary.
+// The wording here is the public build's; an edition supplies its own for these reasons.
 it.each([
-  { reason: 'team-monthly-cap-reached', text: '你本月的团队积分额度已用完，仅暂停你的 AI 使用，其他成员不受影响。请联系管理员调高上限。' },
-  { reason: 'team-credits-exhausted', text: '团队积分已用完，所有成员暂时无法使用 AI。请联系管理员充值。' },
-] as const)('keeps the typed team refusal $reason in the real conversation without a personal wallet link', async ({ reason, text }) => {
+  { reason: 'team-monthly-cap-reached', text: '你本月的积分额度已用完，仅暂停你的 AI 使用。请联系管理员调高上限。' },
+  { reason: 'team-credits-exhausted', text: '共享积分已用完，暂时无法使用 AI。请联系管理员充值。' },
+] as const)('keeps the typed refusal $reason in the real conversation without a personal wallet link', async ({ reason, text }) => {
   await page.viewport(1440, 960)
   await i18n.changeLanguage('zh-CN')
   document.documentElement.setAttribute('data-theme', 'light')
-  publishSelfIdentity({ userId: 'team-credit-fixture', displayName: '林晓', guguNumber: null, accountKind: 'team_member' })
+  publishSelfIdentity({ userId: 'team-credit-fixture', displayName: '林晓', guguNumber: null, managed: true })
   const turns: TranscriptTurn[] = [{ id: 'team-credit-turn', seq: 1, initiator: 'user', items: [
     { kind: 'message', id: 'team-credit-prompt', seq: 0, role: 'user', text: '继续' },
   ], outcome: { kind: 'error', reason: 'prompt_failed', guguReason: reason } }]

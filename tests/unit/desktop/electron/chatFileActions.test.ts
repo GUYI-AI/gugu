@@ -13,7 +13,7 @@ function host() {
   const open = vi.fn(async () => {})
   const copy = vi.fn(), reveal = vi.fn(), download = vi.fn()
   const withFile = vi.fn(async (_context: FileContext, _name: string, _sha: string, run: (file: string) => Promise<void>) => run(path))
-  const programs = vi.fn(async () => [{ id: 'player', label: 'Player' }])
+  const programs = vi.fn(async () => [{ id: 'player', label: 'Player', icon: 'data:image/png;base64,YQ==' }])
   const menu = chatFileActions({ labels: () => hostCatalog('en-US').fileActions,
     local, metadata, open, copy, reveal, download, withFile, programs })
   return { local, metadata, open, copy, reveal, download, withFile, programs, menu }
@@ -42,6 +42,7 @@ describe('chat file menu', () => {
     expect(h.open).not.toHaveBeenCalled()
     const apps = items[1]!
     if (!('choices' in apps)) throw new Error('No program choices')
+    expect(apps.choices[0]!.icon).toBe('data:image/png;base64,YQ==')
     await h.menu(source, apps.choices[0]!.pick)
     expect(h.open).toHaveBeenCalledWith(path, 'player')
     expect(h.metadata).toHaveBeenCalledTimes(3)

@@ -4,10 +4,9 @@ import { lifeIsStarting, startPhase, type LifeView } from '@/session/shared/core
 import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery'
 import { hostHeadRow } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
-import { sessionStartFailureLine } from '@/session/renderer/features/sessions/session-input-failure-copy'
-import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { machineRpc } from './sessionpage-rpc'
 import { recoverTimelineRead } from './timeline-read-recovery'
+import { readPhoneLife } from './useSessionLifeView'
 
 type RestartAttempt = { key: string; afterVersion: number }
 
@@ -37,7 +36,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     const host = machineRpc(deviceId, local)
     void Promise.all([host.sessions.getUnarchivedSession(projectId, sessionId), host.sessions.lifeView(sessionId)]).then(([rows, life]) => {
       if (active) baseline.current = { key, version: life.version }
-      const absent = rows[0]?.providerSessionState === 'missing' || life.kind === 'dormant'
+      // A terminal resume of a lost thread only exits, so the host holds it as a failed start, not as 'missing'.
+      const absent = rows[0]?.providerSessionState === 'missing' || life.kind === 'dormant' || life.kind === 'failed'
       if (active) setEligible(absent && !lifeIsStarting(life) && life.kind !== 'ready'
         && canStartFreshSession('provider_session_missing', rows[0]?.firstUtterance) ? key : null)
     }, () => { if (active) setEligible(null) })
@@ -51,7 +51,7 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     let timer: ReturnType<typeof setTimeout> | undefined
     const poll = async () => {
       try {
-        const next = await recoverTimelineRead(() => machineRpc(deviceId, local).sessions.lifeView(sessionId), recoveryAbort.signal)
+        const next = await recoverTimelineRead(() => readPhoneLife(deviceId, local, sessionId), recoveryAbort.signal)
         if (!active) return
         if (next.version > attempt.afterVersion) {
           observed.current = attempt
@@ -80,8 +80,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     return () => { active = false; recoveryAbort.abort(); clearTimeout(timer) }
   }, [attempt, key, deviceId, sessionId, online, local])
 
-  const start = async (fresh: boolean) => {
-    if (inFlight.current?.key === key || !online || (fresh && eligible !== key)) return
+  const start = async () => {
+    if (inFlight.current?.key === key || !online || eligible !== key) return
     const afterVersion = view?.key === key ? view.value.version : baseline.current?.key === key ? baseline.current.version : 0
     const request = { key, afterVersion }
     inFlight.current = request
@@ -89,10 +89,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     setBusy(key); setError(null); setView(null)
     try {
       const host = machineRpc(deviceId, local)
-      if (fresh) {
-        await host.sessions.restartSession(projectId, sessionId)
-        restarted.current = request
-      } else await host.sessions.lifeStart(sessionId, 'retry')
+      await host.sessions.restartSession(projectId, sessionId)
+      restarted.current = request
     } catch (cause) {
       // Once the host has progressed, its lifecycle settles this attempt even if the RPC acknowledgement is lost.
       if (current.current === key && inFlight.current === request && observed.current !== request) {
@@ -116,10 +114,9 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     busy: busy === key || (attempt?.key === key && life?.kind !== 'failed'),
     refreshing: attempt?.key === key && life?.kind === 'ready',
     pendingPrompt,
-    // A failed start says the same line as the desktop chat panel: its error as is.
-    error: error?.key === key ? error.message
-      : life?.failure ? sessionStartFailureLine(life.failure, translateSessionMessage) : null,
-    startFresh: () => start(true),
-    retry: life?.kind === 'failed' ? () => start(false) : null,
+    // What this page's own restart call raised. A start the host holds as failed is the conversation's row
+    // (useHostStartFailure), ❌ said a second time here.
+    error: error?.key === key ? error.message : null,
+    startFresh: start,
   }
 }

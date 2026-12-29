@@ -16,6 +16,7 @@
  */
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 export const ATTACH_PROTOCOL_VERSION = 1;
 
@@ -49,6 +50,9 @@ export function encodeFrame(type: FrameType, payload: Buffer | string = Buffer.a
 export function encodeJsonFrame(type: FrameType, value: unknown): Buffer {
   return encodeFrame(type, JSON.stringify(value));
 }
+
+/** The other end ends the link at a frame over its limit, and everything on the link with it: a sender asks first. */
+export const frameFits = (frame: Buffer): boolean => frame.length - HEADER_BYTES <= MAX_FRAME_BYTES;
 
 /** One piece of a stream, no base64: the bytes go on the line as they are. */
 export function encodeDataFrame(stream: string, offset: number, bytes: Uint8Array): Buffer {
@@ -165,7 +169,7 @@ export function parseCall(payload: Buffer): AttachCall | AttachError {
 
 /**
  * `window`: the link is from the window of this computer that started the account process (design §16.3): the account
- * process asks it what only the screen in front of the person answers (`window.call`, server/window-calls.ts). A link a
+ * process asks it what only the screen in front of the person answers (`window.call`, foundation/server/window-calls.ts). A link a
  * desktop opens from another computer (`gugu-server link` over SSH) never says it.
  */
 export type LinkHello = { v: number; window?: true };
@@ -175,6 +179,37 @@ export const WINDOW_CALL = 'window.call';
 export const WINDOW_REPLY = 'window.reply';
 /** The window's answer to a call from an account it does not show (any method): refused at once, never queued. */
 export const WINDOW_ACCOUNT_NOT_SHOWN = 'account_not_shown';
+
+// @@@window-pieces - A frame has a limit; what an account process asks its window and what it is answered have none (a
+// page's screenshot, a response's body). A long one crosses as slices of its JSON under the same type and request_id.
+/** Small enough that a slice of JSON fits a frame once it is escaped again. */
+const PIECE_CHARS = MAX_FRAME_BYTES / 8;
+
+export function windowPieces(payload: { type: string; request_id?: unknown; [key: string]: unknown }): object[] {
+  const text = JSON.stringify(payload);
+  if (text.length <= PIECE_CHARS) return [payload];
+  const { type, request_id } = payload;
+  return Array.from({ length: Math.ceil(text.length / PIECE_CHARS) }, (_, at) => ({
+    type, request_id, piece: text.slice(at * PIECE_CHARS, (at + 1) * PIECE_CHARS), last: (at + 1) * PIECE_CHARS >= text.length,
+  }));
+}
+
+/** The receiving end of one link: the whole payload once its last slice is here, null before. */
+export function windowPieceJoiner(): <Payload extends object>(payload: Payload) => Payload | null {
+  const held = new Map<unknown, string[]>();
+  return <Payload extends object>(payload: Payload): Payload | null => {
+    const { request_id: id, piece, last } = payload as { request_id?: unknown; piece?: unknown; last?: unknown };
+    if (typeof piece !== 'string') return payload;
+    const slices = held.get(id) ?? [];
+    slices.push(piece);
+    if (!last) {
+      held.set(id, slices);
+      return null;
+    }
+    held.delete(id);
+    return JSON.parse(slices.join('')) as Payload;
+  };
+}
 
 export function parseLinkHello(payload: Buffer): LinkHello | AttachError {
   const value = parseJson<Partial<LinkHello>>(payload);
@@ -236,7 +271,7 @@ export function ptyAttachSocketPath(dataDir: string, platform = process.platform
     const hash = createHash('sha256').update(path.win32.resolve(dataDir).toLowerCase()).digest('hex');
     return '\\\\.\\pipe\\gugu-pty-' + hash;
   }
-  const preferred = path.join(dataDir, 'run', 'pty-attach.sock');
+  const preferred = dataPath(dataDir, 'run', 'pty-attach.sock');
   if (Buffer.byteLength(preferred, 'utf8') <= SOCKET_PATH_LIMIT) return preferred;
   const hash = createHash('sha256').update(dataDir).digest('hex').slice(0, 16);
   return path.posix.join('/tmp', `gugu-pty-${hash}`, 'pty-attach.sock');

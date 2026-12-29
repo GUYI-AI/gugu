@@ -44,7 +44,6 @@ export const fsWatchContract = defineContract({
 });
 
 export type FsWatchKey = z.infer<typeof watchKeySchema>;
-export type FsWatchEvent = z.infer<typeof watchEventSchema>;
 export type FsWatchStreamEvent =
   | z.infer<typeof watchEventsBatchSchema>
   | z.infer<typeof watchResyncSchema>

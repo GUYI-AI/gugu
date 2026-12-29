@@ -1,6 +1,6 @@
 import type { AgentState } from '@gugu/session-core/acp';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
-import type { FoldChange, JournalMissing, RecordLineageNode, Settlement } from '@gugu/session-core/session-record';
+import type { FoldChange, JournalMissing, Settlement } from '@gugu/session-core/session-record';
 import type { HostTurnEnd } from '@gugu/session-core/session-record/host-turn-end';
 import type { FoldRequest } from './fold';
 import type { Conversion } from './journal-convert';
@@ -37,15 +37,18 @@ export type FeedCall =
   | { recordedPicture: { toolCallId: string; index: number } }
   | { catchUp: true };
 
+/** An error across the process boundary: its name, its words, and the link a journal could not reach (`JournalUnreachableError`). */
+export type FoldError = { name: string; message: string; link?: string };
+
 export type FoldReply =
   | { id: number; started: { fileBytes: number | null; at: number } }
   | { id: number; folded: true }
   | { id: number; opened: FeedPush }
   | { id: number; result: unknown }
-  | { id: number; error: { name: string; message: string } }
+  | { id: number; error: FoldError }
   | { feed: number; push: FeedPush }
   /** The live fold's sources failed (a record unreadable, a read that failed): its readers open it again. */
-  | { feed: number; failed: { name: string; message: string } }
+  | { feed: number; failed: FoldError }
   | { warning: string };
 
 /**
@@ -66,7 +69,6 @@ export type FeedPush = {
   recentActions: readonly { id: string; name: string; at: number }[];
   agents: readonly AgentState[];
   awaiting: boolean;
-  lineage: readonly RecordLineageNode[] | null;
   /** The journal's lines not stored yet (`TurnFold.journaled`), when they changed. */
   journalKeys?: readonly string[];
   /** The journal turns held for what the record does not hold of them, as they are now (`TurnFold.missingRefs`). */

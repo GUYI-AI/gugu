@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import JSZip from 'jszip'
-import { resolveGuguHome, retryWindowsFileLock } from '@gugu/core/local/state/paths'
+import { resolveToolsHome, retryWindowsFileLock } from '@gugu/core/local/state/paths'
 import { createLogger } from '../lib/logger'
 import {
   ARCHIVE_NAME,
@@ -10,6 +10,7 @@ import {
   parseBundleManifest,
   type NpmBundleManifest
 } from './format.cjs'
+import { homePath } from '@gugu/core/local/state/localData'
 
 const log = createLogger('bundled-npm')
 const preparations = new Map<string, Promise<string | null>>()
@@ -212,7 +213,7 @@ async function prepare(appRoot: string, cacheBase: string): Promise<string | nul
 
 /** Coalesce concurrent requests in the single main process; cross-process publication uses rename. */
 export function prepareBundledNpm(appRoot: string, env: NodeJS.ProcessEnv): Promise<string | null> {
-  const cacheBase = join(resolveGuguHome(env), 'cache', 'bundled-npm')
+  const cacheBase = homePath(resolveToolsHome(env), 'cache', 'bundled-npm')
   const key = `${resolve(appRoot)}\0${resolve(cacheBase)}`
   const existing = preparations.get(key)
   if (existing) return existing

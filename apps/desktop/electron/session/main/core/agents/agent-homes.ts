@@ -1,10 +1,10 @@
 import { prepareManagedCodexHistory as prepareCodexHistoryAtHome } from './managed-codex-history';
-import { access, readdir } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import { startNativeCodexHistoryRelocation, nativeCodexHistoryCounts, nativeCodexHistoryPreparation } from './codex-native-history';
 import { homedir } from 'node:os';
 import { eq } from 'drizzle-orm';
 import { pluginRegistry } from '@gugu/session-plugins/agents';
-import type { AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, type AgentHomeGroupId } from '@gugu/session-core/agents/plugins';
 import {
   AgentHomeMigrationFailure, AgentHomeSpaceError, appendAgentHomeHistory, localOsErrorFields, planAgentHomeHistory, checkAgentHomeImportSpace, diffAgentHome, hasReferableSignIn, importAgentHome, readAgentHomeMarker, referenceSignIn, reimportAgentHome, resolveAgentHome,
   scanAgentHome, updateAgentHomeSource, type AgentHomeImportIssue, type AgentSignInSource,
@@ -27,7 +27,7 @@ function homeFor(providerId: string) {
   const bundle = pluginRegistry.get(providerId)?.capabilities.sessionBundle;
   if (!bundle?.configRoot) return null;
   return resolveAgentHome({ providerId, injectionMode: bundle.injectionMode, configRoot: bundle.configRoot,
-    guguHome: process.env.GUGU_HOME ?? '', osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
+    guguHome: agentHomesHome(process.env), osHomeDir: homedir(), sourceEnv: { ...process.env, ...loginShellEnv() } });
 }
 /**
  * A loop over harnesses goes on past one whose person's root cannot be resolved (the account's profile folder is
@@ -244,19 +244,6 @@ export function defaultAgentHomeGroups(groups: readonly { id: AgentHomeGroupId }
 
 type AgentHome = NonNullable<ReturnType<typeof homeFor>>;
 
-async function hasFirstInstallSource(home: AgentHome): Promise<boolean> {
-  if (await readAgentHomeMarker(home)) return false;
-  // Detection is read-only and does not require the original CLI to remain
-  // installed. An absent or empty native directory is not an import offer.
-  const root = sourceRootOrDefer(home);
-  if (root === null) return false;
-  const entries = await readdir(root).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  return entries.some((name) => name !== '.DS_Store');
-}
-
 async function scanResolvedAgentHome(home: AgentHome, providerId: string, name: string, upgradedOnly: boolean): Promise<AgentHomeScan | undefined> {
   // Reads observe migration state without starting or waiting for the copy/index job.
   const planned = upgradedOnly && upgradeProfile !== undefined ? (await upgradeProviders())?.has(providerId) : false;
@@ -315,7 +302,7 @@ async function scanImportedAgentHome(home: AgentHome, providerId: string, name: 
   };
 }
 
-export async function scanAgentHomes(providerIds?: readonly string[], upgradedOnly = false, firstInstallOnly = false): Promise<AgentHomeScan[]> {
+export async function scanAgentHomes(providerIds?: readonly string[], upgradedOnly = false, firstInstallOnly = false, unimportedOnly = false): Promise<AgentHomeScan[]> {
   const rows: AgentHomeScan[] = [];
   if (firstInstallOnly) {
     await upgradeProviders();
@@ -328,7 +315,9 @@ export async function scanAgentHomes(providerIds?: readonly string[], upgradedOn
     if (providerIds && !providerIds.includes(providerId)) continue;
     if (availableOnly && localDependencyManager.get(providerId as DependencyId)?.status !== 'available') continue;
     const home = homeOrDefer(providerId);
-    if (!home || (firstInstallOnly ? !await hasFirstInstallSource(home) : sourceRootOrDefer(home) === null)) continue;
+    if (!home || sourceRootOrDefer(home) === null) continue;
+    // An import offer is only for what was never imported; whether it holds anything to offer is the scan's groups.
+    if ((firstInstallOnly || unimportedOnly) && await readAgentHomeMarker(home)) continue;
     const row = await scanResolvedAgentHome(home, providerId, plugin.metadata.name, upgradedOnly);
     if (row) rows.push(firstInstallOnly ? { ...row, signedIn: await hasTerminalSignIn(home, providerId) } : row);
   }

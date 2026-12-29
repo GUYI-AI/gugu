@@ -1,3 +1,5 @@
+// Read only by the Claude record parser (`session-record/sources/claude-jsonl.ts`), not by the live stream: a change
+// here bumps `CLAUDE_RESUME_VERSION` (@@@version-knobs).
 import type { ClaudeFileChange } from '@gugu/core/local/agent/transcriptSources/claudeCode';
 import type { SessionPatch } from '../session-protocol';
 import { textFilePatch } from '../../lib/text-diff';

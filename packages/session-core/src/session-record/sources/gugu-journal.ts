@@ -6,7 +6,7 @@ import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import type { JournalRecord, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
-import { decodeJournalTurn, type JournalV2Line } from '../journal-v2';
+import { decodeJournalTurn, parseJournalLine, type JournalV2Line } from '../journal-v2';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import type { LineSink } from './jsonl-lines';
 import { TailReader } from './tail-reader';
@@ -109,7 +109,8 @@ export async function journalRecordsIn(locator: SessionRecordLocator): Promise<J
   await readJournalPrefix(path, (await stat(path)).size, (lines) => {
     for (const raw of lines) {
       // A path learned later is that seq's line again: the last one says it.
-      const record = raw.startsWith('{"k":"source"') ? decodeV2(JSON.parse(raw) as JournalV2Line)?.[0]?.record : undefined;
+      const line = raw.startsWith('{"k":"source"') ? parseJournalLine(raw) : null;
+      const record = line ? decodeV2(line)?.[0]?.record : undefined;
       if (record) named.set(record.seq, record);
     }
   });
@@ -122,6 +123,17 @@ export function journalV2Name(sessionId: string): string {
 }
 
 /**
+ * A journal file a link on the way to it cannot reach (`unreachableLink`): its disk is not connected. Readers are told
+ * the link (`link`), the session's own path, to say where to look (timeline-entries `journal_unreachable`).
+ */
+export class JournalUnreachableError extends Error {
+  override readonly name = 'JournalUnreachableError';
+  constructor(readonly path: string, readonly link: string) {
+    super(`The session's journal ${path} cannot be reached: ${link} links to a place that is not there; is the disk it is on connected? Nothing was changed: the session opens once it is back.`);
+  }
+}
+
+/**
  * @@@unreachable-journal - Whether `error`, met reading a journal file at `path`, says the file is not there. A path
  * through a link whose target cannot be reached (the file, or a folder above it, moved to a disk not connected) is not
  * "not there": nothing may be made, read past or deleted in its place, so it throws.
@@ -130,7 +142,7 @@ export async function journalFileMissing(path: string, error: unknown): Promise<
   if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return false;
   const link = unreachableLink(path);
   if (link !== null) {
-    throw new Error(`The session's journal ${path} cannot be reached: ${link} links to a place that is not there; is the disk it is on connected? Nothing was changed: the session opens once it is back.`);
+    throw new JournalUnreachableError(path, link);
   }
   return true;
 }

@@ -17,16 +17,16 @@ final class GuguIOSSourceAccess {
                 guard context.ownerId == self.store.binding.ownerId, context.installationId == self.store.binding.installationId,
                       let input = try self.store.record("inputs", id: context.jobId), input["agentId"] as? String == context.agentUserId,
                       input["sessionId"] as? String == context.sessionId, input["contextEpoch"] as? String == context.contextEpoch else { throw Self.failure("stale_context", "Source check has no matching native input") }
-                self.authorizeSession(agentId: context.agentUserId, sessionId: context.sessionId, contextEpoch: context.contextEpoch,
+                self.authorizeSession(agentId: context.agentUserId, sessionId: context.sessionId,
                     extraChats: try Self.chats(input), completion: completion)
             } catch { completion(.failure(error)) }
         }
     }
-    func authorizeSession(agentId: String, sessionId: String, contextEpoch: String, extraChats: [String] = [], completion: @escaping (Result<Void, Error>) -> Void) {
+    func authorizeSession(agentId: String, sessionId: String, extraChats: [String] = [], rechecks: Int = 5, completion: @escaping (Result<Void, Error>) -> Void) {
         queue.async {
             do {
                 try self.check()
-                let agent = try self.agent(agentId, sessionId, contextEpoch)
+                let agent = try self.agent(agentId, sessionId)
                 guard extraChats.allSatisfy({ UUID(uuidString: $0) != nil }) else { throw Self.failure("invalid_journal", "Task source chat identity is invalid") }
                 let chats = Array(Set(try Self.chats(agent) + extraChats)).sorted()
                 self.perform(.activeAgent(agentId)) { result in self.queue.async {
@@ -38,8 +38,13 @@ final class GuguIOSSourceAccess {
                             guard index < chats.count else {
                                 do {
                                     try self.check()
-                                    let latest = try self.agent(agentId, sessionId, contextEpoch)
-                                    guard Set(try Self.chats(latest) + extraChats) == Set(chats) else { throw Self.failure("stale_context", "Task source lineage changed during authorization") }
+                                    let latest = try self.agent(agentId, sessionId)
+                                    let now = Set(try Self.chats(latest) + extraChats)
+                                    // The task read another chat meanwhile: the whole check again, over every chat it has now.
+                                    if now.isStrictSuperset(of: chats), rechecks > 0 {
+                                        self.authorizeSession(agentId: agentId, sessionId: sessionId, extraChats: extraChats, rechecks: rechecks - 1, completion: completion); return
+                                    }
+                                    guard now == Set(chats) else { throw Self.failure("stale_context", "Task source lineage changed during authorization") }
                                     completion(.success(()))
                                 }
                                 catch { completion(.failure(error)) }; return
@@ -75,9 +80,10 @@ final class GuguIOSSourceAccess {
             inputs[context.jobId] = input; agents[context.agentUserId] = agent; state["inputs"] = inputs; state["agents"] = agents
         }
     }
-    private func agent(_ id: String, _ session: String, _ epoch: String) throws -> [String: Any] {
+    /// Access belongs to the session, whichever of its contexts a request started under.
+    private func agent(_ id: String, _ session: String) throws -> [String: Any] {
         guard let row = try store.record("agents", id: id), row["agentUserId"] as? String == id, row["ownerId"] as? String == store.binding.ownerId, row["deviceId"] as? String == store.binding.deviceId,
-              row["sessionId"] as? String == session, row["contextEpoch"] as? String == epoch else { throw Self.failure("stale_context", "Source registry context changed") }; return row
+              row["sessionId"] as? String == session else { throw Self.failure("stale_context", "Source registry context changed") }; return row
     }
     private func perform(_ operation: GuguIOSCloudOperation, completion: @escaping (Result<Any, Error>) -> Void) {
         do { try check() } catch { completion(.failure(error)); return }

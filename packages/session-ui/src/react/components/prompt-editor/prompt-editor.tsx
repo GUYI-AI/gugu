@@ -51,7 +51,7 @@ import { buildDraftLinkPills, isDraftLinkDisplayEdit, readDraftLinks } from './e
 import { PromptLinkResolverContext } from './link-resolver';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
-import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, retainDraftLinkNames, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
+import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, retainDraftLinkNames, serializeDoc, serializeNode, type InlineImageAttrs } from './serialize';
 import type {
   CommandItem,
   MentionItem,
@@ -74,7 +74,7 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
   if (item.disabled) return { id: item.id, label: item.name ?? item.label, disabled: true };
   const name = item.name ?? item.label;
   const isFile = item.kind === 'file';
-  const icon = item.icon ?? renderMentionIcon?.({ id: item.id, label: item.label, name, kind: item.kind, role: item.role, engine: item.engine })
+  const icon = item.icon ?? renderMentionIcon?.({ id: item.id, label: item.label, name, kind: item.kind, role: item.role, engine: item.engine, size: 20 })
     ?? (isFile ? <FileMark name={name} size={14} /> : undefined);
   const agentTitle = item.role === 'agent' ? item.description?.trim() ?? '' : '';
   const isStackedAgent = item.role === 'agent' && agentTitle.length > 0;
@@ -88,7 +88,8 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
     avatarLabel: icon || isFile ? undefined : firstInitial(name),
     icon,
     description: mentionPopupDescription(item, name, isStackedAgent, filePath),
-    stacked: isStackedAgent || isFile,
+    // A folder is a short note: at the row's end, as a member's owner is. Only a sentence takes a second line.
+    stacked: isStackedAgent,
     descriptionMono: isStackedAgent || isFile,
   };
 }
@@ -240,18 +241,6 @@ function makeSuggestionRender<T>(
 const HOST_EDIT = 'guguHostEdit';
 
 type NodeWithAttrs<A> = Omit<ProseMirrorNode, 'attrs'> & { attrs: Partial<A> };
-
-function removeMentions(editor: Editor, id: string): void {
-  const tr = editor.state.tr;
-  const ranges: Array<{ from: number; to: number }> = [];
-  editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
-    if (node.type.name === 'mention' && node.attrs.id === id) {
-      ranges.push({ from: pos, to: pos + node.nodeSize });
-    }
-  });
-  for (const range of ranges.reverse()) tr.delete(range.from, range.to);
-  if (ranges.length > 0) editor.view.dispatch(tr);
-}
 
 function inlineImageIdsOf(doc: ProseMirrorNode): string[] {
   const ids: string[] = [];
@@ -647,14 +636,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       chain?.insertContent(mentionInsertContent(item)).run();
       onMentionInsertRef.current?.(item);
     },
-    prependMention(item) {
-      if (!editor || item.insertText !== undefined) return;
-      removeMentions(editor, item.id);
-      editor.commands.insertContentAt(1, mentionInsertContent(item));
-    },
-    removeMention(id) {
-      if (editor) removeMentions(editor, id);
-    },
     inlineImageIds() {
       return editor ? inlineImageIdsOf(editor.state.doc) : [];
     },
@@ -686,18 +667,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       });
       for (const range of gone.reverse()) tr.delete(range.from, range.to);
       if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
-    },
-    setMentionPending(id, pending) {
-      if (!editor) return;
-      let changed = false;
-      const tr = editor.state.tr;
-      editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
-        if (node.type.name !== 'mention' || node.attrs.id !== id) return;
-        if (node.attrs.pending === pending) return;
-        tr.setNodeMarkup(pos, undefined, { ...node.attrs, pending });
-        changed = true;
-      });
-      if (changed) editor.view.dispatch(tr);
     },
   }), [editor, clearDocument]);
 

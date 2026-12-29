@@ -47,7 +47,8 @@ export function permissionTitle(request: AcpPermissionRequest): string {
 /** Approval text describes the requested operation without manufacturing a tool. */
 export function permissionDescription(request: AcpPermissionRequest): string | undefined {
   const subject = request.subject;
-  const parts = [request.description];
+  // Claude's adapter words its explanation as `Reason: …`; the card shows the sentence itself.
+  const parts = [request.description?.replace(/^Reason:\s*/, '')];
   if (subject?.type === 'command') {
     if (typeof subject.command === 'string') parts.push(subject.command);
     if (typeof subject.cwd === 'string') parts.push(subject.cwd);
@@ -59,7 +60,6 @@ export const permissionDecisionSchema = z.object({
   requestId: z.string(),
   optionId: z.string(),
 });
-export type PermissionDecision = z.infer<typeof permissionDecisionSchema>;
 
 /** Runtime-advertised mode ids that mean the agent may act without asking. */
 const DESTRUCTIVE_PERMISSION_MODE_PATTERN =
@@ -88,7 +88,11 @@ export function isDestructivePermissionMode(modeId: string): boolean {
  * 没有 plan 的 harness(codex 只有 :read-only/:workspace/:danger-full-access)不声明这一档,
  * 界面上就不摆 —— 见 @@@permission-three-modes 的「不摆不存在的档」。
  */
-export const GUGU_PERMISSION_MODES = ['plan', 'read-only', 'edit', 'ai-review', 'full-access', 'own'] as const;
+export const PERMISSION_TIERS = ['plan', 'read-only', 'edit', 'ai-review', 'full-access'] as const;
+/** A tier a person can pick. */
+export type PermissionTier = (typeof PERMISSION_TIERS)[number];
+/** What a session records: a tier, or `own`, kept by older sessions of agents with no Ask tier (Gugu sets nothing). */
+export const GUGU_PERMISSION_MODES = [...PERMISSION_TIERS, 'own'] as const;
 export type GuguPermissionMode = (typeof GUGU_PERMISSION_MODES)[number];
 
 export function isGuguPermissionMode(value: unknown): value is GuguPermissionMode {
@@ -154,9 +158,9 @@ export function permissionModeSupportsBillingRoute(
 export function classifyProviderPermissionMode(
   modeId: string,
   map?: ProviderPermissionModeMap
-): GuguPermissionMode {
+): PermissionTier {
   if (map) {
-    for (const mode of GUGU_PERMISSION_MODES) {
+    for (const mode of PERMISSION_TIERS) {
       const entry = map[mode];
       if (!entry) continue;
       if (entry.id === modeId || entry.aliases?.includes(modeId)) return mode;
@@ -254,14 +258,6 @@ function permissionModeRung(mode: GuguPermissionMode): number {
 }
 
 /**
- * 「用 agent 自己的设置」(Orca 的 `own`):咕咕不下发任何档位,harness 按它自己的配置跑。
- * 它不在阶梯上 —— 没有「比它更松 / 更严」,也不参与降档;agent 自报的档照常显示。
- */
-export function isOwnPermissionMode(mode: GuguPermissionMode | undefined): mode is 'own' {
-  return mode === 'own';
-}
-
-/**
  * 用户选的是不是**阶梯顶端**(完全访问)。
  *
  * 这一格单独成判据,是因为它的后果是**可证的**而不是碰巧的:顶端之上没有更松的档,
@@ -347,8 +343,8 @@ export function resolveDeclaredPermissionMode(
 /** 这一家声明过的最严一档(阶梯最低处);没声明表时 `undefined`。 */
 export function strictestDeclaredPermissionMode(
   modes: ProviderPermissionModeMap | undefined
-): GuguPermissionMode | undefined {
-  return modes ? GUGU_PERMISSION_MODES.find((mode) => mode !== 'own' && modes[mode]) : undefined;
+): PermissionTier | undefined {
+  return modes ? PERMISSION_TIERS.find((mode) => modes[mode]) : undefined;
 }
 
 const REFUSAL_OPTION_KINDS: ReadonlySet<string> = new Set(['reject_once', 'reject_always']);

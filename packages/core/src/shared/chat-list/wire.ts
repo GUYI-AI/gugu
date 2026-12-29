@@ -6,6 +6,9 @@
 import type { ChatKind, ChatMessagePosition, ChatStatus, GroupMemberRole, NotificationLevel } from '@gugu/core/shared/types/chat'
 import type { ChatFacts, ListRow, Preview } from './conversation'
 
+/** chat.my_list answers at most this many conversations by id. */
+export const MY_LIST_BY_ID = 200
+
 type Raw = Record<string, unknown>
 
 export function record(value: unknown, what: string): Raw {

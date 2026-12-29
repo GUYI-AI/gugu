@@ -28,6 +28,7 @@ import '@/mobile/phone-look.css'
 const fixture = vi.hoisted(() => ({ theme: 'light' as 'light' | 'dark' }))
 // The page reads the remembered folder from the account's own settings: none here. A read refused at the network is a
 // failed read, which the page says and chooses nothing for.
+vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }))
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@/store/theme', async original => ({ ...await original<object>(),
   useTheme: () => ({ theme: fixture.theme, preference: fixture.theme, setTheme: vi.fn() }) }))
@@ -75,7 +76,7 @@ function GroupTaskComposer() {
 function Composer({ surface }: { surface: Surface }) {
   if (surface === 'agent') return <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="machine"
     sessionId="position-session" agentName="Codex" agentUserId="agent" harness="codex" sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()}
     agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} />
   if (surface === 'new-task') return <GroupTaskComposer />
   return <ChatMessageComposer chatId={`position-${surface}`} isGroupChat={surface !== 'single'} onSend={vi.fn()} />
@@ -127,7 +128,7 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
     await act(async () => { requestGroupAgentCreation('position-task') })
     await until('group creation page mounts', () => !!document.querySelector('[data-testid="agent-watch-create-page"]'))
     composerHost = document.querySelector<HTMLElement>('[data-testid="agent-watch-create-page"]')!
-    await page.getByTestId('agent-watch-create-folder').click()
+    await page.getByTestId('phone-task-target-place').click()
     await page.getByTestId('phone-task-folder').click()
   }
   await until('normal file picker mounts', () => !!composerHost.querySelector('input[type="file"][multiple]'))
@@ -147,7 +148,7 @@ it.each(cases)('$surface/$theme/$count/$width: pending files align above the edi
   expect(input.closest('[data-phone-chat-draft]')).not.toBeNull()
   expect(chips[0]!.getBoundingClientRect().left).toBe(contentLeft - textBeyondAttachment)
   expect(chips[0]!.getBoundingClientRect().top).toBeLessThan(input.getBoundingClientRect().top)
-  if (count > 5) expect(chips[5]!.getBoundingClientRect().top).toBeGreaterThan(chips[0]!.getBoundingClientRect().top)
+  expect(new Set(chips.map(chip => chip.getBoundingClientRect().top)).size, 'one row, however many').toBe(1)
   const permission = harness.container.querySelector<HTMLElement>('[data-slot="composer-permission-mode"]')?.closest('button')
   if (surface === 'agent') {
     expect(permission).not.toBeNull()

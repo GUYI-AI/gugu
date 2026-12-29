@@ -2,12 +2,14 @@ import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useState } from 'react'
 import { TOUR_GROUP_CREATED } from '@/lib/productTourTask'
 import { useTranslation } from 'react-i18next'
+import { brand, inLanguage } from '@/lib/brand'
 import { isImeComposing } from '@/lib/ime'
 import { cn } from '@/lib/cn'
 import { X } from '@/lib/icons'
 import { useMobileShell } from '../hooks/useMobileShell'
 import { useChatStore } from '../store/chatContext'
 import { useToast } from './toastContext'
+import { confirmInvite } from '../lib/groups/inviteConfirm'
 import { messageForUser } from '../lib/userFacingError'
 import { Avatar } from './Avatar'
 import { MEMBER_PICKER_SHEET, MemberPicker } from './member-picker/MemberPicker'
@@ -32,26 +34,30 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   /** 通讯录多选建群:选人那一步预先勾上。 */
   initialSelectedIds?: readonly string[]
 }) {
-  const { t } = useTranslation('contacts')
+  const { t, i18n } = useTranslation('contacts')
   const { createGroupChat } = useChatStore('createGroupChat')
   const { toast } = useToast()
   const mobile = useMobileShell()
   const [draft, setDraft] = useState(freshDraft)
-  const [creating, setCreating] = useState(false)
+  // While the person is still being asked nothing has started, so the button keeps its own words (greyed).
+  const [busy, setBusy] = useState<'asking' | 'creating' | null>(null)
   const name = draft.name.trim()
   // The brand is only the blank phone preview, never a name in the editable draft.
-  const avatarName = mobile && !name ? t('brand.name', { ns: 'main' }) : name
+  const avatarName = mobile && !name ? inLanguage(brand().name, i18n.language) : name
 
   const create = async (ids: string[]) => {
-    setCreating(true)
+    setBusy('asking')
     try {
-      const chatId = await createGroupChat(name, ids, null, draft.chatId)
+      const go = await confirmInvite({ newGroup: name }, ids, 'create')
+      if (!go) return
+      setBusy('creating')
+      const chatId = await createGroupChat(name, ids, null, draft.chatId, go.confirmed)
       onCreated(chatId)
       window.dispatchEvent(new CustomEvent(TOUR_GROUP_CREATED, { detail: { chatId } }))
     } catch (e) {
       toast(t('createGroup.failed'), 'error', messageForUser(e))
     } finally {
-      setCreating(false)
+      setBusy(null)
     }
   }
   const next = () => { if (name) setDraft((d) => ({ ...d, step: 'members' })) }
@@ -67,8 +73,8 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
         <MemberPicker
           title={t('group.picker.title', { ns: 'messaging' })}
           confirmLabel={() => t('createGroup.create')}
-          busy={creating}
-          busyLabel={t('createGroup.creating')}
+          busy={busy !== null}
+          busyLabel={busy === 'creating' ? t('createGroup.creating') : undefined}
           initialSelectedIds={draft.picked ?? initialSelectedIds}
           underlineMobileSources
           phoneCreateGroup={mobile}

@@ -128,7 +128,7 @@ it.each([['light', false], ['dark', false], ['light', true]] as const)(
   'matches F64 signed feedback geometry in %s (separate logs row: %s) without sending feedback', async (theme, hasLogs) => {
   document.documentElement.dataset.theme = theme
   await renderWithAppProviders(harness, <FeedbackModal context={{}} attachments={{
-    screenshot: null, bundle: null, items: hasLogs ? [{ kind: 'logs', bytes: 212 }] : [],
+    screenshot: null, bundle: hasLogs ? new Uint8Array([1, 2, 3]) : null, items: hasLogs ? [{ kind: 'logs', bytes: 212 }] : [],
   }} onClose={vi.fn()} />)
   const modal = page.getByTestId('feedback-modal')
   await expect.element(modal).toBeVisible()

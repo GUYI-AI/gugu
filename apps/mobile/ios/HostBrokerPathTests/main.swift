@@ -48,6 +48,7 @@ private final class Fixture {
                 if request.httpMethod == "POST" { self.device = body; result = [body] }
                 else if request.httpMethod == "PATCH" { result = [["device_id": self.binding.deviceId]] }
                 else { result = self.device.map { [$0] } ?? [] }
+            case "capabilities": result = ["release": "fixture", "capabilities": ["platform_models"]] as [String: Any]
             case "model-access":
                 let action = body["action"] as! String; self.modelActions.append(action)
                 if action == "catalog" { result = ["models": [["id": self.cloudModel, "display_name": "DeepSeek V4 Pro", "enabled": true, "protocols": ["openai-chat-completions"]]]] }
@@ -82,7 +83,7 @@ private final class Fixture {
         let root = URL(fileURLWithPath: CommandLine.arguments[1]), asset = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])), f = Fixture(), changed = DispatchSemaphore(value: 0)
         let owner = GuguIOSOwnerAccess(root: root.appendingPathComponent("owner"), verifiedIdentity: { f.binding }, requireOwnerUI: {}, calendarHasFullAccess: { true }, revokeCalendarAccess: { _ in })
         let lifecycle = GuguIOSHostLifecycle(root: root.appendingPathComponent("journal"), verifiedIdentity: { f.binding })
-        let runtime = GuguPackagedRuntime(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0")
+        let runtime = GuguPackagedRuntime(asset: asset, sha256: SHA256.hash(data: asset).map { String(format: "%02x", $0) }.joined(), piVersion: "1.4.0", remoteProtocol: 21, minimumClientProtocol: 18)
         let service = try GuguIOSHostService(root: root.appendingPathComponent("service"), runtime: runtime, lifecycle: lifecycle, ownerAccess: owner, configuration: .init(version: 1, supabaseUrl: "https://fixture.invalid", anonKey: "public"), credentials: { expected in .init(binding: expected, accessToken: "synthetic-native-human", expiresAt: Date().addingTimeInterval(3600)) }, executor: { _ in f.calendar }, deviceMetadata: { ["label": "fixture", "hostname": "fixture", "osName": "iOS fixture", "tier": "mobile"] }, brokerSend: f.send, socketFactory: { _ in throw GuguHostFailure(code: "fixture", message: "Realtime deliberately unavailable in native probe") }, modelTransport: { _ in f.model })
         service.observeState { _ in changed.signal() }
         let configured: [String: Any] = try wait { service.configure(["expectedBinding": ["ownerId": f.binding.ownerId, "deviceId": f.binding.deviceId, "installationId": f.binding.installationId]], completion: $0) }

@@ -3,6 +3,7 @@ import {
   cleanText,
   clipTitle,
   entryTimestamp,
+  isReceiptTurn,
   nonEmptyString,
   type JsonlTranscriptSourceSpec,
   type TranscriptFrame
@@ -88,7 +89,8 @@ interface ClaudeRecord {
 function isUserText(text: string, isMeta: boolean): boolean {
   const trimmed = text.trim()
   if (isMeta || trimmed.length === 0) return false
-  if (trimmed.startsWith('<')) return isDeliveryEnvelope(trimmed)
+  // What the host types for the person is theirs: a delivery, or what the timeline draws as a receipt.
+  if (trimmed.startsWith('<')) return isDeliveryEnvelope(trimmed) || isReceiptTurn(trimmed)
   return !trimmed.startsWith('Caveat:')
 }
 
@@ -325,8 +327,8 @@ export const claudeCodeTranscriptSource: JsonlTranscriptSourceSpec = {
       frame.explicitTitle = clipTitle(record.title.text)
       if (record.title.userSet) frame.explicitTitleIsUserSet = true
     }
-    // 摘录只要对话正文：工具调用/结果/思考一律不算。
-    const texts = record.items.flatMap((item) => (item.kind === 'text' ? [item] : []))
+    // 摘录只要对话正文：工具调用/结果/思考一律不算。回执块按块拿掉 —— 同一行里还可能有人打的字。
+    const texts = record.items.flatMap((item) => (item.kind === 'text' && !(item.role === 'user' && isReceiptTurn(item.text)) ? [item] : []))
     const content = cleanText(texts.map((item) => item.text).join('\n'))
     if (content) frame.turn = { role: texts[0].role, content, createdAt: record.timestamp }
     return frame

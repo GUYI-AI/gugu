@@ -4,7 +4,7 @@ import { agentHookService } from '@main/core/agent-hooks/agent-hook-service';
 import type { HookInputChannel, HookInputSource } from '@main/core/agent-hooks/hook-server';
 import { getPlugin } from '@main/core/agents/plugin-registry';
 import { log } from '@main/lib/logger';
-import type { LifecycleSession } from '@shared/core/sessions/sessions';
+import type { Session } from '@shared/core/sessions/sessions';
 import type { Pty } from '../../pty/pty';
 import { MAX_WAIT_MS, type EngineInput } from './keystroke-injection';
 
@@ -192,7 +192,7 @@ function rejectedBeforeAdmission(message: string): Error {
  */
 export async function submitThroughExtension(args: {
   pty: Pty;
-  session: LifecycleSession;
+  session: Session;
   sourceId: string;
   message: { id: string; text: string };
   beforeAdmission?: () => void;

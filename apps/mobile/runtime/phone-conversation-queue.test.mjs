@@ -6,7 +6,7 @@ function fixture() {
   const jobs = Object.fromEntries([
     { id: 'a', agentUserId: 'mine', status: 'queued', prompt: 'first', createdAt: 'old', inputFingerprint: 'original' },
     { id: 'foreign', agentUserId: 'other', status: 'queued', prompt: 'other' },
-    { id: 'b', agentUserId: 'mine', status: 'queued', prompt: 'second' },
+    { id: 'b', clientMessageId: 'sent-b', agentUserId: 'mine', status: 'queued', prompt: 'second' },
   ].map(job => [job.id, job]))
   let saves = 0, interrupts = 0
   const store = { state: { jobs }, save: async () => { saves++ } }
@@ -31,14 +31,15 @@ test('a queued message is not edited into a command the phone does not have', as
 
 test('native queue order changes without touching another agent slot', async () => {
   const fx = fixture()
-  await changePhoneConversationQueue({ ...fx.args, action: { kind: 'reorder', ids: ['b', 'a'] } })
+  await changePhoneConversationQueue({ ...fx.args, action: { kind: 'reorder', ids: ['sent-b', 'a'] } })
   assert.deepEqual(Object.keys(fx.store.state.jobs), ['b', 'foreign', 'a'])
   assert.equal(fx.store.state.jobs.foreign.prompt, 'other')
 })
 
 test('send now interrupts only the verified target and preserves other queued messages', async () => {
   const fx = fixture()
-  await changePhoneConversationQueue({ ...fx.args, action: { kind: 'send-now', id: 'b' } })
+  await changePhoneConversationQueue({ ...fx.args, action: { kind: 'send-now', id: 'sent-b' } })
+  assert.equal(fx.store.state.jobs.b.inserted, true)
   assert.deepEqual(Object.keys(fx.store.state.jobs), ['b', 'foreign', 'a'])
   assert.equal(fx.store.state.jobs.a.status, 'queued')
   assert.deepEqual(fx.stats(), { saves: 1, interrupts: 1 })
@@ -46,7 +47,7 @@ test('send now interrupts only the verified target and preserves other queued me
 
 test('cross-agent, stale, duplicate and malformed mutations fail before save', async () => {
   const fx = fixture()
-  for (const action of [{ kind: 'delete', id: 'foreign' }, { kind: 'delete', id: 'gone' }, { kind: 'reorder', ids: ['a', 'a'] }, { kind: 'reorder' }, { kind: 'unknown', id: 'a' }]) {
+  for (const action of [{ kind: 'delete', id: 'foreign' }, { kind: 'delete', id: 'gone' }, { kind: 'reorder', ids: ['a', 'a'] }, { kind: 'delete', id: 'b' }, { kind: 'reorder' }, { kind: 'unknown', id: 'a' }]) {
     await assert.rejects(changePhoneConversationQueue({ ...fx.args, action }))
   }
   assert.deepEqual(fx.stats(), { saves: 0, interrupts: 0 })

@@ -20,7 +20,7 @@ type ComposerStop = { onStop: () => void; stopping: boolean }
 /** The phone tray's scope (a draft), and whether its keys work now. */
 type PhoneTraySlot = { scope: string; enabled: boolean; controls?: ReactNode }
 
-type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; inputHeader: ReactNode; placeholder: string | null; stop: ComposerStop | null; phoneTray: PhoneTraySlot | null; replaceAttachment?: DraftAttachmentReplace; composer?: typeof ChatComposer; beforeSubmit?: () => boolean }
+type Slots = { editorApiRef?: MutableRefObject<PromptEditorRef | null>; inline: ReactNode; inputHeader: ReactNode; placeholder: string | null; stop: ComposerStop | null; phoneTray: PhoneTraySlot | null; replaceAttachment?: DraftAttachmentReplace; composer?: typeof ChatComposer; beforeSubmit?: () => boolean; longPasteAsFile?: boolean }
 
 const ComposerSlotsContext = createContext<Slots>({ inline: null, inputHeader: null, placeholder: null, stop: null, phoneTray: null })
 
@@ -35,6 +35,7 @@ export function ComposerExtrasProvider({
   replaceAttachment,
   composer,
   beforeSubmit,
+  longPasteAsFile,
 }: {
   children: ReactNode
   editorApiRef?: MutableRefObject<PromptEditorRef | null>
@@ -58,9 +59,11 @@ export function ComposerExtrasProvider({
   composer?: typeof ChatComposer
   /** Returning false leaves the composer and its attachments exactly as they are. */
   beforeSubmit?: () => boolean
+  /** ChatComposer's: false for an agent that opens no file. */
+  longPasteAsFile?: boolean
 }) {
   return (
-    <ComposerSlotsContext.Provider value={{ inline: extras, inputHeader, placeholder, stop, phoneTray, editorApiRef, replaceAttachment, composer, beforeSubmit }}>
+    <ComposerSlotsContext.Provider value={{ inline: extras, inputHeader, placeholder, stop, phoneTray, editorApiRef, replaceAttachment, composer, beforeSubmit, longPasteAsFile }}>
       {children}
     </ComposerSlotsContext.Provider>
   )
@@ -94,3 +97,4 @@ export function useComposerAttachmentReplace() { return useContext(ComposerSlots
 export function useComposerComponent() { return useContext(ComposerSlotsContext).composer }
 
 export function useComposerBeforeSubmit() { return useContext(ComposerSlotsContext).beforeSubmit }
+export function useComposerLongPasteAsFile() { return useContext(ComposerSlotsContext).longPasteAsFile }

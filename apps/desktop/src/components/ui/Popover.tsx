@@ -84,14 +84,15 @@ function Close({
   return <PopoverPrimitive.Close data-slot="popover-close" className={className} {...props} />
 }
 
-type PopoverPosition = Pick<PopoverPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor'>
+type PopoverPosition = Pick<PopoverPrimitive.Positioner.Props, 'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor' | 'collisionBoundary' | 'collisionAvoidance'>
 
 /** `menu`: a popover that is a list to pick from (a filter, a device list) wears the menu's surface, not the card's. */
-export function PopoverContent({ align = 'center', alignOffset = 0, side = 'bottom', sideOffset = 4, anchor, menu, className, ...props }:
+export function PopoverContent({ align = 'center', alignOffset = 0, side = 'bottom', sideOffset = 4, anchor, collisionBoundary, collisionAvoidance, menu, className, ...props }:
   ComponentProps<typeof Popup> & PopoverPosition & { menu?: boolean }) {
   return (
     <Portal>
-      <Positioner align={align} alignOffset={alignOffset} side={side} sideOffset={sideOffset} anchor={anchor}>
+      <Positioner align={align} alignOffset={alignOffset} side={side} sideOffset={sideOffset} anchor={anchor}
+        collisionBoundary={collisionBoundary} collisionAvoidance={collisionAvoidance}>
         <Popup data-slot="popover-content" className={cn(menu ? cn('flex flex-col', menuSurface) : 'flex flex-col gap-4 overflow-hidden rounded-[var(--radius-surface)] bg-[var(--popover)] p-4 text-sm text-[var(--fg)] shadow-[var(--shadow-lift)]', className)} {...props} />
       </Positioner>
     </Portal>
@@ -102,12 +103,12 @@ export function PopoverTitle({ className, ...props }: PopoverPrimitive.Title.Pro
   return <PopoverPrimitive.Title data-slot="popover-title" className={cn('font-medium', className)} {...props} />
 }
 
-/** Settings explanations open on hover and also on touch, so they use a popover. */
-export function InfoTooltip({ label, content, contentClassName = 'max-w-xs' }:
-  { label: string; content: ReactNode; contentClassName?: string }) {
+/** Explanations open on touch too, so they use a popover; on hover as well unless the caller wants a press. */
+export function InfoTooltip({ label, content, contentClassName = 'max-w-xs', openOnHover = true }:
+  { label: string; content: ReactNode; contentClassName?: string; openOnHover?: boolean }) {
   return (
     <PopoverRoot>
-      <PopoverTrigger openOnHover delay={150} aria-label={label}
+      <PopoverTrigger openOnHover={openOnHover} delay={150} aria-label={label}
         className="text-foreground-muted inline-flex h-4 w-4 items-center justify-center transition-colors hover:text-foreground active:opacity-70">
         <Info className="h-3.5 w-3.5" aria-hidden="true" />
       </PopoverTrigger>

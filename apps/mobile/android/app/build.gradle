@@ -60,7 +60,8 @@ def guguVersionCode = ((guguVersionNumbers[0] ?: '0') as int) * 10000 \
 def guguUpdateFeeds = new JsonSlurper().parseText(rootProject.file("../../desktop/electron/updateFeeds.json").text)
 def guguUpdateChannel = guguIsBeta ? "beta" : "stable"
 def guguUpdateManifestUrl = (guguIsBeta ? guguUpdateFeeds.androidBeta : guguUpdateFeeds.androidStable) as String
-if (!guguUpdateManifestUrl?.startsWith("https://")) {
+def guguReleaseManifestUrl = guguUpdateFeeds.androidStableRelease as String
+if (!guguUpdateManifestUrl?.startsWith("https://") || !guguReleaseManifestUrl?.startsWith("https://")) {
     throw new GradleException("updateFeeds.json 里没有 ${guguUpdateChannel} 线的安卓清单地址(androidStable / androidBeta)")
 }
 def guguBuildDistribution = (System.getenv("GUGU_BUILD_DISTRIBUTION")?.trim()) ?: "local"
@@ -123,12 +124,15 @@ android {
         resValue "string", "app_name", guguAppLabel
         resValue "string", "title_activity_main", guguAppLabel
         // 系统「打开方式」里那一项(AndroidManifest 的 VIEW intent-filter):跟着档位走,beta 与正式版同机时分得清发给谁。
-        resValue "string", "share_target_open_with", "发送到${guguAppLabel}"
+        // It follows the phone's language: res/values and res/values-zh.
+        manifestPlaceholders.guguShareLabel = guguIsBeta ? "@string/share_target_open_with_beta" : "@string/share_target_open_with"
         // App Links 的 <data android:host> 不带端口(本地库 127.0.0.1:54321 那种只是没有可验证的链接,不影响别的)。
         manifestPlaceholders.guguLinkScheme = guguLinkScheme
         manifestPlaceholders.guguDbHost = guguDbHost.replaceFirst(/:\d+$/, "")
         buildConfigField "String", "GUGU_UPDATE_CHANNEL", "\"${guguUpdateChannel}\""
         buildConfigField "String", "GUGU_UPDATE_MANIFEST_URL", "\"${guguUpdateManifestUrl}\""
+        // One stable release's own manifest, {version} filled in (capacitorAppUpdate.ts @@@client-limit).
+        buildConfigField "String", "GUGU_RELEASE_MANIFEST_URL", "\"${guguReleaseManifestUrl}\""
         buildConfigField "String", "GUGU_BUILD_DISTRIBUTION", "\"${guguBuildDistribution}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

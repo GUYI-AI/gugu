@@ -19,27 +19,6 @@ export type RecordedFileChange = {
   patches: readonly SessionPatch[];
 };
 
-export type ChatViewCommandId = 'chat.scrollToTop' | 'chat.scrollToBottom';
-
-export type ChatViewCommand = {
-  id: ChatViewCommandId;
-  label: string;
-  defaultKeybinding?: string;
-};
-
-export const CHAT_VIEW_COMMANDS = [
-  {
-    id: 'chat.scrollToTop',
-    label: 'Scroll to top',
-    defaultKeybinding: 'Mod+ArrowUp',
-  },
-  {
-    id: 'chat.scrollToBottom',
-    label: 'Scroll to bottom',
-    defaultKeybinding: 'Mod+ArrowDown',
-  },
-] as const satisfies readonly ChatViewCommand[];
-
 /**
  * Typed callbacks that host apps inject to respond to user actions inside the
  * chat transcript. Pass via `createChatView({ commands })` or update later
@@ -78,11 +57,13 @@ export type ChatCommands = {
    * Paint the host's one-line quote into the slot at the top of a reply's bubble; `mine` is a person's bubble (the right side).
    * `messageId`: a quoted message this transcript does not hold; the host reads it and hands it to `ChatState.session.setQuotedMessage`.
    */
-  onQuoteLineMount?: (target: { root: HTMLElement; sender: string | null; text: string; mine: boolean; label: string; messageId?: string; onOpen?: () => void }) => void | (() => void);
+  onQuoteLineMount?: (target: { root: HTMLElement; sentReply?: { chatId: string; messageId: string }; sender: string | null; text: string; mine: boolean; label: string; messageId?: string; onOpen?: () => void }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
   onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;
   onDiscardSend?: (itemId: string) => void;
+  /** Take a message that waits for the person's choice back into the composer; absent while its computer cannot be asked. */
+  onCancelSend?: (itemId: string) => void;
   /** A recycled row supplies live getters; the host returns its DOM-listener cleanup. */
   onMessageTextMount?: (target: { root: HTMLElement; menuRoot?: HTMLElement; files?: HTMLElement; itemId: string; message: () => ChatMessage; sender?: () => string | null; commands?: () => ChatCommands }) => void | (() => void);
   /**
@@ -98,6 +79,8 @@ export type ChatCommands = {
   conversationAgentUserId?: () => string | null;
   /** Recorded-conversation hosts can supply an event clock without freezing the UI scheduler. */
   conversationClock?: () => number;
+  /** The session page this transcript is drawn on, when what is clicked here opens beside it; null: a page with no room beside it (a phone's). */
+  conversationPage?: () => { kind: 'session'; projectId: string; sessionId: string } | null;
   /** Display name of the agent owning this transcript, supplied by its host. */
   conversationAgentName?: () => string | null;
   /** Authorized IM system notices stay visible in their process header, even when folded. */

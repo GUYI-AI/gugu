@@ -10,7 +10,6 @@
   ],
   "exports": {
     "./util/process-runtime": "./src/util/process-runtime/index.ts",
-    "./observability": "./src/observability/index.ts",
     "./process/node": "./src/process/node/index.ts",
     "./package.json": "./package.json",
     "./util/mobx": "./src/util/mobx/index.ts",

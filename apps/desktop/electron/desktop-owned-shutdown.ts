@@ -4,10 +4,9 @@
 // returns this function's promise as is, so the steps, their awaits and their log lines run in the same order.
 import type { DesktopGuguMcpHost } from './acp-engine-utils'
 import type { DeviceActionsRuntime } from './device-actions/runtime'
-import type { createProjectionDeviceRuntime } from './projection-device-runtime'
 import type { TunnelEndpoint } from './server/tunnel-endpoint'
 import type { HostLocalSessionSource } from './sessionpage/local-session-source'
-import { killAllMiseProcessesSync } from './foundation/mise-process'
+import { killAllProgramsSync } from './foundation/run-program'
 import { createLogger } from './lib/logger'
 import { droidDaemonSessionDelivery } from './sessionpage/droid-daemon-session-delivery'
 import { opencodeServeAttachSessionDelivery } from './sessionpage/opencode-serve-attach-delivery'
@@ -21,8 +20,8 @@ type EmdashBridgeModule = typeof import('./sessionpage/emdash-main-bridge')
 
 /** Shutdown reads live state before and after the asynchronous host and session stops. */
 export interface DesktopOwnedShutdownDeps {
-  /** main.ts `const projectionDeviceRuntime`. */
-  projectionDeviceRuntime: ReturnType<typeof createProjectionDeviceRuntime>
+  /** main.ts `const createPrimaryDeviceRpcHandlers`. */
+  createPrimaryDeviceRpcHandlers: { dispose(): void }
   /** main.ts `const reportShutdownPhase`. */
   reportShutdownPhase: (event: ShutdownPhaseEvent) => void
   /** main.ts `let localSessionActionDispatcher`: cleared when the gugu MCP host phase starts. */
@@ -35,10 +34,10 @@ export interface DesktopOwnedShutdownDeps {
 }
 
 export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): Promise<void> {
-  const { projectionDeviceRuntime, reportShutdownPhase, state } = deps
+  const { createPrimaryDeviceRpcHandlers, reportShutdownPhase, state } = deps
   const phase = (name: string, action: () => Promise<void> | void) => runShutdownPhase(name, action, reportShutdownPhase)
   const hostResults = await Promise.allSettled([
-    phase('projection-device', () => projectionDeviceRuntime.dispose()),
+    phase('device-rpc-handlers', () => createPrimaryDeviceRpcHandlers.dispose()),
     phase('gugu-mcp-host', async () => {
       deps.setLocalSessionActionDispatcher(null)
       const host = state.primaryGuguMcpHost
@@ -54,8 +53,8 @@ export async function runDesktopOwnedShutdown(deps: DesktopOwnedShutdownDeps): P
     // ⇒ 每加一条原生腿就在这里加一段,❌ 不要指望进程级钩子替它收尾。
     phase('opencode-serve-attach', () => opencodeServeAttachSessionDelivery.dispose()),
     phase('droid-daemon', () => droidDaemonSessionDelivery.dispose()),
-    // 首启 / 设置里装 agent 的 `mise install`(自成一组、没有时限):不收就在实例停掉后接着跑,还占着继承来的调试端口。
-    phase('mise', killAllMiseProcessesSync),
+    // 跑完即走的程序(run-program.ts),最要紧的是首启 / 设置里装 agent 的 `mise install`(自成一组、没有时限):不收就在实例停掉后接着跑,还占着继承来的调试端口。
+    phase('programs', killAllProgramsSync),
     // #7199 Mac 小助手:同一条规矩,漏了它每重启一次就留一个孤儿。
     phase('device-actions', () => deps.deviceActionsRuntimeInstance()?.dispose()),
     // 远程隧道的 frpc(两头各一条):server 模式经 SIGTERM 走上面的 killEnginesOnCrash,桌面走这里。

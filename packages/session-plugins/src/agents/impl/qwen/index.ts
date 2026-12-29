@@ -1,4 +1,5 @@
 import { platformModel } from './platform-model';
+import { QWEN_BUILTIN_TOOLS } from './text-only-tools';
 import {
   definePlugin,
   registerPluginBehavior,
@@ -185,6 +186,12 @@ export const provider = registerPluginBehavior(plugin, {
       args: ['--acp', '--experimental-skills'],
     })),
     revert: qwenRevert,
+    // Measured on 0.31.1: `--bare` starts no MCP server and keeps a few built-ins; with every built-in excluded the
+    // model is offered none. `--max-tool-calls 0` stops a call even for a tool a later version adds.
+    textOnly: {
+      modeId: QWEN_PERMISSION_MODES['read-only'].id,
+      args: ['--bare', '--exclude-tools', QWEN_BUILTIN_TOOLS.join(','), '--max-tool-calls', '0'],
+    },
   },
   prompt: {
     buildCommand: (ctx) =>

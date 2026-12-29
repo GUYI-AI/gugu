@@ -18,7 +18,7 @@ vi.mock('./native-prompt-receipts', () => ({ keepNativePromptReceipts: (sessionI
 vi.mock('./session-tombstones', () => ({ sessionWasPermanentlyDeleted: () => false }));
 vi.mock('../session-timeline/locate', () => ({ sessionRecordHarnessForProvider: (provider?: string) => provider === 'codex' ? 'codex' : null }));
 
-const { commitLeftRunningTurns, ensureJournal, journalCommittedTurn, journalLocator, journalTurnIndexBase, journalTurns, keepHistoryAcrossRestart, keepRunningTurn, onJournalWritten, revertJournal } = await import('./session-journal');
+const { commitLeftRunningTurns, ensureJournal, journalCommittedTurn, journalLocator, journalTurns, keepHistoryAcrossRestart, keepRunningTurn, onJournalWritten, revertJournal } = await import('./session-journal');
 
 beforeEach(async () => { mocks.userData = await mkdtemp(join(tmpdir(), 'journal-')); mocks.receipts = []; mocks.row = undefined; });
 /** The record of a Codex thread `T`, as a running turn's copy names it. */
@@ -154,6 +154,25 @@ it('keeps a revert point learned after the turn committed, and reverts to it', a
   // The revert is a line of its own; the timeline takes the turns out (`TurnFold`).
   await revertJournal('S', 'native-7');
   expect((await v2Lines()).at(-1)).toMatchObject({ k: 'revert', anchor: 'native-7', startedAt: null });
+  expect(await journalTurns('S')).toEqual([]);
+});
+
+it.each(['anchor', 'time'])('cuts feedback history by %s before accepting a new branch', async (mode) => {
+  const { appendJournalTurn } = await import('./session-journal');
+  const add = (id: string, openedAt: number, text = id) => appendJournalTurn('S', {
+    id, seq: openedAt, initiator: 'user', startedAt: openedAt - 50, openedAt,
+    items: [{ id, kind: 'message', seq: 0, role: 'user', text, revertAnchor: id }],
+  });
+  await add('kept', 100);
+  await add('anchor', 200);
+  await add('removed', 300);
+  await add('kept', 100, 'updated'); // Late revision, still before the cut.
+  if (mode === 'anchor') await revertJournal('S', 'anchor');
+  else await revertJournal('S', 'native-only', 200);
+  await add('reported', 400);
+  const visible = await journalTurns('S');
+  expect(visible.map(turn => turn.id)).toEqual(['kept', 'reported']);
+  expect(visible[0]?.items[0]).toMatchObject({ text: 'updated' });
 });
 
 const live = (startedAt: number): TranscriptTurn => ({ ...committed(undefined), startedAt, outcome: undefined, endedAt: undefined });
@@ -331,7 +350,9 @@ it.each([
     ],
   });
   const before = Date.now() - 10_000;
-  await keepHistoryAcrossRestart('S', 'old', (async function* () { yield [turn(0, before, before)]; })());
+  await keepHistoryAcrossRestart('S', 'old', (async function* () { yield [{ ...turn(0, before, before), ahead: 1 }]; })());
+  // Where a waiting message was drawn is the timeline's, not the journal's.
+  expect(await readFile(journalFile(), 'utf8')).not.toContain('ahead');
   const at = (await journalTurns('S'))[1]!.startedAt!;
   const open = () => createSessionTimeline(emptyRecordSource(journalLocator('S')), {
     sessionId: 'S', journal: createSessionRecordSource(journalLocator('S')),
@@ -522,6 +543,46 @@ it('names a record\'s path once the harness says it, and another path as another
   expect((await turnLines()).slice(-2).map((line) => line.src)).toEqual([0, 1]);
 });
 
+// @@@one-file-one-path: an earlier version wrote a Codex path as reported, on Windows in the verbatim form after a resume.
+// The same file is the same record: a journal with either form, or with both, is gone on with and names nothing again.
+describe('a record named in the Windows verbatim form', () => {
+  const file = String.raw`.codex\sessions\2026\12\26\rollout-2026-12-26T12-52-15-T.jsonl`;
+  const PLAIN = String.raw`C:\Users\g` + `\\${file}`;
+  const VERBATIM = String.raw`\\?\C:\Users\g` + `\\${file}`;
+  const commit = (index: number, transcriptPath: string) => journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T',
+    transcriptPath, source: 'live', turn: { ...committed(undefined), id: `S:turn:${index}`, startedAt: index * 1000 } as TranscriptTurn });
+  const paths = async () => (await sourceLines()).map((line) => line.k === 'source' ? [line.seq, line.path] : null);
+  const srcs = async () => (await turnLines()).map((line) => [line.key.split('@')[0], line.src]);
+
+  it.each([
+    ['a drive', VERBATIM, PLAIN],
+    ['a network share', String.raw`\\?\UNC\server\share` + `\\${file}`, String.raw`\\server\share` + `\\${file}`],
+  ])('is the record named plainly before it: %s', async (_, verbatim, plain) => {
+    await commit(1, plain);
+    await commit(2, verbatim);
+    expect(await paths()).toEqual([[0, plain]]);
+    expect(await srcs()).toEqual([['S:turn:1', 0], ['S:turn:2', 0]]);
+  });
+
+  it.each([
+    ['in the verbatim form', [VERBATIM]],
+    ['in both forms, as two records', [PLAIN, VERBATIM]],
+  ])('goes on in a journal an earlier version wrote %s', async (_, named) => {
+    await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+    const before = [
+      { k: 'head', v: 5, journalId: 'J', sessionId: 'S', createdAt: 1 },
+      ...named.map((path, seq) => ({ k: 'source', seq, at: seq + 1, harness: 'codex', providerSessionId: 'T', path })),
+    ].map((line) => `${JSON.stringify(line)}\n`).join('');
+    await writeFile(journalFile(), before);
+    await commit(3, PLAIN);
+    await commit(4, VERBATIM);
+    // What it held is left as it was, so a checkpoint of it is read on from; the new turns are the last record's.
+    expect((await readFile(journalFile(), 'utf8')).startsWith(before)).toBe(true);
+    expect(await paths()).toEqual(named.map((path, seq) => [seq, path]));
+    expect(await srcs()).toEqual([['S:turn:3', named.length - 1], ['S:turn:4', named.length - 1]]);
+  });
+});
+
 // Not knowing which agent session the turn ran in, there is no record to refer to: the turn is kept whole.
 it('keeps a turn whole when which agent session it ran in is not known', async () => {
   await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', source: 'live', turn: committed(undefined) });
@@ -635,9 +696,10 @@ describe('a journal of format 3 (@@@journal-v3-migration)', () => {
   });
 
   it('says so when it cannot be migrated, and leaves the journal as it was for the next open', async () => {
-    const broken = [...lines.slice(0, 2).map((line) => JSON.stringify(line)), '{"k":"turn","key":"S:turn:1@1000",'].join('\n') + '\n';
+    // It goes on from a base that is not there.
+    const broken = [lines[0], { k: 'base', file: 'S.v2base.jsonl', from: { v1: 'S.jsonl', size: 10 } }, ...lines.slice(1)].map((line) => JSON.stringify(line)).join('\n') + '\n';
     await lay(broken);
-    await expect(ensureJournal('S')).rejects.toThrow(SyntaxError);
+    await expect(ensureJournal('S')).rejects.toThrow('ENOENT');
     expect(await readFile(journalFile(), 'utf8')).toBe(broken);
     expect((await readdir(join(mocks.userData, 'session-journal'))).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
@@ -710,43 +772,63 @@ describe('a journal of format 4 (@@@journal-v3-migration, @@@fill-kept)', () => 
     await ensureJournal('S');
     expect((await readFile(journalFile(), 'utf8')).trim().split('\n').slice(2)).toEqual(lines);
   });
-
-  it('throws on a line it cannot read, and leaves the journal as it was, with no file of its own left', async () => {
-    await lay([line(recorded), '{"k":"turn","key":']);
-    const before = await readFile(journalFile(), 'utf8');
-    await expect(ensureJournal('S')).rejects.toThrow(SyntaxError);
-    expect(await readFile(journalFile(), 'utf8')).toBe(before);
-    expect((await readdir(join(mocks.userData, 'session-journal'))).filter((name) => name.endsWith('.tmp'))).toEqual([]);
-  });
 });
 
-// A resumed runtime (its process restarted, no replay) numbers its turns from here. Its turns are named by their source
-// reference, not by an index: the journal's seq is all that says how many there were. From 0, the next turn took the
-// seq of the session's first turn and the timeline, keyed by seq, drew the person's next message nowhere.
-describe('where a resumed runtime numbers its turns from', () => {
-  const named = (reference: string, seq: number): TranscriptTurn => ({
-    id: `S:source:${reference}`, referenceId: `source:${reference}`, seq, initiator: 'user', startedAt: 1000 + seq, endedAt: 2000 + seq,
-    outcome: { kind: 'done' }, items: [{ kind: 'message', id: `S:source:${reference}:message:u`, seq: 7, role: 'user', text: `turn ${seq}` }],
-  } as TranscriptTurn);
+// @@@torn-line - a power loss, a kill or a full disk leaves half of the last line, with no end. The journal source always
+// skipped it; what rewrites the file (a migration) and what reads it before a commit threw on it, so the session did not
+// open and none of its new turns was kept.
+describe('a journal whose last line was cut short (@@@torn-line)', () => {
+  const head = (v: number) => JSON.stringify({ k: 'head', v, journalId: 'J', sessionId: 'S', createdAt: 1 });
+  const source = JSON.stringify({ k: 'source', seq: 0, at: 1, harness: 'codex', providerSessionId: 'T' });
+  const first = { ...committed(undefined), id: 'S:turn:6', referenceId: 'source:6', seq: 6, startedAt: 500 } as TranscriptTurn;
+  const lineOf = (turn: TranscriptTurn, extra: object = { src: 0 }) =>
+    JSON.stringify({ k: 'turn', key: `${turn.id}@${turn.startedAt}`, at: turn.startedAt, ...extra, turn: encodeJournalTurn(turn, true) });
+  const next = { ...committed(undefined), id: 'S:turn:8', referenceId: 'source:8', seq: 8, startedAt: 9000 } as TranscriptTurn;
+  const commitNext = () => journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: next });
+  const lay = async (text: string) => {
+    await mkdir(join(mocks.userData, 'session-journal'), { recursive: true });
+    await writeFile(journalFile(), text);
+  };
+  const rawLines = async () => (await readFile(journalFile(), 'utf8')).split('\n');
+  /** The turns a page draws of it. */
+  const drawn = async () => {
+    const timeline = await createSessionTimeline(emptyRecordSource(journalLocator('S')), {
+      sessionId: 'S', newEpoch: () => 'e', journal: createSessionRecordSource(journalLocator('S')),
+    });
+    try { return (await timeline.getSnapshot()).turns.map((turn) => turn.id); } finally { timeline.dispose(); }
+  };
 
-  it('is past every turn the journal holds, when they are named by their source reference', async () => {
-    for (const [reference, seq] of [['a', 0], ['b', 1], ['c', 2], ['d', 3]] as const) {
-      await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: named(reference, seq) });
-    }
-    expect(await journalTurnIndexBase('S')).toBe(4);
+  // Cut in the middle of the turn, inside its key, and right before its end (whole: only its end is missing).
+  const whole = lineOf(committed(undefined));
+  const cuts: [string, string, string[]][] = [
+    ['in the turn', whole.slice(0, Math.floor(whole.length / 2)), []],
+    ['in its key', whole.slice(0, 20), []],
+    ['after zeros a power loss left', '\0\0\0\0', []],
+    ['before its end only', whole, ['S:turn:7']],
+  ];
+  describe.each([2, 3, 4, 5])('of format %i', (v) => {
+    it.each(cuts)('cut %s: it opens, a new turn is kept and read, and every line before is as it was', async (_where, torn, kept) => {
+      const old = lineOf(first, v === 2 ? { recorded: true } : { src: 0 });
+      await lay([head(v), ...(v === 2 ? [] : [source]), old, v === 2 ? torn.replace('"src":0', '"recorded":true') : torn].join('\n'));
+      mocks.row = { provider: 'codex', providerSessionId: 'T', config: null };
+      await ensureJournal('S');
+      await commitNext();
+      expect((await journalTurns('S')).map((turn) => turn.id)).toEqual(['S:turn:6', ...kept, 'S:turn:8']);
+      expect(await drawn()).toEqual(['S:turn:6', ...kept, 'S:turn:8']);
+      const lines = await rawLines();
+      expect(JSON.parse(lines[0]!)).toMatchObject({ k: 'head', v: 5, journalId: 'J' });
+      expect(lines.slice(1, 3)).toEqual([expect.stringContaining('"k":"source"'), lineOf(first)]);
+      // The cut line stays as it was, on a line of its own; the new turn is a whole line after it.
+      if (!kept.length) expect(lines[3]).toBe(v === 2 ? torn.replace('"src":0', '"recorded":true') : torn);
+      expect(JSON.parse(lines[4]!)).toMatchObject({ k: 'turn', key: 'S:turn:8@9000' });
+    });
   });
 
-  it('reads a turn\'s own seq, not its items\'', async () => {
-    await journalCommittedTurn({ sessionId: 'S', providerId: 'pi', source: 'live', turn: named('a', 2) });
-    expect(await journalTurnIndexBase('S')).toBe(3);
-  });
-
-  it('is past a turn named by its index, as before', async () => {
-    await journalCommittedTurn({ sessionId: 'S', providerId: 'codex', providerSessionId: 'T', source: 'live', turn: { ...committed(undefined), seq: 0 } });
-    expect(await journalTurnIndexBase('S')).toBe(8);
-  });
-
-  it('is 0 with no journal', async () => {
-    expect(await journalTurnIndexBase('S')).toBe(0);
+  // The host was killed as it wrote the turn's line: the copy of the turn is all there is of it.
+  it('commits the running copy of the turn whose line was cut short', async () => {
+    await keepRunningTurn('S', CODEX, { ...committed(undefined), outcome: undefined, endedAt: undefined } as TranscriptTurn);
+    await lay([head(5), source, whole.slice(0, -40)].join('\n'));
+    expect(await commitLeftRunningTurns()).toEqual(['S']);
+    expect((await journalTurns('S')).map((turn) => [turn.id, turn.outcome])).toEqual([['S:turn:7', { kind: 'error', reason: 'process_closed' }]]);
   });
 });

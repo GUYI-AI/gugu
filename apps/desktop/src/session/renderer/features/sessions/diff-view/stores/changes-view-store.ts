@@ -1,19 +1,34 @@
 import { computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
 import { type PullRequestSource } from '@renderer/features/sessions/stores/pr-store';
 import { type GitWorktreeStore } from '../../stores/git-worktree-store';
+import { PrComposerStore } from './pr-composer-store';
 
 export type SelectionState = 'all' | 'none' | 'partial';
 
 export interface ExpandedSections {
   unstaged: boolean;
   staged: boolean;
+  branch: boolean;
   pullRequests: boolean;
 }
+
+/** null = the person has not touched it: it follows its content. */
+type StoredSections = Omit<ExpandedSections, 'branch'> & { branch: boolean | null };
 
 export class ChangesViewStore {
   unstagedSelection = observable.set<string>();
   stagedSelection = observable.set<string>();
-  expandedSections: ExpandedSections = { unstaged: true, staged: true, pullRequests: true };
+  /** The current branch has commits main does not have, and no pull request shows them already: open once nothing is left to commit. */
+  branchHasCommits = false;
+  private stored: StoredSections = { unstaged: true, staged: true, branch: null, pullRequests: false };
+  /** The person folded the last open section: leave them all folded. */
+  private allFolded = false;
+
+  /** While 提交 stages everything by itself, the page keeps showing what was there: the list, and what is open. */
+  held: { changes: GitWorktreeStore['unstagedFileChanges']; sections: ExpandedSections } | null = null;
+
+  /** One composer for each branch: what was typed, picked or closed on a branch stays its own. */
+  private readonly prComposers = new Map<string, PrComposerStore>();
 
   private _disposeReactions: Array<() => void> = [];
   private initialized = false;
@@ -23,11 +38,34 @@ export class ChangesViewStore {
     private readonly gitWorktree: GitWorktreeStore,
     private readonly pr: PullRequestSource
   ) {
-    makeObservable(this, {
-      expandedSections: observable,
+    makeObservable<this, 'stored' | 'allFolded'>(this, {
+      branchHasCommits: observable,
+      stored: observable.ref,
+      allFolded: observable,
+      held: observable.ref,
+      expandedSections: computed,
       unstagedSelectionState: computed,
       stagedSelectionState: computed,
     });
+  }
+
+  /** What is open on the page. When everything has emptied, the changes stay open and say so. */
+  get expandedSections(): ExpandedSections {
+    if (this.held) return this.held.sections;
+    const open = { ...this.stored, branch: this.stored.branch ?? (this.branchHasCommits && this.gitWorktree.unstagedFileChanges.length + this.gitWorktree.stagedFileChanges.length === 0) };
+    return this.allFolded || Object.values(open).some(Boolean) ? open : { ...open, unstaged: true };
+  }
+
+  hold(): void {
+    runInAction(() => { this.held ??= { changes: this.gitWorktree.unstagedFileChanges.slice(), sections: this.expandedSections }; });
+  }
+
+  release(): void {
+    runInAction(() => { this.held = null; });
+  }
+
+  setBranchHasCommits(next: boolean): void {
+    runInAction(() => { this.branchHasCommits = next; });
   }
 
   follow(): void {
@@ -65,13 +103,26 @@ export class ChangesViewStore {
           const hasPullRequests = this.pr.pullRequests.length > 0;
 
           runInAction(() => {
-            this.expandedSections = {
-              unstaged: hasUnstaged || (!hasStaged && !hasPullRequests),
+            this.stored = {
+              ...this.stored,
+              unstaged: hasUnstaged,
               staged: hasStaged,
-              pullRequests: hasPullRequests,
+              // Local work comes first: the pull request waits under its header.
+              pullRequests: hasPullRequests && !hasUnstaged && !hasStaged,
             };
           });
         }
+      )
+    );
+
+    // What was opened by hand on one branch says nothing about the next, whose section may not even be on the page.
+    this._disposeReactions.push(
+      reaction(
+        () => this.gitWorktree.branchName,
+        () => runInAction(() => {
+          this.stored = { ...this.stored, branch: null };
+          this.allFolded = false;
+        })
       )
     );
 
@@ -85,7 +136,7 @@ export class ChangesViewStore {
         }),
         (curr, prev) => {
           runInAction(() => {
-            const next = { ...this.expandedSections };
+            const next = { ...this.stored };
             let changed = false;
 
             if (curr.unstaged === 0 && prev.unstaged > 0) {
@@ -124,7 +175,7 @@ export class ChangesViewStore {
               }
             }
 
-            if (changed) this.expandedSections = next;
+            if (changed) { this.stored = next; this.allFolded = false; }
           });
         }
       )
@@ -197,30 +248,46 @@ export class ChangesViewStore {
 
   toggleExpanded(section: keyof ExpandedSections): void {
     runInAction(() => {
-      this.expandedSections = {
-        ...this.expandedSections,
-        [section]: !this.expandedSections[section],
-      };
+      const next = { ...this.expandedSections, [section]: !this.expandedSections[section] };
+      this.stored = section === 'branch' ? next : { ...next, branch: this.stored.branch };
+      this.allFolded = !Object.values(next).some(Boolean);
     });
   }
 
-  setExpanded(next: ExpandedSections | ((prev: ExpandedSections) => ExpandedSections)): void {
+  setExpanded(next: Partial<ExpandedSections>): void {
     runInAction(() => {
-      this.expandedSections = typeof next === 'function' ? next(this.expandedSections) : next;
+      this.stored = { ...this.stored, ...next };
+      this.allFolded = false;
+    });
+  }
+
+  /** Gives the composer the room: the pull request section opens, and a section with nothing in it folds. */
+  showPrComposer(): void {
+    const { unstaged, staged } = this.expandedSections;
+    this.setExpanded({
+      unstaged: unstaged && this.gitWorktree.unstagedFileChanges.length > 0,
+      staged: staged && this.gitWorktree.stagedFileChanges.length > 0,
+      pullRequests: true,
     });
   }
 
   expandForActiveFileType(group: 'disk' | 'staged' | 'git' | 'pr'): void {
-    const section = group === 'disk' ? 'unstaged' : group === 'staged' ? 'staged' : 'pullRequests';
+    const section = group === 'disk' ? 'unstaged' : group === 'staged' ? 'staged'
+      : group === 'git' && this.pr.pullRequests.length === 0 ? 'branch' : 'pullRequests';
     if (!this.expandedSections[section]) {
-      runInAction(() => {
-        this.expandedSections = { ...this.expandedSections, [section]: true };
-      });
+      this.setExpanded({ [section]: true });
     }
   }
 
   suppressNextAutoExpand(section: keyof ExpandedSections): void {
     this._suppressAutoExpand.add(section);
+  }
+
+  /** Made on first use, also while rendering: the map itself is not observed. */
+  prComposerFor(branch: string): PrComposerStore {
+    let composer = this.prComposers.get(branch);
+    if (!composer) this.prComposers.set(branch, (composer = new PrComposerStore()));
+    return composer;
   }
 
   dispose(): void {

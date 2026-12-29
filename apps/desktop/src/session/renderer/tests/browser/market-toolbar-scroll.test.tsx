@@ -27,6 +27,8 @@ it.each([false, true])('keeps the market controls above scrolling results (detai
       </div>,
     )
     const rect = (selector: string) => container.querySelector(selector)!.getBoundingClientRect()
+    const side = container.querySelector<HTMLElement>(detail ? '.mk-browse-list' : '.mk-rail')!
+    expect(getComputedStyle(side).overscrollBehaviorY).toBe('contain')
     const start = rect('input').top
     const filterStart = rect('.mk-rail-button').top
     const content = rect('.mk-browse-page').top

@@ -20,6 +20,8 @@
  * 浏览器自己就会把 `../` 归一化、把 `/x` 指到根上 —— 这正是「让平台干平台的活」。
  */
 
+import { dropDriveSlash } from '@gugu/session-shared/canonical-path';
+
 export const PREVIEW_SCHEME = 'gugu-preview';
 
 /** `gugu-preview://<id>/…`: a preview address (has an id, parses). Its origin is that preview's own, never the app's. */
@@ -160,8 +162,7 @@ export function resolvePreviewRequest(root: PreviewRoot, pathname: string): stri
   const rest = decoded.replace(/^\/+/, '');
 
   if (root.kind === 'machine') {
-    const absolute = /^[A-Za-z]:\//.test(rest) ? rest : '/' + rest;
-    const parts = splitAbsolutePath(absolute);
+    const parts = splitAbsolutePath(dropDriveSlash('/' + rest));
     if (!parts) return null;
     const flattened = flatten([], parts.segments);
     return flattened ? joinParts({ prefix: parts.prefix, segments: flattened }) : null;

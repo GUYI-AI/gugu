@@ -80,6 +80,11 @@ export function planShellLine(
   };
 }
 
+/** Whether running `command` means reading a Windows script first (`planDirectSpawn`): told from its name, without the disk. */
+export function isWindowsScript(command: string, platform: NodeJS.Platform = process.platform): boolean {
+  return platform === 'win32' && ['.cmd', '.bat', '.ps1'].includes(path.win32.extname(command).toLowerCase());
+}
+
 /**
  * 把「跑这个程序」翻译成这台机器上真跑得起来的 argv。
  *
@@ -346,6 +351,9 @@ const CMD_SHIM_SINGLE_PROGRAM = /^\s*@?"([^"\r\n]+\.(?:exe|com))"\s+%\*\s*$/im;
 function expandShimDirectory(template: string, shimPath: string): string {
   const directory = path.win32.dirname(shimPath);
   const expanded = template.replace(/%~dp0|%dp0%/gi, `${directory}\\`);
+  // @@@folded-climb - Gugu's launchers climb with `..\`. Unfolded, the path is longer than the file's own: past Windows'
+  // 260 characters spawn then finds nothing.
+  if (/[\\/]\.\.[\\/]/.test(expanded)) return path.win32.normalize(expanded);
   // `"%dp0%\node_modules\…"` 展开后会多出一个分隔符;Windows 认,但路径比对不认。
   return expanded.replace(/(?<!^)\\{2,}/g, '\\');
 }

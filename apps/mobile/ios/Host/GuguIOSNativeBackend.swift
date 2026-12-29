@@ -40,12 +40,6 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
     let remoteInvoke: RemoteInvoke
     let emit: ([String: Any]) -> Void
     let instanceId = UUID().uuidString.lowercased()
-    // Pinned to core/cloud/serverMachineHealth.ts; author contract checks must
-    // compare both values when the existing shared protocol changes.
-    let remoteProtocol = 18, minimumClientProtocol = 17
-    /// What a session-host window here answers it speaks: REMOTE_PROTOCOL_VERSION in serverMachineHealth.ts, as the Android
-    /// runtime answers (a reader refuses a window below MIN_SERVER_PROTOCOL).
-    let sessionHostProtocol = 20
     var binding: GuguIOSHostBinding?
     var store: GuguIOSBackendStore?
     var sources: GuguIOSSourceAccess?
@@ -130,8 +124,8 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
                 let transport: GuguIOSRealtimeTransport
                 if let factory = self.socketFactory { transport = try GuguIOSRealtimeTransport(configuration: self.endpoint, binding: configuration.binding, credentials: self.credentials, makeSocket: factory) }
                 else { transport = try GuguIOSRealtimeTransport(configuration: self.endpoint, binding: configuration.binding, credentials: self.credentials) }
-                self.remote = GuguIOSRealtimeHost(binding: configuration.binding, transport: transport, protocolVersion: self.remoteProtocol, minimumProtocol: self.minimumClientProtocol,
-                    sessionHostProtocol: self.sessionHostProtocol, check: check, invoke: { channel, args, id, done in self.remoteInvoke(configuration.binding, channel, args, id, done) }, command: { self.queue.async { self.commandTick() } }, connectivity: { value in self.queue.async {
+                self.remote = GuguIOSRealtimeHost(binding: configuration.binding, transport: transport, protocolVersion: self.runtime.remoteProtocol, minimumProtocol: self.runtime.minimumClientProtocol,
+                    check: check, invoke: { channel, args, id, done in self.remoteInvoke(configuration.binding, channel, args, id, done) }, command: { self.queue.async { self.commandTick() } }, connectivity: { value in self.queue.async {
                         guard self.generation == epoch, !self.stopped else { return }; self.remoteConnected = value
                         if value { self.heartbeat() }; self.publish()
                     } })
@@ -204,7 +198,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
         guard ticket.binding == expected, ticket.expiresAt > Date() else { throw Self.failure("auth_unavailable", "Native verified credentials are unavailable") }
     }
     var workspacePath: String { root.appendingPathComponent("tasks", isDirectory: true).path }
-    func project(_ binding: GuguIOSHostBinding) throws -> [String: Any] { ["id": try GuguIOSStableID.strings("phone-project", binding.ownerId, binding.deviceId), "name": "手机任务", "path": workspacePath] }
+    func project(_ binding: GuguIOSHostBinding) throws -> [String: Any] { ["id": try GuguIOSStableID.strings("phone-project", binding.ownerId, binding.deviceId), "name": GuguPhoneText.say("projectName"), "path": workspacePath] }
     func snapshot(_ expected: GuguIOSHostBinding) throws -> [String: Any] {
         try check(expected)
         guard binding == expected else { throw Self.failure("host_not_ready", "Native host is not configured") }
@@ -212,7 +206,7 @@ final class GuguIOSNativeBackend: GuguIOSHostBackend {
         let healthy = heartbeatAt.map { Date().timeIntervalSince($0) <= 60 } == true
         let ready = !stopped && startupComplete && remoteConnected && heartbeatHealthy && healthy && failure == nil
         let sessions = try activeRecords().map { agent -> [String: Any] in ["agentUserId": agent["agentUserId"] ?? NSNull(), "sessionId": agent["sessionId"] ?? NSNull(),
-            "displayName": agent["displayName"] ?? "手机任务智能体", "chatId": agent["chatId"] ?? NSNull(), "modelId": agent["modelId"] ?? NSNull(),
+            "displayName": agent["displayName"] ?? GuguPhoneText.say("newAgentName"), "chatId": agent["chatId"] ?? NSNull(), "modelId": agent["modelId"] ?? NSNull(),
             "status": agent["status"] ?? "idle", "lastJobStatus": agent["lastJobStatus"] ?? NSNull()] }
         return ["ownerId": expected.ownerId, "deviceId": expected.deviceId, "status": failure != nil ? "failed" : stopped ? "stopped" : ready ? "ready" : "starting", "ready": ready,
             "taskTimeline": ready, "project": try project(expected), "sessions": sessions, "lastHeartbeatAt": heartbeatAt.map { Int64($0.timeIntervalSince1970 * 1000) } as Any? ?? NSNull(),

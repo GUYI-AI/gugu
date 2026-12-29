@@ -8,13 +8,12 @@
 //   - saving: refused as `content-changed` (someone else's write since this read), read again, merge, write once more.
 //     One save at a time (`saving` while it is on its way); saving again meanwhile is that same save.
 //   - gone: the text stays, and a save makes the file again.
-//   - edits survive a crash: a debounced draft, cleared by a save or by discarding.
+//   - edits survive a quit or a crash: the file's draft, kept as the host's editor keeps its own (app-runtime/unsaved-draft.ts).
 //
 // Pure, the editor and the file calls handed in: judged in tests/unit/desktop/preinstalledApps/workspaceSourceFile.test.ts.
 
 export const CONFIRM_BYTES = 20 * 1024 * 1024
 export const HARD_MAX_BYTES = 100 * 1024 * 1024
-const DRAFT_DEBOUNCE_MS = 2000
 
 /** The file's line ending, by majority: lines are kept apart in the document and written back with it. */
 function lineEnding(text) {
@@ -26,8 +25,8 @@ const documentText = (text) => text.replace(/\r\n?/g, '\n')
 
 /**
  * @param io one file's calls: `read(maxBytes)` answers `{ content, binary?, truncated?, totalSize? }` or `{ becameDocument: true }`, `write(text)`, and
- *   `draft: { get(), put(text), clear() }` where edits can be kept for after a crash (a chat's files cannot: no draft).
- * @param text `{ mergeThreeWay, diffHunks }`, the platform's.
+ *   `draft: { get(), put(text, base), clear(), failed(error) }` where unsaved edits can be kept (a chat's files cannot: no draft).
+ * @param text `{ mergeThreeWay, diffHunks, unsavedDraft }`, the platform's.
  * @param onChange told whenever `dirty`, `deleted`, `tooLarge` or `saving` may have changed.
  * @param onError a failed save, the error as it came.
  * @param onDocument the file became something that opens live.
@@ -39,7 +38,6 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
   let eol = '\n'
   let buffer = null
   let reloading = false
-  let draftTimer = null
   let refreshing = null
   let refreshAgain = false
   let failedOver = null
@@ -56,14 +54,11 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
     disk = documentText(content)
     diskEol = lineEnding(content)
   }
-  const cancelDraft = () => {
-    clearTimeout(draftTimer)
-    draftTimer = null
-  }
-  const writeDraft = () => {
-    cancelDraft()
-    if (self.dirty) void io.draft?.put(value()).catch(onError)
-  }
+  const draft = io.draft && text.unsavedDraft({
+    store: io.draft,
+    onError: io.draft.failed,
+    state: () => (buffer === null ? undefined : self.dirty ? { text: buffer.text(), base: disk } : null),
+  })
   const replaceBuffer = (next) => {
     const mine = buffer.text()
     if (next === mine) return
@@ -83,6 +78,7 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
     replaceBuffer(next)
     setDisk(content)
     report({ dirty: next !== disk })
+    draft?.changed()
   }
 
   // One read at a time, and one more if the file changed meanwhile: a write shows as two changes (emptied, then filled), and
@@ -153,16 +149,16 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
       return false
     }
     setDisk(content)
-    cancelDraft()
     // What was typed while it was being written is still unsaved.
     report({ deleted: false, dirty: value() !== content })
-    if (!self.dirty) void io.draft?.clear().catch(onError)
+    draft?.changed()
+    void draft?.flush()
     return true
   }
 
   return Object.assign(self, {
     /**
-     * The first read, and what a crash left of this file: `{ kind: 'text', initial }` for the editor to start with,
+     * The first read, and what was left unsaved of this file: `{ kind: 'text', initial }` for the editor to start with,
      * `{ kind: 'binary' }` or `{ kind: 'too-large', totalSize }`, which show no editor. `first`: a read already made.
      */
     async load(maxBytes = CONFIRM_BYTES, first = null) {
@@ -172,8 +168,7 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
       readLimit = maxBytes
       setDisk(read.content)
       eol = diskEol
-      const draft = io.draft ? await io.draft.get() : null
-      return { kind: 'text', initial: draft === null ? disk : documentText(draft) }
+      return { kind: 'text', initial: draft ? await draft.restore(read.content) : disk }
     },
 
     /** The buffer starts at `initial`: `{ text(): its document, apply(hunks): replaced there, outside its history }`. */
@@ -186,8 +181,7 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
     edited() {
       if (reloading) return
       report({ dirty: value() !== diskValue() })
-      clearTimeout(draftTimer)
-      draftTimer = setTimeout(writeDraft, DRAFT_DEBOUNCE_MS)
+      draft?.changed()
     },
 
     /** Something changed the file where it is. */
@@ -216,18 +210,14 @@ export function sourceFile({ io, text, onChange, onError, onDocument }) {
 
     /** The person chose not to keep the edits: the draft goes with them. */
     discard() {
-      cancelDraft()
       replaceBuffer(disk)
       report({ dirty: false })
-      void io.draft?.clear().catch(onError)
+      draft?.changed()
+      void draft?.flush()
     },
 
-    /** The page is going: what is unsaved is on its way to the draft, whichever moment the debounce had reached. */
-    flush() {
-      if (draftTimer !== null) writeDraft()
-    },
-
-    close: cancelDraft,
+    /** The editor is closed: what is unsaved is on its way to the draft. */
+    close: () => void draft?.dispose(),
   })
 }
 

@@ -72,8 +72,7 @@ export function codeOf(error: { message: string; hint?: string | null }): AppFil
 export function folderRuleDetail(code: string | null | undefined, details: string | null | undefined): ErrorDetail | undefined {
   const reason = code === 'workspace_rule_denied' ? 'folder-rule' : code === 'workspace_rules_syntax' ? 'rules-syntax' : null;
   if (!reason) return undefined;
-  let said: unknown = null;
-  try { said = JSON.parse(details ?? ''); } catch { /* an older backend said no details: the reason alone */ }
+  const said: unknown = JSON.parse(details!);
   const kept = Object.entries(said && typeof said === 'object' ? said : {})
     .filter((entry): entry is [string, string | number] => typeof entry[1] === 'string' || typeof entry[1] === 'number');
   return { ...Object.fromEntries(kept), reason };
@@ -81,7 +80,7 @@ export function folderRuleDetail(code: string | null | undefined, details: strin
 
 /**
  * What attachments/* said a refusal was, in the codes an App branches on. A folder's own refusal comes through as the
- * database's hint (gugu-supabase: the function passes `workspace_*` on), read as every door's is (`FOLDER_CODES`); the
+ * database's hint (gugu-backend: the function passes `workspace_*` on), read as every door's is (`FOLDER_CODES`); the
  * function's own codes after that. An upload it no longer has is this side's failure, not a file that is not there.
  */
 const ATTACHMENTS_CODES: Readonly<Record<string, AppFileError['code']>> = {

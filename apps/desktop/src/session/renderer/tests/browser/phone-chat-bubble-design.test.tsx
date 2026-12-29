@@ -273,17 +273,17 @@ it.each([{ read: 0, progressArcs: 0 }, { read: 1, progressArcs: 1 }])('keeps the
   expect(svg.querySelector('path')).toBeNull()
 })
 
-it.each([347, 390])('%s px: phone paragraphs and tight lists use the signed 8px rhythm and 20px indent', async width => {
+it.each([347, 390])('%s px: phone paragraphs and lists keep the chat rhythm: 12px between, 28px indent, 4px between items', async width => {
   const host = await mount('light', width, '先核对外观。\n\n再检查这两项：\n\n- 颜色一致\n- 尺寸一致')
   const body = host.querySelector('[data-msg-id="long-outgoing"] .gg-md')!
   const paragraphs = body.querySelectorAll(':scope > p')
   const list = body.querySelector('ul')!
   const items = list.querySelectorAll('li')
   expect(paragraphs).toHaveLength(2)
-  expect(paragraphs[1].getBoundingClientRect().top - paragraphs[0].getBoundingClientRect().bottom).toBe(8)
-  expect(list.getBoundingClientRect().top - paragraphs[1].getBoundingClientRect().bottom).toBe(8)
-  expect(getComputedStyle(list).paddingLeft).toBe('20px')
-  expect(items[1].getBoundingClientRect().top - items[0].getBoundingClientRect().bottom).toBe(0)
+  expect(paragraphs[1].getBoundingClientRect().top - paragraphs[0].getBoundingClientRect().bottom).toBe(12)
+  expect(list.getBoundingClientRect().top - paragraphs[1].getBoundingClientRect().bottom).toBe(12)
+  expect(getComputedStyle(list).paddingLeft).toBe('28px')
+  expect(items[1].getBoundingClientRect().top - items[0].getBoundingClientRect().bottom).toBe(4)
 })
 
 it.each([347, 390])('%i px: a transcript shorter than the phone viewport also rests above the signed dock', async width => {

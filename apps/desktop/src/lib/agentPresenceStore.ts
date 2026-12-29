@@ -520,8 +520,7 @@ function applyPayload(entry: Entry, payload: AgentPresencePayload): void {
   // Heartbeats arrive far more often than the dot actually changes. Only the derived
   // status/deviceOnline (plus clearing a prior error) is user-visible — skip notify when
   // none of those moved so subscribers don't re-render on every identical heartbeat.
-  // @@@recent-actions (#518) - also notify when the recent-action sequence changed, so the
-  // hover/long-press badge reflects the agent's latest actions even while its derived status stays same.
+  // @@@last-interacted - lists order agents by it (useAgentRecentActivity), so a new one is a change too.
   // @@@host-capability (#647) - also notify when host_runtime_capability changed (incl. null→value on the
   const changed =
     prev.status !== status ||
@@ -531,7 +530,7 @@ function applyPayload(entry: Entry, payload: AgentPresencePayload): void {
     prev.payload?.hostRuntimeCapability !== payload.hostRuntimeCapability ||
     prev.payload?.activityStatus !== payload.activityStatus ||
     !sameView(prev.reading, reading) ||
-    !sameRecentActions(prev.payload?.recentActions, payload.recentActions)
+    prev.payload?.lastInteractedAt !== payload.lastInteractedAt
   entry.state = {
     agentUserId: entry.agentUserId,
     status,
@@ -577,14 +576,6 @@ function computeDeviceOnline(payload: AgentPresencePayload): boolean {
   if (!payload.deviceId) return false
   if (!payload.deviceStatus) return false
   return isDeviceOnline(payload.deviceStatus)
-}
-
-function sameRecentActions(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean {
-  const x = a ?? []
-  const y = b ?? []
-  if (x.length !== y.length) return false
-  for (let i = 0; i < x.length; i += 1) if (x[i] !== y[i]) return false
-  return true
 }
 
 function notify(entry: Entry): void {

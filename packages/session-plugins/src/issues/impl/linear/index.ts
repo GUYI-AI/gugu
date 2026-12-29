@@ -7,7 +7,7 @@ import {
 } from '../../../integrations/helpers/mcp-tool-client';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
 import { readLinearCredentials } from '../../../integrations/impl/linear/client';
-import { toLinearIntegrationError } from '../../../integrations/impl/linear/error';
+import { toHostedMcpError } from '../../../integrations/helpers/hosted-mcp';
 import {
   type LinearIssueNode,
   linearIssueSchema,
@@ -75,7 +75,7 @@ export async function searchIssues(
     return ok(parseIssueList('list_issues', raw).map(toIssueData));
   } catch (error) {
     host.log.warn('Linear searchIssues failed', { error });
-    return err(toLinearIntegrationError(error, 'Unable to search Linear issues.'));
+    return err(toHostedMcpError(error, 'Linear', 'Unable to search Linear issues.'));
   }
 }
 
@@ -98,7 +98,7 @@ export async function getIssue(
     return ok(toIssueData(parsed.data));
   } catch (error) {
     host.log.warn('Linear getIssue failed', { error });
-    return err(toLinearIntegrationError(error, 'Unable to fetch Linear issue context.'));
+    return err(toHostedMcpError(error, 'Linear', 'Unable to fetch Linear issue context.'));
   }
 }
 

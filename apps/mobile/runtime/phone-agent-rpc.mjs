@@ -6,6 +6,8 @@ import { createDeviceRpcRequester } from '../../../packages/core/src/cloud/devic
 import { openAttachedDeviceRpcPipe } from '../../../packages/core/src/cloud/deviceRpcAttach.ts'
 import { createDeviceRpcReplyEnvelope, parseDeviceRpcRequest, deviceRpcChannelName, deviceRpcAskerChannelName, DEVICE_RPC_ASKER_ID, DEVICE_RPC_ATTACH, DEVICE_RPC_ALIVE, DEVICE_RPC_DETACHED } from '../../../packages/core/src/cloud/deviceRpcProtocol.ts'
 import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '../../../packages/core/src/cloud/serverMachineHealth.ts'
+import { hostText } from '../../desktop/shared/host-localization.ts'
+import { phoneCatalog, phoneText } from './phone-text.mjs'
 
 /** A single private-channel endpoint handles both task-host and existing device actions. */
 export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, sessionHost, provider, onCommand, warn, onConnectivity }) {
@@ -121,14 +123,14 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, ses
   }
   const makePeer = (id) => {
     const peer = { topic: null, actions: null, lastAsked: Date.now(), requests: new Map() }
-    peer.actions = createDeviceActionHost({ provider, publishEvent: async (payload) => send(await peer.topic, payload), log: { info: () => undefined, warn: (_fields, message) => warn(message) } })
+    peer.actions = createDeviceActionHost({ provider, say: (text, values = {}) => hostText(phoneCatalog().deviceActionHost[text], values), publishEvent: async (payload) => send(await peer.topic, payload), log: { info: () => undefined, warn: (_fields, message) => warn(message) } })
     peer.topic = join(deviceRpcAskerChannelName(deviceId, id), {
       onMessage: (raw) => {
         const request = parseDeviceRpcRequest(raw)
         if (!alive || !request || request.user_id !== ownerId || request.type.endsWith(':reply')) return
         peer.lastAsked = Date.now()
         if (request.type === 'device.action' || request.type === 'device.action.result_ack') {
-          void sendPeerReply(id, peer, request, { error: deviceScopeError(deviceId) }).catch((error) => warn(error.message))
+          void sendPeerReply(id, peer, request, { error: deviceScopeError(hostText(phoneCatalog().deviceActionCaller.otherDevice, { id: deviceId })) }).catch((error) => warn(error.message))
           return
         }
         let result = peer.requests.get(request.request_id)
@@ -185,12 +187,12 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, ses
         const request = parseDeviceRpcRequest(raw)
         if (!alive || !request || request.user_id !== ownerId || request.type.endsWith(':reply')) return
         if (request.type !== DEVICE_RPC_ATTACH) {
-          void send(shared, createDeviceRpcReplyEnvelope(request.type, request.request_id, { error: { code: 'client_outdated', message: '请更新发起调用的那台电脑上的咕咕' } })).catch((error) => warn(error.message))
+          void send(shared, createDeviceRpcReplyEnvelope(request.type, request.request_id, { error: { code: 'client_outdated', message: phoneText().callerOutdated } })).catch((error) => warn(error.message))
           return
         }
         const body = request.payload
         if (!body || !DEVICE_RPC_ASKER_ID.test(body.asker ?? '') || typeof body.protocol !== 'number' || body.protocol < MIN_CLIENT_PROTOCOL) {
-          void send(shared, createDeviceRpcReplyEnvelope(request.type, request.request_id, { error: { code: 'client_outdated', message: '发起调用的一端版本太旧或连接信息无效' } })).catch((error) => warn(error.message))
+          void send(shared, createDeviceRpcReplyEnvelope(request.type, request.request_id, { error: { code: 'client_outdated', message: phoneText().callerInvalid } })).catch((error) => warn(error.message))
           return
         }
         const peer = peers.get(body.asker) ?? makePeer(body.asker)

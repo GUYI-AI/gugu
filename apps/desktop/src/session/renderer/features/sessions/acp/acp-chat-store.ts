@@ -39,8 +39,10 @@ import { permissionWaitKind, type AcpPermissionRequest } from '@gugu/session-cor
 import type { AgentState, HistoryPage, PermissionWaitKind, SessionState } from '@gugu/session-core/acp';
 import { isDeepEqual } from '@gugu/session-shared';
 import { action, computed, makeObservable, observable, reaction, runInAction, when } from 'mobx';
+import { cancelWaitingInput } from '@/lib/agents/cancelWaitingInput';
+import { draftReturn } from './keep-composer-draft';
 import { discardSessionLifeRow, endSessionLife, forkSessionLife, readSessionLife, retryUnknownSessionInput, sessionLifeView, startSessionLife, stopSessionLife } from '../stores/session-life-views';
-import { creationMessageId, lifeIsStarting, startPhase, type LifeView } from '@shared/core/sessions/session-life';
+import { creationMessageId, lifeAtRest, lifeIsStarting, startPhase, waitingMessage, type LifeView } from '@shared/core/sessions/session-life';
 import type { Session } from '@shared/core/sessions/sessions';
 import { sendThroughCustody } from './queue-native-input';
 import { changeRejectedSessionInput, queuedSessionInputs, retrySessionInput, subscribeSessionInputs } from '@/lib/outbox/kinds/sessionInput';
@@ -186,7 +188,7 @@ export class AcpChatStore {
   private _unwatchLifeHead: (() => void) | null = null;
   private _unwatchTurnStarting: (() => void) | null = null;
   private _unwatchSenderInputs: (() => void) | null = null;
-  /** Opened on a stopped session: nothing to attach to until it runs again. */
+  /** Opened on a stopped session, or its start failed: nothing to attach to until its host runs it again. */
   private _attachWhenReady = false;
   private _creationDispatch: string | null = null;
   private _attachmentAbort: AbortController | null = null;
@@ -712,6 +714,12 @@ export class AcpChatStore {
       : discardSessionLifeRow(this.runtimeSessionId, itemId));
   }
 
+  cancelWaitingSend(itemId: string): void {
+    const row = sessionLifeView(this.runtimeSessionId)?.pending.items.find(item => item.messageId === itemId);
+    if (row) void cancelWaitingInput({ id: itemId, text: row.text, discard: () => discardSessionLifeRow(this.runtimeSessionId, itemId),
+      giveBack: draftReturn(this) });
+  }
+
   beginMessageEdit(itemId: string): void { editRevert.beginMessageEdit(this, itemId); }
 
   changeMessageEdit(itemId: string, text: string): void { editRevert.changeMessageEdit(this, itemId, text); }
@@ -857,6 +865,8 @@ export class AcpChatStore {
 
   /** The queue's head, still on its way, is the next turn: the transcript draws it (and its placeholder header) there. */
   private _drawLifeHead(view: LifeView | null): void {
+    // The host is starting the session: what this page last said of its engine (gone, or not to be found) is over.
+    if (view && lifeIsStarting(view) && (this._attachWhenReady || this._loadError?.kind === 'adapter_lost')) runInAction(() => { this._loadError = null; });
     if (this._attachWhenReady && view?.kind === 'ready') {
       this._attachWhenReady = false;
       void this._open();
@@ -886,6 +896,11 @@ export class AcpChatStore {
 
   private _projectLifeHead(view: LifeView | null, sender: readonly SessionInput[]): void {
     const session = this.chatState.session;
+    // What the person's stop holds waits in the queue above the composer (`waitingMessage`): drawn there from here, whatever
+    // drew it in the conversation before. The host's timeline has none of it, so nothing there would take the copy over.
+    if (view?.pending.items.some(row => row.messageId === session.state.pendingPrompt?.id && waitingMessage(row, view.hold))) {
+      runInAction(() => { session.setPendingPrompt(null); this._syncMessageCount(); });
+    }
     const prior = session.state.pendingPrompt;
     const starting = this._nextTurnStart;
     // The drawn ordinary input first: every other one its host does not hold yet is drawn after it (`projectSenderSessionInputs`).
@@ -923,12 +938,12 @@ export class AcpChatStore {
     starting: PendingPrompt['starting'],
   ): boolean {
     const ordinarySender = sender.filter(row => row.admission !== 'rejected');
-    const newOrdinaryInput = ordinarySender.some(row => row.queued === false && !view?.pending.items.some(host => host.messageId === row.id));
-    const stoppedOnHost = view?.hold === 'user-stop' && view.pending.items.some(row => row.messageId === prior?.id);
-    if ((!stoppedOnHost || newOrdinaryInput) && (prior?.delivery || ordinarySender.some(row => row.queued === false))) {
+    // The first words, drawn before any row had them, are refused too: the refused row draws them from here, with its resend.
+    const refused = sender.some(row => row.id === prior?.id && row.admission === 'rejected');
+    if (prior?.delivery || refused || ordinarySender.some(row => row.queued === false)) {
       const transcript = this.chatState.transcript.state;
       const pending = projectSessionPendingInput(prior, sender, view?.pending.items ?? [],
-        [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])], this._hostEmitsInserts());
+        [...transcript.committedTurns, ...(transcript.activeTurnSnapshot ? [transcript.activeTurnSnapshot] : [])], this._hostEmitsInserts(), view !== null && lifeAtRest(view));
       runInAction(() => {
         // Once the host holds it, its row draws it, not this copy.
         this.transcriptPendingId = pending?.id ?? ordinarySender.find(row => row.queued === false && !view?.pending.items.some(host => host.messageId === row.id))?.id ?? null;
@@ -1126,10 +1141,6 @@ export class AcpChatStore {
 
   retry(): void {
     if (this.loadError) this._retry(this._reopenOnRetry ? 'open' : 'start');
-  }
-
-  startAfterRestart(): void {
-    this._retry('start');
   }
 
   /**
@@ -1668,6 +1679,7 @@ export class AcpChatStore {
 
   private _beginBootstrap(attachOnly: boolean | undefined) {
     this._closedByHost = false;
+    this._attachWhenReady = false;
     this._reopenOnRetry = false;
     this._storedQueue = [];
     this._storedQueueGeneration += 1;
@@ -1861,6 +1873,7 @@ export class AcpChatStore {
       providerId = session?.providerId;
       // Not ready = failed: the page says why from the view (`loadError`).
       if (!attachOnly && !await this._startThroughLife(retry === true)) {
+        this._attachWhenReady = true;
         this._refreshBootstrapAuth(providerId);
         return;
       }
@@ -1938,10 +1951,7 @@ export class AcpChatStore {
     // A person's stop holds across a reopen: opening never undoes it, and the page is simply open. Sending (or sending a
     // held message now) starts it, and the view going ready attaches this page then (`_drawLifeHead`).
     if (!retry && before.hold === 'user-stop') {
-      runInAction(() => {
-        this._attachWhenReady = true;
-        this.historyLoading = false;
-      });
+      runInAction(() => { this.historyLoading = false; });
       return false;
     }
     await startSessionLife(id);

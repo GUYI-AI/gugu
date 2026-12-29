@@ -5,7 +5,7 @@ const current = new WeakMap<BrowserWindow, WindowLayerContent['webContents']>()
 
 /**
  * 构建角标保留右下角的位置,但不能画在宿主 DOM 里遮住网页占位。
- * App 的页是原生视图(浏览器页签是独立 Chrome 的画面、画在界面里,不在此列),角标是窗口里叠在它上面的一层(window-layers.ts);只占实际文字的大小,其余区域照常点击。
+ * 网页是原生 WebContentsView,角标是窗口里叠在它上面的一层(window-layers.ts);只占实际文字的大小,其余区域照常点击。
  * 内容由主窗 React portal 绘制,preferred-size-changed 同步展开/收起后的真实尺寸;内容清空(大小 0)就收起。
  */
 export function openBuildTagLayer(parent: BrowserWindow, content: WindowLayerContent): void {
