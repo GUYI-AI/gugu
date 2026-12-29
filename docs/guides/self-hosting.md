@@ -34,7 +34,7 @@ After signing in, use your local CLI login, or sign in to a plan or add a model 
 
 The address must be reachable from each device:
 
-- Phones connect over HTTPS only; the desktop app also accepts `http://`. An Android phone also needs a certificate from a publicly trusted authority: with a self-signed certificate or a private (internal) authority it will most likely fail to connect, and the app only says “This server does not answer. Check that it is running”.
+- Phones connect over HTTPS only; the desktop app also accepts `http://`. An Android phone also needs a certificate from a publicly trusted authority.
 - A Docker backend without HTTPS listens on `127.0.0.1` of the server only. For a trial, forward the same port over SSH and leave the command running: `ssh -N -L 8000:127.0.0.1:8000 -L 8025:127.0.0.1:8025 <user>@<server>`, then connect to `http://127.0.0.1:8000`. Port 8025 is the test inbox with everyone's sign-in codes, so forward it only for yourself.
 - With a certificate from a private authority, install its root certificate in the system store and also start the desktop app with `NODE_EXTRA_CA_CERTS=/path/to/root.crt`. Without the second step, text messages can work while files fail to send. Certificates from a public authority need neither.
 
