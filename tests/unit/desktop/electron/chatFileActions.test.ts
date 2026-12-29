@@ -137,3 +137,20 @@ it("offers a working copy's file the system's programs for it, run on its path",
   await first.run()
   expect(reveal).toHaveBeenCalledWith('/work/clip.mp4')
 })
+
+it("runs the program picked for a working copy's file, not the row beside it", async () => {
+  const { setFolderFileActions, folderFileActions } = await import('../../../../apps/desktop/electron/session/main/core/apps/folder-file-actions')
+  const reveal = vi.fn(async () => {}), open = vi.fn(async () => {})
+  setFolderFileActions(vi.fn(), async (path) => [{ label: 'Show', run: () => reveal(path) }, { label: 'Open With', choices: [{ label: 'Player', run: () => open(path) }] }])
+  const rows = await folderFileActions({ local: '/work/clip.mp4' }, 1)
+  const ids = rows.flatMap(row => row.type === 'separator' ? [] : [row.id, ...(row.items ?? []).flatMap(item => item.type === 'separator' ? [] : [item.id])])
+  expect(new Set(ids).size).toBe(ids.length)
+  const { findContentMenuItem } = await import('../../../../apps/desktop/src/session/shared/content-context-menu')
+  const programs = rows[1]!
+  if (programs.type === 'separator' || !programs.items) throw new Error('No programs submenu')
+  const player = programs.items[0]!
+  if (player.type === 'separator') throw new Error('No program row')
+  await findContentMenuItem(rows, player.id)?.click?.()
+  expect(open).toHaveBeenCalledWith('/work/clip.mp4')
+  expect(reveal).not.toHaveBeenCalled()
+})

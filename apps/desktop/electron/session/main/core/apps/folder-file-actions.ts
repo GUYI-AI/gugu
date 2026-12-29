@@ -20,10 +20,11 @@ export function setFolderFileActions(run: ChatFileActions, local: (path: string)
 export async function folderFileActions(target: { link: string } | { local: string }, scope: number): Promise<ContentMenuEntry[]> {
   if ('local' in target) {
     const rows = await required(localActions)(target.local)
-    const leaf = ({ label, icon, run }: LocalFileAction, index: number): ContentMenuEntry => ({
-      id: 'file:local' + index, label, ...(icon ? { image: icon } : {}), click: run,
+    // Ids are unique across levels: a pick is found by id at any depth (`findContentMenuItem`).
+    const leaf = (kind: string) => ({ label, icon, run }: LocalFileAction, index: number): ContentMenuEntry => ({
+      id: `file:${kind}${index}`, label, ...(icon ? { image: icon } : {}), click: run,
     })
-    return rows.map((row, i) => 'choices' in row ? { id: 'file:programs', label: row.label, items: row.choices.map(leaf) } : leaf(row, i))
+    return rows.map((row, i) => 'choices' in row ? { id: 'file:programs', label: row.label, items: row.choices.map(leaf('open')) } : leaf('local')(row, i))
   }
   const link = parseGroupFileLink(target.link), run = required(actions)
   if (!link) return []
