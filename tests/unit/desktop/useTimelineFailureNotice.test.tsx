@@ -22,7 +22,7 @@ beforeEach(() => {
 })
 afterEach(async () => { await act(() => root.unmount()); container.remove(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 
-const idle = { error: null, busy: false, retry: null }
+const idle = { error: null, busy: false }
 function Probe({ error, journal }: { error: string | null; journal: Parameters<typeof useTimelineFailureNotice>[3] }) {
   useTimelineFailureNotice('device/s', error, idle, journal)
   return null

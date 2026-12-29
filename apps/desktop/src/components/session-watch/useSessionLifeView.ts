@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import { sessionLifeViewChannel } from '@/session/shared/core/sessions/sessionEvents'
 import { onMachineEvent as onLocalMachineEvent } from '@renderer/lib/ipc'
 import { lifeReadable, readLifeVia, watchLife, type LifeRoute } from '@renderer/features/sessions/stores/session-life-views'
@@ -16,6 +17,11 @@ function phoneLifeRoute(deviceId: string, local: boolean, phoneHost: boolean): L
         listen: (deliver) => onMachineEvent(deviceId, sessionLifeViewChannel, deliver),
         onLink: (change) => onLinkChange(deviceId, change),
       }
+}
+
+/** A read of a session's life made by one of the page's own actions: it lands where the pushes do, so the page says it. */
+export function readPhoneLife(deviceId: string, local: boolean, sessionId: string): Promise<LifeView> {
+  return readLifeVia(phoneLifeRoute(deviceId, local, false), sessionId)
 }
 
 /** Same host lifecycle as the desktop (session-life-views); a link that comes back is a new epoch, read when the page wants. */

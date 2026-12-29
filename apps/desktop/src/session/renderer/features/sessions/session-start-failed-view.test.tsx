@@ -178,6 +178,21 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('says a start that could not reach ChatGPT, with what was raised closed under Details', async () => {
+    const message = 'workspace routing discovery timed out\ncode=-32603';
+    await render(
+      <SessionStartFailedView
+        failure={{ ...failure, message }}
+        onRetry={() => {}}
+        providerId="codex"
+        onSwitchModel={() => {}}
+      />
+    );
+    expect(container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent).toBe('Could not connect to ChatGPT. Check your network and try again.');
+    expect(container!.querySelector('details')?.open).toBe(false);
+    expect(container!.querySelector('details pre')?.textContent).toBe(message);
+  });
+
   it("keeps the session id the error names", async () => {
     const message = 'session 0b8830f3-d2a0-478d-8b51-0c8e96f2a98c workspace is not ready';
     await render(

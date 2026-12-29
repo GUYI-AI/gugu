@@ -358,7 +358,10 @@ export class SessionCoordinator {
     } catch (error) {
       rendererLogger('auth/session').error({ error: String(error) }, 'The account moved here to be shown could not be taken')
     } finally { this.arriving = false }
-    if (this.active) await this.restore()
+    if (!this.active) return
+    await this.restore()
+    // Nobody to show on this server: the login page says which account is to be signed in again, as for a lost sign-in.
+    if (this.snapshot.status === 'anonymous' && this.lostAccount === accountId) this.setSnapshot({ ...this.snapshot, status: 'expired' })
   }
 
   /**
