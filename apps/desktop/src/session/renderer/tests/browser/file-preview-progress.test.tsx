@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { createFileResolver, FILE_CHUNK_BYTES, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { cloudFileProviders } from '@gugu/core/cloud/fileProviders'
-import { createCachedFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
+import { createBlobFileSink, type FileChunkCache } from '@gugu/core/shared/fileCache'
 import { blobSha256 } from '@gugu/core/shared/fileDigest'
 import { attachmentBytes } from '@/lib/attachmentBytes'
 import { REMOTE_WORKSPACE_CHUNK_BYTES } from '@gugu/session-core/session-record/contract'
@@ -141,12 +141,14 @@ it('keeps the shared quiet period and restores real progress on reopening a two-
     return new Response(body, { status: 206, headers: { 'content-range': `bytes ${from}-${to - 1}/${total}` } })
   })
   const entries = new Map<string, Map<number, Uint8Array>>()
+  let chunkWrites = 0
   const cache: FileChunkCache = {
     async get(key, index) {
       if (index === 13) next.resolve()
       return entries.get(key)?.get(index) ?? null
     },
     async put(key, index, part) {
+      chunkWrites++
       if (index === 12) { putting.resolve(); await commit.promise }
       if (!entries.has(key)) entries.set(key, new Map())
       entries.get(key)!.set(index, part)
@@ -156,7 +158,7 @@ it('keeps the shared quiet period and restores real progress on reopening a two-
   const cloud = cloudFileProviders({
     metadata: async () => ({ ...revision, status: 'ready' }),
     endpoint: async () => ({ supabaseUrl: 'https://signer.invalid', token: 'fixture', anonKey: 'fixture', fetch: sign }),
-    fetch: object, cache, sink: async size => createCachedFileSink(cache, size),
+    fetch: object, cache, sink: async size => createBlobFileSink(size),
   })
   resolve.mockImplementation(createFileResolver({ ...cloud, local: async () => null, ssh: async () => null }))
   const open = () => renderWithAppProviders(host, <MessageFilePreview fill file={file} onClose={() => {}} />)
@@ -186,6 +188,7 @@ it('keeps the shared quiet period and restores real progress on reopening a two-
     expect(resolve).toHaveBeenCalledOnce()
     expect(sign).toHaveBeenCalledOnce()
     expect(object).toHaveBeenCalledTimes(2)
+    expect(chunkWrites).toBe(Math.ceil(total / FILE_CHUNK_BYTES))
     expect(entries.size).toBe(0)
   } finally {
     lastByte.resolve()

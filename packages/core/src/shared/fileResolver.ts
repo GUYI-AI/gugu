@@ -102,6 +102,7 @@ export type ResolvedFile = Exclude<FileMetadata, { status: 'ready' }> | {
   revision: FileRevision
   read(offset: number, length: number): Promise<Uint8Array>
   stream(): AsyncIterable<Uint8Array>
+  verifiedBlob?(): Promise<Blob | undefined>
   /** Opened with `showFirst`: rejects (FileReadRevokedError) when what was read must be taken down. Otherwise already settled by the first read. */
   acknowledgement?(): Promise<void>
   dispose(): Promise<void>
@@ -367,6 +368,12 @@ export function createFileResolver(providers: FileProviders) {
           try { return await providers.saveTo!(revision, context, directory, name, store) }
           finally { await dispose() }
         } } : {}),
+        async verifiedBlob() {
+          check()
+          const file = await get()
+          check()
+          return file.verifiedBlob?.()
+        },
         async *stream() {
           check()
           await get() // Empty files still authenticate their final frame when deliberately opened.
@@ -436,7 +443,9 @@ async function streamedBlob(source: BlobSource, contentType: string): Promise<Bl
     return blob.slice(0, blob.size, contentType)
   } catch (error) { throw failure ? failure.error : error }
 }
-const handleBlob = (file: FileHandle) => {
+const handleBlob = async (file: FileHandle) => {
+  const original = await file.verifiedBlob?.()
+  if (original) return original.slice(0, original.size, file.revision.content_type)
   const chunks = file.stream()[Symbol.asyncIterator]()
   return streamedBlob({ async pull(controller) {
     const next = await chunks.next()
@@ -458,6 +467,7 @@ export async function shownFileBlob(file: FileHandle): Promise<{ blob: Blob; ack
 
 /** Only already-verified snapshots reach this display adapter. */
 export async function snapshotBlob(file: FileBytes, contentType: string): Promise<Blob> {
+  if (file.verifiedBlob) return file.verifiedBlob().slice(0, file.size, contentType)
   let offset = 0
   return streamedBlob({ async pull(controller) {
     if (offset === file.size) { controller.close(); return }
