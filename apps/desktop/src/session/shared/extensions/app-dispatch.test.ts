@@ -275,3 +275,34 @@ describe('dispatchFromApp (the shared answer)', () => {
     await expect(dispatchFromApp(platform, 'x', { text: 'x', about: { id: GROUP } }, { chat, preselect: null })).rejects.toMatchObject({ code: 'invalid', message: expect.stringContaining('about is gone') });
   });
 });
+
+describe('arrival (90): the App\'s own line to the agent it tells', () => {
+  const agent = { agent: `user:${AGENT}` };
+
+  it('goes to the platform with the message, and only to an agent the call names', async () => {
+    const told: unknown[] = [];
+    const platform = {
+      ...phone().platform,
+      agents: {
+        draft: async () => '',
+        tell: async (to: { agent: string }, text: string, how: unknown) => {
+          told.push({ text, how });
+          return { agent: to.agent, id: 'm' };
+        },
+        spawn: async () => '',
+      },
+    };
+    await dispatchFromApp(platform, 'app', { text: 'hello', to: agent, arrival: '  reply with app__send  ' }, { chat, preselect: null });
+    expect(told).toEqual([{ text: 'hello', how: { arrival: 'reply with app__send' } }]);
+    for (const args of [{ text: 'a' }, { text: 'a', draft: true, to: agent }, { text: 'a', to: { new: true } }, { text: 'a', to: { chat: GROUP, member: `user:${AGENT}` } }]) {
+      expect(() => dispatchCallOf({ ...args, arrival: 'x' })).toThrow('arrival is for a message to one of your agents');
+    }
+  });
+
+  it('is one short line', () => {
+    expect(dispatchCallOf({ text: 'a', to: agent, arrival: '字'.repeat(200) }).arrival).toHaveLength(200);
+    for (const arrival of ['', '  ', 7, '字'.repeat(201), 'a\nb', 'a\rb', 'a\tb', 'a\u0085b', 'a\u2028b', 'a\u2029b']) {
+      expect(() => dispatchCallOf({ text: 'a', to: agent, arrival }), JSON.stringify(arrival)).toThrow('arrival is one line');
+    }
+  });
+});
