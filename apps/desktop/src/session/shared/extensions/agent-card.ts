@@ -10,7 +10,7 @@ export interface AgentCardIdentity {
   type: string | null
   owner_user_id: string | null
   device_id: string | null
-  removed_at: string | null
+  removed_at?: string | null
 }
 
 /**

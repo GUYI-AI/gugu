@@ -204,6 +204,7 @@ export function installOtherMachines({ emdash, readAuth, crossMachine }: Pick<Cr
   // Owner 2026-10-01「一起收」: a person and an agent use the same cross-machine action when archiving with children.
   emdash.setOtherMachines({
     devices: () => crossMachine().devices(),
+    deviceRows: () => crossMachine().deviceRows(),
     isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),
     groupFolders: async (chatId) => {
       const auth = await readAuth()
