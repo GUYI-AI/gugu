@@ -4741,7 +4741,7 @@ const failureText = (error) => machineSays(error) ?? ruleSays(error)
 // failed, when this says a failure: one a folder rule refused comes with the way to its rules.
 const NOTICE_MS = 5000
 let noticeLeaving = 0
-const noticeIcon = (name) => {
+const uiIcon = (name) => {
   const icon = document.createElement('gugu-icon')
   icon.setAttribute('name', name)
   return icon
@@ -4764,7 +4764,7 @@ function showBanner(message, tone, sticky = false, error = null) {
   banner.textContent = message
   banner.onpointerenter = banner.onpointerleave = null
   if (sticky) return noticeRoom()
-  const mark = noticeIcon(tone === 'error' ? 'alert-triangle' : 'check-circle-2')
+  const mark = uiIcon(tone === 'error' ? 'alert-triangle' : 'check-circle-2')
   mark.className = 'banner-mark'
   banner.prepend(mark)
   if (error && ruleSays(error) && state.ctx?.chat?.id) {
@@ -4779,7 +4779,7 @@ function showBanner(message, tone, sticky = false, error = null) {
   close.type = 'button'
   close.className = 'banner-close icon'
   close.setAttribute('aria-label', state.t.close)
-  close.append(noticeIcon('x'))
+  close.append(uiIcon('x'))
   close.onclick = hideBanner
   banner.append(close)
   noticeSize?.observe(banner)
@@ -4968,8 +4968,8 @@ const pickedEntries = () => state.order.filter((id) => state.picked.has(id)).map
 
 // The same batch actions in the toolbar and the selection's context menu.
 const pickedActions = () => [
-  ...(canForward() ? [{ text: inWorkspace() ? state.t.sendToChat : state.t.pickForward, run: () => forwardEntries(pickedEntries(), clearPicks) }] : []),
-  { text: state.t.pickDownload, run: downloadPicked },
+  ...(canForward() ? [{ primary: true, text: inWorkspace() ? state.t.sendToChat : state.t.pickForward, run: () => forwardEntries(pickedEntries(), clearPicks) }] : []),
+  { primary: true, text: state.t.pickDownload, run: downloadPicked },
   ...(!inWorkspace() && canWrite() ? [{ text: state.t.pickTemporary, run: () => keepPicked('temporary') }, { text: state.t.pickPermanent, run: () => keepPicked('permanent') }] : []),
   ...(!inWorkspace() ? [{ text: state.t.pickLocate, run: startLocate }] : []),
 ]
@@ -5001,19 +5001,37 @@ function renderPicks() {
   const bar = $('pick-bar')
   bar.hidden = count === 0
   if (!count) return void bar.replaceChildren()
-  const act = (text, run, more = {}) => Object.assign(document.createElement('button'), { type: 'button', textContent: text, onclick: run, ...more })
-  const locating = state.locating
-  const locate = locating
-    ? [act('‹', () => stepLocate(-1), { title: t.pickPrev, disabled: locating.at === 0 }),
-      Object.assign(document.createElement('span'), { className: 'pick-at', textContent: fmt(t.pickLocateAt, { i: locating.at + 1, n: locating.ids.length }) }),
-      act('›', () => stepLocate(1), { title: t.pickNext, disabled: locating.at === locating.ids.length - 1 })]
-    : [act(t.pickLocate, startLocate)]
   bar.replaceChildren(
     Object.assign(document.createElement('span'), { className: 'pick-count', textContent: fmt(t.picked, { n: count }) }),
-    ...pickedActions().slice(0, inWorkspace() ? undefined : -1).map(({ text, run }) => act(text, run)),
-    ...(!inWorkspace() ? locate : []),
-    act('✕', () => clearPicks(), { className: 'pick-close', title: t.pickCancel, ariaLabel: t.pickCancel }),
+    ...pickButtons(),
   )
+}
+
+// The desktop bar keeps the primary actions in sight. A phone has the whole bottom row for all actions.
+function pickButtons() {
+  const t = state.t
+  const act = (text, run, more = {}) => Object.assign(document.createElement('button'), { type: 'button', textContent: text, onclick: run, ...more })
+  const buttons = []
+  const more = []
+  const locating = state.locating
+  for (const action of pickedActions()) {
+    if (!action.primary && !touchPane?.matches) more.push(action)
+    else if (!locating || action.run !== startLocate) buttons.push(act(action.text, action.run))
+  }
+  if (locating) buttons.push(
+    act('‹', () => stepLocate(-1), { title: t.pickPrev, disabled: locating.at === 0 }),
+    Object.assign(document.createElement('span'), { className: 'pick-at', textContent: fmt(t.pickLocateAt, { i: locating.at + 1, n: locating.ids.length }) }),
+    act('›', () => stepLocate(1), { title: t.pickNext, disabled: locating.at === locating.ids.length - 1 }),
+  )
+  if (more.length) {
+    const button = act('', () => toggleMenu(button, more), { title: t.more, ariaLabel: t.more, ariaHasPopup: 'menu', ariaExpanded: 'false' })
+    button.append(uiIcon('more-horizontal'))
+    buttons.push(button)
+  }
+  const close = act('', clearPicks, { className: 'pick-close', title: t.pickCancel, ariaLabel: t.pickCancel })
+  close.append(uiIcon('x'))
+  buttons.push(close)
+  return buttons
 }
 
 // Download what is picked at once (API 20): one folder asked for them all on the desktop, the share sheet on the phone.

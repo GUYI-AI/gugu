@@ -167,6 +167,7 @@ describe('a session\'s tab: one folder, two roots', () => {
     (document.querySelector('[data-id="src/main.md"] .file-pick') as HTMLButtonElement).click()
     const labels = [...$('pick-bar').querySelectorAll('button')].map((button) => button.textContent)
     expect(labels).toContain('下载')
+    expect($('pick-bar').querySelector('[aria-haspopup="menu"]')).toBeNull()
     expect(labels).not.toContain('设为临时')
     expect(labels).not.toContain('设为持续保存')
     expect(labels).not.toContain('在聊天中定位')
