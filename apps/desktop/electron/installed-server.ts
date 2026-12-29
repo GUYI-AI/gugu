@@ -21,15 +21,11 @@ export function installedOrigin(raw: string): string | null {
   } catch { return null }
 }
 
-// A cancelled account switch is a decision to stay here, not a failed server probe.
-function launchDecision(answer: OwnServerProbe): 'restart' | 'continue' | null {
-  if (answer.ok) return 'restart'
-  return answer.fault === 'kept' ? 'continue' : null
-}
+export type InstallerFailurePrompt = (invalid: boolean) => Promise<'retry' | 'continue' | 'quit'>
 
 /** A saved choice wins, even if the installer ran again. Consume the hint so leaving the server stays effective. */
 export async function applyInstalledServer(path: string, alreadyConnected: boolean,
-  connect: (origin: string) => Promise<OwnServerProbe>, retry: (invalid: boolean) => Promise<boolean>): Promise<'continue' | 'restart' | 'quit'> {
+  connect: (origin: string) => Promise<OwnServerProbe>, onFailure: InstallerFailurePrompt): Promise<'continue' | 'restart' | 'quit'> {
   while (existsSync(path)) {
     if (alreadyConnected) {
       rmSync(path)
@@ -37,12 +33,12 @@ export async function applyInstalledServer(path: string, alreadyConnected: boole
     }
     const file = lstatSync(path)
     const origin = file.isFile() && file.size <= 1024 && installedOrigin(readFileSync(path, 'utf8'))
-    const decision = origin && launchDecision(await connect(origin))
-    if (decision) {
+    if (origin && (await connect(origin)).ok) {
       rmSync(path)
-      return decision
+      return 'restart'
     }
-    if (!await retry(!origin)) return 'quit'
+    const choice = await onFailure(!origin)
+    if (choice !== 'retry') return choice
   }
   return 'continue'
 }
@@ -51,7 +47,7 @@ export async function applyInstalledServer(path: string, alreadyConnected: boole
  * Offer a normalized HTTPS domain before contacting it. The receipt belongs to the local user, never the bundle. */
 export async function applyMacServerHint(receipt: string, alreadyConnected: boolean,
   readDomain: () => string | null, confirm: (origin: string) => Promise<boolean>,
-  connect: (origin: string) => Promise<OwnServerProbe>, retry: (invalid: boolean) => Promise<boolean>): Promise<'continue' | 'restart' | 'quit'> {
+  connect: (origin: string) => Promise<OwnServerProbe>, onFailure: InstallerFailurePrompt): Promise<'continue' | 'restart' | 'quit'> {
   if (existsSync(receipt)) return 'continue'
   const remember = () => {
     mkdirSync(dirname(receipt), { recursive: true, mode: 0o700 })
@@ -72,12 +68,12 @@ export async function applyMacServerHint(receipt: string, alreadyConnected: bool
         return 'continue'
       }
       confirmed = origin
-      const decision = launchDecision(await connect(origin))
-      if (decision) {
+      if ((await connect(origin)).ok) {
         remember()
-        return decision
+        return 'restart'
       }
     }
-    if (!await retry(!origin)) return 'quit'
+    const choice = await onFailure(!origin)
+    if (choice !== 'retry') return choice
   }
 }

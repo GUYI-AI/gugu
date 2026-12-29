@@ -15,7 +15,7 @@ import {
 import type { StoredLook } from '../shared/brand-storage'
 import { edition } from '@gugu/edition/shared'
 import { loadNativeControls } from './mac-sidebar-window-controls'
-import { applyInstalledServer, applyMacServerHint, installedServerPath } from './installed-server'
+import { applyInstalledServer, applyMacServerHint, installedServerPath, type InstallerFailurePrompt } from './installed-server'
 import { hostCopy } from './host-locale-store'
 import { scheduleDesktopRelaunch } from './desktop-relaunch'
 import { createLogger } from './lib/logger'
@@ -123,9 +123,9 @@ export function configureOwnServer(): string | undefined {
   startOnInstalledServer = async () => {
     const path = installedServerPath(process.platform, process.env.LOCALAPPDATA, app.getPath('appData'))
     const saved = !!server || existsSync(file)
-    const result = path ? await applyInstalledServer(path, saved, connect, retryInstalledServer)
+    const result = path ? await applyInstalledServer(path, saved, connect, askAfterInstallerFailure)
       : process.platform === 'darwin' ? await applyMacServerHint(dataPath(root, 'own-server', 'installer-seen'), saved,
-        () => loadNativeControls()?.bundleServerDomain() ?? null, confirmInstalledServer, connect, retryInstalledServer)
+        () => loadNativeControls()?.bundleServerDomain() ?? null, confirmInstalledServer, connect, askAfterInstallerFailure)
       : 'continue'
     if (result === 'quit') app.quit()
     return result !== 'continue'
@@ -142,13 +142,14 @@ async function confirmInstalledServer(origin: string) {
   return response === 0
 }
 
-async function retryInstalledServer(invalid: boolean) {
+const askAfterInstallerFailure: InstallerFailurePrompt = async invalid => {
   const copy = hostCopy().installedServer
   const { response } = await dialog.showMessageBox({
     type: 'error', message: invalid ? copy.invalid : copy.unavailable,
-    buttons: [copy.retry, copy.quit], cancelId: 1, defaultId: 0,
+    buttons: [copy.retry, copy.defaultOnce, copy.quit], cancelId: 2, defaultId: 0,
   })
-  return response === 0
+  if (response === 0) return 'retry'
+  return response === 1 ? 'continue' : 'quit'
 }
 
 // Bound when the desktop chooses its data root, used after installing egress and before starting the sign-in page.

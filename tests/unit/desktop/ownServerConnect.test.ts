@@ -4,11 +4,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, expect, it, vi } from 'vitest'
+import { HostLocaleStore, installHostLocaleStore } from '../../../apps/desktop/electron/host-locale-store'
 import { ownServer, OWN_SERVER_ENV } from '@gugu/core/cloud/ownServer'
 import { OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_LOOK_CHANNEL } from '../../../apps/desktop/shared/own-server'
 
-const mocks = vi.hoisted(() => ({ root: '', handlers: new Map<string, (...args: unknown[]) => unknown>(), env: [] as NodeJS.ProcessEnv[], fetch: vi.fn() }))
+const mocks = vi.hoisted(() => ({ root: '', handlers: new Map<string, (...args: unknown[]) => unknown>(), env: [] as NodeJS.ProcessEnv[], fetch: vi.fn(), dialog: vi.fn() }))
 vi.mock('electron', () => ({
+  dialog: { showMessageBox: mocks.dialog },
   app: { getPath: () => mocks.root, setPath: vi.fn(), quit: vi.fn(), relaunch: () => { mocks.env.push({ ...process.env }) } },
   ipcMain: { on: (channel: string, run: (...args: unknown[]) => unknown) => { mocks.handlers.set(channel, run) }, handle: (channel: string, run: (...args: unknown[]) => unknown) => { mocks.handlers.set(channel, run) } },
 }))
@@ -84,6 +86,27 @@ it('connects from the installer once without carrying over another server’s lo
   expect(existsSync(hint)).toBe(false)
   expect(mocks.fetch).toHaveBeenCalledTimes(2)
   expect(ownServer()?.url).toBe('https://own.example')
+})
+
+it('lets the person use the default for one launch and retries the configured server next time', async () => {
+  installHostLocaleStore(new HostLocaleStore(() => ['en-US']))
+  const hint = join(mocks.root, 'server.txt')
+  writeFileSync(hint, 'own.example')
+  mocks.fetch.mockRejectedValueOnce(new Error('offline'))
+  mocks.dialog.mockResolvedValueOnce({ response: 1 })
+  expect(await host.startOnInstalledServer()).toBe(false)
+  expect(mocks.dialog).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    buttons: ['Retry', 'Use default server this time', 'Quit'], cancelId: 2, defaultId: 0,
+  }))
+  expect(mocks.env).toHaveLength(0)
+  expect(existsSync(file)).toBe(false)
+  expect(readFileSync(hint, 'utf8')).toBe('own.example')
+  configureOwnServer()
+  isGugu()
+  expect(await host.startOnInstalledServer()).toBe(true)
+  await vi.waitFor(() => expect(mocks.env).toHaveLength(1))
+  expect(existsSync(hint)).toBe(false)
+  expect(JSON.parse(readFileSync(file, 'utf8')).url).toBe('https://own.example')
 })
 
 it('changes the environment for the new process only', async () => {
