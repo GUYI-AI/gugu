@@ -6,8 +6,9 @@
   !ifndef BUILD_UNINSTALLER
     # The page already has the mode of the installation being updated selected. Press its Next button once the page
     # is up: elevation for an "all users" install, and what it reports when that fails, stay the page's own.
+    # Posted, not sent: the page's controls do not exist yet. If the post fails, the page waits for the user.
     ${If} ${isUpdated}
-      PostMessage $HWNDPARENT ${WM_COMMAND} 1 0
+      System::Call 'user32::PostMessageW(p $HWNDPARENT, i ${WM_COMMAND}, p 1, p 0)'
     ${EndIf}
   !endif
 !macroend
