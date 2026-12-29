@@ -58,7 +58,9 @@ application identity and upgrade channel.
   copies that were pinned before the upgrade. Only links matching the
   installation are eligible. Check the visible taskbar tile after quitting
   and reopening. Windows can still show a cached pinned image even when the
-  shortcut points to the new icon.
+  shortcut points to the new icon. After each icon change, users may need
+  to unpin the old taskbar item and pin the running app again, or pin the
+  updated desktop shortcut. The application never changes the pin state.
 - On macOS, try the Dock while running, then pin the app, quit and sign in
   again. The Dock extension reads the last applied identifier and uses
   artwork from the installed bundle. Finder keeps the signed app's original
@@ -85,7 +87,11 @@ requesting the same change twice.
 
 For an automated release, keep a separate versioned input directory with
 `application-icons.json` and one `<id>.png` per entry at its top level.
-Use non-interlaced, 8-bit RGB images. Stage it in each isolated checkout,
+Require the directory and catalog for every official build, even when shipping
+only the stock icon. In that case use `{"icons":[],"servers":{}}` and freeze its
+digest like any other input. Missing files, an empty file or missing fields
+are errors. The target client revision must support staging this form before
+enabling the release workflow. Use non-interlaced, 8-bit RGB images. Stage it in each isolated checkout,
 before dependency installation, build cache lookup and bundling. Node 24
 is sufficient to stage these files. The tool emits only the digest on success.
 
@@ -101,7 +107,7 @@ or image fails the job. Include the digest in artifact cache keys and verify
 the recorded source identity before reusing an artifact.
 
 The staging directory is `.local/application-icon-input/<digest>/`. The source
-checkout stays clean. When distribution inputs are disabled, skip staging and
+checkout stays clean. For local builds without distribution inputs, skip staging and
 leave the variable unset. The client then uses the checkout's catalog and
 ignores previous staging directories. Setting the variable to an empty string
 is an error. Do not ship one platform from an earlier set of images.

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
@@ -70,7 +70,7 @@ it('binds both the origin map and the artwork to the digest and rechecks them at
   await expect(prepareApplicationIcons(root)).rejects.toThrow(/fingerprint/)
 })
 
-it('rejects missing, invalid and empty inputs when staging is explicitly requested', async () => {
+it('rejects missing, invalid and malformed inputs when staging is explicitly requested', async () => {
   const { root, source, file, picture: path } = fixture()
   expect(() => stageApplicationIcons(root, join(source, 'missing'))).toThrow()
   expect(() => stageApplicationIcons(root, source)).toThrow()
@@ -78,8 +78,10 @@ it('rejects missing, invalid and empty inputs when staging is explicitly request
   expect(() => stageApplicationIcons(root, source)).toThrow()
   writeFileSync(path, (await picture('red')).subarray(0, -3))
   expect(() => stageApplicationIcons(root, source)).toThrow()
-  writeFileSync(file, '{"icons":[],"servers":{}}')
-  expect(() => stageApplicationIcons(root, source)).toThrow()
+  for (const invalid of ['', '[]', '{}', '{"icons":[]}']) {
+    writeFileSync(file, invalid)
+    expect(() => stageApplicationIcons(root, source)).toThrow()
+  }
   for (const key of ['', 'foo', '0'.repeat(64)]) {
     expect(() => releaseIconInputs(root, key)).toThrow()
   }
@@ -155,4 +157,44 @@ it('runs the pre-install CLI through a symlinked checkout instead of exiting wit
   const digest = execFileSync(process.execPath, [entry, source], { encoding: 'utf8' }).trim()
   expect(digest).toMatch(/^[a-f0-9]{64}$/)
   expect(releaseIconInputs(checkout, digest)?.ids).toEqual(['sample'])
+})
+
+it('pins an explicitly empty catalog and clears the previous artwork while rejecting a missing file', async () => {
+  const { root, source, file, picture: path } = fixture()
+  writeFileSync(path, await picture('red'))
+  const first = stageApplicationIcons(root, source)
+  vi.stubEnv('GUGU_APPLICATION_ICONS_SHA256', first)
+  expect(await prepareApplicationIcons(root)).toEqual(['sample'])
+  vi.stubEnv('GUGU_APPLICATION_ICONS_SHA256', undefined)
+  rmSync(file)
+  expect(() => stageApplicationIcons(root, source)).toThrow()
+  writeFileSync(file, '{"icons":[],"servers":{}}')
+  expect(() => stageApplicationIcons(root, source, first)).toThrow(/mismatch/)
+  const empty = stageApplicationIcons(root, source)
+  expect(empty).toMatch(/^[a-f0-9]{64}$/)
+  expect(empty).not.toBe(first)
+  expect(stageApplicationIcons(root, source, empty)).toBe(empty)
+  vi.stubEnv('GUGU_APPLICATION_ICONS_SHA256', empty)
+  expect(releaseIconInputs(root)?.catalog).toEqual({ icons: [], servers: {} })
+  expect(await prepareApplicationIcons(root)).toEqual([])
+  expect(readdirSync(join(root, '.local/application-icons'))).toEqual([])
+  expect(readdirSync(join(root, '.local/application-icon-input', empty))).toEqual(['application-icons.json'])
+})
+
+it('reports the staging failure without the source path or server contents', () => {
+  const { root, source, file } = fixture()
+  const script = join(import.meta.dirname, '../../../scripts/build/stage-application-icons.mts')
+  function failure() {
+    const result = spawnSync(process.execPath, [script, source], { encoding: 'utf8' })
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).not.toContain(root)
+    expect(result.stderr).not.toContain('private.example.invalid')
+    return result.stderr
+  }
+  expect(failure()).toContain('ENOENT')
+  writeFileSync(file, 'private.example.invalid')
+  expect(failure()).toContain('syntax')
+  writeFileSync(file, '{"icons":[],"servers":{"https://private.example.invalid":"a"}}')
+  expect(failure()).toContain('Unknown application icon')
 })
