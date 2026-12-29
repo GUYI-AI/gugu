@@ -206,12 +206,13 @@
    不认 base-select 的内核（iOS、旧 WebView）整段不生效，弹出层用系统的。 */
 @supports (appearance: base-select) {
   :where(select:not([multiple], [size])), :where(select:not([multiple], [size]))::picker(select) { appearance: base-select; }
+  :where(select:not([multiple], [size])) { align-items: center; overflow: hidden; white-space: nowrap; }
   :where(select)::picker-icon { display: none; }
   :where(select)::picker(select) {
     box-sizing: border-box; max-height: min(420px, 60vh); overflow-y: auto; margin-block: 4px; padding: 4px;
     border: 0; border-radius: var(--em-radius-surface); background: var(--em-background-1); color: var(--em-foreground); box-shadow: var(--em-shadow-lift);
   }
-  :where(select:not([multiple], [size])) :where(option) { display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 36px; padding: 8px 12px; border-radius: var(--em-radius-control); cursor: pointer; outline: none; }
+  :where(select:not([multiple], [size])) :where(option) { white-space: normal; display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 36px; padding: 8px 12px; border-radius: var(--em-radius-control); cursor: pointer; outline: none; }
   :where(select:not([multiple], [size])) :where(option:hover:not(:disabled), option:focus-visible) { background-color: var(--em-press); }
   :where(select:not([multiple], [size])) :where(option:disabled) { opacity: 0.4; cursor: default; }
   :where(select:not([multiple], [size])) :where(option)::checkmark { content: ''; order: 1; margin-inline-start: auto; width: 5px; height: 10px; border: solid var(--em-foreground); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
