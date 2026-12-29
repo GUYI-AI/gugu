@@ -1,8 +1,8 @@
 # The look and layout of an App page
 
 Read this before you write a page. Every App page has gugu's look before its first line: write plain semantic HTML and
-it is styled, in light and dark, with a mouse and by touch. A picture of every piece, captioned with its markup, comes with this page
-where gugu can draw one.
+it is styled, in light and dark, with a mouse and by touch. A picture of every piece, captioned with its markup: `guide_read` this
+topic with `picture: true`, and show the answer as an image, never as text.
 
 More of the interface:
 
