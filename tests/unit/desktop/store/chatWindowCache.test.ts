@@ -53,3 +53,45 @@ it('keeps navigation private to each viewport and exposes changes to shared load
   expect(read().memberJoinSeqs).toBe(joined)
   expect(cache.view('room', other).memberJoinSeqs).toBe(joined)
 })
+
+it('merges a pending send and its confirmation once across matching tails, keeping navigation local', () => {
+  const cache = new ChatWindowCache('viewer')
+  const viewport: ConversationViewport = {}
+  const stop = cache.subscribe('room', () => {}, undefined, viewport)
+  const visible = () => cache.view('room', viewport).messageWindow
+  const shared = () => cache.view('room').messageWindow
+  try {
+    const draft = message({ id: 'draft', chat_id: 'room', seq: -1, is_mine: true, delivered: false, local_send_state: 'sending' })
+    cache.update('room', rows => [...rows, draft])
+    cache.history('room', viewport).followForSend()
+    const navigation = visible().navigationVersion
+    const position = { afterSeq: 0, createdAt: draft.created_at }
+    cache.update('room', rows => rows.map(row => ({ ...row, local_timeline: position })))
+    expect(visible().messages[0]?.local_timeline).toEqual(position)
+    expect(visible().messages[0]).toBe(shared().messages[0])
+
+    cache.set('room', [{ ...draft, seq: 1, local_send_state: null }])
+    expect(visible().messages).toMatchObject([{ id: 'draft', seq: 1, local_send_state: null }])
+    expect(visible().messages[0]).toBe(shared().messages[0])
+    expect(visible().navigationVersion).toBe(navigation)
+    expect(visible().navigationVersion).not.toBe(shared().navigationVersion)
+    cache.update('room', rows => rows.filter(row => row.id !== 'draft'))
+    expect(visible().messages).toEqual([])
+    expect(shared().messages).toEqual([])
+  } finally { stop() }
+})
+
+it('does not reuse a merge for the same message key with a newer revision in another viewport', () => {
+  const cache = new ChatWindowCache('viewer')
+  const viewport: ConversationViewport = { passive: true }
+  const old = message({ id: 'm', chat_id: 'room', ev: 1 })
+  cache.set('room', [old])
+  const stop = cache.subscribe('room', () => {}, undefined, viewport)
+  try {
+    const newer = { ...old, ev: 3, content: 'later edit' }
+    cache.history('room', viewport).reset('room', [newer])
+    cache.set('room', [{ ...old, ev: 2, content: 'earlier edit' }])
+    expect(cache.view('room').messageWindow.messages[0]?.content).toBe('earlier edit')
+    expect(cache.view('room', viewport).messageWindow.messages[0]).toBe(newer)
+  } finally { stop() }
+})
