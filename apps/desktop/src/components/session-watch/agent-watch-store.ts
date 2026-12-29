@@ -19,12 +19,12 @@ import { compareTurns, type TranscriptItem, type TranscriptTurn } from '@gugu/se
  *
  * 为什么单独一份、且是纯函数:断线补缺口这件事只有在**能被反复喂同一批**的地方才验得动。
  * 组件里做的话,判据只能是「屏幕上看着没重复」;放在这里,判据是
- * `f(f(s, b), b)` 与 `f(s, b)` 相等 —— 一条会红的等式(见 agent-watch-store.test.ts)。
+ * `f(f(s, b), b)` 与 `f(s, b)` 相等 —— 一条会红的等式(见 agent-watch-history.test.ts)。
  *
  * 契约见 packages/session-core/src/session-record/contract.ts:
  *   ok:true  → 按**条目**替换(TurnPatch:变过的条目 + 完整的条目 id 顺序)+ 删除 removedTurnIds
  *              + 合并 settlements
- *   ok:false → 整份重载(拿它带来的快照替换全部)
+ *   ok:false → 用快照重载。同一游标的重复尾页保留已翻到的历史。
  */
 export type AgentWatchTimeline = {
   /** 手里这份读到哪了。null = 还没收到过任何快照。 */
@@ -285,7 +285,22 @@ export function applyTimelineResult(
   if (result.ok) return applyBatch(state, result.batch)
   const { cursor } = result.snapshot
   if (state.cursor && state.cursor.epoch === cursor.epoch && cursor.seq < state.cursor.seq) return state
-  return applySnapshot(state, result.snapshot, result.reset)
+  const next = applySnapshot(state, result.snapshot, result.reset)
+  // Subscribe and catch-up can return the same reset. Paging between them extends the window without
+  // advancing the cursor. Keep only the prefix before an exact tail match, taking live fields from the host.
+  const prefix = state.turns.length - next.turns.length
+  if (state.cursor?.epoch !== cursor.epoch || state.cursor.seq !== cursor.seq ||
+      !next.hasOlder || next.olderLost || !next.turns.length || prefix <= 0) return next
+  if (!next.turns.every((turn, i) => {
+    const held = state.turns[prefix + i]
+    return held.id === turn.id && compareTurns(held, turn) === 0
+  })) return next
+  return {
+    ...next,
+    turns: [...state.turns.slice(0, prefix), ...next.turns],
+    hasOlder: state.hasOlder,
+    ...(state.olderLost ? { olderLost: true as const } : {}),
+  }
 }
 
 /** 把宿主答复里那条权威结算并进来(respond 返回 already_resolved 时也走这条)。 */
