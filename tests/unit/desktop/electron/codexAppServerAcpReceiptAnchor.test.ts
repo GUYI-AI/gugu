@@ -357,6 +357,19 @@ describe('Codex ACP native notifications', () => {
     expect(updates.filter(u => u.state === 'idle')).toMatchObject([{ stopReason: 'end_turn' }])
   })
 
+  it('keeps one warning across numbered reconnects and reports a genuinely new cause', async () => {
+    const retries = ['Lost stream', 'Lost stream', 'Connection refused', 'Connection refused']
+    const updates = await updatesFrom(retries.map((additionalDetails, index) => ({
+      method: 'error', params: { willRetry: true, error: {
+        message: `Reconnecting... ${index + 1}/5`, additionalDetails,
+      } },
+    })))
+    expect(updates.filter(u => u.sessionUpdate === 'notice')).toMatchObject([
+      { title: 'Reconnecting: Lost stream' }, { title: 'Reconnecting: Connection refused' },
+    ])
+    expect(updates.filter(u => Object.hasOwn(u._meta ?? {}, 'guguRetrying'))).toHaveLength(2)
+  })
+
   it('clears retry on current-turn output and filters messages from other threads', async () => {
     const updates = await updatesFrom([
       { method: 'error', params: { willRetry: true, error: { message: 'Reconnecting', additionalDetails: 'Temporary link loss' } } },

@@ -1663,7 +1663,9 @@ function warnNativeRetry(params) {
     return
   }
   if (!title) return
-  const message = redactAll(title)
+  // The attempt counter changes on every reconnect even when the cause stays the same.
+  // Keep the cause and let the live retry clock show progress.
+  const message = redactAll(title.replace(/^Reconnecting\.\.\. \d+\/\d+(?=: |$)/, 'Reconnecting'))
   if (cycle) {
     if (cycle.interruptError || cycle.retrying?.message === message) return
     if (!cycle.retrying) startRetryWindow(cycle)

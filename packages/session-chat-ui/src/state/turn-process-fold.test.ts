@@ -138,6 +138,16 @@ describe('initial non-conversation transcript', () => {
     expect(turnProcessLabel(head!, 999999, defaultChatTranslator)).toBe(expected);
   });
 
+  it('retains elapsed time between provider warnings when a retry fails', () => {
+    const warnings = [0, 85_000, 171_000, 257_000].map((delay, i): ChatItem => ({
+      kind: 'session-notice', code: 'provider-notice', seq: i + 1, id: `retry-${i}`,
+      title: 'Reconnecting', detail: 'Lost stream', at: 1000 + delay,
+    }));
+    const failed = turn('timed-out', [user('u'), ...warnings], { kind: 'error' }, { startedAt: 1000, endedAt: 301_000 });
+    const head = header(flattenTier([failed], ctxWith({ agentConversation: true }), SEGMENTERS));
+    expect(turnProcessLabel(head!, 999_999, defaultChatTranslator)).toBe('Failed after 5m00s');
+  });
+
   it('distinguishes an immediate turn failure from a failed delivery', () => {
     const t = turn('work', [user('u')], { kind: 'error' }, { startedAt: 1, openedAt: 100000, endedAt: 100500 });
     const head = header(flattenTier([t], ctxWith({ agentConversation: true }), SEGMENTERS));
