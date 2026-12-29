@@ -5,20 +5,26 @@
 !macro customInstallMode
   !ifndef BUILD_UNINSTALLER
     ${If} ${isUpdated}
-      # Which installation to update: the one the app says it runs from. Released apps do not say, so then only a
-      # single installation is unambiguous; with both "only me" and "all users" present the user picks.
+      # Advance only when which installation to update is certain and the other one survives. The app says where it
+      # runs from; released apps do not, so for them only a single registered installation is certain. An "all users"
+      # install removes the "only me" one (install-transaction.ps1), so with both registered it is the user's choice.
       ReadEnvStr $R0 "GUGU_UPDATE_FROM"
       StrCpy $R1 ""
-      ${If} $R0 != ""
-      ${AndIf} $R0 == $perMachineInstallationFolder
-        StrCpy $installMode "all"
-        StrCpy $R1 "next"
-      ${ElseIf} $R0 != ""
-      ${AndIf} $R0 == $perUserInstallationFolder
+      ${If} $R0 == ""
+        ${If} $hasPerUserInstallation == "1"
+        ${AndIf} $hasPerMachineInstallation != "1"
+          StrCpy $R1 "next"
+        ${ElseIf} $hasPerUserInstallation != "1"
+        ${AndIf} $hasPerMachineInstallation == "1"
+          StrCpy $R1 "next"
+        ${EndIf}
+      ${ElseIf} $R0 == $perUserInstallationFolder
+      ${AndIf} $R0 != $perMachineInstallationFolder
         StrCpy $installMode "CurrentUser"
         StrCpy $R1 "next"
-      ${ElseIf} $hasPerUserInstallation != "1"
-      ${OrIf} $hasPerMachineInstallation != "1"
+      ${ElseIf} $R0 == $perMachineInstallationFolder
+      ${AndIf} $hasPerUserInstallation != "1"
+        StrCpy $installMode "all"
         StrCpy $R1 "next"
       ${EndIf}
       # Press the page's own Next once it is up, so elevation for "all users" and what it reports when that fails
