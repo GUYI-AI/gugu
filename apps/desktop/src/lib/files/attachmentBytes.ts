@@ -309,9 +309,27 @@ type ShownRead = { blob: Blob; acknowledged: Promise<void> }
 type ShownProgress = { signal: AbortSignal; listeners: Set<FileProgress>; latest?: Parameters<FileProgress> }
 type ShownEntry = { read: Promise<ShownRead>; reports?: ShownProgress; size?: number }
 const shownReads = new Map<string, ShownEntry>()
+
+// An already authorized viewer may get the very same immutable Blob and acknowledgement again.
+// Keep just the latest decoding, weakly tied to those bytes. Allow at most two UTF-16 bytes per input byte.
+let lastText = new WeakMap<Blob, { acknowledged: Promise<void>; text: Promise<string> }>()
+export function previewText(blob: Blob, acknowledged?: Promise<void>): Promise<string> {
+  if (!acknowledged || blob.size * 2 > SHOWN_KEEP_BYTES) return blob.text()
+  const prior = lastText.get(blob)
+  if (prior?.acknowledged === acknowledged) return prior.text
+  const text = blob.text()
+  const current = new WeakMap([[blob, { acknowledged, text }]])
+  lastText = current
+  const forget = () => { if (lastText === current) lastText = new WeakMap() }
+  void text.catch(forget)
+  void acknowledged.catch(forget)
+  return text
+}
+
 onAccountChange(() => {
   for (const entry of shownReads.values()) entry.reports?.listeners.clear()
   shownReads.clear()
+  lastText = new WeakMap()
 })
 function holdShown(key: string, read: Promise<ShownRead>, reports: ShownProgress) {
   const entry: ShownEntry = { read, reports }
