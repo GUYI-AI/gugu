@@ -687,3 +687,20 @@
 .gg-md--transcript .gg-md-pictures > a[data-drawn]:focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--md-link); outline-offset: -2px; }
 .gg-md-pictures img { display: block; width: auto; height: auto; max-width: 100%; max-height: 320px; }
 .gg-md-pictures[data-many] img { max-height: 160px; }
+
+/* The summary stays a native keyboard control. */
+.gg-md--transcript details { border-inline-start: 2px solid var(--md-rule); padding-inline-start: 12px; }
+.gg-md--transcript details > summary {
+  display: flex; align-items: center; gap: 9px; width: fit-content; max-width: 100%;
+  padding: 5px 9px 5px 3px; border-radius: 6px;
+  cursor: pointer; font-weight: 550; font-size: 0.875em; list-style: none;
+}
+.gg-md--transcript details > summary::-webkit-details-marker { display: none; }
+.gg-md--transcript details > summary::before {
+  content: ''; width: 7px; height: 7px; flex: none; margin-inline: 5px;
+  border: solid var(--md-muted); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg);
+}
+.gg-md--transcript details[open] > summary::before { transform: rotate(135deg) translate(-1px, -1px); }
+.gg-md--transcript details > summary:hover { background: var(--md-fill); }
+.gg-md--transcript details > summary:focus-visible:not([data-pointer-focus]) { outline: 2px solid currentColor; }
+.gg-md--transcript details > :not(summary) { margin-block: var(--md-gap) 0; }
