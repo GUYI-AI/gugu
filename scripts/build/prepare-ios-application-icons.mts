@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
+import { isApplicationIconCommand } from './application-icon-catalog.mts'
 import { mobileApplicationIcons } from './application-icons.mts'
 
 const info = { author: 'xcode', version: 1 }
@@ -39,6 +40,6 @@ export async function prepareIOSApplicationIcons(root: string): Promise<void> {
   writeFileSync(path.join(generated, 'AlternateIcons.xcconfig'), 'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = ' + names.join(' ') + '\n')
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isApplicationIconCommand(import.meta.url)) {
   await prepareIOSApplicationIcons(fileURLToPath(new URL('../..', import.meta.url)))
 }

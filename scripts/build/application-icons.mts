@@ -1,7 +1,7 @@
 import { lstat, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { applicationIconInputs } from './application-icon-catalog.mts'
+import { applicationIconInputs, isApplicationIconCommand } from './application-icon-catalog.mts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
@@ -80,6 +80,6 @@ export async function prepareApplicationIcons(directory = root, target: 'mobile'
   return ids
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isApplicationIconCommand(import.meta.url)) {
   await prepareApplicationIcons()
 }

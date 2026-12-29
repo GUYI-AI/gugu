@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto'
-import { lstatSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { crc32, inflateSync } from 'node:zlib'
 import type { ApplicationIconCatalog } from '../../apps/desktop/shared/application-icon'
+
+// Node resolves the module URL but preserves symlinked checkout paths in argv.
+// A lexical comparison can silently skip staging even on macOS /tmp.
+export function isApplicationIconCommand(moduleUrl: string): boolean {
+  const entry = process.argv[1]
+  return !!entry && existsSync(entry) && realpathSync(entry) === realpathSync(fileURLToPath(moduleUrl))
+}
 
 function validId(id: unknown): id is string {
   return typeof id === 'string' && /^[a-z][a-z0-9]{0,31}$/.test(id)

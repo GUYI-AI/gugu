@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { isAbsolute, join, resolve } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readIconRelease, releaseIconInputs } from './application-icon-catalog.mts'
+import { isApplicationIconCommand, readIconRelease, releaseIconInputs } from './application-icon-catalog.mts'
 
 /** Copy a pinned input into an isolated packaging checkout without modifying tracked source. */
 export function stageApplicationIcons(root: string, source: string, expected = process.env.GUGU_APPLICATION_ICONS_SHA256): string {
@@ -25,7 +25,7 @@ export function stageApplicationIcons(root: string, source: string, expected = p
   return sha256
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isApplicationIconCommand(import.meta.url)) {
   try {
     const root = fileURLToPath(new URL('../..', import.meta.url))
     console.log(stageApplicationIcons(root, process.argv[2]))

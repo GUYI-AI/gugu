@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { crc32, deflateSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -137,4 +138,21 @@ it('accepts optional ancillary metadata but rejects repeated headers, premature 
   for (const invalid of [valid.subarray(8, 33), chunk('IEND'), chunk('QXYZ')]) {
     expect(() => insert(invalid)).toThrow(/Unexpected PNG chunk/)
   }
+})
+
+it('runs the pre-install CLI through a symlinked checkout instead of exiting without a digest', async () => {
+  const { root, source, picture: path } = fixture()
+  writeFileSync(path, await picture('blue'))
+  const checkout = join(root, 'checkout')
+  const build = join(checkout, 'scripts/build')
+  mkdirSync(build, { recursive: true })
+  for (const file of ['application-icon-catalog.mts', 'stage-application-icons.mts']) {
+    copyFileSync(new URL('../../../scripts/build/' + file, import.meta.url), join(build, file))
+  }
+  const linked = join(root, 'linked')
+  symlinkSync(checkout, linked, 'junction')
+  const entry = join(linked, 'scripts/build/stage-application-icons.mts')
+  const digest = execFileSync(process.execPath, [entry, source], { encoding: 'utf8' }).trim()
+  expect(digest).toMatch(/^[a-f0-9]{64}$/)
+  expect(releaseIconInputs(checkout, digest)?.ids).toEqual(['sample'])
 })

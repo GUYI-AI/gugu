@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isApplicationIconCommand } from './application-icon-catalog.mts'
 import { mobileApplicationIcons } from './application-icons.mts'
 
 const activity = 'app.gugu.chat.MainActivity'
@@ -87,7 +88,7 @@ export async function prepareAndroidApplicationIcons(root: string, output: strin
   await writeFile(output, manifest(ids))
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isApplicationIconCommand(import.meta.url)) {
   const [output, res] = process.argv.slice(2)
   if (!output || !res) throw new Error('Expected the Android manifest and resource outputs')
   await prepareAndroidApplicationIcons(fileURLToPath(new URL('../..', import.meta.url)), output, res)
