@@ -10,6 +10,9 @@ export const chatService = {
     avatar_url: null, is_discoverable: false, agent_flood_threshold: null,
     agent_flood_threshold_effective: 5, my_role: 'owner', can_manage: true, can_archive_topic: false, can_dissolve: true,
   })),
+  // The archive confirmation asks which computer an agent's task is on; every registered id is a desktop here.
+  listDevices: vi.fn(async ({ deviceIds = [] }: { deviceIds?: readonly string[] } = {}) =>
+    deviceIds.map((device_id) => ({ device_id, device_type: 'desktop', is_online: true, is_current_device: false, capabilities: {} }))),
   // #886 — needed by ContactRowContextMenu action wiring
   getOrCreateDM: vi.fn(async () => 'dm-created-1'),
 }

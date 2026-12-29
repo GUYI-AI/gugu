@@ -143,7 +143,7 @@ it('archives each of my selected agents as it would be archived alone, names the
   for (const name of ['Release notes writer', 'Tunnel patrol', 'BU/CU regression', 'Code quality daily']) expect(text).toContain(name);
   expect(text).not.toContain('Lin Qiao');
   // a-3 has no task on any device: it can only be removed; a-4 is the retired assistant: it keeps its identity.
-  expect(text).toContain('Not running on any device, so only removed from groups and contacts: BU/CU regression');
+  expect(text).toContain('These agents have no linked device and cannot be restored after removal from groups and contacts: BU/CU regression');
   expect(text).toContain('Retired assistant, keeps its identity, group memberships and contact relationships: Code quality daily');
   await until('the confirmation has faded in', () => document.getAnimations().every((animation) => animation.playState !== 'running'));
   await page.screenshot({ path: '__screenshots__/contacts-selection-bar/confirm-mixed-light-en-US.png' });
@@ -151,7 +151,8 @@ it('archives each of my selected agents as it would be archived alone, names the
   await until('each agent was archived once', () => removeOwnedAgent.mock.calls.length === 4);
   // Only my agents, each with its own option: the person is never archived.
   expect(removeOwnedAgent.mock.calls.map(([id, options]) => [id, options])).toEqual([
-    ['a-1', { removeSocialIdentity: true }], ['a-2', { removeSocialIdentity: true }], ['a-3', { removeSocialIdentity: true }], ['a-4', { removeSocialIdentity: false }],
+    ['a-1', { removeSocialIdentity: true, requireSession: true }], ['a-2', { removeSocialIdentity: true, requireSession: true }],
+    ['a-3', { removeSocialIdentity: true }], ['a-4', { removeSocialIdentity: false }],
   ]);
   await until('the failure is reported by name', () => document.body.textContent!.includes('· Tunnel patrol: The device is offline. Try again when it is back online.'));
   expect(document.body.textContent).toContain('Archived 3 of 4 agents. Not archived:');
@@ -181,7 +182,7 @@ it.each([
   for (const name of names.slice(5)) expect(dialog.textContent).not.toContain(name);
   expect(dialog.textContent).toContain(more);
   // All seven run on a device and none is the retired assistant: neither case line is shown.
-  for (const line of ['Not running on any device', 'Retired assistant', '已不在任何设备上运行', '已退役的助理']) expect(dialog.textContent).not.toContain(line);
+  for (const line of ['have no linked device', 'Retired assistant', '没有关联设备', '已退役的助理']) expect(dialog.textContent).not.toContain(line);
   await until('the confirmation has faded in', () => document.getAnimations().every((animation) => animation.playState !== 'running'));
   await page.screenshot({ path: `__screenshots__/contacts-selection-bar/confirm-seven-${theme}-${locale}.png` });
   if (locale !== 'en-US' || theme !== 'light') return;
