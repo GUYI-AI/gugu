@@ -6,6 +6,7 @@ import { Button } from '../../ui/Button'
 import { IconButton } from '../../ui/IconButton'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { menuTableIcon } from '../../menuTablePresentation'
+import type { GroupAgentRow } from '../chatList/groupAgentRows'
 import { BatchModelMenu } from './BatchModelMenu'
 import { partialCount } from './batchActions'
 import { useBatchConversationActions, type BatchConversationActions } from './useBatchConversationActions'
@@ -41,7 +42,7 @@ const badge = (count: number | undefined) => count === undefined ? null : <span 
 /** The model button opens its menu; every other button runs. */
 function ActionButton({ action, batch, button }: { action: BarAction; batch: BatchConversationActions; button: ReactElement }) {
   if (action.id !== 'model') return button
-  return <BatchModelMenu agents={batch.actions.models} disabled={action.disabled} trigger={button} />
+  return <BatchModelMenu key={batch.actions.models.map(agent => agent.id).join(',')} showScope={batch.groupedModels} agents={batch.actions.models} disabled={action.disabled} trigger={button} />
 }
 
 const COMPOSERS = '[data-slot="composer"], [data-chat-composer], [data-chat-composer-host], [data-testid="prompt-editor"]'
@@ -87,14 +88,15 @@ function useBarPlacement(listRef: RefObject<HTMLElement | null>) {
 }
 
 /** The desktop bar: the count, 全选, the actions and ✕, floating above the composer. */
-export function ConversationSelectionBar({ selectedIds, listRef, onSelectAll, onExit }: {
+export function ConversationSelectionBar({ selectedIds, groupAgents, listRef, onSelectAll, onExit }: {
   selectedIds: readonly string[]
+  groupAgents?: ReadonlyMap<string, GroupAgentRow>
   listRef: RefObject<HTMLElement | null>
   onSelectAll: () => void
   onExit: () => void
 }) {
   const { t } = useTranslation('messaging')
-  const batch = useBatchConversationActions(selectedIds)
+  const batch = useBatchConversationActions(selectedIds, groupAgents)
   const actions = useBarActions(batch, 14)
   const frameRef = useBarPlacement(listRef)
   const container = useUiPortalContainer()

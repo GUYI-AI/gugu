@@ -1,8 +1,8 @@
-import { Fragment, type ReactNode } from 'react';
-import { ListTree, X } from '@/lib/icons';
+import { Fragment, useEffect, type ReactNode } from 'react';
+import { ChevronDown, ListTree, X } from '@/lib/icons';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuGroup, DropdownMenuSeparator } from '@/components/ui/Menu';
 import { Button } from '@/components/ui/Button';
-import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, toggleSidebarFilter, useSidebarFilters, type SidebarFilter } from '@/lib/sidebarChatsBridge';
+import { SIDEBAR_CONVERSATION_TYPES, SIDEBAR_MESSAGE_FILTERS, toggleSidebarFilter, useSidebarFilters, useSidebarGroupAgents, useSidebarBirthGroup, setSidebarBirthGroup, type SidebarFilter } from '@/lib/sidebarChatsBridge';
 import { sidebarRailTextOpacity, useSidebarProgressFollow } from '@renderer/lib/layout/layout-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
@@ -31,7 +31,8 @@ export function SidebarConversationFilters() {
 
 export function FilterControls({ phone = false, extra }: { phone?: boolean; extra?: ReactNode }) {
   const { translate } = useSessionMessages();
-  const filters = useSidebarFilters();
+  const selected = useSidebarFilters();
+  const filters = phone ? selected.filter(key => key !== 'groupAgent') : selected;
   const label = translate('sidebar.filterTypes');
   const groups: { label: string; options: { key: SidebarFilter; label: string }[] }[] = [
     {
@@ -40,7 +41,7 @@ export function FilterControls({ phone = false, extra }: { phone?: boolean; extr
     },
     {
       label: translate('sidebar.filterGroup.type'),
-      options: SIDEBAR_CONVERSATION_TYPES.map(key => ({ key, label: translate(`sidebar.filterType.${key}`) })),
+      options: SIDEBAR_CONVERSATION_TYPES.filter(key => !phone || key !== 'groupAgent').map(key => ({ key, label: translate(`sidebar.filterType.${key}`) })),
     },
   ];
   const activeOptions = groups.flatMap(group => group.options).filter(option => filters.includes(option.key));
@@ -69,7 +70,38 @@ export function FilterControls({ phone = false, extra }: { phone?: boolean; extr
       {extra}
       {activeOptions.map(option => <FilterChip key={option.key} option={option} phone={phone}
         label={translate('sidebar.removeFilter', { name: option.label })} />)}
+      {filters.includes('groupAgent') && <BirthGroupPicker />}
     </div>
+  );
+}
+
+function BirthGroupPicker() {
+  const { translate } = useSessionMessages();
+  const agents = useSidebarGroupAgents();
+  const groups = new Map(agents.map(({ home }) => [home.chatId, home.name]));
+  const selected = useSidebarBirthGroup();
+  const all = translate('sidebar.allBirthGroups');
+  const label = translate('sidebar.birthGroup');
+  const name = selected && groups.get(selected);
+  useEffect(() => {
+    if (selected && agents.length && !name) setSidebarBirthGroup(null);
+  }, [selected, agents.length, name]);
+  return (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger aria-label={label} render={
+        <Button variant="ghost" size="sm" className={`${filterButtonClass} ml-auto max-w-32 min-w-0 !gap-1 !px-2 text-xs`}>
+          <span className="truncate">{name || all}</span><ChevronDown size={12} />
+        </Button>
+      } />
+      <DropdownMenu.Content align="end" sideOffset={3}>
+        <DropdownMenuGroup label={label}>
+          <DropdownMenuCheckboxItem checked={!selected} onCheckedChange={() => setSidebarBirthGroup(null)}>{all}</DropdownMenuCheckboxItem>
+          {[...groups].map(([id, title]) => (
+            <DropdownMenuCheckboxItem key={id} checked={selected === id} onCheckedChange={() => setSidebarBirthGroup(id)}>{title}</DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
   );
 }
 

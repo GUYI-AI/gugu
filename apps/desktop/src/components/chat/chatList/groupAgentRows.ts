@@ -1,0 +1,49 @@
+import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
+import { useMemo } from 'react'
+import type { ChatItem } from '@gugu/core/shared/types/chat'
+import { useRosters } from '@/lib/rosterChanges'
+import { useSidebarBirthGroup, useSidebarGroupAgents, type SidebarGroupAgent, type SidebarFilter } from '@/lib/sidebarChatsBridge'
+import { matchesSidebarFilters } from '@/lib/sidebarOneList'
+
+export type GroupAgentRow = SidebarGroupAgent & { otherGroups: string[] }
+const NO_AGENTS: readonly SidebarGroupAgent[] = []
+export const groupAgentKey = (agent: SidebarGroupAgent) => 'group-agent:' + agent.agentId
+
+/** A DM has all the usual conversation actions. Without one, the native session is still a selectable agent. */
+export function projectGroupAgents(
+  agents: readonly SidebarGroupAgent[], chats: readonly (Pick<ChatItem, 'id' | 'kind' | 'peer_user_id'> & Partial<Pick<ChatItem, 'name' | 'alias'>>)[],
+  groupId: string | null, filters: readonly SidebarFilter[], rosters: Readonly<Record<string, readonly string[]>>,
+) {
+  const direct = new Map<string, GroupAgentRow>()
+  const sessions = new Map<string, GroupAgentRow>()
+  const selected = new Map<string, GroupAgentRow>()
+  if (agents.length) {
+    const dm = new Map(chats.flatMap(chat => chat.kind === 'dm' && chat.peer_user_id ? [[chat.peer_user_id, chat.id] as const] : []))
+    const byAgent = new Map<string, GroupAgentRow>()
+    for (const agent of agents) {
+      if (groupId && agent.home.chatId !== groupId) continue
+      const row = { ...agent, otherGroups: [] as string[] }
+      byAgent.set(row.agentId, row)
+      const id = dm.get(row.agentId)
+      if (id) direct.set(id, row)
+      else if (matchesSidebarFilters(filters, 'groupAgent', false, row.unread)) sessions.set(groupAgentKey(row), row)
+    }
+    const names = new Map(chats.filter(chat => chat.kind === 'group').map(chat => [chat.id, groupDisplayName(chat)]))
+    for (const [room, members] of Object.entries(rosters)) {
+      for (const member of members) {
+        const row = byAgent.get(member)
+        if (row && room !== row.home.chatId) row.otherGroups.push(names.get(room) ?? '')
+      }
+    }
+    for (const [id, row] of [...direct, ...sessions]) selected.set(id, row)
+  }
+  return { direct, sessions, selected }
+}
+
+export function useGroupAgentRows(chats: readonly ChatItem[], filters: readonly SidebarFilter[], oneList: boolean) {
+  const published = useSidebarGroupAgents()
+  const groupId = useSidebarBirthGroup()
+  const agents = oneList && filters.includes('groupAgent') ? published : NO_AGENTS
+  const rooms = useRosters(agents.length ? chats.filter(chat => chat.kind === 'group').map(chat => chat.id) : [])
+  return useMemo(() => projectGroupAgents(agents, chats, groupId, filters, rooms), [agents, chats, groupId, filters, rooms])
+}

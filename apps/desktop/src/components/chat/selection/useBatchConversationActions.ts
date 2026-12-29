@@ -14,6 +14,7 @@ import { rendererLogger } from '../../../lib/log'
 import { ownedAgents } from '../../../lib/ownedAgents'
 import { useReplica } from '../../../lib/replica'
 import { messageForUser } from '../../../lib/userFacingError'
+import type { GroupAgentRow } from '../chatList/groupAgentRows'
 import { batchActions, type SelectedConversation } from './batchActions'
 
 const log = rendererLogger('chat/batch')
@@ -22,17 +23,18 @@ const log = rendererLogger('chat/batch')
  * The selected conversations as the batch bar sees them, and what each of its buttons does. Only the bar calls this: it
  * is mounted while selecting, so the list itself does not follow the contacts and session stores read here.
  */
-export function useBatchConversationActions(selectedIds: readonly string[]) {
+export function useBatchConversationActions(selectedIds: readonly string[], groupAgents?: ReadonlyMap<string, GroupAgentRow>) {
   const { chats, identitiesById, profilesById, pinChat, setChatNotificationLevel, hideConversation } =
     useChatStore('chats', 'identitiesById', 'profilesById', 'pinChat', 'setChatNotificationLevel', 'hideConversation')
   const { removeOwnedAgent } = useContactsStore()
   // The list brings my agents without their profiles; this read does.
   useReplica(ownedAgents, [])
+  const byId = new Map(chats.map((chat) => [chat.id, chat]))
   const devices = useDirectoryDevices()
   // A running session republishes its row with every streamed chunk: follow only which selected rows are unread.
   const nativeUnread = useDeviceSessions((live) => {
     const nativeRows = directoryRows(devices, live)
-    return selectedIds.filter((id) => nativeUnreadTargets(nativeRows, chatsInReadScope(chats, id), false).length > 0)
+    return selectedIds.filter((id) => byId.has(id) && nativeUnreadTargets(nativeRows, chatsInReadScope(chats, id), false).length > 0)
   })
   const markRead = useMarkChatsRead()
   const { t } = useTranslation('messaging')
@@ -40,24 +42,27 @@ export function useBatchConversationActions(selectedIds: readonly string[]) {
 
   const rows: SelectedConversation[] = []
   if (selectedIds.length > 0) {
-    const byId = new Map(chats.map((chat) => [chat.id, chat]))
     for (const id of selectedIds) {
       const chat = byId.get(id)
-      if (!chat) continue
-      const peer = chat.peer_user_id ? identitiesById[chat.peer_user_id] : undefined
+      const grouped = groupAgents?.get(id)
+      if (!chat && !grouped) continue
+      const peerId = chat ? chat.peer_user_id : grouped?.agentId
+      const peer = peerId ? identitiesById[peerId] : undefined
       // The same rule as the row menu: an agent of mine as the owned agent entry says, and archivable once its profile
       // says it is not archived already.
-      const owned = chat.kind === 'dm' && peer?.type === 'agent' && isOwnedAgentPeer(peer.id) && !peer.removed_at ? peer : undefined
+      const owned = (!chat || chat.kind === 'dm') && peer?.type === 'agent' && isOwnedAgentPeer(peer.id) && !peer.removed_at ? peer : undefined
       const profile = owned && profilesById[owned.id]
       const active = !!profile && !profile.session_archived_at
-      const scope = chatsInReadScope(chats, id)
+      const scope = chat ? chatsInReadScope(chats, id) : []
+      const name = owned && chat ? chatDisplayName(chat, owned.display_name) : owned?.display_name
       rows.push({
         id,
+        sessionOnly: !chat,
         unread: hasUnreadInRows(scope) || nativeUnread.includes(id),
-        pinned: !!chat.is_pinned,
-        muted: chat.notification_level === 'none',
-        canHide: conversationCanHide(chat.kind),
-        agent: owned && active ? { id: owned.id, name: chatDisplayName(chat, owned.display_name) } : null,
+        pinned: !!chat?.is_pinned,
+        muted: chat?.notification_level === 'none',
+        canHide: !!chat && conversationCanHide(chat.kind),
+        agent: owned && active && name != null ? { id: owned.id, name: grouped ? `${name} · ${grouped.home.name}` : name } : null,
         onMachine: !!profile?.device_id,
       })
     }
@@ -90,6 +95,7 @@ export function useBatchConversationActions(selectedIds: readonly string[]) {
   return {
     actions,
     selected: rows.length,
+    groupedModels: groupAgents && selectedIds.some(id => groupAgents.has(id)),
     toggleRead: () => {
       if (actions.read.mark === 'read') markRead(actions.read.ids)
       else for (const id of actions.read.ids) markChatUnread(id)

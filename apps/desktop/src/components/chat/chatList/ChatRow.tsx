@@ -3,6 +3,8 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { memo, useEffect, useRef, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BellOff, PanelLeft } from '@/lib/icons'
+import { GroupAgentDetail, OtherGroups } from './GroupAgentRow'
+import type { GroupAgentRow } from './groupAgentRows'
 import { ListRow } from '../../ui/ListRow'
 import { useAuth } from '../../../store/auth'
 import { previewLinkName } from '../composerLinkNamesModel'
@@ -79,6 +81,7 @@ interface ChatRowProps {
   joinPos?: SidebarJoin['pos']
   joinOnScreen?: boolean
   /** #2548 this agent is pinned to the one list (固定到左侧栏): where it lives, said before its preview. */
+  groupAgent?: GroupAgentRow
   pinnedHome?: string
   /** …and the pinned session, which its menu unpins. */
   pinnedSessionId?: string
@@ -88,7 +91,7 @@ interface ChatRowProps {
 
 // @@@chat-row-memo - 一条消息只重画它那一行:props 只有这一行自己的数据(store 里没变的会话行是同一个对象,
 // 见 applyFetchedChatList 的结构共享) + 一份稳定的动作。❌ 每次渲染新建的闭包 / 对象 props —— 那会让一次更新重画整列。
-export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, pinnedHome, pinnedSessionId, picked }: ChatRowProps) {
+export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, oneList = false, agentStatus, isActive, draft, mobile = false, tabIndex, actions, joinPos, joinOnScreen, groupAgent, pinnedHome, pinnedSessionId, picked }: ChatRowProps) {
   const picking = picked !== undefined
   const { t } = useTranslation('messaging')
   const { identitiesById } = useChatStore('identitiesById')
@@ -172,11 +175,11 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
             {shownName}
           </>
         }
-        accessory={mobile && chat.is_muted ? <BellOff size={14} aria-label={t('chatList.muted')} /> : undefined}
+        accessory={groupAgent ? <OtherGroups agent={groupAgent} /> : mobile && chat.is_muted ? <BellOff size={14} aria-label={t('chatList.muted')} /> : undefined}
         // 界面减法 #66: the one list shows no time; a row pinned to it keeps the menu item's sidebar glyph.
         meta={pinnedSessionId !== undefined ? <PanelLeft size={13} strokeWidth={1.8} aria-hidden="true" /> : oneList ? undefined : formatCalendarDay(chatActivityAt(chat))}
         subtitle={
-          draft ? (
+          groupAgent ? <GroupAgentDetail agent={groupAgent} /> : draft ? (
             <>
               {pinnedHome !== undefined && `${pinnedHome} · `}
               <span style={{ color: 'var(--color-draft)' }}>{t('chatList.draft')}</span>
