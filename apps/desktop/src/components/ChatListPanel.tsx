@@ -6,7 +6,7 @@ import { memoizeByReference } from '@/lib/memoizeByReference'
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from 'react'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
-import { MessageCircle, Plus, SquarePen } from '@/lib/icons'
+import { MessageCircle, Plus } from '@/lib/icons'
 import { Sheet } from './ui/Sheet'
 import { scrollingAncestor, useGrowingList, useOffsetInScroller } from '@gugu/session-ui/react/growing-list'
 import { DropdownMenu } from './ui/Menu'
@@ -14,7 +14,6 @@ import { PaneEmptyState } from './ui/PaneEmptyState'
 import { ContactsSectionState } from './contacts/ContactsSectionState'
 import { SearchField } from './ui/SearchField'
 import { Pane, PaneHeader } from './ui/Pane'
-import { IconButton } from './ui/IconButton'
 import { useBackLayer } from './ui/sheetStack'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useChatStore } from '../store/chatContext'
@@ -667,8 +666,6 @@ export function ChatListPanel({
           <>
             {mobile && <PhoneSearchButton />}
             <NotificationSlot part="toggle" />
-            {mobile && onOpenSessionCreate && <IconButton size="md" data-testid={AUTOMATION_TEST_IDS.mobileSessionCreateAction}
-              aria-label={t('chatList.createAgent')} title={t('chatList.createAgent')} onClick={onOpenSessionCreate}><SquarePen /></IconButton>}
 
             <DropdownMenu.Root
               open={showPlusMenu}
