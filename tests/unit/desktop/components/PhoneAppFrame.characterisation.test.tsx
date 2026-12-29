@@ -88,11 +88,14 @@ it('shows loading for an unknown reading and the missing action for a disabled A
   fixtures.installed = 'disabled'
   await render()
   expect(harness.container.querySelector('[data-testid="app-missing"]')).not.toBeNull()
+  const goToApps = () => harness.container.querySelector('[data-testid="phone-app-missing-apps"]')
+  expect(goToApps()).not.toBeNull()
   expect(placeholder()).toBeNull()
   expect(fixtures.host).not.toHaveBeenCalled()
   fixtures.installed = 'withheld'
   await render()
   expect(harness.container.querySelector('[data-testid="app-missing"]')?.textContent).toContain('Sample is not offered here.')
+  expect(goToApps()).toBeNull()
 })
 
 it('waits for the first paint and recreates the frame on an App version change', async () => {
