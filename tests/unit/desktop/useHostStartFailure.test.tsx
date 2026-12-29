@@ -39,7 +39,14 @@ it('says a start that could not reach ChatGPT, with the raw text kept for 详情
   expect(lifeStart).toHaveBeenCalledExactlyOnceWith('s', 'retry')
 })
 
-it('says any other failed start as raised, with nothing behind 详情', async () => {
+it('keeps a failed discovery behind Details without diagnosing a network problem', async () => {
+  const message = 'Start failed while opening the engine session (/Applications/Test.app): workspace routing discovery failed\ncode=-32603'
+  await act(() => root.render(<Probe view={failure(message)} />))
+  expect(row.condition).toMatchObject({ label: 'sessionError.routingDiscoveryFailed', raw: message,
+    actions: [{ label: 'transcript.condition.retry', pending: false }] })
+})
+
+it('keeps actionable errors on the first line, with nothing behind 详情', async () => {
   const sandbox = 'The sandbox needs: sudo apt-get install bubblewrap'
   await act(() => root.render(<Probe view={failure(sandbox)} />))
   expect(row.condition).toMatchObject({ label: sandbox })

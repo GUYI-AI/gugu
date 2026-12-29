@@ -33,13 +33,16 @@ export function sessionStartFailureLine(error: { message: string }, translate: S
   return error.message.trim() || translate('sessionError.startFailedRetry');
 }
 
-/**
- * The one failed start not shown as raised: it could not reach ChatGPT, which is said in words with what was raised behind
- * 详情. null = any other failure.
- */
-export function sessionStartUnreachable(error: { message: string; startupReason?: unknown; cause?: unknown }, translate: SessionTranslate,
+/** Only these two routing diagnostics go behind Details. A discovery failure alone says nothing about connectivity. */
+export function sessionStartSummary(error: { message: string; startupReason?: unknown; cause?: unknown }, translate: SessionTranslate,
 ): { text: string; details: string } | null {
-  return codexStartupKind(error) === 'unreachable' ? { text: sessionStartupFailureCopy(error, translate), details: error.message.trim() } : null;
+  const details = error.message.trim();
+  const kind = codexStartupKind(error);
+  if (kind === 'unreachable') return { text: sessionStartupFailureCopy(error, translate), details };
+  if ((kind === null || kind === 'unknown') && /(?:^|:\s)workspace routing discovery failed\s+code=-32603(?:, codexStartupKind=unknown)?$/.test(details)) {
+    return { text: translate('sessionError.routingDiscoveryFailed'), details };
+  }
+  return null;
 }
 
 /** Creation errors are application failures, unlike raw failed-turn contents in the transcript. */

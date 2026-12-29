@@ -25,7 +25,7 @@ import {
   reasonActions,
   type GuguReasonButton,
 } from './gugu-reason';
-import { sessionStartUnreachable } from './session-input-failure-copy';
+import { sessionStartSummary } from './session-input-failure-copy';
 import { StartFailureDetails } from './start-failure-details';
 import { runningPlatformModelId } from '@renderer/features/sessions/session-config/platform-model-selection';
 import { openMembershipPage } from '@renderer/features/sessions/session-config/use-composer-model-options';
@@ -159,7 +159,7 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
   const buttons = reason === 'key-unreadable' && offline ? [] : reasonActions(reason ?? 'service-unavailable', {
     retry: onRetry, switchModel: onSwitchModel, openModelSettings: () => openShellSettings('model', undefined, machine),
   }, translate);
-  const unreachable = sessionStartUnreachable(failure, translate);
+  const summary = sessionStartSummary(failure, translate);
   return (
     <div
       className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3"
@@ -177,9 +177,9 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
       ) : (
         <>
           <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
-            {unreachable?.text ?? startFailureText(failure.message, translate, machine && machineLabel(machine), offline)}
+            {summary?.text ?? startFailureText(failure.message, translate, machine && machineLabel(machine), offline)}
           </p>
-          {unreachable && <StartFailureDetails details={unreachable.details} />}
+          {summary && <StartFailureDetails details={summary.details} />}
         </>
       )}
       {reason !== 'previous-terminal' && <FailureButtons buttons={buttons} retrying={failure.retrying} />}

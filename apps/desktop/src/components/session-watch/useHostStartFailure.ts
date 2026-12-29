@@ -3,7 +3,7 @@ import type { SessionCondition } from '@gugu/session-chat-ui'
 import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import { messageForUser } from '@/lib/userFacingError'
 import { startFailureText } from '@renderer/features/sessions/gugu-reason'
-import { sessionStartUnreachable } from '@renderer/features/sessions/session-input-failure-copy'
+import { sessionStartSummary } from '@renderer/features/sessions/session-input-failure-copy'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 import { machineRpc } from './sessionpage-rpc'
 
@@ -23,9 +23,9 @@ export function useHostStartFailure(view: LifeView | null,
   const [retrying, setRetrying] = useState<string | null>(null)
   const pending = retrying === sessionId
   // Said on every render, so it follows the language; the row is rewritten only when one of its words changes.
-  const unreachable = failure ? sessionStartUnreachable(failure, translateSessionMessage) : null
-  const text = unreachable?.text ?? (failure ? startFailureText(failure.message, translateSessionMessage, machine) : undefined)
-  const raw = unreachable?.details
+  const summary = failure ? sessionStartSummary(failure, translateSessionMessage) : null
+  const text = summary?.text ?? (failure ? startFailureText(failure.message, translateSessionMessage, machine) : undefined)
+  const raw = summary?.details
   const retryWord = translateSessionMessage('transcript.condition.retry')
   const condition = useMemo((): SessionCondition | null => text === undefined ? null : {
     code: 'start-failed', label: text, detail: raw ?? text, ...(raw ? { raw } : {}),
