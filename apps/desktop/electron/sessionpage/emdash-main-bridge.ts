@@ -132,6 +132,7 @@ export {
   answerAppMessage,
   spawnAgentForApp,
   answerAppCall,
+  answerAppHistory,
   // @@@2374 —— `gugu_session` 的 app_* 动作分派。宿主(main.ts)按 `EmdashBridgeModule`
   // 调它,而那只是个 TS 类型:漏在这张清单外**不会**有任何编译期或加载期报错,直到 agent 真
   // 去建/装扩展,才在回合中间收到一句被压缩过的 `Jt.runEmdashExtensionAction is not a

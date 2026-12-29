@@ -508,6 +508,7 @@ describe('archiveSession', () => {
         },
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
 
       const outcome = await archiveSession('p1', 'parent', { withChildren: true });
@@ -538,6 +539,7 @@ describe('archiveSession', () => {
         },
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
       expect(await archiveSession('p1', 'parent', { withChildren: true })).toEqual({
         archived: [
@@ -555,6 +557,7 @@ describe('archiveSession', () => {
         archive: vi.fn(),
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
       expect((await archiveSession('p1', 'second', { withChildren: true })).unreached).toEqual([
         { deviceId: null, label: null, detail: 'other machines were not asked (not signed in)' },

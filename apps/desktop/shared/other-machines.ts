@@ -31,6 +31,8 @@ export type OtherMachines = {
   archive(deviceId: string, sessionId: string, removeSocialIdentity?: boolean): Promise<void>;
   /** 这台机器上的一个 App 给别的机器上的一条会话发消息(`agents:control:all-machines`)。 */
   appMessage(app: { extensionId: string; extensionName: string }, deviceId: string, sessionId: string, text: string, how: AppMessageOptions): Promise<AppMessageReceipt>;
+  /** 这台机器上的一个 App 读别的机器上一条会话的一页对话(`agents:history:all-machines`):那台机器答的 `ExtensionAgentHistoryPage`。 */
+  appHistory(app: { extensionId: string; extensionName: string }, deviceId: string, sessionId: string, before?: number): Promise<unknown>;
   /** 这台机器上一个 App 的页面让别的机器做它的一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */
   appCall(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppCallAction): Promise<unknown>;
   /** API 82 One script the person approved, fed to `bash -s`: here (`null`), on a `device:<id>` reached over SSH, or on `ssh:<name>`. */

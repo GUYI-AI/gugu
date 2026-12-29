@@ -454,6 +454,7 @@ describe('answering another machine', () => {
       app: vi.fn(async () => ({ id: 'm-1' })),
       appSpawn: vi.fn(async () => ({ agentId: 'user:a-new' })),
       appCall: vi.fn(),
+      appHistory: vi.fn(),
       ...overrides,
     }
   }
@@ -577,12 +578,12 @@ describe('agentSession.<action> arguments', () => {
     const app = vi.fn(async () => ({ id: 'm-1' }))
     const appCall = vi.fn()
     await expect(xm.answer('message', APP, { action: 'message', session_ids: ['s'], text: 'hi' }, {
-      peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall,
+      peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appHistory: vi.fn(),
     })).resolves.toEqual({ id: 'm-1' })
     // A page's call on that machine (its program, its data folder): its own part, the verb and args as the page gave them.
     const CALL = { action: 'app_call', call_id: 'c-1', session_id: 's', version: '0.7.0', method: 'writeData', args: { path: 'journal.json', content: '{}' } } as const
     appCall.mockResolvedValueOnce(undefined)
-    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall })).resolves.toBeUndefined()
+    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appHistory: vi.fn(), appHistory: vi.fn() })).resolves.toBeUndefined()
     expect(appCall).toHaveBeenCalledWith(APP, CALL)
     expect(app).toHaveBeenCalledWith(APP, { action: 'message', session_ids: ['s'], text: 'hi' })
     expect(run).not.toHaveBeenCalled()
@@ -658,6 +659,22 @@ describe('the family across machines', () => {
         { action: 'message', session_ids: ['s-b'], text: 'hi', delivery: 'defer', key: 'k' },
       ],
     ]])
+  })
+
+  it('an App here reads a conversation there; that machine gets the App and the session, and a bad ask is refused', async () => {
+    const page = { messages: [], nextCursor: null }
+    const { xm, call } = makeCrossMachine(async () => ({ result: page }))
+    await expect(xm.appHistory({ extensionId: 'radar', extensionName: 'Radar' }, 'dev-b', 's-b', 4)).resolves.toEqual(page)
+    const APP = { kind: 'app', deviceId: 'dev-a', deviceLabel: 'this box', extensionId: 'radar', extensionName: 'Radar' } as const
+    expect(call.mock.calls.map(([deviceId, type, { args }]) => [deviceId, type, args])).toEqual([[
+      'dev-b', 'agentSession.app_history', [APP, { action: 'app_history', session_ids: ['s-b'], before: 4 }],
+    ]])
+    const appHistory = vi.fn(async () => page)
+    const host = { peers: vi.fn(), run: vi.fn(), app: vi.fn(), appSpawn: vi.fn(), appCall: vi.fn(), appHistory }
+    await expect(xm.answer('app_history', APP, { action: 'app_history', session_ids: ['s'] }, host)).resolves.toEqual(page)
+    expect(appHistory).toHaveBeenCalledExactlyOnceWith(APP, { action: 'app_history', session_ids: ['s'] })
+    await expect(xm.answer('app_history', APP, { action: 'app_history', session_ids: ['s'], before: '4' }, host)).rejects.toMatchObject({ code: 'invalid_payload' })
+    expect(host.run).not.toHaveBeenCalled()
   })
 
   it('one session\'s machine: the first machine to list it settles it, a slow machine is not waited for', async () => {
