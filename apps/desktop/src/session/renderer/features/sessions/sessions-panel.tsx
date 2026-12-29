@@ -40,7 +40,7 @@ import { SessionStartFailedView } from './session-start-failed-view';
 import { rpc } from '@renderer/lib/ipc';
 import { getSessionPageStore } from './stores/session-selectors';
 import { sessionStartStage } from './stores/session-start-stages';
-import { sessionRegistry } from './stores/session-registry';
+import { getSessionPtyManager } from './stores/session-pty-manager';
 import { sessionStartupFailures } from './stores/session-startup-failures';
 import { requestTerminalModelMenu } from './view/terminal-model-menu-request';
 import { useSessionStartupFailure } from './use-session-startup-failure';
@@ -89,11 +89,9 @@ export const SessionsPanel = observer(function SessionsPanel() {
       providerId={activeSession?.data.providerId ?? null}
       onSwitchModel={() => requestTerminalModelMenu(startupFailure.sessionId)}
       onStartFresh={activeSession?.data.providerSessionState === 'missing' && activeSession.data.firstUtterance
-        ? async () => {
-          await sessionRegistry.get(startupFailure.sessionId)?.restartSession(startupFailure.sessionId);
-          // The new engine session is running: this takes the failure down.
-          sessionStartupFailures.retry(startupFailure.sessionId);
-        }
+        ? () => getSessionPtyManager(startupFailure.sessionId).recoverTerminal(
+          sessions.projectId, () => sessions.restartSession(startupFailure.sessionId),
+        )
         : undefined}
     />
   ) : null;
@@ -210,6 +208,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
               终端可画时，恢复界面才成为这一块的内容；有终端就照常画终端，恢复入口在
               终端下面的启动失败那一格（onStartFresh）。 */}
           {activeSession?.data.providerSessionState === 'missing'
+          && !(startupFailure && activeSession.data.firstUtterance)
           && !(activePtySession?.status === 'ready' && activePtySession.pty && activePtySession.hasOutput) ? (
             <ProviderSessionMissingView
               sessionId={activeSession.data.id}

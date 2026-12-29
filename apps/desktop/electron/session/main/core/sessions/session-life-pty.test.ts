@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   deferred: [] as string[],
   release: vi.fn(async (_sessionId: string) => {}),
   releaseUnreported: vi.fn(async (_sessionId: string) => {}),
-  markLost: vi.fn(async (_sessionId: string) => {}),
+  markLost: vi.fn(async (_sessionId: string, _resumedId: string) => {}),
   exit: null as null | ((exit: { cause: Error; code: number | undefined; signal: undefined }) => void),
   provision: vi.fn(async (_input: object) => ({ guguAgentUserId: 'agent' })),
   status: null as null | ((change: { sessionId: string; reading: { status: string } }) => void),
@@ -179,6 +179,6 @@ describe('a first terminal start whose engine ends', () => {
     await run('channel', 'thread-1');
     expect(mocks.markLost).not.toHaveBeenCalled();
     await run('process', 'thread-1', 'itself');
-    expect(mocks.markLost).toHaveBeenCalledExactlyOnceWith('s');
+    expect(mocks.markLost).toHaveBeenCalledExactlyOnceWith('s', 'thread-1');
   });
 });

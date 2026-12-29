@@ -1,5 +1,6 @@
 import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { zstdCompressSync } from 'node:zlib';
 import { dirname, join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -206,28 +207,40 @@ describe('spawnPtySession 的启动认领', () => {
       expect(providerSessionIdOf(fixture, 'started')).toBe('started');
     });
 
-    it('marks a resume missing once its record is not where a resume reads it: nowhere, or only an archive', async () => {
+    it.each(['moved', 'compressed'])('marks a resume missing when its live record was %s', async archive => {
       const id = '00000000-0000-4000-8000-000000000369';
       vi.stubEnv('CODEX_HOME', join(root, 'codex'));
       const rollout = (folder: string) => join(root, 'codex', folder, `rollout-2026-01-01T00-00-00-${id}.jsonl`);
       const write = async (path: string) => {
         await mkdir(dirname(path), { recursive: true });
-        await writeFile(path, `${JSON.stringify({ type: 'session_meta', payload: { id } })}\n`);
+        const line = `${JSON.stringify({ type: 'session_meta', payload: { id } })}\n`;
+        await writeFile(path, path.endsWith('.zst') ? zstdCompressSync(line) : line);
       };
       await write(rollout('sessions/2026/01/01'));
-      await markLostRecord('dangling');
+      await markLostRecord('dangling', id);
       expect(providerSessionStateOf(fixture, 'dangling')).toBeUndefined();
 
       await rm(rollout('sessions/2026/01/01'));
-      await write(rollout('archived_sessions'));
-      await markLostRecord('dangling');
+      await write(archive === 'moved' ? rollout('archived_sessions') : `${rollout('sessions/2026/01/01')}.zst`);
+      await markLostRecord('dangling', id);
       expect(providerSessionStateOf(fixture, 'dangling')).toBe('missing');
       expect(providerSessionIdOf(fixture, 'dangling')).toBe(id);
     });
 
+    it('marks a deleted record only for the engine session that actually exited', async () => {
+      await markLostRecord('started', 'previous');
+      expect(providerSessionStateOf(fixture, 'started')).toBeUndefined();
+      await markLostRecord('started', 'started');
+      expect(providerSessionStateOf(fixture, 'started')).toBe('missing');
+      await spawnPtySession('project-1', 'started');
+      expect(providerSessionStateOf(fixture, 'started')).toBeUndefined();
+      await markLostRecord('started', 'started');
+      expect(providerSessionStateOf(fixture, 'started')).toBe('missing');
+    });
+
     it('does not call a harness with no record file of its own missing', async () => {
       fixture.sqlite.exec(`UPDATE sessions SET provider = 'hermes' WHERE id = 'started'`);
-      await markLostRecord('started');
+      await markLostRecord('started', 'started');
       expect(providerSessionStateOf(fixture, 'started')).toBeUndefined();
     });
 

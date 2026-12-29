@@ -146,9 +146,7 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
 }) {
   const { translate } = useSessionMessages();
   const reason = failureReason(failure.message);
-  if (onStartFresh && !reason && !failure.runtimeUpgrade) {
-    return <LostRecordView key={failure.sessionId} onStartFresh={onStartFresh} onRetry={onRetry} retrying={failure.retrying} />;
-  }
+  const startFresh = !reason && !failure.runtimeUpgrade ? onStartFresh : undefined;
   if (!failure.runtimeUpgrade && reason && guguReasonCopy(reason).named) {
     return (
       <ModelStartFailedView
@@ -172,12 +170,14 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
       className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3"
       role="status"
       data-testid="session-start-failed"
-      data-reason={reason ?? 'harness'}
+      data-reason={startFresh ? 'record-missing' : reason ?? 'harness'}
     >
       <p className="max-w-[32ch] text-center text-[length:var(--font-caption)] leading-normal opacity-60">
         {translate('sessionError.sessionStartFailed')}
       </p>
-      {reason === 'previous-terminal' ? (
+      {startFresh ? (
+        <LostRecordActions key={failure.sessionId} onStartFresh={startFresh} onRetry={onRetry} retrying={failure.retrying} />
+      ) : reason === 'previous-terminal' ? (
         <PreviousTerminal key={failure.sessionId} failure={failure} onRetry={onRetry} />
       ) : failure.runtimeUpgrade ? (
         <RuntimeUpgradeNotice requirement={failure.runtimeUpgrade} disabled={failure.retrying} onPanelClosed={onRetry} />
@@ -189,13 +189,13 @@ export const SessionStartFailedView = observer(function SessionStartFailedView({
           {unreachable && <StartFailureDetails details={unreachable.details} />}
         </>
       )}
-      {reason !== 'previous-terminal' && <FailureButtons buttons={buttons} retrying={failure.retrying} />}
+      {!startFresh && reason !== 'previous-terminal' && <FailureButtons buttons={buttons} retrying={failure.retrying} />}
     </div>
   );
 });
 
 /** 宿主给的原话这时只会叫人重试或另建任务,所以换成这一句;终端里引擎自己那句还在画面上。 */
-function LostRecordView({ onStartFresh, onRetry, retrying }: {
+function LostRecordActions({ onStartFresh, onRetry, retrying }: {
   onStartFresh: () => Promise<void>;
   onRetry: () => void;
   retrying: boolean;
@@ -211,28 +211,20 @@ function LostRecordView({ onStartFresh, onRetry, retrying }: {
       .finally(() => setBusy(false));
   };
   return (
-    <div
-      className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3"
-      role="status"
-      data-testid="session-start-failed"
-      data-reason="record-missing"
-    >
-      <p className="max-w-[32ch] text-center text-[length:var(--font-caption)] leading-normal opacity-60">
-        {translate('sessionError.sessionStartFailed')}
-      </p>
+    <>
       <p data-testid="session-start-failure-detail" className="max-w-[64ch] text-center text-sm">
         {translate('transcript.condition.providerSessionMissing')}
       </p>
       <div className="flex items-center gap-2">
         <Button type="button" size="sm" variant="secondary" disabled={busy || retrying} onClick={run} data-testid="session-start-fresh">
-          {translate('transcript.condition.startFresh')}
+          {translate(busy ? 'chat.providerSessionMissingActionBusy' : 'transcript.condition.startFresh')}
         </Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy || retrying} onClick={onRetry} data-testid="session-start-retry">
-          {translate(retrying ? 'sessionError.sessionStartRetrying' : 'sessionError.sessionStartRetry')}
+          {translate(retrying && !busy ? 'sessionError.sessionStartRetrying' : 'sessionError.sessionStartRetry')}
         </Button>
       </div>
       {error && <p role="alert" className="max-w-[64ch] text-center text-sm">{error}</p>}
-    </div>
+    </>
   );
 }
 

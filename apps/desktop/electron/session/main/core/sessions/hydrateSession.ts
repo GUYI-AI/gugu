@@ -62,11 +62,8 @@ export async function releaseUnreportedClaim(sessionId: string): Promise<void> {
  * A resume whose engine ended by itself, with no record where a resume reads one (deleted, or only an archive is left).
  * A terminal only shows the engine's words, so the absent record is how the host learns the conversation is gone.
  */
-export async function markLostRecord(sessionId: string): Promise<void> {
-  const row = db.select({ providerSessionId: sessions.providerSessionId }).from(sessions).where(eq(sessions.id, sessionId)).get();
-  if (row?.providerSessionId && await recordAbsent(sessionId, { archived: false })) {
-    await markProviderSessionMissing(sessionId, row.providerSessionId);
-  }
+export async function markLostRecord(sessionId: string, resumedId: string): Promise<void> {
+  if (await recordAbsent(sessionId, { archived: false })) await markProviderSessionMissing(sessionId, resumedId);
 }
 
 /**

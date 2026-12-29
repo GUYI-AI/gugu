@@ -292,6 +292,7 @@ describe('SessionStartFailedView — the harness version is below the floor', ()
           sessionId: 'session-1', message: 'opencode tui requires harness runtime 1.18.23 or newer; found 1.17.0.', retrying: false,
           runtimeUpgrade: { providerId: 'opencode', installedVersion: '1.17.0', supportedFloor: '1.18.23', executable: '/u/bin/opencode' },
         }}
+        onStartFresh={vi.fn()}
         onRetry={() => {}}
         providerId="opencode"
       />
@@ -339,6 +340,12 @@ describe('SessionStartFailedView — the engine no longer has the record', () =>
 
     button('session-start-retry').click();
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('disables both actions while a resume is pending', async () => {
+    await render(<SessionStartFailedView failure={{ ...failure, retrying: true }} onRetry={vi.fn()} onStartFresh={vi.fn()} />);
+    expect(button('session-start-fresh').disabled).toBe(true);
+    expect(button('session-start-retry').disabled).toBe(true);
   });
 
   it('leaves a failure with a reason of its own as it is', async () => {

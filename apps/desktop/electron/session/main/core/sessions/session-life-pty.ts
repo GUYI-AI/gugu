@@ -126,7 +126,7 @@ export function createPtyLegAdapter(sessionId: string): LegAdapter {
         endSessionSandbox(sessionId, stages);
         if (opening) await releaseUnusedClaim(sessionId);
         if (first && ended) await releaseUnreportedClaim(sessionId);
-        if (!first && ended) await markLostRecord(sessionId);
+        if (ended && row?.providerSessionId) await markLostRecord(sessionId, row.providerSessionId);
       }
     },
     onExit: (_have, cb) => onPtyEngineExit(sessionId, (exit): void => {

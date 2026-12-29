@@ -81,26 +81,37 @@ class SessionPtyManager {
     );
     events.on(sessionDeliveryFailedChannel, (payload) => {
       if (payload.sessionId !== this.sessionId) return;
-      this._surfacedFailures.add(payload.sessionId);
-      sessionStartupFailures.report({
-        sessionId: payload.sessionId,
-        message: payload.message,
-        retry: () => {
-          sessionStartupFailures.markRetrying(payload.sessionId);
-          void askPlatformAgain(payload.sessionId)
-            .then(() => rpc.sessions.hydrateSession(payload.projectId, payload.sessionId, 'retry'))
-            .then(() => this.withdrawFailure(payload.sessionId))
-            .catch((error: unknown) => {
-              const message = error instanceof Error ? error.message : String(error);
-              sessionStartupFailures.report({
-                sessionId: payload.sessionId,
-                message,
-                retry: () => this.retryHydrate(payload.sessionId),
-              });
-            });
-        },
-      });
+      this.reportTerminalFailure(payload.projectId, payload.message);
     });
+  }
+
+  private reportTerminalFailure(projectId: string, message: string): void {
+    this._surfacedFailures.add(this.sessionId);
+    sessionStartupFailures.report({
+      sessionId: this.sessionId,
+      message,
+      retry: () => void this.recoverTerminal(projectId),
+    });
+  }
+
+  /** A restart already brings up its own PTY. Only the separate Retry action resumes the previous engine session. */
+  async recoverTerminal(projectId: string, startFresh?: () => Promise<void>): Promise<void> {
+    const current = sessionStartupFailures.markRetrying(this.sessionId);
+    if (!current) return;
+    try {
+      if (startFresh) await startFresh();
+      else {
+        await askPlatformAgain(this.sessionId);
+        if (!current()) return;
+        await rpc.sessions.hydrateSession(projectId, this.sessionId, 'retry');
+      }
+      if (current()) this.withdrawFailure(this.sessionId);
+    } catch (error) {
+      if (!current()) return;
+      // The host can clear the missing flag before spawning fails. The page still needs the new cause and a live retry.
+      this.reportTerminalFailure(projectId, error instanceof Error ? error.message : String(error));
+      if (startFresh) throw error;
+    }
   }
 
   /**
