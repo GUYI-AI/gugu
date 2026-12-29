@@ -892,7 +892,6 @@ export class AppsService {
   /** The account's answer about this App changed: what stood on it being usable is taken again. */
   policyChanged(appId: string): void {
     this.forgetAuthorities(appId);
-    this.bindingAuthorityChanged(appId);
   }
 
   /**
