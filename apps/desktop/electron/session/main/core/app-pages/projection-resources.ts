@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ProjectionInputFailure } from './projection-input';
 import { liveWindowSourcesChanged } from './live-window-source-changes';
 import {
-  projectionFrame, projectionViewerPacket, isProjectionRelease, PROJECTION_HELD,
+  projectionFrame, projectionViewerPacket, isProjectionRelease, PROJECTION_NOT_SENT,
   type ProjectionFrame, type ProjectionInput, type ProjectionInputOutcome,
 } from '@shared/extensions/projection-protocol';
 import { openAppProgramAccess } from '../sessions/app-session-calls';
@@ -44,9 +44,13 @@ type Resource = {
   queue: Promise<void>;
   queued: number;
   disconnected: Set<string>;
+  /** The viewer that last acted on the source; what it holds down is still down. */
   driver: string | null;
   closing?: Promise<void>;
 };
+/** Something a person does to a source, as against passing over it or letting go. */
+const acts = (input: ProjectionInput) => input.kind === 'text' || input.kind === 'wheel'
+  || (input.kind === 'pointer' || input.kind === 'key') && input.action === 'down';
 const same = (a: ProjectionPrincipal, b: ProjectionPrincipal) => a.extensionId === b.extensionId && a.sessionId === b.sessionId;
 
 /** Generic picture/input resources. This registry neither finds native windows nor implements a driver. */
@@ -143,6 +147,21 @@ export class AppProjections {
       resource.queue = released.catch(() => { void this.close(id, resource).catch(() => undefined); });
       return released;
     };
+    /**
+     * @@@control-follows-the-last-act - No viewer is ever refused because another one has the source: a person who walked
+     * away, or whose connection died without a word, cannot be told apart from one who is still there. Whoever acts takes
+     * it, after whatever the last one still holds is let go. Runs in the queue, behind what was already admitted.
+     */
+    const take = async (driver: string) => {
+      if (resource.driver && resource.driver !== driver) {
+        resource.disconnected.add(resource.driver);
+        // An ordered source has the release in hand before the next input, and a busy page answering late holds nothing.
+        const released = drain();
+        if (resource.source.ordered) void released.catch(() => undefined);
+        else await released;
+      }
+      resource.driver = driver;
+    };
     const viewer = new ProjectionViewer(randomUUID(), resource.sequence, { ...connection, sourceId: id }, (gone) => {
       resource.viewers.delete(gone);
       void release(gone.driver);
@@ -164,6 +183,12 @@ export class AppProjections {
           return;
         }
         if (packet.type === 'release') return release(viewer.letGo(packet.generation));
+        if (packet.type === 'compose') {
+          const driver = viewer.named(packet.generation);
+          const taken = resource.queue.then(() => take(driver));
+          resource.queue = taken.catch(() => undefined);
+          return taken;
+        }
         const releasesThisViewer = () => isProjectionRelease(packet.input)
           && packet.generation === viewer.generation && !viewer.abort.signal.aborted;
         const releaseBarrier = async (): Promise<never> => {
@@ -199,8 +224,16 @@ export class AppProjections {
             && (frame.width !== resource.geometry?.width || frame.height !== resource.geometry.height)) {
             throw new Error('Projection geometry changed');
           }
-          if (resource.driver && resource.driver !== driver) throw new ProjectionInputFailure(PROJECTION_HELD, false, { status: 'rejected', reason: PROJECTION_HELD });
-          resource.driver = driver;
+          if (resource.driver !== driver) {
+            // Composed text goes where its composition began. Another viewer has acted since: it must not land there.
+            if (packet.input.kind === 'text' && packet.input.source === 'ime') {
+              throw new ProjectionInputFailure(PROJECTION_NOT_SENT, false, { status: 'rejected', reason: PROJECTION_NOT_SENT });
+            }
+            // Passing over, or letting go of what this viewer does not hold, takes nothing from another.
+            if (resource.driver && !acts(packet.input)) return { outcome: undefined };
+          }
+          await take(driver);
+          signal.throwIfAborted();
           started = true;
           return { outcome: resource.source.input(packet.input, { frame, signal, viewer: driver }) };
         });

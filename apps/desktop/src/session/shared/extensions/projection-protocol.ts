@@ -4,7 +4,6 @@ import { projectionTarget, type ProjectionTarget, type ProjectionPresentationPac
 const PROJECTION_TEXT_LENGTH = 64 * 1024;
 export const PROJECTION_NOT_SENT = 'Input was not sent. Refresh the view and try again.';
 export const PROJECTION_UNCONFIRMED = 'Input may have been applied. Check the target before trying again.';
-export const PROJECTION_HELD = 'Another viewer is working this picture, so the input was not sent.';
 
 export type ProjectionFrame = {
   /** Increasing within this source. A reconnect requires a newly published frame. */
@@ -35,7 +34,9 @@ export const isProjectionRelease = (input: ProjectionInput): boolean =>
 export type ProjectionViewerPacket =
   | { type: 'ack'; generation: string; frame: number }
   | { type: 'input'; generation: string; frame: number; sequence: number; input: ProjectionInput }
-  /** The viewer's person looked away: release what it held so another viewer can drive. The pictures go on. */
+  /** The viewer's person started composing text: it takes the source now, and the composed text goes in only while it still has it. */
+  | { type: 'compose'; generation: string }
+  /** The viewer's person looked away: release what it held. The pictures go on. */
   | { type: 'release'; generation: string };
 
 export type ProjectionHostPacket =
@@ -124,7 +125,7 @@ export function projectionViewerPacket(raw: unknown): ProjectionViewerPacket {
   if (typeof value.generation !== 'string' || !value.generation || value.generation.length > 128) {
     throw new Error('Invalid projection viewer packet');
   }
-  if (value.type === 'release') return { type: value.type, generation: value.generation };
+  if (value.type === 'release' || value.type === 'compose') return { type: value.type, generation: value.generation };
   if (typeof value.frame !== 'number' || !Number.isSafeInteger(value.frame) || value.frame < 1) {
     throw new Error('Invalid projection viewer packet');
   }

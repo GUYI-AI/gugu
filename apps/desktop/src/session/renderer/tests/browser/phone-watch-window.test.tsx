@@ -126,6 +126,8 @@ it('keeps the last picture when the source finishes and hides the window with it
   await act(async () => model.observe(context, [{ ...source, status: 'finished' }]))
   expect(model.getSnapshot().operating).toBe(false)
   expect(host.querySelector('[data-testid="picture-web"]')).toBe(picture)
+  // The turn ending does not take the picture away from the person: it still takes their hand.
+  expect(picture!.closest('[inert]')).toBeNull()
   await act(async () => model.activate({ ...context, shown: false }))
   expect((host.querySelector('[data-phone-watch-window]') as HTMLElement).hidden).toBe(true)
   await act(async () => model.activate(context))

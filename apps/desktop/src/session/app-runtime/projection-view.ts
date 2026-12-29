@@ -1,4 +1,4 @@
-import { PROJECTION_HELD, PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionInput } from '@shared/extensions/projection-protocol';
+import { PROJECTION_NOT_SENT, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionInput } from '@shared/extensions/projection-protocol';
 import { browserPageInputRefusal } from '@shared/browser-page-feedback';
 import { projectionClient, ProjectionInputNotSent } from './projection-client';
 import type { ProjectionHost } from './projection-source';
@@ -81,10 +81,13 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     if (recoveryAttempts++ < 3) void client?.reset().catch(options.error);
     else options.state?.('closed', error instanceof Error ? error.message : String(error));
   };
-  // Losing the focus hands the source back, with whatever keys and buttons were down there; the picture stays.
+  // Losing the focus, or the whole screen, hands the source back with whatever keys and buttons were down there.
   const letGo = () => { void client?.release().catch(pause); };
   input.addEventListener('blur', letGo);
   window.addEventListener('blur', letGo, { signal: lifetime.signal });
+  // A phone put away or a tab left fires neither blur.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); }, { signal: lifetime.signal });
+  window.addEventListener('pagehide', letGo, { signal: lifetime.signal });
   const send = (value: ProjectionInput) => {
     const text = value.kind === 'text' ? { id: ++nextText, text: value.text, state: 'not-sent' as const } : undefined;
     if (text) pendingText.set(text.id, text);
@@ -97,7 +100,7 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     observed.add(operation);
     void operation.then(result => {
       if (result.status === 'applied') { if (text) pendingText.delete(text.id); tell(null); return; }
-      tell(result.status === 'unknown' ? 'unconfirmed' : result.reason === PROJECTION_HELD ? 'held' : 'notSent');
+      tell(result.status === 'unknown' ? 'unconfirmed' : 'notSent');
       if (text && pendingText.has(text.id)) pendingText.set(text.id, { ...text, state: result.status === 'rejected' ? 'not-sent' : 'unconfirmed', reason: result.reason });
       if (result.status === 'unknown') pause(new Error(result.reason));
       else options.error?.(new Error(result.reason));
@@ -162,7 +165,11 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     event.preventDefault();
     send({ kind: 'wheel', ...at, deltaX: event.deltaX, deltaY: event.deltaY, modifiers: modifiers(event) });
   }, { passive: false });
-  input.addEventListener('compositionstart', () => { composing = true; });
+  input.addEventListener('compositionstart', () => {
+    composing = true;
+    // Not reported here: should it fail, the composed text is refused and says so.
+    if (ready && interactive && !frozen) void client?.compose().catch(() => undefined);
+  });
   input.addEventListener('compositionend', () => {
     composing = false;
     committed = input.value;

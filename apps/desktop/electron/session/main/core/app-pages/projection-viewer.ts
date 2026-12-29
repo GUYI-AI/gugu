@@ -34,11 +34,16 @@ export class ProjectionViewer {
   /** This viewer's name to its source while it drives: a new one each time it lets go, as after a new connection. */
   get driver(): string { return this.turn ? `${this.generation}:${this.turn}` : this.generation; }
 
-  /** Returns the name whose held input the source must release. The pictures go on. */
-  letGo(generation: string): string {
+  /** The name this viewer acts under, checked against the connection a packet was sent on. */
+  named(generation: string): string {
     this.abort.signal.throwIfAborted();
     if (generation !== this.generation) throw new Error('Stale projection input');
-    const was = this.driver;
+    return this.driver;
+  }
+
+  /** Returns the name whose held input the source must release. The pictures go on. */
+  letGo(generation: string): string {
+    const was = this.named(generation);
     this.turn += 1;
     return was;
   }

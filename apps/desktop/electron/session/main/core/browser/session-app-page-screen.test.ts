@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { PROJECTION_HELD, type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import { type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
 import type { SessionAppPageScreenFrame, SessionAppPageScreenTarget } from './server-session-browser';
 import { connectSessionAppPageScreen, releaseHeld, sessionAppPageInput, type HeldInput } from './session-app-page-screen';
 
@@ -45,7 +45,7 @@ function fakePage(over: Pick<SessionAppPageScreenTarget, 'ordered' | 'surface'> 
   const page = {
     startScreen: vi.fn(async (listener: (frame: SessionAppPageScreenFrame) => void) => { onFrame = listener; }),
     stopScreen: vi.fn(async () => { onFrame = null; }),
-    input: vi.fn(async () => ({})),
+    input: vi.fn(async (_method: string, _params?: unknown) => ({})),
     isDestroyed: (): boolean => false,
     once: (event: 'destroyed', listener: () => void) => emitter.once(event, listener),
     state: vi.fn(() => ({ url: 'https://example.com/', title: 'Example', isLoading: false, canGoBack: false, canGoForward: false })),
@@ -142,7 +142,7 @@ describe('a task page watched from another computer', () => {
     viewer.close();
   });
 
-  it('two viewers of one tab share its screen: one capture, and one of them drives at a time', async () => {
+  it('two viewers of one tab share its screen: one capture, and the page follows whoever last acted', async () => {
     // This computer's tabs are wrapped anew for every viewer; the tab itself is the surface.
     const surface = {};
     const first = fakePage({ surface }), second = fakePage({ surface });
@@ -157,19 +157,64 @@ describe('a task page watched from another computer', () => {
     await two.receive({ type: 'ack', generation: b!, frame: 1 });
     const input = { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } as const;
     await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 1, input });
-    await expect(two.receive({ type: 'input', generation: b!, frame: 1, sequence: 1, input })).rejects.toMatchObject({ outcome: { status: 'rejected', reason: PROJECTION_HELD } });
-    // The first one looks away: its button is let go, the other drives, and neither has to watch again.
-    await one.receive({ type: 'release', generation: a! });
-    expect(first.page.input).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', expect.objectContaining({ type: 'mouseReleased', button: 'left' }));
-    await two.receive({ type: 'input', generation: b!, frame: 1, sequence: 2, input });
-    await expect(one.receive({ type: 'input', generation: a!, frame: 1, sequence: 2, input })).rejects.toMatchObject({ outcome: { status: 'rejected', reason: PROJECTION_HELD } });
-    await two.receive({ type: 'release', generation: b! });
-    await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 3, input });
+    const sent = () => first.page.input.mock.calls.length;
+    // The other one only passes over the picture, or lets go of nothing: the first keeps its button.
+    const held = sent();
+    await two.receive({ type: 'input', generation: b!, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'move', x: 0.2, y: 0.2, button: 'left' } });
+    await two.receive({ type: 'input', generation: b!, frame: 1, sequence: 2, input: { ...input, action: 'up' } });
+    expect(sent()).toBe(held);
+    // It presses, with the first gone without a word: the first one's button is let go, then this press goes in.
+    await two.receive({ type: 'input', generation: b!, frame: 1, sequence: 3, input });
+    expect(first.page.input.mock.calls.slice(held).map(call => (call[1] as { type: string }).type)).toEqual(['mouseReleased', 'mousePressed']);
+    // The release lands where the first one's pointer was, so a drag ends where it had got to.
+    expect(first.page.input.mock.calls[held]![1]).toMatchObject({ x: 640, y: 360 });
+    // And back again, with no one having to say they are done.
+    await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 2, input: { kind: 'text', text: 'back' } });
+    expect(first.page.input).toHaveBeenLastCalledWith('Input.insertText', { text: 'back' });
     for (const list of packets) expect(list.filter(packet => packet.type === 'state' && packet.state === 'connecting')).toHaveLength(1);
     one.close();
     two.close();
     await tick();
     expect(first.page.stopScreen).toHaveBeenCalledOnce();
+  });
+
+  it('a composition another viewer interrupted goes nowhere: its text is refused, not put where that one now types', async () => {
+    const surface = {};
+    const first = fakePage({ surface }), second = fakePage({ surface });
+    const packets: ProjectionHostPacket[][] = [[], []];
+    const one = await connectSessionAppPageScreen('task-screen-compose', async () => first.page, packet => packets[0]!.push(packet));
+    const two = await connectSessionAppPageScreen('task-screen-compose', async () => second.page, packet => packets[1]!.push(packet));
+    first.paint();
+    await tick();
+    const [a, b] = packets.map(list => (list[0] as { generation: string }).generation);
+    await one.receive({ type: 'ack', generation: a!, frame: 1 });
+    await two.receive({ type: 'ack', generation: b!, frame: 1 });
+    const composed = (text: string) => ({ kind: 'text', text, source: 'ime' }) as const;
+    await one.receive({ type: 'compose', generation: a! });
+    await two.receive({ type: 'input', generation: b!, frame: 1, sequence: 1, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } });
+    const before = first.page.input.mock.calls.length;
+    await expect(one.receive({ type: 'input', generation: a!, frame: 1, sequence: 1, input: composed('一') }))
+      .rejects.toMatchObject({ outcome: { status: 'rejected' } });
+    expect(first.page.input.mock.calls).toHaveLength(before);
+    // Composing again takes the page back, and that text goes in.
+    await one.receive({ type: 'compose', generation: a! });
+    await one.receive({ type: 'input', generation: a!, frame: 1, sequence: 2, input: composed('二') });
+    expect(first.page.input).toHaveBeenLastCalledWith('Input.insertText', { text: '二' });
+    one.close();
+    two.close();
+  });
+
+  it('gives those still watching their own size back when the viewer whose size the page has leaves', async () => {
+    const surface = {};
+    const first = fakePage({ surface }), second = fakePage({ surface });
+    const one = await connectSessionAppPageScreen('task-screen-size', async () => first.page, () => {});
+    const two = await connectSessionAppPageScreen('task-screen-size', async () => second.page, () => {});
+    const wide = { action: 'resize', width: 1200, height: 800, scale: 1 } as const;
+    await one.control(wide);
+    await two.control({ action: 'resize', width: 390, height: 700, scale: 2 });
+    two.close();
+    expect(first.page.control).toHaveBeenLastCalledWith(wide);
+    one.close();
   });
 
   it('the toolbar there sees where the page is as it changes, and drives it', async () => {

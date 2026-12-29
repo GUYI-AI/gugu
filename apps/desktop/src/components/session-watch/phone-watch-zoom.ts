@@ -8,7 +8,7 @@ const distance = (points: Map<number, Point>) => {
 const scaleOf = (node: HTMLElement) => Math.max(1, Math.min(3, Number(node.dataset.phoneWatchZoom) || 1))
 
 /** The retained picture owns its viewing scale, so switching conversations keeps the same view. */
-export function usePhoneWatchZoom(root: RefObject<HTMLDivElement | null>, sourceId: string | null, enlarged: boolean, computer: boolean, operating: boolean) {
+export function usePhoneWatchZoom(root: RefObject<HTMLDivElement | null>, sourceId: string | null, enlarged: boolean, computer: boolean) {
   const points = useRef(new Map<number, Point>())
   const start = useRef<{ distance: number; scale: number } | null>(null)
   const selected = () => [...root.current?.querySelectorAll<HTMLElement>('[data-live-window-picture]') ?? []]
@@ -23,7 +23,7 @@ export function usePhoneWatchZoom(root: RefObject<HTMLDivElement | null>, source
   }, [root, sourceId, enlarged, computer])
 
   const down = (event: PointerEvent<HTMLDivElement>) => {
-    if (!enlarged || !computer || !operating || event.pointerType !== 'touch') return
+    if (!enlarged || !computer || event.pointerType !== 'touch') return
     points.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
     const node = selected()
     if (points.current.size === 2 && node) start.current = { distance: distance(points.current), scale: scaleOf(node) }

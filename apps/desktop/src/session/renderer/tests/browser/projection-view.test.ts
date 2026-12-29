@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, cdp, userEvent } from 'vitest/browser';
 import type { ProjectionHost } from '../../../app-runtime/projection-source';
-import { PROJECTION_HELD, type ProjectionHostPacket, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
+import { type ProjectionHostPacket, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import { browserPageActionCaption } from '@shared/browser-page-feedback';
 import { mountProjection } from '../../../app-runtime/projection-view';
 
@@ -13,7 +13,6 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
   const packets: ProjectionViewerPacket[] = [];
   let rejectInput: boolean | 'text' = false;
   let refuseInput = false;
-  let refusal = 'Geometry changed';
   let watches = 0;
   let inputGate: Promise<void> | undefined;
   const host: ProjectionHost = {
@@ -24,7 +23,7 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
         packets.push(args.packet);
         if (args.packet.type === 'input') await inputGate;
         if (rejectInput && args.packet.type === 'input' && (rejectInput === true || args.packet.input.kind === rejectInput)) throw new Error('Native input unavailable');
-        if (refuseInput && args.packet.type === 'input') return { status: 'rejected' as const, reason: refusal };
+        if (refuseInput && args.packet.type === 'input') return { status: 'rejected' as const, reason: 'Geometry changed' };
       },
     },
     onProjection: callback => { hear = callback; return () => {}; },
@@ -50,7 +49,7 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
   };
   return { root, packets, states, painted, emit, paint, view, watches: () => watches,
     holdInputs: () => { const gate = Promise.withResolvers<void>(); inputGate = gate.promise; return gate.resolve; },
-    refuseInput: (value: boolean, reason = refusal) => { refuseInput = value; refusal = reason; }, rejectInput: (value: boolean | 'text' = true) => { rejectInput = value; }, input: root.querySelector('textarea')! };
+    refuseInput: (value: boolean) => { refuseInput = value; }, rejectInput: (value: boolean | 'text' = true) => { rejectInput = value; }, input: root.querySelector('textarea')! };
 }
 
 describe('shared projection surface in Chromium', () => {
@@ -208,11 +207,21 @@ describe('shared projection surface in Chromium', () => {
     s.input.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, cancelable: true }));
     s.input.dispatchEvent(new KeyboardEvent('keyup', { key: 'v', ctrlKey: true }));
     await vi.waitFor(() => expect(s.packets.filter(p => p.type === 'input')).toHaveLength(2));
+    // The composition is announced as it starts, ahead of its text.
+    expect(s.packets.findIndex(p => p.type === 'compose')).toBeGreaterThan(-1);
+    expect(s.packets.findIndex(p => p.type === 'compose')).toBeLessThan(s.packets.findIndex(p => p.type === 'input'));
     const inputs = s.packets.filter(p => p.type === 'input').map(p => p.input);
     expect(inputs).toEqual([{ kind: 'text', text: '中文', source: 'ime' }, { kind: 'text', text: '粘贴\n第二行', source: 'paste' }]);
     expect(s.input.value).toBe('');
   });
 
+  it.each([['the screen is put away', () => { vi.spyOn(document, 'hidden', 'get').mockReturnValue(true); document.dispatchEvent(new Event('visibilitychange')); }],
+    ['the page is left', () => { window.dispatchEvent(new PageTransitionEvent('pagehide')); }]])('hands the source back when %s', async (_, leave) => {
+    const s = await setup(); await s.paint(); s.input.focus();
+    s.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    leave();
+    expect(s.packets.filter(packet => packet.type === 'release')).toEqual([{ type: 'release', generation: 'a' }]);
+  });
   it('focus loss hands the source back once and keeps the picture', async () => {
     const s = await setup();
     await s.paint();
@@ -268,7 +277,6 @@ describe('shared projection surface in Chromium', () => {
     ['after the source closed', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); s.emit({ type: 'state', generation: 'a', state: 'closed' }); }, 'was not sent'],
     ['after an input whose outcome is unknown', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); s.rejectInput('text'); }, 'may not have arrived'],
     ['when the source refuses it', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); s.refuseInput(true); }, 'was not sent'],
-    ['while another viewer works the page', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); s.refuseInput(true, PROJECTION_HELD); }, 'Another screen'],
     ['after the picture was frozen', async (s: Awaited<ReturnType<typeof setup>>) => { await s.paint(); await s.view.freeze(); }, 'was not sent'],
   ])('keeps the keyboard and says why typing did not arrive %s', async (_, arrange, words) => {
     const s = await setup();

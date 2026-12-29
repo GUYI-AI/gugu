@@ -35,8 +35,8 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     try { return await bridge.send({ watchId, packet }) ?? { status: 'applied' }; }
     catch { return { status: 'unknown', reason: PROJECTION_UNCONFIRMED }; }
   };
-  /** An ACK or a release. The phone and remote live-picture transports answer a refusal instead of throwing it. */
-  const deliver = async (packet: Extract<ProjectionViewerPacket, { type: 'ack' | 'release' }>) => {
+  /** A packet that carries no input. The phone and remote live-picture transports answer a refusal instead of throwing it. */
+  const deliver = async (packet: Extract<ProjectionViewerPacket, { type: 'ack' | 'compose' | 'release' }>) => {
     const outcome = await bridge.send({ watchId, packet });
     if (outcome && outcome.status !== 'applied') throw new Error(outcome.reason);
   };
@@ -131,6 +131,11 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       const sending = send({ type: 'input', generation, frame: painted, sequence: ++sequence, input });
       sent?.();
       return sending;
+    },
+    async compose() {
+      if (closed || !generation || !painted) return;
+      driving = true;
+      await deliver({ type: 'compose', generation });
     },
     async release() {
       if (closed || !driving) return;
