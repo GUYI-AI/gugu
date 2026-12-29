@@ -67,10 +67,11 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
 vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => '1'), listTopicsOfChat: vi.fn(async () => []) } }))
 // open_chat stands on the same network gate and the same rows as the page reads: it answers the conversation's rows
 // (the stored tail through the latest one) and lands them in the store as the real reader does.
-vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
+vi.mock('../../../../apps/desktop/src/lib/conversationReads', async original => {
   const { chatService } = await import('../../../../apps/desktop/src/lib/chat')
   const { ingestMessages } = await import('../../../../apps/desktop/src/lib/messageIngest')
   return {
+    ...await original<object>(),
     conversationEventsSince: vi.fn(async () => ({ events: [], truncated: false })),
     refreshStoredRange: vi.fn(async () => {}),
     openConversation: vi.fn(async (viewerId: string, chatId: string) => {
