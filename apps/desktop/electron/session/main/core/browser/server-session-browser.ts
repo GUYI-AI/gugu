@@ -14,6 +14,7 @@ import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import { randomUUID } from 'node:crypto';
 import { SessionAppPageCapture, type ScreencastFrame } from './server-session-app-page-capture';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
+import { FOCUSED_ELEMENT } from '@shared/browser-page-copy';
 import { isExternalHttpUrl } from './browser-window-open';
 
 /**
@@ -167,10 +168,15 @@ export class PipeConnection extends EventEmitter {
   }
 }
 
+/** The frame element the keyboard is in, when a script of this document cannot enter it; otherwise null. */
+const FOCUSED_CLOSED_FRAME = `(() => {
+  const element = ${FOCUSED_ELEMENT};
+  return element && /^(IFRAME|FRAME)$/.test(element.tagName) && !element.contentDocument ? element : null;
+})()`;
+
 /** One task's page as a WebContents-shaped object; each `attach` is one flattened CDP session on its target. */
 /** @internal exported for tests */
 export class PageTarget extends EventEmitter implements LeasablePage {
-  readonly ordered = true;
   private captureCommand(method: string, params: Record<string, unknown> | undefined): Promise<unknown> {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     return this.connection.send(method, params, this.watchSession);
@@ -327,6 +333,36 @@ export class PageTarget extends EventEmitter implements LeasablePage {
     const id = randomUUID(), address = URL.canParse(url ?? '') ? new URL(url!) : null;
     const site = address?.protocol === 'http:' || address?.protocol === 'https:' ? address.host : '';
     if (this.asker?.({ id, kind: type === 'beforeunload' ? 'leave' : type, message: String(message ?? ''), site })) this.asked = id;
+  }
+
+  /**
+   * Run where the keyboard is. A script enters the frames of its own origin; one it cannot enter is followed from
+   * outside, into a world of its own there, or into its own target when it runs in another process (another site).
+   */
+  async inFocus(code: string): Promise<unknown> {
+    if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
+    let session = this.watchSession, contextId: number | undefined;
+    const attached: string[] = [];
+    const evaluate = async (expression: string, returnByValue: boolean) => await this.connection.send('Runtime.evaluate',
+      { expression, returnByValue, userGesture: true, ...(contextId === undefined ? {} : { contextId }) }, session) as { result?: { value?: unknown; objectId?: string } };
+    try {
+      for (;;) {
+        const frame = (await evaluate(FOCUSED_CLOSED_FRAME, false)).result?.objectId;
+        if (!frame) return (await evaluate(code, true)).result?.value;
+        const { node } = await this.connection.send('DOM.describeNode', { objectId: frame }, session) as { node: { frameId?: string } };
+        if (!node.frameId) throw new Error('The focused frame cannot be reached');
+        // A frame of another process is not one of this target's: it has no world to make here.
+        const world = await this.connection.send('Page.createIsolatedWorld', { frameId: node.frameId }, session)
+          .then(value => (value as { executionContextId: number }).executionContextId, () => undefined);
+        if (world === undefined) {
+          ({ sessionId: session } = await this.connection.send('Target.attachToTarget', { targetId: node.frameId, flatten: true }) as { sessionId: string });
+          attached.push(session);
+        }
+        contextId = world;
+      }
+    } finally {
+      for (const sessionId of attached) void this.connection.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
   }
 
   prompts(ask: (value: ProjectionAsk | null) => boolean) {
@@ -504,11 +540,12 @@ export interface SessionAppPageScreenTarget {
   feedback?: import('@shared/browser-page-feedback').BrowserPageFeedback;
   /** The page shown, when that is not this object itself: targets of one surface share one screen. */
   readonly surface?: object;
-  /** `input` has handed its command to the page, in call order, before it first waits (Chrome's pipe). */
-  readonly ordered?: boolean;
   startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void>;
   stopScreen(): Promise<void>;
+  /** Commands reach the page in the order of these calls, though one may be answered after the next is made. */
   input(method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText', params: Record<string, unknown>): Promise<unknown>;
+  /** What `code` comes to in the frame that has the keyboard. */
+  inFocus(code: string): Promise<unknown>;
   state(): SessionAppPageState;
   control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>;
   /**

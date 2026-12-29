@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
-import { type ProjectionHostPacket } from '@shared/extensions/projection-protocol';
+import { type ProjectionHostPacket, type ProjectionInput } from '@shared/extensions/projection-protocol';
+import { PROJECTION_COPY_LENGTH } from '@shared/extensions/projection-ask';
 import type { SessionAppPageScreenFrame, SessionAppPageScreenTarget } from './server-session-browser';
 import { connectSessionAppPageScreen, releaseHeld, sessionAppPageInput, type HeldInput } from './session-app-page-screen';
 
@@ -37,15 +38,27 @@ describe('the person\'s input on a task page\'s picture, as page input (#1607 no
     ]);
     expect(own.keys.size).toBe(0);
   });
+
+  it('tells the page a double click, and names the editing shortcuts a menu would otherwise carry out', () => {
+    const held: HeldInput = { buttons: new Set(), keys: new Set() };
+    const size = { width: 100, height: 100 };
+    const params = (input: ProjectionInput) => sessionAppPageInput(input, size, held)[0]!.params;
+    expect(params({ kind: 'pointer', action: 'down', button: 'left', x: 0, y: 0, clicks: 2 })).toMatchObject({ clickCount: 2 });
+    const chord = (key: string, ...modifiers: Array<'control' | 'meta' | 'shift' | 'alt'>) => params({ kind: 'key', action: 'down', key, modifiers }).commands;
+    expect([chord('a', 'control'), chord('a', 'meta'), chord('z', 'meta'), chord('Z', 'control', 'shift'), chord('y', 'control')])
+      .toEqual([['selectAll'], ['selectAll'], ['undo'], ['redo'], ['redo']]);
+    expect([chord('a'), chord('a', 'control', 'alt'), chord('b', 'control')]).toEqual([undefined, undefined, undefined]);
+  });
 });
 
-function fakePage(over: Pick<SessionAppPageScreenTarget, 'ordered' | 'surface'> = {}) {
+function fakePage(over: Pick<SessionAppPageScreenTarget, 'surface'> = {}) {
   const emitter = new EventEmitter();
   let onFrame: ((frame: SessionAppPageScreenFrame) => void) | null = null;
   const page = {
     startScreen: vi.fn(async (listener: (frame: SessionAppPageScreenFrame) => void) => { onFrame = listener; }),
     stopScreen: vi.fn(async () => { onFrame = null; }),
     input: vi.fn(async (_method: string, _params?: unknown) => ({})),
+    inFocus: vi.fn(async (_code: string): Promise<unknown> => ''),
     isDestroyed: (): boolean => false,
     once: (event: 'destroyed', listener: () => void) => emitter.once(event, listener),
     state: vi.fn(() => ({ url: 'https://example.com/', title: 'Example', isLoading: false, canGoBack: false, canGoForward: false })),
@@ -99,7 +112,7 @@ describe('a task page watched from another computer', () => {
   });
 
   it('hands each input to Chrome before the one before it is answered, in order, on an older picture too', async () => {
-    const { page, paint } = fakePage({ ordered: true });
+    const { page, paint } = fakePage();
     // A busy page: Chrome answers none of them yet.
     page.input.mockImplementation(() => new Promise(() => {}));
     const packets: ProjectionHostPacket[] = [];
@@ -119,26 +132,6 @@ describe('a task page watched from another computer', () => {
     await tick();
     expect(page.input.mock.calls.map(call => ((call as unknown[])[1] as { text: string }).text))
       .toEqual(Array.from({ length: 100 }, (_, index) => String(index + 1)));
-    viewer.close();
-  });
-
-  it('a tab on this computer takes an input only after the one before it, so Enter does not overtake the text', async () => {
-    const { page, paint } = fakePage();
-    let inserted: () => void = () => {};
-    page.input.mockImplementationOnce(() => new Promise<object>(resolve => { inserted = () => resolve({}); }));
-    const packets: ProjectionHostPacket[] = [];
-    const viewer = await connectSessionAppPageScreen('task-screen-native', async () => page, packet => packets.push(packet));
-    paint();
-    await tick();
-    const generation = (packets[0] as { generation: string }).generation;
-    await viewer.receive({ type: 'ack', generation, frame: 1 });
-    const text = viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'hello' } });
-    const enter = viewer.receive({ type: 'input', generation, frame: 1, sequence: 2, input: { kind: 'key', action: 'down', key: 'Enter' } });
-    await tick();
-    expect(page.input).toHaveBeenCalledTimes(1);
-    inserted();
-    await Promise.all([text, enter]);
-    expect(page.input).toHaveBeenLastCalledWith('Input.dispatchKeyEvent', expect.objectContaining({ key: 'Enter' }));
     viewer.close();
   });
 
@@ -253,7 +246,7 @@ describe('a task page watched from another computer', () => {
 
   it.each([['answers', () => Promise.resolve({})], ['is too busy to answer', () => new Promise<object>(() => {})]])(
     'watching again at once keeps the picture coming, and releases what was held, when the page %s', async (_page, answer) => {
-      const { page, paint } = fakePage({ ordered: true });
+      const { page, paint } = fakePage();
       page.input.mockImplementation(answer);
       const packets: ProjectionHostPacket[] = [];
       const first = await connectSessionAppPageScreen('task-screen-again', async () => page, packet => packets.push(packet));
@@ -279,6 +272,103 @@ describe('a task page watched from another computer', () => {
       await tick();
       expect(page.stopScreen).toHaveBeenCalledTimes(2);
     });
+
+  it('gives what a copy or cut takes to the viewer, keeping the key back; with nothing to take the key is the page\'s', async () => {
+    const { page, paint } = fakePage();
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('task-screen-copy', async () => page, packet => packets.push(packet), () => {}, true);
+    paint();
+    await tick();
+    const generation = (packets[0] as { generation: string }).generation;
+    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    let sequence = 0;
+    const press = (key: string) => viewer.receive({ type: 'input', generation, frame: 1, sequence: ++sequence, input: { kind: 'key', action: 'down', key, modifiers: ['control'] } });
+    let taken: (text: string) => void = () => {};
+    page.inFocus.mockImplementationOnce(() => new Promise<string>(resolve => { taken = resolve; }));
+    const copy = press('c');
+    const after = press('a');
+    await tick();
+    // What follows waits for the copy, so it cannot change what was being copied.
+    expect(page.input).not.toHaveBeenCalled();
+    taken('words');
+    await Promise.all([copy, after]);
+    expect(packets.at(-1)).toMatchObject({ type: 'ask', ask: { kind: 'copy', text: 'words' } });
+    expect(page.input.mock.calls.map(call => (call[1] as { key: string }).key)).toEqual(['a']);
+    await press('x');
+    expect(page.inFocus.mock.calls.at(-1)![0]).toContain("'cut'");
+    expect(page.input).toHaveBeenLastCalledWith('Input.dispatchKeyEvent', expect.objectContaining({ key: 'x', type: 'rawKeyDown' }));
+    // Too much to carry: the viewer is told, and the key goes nowhere.
+    page.inFocus.mockResolvedValueOnce(null);
+    await press('c');
+    expect(packets.at(-1)).toMatchObject({ type: 'ask', ask: { kind: 'copy', text: null } });
+    expect(page.input).toHaveBeenCalledTimes(2);
+    // Another viewer acting while the page is still answering does not get what this one copied.
+    const others: ProjectionHostPacket[] = [];
+    const other = await connectSessionAppPageScreen('task-screen-copy', async () => page, packet => others.push(packet), () => {}, true);
+    paint('d29ybGQ=');
+    await tick();
+    const its = (others[0] as { generation: string }).generation;
+    await other.receive({ type: 'ack', generation: its, frame: 2 });
+    page.inFocus.mockImplementationOnce(() => new Promise<string>(resolve => { taken = resolve; }));
+    const mine = press('c');
+    await tick();
+    const theirs = other.receive({ type: 'input', generation: its, frame: 2, sequence: 1, input: { kind: 'text', text: 'x' } });
+    await tick();
+    taken('only mine');
+    await Promise.all([mine, theirs]);
+    expect(packets.filter(packet => packet.type === 'ask').at(-1)).toMatchObject({ ask: { text: 'only mine' } });
+    expect(others.filter(packet => packet.type === 'ask')).toEqual([]);
+    other.close();
+    viewer.close();
+  });
+
+  it('takes every key that copies or cuts, and carries no more than the limit of what a page names itself', async () => {
+    const { page, paint } = fakePage();
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('task-screen-copy-keys', async () => page, packet => packets.push(packet), () => {}, true);
+    paint();
+    await tick();
+    const generation = (packets[0] as { generation: string }).generation;
+    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    let sequence = 0;
+    const press = (key: string, ...modifiers: Array<'control' | 'meta' | 'shift' | 'alt'>) =>
+      viewer.receive({ type: 'input', generation, frame: 1, sequence: ++sequence, input: { kind: 'key', action: 'down', key, modifiers } });
+    const scripts = () => page.inFocus.mock.calls.map(([code]) => /const own = named\('cut'\)/.test(code) ? 'cut' : 'copy');
+    await press('Insert', 'control');
+    await press('Delete', 'shift');
+    await press('c', 'meta');
+    expect(scripts()).toEqual(['copy', 'cut', 'copy']);
+    // Paste, a plain Delete, a capital and another shortcut are the page's keys.
+    await press('Insert', 'shift');
+    await press('Delete');
+    await press('C', 'shift');
+    await press('c', 'control', 'shift');
+    expect(scripts()).toHaveLength(3);
+    page.inFocus.mockResolvedValueOnce('x'.repeat(PROJECTION_COPY_LENGTH + 1));
+    await press('c', 'control');
+    expect(packets.at(-1)).toMatchObject({ type: 'ask', ask: { kind: 'copy', text: null } });
+    viewer.close();
+  });
+
+  it('a viewer who leaves while a copy is being taken still has what they pressed after it let go', async () => {
+    const { page, paint } = fakePage();
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('task-screen-leaving', async () => page, packet => packets.push(packet));
+    paint();
+    await tick();
+    const generation = (packets[0] as { generation: string }).generation;
+    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    let taken: (text: string) => void = () => {};
+    page.inFocus.mockImplementationOnce(() => new Promise<string>(resolve => { taken = resolve; }));
+    viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'key', action: 'down', key: 'c', modifiers: ['control'] } }).catch(() => {});
+    viewer.receive({ type: 'input', generation, frame: 1, sequence: 2, input: { kind: 'pointer', action: 'down', x: 0.5, y: 0.5, button: 'left' } }).catch(() => {});
+    await tick();
+    viewer.close();
+    await tick();
+    taken('words');
+    await tick();
+    expect(page.input.mock.calls.map(call => (call[1] as { type: string }).type)).toEqual(['mousePressed', 'mouseReleased']);
+  });
 
   it('watching never opens a page, and a closed page ends its viewers', async () => {
     await expect(connectSessionAppPageScreen('task-without-page', async () => null, () => {})).rejects.toMatchObject({ code: 'not-found' });

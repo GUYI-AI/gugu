@@ -9,13 +9,19 @@ import { leavingAgain } from './page-leaving';
 
 afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
+const fakeDebugger = (sendCommand: (method: string, params?: unknown) => Promise<unknown> = async () => ({})) => {
+  let attached = false;
+  return Object.assign(new EventEmitter(), { isAttached: () => attached, attach: () => { attached = true; },
+    detach: () => { attached = false; }, sendCommand: vi.fn(sendCommand) });
+};
+
 it('watches only an existing owned tab, preserves its layout, and releases only its own rendering lease', async () => {
   vi.useFakeTimers();
   const image = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), toJPEG: () => Buffer.from('page'), toPNG: () => Buffer.from('page') };
   const page = Object.assign(new EventEmitter(), {
     capturePage: vi.fn(async () => image), executeJavaScript: vi.fn(async () => ({ width: 800, height: 600 })),
     isDestroyed: () => false, getURL: () => 'https://example.org/', getTitle: () => 'Example', isLoading: () => false,
-    navigationHistory: { canGoBack: () => false, canGoForward: () => false }, getZoomFactor: () => 2, sendInputEvent: vi.fn(),
+    navigationHistory: { canGoBack: () => false, canGoForward: () => false }, debugger: fakeDebugger(), getZoomFactor: () => 0.5,
   });
   const lease = { ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn(), snapshot: vi.fn(async () => image) };
   mocks.pages.mockImplementation((session: string) => session === 'owned' ? [{ browserId: 'page', webContents: page }] : []);
@@ -32,10 +38,12 @@ it('watches only an existing owned tab, preserves its layout, and releases only 
   expect(lease.setActive).toHaveBeenCalledWith(true);
   await screen.control({ action: 'resize', width: 390, height: 700, scale: 2 });
   expect(page.executeJavaScript).toHaveBeenCalledTimes(1);
+  // In the page's own CSS pixels, whatever its zoom.
   await screen.input('Input.dispatchMouseEvent', { type: 'mousePressed', x: 100, y: 150, button: 'left' });
-  expect(page.sendInputEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'mouseDown', x: 200, y: 300 }));
+  expect(page.debugger.sendCommand).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', { type: 'mousePressed', x: 100, y: 150, button: 'left' });
+  // A wheel's turn is the window's: the page's 200 pixels are 100 of them on a tab shown at half size.
   await screen.input('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 150, deltaX: 0, deltaY: 200 });
-  expect(page.sendInputEvent).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'mouseWheel', deltaY: -200 }));
+  expect(page.debugger.sendCommand).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 150, deltaX: 0, deltaY: 100 });
   await screen.stopScreen();
   await vi.advanceTimersByTimeAsync(1000);
   expect(lease.snapshot).toHaveBeenCalledTimes(1);
@@ -83,27 +91,40 @@ it('recovers a live tab after its first native capture rejects and stops retryin
   expect(lease.snapshot).toHaveBeenCalledTimes(2); expect(lease.dispose).toHaveBeenCalledTimes(1);
 });
 
-it('holds the next input until the page has the key, so text cannot overtake Enter', async () => {
-  vi.useFakeTimers();
+it('sends each input as it arrives, waiting for no answer: a press that opened a dialog answers only after it', async () => {
   const answers: (() => void)[] = [];
-  const page = Object.assign(new EventEmitter(), {
-    isDestroyed: () => false, sendInputEvent: vi.fn(),
-    mainFrame: { executeJavaScript: vi.fn(() => new Promise<void>(resolve => { answers.push(resolve); })) },
-  });
+  const debuggerApi = fakeDebugger(() => new Promise<void>(resolve => { answers.push(resolve); }));
+  const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, debugger: debuggerApi });
   mocks.pages.mockReturnValue([{ browserId: 'page', webContents: page }]);
   const screen = nativeSessionAppPageForScreen('owned')!;
-  let taken = false;
-  const enter = screen.input('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter' }).then(() => { taken = true; });
-  await vi.advanceTimersByTimeAsync(10);
-  expect([page.sendInputEvent.mock.calls.length, taken]).toEqual([1, false]);
-  answers[0]!();
-  await enter;
-  await screen.input('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter' });
-  expect(page.mainFrame.executeJavaScript).toHaveBeenCalledTimes(1);
-  // A page that does not answer holds it half a second, no longer.
-  const stuck = screen.input('Input.dispatchKeyEvent', { type: 'keyDown', key: 'a' });
-  await vi.advanceTimersByTimeAsync(500);
-  await stuck;
+  let released = false;
+  const release = screen.input('Input.dispatchMouseEvent', { type: 'mouseReleased' }).then(() => { released = true; });
+  const move = screen.input('Input.dispatchMouseEvent', { type: 'mouseMoved' });
+  await vi.waitFor(() => expect(debuggerApi.sendCommand.mock.calls.map(([, params]) => (params as { type: string }).type)).toEqual(['mouseReleased', 'mouseMoved']));
+  expect(released).toBe(false);
+  answers.forEach(answer => answer());
+  await Promise.all([release, move]);
+});
+
+it('once the watch is over, what was still on its way reaches neither the page nor its debugger', async () => {
+  const preparing: (() => void)[] = [];
+  const debuggerApi = fakeDebugger(method => method === 'Page.enable' ? new Promise<void>(resolve => { preparing.push(resolve); }) : Promise.resolve({}));
+  const reload = vi.fn();
+  const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, debugger: debuggerApi, mainFrame: { framesInSubtree: [] }, reload });
+  mocks.pages.mockReturnValue([{ browserId: 'page', webContents: page }]);
+  const screen = nativeSessionAppPageForScreen('owned')!;
+  const hand = screen.prompts!(() => true);
+  const typed = expect(screen.input('Input.insertText', { text: 'late' })).rejects.toThrow('no longer watched');
+  const moved = expect(screen.input('Input.dispatchMouseEvent', { type: 'mouseMoved' })).rejects.toThrow('no longer watched');
+  const reloaded = expect(screen.control({ action: 'reload' })).rejects.toThrow('no longer watched');
+  await vi.waitFor(() => expect(preparing).toHaveLength(1));
+  // The viewer leaves while the page is still being made ready for their typing.
+  hand.end();
+  preparing.forEach(prepared => prepared());
+  await Promise.all([typed, moved, reloaded, expect(screen.input('Input.insertText', { text: 'later' })).rejects.toThrow('no longer watched')]);
+  expect(debuggerApi.sendCommand.mock.calls.filter(([method]) => method.startsWith('Input.'))).toEqual([]);
+  expect(debuggerApi.isAttached()).toBe(false);
+  expect(reload).not.toHaveBeenCalled();
 });
 
 it('its toolbar\'s steps can be done again, so a page that asks before being left gets its question asked', async () => {

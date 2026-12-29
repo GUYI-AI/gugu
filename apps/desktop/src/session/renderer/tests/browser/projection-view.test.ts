@@ -7,7 +7,7 @@ import { mountProjection } from '../../../app-runtime/projection-view';
 
 let close: (() => Promise<void>) | undefined;
 afterEach(async () => { await close?.(); close = undefined; vi.restoreAllMocks(); document.body.replaceChildren(); });
-async function setup(interactive = true, localTouchViewing = false, decorations = false, locale = 'en-US') {
+async function setup(interactive = true, touch: 'page' | 'screen' | undefined = undefined, decorations = false, locale = 'en-US', more: Partial<Parameters<typeof mountProjection>[3]> = {}) {
   let hear: (watchId: string, packet: ProjectionHostPacket) => void = () => {};
   let watchId = '';
   const packets: ProjectionViewerPacket[] = [];
@@ -33,7 +33,7 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
   document.body.append(root);
   const states: string[] = [];
   const painted: Array<{ sequence: number; width: number; height: number } | null> = [];
-  const view = await mountProjection(host, root, 'source', { interactive, localTouchViewing, ...(decorations ? { decorations: (page, phase) => browserPageActionCaption(locale, page, phase) } : {}), state: state => states.push(state), painted: frame => painted.push(frame) });
+  const view = await mountProjection(host, root, 'source', { interactive, touch, ...more, ...(decorations ? { decorations: (page, phase) => browserPageActionCaption(locale, page, phase) } : {}), state: state => states.push(state), painted: frame => painted.push(frame) });
   close = view.close;
   const canvas = document.createElement('canvas');
   canvas.width = 640; canvas.height = 480;
@@ -91,7 +91,7 @@ describe('shared projection surface in Chromium', () => {
     expect(answers()).toHaveLength(3);
   });
   it('keeps the same picture/input nodes while displaying only matched, passive App feedback', async () => {
-    const s = await setup(false, false, true), image = s.root.querySelector('img'), input = s.input;
+    const s = await setup(false, undefined, true), image = s.root.querySelector('img'), input = s.input;
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
     const target = { id: 'window-7', revision: 1 };
     s.emit({ type: 'state', generation: 'a', sourceId: 'canonical-source', state: 'connecting' });
@@ -115,7 +115,7 @@ describe('shared projection surface in Chromium', () => {
     await legacy.view.close(); await s.view.close();
   });
   it.each([['en-US', 'Clicking'], ['zh-CN', '正在点击']])('writes a page action in the viewer\'s language (%s)', async (locale, caption) => {
-    const s = await setup(false, false, true, locale);
+    const s = await setup(false, undefined, true, locale);
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
     const target = { id: 'page-1', revision: 1 }, frame = { sequence: 1, width: 640, height: 480, target };
     s.emit({ type: 'state', generation: 'a', sourceId: 'source', state: 'connecting' });
@@ -132,7 +132,7 @@ describe('shared projection surface in Chromium', () => {
   });
   it('keeps real two-finger viewing and moved touches local, and sends a stationary touch only after release', async () => {
     await page.viewport(600, 700);
-    const s = await setup(true, true); await s.paint();
+    const s = await setup(true, 'screen'); await s.paint();
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Array<{ x: number; y: number; id: number }>) => cdp().send('Input.dispatchTouchEvent', { type, touchPoints });
     await touch('touchStart', [{ x: 100, y: 150, id: 1 }]);
     expect(s.packets.filter(packet => packet.type === 'input')).toEqual([]);
@@ -157,6 +157,92 @@ describe('shared projection surface in Chromium', () => {
     expect(s.packets.filter(packet => packet.type === 'input').map(packet => packet.input)).toEqual([
       expect.objectContaining({ kind: 'pointer', action: 'down' }), expect.objectContaining({ kind: 'pointer', action: 'up' }),
     ]);
+  });
+  it('on a web page a finger scrolls, two zoom here only, a held finger right-clicks or drags and a second tap double-clicks', async () => {
+    await page.viewport(600, 700);
+    const s = await setup(true, 'page'); await s.paint();
+    const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Array<{ x: number; y: number; id: number }>) => cdp().send('Input.dispatchTouchEvent', { type, touchPoints });
+    const sent = () => s.packets.flatMap(packet => packet.type === 'input' ? [packet.input] : []);
+    const image = s.root.querySelector('img')!;
+    // A swipe up over the picture (400 wide, 640 page pixels across) scrolls the page down, pressing nothing.
+    await touch('touchStart', [{ x: 200, y: 250, id: 1 }]);
+    await touch('touchMove', [{ x: 200, y: 200, id: 1 }]);
+    await touch('touchEnd', []);
+    await vi.waitFor(() => expect(sent().length).toBeGreaterThan(0));
+    expect(sent()).toEqual([expect.objectContaining({ kind: 'wheel', deltaX: 0 })]);
+    expect((sent()[0] as { deltaY: number }).deltaY).toBeCloseTo(80, 0);
+    s.packets.length = 0;
+
+    await touch('touchStart', [{ x: 150, y: 200, id: 1 }, { x: 250, y: 200, id: 2 }]);
+    await touch('touchMove', [{ x: 100, y: 200, id: 1 }, { x: 300, y: 200, id: 2 }]);
+    await touch('touchEnd', []);
+    expect(sent()).toEqual([]);
+    expect(image.getBoundingClientRect().width).toBeCloseTo(800, 0);
+    // Zoomed in, a finger first moves the picture, and only what is left at its edge scrolls the page.
+    await touch('touchStart', [{ x: 200, y: 200, id: 1 }]);
+    await touch('touchMove', [{ x: 260, y: 200, id: 1 }]);
+    await touch('touchEnd', []);
+    expect(sent()).toEqual([]);
+    expect(image.getBoundingClientRect().left).toBeCloseTo(-140 + s.root.getBoundingClientRect().left, 0);
+    await touch('touchStart', [{ x: 200, y: 200, id: 1 }]);
+    await touch('touchMove', [{ x: 400, y: 200, id: 1 }]);
+    await touch('touchEnd', []);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject({ kind: 'wheel' });
+    expect((sent()[0] as { deltaX: number }).deltaX).toBeLessThan(0);
+    s.packets.length = 0;
+
+    for (let tap = 0; tap < 2; tap++) { await touch('touchStart', [{ x: 200, y: 200, id: 1 }]); await touch('touchEnd', []); }
+    await vi.waitFor(() => expect(sent()).toHaveLength(4));
+    expect(sent().map(input => input.kind === 'pointer' && [input.action, input.button, input.clicks ?? 1]))
+      .toEqual([['down', 'left', 1], ['up', 'left', 1], ['down', 'left', 2], ['up', 'left', 2]]);
+    s.packets.length = 0;
+    // Held in place and lifted: a right click, sent when the finger leaves.
+    const held = () => new Promise(resolve => setTimeout(resolve, 700));
+    await touch('touchStart', [{ x: 120, y: 160, id: 1 }]);
+    await held();
+    expect(sent()).toEqual([]);
+    await touch('touchEnd', []);
+    await vi.waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()).toEqual([expect.objectContaining({ kind: 'pointer', action: 'down', button: 'right' }),
+      expect.objectContaining({ kind: 'pointer', action: 'up', button: 'right' })]);
+    s.packets.length = 0;
+    // Held, then moved: the page is dragged, neither scrolled nor asked for its menu, and a second finger lets go.
+    const dragged = () => sent().map(input => input.kind === 'pointer' && [input.action, input.button]);
+    await touch('touchStart', [{ x: 120, y: 160, id: 1 }]);
+    await held();
+    await touch('touchMove', [{ x: 180, y: 220, id: 1 }]);
+    await touch('touchEnd', []);
+    await vi.waitFor(() => expect(dragged()).toEqual([['down', 'left'], ['move', 'left'], ['up', 'left']]));
+    const [down, , up] = sent() as Array<{ x: number; y: number }>;
+    expect(up!.x).toBeGreaterThan(down!.x);
+    expect(up!.y).toBeGreaterThan(down!.y);
+    s.packets.length = 0;
+    await touch('touchStart', [{ x: 120, y: 160, id: 1 }]);
+    await held();
+    await touch('touchMove', [{ x: 180, y: 220, id: 1 }]);
+    await touch('touchStart', [{ x: 180, y: 220, id: 1 }, { x: 260, y: 250, id: 2 }]);
+    await vi.waitFor(() => expect(dragged()).toEqual([['down', 'left'], ['move', 'left'], ['up', 'left']]));
+    await touch('touchEnd', []);
+    expect(dragged()).toHaveLength(3);
+  });
+  it('counts a double click, keeps the host\'s own keys from the page, and puts what the page gave up on this clipboard', async () => {
+    const own = vi.fn();
+    const s = await setup(true, undefined, false, 'en-US', { shortcut: event => event.key === 'F5' ? own : null });
+    await s.paint();
+    const sent = () => s.packets.flatMap(packet => packet.type === 'input' ? [packet.input] : []);
+    const at = page.elementLocator(s.root.querySelector('img')!);
+    await userEvent.dblClick(at);
+    await vi.waitFor(() => expect(sent().filter(input => input.kind === 'pointer' && input.action === 'up')).toHaveLength(2));
+    expect(sent().flatMap(input => input.kind === 'pointer' && input.action !== 'move' ? [input.clicks ?? 1] : [])).toEqual([1, 1, 2, 2]);
+    s.packets.length = 0;
+    for (const type of ['keydown', 'keyup']) s.input.dispatchEvent(new KeyboardEvent(type, { key: 'F5', bubbles: true, cancelable: true }));
+    expect(own).toHaveBeenCalledOnce();
+    expect(sent()).toEqual([]);
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    s.emit({ type: 'ask', generation: 'a', ask: { id: 'c1', kind: 'copy', text: 'taken' } });
+    expect(written).toHaveBeenCalledExactlyOnceWith('taken');
+    expect(s.root.querySelector('[data-projection-ask]')).toBeNull();
   });
   it('asks for the next picture once one is in place, and shows at most one per display frame', async () => {
     const s = await setup(), image = s.root.querySelector('img')!;

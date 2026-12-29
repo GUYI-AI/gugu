@@ -42,7 +42,7 @@ import { userAgentForBrowserUrl } from './browser-user-agent';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { decideWindowOpen, isExternalHttpUrl } from './browser-window-open';
 import { browserMenuTarget, copyTextThenNotify } from './browser-context-menu';
-import { askRemotePerson } from './page-remote-hand';
+import { askRemotePerson, remoteInputNow } from './page-remote-hand';
 import type { ProjectionMenuItem } from '@shared/extensions/projection-ask';
 
 type BrowserPlacement = {
@@ -214,7 +214,8 @@ export class BrowserWebContentsRegistry {
 
     // 用户在这一页里按下了鼠标 = 点进了这一页(两个网页并排时页签焦点跟过来;不据此暂停 agent)。
     webContents.on('before-mouse-event', (_event, mouse) => {
-      if (mouse.type !== 'mouseDown') return;
+      // A viewer's press on another computer moves nothing on this one.
+      if (mouse.type !== 'mouseDown' || remoteInputNow(webContents)) return;
       const boundBrowserId = this.browserIdByWebContentsId.get(webContentsId);
       if (!boundBrowserId) return;
       // macOS drops a keyUp in a native view that never received its keyDown.

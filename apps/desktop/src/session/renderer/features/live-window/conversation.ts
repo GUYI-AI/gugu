@@ -17,6 +17,8 @@ type Picture = {
   watchClosed: boolean;
   opening: Promise<void> | null;
   frozenView: Awaited<ReturnType<typeof mountProjection>> | null;
+  /** The person's zoom into it, kept while the picture is closed and opened again. */
+  zoom: { scale: number; x: number; y: number };
 };
 export class LiveWindowConversation {
   readonly model: LiveWindowModel;
@@ -118,7 +120,7 @@ export class LiveWindowConversation {
             picture = { descriptor, source: { id: descriptor.id, kind: descriptor.type === 'task-page' ? 'browser' : 'computer',
               deviceId: this.context.deviceId, sessionId: this.context.sessionId, agentId: this.context.agentId,
               title: descriptor.title, size: descriptor.size, activity: descriptor.activity, status: 'finished' },
-              element, present: true, epoch: 0, view: null, viewPainted: false, watchClosed: false, opening: null, frozenView: null };
+              element, present: true, epoch: 0, view: null, viewPainted: false, watchClosed: false, opening: null, frozenView: null, zoom: { scale: 1, x: 0, y: 0 } };
             this.pictures.set(descriptor.id, picture);
           }
           picture.present = true; picture.descriptor = descriptor;
@@ -175,7 +177,7 @@ export class LiveWindowConversation {
         try { mounted = await mountProjection(host, next, picture.descriptor.id, {
           decorations: (page, phase) => browserPageActionCaption(getLocaleSnapshot().resolvedLocale, page, phase),
           interactive: this.takesInput(picture),
-          localTouchViewing: this.model.platform === 'phone' && picture.source.kind === 'computer',
+          touch: picture.source.kind === 'computer' ? 'screen' : 'page', zoom: picture.zoom,
           state: state => {
             // A browser may close before the agent finishes its surrounding turn.
             // Re-read host resources; a stopped viewer alone does not prove the source was removed.

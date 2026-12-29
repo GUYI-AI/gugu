@@ -202,7 +202,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
       : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
         // An App's page is a <webview>: its keys go through its own WebContents (@@@native-page-input).
         ...(contents && own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own,
-          nativeKeys: (method: string, params: Record<string, unknown>) => nativePageKeyboard(contents, method, params, { skipIfUnhandled: true }) } : {}) })
+          nativeKeys: (method: string, params: Record<string, unknown>) => nativePageKeyboard(contents, method, params) } : {}) })
   } catch (error) { runtime?.dispose(); throw error }
   const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane?.browserId) setAgentBrowserState(pane.browserId, state) }
   show('lent')

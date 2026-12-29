@@ -29,7 +29,7 @@ void app.whenReady().then(async () => {
   const press = (y: number, button: 'left' | 'right' = 'left') => {
     for (const type of ['mouseDown', 'mouseUp'] as const) page.sendInputEvent({ type, x: 20, y, button, clickCount: 1 });
   };
-  const remote = async (y: number, button?: 'left' | 'right') => { await hand.take(); hand.inject(() => press(y, button)); await settle(); };
+  const remote = async (y: number, button?: 'left' | 'right') => { await hand.take(); void hand.inject(async () => press(y, button)); await settle(); };
   const kinds = () => asked.map(ask => ask?.kind ?? null);
 
   await remote(135, 'right');

@@ -3,6 +3,7 @@ import { dialog, type BrowserWindow, type MessageBoxOptions, type WebContents } 
 import { sessionHostCopy } from '@main/core/host-copy';
 import { log } from '@main/lib/logger';
 import { leavingAgain, leavingBegun, leavingEnded } from './page-leaving';
+import { isDebuggerBorrowed } from './page-debugger';
 import { askRemotePerson } from './page-remote-hand';
 
 /**
@@ -229,7 +230,8 @@ export function wirePageDialogs(
   // 网页的对话框已经被别人(agent 经 CDP)答掉了:人那边的随即关掉。我们自己回过的(answer 为 null)不算。
   webContents.debugger.on('message', (_event, method, params: { type?: string }) => {
     // beforeunload 也会报,但它不走 `-run-dialog`:❌ 记下,否则下一个对话框会被当成 agent 收到了。
-    if (method === 'Page.javascriptDialogOpening') {
+    // A borrowed debugger hears of the dialog too, and nobody behind it answers one through it.
+    if (method === 'Page.javascriptDialogOpening' && !isDebuggerBorrowed(webContents.debugger)) {
       leaveToldToAgent = params?.type === 'beforeunload';
       announcedToAgent = !leaveToldToAgent;
     }
@@ -246,7 +248,7 @@ export function wirePageDialogs(
     announcedToAgent = false;
     if (!pending) return;
     pending.agent = false;
-    if (pending.answer && !page.onScreen()) answerInBackground(pending);
+    if (pending.answer && !pending.away && !page.onScreen()) answerInBackground(pending);
   });
 
   const dialogs: PageDialogs = {

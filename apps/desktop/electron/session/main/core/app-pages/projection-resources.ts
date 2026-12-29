@@ -15,7 +15,9 @@ import { projectionPresentation, sameProjectionPicture, type ProjectionPresentat
 /** Supplied by the invoking tool/page's host binding, never by an App's parameters. */
 interface ProjectionPrincipal { extensionId: string; sessionId: string; projectId?: string }
 export interface ProjectionSource {
-  input(input: ProjectionInput, context: { frame: ProjectionFrame; signal: AbortSignal; viewer: string }): Promise<ProjectionInputOutcome | void>;
+  input(input: ProjectionInput, context: { frame: ProjectionFrame; signal: AbortSignal; viewer: string;
+    /** Tells the viewer whose input this is, whoever acts by then; nothing waits on it. */
+    tell(value: unknown): void }): Promise<ProjectionInputOutcome | void>;
   /** Release this viewer's held keys/buttons before another viewer's next input. */
   disconnect(viewer: string): Promise<void>;
   /** What the person chose to what `ask` asked them; `null`: nobody there will, and the source deals with it here. */
@@ -284,7 +286,7 @@ export class AppProjections {
           await take(driver);
           signal.throwIfAborted();
           started = true;
-          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: driver }) };
+          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: driver, tell: value => viewer.ask(projectionAsk(value)) }) };
         });
         const session = dispatched.then(async ({ outcome }) => {
           const result = await outcome;

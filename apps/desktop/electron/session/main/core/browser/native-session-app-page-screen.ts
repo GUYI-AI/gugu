@@ -9,23 +9,11 @@ import { browserWebContentsRegistry } from './browser-webcontents-registry';
 import { agentBrowserStateOf } from './agent-browser-state';
 import { heldTaskPage } from './held-task-page';
 import { isExternalHttpUrl } from './browser-window-open';
-import { nativePageKeyboard } from './native-page-input';
 import { holdRemoteHand } from './page-remote-hand';
+import { borrowDebugger } from './page-debugger';
 import { leavePage } from './page-leaving';
 import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
-
-function sendPointer(page: WebContents, params: Record<string, unknown>): void {
-  const zoom = page.getZoomFactor();
-  const types = { mouseMoved: 'mouseMove', mousePressed: 'mouseDown', mouseReleased: 'mouseUp', mouseWheel: 'mouseWheel' } as const;
-  const type = types[params.type as keyof typeof types];
-  if (!type) throw new Error('Unsupported page pointer input');
-  // @@@wheel-sign - CDP and DOM wheel deltas are positive toward the page's end; Electron's mouseWheel event takes the
-  // wheel's own direction (positive scrolls toward the start), so the sign flips here, where one becomes the other.
-  page.sendInputEvent({ type, x: Math.round(Number(params.x) * zoom), y: Math.round(Number(params.y) * zoom),
-    button: params.button === 'right' ? 'right' : params.button === 'middle' ? 'middle' : 'left', clickCount: Number(params.clickCount ?? 1),
-    ...(type === 'mouseWheel' ? { deltaX: -Number(params.deltaX ?? 0), deltaY: -Number(params.deltaY ?? 0), canScroll: true } : {}) });
-}
 
 /** A person's existing desktop tab watched from their phone; its native layout and owner stay in place. */
 class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageScreenTarget {
@@ -34,6 +22,7 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   private timer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
   private hand: ReturnType<typeof holdRemoteHand> | undefined;
+  private sending: Promise<void> = Promise.resolve();
   private readonly changed = () => this.emit('state');
   private readonly destroyed = () => this.emit('destroyed');
 
@@ -101,14 +90,38 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
     return hand;
   }
 
+  /**
+   * @@@viewer-input - Through the page's debugger, as a driver's: it reaches the page and the frames of other sites in
+   * it, in front or not, and no shortcut of this app's menu. Commands leave in the order they arrived; one is not waited
+   * for before the next leaves, since a press that opened a dialog answers only once that is answered.
+   */
   async input(method: string, params: Record<string, unknown>): Promise<void> {
-    if (this.page.isDestroyed()) throw new Error('The task browser tab was closed');
-    const inject = <T>(send: () => T): T => this.hand ? this.hand.inject(send) : send();
-    // Passing over the page and letting go take it from nobody.
-    if (method === 'Input.insertText' || params.type === 'mousePressed' || params.type === 'mouseWheel' || params.type === 'keyDown') await this.hand?.take();
-    if (method === 'Input.dispatchMouseEvent') { inject(() => sendPointer(this.page, params)); return; }
-    if (method === 'Input.insertText' || method === 'Input.dispatchKeyEvent') { await inject(() => nativePageKeyboard(this.page, method, params)); return; }
-    throw new Error('Unsupported page input');
+    let answered: Promise<unknown> | undefined;
+    const sent = this.sending.then(async () => {
+      if (this.page.isDestroyed()) throw new Error('The task browser tab was closed');
+      // Passing over the page and letting go take it from nobody.
+      const acts = method === 'Input.insertText' || params.type === 'mousePressed' || params.type === 'mouseWheel' || params.type === 'rawKeyDown' || params.type === 'keyDown';
+      if (acts) await this.hand?.take();
+      const wheel = params.type === 'mouseWheel';
+      // @@@wheel-pixels - Chromium takes points in the page's CSS pixels but a wheel's turn in the window's: on a tab
+      // shown zoomed, the page's pixels are turned into those here.
+      const zoom = wheel ? this.page.getZoomFactor() : 1;
+      const send = () => {
+        borrowDebugger(this.page.debugger);
+        return this.page.debugger.sendCommand(method, wheel
+          ? { ...params, deltaX: Number(params.deltaX) * zoom, deltaY: Number(params.deltaY) * zoom } : params);
+      };
+      answered = this.hand ? this.hand.inject(send, wheel) : send();
+      answered.catch(() => {});
+    });
+    this.sending = sent.catch(() => {});
+    await sent;
+    await answered;
+  }
+
+  /** Run in the frame that has the keyboard, which may be another site's. */
+  inFocus(code: string): Promise<unknown> {
+    return (this.page.focusedFrame ?? this.page.mainFrame).executeJavaScript(code, true);
   }
 
   async control(control: SessionAppPageControl): Promise<SessionAppPageControlResult> {
