@@ -12,7 +12,7 @@ import { cancelSessionTurn, changeSessionQueue, machineRpc } from '@/lib/session
 import { messageForUser } from '@/lib/userFacingError'
 import { useShellIdentity } from '@/lib/shellIdentity'
 import { readLifeVia, readSessionLife, startSessionLife, watchLife } from '../stores/session-life-views'
-import { phoneLifeRoute } from '@/components/session-watch/useSessionLifeView'
+import { phoneLifeRoute } from '@/components/session-watch/phoneLifeRoute'
 import { prepareCallSession, type CallSessionFailure } from './prepare-call-session'
 import { App } from '@capacitor/app'
 import { createPortal } from 'react-dom'

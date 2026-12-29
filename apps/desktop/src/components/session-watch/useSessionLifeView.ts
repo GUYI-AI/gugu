@@ -1,22 +1,8 @@
 import { useEffect, useMemo } from 'react'
-import { sessionLifeViewChannel } from '@/session/shared/core/sessions/sessionEvents'
-import { onMachineEvent as onLocalMachineEvent } from '@renderer/lib/ipc'
-import { lifeReadable, readLifeVia, watchLife, type LifeRoute } from '@renderer/features/sessions/stores/session-life-views'
+import { lifeReadable, readLifeVia, watchLife } from '@renderer/features/sessions/stores/session-life-views'
 import { useSelect } from '@/lib/selectStore'
 import { messageForUser } from '@/lib/userFacingError'
-import { machineRpc, onLinkChange, onMachineEvent } from './sessionpage-rpc'
-
-/** The phone's route to a session's machine: the device RPC (this computer's runtime when `local`), its link epochs. */
-export function phoneLifeRoute(deviceId: string, local: boolean, phoneHost: boolean): LifeRoute {
-  return local
-    ? { key: '', read: (sessionId) => machineRpc(deviceId, true).sessions.lifeView(sessionId), listen: (deliver) => onLocalMachineEvent(null, sessionLifeViewChannel, deliver) }
-    : {
-        key: deviceId,
-        read: (sessionId) => machineRpc(deviceId, false, phoneHost).sessions.lifeView(sessionId),
-        listen: (deliver) => onMachineEvent(deviceId, sessionLifeViewChannel, deliver),
-        onLink: (change) => onLinkChange(deviceId, change),
-      }
-}
+import { phoneLifeRoute } from './phoneLifeRoute'
 
 /**
  * Same host lifecycle as the desktop (session-life-views). Read on every opening: a start that failed before the page
