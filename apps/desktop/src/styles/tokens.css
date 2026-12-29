@@ -116,6 +116,27 @@
   -webkit-app-region: no-drag;
 }
 
+/* @@@scrolled-drag-regions (lib/platform/scrolledDragRegions.ts) - nothing inside a scrolled box counts for dragging the
+   window: what has left the box would still cut its hole in the title strip. A pinned drag strip inside one never leaves
+   its place and keeps its region. Above @@@open-layer-no-drag, which wins while a layer is open. */
+[data-window-scrolled] *:not(:is(.gugu-auth-window-drag, .sticky.\[-webkit-app-region\:drag\]), :is(.gugu-auth-window-drag, .sticky.\[-webkit-app-region\:drag\]) *) {
+  -webkit-app-region: initial !important;
+}
+
+[data-window-scrolled='under-drag'] {
+  -webkit-app-region: no-drag !important;
+}
+
+/* The Mac window's margin above its cards is window frame too: without this its topmost pixels do not drag. */
+:root[data-platform='mac']:not([data-layer-open], [data-scrim-open]) body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: 8px;
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+
 /* @@@open-layer-no-drag - Electron consumes a drag region's pointer events before the DOM can dismiss a layer.
    OpenLayer and closeOnOutsidePress mark the layer's own document until its last visible layer closes.
    An outside press can land anywhere for a menu, but a scrim ends below the separate window title bar.
