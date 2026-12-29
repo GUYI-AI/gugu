@@ -52,6 +52,9 @@ export const HOST_CALLS = {
   showContextMenu: { verb: 'showContextMenu' },
   /** `<gugu-device-picker>` (81) calls it, from its press. */
   chooseDevice: { verb: 'chooseDevice' },
+  /** `<gugu-agent-picker>` (87) calls these: from its press, and to draw the value it holds. */
+  chooseAgent: { verb: 'chooseAgent', pack: (agentId?: string) => (agentId ? { preselect: agentId } : {}) },
+  agentCard: { verb: 'agentCard', pack: (agentId: string) => ({ agentId }) },
   getAppState: { verb: 'getAppState' },
   openBrowserTab: { verb: 'openBrowserTab', pack: (url: string, options?: { external?: boolean }) => ({ url, ...(options?.external === true ? { external: true } : {}) }) },
   /** `level: 'hint'` (摩擦单 F62): a note for the App's author, recorded, no red dot. */

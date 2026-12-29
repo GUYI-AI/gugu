@@ -1,3 +1,4 @@
+import type { Device } from '@gugu/core/shared/types/chat';
 import type { AppScriptRun } from '@shared/extensions/bridge-protocol';
 import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnAction, SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
 
@@ -7,6 +8,8 @@ import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnActio
 export type OtherMachines = {
   devices(): Promise<Array<{ deviceId: string; label: string; online: boolean; thisMachine: boolean }>>;
   isThisDevice(deviceId: string): Promise<boolean>;
+  /** The account's device rows as they are (one per build of a computer), this one marked. */
+  deviceRows(): Promise<Device[]>;
   /** The owner's folders on this machine mounted on one group (identity.list_my_mounts), in the order they were made. */
   groupFolders(chatId: string): Promise<string[]>;
   /** What the sandbox rule answers to a new agent in one group, asked as the agent starting it, else as the owner. */

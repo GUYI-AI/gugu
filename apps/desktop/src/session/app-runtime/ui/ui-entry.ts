@@ -1,9 +1,9 @@
-import type { ChooseDeviceArgs, ExtensionHostContext, ExtensionMember } from '@shared/extensions/bridge-protocol';
+import type { ChooseDeviceArgs, ExtensionAgentCard, ExtensionHostContext, ExtensionMember } from '@shared/extensions/bridge-protocol';
 import { applyThemeColors } from '../theme-colors';
 import { formatCalendarDate } from '@gugu/session-shared/format';
 import { FILE_ICON_VIEWBOX, fileMark, folderMark } from '@gugu/session-shared/file-marks';
 import tileCss from '@gugu/session-shared/file-tile.css?raw';
-import { deviceWords, ICONS, ICON_SVG_ATTRIBUTES, timePhrase } from './ui-core';
+import { agentPickerWords, deviceWords, ICONS, ICON_SVG_ATTRIBUTES, timePhrase } from './ui-core';
 import { attributesOf, type HostElementName } from './ui-elements';
 
 /**
@@ -25,6 +25,8 @@ interface PageGugu {
   getContext?: () => Promise<Context>;
   onContextChanged?: (handler: (context: Context) => void) => unknown;
   chooseDevice?: (at: ChooseDeviceArgs) => Promise<void>;
+  chooseAgent?: (agentId?: string) => Promise<ExtensionAgentCard | null>;
+  agentCard?: (agentId: string) => Promise<ExtensionAgentCard | null>;
   reportError?: (message: string, options?: { level?: 'error' | 'hint' }) => Promise<void>;
 }
 
@@ -336,6 +338,115 @@ class GuguDevicePicker extends HTMLElement {
   }
 }
 
+// ── <gugu-agent-picker> ─────────────────────────────────────────────────────────────────────────────────────────────
+// The page holds one agent (`value`); the sheet of the person's agents is the host's, and so is what is shown of it.
+const agentPickerSheet = sheet(`
+:host { display: inline-flex; min-width: 0; max-width: 100%; }
+button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 32px; padding: 4px 8px;
+  border: 1px solid var(--em-border); border-radius: var(--em-radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+button:hover, button[aria-expanded='true'] { background: var(--em-hover); }
+button:active { background: var(--em-press); }
+button:focus-visible { outline: 2px solid var(--em-accent-9); outline-offset: 1px; }
+.face { flex: none; display: grid; place-items: center; width: var(--em-avatar-sm); height: var(--em-avatar-sm); border-radius: 50%;
+  background: var(--em-background-3); color: var(--em-foreground-passive); }
+.face img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.face > svg { width: 62%; height: 62%; }
+.name { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.where { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--em-foreground-muted); }
+.chevron { flex: none; width: 14px; height: 14px; color: var(--em-foreground-passive); }
+.offline .face { opacity: 0.45; }
+`);
+const agentPickers = new Set<GuguAgentPicker>();
+class GuguAgentPicker extends HTMLElement {
+  static observedAttributes = attributesOf('gugu-agent-picker');
+  private turn = 0;
+  /** What the button shows: the card of `value`, `null` when that agent is gone, `undefined` while unread. */
+  private card: ExtensionAgentCard | null | undefined;
+  get value(): string | undefined { return this.getAttribute('value') || undefined; }
+  set value(agentId: string | null | undefined) {
+    if (agentId) this.setAttribute('value', agentId);
+    else this.removeAttribute('value');
+  }
+  get agent(): Omit<ExtensionAgentCard, 'face'> | null {
+    if (!this.card) return null;
+    const { face: _face, ...agent } = this.card;
+    return agent;
+  }
+  connectedCallback(): void {
+    agentPickers.add(this);
+    void this.read();
+  }
+  disconnectedCallback(): void {
+    agentPickers.delete(this);
+  }
+  attributeChangedCallback(): void {
+    if (!this.isConnected || (this.value && this.card?.agentId === this.value)) return;
+    this.card = undefined;
+    void this.read();
+  }
+  /** Reads the card of `value` again (its computer goes on and off) and draws. */
+  async read(): Promise<void> {
+    const turn = ++this.turn;
+    const value = this.value;
+    void this.draw();
+    if (!value || !host()?.agentCard) return;
+    try {
+      const card = await host()!.agentCard!(value);
+      if (turn !== this.turn) return;
+      this.card = card;
+      void this.draw();
+    } catch (error) {
+      // Kept as it was; why is said to the App's author.
+      void host()?.reportError?.(`gugu: <gugu-agent-picker>: ${error instanceof Error ? error.message : String(error)}`, { level: 'hint' });
+    }
+  }
+  async draw(): Promise<void> {
+    const { locale } = await context();
+    this.hidden = !host()?.chooseAgent;
+    if (this.hidden) return;
+    const zh = locale?.startsWith('zh') ?? false;
+    const words = agentPickerWords(zh);
+    let button = this.shadowRoot?.querySelector('button');
+    if (!button) {
+      const root = this.attachShadow({ mode: 'open' });
+      root.adoptedStyleSheets = [agentPickerSheet];
+      button = root.appendChild(document.createElement('button'));
+      button.type = 'button';
+      button.part.add('button');
+      button.ariaHasPopup = 'dialog';
+      button.ariaExpanded = 'false';
+      button.addEventListener('click', () => void this.choose());
+    }
+    const card = this.value ? this.card : undefined;
+    const name = !this.value ? words.choose : card ? card.name : card === null ? words.gone : words.unread;
+    const where = card ? [card.thisComputer ? deviceWords(zh).here : card.computer, card.online ? null : deviceWords(zh).offline].filter(Boolean).join(' · ') : '';
+    button.classList.toggle('offline', card?.online === false);
+    button.innerHTML = `<span part="face" class="face">${card?.face ? `<img src="${esc(card.face)}" alt="">` : svgOf('bot')}</span>` +
+      `<span part="name" class="name">${esc(name)}</span>` +
+      (where ? `<span part="where" class="where">${esc(where)}</span>` : '') +
+      svgOf('chevron-down').replace('<svg', '<svg class="chevron"');
+    button.title = [name, where].filter(Boolean).join(' · ');
+  }
+  private async choose(): Promise<void> {
+    const button = this.shadowRoot!.querySelector('button')!;
+    button.ariaExpanded = 'true';
+    try {
+      const picked = await host()!.chooseAgent!(this.value);
+      if (!picked) return;
+      const changed = picked.agentId !== this.value;
+      this.turn++;
+      this.card = picked;
+      this.value = picked.agentId;
+      void this.draw();
+      if (changed) this.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch (error) {
+      void host()?.reportError?.(error instanceof Error ? error.message : String(error));
+    } finally {
+      button.ariaExpanded = 'false';
+    }
+  }
+}
+
 const ELEMENTS: Record<HostElementName, CustomElementConstructor> = {
   'gugu-icon': GuguIcon,
   'gugu-avatar': GuguAvatar,
@@ -343,6 +454,7 @@ const ELEMENTS: Record<HostElementName, CustomElementConstructor> = {
   'gugu-empty': GuguEmpty,
   'gugu-file-mark': GuguFileMark,
   'gugu-device-picker': GuguDevicePicker,
+  'gugu-agent-picker': GuguAgentPicker,
 };
 
 function install(): void {
@@ -356,7 +468,10 @@ function install(): void {
     for (const avatar of avatars) void avatar.draw();
     for (const time of times) void time.draw();
     for (const picker of devicePickers) void picker.draw();
+    for (const picker of agentPickers) void picker.read();
   });
+  // A computer goes on and off without the page hearing of it: what a picker shows is read again now and then.
+  setInterval(() => { for (const picker of agentPickers) void picker.read(); }, 30_000);
 }
 
 install();

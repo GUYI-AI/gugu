@@ -1,7 +1,7 @@
 import type { AppFileEntry, AppFileRef, AppFileText, AppFolderRules, AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { AppBoundSchedules, AppScheduleReceipt } from '@shared/extensions/bound-schedules';
 import type {
-  ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
+  ExtensionAgentCard, ExtensionAgentHistoryPage, ExtensionAgentView, ExtensionAppState, ExtensionFileChangeBatch, ExtensionHostContext, ExtensionMember, ExtensionPageFrom,
 } from '@shared/extensions/bridge-protocol';
 import type { AppSessionIndex, AppSessionIndexOptions, AppSessionRead, AppSessionReadOptions } from '@shared/extensions/app-sessions';
 import type { AppSurfaceBounds, AppSurfaceEvent, AppSurfaceScreen, AppSurfaceUpdate } from '@shared/extensions/app-surface';
@@ -496,6 +496,10 @@ export interface GuguApi {
 
   /** @internal `<gugu-device-picker>` calls it. */
   chooseDevice(box: Box & { viewport: number }): Promise<unknown>;
+  /** @internal `<gugu-agent-picker>` calls it from its press. */
+  chooseAgent(agentId?: string): Promise<ExtensionAgentCard | null>;
+  /** @internal `<gugu-agent-picker>` draws its value with it. */
+  agentCard(agentId: string): Promise<ExtensionAgentCard | null>;
 
   readonly files: GuguFiles;
   readonly navigation: GuguNavigation;
