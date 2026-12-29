@@ -33,6 +33,7 @@ import {
   type OutboxRecord,
   type OutboxOperation,
 } from '../lib/imRepository'
+import { MESSAGE_WINDOW } from './chatMessageWindow'
 import { createChatOutbox, UploadAgainError, type ChatOutbox } from './chatOutbox'
 import { link } from '../lib/connection/link'
 import { outbox as accountOutbox } from '../lib/outbox'
@@ -292,9 +293,22 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     if (!active) return
     if (record.state === 'failed' && uploadAgain.delete(record.clientMessageId)) { resend(record.clientMessageId); return }
     const state = record.state === 'failed' ? 'failed' : 'sending'
-    const patchRow = (m: MessageItem) =>
-      m.id === record.clientMessageId ? { ...m, local_timeline: record.preview?.local_timeline ?? m.local_timeline, local_send_state: state as MessageItem['local_send_state'], local_send_error: record.lastError, local_send_retryable: retryable(record) } : m
-    io.setMessagesAndCache((prev) => prev.map(patchRow), record.chatId)
+    io.setMessagesAndCache((rows) => {
+      const index = rows.findIndex(row => row.id === record.clientMessageId)
+      const row = rows[index]
+      // Recovery can notify before its row is restored. The empty window still needs its initial update.
+      if (!row) return rows.slice()
+      const position = record.preview?.local_timeline ?? row.local_timeline
+      const canRetry = retryable(record)
+      // Queued and sending share a presentation. A widened history still needs its normal trimming
+      // pass, so only skip the update if the other rows fit in the tail window.
+      if (row.seq < 1 && rows.length - 1 <= MESSAGE_WINDOW && row.local_send_state === state
+        && row.local_timeline === position && row.local_send_error === record.lastError
+        && row.local_send_retryable === canRetry) return rows
+      const next = rows.slice()
+      next[index] = { ...row, local_timeline: position, local_send_state: state, local_send_error: record.lastError, local_send_retryable: canRetry }
+      return next
+    }, record.chatId)
     // fail-loud 不许失踪(#1762 评审[9]):每次送失败都进铃铛;错误原文在聊天里那条消息上。对话就在屏上时它已被看见(已读)。
     // 行仍在 outbox,回到现场即可重试/丢弃。
     if (record.state === 'failed') {
