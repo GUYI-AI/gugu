@@ -277,7 +277,7 @@ class GuguFileMark extends HTMLElement {
 const deviceSheet = sheet(`
 :host { display: inline-flex; }
 button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; height: 28px; padding: 0 8px; border: 0;
-  border-radius: var(--em-radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  border-radius: var(--em-radius-control); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 button:hover, button[aria-expanded='true'] { background: var(--em-hover); }
 button:active { background: var(--em-press); }
 button:focus-visible { outline: 2px solid var(--em-accent-9); outline-offset: 1px; }
@@ -343,7 +343,7 @@ class GuguDevicePicker extends HTMLElement {
 const agentPickerSheet = sheet(`
 :host { display: inline-flex; min-width: 0; max-width: 100%; }
 button { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; min-height: 32px; padding: 4px 8px;
-  border: 1px solid var(--em-border); border-radius: var(--em-radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer; }
+  border: 1px solid var(--em-border); border-radius: var(--em-radius-control); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 button:hover, button[aria-expanded='true'] { background: var(--em-hover); }
 button:active { background: var(--em-press); }
 button:focus-visible { outline: 2px solid var(--em-accent-9); outline-offset: 1px; }
