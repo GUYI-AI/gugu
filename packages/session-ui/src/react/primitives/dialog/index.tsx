@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { useUiPopupZIndex, useUiPortalContainer } from '@session-ui/react/lib/portal-container';
 import { Button } from '@session-ui/react/primitives/button';
+import { OpenLayer } from '@session-ui/react/primitives/open-layer';
 import { ScrollContainer } from '@session-ui/react/primitives/scroll-container';
 import { cx } from '@session-ui/styles/utilities/cx';
 import { XIcon } from '../../../icons'
@@ -39,13 +40,17 @@ function DialogOverlay({
   className,
   ...props
 }: FixedDataSlotProps<DialogPrimitive.Backdrop.Props>) {
+  const zIndex = useUiPopupZIndex();
   return (
-    <DialogPrimitive.Backdrop
-      data-slot="dialog-overlay"
-      className={cx(styles.overlay, className)}
-      style={{ zIndex: useUiPopupZIndex() }}
-      {...props}
-    />
+    <>
+      <OpenLayer reach="scrim" />
+      <DialogPrimitive.Backdrop
+        data-slot="dialog-overlay"
+        className={cx('gg-window-layer', styles.overlay, className)}
+        style={{ zIndex }}
+        {...props}
+      />
+    </>
   );
 }
 

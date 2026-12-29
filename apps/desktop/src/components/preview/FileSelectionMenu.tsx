@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { closeOnOutsidePress } from '@gugu/session-shared/open-layer'
 import type { FileSelectionAction, SelectionMenuItem } from '@/session/shared/extensions/file-selection'
 import { drawSelectionMenu, placeSelectionMenu } from '@/session/shared/extensions/selection-menu-dom'
 import { bindSelectionToolbar } from './selection-toolbar-focus'
@@ -50,7 +51,6 @@ export function FileSelectionMenu({ items, text, anchor, container, onCite, onSe
     }
     place()
     placed.current = place
-    const outside = (event: PointerEvent) => { if (!event.composedPath().includes(menu)) latest.current.onClose() }
     const keydown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
       event.preventDefault()
@@ -60,7 +60,7 @@ export function FileSelectionMenu({ items, text, anchor, container, onCite, onSe
     const removeKeys = bindSelectionToolbar(menu)
     doc.addEventListener('scroll', place, true)
     view.addEventListener('resize', place)
-    doc.addEventListener('pointerdown', outside, true)
+    const dismissal = closeOnOutsidePress(doc, event => event.composedPath().includes(menu), () => latest.current.onClose())
     doc.addEventListener('keydown', keydown, true)
     return () => {
       placed.current = () => undefined
@@ -68,7 +68,7 @@ export function FileSelectionMenu({ items, text, anchor, container, onCite, onSe
       menu.remove()
       doc.removeEventListener('scroll', place, true)
       view.removeEventListener('resize', place)
-      doc.removeEventListener('pointerdown', outside, true)
+      dismissal()
       doc.removeEventListener('keydown', keydown, true)
     }
   }, [items, text, container, agentLabel])

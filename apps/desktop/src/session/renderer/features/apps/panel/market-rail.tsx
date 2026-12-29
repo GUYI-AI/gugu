@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isImeComposing } from '@/lib/ime';
 import { createPortal } from 'react-dom';
+import { closeOnOutsidePress } from '@gugu/session-shared/open-layer';
 import { ChevronDown, type IconComponent } from '@/lib/icons';
 import { isDom } from '@shared/dom-realm';
 import { scrollingAncestor } from '@gugu/session-ui/react/growing-list';
@@ -58,12 +59,8 @@ export function MarketShell({ tabs, scope, scopeLabel, search, add, children }: 
   useEffect(() => {
     if (!open) return;
     const doc = panel.current?.ownerDocument ?? document;
-    const onDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (!panel.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
-    };
-    doc.addEventListener('pointerdown', onDown, true);
-    return () => doc.removeEventListener('pointerdown', onDown, true);
+    const inside = (event: PointerEvent) => [panel.current, button.current].some((part) => part?.contains(event.target as Node));
+    return closeOnOutsidePress(doc, inside, () => setOpen(false));
   }, [open]);
   return (
     <MarketShellContext.Provider value={{

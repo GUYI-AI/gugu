@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
 import type { FileProgress } from '@gugu/core/shared/fileResolver'
+import { holdOpenLayer } from '@gugu/session-shared/open-layer'
 import type PhotoSwipe from 'photoswipe'
 import type { Bounds, PhotoSwipeOptions, SlideData } from 'photoswipe'
 import 'photoswipe/style.css'
@@ -388,7 +389,7 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
     root.setAttribute('data-testid', AUTOMATION_TEST_IDS.imagePreviewOverlay)
     root.setAttribute('aria-modal', 'true')
     root.setAttribute('aria-label', dialogLabel)
-    root.classList.add('window-no-drag-region')
+    pswp.on('destroy', holdOpenLayer(root.ownerDocument, 'scrim'))
     markCurrentImage()
   })
 }
