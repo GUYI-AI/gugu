@@ -11,7 +11,8 @@ import { replica, useReplica, valueOf } from '@/lib/replica'
 import { cancelSessionTurn, changeSessionQueue, machineRpc } from '@/lib/sessionpageRpc'
 import { messageForUser } from '@/lib/userFacingError'
 import { useShellIdentity } from '@/lib/shellIdentity'
-import { readSessionLife, startSessionLife } from '../stores/session-life-views'
+import { readLifeVia, readSessionLife, startSessionLife, watchLife } from '../stores/session-life-views'
+import { phoneLifeRoute } from '@/components/session-watch/useSessionLifeView'
 import { prepareCallSession, type CallSessionFailure } from './prepare-call-session'
 import { App } from '@capacitor/app'
 import { createPortal } from 'react-dom'
@@ -320,8 +321,10 @@ function AccountVoiceCallEntry({ account, callerName, sessionId, eligible, reach
         singleVoicePrompt: dual ? undefined : callSettings.singlePrompt,
         prepare: signal => {
           if (deviceId) {
-            const sessions = machineRpc(deviceId).sessions
-            return prepareCallSession(() => sessions.lifeView(sessionId), () => sessions.lifeStart(sessionId), signal)
+            const route = phoneLifeRoute(deviceId, false, false)
+            const release = watchLife(route, sessionId)
+            return prepareCallSession(() => readLifeVia(route, sessionId), () => machineRpc(deviceId).sessions.lifeStart(sessionId), signal)
+              .finally(release)
           }
           return prepareCallSession(() => readSessionLife(sessionId), () => startSessionLife(sessionId), signal)
         },

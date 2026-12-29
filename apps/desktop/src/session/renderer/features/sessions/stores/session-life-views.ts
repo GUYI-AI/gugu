@@ -2,7 +2,7 @@
 // 报来,第一次读某条会话时先向那台机器要一份当前的。只按 version 取新的,❌ 不在这里推断任何状态。
 import { observable, reaction, runInAction, when } from 'mobx';
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
-import type { LifeView } from '@shared/core/sessions/session-life';
+import { lifeIsStarting, type LifeView } from '@shared/core/sessions/session-life';
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
@@ -180,7 +180,7 @@ export function lifeNewer(view: LifeView, than: LifeView | null): boolean {
 
 /**
  * The view that answers a start asked after `before` (as `readSessionLife` gave it): the first one newer than it
- * (`lifeNewer`) that is no longer starting or stopping. While it waits, a link that comes back reads this session again.
+ * (`lifeNewer`) that is no longer starting (`lifeIsStarting`) or stopping. While it waits, a link that comes back reads this session again.
  * A read of this session that fails while it waits (its own, or one after the link came back) ends it with that failure.
  */
 export async function lifeSettledAfter(sessionId: string, before: LifeView): Promise<LifeView> {
@@ -192,7 +192,7 @@ export async function lifeSettledAfter(sessionId: string, before: LifeView): Pro
     return await new Promise<LifeView>((resolve, reject) => {
       const settled = () => {
         const view = views.get(key);
-        return !!view && view.kind !== 'starting' && view.kind !== 'stopping' && lifeNewer(view, before);
+        return !!view && !lifeIsStarting(view) && view.kind !== 'stopping' && lifeNewer(view, before);
       };
       const answered = when(settled, () => resolve(views.get(key)!));
       // `readLifeVia` records a failed read of this epoch for the session; the re-read on a link that came back fails there.
