@@ -72,3 +72,28 @@ For each platform use two mapped origins, an unmapped origin, a failed
 connection, a cold restart and an in-place update. Check both existing and
 fresh installations. An unchanged server should keep its icon without
 requesting the same change twice.
+
+## Pinned distribution inputs
+
+For an automated release, keep a separate versioned input directory with
+`application-icons.json` and one `<id>.png` per entry at its top level.
+Use non-interlaced, 8-bit RGB images. Stage it in each isolated checkout,
+before dependency installation, build cache lookup and bundling. Node 24
+is sufficient to stage these files. The tool emits only the digest on success.
+
+```sh
+digest=$(node scripts/build/stage-application-icons.mts "$ICON_SOURCE_DIR") || exit 1
+export GUGU_APPLICATION_ICONS_SHA256="$digest"
+```
+
+Compute the expected digest once from the pinned input. Pass it to every
+platform and architecture, including container builds. On those workers set
+the variable **before** running the same staging command so a different catalog
+or image fails the job. Include the digest in artifact cache keys and verify
+the recorded source identity before reusing an artifact.
+
+The staging directory is `.local/application-icon-input/<digest>/`. The source
+checkout stays clean. When distribution inputs are disabled, skip staging and
+leave the variable unset. The client then uses the checkout's catalog and
+ignores previous staging directories. Setting the variable to an empty string
+is an error. Do not ship one platform from an earlier set of images.

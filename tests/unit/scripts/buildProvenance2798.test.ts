@@ -119,3 +119,19 @@ describe('#2798 Electron E2E build provenance', () => {
     expect(checked.stderr).toContain('sessionpageBridge artifact differs')
   })
 })
+
+it('binds a release icon digest to source identity without changing ordinary build metadata', () => {
+  const root = fixture()
+  function identity(digest?: string) {
+    const env = { ...process.env }
+    delete env.GUGU_APPLICATION_ICONS_SHA256
+    if (digest !== undefined) env.GUGU_APPLICATION_ICONS_SHA256 = digest
+    return JSON.parse(execFileSync(process.execPath, [checker, '--source-json'], { cwd: root, env, encoding: 'utf8' }))
+  }
+  const local = identity()
+  const a = identity('a'.repeat(64))
+  const b = identity('b'.repeat(64))
+  expect(local).not.toHaveProperty('applicationIconsSha256')
+  expect(a.applicationIconsSha256).toBe('a'.repeat(64))
+  expect(new Set([local.fingerprint, a.fingerprint, b.fingerprint]).size).toBe(3)
+})
