@@ -13,6 +13,8 @@ import type { JoinedGroup } from '../sidebarJoinedGroups'
 
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
 export const CHAT_LIST_SLOT_KEY = 'chat-list'
+export const CHAT_SELECTION_HEAD = 'chat-selection-head'
+export const CHAT_SELECTION_FOOT = 'chat-selection-foot'
 
 type SidebarChatSignals = {
   /** #2569 the group chats the chat list has; null = the list has not loaded yet. */
