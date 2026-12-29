@@ -63,6 +63,7 @@ vi.mock('@renderer/lib/ipc', () => {
     },
     sessions: {
       archiveSession: (...args: unknown[]) => mocks.archiveSession(null, ...args),
+      archiveRetainingIdentity: (project: string, session: string) => mocks.archiveSession(null, project, session, { removeSocialIdentity: true }),
       permanentlyDeleteSessions: (...args: unknown[]) => mocks.permanentlyDeleteSessions(null, ...args),
     },
   };
@@ -82,6 +83,7 @@ vi.mock('@renderer/lib/ipc', () => {
             },
             sessions: {
               archiveSession: (...args: unknown[]) => mocks.archiveSession(machine, ...args),
+              archiveRetainingIdentity: (project: string, session: string) => mocks.archiveSession(machine, project, session, { removeSocialIdentity: true }),
               permanentlyDeleteSessions: (...args: unknown[]) => mocks.permanentlyDeleteSessions(machine, ...args),
             },
           }

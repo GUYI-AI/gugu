@@ -17,7 +17,7 @@ import { i18n } from '../../i18n'
 
 type SessionTarget = { projectId: string; sessionId: string }
 type ArchiveToast = 'toast.archivedAgentIdentity' | 'toast.deletedAgent'
-export type AgentArchiveOptions = { removeSocialIdentity?: boolean }
+export type AgentArchiveOptions = { removeSocialIdentity?: boolean; requireSession?: boolean }
 
 function host(device: Device) {
   if (isPhoneDevice(device)) return machineRpc(device.device_id, false, true)
@@ -135,20 +135,33 @@ export async function archiveOwnedAgent(agentUserId: string, options: AgentArchi
     return
   }
   if (!removeSocialIdentity) return archiveKeepingIdentity(agentUserId)
-  // Only the validated cloud receipt authorizes success. The host reconciles it separately, even when offline.
-  await archiveIdentity(identityDb, agentUserId, true).catch(archiveUnconfirmed)
+  const device = await agentHostDevice(agentUserId)
+  if (!device) {
+    if (options.requireSession) throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
+    // An unbound identity has no task to restore. Its confirmation explicitly says so.
+    await archiveIdentity(identityDb, agentUserId, true).catch(archiveUnconfirmed)
+    return
+  }
+  if (device.is_online === false && !device.is_current_device) throw new Error(i18n.t('toast.archiveAgentDeviceOffline', { ns: 'contacts' }))
+  const session = await sessionOnDevice(device, agentUserId)
+  if (!session) throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
+  const outcome = await host(device).sessions.archiveRetainingIdentity(session.projectId, session.sessionId, { withChildren: false })
+  if (outcome.unreached.length) throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
 }
 
 /** Uninstallation must still archive tasks on the host before removing its installation. Not the social archive action. */
 export async function archiveServerBoundAgent(agentUserId: string): Promise<void> {
   if (await ownsRetiredAssistant(agentUserId)) throw new Error('Archiving the retired assistant must keep its identity.')
   const device = await agentHostDevice(agentUserId)
-  if (!device || !(await archiveAgentOnDevice(agentUserId, device, true))) await archiveIdentity(identityDb, agentUserId, true)
+  if (device) await archiveAgentOnDevice(agentUserId, device, false)
+  await archiveIdentity(identityDb, agentUserId, true)
 }
 
-async function archiveConfirmationMode(agentUserId: string): Promise<'keep' | 'choice' | 'only'> {
+async function archiveConfirmationMode(agentUserId: string): Promise<'keep' | 'phone' | 'choice' | 'only'> {
   if (await ownsRetiredAssistant(agentUserId)) return 'keep'
-  return await registeredAgentDeviceId(agentUserId) ? 'choice' : 'only'
+  const device = await agentHostDevice(agentUserId)
+  if (!device) return 'only'
+  return isPhoneDevice(device) ? 'phone' : 'choice'
 }
 
 type ArchiveMode = Awaited<ReturnType<typeof archiveConfirmationMode>>
@@ -160,11 +173,12 @@ function archiveDescription(planned: { agent: ArchiveAgent; mode: ArchiveMode }[
   const t = (key: string, values: Record<string, unknown>) => i18n.t(key, { ns: 'contacts', ...values })
   if (planned.length === 1) {
     const [{ agent, mode }] = planned as [typeof planned[number]]
+    if (mode === 'phone') return t('confirmations.archivePhoneAgents', { names: agent.name })
     const key = mode === 'keep' ? 'confirmations.archiveRetiredAssistant' : mode === 'choice' ? 'confirmations.archiveAgent' : 'confirmations.archiveAgentNoTask'
     return t(key, { name: agent.name })
   }
   const names = (mode: ArchiveMode) => planned.filter((plan) => plan.mode === mode).map((plan) => plan.agent.name)
-  const notes = ([['only', 'confirmations.archiveAgentsNoTask'], ['keep', 'confirmations.archiveAgentsRetired']] as const)
+  const notes = ([['phone', 'confirmations.archivePhoneAgents'], ['only', 'confirmations.archiveAgentsNoTask'], ['keep', 'confirmations.archiveAgentsRetired']] as const)
     .filter(([mode]) => names(mode).length > 0)
     .map(([mode, key]) => t(key, { names: shortNameList(names(mode)).join(', ') }))
   const list = shortNameList(planned.map((plan) => `· ${plan.agent.name}`)).join('\n')
@@ -198,7 +212,12 @@ async function confirmArchivePlan(agents: ArchiveAgent[]): Promise<ArchivePlan[]
     onCancel: () => resolve(null),
   }))
   if (choice === null) return null
-  return planned.map((plan) => ({ ...plan, removeSocialIdentity: plan.mode === 'keep' ? false : plan.mode === 'only' ? true : choice }))
+  return planned.map((plan) => ({ ...plan, removeSocialIdentity: plan.mode === 'keep' || plan.mode === 'phone' ? false : plan.mode === 'only' ? true : choice }))
+}
+
+// A device disappearing between confirmation and execution must not turn a reversible archive into removal.
+function archiveOptions(plan: ArchivePlan): AgentArchiveOptions {
+  return { removeSocialIdentity: plan.removeSocialIdentity, ...(plan.mode === 'choice' && { requireSession: true }) }
 }
 
 const archivedToast = (plan: ArchivePlan): ArchiveToast => plan.mode === 'choice' && plan.removeSocialIdentity ? 'toast.archivedAgentIdentity' : 'toast.deletedAgent'
@@ -207,7 +226,7 @@ export async function confirmOwnedAgentArchive(agentUserId: string, name: string
   const plans = await confirmArchivePlan([{ id: agentUserId, name }])
   if (!plans) return null
   const [plan] = plans as [ArchivePlan]
-  await archive(agentUserId, { removeSocialIdentity: plan.removeSocialIdentity })
+  await archive(agentUserId, archiveOptions(plan))
   return archivedToast(plan)
 }
 
@@ -220,7 +239,7 @@ export async function confirmOwnedAgentsArchive(agents: ArchiveAgent[], archive:
   const result: AgentsArchiveResult = { archived: [], failed: [] }
   for (const plan of plans) {
     try {
-      await archive(plan.agent.id, { removeSocialIdentity: plan.removeSocialIdentity })
+      await archive(plan.agent.id, archiveOptions(plan))
       result.archived.push(plan.agent)
     } catch (error) {
       result.failed.push({ agent: plan.agent, error })

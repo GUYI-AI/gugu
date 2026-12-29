@@ -2538,6 +2538,25 @@ test('session get exposes native running and terminal proof for the exact latest
  }finally{finish();await fx.close()}
 })
 
+for (const channel of ['sessions.archiveRetainingIdentity', 'sessions.archiveSession']) {
+  test(channel + ' keeps phone membership and restores the same local session', async () => {
+    const fx = await fixture(async () => ({ status: 'done', text: 'ok' }))
+    try {
+      const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'keep' }], 'phone-archive')
+      await until(() => fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
+      const args = [created.projectId, created.conversationId]
+      const result = await fx.host.invoke(channel, [...args, { removeSocialIdentity: true }])
+      assert.equal(result.archived[0].sessionId, created.conversationId)
+      assert.equal((await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions.length, 0)
+      assert.deepEqual(fx.calls.filter(([name]) => name === 'archive_user'), [])
+      const restored = await fx.host.invoke('sessions.restoreSession', args)
+      assert.equal(restored.id, created.conversationId)
+      assert.equal(restored.agentUserId, agentId)
+      assert.equal((await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions[0].agent.userId, agentId)
+    } finally { await fx.close() }
+  })
+}
+
 test('retire keeps phone history but the shared view excludes it from inbox and live inventory', async () => {
   let nudge
   const fx = await fixture(async (command, hooks) => {
@@ -2551,6 +2570,7 @@ test('retire keeps phone history but the shared view excludes it from inbox and 
     await nudge()
     const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
     assert.equal(journal.agents[agentId].status, 'archived')
+    await assert.rejects(fx.host.invoke('sessions.restoreSession', [created.projectId, created.conversationId]), /Not an owner-archived/)
     assert.equal(journal.agents[agentId].sessionId, created.conversationId)
     assert.equal(Object.values(journal.jobs)[0].text, 'kept history')
     assert.equal((await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions.length, 0)

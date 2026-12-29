@@ -42,6 +42,9 @@ export const sessionController = createRPCController({
   restartSession,
   switchSessionRuntime,
   // 人手动收起与自动清理共用归档;任务历史与绑定保留。
+  // A distinct method keeps old hosts from interpreting detach as permanent identity removal.
+  archiveRetainingIdentity: (projectId: string, sessionId: string, options?: { withChildren?: boolean }) =>
+    archiveSession(projectId, sessionId, { withChildren: options?.withChildren, removeSocialIdentity: true }),
   archiveSession: (projectId: string, sessionId: string, options?: Parameters<typeof archiveSession>[2]) =>
     archiveSession(projectId, sessionId, options),
   // spec session-graph:UI 上没有恢复入口(owner 2026-09-11),但接口在 —— 归档不是删除,

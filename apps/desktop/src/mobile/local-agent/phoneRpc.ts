@@ -14,6 +14,10 @@ const BARE_READS = new Set(['sessionTimeline.sessionsList', 'sessionTimeline.ses
 export function phoneRpc(deviceId: string) {
   return createRPCClient<RpcRouter>(async (channel, ...args) => {
     const input = args[0] as { clientRequestId?: string; clientMessageId?: string } | undefined
+    // Older phone hosts know only archiveSession and default to deleting the identity.
+    if (channel === 'sessions.archiveRetainingIdentity' || channel === 'sessions.archiveSession') {
+      return invokePhoneHost(deviceId, 'sessions.archiveSession', [args[0], args[1], { withChildren: false, removeSocialIdentity: false }])
+    }
     if (channel === 'sessionTimeline.sessionSend') {
       // It knows an input as `clientRequestId`, and its receipt says only that it was accepted.
       const { clientMessageId, ...request } = input!

@@ -249,11 +249,13 @@ export const enUSSessionWorkflowMessages = {
   // 会话那一层的正文:入口说「Agent」(界面上一个会话就是一个 Agent),动的是这一条。
   // 带走多少条由下面那个勾选说 —— ❌ 在正文里再报一次数。
   'session.archiveSessionDescription':
-    'The agent is hidden from the list and stops running. Nothing is deleted.',
+    'The agent stops running and leaves the list. Its history, files and settings are retained.',
   // 显式分支而非 i18next 复数后缀 —— 与本文件 archiveTaskDescription* 同一个理由(见 messages.ts 头部:
   // 中文没有 `_one` 形态,写了也永远选不中)。英文这一条真的会读到「the 1 child sessions」,所以单复数
   // 各写一句。
-  'session.archiveRemoveSocialIdentity': 'Also remove from all groups and contacts; restoring creates a new identity',
+  'session.archiveRemoveSocialIdentity': 'Remove from all groups and contacts. Restore keeps the same account without rejoining groups.',
+  'session.archiveDetachPending': 'Archive not yet confirmed. When reconnected, the device will automatically retry archiving and removing the agent from groups and contacts.',
+  'session.archiveRestoreBeforeDetach': 'Restore this archived agent before removing it from groups and contacts.',
   'session.archiveSessionWithChildrenOne': 'Also archive the child agent under it',
   'session.archiveSessionWithChildren': 'Also archive the {count} child agents under it',
   'session.archiveDontAskAgain': 'Do not ask again',
@@ -997,8 +999,10 @@ export const zhCNSessionWorkflowMessages: Record<keyof typeof enUSSessionWorkflo
   'task.archive': '归档',
   'session.archiveTaskTitle': '归档智能体',
   'session.archiveTaskConfirm': '归档智能体',
-  'session.archiveSessionDescription': '智能体将从列表中隐藏并停止运行。不会删除任何内容。',
-  'session.archiveRemoveSocialIdentity': '同时移出所有群和联系人；恢复将创建新身份',
+  'session.archiveSessionDescription': '智能体将从列表中隐藏并停止运行，保留对话历史、文件和配置。',
+  'session.archiveRemoveSocialIdentity': '同时移出所有群和通讯录。恢复后保留原账号，不会自动重新入群。',
+  'session.archiveDetachPending': '尚未确认归档结果。设备联网后会自动重试归档，并将智能体移出所有群和通讯录。',
+  'session.archiveRestoreBeforeDetach': '该智能体已归档。请先恢复，再选择移出所有群和通讯录。',
   'session.archiveSessionWithChildrenOne': '同时归档其下的子智能体',
   'session.archiveSessionWithChildren': '同时归档其下的 {count} 个子智能体',
   'session.archiveDontAskAgain': '不再询问',
