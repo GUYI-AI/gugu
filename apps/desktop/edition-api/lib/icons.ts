@@ -1,1 +1,2 @@
 export { Activity, ArrowRight, BarChart3, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Folder, Gauge, Hash, History, Info, Link2, ListChecks, Mail, MessageCircle, Minus, Moon, MoreHorizontal, Network, Palette, Pencil, Plus, QrCode, Search, Settings, Shield, Sparkles, StarsMinimalistic, Sun, Tag, Trash, User, UserPlus, Users, WalletCards, X } from '@/lib/icons'
+export { AppsIcon } from '@/components/me/AppsIcon'
