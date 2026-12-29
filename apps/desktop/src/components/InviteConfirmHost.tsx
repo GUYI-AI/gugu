@@ -4,6 +4,7 @@ import { shownInviteQuestion, subscribeInviteQuestion, type InviteQuestion } fro
 import { InRequestWindow } from './InRequestWindow'
 import { AskSheet, AskText } from './ui/Ask'
 import { Button } from './ui/Button'
+import { useKnownBots } from './chat/useGroupBots'
 
 /** The one place the sandbox rule asks (@@@invite-confirm), in the window and over the page the addition was started from. */
 export function InviteConfirmHost() {
@@ -13,9 +14,11 @@ export function InviteConfirmHost() {
 
 function InviteConfirm({ question }: { question: InviteQuestion }) {
   const { t } = useTranslation('messaging')
-  const { action, groupName, ownAgents, othersAgents, bots, settle } = question
+  const { action, groupName, ownAgents, othersAgents, settle } = question
+  const bots = useKnownBots()
   const born = action === 'agent' || action === 'bot'
   const verb = born ? 'create' : action
+  // A bot runs elsewhere: what is true of an agent on a computer is not true of it, invited or already in the group.
   const agents = ownAgents.filter((agent) => !bots.has(agent.id))
   const ofAgents = agents[0] && (agents.length === 1 ? t('group.inviteConfirm.own', { name: agents[0].name })
     : t('group.inviteConfirm.owns', { name: agents[0].name, total: agents.length }))

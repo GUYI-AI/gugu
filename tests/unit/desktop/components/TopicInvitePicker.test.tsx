@@ -118,7 +118,7 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
   await vi.waitFor(() => expect(store.sendMessageToChat).toHaveBeenCalledTimes(1))
   expect(store.inviteGroupMember.mock.calls.map(([, id]) => id).sort()).toEqual(['friend', 'mine'])
   // The sandbox rule is asked once, about those joining the group.
-  expect(store.confirmInvite).toHaveBeenCalledExactlyOnceWith('group', expect.arrayContaining(['friend', 'mine']), 'add', expect.any(Set))
+  expect(store.confirmInvite).toHaveBeenCalledExactlyOnceWith('group', expect.arrayContaining(['friend', 'mine']), 'add')
   const [topicId, , options] = store.sendMessageToChat.mock.calls[0] as [string, string, { toUserIds: string[] }]
   expect(topicId).toBe('topic')
   expect(options.toUserIds.sort()).toEqual(['mine', 'teammate', 'their-agent-in-group'])

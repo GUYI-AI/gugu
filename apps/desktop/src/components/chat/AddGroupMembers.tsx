@@ -82,7 +82,7 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
     try {
       const outside = ids.filter((id) => !members.has(id))
       // Asked once for everybody picked, before the first of them is added; on a no they stay picked.
-      const go = await confirmInvite(chatId, outside, 'add', new Set(removedBots.keys()))
+      const go = await confirmInvite(chatId, outside, 'add')
       if (!go) return ids
       setBusyLabel(t('group.picker.adding'))
       const results = await Promise.allSettled(outside.map((id) => chatService.inviteGroupMember(chatId, id, go.confirmed)))
