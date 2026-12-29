@@ -47,7 +47,7 @@ export function validateAppWebviewAttach(
 }
 
 /**
- * Locks an extension webview to the same footing as the embedded browser: no
+ * Locks an App document's host (webview or window) to the same footing as the embedded browser: no
  * node, isolated context, OS sandbox on, web security enforced.
  *
  * `preload` is deleted rather than trusted. A preload runs with more authority
@@ -62,7 +62,7 @@ export function validateAppWebviewAttach(
  */
 const BLOCKED_BLINK_FEATURES = 'FileSystemAccess,FileSystemAccessLocal';
 
-export function hardenAppWebviewPreferences(webPreferences: WebviewPreferences): void {
+export function hardenAppDocumentPreferences(webPreferences: WebviewPreferences): void {
   webPreferences.nodeIntegration = false;
   webPreferences.nodeIntegrationInSubFrames = false;
   webPreferences.nodeIntegrationInWorker = false;

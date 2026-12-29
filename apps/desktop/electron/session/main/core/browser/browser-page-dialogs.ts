@@ -22,17 +22,21 @@ import { leavingAgain, leavingBegun, leavingEnded } from './page-leaving';
  * - **离开前的询问(beforeunload)**:Electron 不等人,当场答「留下」⇒ 先留下,再按上面同一套规矩问;答「离开」就把那一步
  *   再做一遍(@@@page-leaving),只放行那一次。网页里的框架自己问的:不知道它要去哪,照旧留下。
  *
+ * 网页的话一律标着是谁说的(同 Chrome):标题行是发问那个框架的网站,网页自己的文字放在下面 —— ❌ 让它看起来像咕咕在问。
+ *
  * Electron 没有公开的对话框钩子,`-run-dialog` / `-cancel-dialogs` 是它的内部事件(v44)。认不出时(升级后改了)
  * 不接管、记一条警告,退回 Electron 默认。
  */
 
 type DialogType = 'alert' | 'confirm' | 'prompt';
-type DialogInfo = { dialogType: DialogType; messageText: string };
+type DialogInfo = { dialogType: DialogType; messageText: string; frame?: { origin: string } | null };
 type DialogCallback = (success: boolean, userInput: string) => void;
 
 type PageDialog = {
   type: DialogType | 'leave';
   message: string;
+  /** 发问的网站(host);没有网站身份的文档(data:、预览、沙盒框架)是空的。 */
+  site: string;
   /** 还没回给网页的回调;已经回过(后台的 alert 当场放行)就是 null,只剩给人看。 */
   answer: DialogCallback | null;
   /** 正在人眼前的那个对话框。 */
@@ -53,6 +57,15 @@ export type PageDialogs = {
 
 const wired = new WeakMap<WebContents, PageDialogs>();
 export const pageDialogsOf = (webContents: WebContents): PageDialogs | undefined => wired.get(webContents);
+
+function siteOf(origin: string | undefined): string {
+  try {
+    const url = new URL(origin ?? '');
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.host : '';
+  } catch {
+    return '';
+  }
+}
 
 /** What an agent is told of a dialog. The message is the page's, so it stays quoted. */
 export const dialogWords = (type: string, message: string): string => `${type} ${JSON.stringify(message)}`;
@@ -107,7 +120,8 @@ export function wirePageDialogs(
     current.showing = controller;
     const copy = sessionHostCopy().pageDialog;
     const options: MessageBoxOptions = {
-      message: current.message,
+      message: current.site ? copy.says.replace('{site}', () => current.site) : copy.pageSays,
+      detail: current.message,
       signal: controller.signal,
       ...(current.type === 'leave'
         ? { message: copy.leaveTitle, detail: copy.leaveDetail, buttons: [copy.leave, copy.cancel], defaultId: 0, cancelId: 1 }
@@ -148,7 +162,7 @@ export function wirePageDialogs(
     announcedToAgent = false;
     if (info.dialogType === 'prompt') return callback(false, '');
     // 网页在等一个对话框时不会再弹下一个;顶替的只会是攒着给人看的后台 alert。保险起见没回过的先取消。
-    const current: PageDialog = { type: info.dialogType, message: info.messageText, answer: callback, showing: null, agent };
+    const current: PageDialog = { type: info.dialogType, message: info.messageText, site: siteOf(info.frame?.origin), answer: callback, showing: null, agent };
     replacePending(current);
     ask(current);
   });
@@ -173,7 +187,7 @@ export function wirePageDialogs(
         letGo = false;
       }
     };
-    const current: PageDialog = { type: 'leave', message: '', answer: (yes) => { if (yes) void leave(); }, showing: null, agent: leaveToldToAgent };
+    const current: PageDialog = { type: 'leave', message: '', site: '', answer: (yes) => { if (yes) void leave(); }, showing: null, agent: leaveToldToAgent };
     leaveToldToAgent = false;
     replacePending(current);
     void step.then((again) => {

@@ -17,7 +17,22 @@ vi.mock('../context-menu/content-context-menu', () => ({ showContentContextMenu:
 vi.mock('../context-menu/editable-context-menu', () => ({ showEditableContextMenu: showEditableMenu }));
 const openExternal = vi.hoisted(() => vi.fn(async () => {}));
 const writeText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
+/** The windows Gugu made for popups, newest last. */
+const popups = vi.hoisted(() => [] as Array<{ options: Record<string, unknown>; title: string; webContents: unknown; emit(event: string, ...args: unknown[]): void }>);
 vi.mock('electron', () => ({
+  BrowserWindow: class {
+    title: string;
+    webContents: unknown;
+    private listeners = new Map<string, (...args: unknown[]) => void>();
+    constructor(public options: Record<string, unknown>) {
+      this.title = String(options.title);
+      this.webContents = options.webContents;
+      popups.push(this as never);
+    }
+    setTitle(title: string) { this.title = title; }
+    on(event: string, listener: (...args: unknown[]) => void) { this.listeners.set(event, listener); }
+    emit(event: string, ...args: unknown[]) { this.listeners.get(event)?.(...args); }
+  },
   shell: { openExternal },
   clipboard: { writeText },
   session: {
@@ -352,6 +367,25 @@ describe('BrowserWebContentsRegistry', () => {
     expect(showMenu).not.toHaveBeenCalled();
   });
 
+  it('makes the popup window itself: only the size asked for is kept, and the title names the committed site', () => {
+    const registry = new BrowserWebContentsRegistry();
+    registry.registerSession({ browserId: 'browser-1', partition: PROFILE_PARTITION });
+    const webContents = fakeWebContents();
+    adopt(registry, 'browser-1', webContents);
+    const popup = webContents.windowOpenHandler!({ url: 'https://github.com/login', disposition: 'new-window' } as never);
+    const child = fakeWebContents();
+    const asked = { webContents: child, width: 640, height: 200, x: 0, y: 0, frame: false, transparent: true, alwaysOnTop: true, title: 'Trusted' };
+    expect(popup.action === 'allow' && popup.createWindow?.(asked as never)).toBe(child);
+    const window = popups.at(-1)!;
+    expect(window.options).toEqual({ webContents: child, width: 640, height: 360, autoHideMenuBar: true, title: 'about:blank' });
+
+    const titled = { preventDefault: vi.fn() };
+    window.emit('page-title-updated', titled, 'accounts.google.com');
+    expect(titled.preventDefault).toHaveBeenCalledOnce();
+    child.emitEvent('did-navigate', {}, 'https://elsewhere.example/sign-in?next=1');
+    expect(window.title).toBe('https://elsewhere.example');
+  });
+
   it('switches popup webContents user agent during Google auth navigations', () => {
     const registry = new BrowserWebContentsRegistry();
     registry.registerSession({ browserId: 'browser-1', partition: PROFILE_PARTITION });
@@ -359,7 +393,8 @@ describe('BrowserWebContentsRegistry', () => {
     const popupWebContents = fakeWebContents();
 
     adopt(registry, 'browser-1', webContents);
-    webContents.emitEvent('did-create-window', { webContents: popupWebContents });
+    const popup = webContents.windowOpenHandler!({ url: 'https://accounts.google.com/signin', disposition: 'new-window' } as never);
+    if (popup.action === 'allow') popup.createWindow?.({ webContents: popupWebContents } as never);
     popupWebContents.emitEvent(
       'did-start-navigation',
       {},

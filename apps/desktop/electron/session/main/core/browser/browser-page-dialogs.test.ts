@@ -168,6 +168,17 @@ describe('a page that asks before it is left', () => {
 describe('a dialog on the page its person is looking at', () => {
   beforeEach(() => { boxes.length = 0; });
 
+  it.each([
+    ['https://shop.example.com', 'shop.example.com says'],
+    ['http://localhost:5173', 'localhost:5173 says'],
+    ['null', 'This page says'],
+    ['gugu-preview://abc', 'This page says'],
+  ])('says whose words it shows (%s)', (origin, heading) => {
+    const { page } = open();
+    page.emit('-run-dialog', { dialogType: 'alert', messageText: 'Sign in again', frame: { origin } }, vi.fn());
+    expect(boxes[0]!.options).toMatchObject({ message: heading, detail: 'Sign in again' });
+  });
+
   it.each([['alert', 'Saved'], ['confirm', 'Say "yes"']] as const)('is told and answered from outside (%s), and leaves the screen', async (dialogType, messageText) => {
     const { page, dialogs } = open();
     const callback = vi.fn();

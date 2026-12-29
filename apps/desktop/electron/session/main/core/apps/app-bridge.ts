@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { BrowserWindow, clipboard, ipcMain, session, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { endPictures, pictureOf } from './app-look-picture';
-import { resolveAppBridgePreload } from '../app-pages/webview';
+import { hardenAppDocumentPreferences, resolveAppBridgePreload } from '../app-pages/webview';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
@@ -2421,11 +2421,10 @@ async function drawAppCardPreview(
       extensionId: card.app, apiVersion: installed.manifest.apiVersion,
       rootDir: installed.rootDir, networkHosts: [], declaredHosts: [],
     }))
-    win = new BrowserWindow({
-      show: false, width, height, useContentSize: true,
-      backgroundColor,
-      webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false, session: isolated },
-    })
+    const preferences: Electron.WebPreferences = { backgroundThrottling: false, session: isolated }
+    hardenAppDocumentPreferences(preferences)
+    preferences.preload = preload
+    win = new BrowserWindow({ show: false, width, height, useContentSize: true, backgroundColor, webPreferences: preferences })
     const contents = win.webContents
     bindAppCardPreview(contents, { agentId, id, data: card.data ?? {}, themeMode: appearance, read: { app: card.app, signal, checkScope } })
     contents.setWindowOpenHandler(() => ({ action: 'deny' }))
