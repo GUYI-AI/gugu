@@ -81,7 +81,8 @@ if (acceptance && !TIERS[tier]) {
   }
 }
 const t = TIERS[tier]
-const hasApplicationIcons = require('./apps/desktop/shared/application-icons.json').icons.length > 0
+const hasApplicationIcons = process.env.GUGU_APPLICATION_ICONS_SHA256 !== undefined
+  || require('./apps/desktop/shared/application-icons.json').icons.length > 0
 if (!t) {
   throw new Error(`Unknown GUGU_TIER '${tier}' — expected one of: ${Object.keys(TIERS).join(', ')} or acceptance[-<tag>]`)
 }

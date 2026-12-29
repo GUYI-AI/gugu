@@ -1,43 +1,14 @@
 import { lstat, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { ApplicationIconCatalog } from '../../apps/desktop/shared/application-icon'
+import { applicationIconInputs } from './application-icon-catalog.mts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
-function validId(id: unknown): id is string {
-  return typeof id === 'string' && /^[a-z][a-z0-9]{0,31}$/.test(id)
-    && !/^(?:default|auto|aux|con|prn|nul|com[1-9]|lpt[1-9])$/.test(id)
-}
-
-function isOrigin(key: string): boolean {
-  const url = URL.parse(key)
-  return url?.protocol === 'https:' && url.origin === key
-}
-
-/** The only accepted mapping is a complete canonical origin to one packaged identifier. */
-export function validateApplicationIcons({ icons, servers }: ApplicationIconCatalog): string[] {
-  if (!Array.isArray(icons) || !servers || typeof servers !== 'object' || Array.isArray(servers)) {
-    throw new Error('Expected an application icon list and server map')
-  }
-  const ids = new Set<string>()
-  for (const icon of icons) {
-    const id = icon?.id
-    if (!validId(id) || ids.has(id)) throw new Error('Invalid or duplicate application icon id')
-    ids.add(id)
-  }
-  const used = new Set<string>()
-  for (const [origin, id] of Object.entries(servers)) {
-    if (!isOrigin(origin) || !ids.has(id)) throw new Error('Unknown application icon or invalid HTTPS origin')
-    used.add(id)
-  }
-  if (ids.size !== used.size) throw new Error('Unreferenced application icon')
-  return [...ids]
-}
+export { validateApplicationIcons } from './application-icon-catalog.mts'
 
 export async function readApplicationIconIds(directory: string) {
-  const config = await readFile(join(directory, 'apps/desktop/shared/application-icons.json'), 'utf8')
-  return validateApplicationIcons(JSON.parse(config))
+  return applicationIconInputs(directory).ids
 }
 
 async function removeGeneratedIcons(directory: string): Promise<void> {
@@ -93,10 +64,10 @@ export async function prepareApplicationIcons(directory = root, target: 'mobile'
   const out = output ?? join(directory, '.local/application-icons')
   // A new build can retire a channel, including the last one. Clear only generated icon files.
   await removeGeneratedIcons(out)
-  const ids = await readApplicationIconIds(directory)
+  const { ids, images } = applicationIconInputs(directory)
   if (ids.length) await mkdir(out, { recursive: true })
   for (const id of ids) {
-    const png = await iconPng(join(directory, 'assets/application-icons', id + '.png'))
+    const png = await iconPng(join(images, id + '.png'))
     await writeFile(join(out, id + '.png'), png)
     if (target === 'win32') await writeFile(join(out, id + '.ico'), await windowsIcon(png))
   }

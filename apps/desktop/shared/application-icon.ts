@@ -6,6 +6,9 @@ export interface ApplicationIconCatalog {
   servers: Readonly<Record<string, string>>
 }
 
+declare const __GUGU_APPLICATION_ICON_CATALOG__: ApplicationIconCatalog | undefined
+const packagedCatalog = typeof __GUGU_APPLICATION_ICON_CATALOG__ === 'undefined' ? catalog : __GUGU_APPLICATION_ICON_CATALOG__
+
 // @@@application-icon-origin - probeServer stores a canonical origin. An account name, team
 // preference, server answer, or a link being previewed must never select an OS icon.
 export function applicationIconId(url: string | undefined, { icons, servers }: ApplicationIconCatalog): string {
@@ -17,5 +20,5 @@ export function applicationIconId(url: string | undefined, { icons, servers }: A
 // A successful server change relaunches the desktop or reloads the mobile page.
 // Resolve afresh on startup, including when an update removes an old mapping.
 export function currentApplicationIcon(): string {
-  return applicationIconId(ownServer()?.url, catalog)
+  return applicationIconId(ownServer()?.url, packagedCatalog)
 }
