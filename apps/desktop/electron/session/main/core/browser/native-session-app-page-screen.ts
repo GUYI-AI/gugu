@@ -151,9 +151,13 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
 }
 
 export function nativeSessionAppPageForScreen(sessionId: string, shown?: object): SessionAppPageScreenTarget | null {
-  // The page its agent is working, then the one already watched, then the one looked at last.
-  const pages = browserWebContentsRegistry.browsersOfSession(sessionId), worked = heldTaskPage(sessionId)?.browserId;
-  const selected = pages.find(({ browserId }) => browserId === worked) ?? pages.find(({ webContents }) => webContents === shown)
-    ?? pages.find(({ browserId }) => agentBrowserStateOf(browserId) !== 'idle') ?? pages[0];
-  return selected ? new NativeSessionAppPageScreen(selected.webContents) : null;
+  // In this order: a command runs on it now; `js` worked it last; it is lent to an agent or App; it is the one watched;
+  // else the first. Each outweighs all that come after it.
+  const worked = heldTaskPage(sessionId)?.browserId;
+  const [selected] = browserWebContentsRegistry.browsersOfSession(sessionId).map(page => {
+    const state = agentBrowserStateOf(page.browserId);
+    return { page, weight: (state === 'driving' ? 8 : 0) + (page.browserId === worked ? 4 : 0)
+      + (state !== 'idle' ? 2 : 0) + (page.webContents === shown ? 1 : 0) };
+  }).sort((a, b) => b.weight - a.weight);
+  return selected ? new NativeSessionAppPageScreen(selected.page.webContents) : null;
 }

@@ -6,6 +6,8 @@ vi.mock('./browser-webcontents-registry', () => ({ browserWebContentsRegistry: {
 vi.mock('./browser-page-runtime', () => ({ acquireBrowserPage: mocks.acquire }));
 import { nativeSessionAppPageForScreen } from './native-session-app-page-screen';
 import { leavingAgain } from './page-leaving';
+import { setAgentBrowserState } from './agent-browser-state';
+import { holdTaskPage } from './held-task-page';
 
 afterEach(() => { vi.clearAllMocks(); });
 
@@ -57,6 +59,27 @@ it('watches only an existing owned tab by its screencast, preserves its layout, 
   expect(lease.dispose).toHaveBeenCalledTimes(1);
   expect(page.listenerCount('did-navigate')).toBe(0);
   expect(page.debugger.listenerCount('message')).toBe(0);
+});
+
+it('picks the page a command runs on, then the one `js` worked, then a lent one, then the one already watched', () => {
+  const tabs = ['first', 'second', 'third'].map(browserId => ({ browserId, webContents: { browserId } }));
+  mocks.pages.mockReturnValue(tabs);
+  const picked = (shown?: object) => (nativeSessionAppPageForScreen('owned', shown)!.surface as { browserId: string }).browserId;
+  const [first, second] = tabs.map(tab => tab.webContents);
+  expect(picked()).toBe('first');
+  expect(picked(second)).toBe('second');
+  setAgentBrowserState('third', 'lent');
+  expect(picked(second)).toBe('third');
+  setAgentBrowserState('first', 'lent');
+  expect(picked(first)).toBe('first');
+  const task = new AbortController();
+  holdTaskPage('owned', task.signal, 'third');
+  expect(picked(first)).toBe('third');
+  // An App's command on another tab, while `js` still holds its own.
+  setAgentBrowserState('second', 'driving');
+  expect(picked(first)).toBe('second');
+  task.abort();
+  for (const { browserId } of tabs) setAgentBrowserState(browserId, 'idle');
 });
 
 it('keeps the picture coming when a driver takes the debugger over and when it lets go', async () => {

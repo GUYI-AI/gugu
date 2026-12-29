@@ -11,6 +11,7 @@ import { sessionAppPageViewport } from '@shared/extensions/session-app-page-view
 import { readSessionFilePayloads, sessionFilePayloadSource } from './session-file-payloads';
 import { setAgentBrowserState } from '../browser/agent-browser-state';
 import { heldTaskPage } from '../browser/held-task-page';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import { dataPath } from '@gugu/core/local/state/localData';
 import { screenOf } from '../../../../../shared/device-kind';
 
@@ -78,6 +79,8 @@ export async function desktopTaskPage(sessionId: string, browserId: string): Pro
       setActive: (active: boolean) => {
         page.setActive(active);
         setAgentBrowserState(browserId, active ? 'driving' : 'lent');
+        // Whoever watches the task moves to the page being worked.
+        if (active) liveWindowSourcesChanged(sessionId);
       },
       release: () => {
         page.dispose();
