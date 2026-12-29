@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { saveWithFeedback } from '../../lib/files/saveFeedback'
 import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
-import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmentInSystemApp, openViewerFromClick, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
+import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmentInSystemApp, openViewerFromClick, previewText, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { FileReadRevokedError, MissingFileObjectError, isFileIntegrityError, isFileReadRefusal, revisionSha, type FileMetadata, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
@@ -226,7 +226,7 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
     const text = unknownFileText(await blob.arrayBuffer())
     return text === null ? { content: null, binary: true, acknowledged } : { content: text, text: true, acknowledged }
   }
-  return { content: kind === 'text' || kind === 'markdown' || kind === 'html' ? await blob.text() : await blob.arrayBuffer(), acknowledged, updatedAt }
+  return { content: kind === 'text' || kind === 'markdown' || kind === 'html' ? await previewText(blob, acknowledged) : await blob.arrayBuffer(), acknowledged, updatedAt }
 }
 
 /** The host's preview wherever a file opens: messages, the chat's folder and an App's peek. */
