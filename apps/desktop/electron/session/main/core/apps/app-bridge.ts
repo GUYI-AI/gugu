@@ -1673,6 +1673,19 @@ const appDispatchHandlers = {
     ]);
     return await answerAgentPick(args, await pickDispatchTarget(thePage(caller).embedderId, pickAgentAsk(args)), (name, given) => cloud.write(cloudAppOf(caller), name, given));
   },
+  async chooseAgent(caller, args) {
+    const page = thePage(caller);
+    if (page.operator.kind === 'agent') throw Object.assign(new Error('An agent is picked only on a page the person works'), { code: 'unavailable' });
+    const [{ pickDispatchTarget }, { chooseAgentAsk }, { ownAgentCard }] = await Promise.all([
+      import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@main/core/apps/app-files'),
+    ]);
+    const picked = await pickDispatchTarget(page.embedderId, chooseAgentAsk(args));
+    return picked && 'agent' in picked.to ? await ownAgentCard(picked.to.agent) : null;
+  },
+  async agentCard(_caller, args) {
+    const { ownAgentCard } = await import('@main/core/apps/app-files');
+    return await ownAgentCard(String(args.agentId ?? ''));
+  },
   async chatsMembers(caller, args) {
     const [files, { chatOf }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/app-messages-core')]);
     // As whoever reads this chat's messages for this caller: an agent's call only a chat it handed (or a handed file's).

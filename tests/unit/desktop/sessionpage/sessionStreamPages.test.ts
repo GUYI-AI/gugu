@@ -304,3 +304,51 @@ it('the network coming back asks again for a read that failed while the subscrip
   expect(client.subscribeSession).toHaveBeenCalledTimes(1)
   reader.detach()
 })
+
+it.each(['resolve', 'reject'] as const)('retains one demand for a reissued held turn while the old read will %s', async mode => {
+  const { client, push, reader, failed, turns } = await opened('s-reissue-' + mode, { first: 1, lean: 'folded' })
+  vi.useFakeTimers()
+  const old = Promise.withResolvers<Awaited<ReturnType<typeof client.fetchSnapshot>>>()
+  const page = (epoch: string) => ({ cursor: { epoch, seq: 4 }, turns: [turn('t4', 4, 'whole')], settlements: [], hasOlder: false })
+  client.fetchSnapshot.mockReturnValueOnce(old.promise).mockResolvedValueOnce(page('new'))
+  try {
+    reader.fillHeld('t4:call')
+    await vi.advanceTimersByTimeAsync(30)
+    expect(client.fetchSnapshot).toHaveBeenCalledTimes(2) // initial and first fill
+    push({ ok: false, reset: 'source_replaced', snapshot: { ...page('new'), turns: [turn('t4', 4, 'held')] } })
+    reader.fillHeld('t4:call')
+    reader.fillHeld('t4:call')
+    if (mode === 'resolve') old.resolve(page('e'))
+    else old.reject(new Error('superseded read'))
+    await vi.advanceTimersByTimeAsync(65)
+    expect(failed).not.toHaveBeenCalled()
+    expect(client.fetchSnapshot).toHaveBeenCalledTimes(3)
+    expect(held(turns())).toEqual(['t4:whole'])
+  } finally {
+    reader.detach()
+  }
+})
+
+it('does not merge a whole read of the next epoch into the still displayed turn', async () => {
+  const { client, reader, turns } = await opened('s-cross-epoch', { first: 1, lean: 'folded' })
+  vi.useFakeTimers()
+  const page = { cursor: { epoch: 'next', seq: 1 }, turns: [turn('t4', 4, 'whole')], settlements: [], hasOlder: false }
+  client.fetchSnapshot.mockResolvedValueOnce(page)
+  try {
+    reader.fillHeld('t4:call')
+    await vi.advanceTimersByTimeAsync(31)
+    const stream = sessionStreams.get()[sessionStreamKey({ deviceId: 'dev', sessionId: 's-cross-epoch' })]!
+    expect({ epoch: stream.timeline.cursor?.epoch, rows: held(turns()) }).not.toEqual({ epoch: 'e', rows: ['t4:whole'] })
+  } finally {
+    reader.detach()
+  }
+})
+
+it('withdraws a queued whole-page read once the last reader detaches', async () => {
+  const { client, reader } = await opened('s-cancel-held', { first: 1, lean: 'folded' })
+  vi.useFakeTimers()
+  reader.fillHeld('t4:call')
+  reader.detach()
+  await vi.advanceTimersByTimeAsync(31)
+  expect(client.fetchSnapshot).toHaveBeenCalledTimes(1)
+})

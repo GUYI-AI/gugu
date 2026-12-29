@@ -6,14 +6,12 @@ import type { SessionSandbox } from '../foundation/session-sandbox'
 /**
  * @@@sandboxed-tools - Gugu's tools run in Gugu, outside the sandbox, so every call of a sandboxed session is checked at its
  * grant's transport (`permissionTransport`), `catalog_call` included. Refused is what goes round the sandbox: what runs a
- * program outside it, an App's tools (`<app>__<tool>`) and connected services among them, hands over a password, or reads
- * other sessions; and a file outside the project.
+ * program outside it, an App's tools (`<app>__<tool>`) and connected services among them, or reads other sessions; and a
+ * file outside the project. The password tools keep their own approvals and never show the agent a secret.
  */
 const OUTSIDE = '它在沙盒外运行。请主人自己来做，或者交给没开沙盒的智能体'
 const REFUSED: Readonly<Record<string, string>> = {
   js: OUTSIDE, js_reset: OUTSIDE, device_call: OUTSIDE, app_create: OUTSIDE, app_pack: OUTSIDE, app_install: OUTSIDE, app_manage: OUTSIDE,
-  password_run: '密码会在沙盒外用掉。请主人自己来做', password_fill: '密码会在沙盒外用掉。请主人自己来做',
-  password_credentials: '沙盒里不能查看或改动保存的密码。请主人在设置里处理', password_save: '沙盒里不能查看或改动保存的密码。请主人在设置里处理',
   activity_context: '里面有别的会话说过的话。请主人把需要的内容发给你', session_search: '里面有别的会话说过的话。请主人把需要的内容发给你',
 }
 

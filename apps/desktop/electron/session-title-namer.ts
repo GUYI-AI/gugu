@@ -1,6 +1,8 @@
 /**
- * #7337 咕咕给新会话起名。新建一条会话先用序号名;短首轮直接成为自动名,长首轮在 agent 身份就绪后以它的名义签一张平台票
- * (与它开会话、与语音笔记同一个签发口 `model-access issue`,按积分记在它名下),把首轮交给设置里选的模型要一个短名。
+ * #7337 咕咕给新会话起名。新建一条会话先用序号名;短首轮直接成为自动名,长首轮在 agent 身份就绪后交给一个模型要一个短名
+ * (走哪个模型、怎么调见 sessionpage/utility-model.ts)。
+ * 问的不是咕咕模型、又没问到(引擎自带登录没有可调的地址、连接拒了、回话用不上)时:先把 30 秒预算留给引擎自己起名,
+ * 到点仍是序号名就用首轮第一句。
  *
  * - 自动名先到先得、只起一次:harness 先起了名、或人先改了名,模型回来的那一刻 `applyTitle` 就不收(判据在落库事务里)。
  * - 预算 30 秒(签票 + 模型,`SESSION_TITLE_TIMEOUT_MS`):过了就放弃,名字留在序号名 / harness 起的名上;不等待、不重试。
@@ -15,9 +17,11 @@
 import type { RuntimeAuthProvider } from '@gugu/core'
 import { parseCreatedAt, SESSION_TITLE_TIMEOUT_MS } from '@gugu/core/shared/agentDefaultName'
 import { createLogger } from './lib/logger'
-import { callUtilityModel } from './platform-utility-model'
+import { askUtilityModel } from './sessionpage/utility-model'
 import {
+  firstSentenceTitle,
   parseGeneratedSessionTitle,
+  SESSION_TITLE_DEFAULT_MODEL,
   sessionTitleRequestBody,
   shouldGenerateSessionTitle,
   shortFirstUtteranceTitle,
@@ -35,6 +39,7 @@ const PENDING_WINDOW_MS = 2 * 60_000
 
 type SessionTitleOutcome =
   | 'named'
+  | 'first-sentence'
   | 'superseded'
   | 'not-pending'
   | 'disabled'
@@ -57,14 +62,25 @@ interface SessionTitleNamerDeps {
   /** 落名;返回 false = 这一刻已经有别的名(人改的 / harness 起的),不收。 */
   applyTitle: (sessionId: string, title: string) => Promise<boolean>
   now?: () => number
+  wait?: (ms: number) => Promise<void>
 }
 
 export function createSessionTitleNamer(deps: SessionTitleNamerDeps) {
   const now = deps.now ?? Date.now
+  const wait = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
   const pending = new Map<string, number>()
 
   function forgetStale(): void {
     for (const [sessionId, at] of pending) if (now() - at > PENDING_WINDOW_MS) pending.delete(sessionId)
+  }
+
+  /** The engine may still name it itself (Claude Code does a few seconds in), so it gets the rest of the budget. */
+  async function nameByFirstSentence(sessionId: string, startedAt: number): Promise<SessionTitleOutcome> {
+    await wait(Math.max(0, SESSION_TITLE_TIMEOUT_MS - (now() - startedAt)))
+    const state = deps.titleState(sessionId)
+    const title = firstSentenceTitle(state.firstUtterance)
+    if (!state.fallback || !title || !await deps.applyTitle(sessionId, title)) return 'superseded'
+    return 'first-sentence'
   }
 
   async function name(sessionId: string, agentUserId: string, startedAt: number): Promise<SessionTitleOutcome> {
@@ -89,11 +105,12 @@ export function createSessionTitleNamer(deps: SessionTitleNamerDeps) {
       return 'failed'
     }
 
-    const answer = await callUtilityModel({
+    const answer = await askUtilityModel({
       authProvider,
       agentUserId,
       engineId: SESSION_TITLE_ENGINE_ID,
       modelId: model,
+      guguModelId: SESSION_TITLE_DEFAULT_MODEL,
       sessionId,
       body: (route, efforts) => sessionTitleRequestBody(route, efforts, state.firstUtterance ?? '', instructions),
       timeoutMs: SESSION_TITLE_TIMEOUT_MS,
@@ -101,11 +118,13 @@ export function createSessionTitleNamer(deps: SessionTitleNamerDeps) {
       label: 'session title',
       kept: ', keeping the current title',
     })
-    if (answer.outcome !== 'answered') return answer.outcome
-    const title = parseGeneratedSessionTitle(answer.content ?? '')
-    if (!title) {
+    const title = answer.outcome === 'answered' ? parseGeneratedSessionTitle(answer.content ?? '') : null
+    if (answer.outcome === 'answered' && !title) {
       log.warn({ sessionId, model, contentLength: answer.content?.length ?? null }, 'session title: the model did not return a usable name')
-      return 'unusable'
+    }
+    if (!title) {
+      if (answer.own) return nameByFirstSentence(sessionId, startedAt)
+      return answer.outcome === 'answered' ? 'unusable' : answer.outcome
     }
     const applied = await deps.applyTitle(sessionId, title)
     log.info({ sessionId, model, applied, elapsedMs: now() - startedAt }, 'session title: generated')

@@ -9,7 +9,7 @@ import { execFileCommand, execFileOutput } from './utils';
 /**
  * @@@file-handlers - 「用…打开」一个文件:列的是这台电脑上**能打开这种文件**的程序,由系统自己说(owner 12-06 起,
  * yangchichi 报 Word 文件推荐了 Cursor)。❌ 手写扩展名 → 程序的表;❌ 拿项目/文件夹那张 IDE 清单(openInApps.ts)来开文件。
- * - macOS:LaunchServices(NSWorkspace URLForApplicationToOpenURL + URLsForApplicationsToOpenURL),id = .app 的路径;
+ * - macOS:LaunchServices(NSWorkspace URLForApplicationToOpenURL + URLsForApplicationsToOpenURL),按 bundle id 合并副本,打开时仍核对 .app 路径;
  * - Windows:Shell 的 SHAssocEnumHandlers(推荐的那些),id = 它的 GetName,打开走它自己的 Invoke(商店 App 也能开);
  * - Linux:GIO(gio info 查类型,gio mime 列默认程序和登记了这个类型的程序),id = .desktop 文件路径,用 gio launch 打开。
  * 默认程序排第一。打开时 id 必须是这一刻系统对这个文件说的那些之一:渲染层不能借它起任意程序。
@@ -107,21 +107,34 @@ function run(argv) {
   const workspace = $.NSWorkspace.sharedWorkspace
   const files = $.NSFileManager.defaultManager
   const out = []
-  const add = (app) => {
+  const add = (app, preferred) => {
     if (!app || app.isNil()) return
     const path = ObjC.unwrap(app.path)
-    out.push({ id: path, label: ObjC.unwrap(files.displayNameAtPath(path)).replace(/\\.app$/, '') })
+    const bundle = $.NSBundle.bundleWithURL(app)
+    const identifier = bundle && !bundle.isNil() ? ObjC.unwrap(bundle.bundleIdentifier) : null
+    out.push({ id: path, identifier, preferred, label: ObjC.unwrap(files.displayNameAtPath(path)).replace(/\\.app$/, '') })
   }
-  add(workspace.URLForApplicationToOpenURL(url))
+  add(workspace.URLForApplicationToOpenURL(url), true)
   const all = workspace.URLsForApplicationsToOpenURL(url)
-  for (let i = 0; i < all.count; i++) add(all.objectAtIndex(i))
+  for (let i = 0; i < all.count; i++) add(all.objectAtIndex(i), false)
   return JSON.stringify(out)
 }
 `;
 
 async function macHandlers(path: string): Promise<FileHandler[]> {
   const output = await execFileOutput('osascript', ['-l', 'JavaScript', '-e', MAC_SCRIPT, path], { timeout: 10_000 });
-  return JSON.parse(output) as FileHandler[];
+  // LaunchServices can return several installed copies with different paths. Preserve
+  // its default and rank, preferring the Applications copy within a non-default group.
+  type Candidate = FileHandler & { identifier?: string | null; preferred: boolean };
+  const apps = new Map<string, Candidate>();
+  for (const entry of JSON.parse(output) as Candidate[]) {
+    const key = entry.identifier?.toLowerCase() || entry.id;
+    const previous = apps.get(key);
+    if (!previous || (!previous.preferred && !previous.id.startsWith('/Applications/') && entry.id.startsWith('/Applications/'))) {
+      apps.set(key, entry);
+    }
+  }
+  return [...apps.values()].map(({ id, label }) => ({ id, label }));
 }
 
 // SHAssocEnumHandlers lists the default first. A handler is named by GetName (a desktop program's exe, a Store App's own id)

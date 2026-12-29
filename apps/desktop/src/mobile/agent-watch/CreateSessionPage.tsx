@@ -18,7 +18,6 @@ import {
 } from '@assistant-ui/react'
 import type { Device } from '@gugu/core/shared/types/chat'
 import type {
-  SessionpageSessionCreateModels,
   SessionpageSessionSummary,
   SessionpageSessionCreateRequest,
   SessionpageSessionCreateResult,
@@ -69,12 +68,15 @@ import { ChevronDown, Folder } from '@/lib/icons'
 import { PhoneAgentsGlyph } from '../composer/PhoneSessionGlyphs'
 import { Unknown } from '@/components/ui/Unknown'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
+import { confirmNewAgent } from '../../lib/groups/inviteConfirm'
 import '../../components/session-watch/session-flow-catalog'
 import '../../components/session-watch/agent-watch.css'
 import '../../components/session-watch/phone-conversation.css'
 import {
   createBlocker,
   createModelNeedsSignIn,
+  runsOnOwnSignIn,
+  withPickedModel,
   initialSelection,
   lastUsedDropped,
   reconcileModel,
@@ -315,43 +317,47 @@ const CreateOnMachine = observer(function CreateOnMachine({
   // 展示不由手机选:那台电脑按自己的「终端」开关定。
   const harness = picked.harness
   const model = picked.model
-  const modelsReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, model, via] : null)
-  // 同一家同一腿只是换模型时**不清空**清单(清了会闪没,reconcile 还会把刚选的模型清掉):新读数到之前画上一份。
-  const [keptModels, setKeptModels] = useState<{ key: string; value: SessionpageSessionCreateModels } | null>(null)
-  const lastModels = keptModels?.key === catalogKey ? keptModels.value : null
-  if (modelsReading.state === 'value' && modelsReading.value !== lastModels) setKeptModels({ key: catalogKey, value: modelsReading.value })
-  const models = modelsReading.state === 'value' ? modelsReading.value : lastModels && lastModels.harness === harness ? lastModels : null
-  const modelsState: 'idle' | 'loading' | 'ready' | 'failed' = !online || !harness ? 'idle' : modelsReading.state === 'value' ? 'ready' : modelsReading.state === 'error' ? 'failed' : 'loading'
+  // The list is the machine's for this agent. What depends on a model (its sign-in, efforts, speed, review) is that
+  // model's own read: the list's own when none is named.
+  const listReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, null, via] : null)
+  const list = listReading.state === 'value' ? listReading.value : null
+  const pickedReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, model, via] : null)
+  const pickedRead = pickedReading.state === 'value' ? pickedReading.value : null
   // A submitted creation is sent as it was: its selection stays (the controls are locked meanwhile).
-  const selection = submittedAttempt && !chosen ? picked : reconcileModel(picked, models, modelTouched.current, options?.lastUsed)
+  const sentAsIs = !!submittedAttempt && !chosen
+  // Whether a model on the machine's own sign-in is still kept is its own read's answer: not read, it stays as picked.
+  const verdictOwed = !pickedRead && !!list && runsOnOwnSignIn(picked, list)
+  // The pick as the list settles it: no model named, or one that cannot run or is no longer offered, becomes the default.
+  const settled = sentAsIs || verdictOwed ? picked
+    : reconcileModel(picked, list && pickedRead ? withPickedModel(list, pickedRead) : pickedRead ?? list, modelTouched.current, options?.lastUsed)
+  // The default it fell back to has a read of its own.
+  const modelReading = useReplica(sessionCreateModels, online && harness && deviceId ? [deviceId, harness, null, settled.model, via] : null)
+  const modelRead = modelReading.state === 'value' ? modelReading.value : null
+  const models = list ? withPickedModel(list, modelRead) : modelRead
+  const modelsState: 'idle' | 'loading' | 'ready' | 'failed' = !online || !harness ? 'idle' : models ? 'ready' : listReading.state === 'error' ? 'failed' : 'loading'
+  // Until the model's own read is in, its efforts are unknown: the chosen one is kept, not checked against an empty list.
+  const unchecked = { ...settled, effort: picked.effort }
+  const selection = sentAsIs ? picked : modelRead ? reconcileModel(unchecked, models, modelTouched.current, options?.lastUsed) : unchecked
   /** 正在建的那句话;建成或失败后清空。它同时也是线程里唯一那条(乐观显示的)用户消息。 */
   const [pendingText, setPendingText] = useState<string | null>(null)
   const [createError, setCreateError] = useState<string | null>(null)
   // Opening the model menu reads the list again (what the machine offers may have changed since).
   const refreshModelList = () => {
-    if (!online || !harness || !deviceId || modelsReading.state === 'unknown') return
-    // The menu only needs the list: the directory entry (no model) is read again, its list put into the entry shown.
-    // Reading the selected model's entry again would run its effort probe again.
-    const shown = sessionCreateModels.at(deviceId, harness, null, model, via)
-    const directory = [deviceId, harness, null, null, via] as const
-    void sessionCreateModels.refresh(...directory)
-      .then(() => sessionCreateModels.fetch(...directory))
-      .then((next) => {
-        if (model === null) return
-        shown.set((current) => current && {
-          ...current, models: next.models, harnessState: next.harnessState, harnessReason: next.harnessReason, guguReason: next.guguReason,
-        })
-      }, () => undefined)
+    if (!online || !harness || !deviceId || listReading.state === 'unknown') return
+    // ❌ The picked model's entry: reading it again would run its effort probe again.
+    void sessionCreateModels.refresh(deviceId, harness, null, null, via)
   }
 
   const blocker = options ? createBlocker(options, selection) : null
   const readingModelDefault = (!!cwd || !modelTouched.current) && (!models || models.harness !== harness) && modelsState !== 'failed'
-  const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, models)
-  const modelReadFailed = !!cwd && modelsState === 'failed' && !models
+  const modelNeedsSignIn = !phoneAttempt && createModelNeedsSignIn(selection, modelRead)
+  // A model that runs on the machine's own sign-in waits for its verdict before it is sent; a failed read leaves it unknown.
+  const readingPickedModel = modelReading.state === 'unknown' && !!list && runsOnOwnSignIn(selection, list)
+  const modelReadFailed = !!cwd && modelsState === 'failed'
   const modelNotice = modelReadFailed ? tFlow('modelCatalogFailed')
-    : modelNeedsSignIn ? (phone ? tFlow(models?.harnessAuthExpired ? 'errors.modelAuthExpired' : 'errors.modelRequired')
+    : modelNeedsSignIn ? (phone ? tFlow(modelRead?.harnessAuthExpired ? 'errors.modelAuthExpired' : 'errors.modelRequired')
       // There is no sign-in from the phone yet: say where the agent signs in.
-      : tFlow(models?.harnessAuthExpired ? 'errors.computerSignInExpired' : 'errors.computerSignInRequired', {
+      : tFlow(modelRead?.harnessAuthExpired ? 'errors.computerSignInExpired' : 'errors.computerSignInRequired', {
         agent: options?.harnesses.find((option) => option.id === harness)?.name ?? harness, device: device ? machineLabel(device) : null,
       }))
     : null
@@ -372,7 +378,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
     : !installed && account.state === 'value' && isInstalled(expert) ? t('phoneMarket.expertRemoved')
     : !installed ? translateSessionMessage(account.state === 'error' || refreshFailure(account) ? 'apps.expertsUnavailable' : 'apps.loading')
     : null
-  const canSubmit = !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !modelNeedsSignIn
+  const canSubmit = !expertNotice && folder.placeReady && !otherGroupAttempt && !modelReadFailed && online && options !== null && optionsError === null && blocker === null && !readingModelDefault && !readingPickedModel && !modelNeedsSignIn
   const reloadOptions = () => {
     if (!deviceId) return
     setChosen(null)
@@ -403,13 +409,23 @@ const CreateOnMachine = observer(function CreateOnMachine({
       const opened = device ? agentOpensFiles(device) : 'all'
       const unreadFiles = files.some(({ name, file, contentType }) => !opensFile(opened, { name, type: contentType, size: file?.size }))
       // 还没读到选项 / 还有拦着的原因 → 如实报,❌ 不带着空 projectId 发过去让机器来拒。
-      if (expertNotice || !device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
+      if (expertNotice || !device || !folder.placeReady || !online || !options || optionsError || blocker || readingModelDefault || readingPickedModel || modelNeedsSignIn || modelReadFailed || otherGroupAttempt || unreadFiles) {
         setCreateError(expertNotice ?? (unreadFiles ? tFlow(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles') : blocker ? t(`agentWatch.create.blocked.${blocker}`) : modelNotice ?? t('agentWatch.create.blocked.loading')))
         runtime.thread.composer.setText(originalText)
         await submittedDraft?.restore(originalText, files)
         return
       }
       setCreateError(null)
+      // Asked before anything is created (@@@invite-confirm); a try that already made its agent was asked then. On a no
+      // the words and files are back in the box.
+      if (agentCardGroup && !(draftKey && createdAwaitingFiles.get(draftKey))) {
+        const go = await confirmNewAgent(agentCardGroup.chatId, selection.sandbox).catch((error: unknown) => { setCreateError(messageForUser(error)); return null })
+        if (!go) {
+          runtime.thread.composer.setText(originalText)
+          await submittedDraft?.restore(originalText, files)
+          return
+        }
+      }
       setPendingText(text)
       const sentAt = Date.now()
       let submittedPhoneRequest: SessionpageSessionCreateRequest | null = null
@@ -650,8 +666,8 @@ const CreateOnMachine = observer(function CreateOnMachine({
   const controls = <>
     {errorNotice}
     {optionsNotice}
-    {online && harness && modelsReading.state === 'value'
-      ? <RefreshFailed reading={modelsReading} /> : null}
+    {online && harness && listReading.state === 'value'
+      ? <RefreshFailed reading={listReading} /> : null}
     {blockerNotice}
     {pendingCreationNotice}
     {lastUsedNotice}

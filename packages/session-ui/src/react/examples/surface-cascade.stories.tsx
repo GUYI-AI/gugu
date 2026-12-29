@@ -12,7 +12,6 @@ import React, { useState } from 'react';
 import { Box } from '../primitives/box';
 import { Button } from '../primitives/button';
 import { DropdownMenu } from '../primitives/dropdown-menu';
-import { Input } from '../primitives/input';
 import { Surface } from '../primitives/surface/surface';
 import { ThemeProvider } from '../primitives/theme-provider';
 import * as s from '../story-layout.css';
@@ -86,7 +85,6 @@ function SurfaceCard({ level }: { level: SurfaceScopeName }) {
       <p className={cx(sx({ fontFamily: 'mono', fontSize: 'tiny', color: 'foregroundMuted' }))}>
         .surface-{level}
       </p>
-      <Input placeholder="Search…" />
       <Box display="flex" gap="2">
         <Button variant="ghost" size="base">
           Ghost

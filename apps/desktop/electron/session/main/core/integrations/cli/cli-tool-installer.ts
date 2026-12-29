@@ -12,7 +12,8 @@ import type { IntegrationCliTool } from '@gugu/session-plugins/integrations';
 import JSZip from 'jszip';
 import { log } from '@main/lib/logger';
 import { resolvesInside } from '@shared/extensions/path-containment';
-import { cliToolsRoot } from './cli-paths';
+import { cliProgramsRoot, cliToolsRoot } from './cli-paths';
+import { publishProgram } from '../../dependencies/publish-program';
 import { preinstalledCliDirectory, preinstalledCliVersions } from './cli-preinstalled';
 import { DWS_LINUX_PRODUCT, installManagedProduct, managedProductRoot } from './cli-managed-products';
 import { FEISHU_SKILLS_COMMIT, feishuArchiveName } from './feishu-cli';
@@ -31,8 +32,8 @@ import {
 const execFileAsync = promisify(execFile);
 
 /**
- * 官方命令行装在咕咕自己的目录里:`<GUGU_HOME>/integration-tools/<工具>/<版本>/{bin,skills}`,
- * 登录态在 `<GUGU_HOME>/integration-tools/<工具>/home`。❌ 跑厂商的 npm 安装脚本(见 cli-tools.ts 顶上)。
+ * 官方命令行装在咕咕自己的目录里。程序归这台电脑:`<电脑的 home>/connector-tools/<工具>/<版本>/{bin,skills}`;
+ * 登录态归账号:`<GUGU_HOME>/integration-tools/<工具>/home`。❌ 跑厂商的 npm 安装脚本(见 cli-tools.ts 顶上)。
  *
  * 只认 npm 上那一份发布包:先镜像(国内快)后官方,下载来的包按代码里钉的 sha512 核过才解
  * (cli-tools.ts 的 `CliPackage.integrity`);dws 包里还带各平台归档的 `checksums.txt`,归档再核一次 sha256。
@@ -61,7 +62,7 @@ function cliToolHome(tool: IntegrationCliTool, guguHome?: string): string {
 
 export function installedCliTool(tool: IntegrationCliTool, guguHome?: string): InstalledCliTool {
   const recipe = cliToolRecipe(tool);
-  const localDir = path.join(cliToolsRoot(guguHome), tool, recipe.version);
+  const localDir = path.join(cliProgramsRoot(), tool, recipe.version);
   const dir = existsSync(path.join(localDir, '.complete')) ? localDir : preinstalledCliDirectory(recipe) ?? localDir;
   return {
     tool,
@@ -103,8 +104,9 @@ async function install(tool: IntegrationCliTool): Promise<InstalledCliTool> {
   const platform = currentCliPlatform();
   const target = installedCliTool(tool);
   const dir = path.dirname(path.dirname(target.binPath));
-  const staging = `${dir}.staging-${process.pid}-${Date.now()}`;
-  await fs.rm(staging, { recursive: true, force: true });
+  await fs.mkdir(path.dirname(dir), { recursive: true });
+  // Short, and this process's own: the unpacked archives lie deep inside it.
+  const staging = await fs.mkdtemp(path.join(path.dirname(dir), '.s-'));
   await fs.mkdir(path.join(staging, 'bin'), { recursive: true });
   await fs.mkdir(path.join(staging, 'skills'), { recursive: true });
   try {
@@ -137,13 +139,10 @@ async function install(tool: IntegrationCliTool): Promise<InstalledCliTool> {
     await fs.chmod(path.join(staging, 'bin', cliBinaryName(recipe.bin)), 0o755);
     await fs.rm(path.join(staging, 'download'), { recursive: true, force: true });
     await fs.writeFile(path.join(staging, '.complete'), `${recipe.version}\n`);
-    await fs.rm(dir, { recursive: true, force: true });
-    await fs.rename(staging, dir);
+    publishProgram(staging, dir, () => existsSync(path.join(dir, '.complete')));
     return target;
-  } catch (error) {
-    await fs.rm(staging, { recursive: true, force: true });
-    throw error;
   } finally {
+    await fs.rm(staging, { recursive: true, force: true });
     installProgress.delete(tool);
   }
 }

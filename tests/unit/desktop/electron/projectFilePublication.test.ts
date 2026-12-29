@@ -33,7 +33,7 @@ describe('external selections become durable copies in the device store through 
     const f = fixture(); await writeFile(selected().path, data)
     await f.publish('group', selected(), null, 'owner')
     const [path] = publishedPaths(f)
-    expect(path).toBe(`.gugu/attachments/${createHash('sha256').update(data).digest('hex')}/file.bin`)
+    expect(path).toBe(`.gugu/attachments/${createHash('sha256').update(data).digest('hex').slice(0, 32)}/file.bin`)
     expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     await rm(selected().path)
     expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
@@ -52,7 +52,7 @@ describe('external selections become durable copies in the device store through 
     const f = fixture(), pasted = { name: 'image.png', path: '', size: data.length, contentType: 'image/png', data: data.buffer }
     await expect(f.publish('group', pasted, null, 'owner')).resolves.toEqual(row)
     const [path] = publishedPaths(f)
-    expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/image\.png$/)
+    expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{32}\/image\.png$/)
     expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_filename: 'image.png', p_type: 'image/png', p_sha: createHash('sha256').update(data).digest('hex') })
     expect((await readdir(tmpdir())).filter(name => name.startsWith('gugu-pasted-'))).toHaveLength(0)
@@ -84,7 +84,7 @@ describe('external selections become durable copies in the device store through 
     try { await f.publish('group', { name: 'image.png', path: '', size: data.length, contentType: 'image/png', data: data.buffer }, null, 'owner') }
     finally { if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous }
     const [path] = publishedPaths(f)
-    expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/image\.png$/)
+    expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{32}\/image\.png$/)
     expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     expect(await readdir(inside)).toEqual([])
   })
@@ -170,7 +170,7 @@ function fixture(upload = false, identity = { accountId: 'owner', deviceId: 'dev
   const preview = vi.fn(async (_original: Blob, _contentType: string, _sha256: string) => {})
   const uploads = vi.fn(async () => upload)
   const publish = createProjectFilePublisher({ identity: async () => ({ accountId, deviceId: identity.deviceId }),
-    store: async () => store, rpc, env, preview, uploads })
+    store: async () => store, accountEnv: () => env, rpc, preview, uploads })
   return { publish, rpc, uploads, preview, account: (value: string) => { accountId = value } }
 }
 describe('a device that keeps what it sends publishes it from its device store', () => {
@@ -179,7 +179,7 @@ describe('a device that keeps what it sends publishes it from its device store',
     expect(await f.publish('group', file, null, 'owner')).toEqual(row)
     const publication = f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')![1]
     expect(publication).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: 3, p_device: 'device' })
-    expect(publication.p_path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/file\.bin$/)
+    expect(publication.p_path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{32}\/file\.bin$/)
     expect(publication).not.toHaveProperty('p_expected')
     expect(publication).not.toHaveProperty('p_actor')
     expect(Object.values(publication)).not.toContain(root)
@@ -233,7 +233,7 @@ describe('a device that keeps what it sends publishes it from its device store',
     expect(await f.publish('group', selected, null, 'owner')).toEqual(row)
     expect(f.rpc.mock.calls.find(([name]) => name === 'file_device_publish')?.[1]).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: data.length })
     const [path] = publishedPaths(f)
-    expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/file\.bin$/)
+    expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{32}\/file\.bin$/)
     await writeFile(selected.path, 'edited afterwards')
     expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     for (const path of [join(home, 'secret'), '', 'relative/file.bin']) {
@@ -248,7 +248,7 @@ describe('a device that keeps what it sends publishes it from its device store',
     if (kind.includes('other bytes')) await writeFile(join(root, file.name), new Uint8Array([9, 9, 9]))
     await f.publish('group', { ...file, name }, null, 'owner')
     const [path] = publishedPaths(f)
-    expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{64}\/[^/]+$/)
+    expect(path).toMatch(/^\.gugu\/attachments\/[0-9a-f]{32}\/[^/]+$/)
     expect(await readFile(join(store, path))).toEqual(Buffer.from(data))
     expect(f.rpc.mock.calls.find(([call]) => call === 'file_device_publish')?.[1]).toMatchObject({ p_sha: createHash('sha256').update(data).digest('hex'), p_size: data.length })
     if (kind.includes('other bytes')) expect(await readFile(join(root, file.name))).toEqual(Buffer.from([9, 9, 9]))

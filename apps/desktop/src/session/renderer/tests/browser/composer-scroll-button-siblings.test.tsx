@@ -57,7 +57,7 @@ it.each(['credit', 'pending', 'question'] as const)('clears the real %s sibling 
   const bands: Record<typeof kind, [ReactNode, string]> = {
     credit: [<ConversationCreditNotice modelOptionId="platform:test" />, '[data-testid="conversation-credit-notice"]'],
     pending: [<SessionInputQueue sessionId="controlled-layout" waitingForConnection />, '[data-native-input-queue]'],
-    question: [<SessionHostQuestion sessionId="controlled-layout" session={{ status: 'needs_user', detail: 'question' }} />, '[data-testid="session-host-question"]'],
+    question: [<SessionHostQuestion sessionId="controlled-layout" />, '[data-testid="session-host-question"]'],
   }
   const [band, selector] = bands[kind]
   await mount({ band }, selector)

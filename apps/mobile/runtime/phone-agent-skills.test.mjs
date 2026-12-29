@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { createPhoneSkillsRuntime, PHONE_SKILL_LIMITS, PHONE_SKILLS_SCHEMAS } from './phone-agent-skills.mjs'
+import { createPhoneSkillsRuntime } from './phone-agent-skills.mjs'
 import { openPhoneAgentStore } from './phone-agent-store.mjs'
 
 const ownerId = '68a158dd-1832-4671-ac02-ebde330d3d7a'
@@ -123,8 +123,6 @@ test('disable/delete and another task cannot reveal old Skill bodies, including 
 
 test('strict bounded schema rejects malformed config, executable metadata, duplicate ids and aggregate overflow', async () => {
   const f = fixture()
-  assert.equal(PHONE_SKILLS_SCHEMAS.set.additionalProperties, false)
-  assert.equal(PHONE_SKILLS_SCHEMAS.response.properties.limits.properties.maxSkills.const, PHONE_SKILL_LIMITS.maxSkills)
   const invalid = [
     [skill({ id: '/private/task/SKILL.md' })], [skill({ id: skillId.toUpperCase() }), skill()],
     [skill({ name: '' })], [skill({ name: '日'.repeat(81) })], [skill({ description: null })],

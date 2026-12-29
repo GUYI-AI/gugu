@@ -344,9 +344,25 @@
   gap: 12px;
 }
 .mk-shot {
+  /* Before a lazy image has an intrinsic width, keep its caption readable. */
+  min-width: 120px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   flex: none;
   margin: 0;
   scroll-snap-align: start;
+}
+/* Let the full image set the width, even on a tall phone capture with a long caption. */
+.mk-shot figcaption {
+  width: 0;
+  min-width: 100%;
+  margin-bottom: 10px;
+  font-size: var(--font-body);
+  line-height: 1.4;
+  font-weight: 600;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .mk-shot img {
   display: block;
@@ -868,6 +884,8 @@
     radial-gradient(ellipse at 96% 0%, var(--mk-featured-0-glow-high) 0, transparent 62%),
     linear-gradient(120deg, var(--mk-featured-0-from), var(--mk-featured-0-to));
 }
+.mk-featured-art .mk-featured-cover { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; }
+.mk-featured-cover img { width: 100%; height: 100%; object-fit: cover; }
 .mk-featured-art[data-slide='1'] {
   background:
     repeating-radial-gradient(circle at 34% 50%, transparent 0 37px, var(--mk-featured-ring) 38px, transparent 39px),

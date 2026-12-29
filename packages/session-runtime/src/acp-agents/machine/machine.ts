@@ -565,7 +565,6 @@ function applyQueueEdit(prompt: QueuedPrompt, event: Extract<DomainEvent, { type
   return { ...rest, ...event.input, updatedAt: event.updatedAt, ...(queueEdit ? { queueEdit } : {}) };
 }
 
-
 /**
  * @@@按来源抽干 - manual 是一条一轮；其它来源保留自己的批次语义。
  *
@@ -698,15 +697,6 @@ export class SessionMachine {
   }
   get isWorking(): boolean {
     return this._state.phase.kind === 'working' || this._state.phase.kind === 'cancelling';
-  }
-  get canSubmit(): boolean {
-    return isPromptReady(this.lifecycle);
-  }
-  get canCancel(): boolean {
-    return this._state.phase.kind === 'working' || this._state.backgroundAgentCount > 0;
-  }
-  get isGenerating(): boolean {
-    return this.isWorking || this._state.backgroundAgentCount > 0;
   }
 
   dispatch(

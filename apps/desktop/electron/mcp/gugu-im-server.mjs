@@ -237,7 +237,18 @@ export async function resolveRecipientAddresses(list, deps, field = 'to_user_ids
     const numbers = new Set(
       list.filter((v) => typeof v === 'string' && v.startsWith('gugu:')).map((v) => decodeIdentityAddress(v, field).number),
     )
-    for (const number of numbers) byNumber.set(number, (await lookupGuguNumber(number, deps)).id)
+    // The pool stops scheduling on failure and drains the lookups already running. Report the first
+    // unreadable address in the caller's order even when a later request failed faster.
+    let firstFailure
+    await mapWithConcurrency([...numbers], async (number, index) => {
+      try {
+        byNumber.set(number, (await lookupGuguNumber(number, deps)).id)
+      } catch (error) {
+        if (!firstFailure || index < firstFailure.index) firstFailure = { index, error }
+        throw error
+      }
+    }).catch(error => { throw firstFailure ? firstFailure.error : error })
+    deps.signal?.throwIfAborted()
   }
   return list.map((value, index) => {
     if (typeof value !== 'string') return value
@@ -2562,7 +2573,12 @@ async function handleGroupBot({ action, ...fields }, deps) {
   }
   if (action === 'create') {
     const directories = botTokenDirectories(deps)
-    const created = await bots.create(await requireChat(args, deps), args.name, args.origin ?? null)
+    const chatId = await requireChat(args, deps)
+    // The database takes a bot as the owner's own addition, and a bot is never sandboxed: the rule is asked in this agent's name.
+    if ((await groupAdmin(deps).checkInvitePolicy(chatId, ['agent'])).answer !== 'allow') {
+      throw new Error('沙盒规则：这个群里有别人，机器人没开沙盒，要主人在咕咕里亲自添加 / With others in this group, the sandbox rule has your owner add a bot, which is not sandboxed, in Gugu (invite_confirmation_required)')
+    }
+    const created = await bots.create(chatId, args.name, args.origin ?? null)
     return JSON.stringify({ bot: encodeTypedId('user', created.id), token_file: await writeBotToken(directories, created.id, created.token) })
   }
   const [botId] = await resolveRecipientAddresses(decodeRecipientList([args.bot], 'bot'), deps, 'bot')
@@ -4219,9 +4235,6 @@ export async function callTool(context, name, args, deps = {}) {
 // 一条**会话**的状态跨调用活着(createGuguImServer 里就是这样),而 callTool 每次都现造一份。
 // 记忆化的缺陷(把一次读不到记成终身结论)只在跨调用复用同一份 state 时才显形,所以判官要拿得到它。
 export { createSessionState }
-export async function callToolWithState(context, name, args, deps, state) {
-  return dispatchTool(context, name, args, deps, state)
-}
 
 /** App widgets use the same message identity and group-rules boundaries as text sends, without recipients. */
 export async function sendWidgetOf(context, args, content, injected = {}, state = createSessionState()) {

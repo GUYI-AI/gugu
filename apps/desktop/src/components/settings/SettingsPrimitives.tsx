@@ -14,10 +14,12 @@ export function Toggle({
   checked,
   onChange,
   ariaLabel,
+  disabled,
 }: {
   checked: boolean
   onChange: (value: boolean) => void
   ariaLabel: string
+  disabled?: boolean
 }) {
   return (
     <Switch
@@ -25,6 +27,7 @@ export function Toggle({
       checked={checked}
       onCheckedChange={onChange}
       aria-label={ariaLabel}
+      disabled={disabled}
     />
   )
 }

@@ -212,7 +212,7 @@ export const opencodeSessionBundleDescriptor = {
   coexistence: {
     // 一条由 ACP 腿(surfaces 含 'acp',provider.acp 的 buildSpawn `opencode acp`
     // + connectStdioAcp)提供。双腿家的 pause 记 ACP 腿更强的 protocol-cancel,TUI 腿的
-    // 中断键单独记在上面的 `sessionTuiInterrupt`(判据见 core 的 tuiInterruptSurfaceRequirement):
+    // 中断键单独记在上面的 `sessionTuiInterrupt`(判据见 core 的 declaresSessionTuiLeg):
     //  · cancel:SessionMachine 的 'cancelling' 相 → cell.ts 打 agent.cancel({sessionId}),
     //    进程留着、会话还在,是**暂停**不是停止。
     pause: { kind: 'native', channel: 'protocol-cancel' },
@@ -350,7 +350,6 @@ function permissionConfig(
   surface: HarnessSessionSurface,
   harnessVersion: string | null | undefined,
 ): Record<string, unknown> {
-  if (autonomy?.permissionMode === 'own') return {};
   const config = openCodeFamilyModePermissionConfig(OPENCODE_FAMILY_PERMISSION_SPEC, autonomy, surface);
   if (surface === 'acp' && autonomy && autonomy.permissionMode !== 'full-access' && !opencodeIs2x(harnessVersion)) {
     return { ...config, agent: { ...config.agent as Record<string, unknown>, ...OPENCODE_1X_SUBAGENTS } };

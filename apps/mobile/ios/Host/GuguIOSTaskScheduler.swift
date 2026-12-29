@@ -181,6 +181,17 @@ final class GuguIOSTaskScheduler {
                 let identity: [String: Any] = delivery.map { ["kind": "inbox", "agentId": agent["agentUserId"]!, "sessionId": agent["sessionId"]!, "contextEpoch": agent["contextEpoch"]!, "sourceMessageId": $0.sourceMessageId, "chatId": $0.chatId] }
                     ?? ["sessionId": agent["sessionId"]!, "text": text, "clientMessageId": clientMessageId as Any? ?? NSNull()]
                 let fingerprint = try GuguHostJournal.digest(identity)
+                // @@@journal-lock - decided once, as the input is taken (`phoneWaits`), and outside the transaction:
+                // the projection's JavaScript queue reads the journal itself (presence), so waiting for it under the
+                // journal lock deadlocks both queues.
+                let taken = try self.store.snapshot()["inputs"] as? [String: [String: Any]] ?? [:]
+                let waits = try delivery == nil && self.projection.waits(["sessionId": agent["sessionId"]!, "steer": steer,
+                    "running": self.running?.sessionId as Any? ?? NSNull(),
+                    "queued": taken.values.filter { $0["status"] as? String == "queued" }.map { row -> [String: Any] in
+                        var value: [String: Any] = ["sessionId": row["sessionId"]!, "held": row["held"] as? Bool == true]
+                        if let edit = row["queueEdit"] { value["queueEdit"] = edit }
+                        return value
+                    }])
                 try self.store.transaction { state in
                     var rows = state["inputs"] as? [String: [String: Any]] ?? [:]
                     if let delivery {
@@ -196,14 +207,6 @@ final class GuguIOSTaskScheduler {
                         guard existing["agentId"] as? String == agent["agentUserId"] as? String,
                               existing["sessionId"] as? String == agent["sessionId"] as? String, same else { throw Self.failure("duplicate_conflict", "Original input ID has different custody or content") }; return
                     }
-                    // Decided once, as it is taken (`phoneWaits`), before it joins what is queued.
-                    let waits = try delivery == nil && self.projection.waits(["sessionId": agent["sessionId"]!, "steer": steer,
-                        "running": self.running?.sessionId as Any? ?? NSNull(),
-                        "queued": rows.values.filter { $0["status"] as? String == "queued" }.map { row -> [String: Any] in
-                            var value: [String: Any] = ["sessionId": row["sessionId"]!, "held": row["held"] as? Bool == true]
-                            if let edit = row["queueEdit"] { value["queueEdit"] = edit }
-                            return value
-                        }])
                     let sequence = (state["nextInputSequence"] as? Int ?? 0) + 1; state["nextInputSequence"] = sequence
                     rows[id] = ["id": id, "fingerprint": fingerprint, "agentId": agent["agentUserId"]!, "sessionId": agent["sessionId"]!,
                         "contextEpoch": agent["contextEpoch"]!, "prompt": text, "clientMessageId": clientMessageId as Any? ?? NSNull(), "status": "queued", "sequence": sequence,
@@ -236,9 +239,7 @@ final class GuguIOSTaskScheduler {
                 try self.check(); let agent = try self.validate(agent)
                 let session = agent["sessionId"] as! String, agentId = agent["agentUserId"] as! String
                 let host = try self.host(agent), context = try self.selector(agent, host: host)
-                let history = try self.lifecycle.journal(binding: self.binding).jobs(in: context, everyEpoch: true)
-                if history.contains(where: { ($0["context"] as? [String: Any])?["jobId"] as? String == jobId }) {
-                    let previous = try host.viewTask(jobId: jobId)
+                if let previous = try host.timelineRecord(context).jobs.first(where: { ($0["context"] as? [String: Any])?["jobId"] as? String == jobId }) {
                     guard previous["status"] as? String == "interrupted" else { throw Self.failure("invalid_args", "Native execution is not interrupted") }
                 }
                 let id = try GuguIOSStableID.strings("phone-task-retry", self.binding.ownerId, session, jobId)

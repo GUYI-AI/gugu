@@ -167,7 +167,7 @@ const plugin = definePlugin(
 );
 
 export const provider = registerPluginBehavior(plugin, {
-  sessionBundle: { materialize: materializeKilocodeSessionBundle, platformModel },
+  sessionBundle: { materialize: materializeKilocodeSessionBundle, platformModel, tuiConfigDialect: 'kilocode-config-content' },
   auth: {
     checkStatus: kilocodeAuthStatus,
     modelCredential: kilocodeModelCredential,

@@ -3,6 +3,9 @@
 export const CODEX_CATALOG_TIMEOUT_MS = 5 * 60_000
 
 export const CODEX_INITIALIZE_PROGRESS_MS = 120_000
+// Each routing read is Codex's own 15 s wait: three of them and the two pauses are about 48 s, then the start fails
+// (about a minute when Codex's sign-in step first spends one such wait of its own).
+export const CODEX_ROUTING_ATTEMPTS = 3
 export const CODEX_PREPARATION_PREFIX = '[gugu-codex-preparing] '
 
 export function codexBackfillWaiting(error) {
@@ -46,12 +49,12 @@ export async function retryCodexPreparation(start, { stop = async () => {}, onPr
         if (signal?.aborted) throw signal.reason ?? error
         const routing = retryAccountRouting && error?.code === -32603 && error?.message === 'workspace routing discovery timed out'
         const backfill = !retryAccountRouting && codexBackfillWaiting(error)
-        if (!routing && !backfill) throw error
+        if (!backfill && !(routing && attempt < CODEX_ROUTING_ATTEMPTS)) throw error
         if (backfill) await stop()
         phase = routing ? 'preparing' : 'history'
         publish()
-        const waitMs = routing ? Math.min(10_000, routingDelayMs * (1 + random() * 0.25)) : retryDelayMs
-        if (routing) routingDelayMs = Math.min(10_000, routingDelayMs * 2)
+        const waitMs = routing ? routingDelayMs * (1 + random() * 0.25) : retryDelayMs
+        if (routing) routingDelayMs *= 2
         await wait(waitMs, signal)
       } finally { clearTimeout(progress) }
     }

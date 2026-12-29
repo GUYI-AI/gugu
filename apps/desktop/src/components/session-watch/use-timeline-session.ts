@@ -51,8 +51,6 @@ export type SessionpageTimelineClient = {
 /** A new session's first prompt and the client message id its create request gave it. */
 export type FirstPrompt = { id: string; text: string; sentAt: number }
 
-export type { AgentWatchPhase } from './timeline-cache'
-
 export type AgentWatchSession = {
   timeline: AgentWatchTimeline
   phase: AgentWatchPhase

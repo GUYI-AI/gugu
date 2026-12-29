@@ -80,7 +80,7 @@
 /* The › is a mark, not a word. */
 :is(.gg-phone-composer-sheet[data-compact], [data-testid="agent-watch-create-controls-sheet"]) [data-testid="agent-watch-create-options-drill"] > svg { color: var(--faint-fg); }
 /* A value, or a row's switch, ends where the values before a chevron end (its 20px and the row's gap). */
-:is(.gg-phone-existing-readonly, .gg-phone-composer-switch) > .gg-phone-composer-summary-value { margin-right: 30px; }
+.gg-phone-existing-readonly > .gg-phone-composer-summary-value { margin-right: 30px; }
 /* What a permission or an effort does is a sentence: all of it, on its own line. */
 .gg-phone-composer-choice:is([data-dimension="permission"], [data-dimension="effort"]) .gg-phone-composer-choice-body { flex-direction: column; align-items: stretch; gap: 0; }
 .gg-phone-composer-choice:is([data-dimension="permission"], [data-dimension="effort"]) .gg-phone-composer-choice-name { max-width: 100%; }

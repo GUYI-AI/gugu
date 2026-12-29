@@ -600,6 +600,13 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
       return deviceMachines(rows.map(device => ({ ...device, is_current_device: device.device_id === thisDeviceId })))
         .map(({ device: { device_id, label, is_online } }) => ({ deviceId: device_id, label, online: is_online, thisMachine: device_id === thisDeviceId }))
     },
+    async deviceRows() {
+      const { thisDeviceId, rows, cloud } = await reachFacts()
+      return rows.map((device) => {
+        const presence = cloudComputerPresence(device, cloud)
+        return { ...device, is_current_device: device.device_id === thisDeviceId, ...(presence ? { cloud_computer: presence } : {}) }
+      })
+    },
     async listDeviceRows() {
       const [{ thisDeviceId, rows }, cloud] = await Promise.all([
         devices(),

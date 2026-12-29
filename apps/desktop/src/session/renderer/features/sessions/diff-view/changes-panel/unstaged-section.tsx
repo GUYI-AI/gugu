@@ -51,7 +51,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
 
   if (!diffView || !changesView) return null;
 
-  const handleSelectChange = (change: GitChange) => {
+  const openChange = (change: GitChange, intent: 'navigate' | 'newTab') => {
     sessionView.activePane.open(
       'diff',
       {
@@ -63,23 +63,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
         },
         status: change.status,
       },
-      { intent: 'navigate' }
-    );
-  };
-
-  const handleDoubleClickChange = (change: GitChange) => {
-    sessionView.activePane.open(
-      'diff',
-      {
-        activeFile: {
-          path: change.path,
-          type: 'disk',
-          group: 'disk',
-          originalRef: commitRef('HEAD'),
-        },
-        status: change.status,
-      },
-      { intent: 'newTab' }
+      { intent }
     );
   };
 
@@ -215,8 +199,8 @@ export const UnstagedSection = observer(function UnstagedSection() {
             isSelected={(path) => changesView.unstagedSelection.has(path)}
             onToggleSelect={(path) => changesView.toggleUnstagedItem(path)}
             activePath={activePath}
-            onSelectChange={handleSelectChange}
-            onDoubleClickChange={handleDoubleClickChange}
+            onSelectChange={(change) => openChange(change, 'navigate')}
+            onDoubleClickChange={(change) => openChange(change, 'newTab')}
             onPrefetch={(change) => prefetch(change.path)}
           />
         </div>

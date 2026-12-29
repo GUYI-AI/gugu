@@ -4,10 +4,10 @@ import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join, sep } from 'node:path';
 import type { AgentRunContext, AgentSandboxPlan } from '@gugu/session-core/agents/agent-run-context';
 import { HarnessStartupError, type HarnessSandbox } from '@gugu/session-core/agents/plugins';
-import { asRoot, boxSupported } from '@gugu/session-runtime/box';
+import { boxSupported } from '@gugu/session-runtime/box';
 import { eq, inArray } from 'drizzle-orm';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { prepareSandboxHome, sandboxConfigFolder, sandboxConfigPin, sandboxDenyWrite } from '@main/core/sessions/sandbox-home';
+import { prepareSandboxHome, sandboxConfigFolder, sandboxConfigPin } from '@main/core/sessions/sandbox-home';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
@@ -29,7 +29,6 @@ export const harnessSandbox = (providerId: string): HarnessSandbox | undefined =
 function requireHarnessSandbox(providerId: string): HarnessSandbox {
   const declared = harnessSandbox(providerId);
   if (!declared) throw new HarnessStartupError(hostText(sessionHostCopy().sandbox.untested, { agent: getPlugin(providerId).metadata.name }));
-  if (asRoot()) throw new HarnessStartupError(sessionHostCopy().sandbox.root);
   return declared;
 }
 
@@ -76,9 +75,6 @@ export async function planSandbox(
     throw new HarnessStartupError(sessionHostCopy().sandbox.account);
   }
   const [project, home] = await Promise.all([realpath(input.cwd), realpath(homedir())]);
-  // A session's folder is recorded by its real path. One that now leads elsewhere was swapped for a link since, maybe by
-  // the agent of a sandbox around it, and this sandbox would write to wherever that leads.
-  if (project !== input.cwd) throw new HarnessStartupError(hostText(sessionHostCopy().sandbox.movedFolder, { folder: input.cwd }));
   if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
     throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
@@ -90,12 +86,13 @@ export async function planSandbox(
     write: [project, config, tmp!],
     // The person's skills and instructions, and what Gugu wrote for this start.
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
-    denyWrite: [...sandboxDenyWrite(project), sandboxConfigPin(config)],
+    denyWrite: [sandboxConfigPin(config)],
     hide: shared,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,
     tmpEnv: [...(declared.tmpEnv ?? [])],
+    quiet: { env: [...(declared.quiet.env ?? [])], args: [...(declared.quiet.args ?? [])] },
     failed: { ...sessionHostCopy().sandbox.start },
   };
   return { sandbox, configRootEnv: Object.fromEntries(Object.keys(runContext.configRootEnv).map((name) => [name, config])) };

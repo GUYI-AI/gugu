@@ -1,6 +1,7 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
-import { OWN_SERVER_BUSY_CHANNEL, OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_LOOK_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type OwnServerHost } from '../shared/own-server'
-import { storeLook, type StoredLook } from '../shared/brand-storage'
+import { OWN_SERVER_BUSY_CHANNEL, OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_LOOK_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type BroughtAlong, type OwnServerHost } from '../shared/own-server'
+import { storeLook } from '../shared/brand-storage'
+import { keepServerAnswer } from '@gugu/core/cloud/serverAnswer'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ListedPageSignIn, PageSpace } from '../shared/account-process-mode'
@@ -57,8 +58,8 @@ function sendRendererCommandReady(domain: RendererCommandDomain): void {
 }
 
 // @@@sessionpage BOOT lane — the session-page renderer reaches its main-process host through a GENERIC
-// `window.electronAPI` surface: `invoke`/`eventSend`/`eventOn`/`getPathForFile`/`requestWirePort`. We
-// merge those five members into gugu's EXISTING `electronAPI` object (below) so both APIs coexist on one
+// `window.electronAPI` surface: `invoke`/`eventSend`/`eventOn`/`getPathForFile`. We
+// merge those four members into gugu's EXISTING `electronAPI` object (below) so both APIs coexist on one
 // bridge — gugu's colon-namespaced channels (`updates:check`, `window:*`) and the session page's dot-namespaced RPC
 // channels (`viewState.getAll`, `projects.getProjects`) route disjointly through the same
 // `ipcRenderer.invoke`; gugu's named wrappers are untouched (additive keys, no collisions).
@@ -71,33 +72,8 @@ function emdashGetPathForFile(file: File): string {
   return electronWebUtils.getPathForFile(file)
 }
 
-// Inlined wire-port request (mirrors @gugu/session-wire/api requestWirePort, kept out of the preload build so
-// preload stays lean). Bridges a MessageChannelMain port from main into the DOM: `ipcRenderer.once` grabs
-// the transferred port from main's `event.sender.postMessage('<ch>:port', …, [port2])`, then re-posts it
-// into the shared DOM window so the session-page app-world's `awaitWirePort` `message` listener receives it.
-function emdashRequestWirePort(channel: string): Promise<void> {
-  const portChannel = `${channel}:port`
-  const connectChannel = `${channel}:connect`
-  return new Promise<void>((resolve, reject) => {
-    const listener = (event: Electron.IpcRendererEvent, value: unknown): void => {
-      try {
-        const port = (event as unknown as { ports?: unknown[] }).ports?.[0] ?? value
-        window.postMessage({ kind: portChannel }, '*', [port] as unknown as Transferable[])
-        resolve()
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)))
-      }
-    }
-    ipcRenderer.once(portChannel, listener)
-    Promise.resolve(ipcRenderer.invoke(connectChannel)).catch((error: unknown) => {
-      ipcRenderer.removeListener(portChannel, listener)
-      reject(error instanceof Error ? error : new Error(String(error)))
-    })
-  })
-}
-
 contextBridge.exposeInMainWorld('electronAPI', {
-  // @@@sessionpage — generic RPC/event/wire surface the session-page renderer expects (additive).
+  // @@@sessionpage — generic RPC/event surface the session-page renderer expects (additive).
   invoke: ((channel: string, ...args: unknown[]): Promise<unknown> => ipcRenderer.invoke(channel, ...args)) as AttachmentUploadIpc['invoke'] & ((channel: string, ...args: unknown[]) => Promise<unknown>),
   eventSend: (channel: string, data: unknown): void => ipcRenderer.send(channel, data),
   eventOn: (channel: string, cb: (data: unknown) => void): (() => void) => {
@@ -106,7 +82,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener(channel, wrapped)
   },
   getPathForFile: emdashGetPathForFile,
-  requestWirePort: emdashRequestWirePort,
   selectDirectory: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-directory'),
   selectFile: (): Promise<string | null> => ipcRenderer.invoke('dialog:select-file'),
   checkForUpdates: (): Promise<unknown> => ipcRenderer.invoke('updates:check'),
@@ -134,6 +109,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openPageSignIn: (accountId: string): Promise<{ access_token: string; refresh_token: string } | null> => ipcRenderer.invoke('page-sign-ins:open', accountId),
   renewPageSignIn: (accountId: string, tokens: { access_token: string; refresh_token: string }): Promise<void> => ipcRenderer.invoke('page-sign-ins:renewed', accountId, tokens),
   leavePageSignIn: (next: unknown): Promise<boolean> => ipcRenderer.invoke('page-sign-ins:leave', next),
+  moveToPageSignIn: (accountId: string, server: string | null): Promise<void> => ipcRenderer.invoke('page-sign-ins:move', accountId, server),
+  arrivingPageSignIn: (): string | null => ipcRenderer.sendSync('page-sign-ins:arriving'),
   writeHumanAuthSession: (session: unknown): Promise<void> => ipcRenderer.invoke('human-auth-session:write', session),
   clearHumanAuthSession: (reason: 'signed-out' | 'lost'): Promise<void> => ipcRenderer.invoke('human-auth-session:clear', reason),
   onHumanAuthRenewal: (listener: (accessToken: string) => void): (() => void) => {
@@ -215,11 +192,13 @@ function readHostSystemLanguages(): readonly string[] {
 
 // @@@own-server - read synchronously: the renderer creates its backend clients while its modules load.
 contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
-// What the server just joined wears goes into this page's storage before anything there reads it.
+// What the server just joined wears, and what it offers, go into this page's storage before anything there reads it.
 const lookStorage = documentStorage(globalThis)
-const look = lookStorage && ipcRenderer.sendSync(OWN_SERVER_LOOK_CHANNEL) as StoredLook | null
-if (lookStorage && look) storeLook(lookStorage, look)
+const brought = lookStorage && ipcRenderer.sendSync(OWN_SERVER_LOOK_CHANNEL) as BroughtAlong | null
+if (lookStorage && brought?.look) storeLook(lookStorage, brought.look)
+if (lookStorage && brought?.answer) keepServerAnswer(lookStorage, brought.url, brought.answer)
 contextBridge.exposeInMainWorld('guguOwnServerHost', {
+  keepsSignIns: true,
   probe: (url) => ipcRenderer.invoke(OWN_SERVER_PROBE_CHANNEL, url),
   connect: (url, link, look) => ipcRenderer.invoke(OWN_SERVER_CONNECT_CHANNEL, url, link, look),
   busyAgents: () => ipcRenderer.invoke(OWN_SERVER_BUSY_CHANNEL),

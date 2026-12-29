@@ -5,7 +5,6 @@ import { createRPCController } from '@shared/lib/ipc/rpc';
 import { projectManager } from '../../projects/project-manager';
 import { providerRepositoryService } from '../../repository/provider-repository-service';
 import { resolveWorkspace } from '../../projects/utils';
-import { sandboxWorksIn } from '../../acp/sandboxed-git';
 
 export const gitRepositoryController = createRPCController({
   /**
@@ -44,16 +43,6 @@ export const gitRepositoryController = createRPCController({
     }
   },
 
-  getProjectRootHead: async (projectId: string) => {
-    const project = projectManager.getProject(projectId);
-    if (!project) return err({ type: 'not_found' as const });
-    try {
-      return ok({ head: await project.getProjectRootHead() });
-    } catch (e) {
-      return err({ type: 'git_error' as const, message: gitErrorMessage(e) });
-    }
-  },
-
   getDefaultBranch: async (projectId: string) => {
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'not_found' as const });
@@ -68,12 +57,6 @@ export const gitRepositoryController = createRPCController({
 
   resolveProviderRepository: async (projectId: string) => {
     return providerRepositoryService.resolveProject(projectId);
-  },
-
-  /** Whether a page may fetch here without being asked: not where a sandboxed session works (`@@@git-program`). */
-  fetchesByItself: async (projectId: string, workspaceId: string): Promise<boolean> => {
-    const folders = [projectManager.getProject(projectId)?.repoPath, (await resolveWorkspace(projectId, workspaceId))?.path];
-    return !(await Promise.all(folders.map((folder) => folder !== undefined && sandboxWorksIn(folder)))).some(Boolean);
   },
 
   fetch: async (projectId: string, workspaceId?: string) => {

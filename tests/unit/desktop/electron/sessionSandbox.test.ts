@@ -21,7 +21,7 @@ beforeEach(async () => {
   await writeFile(join(root, 'shared/auth.json'), '{}')
   await writeFile(join(root, 'secret.txt'), 's')
   await symlink(join(root, 'secret.txt'), join(project, 'link.txt'))
-  plan = { write: [project, config], read: [], denyWrite: [], hide: [join(root, 'shared')], loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [], failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }
+  plan = { write: [project, config], read: [], denyWrite: [], hide: [join(root, 'shared')], loopback: [], tmp: config, handed: join(root, 'handed'), tmpEnv: [], quiet: { env: [], args: [] }, failed: { missing: '', ubuntu: '', denied: '', linkedFolder: '' } }
   await mkdir(plan.handed)
   plan.read.push(plan.handed)
 })
@@ -33,8 +33,8 @@ describe('admitSandboxedTool', () => {
     await admitSandboxedTool(undefined, 'message_send', { file_path: join(root, 'secret.txt') })
   })
 
-  it.each(['js', 'js_reset', 'device_call', 'app_create', 'app_pack', 'app_install', 'app_manage', 'password_run', 'password_fill', 'password_credentials',
-    'password_save', 'activity_context', 'session_search', 'office__open', 'connected__send'])(
+  it.each(['js', 'js_reset', 'device_call', 'app_create', 'app_pack', 'app_install', 'app_manage',
+    'activity_context', 'session_search', 'office__open', 'connected__send'])(
     'refuses %s, called by name or through catalog_call, and says why and what to do', async (tool) => {
       const said = new RegExp(`^这个智能体开着沙盒，不能用 ${tool}：.{4,}请.{4,}。$`)
       await expect(admitSandboxedTool(plan, tool, {})).rejects.toThrow(said)
@@ -44,7 +44,7 @@ describe('admitSandboxedTool', () => {
   it('lets every other tool of Gugu through', async () => {
     const open: string[] = []
     for (const tool of Object.keys(CORE_TOOL_RISKS)) await admitSandboxedTool(plan, tool, {}).then(() => open.push(tool), () => {})
-    expect(Object.keys(CORE_TOOL_RISKS).length - open.length).toBe(13)
+    expect(Object.keys(CORE_TOOL_RISKS).length - open.length).toBe(9)
     expect(open).toEqual(expect.arrayContaining(['message_send', 'session_spawn', 'session_open_in_tab', 'group_folder_add', 'expert_save', 'group_webhook']))
   })
 

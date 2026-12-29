@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { MarketRailList, MarketRailRow, MarketShell, MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { MarketList, MarketRow } from '@renderer/features/apps/panel/desktop-market-list'
+import { AppShelfRow } from '@renderer/features/apps/panel/app-shelf'
 import { MarketFeatured } from '@renderer/features/apps/panel/market-featured'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import '@/i18n/registerMainCatalog'
@@ -132,4 +133,54 @@ it.each([1080, 968])('opens an App page and the expert forge beside a list of on
     expect(pair.gap).toBe(32)
     expect(pair.page).toBeCloseTo(pair.pair - 272 - 32, 0)
   }
+})
+
+it('opens the featured application when its editorial illustration is clicked', async () => {
+  const harness = createReactHarness()
+  let opened = 0
+  const coverUrl = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=='
+  const pick = { ...items[0]!, coverUrl, onOpen: () => { opened++ } }
+  try {
+    harness.container.style.width = '1080px'
+    await harness.render(
+      <div className="mk">
+        <MarketShell tabs={<span>Apps</span>}>
+          <MarketFeatured picks={[pick]} others={[]} />
+          <MarketList title="All apps" testId="list"><span /></MarketList>
+        </MarketShell>
+      </div>,
+    )
+    const cover = harness.container.querySelector<HTMLButtonElement>('.mk-featured-cover')!
+    expect(cover.getAttribute('aria-label')).toBe(pick.name)
+    expect(cover.querySelector('img')?.src).toBe(coverUrl)
+    expect(cover.clientWidth).toBeGreaterThan(100)
+    cover.click()
+    expect(opened).toBe(1)
+  } finally { harness.cleanup() }
+})
+
+it('keeps screenshot captions readable before the images have a natural width', async () => {
+  const harness = createReactHarness()
+  try {
+    harness.container.style.width = '390px'
+    await harness.render(
+      <section className="mk-dsec is-shots">
+        <AppShelfRow prevLabel="Previous" nextLabel="Next">
+          {items.map(({ id }) => (
+            <figure className="mk-shot" key={id}>
+              <figcaption>Compare four stores’ revenue in chat</figcaption>
+              <img alt="" />
+            </figure>
+          ))}
+        </AppShelfRow>
+      </section>,
+    )
+    const captions = harness.container.querySelectorAll('figcaption')
+    expect(captions).toHaveLength(3)
+    for (const caption of captions) {
+      expect(caption.nextElementSibling).toHaveProperty('naturalWidth', 0)
+      expect(caption.clientWidth).toBeGreaterThanOrEqual(120)
+      expect(caption.clientHeight).toBeLessThanOrEqual(5 * parseFloat(getComputedStyle(caption).lineHeight))
+    }
+  } finally { harness.cleanup() }
 })

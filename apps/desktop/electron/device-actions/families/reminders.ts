@@ -25,6 +25,7 @@ import {
   recurrenceProblem,
   sameTitle,
   type ContainerRow,
+  colorProblem,
 } from './calendar'
 import { ask, askList, inParens, whenText } from '../questions'
 
@@ -39,7 +40,6 @@ interface ReminderRow {
 
 const PRIORITY_PROP = { type: 'string', enum: ['high', 'medium', 'low', 'none'] }
 const COLOR_PROP = { type: 'string', description: 'Hex color like #FF9500' }
-const colorProblem = (args: Args) => (args.color !== undefined && !/^#?[0-9a-f]{6}$/i.test(str(args, 'color')) ? 'color must be a hex color like #FF9500' : null)
 const listIdProblem = (args: Args) => str(args, 'list_id') ? null : 'list_id is required (from reminders.lists)'
 const stringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string' && v.trim().length > 0)
 

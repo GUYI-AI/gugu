@@ -4,10 +4,7 @@ import { agentConfigImportHomes, openAgentHomeImportPage } from '@renderer/featu
 import { readAgentHomeUpgradeResults, showAgentHomeUpgradeNotice } from '@renderer/features/settings/subscriptions/agent-home-upgrade-notice'
 import { AgentHomePreparationStatus } from '@/components/settings/data-import/AgentHomePreparationStatus'
 import { AgentHomeSkippedFiles } from '@/components/settings/data-import/AgentHomeSkippedFiles'
-import { QwenConfigImport } from '@/components/settings/data-import/QwenConfigImport'
-import { AgentConfigImport } from '@/components/settings/data-import/AgentConfigImport'
 import { firstInstallImportHomes, holdFirstInstallImportNotices, showFirstInstallImportNotice, watchFirstInstallImportNotices } from '@renderer/features/settings/subscriptions/first-install-import-notice'
-import { Sheet } from '@/components/ui/Sheet'
 import type { AgentHomeScan } from '@gugu/session-core/workspace-server/agent-config'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
 import { UI_EVENTS } from '@/lib/uiEvents'
@@ -51,47 +48,6 @@ let harness: ReturnType<typeof createReactHarness>
 beforeEach(() => { calls.remoteIcons = []; calls.machines = []; calls.links.clear(); calls.linkState.clear(); settingsDeviceStore.select('local') })
 afterEach(() => { expect(calls.remoteIcons).toEqual([]); harness?.cleanup(); settingsDeviceStore.select('local'); vi.clearAllMocks() })
 
-it('lets a person choose Qwen configuration groups and keeps hooks unchecked initially', async () => {
-  const qwen = { ...home, providerId: 'qwen', name: 'Qwen Code', groups: [
-    { id: 'settings', count: 1 }, { id: 'hooks', count: 1 }, { id: 'skills', count: 2 },
-  ] } satisfies AgentHomeScan
-  calls.scanHomes.mockResolvedValue({ success: true, data: [qwen] })
-  calls.importHome.mockImplementation(async () => {
-    calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...qwen, needsImport: false }] })
-    return { success: true, data: { issues: [] } }
-  })
-  calls.diffHome.mockResolvedValue({ success: true, data: { entries: [
-    { id: 'hook', path: 'settings.json', group: 'hooks', state: 'userAdded', revision: 'hooks-v2' },
-  ], issues: [] } })
-  calls.reimportHome.mockResolvedValue({ success: true, data: { issues: [] } })
-  harness = createReactHarness()
-  await harness.render(<Sheet ariaLabel="Settings" onClose={() => undefined} zIndex="var(--z-settings)">
-    <QwenConfigImport />
-  </Sheet>)
-  const row = () => document.querySelector('[data-testid="qwen-config-import"]')!
-  await expect.poll(() => row()?.querySelectorAll('input[type="checkbox"]').length).toBe(3)
-  const hooks = row().querySelector<HTMLInputElement>('input[value="hooks"]')!
-  expect(hooks.checked).toBe(false)
-  await clickElement(hooks)
-  await clickElement(row().querySelector<HTMLButtonElement>('button[type="submit"]')!)
-  await expect.poll(() => calls.importHome.mock.calls[0]?.[0]).toEqual({
-    providerId: 'qwen', groups: ['settings', 'hooks', 'skills'],
-  })
-  await expect.poll(() => row().querySelector('fieldset')).toBeNull()
-  await clickElement(row().querySelector<HTMLButtonElement>('button[type="submit"]')!)
-  const dialog = () => document.querySelector('[data-testid="agent-home-reimport-dialog"]')
-  await expect.poll(() => dialog()).not.toBeNull()
-  expect(dialog()?.closest('[role="dialog"]')?.closest<HTMLElement>('[data-sheet-mobile][style*="z-index"]')?.style.zIndex).toBe('var(--z-settings-modal)')
-  const reimportHook = dialog()!.querySelector<HTMLInputElement>('fieldset > label input')!
-  expect(reimportHook.checked).toBe(false)
-  await clickElement(reimportHook)
-  await clickElement(dialog()!.querySelector<HTMLButtonElement>('[data-testid="agent-home-reimport-apply"]')!)
-  await expect.poll(() => calls.reimportHome.mock.calls[0]?.[0]).toEqual({
-    providerId: 'qwen', decisions: [{ id: 'hook', revision: 'hooks-v2' }],
-  })
-  await expect.poll(() => dialog()).toBeNull()
-})
-
 it.each([null, 'remote-headless'])('opens Data Import for %s without copying data', machine => {
   const open = vi.fn()
   window.addEventListener(UI_EVENTS.openSettings, open, { once: true })
@@ -134,20 +90,6 @@ it('offers one persistent first-install prompt; acting on it closes the card as 
   expect(close).toHaveBeenCalledExactlyOnceWith(notice.key)
   expect(calls.importHome).not.toHaveBeenCalled()
   close.mockRestore()
-})
-
-it('uses the existing explicit group import for Codex without importing on mount', async () => {
-  calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, groups: [
-    { id: 'settings', count: 1 }, { id: 'skills', count: 2 },
-  ] }] })
-  calls.importHome.mockResolvedValue({ success: true, data: { issues: [] } })
-  harness = createReactHarness()
-  await harness.render(<AgentConfigImport providerId="codex" />)
-  const row = () => harness.container.querySelector('[data-testid="codex-config-import"]')!
-  await expect.poll(() => row()?.querySelectorAll('input[type="checkbox"]').length).toBe(2)
-  expect(calls.importHome).not.toHaveBeenCalled()
-  await clickElement(row().querySelector<HTMLButtonElement>('button[type="submit"]')!)
-  await expect.poll(() => calls.importHome.mock.calls[0]?.[0]).toEqual({ providerId: 'codex', groups: ['settings', 'skills'] })
 })
 
 it('shows one notice with a link to the import page when an actual migration skipped files', () => {
@@ -262,34 +204,6 @@ it('folds quota-excluded sessions and says their originals remain in place', asy
   expect(harness.container.textContent).toContain('old-a.jsonl')
 })
 
-it('keeps first import, refresh, diff and reimport on the remote machine', async () => {
-  const source = { ...home, groups: [{ id: 'settings', count: 1 }] }
-  calls.scanHomes.mockResolvedValue({ success: true, data: [source] })
-  calls.importHome.mockImplementation(async () => {
-    calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...source, needsImport: false, importedAt: 'fixture' }] })
-    return { success: true, data: { issues: [] } }
-  })
-  calls.diffHome.mockResolvedValue({ success: true, data: { entries: [
-    { id: 'config', path: 'config.toml', group: 'settings', state: 'userChanged', revision: 'source-v2' },
-  ], issues: [] } })
-  calls.reimportHome.mockResolvedValue({ success: true, data: { issues: [] } })
-  harness = createReactHarness()
-  await harness.render(<Sheet ariaLabel="Settings" onClose={() => undefined} zIndex="var(--z-settings)"><AgentConfigImport providerId="codex" machine="remote-repeat" /></Sheet>)
-  const submit = () => document.querySelector<HTMLButtonElement>('button[type="submit"]')!
-  await expect.poll(() => submit()).not.toBeNull()
-  expect(calls.importHome).not.toHaveBeenCalled()
-  await clickElement(submit())
-  await expect.poll(() => calls.importHome.mock.calls.length).toBe(1)
-  await expect.poll(() => document.querySelector('fieldset')).toBeNull()
-  await clickElement(submit())
-  await expect.poll(() => document.querySelector('[data-testid="agent-home-reimport-apply"]')).not.toBeNull()
-  await clickElement(document.querySelector<HTMLButtonElement>('[data-testid="agent-home-reimport-apply"]')!)
-  await expect.poll(() => calls.reimportHome.mock.calls.length).toBe(1)
-  expect(calls.reimportHome).toHaveBeenCalledWith({ providerId: 'codex', decisions: [{ id: 'config', revision: 'source-v2' }] })
-  expect(calls.machines.length).toBeGreaterThanOrEqual(5)
-  expect(calls.machines.every(machine => machine === 'remote-repeat')).toBe(true)
-})
-
 it('keeps previously imported configurations in the import inventory without depending on CLI availability', async () => {
   calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, needsImport: false, importedAt: 'fixture' }] })
   expect(await agentConfigImportHomes.fetch('remote-inventory')).toMatchObject([{ providerId: 'codex', needsImport: false }])
@@ -337,18 +251,42 @@ it('uses connected-machine discovery for the existing prompt and stops publishin
   expect(calls.importHome).not.toHaveBeenCalled()
 })
 
-it('resets explicit configuration choices when the target machine changes', async () => {
-  calls.scanHomes.mockResolvedValue({ success: true, data: [{ ...home, groups: [{ id: 'settings', count: 1 }, { id: 'skills', count: 1 }] }] })
-  harness = createReactHarness()
-  await harness.render(<AgentConfigImport providerId="codex" machine="form-a" />)
-  const skills = () => harness.container.querySelector<HTMLInputElement>('input[value="skills"]')!
-  await expect.poll(() => skills()).not.toBeNull()
-  await clickElement(skills())
-  expect(skills().checked).toBe(false)
-  await harness.render(<AgentConfigImport providerId="codex" machine="form-b" />)
-  await expect.poll(() => skills()?.checked).toBe(true)
-  expect(calls.machines).toEqual(['form-a', 'form-b'])
-  expect(calls.importHome).not.toHaveBeenCalled()
+it('asks a connected machine once, however often its link reopens, and only for homes never imported', async () => {
+  calls.scanHomes.mockResolvedValue({ success: true, data: [] })
+  const stop = watchFirstInstallImportNotices('once-account')
+  calls.linkState.set('remote-once', 'open'); calls.each!('remote-once')
+  const asked = () => calls.scanHomes.mock.calls.filter(([input]) => input.unimportedOnly).length
+  await expect.poll(asked).toBe(1)
+  calls.links.get('remote-once')!(); calls.links.get('remote-once')!()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  expect(asked()).toBe(1)
+  expect(calls.scanHomes).toHaveBeenCalledWith({ providerIds: ['codex', 'qwen'], unimportedOnly: true })
+  stop()
+})
+
+it('asks a machine again when the link reopens after a read that failed', async () => {
+  let remote = 0
+  // Only the machine's read (`unimportedOnly`) fails, and only its first one; this computer's own read does not.
+  calls.scanHomes.mockImplementation(async (input: { unimportedOnly?: boolean }) => input.unimportedOnly && ++remote === 1
+    ? { success: false, error: { type: 'fixture' } } : { success: true, data: [] })
+  const stop = watchFirstInstallImportNotices('retry-account')
+  calls.linkState.set('remote-retry', 'open'); calls.each!('remote-retry')
+  await expect.poll(() => remote).toBe(1)
+  await new Promise(resolve => setTimeout(resolve, 100))
+  calls.links.get('remote-retry')!()
+  await expect.poll(() => remote).toBe(2)
+  stop()
+})
+
+it('raises a card the person already closed without asking its machine', async () => {
+  const closed = vi.spyOn(persistentNotices, 'closed').mockReturnValue(true)
+  const stop = watchFirstInstallImportNotices('closed-account')
+  calls.linkState.set('remote-closed', 'open'); calls.each!('remote-closed')
+  expect(calls.notice.mock.calls.map(([notice]) => notice.key)).toContain('gugu.firstInstallImport.v1:closed-account:remote-closed')
+  await new Promise(resolve => setTimeout(resolve, 100))
+  expect(calls.scanHomes).not.toHaveBeenCalled()
+  stop()
+  closed.mockRestore()
 })
 
 // Sign-out returns to the login page in place: the account's import suggestion leaves with it, and comes back on its next

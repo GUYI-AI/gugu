@@ -10,6 +10,7 @@ import { authService } from '../../../apps/desktop/src/lib/auth'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../support/testHarness'
 
 vi.mock('../../../apps/desktop/src/lib/chat', () => import('../../support/contactsChatServiceTestDouble'))
+vi.mock('../../../apps/desktop/src/lib/groups/groupAdmin', () => ({ currentGroupAdmin: async () => ({ checkInvitePolicy: async () => ({ answer: 'allow' }) }) }))
 // The contacts read files the identities in the account's IM library: none is opened in this test.
 vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../support/agentDisplayStatusTestDouble'))
 vi.mock('../../../apps/desktop/src/lib/auth', () => ({ authService: { requestLoginOtp: vi.fn(), verifyLoginOtp: vi.fn() } }))
@@ -41,7 +42,7 @@ it('group creation still selects a searched member with Enter and creates the se
   expect(document.activeElement).toBe(document.body)
   expect(document.querySelector('[data-contact-option=alice]')?.getAttribute('aria-selected')).toBe('true')
   await clickElement([...document.querySelectorAll('button')].find(b => b.textContent?.includes('新建群聊'))!)
-  expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, expect.any(String))
+  expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, expect.any(String), false)
   expect(created).toHaveBeenCalledExactlyOnceWith('new-group')
 })
 it('a rename commits once when Enter and the shared blur overlap', async () => {

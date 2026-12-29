@@ -76,6 +76,7 @@ import {
   sessionPermissionModeOptions,
   selectedPermissionModeId,
 } from './permission-mode-options';
+import { IsolatedRunRow } from '../session-config/isolated-run-row';
 import { liveSettingOptions } from '../session-config/live-setting-options';
 import {
   effortSourceFor,
@@ -1130,20 +1131,21 @@ export const ComposerForStore = observer(function ComposerForStore({
         granularity={mcpPanel?.granularity ?? 'per-server'}
         onApply={applyMcpSelection}
       />
-      {scheduleSlotShown(schedules) ? (
-        <div data-composer-band data-composer-top-band="schedule" className={sessionComposerTrayClassName} style={sessionComposerTrayStyle}>
-          <SessionScheduleSlot machine={scheduleMachine} reading={schedules} />
-        </div>
-      ) : null}
       {/* This task's agent's failed deliveries (the shell draws the same bar a chat's composer shows). */}
       {providerId === 'codex' ? <CodexPreparationStatus sessionId={store.runtimeSessionId} /> : null}
       {/* Every send of a task page is in custody until the transcript has it, so its bubbles always show here. */}
       <SessionInputQueue sessionId={store.runtimeSessionId} waitingForConnection
         inTranscript={[...store.chatState.session.state.pendingMessages.map(input => input.id), store.transcriptPendingId, ...life?.pending.items.map(input => input.messageId) ?? []].filter((id): id is string => id !== null)} />
-      <SessionHostQuestion sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} />
+      <SessionHostQuestion sessionId={store.runtimeSessionId} settlements={store.hostSettlements} />
       <SessionPasswordRequest sessionId={store.runtimeSessionId} session={hostSession} settlements={store.hostSettlements} composerHolds={heldRun?.requestId} />
       <VoiceCallControl store={store} eligible={Boolean(composerShown && inputAccount && !store.isTransient)}
         reachable={callMachine === null || callMachine === thisDeviceId} anchor={composerSlot} />
+      {/* The card lifts over the band's bottom edge: nothing may stand between the two, or the card covers it. */}
+      {scheduleSlotShown(schedules) ? (
+        <div data-composer-band data-composer-top-band="schedule" className={sessionComposerTrayClassName} style={sessionComposerTrayStyle}>
+          <SessionScheduleSlot machine={scheduleMachine} reading={schedules} />
+        </div>
+      ) : null}
       <ChatComposer
         above={promptEditor.preview}
         className={scheduleSlotShown(schedules) ? sessionComposerFrameLiftClassName : undefined}
@@ -1216,7 +1218,7 @@ export const ComposerForStore = observer(function ComposerForStore({
           agentName,
           providerPermissionModeMap
         ), providerId, runningCustomModel ? 'api-key' : costSource, providerPermissionModeMap)}
-        detachedPermissionLabel={detachedPermissionTier ? {
+        detachedPermissionLabel={detachedPermissionTier && detachedPermissionTier !== 'own' ? {
           name: translate(PERMISSION_TIER_LABEL_KEYS[detachedPermissionTier === 'edit' ? 'read-only' : detachedPermissionTier]),
           destructive: detachedPermissionTier === 'full-access',
         } : undefined}
@@ -1227,6 +1229,8 @@ export const ComposerForStore = observer(function ComposerForStore({
           providerPermissionModeMap
         )}
         onPermissionModeChange={handleModeChange}
+        permissionMenuFooter={providerCapabilities?.sandbox || sessionRecord?.sandbox
+          ? <IsolatedRunRow on={!!sessionRecord?.sandbox} /> : undefined}
         toolbarExtra={planning ? (
           // Orca's plan chip, beside the tier: its × leaves plan for the tier the session keeps.
           <Button data-slot="plan-mode-chip" variant="secondary" size="xs" disabled={!tierModeId} title={translate('composer.exitPlanMode')}

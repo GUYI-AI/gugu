@@ -7,7 +7,7 @@ import { cacheString } from '../../../../apps/desktop/electron/sessionpage/roste
 function setup() {
   const registerExistingSessionpageAgents = vi.fn(async () => 2)
   const unregisterForeignSessionpageAgents = vi.fn(async () => 1)
-  const bootOwnerWithin = vi.fn(async (_ms: number): Promise<string | null> => 'owner')
+  const bootOwnerWithin = vi.fn(async (): Promise<string | null> => 'owner')
   const kickInboxForAgent = vi.fn()
   const agents = [
     { gugu_user_id: 'agent', cache: { session: 'task' }, owner: 'owner' },
@@ -76,7 +76,7 @@ describe('session roster boot', () => {
       ['inbox-wake', 'task'],
       ['inbox-wake', ''],
     ])
-    expect(f.bootOwnerWithin.mock.calls).toEqual([[60_000], [60_000]])
+    expect(f.bootOwnerWithin.mock.calls).toEqual([[], []])
     expect(f.unregisterForeignSessionpageAgents).toHaveBeenCalledExactlyOnceWith(f.env, 'owner', f.sessionBootTasks)
   })
 

@@ -14,7 +14,6 @@ export default {
     "credits": "Credits left",
     "low": "Low · {{credits}}",
     "readFailedShort": "Couldn't load",
-    "fullUsage": "View full usage"
   },
   "referrals": {
     "accountCount": "{{count}} invited",
@@ -50,7 +49,6 @@ export default {
     },
     "loading": "Loading…",
     "unavailable": "Could not load invitation information. Try again.",
-    "retry": "Retry",
     "refresh": "Refresh count",
     "codeDisabled": "This code is disabled and cannot be shared.",
     "copied": "Copied",
@@ -341,8 +339,6 @@ export default {
       "add": "Add attachment"
     },
     "tool": {
-      "groupCount_one": "{{count}} tool call",
-      "groupCount_other": "{{count}} tool calls",
       "cancelledPrefix": "Cancelled: ",
       "cancelReason": "Cancelled because: ",
       "errorHeader": "Error: ",
@@ -401,7 +397,6 @@ export default {
       "showMore_one": "Show 1 more",
       "showMore_other": "Show {{count}} more",
       "showLess": "Collapse",
-      "renameSave": "Save"
     },
     "output": {
       "machineOnly": "Opens only on the device",
@@ -449,9 +444,7 @@ export default {
     },
     "create": {
       "pickMachine": "Choose machine",
-      "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",
-      "project": "Folder",
       "harness": "Harness",
       "model": "Model",
       "permission": {
@@ -459,15 +452,13 @@ export default {
         "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands the harness settings don't allow" },
         "edit": { "name": "Accept edits", "desc": "Approves file edits and file commands; asks for the rest" },
         "ai-review": { "name": "Approve for me", "desc": "Reviews approval requests for you. Repeated denials can require your help." },
-        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" },
-        "own": { "name": "Use the harness's own settings", "desc": "Follows the harness's own permission settings" }
+        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" }
       },
       "effort": "Reasoning effort",
       "permissionLabel": "Permission mode",
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
       "modelDefault": "Default",
-      "modelDefaultHint": "Not set: uses the harness default model",
       "modelLoading": "Reading the model list from the device…",
       "modelFailed": "Could not read the model list",
       "modelNone": "No options in this group",
@@ -527,6 +518,7 @@ export default {
     "changeAddress": "{{address}}, change address",
     "connected": "Self-hosted Gugu",
     "signOut": "Sign out",
+    "leaveForOfficial": "Sign out and go to official Gugu",
     "fault": {
       "incomplete": "The address is incomplete. It looks like gugu.example.com",
       "offline": "You are offline",
@@ -538,7 +530,8 @@ export default {
       "cert": "This server's certificate is not trusted. Ask its admin to replace it",
       "broken": "This server returned an error. Ask its admin to check it",
       "old": "This server's Gugu is too old. Ask its admin to upgrade it",
-      "no-gugu": "There is no Gugu at this address. Check that it is right"
+      "no-gugu": "There is no Gugu at this address. Check that it is right",
+      "kept": "Not switched. You are still on the server you were on"
     }
   },
   "auth": {
@@ -564,7 +557,6 @@ export default {
     "emailRequired": "Enter your email address",
     "failed": "The operation failed. Try again later.",
     "welcome": "Welcome to {{brand}}",
-    "subtitle": "Sign in and start working with AI",
     "emailLabel": "Email",
     "phone": {
       "label": "Phone number",
@@ -685,13 +677,15 @@ export default {
     "agentUnavailable": "Could not load the agent catalog",
     "accountConnections": "Account connections",
     "connectionsOnAssistantHome": "In this version, connections are stored on the runtime device of Gugu Assistant",
-    "assistantRequired": "Set up Gugu Assistant to connect apps"
+    "connectOnComputer": "Connect other apps on your computer"
   },
   "settings": {
     "back": "Back",
     "backToMy": "Back to Me",
     "close": "Close settings",
     "general": {
+      "sandboxRule": "Run isolated rule: confirm before adding to a group",
+      "sandboxRuleRequired": "Turned on by your organization",
       "composerHints": "Hints",
       "groupDetailsEntryHint": "Group details entry hints",
       "groupDetailsEntryHintDescription": "Highlight where to find group announcements and members",
@@ -966,6 +960,7 @@ export default {
     "accountSignInEnded": "The sign-in for {{account}} has expired. Sign in to it again.",
     "spaceSignInClose": "Close",
     "spaceSwitchFailed": "Could not switch accounts",
+    "spaceOfficial": "Official",
     "spaceDisabled": "{{kind}} account disabled",
     "spaceDisabledHint": "Your account at “{{name}}” has been disabled and can’t sign in here. Ask an administrator to restore it.",
     "spaceRemove": "Remove from this device",

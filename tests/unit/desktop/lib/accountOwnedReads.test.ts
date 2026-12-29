@@ -66,7 +66,7 @@ it('answers what is read as the next account arrives from that account\'s proces
   const homeListeners = new Set<() => void>()
   const serve = (accountId: string, deviceId: string) => { home = { accountId, deviceId, down: false }; homeListeners.forEach(listener => listener()) }
   const { bridge, client } = createAccountProcessHostBridge({
-    window: { invoke: async () => 'window', eventSend: () => {}, eventOn: () => () => {}, getPathForFile: () => '', requestWirePort: async () => {} } as never,
+    window: { invoke: async () => 'window', eventSend: () => {}, eventOn: () => () => {}, getPathForFile: () => '' } as never,
     home: { home: () => home, subscribe: listener => { homeListeners.add(listener); return () => { homeListeners.delete(listener) } } },
     signedIn: { account: () => coordinator.getSnapshot().session?.user.id ?? null, subscribe: coordinator.subscribe },
     openPipe: deviceId => async ({ onFrame }) => ({ close: () => {}, send: frame => {

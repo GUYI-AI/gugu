@@ -30,7 +30,7 @@ const entry = path.resolve(__dirname, '../../../../apps/desktop/electron/session
 interface SessionProjectionSources {
   getSessions: (options?: { includeArchived?: boolean }) => Promise<unknown[]>
   getProjects: () => Promise<unknown[]>
-  listSessionStates: (limit: number, options: { schedules: boolean }) => { projects: unknown[]; sessions: unknown[] }
+  listSessionStates: (limit: number) => { projects: unknown[]; sessions: unknown[] }
   agentIdsBySession: () => Promise<Map<string, string>>
   sessionPlatformModels?: (ids: readonly string[]) => Promise<Map<string, SessionPlatformModel | undefined>>
   sessionReportedModels?: (ids: readonly string[]) => Promise<Map<string, ReportedSessionModel>>
@@ -509,7 +509,7 @@ describe('real session host boot entry', () => {
     })
     expect(initial).not.toHaveProperty('agentUserId')
     expect(result.digest(2)).toEqual([initial])
-    expect(listSessionStates).toHaveBeenLastCalledWith(2, { schedules: false })
+    expect(listSessionStates).toHaveBeenLastCalledWith(2)
     expect(agentIdsBySession).toHaveBeenCalledOnce()
     roster.resolve(new Map([['task', 'user:agent-1']]))
     await new Promise<void>(resolve => setImmediate(resolve))

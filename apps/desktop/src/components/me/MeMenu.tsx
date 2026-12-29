@@ -15,7 +15,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { Buildings, ChevronLeft, ChevronRight, Gauge, HomeAngle2, Link, LogIn, MessageSquare, Plus, Settings, UserRound } from '@/lib/icons'
+import { Buildings, ChevronLeft, ChevronRight, HomeAngle2, Link, LogIn, MessageSquare, Plus, Settings, UserRound, WalletCards } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuRowName, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowStateClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName, searchableMenuClassName } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
@@ -228,7 +228,7 @@ export function SpaceMark({ space }: { space: Space }) {
  * (msg:1dd21c22); one row each, personal first. ❌ A row for the account shown (msg:a8284c0e): 「个人」 is there only
  * while an organization is shown, to go back. ❌ 「团队」 beside an organization's name: its drawn face says it, a personal
  * account has the house. One this computer can no longer sign in is faded and says so — a click signs it in again. Create
- * or join a team is the group's 「+」.
+ * or join a team is the group's 「+」; with no other account its row stands alone in the group's place (shuxue 12-28).
  */
 export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
   const joinOptions = edition.me.useJoinOptions()
@@ -241,10 +241,10 @@ export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: {
         <IconButton aria-label={joinOptions.label} onClick={onCreateOrJoin} data-testid="me-space-create-or-join"><Plus /></IconButton>
       </Hint>}
     </div>
-    {rows.map(({ space, title, subtitle }) => <MeRow key={space.accountId} data-testid="me-space"
+    {rows.map(({ space, title, subtitle, elsewhere }) => <MeRow key={space.accountId} data-testid="me-space"
       data-account={space.accountId} data-signed-out={space.signedOut || undefined}
-      icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || space.kind === 'personal' ? subtitle : null}
-      onClick={() => { if (space.signedOut) onSignInAgain(space); else onSwitch(space) }} />)}
+      icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || elsewhere || space.kind === 'personal' ? subtitle : null}
+      onClick={() => { if (space.signedOut && !elsewhere) onSignInAgain(space); else onSwitch(space) }} />)}
   </div>
 }
 
@@ -292,7 +292,7 @@ function MeUsage({ signedIn, balance, low, managed, onClick }: {
 }) {
   const { t } = useTranslation('main')
   const failed = signedIn && balance === null
-  const row = <MeRow icon={<Gauge size={22} />} data-testid="sidebar-usage" onClick={onClick}
+  const row = <MeRow icon={<WalletCards size={22} />} data-testid="sidebar-usage" onClick={onClick}
     label={signedIn ? managed?.label ?? t('usagePopover.credits') : t('shell.usageMenu')}
     trailing={<span className="gg-me-credits" data-low={low || undefined}>
       {!signedIn ? t('usagePopover.signedOut')
@@ -307,8 +307,8 @@ function MeUsage({ signedIn, balance, low, managed, onClick }: {
 }
 
 /**
- * Whether other accounts are signed in here. shuxue msg:1dd21c22: with no other account the menu is today's, plus
- * the create-or-join row; with one, the others are a group at the menu's foot, next to my avatar.
+ * Whether other accounts are signed in here. shuxue msg:1dd21c22: with one, the others are a group at the menu's foot,
+ * next to my avatar; with none, the create-or-join row is what stands there.
  */
 function useHasOtherSpaces(shownId: string | null): boolean {
   return useSpaces(shownId).some(space => space.accountId !== shownId)
@@ -355,6 +355,9 @@ function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, mana
   // Key hints read the registry (the user's own binding, or none while it is being read) — never a literal.
   const hotkeyText = useHotkeyText()
   const showSessions = () => onTabChange('tasks')
+  const accounts = !switcher ? null
+    : others ? <MeSpaces shownId={user?.id ?? null} onSwitch={onSwitch} onSignInAgain={onSignInAgain} onCreateOrJoin={onCreateOrJoin} />
+      : joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} trailing={<ChevronRight size={14} />} data-testid="me-space-create-or-join" onClick={onCreateOrJoin} />
   return (<>
     <div ref={keepClearOfHead} className="gg-me-head">
       {billing && <MeUsage signedIn={!!user} balance={balance} low={low} managed={managed}
@@ -364,15 +367,14 @@ function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, mana
     </div>
     {feedback && <MeRow icon={<MessageSquare size={22} />} label={t('shell.feedbackShort')} aria-label={t('shell.feedback')} data-testid="me-feedback"
       onClick={() => { close(); window.dispatchEvent(new CustomEvent(UI_EVENTS.sessionpageOpenFeedback)) }} />}
-    {switcher && !others && joinOptions && <MeRow icon={<Plus size={22} />} label={joinOptions.label} trailing={<ChevronRight size={14} />} data-testid="me-space-create-or-join" onClick={onCreateOrJoin} />}
     <MeRow icon={<UserRound size={22} />} label={t('shell.contactsMenu')} trailing={hotkeyText('app.goContacts')} badge={pendingContactsCount}
       data-testid={AUTOMATION_TEST_IDS.sidebarContactsNav} onClick={() => { close(); onTabChange('contacts') }} />
     <MeRow icon={<AppsIcon />} label={t('shell.apps')}
       data-testid={AUTOMATION_TEST_IDS.sidebarAppsNav} onClick={() => { close(); showSessions(); appState.navigation.navigate('apps') }} />
     <MeApps showSessions={showSessions} close={close} />
-    {switcher && others && <>
+    {accounts && <>
       <div className={menuSeparatorClassName} role="separator" />
-      <MeSpaces shownId={user?.id ?? null} onSwitch={onSwitch} onSignInAgain={onSignInAgain} onCreateOrJoin={onCreateOrJoin} />
+      {accounts}
     </>}
   </>)
 }

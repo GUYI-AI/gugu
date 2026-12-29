@@ -1,14 +1,12 @@
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openFixture } from '@tooling/utils/db';
-import { canonicalPath } from '@gugu/session-core/files';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
-import { sessions, workspaces } from '@main/db/schema';
+import { sessions } from '@main/db/schema';
 import { setSessionHostCopy } from '@main/core/host-copy';
-import { migrateCanonicalPaths } from '@main/core/projects/operations/migrate-canonical-paths';
 import { hostCatalog } from '../../../../../shared/host-localization';
 import { setSessionNamer } from './session-name';
 
@@ -20,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   tried: new Set<string>(),
   provision: vi.fn(async () => ({ guguAgentUserId: 'agent-1', chatId: '', admission: Promise.resolve() })),
 }));
+vi.mock('@main/core/settings/terminal-visibility', () => ({ assertTerminalModeAllowed: async () => {} }));
 vi.mock('@main/db/client', () => ({ get db() { if (!mocks.db) throw new Error('no test database'); return mocks.db; } }));
 vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn() } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -37,7 +36,7 @@ vi.mock('./session-life', () => ({ sessionLife: () => ({ startAndAwait: async ()
 vi.mock('./spawn-session', () => ({ mountSpawnedSession: async () => ({ workspaceId: 'workspace-1', path: '/repo' }) }));
 vi.mock('@main/core/agents/fork-legs', () => ({ forkRuntimes: () => ['pty', 'acp'] }));
 vi.mock('@main/core/agents/plugin-registry', () => ({ getPlugin: (id: string) => ({
-  metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'], given: () => ['/given'] } : undefined } },
+  metadata: { name: id }, capabilities: { sessionBundle: { configRoot: { carryExclusions: [{ path: 'projects', upgradeHistory: true }, { path: 'logs' }] }, sandbox: mocks.tried.has(id) ? { bring: ['skills', 'AGENTS.md'], given: () => ['/given'], quiet: {} } : undefined } },
 }) }));
 
 const { createSessionStartingNow } = await import('./operations/createSession');
@@ -49,7 +48,6 @@ beforeEach(async () => {
   mocks.db = fixture.db;
   mocks.tried = new Set(['claude', 'codex']);
   mocks.provision.mockClear();
-  vi.spyOn(process, 'getuid').mockReturnValue(1000);
   setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error('no identities in this test'); } });
   fixture.sqlite.exec(`
     INSERT INTO projects (id, name, path) VALUES ('project-1', 'Project', '/repo');
@@ -95,22 +93,16 @@ describe('a new session', () => {
 
   it.each([
     ['asks to leave its parent\'s sandbox', { by: 'boxed', sandbox: false }, '它开的会话也必须开'],
-    ['would be a terminal under a sandboxed one', { by: 'boxed', type: 'pty' as const }, '终端还不支持沙盒'],
-    ['is of a harness never tried in the sandbox', { by: 'boxed', provider: 'gemini' }, 'gemini 还没在沙盒里测过'],
+    ['would be a terminal under a sandboxed one', { by: 'boxed', type: 'pty' as const }, '终端还不支持隔离运行'],
+    ['is of a harness never tried in the sandbox', { by: 'boxed', provider: 'gemini' }, 'gemini 还没在隔离运行里测过'],
   ])('that %s is refused with the reason, before an agent or a row exists', async (_what, ask, why) => {
     expect(await create(ask)).toEqual({ success: false, error: { type: 'provision-failed', message: expect.stringContaining(why) } });
     expect(mocks.provision).not.toHaveBeenCalled();
     expect(await fixture.db.select().from(sessions)).toHaveLength(2);
   });
 
-  it('that should be sandboxed is refused where Gugu runs as root', async () => {
-    vi.spyOn(process, 'getuid').mockReturnValue(0);
-    expect(await create({ sandbox: true })).toMatchObject({ success: false, error: { message: expect.stringContaining('以 root 身份运行') } });
-    expect(await create({})).toMatchObject({ success: true });
-  });
-
   it('that asks to be a sandboxed terminal is refused', async () => {
-    expect(await create({ type: 'pty', sandbox: true })).toMatchObject({ success: false, error: { message: expect.stringContaining('终端还不支持沙盒') } });
+    expect(await create({ type: 'pty', sandbox: true })).toMatchObject({ success: false, error: { message: expect.stringContaining('终端还不支持隔离运行') } });
   });
 });
 
@@ -142,22 +134,11 @@ describe('what a sandboxed start may write', () => {
   it('is the project, the session\'s own config folder and a temp folder: never the config folder other sessions use', async () => {
     const { sandbox, configRootEnv } = await start({});
     expect(sandbox.write).toEqual([cwd, own('boxed'), sandbox.tmp]);
-    expect(sandbox.denyWrite).toEqual(['.gugu.json', '.emdash.json'].map((name) => join(cwd, name)).concat(join(own('boxed'), '.kept')));
+    expect(sandbox.denyWrite).toEqual([join(own('boxed'), '.kept')]);
     expect(configRootEnv).toEqual({ CODEX_HOME: own('boxed') });
     expect(sandbox.hide).toEqual([shared]);
     expect(sandbox.read.filter((path) => path.startsWith(shared))).toEqual([join(shared, 'skills')]);
     expect(await readdir(shared)).toEqual(['projects', 'skills']);
-  });
-
-  it('is refused where the session\'s folder has become a link to somewhere else, after a restart too', async () => {
-    const elsewhere = join(root, 'elsewhere');
-    await mkdir(elsewhere);
-    await mocks.db!.insert(workspaces).values({ id: 'swapped', type: 'local', kind: 'path', location: 'local', path: canonicalPath(cwd) });
-    await rm(cwd, { recursive: true });
-    await symlink(elsewhere, cwd);
-    migrateCanonicalPaths(join(root, 'record.json'));
-    const [recorded] = await mocks.db!.select().from(workspaces).where(eq(workspaces.id, 'swapped'));
-    await expect(start({ cwd: recorded!.path })).rejects.toThrow('现在指向了别处');
   });
 
   it('reads of what Gugu wrote only what is this start\'s', async () => {

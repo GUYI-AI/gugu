@@ -34,7 +34,9 @@ beforeEach(() => {
   process.env = { ...env, GUGU_HOME: '/home/me/gugu' }
   rmSync(file, { force: true }); mocks.env.length = 0; mocks.fetch.mockReset(); configureOwnServer()
 })
-const isGugu = () => mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ service: 'gugu', anonKey: 'own-key' })))
+const answer = { release: 'r1', capabilities: ['team_org', 'single_team'] }
+const isGugu = () => mocks.fetch.mockImplementation(async (url: string) => new Response(JSON.stringify(
+  url.endsWith('/rpc/capabilities') ? answer : { service: 'gugu', anonKey: 'own-key' })))
 const connect = (...args: unknown[]) => {
   const frame = { url: 'gugu-app://app/index.html' }
   return mocks.handlers.get(OWN_SERVER_CONNECT_CHANNEL)!({ senderFrame: frame, sender: { mainFrame: frame } }, 'https://own.example', ...args)
@@ -55,7 +57,7 @@ it('hands the link to the restart and saves only the server', async () => {
     mocks.handlers.get(OWN_SERVER_LOOK_CHANNEL)!(event)
     return event.returnValue
   }
-  expect(readLook()).toEqual(look)
+  expect(readLook()).toEqual({ url: 'https://own.example', look, answer })
   expect(readLook()).toBeNull()
   expect(Object.values(process.env)).not.toContain(link)
   configureOwnServer()
@@ -71,15 +73,16 @@ it('connects from the installer once without carrying over another server’s lo
   await expect(host.startOnInstalledServer()).resolves.toBe(true)
   await vi.waitFor(() => expect(mocks.env).toHaveLength(1))
   expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ url: 'https://own.example', anonKey: 'own-key' })
-  expect(existsSync(look)).toBe(false)
+  expect(JSON.parse(readFileSync(look, 'utf8'))).toEqual({ url: 'https://own.example', answer })
   expect(existsSync(hint)).toBe(false)
-  expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  expect(mocks.fetch).toHaveBeenCalledTimes(2)
   process.env = { ...mocks.env[0] }
   configureOwnServer()
   writeFileSync(hint, 'other.example')
   await expect(host.startOnInstalledServer()).resolves.toBe(false)
+  expect(existsSync(look)).toBe(false)
   expect(existsSync(hint)).toBe(false)
-  expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  expect(mocks.fetch).toHaveBeenCalledTimes(2)
   expect(ownServer()?.url).toBe('https://own.example')
 })
 
@@ -105,6 +108,14 @@ it('stays where it is when the address is no Gugu, or the link is not one for th
   await expect(connect('https://example.com/')).rejects.toThrow('account link')
   expect(mocks.env).toEqual([])
   expect(existsSync(file)).toBe(false)
+})
+
+it('hands what the server offers to the start on it', async () => {
+  isGugu()
+  await connect()
+  await vi.waitFor(() => expect(mocks.env).toHaveLength(1))
+  expect(JSON.parse(readFileSync(join(mocks.root, 'own-server-look.json'), 'utf8'))).toEqual(
+    { url: 'https://own.example', answer: { release: 'r1', capabilities: ['team_org', 'single_team'] } })
 })
 
 it('starts again after a damaged hand-over of the server’s look', () => {

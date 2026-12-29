@@ -1156,7 +1156,6 @@ export default {
     "filesCloud": "上传到云端",
     "filesMachineHint": "文件保存在发送它的设备上；连不到那台设备的人第一次打开时，由它上传到云端，之后一直留在云端。该设备离线时，这样的文件无法打开。",
     "filesCloudHint": "从这台设备发出的文件都存到云端。",
-    "retry": "重试",
     "retentions": {
       "1d": "1 天",
       "7d": "7 天",

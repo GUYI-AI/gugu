@@ -9,12 +9,13 @@
  *
  * 每条判据都带必失败对照(变异构造为显式测试用例,红以「断言变异后必然出现坏结果」的形式常驻)。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { errorDetail } from '@gugu/session-shared'
 import {
   __pullOnceUnguardedForTests,
   kickAgentInboxPull,
   pullAgentInbox,
+  agentsWithInbox,
   markInboxRowsRead,
   discloseInboxRowsFailed,
   resetAgentInboxReaderStateForTests,
@@ -2185,5 +2186,36 @@ describe('the owner\'s instructions on the next delivery (the session context sa
     const without = await calls(''), withThem = await calls('Answer in French.')
     expect(withThem.told).toEqual(['Answer in French.'])
     expect(withThem.called).toEqual(without.called)
+  })
+})
+
+describe('which agents of a whole roster have unread rows (a waking computer)', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  /** PostgREST answering `Prefer: count=exact`; `limit` is its row limit. */
+  function server(limit: number) {
+    const batches: number[] = []
+    installEgress({ fetch: async (_input: string | URL | Request, init?: RequestInit) => {
+      const ids = (JSON.parse(String(init?.body)) as { p_agent_user_ids: string[] }).p_agent_user_ids
+      batches.push(ids.length)
+      const rows = ids.slice(0, limit).map(agent_user_id => ({ agent_user_id }))
+      const exact = new Headers(init?.headers).get('Prefer') === 'count=exact'
+      return new Response(JSON.stringify(rows), { headers: { 'content-range': `${rows.length ? `0-${rows.length - 1}` : '*'}/${exact ? ids.length : '*'}` } })
+    } } as unknown as Egress)
+    vi.stubEnv('GUGU_SUPABASE_URL', 'https://cloud.example')
+    vi.stubEnv('GUGU_SUPABASE_ANON_KEY', 'anon')
+    return batches
+  }
+  const roster = Array.from({ length: 1500 }, (_, at) => `agent-${at}`)
+
+  it('asks within the row limit and returns every agent named', async () => {
+    const batches = server(1000)
+    expect(await agentsWithInbox(roster, 'token')).toEqual(roster)
+    expect(batches).toEqual([1000, 500])
+  })
+
+  it('refuses an answer a smaller server limit cut short', async () => {
+    server(800)
+    await expect(agentsWithInbox(roster, 'token')).rejects.toThrow('Incomplete inbox roster')
   })
 })

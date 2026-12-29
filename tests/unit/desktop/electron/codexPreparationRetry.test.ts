@@ -51,12 +51,15 @@ describe('Codex preparation retry boundaries', () => {
     expect(onProgress).toHaveBeenCalledWith(expect.objectContaining({ phase: 'history' }))
   })
 
-  it('caps jittered backoff at ten seconds while the same process remains alive', async () => {
-    let failures = 0
-    const read = vi.fn(async () => { if (++failures <= 7) throw routingTimeout(); return 'ready' })
+  it('gives up with the last timeout after three reads, having paused between them', async () => {
+    const error = routingTimeout()
+    const read = vi.fn().mockRejectedValue(error)
     const wait = vi.fn(async (_ms: number, _signal?: AbortSignal) => {})
-    await retryCodexPreparation(read, { retryAccountRouting: true, wait, random: () => 1 })
-    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([1_250, 2_500, 5_000, 10_000, 10_000, 10_000, 10_000])
+    const onProgress = vi.fn()
+    await expect(retryCodexPreparation(read, { retryAccountRouting: true, wait, onProgress, random: () => 1 })).rejects.toBe(error)
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([1_250, 2_500])
+    expect(onProgress).toHaveBeenLastCalledWith(null)
   })
 
   it('cancels during backoff, clears preparation, and never starts another read', async () => {

@@ -10,14 +10,14 @@ import type { createSessionInboxHost } from './inbox-host'
 export function startSessionBootRoster({ emdash, emdashBoot, bootOwnerWithin, publish, kickInboxForAgent, log }: {
   emdash: Pick<typeof import('./emdash-main-bridge'), 'sessionBootTasks'>
   emdashBoot: Promise<void>
-  bootOwnerWithin: (ms: number) => Promise<string | null>
+  bootOwnerWithin: () => Promise<string | null>
   publish: (rehydration: Promise<void>) => void
   kickInboxForAgent: ReturnType<typeof createSessionInboxHost>['kickInboxForAgent']
   log: Pick<Console, 'log' | 'warn'>
 }): void {
   // Wait for roster key migration before registration. Publish this promise now so boot deliveries wait.
   // #4277/#5025 Registration precedes owner lookup; foreign rows are removed once ownership is known.
-  // Register after name migration or legacy roster keys leave cold sessions unwakeable. #4277/#5025 Owner lookup waited ~2.7 s for renderer readiness, so remove foreign rows after routing can proceed.
+  // Register after name migration or legacy roster keys leave cold sessions unwakeable.
   const sessionpageAgentRehydration = emdashBoot.then(() =>
     registerExistingSessionpageAgents(process.env, { ownerUserId: null, bootTasks: emdash.sessionBootTasks })
       .then((n) => {
@@ -30,7 +30,7 @@ export function startSessionBootRoster({ emdash, emdashBoot, bootOwnerWithin, pu
   )
   publish(sessionpageAgentRehydration)
   void sessionpageAgentRehydration.then(async () => {
-    const ownerUserId = await bootOwnerWithin(60_000)
+    const ownerUserId = await bootOwnerWithin()
     if (!ownerUserId) return
     const released = await unregisterForeignSessionpageAgents(process.env, ownerUserId, emdash.sessionBootTasks)
     if (released > 0) createLogger('sessionpage/boot').info(
@@ -47,7 +47,7 @@ export function startSessionBootRoster({ emdash, emdashBoot, bootOwnerWithin, pu
     .then(async () => {
       const { listAgents } = await import('@gugu/core/local/state/agents')
       const { agentsForOwner } = await import('@gugu/core/local/state/agentOwner')
-      const roster = agentsForOwner(await listAgents(process.env), await bootOwnerWithin(60_000))
+      const roster = agentsForOwner(await listAgents(process.env), await bootOwnerWithin())
       for (const agent of roster) {
         const taskId = cacheString(agent.cache, SESSION_CACHE_KEY)
         if (agent.gugu_user_id) emdash.sessionBootTasks.runSync('inbox-wake', taskId, () => kickInboxForAgent(agent.gugu_user_id, 'boot-scan', taskId))

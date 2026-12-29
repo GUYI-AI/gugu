@@ -185,7 +185,7 @@ describe('SessionCell prompts', () => {
     }
   });
 
-  it('tells the sender a turn was refused for credits when the words do not say so', async () => {
+  it.each([false, true])('tells the sender a turn was refused for credits when the words do not say so (a later request taken: %s)', async (takenLater) => {
     const receipt = Promise.withResolvers<SessionPromptReceipt>();
     const prompt = vi.fn((_params: unknown, dispatch: { requestId: string }) => { void dispatch; return receipt.promise; });
     const cell = new SessionCell({ mergeEnvelopes: stubMergeEnvelopes, sessionId: 'conv-1', projectId: 'proj-1', providerId: 'claude',
@@ -198,9 +198,15 @@ describe('SessionCell prompts', () => {
     cell.push({ kind: 'message', role: 'user', messageId: 'native', text: 'hi', contentMode: 'replace' });
     receipt.resolve({ status: 'accepted', requestId: prompt.mock.calls[0]![1].requestId, messageId: 'native' });
     await receipt.promise;
-    cell.noteGatewayRefusal(JSON.stringify({ error: { type: 'credits_exhausted', message: 'out of credits' } }));
-    cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: { message: 'API Error: 400 out of credits' } });
-    expect(await running).toMatchObject({ success: false, error: { cause: { name: 'ForegroundError', code: 'credits_exhausted' } } });
+    cell.noteCredentialRefusal({ code: 'credits_exhausted', said: 'out of credits' });
+    // Unlike after a refused ticket, the harness's words are the gateway's own sentence: they stay in the transcript.
+    cell.push({ kind: 'message', role: 'assistant', messageId: 'said', text: 'API Error: 400 out of credits' });
+    if (takenLater) cell.noteCredentialRefusal(null);
+    cell.push({ kind: 'agent_state', source: 'agent', state: 'idle', stopReason: 'error', error: { message: 'API Error: 400 rewritten' } });
+    const result = await running;
+    expect(result).toMatchObject({ success: false, error: { cause: { name: 'ForegroundError' } } });
+    expect(JSON.stringify(cell.history().committed.at(-1)?.items)).toContain('API Error: 400 out of credits');
+    expect(result.success ? undefined : (result.error as { cause?: { code?: unknown } }).cause?.code).toBe(takenLater ? undefined : 'credits_exhausted');
   });
 
   it('does not project a non-permission stable modes mirror into session config', () => {

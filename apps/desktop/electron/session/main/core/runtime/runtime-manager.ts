@@ -2,6 +2,13 @@ import nodePath from 'node:path';
 import { app } from 'electron';
 import { windowControlsPath } from '../../../../foundation/mac-native';
 import { createGitStatusClient } from '@gugu/session-core/git/status-worker';
+import {
+  createBoundExec,
+  type BoundExec,
+  type ExecBufferResult,
+  type ExecOptions,
+  type ExecResult,
+} from '@gugu/session-core/exec';
 import { contains, FilesRuntime } from '@gugu/session-core/files';
 import { GitRuntime } from '@gugu/session-core/git';
 import { ResourceMap } from '@gugu/session-core/lib';
@@ -11,8 +18,10 @@ import { appScope } from '@main/app/app-scope';
 import {
   getDependencyManager,
 } from '@main/core/dependencies/dependency-managers';
-import { gitProgram } from '@main/core/acp/sandboxed-git';
-import { RoutedGitExec } from './routed-git-exec';
+import { reviewGitEnv } from './review-git-env';
+import { getGitExecutable } from '@main/core/utils/exec';
+import { detectSshAuthSock } from '@main/utils/shellEnv';
+import { loginShellEnv } from '@main/utils/userEnv';
 import { log } from '@main/lib/logger';
 import { desktopWorkerPath, startDesktopWorker } from '@main/worker-manifest';
 import { ConstantHealthSource } from './health';
@@ -30,6 +39,46 @@ const nativeRuntimePath: RuntimePath = {
   relative: (from, to) => nodePath.relative(from, to),
   contains,
 };
+
+class DynamicGitExec implements BoundExec {
+  /** 每次取:登录 shell 快照会在装完 agent 后重采一次。 */
+  get env(): NodeJS.ProcessEnv {
+    return reviewGitEnv({ processEnv: process.env, loginShellEnv: loginShellEnv(), sshAuthSock: detectSshAuthSock });
+  }
+
+  get file(): string {
+    return getGitExecutable(this.connectionId);
+  }
+
+  constructor(
+    readonly cwd: string,
+    private readonly connectionId?: string
+  ) {}
+
+  exec(args: string[], options?: ExecOptions): Promise<ExecResult> {
+    return this.current().exec(args, options);
+  }
+
+  execStreaming(
+    args: string[],
+    onStdout: (chunk: string) => boolean | void,
+    options?: ExecOptions
+  ): Promise<void> {
+    return this.current().execStreaming(args, onStdout, options);
+  }
+
+  execBuffer(args: string[], options?: ExecOptions): Promise<ExecBufferResult> {
+    return this.current().execBuffer(args, options);
+  }
+
+  withCwd(cwd: string): BoundExec {
+    return new DynamicGitExec(cwd, this.connectionId);
+  }
+
+  private current(): BoundExec {
+    return createBoundExec({ file: this.file, cwd: this.cwd, env: this.env });
+  }
+}
 
 class LocalMachineRuntime implements MachineRuntime {
   private readonly scope = appScope.child('local-machine-runtime');
@@ -54,10 +103,10 @@ class LocalMachineRuntime implements MachineRuntime {
     startDesktopWorker('git-status')
   );
   readonly git = new GitRuntime({
-    statusReader: async (worktree, exec) => this.gitStatus.read({
-      worktree, file: await gitProgram(worktree), env: exec.env,
+    statusReader: (worktree, exec) => this.gitStatus.read({
+      worktree, file: getGitExecutable(), env: exec.env,
     }),
-    exec: new RoutedGitExec(process.cwd()),
+    exec: new DynamicGitExec(process.cwd()),
     watcher: this.watcher,
     onError: (context, error) =>
       log.warn('Local GitRuntime background error', { context, error: String(error) }),

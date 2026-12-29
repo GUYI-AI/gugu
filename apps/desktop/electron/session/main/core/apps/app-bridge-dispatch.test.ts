@@ -908,6 +908,15 @@ describe('extension host method routing', () => {
     expect(hooks.credentials.choose).toHaveBeenCalledTimes(1);
   });
 
+  it('reads an agent card by id only with the reach that lists every computer', async () => {
+    await bind();
+    for (const narrow of ['agents:read', 'agents:read:all'] as const) {
+      hooks.capabilities.clear();
+      hooks.capabilities.add(narrow);
+      expect(await call(PAGE, 'agentCard', { agentId: `user:${AGENT}` })).toMatchObject({ ok: false, code: 'denied' });
+    }
+  });
+
   it('opens the host’s list of computers at the element, and tells the App only the picked one', async () => {
     const { setPickedDevices } = await import('./app-bridge');
     await bind();
@@ -916,6 +925,8 @@ describe('extension host method routing', () => {
     expect(await call(PAGE, 'chooseDevice', box)).toMatchObject({ ok: false });
     expect(await call(PAGE, 'chooseDevice', { ...box, viewport: 0 }, true)).toMatchObject({ ok: false, code: 'invalid' });
     expect(await call(AGENT_PAGE, 'chooseDevice', box, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(PAGE, 'chooseAgent')).toMatchObject({ ok: false });
+    expect(await call(AGENT_PAGE, 'chooseAgent', {}, true)).toMatchObject({ ok: false, code: 'unavailable' });
     expect(hooks.inWindow).not.toHaveBeenCalled();
     // The App is the page's, whatever the page says; the window's answer (its list) never reaches the page.
     hooks.inWindow.mockResolvedValueOnce(['every', 'computer']);

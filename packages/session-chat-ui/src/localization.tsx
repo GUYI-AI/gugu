@@ -381,6 +381,7 @@ const fallbackMessages = {
     'The engine no longer has this session. Everything above is still here',
   'transcript.condition.adapterLost': 'Lost the connection to the engine',
   'transcript.condition.startFailed': 'The engine could not start',
+  'transcript.condition.details': 'Details',
   'transcript.condition.historyFailed': 'Could not load the conversation history',
   'transcript.condition.machineUnreachable': 'Cannot reach the machine this agent runs on',
   'transcript.condition.machineAttention': 'The machine this agent runs on needs attention',

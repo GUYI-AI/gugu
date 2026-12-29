@@ -4,10 +4,6 @@ export {
   INTEGRATION_PLUGIN_ASSETS,
   INTEGRATION_PLUGIN_CAPABILITIES,
   registerIntegrationPluginBehavior,
-  type IntegrationAssets,
-  type IntegrationCapabilities,
-  type IntegrationPluginDefinition,
-  type IntegrationPluginMetadata,
   type IntegrationPlaybook,
   type IntegrationPluginProvider,
 } from './plugin';
@@ -16,7 +12,7 @@ export type {
   IntegrationCredentials,
   IntegrationHostContext,
 } from './host';
-export type { ConnectionStatus, IntegrationError } from './types';
+export type { IntegrationError } from './types';
 export { localizedTextSchema, type LocalizedText } from './localized-text';
 export {
   cliConnectionRecordSchema,
@@ -43,8 +39,6 @@ export { integrationMcpTransport, type McpTransportKind } from './helpers/mcp-tr
 export type {
   IIntegrationAuthBehavior,
   IntegrationAuthDescriptor,
-  IntegrationAuthField,
-  IntegrationAuthMethod,
   IntegrationCliMethod,
   IntegrationCliTool,
   IntegrationKeyedMcp,

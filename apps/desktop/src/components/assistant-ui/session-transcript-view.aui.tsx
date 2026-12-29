@@ -44,6 +44,7 @@ function SessionTranscriptContent({
   pendingPrompt,
   pendingMessages,
   backgroundTasks,
+  condition,
   onReachStart,
   contentOverlay = false,
   mobile = false,
@@ -68,6 +69,8 @@ function SessionTranscriptContent({
   onVisibleItems?: (ids: readonly string[]) => void
   /** 此刻还在跑的后台任务(宿主算好的两份名单);不给 = 没有。 */
   backgroundTasks?: SessionBackgroundTasks
+  /** What holds the session right now, as the last row (`SessionCondition`); not history. */
+  condition?: import('@gugu/session-chat-ui').SessionCondition | null
   /** 滚到顶了:往前翻更早的轮。 */
   onReachStart?: () => void | Promise<unknown>
   mobile?: boolean
@@ -123,6 +126,10 @@ function SessionTranscriptContent({
   useEffect(() => {
     model?.state.session.setBackgroundTasks(backgroundTasks ?? NO_BACKGROUND_TASKS)
   }, [model, backgroundTasks])
+
+  useEffect(() => {
+    model?.state.session.setCondition(condition ?? null)
+  }, [model, condition])
 
   if (!model) return null
   return (

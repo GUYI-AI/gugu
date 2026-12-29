@@ -1,4 +1,3 @@
-import { ptySessionRegistry } from '@main/core/pty/pty-session-registry';
 import type { Workspace } from '@main/core/workspaces/workspace';
 import { events } from '@main/lib/events';
 import { redactDiagnosticLog } from '@main/lib/file-logger';
@@ -25,11 +24,9 @@ type LifecycleScriptPolicy = {
 type LifecycleScriptCoordinatorResult =
   | { kind: 'succeeded'; result: LifecycleScriptExecutionResult }
   | { kind: 'failed'; message: string; result?: LifecycleScriptExecutionResult }
-  | { kind: 'stopped' }
   | { kind: 'already-running' };
 
 const activePtySessionIds = new Set<string>();
-const stoppedPtySessionIds = new Set<string>();
 
 class LifecycleScriptTimeout extends Error {
   constructor(readonly ms: number) {
@@ -55,35 +52,6 @@ function lifecycleScriptPtySessionId({
   type: LifecycleScriptType;
 }): string {
   return makePtySessionId(projectId, workspaceId, createLifecycleScriptTerminalId(type));
-}
-
-export function stopLifecycleScriptSession({
-  projectId,
-  workspaceId,
-  type,
-  origin,
-}: {
-  projectId: string;
-  workspaceId: string;
-  type: LifecycleScriptType;
-  origin: LifecycleScriptOrigin;
-}): boolean {
-  const ptySessionId = lifecycleScriptPtySessionId({ projectId, workspaceId, type });
-  const pty = ptySessionRegistry.get(ptySessionId);
-  if (!pty) return false;
-  if (!activePtySessionIds.has(ptySessionId)) return false;
-  if (stoppedPtySessionIds.has(ptySessionId)) return false;
-
-  stoppedPtySessionIds.add(ptySessionId);
-  pty.kill();
-  events.emit(lifecycleScriptStatusChannel, {
-    projectId,
-    workspaceId,
-    type,
-    origin,
-    status: 'stopped',
-  });
-  return true;
 }
 
 function labelFor(type: LifecycleScriptType): string {
@@ -157,10 +125,6 @@ export async function runLifecycleScriptWithPolicy({
       return { kind: 'already-running' };
     }
 
-    if (stoppedPtySessionIds.delete(ptySessionId)) {
-      return { kind: 'stopped' };
-    }
-
     if (isSuccessfulResult(result)) {
       events.emit(lifecycleScriptStatusChannel, {
         projectId,
@@ -184,10 +148,6 @@ export async function runLifecycleScriptWithPolicy({
       result,
     });
   } catch (error: unknown) {
-    if (stoppedPtySessionIds.delete(ptySessionId)) {
-      return { kind: 'stopped' };
-    }
-
     const message =
       error instanceof LifecycleScriptTimeout
         ? `${labelFor(type)} script timed out after ${policy.timeoutMs}ms.`
@@ -208,7 +168,6 @@ export async function runLifecycleScriptWithPolicy({
     });
   } finally {
     activePtySessionIds.delete(ptySessionId);
-    stoppedPtySessionIds.delete(ptySessionId);
   }
 }
 

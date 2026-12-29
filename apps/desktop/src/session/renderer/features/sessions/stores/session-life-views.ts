@@ -4,7 +4,6 @@ import { observable, runInAction } from 'mobx';
 import type { SessionpageQueueAction } from '@gugu/session-core/session-record/contract';
 import type { LifeView } from '@shared/core/sessions/session-life';
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents';
-import { onLocalHostLinkChange } from '@renderer/lib/electron-api';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { machineClient, onMachineReconnected } from '@renderer/lib/machine-clients';
@@ -14,6 +13,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { resendNativeInputByPerson } from '@/lib/nativeInputResend';
 import { hostHasNoLifeView } from '@renderer/features/sessions/old-phone-host';
+import { isUnregisteredSession } from './unregistered-session-lookup';
 
 // Versions only compare within one machine and one link epoch (a restarted host counts from 1 again), so a link coming
 // back drops that machine's views.
@@ -33,7 +33,7 @@ export type LifeRoute = {
   listen: (accept: (view: LifeView) => void) => () => void;
   onLink?: (change: (open: boolean) => void) => () => void;
 };
-type MachineEntry = { readers: number; stop: () => void; epoch: number; connected: boolean; wants: Map<string, Set<() => boolean>>; waiting: Set<string> };
+type MachineEntry = { readers: number; stop: () => void; epoch: number; connected: boolean; followed: Map<string, number> };
 const machines = new Map<string, MachineEntry>();
 const viewKey = (machine: string, sessionId: string) => `${machine}\u0000${sessionId}`;
 
@@ -61,22 +61,19 @@ function dropMachine(machine: string): void {
 function newEpoch(route: LifeRoute, entry: MachineEntry, open: boolean): void {
   entry.epoch += 1;
   entry.connected = open;
-  // A session whose host had input waiting is read again when the link is back (that input may have moved meanwhile).
-  for (const sessionId of entry.wants.keys()) if (views.get(viewKey(route.key, sessionId))?.pending.items.length) entry.waiting.add(sessionId);
   dropMachine(route.key);
   if (!open) return;
-  for (const [sessionId, wants] of entry.wants) if (entry.waiting.has(sessionId) || [...wants].some((want) => want())) void readLifeVia(route, sessionId).catch(() => undefined);
-  entry.waiting.clear();
+  for (const sessionId of entry.followed.keys()) void readLifeVia(route, sessionId).catch(() => undefined);
 }
 
 /**
- * `wanted`: whether a session must be read again when the link comes back. Subscribe before any read (a push may beat it).
- * `sessionId` null: the machine's pushes only, no session read again on a new link (the desktop's mirror, read on demand).
+ * `sessionId`: read again when the link comes back. Subscribe before any read (a push may beat it).
+ * null: the machine's pushes only, no session read again on a new link (the desktop's mirror, read on demand).
  */
-export function watchLife(route: LifeRoute, sessionId: string | null, wanted: () => boolean = () => false): () => void {
+export function watchLife(route: LifeRoute, sessionId: string | null): () => void {
   let entry = machines.get(route.key);
   if (!entry) {
-    const created: MachineEntry = { readers: 0, stop: () => undefined, epoch: 0, connected: true, wants: new Map(), waiting: new Set() };
+    const created: MachineEntry = { readers: 0, stop: () => undefined, epoch: 0, connected: true, followed: new Map() };
     const stopEvents = route.listen((view) => accept(route.key, view));
     const stopLink = route.onLink?.((open) => newEpoch(route, created, open)) ?? (() => undefined);
     created.stop = () => { stopEvents(); stopLink(); };
@@ -85,12 +82,12 @@ export function watchLife(route: LifeRoute, sessionId: string | null, wanted: ()
   }
   const active = entry;
   active.readers += 1;
-  const wants = sessionId === null ? null : active.wants.get(sessionId) ?? new Set<() => boolean>();
-  if (wants && sessionId !== null) active.wants.set(sessionId, wants.add(wanted));
+  if (sessionId !== null) active.followed.set(sessionId, (active.followed.get(sessionId) ?? 0) + 1);
   return () => {
-    if (wants && sessionId !== null) {
-      wants.delete(wanted);
-      if (!wants.size) active.wants.delete(sessionId);
+    if (sessionId !== null) {
+      const left = active.followed.get(sessionId)! - 1;
+      if (left) active.followed.set(sessionId, left);
+      else active.followed.delete(sessionId);
     }
     // Nobody follows that machine's pushes: what is kept could go stale unnoticed.
     if (--active.readers === 0) { active.stop(); machines.delete(route.key); dropMachine(route.key); }
@@ -122,7 +119,7 @@ function desktopRoute(machine: string | null): LifeRoute {
     key: machine ?? '',
     read: (sessionId) => rpcOn(machine).sessions.lifeView(sessionId),
     listen: (deliver) => onMachineEvent(machine, sessionLifeViewChannel, deliver),
-    onLink: (change) => machine ? onMachineReconnected(machine, () => change(true)) : onLocalHostLinkChange((open) => { if (open) change(true); }),
+    onLink: (change) => onMachineReconnected(machine, () => change(true)),
   };
 }
 
@@ -142,6 +139,9 @@ export function sessionLifeView(sessionId: string): LifeView | null {
   const machine = machineRegistry.machineOf(sessionId);
   const key = viewKey(machine ?? '', sessionId);
   if (!listenOn(machine)) return views.get(key) ?? null;
+  // @@@creation-before-the-host - a session this page is still creating has no row on its host, which would refuse the
+  // read (`not found`). The page's state is observed, so what asked here asks again once the host has the row.
+  if (isUnregisteredSession(sessionId)) return views.get(key) ?? null;
   if (!requested.has(key)) {
     requested.add(key);
     void readLifeVia(desktopRoute(machine), sessionId).catch((error: unknown) => {

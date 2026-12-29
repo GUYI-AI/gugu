@@ -41,6 +41,7 @@
         "electron/sessionpage/emdash-main-bridge.ts",
         "electron/session/main/**/*worker*.ts",
         "electron/session/main/**/runtime-process/entry.ts",
+        "electron/session/main/**/runtime-process/box-entry.ts",
         "electron/session/main/**/token-scan-worker/entry.ts",
         "electron/sessionpage/*-worker.ts",
         "electron/external-import/cursor-worker.ts",

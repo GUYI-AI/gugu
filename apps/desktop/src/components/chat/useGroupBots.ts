@@ -7,6 +7,7 @@ import { contactsService } from '../../lib/contacts'
 import { validateAgentAvatarFile } from '../../lib/agentAvatar'
 import { createGroupBots, type MyBot } from '@gugu/core/cloud/groupBots'
 import { createThenDescribe, type GroupBot } from '../../lib/groups/groupBots'
+import { confirmNewBot } from '../../lib/groups/inviteConfirm'
 import { chatDb, identityDb } from '../../lib/supabase'
 import { useChatStoreSelect } from '../../store/chatContext'
 import { refreshFailure, replica, useReplica, valueOf } from '../../lib/replica'
@@ -163,8 +164,11 @@ export function useGroupBots(chatId: string) {
       const refused = input.avatar ? validateAgentAvatarFile(input.avatar) : null
       if (refused) { setChangeError(refused); return null }
       const { avatar } = input
+      setChangeError(null)
+      const go = await confirmNewBot(chatId).catch((failure: unknown) => { setChangeError(messageForUser(failure)); return null })
+      if (!go) return null
       const made = await change(() => createThenDescribe(
-        () => currentGroupBots().create(chatId, input.name.trim(), input.origin.trim() || null),
+        () => currentGroupBots().create(chatId, input.name.trim(), input.origin.trim() || null, go.confirmed),
         [
           ...(input.bio.trim() ? [(botId: string) => contactsService.updateOwnedAgentProfile(botId, { bio: input.bio })] : []),
           ...(avatar ? [(botId: string) => contactsService.uploadOwnedAgentAvatar(botId, avatar)] : []),

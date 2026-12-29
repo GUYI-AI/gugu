@@ -18,9 +18,6 @@ export const enUSCapabilityMessages = {
 
   // ── settings · task defaults ───────────────────────────────────────────────
   'sessionDefaults.autoGenerateName': 'Auto-generate agent names',
-  'sessionDefaults.titleModel': 'Name agents with a model',
-  'sessionDefaults.titleModelDescription':
-    'When a new agent starts, this model reads the first message and gives the agent a short name. Billed in credits; without credits the first message stays as the name.',
   'sessionDefaults.titleModelOff': 'Do not name',
   'sessionDefaults.titleModelMembership': 'Membership',
   'sessionDefaults.titleModelsLoadFailed': 'Could not read the model list.',
@@ -987,9 +984,6 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
 
   // ── 设置 · 任务默认值 ───────────────────────────────────────────────────────
   'sessionDefaults.autoGenerateName': '自动生成智能体名称',
-  'sessionDefaults.titleModel': '使用模型为智能体命名',
-  'sessionDefaults.titleModelDescription':
-    '新智能体开始后，此模型读取第一条消息并生成简短名称，按积分计费；没有积分时以第一条消息作为名称。',
   'sessionDefaults.titleModelOff': '不命名',
   'sessionDefaults.titleModelMembership': '会员',
   'sessionDefaults.titleModelsLoadFailed': '无法读取模型列表。',

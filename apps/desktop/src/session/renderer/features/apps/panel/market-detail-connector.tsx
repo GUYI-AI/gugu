@@ -25,6 +25,8 @@ type MarketConnectorProps = {
   connected: boolean;
   readOnly?: boolean;
   status?: string;
+  /** Why it cannot be connected right now, with its own way to try again. */
+  problem?: ReactNode;
   abilities: readonly string[];
   playbooks: readonly { title: string; prompt: string }[];
   local: ConnectorTarget;
@@ -48,7 +50,7 @@ export function MarketConnectorDetail(props: MarketConnectorProps) {
 }
 
 function MarketConnectorCard({
-  titleId, id, name, description, icon, connected, readOnly, status, abilities, playbooks,
+  titleId, id, name, description, icon, connected, readOnly, status, problem, abilities, playbooks,
   local, readDevice, authorizationOwnDialog, authorize, onConnected, onDisconnect, disconnectDescription, onTryPlaybook, onClose,
 }: MarketConnectorProps & { titleId: string }) {
   const { translate } = useSessionMessages();
@@ -84,7 +86,7 @@ function MarketConnectorCard({
         name={name}
         icon={icon}
         subtitle={description}
-        notice={status ? <p role="status" className="text-foreground-muted">{status}</p> : undefined}
+        notice={<>{status ? <p role="status" className="text-foreground-muted">{status}</p> : null}{problem}</>}
         actions={(
           <>
             <Button disabled={connected || readOnly} onClick={connect}>

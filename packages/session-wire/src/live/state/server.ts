@@ -84,18 +84,6 @@ export class LiveState<T> {
     return this.cursor;
   }
 
-  /**
-   * Resets the generation (and optionally the state) to force all connected
-   * clients to resync from scratch. Sequence resets to 0. Does NOT emit —
-   * clients learn of the new generation on the next delta or when they next
-   * call snapshot().
-   */
-  reseed(next?: T): void {
-    if (next !== undefined) this.current = next;
-    this.generation = Date.now();
-    this.sequence = 0;
-  }
-
   subscribe(cb: (update: LiveUpdate) => void): Unsubscribe {
     return this.emitter.subscribe(cb);
   }

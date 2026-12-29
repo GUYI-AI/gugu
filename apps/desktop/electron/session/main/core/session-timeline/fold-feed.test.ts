@@ -27,7 +27,7 @@ async function open() {
   const stored: TranscriptTurn[] = [turn(1, true)];
   const push = (left: TranscriptTurn[] = []): FeedPush => ({
     feed: 1, change: left.length ? { left } : {}, epoch: 'fold', storedCount: stored.length, lostCount: 0, segmentEnds: [],
-    order: [], turns: [], questions: [], recentActions: [], agents: [], awaiting: false, lineage: null, missing: [], partial: [],
+    order: [], turns: [], questions: [], recentActions: [], agents: [], awaiting: false, missing: [], partial: [],
   });
   const feed = new FoldFeed(1, push(), {
     post: () => {},

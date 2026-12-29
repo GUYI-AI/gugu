@@ -26,8 +26,7 @@ import {
   updateFeedOptions,
   updateFeedUrl,
   releaseNotesPageUrl,
-  releaseNotesPlatform,
-  STABLE_UPDATE_FEED_URL
+  releaseNotesPlatform
 } from '../../../../apps/desktop/electron/updateFeeds'
 import { OFFICIAL_SITE_ORIGIN } from '@gugu/core/shared/siteOrigin'
 describe('local build update identity — eligibility is decided before semver', () => {
@@ -143,7 +142,6 @@ describe('#5737 tier → 通道 — 判据是「能不能原地换」,即 bundle
 })
 describe('更新源 — 打包期与运行期读同一真源', () => {
   it('每条 feed 都以 / 结尾(拼相对文件名要用)', () => {
-    expect(STABLE_UPDATE_FEED_URL.endsWith('/')).toBe(true)
     expect(updateFeedUrl('stable')!.endsWith('/')).toBe(true)
     expect(updateFeedUrl('beta')!.endsWith('/')).toBe(true)
   })

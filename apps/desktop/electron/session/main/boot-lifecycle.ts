@@ -7,7 +7,7 @@ import { sessionLifeSources } from '@main/core/sessions/session-life-host'
 import { nativePendingInputLookup } from '@main/core/sessions/session-pending-history'
 import { createAcpLegAdapter } from '@main/core/acp/session-life-acp'
 import { createPtyLegAdapter } from '@main/core/sessions/session-life-pty'
-import { forkStore, runtimeFork, runtimeForks, runtimeForksOf, sessionLeg } from '@main/core/sessions/session-life-forks'
+import { forkStore, runtimeFork, runtimeForksOf, sessionLeg } from '@main/core/sessions/session-life-forks'
 import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent'
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
 import type { LifeView } from '@shared/core/sessions/session-life'
@@ -27,7 +27,6 @@ export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeV
     adapter: sessionId => sessionLeg(sessionId) === 'acp'
       ? createAcpLegAdapter(sessionId, runtimeFork(sessionId)) : createPtyLegAdapter(sessionId),
     forks: runtimeForksOf,
-    allForks: runtimeForks,
     parentOf: sessionId => runtimeFork(sessionId)?.parentId ?? null,
     ownedBy: (sessionId, userId) => sessionOwnedBy(sessionId, process.env, userId),
     markRead: row => sessionLifeSources.markRead(row),

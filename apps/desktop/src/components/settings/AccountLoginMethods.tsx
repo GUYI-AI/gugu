@@ -13,6 +13,7 @@ import { RefreshFailed } from '../ui/RefreshFailed'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { messageForUser } from '@/lib/userFacingError'
 import { useCapability } from '@/lib/installationCapabilities'
+import { ownServer } from '@gugu/core/cloud/ownServer'
 import { SmsRefused } from '@/lib/phoneAuth'
 import { isPhoneAccount } from '@gugu/core/shared/accountEmail'
 import { displayPhone, isMainlandMobile, phoneDigits, spacedPhone } from '@/lib/phoneNumber'
@@ -63,6 +64,8 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const phoneOffered = useCapability('phone_sign_in')
+  // As on the sign-in screen: a server the person typed has no Google, so only an identity already linked is shown.
+  const googleOffered = !ownServer()
   const [confirmation, setConfirmation] = useState<'new' | 'current'>('new')
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -168,6 +171,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   // An account made by phone has its number as the one way it signs in.
   const phoneOnly = (current: LoginMethodsView) => isPhoneAccount(current.email) && Boolean(current.phone)
   const showsPhone = (current: LoginMethodsView) => phoneOffered || Boolean(current.phone)
+  const showsGoogle = (current: LoginMethodsView) => !phoneOnly(current) && (googleOffered || current.google)
   const cancelRow = <SettingsRow control={button(t('loginMethods.cancel'), () => { setStage('idle'); setCode(''); setPhone(''); setError('') })} />
   const changing = stage !== 'idle' && stage !== 'signout'
   const googleMethod = (current: LoginMethodsView, cannotUnlink: boolean) => <LoginMethodValue label="Google" mobile={mobile}
@@ -180,7 +184,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
     return <>
       {!phoneOnly(current) && emailMethod(current)}
       {showsPhone(current) && phoneMethod(current)}
-      {!phoneOnly(current) && googleMethod(current, cannotUnlink)}
+      {showsGoogle(current) && googleMethod(current, cannotUnlink)}
       {current.google && sameEmail && <SettingsRow description={t('loginMethods.sameEmailNote')} />}
       {stage === 'verify' && verificationRow(current)}
       {stage === 'email' && <SettingsRow layout="field" title={<label htmlFor="account-new-email">{t('loginMethods.newEmail')}</label>} control={<div className="flex w-full flex-col gap-2">
@@ -220,7 +224,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
   }
 
   return <SettingsGroup className="gg-account-login-methods" title={t('loginMethods.title')}
-    note={methods && phoneOnly(methods) ? undefined : t(methods && showsPhone(methods) ? 'loginMethods.introWithPhone' : 'loginMethods.intro')}
+    note={(methods ? showsGoogle(methods) : googleOffered) ? t(methods && showsPhone(methods) ? 'loginMethods.introWithPhone' : 'loginMethods.intro') : undefined}
     footer={<>
       {alert && <SettingsNote role="alert" tone="danger">{alert}</SettingsNote>}
       {message && <SettingsNote role="status">{message}</SettingsNote>}
@@ -229,7 +233,7 @@ export function AccountLoginMethods({ userId, mobile = false, onEmailChanged }: 
       {reading.state === 'value' && <RefreshFailed reading={reading} />}
     </>}>
     {!methods ? (reading.state === 'error'
-      ? <SettingsRow title={t('loginMethods.email')} control={<ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />: ['email', 'google'].map(method => (
+      ? <SettingsRow title={t('loginMethods.email')} control={<ReadFailed kind="item" message={reading.error instanceof AccountLinkingError ? errorText(reading.error) : messageForUser(reading.error)} onRetry={reading.retry} />} />: (googleOffered ? ['email', 'google'] : ['email']).map(method => (
           <SettingsRow key={method} title={method === 'email' ? t('loginMethods.email') : 'Google'} description={<Unknown className="w-40" />} />
         ))) : linkedMethods(methods)}
     {stage === 'signout' && <SettingsRow description={t('loginMethods.unlinkNote')} control={button(t('loginMethods.retrySignOut'), () => { void run(controller => controller.finishUnlink()) })} />}

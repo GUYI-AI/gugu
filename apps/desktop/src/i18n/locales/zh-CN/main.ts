@@ -14,7 +14,6 @@ export default {
     "credits": "剩余积分",
     "low": "不多了 · {{credits}}",
     "readFailedShort": "没读到",
-    "fullUsage": "查看完整用量"
   },
   "referrals": {
     "accountCount": "已邀请 {{count}} 人",
@@ -49,7 +48,6 @@ export default {
     },
     "loading": "正在读取…",
     "unavailable": "无法读取邀请信息，请重试。",
-    "retry": "重试",
     "refresh": "刷新人数",
     "codeDisabled": "邀请码已停用，暂不能分享。",
     "copied": "已复制",
@@ -330,7 +328,6 @@ export default {
       "add": "添加附件"
     },
     "tool": {
-      "groupCount": "{{count}} 次工具调用",
       "cancelledPrefix": "已取消：",
       "cancelReason": "取消原因：",
       "errorHeader": "错误：",
@@ -385,7 +382,6 @@ export default {
       "rename": "重命名",
       "showMore": "展开显示 ({{count}})",
       "showLess": "收起",
-      "renameSave": "保存"
     },
     "output": {
       "machineOnly": "仅可在该设备上打开",
@@ -433,9 +429,7 @@ export default {
     },
     "create": {
       "pickMachine": "选择设备",
-      "welcome": "在 {{machine}} 上新建智能体",
       "placeholder": "输入任务内容",
-      "project": "文件夹",
       "harness": "引擎",
       "model": "模型",
       "permission": {
@@ -443,15 +437,13 @@ export default {
         "read-only": { "name": "每次询问", "desc": "改文件、跑命令前先问（harness 设置里已允许的除外）" },
         "edit": { "name": "自动接受编辑", "desc": "自动允许改文件和文件操作，其余先问" },
         "ai-review": { "name": "替我批准", "desc": "由审查替你批准请求；连续被拒时会请你处理。" },
-        "full-access": { "name": "完全访问", "desc": "改文件、跑命令都不问" },
-        "own": { "name": "用 harness 自己的设置", "desc": "按 harness 自己的权限设置运行" }
+        "full-access": { "name": "完全访问", "desc": "改文件、跑命令都不问" }
       },
       "effort": "推理档",
       "permissionLabel": "权限档",
       "lastUsedDropped": "所选设备无法使用上次的{{items}}，已恢复默认。",
       "lastUsedJoiner": "、",
       "modelDefault": "默认",
-      "modelDefaultHint": "未指定时使用该 harness 的默认模型",
       "modelLoading": "正在读取该设备的模型列表…",
       "modelFailed": "无法读取模型列表",
       "modelNone": "此组暂无可选项",
@@ -511,6 +503,7 @@ export default {
     "changeAddress": "{{address}}，改地址",
     "connected": "已连接到自部署的咕咕",
     "signOut": "退出登录",
+    "leaveForOfficial": "退出并返回咕咕官方",
     "fault": {
       "incomplete": "地址还不完整，像这样：gugu.example.com",
       "offline": "现在没有网络",
@@ -522,7 +515,8 @@ export default {
       "cert": "这台的安全证书不可信，请管理员换一张",
       "broken": "这台服务器出错了，请管理员看看",
       "old": "这台的咕咕太旧了，请管理员升级",
-      "no-gugu": "这个地址上没有咕咕，看看是不是填错了"
+      "no-gugu": "这个地址上没有咕咕，看看是不是填错了",
+      "kept": "没有切换，仍在原来的服务器上"
     }
   },
   "auth": {
@@ -548,7 +542,6 @@ export default {
     "emailRequired": "请填写邮箱地址",
     "failed": "操作失败，请稍后重试",
     "welcome": "欢迎来到{{brand}}",
-    "subtitle": "登录你的账号，开始与 AI 协作",
     "emailLabel": "邮箱",
     "phone": {
       "label": "手机号",
@@ -669,13 +662,15 @@ export default {
     "agentUnavailable": "无法读取智能体目录",
     "accountConnections": "账户连接",
     "connectionsOnAssistantHome": "当前版本中，连接保存在咕咕助理的运行设备上",
-    "assistantRequired": "开通咕咕助理后可连接应用"
+    "connectOnComputer": "其他应用请在电脑上连接"
   },
   "settings": {
     "back": "返回",
     "backToMy": "返回我的",
     "close": "关闭设置",
     "general": {
+      "sandboxRule": "隔离运行规则：拉人进群前先确认",
+      "sandboxRuleRequired": "由你所在的组织开启",
       "composerHints": "辅助提示",
       "groupDetailsEntryHint": "群详情入口提示",
       "groupDetailsEntryHintDescription": "在群名和详情入口显示群公告、群成员提示",
@@ -947,6 +942,7 @@ export default {
     "accountSignInEnded": "{{account}} 的登录已失效，请重新登录",
     "spaceSignInClose": "关闭",
     "spaceSwitchFailed": "没能切换账号",
+    "spaceOfficial": "官方版",
     "spaceDisabled": "{{kind}}账号已停用",
     "spaceDisabledHint": "“{{name}}”的这个账号已被停用，在这台设备上登录不了。需要恢复请联系管理员。",
     "spaceRemove": "从本机移除",

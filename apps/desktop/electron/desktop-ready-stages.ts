@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, powerMonitor, protocol } from 'electron'
 import { startOnInstalledServer } from './own-server-host'
+import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import { installHostEgress } from './egress/install'
 import { startPersistedMcpHosts } from './mcp-startup-host'
 import { installNativeResumeSource, installNativeSleepActivity } from './server/account-resume-wiring'
@@ -28,7 +29,7 @@ type PersistedMcpHosts = Parameters<typeof startPersistedMcpHosts>[0]
 type DesktopServer = Parameters<typeof startDesktopServerRuntime>[0]
 
 interface DesktopReadyDeps {
-  startInstallationServices: () => void
+  wakeQuestions: () => void
   hasSingleInstanceLock: boolean
   SERVER_MODE: boolean
   IS_TEST_MODE: boolean
@@ -71,6 +72,11 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
   } = deps
 
   function installHostServices(): void {
+    // Read optional services only after the installer has decided which server this launch will use.
+    const capabilitiesLogger = createLogger('installation-capabilities')
+    startInstallationCapabilities(error =>
+      capabilitiesLogger.error({ err: error }, 'capabilities() unreadable; optional services stay hidden, retrying'))
+    deps.wakeQuestions()
     // The MCP endpoints handed to agents belong to the sessions: the window runs none, so it binds none back (each
     // account's process does, as any session host).
     if (SERVER_MODE) {
@@ -186,7 +192,6 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     if (!hasSingleInstanceLock) return
     installHostLocaleStore(new HostLocaleStore(() => app.getPreferredSystemLanguages()))
     if (!SERVER_MODE && app.isPackaged && __GUGU_TIER__ === 'production' && await startOnInstalledServer()) return
-    deps.startInstallationServices()
     installHostServices()
     await reapDesktopStartupEngines(reapLog)
     installPasskeys()
@@ -206,7 +211,14 @@ export function createDesktopReadyStages(deps: DesktopReadyDeps) {
     let sessionHostBoot: Promise<void> | undefined
     // The account's process is this computer's session host: the window answers only what is its own.
     if (emdash && !SERVER_MODE) {
-      emdash.bootWindowHost(ipcMain)
+      try {
+        emdash.bootWindowHost(ipcMain)
+      } catch (error) {
+        // A partition folder that could not be renamed stops the start: say so, the next one tries again.
+        createLogger('window').error({ err: error }, 'FAILED to boot the window host')
+        fatalSessionpageBoot(error)
+        return
+      }
       sessionpageReady.installWindowServices(emdash)
     }
     if (emdash && SERVER_MODE) {

@@ -6,22 +6,34 @@ import { fileRefKey, requireFileRevision, type FileRef, type FileRevision } from
 import { homePath } from '@gugu/core/local/state/localData'
 
 const FILE_NAME = 'held-files.json'
+/**
+ * @@@held-files-two-writers - Where accounts run in processes of their own, an account's home has two writers: its
+ * process, and the window publishing as it. Each rewrites a file of its own, so neither drops the other's record (a disk
+ * lock is ruled out: state/fileLocks.ts). Both are read; where both name an item, the reader's own record stands.
+ */
+const WINDOW_FILE_NAME = 'held-files-window.json'
+const WRITER = 'GUGU_HELD_FILES_WRITER'
+/** An account's home as the window works in it. */
+export const windowHeldFiles = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...env, [WRITER]: 'window' })
+/** The file this side writes, then the other side's. */
+const fileNames = (env: NodeJS.ProcessEnv) => env[WRITER] === 'window' ? [WINDOW_FILE_NAME, FILE_NAME] as const : [FILE_NAME, WINDOW_FILE_NAME] as const
 /** Items whose file records this device caches per account; past it the least recently written go (a miss asks the database). */
 const FILE_CACHE_MAX = 2000
 
 /** `{ <account id>: { <item id>: record } }`, oldest first. */
 type Records = Partial<Record<string, Record<string, FileRevision>>>
 
-const filePath = (env: NodeJS.ProcessEnv) => homePath(resolveGuguHome(env), FILE_NAME)
+type FileName = typeof FILE_NAME | typeof WINDOW_FILE_NAME
+const filePath = (env: NodeJS.ProcessEnv, name: FileName) => homePath(resolveGuguHome(env), name)
 
 /** A damaged index is a miss. Only a normal queued write replaces it; I/O errors still stop the caller. */
-async function readRecords(env: NodeJS.ProcessEnv): Promise<Records> {
+async function readIndex(env: NodeJS.ProcessEnv, name: FileName): Promise<Records> {
   let text: string
   try {
-    text = await readFile(filePath(env), 'utf8')
+    text = await readFile(filePath(env, name), 'utf8')
   } catch (error) {
     if ((error as { code?: string } | null)?.code === 'ENOENT') return {}
-    throw new Error(`held file records ${filePath(env)} are unreadable`, { cause: error })
+    throw new Error(`held file records ${filePath(env, name)} are unreadable`, { cause: error })
   }
   let parsed: unknown
   try {
@@ -34,12 +46,20 @@ async function readRecords(env: NodeJS.ProcessEnv): Promise<Records> {
   return {}
 }
 
-// One write queue for the file: read-modify-write in order, so one writer never drops another's record.
+/** Both sides' records, each account's together. */
+async function readRecords(env: NodeJS.ProcessEnv): Promise<Records> {
+  const [own, other] = await Promise.all(fileNames(env).map(name => readIndex(env, name)))
+  const records: Records = { ...other }
+  for (const [owner, mine] of Object.entries(own!)) records[owner] = { ...records[owner], ...mine }
+  return records
+}
+
+// One write queue for this side's file: read-modify-write in order, so one write never drops another's record.
 let writeQueue: Promise<void> = Promise.resolve()
 function mutateRecords(env: NodeJS.ProcessEnv, mutate: (records: Records) => boolean): Promise<void> {
   const next = writeQueue.then(async () => {
-    const records = await readRecords(env)
-    if (mutate(records)) await atomicWriteText(filePath(env), `${JSON.stringify(records, null, 2)}\n`)
+    const [name] = fileNames(env), records = await readIndex(env, name)
+    if (mutate(records)) await atomicWriteText(filePath(env, name), `${JSON.stringify(records, null, 2)}\n`)
   })
   writeQueue = next.catch(() => {})
   return next
@@ -69,6 +89,22 @@ function putRevision(records: Records, ownerId: string, revision: FileRevision):
   const items = Object.keys(mine)
   for (const item of items.slice(0, Math.max(0, items.length - FILE_CACHE_MAX))) delete mine[item]
   return true
+}
+
+/** Every account's records in a home, both sides'. */
+export const heldRecords = (env: NodeJS.ProcessEnv) => readRecords(env)
+
+/** Records another home kept of this account's files (`@@@kept-files-carry`): those this one lacks join as its oldest. */
+export function adoptProjectFiles(older: Record<string, FileRevision>, ownerId: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const found = Object.entries(older)
+  if (!found.length) return Promise.resolve()
+  return mutateRecords(env, records => {
+    const mine = records[ownerId] ?? {}
+    const added = found.filter(([item]) => !Object.hasOwn(mine, item))
+    if (!added.length) return false
+    records[ownerId] = Object.fromEntries([...added, ...Object.entries(mine)].slice(-FILE_CACHE_MAX))
+    return true
+  })
 }
 
 /** A file this device just published: its record goes into the cache. */

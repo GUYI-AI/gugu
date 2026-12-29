@@ -1,5 +1,5 @@
 import { egress } from '@gugu/core/shared/egress'
-import { PlatformClosureReleaseProofs, performPlatformRelease } from './platform-release-proof'
+import { performPlatformRelease } from './platform-release'
 import type { SessionBootTasks } from '@gugu/core/shared/sessionBootTasks'
 import { writeSessionSettingsFile, SESSION_SETTINGS_FILE_PREFIX as SETTINGS_FILE_PREFIX } from './session-settings-file'
 import { CLAUDE_TUI_BASE_SETTINGS } from './claude-tui-settings'
@@ -71,6 +71,7 @@ import { hostCopy } from '../host-locale-store'
 import { hostText } from '../../shared/host-localization'
 import { quoteShellArg } from '../foundation/shell-escape'
 import { serverNow } from '@gugu/core/shared/serverClock'
+import { processAlive } from '@gugu/session-core/exec'
 
 import { presentedRelayCredentials, proxyPlatformCredentialRequest, withinCredentialDeadline } from '../foundation/platform-credential/platform-credential-proxy'
 import { forgetReviewRoute, reviewDivert } from '../session/main/core/agents/review-routes'
@@ -139,10 +140,6 @@ const activeAccessSessions = new Map<string, {
   observationSink?: (observation: PlatformCredentialRuntimeObservation) => void
 }>()
 
-const platformClosureReleaseProofs = new PlatformClosureReleaseProofs()
-/** Unit fixtures reuse synthetic access ids; production tickets are unique. */
-export function clearPlatformClosureProofsForTest(): void { platformClosureReleaseProofs.clearForTest() }
-
 /**
  * #6264 由宿主供给凭据的终端会话(claude 的取票脚本、回环代理)活过宿主进程重启。
  *
@@ -200,7 +197,6 @@ export function configurePlatformRelayPersistence(input: { dataDir: string; log:
 
 /** Test seam. */
 export function resetPlatformRelayPersistenceForTest(): void {
-  platformClosureReleaseProofs.clearForTest()
   relayPersistence = null
   relayRestore = null
   beginRelayRestore = null
@@ -350,7 +346,6 @@ async function restoreRelaySessions(input: RelayRestoreInput): Promise<RelayRest
       // 账本里没有这张票了(已被结清):认回也拿不到钱包,让第一次要票时重签(rotate 会带同一条会话的身份)。
       persistence.log.warn('认回的平台票不在账本里,第一次要票时重签', { sessionId: record.key, error: String(error) })
     }
-    platformClosureReleaseProofs.open(record.key, record.accessSessionId)
     credentialRoutes.set(record.credentialRoute, record.key)
     activeAccessSessions.set(record.key, {
       ...(edition.funding.stored(record) ? { payer: edition.funding.stored(record) } : {}),
@@ -461,6 +456,9 @@ async function proxyPlatformRequest(
     }
   }
   const refusal = (error: unknown) => edition.funding.refusal(error)
+  // A request already on its way when the gateway refused another (a small side call) says nothing about that refusal:
+  // a taken request withdraws only the refusal that was already told when it started.
+  const refusalAtStart = creditsRefusalTold.get(sessionId)
   // The response, not this call, marks the end of the request: SSE bodies keep streaming after it returns.
   const release = holdLeaseWhileInFlight(sessionId)
   response.once('close', release)
@@ -512,7 +510,15 @@ async function proxyPlatformRequest(
       : '平台中转:连不上网关'),
     streamTiming: timing => log.info({ sessionId, ...timing }, 'platform model stream timing'),
     httpError: diagnostic => log.warn({ sessionId, ...diagnostic }, 'platform model HTTP rejection'),
-    creditsRefused: gatewayBody => deliverRefusal(sessionId, { gatewayBody }),
+    creditsRefused: async (said) => {
+      creditsRefusalTold.set(sessionId, Symbol())
+      await deliverRefusal(sessionId, { code: 'credits_exhausted', said })
+    },
+    accepted: async () => {
+      if (!refusalAtStart || creditsRefusalTold.get(sessionId) !== refusalAtStart) return
+      creditsRefusalTold.delete(sessionId)
+      await deliverRefusal(sessionId, null)
+    },
   })
 }
 
@@ -832,11 +838,14 @@ function credentialUnavailableMessage(error: unknown): string | null {
  * #7103 通用形态的转录是咕咕自己的界面:取票被咕咕拒时,先把原因递进这条会话进行中的那一轮(announceSession),
  * **送到了才回拒绝**(取票脚本 403,转发 402) —— 这一家知道拿不到票之前,原因已经在那一轮手上,结算时按原因表说;不靠时间窗对。
  * 同一轮里后来又签出来了,先撤掉再交票。终端会话不在 ACP 运行时里(delivered:false),照旧只靠回绝正文那一句。
- * 网关按积分回绝一次请求(`gatewayBody`)走同一条路:先递进这一轮,再把原样的回绝交给 harness。
+ * 网关按积分回绝一次请求(`credits_exhausted`)走同一条路:先递进这一轮,再把原样的回绝交给 harness;之后才发出的请求被网关收下就撤掉
+ * (❌ 签出票就撤:积分用完时票照样签得出)。
  */
-type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | { gatewayBody: string } | null) => Promise<unknown>
+type CredentialRefusalSink = (sessionId: string, refusal: { code: string; said: string } | null) => Promise<unknown>
 let credentialRefusalSink: CredentialRefusalSink | null = null
 const refusalTold = new Set<string>()
+/** The credits refusal last told to each session; a new value for each one. */
+const creditsRefusalTold = new Map<string, symbol>()
 
 export function configurePlatformCredentialRefusalSink(sink: CredentialRefusalSink | null): void {
   credentialRefusalSink = sink
@@ -853,14 +862,14 @@ async function tellCredentialRefusal(sessionId: string, error: unknown): Promise
   await deliverRefusal(sessionId, refusal)
 }
 
-async function deliverRefusal(sessionId: string, refusal: Parameters<CredentialRefusalSink>[1]): Promise<void> {
+async function deliverRefusal(sessionId: string, refusal: { code: string; said: string } | null): Promise<void> {
   if (!credentialRefusalSink) return
   let timer: ReturnType<typeof setTimeout> | undefined
   const timedOut = new Promise<'timeout'>((resolve) => { timer = setTimeout(() => resolve('timeout'), REFUSAL_DELIVERY_TIMEOUT_MS) })
   const outcome = await Promise.race([credentialRefusalSink(sessionId, refusal), timedOut]).catch((err: unknown) => err)
   clearTimeout(timer)
   if (outcome === 'timeout' || outcome instanceof Error) {
-    log.error({ sessionId, code: refusal && 'code' in refusal ? refusal.code : undefined, err: outcome }, '拒绝的原因没递进会话;照旧回绝')
+    log.error({ sessionId, code: refusal?.code, err: outcome }, '拒绝的原因没递进会话;照旧回绝')
   }
 }
 
@@ -997,20 +1006,10 @@ export async function sweepStalePlatformSettingsFiles(scope?: 'terminal', dataDi
     if (ofAnotherInstallation(tag, installation)) continue
     const owner = Number(pid)
     // 认不出 pid 的 = 旧命名(会话 id 哈希)留下的残留,那种名字这一版再也不会写出来,直接收掉。
-    if (Number.isInteger(owner) && owner > 0 && isProcessAlive(owner)) continue
+    if (Number.isInteger(owner) && owner > 0 && processAlive(owner)) continue
     await rm(join(tmpdir(), name), { force: true }).catch((error: unknown) => {
       log.error({ file: name, err: error }, '删除残留 platform settings 文件失败')
     })
-  }
-}
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    // EPERM = 进程在,只是不归我们管 —— 也算活着,别删它的文件。
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
 }
 
@@ -1129,7 +1128,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
   const modelId = held.modelId
   const protocol = held.protocol
 
-  const pending = platformClosureReleaseProofs.rotation(sessionId, held.accessSessionId, async rotation => {
+  const pending = (async () => {
     // rotate 只由真实使用触发(取票命令 / 回环中转的请求、恢复闸的 ensureReady),走的是完整签发路径,
     // 服务端照常查登录、额度与模型上架。
     const issuedAt = serverNow()
@@ -1144,12 +1143,11 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
       // harness 进程还是原来那个,它的可切清单是启动时那份 —— 新票继承旧票记下的那一份。
       keepFromAccessSessionId: held.accessSessionId,
     })
-    rotation.issued(replacement.accessSessionId)
     // The session may have been released while issue() was in flight. Do not commit a replacement
     // for a generation that teardown already removed; otherwise the new server lease would outlive
     // the conversation that owned it. (The replacement token lives only in memory — nothing to delete.)
     if (activeAccessSessions.get(sessionId) !== held) {
-      await rotation.revoke(replacement.accessSessionId, () => revokePlatformModelAccess(held.authProvider, replacement.accessSessionId)).catch((error: unknown) => {
+      await revokePlatformModelAccess(held.authProvider, replacement.accessSessionId).catch((error: unknown) => {
         log.error(
           { sessionId, accessSessionId: replacement.accessSessionId, err: error },
           '已结束会话的 replacement session 撤销失败',
@@ -1193,7 +1191,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
     observeLease(held, replacement.accessSessionId, () => ({
       leaseExpiresAt: replacement.expiresAt, operation: 'issue', outcome: 'success', classification: 'lease-reissued',
     }))
-    await rotation.revoke(previousAccessSessionId, () => revokePlatformModelAccess(held.authProvider, previousAccessSessionId)).catch((error: unknown) => {
+    await revokePlatformModelAccess(held.authProvider, previousAccessSessionId).catch((error: unknown) => {
       log.error({ sessionId, accessSessionId: previousAccessSessionId, err: error }, '平台模型旧会话撤销失败')
     })
     log.info(
@@ -1201,7 +1199,7 @@ async function rotatePlatformLease(sessionId: string): Promise<boolean> {
       '平台模型凭据已重新签发，运行中的 harness 将继续使用原进程',
     )
     return true
-  })
+  })()
   held.rotationPromise = pending
   try {
     return await pending
@@ -1986,7 +1984,6 @@ async function activatePlatformLaunch(
     switchableModels,
     ...(launchReview ? { autoReview: launchReview.review } : {}),
   }
-  platformClosureReleaseProofs.open(input.sessionId, launch.access.accessSessionId)
   credentialRoutes.set(credentialRoute, input.sessionId)
   activeAccessSessions.set(input.sessionId, {
     ...(launch.access.payer ? { payer: launch.access.payer } : {}),
@@ -2034,21 +2031,6 @@ async function activatePlatformLaunch(
  */
 export function heldPlatformModelForSession(sessionId: string): SessionpagePlatformModel | null {
   return activeAccessSessions.get(sessionId)?.launch ?? null
-}
-
-/** Host-only metadata for the Claude search tool; credentials stay in the runtime lease. */
-export function claudePlatformSearchSession(sessionId: string): {
-  model: string | null
-  relayUrl: string
-  callableRoutes: PlatformCallableRoutes | undefined
-} | null {
-  const held = activeAccessSessions.get(sessionId)
-  if (held?.providerId !== 'claude') return null
-  return {
-    model: held.launch.model,
-    relayUrl: held.relayUrl,
-    callableRoutes: held.launch.modelCapability?.platformCallableRoutes,
-  }
 }
 
 /** The host admits this session's credential at request time (relay or ticket command): an expired lease is rotated there, in place. */
@@ -2157,7 +2139,7 @@ export async function releasePlatformModelForSession(
     return
   }
   forgetReviewRoute(sessionId)
-  await performPlatformRelease(platformClosureReleaseProofs, sessionId, held, {
+  await performPlatformRelease(sessionId, held, {
     log,
     detachLive: () => { activeAccessSessions.delete(sessionId); relayPersistence?.sessions.remove(sessionId) },
     detachRoute: () => { if (held.credentialRoute) credentialRoutes.delete(held.credentialRoute) },
@@ -2186,17 +2168,6 @@ export async function releasePlatformModelsForSurface(surface: InjectionSurface)
  */
 function canOutliveHost(sessionId: string): boolean {
   return relayPersistence?.sessions.list().some((record) => record.key === sessionId) ?? false
-}
-
-/**
- * Sessions whose ticket this host holds and which keep running past it in tmux (their route persists, #6264): the
- * ones an account identity migration cannot settle by pausing session life, because the terminal process is not
- * stopped and still sends requests on the old identity's ticket.
- */
-export function heldPlatformSessionsThatOutliveHost(): string[] {
-  return [...activeAccessSessions.entries()]
-    .filter(([sessionId, held]) => held.surface === 'tui' && canOutliveHost(sessionId))
-    .map(([sessionId]) => sessionId)
 }
 
 export async function releasePlatformModelsAtExit(liveDetachedSessions: ReadonlySet<string> | null): Promise<void> {

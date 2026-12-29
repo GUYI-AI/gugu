@@ -4,7 +4,6 @@ import { passwordRequest } from '@session-chat/state/message-presentation';
 import { conversationSpeaker, messageReplyReference } from '@session-chat/state/conversation-density';
 import { Index, Show, createMemo } from 'solid-js';
 import { conversationHeaderLayout } from './conversation-header-layout';
-export { conversationDestinationLayout } from './conversation-destination';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { useSelfIdentity, shownSender, isSelfAddress } from '@session-chat/lib/self-identity';
 import { useChatTranslator } from '@session-chat/localization';
@@ -85,6 +84,12 @@ function replySenderLabel(quote: NonNullable<ChatMessage['conversationReply']>, 
 function conversationQuoteLine(item: ChatMessage, ctx: MeasureCtx): MeasureCtx['quoteLine'] {
   const reference = messageReplyReference(item);
   if (!reference) return undefined;
+  // A receipt identifies a reply, not its original. Never send a short reference to a UUID-only reader.
+  const sent = item.sentReplyTo && item.sentMessages?.[0];
+  if (sent && ctx.commands?.onQuoteLineMount) {
+    const line = ctx.quotedMessage?.('sent:' + sent.id);
+    return { sender: line?.from ?? null, text: line?.content ?? rowTranslator(ctx)('transcript.showOriginalMessage') };
+  }
   // A quoted message this transcript does not hold is read by the host (`messageId`): its sender and words fill what the
   // reference lacks. Until then, or when it cannot be read, it is only not here: ❌ never drawn as gone.
   const messageId = reference.unloaded && reference.messageId ? reference.messageId : undefined;

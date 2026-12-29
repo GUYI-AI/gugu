@@ -6,9 +6,9 @@ import { TmuxBackend } from '../../../../apps/desktop/electron/sessionpage/tmux-
 
 const sessionId = 'ses_fixture'
 
-async function withServe(status: number, run: (serve: OpencodeServeSession, posted: Promise<void>,
+async function withServe(status: number | Promise<number>, run: (serve: OpencodeServeSession, posted: Promise<void>,
   emit: (type: string, fields?: object) => void, edge: ReturnType<typeof vi.fn>, dropStream: (how?: 'end' | 'destroy', nextStatus?: number) => Promise<void>, askedStatus: () => Promise<ServerResponse>,
-  subscriptions: () => number) => Promise<void>, turnStartTimeoutMs?: number) {
+  subscriptions: () => number) => Promise<void>, turnStartTimeoutMs?: number, promptModel?: string) {
   let stream: ServerResponse
   let eventStatus = 200
   let subscriptions = 0
@@ -27,7 +27,7 @@ async function withServe(status: number, run: (serve: OpencodeServeSession, post
       case '/session/status': server.emit('status', res); break
       case `/session/${sessionId}/prompt_async`:
         req.resume()
-        res.writeHead(status).end(() => posted.resolve())
+        void Promise.resolve(status).then(code => res.writeHead(code).end(() => posted.resolve()))
         break
       default: res.writeHead(404).end()
     }
@@ -36,7 +36,7 @@ async function withServe(status: number, run: (serve: OpencodeServeSession, post
   await once(server, 'listening')
   const { port } = server.address() as { port: number }
   const edge = vi.fn()
-  const serve = new OpencodeServeSession(port, { providerId: 'mimocode', command: 'unused', cwd: '.', env: {}, turnStartTimeoutMs, onTurnLifecycle: edge })
+  const serve = new OpencodeServeSession(port, { providerId: 'mimocode', command: 'unused', cwd: '.', env: {}, turnStartTimeoutMs, onTurnLifecycle: edge, promptModel })
   try {
     const subscribed = once(server, 'subscribed')
     await serve.adopt(new TmuxBackend('fixture', 'opencode-serve', serve.url, process.pid, ''), sessionId)
@@ -76,6 +76,13 @@ it.each([202, 204])('rejects %s admission that never starts a turn', status =>
     await expect(serve.injectPrompt('synthetic stalled prompt')).rejects.toThrow(/no turn started within 50ms/)
     expect(edge).not.toHaveBeenCalled()
   }, 50))
+
+it('sends the model of the config with each prompt, its provider id ending at the first slash', () =>
+  withServe(204, async (serve) => {
+    const post = vi.spyOn(serve as unknown as { postJson(path: string, body: unknown): Promise<number> }, 'postJson')
+    await serve.injectPrompt('synthetic prompt on a model').catch(() => {})
+    expect(post.mock.calls[0]![1]).toMatchObject({ model: { providerID: 'router', modelID: 'vendor/model' } })
+  }, 50, 'router/vendor/model'))
 
 it('rejects unsuccessful HTTP admission without claiming a turn', () =>
   withServe(500, async (serve, _posted, _emit, edge) => {
@@ -188,3 +195,46 @@ it.each(['before', 'after'])('does not settle a message from a status read made 
     emit('session.idle')
     await expect(completion).resolves.toBeUndefined()
   }), 5_000)
+
+it.each([204, 500])('asks whether the turn still runs when the stream is lost after a follow-up POST answered %s', status =>
+  withServe(status, async (serve, _posted, emit, edge, dropStream, askedStatus) => {
+    emit('session.status', { status: { type: 'busy' } })
+    await vi.waitFor(() => expect(serve.isTurnInFlight()).toBe(true))
+    // A follow-up to a running turn gets no busy frame of its own before the engine's next step.
+    await serve.injectPrompt('synthetic follow-up').catch(() => {})
+    await dropStream()
+    const asked = askedStatus()
+    emit('server.connected')
+    ;(await asked).end('{}')
+    await vi.waitFor(() => expect(serve.isTurnInFlight()).toBe(false))
+    expect(edge.mock.calls).toEqual([[{ type: 'start' }], [{ type: 'stop' }]])
+  }), 5_000)
+
+it('leaves a message whose POST is still unanswered when the stream is lost for its own busy frame', () => {
+  const admission = Promise.withResolvers<number>()
+  return withServe(admission.promise, async (serve, _posted, emit, _edge, dropStream, askedStatus) => {
+    emit('session.status', { status: { type: 'busy' } })
+    await vi.waitFor(() => expect(serve.isTurnInFlight()).toBe(true))
+    const inner = serve as unknown as { postJson(): Promise<number>; consumeFrame(frame: string): void; settleMissedIdle(): Promise<void> }
+    const post = vi.spyOn(inner, 'postJson')
+    const next = serve.injectPrompt('synthetic follow-up')
+    void next.catch(() => {})
+    await vi.waitFor(() => expect(post).toHaveBeenCalled())
+    await dropStream()
+    const consumed = vi.spyOn(inner, 'consumeFrame')
+    const settle = vi.spyOn(inner, 'settleMissedIdle')
+    const asked = askedStatus()
+    emit('server.connected')
+    await vi.waitFor(() => expect(consumed).toHaveBeenCalled())
+    // The server has not started on the message yet, so any read that was made answers idle.
+    if (settle.mock.calls.length > 0) {
+      (await asked).end('{}')
+      await settle.mock.results[0]!.value
+    }
+    admission.resolve(204)
+    const { completion } = await next
+    emit('session.status', { status: { type: 'busy' } })
+    emit('session.error', { error: { name: 'UnknownError', data: { message: 'synthetic model failure' } } })
+    await expect(completion).rejects.toThrow(/synthetic model failure/)
+  })
+}, 5_000)

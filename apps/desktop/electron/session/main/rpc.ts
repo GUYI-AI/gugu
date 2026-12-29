@@ -31,7 +31,6 @@ import { sessionTimelineController } from './core/session-timeline/controller';
 import { sessionHistoryController } from './core/session-history/controller';
 import { sessionImportController } from './core/session-import/controller';
 import { appSettingsController } from './core/settings/controller';
-import { providerSettingsController } from './core/settings/provider-settings-controller';
 import { sessionCreateController } from './core/sessions/create-controller';
 import { terminalsController } from './core/terminals/controller';
 import { usageController } from './core/usage/controller';
@@ -44,7 +43,6 @@ export const rpcRouter = createRPCRouter({
   app: appController,
   automations: automationsController,
   appSettings: appSettingsController,
-  providerSettings: providerSettingsController,
   browser: browserController,
   extensions: appsController,
   gitRepository: gitRepositoryController,

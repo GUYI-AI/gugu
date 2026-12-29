@@ -1132,7 +1132,7 @@ while :; do sleep 1; done
 
   it('starts the managed codex.exe directly when developer instructions exceed the cmd.exe line limit', () => {
     const launcher = String.raw`C:\Users\tester\gugu-home\agents\mise-bin\codex.cmd`
-    const exe = String.raw`C:\Users\tester\gugu-home\agents\mise-bin\..\mise\data\installs\http-gugu-codex\0.155.1\vendor\x86_64-pc-windows-msvc\bin\codex.exe`
+    const exe = String.raw`C:\Users\tester\gugu-home\agents\mise\data\installs\http-gugu-codex\0.155.1\vendor\x86_64-pc-windows-msvc\bin\codex.exe`
     const shimReader: WindowsShimReader = {
       readShim: (path) => path.toLowerCase() === launcher.toLowerCase()
         ? '@echo off\r\nrem gugu-release: 0.155.1\r\n"%~dp0..\\mise\\data\\installs\\http-gugu-codex\\0.155.1\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe" %*\r\n'
@@ -1204,7 +1204,7 @@ while :; do sleep 1; done
   it('resolves the managed launcher under a home path with spaces and non-ASCII characters', () => {
     const home = String.raw`C:\Users\张 三\gugu home\agents`
     const launcher = `${home}\\mise-bin\\codex.cmd`
-    const exe = `${home}\\mise-bin\\..\\mise\\data\\installs\\http-gugu-codex\\0.167.0\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe`
+    const exe = `${home}\\mise\\data\\installs\\http-gugu-codex\\0.167.0\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe`
     const shimReader: WindowsShimReader = {
       readShim: (path) => path === launcher
         ? '@echo off\r\nrem gugu-release: 0.167.0\r\n"%~dp0..\\mise\\data\\installs\\http-gugu-codex\\0.167.0\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe" %*\r\n'

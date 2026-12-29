@@ -137,6 +137,9 @@ vi.mock('../session-index/session-index', () => ({
   indexedTurnCount: index.count,
   indexFoldedRecord: index.fold,
 }));
+// The fake database below is written by replacing its arrays, which nothing can observe: as after another connection's
+// commit, every row is read again. What a real database notes is in `session-list.db.test.ts`.
+vi.mock('./session-list-changes', () => ({ takeSessionListChanges: () => 'all' }));
 vi.mock('@main/db/client', () => ({
   db: {
     select: () => ({
@@ -334,6 +337,7 @@ vi.mock('./live-permissions', () => ({
 
 const { SessionWriteError } = await import('./write-bridge');
 const service = await import('./service');
+const { readNewestTurns } = await import('./timeline-entries');
 const { log } = await import('@main/lib/logger');
 const broadcast = (channel: string, data: unknown) => {
   for (const tap of [...mainTaps]) tap(channel, data);
@@ -1555,6 +1559,41 @@ describe('session timeline service', () => {
     expect(opens).toBe(1);
     expect(timeline.disposed).toBe(0);
     service.unsubscribe('sub-1');
+  });
+
+  // A running turn is the runtime's, not the record's: the host's one read must not be taken before the runtime says it.
+  const running = { id: 'turn-running', seq: 1, initiator: 'user', items: [] } as unknown as import('@gugu/session-core/acp/client').TranscriptTurn;
+  function liveTimeline() {
+    const made = makeTimeline();
+    let active: typeof running | null = null;
+    const base = made.timeline.getSnapshot.bind(made.timeline);
+    made.timeline.syncActiveTurn = (turn) => { active = turn; };
+    made.timeline.getSnapshot = async () => ({ ...await base(), turns: active ? [active] : [] });
+    state.rows = [row({ runtime: 'acp' })];
+    state.liveReadHeld = true;
+    service.setSessionTimelineFactory(async () => made.timeline);
+    return made.timeline;
+  }
+
+  it('the newest turns of a timeline opened just now include the running one: they wait for the live runtime\'s first reading', async () => {
+    const timeline = liveTimeline();
+    let read: unknown;
+    const reading = readNewestTurns('conv-1', { limit: 3, liveWaitMs: 60_000 }).then((result) => { read = result; });
+    await awaitFact('the live watch began', () => state.readLive ?? undefined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(read, 'not read before the runtime answers').toBeUndefined();
+    state.emitPending!([], [], null, [], running);
+    state.readLive!();
+    await reading;
+    expect(read).toEqual({ ok: true, value: [running] });
+    expect(timeline.disposed, 'opened for this read alone').toBe(1);
+  });
+
+  it('a runtime that never answers does not hold the read of the newest turns: what the record has is read', async () => {
+    const timeline = liveTimeline();
+    expect(await readNewestTurns('conv-1', { limit: 3, liveWaitMs: 20 })).toEqual({ ok: true, value: [] });
+    expect(log.warn).toHaveBeenCalledWith('sessionTimeline: the live runtime has not answered; reading what the record holds', expect.objectContaining({ conversationId: 'conv-1' }));
+    expect(timeline.disposed).toBe(1);
   });
 
   it('a subscriber of a session not started yet gets its timeline the moment the session gets its agent session, with no record wait', async () => {

@@ -228,6 +228,8 @@ export type Session = {
   effort?: string;
   /** Per-session Fast intent; current native eligibility still applies. */
   fastMode?: boolean;
+  /** It runs isolated (in the sandbox), as decided when it was created. */
+  sandbox?: true;
   contextChoice?: SessionContextChoice;
   /** #7342 引擎最后一次报的上下文读数,进程停了也留着(通用模式才有)。缺席 = 还没报过。 */
   contextUsage?: SessionContextUsage;

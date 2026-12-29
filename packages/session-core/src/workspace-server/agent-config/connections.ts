@@ -37,7 +37,6 @@ export const createHarnessConnectionSchema = z.object({
 export const renameHarnessConnectionSchema = harnessConnectionTargetSchema.extend({
   name: z.string().trim().min(1).max(80),
 });
-export type RenameHarnessConnection = z.infer<typeof renameHarnessConnectionSchema>;
 
 export type HarnessConnection = z.infer<typeof harnessConnectionSchema>;
 export type CreateHarnessConnection = z.infer<typeof createHarnessConnectionSchema>;
@@ -45,6 +44,8 @@ export type CreateHarnessConnection = z.infer<typeof createHarnessConnectionSche
 /** Safe, localized transport diagnostics. Never carry exception text or credentials over RPC. */
 export const connectionFailureReasonSchema = z.enum([
   'unreachable', 'dns', 'timeout', 'certificate', 'connection-refused', 'redirect', 'proxy',
+  /** The address answered 429/502/503/504: it could not take the request just then. */
+  'unavailable',
 ]);
 export type ConnectionFailureReason = z.infer<typeof connectionFailureReasonSchema>;
 export const connectionUnlistedReasonSchema = z.enum(['no-list', 'unauthorized', ...connectionFailureReasonSchema.options]);
