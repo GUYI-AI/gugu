@@ -53,6 +53,9 @@ vi.mock('@main/lib/events', () => ({
   },
 }));
 
+const remote = vi.hoisted(() => ({ input: false }));
+vi.mock('./page-remote-hand', () => ({ remoteInputNow: () => remote.input, askRemotePerson: () => null }));
+
 const PROFILE_PARTITION = 'persist:b-p';
 
 type FakeWebContents = WebContents & {
@@ -234,6 +237,17 @@ describe('BrowserWebContentsRegistry', () => {
     PAGE_WINDOW.webContents.focus.mockClear();
     page.emitEvent('before-mouse-event', event, { type: 'mouseDown' });
     expect(PAGE_WINDOW.webContents.focus).not.toHaveBeenCalled();
+  });
+
+  it('leaves the side panel alone for a press that came from another computer', () => {
+    vi.mocked(events.emit).mockClear();
+    const registry = new BrowserWebContentsRegistry();
+    const page = fakeWebContents();
+    adopt(registry, 'page', page);
+    remote.input = true;
+    page.emitEvent('before-mouse-event', {}, { type: 'mouseDown' });
+    remote.input = false;
+    expect(events.emit).not.toHaveBeenCalledWith(browserFocusedChannel, { browserId: 'page' });
   });
 
   it('leaves the side panel alone for a click on a page an App is drawing', () => {

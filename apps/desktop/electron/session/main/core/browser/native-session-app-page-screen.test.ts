@@ -106,6 +106,27 @@ it('sends each input as it arrives, waiting for no answer: a press that opened a
   await Promise.all([release, move]);
 });
 
+it('once the watch is over, what was still on its way reaches neither the page nor its debugger', async () => {
+  const preparing: (() => void)[] = [];
+  const debuggerApi = fakeDebugger(method => method === 'Page.enable' ? new Promise<void>(resolve => { preparing.push(resolve); }) : Promise.resolve({}));
+  const reload = vi.fn();
+  const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, debugger: debuggerApi, mainFrame: { framesInSubtree: [] }, reload });
+  mocks.pages.mockReturnValue([{ browserId: 'page', webContents: page }]);
+  const screen = nativeSessionAppPageForScreen('owned')!;
+  const hand = screen.prompts!(() => true);
+  const typed = expect(screen.input('Input.insertText', { text: 'late' })).rejects.toThrow('no longer watched');
+  const moved = expect(screen.input('Input.dispatchMouseEvent', { type: 'mouseMoved' })).rejects.toThrow('no longer watched');
+  const reloaded = expect(screen.control({ action: 'reload' })).rejects.toThrow('no longer watched');
+  await vi.waitFor(() => expect(preparing).toHaveLength(1));
+  // The viewer leaves while the page is still being made ready for their typing.
+  hand.end();
+  preparing.forEach(prepared => prepared());
+  await Promise.all([typed, moved, reloaded, expect(screen.input('Input.insertText', { text: 'later' })).rejects.toThrow('no longer watched')]);
+  expect(debuggerApi.sendCommand.mock.calls.filter(([method]) => method.startsWith('Input.'))).toEqual([]);
+  expect(debuggerApi.isAttached()).toBe(false);
+  expect(reload).not.toHaveBeenCalled();
+});
+
 it('its toolbar\'s steps can be done again, so a page that asks before being left gets its question asked', async () => {
   const reload = vi.fn(), goBack = vi.fn(), loadURL = vi.fn(async () => {});
   const page = Object.assign(new EventEmitter(), {

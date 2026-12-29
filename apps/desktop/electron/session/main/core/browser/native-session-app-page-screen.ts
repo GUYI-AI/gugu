@@ -102,13 +102,15 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
       // Passing over the page and letting go take it from nobody.
       const acts = method === 'Input.insertText' || params.type === 'mousePressed' || params.type === 'mouseWheel' || params.type === 'rawKeyDown' || params.type === 'keyDown';
       if (acts) await this.hand?.take();
-      borrowDebugger(this.page.debugger);
       const wheel = params.type === 'mouseWheel';
       // @@@wheel-pixels - Chromium takes points in the page's CSS pixels but a wheel's turn in the window's: on a tab
       // shown zoomed, the page's pixels are turned into those here.
       const zoom = wheel ? this.page.getZoomFactor() : 1;
-      const send = () => this.page.debugger.sendCommand(method, wheel
-        ? { ...params, deltaX: Number(params.deltaX) * zoom, deltaY: Number(params.deltaY) * zoom } : params);
+      const send = () => {
+        borrowDebugger(this.page.debugger);
+        return this.page.debugger.sendCommand(method, wheel
+          ? { ...params, deltaX: Number(params.deltaX) * zoom, deltaY: Number(params.deltaY) * zoom } : params);
+      };
       answered = this.hand ? this.hand.inject(send, wheel) : send();
       answered.catch(() => {});
     });

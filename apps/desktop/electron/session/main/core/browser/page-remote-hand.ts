@@ -67,6 +67,9 @@ export function askRemotePerson(page: WebContents, question: Question, answered?
 export function holdRemoteHand(page: WebContents, ask: (value: ProjectionAsk | null) => boolean) {
   const hand: Hand = { ask, theirs: false, injecting: 0, waiting: null };
   hands.set(page, hand);
+  // Once the watch is over, what was still on its way acts on nothing: nobody is left to let go of what it would hold.
+  let ended = false;
+  const watched = () => { if (ended) throw new Error('This tab is no longer watched'); };
   const back = () => {
     if (!hand.theirs) return;
     hand.theirs = false;
@@ -92,10 +95,12 @@ export function holdRemoteHand(page: WebContents, ask: (value: ProjectionAsk | n
   return {
     /** The viewer is about to act: whatever it sets off is theirs. */
     async take(): Promise<void> {
+      watched();
       borrowDebugger(page.debugger);
       if (hand.theirs && armed) return;
       hand.theirs = armed = true;
       await soon(Promise.all([chooser(page, true), inEveryFrame(page, HOLD_PRINT)]));
+      watched();
     },
     /**
      * Hands the viewer's input to the page: what Electron reports meanwhile is not this computer's person. It reports a
@@ -103,6 +108,7 @@ export function holdRemoteHand(page: WebContents, ask: (value: ProjectionAsk | n
      * reports once the page has it, so `reportedLate` waits for that.
      */
     inject<T>(send: () => Promise<T>, reportedLate = false): Promise<T> {
+      watched();
       const done = () => { hand.injecting -= 1; };
       hand.injecting += 1;
       let sent: Promise<T>;
@@ -118,6 +124,7 @@ export function holdRemoteHand(page: WebContents, ask: (value: ProjectionAsk | n
       waiting.answered(choice);
     },
     end(): void {
+      ended = true;
       back();
       if (hands.get(page) === hand) hands.delete(page);
       if (page.isDestroyed()) return;

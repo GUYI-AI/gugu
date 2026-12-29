@@ -7,25 +7,33 @@ const SLOP = 8, LONG_PRESS = 500, MOST = 4;
 
 /**
  * @@@picture-touch - Fingers on a watched picture. Two zoom and move the picture, here only. One taps as a click and, on a
- * picture zoomed in, moves it; on a web page it also scrolls (what is left once the picture is at its edge) and a long
- * press is a right click. Nothing a finger does drags over there, so nothing is selected by looking around.
+ * picture zoomed in, moves it; on a web page it also scrolls (what is left once the picture is at its edge). There a finger
+ * held still until it buzzes is a mouse button: moved, it drags; lifted where it is, it right-clicks. A finger that was not
+ * held drags nothing, so nothing is selected by looking around.
  */
 export function installPictureTouch(surface: HTMLElement, options: {
   web: boolean;
   /** What zoom is put on. */
   stage: HTMLElement;
   zoom: ProjectionZoom;
-  point(at: { clientX: number; clientY: number }): { x: number; y: number } | null;
+  /** Where on the picture, as fractions of it; `clamp` brings a place beside it to its edge. */
+  point(at: { clientX: number; clientY: number }, clamp?: boolean): { x: number; y: number } | null;
   /** Page pixels in one screen pixel of the picture as it is shown now. */
   pagePixels(): number;
+  /** A press is about to reach the page from here. */
+  press(at: { clientX: number; clientY: number }): void;
   click(button: 'left' | 'right', at: { clientX: number; clientY: number; timeStamp: number }, point: { x: number; y: number }): void;
   send(input: ProjectionInput): void;
   signal: AbortSignal;
 }) {
   const { zoom } = options;
   const fingers = new Map<number, { x: number; y: number }>();
-  /** One finger's press while it is the only one: where it began, and whether it has moved or been used up. */
-  let single: { id: number; x: number; y: number; point: { x: number; y: number }; moved: boolean; used: boolean; held?: ReturnType<typeof setTimeout> } | null = null;
+  /**
+   * One finger's press while it is the only one: where it began, whether it has moved, whether it was held, and where the
+   * button it holds down over there is now.
+   */
+  let single: { id: number; x: number; y: number; point: { x: number; y: number }; moved: boolean; held: boolean;
+    drag?: { x: number; y: number }; timer?: ReturnType<typeof setTimeout> } | null = null;
   let pinch: { distance: number; scale: number; x: number; y: number } | null = null;
 
   const show = () => {
@@ -41,7 +49,11 @@ export function installPictureTouch(surface: HTMLElement, options: {
     return { distance: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)),
       x: (a!.x + b!.x) / 2 - box.left - box.width / 2, y: (a!.y + b!.y) / 2 - box.top - box.height / 2 };
   };
-  const drop = () => { clearTimeout(single?.held); single = null; };
+  const drop = () => {
+    clearTimeout(single?.timer);
+    if (single?.drag) options.send({ kind: 'pointer', action: 'up', button: 'left', ...single.drag });
+    single = null;
+  };
   const clear = () => { drop(); fingers.clear(); pinch = null; };
   show();
 
@@ -57,10 +69,10 @@ export function installPictureTouch(surface: HTMLElement, options: {
       pinch = { distance: now.distance, scale: zoom.scale, x: (now.x - zoom.x) / zoom.scale, y: (now.y - zoom.y) / zoom.scale };
     }
     if (fingers.size !== 1 || !point) return;
-    const press = single = { id: event.pointerId, x: event.clientX, y: event.clientY, point, moved: false, used: false } as NonNullable<typeof single>;
-    if (options.web) press.held = setTimeout(() => {
-      press.used = true;
-      options.click('right', { clientX: press.x, clientY: press.y, timeStamp: event.timeStamp + LONG_PRESS }, press.point);
+    const press = single = { id: event.pointerId, x: event.clientX, y: event.clientY, point, moved: false, held: false } as NonNullable<typeof single>;
+    if (options.web) press.timer = setTimeout(() => {
+      press.held = true;
+      navigator.vibrate?.(10);
     }, LONG_PRESS);
   }, { signal: options.signal });
 
@@ -76,12 +88,24 @@ export function installPictureTouch(surface: HTMLElement, options: {
       show();
       return;
     }
-    if (single?.id !== event.pointerId || single.used) return;
+    if (single?.id !== event.pointerId) return;
+    const still = !single.moved && Math.hypot(event.clientX - single.x, event.clientY - single.y) <= SLOP;
+    if (single.held) {
+      const at = options.point(event, true);
+      if (!at || (!single.drag && still)) return;
+      if (!single.drag) {
+        options.press({ clientX: single.x, clientY: single.y });
+        options.send({ kind: 'pointer', action: 'down', button: 'left', ...single.point });
+      }
+      options.send({ kind: 'pointer', action: 'move', button: 'left', ...at });
+      single.drag = at;
+      return;
+    }
     let dx = event.clientX - last.x, dy = event.clientY - last.y;
     if (!single.moved) {
-      if (Math.hypot(event.clientX - single.x, event.clientY - single.y) <= SLOP) { fingers.set(event.pointerId, last); return; }
+      if (still) { fingers.set(event.pointerId, last); return; }
       single.moved = true;
-      clearTimeout(single.held);
+      clearTimeout(single.timer);
     }
     const from = { x: zoom.x, y: zoom.y };
     zoom.x += dx; zoom.y += dy;
@@ -97,8 +121,14 @@ export function installPictureTouch(surface: HTMLElement, options: {
     if (fingers.size < 2) pinch = null;
     if (single?.id !== event.pointerId) return;
     const press = single;
+    if (press.drag) press.drag = options.point(event, true) ?? press.drag;
     drop();
-    const point = !press.moved && !press.used && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP ? options.point(event) : null;
+    if (press.drag || press.moved) return;
+    if (press.held) {
+      options.click('right', { clientX: press.x, clientY: press.y, timeStamp: event.timeStamp }, press.point);
+      return;
+    }
+    const point = Math.hypot(event.clientX - press.x, event.clientY - press.y) <= SLOP ? options.point(event) : null;
     if (point) options.click('left', event, point);
   }, { capture: true, signal: options.signal });
   window.addEventListener('pointercancel', event => {

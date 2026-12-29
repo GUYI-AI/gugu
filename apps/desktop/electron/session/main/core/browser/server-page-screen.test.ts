@@ -279,4 +279,27 @@ describe('Server browser over the real pipe adapter', () => {
     chrome.exit();
     await done;
   });
+
+  it('copies from where the keyboard is, also in frames the page\'s own script cannot enter', async () => {
+    // The keyboard is two frames down: the first is of the same site (the same process), the second of another one.
+    const far = 'watch-inner-site', chrome = fakeChrome(command => {
+      const { method, params, sessionId } = command;
+      const answer = (result: object) => { queueMicrotask(() => chrome.reply(command, result)); return true; };
+      if (method === 'Runtime.evaluate' && params.returnByValue === false) {
+        return answer({ result: sessionId === far ? {} : { objectId: params.contextId === 7 ? 'inner-frame' : 'outer-frame' } });
+      }
+      if (method === 'Runtime.evaluate' && params.expression === 'take it') return answer({ result: { value: `taken in ${sessionId}` } });
+      if (method === 'DOM.describeNode') return answer({ node: { frameId: params.objectId === 'inner-frame' ? 'inner-site' : 'same-site' } });
+      if (method !== 'Page.createIsolatedWorld') return false;
+      if (params.frameId === 'same-site') return answer({ executionContextId: 7 });
+      queueMicrotask(() => chrome.deliver({ id: command.id, error: { message: 'No frame for given id found' } }));
+      return true;
+    });
+    const page = new PageTarget(chrome.connection, 'projected');
+    await page.watch();
+    await expect(page.inFocus('take it')).resolves.toBe(`taken in ${far}`);
+    await turn();
+    expect(chrome.commands.filter(command => command.method === 'Target.detachFromTarget').map(command => command.params.sessionId)).toEqual([far]);
+    page.destroy();
+  });
 });

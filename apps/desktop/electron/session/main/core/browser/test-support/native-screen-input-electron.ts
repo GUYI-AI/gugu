@@ -5,7 +5,7 @@ import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import { nativeSessionAppPageForScreen } from '../native-session-app-page-screen';
 import { createPageProtocol } from '../page-protocol';
 import { remoteInputNow } from '../page-remote-hand';
-import { pageCopyScript } from '../page-copy-script';
+import { pageCopyScript } from '@shared/browser-page-copy';
 
 const FRAME = '<body style="margin:0"><input style="position:fixed;left:0;top:0;width:200px;height:30px">';
 const PAGE = (frame: string) => `<body style="margin:0"><style>input,textarea,iframe{position:fixed;left:0;width:200px;height:30px;border:0}</style>

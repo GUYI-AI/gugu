@@ -3,7 +3,7 @@ import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPage
 import { PROJECTION_COPY_LENGTH } from '@shared/extensions/projection-ask';
 import { randomUUID } from 'node:crypto';
 import { AppProjections } from '../app-pages/projection-resources';
-import { pageCopyScript } from './page-copy-script';
+import { pageCopyScript } from '@shared/browser-page-copy';
 import type { SessionAppPageScreenTarget } from './server-session-browser';
 
 /**
@@ -76,13 +76,18 @@ function sessionAppPageKeyInput(input: Extract<ProjectionInput, { kind: 'key' }>
     ...(code === undefined ? {} : { windowsVirtualKeyCode: code, nativeVirtualKeyCode: code }), ...typed, ...(command ? { commands: [command] } : {}) } }];
 }
 
-/** Copy and cut: what is taken goes to the clipboard of who pressed, not to this computer's. */
+/**
+ * Copy and cut, by any of their keys (Ctrl/Cmd+C or Insert; Ctrl/Cmd+X, Shift+Delete): what is taken goes to the
+ * clipboard of who pressed, not to this computer's.
+ */
 function takesCopy(input: ProjectionInput): 'copy' | 'cut' | null {
   if (input.kind !== 'key' || input.action !== 'down') return null;
   const held = input.modifiers ?? [];
-  if (!(held.includes('control') || held.includes('meta')) || held.includes('alt') || held.includes('shift')) return null;
+  if (held.includes('alt')) return null;
+  const command = held.includes('control') || held.includes('meta'), shift = held.includes('shift');
   const key = input.key.toLowerCase();
-  return key === 'c' ? 'copy' : key === 'x' ? 'cut' : null;
+  if (command && !shift) return key === 'c' || key === 'insert' ? 'copy' : key === 'x' ? 'cut' : null;
+  return shift && !command && key === 'delete' ? 'cut' : null;
 }
 
 /** Releases for everything a viewer still holds. */

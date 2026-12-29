@@ -173,12 +173,14 @@ export async function mountProjection(host: ProjectionHost, root: HTMLElement, i
     const box = image.getBoundingClientRect();
     return frame ? Math.max(frame.width / box.width, frame.height / box.height) : 1;
   };
+  /** A finger's press is a press to type there, like a mouse's. */
+  const fingerPress = (event: { clientX: number; clientY: number }) => { markPressed(event); input.focus({ preventScroll: true }); };
   if (options.touch) installPictureTouch(surface, {
     web: options.touch === 'page', stage, zoom: options.zoom ?? { scale: 1, x: 0, y: 0 }, point, send, signal: lifetime.signal,
     pagePixels,
+    press: fingerPress,
     click: (which, event, at) => {
-      markPressed(event);
-      input.focus({ preventScroll: true });
+      fingerPress(event);
       // Fingers land further apart than a mouse does.
       clicksAt(which, event, 24);
       send({ kind: 'pointer', action: 'down', button: which, ...at, ...clicks() });

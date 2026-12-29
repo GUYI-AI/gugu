@@ -158,7 +158,7 @@ describe('shared projection surface in Chromium', () => {
       expect.objectContaining({ kind: 'pointer', action: 'down' }), expect.objectContaining({ kind: 'pointer', action: 'up' }),
     ]);
   });
-  it('on a web page a finger scrolls, two zoom here only, a long press is a right click and a second tap a double click', async () => {
+  it('on a web page a finger scrolls, two zoom here only, a held finger right-clicks or drags and a second tap double-clicks', async () => {
     await page.viewport(600, 700);
     const s = await setup(true, 'page'); await s.paint();
     const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', touchPoints: Array<{ x: number; y: number; id: number }>) => cdp().send('Input.dispatchTouchEvent', { type, touchPoints });
@@ -197,11 +197,34 @@ describe('shared projection surface in Chromium', () => {
     expect(sent().map(input => input.kind === 'pointer' && [input.action, input.button, input.clicks ?? 1]))
       .toEqual([['down', 'left', 1], ['up', 'left', 1], ['down', 'left', 2], ['up', 'left', 2]]);
     s.packets.length = 0;
+    // Held in place and lifted: a right click, sent when the finger leaves.
+    const held = () => new Promise(resolve => setTimeout(resolve, 700));
     await touch('touchStart', [{ x: 120, y: 160, id: 1 }]);
-    await vi.waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2000 });
+    await held();
+    expect(sent()).toEqual([]);
     await touch('touchEnd', []);
+    await vi.waitFor(() => expect(sent()).toHaveLength(2));
     expect(sent()).toEqual([expect.objectContaining({ kind: 'pointer', action: 'down', button: 'right' }),
       expect.objectContaining({ kind: 'pointer', action: 'up', button: 'right' })]);
+    s.packets.length = 0;
+    // Held, then moved: the page is dragged, neither scrolled nor asked for its menu, and a second finger lets go.
+    const dragged = () => sent().map(input => input.kind === 'pointer' && [input.action, input.button]);
+    await touch('touchStart', [{ x: 120, y: 160, id: 1 }]);
+    await held();
+    await touch('touchMove', [{ x: 180, y: 220, id: 1 }]);
+    await touch('touchEnd', []);
+    await vi.waitFor(() => expect(dragged()).toEqual([['down', 'left'], ['move', 'left'], ['up', 'left']]));
+    const [down, , up] = sent() as Array<{ x: number; y: number }>;
+    expect(up!.x).toBeGreaterThan(down!.x);
+    expect(up!.y).toBeGreaterThan(down!.y);
+    s.packets.length = 0;
+    await touch('touchStart', [{ x: 120, y: 160, id: 1 }]);
+    await held();
+    await touch('touchMove', [{ x: 180, y: 220, id: 1 }]);
+    await touch('touchStart', [{ x: 180, y: 220, id: 1 }, { x: 260, y: 250, id: 2 }]);
+    await vi.waitFor(() => expect(dragged()).toEqual([['down', 'left'], ['move', 'left'], ['up', 'left']]));
+    await touch('touchEnd', []);
+    expect(dragged()).toHaveLength(3);
   });
   it('counts a double click, keeps the host\'s own keys from the page, and puts what the page gave up on this clipboard', async () => {
     const own = vi.fn();
