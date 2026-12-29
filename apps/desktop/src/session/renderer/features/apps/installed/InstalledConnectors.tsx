@@ -20,11 +20,24 @@ import { RoutedIntegrationsLibraryPage } from '@renderer/features/library/routed
 import { useMcpLibrary } from '@renderer/features/mcp/components/use-mcp-library'
 import { useShowModal } from '@renderer/lib/modal/modal-provider'
 import type { LibraryMcpServer } from '@shared/mcp-library'
+import { MarketShellSlot } from '@renderer/features/apps/panel/market-rail'
 import { connectorTarget, type InstalledItem } from './installed-item'
 
 type Props = {
   render: (items: readonly InstalledItem[], state: { loading?: boolean; error?: boolean }) => ReactNode
   directManagement: boolean
+}
+
+export function InstalledConnectorBack({ onBack }: { onBack: () => void }) {
+  const { t } = useTranslation('main')
+  const label = t('installedManager.sectionsBack')
+  return (
+    <MarketShellSlot slot="back">
+      <Button variant="ghost" size="sm" onClick={onBack} aria-label={label} title={label} className="gg-installed-connector-back">
+        <ChevronLeft size={16} /><span>{label}</span>
+      </Button>
+    </MarketShellSlot>
+  )
 }
 
 function ConnectorItems({ render, directManagement }: Props) {
@@ -106,7 +119,7 @@ function ConnectorItems({ render, directManagement }: Props) {
   if (details !== null) {
     return (
       <div className="gg-installed-connector-detail">
-        <Button variant="ghost" size="sm" onClick={() => setDetails(null)}><ChevronLeft size={16} />{t('installedManager.sectionsBack')}</Button>
+        <InstalledConnectorBack onBack={() => setDetails(null)} />
         {details === wechat?.id
           ? <fieldset className="contents" disabled={!mutationAllowed}><WechatAppConnection /></fieldset>
           : <RoutedIntegrationsLibraryPage host={host} inSettings inlineDetail initialConnectorId={details || undefined} />}
