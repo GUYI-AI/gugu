@@ -56,7 +56,7 @@ describe('working a page', () => {
     await view.act({ kind: 'key', index: null, key: 'Enter' }, signal)
   }
 
-  it('gives a page its text and keys by the page protocol, which reaches a WebContentsView wherever the keyboard is', async () => {
+  it('gives a page its text and keys by the page protocol and leaves the keyboard where it is', async () => {
     await typed(open({}))
     expect([sent('Input.insertText').length, sent('Input.dispatchKeyEvent').length]).toEqual([1, 4])
   })

@@ -53,7 +53,7 @@ function linkRows(contents: WebContents, link: string | null) {
   }, { clickOpens: true }) : [];
 }
 
-async function linkClaims(contents: WebContents, params: ContextMenuParams, offset: { x: number; y: number }, link: string | null): Promise<boolean> {
+async function linkClaims(contents: WebContents, params: Pick<ContextMenuParams, 'x' | 'y' | 'isEditable'>, offset: { x: number; y: number }, link: string | null): Promise<boolean> {
   return Boolean(link) && !params.isEditable && await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset)) as boolean;
 }
 
@@ -74,15 +74,21 @@ async function showFileViewerMenu(contents: WebContents, params: ContextMenuPara
   const window = BrowserWindow.fromWebContents(host);
   // Native browser child views have their own placement origin and use the same editable presenter there.
   if (!window || window.webContents !== host) return;
-  const position = { window, x: params.x, y: params.y };
-  const offset = viewPageHost(contents)?.box ?? (contents.hostWebContents
+  // Electron reports a `<webview>`'s point in its window, and a view's in the view itself.
+  const view = viewPageHost(contents);
+  const position = view
+    ? { window, x: view.box.x + params.x / host.getZoomFactor(), y: view.box.y + params.y / host.getZoomFactor() }
+    : { window, x: params.x, y: params.y };
+  const offset = !view && contents.hostWebContents
     ? await contents.hostWebContents.mainFrame.executeJavaScript(`(() => { const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${contents.id});return view?.getBoundingClientRect().toJSON(); })()`) as { x: number; y: number } | undefined
-    : { x: 0, y: 0 });
+    : { x: 0, y: 0 };
   if (!offset) return;
+  // The same point in the page's own CSS pixels, less `offset`.
+  const inPage = view ? { x: params.x / contents.getZoomFactor(), y: params.y / contents.getZoomFactor(), isEditable: params.isEditable } : params;
   const link = isWebLink(params.linkURL) ? params.linkURL : null;
   const linkItems = linkRows(contents, link);
   // A link pressed in a file or an App page is the link: its rows only (Chrome, Finder), as in a message.
-  if (await linkClaims(contents, params, offset, link)) {
+  if (await linkClaims(contents, inPage, offset, link)) {
     showContentContextMenu(linkItems, position);
     return;
   }
