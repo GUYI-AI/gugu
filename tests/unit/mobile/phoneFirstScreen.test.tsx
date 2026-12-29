@@ -116,10 +116,14 @@ it.each([
   expect([draft().prompt, draft().pending]).toEqual(before)
 })
 
-it('the pencil opens an empty page while the cards are drawn', async () => {
+it('creating from the plus menu opens an empty page while the cards are drawn', async () => {
   await render()
   await until('the cards', () => cards().length === 3)
-  await clickElement(h.container.querySelector<HTMLButtonElement>('[aria-label="新建智能体"]')!)
+  await clickElement(h.container.querySelector<HTMLElement>('[data-testid="chat-list-plus-button"]')!)
+  const createAgent = () => document.querySelector<HTMLElement>('[data-testid="phone-plus-menu"] [data-testid="mobile-session-create-action"]')
+  await until('the new agent menu item', () => !!createAgent())
+  expect(createAgent()!.textContent).toContain('新建智能体')
+  await clickElement(createAgent()!)
   expect(open).toHaveBeenCalledTimes(1)
   expect([draft().prompt, draft().pending]).toEqual(['', []])
 })
