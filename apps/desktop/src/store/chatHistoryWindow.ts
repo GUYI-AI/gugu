@@ -51,6 +51,10 @@ function tailBound(previous: readonly MessageItem[]): number {
   return Math.max(MESSAGE_WINDOW, drawnRowCount(previous) - 1)
 }
 
+export function sameMessageRows(left: readonly MessageItem[], right: readonly MessageItem[]): boolean {
+  return left === right || (left.length === right.length && left.every((row, index) => row === right[index]))
+}
+
 /** One committed row set owns its bounds and virtual indices; requests own an activation token. */
 export class ChatHistoryWindow {
   constructor(readonly accountId: string | null = null) {}
@@ -130,8 +134,7 @@ export class ChatHistoryWindow {
 
   private commit(messages: MessageItem[], fields: Partial<HistoryWindow>): void {
     const previous = this.state
-    const rows = previous.messages.length === messages.length && previous.messages.every((row, index) => row === messages[index])
-      ? previous.messages : messages
+    const rows = sameMessageRows(previous.messages, messages) ? previous.messages : messages
     const firstItemIndex = movedWindowIndex(previous.messages, rows, previous.firstItemIndex)
     const head = oldestSeq(rows)
     const hasOlder = head !== 1 && (head === oldestSeq(previous.messages) ? previous.hasOlder : rows.length > 0)
