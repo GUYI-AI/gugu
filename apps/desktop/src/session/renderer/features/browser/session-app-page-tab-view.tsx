@@ -98,7 +98,9 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
     if (watchId) void rpc.browser.controlTaskPage({ watchId, control: next })
       .catch((error: unknown) => log.warn('[task-page] control failed', { watchId, action: next.action, error }));
   };
-  // The page there takes this tab's size (CSS pixels, at this screen's density, as a page here would).
+  // The page there takes this tab's size (CSS pixels, at this screen's density, as a page here would), told again each
+  // time the picture is back: a computer that started again holds nothing of what it was told.
+  const live = state === 'live' || state === 'input-paused';
   useEffect(() => {
     const element = viewport.current;
     if (!watchId || !element) return;
@@ -114,7 +116,7 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
     observer.observe(element);
     resize();
     return () => { observer.disconnect(); if (timer) clearTimeout(timer); };
-  }, [watchId]);
+  }, [watchId, live]);
 
   const annotations = useBrowserAnnotations({ conversation: { kind: 'session', sessionId: resource.sessionId }, browserId: `task-page:${resource.deviceId}:${resource.sessionId}`, visible, available: !!watchId && state === 'live',
     inspect: async (query, capture) => {
