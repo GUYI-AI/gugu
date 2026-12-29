@@ -19,7 +19,7 @@ beforeEach(() => {
 })
 afterEach(async () => { await act(() => root.unmount()); container.remove(); vi.clearAllMocks(); vi.unstubAllGlobals() })
 
-const raw = 'Start failed while opening the engine session: workspace routing discovery timed out code=-32603'
+const raw = 'Start failed while opening the agent session: workspace routing discovery timed out code=-32603'
 const failure = (message: string) => ({ kind: 'failed', version: 2, failure: { at: null, message, cause: { message } } }) as unknown as LifeView
 const failed = failure(raw)
 const onError = vi.fn()

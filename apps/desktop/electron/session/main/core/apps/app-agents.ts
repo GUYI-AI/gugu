@@ -225,8 +225,8 @@ export async function readAgentHistoryForApp(options: {
   throw refused(
     'unavailable',
     row.runtime === 'acp'
-      ? 'that agent is not open, and gugu cannot read the record its engine keeps — open it in gugu first'
-      : 'gugu cannot read that agent\'s conversation: its engine keeps no record gugu reads (claude, codex and opencode do)'
+      ? 'that agent is not open, and gugu cannot read the record it keeps — open it in gugu first'
+      : 'gugu cannot read that agent\'s conversation: its agent type keeps no record gugu reads (claude, codex and opencode do)'
   );
 }
 

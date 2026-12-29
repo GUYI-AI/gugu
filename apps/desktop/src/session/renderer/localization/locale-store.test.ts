@@ -257,7 +257,7 @@ describe('task locale resources', () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('zh-CN');
     expect.soft(translateSessionMessage('voice.offlinePhone')).toBe('已离线，重连后继续转写');
-    expect.soft(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在本机，恢复连接后继续转写');
+    expect.soft(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在这台设备上，恢复连接后继续转写');
   });
 
   it('translates project chrome in both supported locales', async () => {
@@ -343,7 +343,7 @@ describe('task locale resources', () => {
       expect(translateSessionMessage('voice.offline')).toBe(first);
       expect([t.mock.calls.length, exists.mock.calls.length]).toEqual([1, 0]);
       await i18n.changeLanguage('zh-CN');
-      expect(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在本机，恢复连接后继续转写');
+      expect(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在这台设备上，恢复连接后继续转写');
       // Values make a new message each time: read every time, still once.
       translateSessionMessage('chat.modelUnavailableTitle', { agentName: 'Codex' });
       translateSessionMessage('chat.modelUnavailableTitle', { agentName: 'Codex' });

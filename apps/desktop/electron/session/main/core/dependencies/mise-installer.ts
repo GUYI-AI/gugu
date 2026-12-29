@@ -554,7 +554,7 @@ class MiseInstallOperation {
   async perform(): Promise<MiseOperationResult> {
     try {
       this.signal.throwIfAborted();
-      try { await access(this.mise); } catch { throw new Error('Bundled installation engine is missing. Reinstall Gugu.'); }
+      try { await access(this.mise); } catch { throw new Error('The bundled installer is missing. Reinstall Gugu.'); }
       await mkdir(this.work, { recursive: true });
       this.releaseLock = await this.lockWork();
       try { await access(this.config); } catch { await writeFile(this.config, ''); }

@@ -135,8 +135,8 @@ export function createMcpAdapter(shape: McpConfigShape) {
     const scope = fs.mcpWriteScope;
     if (scope === 'owned') return;
     throw new Error(
-      'MCP settings are read-only in Gugu: user harness configuration files are never modified' +
-        ` (write scope: ${scope ?? 'undeclared'}). Edit the server in its harness configuration.`
+      'MCP settings are read-only in Gugu: the agent\'s own configuration files are never modified' +
+        ` (write scope: ${scope ?? 'undeclared'}). Edit the server in the agent's own configuration.`
     );
   }
 

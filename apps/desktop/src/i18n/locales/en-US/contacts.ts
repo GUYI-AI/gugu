@@ -283,7 +283,7 @@ export default {
     "noAgents": "No Agents",
     "noAgentsYet": "No Agents yet",
     "noAgentsPage": "No agents on this device yet",
-    "noAgentsPageHint": "An agent works on this computer for you. Describe what you need in one sentence to create one.",
+    "noAgentsPageHint": "An agent works on this device for you. Describe what you need in one sentence to create one.",
     "noContacts": "No contacts",
     "noContactsPageHint": "Search by name, Gugu ID or email to add someone.",
     "noContactsYet": "No contacts yet",

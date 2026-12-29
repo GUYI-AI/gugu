@@ -134,7 +134,7 @@ const zh = {
     alreadyRunning: (server: string, pid: number) => `${server} 已在运行(进程 ${pid})。`,
     waitsForIdle: '账号尚未确认空闲,保留正在运行的版本,等待下次换版。',
     replacing: (server: string, pid: number, version: string) => `正在把 ${server}(进程 ${pid})换成 ${version}。`,
-    interrupts: '⚠ 有 agent 正在运行,正在进行的回复会被中断。',
+    interrupts: '⚠ 有智能体正在运行,正在进行的回复会被中断。',
     accountsBehind: (version: string, log: string) => `⚠ 守护进程已运行 ${version},账号尚未运行目标包。日志:${log}`,
     oldStillRunning: (server: string, pid: number) =>
       `⚠ 旧的 ${server}(进程 ${pid})没有退出。请执行 ${bin} stop,再执行 ${bin} service install。`,

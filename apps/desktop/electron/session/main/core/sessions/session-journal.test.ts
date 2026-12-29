@@ -244,7 +244,7 @@ const heldStandIn = (id: string, sentAt: number, said: string): TranscriptTurn =
 } as TranscriptTurn);
 const restartLine = (engine: string, at: number) => ({ id: `restart@${engine}`, at, turn: {
   id: `restart@${engine}`, seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
-  items: [{ kind: 'context-reset', id: `restart@${engine}:context-reset`, seq: 0, at, reason: 'The session continued in a new engine session.' }],
+  items: [{ kind: 'context-reset', id: `restart@${engine}:context-reset`, seq: 0, at, reason: 'The agent continued in a new session.' }],
 } });
 const line = (turn: TranscriptTurn, recorded = false) => ({ id: `${turn.id}@${turn.startedAt}`, at: turn.startedAt, turn, ...(recorded ? { recorded: true } : {}) });
 /** What `keepHistoryAcrossRestart` writes for a turn it copies: the line id is the turn id. */

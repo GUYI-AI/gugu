@@ -23,12 +23,12 @@ describe('the line a failed start shows', () => {
 
 describe('Codex workspace routing during startup', () => {
   it('is said in words, with what was raised kept for 详情', () => {
-    const message = 'Start failed while opening the engine session: workspace routing discovery timed out\ncode=-32603';
+    const message = 'Start failed while opening the agent session: workspace routing discovery timed out\ncode=-32603';
     expect(sessionStartSummary({ message }, translate)).toEqual({ text: 'sessionError.chatgptUnreachable', details: message });
   });
 
   it.each([' ', '\n'])('keeps the complete discovery failure behind Details regardless of line wrapping (%j)', wrap => {
-    const message = `Start failed while opening the engine session (/Applications/Test.app),${wrap}after 2.2s in this step, 2.3s since the start began: workspace routing discovery failed\ncode=-32603`;
+    const message = `Start failed while opening the agent session (/Applications/Test.app),${wrap}after 2.2s in this step, 2.3s since the start began: workspace routing discovery failed\ncode=-32603`;
     expect(sessionStartSummary({ message }, translate)).toEqual({ text: 'sessionError.routingDiscoveryFailed', details: message });
   });
 

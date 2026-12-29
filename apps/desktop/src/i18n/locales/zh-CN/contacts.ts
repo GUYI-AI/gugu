@@ -283,7 +283,7 @@ export default {
     "noAgents": "暂无智能体",
     "noAgentsYet": "暂无智能体",
     "noAgentsPage": "这台设备上还没有智能体",
-    "noAgentsPageHint": "智能体在这台电脑上为你执行任务。用一句话描述需求即可新建。",
+    "noAgentsPageHint": "智能体在这台设备上为你执行任务。用一句话描述需求即可新建。",
     "noContacts": "暂无联系人",
     "noContactsPageHint": "搜名字、咕咕号或邮箱，就能加人。",
     "noContactsYet": "暂无联系人",

@@ -1717,7 +1717,7 @@ describe('MainLayout: an App requested from a topic uses the shared source slot'
       window.dispatchEvent(new CustomEvent(APP_OPEN_IN_CHAT_EVENT, { detail: { extensionId: 'board' } }))
     })
     expect(resourceChat).toHaveBeenLastCalledWith('layout-token', chatId, 'user-1')
-    expect(toast).toHaveBeenCalledExactlyOnceWith('无法打开会话，请检查网络后重试', 'error')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('无法打开对话，请检查网络后重试', 'error')
     expect(warnings).toHaveBeenCalledWith('[chat/open-app] operation failed', { name: 'Error', code: '42501' })
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
     expect(takeChatAsk(chatId)).toBeNull()

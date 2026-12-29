@@ -2681,7 +2681,7 @@ describe('AcpRuntime session manager', () => {
       kind: 'start-failed',
       error: { type: 'initialize_failed', cause: { message: expect.stringContaining('code 1') } },
     });
-    expect(summary?.failure?.message).toMatch(/^Start failed while waiting for the engine to initialize/);
+    expect(summary?.failure?.message).toMatch(/^Start failed while waiting for the agent to initialize/);
     expect(summary?.failure?.message).toContain('exited before initialize completed');
     expect(rt.sessionLiveModels('conv-init-exit')).toBeNull();
   });
@@ -2715,7 +2715,7 @@ describe('AcpRuntime session manager', () => {
     const result = await pending;
     expect(result.success).toBe(false);
     if (result.success) return;
-    expect(result.error.message).toMatch(/^Start cancelled while checking the engine executable/);
+    expect(result.error.message).toMatch(/^Start cancelled while checking the agent's executable/);
     // 属主停下的启动与停掉一条已起来的会话同一个收场:回到没在跑,❌ 记成起不来(侧栏会亮红点)。
     expect(rt.sessionsListLiveModel().states.list.snapshot().data['conv-probe-hang']).toBeUndefined();
     expect(h.children, '探针阶段就被取消 ⇒ 适配器从未被起').toHaveLength(0);
@@ -2752,7 +2752,7 @@ describe('AcpRuntime session manager', () => {
     const result = await pending;
     if (!result.success) {
       expect(result.error.message)
-        .toMatch(/^Start cancelled while waiting for the engine to initialize .*after [\d.]+s in this step/);
+        .toMatch(/^Start cancelled while waiting for the agent to initialize .*after [\d.]+s in this step/);
     }
     // 停下 = 与停掉一条已起来的会话同一个收场:排着的队清掉(下次起不会把停下的话再发一遍)、回到没在跑。
     expect(snapshot).toEqual([]);
