@@ -45,7 +45,7 @@ describe('private install card', () => {
     expect(await render()).toBe(2)
     expect(read).toHaveBeenCalledWith('host', 'session', true)
     expect(harness.container.textContent).toContain('Calendar')
-    expect(harness.container.textContent).toContain('Host')
+    expect(harness.container.textContent).toContain('你的所有电脑')
   })
   it('identifies the same sender by the current name and the name at request time after a rename', async () => {
     expect(await render()).toBe(2)
