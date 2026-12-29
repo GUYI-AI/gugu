@@ -1,6 +1,6 @@
 # Seeing, starting and stopping agents
 
-Read this for a page that shows what the person's agents are doing, or starts them. What they said: `apps/agents/history`. Sending them something: `apps/agents/hand-over`.
+Read this for a page that shows what the person's agents are doing, or starts them. What they said: `apps/agents/history`. Sending them something: `apps/agents/hand-over`. Letting the person pick one: `<gugu-agent-picker>` there, ❌ a `<select>` of this list.
 
 ## Example
 

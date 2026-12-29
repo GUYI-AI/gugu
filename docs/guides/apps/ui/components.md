@@ -1,6 +1,6 @@
-# gugu's components: icons, people, times, files, empty states
+# gugu's components: icons, people, times, files, empty states, pickers
 
-Use these for what plain HTML cannot draw: an icon, a person's face, a time, a file, an empty page, a choice of computer.
+Use these for what plain HTML cannot draw: an icon, a person's face, a time, a file, an empty page, a choice of computer or of agent.
 They are on every App page; import nothing. Plain HTML is enough for everything else (`apps/ui`).
 
 ## Example
@@ -79,6 +79,11 @@ show()
 - `<gugu-device-picker>` (API 81): a button that opens gugu's list of the person's computers and keeps the pick for your App until it restarts; hidden on a phone; needs no permission. What the pick is for: `apps/computer`.
   - `value`: `device:<id>` of the picked computer; `undefined`: this one
   - the `change` event: another computer was picked
+- `<gugu-agent-picker>` (API 87): a button showing one of the person's agents (face, name, computer, offline); a press opens gugu's sheet of all their agents by computer. The way to let them pick an agent: ❌ a list or `<select>` of your own. Drawing `value` needs `agents:read`.
+  - `value`: `user:<uuid>`: the agent it shows; absent: none yet
+  - `value`: the same, readable and settable
+  - `agent`: `{ agentId, name, computer, thisComputer, online }` of what it shows, or `null`
+  - the `change` event: the person picked another agent
 <!-- /table -->
 
 Size and place them with your own CSS, as any element.
@@ -88,4 +93,5 @@ Size and place them with your own CSS, as any element.
 - A wrong icon name draws nothing: the page reports a hint that names the close ones.
 - `<gugu-avatar user>` without `chat:read` in the manifest, or for someone not in this chat: a neutral figure. For the second, give `label="their name"`.
 - Listing the person's computers yourself: place `<gugu-device-picker>`. gugu draws the list and remembers the pick.
+- A `<select>` of `listAgents()` for "which agent": place `<gugu-agent-picker>`. `listAgents` has no faces, and no agents of a computer that is off.
 - Writing "3 minutes ago" yourself: it goes stale. `<gugu-time>` stays current, in the reader's language.
