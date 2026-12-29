@@ -471,6 +471,13 @@ describe('answering another machine', () => {
     expect(h.run).toHaveBeenCalledWith(CALLER, { action: 'get', session_id: 's' })
   })
 
+  it('carries an App message\'s arrival line to the machine it is for, and refuses one that is not a line', async () => {
+    const APP = { kind: 'app', deviceId: 'phone', deviceLabel: 'phone', extensionId: 'board', extensionName: 'Board' } as const
+    const action = { action: 'message', session_ids: ['s'], text: 'work', arrival: 'reply with board__send' }
+    expect(parseAgentSessionRequest('message', APP, action)).toEqual({ caller: APP, action })
+    expect(parseAgentSessionRequest('message', APP, { ...action, arrival: 'a\nb' })).toEqual({ error: 'arrival is one line of text, at most 200 characters' })
+  })
+
   it('starts an App agent through the App spawn core, with the same checked options and no borrowed session caller', async () => {
     const APP = { kind: 'app', deviceId: 'phone', deviceLabel: 'phone', extensionId: 'board', extensionName: 'Board' } as const
     const { xm } = makeCrossMachine()

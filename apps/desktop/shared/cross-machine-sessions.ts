@@ -33,7 +33,7 @@ import {
 } from '@gugu/session-core/session-record/contract'
 import { SESSION_HOST_RPC } from '@shared/lib/ipc/session-host-device-frames'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
-import { dispatchCallOf } from '@shared/extensions/app-dispatch-core'
+import { appArrivalOf, dispatchCallOf } from '@shared/extensions/app-dispatch-core'
 import { verbFacts } from '@shared/extensions/bridge-protocol'
 import type { OtherMachines } from './other-machines'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError, type DeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
@@ -771,6 +771,9 @@ export function parseAgentSessionRequest(
     const { delivery, key } = action
     if (delivery !== undefined && delivery !== 'queue' && delivery !== 'defer') return { error: 'delivery is queue or defer' }
     if (key !== undefined && (typeof key !== 'string' || !key)) return { error: 'key is a non-empty string' }
+    // It goes into this computer's agent's envelope: held to the same line as where the App said it.
+    let arrival: string | undefined
+    try { arrival = appArrivalOf(action.arrival) } catch (error) { return { error: error instanceof Error ? error.message : String(error) } }
     return {
       caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
       action: {
@@ -779,6 +782,7 @@ export function parseAgentSessionRequest(
         text: action.text,
         ...(delivery ? { delivery } : {}),
         ...(typeof key === 'string' ? { key } : {}),
+        ...(arrival ? { arrival } : {}),
       },
     }
   }

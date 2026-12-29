@@ -307,14 +307,13 @@ describe('to one of the person\'s agents: told directly, as session_message tell
     expect(toldSessions[1]!.envelope).toContain('<arrival>Sent through Gugu by an App on this computer');
   });
 
-  it('arrival goes to the other computer with the message, and is checked again where it is received', async () => {
+  it('arrival goes to the other computer with the message, and into the envelope made there', async () => {
     granted.add('agents:control:all-machines');
     await tell('keeper', `user:${REMOTE}`, 'keep warm', { arrival: 'reply with keeper__send' });
     expect(remoteSent.at(-1)).toMatchObject({ how: { arrival: 'reply with keeper__send' } });
     const caller = { kind: 'app' as const, deviceId: 'd2', deviceLabel: 'Old Mac', extensionId: 'keeper', extensionName: 'App keeper' };
     await answerAppMessage(caller, { action: 'message', session_ids: ['conv-agent'], text: 'there', arrival: 'reply with keeper__send' });
     expect(toldSessions.at(-1)!.envelope).toContain('The App says: "reply with keeper__send"</arrival>');
-    await expect(answerAppMessage(caller, { action: 'message', session_ids: ['conv-agent'], text: 'there', arrival: 'a\nb' })).rejects.toMatchObject({ code: 'invalid' });
   });
 
   it('refs go with it as pills under the text, as in a chat', async () => {

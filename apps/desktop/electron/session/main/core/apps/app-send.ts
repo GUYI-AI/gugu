@@ -11,7 +11,7 @@ import { log, remoteMachines, sessionActions } from '../session-extension-servic
 import { subscribeAppCloudRealtime } from './app-cloud-realtime';
 import type { AppMessageAction, AppMessageOptions, AppMessageReceipt, RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import type { AppComposeDetail } from '@shared/extensions/app-runtime-protocol';
-import { appArrivalOf, type DispatchAsk, type DispatchPicked } from '@shared/extensions/app-dispatch-core';
+import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
 import type { AgentReach } from '@shared/extensions/manifest';
 
 /** The codes an App reads off a failed send — the same whether the agent is here or on another computer. */
@@ -249,8 +249,6 @@ export async function answerAppMessage(caller: RemoteAppCaller, action: AppMessa
   const { visibleAgentsForApp } = await import('@main/core/apps/app-agents');
   const agents = await visibleAgentsForApp({ scope: 'all', extensionId: caller.extensionId });
   if (![...agents.values()].includes(sessionId)) throw new AppSendError('not-found', `session:${sessionId} is not an agent on this machine`);
-  const { delivery, key } = action;
-  // Read again here: what arrives from another computer goes into this agent's envelope.
-  const arrival = appArrivalOf(action.arrival);
+  const { delivery, key, arrival } = action;
   return tellSessionFromApp(caller, sessionId, action.text, { delivery, key, arrival, to: `session:${sessionId}` });
 }
