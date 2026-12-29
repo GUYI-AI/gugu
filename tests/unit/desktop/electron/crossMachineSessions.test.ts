@@ -565,7 +565,7 @@ describe('agentSession.<action> arguments', () => {
       .toEqual({ caller: APP, action: { action: 'spawn', prompt: 'x', spawn: {} } })
     // A working copy's files are read through app_call (filesList / filesRead): there is no read_file of its own any more.
     expect(parseAgentSessionRequest('read_file' as never, APP, { action: 'read_file', session_id: 's', path: 'a', offset: 0, length: 1 }))
-      .toEqual({ error: "an App may only send a message, start an agent, or have a page's call done on another machine, not read_file" })
+      .toEqual({ error: "an App may only send a message, start an agent, read a conversation, or have a page's call done on another machine, not read_file" })
     expect(parseAgentSessionRequest('message', APP, { action: 'message', session_ids: ['a', 'b'], text: 'hi' }))
       .toEqual({ error: 'an App message names one session (session_ids: [id]) and text' })
     expect(parseAgentSessionRequest('message', { ...APP, extensionName: '' }, { action: 'message', session_ids: ['s'], text: 'hi' }))
@@ -583,7 +583,7 @@ describe('agentSession.<action> arguments', () => {
     // A page's call on that machine (its program, its data folder): its own part, the verb and args as the page gave them.
     const CALL = { action: 'app_call', call_id: 'c-1', session_id: 's', version: '0.7.0', method: 'writeData', args: { path: 'journal.json', content: '{}' } } as const
     appCall.mockResolvedValueOnce(undefined)
-    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appHistory: vi.fn(), appHistory: vi.fn() })).resolves.toBeUndefined()
+    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appHistory: vi.fn() })).resolves.toBeUndefined()
     expect(appCall).toHaveBeenCalledWith(APP, CALL)
     expect(app).toHaveBeenCalledWith(APP, { action: 'message', session_ids: ['s'], text: 'hi' })
     expect(run).not.toHaveBeenCalled()
