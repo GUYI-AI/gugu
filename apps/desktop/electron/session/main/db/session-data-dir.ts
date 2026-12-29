@@ -13,6 +13,7 @@ import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 import { deviceKind } from '../../../../shared/device-kind';
 import { isAccountSessionDir, refuseAccountDirAsUserData, SESSION_ARCHIVE_DIR, SESSION_JOURNAL_DIR, sessionDataDirFor } from '../../../../shared/session-layout';
 import { dataPath } from '@gugu/core/local/state/localData';
+import { atomicWriteText } from '@gugu/core/local/state/paths';
 
 // @@@session-data-dir - Opens this process's session directory, where shared/session-layout.ts says it is, and runs
 // every move into it; nothing else opens one or moves one. Everything else under userData belongs to the machine.
@@ -48,9 +49,11 @@ export function setAccountDirectoryLock(take: (dir: string) => boolean, release:
   releaseAccountDirectory = release;
 }
 
+type ReportOlderSessions = (root: string, acknowledge: () => Promise<void>) => void;
+
 /** Where the window makes an account's session directory: under its root's lock, after whatever the root kept shared
  * was split per account (or that split resumed). Returns the directory. */
-export function makeAccountDirectory(root: string, accountId: string | null, reportOlderSessions?: (root: string) => void): string {
+export function makeAccountDirectory(root: string, accountId: string | null, reportOlderSessions?: ReportOlderSessions): string {
   holdRoot(root);
   if (accountId) upgradeSharedSessions(root, accountId, reportOlderSessions);
   mkdirSync(sessionDataDirFor(root, accountId), { recursive: true, mode: 0o700 });
@@ -233,7 +236,7 @@ function moveOnce(from: string, to: string) {
 // afterwards the on-disk plan owns every move, even if the next boot is for a different account. Whether a split is
 // under way is the plan alone, never whether a directory exists. The targets are held only while the split moves into
 // them: the process that opens one (this window, or an account's own process) takes it then.
-function upgradeSharedSessions(root: string, current: string, reportOlderSessions?: (root: string) => void) {
+function upgradeSharedSessions(root: string, current: string, reportOlderSessions?: ReportOlderSessions) {
   holdRoot(root);
   try { split(root, current, reportOlderSessions); } finally { for (const target of upgradeTargets.splice(0)) releaseAccountDirectory!(target); }
 }
@@ -244,20 +247,17 @@ function holdTarget(target: string): void {
   upgradeTargets.push(target);
 }
 
-// @@@desktop-rollback - An older desktop creates a fresh shared database even on a signed-out boot.
-// The published plan, never just a directory, says which accounts already got their data. Nothing in
-// the new shared store proves whose work it is. Leave it where the older desktop wrote it.
-function completedFor(backup: string, current: string): boolean {
+// @@@desktop-rollback - An older desktop recreates the shared database even on a signed-out boot.
+// A published plan proves the split finished, not who uses this computer now. It predates accounts
+// added since then, and older plans did not record which owners the shared data named (found).
+function completedSplit(backup: string): boolean {
   const file = join(backup, 'summary.json');
   const info = lstatSync(file, { throwIfNoEntry: false });
   if (!info?.isFile() || info.nlink !== 1) return false;
   const plan = z.object({
-    accounts: z.array(z.string()), found: z.array(z.string()), single: z.boolean(),
-    unassigned: z.number().int().nonnegative(), files: z.array(z.string()),
+    accounts: z.array(z.string().min(1)).nonempty(), files: z.array(z.string()).nonempty(),
   }).parse(JSON.parse(readFileSync(file, 'utf8')));
-  return plan.accounts.includes(current) && (!plan.single || plan.accounts.length === 1) &&
-    plan.found.every(id => plan.accounts.includes(id)) && plan.files.every(name => data.includes(name)) &&
-    databases.filter(name => plan.files.includes(name)).length === 1;
+  return plan.files.every(name => data.includes(name));
 }
 
 function checkedDatabaseFile(dir: string): string {
@@ -272,6 +272,37 @@ function checkedDatabaseFile(dir: string): string {
   return join(dir, files[0]);
 }
 
+// Track the older database and WAL across launches. Reading SQLite can
+// itself change the SHM file. Use metadata alone and remember the version the person dismissed.
+function reportRollback(root: string, report: ReportOlderSessions) {
+  const file = checkedDatabaseFile(root);
+  const stamp = JSON.stringify([file, file + '-wal'].map(path => {
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    return info && [basename(path), info.ino, info.size, info.mtimeMs];
+  }));
+  const receipt = dataPath(root, 'older-session-notice.json');
+  if (lstatSync(receipt, { throwIfNoEntry: false })?.isFile() && readFileSync(receipt, 'utf8') === stamp) return;
+  report(root, () => atomicWriteText(receipt, stamp));
+}
+
+function reopenDesktopAccount(root: string, current: string, report?: ReportOlderSessions) {
+  const backup = upgradeBackup(root);
+  if (!report || !accountProcessModeOn() || deviceKind() !== 'desktop' ||
+      !lstatSync(backup).isDirectory() || !completedSplit(backup)) {
+    throw new Error('Shared session data reappeared after account upgrade');
+  }
+  // This account must already have a store at its own path. A conflicting owner in the message
+  // cache is evidence of a misplaced store. Nothing at the root is ever assigned to this account.
+  const target = accountDirectory(root, current);
+  holdTarget(target);
+  const account = new Database(checkedDatabaseFile(target), { readonly: true, fileMustExist: true });
+  try {
+    account.prepare('SELECT id FROM sessions LIMIT 0').all();
+    if (messageAccounts(account).some(owner => owner !== current)) throw new Error('Session database names a different account');
+  } finally { account.close(); }
+  reportRollback(root, report);
+}
+
 const upgradeBackup = (root: string) => join(root, 'legacy-session-data');
 
 /** Even a read-only SQLite connection can write to the WAL index. Once the split is published,
@@ -281,7 +312,7 @@ export function sharedDatabaseBeforeSplit(root: string): string | undefined {
   return databases.map(name => join(root, name)).find(existsSync);
 }
 
-function split(root: string, current: string, reportOlderSessions?: (root: string) => void) {
+function split(root: string, current: string, reportOlderSessions?: ReportOlderSessions) {
   const pending = join(root, '.session-upgrade');
   const backup = upgradeBackup(root);
   const planDir = lstatSync(pending, { throwIfNoEntry: false });
@@ -289,20 +320,7 @@ function split(root: string, current: string, reportOlderSessions?: (root: strin
   if (planDir && (!planDir.isDirectory() || archived)) throw new Error('Conflicting session upgrade plan');
   if (!planDir) {
     if (!holdsSessions(root)) return;
-    if (archived) {
-      if (!reportOlderSessions || !accountProcessModeOn() || deviceKind() !== 'desktop' ||
-          !archived.isDirectory() || !completedFor(backup, current)) {
-        throw new Error('Shared session data reappeared after account upgrade');
-      }
-      const target = accountDirectory(root, current);
-      holdTarget(target);
-      checkedDatabaseFile(root);
-      const account = new Database(checkedDatabaseFile(target), { readonly: true, fileMustExist: true });
-      try { account.prepare('SELECT id FROM sessions LIMIT 0').all(); }
-      finally { account.close(); }
-      reportOlderSessions(root);
-      return;
-    }
+    if (archived) return reopenDesktopAccount(root, current, reportOlderSessions);
     const staging = mkdtempSync(join(root, '.preparing-sessions-'));
     try {
       const plan = prepare(root, staging, current);

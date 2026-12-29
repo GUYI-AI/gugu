@@ -376,7 +376,7 @@ export function createDesktopAccountProcessHost(options: {
       // The window's device preferences adopt what the shared session database kept before the split moves it
       // (machine-record.ts @@@machine-record-account-process).
       readDevicePreferencesDelta()
-      makeAccountDirectory(app.getPath('userData'), accountId, root => {
+      makeAccountDirectory(app.getPath('userData'), accountId, (root, acknowledge) => {
         // A failing start retries. Show the same recovery information only once in this window.
         if (reportedOlderSessions) return
         const win = options.window()
@@ -385,7 +385,7 @@ export function createDesktopAccountProcessHost(options: {
         const text = options.copy().olderSessions
         void dialog.showMessageBox(win, {
           type: 'warning', message: text.title, detail: hostText(text.detail, { root }),
-        }).catch(error => log.warn({ error: String(error) }, 'could not show the older session location'))
+        }).then(acknowledge).catch(error => log.warn({ error: String(error) }, 'could not show or record the older session notice'))
       })
       const windowData = app.getPath('userData'), accountData = accountDirectory(windowData, accountId), machineHome = resolveGuguHome()
       const ended = left && await endWindowTerminals(accountData).catch((error: unknown) => log.warn({ accountId, error: String(error) }, 'could not end the terminals the window had started'))

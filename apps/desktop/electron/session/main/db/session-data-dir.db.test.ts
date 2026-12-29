@@ -249,7 +249,7 @@ it('reopens the split desktop account when an older version merely started and r
   root.close();
   const make = await desktopWindow(), notice = vi.fn();
   expect(make(state.root, 'A', notice)).toBe(dir);
-  expect(notice).toHaveBeenCalledWith(state.root);
+  expect(notice).toHaveBeenCalledWith(state.root, expect.any(Function));
   expect(existsSync(join(state.root, 'gugu4.db'))).toBe(true);
   expect(await boot(dir)).toEqual(['a']);
 });
@@ -263,12 +263,53 @@ it('keeps the rollback history separate and reports it even when its only turn i
     const contents = () => files.map(name => readFileSync(join(state.root, name)));
     const before = contents();
     expect(make(state.root, 'A', notice)).toBe(dir);
-    expect(notice).toHaveBeenCalledWith(state.root);
+    expect(notice).toHaveBeenCalledWith(state.root, expect.any(Function));
     expect(contents()).toEqual(before);
     expect(root.prepare('SELECT id FROM sessions').pluck().all()).toEqual(['n']);
     expect(await boot(dir)).toEqual(['a']);
     expect(existsSync(join(dir, 'session-journal', 'n.jsonl'))).toBe(false);
   } finally { root.close(); }
+});
+
+it('recognizes the published plan from before it recorded found', async () => {
+  (await rootAfterSplit()).close();
+  const path = join(state.root, 'legacy-session-data', 'summary.json');
+  const { accounts, single, unassigned, files } = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, JSON.stringify({ accounts, single, unassigned, files }));
+  const make = await desktopWindow();
+  expect(make(state.root, 'A', vi.fn())).toBe(join(state.root, 'accounts', 'A'));
+});
+
+it('reopens an account added after the split in its own directory, without giving it the older desktop’s tasks', async () => {
+  legacy(['a'], [['a', 'A']]);
+  const make = await desktopWindow();
+  make(state.root, 'A');
+  const dir = make(state.root, 'B');
+  const later = new Database(join(dir, 'gugu4.db'));
+  await initializeDatabase(later);
+  later.exec("INSERT INTO projects (id, name, path) VALUES ('p', 'P', '/repo'); INSERT INTO sessions (id, project_id, provider) VALUES ('b', 'p', 'gemini')");
+  later.exec("INSERT INTO im_message_tombstones VALUES ('B','chat','mb')");
+  later.close();
+  const summary = join(state.root, 'legacy-session-data', 'summary.json');
+  expect(JSON.parse(readFileSync(summary, 'utf8')).accounts).toEqual(['A']);
+  legacy(['rollback'], []);
+  const reopen = await desktopWindow();
+  expect(reopen(state.root, 'B', vi.fn())).toBe(dir);
+  expect(await boot(dir)).toEqual(['b']);
+});
+
+it('remembers the dismissed notice across restarts until the older desktop writes again', async () => {
+  const older = await rootAfterSplit();
+  try {
+    const notice = vi.fn<(root: string, acknowledge: () => Promise<void>) => void>();
+    (await desktopWindow())(state.root, 'A', notice);
+    await notice.mock.calls[0][1]();
+    (await desktopWindow())(state.root, 'A', notice);
+    expect(notice).toHaveBeenCalledTimes(1);
+    older.exec("INSERT INTO sessions (id, project_id, provider) VALUES ('again', 'p2', 'gemini')");
+    (await desktopWindow())(state.root, 'A', notice);
+    expect(notice).toHaveBeenCalledTimes(2);
+  } finally { older.close(); }
 });
 
 it('does not take a directory or a different account as proof that the split completed', async () => {
@@ -280,8 +321,11 @@ it('does not take a directory or a different account as proof that the split com
   expect(() => make(state.root, 'B', notice)).toThrow();
   expect(existsSync(join(state.root, 'accounts', 'B'))).toBe(false);
   mkdirSync(join(state.root, 'accounts', 'B'));
-  writeFileSync(join(state.root, 'accounts', 'B', 'gugu4.db'), readFileSync(target));
-  expect(() => make(state.root, 'B', notice)).toThrow(/reappeared/);
+  const misplaced = new Database(join(state.root, 'accounts', 'B', 'gugu4.db'));
+  await initializeDatabase(misplaced);
+  misplaced.exec("INSERT INTO im_message_tombstones VALUES ('A','chat','ma')");
+  misplaced.close();
+  expect(() => make(state.root, 'B', notice)).toThrow(/different account/);
   rmSync(plan);
   expect(() => make(state.root, 'A', notice)).toThrow();
   writeFileSync(plan, JSON.stringify({ accounts: ['A'] }));
