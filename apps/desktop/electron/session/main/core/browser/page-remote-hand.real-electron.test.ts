@@ -8,7 +8,7 @@ import { startRealElectronFixture } from '../test-support/real-electron-fixture'
 const electron = process.env.GUGU_BROWSER_REAL_ELECTRON;
 const desktop = path.join(process.cwd(), 'apps/desktop');
 /** Runs `test-support/<name>.ts` inside Electron and reads what it printed as `<marker>=`. */
-function inElectron(name: string, marker: string) {
+function inElectron(name: string, marker: string, replaced = ['browser-webcontents-registry', 'browser-page-runtime', 'agent-browser-state', 'held-task-page']) {
   let temporary = '';
   let fixture: ReturnType<typeof startRealElectronFixture> | undefined;
   const result: Record<string, unknown> = {};
@@ -21,7 +21,7 @@ function inElectron(name: string, marker: string) {
       plugins: [{ name: 'gugu-paths', setup(builder) {
         builder.onResolve({ filter: /^@main\/lib\/logger$/ }, () => ({ path: 'logger', namespace: 'stub' }));
         // The app's own register of its tabs and their drawing: the driver hands the screen its page.
-        builder.onResolve({ filter: /^\.\/(browser-webcontents-registry|browser-page-runtime|agent-browser-state|held-task-page)$/ },
+        builder.onResolve({ filter: new RegExp(`^\\./(${replaced.join('|')})$`) },
           ({ path: imported }) => ({ path: imported.slice(2), namespace: 'stub' }));
         builder.onResolve({ filter: /^@(shared|main)\// }, ({ path: imported }) => ({ path: path.join(desktop, imported.startsWith('@shared/')
           ? `src/session/shared/${imported.slice(8)}.ts` : `electron/session/main/${imported.slice(6)}.ts`) }));
@@ -82,5 +82,15 @@ describe.skipIf(!electron)('a viewer\'s input to a tab nobody drives, with real 
   });
   it('keeps the file box off this screen, also after a driver came and went', () => {
     expect(result).toMatchObject({ fileAsked: ['file'], driverRan: 2, fileAskedAfterDriver: ['file'], stillAttached: false });
+  });
+});
+
+describe.skipIf(!electron)('the picture of a tab behind others, with real Electron', () => {
+  // The app's own drawing of its tabs, which keeps the page painting.
+  const result = inElectron('native-screen-frames-electron', 'SCREEN_FRAMES_RESULT', ['browser-webcontents-registry', 'agent-browser-state', 'held-task-page']);
+
+  it('comes on every change and only then, across loads, frames of another site and a driver', () => {
+    expect(result).toEqual({ size: '600x400', background: [true, true], afterLoad: [true, true], stillFrames: 0,
+      whileDriven: [true, true], afterDriver: [true, true], driverHeardFrames: 0 });
   });
 });
