@@ -46,23 +46,47 @@ function checkScanlines(data: Buffer[]): void {
   }
 }
 
+function* pngChunks(input: Buffer) {
+  let offset = 8
+  while (offset + 12 <= input.length) {
+    const end = offset + 8 + input.readUInt32BE(offset)
+    const kind = input.toString('latin1', offset + 4, offset + 8)
+    if (end + 4 > input.length || !/^[a-zA-Z]{2}[A-Z][a-zA-Z]$/.test(kind)
+      || crc32(input.subarray(offset + 4, end)) !== input.readUInt32BE(end)) {
+      throw new Error('Invalid PNG chunk')
+    }
+    yield { kind, bytes: input.subarray(offset + 8, end), last: end + 4 === input.length }
+    offset = end + 4
+  }
+}
+
+function isPalette(bytes: Buffer) {
+  return bytes.length > 0 && bytes.length <= 768 && bytes.length % 3 === 0
+}
+
+// RGB8 has one header, an optional suggested palette, one consecutive run of
+// image data and one final end chunk. Ancillary metadata is discarded at build time.
 function checkedPng(input: Buffer) {
   const header = '89504e470d0a1a0a0000000d4948445200000400000004000802000000'
   if (input.subarray(0, 29).toString('hex') !== header) throw new Error('Expected 1024px RGB PNG')
-  let offset = 8
-  const data = []
-  while (offset + 12 <= input.length) {
-    const end = offset + 8 + input.readUInt32BE(offset)
-    const kind = input.toString('ascii', offset + 4, offset + 8)
-    if (end + 4 > input.length || crc32(input.subarray(offset + 4, end)) !== input.readUInt32BE(end)) {
-      throw new Error('Invalid PNG chunk')
+  const chunks = pngChunks(input)
+  chunks.next() // Validate the CRC of the fixed header.
+  const data: Buffer[] = []
+  let palette = false
+  let closed = false
+  for (const { kind, bytes, last } of chunks) {
+    if (kind === 'IDAT') {
+      if (closed) throw new Error('Nonconsecutive PNG image data')
+      data.push(bytes)
+      continue
     }
-    if (kind === 'tRNS' || kind === 'acTL') throw new Error('Transparent or animated application icon')
-    if (kind === 'IDAT') data.push(input.subarray(offset + 8, end))
-    if (kind === 'IEND' && end + 4 === input.length && end === offset + 8) {
-      return checkScanlines(data)
+    closed = data.length > 0
+    if (kind === 'IEND' && last && !bytes.length && closed) return checkScanlines(data)
+    if (kind === 'PLTE' && !palette && !closed && isPalette(bytes)) {
+      palette = true
+      continue
     }
-    offset = end + 4
+    if (/^[A-Z]/.test(kind) || kind === 'tRNS' || kind === 'acTL') throw new Error('Unexpected PNG chunk')
   }
   throw new Error('Incomplete application icon')
 }
