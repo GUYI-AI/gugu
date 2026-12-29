@@ -30,9 +30,6 @@ enum GuguIOSCloudOperation {
     case postNotice([String: Any])
     case birthGroup(String)
     case joinBirthGroup(chatId: String, agentId: String)
-    /// The two below serve `joinBirthGroup` on a server without the sandbox rule.
-    case sandboxRuleRequired
-    case joinBirthGroupBeforeRule(chatId: String, agentId: String)
     case resolveChat(String)
     case resolveUser(String)
     case chatFacts(chatId: String, agentId: String)
@@ -85,21 +82,8 @@ final class GuguIOSCloudBroker {
             let spec = try specification(operation, binding: binding)
             try Self.rejectCredentials(spec.body)
             request(binding: binding, path: spec.path, method: spec.method, schema: spec.schema,
-                    query: spec.query, body: spec.body, prefer: spec.prefer) { result in
-                guard case .joinBirthGroup(let chat, let agent) = operation, Self.missingFunction(result) else { completion(result); return }
-                // @@@server-without-sandbox-rule (packages/core/src/cloud/groupAdmin.ts): only the rule's function without
-                // arguments says the server has no rule; then the agent joins as it did before it.
-                self.perform(.sandboxRuleRequired, binding: binding) { probe in
-                    guard Self.missingFunction(probe) else { completion(result); return }
-                    self.perform(.joinBirthGroupBeforeRule(chatId: chat, agentId: agent), binding: binding, completion: completion)
-                }
-            }
+                    query: spec.query, body: spec.body, prefer: spec.prefer, completion: completion)
         } catch { completion(.failure(error)) }
-    }
-
-    private static func missingFunction(_ result: Result<Any, Error>) -> Bool {
-        if case .failure(let error) = result { return (error as? GuguHostFailure)?.missingFunction == true }
-        return false
     }
 
     /// The bytes behind the signed link of a stored file. The link is the permission: the owner's credentials are not sent along.
@@ -196,7 +180,6 @@ final class GuguIOSCloudBroker {
                         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                         var failure = Self.failure("cloud_http_error", "Cloud HTTP status \(status)")
                         failure.noEffect = (400..<500).contains(status)
-                        failure.missingFunction = bytes.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["code"] as? String == "PGRST202"
                         throw failure
                     }
                     guard let bytes, !bytes.isEmpty else { completion(.success(NSNull())); return }
@@ -296,8 +279,6 @@ final class GuguIOSCloudBroker {
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id,kind,status"), .init(name: numeric ? "public_id" : "id", value: "eq.\(numeric ? target : try id(target))")])
         // The person creating here was asked about the sandbox rule in the app.
         case .joinBirthGroup(let chat, let agent): return rpc("add_group_agent_v2", ["p_chat_id": try id(chat), "p_agent_user_id": try id(agent), "p_message": NSNull(), "p_as_user_id": b.ownerId, "p_as_task": true, "p_confirmed": true], schema: "chat")
-        case .sandboxRuleRequired: return rpc("sandbox_rule_required", [:])
-        case .joinBirthGroupBeforeRule(let chat, let agent): return rpc("add_group_agent", ["p_chat_id": try id(chat), "p_agent_user_id": try id(agent), "p_message": NSNull(), "p_as_user_id": b.ownerId, "p_as_task": true], schema: "chat")
         case .resolveChat(let address):
             guard !address.isEmpty, address.allSatisfy({ $0.isASCII && $0.isNumber }), Int64(address) != nil else { throw Self.failure("invalid_args", "Chat public ID must be numeric") }
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id"), .init(name: "public_id", value: "eq.\(address)")])

@@ -27,7 +27,7 @@ describe('transferGroupOwner', () => {
 describe('the shared transport and the notice', () => {
   it('core transferOwner accepts only a receipt naming the new owner', async () => {
     const rpc = vi.fn(async () => ({ data: { chat_id: 'group', owner_user_id: 'owner' }, error: null }))
-    await expect(createGroupAdmin({ rpc, schema: () => ({ rpc }) }, 'owner').transferOwner('group', 'heir')).rejects.toThrow('database did not confirm owner_user_id')
+    await expect(createGroupAdmin({ rpc }, 'owner').transferOwner('group', 'heir')).rejects.toThrow('database did not confirm owner_user_id')
     expect(rpc).toHaveBeenCalledWith('transfer_group_owner_as', { p_chat_id: 'group', p_new_owner_user_id: 'heir', p_as_user_id: 'owner' })
   })
 

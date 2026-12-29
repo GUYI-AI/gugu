@@ -60,8 +60,6 @@ struct GuguHostFailure: Error {
     /// or the server answered with a refusal (4xx). The 4xx case rests on the server's contract that a refusal leaves
     /// nothing issued (model-access refuses before it reserves, or cancels the reservation). Unset: the outcome is unknown.
     var noEffect = false
-    /// PostgREST's PGRST202: the server has no such function, or has it under other argument names.
-    var missingFunction = false
     var envelope: [String: Any] { ["ok": false, "code": code, "message": message] }
 }
 

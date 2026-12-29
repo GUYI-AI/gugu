@@ -497,7 +497,8 @@ export async function restRpc(context, name, body, profile = 'chat', fetchImpl =
   })
   if (!res.ok) {
     const raw = await res.text().catch(() => '')
-    throw new RpcHttpError(res.status, { accessToken, detail: rpcErrorDetail(raw), code: rpcErrorCode(raw) })
+    const detail = rpcErrorDetail(raw)
+    throw new RpcHttpError(res.status, { accessToken, detail })
   }
   // void RPC → PostgREST 回空 body(204)；空 body 上
   // res.json() 会抛 "Unexpected end of JSON input"。容忍空 body 回 null（#1216 secretary 实测抓到）。
@@ -536,18 +537,9 @@ export class RpcHttpError extends Error {
     this.name = 'RpcHttpError'
     this.status = status
     this.detail = detail || undefined
-    this.code = options.code
     this.authRetryAttempted = options.authRetryAttempted === true
     this.accessToken = options.accessToken
   }
-}
-
-// PostgREST's error code (PGRST202, or the SQLSTATE): what code decides on, never the words.
-function rpcErrorCode(raw) {
-  try {
-    const code = JSON.parse(raw)?.code
-    return typeof code === 'string' ? code : undefined
-  } catch { return undefined }
 }
 
 // PostgREST 的错误体是 {message,details,hint,code};RAISE EXCEPTION 的正文落在 message。
@@ -2445,14 +2437,8 @@ async function ownerGroupsAs(deps, agentUserId, toolName) {
   return rows
 }
 
-// The shape the shared group code calls; restRpc throws, so there is never an error to hand back.
-function rpcClient(deps, profile) {
-  const chosen = profile ? [profile] : []
-  return { rpc: async (name, body) => ({ data: await deps.restRpc(name, body, ...chosen), error: null }), schema: (other) => rpcClient(deps, other) }
-}
-
 function groupAdmin(deps) {
-  return createGroupAdmin(rpcClient(deps), deps.context.agentId)
+  return createGroupAdmin({ rpc: async (name, body) => ({ data: await deps.restRpc(name, body), error: null }) }, deps.context.agentId)
 }
 
 const webhookFields = z.object({
@@ -2570,8 +2556,9 @@ async function handleGroupBot({ action, ...fields }, deps) {
     throw new Error(`group_bot ${action}: ${detail}`)
   }
   const args = parsed.data
-  const identity = rpcClient(deps, 'identity')
-  const bots = createGroupBots(rpcClient(deps, 'chat'), identity)
+  const asOwner = (profile) => ({ rpc: async (name, body) => ({ data: await deps.restRpc(name, body, profile), error: null }) })
+  const identity = asOwner('identity')
+  const bots = createGroupBots(asOwner('chat'), identity)
   if (action === 'list') {
     if (args.chat_id === undefined) {
       return JSON.stringify((await bots.mine()).map((bot) => ({ bot: encodeTypedId('user', bot.id), chat_id: bot.homeChatId,
@@ -2621,7 +2608,9 @@ async function createGroupFromTool(args, deps) {
     `users?id=in.(${batch.map(enc).join(',')})&select=id,type,owner_user_id`, 'identity',
   ))
   if (ids.some((id) => !users.some((row) => row.id === id))) throw new Error('group_create: selected person or agent was not found')
-  return JSON.stringify(await createGroupWithInvitations(rpcClient(deps), name, ownerId, deps.context.agentId, users))
+  return JSON.stringify(await createGroupWithInvitations({
+    rpc: async (name, body) => ({ data: await deps.restRpc(name, body), error: null }),
+  }, name, ownerId, deps.context.agentId, users))
 }
 
 async function listGroupsFromTool(deps) {

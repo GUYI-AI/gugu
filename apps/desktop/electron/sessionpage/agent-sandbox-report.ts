@@ -1,4 +1,3 @@
-import { orWithoutSandboxRule, rpcData } from '@gugu/core/cloud/groupAdmin'
 import { localAgentForSession } from '@main/core/sessionpage/sessionpage-session-agent'
 import { setSessionLaunchReporter } from '../foundation/session-sandbox'
 import { createLogger } from '../lib/logger'
@@ -23,10 +22,9 @@ export function reportAgentSandboxes(deps: Pick<SessionpageProvisionDeps, 'getAu
       await awaitSessionpageCloudIdentity(agentUserId)
       const [auth, deviceId] = await Promise.all([deps.getAuth(), deps.resolveDeviceId()])
       if (!auth || !deviceId) throw new Error(auth ? 'this computer has no device id' : 'not signed in')
-      const identity = makeIdentityClient(auth.accessToken)
-      await orWithoutSandboxRule(() => identity,
-        () => rpcData(identity.rpc('report_agent_sandbox', { p_agent_user_id: agentUserId, p_device_id: deviceId, p_launch_seq: launchSeq, p_sandboxed: sandboxed })),
-        async () => null)
+      const { error } = await makeIdentityClient(auth.accessToken).rpc('report_agent_sandbox',
+        { p_agent_user_id: agentUserId, p_device_id: deviceId, p_launch_seq: launchSeq, p_sandboxed: sandboxed })
+      if (error) throw new Error(error.message)
     })().catch((error: unknown) => log.warn({ sessionId, sandboxed, error: String(error) }, 'could not report whether this agent runs in the sandbox'))
   })
 }
