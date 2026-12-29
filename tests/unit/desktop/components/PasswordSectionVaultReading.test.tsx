@@ -100,6 +100,72 @@ describe('Settings → 密码 reads the vault as a reading fed by its push', () 
     })
   })
 
+  describe('a key of the passwords that does not open any more', () => {
+    const button = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('button')].filter(entry => entry.textContent === label).at(-1)
+    const sheet = (way: string) => document.querySelector(`[data-testid="password-way-out-${way}"]`)
+    const shown = async (snapshot: PasswordUiReply, place: string, then: (command: PasswordUiCommand) => PasswordUiReply = () => snapshot) => {
+      const vault = fakeVault(async command => command.type === 'snapshot' ? snapshot : then(command))
+      await render(); await waitForCondition(() => harness.container.querySelector(`[data-testid="${place}"]`) !== null, 'not drawn')
+      return { ...vault, sent: () => vault.invoke.mock.calls.map(([command]) => command).filter(command => command.type !== 'snapshot') }
+    }
+    const waiting = (way?: 'recover' | 'reset' | 'retry', kept = false, recovery = way === 'recover'): PasswordUiReply => ({ ok: true, snapshot: { ...snapshotOf(), sync: { state: 'joining', recovery, ...(way ? { way, kept } : {}) } } })
+    const empty: PasswordUiReply = { ok: true, snapshot: snapshotOf() }
+
+    it('starts over only behind trying again, the question, and what the person ticks there', async () => {
+      const vault = await shown({ ok: false, code: 'LOST', way: 'reset' }, 'password-lost', () => empty)
+      const labels = [...harness.container.querySelectorAll('[data-testid="password-lost"] button')].map(entry => entry.textContent)
+      expect(labels).toEqual(['重试', '全部重来'])
+      await clickElement(button('全部重来')!)
+      expect(sheet('reset')!.textContent).toContain('会删掉云端保存的密码'); expect(sheet('reset')!.textContent).toContain('别的系统用户'); expect(sheet('reset')!.textContent).toContain('会从空白开始')
+      expect(button('永久删除并重来')!.disabled).toBe(true); expect(vault.sent()).toEqual([])
+      await clickElement(sheet('reset')!.querySelector('[role="checkbox"]')!); await clickElement(button('永久删除并重来')!)
+      await waitForCondition(() => harness.container.querySelector('[data-testid="password-lost"]') === null, 'page still there')
+      expect(vault.sent()).toEqual([{ type: 'way-out', way: 'reset' }])
+    })
+    it('says that the passwords here stay and are uploaded where they open', async () => {
+      await shown(waiting('reset', true), 'password-unlock-settings')
+      expect(text()).toContain('没有别的电脑能允许这台电脑了'); expect(text()).not.toContain('核对以下数字')
+      await clickElement(button('全部重来')!)
+      expect(sheet('reset')!.textContent).toContain('会留下并重新传上去'); expect(sheet('reset')!.textContent).not.toContain('从空白开始')
+    })
+    it('asks another computer, and where that one is gone says how to go on; ❌ starting over', async () => {
+      const vault = await shown(waiting(undefined, false, true), 'password-unlock-settings')
+      expect(text()).toContain('核对以下数字'); expect(text()).toContain('到「设置 → 设备」里移除它'); expect(button('用恢复码解锁')).toBeDefined(); expect(button('全部重来')).toBeUndefined()
+      expect(vault.sent()).toEqual([])
+    })
+    it.each([['join', '重新申请加入'], ['restore', '从云端恢复'], ['empty', '从空白开始']] as const)('%s: one way, asked first', async (way, label) => {
+      const vault = await shown({ ok: false, code: 'LOST', way }, 'password-lost', () => empty)
+      expect(button('全部重来')).toBeUndefined()
+      await clickElement(button(label)!); expect(sheet(way)).not.toBeNull(); await clickElement(button('取消')!); expect(vault.sent()).toEqual([])
+      await clickElement(button(label)!); await clickElement(button(label)!)
+      expect(vault.sent()).toEqual([{ type: 'way-out', way }])
+    })
+    it('only the recovery code is left: it is asked for at once, never another computer', async () => {
+      const vault = await shown({ ok: false, code: 'LOST', way: 'recover' }, 'password-lost', command => command.type === 'way-out' ? waiting('recover') : { ...empty as Extract<PasswordUiReply, { ok: true }>, recoveryCode: 'NEWCO-DE' })
+      expect(text()).toContain('恢复码也丢了的话'); await clickElement(button('用恢复码解锁')!)
+      await typeInto(document.querySelector<HTMLInputElement>('[data-testid="password-recover"] input')!, 'CODE'); await clickElement(button('解锁')!)
+      await waitForCondition(() => document.querySelector('[data-testid="password-recovery-code"]') !== null, 'new code not shown')
+      expect(vault.sent()).toEqual([{ type: 'sync-recover', code: 'CODE' }])
+    })
+    it('a wrong code is said where it can be typed again at once', async () => {
+      const vault = await shown({ ok: false, code: 'LOST', way: 'recover' }, 'password-lost', command => command.type === 'way-out' ? waiting('recover') : { ok: false, code: 'RECOVERY_INVALID' })
+      const type = async (code: string) => { await typeInto(document.querySelector<HTMLInputElement>('[data-testid="password-recover"] input')!, code); await clickElement(button('解锁')!) }
+      await clickElement(button('用恢复码解锁')!); await type('WRONG')
+      await waitForCondition(() => document.querySelector('[data-testid="password-recover"]')?.textContent?.includes('恢复码不正确') === true, 'not said beside the field')
+      await type('AGAIN')
+      expect(vault.sent()).toEqual([{ type: 'sync-recover', code: 'WRONG' }, { type: 'sync-recover', code: 'AGAIN' }])
+    })
+    it('nobody can let it in, and the passwords here do not open for now: only trying again', async () => {
+      await shown(waiting('retry'), 'password-unlock-settings')
+      expect([...harness.container.querySelectorAll('[data-testid="password-unlock-settings"] button')].map(entry => entry.textContent)).toEqual(['重试']); expect(text()).toContain('现在也打不开')
+    })
+    it('says beside the list that the sync has stopped, where the passwords open', async () => {
+      await shown({ ok: true, snapshot: { ...snapshotOf(item('a', 'GitHub')), sync: { state: 'lost', way: 'reset', kept: true } } }, 'password-sync-lost')
+      expect(text()).toContain('GitHub'); expect(text()).toContain('密码没有在同步')
+      await clickElement(button('全部重来')!); expect(sheet('reset')!.textContent).toContain('会留下并重新传上去')
+    })
+  })
+
   it('shares one read and one feed with the other surfaces that show the vault', async () => {
     const { usePasswordVault } = await import('../../../../apps/desktop/src/lib/passwordBetaNotifications')
     function Count() { return <span data-testid="count">{usePasswordVault().snapshot?.items.length}</span> }
