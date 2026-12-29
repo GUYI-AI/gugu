@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('./server-app-background', () => ({ serverAppBackground: vi.fn() }));
 vi.mock('./app-session', () => ({ configureAppSession: vi.fn() }));
-vi.mock('../app-pages/webview', () => ({ resolveAppBridgePreload: () => '/preload.js' }));
+vi.mock('../app-pages/webview', () => ({ resolveAppBridgePreload: () => '/preload.js', hardenAppDocumentPreferences: vi.fn() }));
 vi.mock('./app-page-link', () => ({ postToWindow: vi.fn() }));
 vi.mock('./app-window-link', () => ({ windowRunsBackgrounds: () => h.account, tellWindowBackgrounds: h.told }));
 vi.mock('./app-bridge', () => ({ stopPageWatches: vi.fn() }));
