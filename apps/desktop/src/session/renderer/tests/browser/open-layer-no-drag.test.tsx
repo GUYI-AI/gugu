@@ -7,6 +7,8 @@ import { createPortal } from 'react-dom';
 import { Dialog as KitDialog, OpenLayer } from '@gugu/session-ui/react/primitives';
 import { WINDOW_TITLEBAR_HEIGHT_PX } from '@/lib/window-chrome';
 import { SurfaceShown } from '@/lib/retainedSurface';
+import { page, userEvent } from 'vitest/browser';
+import { SettingsSelect } from '@/components/settings/SettingsSelect';
 import { Sheet } from '@/components/ui/Sheet';
 import { Dialog, DialogContent } from '@renderer/lib/ui/dialog';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -77,6 +79,24 @@ describe('an open popover or menu turns the window drag regions off, so a click 
     expect([region('[data-band=rail]'), region('[data-band=title]'), region('.gg-titlebar')]).toEqual(['no-drag', 'no-drag', 'drag'])
     await withBands(null)
     expect([region('[data-band=rail]'), region('[data-band=title]')]).toEqual(['drag', 'drag'])
+  })
+
+  it('restores the title bar when a retained select closes inside a sheet', async () => {
+    await page.viewport(1200, 800) // Narrow windows use the native phone picker.
+    await withBands(<Sheet onClose={() => undefined} ariaLabel="settings">
+      <SettingsSelect id="language" value="auto" options={[{ value: 'auto', label: 'Automatic' }, { value: 'en', label: 'English' }]} onChange={() => undefined} />
+    </Sheet>)
+    const bands = () => [region('[data-band=rail]'), region('.gg-titlebar')]
+    const trigger = document.querySelector<HTMLElement>('#language')!
+    for (let i = 0; i < 2; i++) {
+      await userEvent.click(trigger)
+      await expect.poll(bands).toEqual(['no-drag', 'no-drag'])
+      await userEvent.keyboard('{Escape}')
+      await expect.poll(bands).toEqual(['no-drag', 'drag'])
+      expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    }
+    await withBands(null)
+    expect(bands()).toEqual(['drag', 'drag'])
   })
 
   it('releases only the hidden or unmounted layer, including a menu over nested scrims', async () => {
