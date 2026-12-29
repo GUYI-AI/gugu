@@ -1,3 +1,4 @@
+import type { PickVerb } from '@shared/extensions/app-pick-core';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
 import { chatForCapabilities } from '@shared/extensions/bridge-protocol';
 import { appStateOf } from '@shared/extensions/app-state';
@@ -1559,6 +1560,22 @@ async function dispatchMessages(
   return await (method === 'messagesHistory' ? messagesForApp.history : messagesForApp.search)(args, { asAgent: asAgent ?? null });
 }
 
+/** A pick of one (app-pick-core): the sheet in the window that draws the page, and only on a page the person works. */
+async function dispatchPick(verb: PickVerb, caller: BridgeCaller, args: Record<string, unknown>): Promise<unknown> {
+  const page = thePage(caller);
+  if (page.operator.kind === 'agent') throw Object.assign(new Error('A pick is made only on a page the person works'), { code: 'unavailable' });
+  const [{ pickDispatchTarget }, { pickOne }, files, { cloudForApp: cloud }] = await Promise.all([
+    import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-pick-core'), import('@main/core/apps/app-files'), import('@main/core/apps/app-send'),
+  ]);
+  return await pickOne(verb, args, {
+    open: (ask) => pickDispatchTarget(page.embedderId, ask),
+    agentCard: files.ownAgentCard,
+    members: files.chatMembersOf,
+    chat: files.surfaceChatOf,
+    write: (name, given) => cloud.write(cloudAppOf(caller), name, given),
+  });
+}
+
 async function dispatchPrompts(
   caller: BridgeCaller,
   method: 'promptsList' | 'promptsSave' | 'promptsDelete',
@@ -1684,35 +1701,13 @@ const appDispatchHandlers = {
   cloudProgramWrite(caller, args) { return dispatchCloudCall(caller, 'cloudProgramWrite', args); },
   cloudSubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudSubscribe', args); },
   cloudUnsubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudUnsubscribe', args); },
-  async pickAgent(caller, args) {
-    const [{ pickDispatchTarget }, { pickAgentAsk, answerAgentPick }, { cloudForApp: cloud }] = await Promise.all([
-      import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@main/core/apps/app-send'),
-    ]);
-    return await answerAgentPick(args, await pickDispatchTarget(thePage(caller).embedderId, pickAgentAsk(args)), (name, given) => cloud.write(cloudAppOf(caller), name, given));
-  },
-  async chooseAgent(caller, args) {
-    const page = thePage(caller);
-    if (page.operator.kind === 'agent') throw Object.assign(new Error('An agent is picked only on a page the person works'), { code: 'unavailable' });
-    const [{ pickDispatchTarget }, { chooseAgentAsk }, { ownAgentCard }] = await Promise.all([
-      import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@main/core/apps/app-files'),
-    ]);
-    const picked = await pickDispatchTarget(page.embedderId, chooseAgentAsk(args));
-    return picked && 'agent' in picked.to ? await ownAgentCard(picked.to.agent) : null;
-  },
+  pickAgent(caller, args) { return dispatchPick('pickAgent', caller, args); },
+  chooseAgent(caller, args) { return dispatchPick('chooseAgent', caller, args); },
   async agentCard(_caller, args) {
     const { ownAgentCard } = await import('@main/core/apps/app-files');
     return await ownAgentCard(String(args.agentId ?? ''));
   },
-  async chooseMember(caller, args) {
-    const page = thePage(caller);
-    if (page.operator.kind === 'agent') throw Object.assign(new Error('A member is picked only on a page the person works'), { code: 'unavailable' });
-    const [{ pickDispatchTarget }, { chooseMemberAsk, pickedMember }, { chatOf }, files] = await Promise.all([
-      import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-dispatch-core'), import('@shared/extensions/app-messages-core'), import('@main/core/apps/app-files'),
-    ]);
-    const chat = chatOf(args);
-    const [members, read] = await Promise.all([files.chatMembersOf(chat), files.surfaceChatOf(chat)]);
-    return pickedMember(members, await pickDispatchTarget(page.embedderId, chooseMemberAsk({ id: chat, name: read?.name ?? '', members }, args)));
-  },
+  chooseMember(caller, args) { return dispatchPick('chooseMember', caller, args); },
   async chatsMembers(caller, args) {
     const [files, { chatOf }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/app-messages-core')]);
     // As whoever reads this chat's messages for this caller: an agent's call only a chat it handed (or a handed file's).

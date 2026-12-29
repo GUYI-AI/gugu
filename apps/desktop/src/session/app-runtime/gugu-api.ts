@@ -438,7 +438,7 @@ export interface GuguApi {
     to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true;
     offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; preselect?: string;
   }): Promise<{ to: Target; id?: string; deferred?: boolean } | { cancelled: true }>;
-  /** gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. @since 31 */
+  /** gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. `unavailable` on a page an agent works. @since 31 */
   pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): Promise<{ agent: string; written?: unknown } | { cancelled: true }>;
   /** Brings a message up in its chat. `not-found`: not in its chat. */
   showMessage(id: string): Promise<unknown>;

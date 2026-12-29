@@ -250,7 +250,8 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 88 (manifest.ts): `agents:history:all-machines`: `readAgentHistory` reads an agent on the person's other online computers
 // too, asked of that computer. An older host refuses a manifest naming it.
 // 89: `<gugu-device-picker own>` holds its own pick, one a row of a list; `<gugu-member-picker>` picks one person or agent of a
-// chat in gugu's sheet. An older host keeps one pick an App and leaves the member picker empty.
+// chat in gugu's sheet. An older host keeps one pick an App and leaves the member picker empty. `gugu.pickAgent` is
+// `unavailable` on a page an agent works, as the two pickers are.
 export const EXTENSION_API_VERSION = 89;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */

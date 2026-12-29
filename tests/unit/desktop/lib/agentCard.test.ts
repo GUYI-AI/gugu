@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { chooseMemberAsk, pickedMember } from '../../../../apps/desktop/src/session/shared/extensions/app-dispatch-core'
+import { pickOne, type PickHost } from '../../../../apps/desktop/src/session/shared/extensions/app-pick-core'
 import { agentCardOf, deviceCardOf, type AgentCardIdentity } from '../../../../apps/desktop/src/session/shared/extensions/agent-card'
 
 const device = (device_id: string, over: Partial<Device> = {}) => ({ device_id, label: device_id, is_online: true, capabilities: { terminals: [], runtimes: [] }, ...over }) as Device
@@ -45,13 +45,15 @@ describe('deviceCardOf', () => {
 
 /** `<gugu-member-picker>`'s sheet: that chat's people and agents, and the one member picked. */
 describe('picking a member of a chat', () => {
+  const chat = '33333333-3333-4333-8333-333333333333'
   const members = [{ id: 'user:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Lin', kind: 'human' as const }, { id: 'user:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', name: 'Kip', kind: 'agent' as const }]
-  const chat = { id: 'c', name: 'Duty', members }
-  it('offers its members alone, the one held ticked', () => {
-    expect(chooseMemberAsk(chat, { preselect: members[1]!.id })).toMatchObject({ pick: 'member', offers: ['agent-in-chat', 'person-in-chat'], chat, preselect: members[1]!.id })
+  const host = (open: PickHost<(typeof members)[number]>['open']) => ({ open: vi.fn(open), members: async () => members, chat: async () => ({ name: 'Duty' }), agentCard: async () => null, write: async () => null })
+  it('offers its people and agents together, the one held ticked, and answers the member picked', async () => {
+    const picks = host(async () => ({ to: { chat, member: members[0]!.id }, visible: false, text: '' }))
+    expect(await pickOne('chooseMember', { chat, preselect: members[1]!.id }, picks)).toBe(members[0])
+    expect(picks.open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ pick: 'member', offers: ['agent-in-chat', 'person-in-chat'], chat: { id: chat, name: 'Duty', members }, preselect: members[1]!.id }))
   })
-  it('answers the member picked, and null when the sheet is closed', () => {
-    expect(pickedMember(members, { to: { chat: 'c', member: members[0]!.id }, visible: false, text: '' })).toBe(members[0])
-    expect(pickedMember(members, null)).toBeNull()
+  it('answers null when the sheet is closed', async () => {
+    expect(await pickOne('chooseMember', { chat }, host(async () => null))).toBeNull()
   })
 })

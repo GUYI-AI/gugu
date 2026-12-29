@@ -1046,6 +1046,11 @@ describe('extension host method routing', () => {
     expect(await call(PAGE, 'pickAgent', args, true)).toEqual(ok({ agent: `user:${AGENT}`, written: 'saved' }));
     expect(hooks.pick).toHaveBeenCalledExactlyOnceWith(WINDOW, expect.objectContaining({ offers: ['my-agent'], pick: words }));
     expect(hooks.cloudWrite).toHaveBeenCalledExactlyOnceWith({ id: APP, origin: 'market' }, 'setNotesAgent', { workspace: 'notes', author: AGENT });
+    // The pick is the person's: a page an agent works opens no sheet and writes nothing.
+    await bind(AGENT_PAGE, { conversation: TOPIC, resourceChat: CHAT, operator: { kind: 'agent', id: `user:${AGENT}` } });
+    expect(await call(AGENT_PAGE, 'pickAgent', args, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(hooks.pick).toHaveBeenCalledOnce();
+    expect(hooks.cloudWrite).toHaveBeenCalledOnce();
   });
 
   it('reads chat members as the page’s App agent', async () => {

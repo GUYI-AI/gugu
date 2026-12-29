@@ -94,7 +94,7 @@ Refused: `not-found` (left the chat, yourself, gone), `rate-limited`, `denied`, 
 To ask which agent, without sending anything, as "play as this one":
 
 <!-- table: calls pickAgent -->
-- `gugu.pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): { agent: string; written?: unknown } | { cancelled: true }` (in a click or key; a page only; API 31): gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names.
+- `gugu.pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): { agent: string; written?: unknown } | { cancelled: true }` (in a click or key; a page only; API 31): gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. `unavailable` on a page an agent works.
 <!-- /table -->
 
 You never see the others. The press is in gugu's sheet, not on your page, so what it should write in your cloud goes along as `write`.
