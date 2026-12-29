@@ -111,7 +111,7 @@ it.each([320, 348])('keeps the running filter reachable after going offline at %
     <ChatListPanel mobile onOpenSessionCreate={() => {}} /><NeedsYouHost />
   </LocalizationProvider>, { chat: { chats: [group, agent], identitiesById: { 'narrow-worker': displayIdentity('narrow-worker', { type: 'agent', display_name: 'Worker' }) } } })
   await expect.element(page.getByTestId('notification-toggle')).toBeVisible()
-  expect(harness.container.querySelectorAll('.gg-pane-actions button')).toHaveLength(4)
+  expect(harness.container.querySelectorAll('.gg-pane-actions button')).toHaveLength(3)
   expect(harness.container.querySelector('[data-chat-row="narrow-room"]')).not.toBeNull()
   const running = page.getByTestId('phone-running-only')
   await expect.element(running).toBeVisible()
