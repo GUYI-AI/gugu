@@ -29,6 +29,8 @@ type Binding = {
   env: NodeJS.ProcessEnv
   /** Provider-native fields for the first HTTP session-create request. */
   sessionCreatePatch?: Readonly<{ agent?: string }>
+  /** The model the serve's config names (`provider/model`); every delivered prompt carries it. */
+  promptModel?: string
   /** Native `ses_…` id, learned once the serve creates the session; used to resume the same session on re-boot. */
   nativeSessionId?: string
   /**
@@ -280,6 +282,7 @@ export class OpencodeServeAttachSessionDelivery implements SessionpageDeliveryTa
       cwd: binding.cwd,
       env: binding.env,
       sessionCreatePatch: binding.sessionCreatePatch,
+      promptModel: binding.promptModel,
       onTurnLifecycle: binding.onTurnLifecycle,
       ...(tmuxBackendName ? { tmuxBackendName } : {}),
       onSessionTitle: binding.onSessionTitle,

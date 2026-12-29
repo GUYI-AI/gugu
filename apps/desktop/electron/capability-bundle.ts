@@ -186,6 +186,7 @@ export interface Materialization {
   skillRoots?: readonly string[]
   /** Provider-native fields for an HTTP/session create request. */
   sessionCreatePatch?: Readonly<{ agent?: string }>
+  promptModel?: string
   /**
    * A settings **document** that has to out-rank the user's own settings files, not just their
    * environment.
@@ -938,6 +939,7 @@ function fromCoreMaterialization(
     ...(materialization.sessionCreatePatch
       ? { sessionCreatePatch: { ...materialization.sessionCreatePatch } }
       : {}),
+    ...(materialization.promptModel ? { promptModel: materialization.promptModel } : {}),
     spawnEnv: { ...materialization.env },
     ...(materialization.acp
       ? {

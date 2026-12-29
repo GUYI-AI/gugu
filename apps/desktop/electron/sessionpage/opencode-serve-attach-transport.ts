@@ -273,6 +273,8 @@ export interface OpencodeServeOptions {
   env: NodeJS.ProcessEnv
   /** Provider-native session-create fields, kept separate from the serve process environment. */
   sessionCreatePatch?: Readonly<{ agent?: string }>
+  /** The model the serve's config names (`provider/model`). */
+  promptModel?: string
   /** How long to wait for the HTTP API to actually answer before failing loud. */
   readyTimeoutMs?: number
   /** How long a 2xx-admitted prompt has to actually start a turn before we call it a silent drop. */
@@ -292,6 +294,12 @@ export interface OpencodeServeOptions {
   tmuxBackendDeps?: TmuxBackendDeps
   /** 这一家给这条会话起了名(`session.updated`,见 `opencodeFamilyUpdatedTitle`)。 */
   onSessionTitle?: (title: string) => void
+}
+
+/** `provider/model` as `prompt_async` takes it; the provider id ends at the first slash, as the engine reads its config. */
+function modelRef(model: string) {
+  const [providerID, ...modelID] = model.split('/')
+  return { providerID, modelID: modelID.join('/') }
 }
 
 /**
@@ -317,6 +325,7 @@ export class OpencodeServeSession {
   private readonly cwd: string
   private readonly env: NodeJS.ProcessEnv
   private readonly sessionCreatePatch: Readonly<{ agent?: string }> | undefined
+  private readonly promptModel: string | undefined
   private readonly readyTimeoutMs: number
   private readonly turnStartTimeoutMs: number
   private readonly onTurnLifecycle?: (lifecycle: OpencodeTurnLifecycle) => void
@@ -351,6 +360,7 @@ export class OpencodeServeSession {
     this.cwd = options.cwd
     this.env = options.env
     this.sessionCreatePatch = options.sessionCreatePatch
+    this.promptModel = options.promptModel
     this.readyTimeoutMs = options.readyTimeoutMs ?? 20_000
     this.turnStartTimeoutMs = options.turnStartTimeoutMs ?? 30_000
     this.onTurnLifecycle = options.onTurnLifecycle
@@ -513,6 +523,9 @@ export class OpencodeServeSession {
     this.unansweredPrompts += 1
     const status = await this.postJson(`/session/${providerSessionId}/prompt_async`, {
       ...(currentAgent ? { agent: currentAgent } : {}),
+      // @@@serve-prompt-model - A delivered message runs the model the session has in Gugu. Without it the engine keeps
+      // the model of the last message, which may be an earlier choice or one picked in the TUI.
+      ...(this.promptModel ? { model: modelRef(this.promptModel) } : {}),
       parts: [{ type: 'text', text }],
     }).finally(() => { this.unansweredPrompts -= 1 })
     if (status < 200 || status >= 300) {

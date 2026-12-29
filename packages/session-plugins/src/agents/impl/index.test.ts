@@ -1116,6 +1116,15 @@ describe('pluginRegistry', () => {
     expect(descriptor.credentialLifecycle?.tui?.sourceChangeSession).toBe('preserve');
   });
 
+  // The serve runs the inference and the messages it is sent carry no model: without a config dialect the
+  // model picked for a terminal start never reaches it.
+  it('writes the own-account model into the config of every harness served over serve/attach', () => {
+    const served = pluginRegistry.getAll()
+      .filter((provider) => provider.capabilities.sessionBundle.sessionpage.tui?.hostAdapter === 'opencode-serve-attach-v1')
+      .map((provider) => [provider.metadata.id, provider.behavior.sessionBundle?.tuiConfigDialect]);
+    expect(served.sort()).toEqual([['kilocode', 'kilocode-config-content'], ['mimocode', 'mimocode-config-content']]);
+  });
+
   it('declares MiMo Code as an OpenCode-family serve/attach adapter without workspace plugin delivery', () => {
     const provider = pluginRegistry.get('mimocode')!;
     const { sessionpage, extension } = provider.capabilities.sessionBundle;
