@@ -218,7 +218,7 @@ const FAILED_STORE_TURNS = 512;
 /** While the record is first read, settled turns read from this much of it (characters) leave, whole segment or not. */
 const SETTLED_READ_CHARS = 4 << 20;
 /** How much of the sources (characters) may wait for the store in turns not written yet, before a read waits (`room`). */
-const UNWRITTEN_CHARS = 16 << 20;
+const UNWRITTEN_CHARS = 64 << 20;
 /**
  * Record entry keys remembered (`seenKeys`), the newest: a source sends an entry again only near where it reads (a row
  * updated at its watermark, a tail read again), never one far behind it.

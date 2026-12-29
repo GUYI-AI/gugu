@@ -655,17 +655,17 @@ it.each(['first read of the record', 'live read of the record', 'live read of th
   const live = which.startsWith('live');
   if (live) await fold.begin();
   gate = new Promise((resolve) => { release = resolve; });
-  // About 60 MB: 60 turns of 1 MB in the record, or 3000 of 20 KB in the journal.
-  const count = own ? 3000 : 60;
+  // About 160 MB: 160 turns of 1 MB in the record, or 8000 of 20 KB in the journal.
+  const count = own ? 8000 : 160;
   if (own) await appendFile(join(journalRoot, 'S.jsonl'), journalLines(1, count, (index) => START + (index + 1) * 60_000));
-  else await appendFile(file, turnLines(1, 61, 1 << 20));
+  else await appendFile(file, turnLines(1, 161, 1 << 20));
   const reading = live ? fold.catchUp() : fold.begin();
   let read = -1;
   await expect.poll(() => { const still = fold.readChars === read && read > 1 << 20; read = fold.readChars; return still; }, { interval: 200, timeout: 20_000 }).toBe(true);
-  expect(read).toBeLessThan(32 << 20);
+  expect(read).toBeLessThan(96 << 20);
   release();
   await reading;
-  expect(fold.readChars).toBeGreaterThan(55 << 20);
+  expect(fold.readChars).toBeGreaterThan(150 << 20);
   const turns: TranscriptTurn[] = [];
   for await (const page of fold.pages()) turns.push(...page);
   expect(turns.map(({ seq }) => seq)).toEqual(Array.from({ length: count + 1 }, (_, seq) => seq));
