@@ -429,6 +429,30 @@ it('keeps accepted puts and coverage while writing only changed stored messages'
   expect((await f.open().windows(f.a, ['room'], 10))[0]).toMatchObject({ ev: 3, reply_to_content: 'edited', to_user_ids: ['other'] })
 })
 
+it('keeps an equal replay write-free but invalidates a cached reader on a range or reaction change', async () => {
+  const f = fixture(), reader = f.open(), writer = f.open()
+  const put = batch(f.a, 'held').writes.find(write => write.type === 'put')!
+  const message = { ...put.message, ev: 1, reactions: [{ emoji: 'ok', count: 1, my_reaction: false }] }
+  const span = { chatId: 'room', fromSeq: 1, toSeq: 1, ev: 1 }
+  await reader.ingest(f.a, { writes: [{ type: 'put', message }], ranges: [span] })
+  const original = FakeStore.prototype.put
+  const tables: string[] = []
+  vi.spyOn(FakeStore.prototype, 'put').mockImplementation(function (this: InstanceType<typeof FakeStore>, ...args: Parameters<typeof original>) {
+    if (f.own(this.transaction.db)) tables.push(this.name)
+    return original.apply(this, args)
+  })
+  const replay = { ...message, reactions: [{ count: 1, my_reaction: false, emoji: 'ok' }] }
+  const writes = [{ type: 'put' as const, message: replay }]
+  await writer.ingest(f.a, { writes })
+  expect(tables).toEqual([])
+  await writer.ingest(f.a, { writes, verified: [{ ...span, ev: 2 }] })
+  expect(tables.splice(0).sort()).toEqual(['ranges', 'read_revisions'])
+  expect((await reader.coverage(f.a, 'room')).ranges).toMatchObject([{ ev: 2 }])
+  await writer.ingest(f.a, { writes: [{ type: 'put', message: { ...replay, reactions: [{ ...replay.reactions[0]!, count: 2 }] } }] })
+  expect(tables.sort()).toEqual(['messages', 'read_revisions'])
+  expect(await reader.windows(f.a, ['room'], 10)).toMatchObject([{ ev: 1, reactions: [{ count: 2 }] }])
+})
+
 it('starts all four cold chat reads before the first cursor answers', async () => {
   const f = fixture()
   const opened: string[] = []
