@@ -62,7 +62,7 @@ function mockAudience(roster: GroupAgentItem[] | null) {
 }
 
 async function mount(roster: GroupAgentItem[] | null = agents, quote?: ChatMessageComposerProps['quoteContent'],
-  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers'>) {
+  props?: Pick<ChatMessageComposerProps, 'chatId' | 'onSendAttachments' | 'groupMembers' | 'isGroupChat'>) {
   mockAudience(roster)
   await renderWithAppProviders(harness, <ThemeProvider><LocalizationProvider><ChatMessageComposer chatId="notification-room" currentUserId="user-1"
     isGroupChat groupMembers={members} groupAgents={roster} quoteContent={quote} onSend={send} {...props} /></LocalizationProvider></ThemeProvider>)
@@ -128,25 +128,109 @@ it.each([894, 480, 358])('uses five or three visible avatars without overflow at
   expect(notification.right).toBeLessThanOrEqual(sendBox.left)
   expect(sendBox.right).toBeLessThanOrEqual(harness.container.getBoundingClientRect().right)
 })
-it.each(['active', 'passive'] as const)('signed phone chat omits a normal %s recipient strip without changing delivery', async mode => {
+it.each([['active', '通知 7 个智能体'], ['passive', '不通知智能体']] as const)('a phone draft in a group of %s agents says "%s" without changing delivery', async (mode, says) => {
   await page.viewport(390, 760)
   await mount(agents.map(agent => ({ ...agent, listen_mode: mode })), undefined, { chatId: `signed-recipient-${mode}` })
-  await type('你好')
-  await until('recipient prediction has resolved', () => notificationAudience.peek(`signed-recipient-${mode}`, null, null).state === 'value')
   expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
+  await type('你好')
+  await until('who the draft notifies is drawn', () => page.getByTestId('composer-notification').elements().length === 1)
+  expect(label().textContent).toBe(says)
+  // The words give the number; the key row has no width for a "+4" beside them.
+  expect([...harness.container.querySelectorAll('.composer-notification-more')].filter(more => more.checkVisibility())).toEqual([])
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await until('the real submit flow completed', () => send.mock.calls.length === 1)
   expect(send.mock.calls[0][1]).toMatchObject({ toUserIds: [] })
+  await until('a sent draft notifies no one', () => page.getByTestId('composer-notification').elements().length === 0)
 })
 
-it('signed phone chat draws no line while the recipients are being looked up', async () => {
+it('a phone draft for everyone says so', async () => {
+  await page.viewport(390, 760)
+  await mount(agents, undefined, { chatId: 'signed-recipient-everyone' })
+  audienceRpc.mockResolvedValue({ data: { directed: true, everyone: true, everyoneAccepted: true, recipientIds: members.map(member => member.id),
+    activeIds: [], agentIds: members.map(member => member.id), rawActiveCount: 0, blockedCount: 0 }, error: null })
+  await type('你好')
+  await until('who the draft notifies is drawn', () => page.getByTestId('composer-notification').elements().length === 1)
+  expect(label().textContent).toBe('通知所有人')
+})
+
+it('a phone draft for everyone that reaches no agent does not count zero of them', async () => {
+  await page.viewport(390, 760)
+  await mount([], undefined, { chatId: 'signed-recipient-everyone-quiet', groupMembers: [...members, { id: 'kim', name: 'Kim', type: 'human' }] })
+  audienceRpc.mockResolvedValue({ data: { directed: true, everyone: true, everyoneAccepted: false, recipientIds: ['kim'],
+    activeIds: [], agentIds: [], rawActiveCount: 0, blockedCount: 0 }, error: null })
+  await type('你好')
+  await until('who the draft notifies is drawn', () => page.getByTestId('composer-notification').elements().length === 1)
+  expect(label().textContent).toBe('不通知智能体')
+  await userEvent.click(label())
+  await until('the list', () => page.getByTestId('composer-notification-list').elements().length === 1)
+  expect(page.getByTestId('composer-notification-list').element().textContent).toBe('没有可通知的智能体')
+})
+
+it.each([['no members are read yet', null], ['the members read so far lack them', agents]] as const)('a phone draft that reaches someone new holds its row while %s', async (_when, roster) => {
+  await page.viewport(390, 760)
+  const chatId = `signed-recipient-late-${roster ? 'read' : 'unread'}`, late = { id: 'late', name: 'Late', type: 'agent' as const }
+  const answer = { data: { directed: false, everyone: false, everyoneAccepted: false, recipientIds: ['late'],
+    activeIds: ['late'], agentIds: ['late'], rawActiveCount: 1, blockedCount: 0 }, error: null }
+  await mount(roster && [...roster], undefined, { chatId })
+  audienceRpc.mockResolvedValue(answer)
+  await type('你好')
+  await until('the answer is here', () => notificationAudience.peek(chatId, null, null, null).state === 'value')
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expect(page.getByTestId('composer-notification-pending').elements()).toHaveLength(1)
+  await mount([...roster ?? [], { id: 'late', type: 'agent', role: 'member', account_status: 'active', listen_mode: 'active' }], undefined, { chatId, groupMembers: [...members, late] })
+  await until('who the draft notifies is drawn', () => page.getByTestId('composer-notification').elements().length === 1)
+  expect(label().textContent).toBe('通知 1 个智能体')
+})
+
+it.each([
+  ['someone else', { sender_user_id: members[2].id, to_user_ids: null }, 1],
+  ['your own message to someone', { sender_user_id: 'user-1', to_user_ids: [members[2].id] }, 1],
+  ['your own message to no one', { sender_user_id: 'user-1', to_user_ids: null }, 0],
+] as const)('with the listening hint off a phone reply to %s holds the row only if it is sure to name someone', async (_who, source, held) => {
+  await page.viewport(390, 760)
+  writeDevicePreferences({ composerListeningHint: false })
+  const chatId = `signed-reply-${source.sender_user_id}-${held}`
+  await mount(agents, { ...replyQuote, source: { ...source, to_user_ids: source.to_user_ids && [...source.to_user_ids], is_whisper: false } }, { chatId })
+  audienceRpc.mockReturnValue(new Promise(() => {}))
+  await type('好')
+  await until('the recipients are being read', () => audienceRpc.mock.calls.some(call => call[0] === 'preview_message_notifications'))
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expect(page.getByTestId('composer-notification-pending').elements()).toHaveLength(held)
+})
+
+it('a phone draft in a topic no agent has joined says none is notified, and offers the group\'s agents to mention', async () => {
+  await page.viewport(390, 760)
+  await mount([], undefined, { chatId: 'signed-recipient-topic' })
+  await type('你好')
+  await until('who the draft notifies is drawn', () => page.getByTestId('composer-notification').elements().length === 1)
+  expect(label().textContent).toBe('不通知智能体')
+  // Opened, it offers the agents of the group to mention.
+  await userEvent.click(label())
+  await until('the list', () => page.getByTestId('composer-notification-list').elements().length === 1)
+  expect(page.getByTestId('composer-notification-list').element().textContent).toContain('没有主动收听的智能体，点一个 @ 它')
+  expect(page.getByTestId('composer-notification-list').getByRole('listitem').elements()).toHaveLength(members.length)
+  await page.getByTestId('composer-notification-list').getByRole('button', { name: '只通知 Agent 2', exact: true }).click()
+  await until('the one picked is named', () => label()?.textContent === '只通知 Agent 2')
+})
+
+it('a phone draft in a one-to-one chat names no recipients and asks for none', async () => {
+  await page.viewport(390, 760)
+  await mount(agents, undefined, { chatId: 'signed-recipient-direct', isGroupChat: false })
+  await type('你好')
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  expect(harness.container.querySelector('.composer-notification')).toBeNull()
+  expect(audienceRpc).not.toHaveBeenCalled()
+})
+
+it('signed phone chat says nothing while the recipients are being looked up, in the row it holds for the answer', async () => {
   await page.viewport(347, 760)
   await mount(agents, undefined, { chatId: 'signed-recipient-pending' })
   audienceRpc.mockReturnValue(new Promise(() => {}))
   await type('你')
   await until('the recipients are being read', () => audienceRpc.mock.calls.some(call => call[0] === 'preview_message_notifications'))
-  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
-  expect(notificationAudience.peek('signed-recipient-pending', null, null).state).toBe('unknown')
+  await until('the row is held', () => page.getByTestId('composer-notification-pending').elements().length === 1)
+  expect(notificationAudience.peek('signed-recipient-pending', null, null, null).state).toBe('unknown')
+  expect(page.getByTestId('composer-notification-pending').element().textContent).toBe('')
   expect(page.getByTestId('composer-notification-status').elements()).toHaveLength(0)
 })
 
@@ -155,7 +239,7 @@ it('keeps an actual phone recipient error not drawn in the signed chat', async (
   await mount(agents, undefined, { chatId: 'signed-recipient-error' })
   audienceRpc.mockResolvedValue({ data: null, error: { code: '57014', message: 'Fixture preview unavailable' } })
   await type('需要检查')
-  await until('real preview error exposed', () => notificationAudience.peek('signed-recipient-error', null, null).state !== 'unknown')
+  await until('real preview error exposed', () => notificationAudience.peek('signed-recipient-error', null, null, null).state !== 'unknown')
   await expect.element(page.getByTestId('composer-notification-status')).toBeVisible()
 })
 
@@ -193,7 +277,7 @@ it('lets an avatar mention its own person, and one token deletion restores the a
 })
 it('opens all agents when none are listening, and Escape closes the list', async () => {
   await mount(agents.map(agent => ({ ...agent, listen_mode: 'passive' }))); await type()
-  await expect.element(page.getByText('不通知智能体，@ 谁通知谁', { exact: true })).toBeVisible()
+  await expect.element(page.getByText('不通知智能体', { exact: true })).toBeVisible()
   await expect.element(page.getByTestId('composer-notification')).toBeVisible()
   await userEvent.click(label())
   await until('passive list', () => page.getByTestId('composer-notification-list').elements().length === 1)
@@ -298,7 +382,7 @@ it('previews inherited recipients and submits a self-reply without explicit ment
   await type('hello')
   await expect.element(page.getByText('只通知 Agent 2', { exact: true }).first()).toBeVisible()
   expect(audienceRpc).toHaveBeenCalledWith('preview_message_notifications', {
-    p_chat_id: 'notification-room', p_reply_to_message_id: 'my-message', p_to_user_ids: null,
+    p_chat_id: 'notification-room', p_reply_to_message_id: 'my-message', p_to_user_ids: null, p_annotations: null,
   })
   await page.getByRole('button', { name: '发送消息', exact: true }).click()
   await until('reply sent', () => send.mock.calls.length === 1)
@@ -311,7 +395,7 @@ it('keeps sending available when the backend has no preview RPC', async () => {
   audienceRpc.mockResolvedValue({ data: null, error: missing })
   await type('hello')
   await until('missing RPC recorded', () => {
-    const reading = notificationAudience.peek('notification-room', null, null)
+    const reading = notificationAudience.peek('notification-room', null, null, null)
     return reading.state !== 'unknown' && reading.error?.message === missing.message
   })
   expect(page.getByTestId('composer-notification').elements()).toHaveLength(0)
@@ -368,7 +452,8 @@ const draftCases: ReadonlyArray<{
     rect: { x: 0, y: 0, width: 32, height: 32 }, viewport: { width: 65, height: 48, scrollX: 0, scrollY: 0 },
     text: '', annotation: 'Check this button', screenshot: await sampleImage(),
   }) },
-  // A comment, on a file or on someone's words, addresses no one: the message goes to the group as typed.
+  // A comment, on a file or on someone's words, names no one: the send carries no names and the preview asks with no
+  // list. Whom the server then picks for a comment on a folder file is input-area-default-recipients' case.
   { id: 'file comment only', comment: true, edit: addFileComment },
   { id: 'message comment only', comment: true, edit: draft => draft.add({
     kind: 'message', messageId: 'quoted-2', authorId: members[2].id, authorName: members[2].name, text: 'Earlier note', annotation: 'Review this',

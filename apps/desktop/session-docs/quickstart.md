@@ -2,9 +2,10 @@
 
 Start at the repository root. [Community setup](../../../docs/guides/ONBOARDING.md)
 covers the backend, the Node version in `.node-version` and the package manager in
-`package.json`. Most dependencies are listed in the root `package.json`;
-`apps/desktop/package.json` adds a few renderer-only ones. Run the scripts below
-from the root.
+`package.json`. The root `package.json` holds the scripts, nearly all devDependencies and
+part of the runtime dependencies; each workspace (`apps/desktop`, `apps/mobile`,
+`packages/*`) lists its own runtime dependencies in its own `package.json`. Run the
+scripts below from the root.
 
 ## Development
 
@@ -22,7 +23,7 @@ For a local desktop build, run `GUGU_DB_TARGET=local pnpm build:app`.
 
 ## Validation
 
-Follow the [contribution checks](../../../CONTRIBUTING.md). Use
+Follow the [contribution checks](../../../docs/CONTRIBUTING.md). Use
 [Testing and validation](workflows/testing.md) to choose the session database,
 migration or browser projects. The root `pnpm test` runs the integration
 project. Use `pnpm test:unit` for unit tests.

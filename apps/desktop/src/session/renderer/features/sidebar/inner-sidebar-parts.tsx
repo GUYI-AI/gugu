@@ -31,7 +31,7 @@ export function InnerModuleStack({ modules, open = null }: { modules: readonly I
     // The stack holds the column's line (inner-sidebar-head.css @@@inner-modules); its modules scroll and fade inside it. Through
     // a fold the layout moves the line and fades the modules (inner-fold-paint.ts).
     <div className="relative flex min-h-0 flex-col" data-inner-module-stack="">
-      <div className={cn('min-h-0 flex-1 overflow-x-hidden overflow-y-auto', INNER_FOLD_FADES)} data-region="inner-sidebar-scroll">
+      <div className={cn('min-h-0 flex-1 overflow-x-hidden overflow-y-auto', INNER_FOLD_FADES)} data-region="inner-sidebar-scroll" data-growing-list="">
         {shown.map((module) => <Fragment key={module.id}>{module.node}</Fragment>)}
       </div>
       <span aria-hidden className={INNER_FOLD_LINE} data-inner-line="" />
@@ -51,7 +51,7 @@ export const innerSectionEmptyClass = 'pe-2 ps-[42px] py-1 text-[length:var(--fo
  * 没有创建入口时是这一列顶上那条 40px 的带(#2548 提议稿:和左边列表顶上那一行、正文的页签条平齐),❌ 再在上面垫一条空带;
  * 带里空着的地方照样拖得动窗口(同页签条,按钮自己退订,index.css @@@titlebar-no-drag)。
  */
-// 钮取顶栏那一档(28):收起后浮出的展开钮(ListColumnToggle)就是这一档,收起前后同一枚大小,❌ 32 一点就缩。
+// 钮取顶栏那一档(28):收起后浮出的展开钮就是这一档,收起前后同一枚大小,❌ 32 一点就缩。
 const HEAD_BUTTON_PX = TITLEBAR_ACTION_SLOT_WIDTH_PX;
 const HEAD_BUTTON_GAP_PX = TITLEBAR_ACTION_SLOT_GAP_PX;
 

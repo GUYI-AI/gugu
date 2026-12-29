@@ -92,7 +92,6 @@ export const agentAuthDescriptorSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
-export type AgentAuthMethod = z.infer<typeof authMethodSchema>;
 export type AgentAuthDescriptor = z.infer<typeof agentAuthDescriptorSchema>;
 
 export const agentAuthStatusSchema = z.discriminatedUnion('kind', [
@@ -189,7 +188,7 @@ export type IAgentAuthBehavior = {
 };
 
 /**
- * 「这个自家模型的 provider 有没有本机凭据」的三态。
+ * 「这个自家模型用本机现有的东西跑不跑得动」的三态:`'credentialed'` = 它的 provider 有凭据,或引擎不要凭据就给跑(免费模型)。
  * `'unknown'` 是缺省与全部失败路径的落点 —— 消费方对它必须维持现状,❌ 不当 `'uncredentialed'` 用。
  */
 export type HarnessModelCredentialStatus = 'credentialed' | 'uncredentialed' | 'unknown';

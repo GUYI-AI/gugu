@@ -3,12 +3,16 @@ import { basenameFromAnyPath, shortHome } from '@shared/path-name'
 import type { CreateMachine } from '../../components/session-watch/create-target'
 
 export type FolderPlace = { deviceId: string; path: string }
-/** What a new task starts in: a folder on one of my computers, or (outside a group) this phone, which has no folder. */
-export type Place = { folder: FolderPlace } | { phone: CreateMachine }
+/** A phone by the name it is shown by; without `machine` it is this phone, and what runs agents on it is not on yet. */
+export type PhonePlace = { deviceId: string; name: string; machine?: CreateMachine }
+/** What a new task starts in: a folder on one of my computers, or (outside a group) a phone, which has no folder. */
+export type Place = { folder: FolderPlace } | { phone: PhonePlace }
 
-export const placeKey = (place: Place) => 'phone' in place ? `phone\u0000${place.phone.device.device_id}` : `${place.folder.deviceId}\u0000${place.folder.path}`
+export const phoneKey = (deviceId: string) => `phone\u0000${deviceId}`
 
-export const isPhone = (place: Place): place is { phone: CreateMachine } => 'phone' in place
+export const placeKey = (place: Place) => 'phone' in place ? phoneKey(place.phone.deviceId) : `${place.folder.deviceId}\u0000${place.folder.path}`
+
+export const isPhone = (place: Place): place is { phone: PhonePlace } => 'phone' in place
 
 export const folderName = (path: string) => basenameFromAnyPath(path) || path
 

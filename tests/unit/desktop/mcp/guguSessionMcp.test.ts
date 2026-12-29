@@ -32,7 +32,7 @@ const APP_TOOL_NAMES = ['app_manage', 'app_create', 'app_pack', 'app_install'] a
 // #7221 给自己排的已安排:与 session_* 同一个分派器、同一份 grant。
 const SCHEDULE_TOOL_NAMES = ['schedule_create', 'schedule_list', 'schedule_cancel'] as const
 // #6614 每条 grant 都有的两个域:guide_* 与渐进披露的 catalog_*。
-const ALWAYS_TOOL_NAMES = ['js', 'js_reset', 'guide_read', 'html_preview', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'password_credentials', 'password_fill', 'password_save'] as const
+const ALWAYS_TOOL_NAMES = ['js', 'js_reset', 'guide_read', 'html_preview', 'catalog_list', 'catalog_call', 'app_search', 'widget_send', 'password_credentials', 'password_fill', 'password_save', 'password_run'] as const
 
 const clients: Client[] = []
 const hosts: DesktopGuguMcpHost[] = []
@@ -249,8 +249,10 @@ describe('single Gugu MCP surface (session_* + app_* atomic tools)', () => {
     // spec session-graph:agent 不能传 project id、owner、命令或 cwd —— 守的是**字段**。
     for (const tool of reachable) {
       const fieldNames = Object.keys((tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {})
-      // session_spawn names the child's folder (`cwd`, a path on that device): the one tool that takes one.
-      for (const field of ['owner', 'project_id', 'project', ...(tool.name === 'session_spawn' ? [] : ['cwd']), 'command']) expect(fieldNames, tool.name).not.toContain(field)
+      // session_spawn names the child's folder (`cwd`, a path on that device). password_run is the one tool that takes a
+      // command, and where to run it: the person reads the command and allows that one run.
+      const named = tool.name === 'session_spawn' ? ['cwd'] : tool.name === 'password_run' ? ['cwd', 'command'] : []
+      for (const field of ['owner', 'project_id', 'project', 'cwd', 'command'].filter((each) => !named.includes(each))) expect(fieldNames, tool.name).not.toContain(field)
       // 原子工具 = 扁平参数,没有 action 字段。password_fill / password_save 的 action 是一次填入或保存的几步(请求、看结果),不是分派器。
       if (!tool.name.startsWith('password_')) expect(fieldNames, tool.name).not.toContain('action')
     }

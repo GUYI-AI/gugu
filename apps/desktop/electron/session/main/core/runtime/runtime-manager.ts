@@ -41,10 +41,13 @@ const nativeRuntimePath: RuntimePath = {
 };
 
 class DynamicGitExec implements BoundExec {
-  readonly file = 'git';
   /** 每次取:登录 shell 快照会在装完 agent 后重采一次。 */
   get env(): NodeJS.ProcessEnv {
     return reviewGitEnv({ processEnv: process.env, loginShellEnv: loginShellEnv(), sshAuthSock: detectSshAuthSock });
+  }
+
+  get file(): string {
+    return getGitExecutable(this.connectionId);
   }
 
   constructor(
@@ -73,11 +76,7 @@ class DynamicGitExec implements BoundExec {
   }
 
   private current(): BoundExec {
-    return createBoundExec({
-      file: getGitExecutable(this.connectionId),
-      cwd: this.cwd,
-      env: this.env,
-    });
+    return createBoundExec({ file: this.file, cwd: this.cwd, env: this.env });
   }
 }
 

@@ -23,20 +23,20 @@ import type WebSocket from 'ws'
 import { loopbackWebSocket } from '@gugu/core/local/loopback'
 import { pluginRegistry, resolveSessionTuiDeliveryToolNames } from '@gugu/session-plugins/agents'
 import { NodeExecutionContext, spawnOwnedChild, type OwnedChild } from '@gugu/session-core/exec'
+import { runProgram } from '../foundation/run-program'
 import { harnessSelfUpdateLaunch, HarnessStartupError } from '@gugu/session-core/agents/plugins'
 import {
   assertSessionRuntimeCompatible,
   SessionRuntimeCompatibilityError,
   versionProbeEnv,
 } from '@main/core/agents/session-runtime-compatibility'
-import { onErrorEvents, type SerializedError } from '@gugu/session-shared'
-import { isSignInFailure } from '@gugu/session-core/acp'
+import { onErrorEvents, withAbort, type SerializedError } from '@gugu/session-shared'
+import { codexQuestionItem, isSignInFailure, type HarnessAsk } from '@gugu/session-core/acp'
 import { loginShellPathDiagnosis } from '../shellPath'
 import type { ChildProcess } from 'node:child_process'
-import { execFile } from '@gugu/core/local/childProcess'
 import { codexSpawnDiagnostic, codexVersionFromUserAgent } from '@gugu/core/local/codex-spawn-diagnostic.mjs'
 import { statSync } from 'node:fs'
-import { writeCodexModelCatalog } from '../runtime/codex-model-catalog.mjs'
+import { readCodexBundledCatalog, writeCodexModelCatalog } from '../runtime/codex-model-catalog.mjs'
 import {
   deleteEnginePidfile,
   markEngineSpawned,
@@ -112,13 +112,15 @@ function codexThreadModel(value: unknown): CodexThreadModel | null {
     : null
 }
 
+/** Marks the inputs Gugu sends on a thread, apart from what the person types into codex's terminal. */
+const GUGU_INPUT_PREFIX = 'gugu:'
+
 interface CodexAppServerRuntimeOptions {
   platform?: NodeJS.Platform
   startupTimeoutMs?: number
   handshakeTimeoutMs?: number
   turnCompletionTimeoutMs?: number
   sessionId?: string
-  onThreadIdChanged?: (threadId: string) => Promise<void>
   /**
    * #6264 这条会话的 TUI 住在 tmux 里时,app-server 也住进 tmux(会话名见 tmux-backend.backendSessionNameFor),
    * 活过宿主进程重启;缺席 = 照旧做宿主的子进程。只对 posix 生效。
@@ -129,6 +131,10 @@ interface CodexAppServerRuntimeOptions {
   onThreadName?: (name: string) => void
   onThreadModel?: (model: CodexThreadModel) => void
   onThreadRecord?: (record: CodexThreadRecord) => void
+  /** codex asked the person something without waiting for the answer (`request_user_input_async`). */
+  onAsked?: (ask: HarnessAsk) => void
+  /** The person typed into codex's own terminal (an input on this thread that Gugu did not send). */
+  onTerminalInput?: () => void
 }
 
 const trackedCodexAppServerSessions = new Set<CodexAppServerSession>()
@@ -780,8 +786,8 @@ const codexBundledCatalogs = new Map<string, Promise<string>>()
 
 function codexBundledCatalog(
   codexBin: string,
-  platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
+  signal?: AbortSignal,
 ): Promise<string> {
   let mtime = ''
   try {
@@ -790,22 +796,15 @@ function codexBundledCatalog(
     // A bare name resolved through PATH: key on the name alone.
   }
   const key = [codexBin, env.PATH ?? '', mtime].join('\0')
-  const cached = codexBundledCatalogs.get(key)
-  if (cached) return cached
-  const launch = resolveCodexAppServerSpawn(codexBin, ['debug', 'models', '--bundled'], platform, env)
-  const read = new Promise<string>((resolve, reject) => {
-    execFile(launch.command, launch.args, {
-      env: launch.env ?? env,
-      maxBuffer: 64 * 1024 * 1024,
-      windowsVerbatimArguments: launch.windowsVerbatimArguments,
-    }, (error, stdout, stderr) => {
-      if (error) reject(new Error(`${error.message}${stderr ? `: ${String(stderr).trim()}` : ''}`))
-      else resolve(stdout)
-    })
-  })
-  codexBundledCatalogs.set(key, read)
-  read.catch(() => codexBundledCatalogs.delete(key))
-  return read
+  signal?.throwIfAborted()
+  let read = codexBundledCatalogs.get(key)
+  if (!read) {
+    read = readCodexBundledCatalog(runProgram, codexBin, env)
+    codexBundledCatalogs.set(key, read)
+    read.catch(() => codexBundledCatalogs.delete(key))
+  }
+  // The host owns this read. One session cancelling its wait must not stop another's probe.
+  return signal ? withAbort(read, signal) : read
 }
 
 /**
@@ -1140,8 +1139,9 @@ export class CodexAppServerSession {
   private readonly handshakeTimeoutMs: number
   private readonly turnCompletions: CodexTurnCompletionTracker
   private readonly turnStarts = new CodexTurnStartTracker()
-  private readonly onThreadIdChanged?: (threadId: string) => Promise<void>
   private readonly onThreadName?: CodexAppServerRuntimeOptions['onThreadName']
+  private readonly onAsked?: CodexAppServerRuntimeOptions['onAsked']
+  private readonly onTerminalInput?: CodexAppServerRuntimeOptions['onTerminalInput']
   private readonly onThreadModel?: CodexAppServerRuntimeOptions['onThreadModel']
   private readonly onThreadRecord?: CodexAppServerRuntimeOptions['onThreadRecord']
   /** 新建与重开都给 TUI 的 `-c`:模型窗口 + 工作目录的按次信任(codexTuiSessionConfigArgs)+ 模型目录。 */
@@ -1226,8 +1226,9 @@ export class CodexAppServerSession {
     this.startupTimeoutMs = runtimeOptions.startupTimeoutMs ?? 15_000
     this.handshakeTimeoutMs = runtimeOptions.handshakeTimeoutMs ?? this.startupTimeoutMs
     this.turnCompletions = new CodexTurnCompletionTracker(runtimeOptions.turnCompletionTimeoutMs)
-    this.onThreadIdChanged = runtimeOptions.onThreadIdChanged
     this.onThreadName = runtimeOptions.onThreadName
+    this.onAsked = runtimeOptions.onAsked
+    this.onTerminalInput = runtimeOptions.onTerminalInput
     this.onThreadModel = runtimeOptions.onThreadModel
     this.onThreadRecord = runtimeOptions.onThreadRecord
     this.sessionId = runtimeOptions.sessionId ?? agentKey
@@ -1397,6 +1398,18 @@ export class CodexAppServerSession {
     const pending = [...this.queuedDeliveries.values()]
     this.queuedDeliveries.clear()
     for (const entry of pending) entry.reject(error)
+  }
+
+  private observeQuestions(message: RpcMessage, threadId: string): void {
+    if (message.params?.threadId !== threadId) return
+    const item = message.params.item as { type?: unknown; clientId?: unknown } | undefined
+    if (message.method === 'item/completed') {
+      const ask = codexQuestionItem(item)
+      if (ask) this.onAsked?.(ask)
+    } else if (message.method === 'item/started' && item?.type === 'userMessage'
+      && !String(item.clientId ?? '').startsWith(GUGU_INPUT_PREFIX)) {
+      this.onTerminalInput?.()
+    }
   }
 
   /** `item/started` 的 userMessage 带着入队时的 clientUserMessageId → 认领那一条的轮 id。 */
@@ -1706,7 +1719,7 @@ export class CodexAppServerSession {
       descriptor: codexPlugin.capabilities.sessionBundle,
       executable: this.codexBin,
       versionLine: codexPlugin.capabilities.hostDependency.versionLine,
-      executionContext: new NodeExecutionContext({ root: cwd, env: childEnv }),
+      executionContext: new NodeExecutionContext({ root: cwd, env: childEnv, runInGroup: runProgram }),
       env: versionProbeEnv(childEnv),
     })
     // 平台模型的 codex 元数据(#5635):物化器把网关目录的事实放进 env,这里写成本会话自有的
@@ -1717,8 +1730,9 @@ export class CodexAppServerSession {
     this.modelCatalog?.dispose()
     this.modelCatalog = await writeCodexModelCatalog(
       childEnv,
-      () => codexBundledCatalog(this.codexBin, this.platform, childEnv),
+      () => codexBundledCatalog(this.codexBin, childEnv, opts?.signal),
     )
+    opts?.signal?.throwIfAborted()
     if (this.modelCatalog.windowUnknown.length > 0) {
       deliveryLog.warn(
         { sessionId: this.sessionId, models: this.modelCatalog.windowUnknown },
@@ -1962,6 +1976,7 @@ export class CodexAppServerSession {
       this.observeThreadName(message, this.threadId)
       this.observeThreadModel(message, this.threadId)
       this.observeQueuedDispatch(message)
+      this.observeQuestions(message, this.threadId)
       const action = codexRecentActionFromEvent(message, this.threadId)
       if (action) {
         this.recentActionWindow = pushRecentAction(this.recentActionWindow, action, Date.now())
@@ -2115,6 +2130,7 @@ export class CodexAppServerSession {
         await client.rpc('turn/steer', {
           threadId: this.threadId,
           input,
+          clientUserMessageId: `${GUGU_INPUT_PREFIX}${crypto.randomUUID()}`,
           expectedTurnId: activeTurnId
         })
         deliveryLog.info({ threadId: this.threadId, turnId: activeTurnId }, 'codex delivery bytes accepted by app-server steer channel')
@@ -2145,7 +2161,7 @@ export class CodexAppServerSession {
     beforeAdmission?: () => void,
   ): Promise<CodexTurnRef> {
     beforeAdmission?.()
-    const clientUserMessageId = crypto.randomUUID()
+    const clientUserMessageId = `${GUGU_INPUT_PREFIX}${crypto.randomUUID()}`
     const { promise: dispatched, resolve, reject } = Promise.withResolvers<string>()
     const entry: { submissionId: string | null; resolve: (turnId: string) => void; reject: (error: unknown) => void } = { submissionId: null, resolve, reject }
     dispatched.catch(() => undefined)
@@ -2243,6 +2259,7 @@ export class CodexAppServerSession {
     await client.rpc('turn/steer', {
       threadId: this.threadId,
       input: [{ type: 'text', text, text_elements: [] }],
+      clientUserMessageId: `${GUGU_INPUT_PREFIX}${crypto.randomUUID()}`,
       expectedTurnId
     })
   }
@@ -2364,7 +2381,7 @@ export function killAllCodexAppServerProcessGroupsSync(): void {
  * app-server 会话,`injectMessage` = 往该会话投一条新一轮(闲时排进 codex 队列,忙时 steer;见 deliver)。实现 SessionpageDeliveryTarget:
  * 未映射 → `boundSessionIdByAgent` 返回 null(delivery-bridge 透传给下一 target / inner);映射了但会话死 →
  * `tryInjectMessage` 返回 false,上层保留本机债务(❌ 无 pty 兜底)。回复由 agent 经注入的
- * gugu MCP 自发回(与 ACP 路一致),此处不写回、不做 NO_REPLY。
+ * gugu MCP 自发回(与 ACP 路一致),此处不写回。
  */
 export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
   readonly deliveryTargetName = 'codex-app-server'
@@ -2438,8 +2455,7 @@ export class CodexAppServerRegistry implements SessionpageDeliveryTarget {
   boundSessionIdByAgent(guguAgentUserId: string): string | null {
     // #6531 登记即认领(与 claude / opencode / droid 同口径),❌ 不以 threadId 为准:@@@6112 新会话登记时
     // TUI 还没建出 thread,而 promoteSessionpageDeliveryOwner 已在同一回合摘掉离线占位 —— 这里若答 null,
-    // 本机就有约 1s「无属主」,注入口 THROW「has no local session-page runtime」、读者向聊天披露失败,
-    // 随后同一条消息又被 session-live 重拉送达。可不可投是另一把钥匙:sessionIdForConversation 在 threadId
+    // 本机就有约 1s「无属主」,这条 conversation 的属主答不出来。可不可投是另一把钥匙:sessionIdForConversation 在 threadId
     // 到位前为 null ⇒ 注入答 not-live 留在收件箱,接入完成由 onThreadLive 叫醒读者。
     // ❌ 不退化成 agentKey:那不是 conversation id,报出去只会让调用方稳定查空。
     return this.byAgent.get(guguAgentUserId)?.session.productSessionId ?? null

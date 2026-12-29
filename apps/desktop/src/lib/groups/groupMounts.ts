@@ -14,7 +14,6 @@ import { readIdentityDirectoryBridge } from '../identityDirectoryBridge'
 import { agentConversationOf, useOwnedAgentEntries } from '../ownedAgentConversation'
 import { identityDb } from '../supabase'
 
-export { mountsOf }
 export type { GroupMount, GroupMountPlace }
 
 /**

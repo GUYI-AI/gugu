@@ -7,16 +7,16 @@ import { acquireFilePreview, imageSize } from '../../lib/imagePreview'
 import { SEND_GROUP_MAX_FILES, type AttachmentsEndpoint } from '@gugu/core/cloud/attachmentsApi'
 import { attachmentsEndpoint, prepareChatAttachment, type PreparedChatAttachment } from '../../lib/attachmentsEndpoint'
 import { attachmentAttemptEndpoint, attachmentSendTiming, retryAttachmentUpload, type AttachmentSendTiming } from '../../lib/attachmentSendTiming'
-import { holdSentFile, dropSentFile } from '../../lib/sentFileCopies'
+import { holdSentFile, dropSentFile, replaceSentFile } from '../../lib/sentFileCopies'
 import { chatSendFailureReason } from './chatSendFailureNotice'
 import { i18n } from '@/i18n'
 
 // A file is declared (its sha256, a plan) before its row commits; its bytes go up behind the message (attachmentUploads).
 // The composer lets go as soon as the rows are on screen: sending belongs to the rows, never to the composer.
-function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope: { chat_id: string; as: string; is_whisper?: boolean }, timings: AttachmentSendTiming[]): Promise<PreparedChatAttachment>[] {
-  return files.map((file, index) => {
-    const prepared = retryAttachmentUpload(attempt => timings[index].stage('prepare', attempt, signal => endpoint.then(endpoint =>
-      prepareChatAttachment(attachmentAttemptEndpoint(endpoint, signal), file, { ...scope, message_id: timings[index].clientId }, signal))))
+function prepareAll(files: (File | Promise<File>)[], endpoint: Promise<AttachmentsEndpoint>, scope: { chat_id: string; as: string; is_whisper?: boolean }, timings: AttachmentSendTiming[]): Promise<PreparedChatAttachment>[] {
+  return files.map((going, index) => {
+    const prepared = Promise.resolve(going).then(file => retryAttachmentUpload(attempt => timings[index].stage('prepare', attempt, signal => endpoint.then(endpoint =>
+      prepareChatAttachment(attachmentAttemptEndpoint(endpoint, signal), file, { ...scope, message_id: timings[index].clientId }, signal)))))
     prepared.catch(() => timings[index].finish('failed', 'prepare'))
     return prepared
   })
@@ -25,7 +25,16 @@ function prepareAll(files: File[], endpoint: Promise<AttachmentsEndpoint>, scope
 /** What the send says beside its files, carried by the last one: the typed caption and the comments. */
 type Words = { caption?: string; annotations?: TurnAnnotation[] }
 
-function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'], words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; isSticker?: true }, sendGroup?: SendGroup) {
+const rowContent = (file: File, previewUrl: string, caption?: string) => formatAttachmentMetadata({
+  kind: inferAttachmentKind(file),
+  fileName: file.name || 'file',
+  mimeType: resolveFileMimeType(file),
+  url: previewUrl,
+  sizeBytes: file.size,
+  caption,
+})
+
+function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'], words: Words | undefined, args: { chatId: string; senderId: string; toUserIds: string[] | null; isWhisper?: boolean; replyToMessageId?: string | null; isSticker?: true; readOnly?: ReadonlySet<File> }, sendGroup?: SendGroup) {
   const preview = acquireFilePreview(file)
   const previewUrl = preview.url
   const message: MessageItem = {
@@ -35,14 +44,7 @@ function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'],
     to_user_ids: args.toUserIds,
     is_whisper: !!args.isWhisper,
     seq: -1,
-    content: formatAttachmentMetadata({
-      kind: inferAttachmentKind(file),
-      fileName: file.name || 'file',
-      mimeType: resolveFileMimeType(file),
-      url: previewUrl,
-      sizeBytes: file.size,
-      caption: words?.caption,
-    }),
+    content: rowContent(file, previewUrl, words?.caption),
     content_type: 'attachment',
     ...(args.isSticker ? { is_sticker: true } : {}),
     reply_to_message_id: args.replyToMessageId ?? null,
@@ -61,8 +63,19 @@ function placeholderRow(file: File, dimensions: MessageItem['image_dimensions'],
   }
   // The row reads its file from this device until it is delivered (then under its committed address) or discarded.
   holdSentFile(message.id, file, previewUrl, dimensions ?? undefined, preview.release)
-  const release = () => { dropSentFile(message.id) }
-  return { message, release }
+  const row = {
+    message, readOnly: !!args.readOnly?.has(file),
+    release: () => { dropSentFile(message.id) },
+    /** `copy` goes in the file's place: the message becomes that file's, under the picture already on screen. */
+    goAs: async (copy: File): Promise<File> => {
+      if (copy === file) return file
+      const size = await imageSize(copy)
+      row.message = { ...message, content: rowContent(copy, previewUrl, words?.caption), ...(size ? { image_dimensions: size } : {}) }
+      replaceSentFile(message.id, copy)
+      return copy
+    },
+  }
+  return row
 }
 
 type BatchArgs = {
@@ -77,6 +90,8 @@ type BatchArgs = {
   annotations?: TurnAnnotation[]
   /** The files among them sent read-only: the commit makes each a file nobody can change. */
   readOnly?: ReadonlySet<File>
+  /** The photos among them that go as a smaller copy still being made: their rows do not wait for it. */
+  smaller?: ReadonlyMap<File, Promise<File>>
   outbox: Pick<OutboxWiring, 'stageAttachment' | 'commitAttachment' | 'failAttachmentUpload'> & { outbox: Pick<OutboxWiring['outbox'], 'discard'> }
   appendMessage: (message: MessageItem) => void
 }
@@ -133,7 +148,8 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
   const endpoint = attachmentsEndpoint()
   endpoint.catch(() => undefined) // each row reports it through its own upload
   const timings = rows.map(row => attachmentSendTiming(row.message.id, args.chatId))
-  const prepared = prepareAll(args.files, endpoint, { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, timings)
+  const going = args.files.map((file, index) => args.smaller?.get(file)?.then(rows[index].goAs) ?? file)
+  const prepared = prepareAll(going, endpoint, { chat_id: args.chatId, as: args.senderId, is_whisper: args.isWhisper }, timings)
   // The words go with the files that are sent: a file the server refuses fails on its own row and goes later on its own,
   // so the words ride on the last file of the last send that the server took (its own row, if it took none).
   const lastSend = args.files.length - (sendGroups.at(-1)?.size ?? 1)
@@ -142,7 +158,7 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
     // Commits keep the files' order; the outbox writes a send's files together once none of them is still being prepared.
     for (const [index, row] of rows.entries()) {
       if (index === lastSend) captioned = await lastTaken(prepared, lastSend) ?? captionIndex
-      await commitWhenPrepared(args, args.files[index], row, prepared[index], timings[index], index === captioned ? words : undefined, sendGroups[index])
+      await commitWhenPrepared(args, await going[index], row, prepared[index], timings[index], index === captioned ? words : undefined, sendGroups[index])
     }
   })().catch((error: unknown) => rendererLogger('chat/send').error({ chatId: args.chatId, error: String(error) }, 'attachment failure not recorded'))
   return rows.at(-1)?.message.id
@@ -175,7 +191,7 @@ async function commitWhenPrepared(args: BatchArgs, file: File, row: StagedRow, p
       ...(words?.caption ? { caption: words.caption } : {}),
       ...(words?.annotations?.length ? { annotations: words.annotations } : {}),
       ...(sendGroup ? { send_group_id: sendGroup.id, send_group_size: sendGroup.size } : {}),
-      ...(args.readOnly?.has(file) ? { read_only: true } : {}),
+      ...(row.readOnly ? { read_only: true } : {}),
       ...(row.message.is_sticker ? { is_sticker: true } : {}),
     }, timing, undefined, uploadAgain)
   } catch (error) {

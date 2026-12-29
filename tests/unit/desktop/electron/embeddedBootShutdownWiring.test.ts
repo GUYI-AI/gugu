@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
+import { ResourceMap } from '../../../../packages/session-core/src/lib/resource-map'
 
 function setup() {
   const order: string[] = []
@@ -70,6 +71,19 @@ describe('embedded session host shutdown', () => {
       'automations', 'extension-programs', 'agent-hooks', 'agent-status', 'resource-sampler', 'pr-sync', 'acp-status',
       'project-release', 'project-dispose', 'runtime-manager', 'acp-runtime', 'agent-config-runtime', 'scope', 'pty',
       'activity', 'view-state', 'index', 'database', 'logs', 'logs',
+    ])
+  })
+
+  // Watches of a window, of an App page, of a project: each holds the local runtime, and the quit asks none to let go.
+  it('closes everything after the local runtime although nobody gave back what they hold of it', async () => {
+    const f = setup()
+    const runtimes = new ResourceMap<object>({ teardown: () => { f.order.push('runtime-closed') } })
+    await runtimes.acquire('local', async () => ({}))
+    f.runtimeManager.dispose.mockImplementationOnce(() => runtimes.dispose())
+    f.gate.resolve()
+    await f.dispose()
+    expect(f.order.slice(f.order.indexOf('runtime-closed'))).toEqual([
+      'runtime-closed', 'acp-runtime', 'agent-config-runtime', 'scope', 'pty', 'activity', 'view-state', 'index', 'database', 'logs', 'logs',
     ])
   })
 

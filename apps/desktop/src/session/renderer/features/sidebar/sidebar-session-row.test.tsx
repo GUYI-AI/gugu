@@ -77,6 +77,23 @@ describe('session sidebar row', () => {
     expect(host.querySelector('[data-session-schedule="pending"]')).not.toBeNull();
   });
 
+  it('draws the offline mark where the error mark sits, in place of the time; idle draws none', async () => {
+    const offline = presentAgentStatus({ reading: { status: 'idle', detail: null }, reachability: 'offline' });
+    expect(offline.tone).toBe('offline');
+    await render({ presentation: offline, schedule: null, lastInteractedAt: '2026-12-17T13:56:00.000Z' });
+    const mark = host.querySelector('[aria-label="agentStatus.offline"]');
+    expect(mark).not.toBeNull();
+
+    await render({ presentation: presentAgentStatus({ reading: { status: 'error', detail: null } }), schedule: null, lastInteractedAt: '2026-12-17T13:56:00.000Z' });
+    const error = host.querySelector('[aria-label="agentStatus.error"]');
+    expect(error).not.toBeNull();
+    // Same cell: the error and offline marks are drawn by one branch, in the same box.
+    expect(error!.parentElement!.className).toBe(mark!.parentElement!.className);
+
+    await render({ schedule: null, lastInteractedAt: '2026-12-17T13:56:00.000Z' });
+    expect(host.querySelector('[aria-label^="agentStatus."]')).toBeNull();
+  });
+
   it('draws the running mark on an idle row only for running sub-agents it folds away', async () => {
     const running = presentAgentStatus({ reading: { status: 'working', detail: 'running' } });
     const treeSummary = { total: 3, active: [{ count: 2, presentation: running }] };

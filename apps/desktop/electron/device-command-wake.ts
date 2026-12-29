@@ -61,21 +61,19 @@ export function createDesktopDeviceCommandWakeSubscription<TChannel>({
     const unsubscribe = await subscribeAuthenticatedElectronRealtimeChannel(realtimeClient, wakeChannel, {
       label: `device-command-wake:${deviceId}`,
       createChannel: createWakeChannel,
+      onJoined: () => {
+        subscribedOnce = true
+        if (!active) return
+        onSubscribed?.()
+        // @@@subscribe-catchup — 每一次(重新)订阅成功都补拉一轮。广播是 at-most-once、断线期间没有队列,而 pending
+        // 队列本身是持久的 —— 订上的那一刻取一次,错过的就全回来了(#5906)。没有它,断线期间入队的行要等到下一个
+        // 对账节拍(30 s)才被取走,而且会被记成「没被事件通知过」。❌ 别把它当成可有可无的优化删掉。
+        void onCommand().catch((commandErr) => {
+          warn(`[device-runtime] ${(commandErr as Error).message}`)
+        })
+      },
       onStatus: (status, err) => {
         const name = subscribeStatusName(status)
-        if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
-          subscribedOnce = true
-          if (active) {
-            onSubscribed?.()
-            // @@@subscribe-catchup — 每一次(重新)订阅成功都补拉一轮。广播是 at-most-once、断线期间没有队列,而 pending
-            // 队列本身是持久的 —— 订上的那一刻取一次,错过的就全回来了(#5906)。没有它,断线期间入队的行要等到下一个
-            // 对账节拍(30 s)才被取走,而且会被记成「没被事件通知过」。❌ 别把它当成可有可无的优化删掉。
-            void onCommand().catch((commandErr) => {
-              warn(`[device-runtime] ${(commandErr as Error).message}`)
-            })
-          }
-          return
-        }
         if (!isSubscribeFailure(status)) return
         if (!active) return
         warn(
@@ -90,10 +88,7 @@ export function createDesktopDeviceCommandWakeSubscription<TChannel>({
         onSubscribeFailure()
       },
       reconnectOnStatus: (status) => isSubscribeFailure(status),
-      unsubscribeOnStatus: (status) => {
-        const name = subscribeStatusName(status)
-        return isSubscribeFailure(status) && !subscribedOnce && !name.endsWith('.SUBSCRIBED')
-      }
+      unsubscribeOnStatus: (status) => isSubscribeFailure(status) && !subscribedOnce
     })
 
     return () => {

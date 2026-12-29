@@ -31,7 +31,7 @@ const h = vi.hoisted(() => ({
   piWrites: vi.fn(async (_id: string) => {}),
   /** The session's queue as the channel stage reads it when it is admitted. */
   pending: { queued: [] as number[], dispatching: [] as number[] },
-  platformInjection: vi.fn(async (command: unknown): Promise<{ command: unknown; injected: boolean; autoReview?: unknown }> => ({ command, injected: false })),
+  platformInjection: vi.fn(async (command: unknown): Promise<{ command: unknown; injected: boolean; files?: string[]; autoReview?: unknown }> => ({ command, injected: false })),
   resolvedCli: vi.fn(async (command: { input: object }, _review?: unknown) => ({ ...command, input: { ...command.input, runContext: {} } })),
 }));
 
@@ -78,18 +78,21 @@ vi.mock('@main/core/sessions/getSessions', () => ({ getSessions: async () => ['s
 vi.mock('@main/core/acp/acp-start-input', () => ({ acpStartInputFor: (row: { id: string; providerId: string; projectId: string }, _workspace: string, cwd: string) => ({ sessionId: row.id, providerId: row.providerId, projectId: row.projectId, cwd }) }));
 vi.mock('@main/core/sessions/session-service', () => ({ sessionService: {} }));
 vi.mock('./runtime-process/resume-history', () => ({ resumeHistoryFacts: vi.fn() }));
+vi.mock('./sandbox-plan', () => ({ sessionSandboxed: async () => false }));
 vi.mock('../sessions/session-pending', () => ({ lifeStore: { pending: () => h.pending, unaccepted: () => [] } }));
 vi.mock('./runtime-process/session-persistence-policy', () => ({ persistAcpStartResult: vi.fn() }));
 
 import { acpWorkerLease } from './runtime-process/host';
 import { pendingView } from '../sessions/session-life-adapter';
 import { createAcpLegAdapter, PI_STARTUP_TIMEOUT_MS } from './session-life-acp';
+import { connectionLaunches } from '../agents/connection-launches';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
+import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
-const gen = { auth: 1, attempt: 1 } as unknown as Gen;
+const gen = { attempt: 1 } as unknown as Gen;
 const ctx = (steer = false) => ({ gen, signal: new AbortController().signal, steer });
 const row = { seq: 1, sessionId: 's', kind: 'ordinary', state: 'dispatching', message: { id: 'm', text: 'hi' }, sources: [], turn: { kind: 'prompt' } } as never;
-const processLease = async () => (await acpWorkerLease()) as unknown as ProcessLease;
+const processLease = async () => (await acpWorkerLease('s')) as unknown as ProcessLease;
 const goalCatalog = { kind: 'ready', models: [], selected: null, efforts: [], selectedEffort: null, commands: [{ name: 'goal', description: 'Set a goal' }] };
 const agentCardTurn = (text: string) => ({ ...(row as object), message: { id: 'm', text }, turn: { kind: 'chat-page-first-turn' } }) as never;
 function agentCardCapabilities() {
@@ -107,16 +110,9 @@ async function boundAdapter() {
 
 beforeEach(() => {
   h.watchers.clear(); h.gone = null; h.identity = null; h.parentAgent = null; h.platformModel = null; h.provider = 'claude'; vi.clearAllMocks();
-  const proofs = new Map<string, Promise<void>>();
-  const actualRelease = (id: string, generation?: string) => {
-    const pending = generation === undefined ? h.release(id) : h.release(id, generation); proofs.set(JSON.stringify([id, generation]), pending); return pending;
-  };
   setEmdashPlatformRelease((id, generation) => {
     if (id === null) throw new Error('Unexpected fixture bulk release');
-    return actualRelease(id, generation);
-  }, async (id, generation) => {
-    await (proofs.get(JSON.stringify([id, generation])) ?? actualRelease(id, generation));
-    return { status: 'settled', sessionId: id, generation };
+    return generation === undefined ? h.release(id) : h.release(id, generation);
   });
 });
 
@@ -226,12 +222,24 @@ describe('session-life ACP leg', () => {
   it("carries the launch's Auto mode verdict from the platform stage to the run context the menu reads", async () => {
     const verdict = { autoReviewAllowed: false, autoReviewUnavailable: true, autoReviewReason: 'taskConfig.reviewNoReviewer' };
     const command = { input: { sessionId: 's', providerId: 'claude' } };
-    h.platformInjection.mockResolvedValueOnce({ command, injected: true, autoReview: verdict });
+    h.platformInjection.mockResolvedValueOnce({ command, injected: true, files: ['/given/settings'], autoReview: verdict });
     const adapter = await boundAdapter();
     const platform = await adapter.run('platform', { capabilities: { injection: { command }, facts: {} } } as never, ctx());
     expect(platform).toMatchObject({ injected: true, autoReview: verdict });
     await adapter.run('cli', { platform } as never, ctx());
-    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal));
+    expect(h.resolvedCli).toHaveBeenCalledWith(command, verdict, expect.any(AbortSignal), ['/given/settings']);
+  });
+
+  it.each([[undefined, false], [{ write: ['/repo'] }, true]] as const)('says how the launch runs, from its plan (%s) until it ends', async (sandbox, answer) => {
+    const command = { input: { sessionId: 's', providerId: 'claude' } };
+    h.platformInjection.mockResolvedValueOnce({ command, injected: true });
+    h.resolvedCli.mockResolvedValueOnce({ ...command, input: { ...command.input, runContext: { sandbox } } });
+    const adapter = await boundAdapter();
+    const platform = await adapter.run('platform', { capabilities: { injection: { command }, facts: {} } } as never, ctx());
+    await adapter.run('cli', { platform } as never, ctx());
+    expect(sessionLaunchSandboxed('s')).toBe(answer);
+    await adapter.teardown({}, { gen: null });
+    expect(sessionLaunchSandboxed('s')).toBeNull();
   });
 
   it('carries an early platform refusal into the existing startup failure path', async () => {
@@ -268,46 +276,6 @@ describe('session-life ACP leg', () => {
     finish('prepared-generation');
     await vi.waitFor(() => expect(h.release).toHaveBeenCalledWith('s', 'prepared-generation'));
   });
-  it('account closure waits for the detached ticket release while an ordinary stop still returns', async () => {
-    h.platformModel = { modelId: 'platform-model' };
-    const issue = Promise.withResolvers<string>(), released = Promise.withResolvers<void>();
-    h.preparePlatform.mockReturnValueOnce(issue.promise);
-    h.release.mockImplementationOnce(async () => { await released.promise; return undefined; });
-    const adapter = await boundAdapter();
-    await adapter.teardown({}, ctx());
-    let drained = false;
-    const closing = adapter.closureDrain!().then(() => { drained = true; });
-    issue.resolve('prepared-generation');
-    await vi.waitFor(() => expect(h.release).toHaveBeenCalledWith('s', 'prepared-generation'));
-    expect(drained).toBe(false);
-    released.resolve(); await closing;
-    expect(drained).toBe(true);
-  });
-  it.each(['normal', 'late'] as const)('retains a rejected actual release outcome on the %s closure branch', async branch => {
-    h.platformModel = { modelId: 'platform-model' };
-    const issue = Promise.withResolvers<string>();
-    h.preparePlatform.mockReturnValueOnce(issue.promise);
-    h.release.mockRejectedValueOnce(new Error('controlled settlement refused'));
-    const adapter = await boundAdapter();
-    if (branch === 'normal') {
-      issue.resolve('normal-generation');
-      await adapter.teardown({ process: await processLease() } as StageOut, ctx());
-    } else {
-      await adapter.teardown({}, ctx()); issue.resolve('late-generation');
-    }
-    await expect(adapter.closureDrain!()).rejects.toThrow('controlled settlement refused');
-  });
-  it('never substitutes an unconfigured or missing generation release for closure proof', async () => {
-    h.platformModel = { modelId: 'platform-model' };
-    h.preparePlatform.mockResolvedValueOnce('required-generation');
-    setEmdashPlatformRelease(async () => {});
-    const adapter = await boundAdapter(); await adapter.teardown({}, ctx());
-    await expect(adapter.closureDrain!()).rejects.toThrow('unconfirmed');
-    h.preparePlatform.mockResolvedValueOnce(null);
-    const missing = await boundAdapter(); await missing.teardown({}, ctx());
-    await expect(missing.closureDrain!()).rejects.toThrow('unconfirmed');
-  });
-
   it.each(['CANCELLED', 'HANDLER_ERROR', 'DISCONNECTED'])('owns a completed %s request without another admission', async code => {
     const adapter = await boundAdapter();
     h.inject.mockResolvedValueOnce({ outcome: 'started', turnId: 'request-owned',
@@ -323,6 +291,19 @@ describe('session-life ACP leg', () => {
       // The accepted row's chats hear that its turn failed.
       expect(h.reportTurnFailure).toHaveBeenCalledExactlyOnceWith(row, expect.objectContaining({ code }));
     }
+  });
+
+  it('a changed connection restarts before the row is handed over, so the engine gets it once', async () => {
+    h.inject.mockResolvedValue({ outcome: 'started', turnId: 't', completion: Promise.resolve({ success: true }) });
+    connectionLaunches.set('s', { providerId: 'codex', ref: { kind: 'custom', connectionId: 'c' }, route: 'r', stale: true });
+    const adapter = await boundAdapter();
+    // A steer goes into the running turn, which keeps the engine it started on.
+    await expect(adapter.dispatch({} as StageOut, row, ctx(true))).resolves.toMatchObject({ result: 'accepted' });
+    h.inject.mockClear();
+    await expect(adapter.dispatch({} as StageOut, row, ctx())).resolves.toMatchObject({ result: 'channel-lost' });
+    expect(h.inject).not.toHaveBeenCalled();
+    await expect((await boundAdapter()).dispatch({} as StageOut, row, ctx())).resolves.toMatchObject({ result: 'accepted' });
+    expect(h.inject).toHaveBeenCalledTimes(1);
   });
 
   it('treats worker disconnection as cancellation only after this attempt began teardown', async () => {
@@ -406,7 +387,7 @@ describe('session-life ACP leg', () => {
   ] as const)('uses the %s source from a %s for admission and dispatch', async (chatKind, senderType, origin, eager) => {
     const adapter = await boundAdapter();
     const pending = { ...(row as object), kind: 'inbox-batch', state: 'queued', sources: [{ row: { chatKind, senderType, senderUserId: 'u' } }] } as never;
-    expect(pendingView([pending]).eager).toEqual(eager);
+    expect(pendingView([pending], 'acp').eager).toEqual(eager);
     h.inject.mockResolvedValue({ outcome: 'started', completion: Promise.resolve({ success: true, data: undefined }), turnId: 't' });
     await adapter.dispatch({} as StageOut, pending, ctx());
     expect(h.inject).toHaveBeenCalledWith('s', 'hi', expect.objectContaining({ origin }));

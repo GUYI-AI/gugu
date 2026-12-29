@@ -296,7 +296,7 @@ it.each([
   const pageColor = document.createElement('span')
   pageColor.style.color = 'var(--bg)'
   dock.appendChild(pageColor)
-  expect(getComputedStyle(dock).backgroundColor).toBe(getComputedStyle(pageColor).color)
+  expect(getComputedStyle(dock, '::before').backgroundImage).toContain(`${getComputedStyle(pageColor).color} `)
   pageColor.remove()
   const bottom = viewport.scrollTop
   viewport.scrollTop -= 56
@@ -310,11 +310,11 @@ it.each([
   if (import.meta.env.VITE_PHONE_DOCK_OCCLUSION) {
     const image = (step: string) => page.screenshot({ path: `d2-dock-occlusion/${width}-${theme}-${step}.png`, caret: 'hide', animations: 'disabled' })
     await image('actual')
+    const bare = document.head.appendChild(Object.assign(document.createElement('style'), { textContent: '.gg-phone-chat-dock::before { display: none }' }))
     try {
-      dock.style.backgroundColor = 'transparent'
       await image('transparent-control')
     } finally {
-      dock.style.removeProperty('background-color')
+      bare.remove()
     }
   }
 })
@@ -367,7 +367,7 @@ it.each([
     await traySettled(root)
     expectEdgeToEdgePanel(root, sharedPanel(root)!)
     expect(trigger.hasAttribute('data-phone-keyboard')).toBe(true)
-    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([44, 40])
+    expect([trigger.offsetWidth, trigger.offsetHeight]).toEqual([44, 32])
     const hit = trigger.getBoundingClientRect()
     for (const y of [hit.top + 1.5, hit.top + hit.height / 2, hit.bottom - 1.5]) {
       expect(trigger.contains(document.elementFromPoint(hit.left + hit.width / 2, y)), 'keyboard hit span').toBe(true)

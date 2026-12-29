@@ -30,8 +30,6 @@ export function splitFluentText(text: string): FluentTextRun[] | undefined {
 }
 
 export const FLUENT_INLINE = 'gg-fluent-emoji-inline'
-// Markdown streaming replaces its descendants. Loaded bundled stills can be shown before the new nodes' load events.
-const loadedStills = new Set<string>()
 const untouchedTags = new Set(['a', 'code', 'pre', 'img', 'math', 'kbd', 'samp', 'script', 'style', 'textarea'])
 
 function decoration({ text, asset }: FluentTextRun): ElementContent {
@@ -39,7 +37,7 @@ function decoration({ text, asset }: FluentTextRun): ElementContent {
   if (!asset) return unicode
   return { type: 'element', tagName: 'span', properties: { className: [FLUENT_INLINE] }, children: [
     { type: 'element', tagName: 'img', children: [],
-      properties: { className: ['gg-fluent-emoji-image'], dataFluentStill: '', dataReady: loadedStills.has(asset.still) ? '' : undefined, src: asset.still,
+      properties: { className: ['gg-fluent-emoji-image'], dataFluentStill: '', src: asset.still,
         alt: '', ariaHidden: 'true', draggable: 'false', loading: 'lazy', decoding: 'async' } },
     { type: 'element', tagName: 'span', properties: { dataFluentUnicode: '' }, children: [unicode] },
   ] }
@@ -60,7 +58,13 @@ export function rehypeFluentEmojiText() {
 
 export function revealFluentStill({ target }: { target: EventTarget | null }): void {
   if (!(target instanceof HTMLImageElement) || !target.hasAttribute('data-fluent-still')) return
-  const src = target.getAttribute('src')
-  if (src) loadedStills.add(src)
   target.setAttribute('data-ready', '')
+}
+
+// Markdown streaming replaces its descendants with new images. One that can already draw (its still decoded in this
+// page) is shown before the frame is painted; any other keeps its character until its own load event.
+export function revealDrawnStills(container: Element): void {
+  for (const image of container.querySelectorAll<HTMLImageElement>('img[data-fluent-still]:not([data-ready])')) {
+    if (image.complete && image.naturalWidth > 0) image.setAttribute('data-ready', '')
+  }
 }

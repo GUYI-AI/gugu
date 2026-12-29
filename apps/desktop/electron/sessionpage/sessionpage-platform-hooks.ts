@@ -23,7 +23,7 @@ import { createLogger } from '../lib/logger'
 import { notOnPlatform } from './connection-model-launch'
 import { platformEnvelopeKind } from '../platform-envelope'
 import { guguCatalogReasonCode } from '@gugu/session-core/session-record/contract'
-import type { EmdashPlatformInjection, EmdashPlatformClosureAck } from '../session/main/core/acp/emdash-platform-injector'
+import type { EmdashPlatformInjection } from '../session/main/core/acp/emdash-platform-injector'
 
 /**
  * ACP 注入器真正读到的那几格 —— 只声明**用到的**,❌ 不复用任何一侧的完整 start-info 类型。
@@ -56,7 +56,6 @@ import {
   platformCredentialGenerationForSession,
   platformRelaySessionsRestored,
   releasePlatformModelForSession,
-  releasePlatformModelForClosure,
   releasePlatformModelsForSurface,
   type SessionpagePlatformModel,
 } from './sessionpage-platform-model'
@@ -171,7 +170,6 @@ export interface SessionpagePlatformHooks {
   /** PTY 腿的**平台那一半**:复用判定 + 解析。宿主自己决定怎么与它的 provider hook 叠。 */
   ptyPlatform(info: EmdashPtySessionpageStartInfo): Promise<{ platform: SessionpagePlatformModel; reusedHeld: boolean }>
   release(sessionId: string | null, expectedAccessSessionId?: string): Promise<void>
-  releaseForClosure?(sessionId: string, generation: string): Promise<EmdashPlatformClosureAck>
   checkpoint(sessionId: string): Promise<void>
   targetForSession(sessionId: string): {
     sessionId: string
@@ -339,6 +337,7 @@ function acpPlatformEnvelope(
     return {
       kind: 'session-meta',
       platformAccessSessionId,
+      ...(platform.files ? { files: platform.files } : {}),
       sessionMeta: claudeAcpPlatformSessionMeta({
         settingsDocumentPath: platform.settingsDocumentPath,
         // The 0600 settings document is the sole carrier of these model and relay values (#5255).
@@ -419,7 +418,7 @@ async function requireAttachableTerminal(context: PlatformHooksContext, info: Em
   if (info.platformModel === null) return
   if (info.platformModel === undefined) {
     const owner = (await context.authProvider()?.getAuth())?.userId
-    const agent = await localAgentForSession(info.sourceSessionId ?? info.sessionId, context.env, owner)
+    const agent = await localAgentForSession(info.sessionId, context.env, owner)
     if (!agent || cachedAgentModelSelection(agent).source !== 'platform') return
   }
   throw Object.assign(new Error(guguCatalogReasonCode('previous-terminal')), { awaitsPerson: true })
@@ -448,18 +447,15 @@ async function resolvePtyPlatform(context: PlatformHooksContext, info: EmdashPty
     authProvider: authProvider(),
     env,
     surface: 'tui',
-    // Runtime forks have no conversation row of their own; the shared platform boundary
-    // reads the selected effort from the persisted source conversation.
-    identitySessionId: info.sourceSessionId,
     // @@@2503 composer 是会话的唯一决策点:选平台模型才上 relay,选 harness 自家模型不注入任何东西。
     platformModel: info.platformModel,
     onCredentialObservation: (observation) => deps.onPlatformCredentialObservation?.(info.sessionId, observation),
     awaitCloudIdentity: awaitSessionpageCloudIdentity,
     ensureAgentUserId: async () => (await readSessionpageAgentBinding(
-      { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
+      { sessionId: info.sessionId, providerId: info.providerId, surface: 'tui' },
       provisionDeps, 'terminal platform token',
     ))?.guguAgentUserId ?? null,
-  }), info.providerId, 'tui', info.sessionId, info.sourceSessionId)
+  }), info.providerId, 'tui', info.sessionId)
   trackPlatformTarget(context, info, 'tui', platform)
   return { platform, reusedHeld: false }
 }
@@ -537,7 +533,6 @@ export function createSessionpagePlatformHooks(deps: SessionpagePlatformHooksDep
     acpInjector: (info) => injectAcpPlatform(context, info),
     ptyPlatform: (info) => resolvePtyPlatform(context, info),
     release: (sessionId, expectedAccessSessionId) => releasePlatformHook(context, sessionId, expectedAccessSessionId),
-    releaseForClosure: (sessionId, generation) => releasePlatformModelForClosure(sessionId, generation),
     checkpoint: (sessionId) => checkpointPlatformModelForSession(sessionId),
 
     targetForSession: (sessionId) => currentPlatformTarget(context, sessionId),

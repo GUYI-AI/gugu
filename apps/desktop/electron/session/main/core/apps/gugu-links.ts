@@ -25,7 +25,7 @@ export function setSessionOpening(next: SessionOpening | null): void {
 }
 
 /**
- * The live path: main.ts hands every URL the OS gives it to this, and every click that opens a session comes here.
+ * The live path: the page sends every link here, one clicked in it and one the OS gave the app (followLink).
  * `asker`: an App page's link goes to that page's window as its own action, so it opens where the page is.
  */
 export async function openLink(raw: string | OpenTarget, groupParticipantRequestId?: string, source?: LinkClickSource, asker?: (action: AppHostAction) => Promise<AppHostActionResult>): Promise<LinkOpenOutcome> {
@@ -35,7 +35,9 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
     import('./app-show-session'),
     import('./app-bridge-relay'),
   ]);
-  return await openLinkWith(
+  const { sendAppLink } = await import('./app-link-events');
+  let delivery: Promise<void> | undefined;
+  const outcome = await openLinkWith(
     {
       installed: () => appsService().list().extensions,
       isEnabled: (id) => appsService().isEnabled(id),
@@ -65,9 +67,18 @@ export async function openLink(raw: string | OpenTarget, groupParticipantRequest
         await surfaceEvents.bringSessionUp({ ...session, ...(groupParticipantRequestId ? { groupParticipantRequestId } : {}) });
       },
       deliver: (id, event, opened) => {
-        surfaceEvents.deliverToApp(id, event, opened);
+        if (event.type !== 'link') throw new Error('Expected an App link');
+        delivery = sendAppLink({ kind: 'app', appId: id, tab: event.tab, path: event.path, query: event.query, opened });
       },
     },
     raw,
   );
+  // The shared navigation callback is synchronous. Do not report success before the window has the event.
+  try {
+    await delivery;
+    return outcome;
+  } catch (error) {
+    if (outcome.kind !== 'opened' || outcome.target.kind !== 'app') throw error;
+    return { kind: 'failed', reason: 'open-failed', name: outcome.target.extensionId, detail: error instanceof Error ? error.message : String(error) };
+  }
 }

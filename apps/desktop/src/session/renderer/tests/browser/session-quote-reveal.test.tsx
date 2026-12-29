@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import { createChatView, createChatContext, createChatState, buildChatTheme, DEFAULT_CONFIG, type ChatView, type TranscriptTurn } from '@gugu/session-chat-ui';
@@ -14,7 +14,7 @@ describe('session quote navigation', () => {
     const pages = [[turn('middle', 2)], [turn('source', 1)]];
     // A host that knows `until` reads back to the named turn in one answer (oldest first), as the session timeline does.
     const loadOlderHistory = vi.fn(async (until?: string) => until === undefined ? pages.shift() ?? [] : pages.splice(0).reverse().flat());
-    const store = { sessionId: 'task-a', chatState: { transcript: { state } }, get canLoadOlderHistory() { return pages.length > 0; }, loadOlderHistory } as unknown as AcpChatStore;
+    const store = { sessionId: 'task-a', chatState: { transcript: { state } }, get canLoadOlderHistory() { return pages.length > 0; }, loadOlderHistory, olderTurnsShown: () => undefined } as unknown as AcpChatStore;
     const scrollToItem = vi.fn();
     const loadOlder = vi.fn((older: TranscriptTurn[]) => { state.committedTurns = [...older, ...state.committedTurns]; });
     const view = { scrollToItem, loadOlder } as unknown as ChatView;
@@ -56,7 +56,7 @@ describe('session quote navigation', () => {
   it('rejects another task before reading history, even when an item id matches', async () => {
     const state = { committedTurns: [turn('source', 1)], activeTurnSnapshot: null };
     const loadOlderHistory = vi.fn(async () => []);
-    const store = { sessionId: 'task-a', chatState: { transcript: { state } }, canLoadOlderHistory: true, loadOlderHistory } as unknown as AcpChatStore;
+    const store = { sessionId: 'task-a', chatState: { transcript: { state } }, canLoadOlderHistory: true, loadOlderHistory, olderTurnsShown: () => undefined } as unknown as AcpChatStore;
     const scrollToItem = vi.fn(), missing = vi.fn();
     const view = { scrollToItem } as unknown as ChatView;
     function Harness() {
@@ -74,13 +74,30 @@ describe('session quote navigation', () => {
       expect(scrollToItem).not.toHaveBeenCalled();
     } finally { root.unmount(); host.remove(); }
   });
+  it('keeps the flash of a reveal that lands before the mount effects have run', async () => {
+    const store = { sessionId: 'task-a', chatState: { transcript: { state: { committedTurns: [turn('source', 1)], activeTurnSnapshot: null } } }, canLoadOlderHistory: false, olderTurnsShown: () => undefined } as unknown as AcpChatStore;
+    const view = { scrollToItem: vi.fn() } as unknown as ChatView;
+    let actions!: ReturnType<typeof useSessionSourceMessage>;
+    function Harness() {
+      actions = useSessionSourceMessage(store, useRef(view), vi.fn());
+      // A layout effect runs before them every time; on a busy machine a frame after the first render can too.
+      useLayoutEffect(() => actions.reveal('source'), []);
+      return null;
+    }
+    const host = document.createElement('div'); document.body.append(host);
+    const root = createRoot(host);
+    try {
+      root.render(<Harness />);
+      await until('the loaded source receives the flash', () => actions?.flashMessageId === 'source');
+    } finally { root.unmount(); host.remove(); }
+  });
   it('centers a source after real history rows have been prepended and laid out', async () => {
     const context = createChatContext({ locale: () => 'en-US', theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 72, agentConversation: true }) });
     const state = createChatState(context);
     state.transcript.history.seed([turn('latest', 20)]);
     const pages = [[turn('middle', 19)], Array.from({ length: 12 }, (_, i) => ({ ...turn(i === 8 ? 'source' : `older-${i}`, i), items: [...turn(i === 8 ? 'source' : `older-${i}`, i).items, { kind: 'message' as const, id: `answer-${i}`, seq: 1, role: 'assistant' as const, text: 'An earlier response' }] }))];
     const store = { chatState: state, get canLoadOlderHistory() { return pages.length > 0; },
-      loadOlderHistory: async () => { await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); return pages.shift() ?? []; } } as unknown as AcpChatStore;
+      loadOlderHistory: async () => { await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); return pages.shift() ?? []; }, olderTurnsShown: () => undefined } as unknown as AcpChatStore;
     let actions!: ReturnType<typeof useSessionSourceMessage>;
     function Harness() {
       const parent = useRef<HTMLDivElement>(null), view = useRef<ChatView | null>(null);
@@ -111,7 +128,7 @@ describe('session quote navigation', () => {
     let finish!: (turns: TranscriptTurn[]) => void;
     const pending = new Promise<TranscriptTurn[]>(resolve => { finish = resolve; });
     const loadOlderHistory = vi.fn(() => pending);
-    const store = { chatState: { transcript: { state: { committedTurns: [turn('latest', 3)], activeTurnSnapshot: null } } }, canLoadOlderHistory: true, loadOlderHistory } as unknown as AcpChatStore;
+    const store = { chatState: { transcript: { state: { committedTurns: [turn('latest', 3)], activeTurnSnapshot: null } } }, canLoadOlderHistory: true, loadOlderHistory, olderTurnsShown: () => undefined } as unknown as AcpChatStore;
     const scrollToItem = vi.fn(), loadOlder = vi.fn(), missing = vi.fn();
     const view = { scrollToItem, loadOlder } as unknown as ChatView;
     let actions!: ReturnType<typeof useSessionSourceMessage>;

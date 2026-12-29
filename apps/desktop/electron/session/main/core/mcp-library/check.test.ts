@@ -14,6 +14,7 @@ const { checkLibraryMcp } = await import('./check');
 const FIXTURE = String.raw`
 const mode = process.argv[2] ?? '';
 if (mode === 'fail') { console.error('Error: missing API key'); process.exit(4); }
+if (mode === 'browser') { console.error('BROWSER=' + process.env.BROWSER); process.exit(5); }
 let buffer = '';
 process.stdin.on('data', (chunk) => {
   buffer += chunk;
@@ -53,6 +54,14 @@ afterAll(async () => {
 
 const stdio = (args: string[], command = process.execPath) =>
   ({ name: 'probe', transport: 'stdio' as const, command, args, enabledByDefault: true });
+
+// A sign-in page opens only when the person asks for it; a check is not asking.
+describe('what a checked server finds to open a web page with', () => {
+  it('gets a browser that opens nothing, also when its record names another', async () => {
+    const result = await checkLibraryMcp({ ...stdio([script, 'browser']), env: { BROWSER: '/usr/bin/firefox' } });
+    expect(result.failure?.said).toMatch(process.platform === 'win32' ? /BROWSER=.*attrib\.exe$/ : /BROWSER=true$/);
+  });
+});
 
 describe('checkLibraryMcp —— 检测连接的四种结果', () => {
   it('stdio 连上:通过,带工具列表(名字、说明与参数)', async () => {

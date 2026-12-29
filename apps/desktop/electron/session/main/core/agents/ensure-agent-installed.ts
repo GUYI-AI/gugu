@@ -7,7 +7,7 @@ import type { DependencyInstallError, InstallProgressReport } from '@gugu/sessio
  *
  * **一个装法、两个入口**:云端 agent.create(embedded-boot 的 ensureSessionpageAgentInstalled)与
  * 会话页路由 `sessionTimeline.sessionCreate`(session-timeline/create-session.ts)都走这里;装法本身是
- * 设置页「安装」按钮那同一个入口(agentsController.install:同样的选源、进度事件、收尾探测)。
+ * 设置页「安装」按钮那同一个入口(agent-installs 的 installAgent:同样的选源、进度事件、收尾探测)。
  * ❌ 不另写第二条装法。
  */
 
@@ -114,7 +114,7 @@ function createEnsureAgentInstalled(deps: EnsureAgentInstalledDeps) {
   const inFlight = new Map<string, { done: Promise<void>; controller: AbortController; waiting: number }>();
 
   async function installOnce(provider: string, signal: AbortSignal): Promise<void> {
-    deps.log?.info({ provider }, '这台机器上还没装这个 agent,先安装');
+    deps.log?.info({ provider }, '这台机器上还没装这类智能体,先安装');
     const startedAt = Date.now();
     let result: InstallResult;
     try {
@@ -123,7 +123,7 @@ function createEnsureAgentInstalled(deps: EnsureAgentInstalledDeps) {
       throw new AgentInstallFailedError(provider, error instanceof Error ? error : new Error(String(error)));
     }
     if (!result.success) throw new AgentInstallFailedError(provider, result.error);
-    deps.log?.info({ provider, elapsedMs: Date.now() - startedAt }, 'agent 安装完成');
+    deps.log?.info({ provider, elapsedMs: Date.now() - startedAt }, '智能体安装完成');
   }
 
   return async function ensureAgentInstalled(provider: string, signal?: AbortSignal): Promise<void> {
@@ -167,7 +167,7 @@ function createEnsureAgentInstalled(deps: EnsureAgentInstalledDeps) {
 }
 
 /**
- * 真正的那一份。依赖**用时再取**:agents/controller 会拖进 secrets / electron 一整片依赖图,
+ * 真正的那一份。依赖**用时再取**:安装与依赖管理器会拖进 secrets / electron 一整片依赖图,
  * 顶层 import 会让加载它的单测先得备齐 electron(见 create-session.ts agentPayloads 抬头)。
  */
 export const ensureAgentInstalled = createEnsureAgentInstalled({
@@ -184,11 +184,11 @@ export const ensureAgentInstalled = createEnsureAgentInstalled({
     return localDependencyManager.get(toAgentProviderId(provider))?.status;
   },
   install: async (provider, signal) => {
-    const [{ agentsController }, { toAgentProviderId }] = await Promise.all([
-      import('@main/core/agents/controller'),
+    const [{ installAgent }, { toAgentProviderId }] = await Promise.all([
+      import('@main/core/agents/agent-installs'),
       import('@main/core/agents/plugin-registry'),
     ]);
-    return agentsController.install(toAgentProviderId(provider), undefined, undefined, { signal });
+    return installAgent(toAgentProviderId(provider), undefined, undefined, { signal });
   },
   log: {
     info: (fields, msg) => {

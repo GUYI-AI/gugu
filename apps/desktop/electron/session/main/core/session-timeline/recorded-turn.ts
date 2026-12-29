@@ -3,10 +3,13 @@ import { foldedIndexSources } from './record-timeline';
 import { indexSource, locateRow, readSessionRow } from './session-rows';
 import { entries } from './timeline-entry-cache';
 
-/** Runtime decisions use the authoritative open timeline before falling back to the derived facts. */
+/**
+ * A turn the open timeline shows is enough. One it does not show yet may still be in the record, which it reads on a
+ * clock: only the record, folded now, says there is none, and one that cannot be read throws.
+ */
 export async function sessionHasRecordedTurn(conversationId: string): Promise<boolean> {
   const entry = entries.get(conversationId);
-  if (entry && !entry.standIn) return (await entry.timeline.getSnapshot({ limit: 1 })).turns.length > 0;
+  if (entry && !entry.standIn && (await entry.timeline.getSnapshot({ limit: 1 })).turns.length > 0) return true;
   await prepareSessionIndex();
   if (indexedTurnCount(conversationId) > 0) return true;
   const row = readSessionRow(conversationId, { includeArchived: true });

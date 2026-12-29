@@ -1,3 +1,4 @@
+import { requireMessagePageLimit as requireLimit } from './im-message-page-limit';
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessageState } from '@gugu/core/shared/ui/messageState'
 import type { ImChatAccess, ImMessageBatch, ImMessageCoverage, ImMessagePage, ImMessagePageResult, ImMessageRange, ImMessageWrite, MessageKey } from './im-messages'
@@ -56,10 +57,6 @@ export interface MessageStoreAdapter {
 
 export function requireId(id: string): void {
   if (typeof id !== 'string' || !id.trim()) throw new Error('Persistent messages require a scoped identity')
-}
-
-function requireLimit(limit: number): void {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new Error('Invalid persistent message page limit')
 }
 
 /** What every platform stores: no renderer-only fields, and no absent (undefined) fields, as a JSON row has none. */
@@ -261,9 +258,8 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       applyAccess({ chatId, sourceChatId })
       if (!departed(sourceChatId)) store.clearDeparture(chatId)
     }
-    const listed = new Set(topics)
-    return store.accessChildren(sourceChatId).map(child => child.chatId)
-      .filter(chatId => !listed.has(chatId) && !departed(chatId) && (asked === null || chatId === asked)).map(removeChat)
+    const known = store.accessChildren(sourceChatId).map(child => child.chatId)
+    return missingTopics(known, topics, asked).filter(chatId => !departed(chatId)).map(removeChat)
   }
 
   function write(operation: ImMessageWrite, ev?: number): ImMessageWrite[] {
@@ -286,8 +282,24 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     throw new Error('deleteChat is what the store applied, not a write it takes')
   }
 
+  // Another window may already have applied the same server view to a cold or outdated chat.
+  // An actual departure or a different view still rejects the whole reply, including its coverage.
+  function checkOpening({ openedFrom: base, writes }: ImMessageBatch): void {
+    if (!base) return
+    const { chatId, viewV } = base
+    const left = departed(chatId)
+    if (left === !!base.departed) {
+      const current = store.access(chatId)?.viewV ?? null
+      if (current === viewV) return
+      const first = writes[0]
+      if (!left && first?.type === 'chatAccess' && first.access.chatId === chatId && first.access.viewV === current) return
+    }
+    throw new Error('Conversation access changed while opening')
+  }
+
   function ingest(batch: ImMessageBatch): ImMessageWrite[] {
     return store.transaction(() => {
+      checkOpening(batch)
       const applied: ImMessageWrite[] = []
       const channel = batch.channel
       if (channel) {
@@ -361,7 +373,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     },
     coverage(chatId: string): ImMessageCoverage {
       requireId(chatId)
-      return { viewV: store.access(chatId)?.viewV ?? null, ranges: store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
+      return { viewV: store.access(chatId)?.viewV ?? null, ...(departed(chatId) ? { departed: true as const } : {}), ranges: store.rangeRoots(chatId).sort().flatMap(root => store.ranges(chatId, root)
         .map(range => ({ chatId, threadRootId: root || null, fromSeq: range.fromSeq, toSeq: range.toSeq, ev: range.ev }))) }
     },
     clear: () => store.transaction(() => store.clear()),
@@ -373,27 +385,41 @@ function writtenChat(write: ImMessageWrite): string {
     : write.type === 'topicList' ? write.sourceChatId : write.chatId
 }
 
+// A partial reply can remove only the requested topic. Plan and apply the same removals.
+function missingTopics(known: readonly string[], topics: readonly string[], asked: string | null): string[] {
+  const listed = new Set(topics)
+  return known.filter(id => (asked === null || asked === id) && !listed.has(id))
+}
+
+function chatsOfWrites(writes: ImMessageBatch['writes'], children: (chatId: string) => readonly string[]): Set<string> {
+  const chats = new Set<string>()
+  for (const write of writes) {
+    const id = writtenChat(write)
+    chats.add(id)
+    if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
+    if (write.type === 'topicList') {
+      // A listed topic only needs its access row and departure key. A later write
+      // in the same batch can drop a topic that this write has just linked.
+      if (writes.length > 1) for (const topic of write.topics) chats.add(topic)
+      for (const child of missingTopics(children(id), write.topics, write.asked)) chats.add(child)
+    }
+    if (write.type === 'chatAccess' && write.access.unreadable) {
+      for (const child of children(id)) chats.add(child)
+    }
+  }
+  return chats
+}
+
 /**
- * Chats an ingest reads or writes: its rows' chats, the topics a topic list names (it notes each one's source, known
- * here or not), every topic below a chat it touches (an access change can remove them) and each such chat's source
- * (whose departure decides an observer topic's).
+ * Load the histories the synchronous merge may touch. Only a departure or a topic list
+ * can remove child histories. Opening a readable group changes only its own view.
  */
 export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) => readonly string[],
   source: (chatId: string) => string | null): Set<string> {
-  const chats = new Set<string>()
-  const visit = (write: ImMessageWrite) => {
-    chats.add(writtenChat(write))
-    if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
-    if (write.type === 'topicList') for (const topic of write.topics) chats.add(topic)
-  }
-  for (const write of batch.writes) visit(write)
+  const chats = chatsOfWrites(batch.writes, children)
   for (const range of [...batch.ranges ?? [], ...batch.verified ?? []]) chats.add(range.chatId)
   if (batch.channel) chats.add(batch.channel.chatId)
-  const queue = [...chats]
-  while (queue.length) {
-    const chatId = queue.pop()!
-    for (const child of children(chatId)) if (!chats.has(child)) { chats.add(child); queue.push(child) }
-  }
+  if (batch.openedFrom) chats.add(batch.openedFrom.chatId)
   for (const chatId of [...chats]) { const parent = source(chatId); if (parent) chats.add(parent) }
   return chats
 }

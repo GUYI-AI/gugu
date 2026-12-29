@@ -74,9 +74,9 @@ afterEach(async () => {
   vi.clearAllMocks()
 })
 
-async function render(content: string, trust: 'chat' | 'document' = 'chat', surface: 'chat' | 'bare' = 'chat', mentionMarker?: string, messageChat?: string, shown = true) {
+async function render(content: string, trust: 'chat' | 'document' = 'chat', surface: 'chat' | 'bare' = 'chat', mentionMarker?: string, messageChat?: string, shown = true, listed: object[] = []) {
   const store = { chatsRead: true,
-    chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'dm', peer_user_id: AGENT }],
+    chats: [{ id: CHAT, name: 'Design review', kind: 'group' }, { id: TOPIC, name: 'Launch', kind: 'topic' }, { id: AGENT_CHAT, name: '', kind: 'dm', peer_user_id: AGENT }, ...listed],
     identitiesById: { [ALICE]: { id: ALICE, display_name: 'Alice', type: 'human' }, [AGENT]: { id: AGENT, display_name: 'Helper', type: 'agent' } } }
   const markdown = createElement(Markdown, { trust, content, mentionMarker, messageChat })
   await act(async () => {
@@ -165,20 +165,20 @@ describe('chat link pills, drawn in place', () => {
     expect(mentions.map(mention => !!mention.querySelector('svg'))).toEqual([false, false])
   })
 
-  it('names a message that is an attachment by its file, not its envelope', async () => {
+  it('names a message that is an attachment as a quote does, by its kind and file, not its envelope', async () => {
     mocks.getMessageById.mockResolvedValue({ id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: '[附件] plan.pdf (application/pdf)\n[Size] 2048\n[Kind] file', content_type: 'attachment', retracted_at: null })
     await render(`[the file](${conversationLink(CHAT, MESSAGE)})`)
-    await settle(() => expect(pills()[0]?.textContent).toBe('Alice：plan.pdf'))
+    await settle(() => expect(pills()[0]?.textContent).toBe('Alice：[文件] plan.pdf'))
   })
 
-  // The pill names an attachment by its file, so a click opens the file (an image: the viewer); any other message is gone to.
+  // The label is the message as quoteLineText writes it (an image: [图片]); a click still opens the attachment's file (an image: the viewer), and goes to any other message.
   it('opens the file of a message that is an attachment, and goes to any other message', async () => {
     const TEXT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
     mocks.getMessageById.mockImplementation(async (id: string) => id === MESSAGE
       ? { id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: '[附件] shot.png (image/png)\n[Size] 2048\n[Kind] image', content_type: 'attachment', file_item_id: DOC, retracted_at: null }
       : { id: TEXT, chat_id: CHAT, sender_user_id: ALICE, content: 'Ship it', retracted_at: null })
     await render(`[the shot](${conversationLink(CHAT, MESSAGE)}) [the decision](${conversationLink(CHAT, TEXT)})`)
-    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Alice：shot.png', 'Alice：Ship it']))
+    await settle(() => expect(pills().map(pill => pill.textContent)).toEqual(['Alice：[图片]', 'Alice：Ship it']))
     await act(async () => { pills()[0]!.click() })
     await vi.waitFor(() => expect(openPhoneLink).toHaveBeenCalledTimes(1))
     expect(openPhoneLink.mock.calls[0]![0]).toMatchObject({ kind: 'file', itemId: DOC })
@@ -197,6 +197,24 @@ describe('chat link pills, drawn in place', () => {
     expect(pills()[0]?.dataset.unavailable).toBeUndefined()
     await act(async () => answer({ id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: 'Ship the blue header today, keep the old footer', retracted_at: null }))
     await settle(() => expect(pills()[0]?.textContent).toBe('Alice：Ship the blue header tod…'))
+  })
+
+  // A pill sits in message text, and words picked there are quoted to others: it says the person's own name.
+  it('names a person by their own name in a direct-chat and a message pill, never by my alias for them', async () => {
+    const direct = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+    queryClient.setQueryData(['contactAliases', ME], { [ALICE]: 'MY-PRIVATE-ALIAS' })
+    mocks.getMessageById.mockResolvedValue({ id: MESSAGE, chat_id: CHAT, sender_user_id: ALICE, content: 'ship it today', content_type: 'text' })
+    await render(`ask ${conversationLink(direct)} and ${conversationLink(CHAT, MESSAGE)}`, 'chat', 'chat', undefined, undefined, true,
+      [{ id: direct, name: '', kind: 'dm', peer_user_id: ALICE, peer_alias: 'MY-PRIVATE-ALIAS' }])
+    await settle(() => expect(container.textContent).toContain('Alice：ship it today'))
+    const range = document.createRange()
+    range.selectNodeContents(container)
+    // A selection has one range: whatever an earlier file left in this window would keep this one out.
+    getSelection()!.removeAllRanges()
+    getSelection()!.addRange(range)
+    expect(getSelection()!.toString()).toContain('ask Alice and Alice：ship it today')
+    expect(getSelection()!.toString()).not.toContain('MY-PRIVATE-ALIAS')
+    getSelection()!.removeAllRanges()
   })
 
   it('greys a link whose read cannot show it, keeping its words', async () => {

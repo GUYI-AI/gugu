@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { billingSchema } from '@gugu/core/cloud/billingSchema'
 import type { CreditDecimal } from './decimal'
 import {
   CreditReadContractError, count, decimal, instant, nullableText, record,
@@ -69,7 +70,8 @@ function single<T>(read: CreditRead<T>): CreditRead<T> {
 
 /**
  * Strict v2 transport. All requests reuse the caller's coordinated user token; the version header
- * belongs to this request builder, never the shared Supabase client.
+ * belongs to this request builder, never the shared Supabase client. Billing reads go through billingSchema,
+ * so none is sent to an installation without billing.
  */
 export function createCreditV2Reader(client: Pick<SupabaseClient, 'schema'>, currentUserId: () => Promise<string>) {
   return {
@@ -80,7 +82,7 @@ export function createCreditV2Reader(client: Pick<SupabaseClient, 'schema'>, cur
     },
 
     async balance(): Promise<number | null> {
-      const { data, error } = await client.schema('billing').from('user_credits')
+      const { data, error } = await (await billingSchema(client)).from('user_credits')
         .select('balance_credits,credit_unit_version').setHeader(VERSION_HEADER, '2').maybeSingle()
       throwReadError(error)
       return data === null ? null : tableAmount(record(data), 'balance_credits')
@@ -89,7 +91,7 @@ export function createCreditV2Reader(client: Pick<SupabaseClient, 'schema'>, cur
     /** Return rows, not a binary-float accounting sum of rewards. */
     async referralRewards(): Promise<{ creditsEach: number }[]> {
       const uid = text(await currentUserId(), 'current user')
-      const { data, error } = await client.schema('billing').from('referral_rewards')
+      const { data, error } = await (await billingSchema(client)).from('referral_rewards')
         .select('credits_each,credit_unit_version').eq('referrer_user_id', uid).setHeader(VERSION_HEADER, '2')
       throwReadError(error)
       return array(data).map((row) => ({ creditsEach: tableAmount(row, 'credits_each') }))
@@ -100,7 +102,7 @@ export function createCreditV2Reader(client: Pick<SupabaseClient, 'schema'>, cur
       if (page === 0 || pageSize === 0) throw new CreditReadContractError('pagination')
       const offset = (page - 1) * pageSize
       if (!Number.isSafeInteger(offset + pageSize)) throw new CreditReadContractError('pagination')
-      let query = client.schema('billing').from('usage_events')
+      let query = (await billingSchema(client)).from('usage_events')
         .select('id,model,agent_user_id,credits_charged,input_tokens,output_tokens,cache_read_tokens,cache_creation_tokens,created_at,credit_unit_version', { count: 'exact' })
         .setHeader(VERSION_HEADER, '2')
         .gte('created_at', instant(options.from, 'from')).lt('created_at', instant(options.to, 'to'))
@@ -125,7 +127,7 @@ export function createCreditV2Reader(client: Pick<SupabaseClient, 'schema'>, cur
     },
 
     async membership(): Promise<CreditRead<MembershipV2>> {
-      const { data, error } = await client.schema('billing').rpc('current_membership_v2', {}).setHeader(VERSION_HEADER, '2')
+      const { data, error } = await (await billingSchema(client)).rpc('current_membership_v2', {}).setHeader(VERSION_HEADER, '2')
       throwReadError(error)
       return single(rpcRows(data, (row) => ({
         planId: text(row.plan_id, 'plan_id'), tierKey: text(row.tier_key, 'tier_key'),
@@ -138,7 +140,7 @@ export function createCreditV2Reader(client: Pick<SupabaseClient, 'schema'>, cur
     },
 
     async quota(): Promise<CreditRead<QuotaWindowsV2>> {
-      const { data, error } = await client.schema('billing').rpc('current_quota_windows_v2', {}).setHeader(VERSION_HEADER, '2')
+      const { data, error } = await (await billingSchema(client)).rpc('current_quota_windows_v2', {}).setHeader(VERSION_HEADER, '2')
       throwReadError(error)
       return single(rpcRows(data, (row) => ({
         planId: text(row.plan_id, 'plan_id'), periodCredits: decimal(row.period_credits, 'period_credits'),
@@ -153,7 +155,7 @@ export function createCreditV2Reader(client: Pick<SupabaseClient, 'schema'>, cur
       if (Date.parse(from) >= Date.parse(to)) throw new CreditReadContractError('date range')
       try { new Intl.DateTimeFormat('en-US', { timeZone: options.timeZone }).format() }
       catch { throw new CreditReadContractError('timeZone') }
-      const { data, error } = await client.schema('billing').rpc('my_daily_credit_usage_v2', {
+      const { data, error } = await (await billingSchema(client)).rpc('my_daily_credit_usage_v2', {
         p_from: from, p_to: to, p_tz: options.timeZone,
       }).setHeader(VERSION_HEADER, '2')
       throwReadError(error)
@@ -166,7 +168,7 @@ export function createCreditV2Reader(client: Pick<SupabaseClient, 'schema'>, cur
 
     async orders(limit = 50): Promise<CreditRead<OrderV2>> {
       if (!Number.isSafeInteger(limit)) throw new CreditReadContractError('limit')
-      const { data, error } = await client.schema('billing').rpc('my_orders_v2', { p_limit: limit }).setHeader(VERSION_HEADER, '2')
+      const { data, error } = await (await billingSchema(client)).rpc('my_orders_v2', { p_limit: limit }).setHeader(VERSION_HEADER, '2')
       throwReadError(error)
       return rpcRows(data, (row) => {
         if (row.original_credit_unit_version !== 1 && row.original_credit_unit_version !== 2) {

@@ -1,4 +1,9 @@
-import { readInterface, writeInterface } from '@/lib/viewStateTable';
+import { readViewState, writeViewState, type ViewPanel } from '@/lib/viewStateTable';
+
+// History of this device, not layout: a capped entry of the view-state table (its own model, view-state-models.ts).
+const entryOf = (name: string): ViewPanel => ({ conversation: '', panel: `ui:${name}`, account: '@device' });
+const readInterface = <T>(name: string): T | undefined => readViewState<{ value: T }>(entryOf(name)).value;
+const writeInterface = <T>(name: string, value: T): void => writeViewState<{ value: T }>(entryOf(name), { value });
 
 /**
  * #3973 The level each session last ran at, as its live session reported it, for the moments it is not live.

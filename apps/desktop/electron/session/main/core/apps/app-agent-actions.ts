@@ -26,13 +26,13 @@ import { appsService } from '@main/core/apps/apps-root';
 import { installPlan } from './install-plan';
 import { appDiagnostics } from './app-diagnostics';
 import { windowNoteOf, requestAppInstallConsent } from './app-bridge-relay';
-import type { AppInstallConsentRequest, AppInstallConsentResult } from '@shared/extensions/host-actions';
+import type { AppInstallConsentRequest } from '@shared/extensions/host-actions';
 import { installAppFromAttachment } from './app-attachment-install';
 import { dropReceivedPackage, readReceivedPackage, receivePackagePart } from './received-packages';
 import { installAppFromMarket } from './app-market-install';
 import { createAppFork, prepareForkVariant } from './app-forks';
 import { appVariants, removeAppVariant, prepareVariant, switchAppVariant } from './app-variants';
-import { installPrepared, notGivenNoteOf } from './install-prepared';
+import { installPrepared, notGivenNoteOf, type InstallDependencies } from './install-prepared';
 import { readAppSkills, sessionHostLocale } from '../session-extension-services';
 import { appLine, skillLine, skillUseLine } from './app-agent-lines';
 import { EXTENSION_ARCHIVE_MIME, APP_ARCHIVE_SUFFIX, packAppArchive, packBundleCopy, packInstalledApp, unpackAppArchive } from './app-archive';
@@ -356,17 +356,12 @@ function bundleThere(sourceDir: string, id: string): Json | null {
   return there as Json;
 }
 
-interface AppAgentActionDependencies {
-  requestInstallConsent?: (request: AppInstallConsentRequest) => Promise<AppInstallConsentResult>;
-  /** 与上面同因可注入:装完那声「喊」要走真宿主窗口,单测里没有窗口。 */
-  notifyInstalledChanged?: () => Promise<void>;
+interface AppAgentActionDependencies extends InstallDependencies {
   /**
    * #6264 这台机器是咕咕 server:没有窗口,扩展的 tab 在这里出现不了(behavior gugu-server-multi-device)。161 10-15 起
    * server 照样装 App(它的工具和技能给这台上的 agent 用),装完的回答当场说清 tab 在这里打不开。
    */
   headless?: boolean;
-  /** 可注入:真的那份要动 Electron session 与后台窗口。 */
-  afterInstall?: (installed: { manifest: { id: string }; rootDir: string }) => void;
   /** F81 Where an App's source goes when the agent names no folder: `<this>/<id>` (main: appSourcesRoot). */
   appSourcesRoot?: () => string;
   /** The calling session's working copy, asked only when an agent passes a relative folder; null when it has none. */

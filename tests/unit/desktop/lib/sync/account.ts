@@ -83,7 +83,9 @@ async function answerOf(name: string, args: Record<string, unknown>): Promise<An
     case 'list_rosters': return { data: { complete: true, people: [...new Set((args.p_chat_ids as string[]).flatMap(id => backend.rosters.get(id)?.seats.map(seat => (seat as string[])[0]!) ?? []))]
       .map(id => ({ id, type: 'human', display_name: backend.people.get(id) ?? id })), rooms: (args.p_chat_ids as string[]).flatMap((id) => {
       const room = backend.rosters.get(id)
-      return room ? [{ chat_id: id, complete: true, roster_v: room.v, seats: room.seats }] : []
+      // Every seat has its join point and read; a fixture that gives fewer has the backfill's (0: there before any message).
+      const whole = (seat: unknown[]) => seat.length >= 7 ? seat : [...seat, ...Array(Math.max(0, 5 - seat.length)).fill(null), 0, 0].slice(0, 7)
+      return room ? [{ chat_id: id, complete: true, roster_v: room.v, seats: room.seats.map(seat => whole(seat as unknown[])) }] : []
     }) }, error: null }
     case 'is_member': return { data: server.isMember(args.p_chat_id as string), error: null }
     case 'list_topics_of_chat': return { data: server.topics(args.p_source_chat_id as string).map(id => ({ chat_id: id, source_message_id: 'm' })), error: null }
@@ -99,6 +101,7 @@ async function answerOf(name: string, args: Record<string, unknown>): Promise<An
       agent_user_id: id, account_status: 'active', updated_at: new Date().toISOString(), desired_status: 'online', device_status: 'online', agent_type: 'codex', model_name: backend.model,
     } }])) }, error: null }
     case 'open_chat': return { data: openChat(args.p_chat_id as string), error: null }
+    case 'my_blocks': return { data: [], error: null }
     case 'events_since': return { data: { events: eventsAfter(args.p_chat_id as string, args.p_ev as number), truncated: false }, error: null }
     default: throw new Error(`unexpected request ${name}`)
   }
@@ -118,7 +121,7 @@ export async function supabaseMock() {
     asked.push({ name: table, ids })
     if (backend.peopleGate) await backend.peopleGate
     return backend.refuses ? refused : { data: ids.map(id => ({ id, avatar: backend.avatars.get(id), display_name: backend.people.get(id) ?? id, ...(backend.myAgents.has(id) ? { type: 'agent', owner_user_id: ME } : { type: 'human' }),
-      bio: null, agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, updated_at: null })), error: null }
+      bio: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, updated_at: null })), error: null }
   } }) }) })
   return {
     identityDb: { from: users }, chatDb: { rpc, from },

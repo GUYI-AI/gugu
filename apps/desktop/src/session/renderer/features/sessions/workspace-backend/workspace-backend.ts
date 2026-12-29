@@ -25,6 +25,13 @@ export interface WorkspaceBackend {
   readonly rpc: WorkspaceRpc;
   /** 列一个目录(路径条的下拉)。 */
   browseDirectory(workspaceId: string, path: string): Promise<BrowseDirectoryResult>;
+  /** 给工作区里的一份 HTML 登记网页预览。登记总在画页面的这台电脑上,工作区在哪台机器上只决定根目录与字节从哪来。 */
+  createPreview(
+    projectId: string,
+    workspaceId: string,
+    filePath: string,
+    documentHtml?: string
+  ): Promise<{ success: true; data: { url: string; previewId: string } } | { success: false; error: object }>;
   /** 工作区在另一台机器上:这台电脑的程序够不着它的文件。 */
   readonly elsewhere: boolean;
   /** 浏览器页签在这台机器上怎么加载地址(localhost 转到那台机器、`file:` 从那台机器取)。 */

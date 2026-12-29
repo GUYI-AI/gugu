@@ -5,10 +5,6 @@ import { AcpStartError } from '@renderer/lib/acp/acp-live-session';
 import { ACP_START_FAILED, type LifeView } from '@shared/core/sessions/session-life';
 import type { Session } from '@shared/core/sessions/sessions';
 
-export function failedTurnId(rowId: string): string {
-  return `${rowId}:failed`;
-}
-
 /**
  * 把失败的**病因**取出来,供日志与弹窗共用。失败的那一轮本身由转录里「回合失败」那一行说,原文在它的详情里。
  *

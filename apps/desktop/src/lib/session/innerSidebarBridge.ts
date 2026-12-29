@@ -6,6 +6,8 @@
 //   · 我的智能体读数:会话页 → 壳。每个群里住着的我的智能体有几个、几个在跑 —— 群行头像角上那个数(#2599)。
 //   · 这一列在不在:会话页 → 壳。在的话群页头上与它重复的话题钮收起来 —— 按到哪一块,这一列就挂到哪一块,不聚焦那块的钮按下去只会换焦点。
 // 两边都只 import 这一个文件,❌ 各写一份键名。
+import { readWindowPublication as read, writeWindowPublication as write } from '../windowPublication';
+import { subscribeWindowSignal } from '../windowSignal';
 import { useSyncExternalStore } from 'react'
 
 /** 内层侧栏「话题」那一格在 lib/shellSlots 里的键前缀:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
@@ -35,26 +37,10 @@ const TOPICS_ALL_KEY = '__GUGU_INNER_SIDEBAR_TOPICS_ALL__'
 const TOPICS_ALL_EVENT = 'gugu:inner-sidebar-topics-all'
 const TOPICS_VIEW_KEY = '__GUGU_INNER_SIDEBAR_TOPICS_VIEW__'
 const TOPICS_VIEW_EVENT = 'gugu:inner-sidebar-topics-view'
-const COLUMN_KEY = '__GUGU_INNER_SIDEBAR_PRESENT__'
-const COLUMN_EVENT = 'gugu:inner-sidebar-present'
 
-function read<T>(key: string): T | null {
-  return ((window as unknown as Record<string, unknown>)[key] as T | undefined) ?? null
-}
-
-function write(key: string, event: string, value: unknown): void {
-  const target = window as unknown as Record<string, unknown>
-  target[key] = value
-  window.dispatchEvent(new Event(event))
-}
-
-const subscribeTo = (event: string) => (listener: () => void) => {
-  window.addEventListener(event, listener)
-  return () => window.removeEventListener(event, listener)
-}
+const subscribeTo = (event: string) => (listener: () => void) => subscribeWindowSignal(event, listener)
 const subscribeTopicsAll = subscribeTo(TOPICS_ALL_EVENT)
 const subscribeTopicsView = subscribeTo(TOPICS_VIEW_EVENT)
-const subscribeColumn = subscribeTo(COLUMN_EVENT)
 
 /** 这个对话的话题在内层侧栏里全部摊开(搜索图标:搜索框 + 全部话题,原地展开);null = 收回第一级。没变不通知。 */
 export function setInnerSidebarTopicsAll(chatId: string | null): void {
@@ -81,17 +67,6 @@ export function publishInnerSidebarTopicsView(next: InnerSidebarTopicsView): voi
 /** 会话页:这个对话的话题读数;壳还没说过(那一格还没画上)= null。 */
 export function useInnerSidebarTopicsView(chatId: string): InnerSidebarTopicsView | null {
   return useSyncExternalStore(subscribeTopicsView, () => read<Record<string, InnerSidebarTopicsView>>(TOPICS_VIEW_KEY)?.[chatId] ?? null, () => null)
-}
-
-/** 会话页:这一列在这个窗口里有没有(收起着也算有:展开钮就在)。没变不通知。 */
-export function publishInnerSidebarPresent(present: boolean): void {
-  if (read<boolean>(COLUMN_KEY) === present) return
-  write(COLUMN_KEY, COLUMN_EVENT, present)
-}
-
-/** 壳:这个窗口有内层侧栏(焦点挪到哪个群 / 项目,它就画哪个的话题)。手机、弹出窗口、列表栏藏着 = false。 */
-export function useInnerSidebarPresent(): boolean {
-  return useSyncExternalStore(subscribeColumn, () => read<boolean>(COLUMN_KEY) === true, () => false)
 }
 
 /** #2574 一个列表里我的一个智能体自己那一行(和它的私聊),画成什么样:手机会话选择器里独立智能体那一列照着它开。 */

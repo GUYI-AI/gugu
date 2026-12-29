@@ -99,7 +99,7 @@ it('reads authenticated balance in the independent session entry without an Auth
 
 it('does not read personal billing or offer personal recharge for a team identity in the independent entry', async () => {
   publishRendererSession('SIGNED_IN', { access_token: 'synthetic-team-entry-token', user: { id: 'team-principal' } } as Session)
-  publishSelfIdentity({ userId: 'team-principal', displayName: '林晓', guguNumber: null, accountKind: 'team_member' })
+  publishSelfIdentity({ userId: 'team-principal', displayName: '林晓', guguNumber: null, managed: true })
   await act(async () => {
     root = renderEntryRoot('session-embedded', container, createElement(ConversationCreditNotice, { modelOptionId: 'platform:test' }))
   })

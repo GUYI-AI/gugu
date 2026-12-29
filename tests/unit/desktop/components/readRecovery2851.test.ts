@@ -116,7 +116,7 @@ describe('App version history read recovery', () => {
     await settled(() => expect(harness.container.textContent).toContain(translateSessionMessage('apps.historyNone')))
     api.marketHistory.mockResolvedValue({ success: false, error: 'History service unavailable' })
     await act(async () => refreshHistory())
-    await settled(() => expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe('History service unavailable'))
+    await settled(() => expect(harness.container.querySelector('[role="alert"]')?.textContent).toContain('History service unavailable'))
     expect(harness.container.textContent).toContain(translateSessionMessage('apps.historyNone'))
     expect(api.marketHistory).toHaveBeenCalledTimes(5)
     api.marketHistory.mockResolvedValue({ success: true, data: [] })
@@ -131,9 +131,9 @@ describe('App version history read recovery', () => {
     const current = { marketHistory: vi.fn().mockResolvedValue({ success: false, error: 'Current host refused the read' }) }
     await harness.render(createNode(History, { api: old }))
     await harness.render(createNode(History, { api: current }))
-    await settled(() => expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe('Current host refused the read'))
+    await settled(() => expect(harness.container.querySelector('[role="alert"]')?.textContent).toContain('Current host refused the read'))
     await act(async () => finish({ success: true, data: [] }))
-    expect(harness.container.querySelector('[role="alert"]')?.textContent).toBe('Current host refused the read')
+    expect(harness.container.querySelector('[role="alert"]')?.textContent).toContain('Current host refused the read')
   })
 })
 

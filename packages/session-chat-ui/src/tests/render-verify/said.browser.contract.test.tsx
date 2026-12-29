@@ -14,7 +14,7 @@
  */
 import { expect, it } from 'vitest';
 import { commands } from 'vitest/browser';
-import { activeTurnWithInputs, projectPendingMessages } from '@session-chat/state/pending-prompt';
+import { activeTurnWithInputs, withHeldDeliveries, withPageRows } from '@session-chat/state/pending-prompt';
 import { withContinuedActiveTurn } from '@session-chat/state/conversation-segments';
 import { LATE_FRAMES } from './rules';
 import { recordScenario, runScenario, TIMINGS, type Folded, type FrameWatch, type Scenario, type Step } from './driver';
@@ -133,7 +133,7 @@ function watcher(scenario: Scenario, lines: string[] | null) {
     const tops = checkGeometry(host, now, frame, seen);
     // Layer 3: the DOM and the row list agree on each drawn source id's state.
     const s = state.transcript.state;
-    const projected = withContinuedActiveTurn(projectPendingMessages(s.committedTurns, s.activeTurnSnapshot, state.session.state.pendingMessages));
+    const projected = withContinuedActiveTurn(withPageRows(withHeldDeliveries(s.committedTurns, s.activeTurnSnapshot), state.session.state.pendingMessages));
     const tail = activeTurnWithInputs(projected.active, state.session.state.pendingPrompt, projected.waiting, s.committedTurns);
     const rows = split(alphaFromTurns([...projected.committed, ...(tail ? [tail] : [])]));
     for (const [id, e] of split(now)) {

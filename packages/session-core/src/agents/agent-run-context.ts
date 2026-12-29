@@ -1,3 +1,4 @@
+import { defineContract, eventStream, procedure } from '@gugu/session-wire';
 import { z } from 'zod';
 import { withLoopbackNoProxy } from './agent-env';
 import { hostCliKey, hostCliSchema } from './host-cli';
@@ -24,6 +25,44 @@ import { hostCliKey, hostCliSchema } from './host-cli';
  * 所以这份上下文**每次现算**,派生缓存用 `agentRunContextKey` 当键 —— 输入变了自然查不中,
  * 没有人需要记得。
  */
+/** What one sandboxed launch may touch. The host decides it whole (`sandbox-plan.ts`); the worker only applies it. */
+export const agentSandboxPlanSchema = z.object({
+  /** The project (first), this session's own config folder and this start's private temp folder. */
+  write: z.array(z.string()).min(1),
+  read: z.array(z.string()),
+  /** Inside `write`, but not writable: Gugu runs what these say, outside the box. */
+  denyWrite: z.array(z.string()),
+  /** Never readable but for what `read` names in them, wherever they are: the person's config folder of this harness, with its sign-in. */
+  hide: z.array(z.string()),
+  /** `host:port` of Gugu's own local services, reached without asking; for any other host the person is asked. */
+  loopback: z.array(z.string()),
+  tmp: z.string(),
+  /** Files Gugu hands this session go here, read-only inside: writable, it could be swapped for a link before Gugu writes. */
+  handed: z.string(),
+  /** Variables besides TMPDIR this harness takes its temp folder from. */
+  tmpEnv: z.array(z.string()),
+  /** The harness's `quiet` switches. */
+  quiet: z.object({ env: z.array(z.string()), args: z.array(z.string()) }),
+  /** What a person reads when the sandbox does not start, in the host's language; `{name}` is filled in where it fails. */
+  failed: z.object({ missing: z.string(), ubuntu: z.string(), denied: z.string(), linkedFolder: z.string() }),
+});
+export type AgentSandboxPlan = z.infer<typeof agentSandboxPlanSchema>;
+
+/** The process that holds one session's sandbox (`session-runtime/src/box/process.ts`). */
+export const boxContract = defineContract({
+  wrap: procedure({
+    input: z.object({
+      spawn: z.object({ command: z.string(), args: z.array(z.string()), env: z.record(z.string(), z.string()), cwd: z.string(), executable: z.string().optional() }),
+      plan: agentSandboxPlanSchema,
+    }),
+    /** `refused`: what the person reads when the sandbox does not start. */
+    output: z.union([z.object({ command: z.string(), args: z.array(z.string()) }), z.object({ refused: z.string() })]),
+  }),
+  /** A program inside reaches for a host that is not Gugu's: it waits for `answer`. */
+  asked: eventStream({ key: z.void(), event: z.object({ id: z.string(), host: z.string() }) }),
+  answer: procedure({ input: z.object({ id: z.string(), allow: z.boolean() }), output: z.void() }),
+});
+
 export const agentRunContextSchema = z.object({
   /** 选中的那一份二进制(解析失败也是一个答案,带着诊断原文)。 */
   cli: hostCliSchema,
@@ -43,6 +82,8 @@ export const agentRunContextSchema = z.object({
     model: z.string().optional(),
     // Exact ACP option for providers whose model ID is qualified by the connection.
     runtimeOption: z.string().optional(),
+    /** Host and path the engine's model check reaches at the provider, for the sentence that says the model was not found there. */
+    checkedAt: z.string().optional(),
   }).optional(),
   vendorKeyAccount: z.boolean().optional(),
   /** Host admission can disable native review for an unresolved custom main model. */
@@ -97,6 +138,8 @@ export const agentRunContextSchema = z.object({
    * 在主进程算,理由同 `cli`:配对要读版本、可能要下载,worker 看不见也不该自己做。
    */
   acpAdapterEntry: z.string().optional(),
+  /** Absent = sandbox off, and the launch is exactly the one Gugu makes without a sandbox (`@@@box`). */
+  sandbox: agentSandboxPlanSchema.optional(),
 });
 
 export type AgentRunContext = z.infer<typeof agentRunContextSchema>;

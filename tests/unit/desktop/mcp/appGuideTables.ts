@@ -60,9 +60,8 @@ const modules = { files: never, codemirror: never, markdown: never }
 const keysOf = (value: object, prefix = ''): string[] => Object.entries(value).flatMap(([key, member]) => member && typeof member === 'object' ? keysOf(member as object, `${prefix}${key}.`) : [prefix + key])
 /** The members `gugu` really has in each place an App runs: the runtime builds them here (needs a window). */
 export const hosts = () => ({
-  computer: new Set(keysOf(createGugu({ apiVersion: 0, ...hostMembers('page', () => true, never, () => () => undefined) } as never, modules))),
+  computer: new Set(keysOf(createGugu({ apiVersion: 0, ...hostMembers('page', never, () => () => undefined) } as never, modules))),
   phone: new Set(keysOf(createGugu(messageHost(deaf, { framed: true }) as never, modules))),
-  session: new Set(keysOf(createGugu(messageHost(deaf, { framed: true, session: true }) as never, modules))),
   // `withCall` is put on by program-host.ts itself.
   program: new Set([...keysOf(createGugu(messageHost(deaf, { program: true }) as never, { files: never })), 'withCall']),
   background: new Set(keysOf(createGugu(messageHost(deaf, { background: true }) as never, modules))),
@@ -73,7 +72,7 @@ function whereFrom(name: string): string {
   const has = { computer: places.computer.has(name), phone: places.phone.has(name), program: places.program.has(name), background: places.background.has(name) }
   if (!has.computer && !has.phone) return has.program && has.background ? 'not on a page' : has.program ? 'a program only' : 'the background page only'
   if (!has.program && !has.background) return has.phone ? 'a page only' : 'a computer\'s page only'
-  return [['a phone', has.phone || places.session.has(name)], ['a program', has.program], ['the background page', has.background]].filter(([, there]) => !there).map(([place]) => `not ${place === 'a phone' ? 'on' : 'in'} ${String(place)}`).join(', ')
+  return [['a phone', has.phone], ['a program', has.program], ['the background page', has.background]].filter(([, there]) => !there).map(([place]) => `not ${place === 'a phone' ? 'on' : 'in'} ${String(place)}`).join(', ')
 }
 
 /** The host call each member makes, where its name is not the member's own. */

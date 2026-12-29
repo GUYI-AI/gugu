@@ -35,7 +35,10 @@ it.each(['zh-CN', 'en-US'] as const)('%s an unclassified failure is the agent\'s
       onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} />
   </MessageSenderProvider>)
   const bubble = harness.container.querySelector('[data-agent-reply-failure]')
-  expect(bubble?.textContent).toBe('Authentication required')
+  expect(bubble?.querySelectorAll('[role="alert"]')).toHaveLength(1)
+  expect(bubble?.querySelector('[data-failure-word]')?.textContent).toBe(locale === 'zh-CN' ? '失败' : 'Failed')
+  expect(bubble?.querySelector('[data-failure-raw]')?.textContent).toBe(msg.content)
+  expect(harness.container.textContent?.match(/Authentication required/g)).toHaveLength(1)
   expect(harness.container.textContent).toContain('Research agent')
   expect(harness.container.querySelector('[role="status"]')).toBeNull()
   expect(harness.container.textContent).not.toMatch(/回复未完成|Reply not completed/)

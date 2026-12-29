@@ -11,7 +11,7 @@ import { platform } from '../../platform'
 import { currentTextScale } from '../../mobile/textScale'
 import { AppFileError, rosterMoved, type ChatFileRef, type FileSurface, type MemberChange } from '../../session/shared/extensions/app-files-core'
 import { chatSelectionPills, dispatchFromApp } from '../../session/shared/extensions/app-send-core'
-import { answerAgentPick, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
+import { answerAgentPick, chooseAgentAsk, pickAgentAsk } from '../../session/shared/extensions/app-dispatch-core'
 import { pickDispatchTarget } from '@/lib/dispatchAsk'
 import { chatOf } from '../../session/shared/extensions/app-messages-core'
 import {
@@ -57,11 +57,11 @@ import type { ReadWorkingCopyChunk } from './phone-working-copy-file'
 import { appDeviceId, folderElsewhereRefusal, followsSessionMachine, notOnSessionMachine } from '../../session/shared/extensions/machine-call'
 import { type AppModalFocus } from '../../session/shared/extensions/app-modal'
 import { focusAppModalClose, showAppModal } from '../appModal/appModal'
-import { APP_FORWARD_FILES_EVENT, APP_SESSION_FRAME_NAME } from '../../session/shared/extensions/app-runtime-protocol'
+import { APP_FORWARD_FILES_EVENT } from '../../session/shared/extensions/app-runtime-protocol'
 import { appToast } from '../../session/shared/extensions/app-toast'
 import { parseSelectionAction, selectionConversationOf, selectionMenu, type FileReference } from '../../session/shared/extensions/file-selection'
 import { toast } from '../../session/renderer/lib/hooks/use-toast'
-import { log, frames, phoneModals, relay, installedNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
+import { phoneAgentCard, log, frames, phoneModals, relay, installedNow, sendPlatform, messagesForApp, cloudForApp, files, type HostedFrame, type PhoneAppBinding } from './phoneHostState'
 export type { PhoneAppBinding } from './phoneHostState'
 import { pickFiles, takeOpeningLinks } from './phoneChatFiles'
 export { chatDocumentPlace, besideChatDocument, saveFilesToChatFolder, groupFileOpener, appInChat } from './phoneChatFiles'
@@ -269,8 +269,8 @@ export function hostAppFrame(
 
   /** `gesture`: whether the person's input landed in this App (its gate's reading, or its command just tapped). */
   const answer = async (method: string, args: Record<string, unknown>, gesture: boolean): Promise<unknown> => {
-    // Once, from the verb's row (BRIDGE_VERBS), in the words every host says it — a phone frame is a page.
-    const refusal = callRefusal(method, args, { kind: 'page', has: (capability) => hosted.binding.capabilities.includes(capability), gesture, widget: Boolean(hosted.binding.widget) })
+    // Once, from the verb's row (BRIDGE_VERBS), in the words every host says it — a phone frame is the `phone` host.
+    const refusal = callRefusal(method, args, { kind: 'phone', has: (capability) => hosted.binding.capabilities.includes(capability), gesture, widget: Boolean(hosted.binding.widget) })
     if (refusal) refused(refusal.code, refusal.message)
     const session = hosted.binding.session
     // Only the workspace's cross-machine wire is base64. The App gets the same binary reply as a chat read.
@@ -298,8 +298,9 @@ export function hostAppFrame(
       if (!manifest) refused('not-installed', `${hosted.binding.extensionId} is not installed on this phone`)
       return callOnComputer({ extensionId: manifest.id, extensionName: manifest.name, version: manifest.version }, folderMachine(folder.deviceId), method, args).then(computerReply)
     }
-    // The conversation binding is the desktop's: a phone binds no App to a conversation (app-platforms.ts).
-    if (method.startsWith('bindings') || (method === 'dispatch' && args.to && typeof args.to === 'object' && Object.hasOwn(args.to, 'binding'))) {
+    // The conversation binding is the desktop's: a phone binds no App to a conversation (app-platforms.ts). Its `bindings*`
+    // verbs are not the phone's at all (`hosts`); a dispatch to a binding is said here.
+    if (method === 'dispatch' && args.to && typeof args.to === 'object' && Object.hasOwn(args.to, 'binding')) {
       refused('unsupported', 'A phone binds no App to a conversation')
     }
     // A chat folder's file of this frame as its pill names it, read once per file; a computer's file is not this phone's.
@@ -355,7 +356,6 @@ export function hostAppFrame(
           showAppModal({
             id: modal.id, title: modal.options.title, appName: localizedManifestText(manifest, hosted.binding.locale).name,
             size: modal.options.size, url: phoneApps.pageUrl(hosted.binding.extensionId, modal.options.entry),
-            ...(modal.binding.session ? { frameName: APP_SESSION_FRAME_NAME } : {}),
             opener: frame, focus, dismiss: (error) => phoneModals.close(modal.id, null, error),
             attach(element) {
               const childFrame = element as HTMLIFrameElement
@@ -498,6 +498,10 @@ export function hostAppFrame(
       }
       case 'pickAgent':
         return Promise.resolve().then(() => pickDispatchTarget(pickAgentAsk(args))).then((picked) => answerAgentPick(args, picked, (name, given) => cloudForApp.write(cloudApp(), name, given)))
+      case 'chooseAgent':
+        return Promise.resolve().then(() => pickDispatchTarget(chooseAgentAsk(args))).then((picked) => (picked && 'agent' in picked.to ? phoneAgentCard(picked.to.agent) : null))
+      case 'agentCard':
+        return phoneAgentCard(String(args.agentId ?? ''))
       case 'showMessage':
         return files.messageToShow(args as never).then((detail) => hooks.showMessage(detail))
       case 'showSession': {

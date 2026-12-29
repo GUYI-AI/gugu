@@ -80,7 +80,8 @@ it("reads this machine's own sessions from the directory (no second subscription
 
   await renderWithAppProviders(harness, <DevicesContext.Provider value={here}><Probe /></DevicesContext.Provider>)
   expect(result.rows.map(row => [row.session.conversationId, row.local])).toEqual([['local-approval', true]])
-  expect(result.hosts.map(host => [host.deviceId, host.local])).toEqual([['test-here', true]])
+  // This machine's own host is this build: it keeps the bell's journal whatever its row says.
+  expect(result.hosts.map(host => [host.deviceId, host.local, host.journal])).toEqual([['test-here', true, true]])
 
   await act(async () => updateDeviceSessions('test-here', { loading: true, error: 'host restarting' }))
   expect(result.rows.map(row => row.session.conversationId)).toEqual(['local-approval'])
@@ -95,4 +96,13 @@ it("lists a phone's host for the bell as any other host, marked as a phone so th
   await renderWithAppProviders(harness, <DevicesContext.Provider value={withPhone}><Probe /></DevicesContext.Provider>)
   expect(result.hosts.map(host => [host.deviceId, host.phoneHost])).toEqual([['test-phone', true], ['test-live', false]])
   removeDeviceSessions('test-phone')
+})
+
+it("marks a host's journal readable only when its device row says it keeps one (attention_events); a host from before has none", async () => {
+  const mixed: DevicesContextValue = { ...devices, devices: [device('test-live', [], { capabilities: { ...device('test-live', []).capabilities, attention_events: 1 } }), device('test-cached', [])] }
+  updateDeviceSessions('test-live', { cached: false, loading: false, sessions: [] })
+  updateDeviceSessions('test-cached', { cached: false, loading: false, sessions: [session('old-host-wait')] })
+
+  await renderWithAppProviders(harness, <DevicesContext.Provider value={mixed}><Probe /></DevicesContext.Provider>)
+  expect(result.hosts.map(host => [host.deviceId, host.journal])).toEqual([['test-live', true], ['test-cached', false]])
 })

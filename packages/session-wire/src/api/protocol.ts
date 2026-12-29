@@ -1,3 +1,4 @@
+import { isObjectLike as isRecord } from '../util/is-object-like';
 import { toSerializedError, type Serializable, type SerializedError, type Unsubscribe } from '@gugu/session-shared';
 import type { LiveUpdate } from '../live/protocol';
 
@@ -218,10 +219,6 @@ function errorType(value: unknown): string {
   return typeof value;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
 function toSerializable(value: unknown, seen: Set<unknown>): Serializable | undefined {
   if (value === null) return null;
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value;
@@ -247,10 +244,6 @@ function serializeErrorDetails(value: unknown): WireErrorDetails | undefined {
     if (serialized !== undefined) details[key] = serialized;
   }
   return Object.keys(details).length > 0 ? details : undefined;
-}
-
-export function isWireError(error: unknown, code?: WireErrorCode): error is WireError {
-  return error instanceof WireError && (code === undefined || error.code === code);
 }
 
 export function isWireMessage(value: unknown): value is WireMessage {

@@ -2,7 +2,6 @@ import type { AgentState, TranscriptItem, TranscriptTurn } from '@gugu/session-c
 import {
   learnable,
   type FoldChange,
-  type RecordLineageNode,
   type Settlement,
   type TimelineSegment,
   type TurnFeed,
@@ -12,7 +11,7 @@ import type { JournalMissing } from '@gugu/session-core/session-record';
 import type { FeedCall, FeedPush, FoldMessage } from './fold-protocol';
 
 type ToolImage = NonNullable<Awaited<ReturnType<TurnFeed['readToolImage']>>>;
-type Link = { post(message: FoldMessage): void; call(feed: number, call: FeedCall): Promise<unknown> };
+type Link = { post(message: FoldMessage): void; call(feed: number, call: FeedCall): Promise<unknown>; close(feed: number): Promise<void> };
 
 /**
  * A session's fold in the fold process (`fold-worker.ts`), as the main thread's timeline reads it (`createFeedTimeline`):
@@ -30,9 +29,9 @@ export class FoldFeed implements TurnFeed {
   private questionMap = new Map<string, Settlement>();
   private recent: readonly { id: string; name: string; at: number }[] = [];
   private waiting = false;
-  private lineageValue: readonly RecordLineageNode[] | null = null;
   private journalKeys = new Set<string>();
   private missing: readonly JournalMissing[] = [];
+  private partial: readonly string[] = [];
   private listeners = new Set<(change: FoldChange) => void>();
   private learned = '';
   private disposed = false;
@@ -67,9 +66,9 @@ export class FoldFeed implements TurnFeed {
     this.recent = push.recentActions;
     this.agents = push.agents;
     this.waiting = push.awaiting;
-    this.lineageValue = push.lineage;
     if (push.journalKeys) this.journalKeys = new Set(push.journalKeys);
     this.missing = push.missing;
+    this.partial = push.partial;
   }
 
   tail(): readonly TranscriptTurn[] { return this.tailValue; }
@@ -123,7 +122,6 @@ export class FoldFeed implements TurnFeed {
 
   awaiting(): boolean { return this.waiting; }
 
-  lineage(): readonly RecordLineageNode[] | null { return this.lineageValue; }
 
   hostEndsChanged(): void {
     if (this.hostEnds && !this.disposed) this.link.post({ feed: this.id, hostEnds: this.hostEnds.read() });
@@ -132,6 +130,8 @@ export class FoldFeed implements TurnFeed {
   journaled(key: string): boolean { return this.journalKeys.has(key); }
 
   missingRefs(): readonly JournalMissing[] { return this.missing; }
+
+  partialLines(): readonly string[] { return this.partial; }
 
   /** Sent only when what the fold learns from it changed: the runtime's turn is a new object with nearly every token. */
   learn(turn: TranscriptTurn): void {
@@ -143,11 +143,12 @@ export class FoldFeed implements TurnFeed {
     this.link.post({ feed: this.id, learn: learned });
   }
 
-  dispose(): void {
-    if (this.disposed) return;
+  /** Settles once the process closed this feed: when it was the fold's last, the fold wrote all it will. */
+  dispose(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     this.disposed = true;
     this.listeners.clear();
-    this.link.post({ feed: this.id, close: true });
+    return this.link.close(this.id);
   }
 
   private ask(call: FeedCall): Promise<unknown> {

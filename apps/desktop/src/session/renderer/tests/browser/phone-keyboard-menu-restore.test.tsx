@@ -34,7 +34,8 @@ it.each([false, true])('native keyboard dismissal keeps controls available (draf
   await renderWithAppProviders(harness, <LocalizationProvider><PhoneViewportShell mobile style={{ position: 'fixed', inset: 0, display: 'flex', flexDirection: 'column' }}>
     <div style={{ flex: 1, minHeight: 0 }}>Messages remain above the input</div>
     <ChatBottomDock reserve={false}><div data-chat-composer="">
-      {group && <PhoneComposerControlRow><PhoneComposerControl label="话题" testId="keyboard-fixture-topics" onClick={() => {}} /></PhoneComposerControlRow>}
+      {/* A group's room row, which steps aside while the keyboard is up (PhoneRoomComposerControls). */}
+      {group && <PhoneComposerControlRow hideWithKeyboard><PhoneComposerControl label="话题" testId="keyboard-fixture-topics" onClick={() => {}} /></PhoneComposerControlRow>}
       <ChatMessageComposer chatId="keyboard-test" isGroupChat={group} onSend={vi.fn(async () => {})} onSendAttachments={vi.fn(async () => {})} />
     </div></ChatBottomDock>
   </PhoneViewportShell></LocalizationProvider>)
@@ -54,14 +55,13 @@ it.each([false, true])('native keyboard dismissal keeps controls available (draf
   keyboard(true)
   await page.viewport(390, 500)
   await until('the shell is 500px tall', () => harness!.container.querySelector<HTMLElement>('.gg-phone-viewport-shell')!.offsetHeight === 500)
-  expect(row.hidden).toBe(false)
-  expect(row.getBoundingClientRect().height).toBe(40)
+  await until('the room row steps aside for the keyboard', () => row.hidden === true)
   editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'zhong' }))
   keyboard(false)
   await page.viewport(390, 844)
   await until('the shell is 844px tall', () => harness!.container.querySelector<HTMLElement>('.gg-phone-viewport-shell')!.offsetHeight === 844)
   expect(row.hidden).toBe(false)
-  expect(row.getBoundingClientRect().height).toBe(40)
+  expect(row.getBoundingClientRect().height).toBe(32)
   expect(row.querySelectorAll('button')).toHaveLength(1)
   expect(document.activeElement).toBe(editor)
   expect(input.querySelector('[contenteditable]')).toBe(editor)
@@ -69,9 +69,9 @@ it.each([false, true])('native keyboard dismissal keeps controls available (draf
   expect(input.getBoundingClientRect().top).toBe(initialTop)
   // Tapping an already-focused Android editor opens the IME without another focusin.
   keyboard(true)
-  expect(row.hidden).toBe(false)
+  await until('the room row steps aside for the keyboard', () => row.hidden === true)
   keyboard(false)
-  expect(row.hidden).toBe(false)
+  await until('the room row is back', () => !row.hidden)
   expect(document.activeElement).toBe(editor)
   expect(blur).not.toHaveBeenCalled(); expect(ended).not.toHaveBeenCalled()
   editor.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中' }))
@@ -96,7 +96,7 @@ it('panel search keeps focus while the composer menu stays put', async () => {
   keyboard(true)
   const row = harness.container.querySelector<HTMLElement>('[data-phone-composer-controls]')!
   expect(row.hidden).toBe(false)
-  expect(row.getBoundingClientRect().height).toBe(40)
+  expect(row.getBoundingClientRect().height).toBe(32)
   await expect.element(page.getByRole('textbox', { name: '技能搜索' })).toBeVisible()
   expect(document.activeElement?.getAttribute('aria-label')).toBe('技能搜索')
   expect(harness.container.querySelector('[contenteditable]')?.textContent?.trim()).toBe('')
@@ -136,31 +136,34 @@ it.each([347, 390])('uses the same measured 280px slot for the keyboard, emoji a
   await until('one-line send has slid into its place', () => send()?.getAnimations().length === 0)
   visibleSend()
   draft('<p>第一行<br>第二行<br>第三行<br>第四行<br>第五行</p>')
-  await until('the long draft is capped', () => node('[data-slot="composer-input"]')!.getBoundingClientRect().height === 156)
+  await until('the long draft is capped', () => node('[data-slot="composer-input"]')!.getBoundingClientRect().height === 118)
   visibleSend()
   draft('<p>一条消息</p>')
   await until('the composer is compact again', () => node('[data-slot="composer-input"]')!.getBoundingClientRect().height === 48)
+  // A chat's key row is away while the keyboard is up: the pickers open with it down, from the same 280px slot, and
+  // the row they sit under puts the draft 32px higher than the keyboard did.
+  const row = node('[data-phone-composer-controls]')!
+  await until('the key row is away with the keyboard', () => row.hidden === true)
   const keyboardTop = top()
   const emoji = page.getByTestId('chat-composer-expressions')
   const attach = page.getByTestId('chat-composer-attach-menu')
-  await emoji.click()
-  await until('the emoji picker is ready behind the keyboard', () => !!panel())
-  expect(panel()!.getBoundingClientRect().height).toBe(0)
-  expect(top()).toBeCloseTo(keyboardTop, 0)
   keyboard(false)
   await page.viewport(width, 844)
+  await until('the key row is back', () => !row.hidden)
+  await emoji.click()
   await until('the emoji picker takes the released slot', () => panel()?.getBoundingClientRect().height === 280)
-  expect(top()).toBeCloseTo(keyboardTop, 0)
+  expect(top()).toBeCloseTo(keyboardTop - 32, 0)
   await attach.click()
   await until('the attachment picker takes the same slot', () => !!node('[data-testid="chat-composer-attach-panel"]'))
   expect(panel()!.getBoundingClientRect().height).toBe(280)
-  expect(top()).toBeCloseTo(keyboardTop, 0)
+  expect(top()).toBeCloseTo(keyboardTop - 32, 0)
   await attach.click()
   await until('the trusted click restores focus', () => document.activeElement === node('[contenteditable]'))
   expect(panel()).not.toBeNull()
   keyboard(true)
   await page.viewport(width, 564)
   await until('the picker hands the slot back', () => !panel())
+  await until('the key row is away again', () => row.hidden === true)
   expect(top()).toBeCloseTo(keyboardTop, 0)
   visibleSend()
   keyboard(false)

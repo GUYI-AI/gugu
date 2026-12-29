@@ -1,6 +1,7 @@
-import { renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { buildSystemNoticeEnvelope, renderDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { expect, it } from 'vitest';
 import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
+import { CODEX_QUESTION_REPLY_TAG, questionReplyText } from './question-answer';
 import { isOwnerTypedInput, personalConversationMessages, personalConversationPreview } from './personal-conversation';
 
 const chat = (chatKind: 'dm' | 'group') => renderDeliveryEnvelope({ route: 'chat', chat: `${chatKind}-1`, chatKind, from: 'Someone',
@@ -45,7 +46,30 @@ it('keeps a completed App delivery out of the sidebar without hiding a pasted ex
   expect(preview(receipt)).toBeUndefined();
   expect(preview(typed('manual', 'My last question'), receipt)).toBe('My last question');
   expect(preview(receipt, { ...reply('done'), at: 2 })).toBe('re done');
-  expect(preview(typed('example', example))).toBe(example.replaceAll('\n', ' '));
+  expect(preview(typed('example', example))).toBe(example);
+});
+
+it('shows what was answered on a question card, not the wrapping the agent reads', () => {
+  const typed = (id: string, text: string) => user(id, text, { guguOrigin: 'manual' });
+  const preview = (...items: TranscriptMessage[]) => personalConversationPreview(turn({ kind: 'owner' }, items))?.text;
+  const questions = ['Lunch?', 'When?'];
+  const codex = (outcome: Parameters<typeof questionReplyText>[2]) =>
+    typed('codex', questionReplyText({ tag: CODEX_QUESTION_REPLY_TAG, questionIds: ['a', 'b'] }, questions, outcome));
+  expect(preview(codex([{ selected: ['noodles'] }, { selected: [], other: 'noon' }]))).toBe('noodles / noon');
+  expect(preview(typed('gugu', '<gugu_question_answer>\n{"state":"answered","answers":[{"selected":["noodles"]}]}\n</gugu_question_answer>\nThe owner submitted.')))
+    .toBe('noodles');
+  expect(preview(typed('before', 'My last question'), codex('dismissed'))).toBe('My last question');
+  // A skip or a put-off is nobody's words, and this side has no language to say it in.
+  expect(preview(codex([{ selected: ['noodles'] }, { selected: [], skipped: true }]))).toBe('noodles');
+  expect(preview(typed('before', 'My last question'), codex('discuss'))).toBe('My last question');
+  expect(preview(typed('before', 'My last question'), codex([{ selected: [], skipped: true }, { selected: [], skipped: true }])))
+    .toBe('My last question');
+});
+
+it('keeps the line breaks of a reply, so a code fence still opens on its own line', () => {
+  const said = personalConversationPreview(turn({ kind: 'owner' }, [user('u', '问', { guguOrigin: 'manual' }),
+    { ...reply('r'), at: 2, text: '查询语句如下。  \n\n\n\n```sql\nSELECT   *' }]));
+  expect(said?.text).toBe('查询语句如下。\n\n```sql\nSELECT *');
 });
 
 it('ends the 180-unit sidebar preview before a split pair without dropping a fitting emoji', () => {
@@ -54,4 +78,13 @@ it('ends the 180-unit sidebar preview before a split pair without dropping a fit
   expect(preview(head + '🌿后')).toBe(head);
   expect(preview(head.slice(1) + '🌿后')).toBe(head.slice(1) + '🌿');
   expect(preview(head + '中后')).toBe(head + '中');
+});
+
+it('takes what follows the outcome of a request put to the person as said to them, and not the outcome itself', () => {
+  const notice = (ref?: 'ask') => user('n', buildSystemNoticeEnvelope({ messageId: '11111111-1111-4111-8111-111111111111', at: '2026-12-06 08:00 UTC', content: 'The run ended.', ...(ref ? { ref } : {}) }), { guguOrigin: 'communication' });
+  const after = (ref?: 'ask') => turn({ kind: 'delivery' }, [notice(ref), reply('n')]);
+  expect(personalConversationMessages(after('ask')).map(item => item.id)).toEqual(['n', 'reply-n']);
+  expect(personalConversationPreview({ ...after('ask'), endedAt: 2 })?.text).toBe('re n');
+  // Any other notice of Gugu's still belongs to nobody's conversation.
+  expect(personalConversationMessages(after())).toEqual([]);
 });

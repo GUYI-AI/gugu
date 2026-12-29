@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
   windows: [] as any[],
   emitted: [] as any[],
   registered: new Map<string, string>(),
-  adopted: [] as Array<{ browserId: string; placement: { window: () => unknown; origin: () => { x: number; y: number } } }>,
+  adopted: [] as Array<{ browserId: string; placement: { window: () => unknown; origin: () => { x: number; y: number }; drawnInApp: () => boolean } }>,
   boxes: [] as Array<{ parent: unknown; options: any }>,
   nativeApp: undefined as unknown as EventEmitter,
   nativeSessions: new Map<string, object>(),
@@ -55,6 +55,7 @@ vi.mock('electron', async () => {
     setBackgroundThrottling = vi.fn();
     setWindowOpenHandler = vi.fn();
     executeJavaScript = vi.fn(async () => undefined);
+    executeJavaScriptInIsolatedWorld = vi.fn(async () => undefined);
     capturePage = vi.fn(async () => ({ isEmpty: () => false, getAspectRatio: () => RECT.width / RECT.height, toJPEG: () => Buffer.from([1, 2]) }));
     beginFrameSubscription = vi.fn((_dirty: boolean, callback: (image: { isEmpty: () => boolean }) => void) => { queueMicrotask(() => callback({ isEmpty: () => false })); });
     endFrameSubscription = vi.fn();
@@ -72,7 +73,10 @@ vi.mock('electron', async () => {
       this.on('-run-dialog', () => {});
       this.on('-cancel-dialogs', () => {});
     }
-    close() {
+    /** How the page was closed: `waitForBeforeUnload` would let it ask, and stay. */
+    closedWith: unknown[] | null = null;
+    close(...how: unknown[]) {
+      this.closedWith = how;
       this.destroyed = true;
       this.emit('destroyed');
     }
@@ -167,6 +171,10 @@ function fakeWindow(name = '', zoom = 1) {
 let mainWindow = fakeWindow();
 vi.mock('@main/app/window', () => ({ getMainWindow: () => mainWindow }));
 vi.mock('@main/lib/events', () => ({ events: { emit: (_channel: unknown, payload: unknown) => state.emitted.push(payload) } }));
+vi.mock('@main/core/host-copy', async () => {
+  const { hostCatalog } = await import('../../../../../shared/host-localization');
+  return { sessionHostCopy: () => hostCatalog('en-US').sessionHost };
+});
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 vi.mock('../../../../foundation/devtools-lock', () => ({ hardenWebPreferences: <T>(prefs: T) => prefs }));
 vi.mock('./browser-webcontents-registry', async () => {
@@ -208,7 +216,7 @@ import { acquireBrowserPage } from './browser-page-runtime';
 import { windowLayerResponse } from '../../../../foundation/window-layers';
 import { agentBadgeOfFrame, agentBadgeWindowName, buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
 
-const PARTITION = 'persist:gugu-browser-profile';
+const PARTITION = 'persist:b-p';
 const RECT = { x: 804, y: 81, width: 476, height: 819 };
 
 function mount(browserId: string, url = 'https://example.com', windowName = '') {
@@ -299,6 +307,16 @@ describe('#7274 建网页', () => {
       error: 'unsupported-url',
     });
     expect(state.views).toHaveLength(0);
+  });
+});
+
+describe('closing a tab', () => {
+  it('closes a page that would ask before it is left, and asks nobody', () => {
+    const { view } = mount('b1');
+    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
+    destroyBrowserPage('b1');
+    expect(view.webContents.closedWith).toEqual([]);
+    expect(state.boxes).toHaveLength(0);
   });
 });
 
@@ -577,6 +595,19 @@ describe('#7274 网页事件报给页签(带着此刻的导航状态)', () => {
   });
 });
 
+describe('a page whose renderer dies', () => {
+  it('is reported as a failed load of its address, which reloading opens again; a clean exit is not', async () => {
+    const { view } = mount('b1');
+    await settled(view);
+    view.webContents.emit('render-process-gone', {}, { reason: 'clean-exit' });
+    expect(state.emitted).toHaveLength(0);
+    view.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+    expect(state.emitted.map((e) => [e.type, e.detail])).toEqual([
+      ['did-fail-load', { errorCode: -2, errorDescription: 'ERR_PAGE_CRASHED', validatedURL: 'https://example.com/' }],
+    ]);
+  });
+});
+
 describe('window layers', () => {
   it('build tag names are unique and recognizable', () => {
     expect(buildTagWindowName()).not.toBe(buildTagWindowName());
@@ -682,23 +713,51 @@ describe('App-native presentation lease', () => {
     const count = changes.mock.calls.length;
     appHost.emit('show'); expect(changes).toHaveBeenCalledTimes(count); off();
   });
-  it('keeps the App viewport despite old tab layout and restores the latest original position when closed', async () => {
+  it('a page has one view: the App draws it while the App is on screen, its own tab while it is not', async () => {
     const { view } = mount('b1'); await settled(view);
-    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
+    const tab = (mode: 'shown' | 'background', rect = RECT) => layoutBrowserPage({ browserId: 'b1', windowName: '', rect, mode });
+    tab('background');
     const appHost = fakeWindow('gugu-aux:app', 1.5); state.windows.push(appHost);
     const appRect = { x: 30, y: 40, width: 300, height: 200 };
+    const inApp = toDip(appRect, 1.5);
+    const { placement } = state.adopted.at(-1)!;
+    const expectInApp = (visible = true) => {
+      expect(appHost.children).toContain(view); expect(mainWindow.children).not.toContain(view);
+      expect(view.bounds).toEqual(inApp); expect(view.visible).toBe(visible);
+    };
+    const expectInTab = (rect = RECT) => {
+      expect(mainWindow.children).toContain(view); expect(appHost.children).not.toContain(view);
+      expect(view.bounds).toEqual(rect); expect(view.visible).toBe(true);
+    };
     const lease = leaseBrowserPagePresentation('b1', appHost as any);
     lease.layout(appRect);
-    expect(appHost.children).toContain(view); expect(mainWindow.children).not.toContain(view);
-    expect(view.bounds).toEqual(toDip(appRect, 1.5));
+    expectInApp(); expect(placement.drawnInApp()).toBe(true);
+    expect(placement.origin()).toEqual({ x: inApp.x, y: inApp.y });
     const updated = { ...RECT, x: 99 };
-    layoutBrowserPage({ browserId: 'b1', windowName: '', rect: updated, mode: 'shown' });
-    expect(view.bounds).toEqual(toDip(appRect, 1.5));
+    tab('background', updated); expectInApp();
     expect(() => leaseBrowserPagePresentation('b1', mainWindow as any)).toThrow('already mounted');
-    lease.layout(null); expect(view.visible).toBe(false);
+
+    // The App's tab goes away: hidden with the App until the page's own tab asks for it.
+    lease.layout(null); expectInApp(false);
+    tab('shown', updated); expectInTab(updated);
+    expect(placement.drawnInApp()).toBe(false);
+    expect(placement.origin()).toEqual({ x: updated.x, y: updated.y });
+    expect(await snapshotBrowserPage('b1')).not.toBeNull();
+
+    // Neither on screen: back with the App, at the App's size, not the one the tab just drew it at.
+    tab('background', updated); expectInApp(false);
+    tab('shown', updated); expectInTab(updated);
+
+    // Both on screen (two panes): the App that mounted it draws it, and no picture of it is taken for the tab.
+    lease.layout(appRect); expectInApp();
+    expect(await snapshotBrowserPage('b1')).toBeNull();
+    tab('background'); expectInApp();
+
+    lease.layout(null); tab('shown'); expectInTab();
+    lease.layout(appRect);
     lease.close(); lease.close();
-    expect(mainWindow.children).toContain(view); expect(appHost.children).not.toContain(view);
-    expect(view.bounds).toEqual(toDip(updated, 1)); expect(view.visible).toBe(true);
+    expect(placement.drawnInApp()).toBe(false);
+    expectInTab();
     expect(view.webContents.loaded).toHaveLength(1);
   });
 });

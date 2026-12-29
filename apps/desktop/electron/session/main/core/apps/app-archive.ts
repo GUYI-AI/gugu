@@ -1,5 +1,6 @@
+import { sha256Hex as sha256 } from '@gugu/core/local/sha256Hex';
 import { requireAgentFileAccess, requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -99,10 +100,6 @@ export async function unpackAppArchive(
     fs.rmSync(dir, { recursive: true, force: true });
     throw error;
   }
-}
-
-function sha256(bytes: Uint8Array): string {
-  return createHash('sha256').update(bytes).digest('hex');
 }
 
 /** Every file to pack, in the market publisher's recursive en-US order, skipping the same names and the top-level `store/` (the market listing, never part of the App). */

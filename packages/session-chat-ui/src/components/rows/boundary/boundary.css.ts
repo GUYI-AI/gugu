@@ -86,3 +86,13 @@ export const boundaryAction = style({
   padding: 0,
   selectors: { '&:disabled': { cursor: 'default', opacity: 0.5 } },
 });
+
+/** What a failed start raised, under its row once opened: selectable, to be copied to whoever helps. */
+export const boundaryRaw = style({
+  fontFamily: vars.fontSans,
+  fontSize: '12px',
+  lineHeight: '18px',
+  color: vars.fgMuted,
+  whiteSpace: 'pre',
+  userSelect: 'text',
+});

@@ -1,3 +1,4 @@
+import { githubErrorDetail as errorMessage } from '../github-error-detail';
 import { err, ok, type Result } from '@gugu/session-shared';
 import type { GitHubApiAuthContext } from '@main/core/github/services/github-api-auth-service';
 import type { ProjectSettingsProvider } from '@main/core/projects/settings/provider';
@@ -35,10 +36,6 @@ type ProjectLookup = {
 type WarningLogger = {
   warn(message: string, context: Record<string, unknown>): void;
 };
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 export class ProjectGitHubAuthContextResolver {
   constructor(

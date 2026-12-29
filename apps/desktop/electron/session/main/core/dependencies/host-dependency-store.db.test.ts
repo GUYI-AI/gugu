@@ -5,13 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ db: undefined as AppDb | undefined, userData: '' }));
+const h = vi.hoisted(() => ({ db: undefined as AppDb | undefined, userData: '', sessionDir: '/data/accounts/A' }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataDir: () => h.sessionDir, sessionDataAccountId: () => 'A' }));
 vi.mock('@main/db/client', () => ({ get db() { if (!h.db) throw new Error('fixture not open'); return h.db; } }));
 vi.mock('electron', () => ({ app: { getPath: () => h.userData } }));
 import { hostDependencyStore } from './host-dependency-store';
 
 let fixture: Awaited<ReturnType<typeof openFixture>>;
-afterEach(() => { fixture?.close(); h.db = undefined; });
+afterEach(() => { fixture?.close(); h.db = undefined; h.sessionDir = '/data/accounts/A'; });
 
 async function open() {
   fixture = await openFixture('empty'); h.db = fixture.db;
@@ -43,5 +44,15 @@ describe("what is installed on this computer is kept in this computer's record",
     expect(kvRow('host-dep:selections')).toBeUndefined();
     expect(kvRow('host-dep:customs')).toBeUndefined();
     expect(JSON.parse(readFileSync(file(), 'utf8')).selections).toEqual({ codex: { kind: 'cli', command: 'codex' } });
+  });
+
+  // One build (#5730) opened a server's sessions at its userData root; adopting from there wrote an empty record.
+  it('refuses to adopt from a session database outside an account\'s directory', async () => {
+    await open();
+    h.sessionDir = '/data';
+    fixture.sqlite.prepare('INSERT INTO kv (key, value, updated_at) VALUES (?, ?, ?)').run('host-dep:selections', JSON.stringify({ claude: { kind: 'cli', command: 'reclaude' } }), Date.now());
+    await expect(hostDependencyStore.getSelection('local', 'claude')).rejects.toThrow(/only from an account's session directory, not \/data$/);
+    expect(existsSync(file())).toBe(false);
+    expect(kvRow('host-dep:selections')).toBeDefined();
   });
 });

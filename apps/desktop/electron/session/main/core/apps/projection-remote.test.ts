@@ -3,7 +3,7 @@ import type { ProjectionHostPacket } from '@shared/extensions/projection-protoco
 import type { SessionAppPageState } from '@shared/browser-session-app-page';
 import { AppProjections, type ProjectionSource } from '../app-pages/projection-resources';
 import { revokeAppProgramAccess } from '../sessions/app-session-calls';
-import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, type ProjectionRemoteSources } from '../app-pages/projection-remote-host';
+import { createProjectionRemoteHost, PROJECTION_REMOTE_VIEWERS, REALTIME_FRAME_CHARS, type ProjectionRemoteSources } from '../app-pages/projection-remote-host';
 import { projectionRemoteEvent, setProjectionRemoteCaller, watchRemoteProjection } from '../app-pages/projection-remote-viewer';
 
 const owner = { extensionId: 'browser-use', sessionId: 'task-on-d22' };
@@ -169,6 +169,22 @@ describe('an App projection watched from another computer (#1607 node 5)', () =>
     for (let index = 0; index < PROJECTION_REMOTE_VIEWERS; index++) viewers.push(await watch([], c.resource.id));
     await expect(watch([], c.resource.id)).rejects.toMatchObject({ code: 'busy' });
     for (const viewer of viewers) viewer.close();
+  });
+
+  it('a picture too large for the broadcast ends the watch there, saying why, instead of never arriving', async () => {
+    const c = twoComputers();
+    const packets: ProjectionHostPacket[] = [];
+    await watch(packets, c.resource.id);
+    // Just over the limit, in whole base64 quads.
+    const data = 'A'.repeat((Math.floor(REALTIME_FRAME_CHARS / 4) + 1) * 4);
+    c.resource.publish({ sequence: 1, width: 1280, height: 720, mime: 'image/png', data });
+    await tick();
+    expect(packets.filter(p => p.type === 'frame')).toEqual([]);
+    expect(packets.at(-1)).toMatchObject({ type: 'state', state: 'closed',
+      reason: `This picture (${Math.round(data.length / 1024)} KB) is too large to show on another device` });
+    expect(c.pushed.some(event => JSON.stringify(event).length > REALTIME_FRAME_CHARS)).toBe(false);
+    expect(c.host.size()).toBe(0);
+    expect(c.source.disconnect).toHaveBeenCalled();
   });
 
   it('the asking connection going away ends its viewers there', async () => {

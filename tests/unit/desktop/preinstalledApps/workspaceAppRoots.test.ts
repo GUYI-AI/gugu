@@ -266,6 +266,61 @@ describe('a session\'s tab: one folder, two roots', () => {
       await until('back to the chat', () => names().includes('plan.md'))
     })
 
+    test('a folder on another machine is heard as one here is, at its top and below it; out of reach, it says so', async () => {
+      const far = { ...away, workspace: 'folder:dev-b/w3', online: true }
+      const watched = () => gugu.files.onChanged.mock.calls.map(([place]) => place as { workspace?: string; folder?: string }).filter((place) => place.workspace === far.workspace)
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-far', folders: [here, far] } })
+      await until('the switch drawn', () => !$('place-switch').hidden)
+      switchRoot('workspace')
+      await until('the choice', () => rows().length === 2)
+      press('data')
+      await until('its top', () => names().includes('src'))
+      press('src')
+      await until('a folder below its top', () => names().includes('main.md'))
+      expect(watched()).toEqual([{ workspace: far.workspace }, { workspace: far.workspace, folder: 'src' }])
+      // Its machine goes out of reach: the window says read again, and the read says that machine is offline.
+      gugu.files.list.mockImplementation(() => Promise.reject(Object.assign(new Error('offline'), { code: 'unavailable' })))
+      try {
+        hear!({ kind: 'resync' })
+        await until('it says so, in place of what the folder held', () => !$('files-empty').hidden && $('files-empty-message').textContent === 'Server 现在离线，上线后才能看这个文件夹。')
+        expect(names()).toEqual([])
+        // Refused there while reachable: the read says why, as plainly.
+        gugu.files.list.mockImplementation(() => Promise.reject(Object.assign(new Error('/srv/data is already a folder of another project'), { code: 'failed' })))
+        hear!({ kind: 'resync' })
+        await until('it says why', () => !$('files-empty').hidden && ($('files-empty-message').textContent ?? '').includes('/srv/data is already a folder of another project'))
+      } finally {
+        gugu.files.list.mockReset()
+        gugu.files.list.mockImplementation(async (place: { chat?: string; workspace?: string; folder?: string }) =>
+          place.workspace ? (TREE[place.folder ?? ''] ?? []).map((e) => ({ ...e })) : 'kind' in place ? [] : [{ ...chatNote }])
+      }
+      contextChanged!(context)
+      switchRoot('chat')
+      await until('back to the chat', () => names().includes('plan.md'))
+    })
+
+    test('a folder on a machine too old to tell its changes: listed as ever, with a quiet word that its changes show once that machine is updated', async () => {
+      const old = { ...away, workspace: 'folder:dev-c/w4', path: '/srv/old', machine: 'Old', online: true, liveChanges: false }
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-old', folders: [old] } })
+      await until('the switch drawn', () => !$('place-switch').hidden)
+      switchRoot('workspace')
+      await until('its top', () => names().includes('src'))
+      // Its own line under the path, in view at any width (the path's notes give way in a narrow pane).
+      expect($('list-note').hidden).toBe(false)
+      expect($('list-note').textContent).toBe('「Old」上的咕咕版本太旧，升级后才能实时看到这里的变化。')
+      expect($('files-empty').hidden, 'the list stays in view').toBe(true)
+      press('src')
+      await until('a folder below its top', () => names().includes('main.md'))
+      const asked = () => gugu.files.onChanged.mock.calls.map(([place]) => place as { workspace?: string; folder?: string }).filter((place) => place.workspace === old.workspace)
+      const before = asked().length
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-old', folders: [{ ...old, liveChanges: true }] } })
+      await until('the word goes once it is updated', () => $('list-note').hidden === true)
+      await until('and it is heard again, its top and the folders listed', () => asked().length > before)
+      expect(asked().slice(before)).toEqual(expect.arrayContaining([{ workspace: old.workspace }, { workspace: old.workspace, folder: 'src' }]))
+      contextChanged!(context)
+      switchRoot('chat')
+      await until('back to the chat', () => names().includes('plan.md'))
+    })
+
     test('a folder no longer on its machine says so', async () => {
       gugu.files.list.mockImplementationOnce(() => Promise.reject(Object.assign(new Error('gone'), { code: 'not-found' })))
       contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj3', folders: [here] } })

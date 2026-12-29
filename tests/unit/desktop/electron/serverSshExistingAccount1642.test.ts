@@ -8,7 +8,10 @@ import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { InstallRun, runSshInstall, type SshInstallDeps } from '../../../../apps/desktop/electron/server/ssh-install/runner'
 import { PROBE_BEGIN, PROBE_END } from '../../../../apps/desktop/electron/server/ssh-install/logic'
 import { EXISTING_IDENTITY_BEGIN, EXISTING_IDENTITY_END, existingIdentityScript, parseExistingIdentity, safeSshText } from '../../../../apps/desktop/electron/server/ssh-install/existing-account'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { cloudExistingDevice } from '../../../../apps/desktop/electron/server/ssh-install/existing-device'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 const machineId = 'a'.repeat(32)
 const account = { userId: 'user-a', email: 'alice@example.test', signedIn: true, signedOut: null, running: true }
@@ -23,7 +26,7 @@ function fixture(options: { accounts?: typeof account[]; id?: string | null; sta
   let readIdentity = () => identity(options.accounts, options.id)
   const deps: SshInstallDeps = {
     mintGrant, existingDevice, rememberExistingDevice, currentUserId: async () => 'user-a',
-    desktopDownload: vi.fn(), controlPath: null, downloadBase: 'https://download.invalid', customDownloadBase: false,
+    desktopDownload: vi.fn(), controlPath: null, downloadBase: 'https://download.invalid', backend: 'https://backend.example.test',
     channel: 'stable', signal: new AbortController().signal,
     spawnSsh: async (_args, { stdin, onStdout, onStderr }) => {
       const script = String(stdin)

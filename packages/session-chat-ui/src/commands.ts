@@ -9,6 +9,7 @@
 import type { SessionpageOpenedFileChunk, SessionpageOpenedFileReadRequest } from '@gugu/session-core/session-record/contract';
 import type { SessionPatch } from '@gugu/session-core/acp';
 import type { ViewportProtection } from './core/viewport-protection';
+import type { ServedPage } from './core/markdown/figures';
 import type { ChatAttachment, ChatMessage, OpenedOutput } from './model';
 
 /** Recorded patch operations for one file on one completed turn's Edited card. */
@@ -17,27 +18,6 @@ export type RecordedFileChange = {
   path: string;
   patches: readonly SessionPatch[];
 };
-
-export type ChatViewCommandId = 'chat.scrollToTop' | 'chat.scrollToBottom';
-
-export type ChatViewCommand = {
-  id: ChatViewCommandId;
-  label: string;
-  defaultKeybinding?: string;
-};
-
-export const CHAT_VIEW_COMMANDS = [
-  {
-    id: 'chat.scrollToTop',
-    label: 'Scroll to top',
-    defaultKeybinding: 'Mod+ArrowUp',
-  },
-  {
-    id: 'chat.scrollToBottom',
-    label: 'Scroll to bottom',
-    defaultKeybinding: 'Mod+ArrowDown',
-  },
-] as const satisfies readonly ChatViewCommand[];
 
 /**
  * Typed callbacks that host apps inject to respond to user actions inside the
@@ -65,12 +45,25 @@ export type ChatCommands = {
   onFileLinksShown?: (hrefs: readonly string[]) => void | (() => void);
   /** The containing surface's existing popup layer, outside the transcript pane. */
   popupContainer?: () => HTMLElement | undefined;
-  /** Mount the host's tooltip or source popover without coupling Solid to the host UI framework. */
-  onTooltipMount?: (target: { root: HTMLElement; text: string; head?: string; onOpenOriginal?: () => void; originalLabel?: string }) => void | (() => void);
+  /** Mount the host's tooltip without coupling Solid to the host UI framework. */
+  onTooltipMount?: (target: { root: HTMLElement; text: string }) => void | (() => void);
+  /**
+   * A quoted message's words as the host writes every quoted line (a file, a picture, a voice message by its kind; a
+   * message that is gone says so), so the line a reply's bubble opens with reads as a chat's (@@@conversation-quote-line).
+   * `messageId` is the quoted message's own; `unloaded` marks words not read yet, which are not a sign it is gone.
+   */
+  quoteLineText?: (content: string, quoted: { messageId?: string; gone?: boolean; unloaded?: boolean }) => string;
+  /**
+   * Paint the host's one-line quote into the slot at the top of a reply's bubble; `mine` is a person's bubble (the right side).
+   * `messageId`: a quoted message this transcript does not hold; the host reads it and hands it to `ChatState.session.setQuotedMessage`.
+   */
+  onQuoteLineMount?: (target: { root: HTMLElement; sentReply?: { chatId: string; messageId: string }; sender: string | null; text: string; mine: boolean; label: string; messageId?: string; onOpen?: () => void }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
   onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;
   onDiscardSend?: (itemId: string) => void;
+  /** Take a message that waits for the person's choice back into the composer; absent while its computer cannot be asked. */
+  onCancelSend?: (itemId: string) => void;
   /** A recycled row supplies live getters; the host returns its DOM-listener cleanup. */
   onMessageTextMount?: (target: { root: HTMLElement; menuRoot?: HTMLElement; files?: HTMLElement; itemId: string; message: () => ChatMessage; sender?: () => string | null; commands?: () => ChatCommands }) => void | (() => void);
   /**
@@ -86,6 +79,8 @@ export type ChatCommands = {
   conversationAgentUserId?: () => string | null;
   /** Recorded-conversation hosts can supply an event clock without freezing the UI scheduler. */
   conversationClock?: () => number;
+  /** The session page this transcript is drawn on, when what is clicked here opens beside it; null: a page with no room beside it (a phone's). */
+  conversationPage?: () => { kind: 'session'; projectId: string; sessionId: string } | null;
   /** Display name of the agent owning this transcript, supplied by its host. */
   conversationAgentName?: () => string | null;
   /** Authorized IM system notices stay visible in their process header, even when folded. */
@@ -274,6 +269,8 @@ export type ChatCommands = {
   onViewMermaid?: (arg: { chart: string; blockId: string; source: 'mermaid-block'; thumb?: HTMLElement | null }) => void;
   /** Opens a themed SVG figure in the host image viewer. */
   onViewSvg?: (svg: string, thumb: HTMLImageElement) => void;
+  /** Serves an html-render page at an address of its own (figures.ts `servePage`); without it a page is srcdoc. */
+  servePage?: () => ServedPage;
 
   /**
    * Called when the user clicks a resolved @-mention chip in the transcript.

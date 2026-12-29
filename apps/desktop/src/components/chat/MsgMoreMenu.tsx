@@ -1,9 +1,10 @@
-import { useState, type RefObject } from 'react'
+import { useRef, useState, type RefObject } from 'react'
+import { DesktopFileMenu } from './DesktopFileMenu'
 import { MoreHorizontal } from '@/lib/icons'
 import { useTranslation } from 'react-i18next'
 import { messageMenuModel, type MessageMenuCapabilities } from '@gugu/core/shared/ui/messageMenuModel'
 import { DropdownMenu, Menu, MenuFold, MenuItem, MenuSeparator } from '../ui/Menu'
-import { DeferredEmojiQuickPicker } from './messageActionModules'
+import { ReactionCatalog, ReactionStrip } from './EmojiQuickPicker'
 import { messageActionItems, type MessageActionItem, type MessageActionTarget } from './messageActionItems'
 import { PhoneMessageMenu } from './PhoneMessageMenu'
 import { useMessageStarActions } from './useMessageStarActions'
@@ -28,6 +29,9 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, stickerSource
   const { user } = useAuth()
   const onSaveSticker = messageStickerAction(user?.id, stickerSource)
   const [expanded, setExpanded] = useState(false)
+  // The catalog is at least as tall as the rows it replaces: opened upward, a shorter menu would drop the strip from under the pointer.
+  const rowsRef = useRef<HTMLDivElement>(null)
+  const [rowsHeight, setRowsHeight] = useState(0)
   const { showReactions } = messageMenuModel({ hasHoverBar })
   const { starred, onStar } = useMessageStarActions(star)
   const items = messageActionItems({ ...actions, onSaveSticker, starred, onStar }, t)
@@ -46,13 +50,18 @@ export function MsgMoreMenu({ hasHoverBar, onReact, onClose, lift, stickerSource
     </MenuItem>
   )
   const body = (
-      <div className={showReactions ? 'w-[min(358px,calc(100vw-24px))]' : 'min-w-40'} data-testid="message-action-menu">
-        {showReactions && <DeferredEmojiQuickPicker menu disabled={isRetracted} onPick={onReact} onClose={onClose} onExpand={() => setExpanded(true)} />}
-        {!expanded && <>
-          {showReactions && <MenuSeparator />}
-          {top.map(row)}
-          {more.length > 0 && <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="message-action-more">{more.map(row)}</MenuFold>}
+      <div className="min-w-40" data-testid="message-action-menu">
+        {showReactions && !isRetracted && <>
+          <div className="gg-reaction-menu"><ReactionStrip menu onPick={onReact} onClose={onClose} expanded={expanded} onExpandedChange={(open) => { if (open) setRowsHeight(rowsRef.current?.offsetHeight ?? 0); setExpanded(open) }} /></div>
+          <MenuSeparator />
         </>}
+        {/* ＋ swaps the rows under the strip for the catalog, and back. */}
+        {expanded ? <div className="gg-reaction-menu box-border" style={{ minHeight: rowsHeight }}><ReactionCatalog menu onPick={onReact} onClose={onClose} /></div> : <div ref={rowsRef}>
+          <DesktopFileMenu source={isRetracted ? undefined : actions.fileSource} close={onClose} items={top}>{items => <>
+            {items.map(row)}
+            {more.length > 0 && <MenuFold icon={<MoreHorizontal size={15} />} label={t('message.actions.more')} data-testid="message-action-more">{more.map(row)}</MenuFold>}
+          </>}</DesktopFileMenu>
+        </div>}
       </div>
   )
   return x !== undefined && y !== undefined

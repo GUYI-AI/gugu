@@ -55,7 +55,8 @@ export type LiveWindowAction =
   | { type: 'set-orientation'; orientation: 'portrait' | 'landscape' }
   | { type: 'enlarge' }
   | { type: 'minimize' }
-  | { type: 'close' }
+  /** With a kind, only that source steps out; the view stays open for the other. */
+  | { type: 'close'; kind?: LiveWindowKind }
   | { type: 'show-from-tool'; kind?: LiveWindowKind }
   | { type: 'select-source'; sourceId: string }
   | { type: 'position'; small: LiveWindowPresentation['small'] }

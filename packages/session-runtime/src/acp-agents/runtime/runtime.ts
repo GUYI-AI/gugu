@@ -61,6 +61,7 @@ export class AcpRuntime {
       host: deps.host,
       agentHost: deps.agentHost,
       logger: deps.logger,
+      boxEntry: deps.boxEntry,
       onClosed: (key, exit) => manager?.onProcessClosed(key, exit),
     });
     manager = new SessionManager(deps, this.connections, this.terminals, this.terminalLiveRegistry, {
@@ -101,10 +102,6 @@ export class AcpRuntime {
 
   announceSession(input: Parameters<SessionManager['announce']>[0]): { delivered: boolean } {
     return this.manager.announce(input);
-  }
-
-  turnEnvelope(sessionId: string) {
-    return this.manager.turnEnvelope(sessionId);
   }
 
   sendPrompt(
@@ -164,8 +161,8 @@ export class AcpRuntime {
     return this.manager.steerQueuedPrompt(sessionId, id);
   }
 
-  cancelTurn(sessionId: string, turnId?: string, personStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
-    return this.manager.cancel(sessionId, turnId, personStop);
+  cancelTurn(sessionId: string, turnId?: string, personStop?: true, forMessage?: true, beforeStop?: true): Promise<Result<{ alreadyEnded: true } | null, AcpCancelTurnError>> {
+    return this.manager.cancel(sessionId, turnId, personStop, forMessage, beforeStop);
   }
 
   finishHistoryRevert(sessionId: string): void { this.manager.finishHistoryRevert(sessionId); }
@@ -195,9 +192,10 @@ export class AcpRuntime {
   resolvePermission(
     sessionId: string,
     requestId: string,
-    optionId: string
+    optionId: string,
+    note?: string
   ): Result<void, AcpResolvePermissionError> {
-    return this.manager.resolvePermission(sessionId, requestId, optionId);
+    return this.manager.resolvePermission(sessionId, requestId, optionId, note);
   }
 
   setModeOption(
@@ -250,10 +248,6 @@ export class AcpRuntime {
 
   getTerminals(sessionId: string): TerminalState[] {
     return this.manager.getTerminals(sessionId);
-  }
-
-  getHostTerminals(): TerminalState[] {
-    return this.manager.getHostTerminals();
   }
 
   killAllTerminals(): void {

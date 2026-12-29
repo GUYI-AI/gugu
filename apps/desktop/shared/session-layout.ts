@@ -11,6 +11,8 @@ import { basename, dirname, join, resolve } from 'node:path'
  */
 export const SESSION_JOURNAL_DIR = 'session-journal'
 export const SESSION_ARCHIVE_DIR = 'session-timeline-archive'
+/** In an account's App sources: the ids of those the window put there, which are not the account's own (moved-paths.ts). */
+export const BROUGHT_APP_SOURCES = '.brought.json'
 
 export function sessionDataDirFor(root: string, accountId: string | null): string {
   if (accountId !== null && (accountId === 'signed-out' || !/^[A-Za-z0-9-]{1,64}$/.test(accountId))) throw new Error(`not an account id: ${accountId}`)
@@ -27,7 +29,10 @@ export function refuseAccountDirAsUserData(directory: string): void {
   if (basename(dirname(real)).toLowerCase() === 'accounts') throw new Error(`${directory} is an account's session directory; only that account's own process opens it, and it is no root`)
 }
 
-/** Whether `directory` is the account's session directory under some root: what the window hands an account process. */
-export function isAccountSessionDir(directory: string, accountId: string): boolean {
+/**
+ * Whether `directory` is the session directory of `accountId` (null: signed out) under some root: what the window hands
+ * an account process, and the only directory a machine record adopts rows from.
+ */
+export function isAccountSessionDir(directory: string, accountId: string | null): boolean {
   return directory === sessionDataDirFor(dirname(dirname(directory)), accountId)
 }

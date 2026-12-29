@@ -1,0 +1,29 @@
+.gg-preview-notice {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100%;
+  padding: calc(clamp(48px, 20vh, 160px) - var(--gg-notice-above, 0px)) 24px 24px;
+  background: var(--bg);
+  text-align: center;
+}
+/* A bar over the pages is there before they are: the mark stays where it was while the file was read. */
+.document-preview-pdf-toolbar ~ * { --gg-notice-above: 42px; }
+.gg-preview-notice > svg { flex: none; }
+.gg-preview-notice-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 360px;
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.gg-preview-notice-text[role='alert'] { color: var(--fg); }
+.gg-preview-notice > .gg-progress { width: 200px; margin-top: 16px; }
+.gg-preview-notice > audio { width: min(400px, 100%); margin-top: 20px; }
+.gg-preview-notice-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }

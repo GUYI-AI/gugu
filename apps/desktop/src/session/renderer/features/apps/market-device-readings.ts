@@ -1,4 +1,4 @@
-import { replica } from '@/lib/replica';
+import { ofMachine, replica } from '@/lib/replica';
 
 /**
  * What a market item is on another of the person's devices (installed, which version, can it go there), read when a
@@ -14,8 +14,7 @@ export function readOnDevicesWith(readKey: string, read: (deviceId: string) => P
 
 export const marketDeviceReading = replica({
   name: 'marketDeviceReading',
-  // Keyed by the device asked (each device belongs to one account); read whoever the session says, as the device list.
-  scope: 'device',
+  ...ofMachine,
   read: async (_owner: string, readKey: string, deviceId: string): Promise<unknown> => {
     const read = readers.get(readKey);
     if (!read) throw new Error(`No ${readKey} reading for device ${deviceId}`);

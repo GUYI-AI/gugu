@@ -20,7 +20,7 @@ function assertOwnId(app: CloudApp): void {
   if (!OWN_ID_ORIGINS.includes(app.origin)) throw denied(`gugu.cloud is for an App installed from the market; ${app.id} is not`);
 }
 
-export interface CloudApp { id: string; origin: AppOrigin | undefined }
+interface CloudApp { id: string; origin: AppOrigin | undefined }
 
 function functionOf(app: CloudApp, name: unknown): string {
   assertOwnId(app);
@@ -48,7 +48,7 @@ export type CloudChannel = (
   onSubscribed: () => void,
 ) => () => void;
 
-export type CloudHeard = { subscribed: true } | { payload: Record<string, unknown> };
+type CloudHeard = { subscribed: true } | { payload: Record<string, unknown> };
 
 export function createAppCloud(platform: { account(): Promise<{ token: string }>; channel?: CloudChannel }) {
   async function client() {

@@ -34,6 +34,8 @@ vi.mock('@main/lib/events', () => ({ events: { emit: vi.fn(), on: vi.fn(() => ()
 vi.mock('@renderer/lib/ipc', () => ({ rpcOn: () => ({ sessions: { lifeStop: (...args: Parameters<typeof stopSessionByPerson>) => mocks.stopping = stopSessionByPerson(...args) } }) }));
 vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
 vi.mock('@renderer/lib/machine-clients', () => ({}));
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({}));
+vi.mock('@renderer/lib/open-shell-settings', () => ({}));
 vi.mock('@renderer/lib/stores/use-agents', () => ({}));
 vi.mock('@renderer/features/settings/agents-page/AgentDetailModal', () => ({}));
 vi.mock('@renderer/features/sessions/session-config/use-composer-model-options', () => ({}));
@@ -133,7 +135,7 @@ it.for([
         replies.push('reply: ' + row.message.text);
         return { result: 'accepted', nativeReceiptId: 'native' };
       }, teardown: vi.fn(), onExit: () => () => {}, onAgent: () => () => {} }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy: async () => true,
+    forks: () => [], parentOf: () => null, ownedBy: async () => true,
     markRead: vi.fn(), letGo: vi.fn(), reportFailure: vi.fn(), publish: vi.fn(), removed: vi.fn(), failed: vi.fn(), now: Date.now });
   await owner.signIn('A');
   const counts = () => [spawn.mock.calls.length, vi.mocked(platform.platformModelForSession).mock.calls.length, ledger.size];
@@ -232,5 +234,4 @@ it.for([
   await owner.quiescent('s');
   expect(replies).toEqual(['reply: hello']);
   expect(counts()).toEqual([1, 1, 1]);
-  await owner.signOut();
 });

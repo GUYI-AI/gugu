@@ -31,11 +31,6 @@
   },
   {
     "rule": "console-member",
-    "file": "apps/desktop/electron/scheduled-tasks-runner.ts",
-    "count": 1
-  },
-  {
-    "rule": "console-member",
     "file": "apps/desktop/electron/session/main/core/acp/emdash-platform-injector.ts",
     "count": 2
   },
@@ -72,11 +67,6 @@
   {
     "rule": "console-member",
     "file": "apps/desktop/src/components/SharePosterDialog.tsx",
-    "count": 1
-  },
-  {
-    "rule": "console-member",
-    "file": "apps/desktop/src/components/agentsettings/AgentProfilePane.tsx",
     "count": 1
   },
   {

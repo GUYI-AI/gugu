@@ -6,7 +6,7 @@
  * failed is refunded in full (gugu-cloud#248 settles a task at its pre-charge minus refunds); anything that may already
  * have been served says "may".
  */
-export type PlatformToolCharge = 'not-charged' | 'may-be-charged'
+type PlatformToolCharge = 'not-charged' | 'may-be-charged'
 
 const CHARGE_TEXT: Record<PlatformToolCharge, string> = {
   'not-charged': 'This was not charged.',
@@ -29,7 +29,7 @@ export async function gatewayRefusal(response: Response, service: string): Promi
 }
 
 /**
- * A video job that did not complete, by the reason model-access recorded (gugu-cloud video-jobs.ts). The job id stays
+ * A video job that did not complete, by the reason model-access recorded. The job id stays
  * at the end for support; the reason code never stands in for a sentence.
  */
 export function videoJobFailure(jobId: string, status: string, code: string | undefined, said?: string): Error {

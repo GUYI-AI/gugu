@@ -22,6 +22,7 @@ import {
   sessionChangedChannel,
   sessionCreatedChannel,
 } from '@shared/core/sessions/sessionEvents';
+import { summaryRuntime } from './session-row-readers';
 
 /**
  * spec session-graph:归档的归属键是**这条会话自己**。用户看见的标签说「归档 Agent」——界面上
@@ -188,7 +189,7 @@ async function stopSessionRuntime(
     return;
   }
   if (skipTransportStop) return;
-  if (runtime === 'acp') return; // stopped by session-life's archive transition (archiveOneLocked)
+  if (summaryRuntime(runtime) === 'acp') return; // stopped by session-life's archive transition (archiveOneLocked)
   const project = projectManager.getProject(projectId);
   if (project) await cleanupDetachedSessions(projectId, sessionId, project.ctx);
 }

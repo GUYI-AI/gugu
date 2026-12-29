@@ -402,4 +402,14 @@ describe('documentToHtml: a whole document\'s code blocks', () => {
     box.innerHTML = documentToHtml('```svg\n<svg/>\n```\n\n```mermaid\ngraph TD\n```', { trust: 'chat', figures: ['mermaid'] });
     expect([...box.children].map((child) => child.className)).toEqual(['gg-md-code', 'gg-md-figure gg-md-mermaid']);
   });
+
+  it('keeps a formula\'s closing punctuation on its line when the page marks source lines', () => {
+    const box = document.createElement('div');
+    box.innerHTML = documentToHtml('记作 $n_{c,m}$。下一句', { trust: 'document', sourceLines: true });
+    const bound = box.querySelector<HTMLElement>('p > span[style="white-space:nowrap"]')!;
+    expect([bound.querySelectorAll('.katex').length, bound.lastElementChild!.textContent]).toEqual([1, '。']);
+    // The punctuation still says which line of the file it is on.
+    expect(bound.lastElementChild!.getAttribute('data-file-source-start')).toBe('1');
+    expect(bound.nextElementSibling!.textContent).toBe('下一句');
+  });
 });

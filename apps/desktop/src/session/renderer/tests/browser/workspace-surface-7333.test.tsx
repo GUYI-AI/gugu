@@ -12,7 +12,7 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@renderer/index.css';
-import { readInterface, writeInterface } from '@/lib/viewStateTable'
+import { readInterface, writeInterface } from '@/lib/workspace/workspace'
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 // The shell toggle publishes host IPC; this case exercises the actual layout/context instead.

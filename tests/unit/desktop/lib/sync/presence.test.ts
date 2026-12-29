@@ -5,7 +5,7 @@ import { asked, backend, counts, goOffline, goOnline, push, resetBackend, wait }
 
 /** The agents on screen, over the document's real connection: what a channel that falls and stands again costs, and shows. */
 vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await import('./account')).supabaseMock())
-vi.mock('../../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined, machineShellIpc: () => null }))
+vi.mock('../../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { followConnection } = await import('../../../../../apps/desktop/src/lib/connection')

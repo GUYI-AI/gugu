@@ -15,13 +15,15 @@ export interface NativeRichParagraph {
   start: number
   end: number
   lineHeight: number
-  before: number
-  after: number
+  /** Where the first line begins, from the text's top. The space above it is this paragraph's: at least `gap`. */
+  top: number
+  gap: number
   indent: number
   firstLineIndent: number
   marker?: string
   markerStyle?: Omit<NativeRichRun, 'start' | 'end'>
-  tabWidth?: number
+  /** Where the text after each tab begins, from the text's left edge. */
+  tabs?: number[]
 }
 interface NativeRichBlock {
   start: number
@@ -32,7 +34,6 @@ interface NativeRichBlock {
   paddingTop: number
   paddingBottom: number
   radius: number
-  trailingSpacing: number
 }
 export interface NativeRichText {
   text: string

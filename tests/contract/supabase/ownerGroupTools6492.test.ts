@@ -101,7 +101,7 @@ function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
 }
 function ownerRpc(owner: string) {
   return (name: string, body: Record<string, unknown>, profile = 'chat') => oneAtATime(async () => {
-    if (!/^[a-z_]+$/.test(name) || !/^[a-z_]+$/.test(profile)) throw new Error(`bad rpc name ${profile}.${name}`)
+    if (!/^[a-z_][a-z0-9_]*$/.test(name) || !/^[a-z_]+$/.test(profile)) throw new Error(`bad rpc name ${profile}.${name}`)
     const keys = Object.keys(body)
     for (const key of keys) if (!/^p_[a-z_]+$/.test(key)) throw new Error(`bad rpc argument ${key}`)
     await db.query('SAVEPOINT rpc_call')
@@ -109,7 +109,8 @@ function ownerRpc(owner: string) {
       await asUser(owner)
       const result = await db.query(
         `SELECT * FROM ${profile}.${name}(${keys.map((key, index) => `${key} => $${index + 1}`).join(', ')})`,
-        keys.map((key) => Array.isArray(body[key]) ? JSON.stringify(body[key]) : body[key]),
+        // p_invitees is a text[]; every other array argument here is jsonb.
+        keys.map((key) => key !== 'p_invitees' && Array.isArray(body[key]) ? JSON.stringify(body[key]) : body[key]),
       )
       await db.query('RESET role')
       await db.query('RELEASE SAVEPOINT rpc_call')
@@ -118,7 +119,9 @@ function ownerRpc(owner: string) {
     } catch (error) {
       await db.query('ROLLBACK TO SAVEPOINT rpc_call')
       await db.query('RESET role')
-      throw new RpcHttpError(400, { detail: String((error as Error).message) })
+      // PostgREST 回 message / details / hint,客户端拼成 detail(rpcErrorDetail);hint 也带上,GCR01 才认得出。
+      const { message, detail, hint } = error as { message: string, detail?: string, hint?: string }
+      throw new RpcHttpError(400, { detail: [message, detail, hint].filter(Boolean).join(' — ') })
     }
   })
 }
@@ -206,6 +209,16 @@ describe('#6492 group_list against the migrated database', () => {
     expect(await isMember(result.chat_id, w.stranger)).toBe(false)
     const { rows } = await db.query('SELECT m.user_id,m.role,u.type FROM chat.chat_members m JOIN identity.users u ON u.id=m.user_id WHERE m.chat_id=$1 ORDER BY m.role', [result.chat_id])
     expect(rows).toEqual([{ user_id: w.self, role: 'admin', type: 'agent' }, { user_id: w.owner, role: 'owner', type: 'human' }])
+  })
+  it('under the sandbox rule an Agent makes no group bot where somebody else is, and still seats its owner’s Agents in a new group', async () => {
+    const w = await world()
+    const shared = await group(w.owner, 'Shared', [[w.self, 'admin'], [w.stranger, 'member']])
+    await db.query(`INSERT INTO identity.user_settings (user_id,scope,config) VALUES ($1,'user','{"sandbox_rule":true}')
+      ON CONFLICT (user_id,scope) DO UPDATE SET config=EXCLUDED.config`, [w.owner])
+    await expect(tools(w)('group_bot', { action: 'create', chat_id: shared, name: 'Bot' })).rejects.toThrow()
+    expect((await db.query("SELECT 1 FROM identity.users WHERE owner_user_id=$1 AND display_name='Bot'", [w.owner])).rows).toEqual([])
+    const own = await tools(w)('group_create', { name: 'Own only', members: [`user:${w.sibling}`] })
+    expect(await isMember(own.chat_id, w.sibling)).toBe(true)
   })
   it('human-created groups keep selected Agents as members and the human as sole owner', async () => {
     const w = await world()
@@ -409,9 +422,13 @@ describe('listen_mode through the existing group tool and persisted authorizatio
     const own = await group(w.owner, 'Managed', [[w.self, 'admin'], [w.stranger, 'member']])
     const other = await group(w.stranger, 'Other', [[w.owner, 'member'], [w.strangerAgent, 'member']])
     const call = tools(w)
-    for (const [chat_id, target] of [[own, w.stranger], [other, w.strangerAgent]]) {
+    // In its own group it is refused by the admin rule; a group only its owner is in, it cannot even read (GCR01).
+    for (const [chat_id, target, refusal] of [
+      [own, w.stranger, 'agent_owner_or_group_manager_required'],
+      [other, w.strangerAgent, 'You are not a member of "Other", so you cannot read its messages, topics or members.'],
+    ]) {
       await expect(call('group_set_role', { chat_id, member: `user:${target}`, listen_mode: 'passive' }))
-        .rejects.toThrow('agent_owner_or_group_manager_required')
+        .rejects.toThrow(refusal)
       expect((await mode(chat_id, target))?.listen_mode).toBe('active')
     }
   })

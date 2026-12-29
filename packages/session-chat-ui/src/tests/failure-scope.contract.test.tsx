@@ -269,11 +269,11 @@ describe('failure marks say which scope they answer for (#3568)', () => {
     expect(reading.dom, 'the outcome row no longer renders at its measured height').toBe(
       reading.computed
     )
-    expect(reading.computed, 'the outcome row must stay a constant ROW_H').toBe(ROW_H)
+    expect(reading.computed, 'the raw error is clamped to two lines').toBeLessThanOrEqual(ROW_H + 20)
     expect(reading.spill, 'the outcome row spills past the width it was measured at').toBeLessThan(1)
   })
 
-  it('错误详情保留在徽章的悬浮提示中，不挤进紧凑文案', async () => {
+  it('原文就是徽章里那句话（两行封顶），悬浮提示与读屏名带着全文', async () => {
     await renderAndMeasureUnit(
       turnOutcomeUnitDef,
       failedTurn,
@@ -284,7 +284,7 @@ describe('failure marks say which scope they answer for (#3568)', () => {
         expect(badge.getAttribute('title')).toBe(
           '{"error":{"message":"参数非法","type":"upstream_error","code":"1210"}}'
         )
-        expect(badge.textContent).not.toContain('1210')
+        expect(badge.textContent).toContain('"code":"1210"')
         // aria-label 整条顶掉可见文案的无障碍名 ⇒ 它必须**自己**带上两截话,
         // 否则读屏用户会丢掉「这一轮怎么了」那半句(可见文本里仍在)。
         const aria = badge.getAttribute('aria-label') ?? ''

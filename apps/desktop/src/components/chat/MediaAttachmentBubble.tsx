@@ -8,13 +8,14 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { isRenderableImage } from '@gugu/core/shared/imageMime.mjs'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { holderText, useHolderBack } from '../../lib/fileHost'
-import { registerAttachmentImage, sourceKeyOf, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
+import { registerAttachmentImage, sourceKeyOf, thumbnailDecoding, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
 import { attachmentState } from '../../lib/attachmentState'
 import { useReplica } from '../../lib/replica'
-import { sentFileCopy } from '../../lib/sentFileCopies'
+import { sentFileCopy, sentFilePreview } from '../../lib/sentFileCopies'
 import { useAuth } from '../../store/auth'
 import { AppBundleCard } from '../appBundle/AppBundleCard'; import { isAppBundle } from '../appBundle/summarizeAppBundle'
 import { openImageFromThumb } from '../../lib/imageViewer'
+import { noteDeliveryOpened } from '../../lib/asks'
 import { Button } from '../ui/Button'
 import { useToast } from '../toastContext'
 import { FileAttachmentCard } from './FileAttachmentCard'
@@ -85,8 +86,9 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
   if (meta.source.kind === 'gone') {
     return <div className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} details={t('attachmentView.fileGone')} onOpen={() => undefined} />{caption}</div>
   }
-  // One image stays one InlineImage from sending to committed (its folder name may still change); another attachment is another one.
-  if (renderable) return <div ref={box} className={FIT_BUBBLE}><InlineImage key={`${messageId}:${meta.sizeBytes}`} meta={meta} messageId={messageId} chatId={chatId} isMine={isMine} sticker={sticker} />{caption}</div>
+  // One image stays one InlineImage from sending to committed (its folder name may still change, and a photo may go as its
+  // smaller copy); another attachment is another one.
+  if (renderable) return <div ref={box} className={FIT_BUBBLE}><InlineImage key={`${messageId}:${sentFilePreview(meta.source, messageId, revisionSha(meta.fileMetadata)) ? 'sent' : meta.sizeBytes}`} meta={meta} messageId={messageId} chatId={chatId} isMine={isMine} sticker={sticker} onOpened={() => noteDeliveryOpened(message)} />{caption}</div>
   const readOnly = metadata.data?.status === 'ready' && metadata.data.revision.read_only === true
   return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} readOnly={readOnly} onOpen={() => onOpenFile?.(meta)} onDownload={onDownload} downloadLabel={t('chatArea.filePreview.download')} />{caption}</div>
 }
@@ -153,9 +155,11 @@ interface InlineImageProps {
   chatId?: string
   isMine: boolean
   sticker: boolean
+  /** The person clicked the picture open. */
+  onOpened: () => void
 }
 
-function InlineImage({ meta: sent, messageId, chatId, isMine, sticker }: InlineImageProps) {
+function InlineImage({ meta: sent, messageId, chatId, isMine, sticker, onOpened }: InlineImageProps) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   // Observed in either state: a sending row is drawn from its local preview without ever being pending.
@@ -190,8 +194,7 @@ function InlineImage({ meta: sent, messageId, chatId, isMine, sticker }: InlineI
         alt={meta.fileName}
         className={arrived ? 'chat-inline-image chat-inline-image--arrived' : 'chat-inline-image'}
         style={imageStyle ? { position: 'absolute', inset: 0, width: '100%', height: '100%' } : undefined}
-        // The sending row's own preview paints with its bubble (as before); fetched thumbnails decode off the main thread.
-        decoding={inlineImageDecoding(view)}
+        decoding={thumbnailDecoding(view)}
       />
       {children}
     </Button>
@@ -200,14 +203,10 @@ function InlineImage({ meta: sent, messageId, chatId, isMine, sticker }: InlineI
     notifyExpired: () => toast(t('attachmentView.originalExpired'), 'info'),
   })
   if (fallback) return fallback
-  if (view.status === 'ready') return picture(view.objectUrl, !!view.arrived, openImageFromThumb, isMine && <AttachmentUploadOverlay messageId={messageId} />)
+  if (view.status === 'ready') return picture(view.objectUrl, !!view.arrived, (image) => { onOpened(); openImageFromThumb(image) }, isMine && <AttachmentUploadOverlay messageId={messageId} />)
   if (view.status === 'pending') return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} data-attachment-pending
     className="chat-inline-image chat-inline-image--pending chat-inline-image--awaiting" style={imageStyle}><span>{failedReason(upload, t) ?? t(pendingLabel(isMine, upload))}</span></div>
   return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} className="chat-inline-image chat-inline-image--pending" style={imageStyle} />
-}
-
-function inlineImageDecoding(view: AttachmentView) {
-  return 'link' in view && view.link ? 'async' : 'sync'
 }
 
 function unavailableInlineImage({ meta, messageId, isMine, view, holder, picture, t, notifyExpired }: Pick<InlineImageProps, 'meta' | 'messageId' | 'isMine'> & {

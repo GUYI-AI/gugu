@@ -35,9 +35,9 @@ const suggestions = [
 
 const created = Date.parse('2026-12-01T12:00:00Z');
 const zh = i18n.cloneInstance({ lng: 'zh-CN' });
-function Hero({ title, createdAt }: { title: string; createdAt?: string }) {
+function Hero({ title, createdAt, known = true }: { title: string; createdAt?: string; known?: boolean }) {
   const hero = useSessionHeroCopy({ title, createdAt, providerId: 'codex' });
-  return <ThreadWelcome {...hero} suggestions={suggestions} onSelectSuggestion={() => {}} />;
+  return <ThreadWelcome {...hero} suggestions={known ? suggestions : undefined} onSelectSuggestion={() => {}} />;
 }
 
 let host: HTMLDivElement;
@@ -58,9 +58,20 @@ afterEach(async () => {
 const welcome = () => host.querySelector<HTMLElement>('[data-slot="aui-thread-welcome"]')!;
 const chips = () => [...host.querySelectorAll('[data-slot="aui-thread-welcome-suggestions"] button')].map((chip) => chip.textContent);
 
-const render = async (title: string, createdAt?: string) => {
-  await act(async () => root.render(<I18nextProvider i18n={zh}><Hero title={title} createdAt={createdAt} /></I18nextProvider>));
+const render = async (title: string, createdAt?: string, known = true) => {
+  await act(async () => root.render(<I18nextProvider i18n={zh}><Hero title={title} createdAt={createdAt} known={known} /></I18nextProvider>));
 };
+
+it('waits, invisible in its place, while the suggestions are not known, then draws whole', async () => {
+  await render('', new Date(created).toISOString(), false);
+  expect(welcome().className).toContain('invisible');
+  expect(welcome().getAttribute('aria-hidden')).toBe('true');
+  expect(chips()).toEqual([]);
+  await render('', new Date(created).toISOString());
+  expect(welcome().className).not.toContain('invisible');
+  expect(welcome().hasAttribute('aria-hidden')).toBe(false);
+  expect(chips()).toEqual(suggestions.map((suggestion) => suggestion.title));
+});
 
 it('asks 新智能体要做什么？ with the muted hint under the title, chips kept', async () => {
   await render('', new Date(created).toISOString());

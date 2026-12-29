@@ -2,10 +2,15 @@ import type { WebContents } from 'electron'
 import { z } from 'zod'
 import { ariaLines, centreOf, readNodes, type AXNode } from './page-outline'
 import { leasePageProtocol } from './leased-page-protocol'
+import { dialogWords, type PageDialogs } from './browser-page-dialogs'
+import { cssPixelScreenshot } from './css-pixel-screenshot'
 
 const index = z.number().int().positive()
 const place = z.union([index, z.tuple([z.number().min(0).max(16_384), z.number().min(0).max(16_384)])])
 const text = z.string().max(100_000)
+/** Base64 characters. A larger picture is sent as a JPEG. */
+const LARGEST_PNG = 5 * 1024 * 1024
+
 /** Everything a script may ask of a page, whole: what is not named here cannot be asked. */
 export const computerPageAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('picture') }).strict(),
@@ -18,8 +23,8 @@ export const computerPageAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('value'), index, text }).strict(),
   z.object({ kind: z.literal('select'), index, text, prefix: text.optional(), suffix: text.optional(),
     selection: z.enum(['text', 'cursor_before', 'cursor_after']).default('text') }).strict(),
-  z.object({ kind: z.literal('type'), index: index.nullable(), text }).strict(),
-  z.object({ kind: z.literal('key'), index: index.nullable(), key: z.string().min(1).max(60) }).strict(),
+  z.object({ kind: z.literal('type'), index: place.nullable(), text }).strict(),
+  z.object({ kind: z.literal('key'), index: place.nullable(), key: z.string().min(1).max(60) }).strict(),
   z.object({ kind: z.literal('navigate'), url: z.string().min(1).max(16_384) }).strict(),
   z.object({ kind: z.literal('history'), go: z.enum(['back', 'forward', 'reload']) }).strict(),
   z.object({ kind: z.literal('wait'), text: z.string().min(1).max(1_000), gone: z.boolean().default(false), timeoutMs: z.number().int().min(0).max(60_000).default(10_000) }).strict(),
@@ -72,6 +77,16 @@ function valueOf(reply: unknown): unknown {
   return result.value
 }
 
+/** `work`, waited for no longer than `signal`. */
+function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason)
+    signal.addEventListener('abort', stop, { once: true })
+    void work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop))
+    if (signal.aborted) stop()
+  })
+}
+
 /**
  * One borrowed page, worked by fixed commands. The page protocol stays in here: a script gets numbers, text and
  * pictures, never the debugger, and cannot name a command of its own. `allows` is what the page may show while it is held.
@@ -80,6 +95,8 @@ export function computerPageView(page: WebContents, options: {
   ready: Promise<void>; capture(params: Record<string, unknown>): Promise<unknown>; allows?(url: string): boolean
   /** A phone's page: a click is a finger's tap. */
   touch?: boolean
+  /** Who holds the dialogs of a page a person may be looking at (browser-page-dialogs.ts). Without it, the page protocol does. */
+  dialogs?: Pick<PageDialogs, 'waiting' | 'answer'>
 }) {
   const { protocol, cleanup } = leasePageProtocol(page, options)
   let counter = 0
@@ -94,13 +111,15 @@ export function computerPageView(page: WebContents, options: {
 
   /** The sessions of the documents from other sites, by frame. */
   const apart = new Map<string, string>()
-  /** A dialog the page waits on: nothing else of the page answers until it is answered. */
-  let dialog: string | undefined
+  /** The dialog the page waits on, which can be older than this loan: nothing else of the page answers until it is answered. */
+  let told: string | undefined
+  const waiting = () => options.dialogs ? options.dialogs.waiting() : told
   let interrupt: ((error: Error) => void) | undefined
-  const asks = () => new Error(`The page now waits on a dialog, ${dialog}. Answer it with answerDialog(true) or answerDialog(false).`)
+  const asks = (dialog: string) => new Error(`The page now waits on a dialog, ${dialog}. Answer it with answerDialog(true) or answerDialog(false).`)
   let prepared: Promise<unknown> | undefined
-  const prepare = async (signal: AbortSignal) => {
-    const reach = (session?: string) => protocol.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session, signal)
+  /** Sent at once and in this order, for as long as the page is held: no action's own end takes it away from the next. */
+  const prepare = () => {
+    const reach = (session?: string) => protocol.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, session)
     protocol.onMessage((method, params) => {
       if (method === 'Target.attachedToTarget') {
         const session = params.sessionId as string
@@ -108,32 +127,42 @@ export function computerPageView(page: WebContents, options: {
         void reach(session).catch(() => { /* It went away again. */ })
       } else if (method === 'Target.detachedFromTarget') {
         for (const [frame, session] of apart) if (session === params.sessionId) apart.delete(frame)
-      } else if (method === 'Page.javascriptDialogClosed') dialog = undefined
+      } else if (method === 'Page.javascriptDialogClosed') told = undefined
       // A prompt is cancelled by the browser itself.
       else if (method === 'Page.javascriptDialogOpening' && params.type !== 'prompt') {
-        dialog = `${String(params.type)} ${JSON.stringify(params.message)}`
-        interrupt?.(asks())
+        told = dialogWords(String(params.type), String(params.message))
+        interrupt?.(asks(told))
       }
     })
-    await protocol.send('Page.enable', {}, undefined, signal)
-    await reach()
-    if (options.touch) await protocol.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }, undefined, signal)
+    return Promise.all([protocol.send('Page.enable'), reach(),
+      ...(options.touch ? [protocol.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })] : [])])
   }
 
   async function act(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
-    await (prepared ??= prepare(signal))
+    if (!prepared) { prepared = prepare(); prepared.catch(() => { /* Told to each action that waits for it. */ }) }
+    // While an address does not answer, Chrome does not answer Page.enable either. A goto is what leaves such an address,
+    // so it goes out behind the preparation without waiting for its answers, and waits for them before it says it opened.
+    // Nor does it while the page waits on a dialog.
+    if (action.kind !== 'navigate' && !waiting()) await until(prepared, signal)
     if (action.kind === 'logs') { const said = logs; logs = []; return said.join('\n') || NO_LOGS }
     if (action.kind === 'dialog') {
-      if (!dialog) throw new Error('The page shows no dialog')
-      await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
-      dialog = undefined
+      if (!waiting()) throw new Error('The page shows no dialog')
+      // A call stopped by now answers nothing, and the page still waits.
+      signal.throwIfAborted()
+      if (options.dialogs) options.dialogs.answer(action.accept)
+      else await protocol.send('Page.handleJavaScriptDialog', { accept: action.accept }, undefined, signal)
       await settle(signal)
     }
-    if (dialog) throw asks()
+    const dialog = waiting()
+    if (dialog) throw asks(dialog)
     if (action.kind === 'dialog') return undefined
     const work = perform(action, signal)
     work.catch(() => { /* Told through the race, or cut short by a dialog. */ })
-    try { return await Promise.race([work, new Promise<never>((_, reject) => { interrupt = reject })]) } finally { interrupt = undefined }
+    try { return await Promise.race([work, new Promise<never>((_, reject) => { interrupt = reject })]) } finally {
+      interrupt = undefined
+      // The browser holds a dialog later in the turn that told of it: a call that ended before would let the next one miss it.
+      await new Promise(resolve => setImmediate(resolve))
+    }
   }
 
   async function perform(action: ComputerPageAction, signal: AbortSignal): Promise<unknown> {
@@ -269,16 +298,17 @@ export function computerPageView(page: WebContents, options: {
         if (!found) throw new Error(`Element ${action.index} does not contain that text`)
       },
       type: async action => {
-        if (action.index !== null) await focus(action.index)
+        if (action.index !== null) await into(action.index)
         await cdp('Input.insertText', { text: action.text })
       },
       key: async action => {
-        if (action.index !== null) await focus(action.index)
+        if (action.index !== null) await into(action.index)
         await key(action.key)
       },
       navigate: async action => {
         const { errorText } = await cdp('Page.navigate', { url: action.url }) as { errorText?: string }
         if (errorText) throw new Error(`The page did not open: ${errorText}`)
+        await until(prepared!, signal)
       },
       history: async action => {
         if (action.go === 'reload') { await cdp('Page.reload'); return }
@@ -288,6 +318,8 @@ export function computerPageView(page: WebContents, options: {
         await cdp('Page.navigateToHistoryEntry', { entryId: entry.id })
       },
     }
+    /** Where typed text goes: the element of that number, or what a click at that point leaves focused. */
+    const into = (at: Place) => typeof at === 'number' ? focus(at) : acting.click({ kind: 'click', at, button: 'left', count: 1 })
     if (action.kind in reading) return (reading[action.kind as keyof typeof reading] as Do)(action)
     await (acting[action.kind as keyof typeof acting] as Do)(action)
     await settle(signal)
@@ -326,14 +358,11 @@ export function computerPageView(page: WebContents, options: {
     return [`${page.getTitle()} — ${page.getURL()}`, ...(lines.length ? lines : ['No changes.'])].join('\n')
   }
 
-  /** One pixel of the picture is one unit of `click([x, y])`, whatever the screen's scale. */
+  /** One pixel of the picture is one unit of `click([x, y])`, whatever the screen's scale (@@@css-pixel-picture). */
   async function picture(cdp: (method: string, params?: Record<string, unknown>) => Promise<unknown>): Promise<string> {
-    type View = { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
-    const { cssLayoutViewport: { pageX: x, pageY: y, clientWidth: width, clientHeight: height }, layoutViewport } =
-      await cdp('Page.getLayoutMetrics') as { cssLayoutViewport: View; layoutViewport: View }
-    const scale = width / layoutViewport.clientWidth
-    const { data } = await cdp('Page.captureScreenshot', { format: 'png', ...(scale === 1 ? {} : { clip: { x, y, width, height, scale } }) }) as { data: string }
-    return data
+    const png = (await cssPixelScreenshot(cdp, { format: 'png' })).data
+    // A large view full of photos makes a PNG no link to an account's process takes; the JPEG has the same pixels.
+    return png.length <= LARGEST_PNG ? png : (await cssPixelScreenshot(cdp, { format: 'jpeg', quality: 80 })).data
   }
 
   return {

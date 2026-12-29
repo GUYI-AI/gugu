@@ -91,6 +91,20 @@ describe('permission band labels', () => {
     expect(label('codex')).toBe('t:composer.allowAlways');
   });
 
+  // A computer that has not updated sends no `about`, and leaves out a detail that only repeats the title.
+  it.each([
+    { from: 'a Claude command', tool: 'Bash', title: 'git push', kind: 'execute', heading: 't:composer.approvalRunCommand' },
+    { from: 'a Codex command', tool: 'git push', title: 'git push', kind: 'execute', heading: 't:composer.approvalRunCommand' },
+    { from: 'a file change', tool: 'Edit', title: 'Edit notes.md', kind: 'edit', heading: 't:composer.approvalApplyChanges' },
+    { from: 'a named tool', tool: 'dice', title: 'roll two dice', kind: 'other', heading: 't:composer.approvalAllowTool' },
+  ])('heads $from from an older computer by what it is, and shows what it would do', ({ tool, title, kind, heading }) => {
+    const card = toComposerPermission(
+      { requestId: 'r', toolCallId: 'tc', waitKind: 'approval', title, tool, subject: { type: 'tool_call', toolCall: { kind } }, options: [] },
+      translate as never,
+    )!;
+    expect({ title: card.title, detail: card.detail }).toEqual({ title: heading, detail: title });
+  });
+
   // Claude ACP's plan review (claude-agent-acp 1.3.0 permissions/options/tools.js): three allow_always options. Read as a
   // plan they once all became "Always allow" — three buttons nobody can tell apart (mac1 desktop, 10-12).
   it('a plan review keeps the names of options that share a kind', () => {

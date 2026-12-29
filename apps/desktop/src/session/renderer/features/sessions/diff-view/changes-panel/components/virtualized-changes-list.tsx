@@ -13,6 +13,8 @@ export interface VirtualizedChangesListProps<T extends ChangeRow = GitChange> {
   onPrefetch?: (change: T) => void;
   activePath?: string;
   className?: string;
+  /** Which tree of the session this is (staged, unstaged, edited, a PR's): its folded folders are kept under it. */
+  foldKey?: string;
 }
 
 export function VirtualizedChangesList<T extends ChangeRow>({
@@ -28,7 +30,7 @@ export function VirtualizedChangesList<T extends ChangeRow>({
 }: VirtualizedChangesListProps<T>) {
   return (
     <GrowingList
-      className={cn('h-full overflow-y-auto overflow-x-hidden py-2 px-1', className)}
+      className={cn('h-full overflow-y-auto overflow-x-hidden py-2 px-1 [scrollbar-gutter:stable] pointer-fine:pr-0', className)}
       count={changes.length}
       getKey={(index) => changes[index]!.path}
       gap={2}

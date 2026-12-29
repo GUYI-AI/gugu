@@ -3,7 +3,10 @@ import { ChevronLeft, Search } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, type ReactNode } from 'react';
 import { Avatar } from '@/components/Avatar';
-import { useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
+import { AvatarUnread } from '@/components/AvatarUnread';
+import { chatAttention } from '@gugu/core/shared/ui/chatModels';
+import { chatLineNews } from '@/lib/chatLineUnread';
+import { summaryLineRow, useChatSummaries, type ChatSummary } from '@/lib/chatSummariesBridge';
 import { setComposerVerb, useComposerVerb } from '@/lib/composerVerbBridge';
 import {
   innerSidebarTopicsSlotKey,
@@ -172,7 +175,8 @@ function GroupHeadAvatar({ chatId, summary }: { chatId: string; summary: ChatSum
  * 头一行就是这个群 / 项目自己:头像 + 名字,点它回到它的主群聊(owner 11-14)。
  * 第二行直接在群 / 项目里创建智能体;收起按钮常驻在块外最右。❌ 悬停「⋯」(第 16 版稿):群的那些项在详情页里。
  * 项目那份菜单在项目页签的右键里。
- * ❌ 未读数(#2548 提议稿 state0):这个群的数挂在左边列表它那一行上(叫到你的才是红数,其余一颗灰点),这里再挂一份就是两处。
+ * 头像右上角只挂主聊天自己的未读(shuxue 12-19):读这个群自己那条摘要,叫到你的红数(chatAttention.callsYou),
+ * 其余新消息一颗灰点(chatLineNews)。话题的未读挂在各自的话题行上,群在左边列表那一行才是主聊天加话题(chatLineCalls)。
  */
 const InnerHeadRow = observer(function InnerHeadRow({
   anchor,
@@ -190,10 +194,12 @@ const InnerHeadRow = observer(function InnerHeadRow({
   const creating = useComposerVerb(chatId) === 'task';
   const newAgent = () => {
     setComposerVerb(chatId, 'task', '', { name, joinable: true });
-    showGroupOnScreen(chatId, false, windowId);
+    appState.history.step(() => showGroupOnScreen(chatId, false, windowId));
   };
   // #2600 挂了文件夹的群和别的群一样戴群自己的头像(没设 = 成员拼图),❌ 文件夹封面。
-  const avatar: ReactNode = <GroupHeadAvatar chatId={chatId} summary={summary} />;
+  const own = summary === null ? null : summaryLineRow(chatId, summary);
+  const calls = own === null ? 0 : chatAttention(own).callsYou;
+  const avatar: ReactNode = <AvatarUnread calls={calls} news={own !== null && chatLineNews(own, calls)}><GroupHeadAvatar chatId={chatId} summary={summary} /></AvatarUnread>;
   return (
     <InnerHeadRowLayout headKey={chatId} name={name} avatar={avatar} active={active} onOpen={(beside) => { setInnerSidebarTopicsAll(null); navigateToGroupRoot(chatId, beside, windowId); }} trailingButtons={1}
       createAction={{ label: translate('sidebar.createAgent'), onClick: newAgent, active: creating }}>
@@ -229,9 +235,9 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
             画成搜索图标(刘威 11-29):摊开后顶上就是搜索框(已聚焦),大家本来就把它当搜索用。 */}
         {!collapsed ? (
           levelTwo ? (
-            <Button variant="ghost" size="xs" data-inner-topics-drill="back" onClick={() => setInnerSidebarTopicsAll(null)}>
-              <ChevronLeft data-icon="inline-start" />
-              {translate('common.back')}
+            // The arrow alone, the size of the search icon it replaces: with a word on it the title has no room at 200-220px.
+            <Button variant="ghost" size="icon-xs" data-inner-topics-drill="back" aria-label={translate('common.back')} onClick={() => setInnerSidebarTopicsAll(null)}>
+              <ChevronLeft />
             </Button>
           ) : (
             <Button variant="ghost" size="icon-xs" data-inner-topics-drill="all" aria-label={translate('sidebar.searchTopics')} onClick={() => setInnerSidebarTopicsAll(chatId)}>
@@ -265,9 +271,9 @@ const InnerAgentsSection = observer(function InnerAgentsSection({ anchor, agents
   // 「展开显示」点开了没有,记在侧栏同一张表里,键与项目 / 任务分区分开。
   const foldKey = `chat:${anchor.chatId}`;
   const showAll = sidebarStore.idleExpandedProjectIds.has(foldKey);
-  // 主区打开着的会话(#2630):它的家族 ❌ 收进「展开显示」;是子会话就把它上面几层展开一次(之后照样能手动收起)。
+  // 主区打开着的会话(#2630):它的家族 ❌ 收进「展开显示」;是子会话就把它上面几层展开一次(之后照样能手动收起)。「其他群加入」那棵树同样。
   const open = windowId ? windowContent?.kind === 'session' ? windowContent.sessionId : null : openSessionId();
-  const ancestorsKey = openSessionAncestors(agents, open).join(',');
+  const ancestorsKey = [...openSessionAncestors(agents, open), ...openSessionAncestors(joined, open)].join(',');
   useEffect(() => {
     if (ancestorsKey) sidebarStore.expandSessions(ancestorsKey.split(','));
   }, [ancestorsKey]);

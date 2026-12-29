@@ -184,6 +184,45 @@ it.each(['dark', 'light'] as const)('%s: the shared agent composer keeps phone g
   }
 })
 
+it.each(['dark', 'light'] as const)('%s: the phone keeps the desktop Stop face and square clear of the Send overlay', async (theme) => {
+  await page.viewport(390, 844)
+  document.documentElement.setAttribute('data-theme', theme)
+  const { createChatContext, createChatState } = await loadChatUi()
+  const context = createChatContext({ locale: () => 'en-US' })
+  const state = createChatState(context)
+  host = document.body.appendChild(document.createElement('div'))
+  host.style.cssText = 'position:relative;width:390px;height:600px'
+  root = createRoot(host)
+  try {
+    const face = async (mobile: boolean) => {
+      host!.toggleAttribute('data-phone-shell', mobile)
+      root!.render(<LocalizationProvider>
+        <AgentConversationView context={context} state={state} composerPlacement="bottom" style={{ position: 'absolute', inset: 0 }}
+          composerContent={<MessageProvider locale="en-US" translate={translateSessionMessage}>
+            <AgentConversationComposer isWorking onStop={vi.fn()} onSubmit={vi.fn()} mobile={mobile} phoneChatActions={mobile ? phoneKeys : undefined} />
+          </MessageProvider>} />
+      </LocalizationProvider>)
+      const selector = mobile ? '[data-phone-chat-draft]' : '[data-slot="composer"]:not([data-mobile])'
+      const stop = () => host!.querySelector(`${selector} [data-composer-action="stop"]`)
+      await until('running session shows Stop', () => !!stop())
+      const button = stop()!
+      const square = button.querySelector('span[aria-hidden]')!
+      const style = getComputedStyle(button)
+      const icon = getComputedStyle(square)
+      expect(getComputedStyle(button, '::before').content).toBe('none')
+      expect(icon.backgroundColor).not.toBe(style.backgroundColor)
+      return [style.backgroundColor, icon.backgroundColor, icon.width, icon.height]
+    }
+    const desktop = await face(false)
+    expect(await face(true)).toEqual(desktop)
+  } finally {
+    root.unmount()
+    root = null
+    state.dispose()
+    context.dispose()
+  }
+})
+
 it.each([320, 390])('keeps permission, model and send controls separate on a %ipx agent composer', async (width) => {
   await page.viewport(width, 844)
   publishRendererSession('SIGNED_IN', { user: { id: 'user-1' } } as never)
@@ -192,7 +231,7 @@ it.each([320, 390])('keeps permission, model and send controls separate on a %ip
   harness.container.style.cssText = `width:${width}px;height:800px;display:flex;flex-direction:column`
   await renderWithAppProviders(harness, <SessionConversation timeline={emptyAgentWatchTimeline()} deviceId="device"
     sessionId="shape-session" agentName="Codex" harness="codex" sessionRuntime="acp" respondingItemId={null}
-    onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false} onStop={vi.fn()}
+    onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false} onStop={vi.fn()}
     stopping={false} onLoadOlder={vi.fn()} />, { contacts: {} })
   host = harness.container as HTMLDivElement
   await until('the agent options have mounted', () => !!host?.querySelector('[data-slot="composer-permission-mode"]'))

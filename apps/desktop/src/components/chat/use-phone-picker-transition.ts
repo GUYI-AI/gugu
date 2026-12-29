@@ -21,7 +21,8 @@ export function usePhonePickerTransition(enabled: boolean, panelOpen: boolean, c
   }, [resetTimer])
 
   // The shell and tray must lay out in one commit: keyboardFollow reads the dock in its layout effect.
-  const width = window.innerWidth
+  // The width of that same reading, ❌ `window.innerWidth`: asked for while drawing, the browser lays the page out to answer.
+  const width = viewport?.viewportWidth ?? 0
   const closedHeight = width === frame.width ? Math.max(frame.closedHeight, height) : height
   const visible = viewport?.keyboardVisible ?? viewport?.inputFocused
   // The keyboard may resize before it reports visibility, including after a tray has started to fall.

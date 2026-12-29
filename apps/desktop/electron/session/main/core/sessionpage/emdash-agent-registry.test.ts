@@ -123,7 +123,7 @@ describe('session peer sidebar titles', () => {
 })
 
 
-describe('ACP inbox delivery goes into session-life', () => {
+describe('inbox delivery goes into session-life', () => {
   afterEach(() => { emdashAgentRegistry.setBridge(null); unregisterEmdashAgent('agent-1') })
 
   const rig = (state: 'queued' | 'accepted' | 'failed' | 'unknown' = 'queued') => {
@@ -134,11 +134,13 @@ describe('ACP inbox delivery goes into session-life', () => {
     return { enqueue }
   }
   const row = (id: string) => ({ row: { id, chatId: 'chat-1', seq: 1 } }) as never
+  const queueRouter = () => new SessionpageLocalDeliveryRouter([emdashAgentRegistry], {
+    enqueueInbox: (sessionId, unit) => emdashAgentRegistry.enqueueInbox(sessionId, unit),
+  })
 
   it('the reader\'s unit is enqueued with the rows it settles, whatever the session is doing', async () => {
     const { enqueue } = rig()
-    const router = new SessionpageLocalDeliveryRouter([emdashAgentRegistry])
-    await expect(router.injectForAgent('agent-1', { id: 'm1', text: 'envelope', sources: [row('m1'), row('m2')] })).resolves.toBe('enqueued')
+    expect(queueRouter().enqueueInboxForAgent('agent-1', { text: 'envelope', sources: [row('m1'), row('m2')] })).toMatchObject({ verdict: 'enqueued' })
     expect(enqueue).toHaveBeenCalledExactlyOnceWith({ sessionId: 'conv-1', text: 'envelope', kind: 'inbox-batch',
       sources: [{ agentUserId: 'agent-1', ...(row('m1') as object) }, { agentUserId: 'agent-1', ...(row('m2') as object) }] })
   })
@@ -147,9 +149,9 @@ describe('ACP inbox delivery goes into session-life', () => {
   // that failure (the command records its reason), a retained row leaves it waiting.
   it('the unit completes when session-life settles its row, and fails with the failure the host disclosed', async () => {
     rig()
-    const router = new SessionpageLocalDeliveryRouter([emdashAgentRegistry])
-    const accepted = await router.injectForAgentWithCompletion('agent-1', { id: 'm1', text: 'a', sources: [row('m1')] })
-    const failed = await router.injectForAgentWithCompletion('agent-1', { id: 'm2', text: 'b', sources: [row('m2')] })
+    const router = queueRouter()
+    const accepted = router.enqueueInboxForAgent('agent-1', { text: 'a', sources: [row('m1')] })
+    const failed = router.enqueueInboxForAgent('agent-1', { text: 'b', sources: [row('m2')] })
     if (typeof accepted === 'string' || typeof failed === 'string') throw new Error('expected a completion')
     expect(accepted.verdict).toBe('enqueued')
     const failure = new Error('disclosed')
@@ -161,14 +163,14 @@ describe('ACP inbox delivery goes into session-life', () => {
 
   it('a unit without cloud sources has nothing to wait for', async () => {
     rig()
-    const result = await new SessionpageLocalDeliveryRouter([emdashAgentRegistry]).injectForAgentWithCompletion('agent-1', { id: 'm1', text: 'rename', sources: [] })
+    const result = queueRouter().enqueueInboxForAgent('agent-1', { text: 'rename', sources: [] })
     if (typeof result === 'string') throw new Error('expected a completion')
     await expect(result.completion).resolves.toBeUndefined()
   })
 
   it.each(['accepted', 'failed', 'unknown'] as const)('a repeated %s receipt settles immediately instead of waiting forever', async state => {
     rig(state)
-    const result = await new SessionpageLocalDeliveryRouter([emdashAgentRegistry]).injectForAgentWithCompletion('agent-1', { id: 'transport', text: 'body', sources: [row('cloud')] })
+    const result = queueRouter().enqueueInboxForAgent('agent-1', { text: 'body', sources: [row('cloud')] })
     if (typeof result === 'string') throw new Error('expected a completion')
     if (state === 'accepted') await expect(result.completion).resolves.toBeUndefined()
     else await expect(result.completion).rejects.toMatchObject({ reason: state === 'unknown' ? 'outcomeUnknown' : 'generic' })

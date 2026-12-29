@@ -114,6 +114,7 @@ const STRINGS = {
     openBeside: '在旁边',
     more: '更多',
     downloadOnly: '这个文件在这里只能下载，不能在这里看和改。',
+    documentSnapshot: '此服务器未启用协同编辑，文档以只读方式打开。',
     storedTextReadOnly: '这个文件按原样存着，在这里只能看，不能改。',
     remove: '删除',
     confirmRemove: '确认删除',
@@ -124,6 +125,7 @@ const STRINGS = {
     readOnly: '只读',
     liveSync: '实时同步',
     notApplied: '未应用',
+    applying: '正在应用…',
     readOnlyFile: '只读：这个文件不能改。要改，创建一个可写副本。',
     writableCopy: '创建可写副本',
     notUtf8ReadOnly: '这个文件不是 UTF-8 编码，在这里只能看，不能改。',
@@ -133,7 +135,9 @@ const STRINGS = {
     saveHeld: '{name} 在连不上的时候被别处改过，这次没有自动保存。两边的改动都合在这里，看过后再保存。',
     machineUnreachable: '此刻连不上「{machine}」。',
     notNow: '咕咕暂时没能完成这一步，请稍后再试。',
+    noLiveDocuments: '这套咕咕没有运行文档服务，文档在这里打不开。',
     machineOutdated: '「{machine}」上的咕咕版本太旧，升级后才能用。',
+    folderNotLive: '「{machine}」上的咕咕版本太旧，升级后才能实时看到这里的变化。',
     tooLarge: '这个文件有 {size}，打开可能很慢。',
     grewTooLarge: '这个文件在外面变大了（{size}），这里没有读进来；现在保存会盖掉外面的内容。',
     openAnyway: '仍然打开',
@@ -141,6 +145,8 @@ const STRINGS = {
     openingLong: '正在打开 {name}（{size}）…',
     openingProgress: '正在打开 {name}：{done} / {total}',
     retry: '重试',
+    // The editor's own words (its find box), by the English it asks for.
+    codePhrases: { Find: '查找', Replace: '替换为', next: '下一处', previous: '上一处', all: '全部选中', 'match case': '区分大小写', regexp: '正则', 'by word': '整词', replace: '替换', 'replace all': '全部替换', close: '关闭', 'Go to line': '跳到行', go: '跳转' },
     overHardMax: '这个文件有 {size}，超过了这里能打开的上限（100 MB），可以下载或用别的程序打开。',
     edit: '编辑',
     split: '对照',
@@ -194,8 +200,8 @@ const STRINGS = {
     forward: '转发',
     forwardReading: '正在读取 {name}，{done}/{total}，{speed}/s',
     forwardFailed: '{name} 没转发出去：{e}',
-    createdBy: '{who} 于 {time} 创建',
-    editedBy: '{who} 于 {time} 编辑',
+    createdBy: '{who} {time}创建',
+    editedBy: '{who} {time}编辑',
     editedAt: '编辑于 {time}',
     agent: '智能体',
     system: '系统',
@@ -381,6 +387,7 @@ const STRINGS = {
     openBeside: 'Beside',
     more: 'More',
     downloadOnly: 'This file can only be downloaded here; it cannot be shown or changed here.',
+    documentSnapshot: 'This document is read-only because collaborative editing is off on this server.',
     storedTextReadOnly: 'This file is kept as it was stored: you can read it here, not change it.',
     remove: 'Delete',
     confirmRemove: 'Confirm delete',
@@ -391,6 +398,7 @@ const STRINGS = {
     readOnly: 'Read-only',
     liveSync: 'Live sync',
     notApplied: 'Not applied',
+    applying: 'Applying…',
     readOnlyFile: 'Read-only: this file cannot be changed. To change it, make a writable copy.',
     writableCopy: 'Make a writable copy',
     notUtf8ReadOnly: 'This file is not UTF-8: you can read it here, not change it.',
@@ -400,7 +408,9 @@ const STRINGS = {
     saveHeld: '{name} changed elsewhere while it could not be reached, so it was not saved automatically. Both changes are merged here: look them over, then save.',
     machineUnreachable: "{machine} can't be reached right now.",
     notNow: "Gugu couldn't take this step just now. Try again in a moment.",
+    noLiveDocuments: "This Gugu installation doesn't run the document service, so documents can't be opened here.",
     machineOutdated: 'Gugu on {machine} is too old. Update it to use this file.',
+    folderNotLive: 'Gugu on {machine} is too old to show changes here as they happen. Update it to see them live.',
     tooLarge: 'This file is {size}: opening it may be slow.',
     grewTooLarge: 'This file grew to {size} outside and was not read in. Saving now writes over what is there.',
     openAnyway: 'Open anyway',
@@ -408,6 +418,8 @@ const STRINGS = {
     openingLong: 'Opening {name} ({size})…',
     openingProgress: 'Opening {name}: {done} of {total}',
     retry: 'Retry',
+    // The editor's own words (its find box), by the English it asks for.
+    codePhrases: { Find: 'Find', Replace: 'Replace with', next: 'Next', previous: 'Previous', all: 'Select all', 'match case': 'Match case', regexp: 'Regex', 'by word': 'Word', replace: 'Replace', 'replace all': 'Replace all', close: 'Close', 'Go to line': 'Go to line', go: 'Go' },
     overHardMax: 'This file is {size}, over the 100 MB that can be opened here. Download it, or open it in another program.',
     edit: 'Edit',
     split: 'Side by side',
@@ -604,6 +616,7 @@ const state = {
   current: null, // { entry, file, view, unbind, offs: [] }
   openingImage: null,
   opening: null,
+  notNow: null, // the handed file's id when it did not open for a moment (`notNowFailure`): opened again as the page comes on screen
   cm: null,
   md: null,
   picks: [], // the selection: { text, lines: [first, last] | null } per range (several, with Ctrl / Cmd in the source)
@@ -676,6 +689,7 @@ const canWriteHere = (entry) => canWrite() && !outsideFolder(entry ? entry.id : 
 const inCopy = (entry) => 'workspace' in entry
 // A read-only file changes by a writable copy of it: a chat's file only (`files.copy`); a working copy's has none.
 const copiesToChange = (entry) => !!entry.readOnly && !inCopy(entry) && canWriteHere(entry)
+  && !(state.current?.entry.id === entry.id && state.current.file.readOnlyReason === 'no-live-documents')
 // The roots this page has: its conversation's folder, and — in a session's tab — that session's working copy.
 // A group's mounted folders (the host's `ctx.chat.folders`). One: it is the group's computer files. Several: one is picked first.
 const chatFolders = (ctx = state.ctx) => ctx?.chat?.folders ?? []
@@ -684,7 +698,7 @@ function copyOf(ctx = state.ctx) {
   if (ctx?.workspace) return ctx.workspace
   const folders = chatFolders(ctx)
   const picked = folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
-  return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
+  return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, liveChanges: picked.thisMachine === true || picked.liveChanges !== false, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
 }
 const choosesFolder = (ctx = state.ctx) => !ctx?.workspace && chatFolders(ctx).length > 1
 const rootsOf = (ctx) => [ctx?.chat ? 'chat' : null, (ctx?.workspace || chatFolders(ctx).length) && (ctx.capabilities ?? []).some((c) => c.startsWith('files:')) ? 'workspace' : null].filter(Boolean)
@@ -747,12 +761,12 @@ function markdownSupport(cm) {
 // ─── context ────────────────────────────────────────────────────────────────
 
 // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's folders
-// listed here (the file panel's own pushes) — every call names its place. A folder on another machine is read when entered.
+// listed here (the file panel's own pushes) — every call names its place, on whichever machine it is.
 function watchHere(ctx, roots) {
   state.unwatch?.()
   const copy = copyOf(ctx)
   const watching = canRead() && !ctx.file
-    ? [ctx.chat && gugu.files.onChanged({ chat: ctx.chat.id }, heardIn('chat')), copy && copy.thisMachine !== false && roots.includes('workspace') && gugu.files.onChanged({ workspace: copy.id }, heardIn('workspace'))].filter(Boolean)
+    ? [ctx.chat && gugu.files.onChanged({ chat: ctx.chat.id }, heardIn('chat')), copy && roots.includes('workspace') && gugu.files.onChanged({ workspace: copy.id }, heardIn('workspace'))].filter(Boolean)
     : []
   state.unwatch = watching.length ? () => watching.forEach((stop) => stop()) : null
 }
@@ -768,10 +782,12 @@ async function applyContext(ctx) {
   document.body.classList.toggle('phone-group-folder-menu', phoneGroupFolderMenu(ctx))
   hearOpenInApps()
   hearTerminalOffers()
-  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || previous.viewState?.reveal !== ctx.viewState?.reveal ? ctx.viewState : undefined
+  const revealChanged = previous?.viewState?.reveal !== ctx.viewState?.reveal || previous?.viewState?.revealRequest !== ctx.viewState?.revealRequest
+  const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || revealChanged ? ctx.viewState : undefined
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
-    state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) : null
+    // The top is null. A tab kept from before `openFolderInTab` said so names it ''.
+    state.folder = typeof restored.folder === 'string' ? copyFolderOf(restored.folder) || null : null
     state.filter = typeof restored.filter === 'string' ? restored.filter : ''
     if (KINDS.includes(restored.kind)) state.kind = restored.kind
     if (SORTS.includes(restored.sort)) state.sort = restored.sort
@@ -793,7 +809,9 @@ async function applyContext(ctx) {
   const inGroup = roots.length > 0
   // A page the host opened for one file (F3: its own page, bound to that file for life) shows that file only.
   document.body.classList.toggle('no-list', !inGroup || !canRead() || !!ctx.file)
-  if (previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file) {
+  // Its machine updated to tell this one its changes (or no longer does): heard anew, the folders listed read again.
+  const liveTurned = copyOf(previous)?.liveChanges !== copyOf(ctx)?.liveChanges
+  if (previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file || liveTurned) {
     // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's
     // folders listed here (the file panel's own pushes) — every call names its place.
     watchHere(ctx, roots)
@@ -812,6 +830,7 @@ async function applyContext(ctx) {
       forgetListed()
     }
     if (stays) renderList()
+    if (stays && liveTurned && inWorkspace()) for (const folder of new Set([...state.listed, state.folder ?? ''])) void listFolder(folder, true)
     if (!stays && inGroup && canRead() && !ctx.file) {
       state.showAppData = false
       await refreshList(!restored)
@@ -832,7 +851,12 @@ async function applyContext(ctx) {
     moveToTab(state.current, ctx.tabId)
     if (state.current.source) showSourceState(state.current)
   }
-  if (ctx.file && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
+  // It opens when it is handed, not at every context change (layout and visibility reports are ones too): a file that
+  // did not open stays so until its Retry, its machine coming back (`offerRetry`), or it is handed again — reopening it at
+  // each report was a storm of opens. One gugu could not take just now opens again once each time the page comes on screen.
+  const cameOnScreen = !!ctx.layout?.visible && !previous?.layout?.visible
+  const openNow = ctx.file && (previous?.file?.id !== ctx.file.id || (cameOnScreen && state.notNow === ctx.file.id))
+  if (openNow && state.current?.entry.id !== ctx.file.id && state.opening?.id !== ctx.file.id) await openHanded()
   else if (!ctx.file && previous?.file) {
     leaveCurrent()
     document.body.classList.remove('show-doc')
@@ -1077,6 +1101,8 @@ async function listFolder(folder, again = false) {
       : copy.machine && error.code === 'unavailable' ? fmt(state.t.folderMachineOffline, { machine: copy.machine })
         : copy.machine && error.code === 'not-found' && !folder ? fmt(state.t.folderGone, { machine: copy.machine })
           : failureText(error)
+    // The folder on screen says why it cannot be read now (its machine out of reach, say), not what it held before.
+    if (folder === (state.folder ?? '')) state.entries = state.entries.filter((entry) => (entry.parentId ?? null) !== (folder || null))
     return showList()
   }
   if (!inWorkspace() || copyOf()?.id !== workspace) return
@@ -1414,9 +1440,10 @@ function sectionToggle(section, count, closed, flips = state.closedSections) {
   button.setAttribute('aria-expanded', String(!closed))
   const chevron = document.createElement('gugu-icon')
   chevron.setAttribute('name', closed ? 'chevron-right' : 'chevron-down')
-  button.append(chevron,
+  button.append(
     Object.assign(document.createElement('span'), { textContent: sectionName(section) }),
-    Object.assign(document.createElement('span'), { className: 'section-count', textContent: count === null ? '' : String(count) }))
+    Object.assign(document.createElement('span'), { className: 'section-count', textContent: count === null ? '' : String(count) }),
+    chevron)
   button.onclick = () => {
     if (flips.has(section.key)) flips.delete(section.key)
     else flips.add(section.key)
@@ -1612,6 +1639,11 @@ function sortMenu() {
 // folder always says which folder it is (its path when this machine can tell, else the machine); a chat's folder has nothing
 // to say at its top. Up goes on past a working copy's top, through its machine's folders, only read (`@@@above-the-copy`).
 function renderCrumbs() {
+  // Its machine's gugu is too old to tell this one what changes there: listed as ever, read again when entered — said on
+  // its own line, which stays in view where the path's own notes give way.
+  const live = inWorkspace() ? copyOf() : null
+  $('list-note').hidden = live?.liveChanges !== false
+  $('list-note').textContent = live?.liveChanges === false ? fmt(state.t.folderNotLive, { machine: live.machine }) : ''
   const nav = $('crumbs')
   const t = state.t
   holdBack(backStepWanted())
@@ -1802,11 +1834,11 @@ function goUp() {
   enterFolder(state.entries.find((e) => e.id === state.folder)?.parentId ?? null)
 }
 
-// In a folder, or with this page's own menu open, the host's Back (the phone's back key) is a step here rather than leaving
-// the App (gugu.navigation.onBack): the menu closes first, then a folder up; at the top it is the host's again. One claim or release at a time; `state.releaseBack` is set only once a claim has
+// With a file's details up, or in a folder, the host's Back (the phone's back key) is a step here rather than leaving
+// the App (gugu.navigation.onBack): the details close first, then a folder up; at the top it is the host's again. One claim or release at a time; `state.releaseBack` is set only once a claim has
 // succeeded, so a failed claim is tried again on the next change.
-const backStepWanted = () => (!!state.folder || (inWorkspace() && choosesFolder() && !!copyOf())) && !state.ctx?.file
-const stepBack = () => goUp()
+const backStepWanted = () => !!state.details || ((!!state.folder || (inWorkspace() && choosesFolder() && !!copyOf())) && !state.ctx?.file)
+const stepBack = () => state.details ? closeDetails() : goUp()
 let backStep = Promise.resolve()
 function holdBack(want) {
   if (typeof gugu.navigation?.onBack !== 'function') return
@@ -2510,7 +2542,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
     ...(head ? [] : [{ text: t.open, run: () => (folder ? enterFolder(entry.id) : openFile(entry)) }]),
     // A chat folder's folder has nowhere else to open.
-    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn }] : []),
+    ...(openIn.some((row) => !row.separator) ? [{ text: t.openIn, children: openIn, desktopId: 'open-in' }] : []),
     // Where it came from: only a file a message carried.
     ...(entry.sourceMessageIds?.length ? [{ text: t.showInChat, run: () => showSource(entry.sourceMessageIds.at(-1)) }] : []),
     // A read-only file's way to change: a writable copy of it, opened in a new tab.
@@ -2519,7 +2551,7 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ...(folder && copy && canWriteHere() && !head ? [{ text: t.new, children: makeHereItems(() => enterFolder(entry.id)) }] : []),
     // Forward and Download: daily sharing. A chat folder's folder has neither; a working copy's sends to a chat.
     ...(!folder && canForward() ? [{ text: copy ? t.sendToChat : t.forward, run: () => forwardEntries([entry]) }] : []),
-    ...(!folder || copy ? [{ text: t.download, run: () => downloadEntry(entry) }] : []),
+    ...(!folder || copy ? [{ text: t.download, desktopId: 'download', run: () => downloadEntry(entry) }] : []),
     // No link names a working copy's file: it goes by its path (Copy ›).
     ...(!folder && !copy && !(touch && head) ? [{ text: t.copyLink, run: () => copyLink(entry) }] : []),
     ...(copy ? [{ text: t.copy, children: [
@@ -2608,13 +2640,15 @@ const makeHereItems = (then = () => {}) => [
 // Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
-  toggleMenu(anchor, items(said === true), { ...context, entry })
+  // The host resolves this chat file for the signed-in reader, and keeps the system actions on this computer.
+  const fileRow = !touchPane?.matches && !isFolder(entry) && !inCopy(entry) && entry.type === 'binary' ? entry : undefined
+  toggleMenu(anchor, items(said === true), { ...context, entry, fileRow })
   const opened = state.menuOpened
   if (said === undefined) {
     void mayDelete(entry).then((yes) => {
       if (!yes || state.menuAnchor !== anchor || state.menuOpened !== opened) return
       closeMenu()
-      toggleMenu(anchor, items(true), { ...context, entry })
+      toggleMenu(anchor, items(true), { ...context, entry, fileRow })
     })
   }
 }
@@ -2835,7 +2869,9 @@ function startRename(li, entry) {
   input.className = 'rename-input'
   input.setAttribute('aria-label', state.t.rename)
   input.value = entry.name
-  li.replaceChildren(input)
+  // The row keeps its mark: what is being named stays recognisable.
+  const mark = heading ? null : li.querySelector('.file-mark')
+  li.replaceChildren(...(mark ? [mark, input] : [input]))
   input.focus()
   input.select()
   let done = false
@@ -2912,13 +2948,13 @@ async function createFolder() {
 // A row at the top with a field; Enter makes it, Esc leaves nothing. A name refused stays in the field to be changed.
 function startCreate(kind) {
   hideBanner()
-  const li = Object.assign(document.createElement('li'), { className: 'file' })
+  const li = Object.assign(document.createElement('li'), { className: 'file is-new' })
   const input = Object.assign(document.createElement('input'), { className: 'rename-input' })
   const doc = kind === 'document'
   const place = { ...rootPlace(), ...(state.folder ? { folder: state.folder } : {}) }
   input.setAttribute('aria-label', doc ? state.t.newDoc : kind === 'folder' ? state.t.newFolder : state.t.newFile)
   if (doc) input.placeholder = state.t.newName
-  li.append(input)
+  li.append(...(kind === 'folder' ? [folderMark()] : []), input)
   $('files-empty').hidden = true
   $('file-list').prepend(li)
   input.focus()
@@ -3207,6 +3243,7 @@ const PARKED_CLEAN_FILES = 16
 /** The file the host handed this page (ctx.file): every file opens through the host (真源 §2.6). */
 async function openHanded(maxBytes) {
   stopRetry()
+  state.notNow = null
   const handed = state.ctx.file
   const token = { id: handed.id }
   state.opening = token
@@ -3264,7 +3301,8 @@ async function openHanded(maxBytes) {
   } catch (error) {
     if (state.opening !== token) return
     showDocMessage(error.code === 'denied' ? state.t.denied : failureText(error))
-    if (error.code !== 'denied') offerRetry(handed, maxBytes)
+    if (error.code !== 'denied' && !noLiveDocuments(error)) offerRetry(handed, maxBytes)
+    if (notNowFailure(error)) state.notNow = handed.id
   } finally {
     if (state.opening === token) state.opening = null
   }
@@ -3339,10 +3377,7 @@ function bufferFile(cm, entry, initial, readOnly, source) {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    close: () => {
-      source.flush()
-      source.close()
-    },
+    close: () => source.close(),
     park() {
       parked = view.state
       view = null
@@ -3383,9 +3418,10 @@ function wholeFileCalls(current) {
       write: (text) => gugu.files.writeText(ref(), text),
       // A draft not kept is not a save that failed (its machine may be off): the App's record says so, the page does not.
       draft: {
-        get: () => gugu.files.draft(ref()).catch((error) => { noteDraftFailure(error); return null }),
-        put: (text) => gugu.files.draft(ref(), text).catch(noteDraftFailure),
-        clear: () => gugu.files.draft(ref(), null).catch(noteDraftFailure),
+        get: () => gugu.files.draftWithBase(ref()),
+        put: (text, base) => gugu.files.draft(ref(), text, { base }),
+        clear: () => gugu.files.draft(ref(), null),
+        failed: noteDraftFailure,
       },
     }
   }
@@ -3480,7 +3516,7 @@ async function showWhole(current) {
         lineNumberSelection(cm),
         cm.commands.history(),
         cm.keymap.of(cm.commands.historyKeymap),
-        cm.code.editing({ language, dark: state.ctx.themeMode === 'dark', editable: !file.readOnly }),
+        cm.code.editing({ language, dark: state.ctx.themeMode === 'dark', editable: !file.readOnly, phrases: state.t.codePhrases }),
         selectionWatch(cm),
       ],
     })
@@ -3648,7 +3684,7 @@ async function mountText(current, preview) {
     const empty = !file.text.trim()
     document.body.classList.toggle('empty-doc', empty)
     $('doc-empty').hidden = !empty
-    $('empty-write').hidden = $('empty-draft').hidden = !!file.readOnly
+    $('doc-empty-hint').hidden = $('empty-write').hidden = $('empty-draft').hidden = !!file.readOnly
   }
   const noPreviewYet = () => document.body.dataset.mode === 'edit' && longFile()
   const changed = debounce(() => { if (noPreviewYet()) current.previewDeferred = true; else render() }, 120)
@@ -3693,9 +3729,11 @@ async function mountPlain(current) {
 let selectionEnd = null // () => the selection's end on screen, read again as the page scrolls
 let selectionStart = null
 let picksInPreview = false
+let picksFromSearch = false // the find box picked them: kept for a right click, no menu pops over them
 
-function showSelection(picks, end, inPreview = false, start = end) {
+function showSelection(picks, end, inPreview = false, start = end, fromSearch = false) {
   state.picks = picks
+  picksFromSearch = fromSearch
   selectionEnd = picks.length ? end : null
   selectionStart = picks.length ? start : null
   picksInPreview = inPreview && picks.length > 0
@@ -3709,7 +3747,7 @@ const FORMATS = [['bold', 'bold'], ['italic', 'italic'], ['code', 'braces'], ['l
 
 function placeSelection() {
   const at = selectionEnd?.(), from = selectionStart?.()
-  const shown = at && from && (at.top || at.bottom) ? { at, from } : null // a pane that is not shown has no place on screen
+  const shown = !picksFromSearch && at && from && (at.top || at.bottom) ? { at, from } : null // a pane that is not shown has no place on screen
   const view = state.current?.view
   const editing = !!shown && !picksInPreview && !!view && !view.state.readOnly && document.body.dataset.kind !== 'json'
     && document.body.dataset.state === 'doc'
@@ -3756,8 +3794,16 @@ function selectionWatch(cm) {
       lines: [doc.lineAt(from).number, doc.lineAt(doc.lineAt(to).from === to ? to - 1 : to).number],
     }))
     showSelection(picks, () => (view.dom.isConnected ? view.coordsAtPos(selection.main.head) : null), false,
-      () => (view.dom.isConnected ? view.coordsAtPos(selection.main.from) : null))
+      () => (view.dom.isConnected ? view.coordsAtPos(selection.main.from) : null),
+      // A replacement that moves no selection leaves it the find box's.
+      pickedBySearch(update) || (!update.selectionSet && picksFromSearch))
   })
+}
+
+// A match the find box jumped to, or the next one after a replacement. ⌘D and ⇧⌘L typed in the text are the person's own.
+function pickedBySearch(update) {
+  return update.transactions.some((tr) => tr.isUserEvent('input.replace')
+    || (tr.isUserEvent('select.search') && !(tr.isUserEvent('select.search.matches') && update.view.hasFocus)))
 }
 
 bindPreviewMathCopy($('preview-doc'))
@@ -4149,12 +4195,13 @@ async function sharedMenu(x, y, items) {
 }
 
 // The item picked in the host's shared menu, or null when it closed without one.
-async function sharedPick(x, y, items, file) {
-  const picks = []
+async function sharedPick(x, y, items, file, fileRow) {
+  const picks = new Map()
   const entries = (list) => list.map((given) => {
     const item = Array.isArray(given) ? { text: given[0], run: given[1], ask: given[2] } : given
     if (item.separator) return { type: 'separator' }
-    const id = String(picks.push(item) - 1)
+    const id = fileRow && item.desktopId ? item.desktopId : String(picks.size)
+    picks.set(id, item)
     const nested = typeof item.children === 'function' ? item.children() : item.children
     return {
       id, label: item.text,
@@ -4171,8 +4218,8 @@ async function sharedPick(x, y, items, file) {
       ...(nested ? { items: entries(nested) } : {}),
     }
   })
-  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(file ? { file } : {}) })
-  return picked === null ? null : picks[Number(picked)] ?? null
+  const picked = await gugu.showContextMenu({ x, y, items: entries(items), ...(fileRow ? { file: fileRow, fileRow: true } : file ? { file } : {}) })
+  return picks.get(picked) ?? null
 }
 
 function changeBlock(current, range, change, userEvent = 'input.complete') {
@@ -4334,17 +4381,19 @@ function tickTask(event) {
 // The source reads like writing (owner 10-30, folder-docs): the body font, headings by their level, the marks (#, **, >,
 // a link's address, front matter) faded, no underlines; in the theme's own colours, so dark reads as well as light (the
 // default style's active line and links were light-theme colours on a dark page). Line numbers: style.css (编辑 hides them).
+// With them, basicSetup's find box as the code view has it, its words in the reader's language.
 function editorTheme(cm, prose = true) {
+  const words = cm.EditorState.phrases.of(state.t.codePhrases)
   const look = cm.EditorView.theme({
     '&': { height: '100%', color: 'var(--em-foreground)', backgroundColor: 'transparent' },
-    '.cm-scroller': prose ? { fontFamily: 'var(--em-font-sans)', fontSize: '15px', lineHeight: '1.7' } : { fontFamily: 'var(--em-font-mono)', lineHeight: '1.6' },
+    '.cm-scroller': prose ? { fontFamily: 'var(--em-font-sans)', fontSize: '15px', lineHeight: '1.7' } : { fontFamily: 'var(--em-font-mono)', fontSize: '13px', lineHeight: '20px' },
     '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--em-foreground-passive)', border: 'none' },
     '.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'transparent' },
     '.cm-activeLineGutter': { color: 'var(--em-foreground-muted)' },
     '.cm-selectionMatch': { backgroundColor: 'var(--em-hover)' },
     '&.cm-focused': { outline: 'none' },
   })
-  if (!prose) return [look, cm.code.highlighting]
+  if (!prose) return [words, look, cm.code.findBox, cm.code.highlighting]
   const { tags: t } = cm.lezerHighlight
   const writing = cm.language.HighlightStyle.define([
     { tag: t.heading1, fontSize: '1.5em', fontWeight: '600' },
@@ -4358,7 +4407,7 @@ function editorTheme(cm, prose = true) {
     { tag: t.link, color: 'var(--em-foreground-info)' },
     { tag: t.monospace, fontFamily: 'var(--em-font-mono)', fontSize: '0.875em' },
   ])
-  return [look, cm.language.syntaxHighlighting(writing)]
+  return [words, look, cm.code.findBox, cm.language.syntaxHighlighting(writing)]
 }
 
 // JSON files are live objects in the open file (a Y.Map), not text: they are shown as indented text,
@@ -4448,6 +4497,7 @@ function watchStatus(current) {
     showSyncWord()
     if (status === 'gone') goneState(current)
     else if (status === 'offline') showBanner(t.offline, 'info')
+    else if (file.readOnlyReason === 'no-live-documents') showBanner(t.documentSnapshot, 'info', true)
     else if (file.readOnlyReason === 'stored-bytes') showBanner(t.storedTextReadOnly, 'info', true)
     else if (!$('banner').dataset.sticky) hideBanner()
   }
@@ -4605,7 +4655,7 @@ function renderPhoneTextActions() {
   const meta = $('phone-text-meta')
   const extension = entry && /\.([A-Za-z0-9]{1,8})$/.exec(entry.name)?.[1]?.toUpperCase()
   document.body.classList.toggle('phone-chat-plain-text', extension === 'TXT')
-  meta.textContent = entry ? [extension, sizeOf(entry.size)].filter(Boolean).join(' · ') : ''
+  meta.textContent = entry ? [extension, sizeOf(entry.size)].filter(Boolean).join(state.t.metadataSeparator) : ''
   meta.hidden = !meta.textContent
   for (const [id, label, visible] of [
     ['phone-text-share', state.t.forward, !!entry && canForward()],
@@ -4665,10 +4715,15 @@ function machineSays(error) {
 }
 
 // `unavailable` with no machine named: gugu could not take it just now (its window was not ready) — said in words, not the host's English.
+// Only that one, with nothing more said (no machine, no reason such as `transfer-full`), is tried again by itself.
+const notNowFailure = (error) => error.code === 'unavailable' && !error.detail
+// `no-live-documents`: this installation runs no document service, the same answer every time — said so, with no Retry.
+const noLiveDocuments = (error) => error.code === 'unavailable' && error.detail?.reason === 'no-live-documents'
 // A folder rule refused the write (`detail.reason: 'folder-rule'`): what its author wrote for people, or the statement itself.
 const ruleSays = (error) => error.detail?.reason === 'folder-rule'
   ? fmt(state.t.ruleDenied, { said: error.detail.message ?? error.detail.rule, line: error.detail.line }) : null
-const failureText = (error) => machineSays(error) ?? ruleSays(error) ?? (error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
+const failureText = (error) => machineSays(error) ?? ruleSays(error)
+  ?? (noLiveDocuments(error) ? state.t.noLiveDocuments : error.code === 'unavailable' ? state.t.notNow : fmt(state.t.failed, { e: error.message }))
 
 // What the App says. Something that just happened (saved, copied, refused, failed) is a card floating over the bottom
 // of the page, with the host's mark for its kind: a person closes it, and one that is not a failure leaves by itself
@@ -4793,14 +4848,19 @@ function applyMode() {
 
 /**
  * What becomes of an edit, said beside 只读 / 离线 (design review 12-05): a live text is shared as it is typed (实时同步,
- * while it is being edited); a change that waits for Apply is 未应用 until it is applied or discarded. Nothing otherwise.
+ * while it is being edited); a change that waits for Apply is 未应用 until it is applied or discarded, 正在应用… while
+ * Apply writes it. Nothing otherwise.
  */
 function showSyncWord() {
   const current = state.current
   const t = state.t
   const said = !!$('doc-status').textContent
   const live = !!current?.liveText && current.file.status === 'online' && !current.file.readOnly && document.body.dataset.mode !== 'preview'
-  $('doc-sync').textContent = said || !current ? '' : document.body.classList.contains('json-dirty') ? t.notApplied : live ? t.liveSync : ''
+  // A save on its way (a chat file's goes up to the server: seconds when it is slow) is said, and not pressed again meanwhile.
+  const saving = !!current?.source?.saving
+  $('json-apply').disabled = saving
+  $('json-discard').disabled = saving
+  $('doc-sync').textContent = said || !current ? '' : saving ? t.applying : document.body.classList.contains('json-dirty') ? t.notApplied : live ? t.liveSync : ''
 }
 
 // Every menu of the page is the host's shared menu (the same surface, rows, submenus and keyboard as the rest of the app,
@@ -4818,10 +4878,10 @@ function toggleMenu(anchor, items, { file, ...context } = {}) {
   const opened = state.menuOpened = {}
   state.menuAnchor = anchor
   anchor.setAttribute('aria-expanded', 'true')
-  void sharedPick(at.x, at.y, items, file).then(async (picked) => {
+  void sharedPick(at.x, at.y, items, file, context.fileRow).then(async (picked) => {
     if (state.menuOpened !== opened) return
     closeMenu()
-    if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], context)
+    if (picked?.ask) return toggleMenu(anchor, [{ text: picked.ask, danger: true, run: picked.run }], { ...context, fileRow: undefined })
     try { await picked?.run() } catch (error) { showBanner(failureText(error), 'error', false, error) }
   }, (error) => showBanner(failureText(error), 'error', false, error))
 }
@@ -5040,6 +5100,7 @@ function showDetails(entry) {
   const t = state.t
   const same = state.details?.id === entry.id
   state.details = entry
+  holdBack(backStepWanted())
   const panel = $('details')
   const head = document.createElement('div')
   head.className = 'details-head'
@@ -5107,6 +5168,7 @@ function showDetails(entry) {
 
 function closeDetails() {
   state.details = null
+  holdBack(backStepWanted())
   $('details').hidden = true
   $('details').replaceChildren()
   document.body.classList.remove('has-details')
@@ -5258,7 +5320,6 @@ function start() {
     if (id === 'gugu.workspace.phone-folder-menu') showPhoneGroupFolderMenu()
     else void answerAboutTab(id)
   })
-  window.addEventListener('pagehide', () => { for (const one of [state.current, ...state.parked.values()]) one?.source?.flush() })
   gugu.onLink(goTo)
   setMode(state.mode)
   const contextFailed = (error) => showDocMessage(failureText(error))

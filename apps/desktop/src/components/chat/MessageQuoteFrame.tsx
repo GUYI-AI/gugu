@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { citationExcerpt, citationFrame, citationHeading } from '@gugu/session-chat-ui/source-preview-style'
 import { SourcePreview } from '../markdown/SourcePreview'
 
-/** The common face under a reply marker; follows the surrounding bubble or its viewport-clamped disclosure. */
+/** A quote's face as a block: a quote written into a message (`> [name]: text`) and a task bubble's source preview. */
 export function MessageQuoteFrame({ mine, head, text, onClick, preview }: {
   mine: boolean
   head: ReactNode

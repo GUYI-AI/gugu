@@ -22,7 +22,7 @@ interface DeviceHeartbeatHostDeps {
   getAuth: ResolveDeviceInputs['getAuth']
   loadEmdashBridge: () => DeviceDigestBridge | null
   deviceActionsRuntime: () => Pick<DeviceActionsRuntime, 'capability'>
-  localCapabilitiesOnce: ResolveDeviceInputs['capabilities']
+  localCapabilities: ResolveDeviceInputs['capabilities']
   warn: ResolveDeviceInputs['warn']
 }
 
@@ -53,7 +53,7 @@ export function createDeviceHeartbeatHost(deps: DeviceHeartbeatHostDeps) {
     getAuth: deps.getAuth,
     deviceKind: deviceKind(),
     heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-    capabilities: () => deps.localCapabilitiesOnce(),
+    capabilities: deps.localCapabilities,
     ...heartbeatRowSources,
     ...deviceLabelOption,
     warn: deps.warn,

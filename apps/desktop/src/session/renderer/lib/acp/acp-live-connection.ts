@@ -8,7 +8,7 @@ export type AcpLiveConnection = Connection & {
 };
 
 /** Machine-wide state can reconnect; a session attachment belongs to one host connection. */
-export function connectAcpLiveState(transport: WireTransport): AcpLiveConnection {
+export function connectAcpLiveState(transport: WireTransport & { lifetime?: AbortSignal }): AcpLiveConnection {
   const connection = connect(transport, { capabilities: [TERMINAL_CHUNK_CAPABILITY] });
   let connected = true;
   transport.onDisconnect(() => { connected = false; });
@@ -20,8 +20,25 @@ export function connectAcpLiveState(transport: WireTransport): AcpLiveConnection
     for (const done of [...reconnected]) done();
     reconnected.clear();
   });
-  const waitForReconnect = (since: number) => generation !== since ? Promise.resolve()
-    : new Promise<void>(resolve => reconnected.add(resolve));
+  // A retired account will never reconnect. Finish pending snapshots and waiters too.
+  const retired = () => new WireError('DISCONNECTED', 'Remote account connection closed');
+  transport.lifetime?.addEventListener('abort', () => {
+    connected = false;
+    for (const done of [...reconnected]) done();
+    reconnected.clear();
+  }, { once: true });
+  function waitForReconnect(since: number | null, signal?: AbortSignal): Promise<number> {
+    if (transport.lifetime?.aborted) return Promise.reject(retired());
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    if (generation !== since) return Promise.resolve(generation);
+    return new Promise((resolve, reject) => {
+      const cleanup = () => { reconnected.delete(done); signal?.removeEventListener('abort', abort); };
+      const done = () => { cleanup(); if (transport.lifetime?.aborted) reject(retired()); else resolve(generation); };
+      const abort = () => { cleanup(); reject(signal?.reason); };
+      reconnected.add(done);
+      signal?.addEventListener('abort', abort, { once: true });
+    });
+  }
   const read = async <T>(operation: () => Promise<T>): Promise<T> => {
     for (;;) {
       const since = generation;
@@ -38,17 +55,7 @@ export function connectAcpLiveState(transport: WireTransport): AcpLiveConnection
     ...connection,
     get generation() { return generation; },
     get connected() { return connected; },
-    whenConnected: signal => {
-      if (signal.aborted) return Promise.reject(signal.reason);
-      if (connected) return Promise.resolve(generation);
-      return new Promise((resolve, reject) => {
-        const cleanup = () => { reconnected.delete(done); signal.removeEventListener('abort', abort); };
-        const done = () => { cleanup(); resolve(generation); };
-        const abort = () => { cleanup(); reject(signal.reason); };
-        reconnected.add(done);
-        signal.addEventListener('abort', abort, { once: true });
-      });
-    },
+    whenConnected: signal => waitForReconnect(connected ? null : generation, signal),
     // Commands belong to the current runtime. In particular a debounced draft must never
     // enter the transport's offline queue and run before its session is reattached.
     call: (path, input, options) => connected

@@ -89,7 +89,6 @@ jobs:
           # setup-community clears stale source while keeping local dependency caches.
           clean: ${{ runner.environment != 'self-hosted' }}
           persist-credentials: false
-      - run: command -v tmux || brew install tmux
       - uses: ./.github/actions/setup-community
       # Only the macOS-specific part of build:app:ci: the darwin tool bundles and the Electron-ABI native rebuild.
       # The renderer and Electron bundles are platform-independent and built by the Linux desktop job.

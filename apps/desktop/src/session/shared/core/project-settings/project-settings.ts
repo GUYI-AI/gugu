@@ -9,13 +9,6 @@ export const LEGACY_PROJECT_CONFIG_FILE = '.emdash.json';
 /** 读取时的候选顺序:新名优先,旧名兜底。 */
 export const PROJECT_CONFIG_FILE_NAMES = [PROJECT_CONFIG_FILE, LEGACY_PROJECT_CONFIG_FILE] as const;
 
-export function isProjectConfigPath(filePath: string): boolean {
-  const normalized = filePath.replace(/\\/g, '/');
-  return PROJECT_CONFIG_FILE_NAMES.some(
-    (name) => normalized === name || normalized.endsWith(`/${name}`)
-  );
-}
-
 export const DEFAULT_PRESERVE_PATTERNS = [
   '.env',
   '.env.keys',
@@ -57,7 +50,6 @@ export const baseProjectSettingsSchema = z.object({
   baseRemote: z.string().optional(),
   pushRemote: z.string().optional(),
   githubAccountId: z.string().trim().min(1).nullable().optional(),
-  tmux: z.boolean().optional(),
   autoRunSetupScriptOnSessionCreation: z.boolean().optional(),
   autoRunRunScriptOnSessionCreation: z.boolean().optional(),
 });
@@ -83,23 +75,11 @@ export function defaultShareableProjectSettings(): ShareableProjectSettings {
 export type ProjectSettings = z.infer<typeof projectSettingsSchema>;
 
 export type ProjectSettingsPatch = {
-  clearShareableFields?: ShareableProjectSettingsWriteField[];
   githubAccountId?: string | null;
 };
 
 export type ProjectSettingsPage = {
   settings: ProjectSettings;
-  writeTargets: ProjectSettingsWriteTargetOption[];
-  overrideState: ProjectSettingsOverrideState;
-};
-
-export type ProjectSettingsWriteTarget =
-  | { type: 'project' }
-  | { type: 'workspace'; workspaceId: string };
-
-export type ProjectSettingsWriteTargetOption = ProjectSettingsWriteTarget & {
-  label: string;
-  path: string;
 };
 
 export type ShareableProjectSettingsWriteField =
@@ -116,29 +96,3 @@ export const SHAREABLE_PROJECT_SETTINGS_WRITE_FIELDS = [
   'scripts.run',
   'scripts.teardown',
 ] as const satisfies ShareableProjectSettingsWriteField[];
-
-export type WriteProjectConfigRequest = {
-  target: ProjectSettingsWriteTarget;
-  fields: ShareableProjectSettingsWriteField[];
-};
-
-export type ProjectSettingsOverrideSource = {
-  label: string;
-  path: string;
-  value: string;
-};
-
-export type ProjectSettingsOverrideState = Record<
-  ShareableProjectSettingsWriteField,
-  ProjectSettingsOverrideSource[]
->;
-
-export function emptyProjectSettingsOverrideState(): ProjectSettingsOverrideState {
-  return {
-    preservePatterns: [],
-    shellSetup: [],
-    'scripts.setup': [],
-    'scripts.run': [],
-    'scripts.teardown': [],
-  };
-}

@@ -17,8 +17,12 @@ vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicS
 import { ChatStoreProvider, useChatStore } from '@/store/chatContext'
 import { ChatHistoryWindow } from '@/store/chatHistoryWindow'
 import { useChatUnreadStreamNavigation } from '@/lib/chatUnreadStreamNavigation'
-import { announceLiveCalls, watchLiveCalls, liveCallsOf } from '@/lib/messages/liveCalls'
+import { announceLiveCalls, watchLiveCalls, liveCallsOf, whisperCallsOf } from '@/lib/messages/liveCalls'
+import { startCallStops, withLiveCalls } from '@/lib/messages/callStopCursor'
 import { readNextCalls } from '@/lib/messages/nextCalls'
+import { openingCalls } from '@/lib/messages/openingCalls'
+import type { Announced } from '@/lib/sync/listRead'
+import type { NewMessage } from '@gugu/core/shared/chat-list/conversation'
 import { attachChatLine } from '@/lib/chatLineChannel'
 import { conversationOpened, heldConversationEv, readConversationEvent } from '@/lib/conversationChannel'
 vi.mock('@/lib/messages/nextCalls', () => ({ NEXT_CALLS_BATCH: 20, readNextCalls: vi.fn() }))
@@ -140,8 +144,8 @@ it.each([1100,375])('off-tail live call during reveal with refreshed list at %i'
   expect(pill()?.textContent).toContain('1 mention')
 })
 
-// @@@row-placement: a mention landing at the bottom I am reading is read there. It was never one of the opening's
-// mentions, so reading it takes none of them away: the pill still reaches both (Dot's review of #5453).
+// @@@row-placement: a mention landing at the bottom I am reading is read there, taken as any mention seen on screen.
+// Reading it takes none of the opening's mentions away: the pill still reaches both (Dot's review of #5453).
 it.each([1100,375])('a new mention read at the bottom leaves the opening\'s mentions at %i', async width=>{
   const {entry,show,list}=await open(width,2,21)
   expect(pill()?.textContent).toContain('2 mentions')
@@ -155,6 +159,74 @@ it.each([1100,375])('a new mention read at the bottom leaves the opening\'s ment
   expect(pill()?.textContent).toContain('1 mention')
   await clickTo(21)
   expect(readNextCalls).toHaveBeenCalledOnce()
+  expect(pill()).toBeNull()
+})
+
+// The opening's answer can be read again in the same opening (@@@opening-calls-refresh), with the panel up or away.
+// A mention read as it landed at the bottom was seen: the server now lists it after the opening's read position, and
+// it still does not come back. One that landed while the panel was away still shows, alone.
+const m41 = () => message({id:'m41',seq:41,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Message 41.',to_user_ids:[who]})
+// Lines after it that push it out of view, as a busy group does.
+const after41 = () => Array.from({length:20},(_,i)=>message({id:'m'+(42+i),seq:42+i,chat_id:'group',sender_user_id:'sender',created_at:'2026-11-19T08:00:00Z',content:'Line '+(42+i)+'. '+'A long line in a busy group. '.repeat(3),to_user_ids:[]}))
+const readAgain = (entry:CapturedUnreadEntry) => act(async()=>{ await openingCalls.refresh('group', undefined, entry.generation) })
+it.each([1100,375])('a mention read as it landed at the bottom stays seen when the answer is read again at %i', async width=>{
+  const server:Server={calls:[7,21]}
+  const {entry,show,list}=await open(width,2,21,false,server)
+  announceLiveCalls([{chatId:'group',seq:41}])
+  await show(entry,[...list,m41()])
+  await until('the new mention is read at the bottom',()=>{const row=rect(41),view=viewport().getBoundingClientRect();return !!row&&row.top>=view.top&&row.bottom<=view.bottom})
+  await settled()
+  await show(entry,[...list,m41(),...after41()])
+  await until('pushed out of view',()=>!!rect(61)&&!sees(41))
+  await settled()
+  await show()
+  server.calls=[7,21,41]
+  await readAgain(entry)
+  await show(entry,[...list,m41(),...after41()])
+  await until('the panel is back',()=>!!harness.container.querySelector('[data-unread-stream-surface="main"] [data-msg-id]'))
+  await settled()
+  expect(sees(41)).toBe(false)
+  expect(readNextCalls).toHaveBeenCalledTimes(2)
+  expect(pill()?.textContent).toContain('2 mentions')
+})
+// Away is not over: however long the panel is gone, the same opening does not ask again. Asked again, the server would
+// name what came since and was never a stop here, and calls already seen would be counted again.
+it.each([1100,375])('the panel back long after does not ask for the opening\'s calls again at %i', async width=>{
+  const server:Server={calls:[7,21]}
+  const {entry,show,list}=await open(width,2,21,false,server)
+  await clickTo(7)
+  await clickTo(21)
+  expect(pill()).toBeNull()
+  server.calls=[7,21,41]
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout']})
+  try {
+    await show()
+    await vi.advanceTimersByTimeAsync(60*60_000)
+  } finally { vi.useRealTimers() }
+  await show(entry,[...list,m41()])
+  await until('the panel is back',()=>!!harness.container.querySelector('[data-unread-stream-surface="main"] [data-msg-id]'))
+  await settled()
+  expect(sees(41)).toBe(false)
+  expect(readNextCalls).toHaveBeenCalledOnce()
+  expect(pill()).toBeNull()
+})
+it.each([1100,375])('a mention that landed while the panel was away still shows when the answer is read again at %i', async width=>{
+  const server:Server={calls:[7,21]}
+  const {entry,show,list}=await open(width,2,21,false,server)
+  await clickTo(7)
+  await clickTo(21)
+  expect(pill()).toBeNull()
+  await show()
+  announceLiveCalls([{chatId:'group',seq:41}])
+  server.calls=[7,21,41]
+  await readAgain(entry)
+  await show(entry,[...list,m41()])
+  await until('the panel is back',()=>!!harness.container.querySelector('[data-unread-stream-surface="main"] [data-msg-id]'))
+  await settled()
+  expect(sees(41)).toBe(false)
+  expect(readNextCalls).toHaveBeenCalledTimes(2)
+  expect(pill()?.textContent).toContain('1 mention')
+  await clickTo(41)
   expect(pill()).toBeNull()
 })
 
@@ -312,6 +384,24 @@ it.each([1100,375])('a mention seen in passing leaves the one not yet seen at %i
   await clickTo(21)
   expect(readNextCalls).toHaveBeenCalledOnce()
   expect(pill()).toBeNull()
+})
+
+// A mention on screen with its top cut off, too little of it to count as seen: reaching it moves up, so the pill points up.
+it.each([1100,375])('points up at a mention whose top is cut off at %i', async width=>{
+  await open(width,1,0)
+  await until('m7 mounted above',()=>{if(rect(7))return true;viewport().scrollTop-=viewport().clientHeight;return false})
+  // Leave 40% of m7 showing at the top edge: its top above the view, under the 60% a read needs.
+  await until('m7 straddles the top',()=>{
+    const row=rect(7),view=viewport().getBoundingClientRect()
+    const shown=row?row.bottom-view.top:0
+    if(row&&row.top<view.top&&shown>0&&shown<row.height*0.6) return true
+    if(row) viewport().scrollTop+=row.top+row.height*0.6-view.top
+    return false
+  })
+  await settled()
+  expect(rect(7)!.top).toBeLessThan(viewport().getBoundingClientRect().top)
+  expect(pill()?.textContent).toContain('↑')
+  expect(pill()?.textContent).toContain('1 mention')
 })
 
 // @@@row-placement: a mention that came into view on the way up was seen there, as its read was; no pill sends the reader back.
@@ -481,6 +571,15 @@ it.each([1100,375])('keeps the list drawn while a reveal waits for its message a
   cleanups.push(()=>void reveal)
   expect(frames.filter(frame=>frame!=='visible')).toEqual([])
   expect(sees(40)).toBe(true)
+})
+
+// A whisper is no row on its conversation's channel: my own channel's first word of it is the live call.
+it('a whisper that calls me is a stop once, its files once, and an old one said again is none',()=>{
+  const said=(seq:number, more:Partial<NewMessage>={}, first=true):Announced=>({id:'group',first,message:{id:'w'+seq,seq,head_seq:null,mine:false,call:'explicit',whisper:true,send_group_id:null,
+    preview:{id:'w'+seq,seq,created_at:'2026-11-19T08:00:00Z',sender_user_id:'sender'},...more}})
+  const calls=whisperCallsOf([said(5), said(8), said(9,{send_group_id:'files'}), said(10,{send_group_id:'files'}),
+    said(11,{},false), said(12,{mine:true}), said(13,{call:null}), said(14,{whisper:false})])
+  expect(withLiveCalls(startCallStops('group',6),calls).live).toEqual([8,9])
 })
 
 // shuxue: a reply takes the list to the bottom, and the mentions above must still be there to step through. Only a

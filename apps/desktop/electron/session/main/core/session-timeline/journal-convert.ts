@@ -76,7 +76,9 @@ export async function convertJournal(request: FoldRequest, conversion: Conversio
       if (!line) return;
       const refs = missing.get(starts[index]!);
       const src = line.recorded && refs !== undefined ? conversion.src : null;
-      const v2 = turnLine(line.id, line.at, encodeJournalTurn(line.turn, src !== null, new Set([...refs ?? [], ...compactionsOf(line.turn.items)])), src);
+      const turn = encodeJournalTurn(line.turn, src !== null, new Set([...refs ?? [], ...compactionsOf(line.turn.items)]));
+      // A v1 line kept whole is placed as it was before the conversion, by when it ran: it names no record.
+      const v2 = turnLine(line.id, line.at, turn, turn.items.some((element) => 'r' in element) ? src : null);
       writeSync(output, `${JSON.stringify(v2)}\n`);
     }));
     fsyncSync(output);

@@ -56,6 +56,10 @@ protocol GuguNativeToolExecutor: AnyObject {
 struct GuguHostFailure: Error {
     let code: String
     let message: String
+    /// Set where the operation had no effect: it failed before its request left the phone, no connection was made,
+    /// or the server answered with a refusal (4xx). The 4xx case rests on the server's contract that a refusal leaves
+    /// nothing issued (model-access refuses before it reserves, or cancels the reservation). Unset: the outcome is unknown.
+    var noEffect = false
     var envelope: [String: Any] { ["ok": false, "code": code, "message": message] }
 }
 

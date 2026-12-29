@@ -1,13 +1,10 @@
+import { persistedWorkspacePath } from '@main/core/projects/utils';
+import type { DraftCall } from '@shared/core/editor/draft';
 import { createRPCController } from '@shared/lib/ipc/rpc';
-import { editorBufferService } from './editor-buffer-service';
+import { editorDraft } from '../extension-file-runtime';
 
 export const editorBufferController = createRPCController({
-  saveBuffer: (projectId: string, workspaceId: string, filePath: string, content: string) =>
-    editorBufferService.saveBuffer(projectId, workspaceId, filePath, content),
-
-  clearBuffer: (projectId: string, workspaceId: string, filePath: string) =>
-    editorBufferService.clearBuffer(projectId, workspaceId, filePath),
-
-  listBuffers: (projectId: string, workspaceId: string) =>
-    editorBufferService.listBuffers(projectId, workspaceId),
+  /** `files.draft` for the app's own editor, on the same record. */
+  draft: (projectId: string, workspaceId: string, filePath: string, call: DraftCall) =>
+    editorDraft(persistedWorkspacePath(workspaceId), projectId, workspaceId, filePath, call),
 });

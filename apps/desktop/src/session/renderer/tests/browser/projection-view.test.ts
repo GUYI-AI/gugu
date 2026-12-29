@@ -2,11 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page, cdp } from 'vitest/browser';
 import type { ProjectionHost } from '../../../app-runtime/projection-source';
 import type { ProjectionHostPacket, ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
+import { browserPageActionCaption } from '@shared/browser-page-feedback';
 import { mountProjection } from '../../../app-runtime/projection-view';
 
 let close: (() => Promise<void>) | undefined;
 afterEach(async () => { await close?.(); close = undefined; vi.restoreAllMocks(); document.body.replaceChildren(); });
-async function setup(interactive = true, localTouchViewing = false, decorations = false) {
+async function setup(interactive = true, localTouchViewing = false, decorations = false, locale = 'en-US') {
   let hear: (watchId: string, packet: ProjectionHostPacket) => void = () => {};
   let watchId = '';
   const packets: ProjectionViewerPacket[] = [];
@@ -32,7 +33,7 @@ async function setup(interactive = true, localTouchViewing = false, decorations 
   document.body.append(root);
   const states: string[] = [];
   const painted: Array<{ sequence: number; width: number; height: number } | null> = [];
-  const view = await mountProjection(host, root, 'source', { interactive, localTouchViewing, decorations, state: state => states.push(state), painted: frame => painted.push(frame) });
+  const view = await mountProjection(host, root, 'source', { interactive, localTouchViewing, ...(decorations ? { decorations: (page, phase) => browserPageActionCaption(locale, page, phase) } : {}), state: state => states.push(state), painted: frame => painted.push(frame) });
   close = view.close;
   const canvas = document.createElement('canvas');
   canvas.width = 640; canvas.height = 480;
@@ -75,6 +76,22 @@ describe('shared projection surface in Chromium', () => {
     const legacy = await setup();
     expect(legacy.root.querySelector('[data-projection-presentation]')).toBeNull();
     await legacy.view.close(); await s.view.close();
+  });
+  it.each([['en-US', 'Clicking'], ['zh-CN', '正在点击']])('writes a page action in the viewer\'s language (%s)', async (locale, caption) => {
+    const s = await setup(false, false, true, locale);
+    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 480;
+    const target = { id: 'page-1', revision: 1 }, frame = { sequence: 1, width: 640, height: 480, target };
+    s.emit({ type: 'state', generation: 'a', sourceId: 'source', state: 'connecting' });
+    s.emit({ type: 'frame', generation: 'a', frame: { ...frame, mime: 'image/png', data: canvas.toDataURL().split(',')[1]! } });
+    s.emit({ type: 'presentation', sourceId: 'source', generation: 'a', revision: 1,
+      presentation: { frame, action: { id: 'call-1', phase: 'running', page: 'click' } } });
+    const shown = () => s.root.querySelector('[data-projection-action]')?.textContent;
+    await vi.waitFor(() => expect(shown()).toBe(caption));
+    // Words the producer wrote are shown as they came: an App's, or those of a computer that does not send action names yet.
+    s.emit({ type: 'presentation', sourceId: 'source', generation: 'a', revision: 2,
+      presentation: { frame, action: { id: 'call-2', label: 'Sorting the table', phase: 'running' } } });
+    await vi.waitFor(() => expect(shown()).toBe('Sorting the table'));
+    await s.view.close();
   });
   it('keeps real two-finger viewing and moved touches local, and sends a stationary touch only after release', async () => {
     await page.viewport(600, 700);
@@ -174,16 +191,19 @@ describe('shared projection surface in Chromium', () => {
     expect(s.input.value).toBe('');
   });
 
-  it('focus loss replaces the input generation and requires a fresh picture', async () => {
+  it('focus loss hands the source back once and keeps the picture', async () => {
     const s = await setup();
     await s.paint();
     s.input.focus();
     s.input.blur();
-    expect(s.watches()).toBe(2);
-    expect(s.input.disabled).toBe(true);
-    s.emit({ type: 'frame', generation: 'a', frame: { sequence: 2, width: 1, height: 1, mime: 'image/png', data: 'YQ==' } });
-    expect(s.input.disabled).toBe(true);
-    await s.paint();
+    // Nothing was sent from here, so there is nothing to hand back.
+    expect(s.packets.filter(packet => packet.type === 'release')).toEqual([]);
+    s.input.focus();
+    s.input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
+    s.input.blur();
+    window.dispatchEvent(new FocusEvent('blur'));
+    expect(s.packets.filter(packet => packet.type === 'release')).toEqual([{ type: 'release', generation: 'a' }]);
+    expect(s.watches()).toBe(1);
     expect(s.input.disabled).toBe(false);
   });
 

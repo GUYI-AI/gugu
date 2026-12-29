@@ -17,6 +17,7 @@ import {
   createAcpAgentConnection,
   type AcpConnectionError,
 } from './acp-agent-connection';
+import { boxedSpawn } from '../../box/host';
 
 type AcpConnectionProcessHost = Pick<AcpProcessHost, 'spawn' | 'spawnTerminal'>;
 
@@ -52,6 +53,8 @@ interface CreateAcpConnectionSourceDeps {
   host: AcpConnectionProcessHost;
   agentHost: AgentPluginHost;
   logger: Logger;
+  /** The entry of the process that holds a sandboxed session's box. */
+  boxEntry: string;
   onClosed: (key: string, exit: AdapterExit) => void;
 }
 
@@ -66,6 +69,8 @@ export interface AcquireAcpConnectionInput {
   capabilitySpawnEnv?: Readonly<Record<string, string>>;
   capabilitySpawnArgs?: readonly string[];
   buildClient: (agent: AcpAgentApi, context: AcpConnectionContext) => AcpClient;
+  /** A sandboxed program reaches for a host: whether the person allows it. */
+  askSandboxHost: (host: string, signal: AbortSignal) => Promise<boolean>;
   /** 进程 stderr 的每一整行(见 `IAcpBehavior.turnFailure`)。 */
   onStderrLine?: (line: string) => void;
   /** 启动走到了哪一步(版本探针 / 起引擎)—— 属主据此让等待看得见(#6183)。 */
@@ -180,6 +185,15 @@ async function provisionAcpConnection(
       });
     });
 
+  // Sandbox off: the same spawn object comes back untouched. On: srt wraps it or the start fails here.
+  let launch: Awaited<ReturnType<typeof boxedSpawn>>;
+  try {
+    launch = await boxedSpawn(spawn.data, input.runContext.sandbox, scope,
+      { entry: deps.boxEntry, ask: input.askSandboxHost, logger: deps.logger });
+  } catch (error) {
+    throw acpErr.spawnFailed(toSerializedError(error)).error;
+  }
+
   input.onStage?.('starting-engine', spawn.data.command);
   // How this harness spells Gugu's tools on this leg: every event and approval enters under the canonical name.
   const toolNames = mcpToolNamesOn(deps.agentHost.get(input.providerId)?.capabilities.mcp ?? { kind: 'none' }, 'acp');
@@ -192,7 +206,8 @@ async function provisionAcpConnection(
     {
       providerId: input.providerId,
       connectionKey: key,
-      spawn: spawn.data,
+      spawn: launch,
+      sandboxed: input.runContext.sandbox !== undefined,
       scope,
       buildClient: (agent, process) =>
         withGuguToolNames(input.buildClient(agent, {
@@ -207,6 +222,9 @@ async function provisionAcpConnection(
     }
   );
   if (isErr(connection)) throw connection.error;
+  // Stopped from here, not by the session's owner: the session says its adapter is gone, and can be started again.
+  void launch.lost?.then(() => { if (!scope.disposed) return connection.data.stopProcess(); })
+    .catch((error: unknown) => deps.logger.error('sandbox: the program of an ended box did not stop', { key, error: String(error) }));
 
   return {
     key,

@@ -9,6 +9,7 @@ import { chatDb } from '../../lib/supabase'
 import { platform } from '../../platform'
 import { useChatStore } from '../../store/chatContext'
 import { useDevicesStore } from '../../store/devicesContext'
+import type { Device } from '@gugu/core/shared/types/chat'
 import { rpc } from '../../session/renderer/lib/ipc'
 import { fetchInstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { HERE_HOST } from '../appSlot/hereHost'
@@ -88,16 +89,32 @@ export function useAppWorkspaceRevisions(): void {
     }
   }, [subscribeAccountRevision])
   // Where a project file is kept is shown with whether that machine is on: the device list's own facts say when one went
-  // on or off (not every heartbeat), and the folders on screen read their files again.
+  // on or off (not every heartbeat), and the folders on screen read their files again. A group folder in a page's context
+  // says the same of its machine, and whether that machine tells this one its changes (`liveChanges`): read again when
+  // either moves, as when its mounts do.
   const { devices } = useDevicesStore()
-  const online = useRef<Map<string, boolean> | null>(null)
+  const facts = useRef<Map<string, string> | null>(null)
   useEffect(() => {
-    const now = new Map(devices.map((device) => [device.device_id, isDeviceOnline(device.status)]))
-    const before = online.current
-    online.current = now
-    if (!before || !platform.capabilities.agentRuntime || ![...now].some(([id, on]) => before.has(id) && before.get(id) !== on)) return
-    void rpc.extensions.devicesOnlineChanged().catch((error: unknown) => {
+    const now = deviceFolderFacts(devices)
+    const before = facts.current
+    facts.current = now
+    if (!before || !platform.capabilities.agentRuntime) return
+    const wentOnOrOff = [...now].some(([id, fact]) => before.has(id) && before.get(id)![0] !== fact[0])
+    if (wentOnOrOff) void rpc.extensions.devicesOnlineChanged().catch((error: unknown) => {
       log.warn({ error: error instanceof Error ? error.message : String(error) }, 'telling App pages a device went on or off failed')
     })
+    if (folderFactsMoved(before, now)) void rpc.extensions.groupMountsChanged().catch((error: unknown) => {
+      log.warn({ error: error instanceof Error ? error.message : String(error) }, 'telling App pages their group folders changed failed')
+    })
   }, [devices])
+}
+
+/** What a group folder in a page's context says of its machine, per machine: on or off, then whether it watches folders for another. */
+export function deviceFolderFacts(devices: readonly Device[]): Map<string, string> {
+  return new Map(devices.map((device) => [device.device_id, `${isDeviceOnline(device.status) ? 1 : 0}${device.capabilities?.folder_watch === 1 ? 1 : 0}`]))
+}
+
+/** Whether a machine already listed says something else of its folders now (one new to the list has none on screen yet). */
+export function folderFactsMoved(before: ReadonlyMap<string, string>, now: ReadonlyMap<string, string>): boolean {
+  return [...now].some(([id, fact]) => before.has(id) && before.get(id) !== fact)
 }

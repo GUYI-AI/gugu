@@ -13,19 +13,14 @@ export const ISSUES_PLUGIN_CAPABILITIES = {
   issues: issuesCapability,
 } as const;
 
-export type IssuesCapabilities = typeof ISSUES_PLUGIN_CAPABILITIES;
-
 const metadataSchema = z.object({
   /** Id of the integration plugin whose identity and credentials this plugin uses. */
   integrationId: z.string(),
 });
-
-export type IssuesPluginMetadata = z.infer<typeof metadataSchema>;
 
 export const {
   definePlugin: defineIssuesPlugin,
   registerPluginBehavior: registerIssuesPluginBehavior,
 } = createPluginFramework(ISSUES_PLUGIN_CAPABILITIES, metadataSchema, {});
 
-export type IssuesPluginDefinition = ReturnType<typeof defineIssuesPlugin>;
 export type IssuesPluginProvider = ReturnType<typeof registerIssuesPluginBehavior>;

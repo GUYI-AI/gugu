@@ -31,7 +31,7 @@ function cliNewerThanTable(fetchLatestCompat: ClaudeBridgeDeps['fetchLatestCompa
     readBundled: () => ({ bridgeVersion: '1.1.0', compat: BUNDLED }),
     fetchLatestCompat: vi.fn(fetchLatestCompat),
     readCache: () => cache,
-    writeCache: (_dir, data) => { cache = data; },
+    writeCache: async (_dir, data) => { cache = data; },
     installBridge: async () => { throw new Error('no install expected'); },
     exists: () => false,
     now: () => 1_000,

@@ -24,6 +24,7 @@ function AutomationsMainPanel() {
 
 export const automationsView = {
   WrapView: AutomationsViewWrapper,
+  toggle: true as const,
   TitlebarSlot: AutomationsTitlebar,
   MainPanel: AutomationsMainPanel,
 };

@@ -1,6 +1,7 @@
 import type { SessionTimeline } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
-import { fillJournalTurn, heldTurnKeys, onTurnHeld, releaseHeldTurn } from './session-journal';
+import { fillJournalTurn, heldTurnKeys, keepHeldTurnsWhole, onTurnHeld, releaseHeldTurn } from './session-journal';
+import { onSessionLifeView } from './host-session-feeds';
 
 /** A session's open timeline as the timeline cache lends it (`timeline-entries.ts`, which starts this). */
 type Entry = { readonly timeline: SessionTimeline; readonly disposed: boolean };
@@ -14,8 +15,8 @@ type Timelines<E extends Entry> = {
  * agent's record past it: the references the record turned out not to hold are written again in its line from the
  * copy (`fillJournalTurn`), and a turn stored with all it refers to lets its copy go. The fold alone says which:
  * what the record holds is never asked here. A session holding a turn keeps its timeline open for this, and lets it
- * go once it holds none. The timeline cache starts it; a host's start tells it of the copies an ended host left
- * (`announceHeldTurns`).
+ * go once it holds none, or once its runtime ends: then nothing more is read past its turns, which are kept whole
+ * (`keepHeldTurnsWhole`). The timeline cache starts it.
  */
 export function startJournalFill<E extends Entry>({ acquire, release }: Timelines<E>): () => void {
   const watched = new Map<string, { entry: E; stop: () => void }>();
@@ -58,23 +59,35 @@ export function startJournalFill<E extends Entry>({ acquire, release }: Timeline
       });
       watched.set(sessionId, { entry, stop });
       // What the fold read before this listened: what it holds as missing now, and copies of turns it no longer holds
-      // (stored already, or reverted out, by a host that ended before letting them go).
+      // (stored already, or reverted out, by a host that ended before letting them go). A copy is written after its line,
+      // so the fold, read up to now, has read the line of every copy here: one it does not hold is not one unread.
+      const held = await heldTurnKeys(sessionId);
+      await timeline.catchUp();
       const missing = timeline.journalMissing();
       const told = new Set(missing.map(({ line }) => line));
-      const stored = (await heldTurnKeys(sessionId)).filter((line) => !told.has(line) && !timeline.journalHolds!(line));
+      const stored = held.filter((line) => !told.has(line) && !timeline.journalHolds!(line));
       await settle(sessionId, { missing, stored });
     } finally {
       opening.delete(sessionId);
     }
   };
 
+  const holding = new Set<string>();
   const watch = (sessionId: string) => {
+    holding.add(sessionId);
     void attach(sessionId).catch((error: unknown) => log.error('journalFill: a session holding turns was not watched', { sessionId, error: String(error) }));
   };
   const stopHeld = onTurnHeld(watch);
+  const stopLife = onSessionLifeView(({ sessionId, kind }) => {
+    if (!holding.has(sessionId) || kind === 'starting' || kind === 'ready') return;
+    holding.delete(sessionId);
+    detach(sessionId);
+    void keepHeldTurnsWhole(sessionId).catch((error: unknown) => log.error('journalFill: the held turns of an ended runtime were not kept', { sessionId, error: String(error) }));
+  });
   return () => {
     stopped = true;
     stopHeld();
+    stopLife();
     for (const sessionId of [...watched.keys()]) detach(sessionId);
   };
 }

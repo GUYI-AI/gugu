@@ -27,6 +27,7 @@ import {
 export function createCopilotEventsSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions): SessionRecordSource {
   return createJsonlTailSource<null>(locator, options, {
     name: 'copilot',
+    // Which number a change bumps: `turn-fold.ts` @@@version-knobs.
     // 3: assistant messages go by the agent's own message id; a resumed reading would mix both ids in one turn.
     resumeVersion: 3,
     resolve: () => resolveEventsFile(locator),

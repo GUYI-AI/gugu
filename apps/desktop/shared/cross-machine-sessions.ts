@@ -20,6 +20,7 @@ import {
   type AgentSessionAction,
   type AgentSessionActionName,
   type AppMessageAction,
+  type AppHistoryAction,
   type AppSpawnAction,
   type AppCallAction,
   appCallWaitMs,
@@ -57,7 +58,7 @@ type Action = { action: string } & Record<string, unknown>
 
 /** 等对端多久:message 可能要先唤醒一条停着的会话;spawn / list_models 可能要探一次模型目录。 */
 /** What an App's page asks of another machine: its answer is the page's to read, with no agent tool to check by. */
-const APP_ACTIONS = new Set(['app_call'])
+const APP_ACTIONS = new Set(['app_call', 'app_history'])
 /** 同一台机器的会话列表多久内复用(一次操作里几处都要它:App 刷新、按 Agent ID 投递、改父子)。 */
 const SESSIONS_LIST_REUSE_MS = 5_000
 
@@ -130,6 +131,8 @@ export type AgentSessionHost = {
   /** 另一台机器上的 App 发来的消息:与本机 App 发消息同一个函数,信封写那个 App。 */
   app(caller: RemoteAppCaller, action: AppMessageAction): Promise<AppMessageReceipt>
   appSpawn(caller: RemoteAppCaller, action: AppSpawnAction): Promise<{ agentId: string }>
+  /** 另一台机器上的 App 读这台机器上一个 agent 的对话:与本机 App 读同一个函数。 */
+  appHistory(caller: RemoteAppCaller, action: AppHistoryAction): Promise<unknown>
   /** 另一台机器上的 App 页面让这台机器做一个跟着会话机器的动词(它的数据目录、它的程序;页面在这台机器的一条会话里)。 */
   appCall(caller: RemoteAppCaller, action: AppCallAction): Promise<unknown>
 }
@@ -250,11 +253,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     // 对端的工具错误原样带回(那台机器上同一个工具会说的那句话),前面点名是哪台机器。
     if (response.error) {
       const { code, message } = response.error
-      // Older hosts have no dedicated code for the two missing-row errors. Match only their wire
-      // prefix, before adding the device label; never interpret a different typed failure as absence.
-      const legacyMissing = code === 'session_action_failed' &&
-        (message === 'session not found on this machine' || message.startsWith('session not found on this machine — '))
-      const Failure = code === 'session_not_found' || legacyMissing ? RemoteSessionNotFound : CrossMachineError
+      const Failure = code === 'session_not_found' ? RemoteSessionNotFound : CrossMachineError
       throw new Failure(code || 'SESSION_REMOTE_ERROR', `on ${describe(device)}: ${message}`)
     }
     const result = response.result as { value?: unknown; protocol?: number } | undefined
@@ -263,15 +262,14 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
 
   /**
    * 一台机器的会话列表(界面那份,`sessionTimeline.sessionsList`),跨机器读会话的都从这里拿:同一台 5 秒内复用同一次结果,
-   * 正在问的合成一个,失败不留。`fresh` 不用记下的、问回来的照样记下。`listsAgents` = 每行都带 agent(协议 7 起);
-   * 不带的老宿主认不出它的 agent。
+   * 正在问的合成一个,失败不留。`fresh` 不用记下的、问回来的照样记下。
    */
-  const listed = new Map<string, { settledAt: number | null; value: Promise<{ sessions: SessionpageSessionsListResult['sessions']; listsAgents: boolean }> }>()
+  const listed = new Map<string, { settledAt: number | null; value: Promise<SessionpageSessionsListResult['sessions']> }>()
   const sessionsOn = (device: Device, options: { fresh?: boolean } = {}) => {
     const kept = listed.get(device.device_id)
     if (kept && !options.fresh && (kept.settledAt === null || now() - kept.settledAt < SESSIONS_LIST_REUSE_MS)) return kept.value
     const value = (ask(device, 'sessionTimeline.sessionsList', [], 30_000, 'listing') as Promise<SessionpageSessionsListResult>)
-      .then((result) => ({ sessions: result?.sessions ?? [], listsAgents: (result?.sessions ?? []).every((session) => session.agent !== undefined) }))
+      .then((result) => result?.sessions ?? [])
     const entry = { settledAt: null as number | null, value }
     listed.set(device.device_id, entry)
     value.then(() => { entry.settledAt = now() }, () => { if (listed.get(device.device_id) === entry) listed.delete(device.device_id) })
@@ -289,16 +287,15 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
 
   const call = async (deviceId: string, caller: RemoteCaller, action: Action, signal?: AbortSignal): Promise<unknown> => {
     const sessionCaller = 'kind' in caller ? null : caller
-    // Older hosts understand default/spawner and root through nest. The new parent field stays authoritative.
-    const wire = sessionCaller && action.action === 'spawn' ? { ...action, nest: action.parent_session_id !== null } : action
-    // A separate method makes old hosts reject thinking before they can silently discard it.
-    const channel = action.action === 'spawn' && action.thinking !== undefined ? 'agentSession.spawnWithThinking' : `agentSession.${action.action}`
+    // A separate method makes old hosts reject what they would silently discard: the sandbox (thinking goes with it), or thinking.
+    const spawned = action.action === 'spawn' ? action : undefined
+    const channel = `agentSession.${spawned?.sandbox !== undefined ? 'spawnSandboxed' : spawned?.thinking !== undefined ? 'spawnWithThinking' : action.action}`
     const appFacts = action.action === 'app_call' ? factsForAppCall() : null
     // A page's call that only reads goes out beside the cloud computer's state; one that changes something waits for it
     // (refused after, it may have been done already).
     const beside = !!appFacts && verbFacts(String(action.method))?.reads === true
     const device = await reachable(deviceId, !!sessionCaller, signal, action.action === 'message' || action.action === 'spawn', appFacts ? async () => ({ ...(await appFacts.devices), cloud: beside ? null : await appFacts.cloud }) : reachFacts)
-    const asked = request(device, channel, [caller, wire], remoteActionTimeoutMs(action), action.action, signal)
+    const asked = request(device, channel, [caller, action], remoteActionTimeoutMs(action), action.action, signal)
     const result = await (beside && appFacts
       ? Promise.race([asked, appFacts.cloud.then((cloud) => pausedCloud(cloud, deviceId)
         ? Promise.reject(new CrossMachineError('SESSION_DEVICE_OFFLINE', `${describe(device)} is offline or paused; no wake was requested`))
@@ -368,7 +365,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     let unreached: UnreachedMachine[] = []
     try {
       unreached = await eachMachine(null, undefined, (device, listed) => {
-        for (const session of listed.sessions) {
+        for (const session of listed) {
           known.set(session.conversationId, device.device_id)
           rows.push({ sessionId: session.conversationId, agentUserId: session.agent?.userId ?? null, title: session.title, where: describe(device) })
         }
@@ -459,11 +456,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
   const sessionsOfAgents = async (deviceId: string, userIds: string[]): Promise<Map<string, string>> => {
     const device = await reachable(deviceId, true, undefined, true)
     const listed = await sessionsOn(device)
-    // 协议 7 之前的老宿主:认不出它的 agent,当场说太旧(❌ 说成「不是你的 agent」)。
-    if (!listed.listsAgents) {
-      throw new CrossMachineError('SESSION_DEVICE_OUTDATED', `咕咕 on ${describe(device)} is too old to be reached by Agent ID; address its sessions as session:<id>. Nothing was sent there`)
-    }
-    return new Map(listed.sessions.flatMap((session) =>
+    return new Map(listed.flatMap((session) =>
       session.agent && userIds.includes(session.agent.userId) ? [[session.agent.userId, session.conversationId] as const] : []))
   }
 
@@ -534,7 +527,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
   const sessionsElsewhere: OtherMachines['sessions'] = async (since, options) => {
     const sessions: Awaited<ReturnType<OtherMachines['sessions']>>['sessions'] = []
     const unreached = await eachMachine(since, options, (device, listed) => {
-      for (const session of listed.sessions) sessions.push({ deviceId: device.device_id, label: device.label, session, listsAgents: listed.listsAgents })
+      for (const session of listed) sessions.push({ deviceId: device.device_id, label: device.label, session })
     })
     return { sessions, unreached }
   }
@@ -544,9 +537,9 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
    */
   const sessionHome: OtherMachines['sessionHome'] = (sessionId) => new Promise((resolve, reject) => {
     eachMachine(null, undefined, (device, listed) => {
-      const session = listed.sessions.find((row) => row.conversationId === sessionId)
+      const session = listed.find((row) => row.conversationId === sessionId)
       // A later machine's answer does not settle it again (a settled promise ignores it).
-      if (session) resolve({ found: { deviceId: device.device_id, label: device.label, session, listsAgents: listed.listsAgents }, unreached: [] })
+      if (session) resolve({ found: { deviceId: device.device_id, label: device.label, session }, unreached: [] })
     }).then((unreached) => resolve({ found: null, unreached }), reject)
   })
 
@@ -563,6 +556,13 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     const here = await thisDevice()
     const caller: RemoteAppCaller = { kind: 'app', deviceId: here.deviceId, deviceLabel: here.label, ...app }
     return await call(deviceId, caller, { action: 'message', session_ids: [sessionId], text, ...how } satisfies AppMessageAction) as AppMessageReceipt
+  }
+
+  /** 这台机器上的一个 App 读别的机器上一条会话的一页对话。 */
+  const appHistory: OtherMachines['appHistory'] = async (app, deviceId, sessionId, before) => {
+    const here = await thisDevice()
+    const caller: RemoteAppCaller = { kind: 'app', deviceId: here.deviceId, deviceLabel: here.label, ...app }
+    return await call(deviceId, caller, { action: 'app_history', session_ids: [sessionId], ...(before === undefined ? {} : { before }) } satisfies AppHistoryAction)
   }
 
   /** 这台机器上的一个 App 页面让别的机器做一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */
@@ -584,6 +584,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
       if ('kind' in parsed.caller) {
         if (parsed.action.action === 'spawn') return await host.appSpawn(parsed.caller, parsed.action as AppSpawnAction)
         if (parsed.action.action === 'app_call') return await host.appCall(parsed.caller, parsed.action as AppCallAction)
+        if (parsed.action.action === 'app_history') return await host.appHistory(parsed.caller, parsed.action as AppHistoryAction)
         return await host.app(parsed.caller, parsed.action as AppMessageAction)
       }
       const { caller, action } = parsed as { caller: RemoteSessionCaller; action: AgentSessionAction }
@@ -609,6 +610,13 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
       const { thisDeviceId, rows } = await devices()
       return deviceMachines(rows.map(device => ({ ...device, is_current_device: device.device_id === thisDeviceId })))
         .map(({ device: { device_id, label, is_online } }) => ({ deviceId: device_id, label, online: is_online, thisMachine: device_id === thisDeviceId }))
+    },
+    async deviceRows() {
+      const { thisDeviceId, rows, cloud } = await reachFacts()
+      return rows.map((device) => {
+        const presence = cloudComputerPresence(device, cloud)
+        return { ...device, is_current_device: device.device_id === thisDeviceId, ...(presence ? { cloud_computer: presence } : {}) }
+      })
     },
     async listDeviceRows() {
       const [{ thisDeviceId, rows }, cloud] = await Promise.all([
@@ -684,6 +692,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     sessionHome,
     archiveOn,
     appMessage,
+    appHistory,
     appCall,
     appSpawn,
     messageDeps,
@@ -706,8 +715,8 @@ export function parseAgentSessionRequest(
   const deviceId = text('deviceId')
   if (!deviceId) return { error: 'caller.deviceId is required' }
   if (caller.kind === 'app') {
-    if (name !== 'message' && name !== 'spawn' && name !== 'app_call') {
-      return { error: `an App may only send a message, start an agent, or have a page's call done on another machine, not ${name}` }
+    if (name !== 'message' && name !== 'spawn' && name !== 'app_call' && name !== 'app_history') {
+      return { error: `an App may only send a message, start an agent, read a conversation, or have a page's call done on another machine, not ${name}` }
     }
     const appId = text('extensionId')
     const appName = text('extensionName')
@@ -746,6 +755,16 @@ export function parseAgentSessionRequest(
       }
     }
     const ids = action.session_ids
+    if (name === 'app_history') {
+      const { before } = action
+      if (!Array.isArray(ids) || ids.length !== 1 || typeof ids[0] !== 'string' || (before !== undefined && typeof before !== 'number')) {
+        return { error: 'app_history names one session (session_ids: [id]); before is a number' }
+      }
+      return {
+        caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
+        action: { action: 'app_history', session_ids: [ids[0]], ...(before === undefined ? {} : { before }) },
+      }
+    }
     if (!Array.isArray(ids) || ids.length !== 1 || typeof ids[0] !== 'string' || typeof action.text !== 'string') {
       return { error: 'an App message names one session (session_ids: [id]) and text' }
     }
@@ -767,16 +786,9 @@ export function parseAgentSessionRequest(
   const sessionId = text('sessionId')
   if (!sessionId) return { error: 'caller.sessionId is required' }
   if (caller.transport !== 'acp' && caller.transport !== 'pty') return { error: 'caller.transport must be acp or pty' }
-  let sessionAction = action as AgentSessionAction
-  if (name === 'spawn') {
-    // Older senders put nest on this wire. Keep that translation at the receiving boundary only.
-    const { nest, ...spawn } = action
-    if (spawn.parent_session_id === undefined && nest !== undefined && typeof nest !== 'boolean') return { error: 'nest must be a boolean' }
-    if (spawn.parent_session_id !== undefined && spawn.parent_session_id !== null
-      && (typeof spawn.parent_session_id !== 'string' || !spawn.parent_session_id)) {
-      return { error: 'parent_session_id must be a session id or null' }
-    }
-    sessionAction = { ...spawn, ...(spawn.parent_session_id === undefined && nest === false ? { parent_session_id: null } : {}) } as AgentSessionAction
+  if (name === 'spawn' && action.parent_session_id !== undefined && action.parent_session_id !== null
+    && (typeof action.parent_session_id !== 'string' || !action.parent_session_id)) {
+    return { error: 'parent_session_id must be a session id or null' }
   }
   return {
     caller: {
@@ -792,6 +804,6 @@ export function parseAgentSessionRequest(
       model: text('model'),
       platformModel: text('platformModel'),
     },
-    action: sessionAction,
+    action: action as AgentSessionAction,
   }
 }

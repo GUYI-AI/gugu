@@ -24,9 +24,11 @@ function folderPreference(value: unknown): GroupFolderPreference | undefined {
   return path === undefined ? { deviceId } : undefined;
 }
 
-// The host records the seat. A new group composer reads that result even when the shared settings row is still fresh.
+// The host records the seat. A new group composer reads that result even when the shared settings row is still fresh,
+// showing the folder it read last (kept across restarts) while it does: ❌ a grey slot on every opening, offline for good.
 const lastSuccessfulMount = replica({
-  name: 'lastSuccessfulGroupAgentMount', scope: 'account', keep: 0,
+  name: 'lastSuccessfulGroupAgentMount', scope: 'account',
+  persist: { maxBytes: 4096, maxEntries: 100 },
   read: async (_user: string, chatId: string) => {
     const settings = await ownSettings.reread('user');
     return folderPreference(asRecord(settings[LAST_AGENT_MOUNT_SETTING])[chatId]) ?? null;
@@ -39,13 +41,19 @@ export function useGroupFolderMemory(chatId: string, mounted = false) {
   const args: [string] | null = mounted && userId ? [chatId] : null;
   const saved = useReplica(lastSuccessfulMount, args);
   const reading = useReplicaFetching(lastSuccessfulMount, args);
-  return { userId, memory: !mounted ? legacy : reading ? { state: 'unknown' as const } : saved };
+  // A reread keeps the folder already read on screen; only a first read (or a retry after a failed one) is unknown.
+  return { userId, memory: !mounted ? legacy : reading && saved.state !== 'value' ? { state: 'unknown' as const } : saved };
 }
 
 export function rememberGroupFolder(userId: string, chatId: string, choice: GroupFolderPreference) {
   return updateOwnSettingsKey(userId, 'user', SETTINGS_KEY, (current) => ({
     ...asRecord(current), [chatId]: choice,
   }));
+}
+
+/** An agent was just created in this folder of the group: what the host records, shown before the next read says so. */
+export function noteGroupAgentFolder(chatId: string, choice: GroupFolderPreference) {
+  lastSuccessfulMount.at(chatId).set(choice);
 }
 
 export function retryGroupFolderMemory(chatId?: string) {

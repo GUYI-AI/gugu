@@ -12,6 +12,7 @@ import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
 import { bad, bool, clampInt, fail, MAC_PRIVACY, num, ok, str, type ActionFamily, type ActionRunContext, type Args } from '../catalog'
 import type { ExecResult } from '../mac-scripts'
 import { expandHome, resolveInsideRoots } from '../paths'
+import { ask } from '../questions'
 
 /** stdout / stderr 各留 64 KB。 */
 const OUTPUT_CAP = 65_536
@@ -436,7 +437,6 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
         platforms: ['darwin'],
         iconApp: '/System/Applications/Utilities/Terminal.app',
         settingsUrl: MAC_PRIVACY('Privacy_Automation'),
-        osPermission: '系统设置 → 隐私与安全性 → 自动化 → 咕咕 → 打开脚本要控制的 App',
       },
     ],
     actions: [
@@ -663,7 +663,7 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
           if (args.language !== undefined && args.language !== 'javascript' && args.language !== 'applescript') return 'language must be "javascript" or "applescript"'
           return scriptArgsProblem(args)
         },
-        question: (args) => `要在这台电脑上运行这段 ${args.language === 'applescript' ? 'AppleScript' : 'JXA'} 脚本吗？\n${preview(str(args, 'script'))}`,
+        question: (args) => ask('scriptRun', { language: args.language === 'applescript' ? 'AppleScript' : 'JXA', where: '', script: preview(str(args, 'script')) }),
         async run(args, ctx) {
           const script = String(args.script)
           const language = args.language === 'applescript' ? 'AppleScript' : 'JavaScript'
@@ -717,7 +717,7 @@ export function createSystemFamily(options: SystemFamilyOptions = {}): ActionFam
           }
           return scriptArgsProblem(args)
         },
-        question: (args) => `要在这台电脑上运行这段 ${str(args, 'shell') || 'zsh'} 脚本吗？${str(args, 'cwd') ? `（在 ${str(args, 'cwd')} 里）` : ''}\n${preview(str(args, 'script'))}`,
+        question: (args) => ask('scriptRun', { language: str(args, 'shell') || 'zsh', where: str(args, 'cwd') ? ask('scriptWhere', { folder: str(args, 'cwd') }) : '', script: preview(str(args, 'script')) }),
         async run(args, ctx) {
           const shell = (['zsh', 'bash', 'sh'] as const).find((s) => s === args.shell) ?? 'zsh'
           let cwd = ctx.deps.homedir()

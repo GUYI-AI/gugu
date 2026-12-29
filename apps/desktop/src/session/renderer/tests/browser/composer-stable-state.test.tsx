@@ -71,14 +71,15 @@ it('keeps the exact document, caret and update history when restoring the same d
 })
 
 it('applies changed mention metadata even when the serialized draft stays the same', async () => {
-  const provider = (pending: boolean): ContextMentionProvider => ({
+  const provider = (annotation: string): ContextMentionProvider => ({
     search: async () => [],
-    resolve: target => ({ id: target, label: target, kind: 'file', pending }),
+    resolve: target => ({ id: target, label: target, kind: 'file', annotation }),
   })
-  await render(vi.fn(), false, provider(true))
+  await render(vi.fn(), false, provider('outside this group'))
   await act(async () => api.current!.setText('@[file.ts](file.ts)'))
-  expect(editor().state.doc.firstChild!.firstChild!.attrs.pending).toBe(true)
-  await render(vi.fn(), false, provider(false))
+  expect(editor().state.doc.firstChild!.firstChild!.attrs.annotation).toBe('outside this group')
+  await render(vi.fn(), false, provider('left this group'))
   await act(async () => api.current!.setText('@[file.ts](file.ts)'))
-  expect(editor().state.doc.firstChild!.firstChild!.attrs.pending).toBe(false)
+  expect(editor().state.doc.firstChild!.firstChild!.attrs.annotation).toBe('left this group')
+  expect(api.current!.getText()).toBe('@[file.ts](file.ts)')
 })

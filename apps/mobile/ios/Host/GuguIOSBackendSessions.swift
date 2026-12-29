@@ -21,10 +21,11 @@ extension GuguIOSNativeBackend {
                     result(try call.channel == "appSettings.get" ? settings.get() : settings.getWithMeta())
                 }
             case "sessionTimeline.sessionsList":
-                let project = try project(call.binding), rows = try activeRecords()
+                let project = try project(call.binding), rows = try activeRecords(), state = try store?.snapshot() ?? [:]
                 let summaries = rows.map { row -> [String: Any] in
                     var summary = GuguIOSProvisioner.summary(row, projectId: project["id"] as! String)
-                    do { try schedulerOrThrow().authorize(agent: row) }
+                    if let since = GuguIOSBackendStore.attentionSince(row, in: state) { summary["lastInteractedAt"] = since }
+                    do { try schedulerOrThrow().available(agent: row) }
                     catch { summary["supported"] = false; summary["unsupportedReason"] = Self.safe(error).message }
                     return summary
                 }
@@ -34,7 +35,7 @@ extension GuguIOSNativeBackend {
                 let id = raw.hasPrefix("user:") ? String(raw.dropFirst(5)) : raw
                 if let row = try store?.record("agents", id: id) { result(["projectId": try project(call.binding)["id"]!, "sessionId": row["sessionId"]!]) } else { result(NSNull()) }
             case "sessionTimeline.sessionCreateOptions":
-                result(["projects": [try project(call.binding)], "harnesses": [["id": "pi", "name": "手机智能体", "status": "available", "sessionViews": ["general"], "permissionModes": [], "watchable": true, "chatAvailable": false]], "lastUsed": NSNull()])
+                result(["projects": [try project(call.binding)], "harnesses": [["id": "pi", "name": GuguPhoneText.say("agentName"), "status": "available", "sessionViews": ["general"], "permissionModes": [], "watchable": true, "chatAvailable": false]], "lastUsed": NSNull()])
             case "sessionTimeline.sessionCreateModels":
                 let input = call.arguments.first as? [String: Any] ?? [:]
                 guard input["harness"] as? String == "pi" else { throw Self.failure("unsupported", "This phone provides only its native Pi runtime") }
@@ -98,6 +99,7 @@ extension GuguIOSNativeBackend {
                 try schedulerOrThrow().cancel(sessionId: row["sessionId"] as! String, requestId: call.requestId) { response in
                     switch response { case .success(let value): result(["cancelled": value]); case .failure(let error): failed(error) }
                 }
+            case "sessions.lifeView": result(try schedulerOrThrow().lifeView(agent: agent(call.arguments.first as? String)))
             case "sessionTimeline.sessionQueue":
                 let input = try input(call), row = try agent(input["conversationId"] as? String)
                 guard let action = input["action"] as? [String: Any] else { throw Self.failure("invalid_args", "Queue operation is required") }
@@ -147,19 +149,19 @@ extension GuguIOSNativeBackend {
             result(["accepted": true, "messageId": id, "admission": "accepted"]); return
         }
         // `CONTEXT_COMMAND` in commands.ts. Refused before custody, so the running turn is not stopped for it.
-        if ["/compact", "/clear"].contains(String(prompt.prefix { !$0.isWhitespace })) { throw Self.failure("unsupported", "手机智能体还不支持这个命令") }
+        if ["/compact", "/clear"].contains(String(prompt.prefix { !$0.isWhitespace })) { throw Self.failure("unsupported", GuguPhoneText.say("commandUnsupported")) }
         let row = try agent(session)
         verify(row, binding: call.binding) { verified in self.queue.async {
             do {
                 _ = try verified.get()
                 let scheduler = try self.schedulerOrThrow()
-                scheduler.admit(agent: row, text: prompt, id: id, clientMessageId: client) { response in
+                scheduler.admit(agent: row, text: prompt, id: id, clientMessageId: client, steer: input["steerIfBusy"] as? Bool == true) { response in
                     switch response {
                     case .success:
                         // An insert: the phone agent takes nothing mid-reply, so its running turn stops and this one goes next
                         // (send now on the waiting input it just became). The input is already in custody either way.
                         if input["steerIfBusy"] as? Bool == true {
-                            scheduler.changeQueue(agent: row, action: ["kind": "send-now", "id": id], requestId: UUID().uuidString) { stopped in
+                            scheduler.changeQueue(agent: row, action: ["kind": "send-now", "id": client], requestId: UUID().uuidString) { stopped in
                                 if case .failure(let error) = stopped { NSLog("gugu-ios-host: interrupt for an insert failed: %@", String(describing: error)) }
                             }
                         }
@@ -176,7 +178,7 @@ extension GuguIOSNativeBackend {
             do {
                 let models = try response.get()
                 result(["mode": NSNull(), "effort": NSNull(), "model": ["selected": modelId, "available": models.map { ["id": $0["id"] as? String ?? "", "name": $0["display_name"] ?? $0["id"] ?? ""] }],
-                    "modelMenu": ["conversationSelection": ["modelId": modelId], "agentName": "手机智能体", "platformModels": models.map { row -> [String: Any] in
+                    "modelMenu": ["conversationSelection": ["modelId": modelId], "agentName": GuguPhoneText.say("agentName"), "platformModels": models.map { row -> [String: Any] in
                         ["id": row["id"] ?? "", "displayName": row["display_name"] ?? row["id"] ?? "", "creditMultiplier": row["credit_multiplier"] ?? NSNull(), "contextWindow": row["context_window"] ?? NSNull(), "reasoningEfforts": NSNull(), "requiresMembership": row["requires_membership"] as? Bool == true, "hidden": row["hidden"] as? Bool == true]
                     }, "ownCatalog": NSNull(), "ownAuth": NSNull(), "liveSetting": ["channel": "acp-config-option", "ack": "ack-read-back", "reloadRequired": false, "recovery": "none"]]])
             } catch { failed(error) }
@@ -197,8 +199,8 @@ extension GuguIOSNativeBackend {
     func bareSession(_ id: String) -> String { id.hasPrefix("session:") ? String(id.dropFirst(8)) : id }
     func verify(_ agent: [String: Any], binding: GuguIOSHostBinding, completion: @escaping (Result<Void, Error>) -> Void) {
         guard self.binding == binding, let sources else { completion(.failure(Self.failure("stale_context", "Native source authority changed"))); return }
-        guard let id = agent["agentUserId"] as? String, let session = agent["sessionId"] as? String, let epoch = agent["contextEpoch"] as? String else { completion(.failure(Self.failure("invalid_journal", "Native Agent binding is missing"))); return }
-        sources.authorizeSession(agentId: id, sessionId: session, contextEpoch: epoch, completion: completion)
+        guard let id = agent["agentUserId"] as? String, let session = agent["sessionId"] as? String else { completion(.failure(Self.failure("invalid_journal", "Native Agent binding is missing"))); return }
+        sources.authorizeSession(agentId: id, sessionId: session, completion: completion)
     }
     func schedulerOrThrow() throws -> GuguIOSTaskScheduler { guard let scheduler else { throw Self.failure("host_not_ready", "Native task scheduler is unavailable") }; return scheduler }
 }

@@ -11,6 +11,8 @@ import type {
 import type { DeviceActionOutcome, DeviceActionRunContext } from '@gugu/core/cloud/deviceActionHost'
 import type { MacHelperClient } from './native/mac-helper-client'
 import type { ExecResult, runJxa } from './mac-scripts'
+import { hostText } from '../../shared/host-localization'
+import { hostCopy } from '../foundation/host-locale-store'
 
 export type Args = Record<string, unknown>
 export type Outcome = DeviceActionOutcome
@@ -26,8 +28,6 @@ export interface ActionGroupDef {
   iconApp?: string
   /** 系统权限没给时,去系统设置的哪一页(x-apple.systempreferences:… / ms-settings:…)。 */
   settingsUrl?: string
-  /** 系统权限没给时给人看的一句「去哪打开」。 */
-  osPermission?: string
   /** 要靠咕咕带的原生助手;它不在(开发环境没编译)时这一组整组不可用、并说清为什么。 */
   needs?: 'macHelper'
   /**
@@ -118,10 +118,20 @@ export interface FamilyContext {
 
 export type ActionRunContext = FamilyContext & DeviceActionRunContext
 
+/** Start the Mac app a family drives, hidden and in the background, unless it is running. */
+export async function launchHidden(ctx: FamilyContext, processName: string, bundleId: string) {
+  const running = await ctx.deps.exec('/usr/bin/pgrep', ['-x', processName], { signal: ctx.signal, timeoutMs: 5000 })
+  if (running.code === 0) return
+  await ctx.deps.exec('/usr/bin/open', ['-g', '-j', '-b', bundleId], { signal: ctx.signal, timeoutMs: 15_000 })
+}
+
 export const ok = (data: unknown): Outcome => ({ ok: true, data })
 export const fail = (code: DeviceActionErrorCode, message: string): Outcome => ({ ok: false, code, message })
 export const bad = (message: string): Outcome => fail('invalid_args', message)
 export const str = (args: Args, key: string): string => (typeof args[key] === 'string' ? (args[key] as string).trim() : '')
+export const strArray = (args: Args, key: string): string[] | undefined =>
+  Array.isArray(args[key]) && (args[key] as unknown[]).every((v) => typeof v === 'string') ? (args[key] as string[]).map((v) => v.trim()) : undefined
+export const preview = (text: string, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text)
 export const num = (args: Args, key: string): number | undefined =>
   typeof args[key] === 'number' && Number.isFinite(args[key]) ? (args[key] as number) : undefined
 export const bool = (args: Args, key: string): boolean | undefined => (typeof args[key] === 'boolean' ? (args[key] as boolean) : undefined)
@@ -131,21 +141,20 @@ export const clampInt = (value: number | undefined, fallback: number, min: numbe
 
 /** 本地时间的写法(给 agent 看的说明里共用)。 */
 /** Where a person connects a group, turns an action back on or switches "Deny all" (the settings nav's Device control). */
-export const DEVICE_CONTROL = '咕咕 → Settings → Device control'
+export const DEVICE_CONTROL = 'Gugu → Settings → Device control'
 export const TIME_HINT = 'ISO 8601. Without an offset it is read as this device\'s local time (see `timezone` in device_actions).'
 
 export const MAC_PRIVACY = (pane: string) => `x-apple.systempreferences:com.apple.preference.security?${pane}`
 
 /**
  * 「连接」时请原生助手要一项系统授权(第一次弹 macOS 的授权框),要到了才算连上。
- * kind:calendar / reminders / contacts / location / accessibility / screen(见 native/mac-helper Permissions.swift)。
+ * kind 见 native/mac-helper Permissions.swift。
  */
-export async function requestHelperPermission(ctx: FamilyContext, kind: string, label: string): Promise<Outcome> {
+export async function requestHelperPermission(ctx: FamilyContext, kind: 'calendar' | 'reminders' | 'contacts'): Promise<Outcome> {
   const r = await ctx.deps.macHelper().call<{ status: string; settingsUrl?: string }>('permissions.request', { kind }, { signal: ctx.signal, timeoutMs: 120_000 })
   if (r.status === 'granted') return ok(null)
-  const failed = fail('os_permission', r.status === 'not_determined'
-    ? `macOS 尚未响应：请在这台电脑的系统弹窗中允许咕咕使用「${label}」，然后再次点击「连接」`
-    : `macOS 未允许咕咕使用「${label}」：请在 系统设置 → 隐私与安全性 → ${label} 中开启咕咕，然后再次点击「连接」`)
+  const copy = hostCopy().deviceActions
+  const failed = fail('os_permission', hostText(r.status === 'not_determined' ? copy.permissionPending : copy.permissionDenied, { permission: copy.permissions[kind] }))
   // 缺的是哪一项,设置里就去哪一页(#7317 实测:缺屏幕录制,「连接」却总把人带去辅助功能)。
   return r.settingsUrl ? Object.assign(failed, { settingsUrl: r.settingsUrl }) : failed
 }

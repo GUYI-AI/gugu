@@ -43,7 +43,8 @@ export function ConversationCard({ avatar, name, subtitle, onRename, notify, act
         <span className="flex shrink-0">{avatar}</span>
         <div className="min-w-0 flex-1">
           {editing && onRename
-            ? <InlineNameInput name={name} onCommit={onRename} onClose={() => setEditing(false)} testId="conversation-card-name-input" />
+            ? <InlineNameInput name={name} onCommit={onRename} onClose={() => setEditing(false)} testId="conversation-card-name-input"
+              className="block w-full text-[length:var(--font-title)] leading-[22px] font-semibold" />
             : <ButtonPrimitive data-testid="conversation-card-name" disabled={!onRename} title={onRename ? t('conversationCard.rename') : undefined}
               onClick={() => setEditing(true)}
               className="-ms-1 flex max-w-full min-w-0 items-center gap-[6px] rounded-[var(--radius-document)] px-1 text-left text-[length:var(--font-title)] leading-[22px] font-semibold enabled:cursor-text enabled:hover:bg-row-hover">

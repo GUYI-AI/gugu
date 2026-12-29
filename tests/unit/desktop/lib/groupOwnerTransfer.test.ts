@@ -18,13 +18,6 @@ describe('transferGroupOwner', () => {
     expect(rpc).toHaveBeenCalledWith('transfer_group_owner_as', { p_chat_id: 'group', p_new_owner_user_id: 'heir', p_as_user_id: 'owner' })
   })
 
-  it('an older backend without the RPC says so in the reader language instead of pretending', async () => {
-    rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202', message: 'Could not find the function chat.transfer_group_owner_as' } })
-    await expect(transferGroupOwner('group', 'heir')).rejects.toThrow('The server does not support transferring group ownership yet.')
-    setLocalePreference('zh-CN')
-    await expect(transferGroupOwner('group', 'heir')).rejects.toThrow('服务端尚不支持转让群主')
-  })
-
   it('passes other refusals through unchanged', async () => {
     rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'group_owner_required' } })
     await expect(transferGroupOwner('group', 'heir')).rejects.toThrow('group_owner_required')

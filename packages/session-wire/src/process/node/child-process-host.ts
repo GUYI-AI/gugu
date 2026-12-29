@@ -1,10 +1,11 @@
+import { toProcessExit } from '../exit';
 import type { ChildProcess } from 'node:child_process';
 import { fork } from '@gugu/core/local/childProcess';
 import { Emitter, onErrorEvents, type Unsubscribe } from '@gugu/session-shared';
 import type { Scope } from '../../util';
 import { listen, type EventEmitterLike } from '../events';
 import { createSupervisedProcess } from '../supervisor';
-import type { ChildHandle, ManagedProcess, ProcessExit, ProcessHost, ProcessSpec } from '../types';
+import type { ChildHandle, ManagedProcess, ProcessHost, ProcessSpec } from '../types';
 
 export function childProcessHost(): ProcessHost {
   return {
@@ -82,13 +83,6 @@ function listenToStdio(
   return () => {
     unsubscribeStdout();
     unsubscribeStderr();
-  };
-}
-
-function toProcessExit(code: unknown, signal: unknown): ProcessExit {
-  return {
-    code: typeof code === 'number' ? code : null,
-    signal: typeof signal === 'string' ? signal : null,
   };
 }
 

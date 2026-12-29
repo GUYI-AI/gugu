@@ -1,7 +1,7 @@
 import { acpRuntimeApiContract } from '@gugu/session-core/acp';
 import { createController, type EventStreamHost } from '@gugu/session-wire';
 import type { AcpRuntime } from '../runtime/runtime';
-import type { createHostPromptPreparation } from '../session/host-prompt-preparation';
+import type { createSandboxHostAsks } from '../runtime/sandbox-host-asks';
 import { createAcpProcedures } from './procedures';
 
 /**
@@ -18,12 +18,12 @@ export function createAcpRuntimeController(
   conversationActivity: EventStreamHost<typeof acpRuntimeApiContract.conversationActivity>,
   promptSteered: EventStreamHost<typeof acpRuntimeApiContract.promptSteered>,
   forkHandshake: EventStreamHost<typeof acpRuntimeApiContract.forkHandshake>,
-  preparation: {
-    messagePreviewChanged: EventStreamHost<typeof acpRuntimeApiContract.messagePreviewChanged>;
-    requested: EventStreamHost<typeof acpRuntimeApiContract.nativePromptPreparationRequested>;
-    settled: EventStreamHost<typeof acpRuntimeApiContract.nativePromptPreparationSettled>;
-    bridge: ReturnType<typeof createHostPromptPreparation>;
-  }
+  agentAsked: EventStreamHost<typeof acpRuntimeApiContract.agentAsked>,
+  sandboxHosts: {
+    asked: EventStreamHost<typeof acpRuntimeApiContract.sandboxHostAsked>;
+    answer: ReturnType<typeof createSandboxHostAsks>['answer'];
+  },
+  messagePreviewChanged: EventStreamHost<typeof acpRuntimeApiContract.messagePreviewChanged>
 ) {
   const procedures = createAcpProcedures(runtime);
   return createController(acpRuntimeApiContract, {
@@ -33,12 +33,11 @@ export function createAcpRuntimeController(
     platformSessionClosed,
     turnCommitted,
     conversationActivity,
-    messagePreviewChanged: preparation.messagePreviewChanged,
+    messagePreviewChanged,
     promptSteered,
     forkHandshake,
-    nativePromptPreparationRequested: preparation.requested,
-    nativePromptPreparationSettled: preparation.settled,
-    enableNativePromptPreparation: () => preparation.bridge.enable(),
-    resolveNativePromptPreparation: (input) => preparation.bridge.resolve(input),
+    agentAsked,
+    sandboxHostAsked: sandboxHosts.asked,
+    answerSandboxHost: sandboxHosts.answer,
   });
 }

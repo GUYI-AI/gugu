@@ -1,4 +1,4 @@
-// @@@account-process-routes — with accounts in their own processes (GUGU_ACCOUNT_PROCESS_MODE=1) the account's process is
+// @@@account-process-routes — on the desktop the account's process is
 // this computer's session host, reached over the local link as any other machine; the window answers only what belongs
 // to the screen in front of the person (dialogs, shell, clipboard, its windows, web views, port forwards, previews it
 // serves). This is the one table that says which side answers a request the page pins to this computer: the renderer
@@ -20,24 +20,27 @@ export type NamespaceRoutes = { readonly [Namespace in RoutedNamespace]: Readonl
  */
 export const NAMESPACE_ROUTES = {
   app: {
-    openExternal: W, openFileAccessSettings: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
-    clipboardWriteText: W, showTerminalContextMenu: W, quit: W, openIn: W, fileHandlers: W, openFileWith: W,
-    checkInstalledApps: W, openInMenu: W, listInstalledFonts: W, openSelectDirectoryDialog: W, saveTextFile: W,
-    minimizeWindow: W, toggleMaximizeWindow: W, closeWindow: W, isWindowMaximized: W, getAppVersion: W,
-    getHomeDirectory: W, getElectronVersion: W, getPlatform: W,
+    openExternal: W, openPath: W, showItemInFolder: W, readUserImageDataUrl: W,
+    clipboardWriteText: W, showTerminalContextMenu: W, openIn: W, fileHandlers: W, openFileWith: W,
+    checkInstalledApps: W, listInstalledFonts: W, openSelectDirectoryDialog: W, askSavePath: W, saveTextFile: W,
+    closeWindow: W, getAppVersion: W,
+    getHomeDirectory: W, getPlatform: W,
     // The folder an agent's task works in when none was picked: the account's.
     getSessionHomeDir: A,
+    prepareExample: A,
+    // The menu uses the account's terminal setting and last choice. Launching the program stays in the window.
+    openInMenu: A, rememberOpenIn: A,
   },
   browser: {
     agentState: W, closeAgentBadgeLayers: W, registerSession: W, unregisterSession: W, mountPage: W, ensureAgentPage: W,
     layoutPage: W, releasePage: W, navigatePage: W, pageCommand: W, setPageZoom: W, measurePage: W, snapshotPage: W,
     inspectAnnotation: W, setAnnotationBrowsing: W, watchTaskPage: W, sendTaskPage: W, controlTaskPage: W,
-    unwatchTaskPage: W, focusHost: W, setActiveBrowser: W, getActiveBrowser: W, defaultBrowser: W,
-    importDefaultBrowserCookies: W, openDevTools: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
-    clearBrowsingData: W, kernelStatus: W, kernelAction: W,
+    unwatchTaskPage: W, focusHost: W, setActiveBrowser: W, defaultBrowser: W,
+    importDefaultBrowserCookies: W, importStatus: W, cancelImport: W, openDevTools: W, captureScreenshot: W, clearData: W, clearProfileStorage: W,
+    clearBrowsingData: W,
   },
   remotePorts: {
-    open: W, release: W, answerPrompt: W, list: W, stop: W, forget: W, detect: W, bindBrowser: W, unbindBrowser: W, status: W,
+    open: W, release: W, answerPrompt: W, list: W, stop: W, forget: W, detect: W, bindBrowser: W, unbindBrowser: W,
   },
   // The App pages the window draws are bound, laid out and spoken to here; the Apps themselves (installed under the
   // account's directory), their data, settings, market and links are the account's.
@@ -49,8 +52,8 @@ export const NAMESPACE_ROUTES = {
     variants: A, switchVariant: A, openLink: A, resourceLink: A, list: A, activate: A, appInChat: A, groupFileOpener: A,
     sessionFilePlace: A, readChatFolderText: A, groupWorkspaceChanged: A, groupMountsChanged: A, devicesOnlineChanged: A,
     accountRevisionsSkipped: A, openWithDefaults: A, setOpenWithDefault: A, chatMembersChanged: A,
-    market: A, marketRefresh: A, marketEntry: A, marketHistory: A, marketRead: A, marketListing: A, marketUpdates: A,
-    marketOffers: A, retryFirstRun: A, installFromMarket: A, packInstalled: A, installFromFolder: A,
+    market: A, marketRefresh: A, marketEntry: A, marketHistory: A, marketRead: A, marketListing: A, marketUpdates: A, marketExperts: A, marketExpert: A,
+    marketOffers: A, retryFirstRun: A, installFromMarket: A, packInstalled: A, exportInstalled: A, installFromFolder: A,
     conversationUnreadBindings: A, appCredentials: A, setAppCredential: A, saveAppCredential: A,
     unreadBindingChoices: A, setUnreadBinding: A, appGiven: A, changeAppPlaces: A, installAttachment: A,
     setPermissionGranted: A, setDock: A, setTabHidden: A, appData: A, clearAppData: A, agentSkills: A, setEnabled: A,
@@ -58,12 +61,12 @@ export const NAMESPACE_ROUTES = {
     agentTools: A, revoked: A, uninstall: A,
   },
   // Its history and settings are in the account's database and the terminals it samples run in the account's process;
-  // a capture is of the window.
+  // a capture and a deep sample are recorded in the window.
   resourceMonitor: {
-    history: A, point: A, clearHistory: A, exportHistory: A, getSnapshot: A, setOpen: A, deepSample: A, capture: W,
+    history: A, point: A, clearHistory: A, exportHistory: A, getSnapshot: A, setOpen: A, deepSample: W, capture: W,
   },
   // The layout memory is the account's (owner msg 6bbebd72).
-  viewState: { save: A, get: A, getAll: A, getForRestore: A, del: A, reset: A },
+  viewState: { save: A, restoreNavigation: A, getAll: A, getForRestore: A, del: A, reset: A },
 } as const satisfies NamespaceRoutes;
 
 /**
@@ -72,18 +75,22 @@ export const NAMESPACE_ROUTES = {
  *    are fetched piece by piece and drawn here, preview-protocol.ts), so the window answers it;
  *  · a streamed read of another machine's file (`readStreamed`, `streamsFrom`): this computer's main process fetches it
  *    over that machine's device link, so the window answers it;
+ *  · a picture pasted into a terminal is read from the clipboard, which only the window has;
  *  · which sessions are on screen is told to this computer's own idle reclamation (sessions-on-screen.ts), which runs
  *    where the sessions do: the account's process.
  */
 export const CHANNEL_ROUTES: Readonly<Record<string, ChannelSide>> = {
   'workspace.files.createDocumentPreview': W,
+  'workspace.files.createPagePreview': W,
   'workspace.files.createChatFolderPreview': W,
+  'workspace.files.createLocalPreview': W,
   'workspace.files.createRemotePreview': W,
   'workspace.files.setPreviewDocument': W,
   'workspace.files.previewAssetsChanged': W,
   'workspace.files.releasePreview': W,
   'workspace.files.readStreamed': W,
   'workspace.files.streamsFrom': W,
+  'pty.persistClipboardImage': W,
   'sessions.reportSessionsOnScreen': A,
 };
 

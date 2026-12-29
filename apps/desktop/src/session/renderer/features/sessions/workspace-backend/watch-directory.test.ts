@@ -171,3 +171,17 @@ it('provisioning two sessions starts no Git watch, and hiding the panel releases
     for (const { git, diff, manager } of sessions) { manager.dispose(); diff.dispose(); git.dispose(); }
   }
 });
+
+it('tells a reader that asked to hear it when its machine refuses the watch, and only that reader', async () => {
+  host.connected = true;
+  host.watch.mockReset();
+  host.watch.mockRejectedValueOnce(new Error('Workspace is unavailable'));
+  const failed = vi.fn();
+  const off = watchWorkspacePath('p2', 'gone', 'src', vi.fn(), 'folder', failed);
+  const quiet = watchWorkspacePath('p2', 'gone', 'src', vi.fn(), 'folder');
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ message: 'Workspace is unavailable' }));
+  off();
+  quiet();
+});

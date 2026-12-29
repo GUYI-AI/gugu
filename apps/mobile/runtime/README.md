@@ -6,7 +6,7 @@
 
 原生库按 Node 的 ELF `DT_NEEDED` 和包内实际别名取传递闭包；缺失依赖、循环别名或 SONAME 不符会中止构建。`native-libraries.json` 保存解析后的边；不打包未被加载链引用的 ICU 工具库和另一份 SQLite。Gradle 保留 `arm64-v8a` / `armeabi-v7a`，嵌入 Node 的架构仍以锁文件为准。
 
-构建机还需已有的 ICU 数据工具（`icupkg`、`derb`、`genrb`）和 LLVM（`llvm-readelf`、`llvm-objcopy`、`clang`、`ld.lld`）。全部从 PATH 查找（macOS 用 Homebrew 的 `icu4c`、`llvm`、`lld`，把它们的 `bin`/`sbin` 加进 PATH）。工具缺失直接报错，不自动安装或回退全量数据。
+构建机还需已有的 ICU 数据工具（`icupkg`、`derb`、`genrb`、`uconv`）和 LLVM（`llvm-readelf`、`llvm-objcopy`、`clang`、`ld.lld`）。全部从 PATH 查找（macOS 用 Homebrew 的 `icu4c`、`llvm`、`lld`，把它们的 `bin`/`sbin` 加进 PATH）。工具缺失直接报错，不自动安装或回退全量数据。
 
 数据裁剪复用 [ICU 的数据打包工具](https://unicode-org.github.io/icu/userguide/icu_data/)：从验证过的 ICU ELF 数据段取得 `.dat`，保留 en/zh/ja 的全部区域和脚本变体、root、共享 Unicode/时区/排序/分词字典。用 derb/genrb 更新原索引中的 InstalledLocales，保留其余字段；icupkg 的依赖校验保持开启。LLVM 仅重封同数据符号与 SONAME 的 AArch64 共享数据对象，无 Android 头文件、运行库或 Node 重编译。`icu-data.json` 保存实际条目清单、尺寸和 SHA。
 
@@ -28,11 +28,11 @@ APK 自带 `agent-runtime/intl-smoke-cli.mjs`。在自有 Android 测试实例�
 
 宿主配置通过 Android Keystore 加密；正式 Agent 转录与队列在不参与系统备份的私有目录中。入队先落盘再推进云端已读位置。进程中断时，执行中的任务和操作标为结果未确认，不自动重复执行。待发送结果可以幂等重投，但发送前重新检查原始数据权限。
 
-每轮上下文累计实际读取的数据权限证明。系统撤权或分组关闭后，发送会被拦截；下一轮使用新的 Pi 上下文，旧转录保留为历史，不再交给模型。启动前台服务不代表可以绕过强停、系统回收或 Android 对后台读取与打开其他 App 的限制。
+每轮上下文累计实际读取的数据权限证明。系统撤权或分组关闭后，发送会被拦截；下一轮使用新的 Pi 上下文，旧转录保留为历史，不再交给模型；主人仍能看到，断开处有一行说明。启动前台服务不代表可以绕过强停、系统回收或 Android 对后台读取与打开其他 App 的限制。
 
 ## 任务 Skill 配置
 
-`phone-agent-skills.mjs` 导出 `PHONE_SKILL_LIMITS`、`PHONE_SKILL_SCHEMA` 与 `PHONE_SKILLS_SCHEMAS`（`get` / `set` / `response`），供界面与 RPC 核对字段。`taskhost.call` 仍使用 `{channel,args}`，方法与参数如下：
+上限在 `phone-agent-skills.mjs` 的 `PHONE_SKILL_LIMITS`。`taskhost.call` 仍使用 `{channel,args}`，方法与参数如下：
 
 - `sessionTimeline.phoneSkillsGet`：`args=[{conversationId}]`。
 - `sessionTimeline.phoneSkillsSet`：`args=[{conversationId,expectedRevision,skills:[{id,name,description,instructions,enabled}]}]`。这是完整替换；界面为新 Skill 生成 UUID，后续编辑保留该 id。删除即从列表移除。

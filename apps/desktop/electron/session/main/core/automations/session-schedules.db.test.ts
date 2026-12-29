@@ -5,6 +5,7 @@ import { automations } from '@main/db/schema';
 import { setAgentScheduleDelivery } from './actions/deliverToAgent';
 import { runAgentScheduleAction } from './agent-schedules';
 import { AutomationScheduler } from './automation-scheduler';
+import { runQueuedAutomation } from './runtime';
 import { AutomationsService } from './automations-service';
 import { getAutomation, insertRun, listSessionSchedules, updateAutomationSettings } from './repo';
 
@@ -67,7 +68,7 @@ async function fireDue(until: (status: string) => boolean): Promise<void> {
       if (until(run.status)) resolve();
     },
     onScheduledRunChanged: () => {},
-  });
+  }, runQueuedAutomation);
   await scheduler.reload();
   await done;
   scheduler.stop();

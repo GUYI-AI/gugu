@@ -72,11 +72,11 @@ it('uses the original input owner and UUID at settlement, then keeps reply IDs a
   expect(new Set(pendingNativePublications().map(entry => entry.id)).size).toBe(3);
 });
 
-it('publishes attachment-only personal replies and owner notifications, excluding background and NO_REPLY', () => {
+it('publishes attachment-only personal replies and owner notifications, excluding background', () => {
   const turn: TranscriptTurn = { ...record(), initiator: 'agent', trigger: { kind: 'delivery' }, items: [
     { kind: 'message', id: 'background', seq: 0, role: 'assistant', text: 'group work' },
     { kind: 'message', id: 'owner', seq: 1, role: 'user', text: 'my input', _meta: { guguOrigin: 'manual' } },
-    { kind: 'message', id: 'empty', seq: 2, role: 'assistant', text: '[NO_REPLY]' },
+    { kind: 'message', id: 'empty', seq: 2, role: 'assistant', text: '' },
     { kind: 'message', id: 'file', seq: 3, role: 'assistant', text: '', attachments: [{ id: 'f', name: 'file.png', mimeType: 'image/png' }] },
     { kind: 'message', id: 'delivery', seq: 4, role: 'user', text: 'another delivery', _meta: { guguOrigin: 'communication' } },
     { kind: 'message', id: 'background-again', seq: 5, role: 'assistant', text: 'group work again' },
@@ -159,6 +159,28 @@ it('parks only an explicit publication denial across clocks, new admissions and 
   expect(pendingNativePublications()[0]).toMatchObject({ id: entry.id, chatId: 'dm-a' });
   expect(pendingNativePublications().every(item => !item.ack)).toBe(true);
 });
+it('keeps a record whose binding is gone without retrying it on a timer', async () => {
+  vi.useFakeTimers();
+  const entry = queueNativePublication(owner, 's', at, fixture.db);
+  let agentUserId = 'agent-b';
+  const context = vi.fn(async () => ({ ...owner, agentUserId }));
+  const publish = vi.fn(async () => ({ accountRevision: '3', already: false }));
+  const deps = { context, address, publish, failed: vi.fn() };
+  host = startNativeConversationPublicationHost(deps);
+  await host.flush(); await vi.advanceTimersByTimeAsync(90_000);
+  expect(context).toHaveBeenCalledTimes(1);
+  host.authRefreshed(); await host.flush();
+  expect(context).toHaveBeenCalledTimes(1);
+  host.dispose(); host = startNativeConversationPublicationHost(deps);
+  await host.flush(); await vi.advanceTimersByTimeAsync(90_000);
+  expect(context).toHaveBeenCalledTimes(2);
+  expect(pendingNativePublications()).toMatchObject([{ id: entry.id }]);
+  expect(publish).not.toHaveBeenCalled();
+  agentUserId = 'agent-a';
+  host.identityChanged(); await host.flush();
+  expect(pendingNativePublications()).toEqual([]);
+});
+
 it('allows one new attempt per identity notification and host restart, keeping the original UUID', async () => {
   const entry = queueNativeInput(owner, 's', 'input-a', at, fixture.db);
   const publish = vi.fn(async (_sent: import('./native-publication-journal').NativePublication) => { throw publicationDenied(); });
@@ -172,6 +194,34 @@ it('allows one new attempt per identity notification and host restart, keeping t
   await host.flush(); await host.flush();
   expect(publish).toHaveBeenCalledTimes(3);
   expect(publish.mock.calls.every(([sent]) => sent.id === entry.id)).toBe(true);
+});
+it('a new token for the same account resends what failed on the old one, never a denied entry; a new account does', async () => {
+  // Hourly token refreshes used to count as identity changes and replay every denied entry each hour.
+  vi.useFakeTimers();
+  const denied = queueNativeInput(owner, 's', 'input-denied', at, fixture.db);
+  const expired = queueNativeInput(owner, 's', 'input-expired', at, fixture.db);
+  let tokenFresh = false;
+  const publish = vi.fn(async (sent: import('./native-publication-journal').NativePublication) => {
+    if (sent.id === denied.id) throw publicationDenied();
+    if (!tokenFresh) throw new Error('Native personal-message publication failed: JWT expired', { cause: { code: 'PGRST303', message: 'JWT expired' } });
+    return { accountRevision: '9', already: false };
+  });
+  const tries = (id: string) => publish.mock.calls.filter(([sent]) => sent.id === id).length;
+  host = startNativeConversationPublicationHost({ context: async () => owner, address, publish, failed: vi.fn() });
+  await host.flush();
+  expect(tries(denied.id)).toBe(1);
+  expect(pendingNativePublications().map(item => item.id)).toEqual([denied.id, expired.id]);
+
+  tokenFresh = true;
+  host.authRefreshed(); await host.flush();
+  expect(pendingNativePublications().map(item => item.id)).toEqual([denied.id]);
+  expect(nativePublicationFailures('s')).toEqual([denied.id, 'input-denied']);
+  await vi.advanceTimersByTimeAsync(90_000);
+  host.authRefreshed(); await host.flush();
+  expect(tries(denied.id)).toBe(1);
+
+  host.identityChanged(); await host.flush();
+  expect(tries(denied.id)).toBe(2);
 });
 it.each([
   new Error('other denial', { cause: { code: '42501', message: 'other_denial' } }),

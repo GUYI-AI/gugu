@@ -7,7 +7,7 @@ where gugu can draw one.
 More of the interface:
 
 <!-- table: pages ui -->
-- `apps/ui/components`: gugu's components: icons, people, times, files, empty states
+- `apps/ui/components`: gugu's components: icons, people, times, files, empty states, pickers
 - `apps/ui/markdown`: Markdown
 - `apps/ui/menus`: Menus, dialogs, toasts, the clipboard and Back
 - `apps/ui/settings`: Settings, the person's prompts, and Apps without a page
@@ -70,6 +70,7 @@ No line of CSS. Keeping the list, and sharing it with the chat: `apps/data/live`
 - `button`, `button.primary` (the one main action), `button.danger`, `disabled`. An icon alone:
   `<button aria-label="Refresh"><gugu-icon name="refresh"></gugu-icon></button>`.
 - `<label>Name <input></label>` (the label above it), `select`, `textarea`, `input[type=search]`; `aria-invalid="true"` marks a wrong one.
+  A `select` is for a few fixed choices. Picking an agent or a computer: `<gugu-agent-picker>`, `<gugu-device-picker>` (`apps/ui/components`).
 - `<label><input type="checkbox"> Anonymous</label>`, radios, a switch `<input type="checkbox" role="switch">`;
   `fieldset` + `legend` group them.
 - `<ul class="list">` rows: `<li><gugu-avatar user="…"></gugu-avatar><div><strong>Title</strong><span>subtitle</span></div><gugu-time datetime="…"></gugu-time></li>`.

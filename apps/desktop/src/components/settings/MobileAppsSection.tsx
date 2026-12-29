@@ -7,7 +7,7 @@ import { PhoneMarketAction, PhoneMarketFilters, PhoneMarketRow } from '@/mobile/
 import { PhoneMarketInstallSheet, PhoneMarketInstallSummary } from '@/mobile/market/PhoneMarketInstallSheet'
 import { usePhoneAppInstallTargets, usePhoneMarketInstalledAppIds } from '@/mobile/market/phoneMarketTargets'
 import { useTheme } from '@/store/theme'
-import { AppMonogram } from '@renderer/features/apps/panel/app-monogram'
+import { MarketAppIcon } from '@renderer/features/apps/panel/market-app-icon'
 import { AppProductPage } from '@renderer/features/apps/panel/app-product-page'
 import { ShelfSkeleton } from '@renderer/features/apps/panel/app-skeletons'
 import { installedApps, useInstalledApps } from '@renderer/features/apps/installed-apps'
@@ -116,7 +116,7 @@ export const MobileAppsSection = observer(function MobileAppsSection({
           const text = localizedManifestText(item.manifest, locale)
           const open = () => setDetail(item)
           return <PhoneMarketRow key={id} testId={`phone-market-app-${id}`} name={text.name} description={text.subtitle}
-            icon={<AppMonogram name={text.name} iconDataUrl={item.cloud.iconUrl} size="md" />} onOpen={open}
+            icon={<MarketAppIcon name={text.name} iconUrl={item.cloud.iconUrl} kept plain />} onOpen={open}
             action={installedIds.has(id) ? <span className="phone-market-status">{t('phoneMarket.installed')}</span>
               : <PhoneMarketAction label={t('phoneMarket.install')} name={text.name} onClick={open} />} />
         })}

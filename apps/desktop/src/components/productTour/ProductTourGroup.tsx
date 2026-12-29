@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { GroupCollabSnapshot, MessageItem } from '@gugu/core/shared/types/chat'
 import { replySource, sourceChatMatches } from '@gugu/session-core/session-record/reply-process'
-import { isCreditExhaustion, teamCreditReason } from '@gugu/session-core/session-record/team-credits'
+import { isCreditExhaustion } from '@gugu/session-core/session-record/credit-exhaustion'
 import { useAgentWatchSession } from '@/components/session-watch/useAgentWatchSession'
 import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge'
 import { findTourReply, ProductTourCardResult, publishProductTourResult, shouldOpenGroupCreation, tourSourceCard, useProductTourRun, type TourLaunch, type TourResult } from '@/lib/productTourTask'
@@ -42,7 +42,7 @@ function ProductTourTurn({ chatId, launch, messages }: { chatId: string; launch:
   const offline = !!card && !local && devices.some((device) => device.device_id === card.deviceId && device.is_online === false)
   // One existing owner-scoped timeline, only the new guide's unfinished first turn; no background read of other agents.
   const watch = !!localId && !!card && !reply && !offline
-  const { timeline } = useAgentWatchSession(watch ? card.deviceId : null, watch ? card.sessionId : null, watch, undefined, false, local)
+  const { timeline } = useAgentWatchSession(watch ? card.deviceId : null, watch ? card.sessionId : null, watch, undefined, local)
   const result = useMemo(() => {
     if (!card || !agentName) return
     const base = { cardId: launch.cardId, agentName }
@@ -51,13 +51,9 @@ function ProductTourTurn({ chatId, launch, messages }: { chatId: string; launch:
       const source = replySource(turn)
       return source && sourceChatMatches(source, chatId) && source.messageId?.replace(/^msg:/, '') === launch.cardId
     })?.outcome
-    const team = outcome?.kind === 'error' && teamCreditReason(outcome.detail)
-    if (team) return { ...base, failure: t(team === 'team_credits_exhausted' ? 'transcript.teamCreditsExhausted' : 'transcript.teamMonthlyCapReached') }
-    if (outcome && isCreditExhaustion(outcome)) {
-      const { text, action } = creditExhaustionPrompt()
-      return { ...base, failure: text, ...(action ? { recharge: true as const } : {}) }
-    }
-    if (outcome?.kind === 'error') return { ...base, failure: outcome.said || outcome.detail ? failureText(outcome.said ?? outcome.detail!, t) : t('transcript.turnFailed', { reason: '' }) }
+    // The failing side's own words, as the session's failure line says them; Gugu's refusals in Gugu's words.
+    if (outcome?.kind === 'error') return { ...base, failure: outcome.said || outcome.detail?.trim() || (outcome.guguReason ? failureText(outcome.guguReason, t) : t('transcript.turnFailed', { reason: '' })),
+      ...(isCreditExhaustion(outcome) && creditExhaustionPrompt().action ? { recharge: true as const } : {}) }
     if (offline) return { ...base, offline: true as const }
   }, [chatId, launch, card, agentName, reply, timeline.turns, offline])
   useLayoutEffect(() => {

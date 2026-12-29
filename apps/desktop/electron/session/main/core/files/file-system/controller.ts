@@ -1,13 +1,11 @@
-import { isFileNotFoundError } from '@gugu/session-core/files';
+import { isFileNotFoundError, type IFileSystem } from '@gugu/session-core/files';
 import { err, ok } from '@gugu/session-shared';
-import { events } from '@main/lib/events';
 import { workspaceWatches } from './workspace-watches';
-import { planEventChannel } from '@shared/events/appEvents';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { log } from '@main/lib/logger';
 import { resolveWorkspace } from '../../projects/utils';
 import { workspaceFileIndexService } from '@main/core/search/workspace-file-index-service';
-import { fileErrorToMessage, isPermissionDenied } from './file-errors';
+import { fileErrorToMessage } from './file-errors';
 import { readInlineBinaryDataUrl, readWorkspaceImage } from './image-support';
 import {
   assertWorkspaceRemoveAllowed,
@@ -15,7 +13,7 @@ import {
   resolveWorkspacePath,
 } from './workspace-file-policy';
 import { isAbsoluteMachinePath, joinMachinePath } from '../path-utils';
-import { createChatFolderPreview, createDocumentPreview, createPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles, type PreviewFailureCopy } from '../preview-protocol';
+import { createChatFolderPreview, createDocumentPreview, createLocalPreview, createRemotePreview, previewAssetsChanged, releasePreview, setPreviewDocument, type ChatPreviewFiles, type PreviewFailureCopy } from '../preview-protocol';
 import {
   createWorkspaceUploads,
   readWorkspaceChunk,
@@ -48,6 +46,21 @@ async function resolveWorkspaceFiles(projectId: string, workspaceId: string) {
     return err({ type: 'not_found' as const, entity: 'filesystem' as const, detail: undefined });
 
   return ok({ env, fileSystem: env.fileSystem });
+}
+
+/** 绝对路径按原样读,相对路径按工作区解析 —— 读给界面显示的两支同一条分岔。 */
+async function readByPath<R>(projectId: string, workspaceId: string, filePath: string,
+  read: (fileSystem: IFileSystem, path: string) => Promise<R>) {
+  const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
+  if (!resolved.success) return resolved;
+  const { env, fileSystem } = resolved.data;
+
+  if (isAbsoluteMachinePath(filePath)) return await read(fileSystem, filePath);
+  const target = resolveWorkspacePath(env.path, filePath);
+  if (!target.success) {
+    return err({ type: 'fs_error' as const, message: fileErrorToMessage(target.error) });
+  }
+  return await read(fileSystem, target.data.path);
 }
 
 const workspaceFileMethods = {
@@ -97,20 +110,14 @@ const workspaceFileMethods = {
   },
 
   /**
-   * 给一份 HTML 文档登记一次网页预览,拿回它的 `gugu-preview://` 地址(#6156)。
+   * 给这台电脑上的一份 HTML 文档登记一次网页预览,拿回它的 `gugu-preview://` 地址(#6156)。
    *
    * 预览此前把整页字符串塞进 `srcdoc`,文档因此没有自己的地址 —— 相对资源要手工内联、
    * 页内锚点会把 iframe 整个导走。换成真地址之后这两件事都归浏览器,渲染层只剩「拿地址」。
+   * `workspaceRoot` 是会话工作区的目录,由持有工作区的那一侧给(见 createLocalPreview)。
    */
-  createPreview: async (
-    projectId: string,
-    workspaceId: string,
-    filePath: string,
-    documentHtml?: string
-  ) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    const preview = await createPreview(projectId, workspaceId, filePath, documentHtml);
+  createLocalPreview: async (workspaceRoot: string, filePath: string, documentHtml?: string) => {
+    const preview = createLocalPreview(workspaceRoot, filePath, documentHtml);
     if (!preview) {
       return err({ type: 'fs_error' as const, message: 'Could not resolve a preview URL' });
     }
@@ -235,14 +242,6 @@ const workspaceFileMethods = {
 
     const result = await fileSystem.writeText(target.data.path, content);
     if (!result.success) {
-      if (isPermissionDenied(result.error)) {
-        events.emit(planEventChannel, {
-          type: 'write_blocked' as const,
-          root: projectId,
-          path: filePath,
-          message: result.error.message,
-        });
-      }
       return err({ type: 'fs_error' as const, message: fileErrorToMessage(result.error) });
     }
     return ok({ success: true as const, bytesWritten: result.data.bytesWritten });
@@ -265,14 +264,6 @@ const workspaceFileMethods = {
 
     const result = await fileSystem.remove(target.data.path, options);
     if (!result.success) {
-      if (isPermissionDenied(result.error)) {
-        events.emit(planEventChannel, {
-          type: 'remove_blocked' as const,
-          root: projectId,
-          path: filePath,
-          message: result.error.message,
-        });
-      }
       return ok({ success: false as const, error: fileErrorToMessage(result.error) });
     }
     return ok({ success: true as const });
@@ -288,22 +279,8 @@ const workspaceFileMethods = {
    * 页面引用的图一律裂图 —— 而同一个文件用浏览器面板打开却正常,
    * 产品甚至允许用户改写并保存那张图。拦住「看」而放行「改」不是边界,是漏掉的旧管道。
    */
-  readImage: async (projectId: string, workspaceId: string, filePath: string) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    const { env, fileSystem } = resolved.data;
-
-    if (isAbsoluteMachinePath(filePath)) {
-      return await readWorkspaceImage(fileSystem, filePath);
-    }
-
-    const target = resolveWorkspacePath(env.path, filePath);
-    if (!target.success) {
-      return err({ type: 'fs_error' as const, message: fileErrorToMessage(target.error) });
-    }
-
-    return await readWorkspaceImage(fileSystem, target.data.path);
-  },
+  readImage: (projectId: string, workspaceId: string, filePath: string) =>
+    readByPath(projectId, workspaceId, filePath, readWorkspaceImage),
 
   /**
    * 把一份图片或 PDF 读成 data URL,交给界面里的渲染器(#5269)。
@@ -311,20 +288,8 @@ const workspaceFileMethods = {
    * 绝对路径按原样读(附件的副本、任何工作区之外的文件都是这一支),相对路径按工作区解析 ——
    * 与 `readExternalFile` / `readFile` 那一对是同一条分岔,❌ 不另立第三种寻址方式。
    */
-  readInlineBinary: async (projectId: string, workspaceId: string, filePath: string) => {
-    const resolved = await resolveWorkspaceFiles(projectId, workspaceId);
-    if (!resolved.success) return resolved;
-    const { env, fileSystem } = resolved.data;
-
-    if (isAbsoluteMachinePath(filePath)) {
-      return await readInlineBinaryDataUrl(fileSystem, filePath);
-    }
-    const target = resolveWorkspacePath(env.path, filePath);
-    if (!target.success) {
-      return err({ type: 'fs_error' as const, message: fileErrorToMessage(target.error) });
-    }
-    return await readInlineBinaryDataUrl(fileSystem, target.data.path);
-  },
+  readInlineBinary: (projectId: string, workspaceId: string, filePath: string) =>
+    readByPath(projectId, workspaceId, filePath, readInlineBinaryDataUrl),
 
   ...workspaceWatches,
 
@@ -437,6 +402,8 @@ const workspaceFileMethods = {
 export const createWorkspaceFileSystemController = (chatFiles: () => Promise<ChatPreviewFiles>) => createRPCController({
   /** 已授权读出的群正文:没有项目、目录或文件系统权限。 */
   createDocumentPreview: async (documentHtml: string) => ok(createDocumentPreview(documentHtml)),
+  /** An html-render page in a message, at an address of its own (figures.ts `servePage`). */
+  createPagePreview: async (pageHtml: string) => ok(createDocumentPreview(pageHtml, 'page')),
   /** A document in a chat's folder, previewed with the files beside it (its place read here, as the signed-in person). */
   createChatFolderPreview: async (itemId: string, documentHtml: string, failureCopy: PreviewFailureCopy) => {
     const created = await createChatFolderPreview(itemId, documentHtml, failureCopy, await chatFiles());

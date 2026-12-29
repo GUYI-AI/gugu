@@ -19,6 +19,7 @@ import { ActionCard } from './components/action-card';
 import { ChangesListOrTree } from './components/changes-list-or-tree';
 import { ChangesViewModeToggle } from './components/changes-view-mode-toggle';
 import { CommitCard } from './components/commit-card';
+import { useLocalBranches } from './local-branch';
 import { SectionHeader } from './components/section-header';
 import { useChangesViewMode } from './hooks/use-changes-view-mode';
 import { usePrefetchDiffModels } from './hooks/use-prefetch-diff-models';
@@ -34,9 +35,9 @@ export const UnstagedSection = observer(function UnstagedSection() {
   const diffView = sessionView.diffView;
   const changesView = diffView?.changesView;
 
-  const changes = git.unstagedFileChanges;
+  const changes = changesView?.held?.changes ?? git.unstagedFileChanges;
   const hasChanges = changes.length > 0;
-  const hasStagedChanges = git.stagedFileChanges.length > 0;
+  const hasStagedChanges = !changesView?.held && git.stagedFileChanges.length > 0;
 
   const _activeDiff = activeDiffResource(sessionView.activePane);
   const activePath = _activeDiff?.diffGroup === 'disk' ? _activeDiff.path : undefined;
@@ -45,11 +46,12 @@ export const UnstagedSection = observer(function UnstagedSection() {
 
   const { mode: viewMode, setMode: setViewMode } = useChangesViewMode('unstaged');
 
+  const branches = useLocalBranches();
   const showConfirmActionModal = useShowModal('confirmActionModal');
 
   if (!diffView || !changesView) return null;
 
-  const handleSelectChange = (change: GitChange) => {
+  const openChange = (change: GitChange, intent: 'navigate' | 'newTab') => {
     sessionView.activePane.open(
       'diff',
       {
@@ -61,23 +63,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
         },
         status: change.status,
       },
-      { intent: 'navigate' }
-    );
-  };
-
-  const handleDoubleClickChange = (change: GitChange) => {
-    sessionView.activePane.open(
-      'diff',
-      {
-        activeFile: {
-          path: change.path,
-          type: 'disk',
-          group: 'disk',
-          originalRef: commitRef('HEAD'),
-        },
-        status: change.status,
-      },
-      { intent: 'newTab' }
+      { intent }
     );
   };
 
@@ -142,12 +128,13 @@ export const UnstagedSection = observer(function UnstagedSection() {
         count={changes.length}
         selectionState={changesView.unstagedSelectionState}
         onToggleAll={() => changesView.toggleAllUnstaged()}
-        actions={<ChangesViewModeToggle value={viewMode} onChange={setViewMode} label={translate('changes.changed')} />}
+        actions={hasChanges && <ChangesViewModeToggle value={viewMode} onChange={setViewMode} label={translate('changes.changed')} />}
       />
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {!hasChanges && (
           <EmptyState
             label={translate('changes.workingTreeClean')}
+            description={branches?.lastCommit && !branches.ahead ? translate('git.lastCommit', { subject: branches.lastCommit.subject }) : undefined}
           />
         )}
         {hasChanges && (
@@ -160,7 +147,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
                   size="xs"
                   onClick={handleDiscardSelection}
                   title={translate('changes.discardSelected')}
-                  className="text-foreground-destructive"
+                  className="text-foreground-muted hover:text-foreground-destructive hover:no-underline [&:focus-visible:not([data-pointer-focus])]:text-foreground-destructive"
                 >
                   <Undo2 className="size-3" />
                   {translate('changes.discard')}
@@ -184,7 +171,7 @@ export const UnstagedSection = observer(function UnstagedSection() {
                   disabled={!hasChanges}
                   onClick={handleDiscardAll}
                   title={translate('changes.discardAllChanges')}
-                  className="text-foreground-destructive"
+                  className="text-foreground-muted hover:text-foreground-destructive hover:no-underline [&:focus-visible:not([data-pointer-focus])]:text-foreground-destructive"
                 >
                   <Undo2 className="size-3" />
                   {translate('changes.discardAll')}
@@ -205,14 +192,15 @@ export const UnstagedSection = observer(function UnstagedSection() {
         )}
         <div className="min-h-0 flex-1 px-1">
           <ChangesListOrTree
+            foldKey="unstaged"
             viewMode={viewMode}
             changes={changes}
             rootPath={workspace.path}
             isSelected={(path) => changesView.unstagedSelection.has(path)}
             onToggleSelect={(path) => changesView.toggleUnstagedItem(path)}
             activePath={activePath}
-            onSelectChange={handleSelectChange}
-            onDoubleClickChange={handleDoubleClickChange}
+            onSelectChange={(change) => openChange(change, 'navigate')}
+            onDoubleClickChange={(change) => openChange(change, 'newTab')}
             onPrefetch={(change) => prefetch(change.path)}
           />
         </div>

@@ -9,7 +9,11 @@ import type { FamilyDeps } from '../../../../apps/desktop/electron/device-action
 import { createContactsFamily } from '../../../../apps/desktop/electron/device-actions/families/contacts'
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import { NativeCallError } from '../../../../apps/desktop/electron/device-actions/native/mac-helper-client'
+import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
+
+installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
 
 let dir: string
 let stores = 0
@@ -68,6 +72,8 @@ async function connected(call: Call = async () => ({ ok: 1 })) {
 }
 
 const methodsCalled = (helperCall: ReturnType<typeof vi.fn>) => helperCall.mock.calls.map((c) => c[0])
+
+const CHINESE = hostCatalog('zh-CN').deviceQuestions.contacts
 
 describe('通讯录动作', () => {
   it('登记 7 个名字、都在 contacts 组;删除是高风险,会问人的三个带 confirmed 参数', () => {
@@ -168,6 +174,7 @@ describe('通讯录动作', () => {
       phones: [{ label: 'mobile', value: '+86 138 0000 0001' }],
       emails: [{ label: 'work', value: 'zs@acme.com' }],
       confirmed: false,
+      questions: CHINESE,
     }, expect.anything())
     expect(await invoke('contacts.create', { ...args, confirmed: true })).toEqual({ ok: true, data: { id: 'NEW', name: '张三' } })
     expect(helperCall.mock.lastCall?.[1]).toMatchObject({ confirmed: true })
@@ -185,7 +192,7 @@ describe('通讯录动作', () => {
     expect(helperCall).not.toHaveBeenCalled()
     const r = await invoke('contacts.update', { id: 'A', phones: [{ value: '139 0000 0000' }], note: '' })
     expect(r).toMatchObject({ ok: false, code: 'needs_confirmation', confirm: { question, details: { removes: ['电话 138 0000 0000'] } } })
-    expect(helperCall).toHaveBeenLastCalledWith('contacts.update', { id: 'A', phones: [{ value: '139 0000 0000' }], note: '', confirmed: false }, expect.anything())
+    expect(helperCall).toHaveBeenLastCalledWith('contacts.update', { id: 'A', phones: [{ value: '139 0000 0000' }], note: '', confirmed: false, questions: CHINESE }, expect.anything())
     expect(await invoke('contacts.update', { id: 'A', phones: [{ value: '139 0000 0000' }], confirmed: true })).toEqual({ ok: true, data: { id: 'A' } })
   })
 
@@ -199,14 +206,14 @@ describe('通讯录动作', () => {
     expect(await invoke('contacts.delete', {})).toMatchObject({ code: 'invalid_args' })
     const asked = await invoke('contacts.delete', { id: 'A' })
     expect(asked).toMatchObject({ ok: false, code: 'needs_confirmation', confirm: { question: expect.stringContaining('「张三」') } })
-    expect(helperCall).toHaveBeenLastCalledWith('contacts.delete', { id: 'A', confirmed: false }, expect.anything())
+    expect(helperCall).toHaveBeenLastCalledWith('contacts.delete', { id: 'A', confirmed: false, questions: CHINESE }, expect.anything())
     // 只有布尔 true 才算点过头:false、字符串 "yes" 都照样先问。
     for (const notYes of [false, 'yes', 1]) {
       expect(await invoke('contacts.delete', { id: 'A', confirmed: notYes })).toMatchObject({ code: 'needs_confirmation' })
-      expect(helperCall).toHaveBeenLastCalledWith('contacts.delete', { id: 'A', confirmed: false }, expect.anything())
+      expect(helperCall).toHaveBeenLastCalledWith('contacts.delete', { id: 'A', confirmed: false, questions: CHINESE }, expect.anything())
     }
     expect(await invoke('contacts.delete', { id: 'A', confirmed: true })).toEqual({ ok: true, data: { deleted: true, id: 'A', name: '张三' } })
-    expect(helperCall).toHaveBeenLastCalledWith('contacts.delete', { id: 'A', confirmed: true }, expect.anything())
+    expect(helperCall).toHaveBeenLastCalledWith('contacts.delete', { id: 'A', confirmed: true, questions: CHINESE }, expect.anything())
   })
 
   it('调用时系统权限被收回:助手的 os_permission 原样回,并把这一组标成不可用', async () => {

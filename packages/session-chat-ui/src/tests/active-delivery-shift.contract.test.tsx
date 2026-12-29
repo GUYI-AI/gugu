@@ -5,7 +5,7 @@ import { createChatView } from '@session-chat/chat-view';
 import { generateMockTranscript } from '@session-chat/mock-transcript';
 import { createChatState } from '@session-chat/state/chat-state';
 import { expect, it } from 'vitest';
-import { projectSessionPendingDeliveries } from '../../../../apps/desktop/src/lib/pendingSessionDeliveries';
+import { hostRowPrompts } from '../../../../apps/desktop/src/lib/pendingSessionDeliveries';
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life';
 import { untilStable } from '../../../../tests/support/awaitCondition';
 
@@ -30,7 +30,7 @@ it('keeps the reader still when a rejected agent delivery loses its activity hea
     });
     const life: LifeView = { sessionId: 's', version: rejected ? 2 : 1, kind: 'ready', stage: null, hold: null, failure: null,
       lastExit: null, nativeSession: null, pending: { count: rejected ? 3 : 4, items } };
-    state.session.setPendingMessages(projectSessionPendingDeliveries(state.session.state.pendingMessages, life, prior));
+    state.session.setPendingMessages(hostRowPrompts(life, prior));
   };
   receive(false);
   const view = createChatView({ context, state, parent: host, stickToBottom: true });

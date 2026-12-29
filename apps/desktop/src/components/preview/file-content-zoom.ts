@@ -1,15 +1,16 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { clampZoom, DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM } from '@/session/shared/preview/pinch-zoom';
 import { platform } from '@/platform';
-import { readInterface, takeLegacyLocalStorage, writeInterface } from '@/lib/viewStateTable';
+import { takeLegacyLocalStorageForAccount } from '@/lib/viewStateTable';
+import { readInterface, writeInterface, writeWorkspace } from '@/lib/workspace/workspace';
 import { FILE_ZOOM_ATTRIBUTE, FILE_ZOOM_EVENT, isFileZoomCommand, type FileZoomCommand } from '@/session/shared/preview/file-zoom';
 
 /** A file type's reading zoom, or an App page's (`app:<id>`: the host zooms the App's whole page, as a browser tab). */
 export type FileZoomKind = 'markdown' | 'text-code' | 'html' | 'pdf' | 'docx' | `app:${string}`;
 const CHANGED = 'gugu:file-zoom-preference';
 const keyOf = (kind: FileZoomKind) => `gugu.file-content-zoom.${kind}`;
-// A reading zoom is view state of the device (lib/viewStateTable); the old localStorage values move over once.
-takeLegacyLocalStorage((key) => key.startsWith('gugu.file-content-zoom.'), (key, raw) => writeInterface(key, Number(raw)));
+// A reading zoom is an interface setting of the workspace (lib/workspace); the old localStorage values move over once.
+takeLegacyLocalStorageForAccount((key) => key.startsWith('gugu.file-content-zoom.'), (key, raw, account) => writeWorkspace('ui', key, Number(raw), account));
 
 const normalizeZoom = (value: number) => clampZoom(value, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM);
 

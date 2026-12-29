@@ -23,6 +23,12 @@ describe('notification audience from delivery', () => {
     expect(composerNotification({ ...audience, recipientIds: [] }, members, agents, [])?.kind).toBe('passive')
     expect(composerNotification({ ...audience, recipientIds: ['missing'] }, members, agents, [])).toBeNull()
   })
+  it('a draft that can name an agent gets a line where none has joined, offering those; blocked ones are not offered', () => {
+    const none = { ...audience, recipientIds: [], activeIds: [], agentIds: [], rawActiveCount: 0 }
+    expect(composerNotification(none, members, [], [])).toBeNull()
+    expect(composerNotification(none, members, [], [], true)).toMatchObject({ kind: 'passive', agents: agents.map(({ id }) => ({ id })) })
+    expect(composerNotification({ ...none, blockedCount: 1 }, members, [], [], true)?.agents).toEqual([])
+  })
   it('uses the returned everyone and filtering flags', () => {
     expect(composerNotification({ ...audience, everyone: true }, members, agents, [])).toMatchObject({
       kind: 'everyone', everyoneAccepted: false,

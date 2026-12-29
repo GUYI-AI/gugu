@@ -17,6 +17,11 @@ type SourceStore = {
   historyEpoch?: number;
   /** The store draws the pages it reads itself (a timeline it follows): the list is not handed them. */
   historyManagedByHost?: boolean;
+  /**
+   * Told after the list drew a page it was handed: a store whose readers follow its transcript through a revision bumps it.
+   * Every owner says what it does here (a no-op where nothing follows a revision), so a new one cannot leave its readers behind.
+   */
+  olderTurnsShown(): void;
 };
 
 /** The chat reveal controller, with the session's history loader and virtual list. */
@@ -29,14 +34,18 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
   const mounted = useRef(true);
   const loading = useRef<{ store: SourceStore; promise: Promise<TranscriptTurn[]> } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [flashMessageId, setFlashMessageId] = useState<string | null>(null);
+  // A flash belongs to the store it was revealed in.
+  const [flash, setFlash] = useState<{ of: SourceStore; id: string } | null>(null);
+  const flashMessageId = flash && flash.of === store ? flash.id : null;
   useEffect(() => {
     mounted.current = true;
-    setFlashMessageId(null);
     return () => {
       mounted.current = false;
       request.current++;
       if (timer.current) clearTimeout(timer.current);
+      // @@@flash-reset-on-leave - dropped on the way out of a store, never on the way in. An effect's body can run after a
+      // reveal has already set its flash (a frame may come first), and React then applies both before it draws: nothing flashed.
+      setFlash(held => held && held.of === store ? null : held);
     };
   }, [store]);
 
@@ -52,7 +61,10 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
     const shown = () => mounted.current && latest.current === current && view.current === currentView && current.historyEpoch === epoch;
     const land = async (turns: TranscriptTurn[]) => {
       if (!shown() || !currentView || !turns.length) return;
-      if (!current.historyManagedByHost) currentView.loadOlder(turns);
+      if (!current.historyManagedByHost) {
+        currentView.loadOlder(turns);
+        current.olderTurnsShown();
+      }
       // History is committed before the virtual list publishes its rows and height map.
       // Let that layout frame finish before resolving an anchor or starting its flash.
       await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
@@ -109,9 +121,10 @@ export function useSessionSourceMessage(store: SourceStore | null | undefined, v
       current: valid,
       missing: () => missing.current(),
       flash: () => {
-        setFlashMessageId(target());
+        const id = target();
+        setFlash(id ? { of: current, id } : null);
         if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setFlashMessageId(null), SOURCE_MESSAGE_FLASH_MS);
+        timer.current = setTimeout(() => setFlash(null), SOURCE_MESSAGE_FLASH_MS);
       },
     });
   }, [loadOlder, view]);

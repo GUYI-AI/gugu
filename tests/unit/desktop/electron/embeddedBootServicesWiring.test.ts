@@ -16,7 +16,7 @@ function setup(browserFeatures: boolean) {
     log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     searchService: { initialize: action('search') },
     workspaceFileIndexService: { initialize: action('file-index') },
-    migrateLegacyBrowserPartitionDirs: action('browser-partitions'),
+    renamePartitionDirs: action('browser-partitions'),
     sweepAppSessionLeftovers,
     appsService: () => ({ list: () => {
       sweepAppSessionLeftovers()
@@ -39,15 +39,16 @@ function setup(browserFeatures: boolean) {
     },
     settleTerminalEnabled: wait('terminal-settings'),
     upgradeProjectPinsToSidebarOnce: action('sidebar-pins'),
-    applyKeyboardSettings: action('apply-keyboard'),
     setBrowserCorsRelaxationSettings: action('apply-browser'),
     promptLibraryService: { initialize: wait('prompt-library') },
-    setAgentNotificationOpener: action('notification-opener'), openLink: vi.fn(),
+    setAgentNotificationPorts: action('notification-opener'), openLink: vi.fn(),
+    agentBannerClicked: vi.fn(async () => true),
     agentStatusWriter: { initialize: action('status-writer'), on: action('status-listener') },
     installSessionsGoneFeed: action('sessions-gone-feed'), onSessionsGone: vi.fn(() => () => {}), noteDatabaseActivity: vi.fn(),
     agentHookService: { initialize: wait('agent-hooks') },
     initializeAcpRuntimeProcess: wait('acp-worker'),
     initializeAgentConfigRuntimeProcess: wait('agent-config-worker'),
+    readCurrentCodexUsage: action('codex-usage'),
     acpAgentStatusBridge: { initialize: action('acp-status') },
     installPlatformCheckpointFeed: action('platform-checkpoint'),
     installRunIntervalRecorder: action('run-intervals'), sessionEvents: {},
@@ -57,7 +58,7 @@ function setup(browserFeatures: boolean) {
     setSessionStatusFeed: action('session-status-feed'), onAgentStatus: vi.fn(() => () => {}),
     setConnectionConfigRootResolver: action('connection-config'), connectionConfigRoot: vi.fn(),
     setSessionWake: action('session-wake'), ensureEmdashSession: vi.fn(),
-    setSessionCancel: action('session-cancel'), cancelEmdashTurn: vi.fn(),
+    setSessionCancel: action('session-cancel'), cancelSessionTurn: vi.fn(),
     setGuguToolsOffReader: action('mcp-tools'), mcpLibraryService: {},
     encryptedAppSecretsStore: { deleteSecret: wait('retired-secret') },
   }
@@ -80,7 +81,7 @@ function setup(browserFeatures: boolean) {
     exports.connectSessionHostServices({
       ...globals,
       ensureEmdashSession: vi.fn(),
-      cancelEmdashTurn: vi.fn(),
+      cancelSessionTurn: vi.fn(),
     })
   }
   return { globals, run, order, presence, stopActivity }
@@ -94,19 +95,32 @@ describe('embedded startup services', () => {
     expect(f.globals.log.warn).toHaveBeenCalledWith('extensions: failed to sweep session leftovers', expect.objectContaining({ error: expect.any(Error) }))
     expect(f.order).toEqual([
       'search', 'file-index', 'browser-partitions', 'preinstalled-apps', 'extension-backgrounds', 'first-run', 'app-updates',
-      'project-settings', 'pr-sync', 'activity', 'automations', 'app-service', 'app-settings', 'terminal-settings',
-      'sidebar-pins', 'keyboard', 'apply-keyboard', 'browser', 'apply-browser', 'prompt-library', 'notification-opener',
+      'project-settings', 'pr-sync', 'activity', 'app-service', 'app-settings', 'terminal-settings',
+      // Schedules start once the terminal switch has a value: one already due asks it at once.
+      'automations', 'sidebar-pins', 'browser', 'apply-browser', 'prompt-library', 'notification-opener',
       'status-writer', 'sessions-gone-feed', 'status-listener', 'agent-hooks', 'acp-worker', 'agent-config-worker',
-      'acp-status', 'platform-checkpoint', 'run-intervals', 'idle-reclaim', 'extension-feed', 'session-status-feed',
+      'codex-usage', 'acp-status', 'platform-checkpoint', 'run-intervals', 'idle-reclaim', 'extension-feed', 'session-status-feed',
       'connection-config', 'session-wake', 'session-cancel', 'mcp-tools', 'retired-secret',
     ])
     expect(f.globals.stopActivityCollector).toBe(f.stopActivity)
   })
 
+  it('joins an agent banner to the account window and its click to the session opener', async () => {
+    const f = setup(true)
+    await f.run()
+    const [ports] = f.globals.setAgentNotificationPorts.mock.calls[0] as unknown as [{
+      bannerClicked(banner: object): Promise<boolean>; open: unknown
+    }]
+    const banner = { title: 'Codex', body: 'Your agent needs your approval', silent: false }
+    await expect(ports.bannerClicked(banner)).resolves.toBe(true)
+    expect(f.globals.agentBannerClicked).toHaveBeenCalledExactlyOnceWith(banner)
+    expect(ports.open).toBe(f.globals.openLink)
+  })
+
   it('keeps the session status feed on headless hosts and defers only delivery for presence I/O', async () => {
     const f = setup(false)
     await f.run()
-    expect(f.globals.migrateLegacyBrowserPartitionDirs).not.toHaveBeenCalled()
+    expect(f.globals.renamePartitionDirs).not.toHaveBeenCalled()
     expect(f.globals.installAppAgentChangeFeed).not.toHaveBeenCalled()
     expect(f.globals.setSessionStatusFeed).toHaveBeenCalledExactlyOnceWith(f.globals.onAgentStatus)
     expect(f.globals.installDeferredMessageDelivery).not.toHaveBeenCalled()

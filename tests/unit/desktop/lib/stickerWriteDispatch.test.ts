@@ -4,7 +4,7 @@ import { setAccessTokenOwner } from '@/lib/authBoundedFetch'
 import { keepAuthSessionBoundary, resetAuthSessionBoundary } from '@/lib/authSessionLoss'
 import { publishRendererSession } from '@/lib/sessionPublication'
 import {
-  markStickerPicked, reconcileStickerImport, removeSticker, updateSticker, uploadStickerBatch, writeStickerCollection,
+  markStickerPicked, reconcileStickerImport, removeSticker, updateSticker, uploadStickerBatch,
 } from '@/lib/stickers/stickerLibraryRepository'
 /** The sign-in's owner as these cases need it: every pass goes as it is, a refused one is renewed by `rejected`. */
 const renewOnRefusal = (rejected: (sent: string) => Promise<string | null>) => setAccessTokenOwner({ usable: async sent => sent, rejected })
@@ -87,7 +87,6 @@ it.each([
   ['mark_my_sticker_picked', () => markStickerPicked(owner, id)],
   ['update_my_sticker', () => updateSticker(owner, base, { name: 'Cat', tags: [], collectionId: null, favorite: true })],
   ['remove_my_sticker', () => removeSticker(owner, base)],
-  ['write_my_sticker_collection', () => writeStickerCollection(owner, { id, name: 'Plans', revision: null, delete: false })],
 ] as const)('does not automatically dispatch %s again after a transient 503', async (op, act) => {
   publish()
   const wire = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json({ code: 'fixture-unavailable' }, 503))

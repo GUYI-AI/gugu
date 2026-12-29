@@ -1,3 +1,4 @@
+import { SupportReplies } from '@/features/support/SupportReplies'
 import type { ReadReceiptHandle } from '@/hooks/useReadReceiptPanel'
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createSelectStore, sameShallow, useSelect, type SelectStore } from '@/lib/selectStore'
@@ -7,10 +8,9 @@ import { SurfaceShownContext } from '@/lib/retainedSurface'
 import { holdMessageFigureViews, messageFigureSlots, useMessageFigureRows } from './messageFigureRetention'
 import type { CSSProperties, MouseEvent, PointerEvent, ReactNode, Ref, TouchEvent } from 'react'
 import type { MessageItem, MessageSendState, TopicSummary } from '@gugu/core/shared/types/chat'
-import type { HeldMessage } from '@gugu/core/shared/ui/systemNotice'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
 import { computeGroupedWithPrev } from '@gugu/core/shared/ui/messageListModels'
-import { deriveMessageSendState, deriveReadReceipt, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
+import { deriveMessageSendState, deriveReadReceipt, stillWaitingAgents, type MessageRecipientFacts } from '@gugu/core/shared/ui/messageState'
 import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
 import { useTranslation } from 'react-i18next'
 import { TopicAttention } from './GroupTopicsRows'
@@ -27,6 +27,9 @@ import { Chip } from '../ui/Chip'
 import { MessageRow } from './MessageRow'
 import { MessageSenderProvider } from './MessageSenderProvider'
 import { MessageBubble } from './MessageBubble'
+import { SelectionCheckbox } from '../contacts/ContactSearch'
+import './messageSelect.css'
+import { MessageStars } from './MessageStarButton'
 import { AgentFloodSystemNotice } from './AgentFloodSystemNotice'
 import { MemberJoinNotice, type MentionTarget } from '../groups/MemberJoinNotice'
 import { parseSystemNotice } from '@gugu/core/shared/ui/systemNotice'
@@ -73,7 +76,6 @@ function computeReadReceipt(
   return { read: receipt.readCount, total: receipt.totalRecipients }
 }
 
-// @@@multi-select (#988) — 多选行首勾选框，沿用 ForwardMessageDialog 的圆形勾选样式（--primary / --accent-tint-row）。
 
 
 /**
@@ -103,8 +105,8 @@ export interface MessageListRowProps {
   /** #1708 命中「来源消息跳转」时高亮闪烁的消息 id。 */
   flashMessageId: string | null | undefined
   memberReadSeqs: Record<string, number>
+  showReadReceipts?: boolean
   /** My messages an agent has not taken yet (useMessageDelivery): their bubbles say so until it reads them. */
-  deliveryWaits: ReadonlyMap<string, HeldMessage>
   /** Who each of my messages is for (useMessageDelivery): denominators of its read receipt. */
   recipientFacts: MessageRecipientFacts
   // 私聊/AI 没有 thread surface；群聊 thread 由右侧 panel 承载。
@@ -125,7 +127,7 @@ export interface MessageListRowProps {
   onOpenTopic: ((messageId: string) => void) | undefined
   topicAnchors: ReadonlyMap<string, TopicSummary[]> | null | undefined
   onOpenTopicAnchor: ((topicChatId: string) => void) | undefined
-  /** 这条线上「agent 超过 5 个已自动转 passive」的那条系统消息(每条线至多一条)。 */
+  /** 这条线上「agent 超过数量线已自动转 passive」的那条系统消息(每条线至多一条)。 */
   agentFloodNoticeMessageId: string | null | undefined
   onAgentFloodUndone: (() => void) | undefined
   onOpenFile: ((meta: ParsedAttachment, message?: MessageItem) => void) | undefined
@@ -140,34 +142,8 @@ export interface MessageListRowProps {
 // @@@2186 — 主时间线 rows 只有消息行。#1671 后 in-list 运行态改由 composer 上方浮动条统一显示，曾经的
 // agentActivity 行渲染恒为 null——一个零高的 virtuoso 行，agent 运行期间每次行测量都对它报一条
 // "react-virtuoso: Zero-sized element" console error（#2186），故该行类型随 #1671 的契约一并移除。
-export type ChatListRowItem = { type: 'message'; message: MessageItem }
+export type ChatListRowItem = { type: 'message'; message: MessageItem; newFeedback?: boolean; question?: boolean }
 
-const SelectionCheckbox = ({ checked }: { checked: boolean }) => (
-  <div
-    aria-checked={checked}
-    role="checkbox"
-    style={{
-      width: 18,
-      height: 18,
-      borderRadius: 'var(--radius-circle)',
-      flexShrink: 0,
-      border: checked ? '2px solid var(--primary)' : '2px solid var(--border-subtle)',
-      background: checked ? 'var(--primary)' : 'var(--bg-transparent)',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      transition: 'background var(--transition-fast), color var(--transition-fast)',
-    }}
-  >
-    {checked && (
-      <svg width="10" height="8" viewBox="0 0 10 8" fill="none" aria-hidden="true">
-        <path d="M1 4l3 3 5-6" stroke="var(--card)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    )}
-  </div>
-)
-const SELECT_ROW_STYLE: CSSProperties = { display: 'flex', alignItems: 'center', gap: 10, padding: '0 14px', cursor: 'pointer' }
-const SELECT_BUBBLE_STYLE: CSSProperties = { flex: 1, minWidth: 0, pointerEvents: 'none' }
 type Handlers = Pick<MessageListRowProps, 'onReaction' | 'onQuote' | 'onForward' | 'onDelete' | 'onToggleSelect'> & {
   onVisible: (msg: MessageItem) => void
   /** Read at the moment of a click: a selection change re-renders the rows it flips, not the album's other files. */
@@ -188,6 +164,8 @@ type RowView = {
   msg: MessageItem
   album: readonly MessageItem[] | undefined
   showReplyQuote: boolean
+  newFeedback?: boolean
+  question?: boolean
   showTimeDivider: boolean
   groupedWithPrev: boolean
   groupedWithNext: boolean
@@ -227,22 +205,24 @@ function rowViewsOf(rows: readonly ChatListRowItem[], props: MessageListRowProps
     const msg = row.message
     const album = albums.get(msg.id)
     const counted = album ? { ...msg, seq: newestDelivered(album).seq } : msg // read as far as its last file
-    const readReceipt = computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts) // @@@1577 M5 A6 — 单次派生
+    const readReceipt = props.showReadReceipts === false ? undefined : computeReadReceipt(counted, props.memberReadSeqs, props.recipientFacts)
     const prevRow = index > 0 ? rows[index - 1] : undefined
     const nextRow = rows[index + 1]
     // 连续消息合组：同一发送者、无时间分隔线切断、双方都是普通消息时，后续消息隐藏头像+名字/时间行，
     // 只留气泡（间距也收紧）。whisper 形态特殊，不参与合组。
-    const showTimeDivider = shouldShowTimeDivider(props.messages, index, phoneToday)
+    const showTimeDivider = !!row.newFeedback || shouldShowTimeDivider(props.messages, index, phoneToday)
     const prevMsg = prevRow?.message ?? null
     const view: RowView = {
       msg,
       album,
       showReplyQuote: quoteIds.has(msg.id),
       showTimeDivider,
+      newFeedback: row.newFeedback,
+      question: row.question,
       groupedWithPrev: computeGroupedWithPrev({ showTimeDivider, prevMsg, msg, prevIsThreadRoot: false }),
-      groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
+      groupedWithNext: !!nextRow && computeGroupedWithPrev({ showTimeDivider: !!nextRow.newFeedback || shouldShowTimeDivider(props.messages, index + 1), prevMsg: msg, msg: nextRow.message, prevIsThreadRoot: false }),
       sendState: computeSendState(counted, props.memberReadSeqs, props.recipientFacts),
-      undeliveredTo: props.deliveryWaits.get(msg.id)?.undeliveredTo.join(','),
+      undeliveredTo: stillWaitingAgents(msg).filter((agentId) => props.memberProfiles[agentId]?.peerControls?.showAgent !== false).join(',') || undefined,
       readReceiptRead: readReceipt?.read,
       readReceiptTotal: readReceipt?.total,
       memberProfile: msg.sender_user_id === null ? null : (props.memberProfiles[msg.sender_user_id] ?? null), // @@@2051 null=注销,无档、非 agent
@@ -263,6 +243,7 @@ type SeenRows = Map<string, () => void>
 const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { id: string; seenRows: SeenRows; parked: boolean }) {
   // The row is memoized: the language is one of its inputs, so a switch redraws it.
   const { resolvedLocale } = useLocale()
+  const { t } = useTranslation('messaging')
   const store = useContext(RowStoreContext)!
   const view = useSelect(store, (list) => list.rows.get(id), Object.is)
   const shared = useSelect(store, (list) => list.shared, Object.is)
@@ -318,6 +299,12 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
   if (!view) return null
   const { msg, memberProfile, selected: isSelected } = view
   const { isRoomChat, selectMode, bubbleMemberProfiles } = shared
+  // The menu's 「多选」 press reaches this row too (a portal's events rise through its React parent): only a press on the row itself picks it.
+  const pickRow = (event: MouseEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target as Node)) return
+    if (whole) whole.toggle(isSelected)
+    else handlers.onToggleSelect(msg.id)
+  }
   const notice = parseSystemNotice(msg) // @@@6386 服务端落的「X 加入了群聊」;回合失败那种是 agent 自己的气泡(AgentReplyFailureBody)
   const onSenderAvatar = (event: { target: EventTarget }) => (event.target as Element).closest('[data-message-sender-id]') !== null
   const mentionGestures = mentionTarget ? {
@@ -346,7 +333,7 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
       undeliveredTo={view.undeliveredTo}
       readReceiptRead={view.readReceiptRead}
       readReceiptTotal={view.readReceiptTotal}
-      // #2098 owner 定:已读回执逐条显示(每条本人消息都挂环),非只末条。气泡内已按 is_mine + read>0 门控。
+      // #2098 Each outgoing row with receipt counts shows its own ring.
       showReadReceipt={msg.is_mine}
       groupedWithPrev={view.groupedWithPrev}
       groupedWithNext={view.groupedWithNext}
@@ -380,25 +367,26 @@ const MessageListRow = memo(function MessageListRow({ id, seenRows, parked }: { 
         /* @@@ui-ruler 时间分隔 = Chip(小标签的唯一实现:18px 药丸、caption 字号、muted 底)。
            原来是这里自己拍的 10px 圆角 + 2/10 内距 + 裸 11px。 */
         <div style={{ textAlign: 'center', margin: 'var(--spacing-sm) 0 var(--spacing-xs)', userSelect: 'none' }}>
-          <Chip>{formatCalendarDay(msg.created_at, { withTime: true }, resolvedLocale)}</Chip>
+          <Chip>{formatCalendarDay(msg.created_at, { withTime: true }, resolvedLocale)}{view.newFeedback && ` · ${t('customerSupport.newFeedback')}`}</Chip>
         </div>
       )}
       {/* @@@multi-select (#988) — 多选态：行首勾选框 + 整行点击切换选中；内层气泡 pointer-events:none
           全面禁交互（连带隐藏悬浮操作条/菜单/长按）。
           @@@select-same-tree — 气泡在两种态下挂在同一棵外壳里，进出多选只改外壳的样式和勾选框;
           外壳要是只在多选态才包,每只可见气泡都会卸载重挂(正文 markdown 重解析),点「多选」整列卡一下。 */}
-      {!selectMode && view.agentFloodNotice ? (
-        <AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} />
-      ) : !selectMode && notice?.kind === 'member-joined' ? (
-        <MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} />
+      {/* A system notice is not a message to pick: while picking it looks as ever, and its buttons and names are inert. */}
+      {view.agentFloodNotice ? (
+        <div inert={selectMode || undefined}><AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} /></div>
+      ) : notice?.kind === 'member-joined' ? (
+        <div inert={selectMode || undefined}><MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} /></div>
       ) : (
         <div
-          data-message-select-row={selectMode ? msg.id : undefined}
-          onClick={selectMode ? () => whole ? whole.toggle(isSelected) : handlers.onToggleSelect(msg.id) : undefined}
-          style={selectMode ? { ...SELECT_ROW_STYLE, background: isSelected ? 'var(--accent-tint-row)' : undefined } : undefined}
+          data-message-select-row={selectMode ? msg.id : undefined} data-mine={selectMode && msg.is_mine ? '' : undefined}
+          onClick={selectMode ? pickRow : undefined}
         >
-          {selectMode && <SelectionCheckbox checked={isSelected} />}
-          <div style={selectMode ? SELECT_BUBBLE_STYLE : undefined}>{bubble}</div>
+          {selectMode && <div className="gg-message-select-tick" role="checkbox" aria-checked={isSelected}><SelectionCheckbox checked={isSelected} /></div>}
+          <div data-select-body="">{bubble}</div>
+          {view.question && !selectMode && !shared.readOnly && <SupportReplies message={msg} mobile={shared.mobile} />}
         </div>
       )}
       {/* @@@5856 锚点:这条消息长出来的话题挂在它底下(它是这条消息的附件,所以跟气泡同侧同缩进)。正文要传进去:话题名默认就是从这条正文截的,
@@ -482,9 +470,11 @@ export function MessageList({
   initialTopMostItemIndex = OPEN_AT_LATEST,
   onAtBottomChange,
   followTail = true,
+  windowReady = true,
   style,
   unreadAbove,
   mentions,
+  header,
   footer,
   readOnly = false,
 }: {
@@ -496,12 +486,15 @@ export function MessageList({
   initialTopMostItemIndex?: ListLanding | null // null = 落点还没定(恢复位置的锚点还在载入):先藏着,别露出最新处(#6595)
   onAtBottomChange?: (atBottom: boolean) => void
   followTail?: boolean
+  windowReady?: boolean
   style?: CSSProperties
   /** @@@6530 这次打开时的第一条未读:在视口上方时右上角出「↑ 新消息」,点了跳过去。 */
   /** The first unread (or first call) above the viewport; calls > 0 shows their count, as the list's red number. */
   unreadAbove?: UnreadAbove | null
   /** The calls left to step through, from the same pill (useMentionJump). */
   mentions?: MentionPill | null
+  /** Sits before the first row and scrolls with the messages; drawn only while the window reaches the first row. */
+  header?: ReactNode
   /** 接在最后一条后面、随消息流一起滚的那一格(助理聊天里它在处理时的打字气泡);窗口没到最新处时不画。 */
   footer?: ReactNode
   /** A list only looked at (a preview): its rows take no input and report no reads; rowProps from readOnlyRowProps. */
@@ -615,7 +608,10 @@ export function MessageList({
       {/* 每换一条线(resetKey)换一个滚动容器:落点、贴底电平、锚定都从这条线自己的第一帧开始。 */}
       <div key={scope} ref={handleScrollerRef} tabIndex={0} data-testid={AUTOMATION_TEST_IDS.chatMessageList} data-unread-stream-surface="main" data-phone-chat-list={rowProps.mobile || undefined} data-chat-dock-reads="" data-message-avatars="true" data-image-gallery="" className="gg-scroll-top-fade" style={LIST_SCROLLER_STYLE}>
         <div ref={contentRef} data-message-list-flow="" inert={readOnly || undefined}>
-          {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
+          {start === 0 ? header : null}
+          <MessageStars ready={windowReady && shown && !hidden}>
+            {slots.map(({ id, parked }) => <MessageListSlot key={id} id={id} parked={parked} flash={id === rowProps.flashMessageId} seenRows={seenRows} />)}
+          </MessageStars>
           {end >= rows.length ? footer : null}
           {/* 会话底部那一摞浮在消息流上(ChatBottomDock 写的 --chat-dock-h),滚到底的最后一条落在它上面;没有它就是 0。 */}
           <div aria-hidden data-chat-dock-reads="" data-chat-dock-padding="" className="h-[var(--chat-dock-h,0px)]" />

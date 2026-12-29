@@ -50,6 +50,7 @@ const EXPECTED: Record<string, Partial<Record<GuguPermissionMode, readonly strin
 };
 
 const NOT_ON_ARGV: Record<string, { modes: readonly GuguPermissionMode[]; reason: string }> = {
+  pi: { modes: ['full-access'], reason: 'pi has no permission flag: it never asks' },
   copilot: { modes: ['read-only'], reason: 'copilot 1.0.124 --help 只有放行的旗标(--allow-*),没有「每次都问」的旗标;不加就是问' },
   opencode: { modes: ['read-only', 'full-access'], reason: '档位由会话包写进 OPENCODE 配置(default_agent 和 permission 规则);2.x 没有对应的旗标' },
   mimocode: { modes: ['plan', 'edit', 'full-access'], reason: 'MiMo reads its mode from the generated session configuration; it has no per-tier argv flags' },

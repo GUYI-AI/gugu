@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest'
 import { createCellTable } from '../../../../../apps/desktop/src/lib/sync/cells'
-import { lineOf, settingsOf } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import { lineOf, settingsOf } from '@gugu/core/shared/chat-list/conversation'
 import { createInView } from '../../../../../apps/desktop/src/lib/sync/inView'
 import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import { readUserEvent } from '../../../../../apps/desktop/src/lib/sync/listEvents'

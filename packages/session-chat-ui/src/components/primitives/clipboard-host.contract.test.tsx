@@ -11,7 +11,7 @@ let host: HTMLDivElement;
 afterEach(() => { dispose?.(); host?.remove(); vi.restoreAllMocks(); });
 function mount(commands: ChatCommands) {
   host = document.createElement('div'); document.body.append(host);
-  dispose = render(() => <CommandsContext.Provider value={() => commands}><CopyButton text={'代码 中文\nconst n = 938;\n'} variant="overlay" /></CommandsContext.Provider>, host);
+  dispose = render(() => <CommandsContext.Provider value={() => commands}><CopyButton text={'代码 中文\nconst n = 938;\n'} /></CommandsContext.Provider>, host);
   return host.querySelector('button')!;
 }
 

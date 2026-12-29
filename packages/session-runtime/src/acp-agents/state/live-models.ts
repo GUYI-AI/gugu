@@ -1,3 +1,4 @@
+import { isLiveModelObject as isObjectLike } from '../../util/live-model-object';
 import {
   acpApiContract,
   acpRuntimeApiContract,
@@ -121,8 +122,4 @@ function assignDraft<T>(draft: T, next: T): T | void {
       draftRecord[key] = incoming;
     }
   }
-}
-
-function isObjectLike(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }

@@ -1,8 +1,11 @@
 /* global sampleRate */
 /* Loaded by AudioWorklet, never on the UI thread. Fractional sample phase survives render quanta. */
 class DictationPcm extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super()
+    // Dictation consumes 100 ms at 24 kHz, voice calls consume 20 ms at 16 kHz.
+    this.rate = options?.processorOptions?.call ? 16000 : 24000
+    this.frameLength = this.rate === 16000 ? 320 : 2400
     this.phase = 0
     this.samples = []
     this.sum = 0
@@ -31,12 +34,12 @@ class DictationPcm extends AudioWorkletProcessor {
       let value = 0
       for (const channel of input) value += channel[i] / input.length
       this.sum += value; this.count++
-      this.phase += 24000
+      this.phase += this.rate
       if (this.phase >= sampleRate) {
         this.samples.push(this.sum / this.count)
         this.phase -= sampleRate; this.sum = 0; this.count = 0
       }
-      if (this.samples.length === 2400) this.flush()
+      if (this.samples.length === this.frameLength) this.flush()
     }
     return true
   }

@@ -4,7 +4,7 @@ import { modalStore } from './modal-store';
 /**
  * Shell sheets and image previews mark their own document with aria-modal. Pop-outs have a separate document.
  */
-export function hasOpenModalDialog(doc: Document = document): boolean {
+function hasOpenModalDialog(doc: Document = document): boolean {
   return doc.querySelector('[aria-modal="true"]') !== null;
 }
 

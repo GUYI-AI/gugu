@@ -4,10 +4,14 @@ import { pinnedEnv, readProviderSettings } from './agent-spawn-env';
 import type { BridgeWait } from '@main/core/agents/acp-bridge';
 import { resolveAgentHomeEnv } from '@main/core/agents/agent-home';
 import { buildAgentEnv } from '@main/core/pty/pty-env';
+import { localLaunchProbeContext } from '@main/core/acp/transport/local-launch-probe';
+import { AgentInstallFailedError } from './ensure-agent-installed';
 import type { ResolvedShellProfile } from '@main/core/terminal-shell/types';
 
 type ResolveLocalAgentRunOptions = {
   startRuntime?: { signal?: AbortSignal; preflightOnly?: boolean };
+  /** A one-off process run as the session does, not its engine: it leaves no launch record (@@@connection-drift). */
+  besideSession?: boolean;
   /** 给哪条腿用 —— **必填**:只有聊天腿配 ACP 桥接(见 `AgentRunRole`)。 */
   role: AgentRunRole;
   shellProfile?: ResolvedShellProfile;
@@ -16,6 +20,8 @@ type ResolveLocalAgentRunOptions = {
   sourceSessionId?: string;
   /** The session's folder (a session start passes it): a Claude connection session's reviewer reads the project and local settings there. */
   cwd?: string;
+  /** For a start inside the sandbox: nothing from the person's shell and no account credential goes in. */
+  sandboxed?: boolean;
   forLogin?: boolean;
   /**
    * 只有真会话启动传(#6394):经回调把「等配对的 ACP 桥接下载」这一步报进启动进度。
@@ -53,7 +59,8 @@ export async function resolveLocalAgentRunContext(
   ]);
 
   const env = buildAgentEnv({
-    agentApiVars: true,
+    agentApiVars: !options.sandboxed,
+    includeUserShellEnv: !options.sandboxed,
     includeShellVar: true,
     shellProfile: options.shellProfile,
     // 用户在 Agents 设置里填的环境变量。从前只有终端腿读得到这一格 —— 聊天腿、登录、
@@ -116,7 +123,6 @@ async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRu
   const selection = await hostDependencyStore.getSelection('local', 'codex');
   if (selection && selection.kind !== 'auto') return cli;
   const { getPlugin } = await import('./plugin-registry');
-  const { localLaunchProbeContext } = await import('../acp/transport/local-acp-process-host');
   const { resolveSessionRuntimeCompatible, SessionRuntimeCompatibilityError } = await import('./session-runtime-compatibility');
   const { diskFileStamp } = await import('@gugu/session-core/exec');
   const { sessionBundle: descriptor, hostDependency: { versionLine } } = getPlugin('codex').capabilities;
@@ -132,10 +138,9 @@ async function prepareCodexExecutable(cli: AgentRunContext['cli'], role: AgentRu
     }
   };
   if (cli.kind === 'resolved' ? await check(cli.path) : cli.code !== 'harness-not-installed') return cli;
-  const { agentsController } = await import('./controller');
-  const { AgentInstallFailedError } = await import('./ensure-agent-installed');
+  const { installAgent } = await import('./agent-installs');
   signal?.throwIfAborted();
-  const result = await agentsController.install('codex', 'mise', selection?.registry, { signal, keepSelection: true });
+  const result = await installAgent('codex', 'mise', selection?.registry, { signal });
   signal?.throwIfAborted();
   if (!result.success) throw new AgentInstallFailedError('codex', result.error);
   const installed = await resolveCli('codex');
@@ -159,10 +164,11 @@ async function resolveRunConnection(
       // 用户在 shell 里导出的 CLAUDE_CONFIG_DIR / CODEX_HOME 就在这份 env 里:「用户自己的配置根」按它算。
       nativeEnv: env,
     }));
+  if (options.sandboxed) delete connection.credentialEnv;
   if (options.sessionId) {
     const { resolveCustomModelRunContext } = await import('./custom-model-run-context');
     const custom = await resolveCustomModelRunContext(providerId, options.sessionId, options.sourceSessionId, options.role === 'acp',
-      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}) });
+      { env: { ...env, ...configRootEnv }, ...(options.cwd ? { cwd: options.cwd } : {}), besideSession: options.besideSession });
     Object.assign(connection, custom, { unsetEnv: [...(connection.unsetEnv ?? []), ...(custom.unsetEnv ?? [])] });
   }
   if (providerId === 'claude') await applyClaudeReviewContext(options, env, configRootEnv, connection);

@@ -37,11 +37,9 @@ vi.mock('@renderer/features/projects/stores/project-selectors', () => ({
   getProjectStore: () => undefined,
   getProjectViewStore: () => undefined,
   firstMountedProjectId: () => undefined,
-  mountedProjectData: () => undefined,
   projectDisplayName: () => undefined,
   projectViewKind: () => 'unknown',
   getGitRepositoryStore: () => undefined,
-  getProjectSettingsStore: () => undefined,
   getPrSyncStore: () => undefined,
 }));
 
@@ -50,7 +48,6 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   findSessionAnywhere: () => undefined,
   getSessionView: () => undefined,
   getEditorView: () => undefined,
-  getDiffView: () => undefined,
   getSessionGitWorktreeStore: () => undefined,
   sessionAgentStatus: () => null,
   pageSessions: () => [],
@@ -62,10 +59,8 @@ vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
   getTerminalsForSession: () => [],
   getWorkspaceForSession: () => undefined,
   getWorkspaceViewModel: () => undefined,
-  sessionDisplayName: () => undefined,
   describeSessionFailure: () => undefined,
   sessionErrorMessage: () => undefined,
-  projectMountErrorMessage: () => undefined,
 }));
 
 vi.mock('@renderer/features/integrations/use-connected-issue-providers', () => ({

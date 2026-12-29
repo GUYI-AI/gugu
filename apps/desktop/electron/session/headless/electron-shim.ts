@@ -4,7 +4,7 @@
  * 进程仍以 ELECTRON_RUN_AS_NODE=1 跑 Electron 二进制,原生模块因此保持 Electron 的 ABI。
  * ipcMain / MessageChannelMain 故意抛错:无头模式的 IPC 必须走注入的 getHostIpc() 抽象。
  */
-import { fork, spawn } from '@gugu/core/local/childProcess'
+import { fork, spawn, windowsSystemProgram } from '@gugu/core/local/childProcess'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
@@ -14,6 +14,7 @@ import { readSharedUserDataPointer } from '../../foundation/shared-user-data'
 import { isAccountSessionDir } from '../../../shared/session-layout'
 import { deviceKind } from '../../../shared/device-kind'
 import { launcherFact } from '../../../shared/launcher-facts'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 let cachedUserData: string | null = null
 /** 上一次解析走的是哪条分支 —— 供启动时打一行,「为什么还是两份数据」才查得出来。 */
@@ -81,7 +82,7 @@ class HeadlessApp extends EventEmitter {
   // file-logger 只在 app.setAppLogsPath 存在时才初始化文件落点;替身缺它 → 无头宿主的结构化日志
   // 静默丢失(2026-09-04 排"反复重连"时发现:连接建立/关闭一条都没落)。默认 <userData>/logs。
   setAppLogsPath(target?: string): void {
-    const resolved = target ? path.resolve(target) : path.join(userDataDir(), 'logs')
+    const resolved = target ? path.resolve(target) : dataPath(userDataDir(), 'logs')
     fs.mkdirSync(resolved, { recursive: true })
     this.logsPath = resolved
   }
@@ -97,6 +98,8 @@ class HeadlessApp extends EventEmitter {
   }
   getVersion = (): string => launcherFact('GUGU_TASK_HOST_VERSION')
   getName = (): string => 'gugu-task-host'
+  // No desktop here, so no default browser: the empty name is what the cookie import reads as "none recognised".
+  getApplicationNameForProtocol = (_url: string): string => ''
   getAppPath = (): string => launcherFact('GUGU_TASK_HOST_APP_PATH')
   getAppMetrics(): AppMetric[] {
     const rss = Math.round(process.memoryUsage().rss / 1024)
@@ -116,33 +119,16 @@ class HeadlessApp extends EventEmitter {
 export const app = new HeadlessApp()
 
 let cachedKey: Buffer | null = null
-let warnedAboutKeyFile = false
 
 /**
- * @@@host-secret-key - The desktop's account process gets its key from the desktop window, which keeps it sealed by the
- * system keychain: it lives only in this process's memory, so nothing on disk opens the account's credentials. Set
- * before anything encrypts; the key file below is the server's own way and is then never read or written.
+ * @@@host-secret-key - Every account process, a server's and the desktop's, keeps the key its own sign-in is encrypted
+ * with in its own directory (`task-host-secret.key`, 0600), as the agents' tokens beside it are kept: no system keychain
+ * is asked, so an account runs on any computer, a Linux one without a keyring or offline included. The person's secrets
+ * are another matter: a server's use this key too, the desktop's are sealed by the system (foundation/secrets/window-keys.ts).
  */
-export function useHostSecretKey(key: Buffer): void {
-  if (key.length !== 32) throw new Error('The host secret key must be 32 bytes')
-  if (cachedKey !== null) throw new Error('A secret key is already in use')
-  cachedKey = key
-}
-
 function secretKey(): Buffer {
   if (cachedKey !== null) return cachedKey
-  const keyPath = path.join(userDataDir(), 'task-host-secret.key')
-  if (!warnedAboutKeyFile) {
-    warnedAboutKeyFile = true
-    process.stderr.write(
-      [
-
-      '[无头任务宿主] 注意:凭据没有进系统钥匙串,而是用本地密钥文件加密的(AES-256-GCM)。\n' +
-        `密钥文件:${keyPath}\n` +
-        '拿到这个文件的人就能解开所有已保存的凭据,请按凭据本身的等级保护它。'
-      ].join(' ') + '\n'
-    )
-  }
+  const keyPath = dataPath(userDataDir(), 'task-host-secret.key')
   if (fs.existsSync(keyPath)) {
     cachedKey = fs.readFileSync(keyPath)
   } else {
@@ -171,13 +157,19 @@ export const safeStorage = {
   }
 }
 
+// @@@windows-url - `cmd /c start` ends a command at `&`, so an address with query parameters reached the browser cut at
+// the first one. rundll32 takes an address whole; files and folders (a drive letter is not a scheme) still use `start`.
+const hasUrlScheme = (target: string): boolean => /^[a-z][a-z0-9+.-]+:/i.test(target)
+
 function openWithPlatformOpener(target: string): void {
   const [command, args] =
     process.platform === 'darwin'
       ? (['open', [target]] as const)
-      : process.platform === 'win32'
-        ? (['cmd', ['/c', 'start', '', target]] as const)
-        : (['xdg-open', [target]] as const)
+      : process.platform !== 'win32'
+        ? (['xdg-open', [target]] as const)
+        : hasUrlScheme(target)
+          ? ([windowsSystemProgram('rundll32.exe'), ['url.dll,FileProtocolHandler', target]] as const)
+          : (['cmd', ['/c', 'start', '', target]] as const)
   // 用系统默认程序打开:起的是要人看见的那个程序。
   const child = spawn(command, [...args], { detached: true, stdio: 'ignore', windowsHide: false })
   // 打不开(如无 xdg-open)只记日志:未监听的 'error' 事件会把整个宿主进程打死。
@@ -236,6 +228,9 @@ export const clipboard = {
   readText: (): string => clipboardText,
   read: async (): Promise<never[]> => [],
   readImage: (): HeadlessNativeImage => nativeImage.createEmpty(),
+  write: async (_items: unknown[]): Promise<never> => {
+    throw new Error('This host has no system clipboard to put a picture on')
+  },
   availableFormats: (): string[] => []
 }
 
@@ -363,7 +358,11 @@ export const net = {
     globalThis.fetch(...args),
   request: (_options: unknown): never => {
     throw new Error('net.request is unavailable in the headless session host — use net.fetch()')
-  }
+  },
+  // The reading Chromium takes on Linux, from the runtime: online while some interface that is not loopback or link-local
+  // has an address. Like Electron's, a judgement only (file reads ask it after a request failed, @@@offline-now).
+  isOnline: (): boolean => Object.values(os.networkInterfaces()).some(addresses => addresses?.some(address =>
+    !address.internal && !/^(fe80:|169\.254\.)/i.test(address.address)))
 }
 
 function ipcMainUnavailable(): never {

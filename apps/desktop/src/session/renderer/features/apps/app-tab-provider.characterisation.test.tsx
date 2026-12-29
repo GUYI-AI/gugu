@@ -101,20 +101,20 @@ it('shows the active app beside the focused conversation with its own history', 
   expect(surfaces.file).not.toHaveBeenCalled();
 });
 
-it('sends a host-opened file to the task pane with its stored view state', () => {
+it("claims a host-opened file's resident page from the task pane, with its stored view state", () => {
   renderContent(new AppTabResource('test.app', 'docs/index.md', undefined, undefined, true), {
     viewId: 'task',
     place: { kind: 'session', sessionId: 'task', projectId: 'project' },
   });
-  expect(surfaces.file.mock.lastCall?.[0]).toMatchObject({
-    extensionId: 'test.app',
+  expect(surfaces.shared.mock.lastCall?.[0]).toMatchObject({
+    tabKind: provider.kind,
     tabId: 'extension',
     sessionId: 'task',
     filePath: 'docs/index.md',
     byHost: true,
     viewState: { scroll: 42 },
   });
-  expect(surfaces.shared).not.toHaveBeenCalled();
+  expect(surfaces.file).not.toHaveBeenCalled();
 });
 
 it('keeps an inactive or differently owned resource out of this pane', () => {

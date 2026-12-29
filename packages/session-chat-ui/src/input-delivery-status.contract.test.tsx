@@ -10,9 +10,9 @@ import type { ChatMessage } from './model';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).reverse().forEach(close => close()));
-function status(state: NonNullable<ChatMessage['sendStatus']>['state'], retryable: boolean, commands: ChatCommands, chinese = false, publicationFailed = false, retrying = false) {
+function status(state: NonNullable<ChatMessage['sendStatus']>['state'], retryable: boolean, commands: ChatCommands, chinese = false, publicationFailed = false, retrying = false, extra: Partial<ChatMessage> = {}) {
   const host = document.createElement('div'); document.body.appendChild(host);
-  const item: ChatMessage = { kind: 'message', id: 'input-one', seq: 0, role: 'user', text: 'test input', publicationFailed, sendStatus: { state, retryable, ...(retrying ? { retrying: true, reason: "Retrying…" } : {}) } };
+  const item: ChatMessage = { kind: 'message', id: 'input-one', seq: 0, role: 'user', text: 'test input', publicationFailed, sendStatus: { state, retryable, ...(retrying ? { retrying: true, reason: "Retrying…" } : {}) }, ...extra };
   const dispose = render(() => <ChatTranslationProvider value={{ locale: () => chinese ? 'zh-CN' : 'en-US', translate: key =>
     !chinese ? defaultChatTranslator(key) : key === 'transcript.retrySend' ? '重发' : key === 'transcript.sendFailed' ? '发送失败' : defaultChatTranslator(key) }}>
     <CommandsContext.Provider value={() => commands}><InputSendStatus item={item} top={0} right={0} /></CommandsContext.Provider>
@@ -80,4 +80,19 @@ it('a recovery is visibly retrying, not failed with an active retry button', () 
   expect(note?.textContent).toBe('Retrying…');
   expect(note?.getBoundingClientRect().height).toBe(INPUT_SEND_FAILURE_HEIGHT);
   expect(host.querySelector('[role=alert], button')).toBeNull();
+});
+
+// @@@host-emits-inserts: a message its host could not deliver is drawn from the host's insert, not as a failed turn of
+// the page's own; what that turn offered (reporting it, beside the resend) stays.
+it('a message its host could not deliver offers its resend and a report of it; one without the host\'s word offers no report', async () => {
+  const report = vi.fn();
+  const delivered = { at: 5000, _meta: { guguDelivery: { state: 'failed', resendable: true, failure: 'offline' } } } as Partial<ChatMessage>;
+  const failed: ChatMessage['sendStatus'] = { state: 'failed', retryable: true, error: '无法连接' };
+  const host = status('failed', true, { onRetrySend: vi.fn(), onReportTurn: report }, false, false, false, { ...delivered, sendStatus: failed });
+  expect(host.textContent).toBe('Failed to sendResendReport a problem');
+  await page.getByRole('button', { name: 'Report a problem', exact: true }).click();
+  expect(report).toHaveBeenCalledExactlyOnceWith({ turnId: 'pending:input-one:turn', startedAt: 5000, summary: 'Failed to send · 无法连接' });
+  // The sender's own failure (no host holds it) is the outbox's to say: no report.
+  const sender = status('failed', true, { onRetrySend: vi.fn(), onReportTurn: report });
+  expect(sender.textContent).toBe('Failed to sendResend');
 });

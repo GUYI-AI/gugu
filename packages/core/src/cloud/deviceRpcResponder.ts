@@ -43,6 +43,11 @@ export type DeviceRpcHandlerContext = {
    */
   publishEvent: PublishDeviceRpcEvent
   asker?: DeviceRpcAskerContext
+  /**
+   * The asker is the window of this computer, over its own account process's local link (its hello says `window`,
+   * server/device-link-host.ts); never set for another computer or the cloud channel.
+   */
+  window?: true
 }
 
 export type DeviceRpcHandler = (
@@ -80,6 +85,8 @@ export function createDeviceRpcRequestHandler(options?: {
   warn?: (message: string) => void
   /** 宿主自己的处理器，按请求 type 注册（如 taskhost.*、taskpage.preview.*）。 */
   handlers?: DeviceRpcHandlers
+  /** Every request this handler answers comes from the window of this computer (DeviceRpcHandlerContext.window). */
+  window?: true
 }): (
   payload: unknown,
   publishReply: PublishDeviceRpcReply,
@@ -112,6 +119,7 @@ export function createDeviceRpcRequestHandler(options?: {
             env,
             publishEvent: publishEvent ?? noEvent,
             ...(asker ? { asker } : {}),
+            ...(options?.window ? { window: true as const } : {}),
           })
         : { error: { code: 'unknown_method', message: `unknown device RPC type: ${request.type}` } }
     } catch (error) {
@@ -128,14 +136,11 @@ export function createDeviceRpcRequestHandler(options?: {
     let envelope: ReturnType<typeof createDeviceRpcReplyEnvelope> | null = null
     // Device action refusals must not be replaced by a cached reply for a reused request id.
     const deviceAction = request.type === DEVICE_ACTION_RPC_TYPE || request.type === DEVICE_ACTION_RESULT_ACK_RPC_TYPE
-    // Projection proofs/handles belong to the current authenticated asker and page epoch.
-    // Replaying a cached reply would bypass that live check (including after a detach).
-    const liveAuthority = deviceAction || request.type.startsWith('projection.')
-    const earlier = liveAuthority ? undefined : replies.get(request.request_id)
+    const earlier = deviceAction ? undefined : replies.get(request.request_id)
     if (earlier) envelope = await earlier
     if (!envelope) {
       const answering = answer(request, publishEvent, asker)
-      if (!liveAuthority) {
+      if (!deviceAction) {
         replies.delete(request.request_id)
         replies.set(request.request_id, answering.then((done) => (JSON.stringify(done).length <= REPLAY_MAX_CHARS ? done : null)))
       }

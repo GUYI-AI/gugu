@@ -5,6 +5,7 @@
  * 全从这里取;scripts/gugu-server/install.sh 里同一条规则写成 shell(改这里那边一起改)。
  */
 import { tierSuffix } from '@gugu/core/shared/ui/guguLink'
+import { serverCommand } from '@gugu/core/cloud/serverCommand'
 import { desktopServerChannel } from '../foundation/server-channel'
 
 export const UNINSTALL_ARCHIVE_RECEIPT = 'uninstall-archive-ready'
@@ -33,7 +34,7 @@ export function serverNames(channel: string): ServerNames {
   const suffix = tierSuffix(channel)
   return {
     homeDir: `.gugu-server${suffix}`,
-    bin: `gugu-server${suffix}`,
+    bin: serverCommand(channel),
     systemdUnit: `gugu-server${suffix}.service`,
     launchdLabel: `space.nextmind.gugu-server${suffix}`,
     cronMark: `# gugu-server${suffix}`,

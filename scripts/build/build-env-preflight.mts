@@ -33,7 +33,8 @@ export const ENV_REGISTRY_DIR: string = '.envs'
 // Both native ESM build tooling and Playwright's CommonJS config loader consume this value. Keep the
 // literal at their existing format-neutral boundary so safety checks share one fact without crossing
 // the loader boundary.
-export const PRODUCTION_DB_HOST: string = process.env.GUGU_PRODUCTION_DB_HOST || 'db.gugu.nextmind.space'
+const OFFICIAL_DB_HOST = 'db.gugu.nextmind.space'
+export const PRODUCTION_DB_HOST: string = process.env.GUGU_PRODUCTION_DB_HOST || OFFICIAL_DB_HOST
 
 export function registryFileFor(target: string): string {
   return `${ENV_REGISTRY_DIR}/${target}.env`
@@ -176,10 +177,17 @@ export function activateDbEnv(rootDir: string = process.cwd(), env: Record<strin
 // 给别的机器装哪条通道的 server:跟这次构建连的库走,❌ 跟构建类型(tier)走。正式通道的包烘的是生产库,Beta 通道
 // 烘的是共享测试库(gugu-dev 两条出包道各自的 environment)。开发构建的 tier 默认也是 production,按 tier 选会让
 // 连测试库的开发版装上连生产库的 server,测试账号的登录码被送去生产库(10-28 真机撞到)。
-// 生产库以外一律 Beta:自建的本地库没有发布过的包,要用 GUGU_SERVER_DOWNLOAD_BASE 指到自己打的包。
-// 烘进产物的只有通道名:❌ 把生产库 host 烘进主进程 —— verifyDistBake 靠在产物里找这个 host 判断库地址烘进去了没有。
+// 生产库以外一律 Beta:自建的库没有发布过的包,构建时用 GUGU_SERVER_DOWNLOAD_BASE 把下载站烘成放自己打的包的地方(server-download.ts)。
+// 这里只烘进通道名和是否有官方安装包:❌ 把生产库 host 烘进主进程 —— verifyDistBake 靠在产物里找这个 host 判断库地址烘进去了没有。
 export function serverChannelForDb(url: string | null | undefined): 'stable' | 'beta' {
   return hostOf(url ?? '') === PRODUCTION_DB_HOST ? 'stable' : 'beta'
+}
+
+// Beta also includes self-hosted builds. Only the two exact official backend URLs have published packages.
+export function hasOfficialServerPackages(url: string): boolean {
+  if (!URL.canParse(url)) return false
+  const backend = new URL(url).href.replace(/\/+$/, '')
+  return backend === `https://${OFFICIAL_DB_HOST}` || backend === `https://dev${OFFICIAL_DB_HOST}`
 }
 
 // vite 的 cascade 顺序（弱 → 强）。这是 vite 内部 getEnvFilesForMode 的顺序，不是文档转述；
@@ -411,6 +419,11 @@ export const DB_OPTIONAL_KEYS: readonly string[] = Object.freeze([
   'BOB_PASSWORD',
 ])
 
+// The backend's own public places, baked next to its URL (vite.config.mts): its website and document service. They follow the target like
+// the connection keys, but an empty value is a setting too (a community backend without a website), so it is passed
+// through as written; a key the file leaves out stays unset (the official default).
+export const DB_SITE_KEYS: readonly string[] = Object.freeze(['GUGU_SITE_ORIGIN', 'VITE_GUGU_FILES_URL'])
+
 // 选中一套并整体生效。要点：
 //   - 整套注入，❌ 不与任何其它来源合并 —— 合并正是半套错的来源。
 //   - 同时注入 VITE_* 与 GUGU_*，于是 renderer 与烘焙 define 两条通路**由构造保证一致**，
@@ -458,6 +471,9 @@ export function selectTargetEnv({
   for (const key of [...DB_ENV_KEYS, ...DB_OPTIONAL_KEYS]) {
     const value = registryValues[key]
     if (value) injected[key] = value
+  }
+  for (const key of DB_SITE_KEYS) {
+    if (registryValues[key] !== undefined) injected[key] = registryValues[key]
   }
 
   // ❌ service_role 不进必填：gugu-db skill 明说不是人人都有它（「自己有 SUPABASE_SERVICE_ROLE_KEY

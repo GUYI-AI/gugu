@@ -90,29 +90,26 @@ describe('cards and quotes in a narrow group message list', () => {
       expect(title.getBoundingClientRect().height, 'the head stays one line').toBeLessThanOrEqual(24);
     });
 
-    it(`list ${listWidth}px: a reply mark stays inside the bubble and its disclosed source stays inside the viewport`, async () => {
+    it(`list ${listWidth}px: the reply's quote line stays inside the bubble, cut at its end, with no hover popup`, async () => {
       const root = await renderBubble(listWidth, {
         content: 'ok one',
         reply_to_message_id: 'msg-0',
         reply_to_sender_user_id: 'sender-1',
-        reply_to_content: 'Reply with just: ok one',
+        reply_to_content: 'Reply with just: ok one, and then a much longer stretch of the original message that cannot fit',
       });
       const bubble = root.querySelector<HTMLElement>('[data-testid="message-bubble-action-target"]')!;
-      const mark = root.querySelector<HTMLElement>('.gg-chat-reply-jump')!;
-      const bodyHeight = bubble.getBoundingClientRect().height;
+      const quote = root.querySelector<HTMLElement>('[data-testid="message-reply-quote"]')!;
       const style = getComputedStyle(bubble);
-      const contentRight = bubble.getBoundingClientRect().right - Number.parseFloat(style.paddingRight);
-      expect(mark.getBoundingClientRect().right, 'reply mark stays within the message content').toBeLessThanOrEqual(contentRight + 0.5);
-      await act(async () => { await userEvent.hover(document.documentElement); });
-      await act(async () => { await userEvent.hover(mark); });
-      await until('the source popup is visible', () => { const r = mark.getBoundingClientRect(); return { open: document.querySelector('[data-chat-reply-preview-popup]') !== null, hover: mark.matches(':hover'), width: r.width, height: r.height, hit: document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.tagName }; }, value => value.open);
-      const popup = document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')!;
-      const quote = popup.querySelector<HTMLElement>('[title="Go to the quoted message"]')!;
-      expect(quote.getBoundingClientRect().width, 'measure the real quote frame').toBeGreaterThan(0);
-      expect(quote.getBoundingClientRect().right).toBeLessThanOrEqual(popup.getBoundingClientRect().right + 0.5);
-      expect(popup.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth + 0.5);
-      expect(popup.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
-      expect(bubble.getBoundingClientRect().height, 'disclosure does not reflow the message').toBe(bodyHeight);
+      const box = bubble.getBoundingClientRect();
+      expect(quote.getBoundingClientRect().left).toBeGreaterThanOrEqual(box.left + Number.parseFloat(style.paddingLeft) - 0.5);
+      expect(quote.getBoundingClientRect().right, 'the quote stays within the message content').toBeLessThanOrEqual(box.right - Number.parseFloat(style.paddingRight) + 0.5);
+      const words = quote.querySelector<HTMLElement>('.gg-one-line-quote-words')!;
+      expect(words.textContent!.endsWith('…') || words.scrollWidth > words.clientWidth, 'a long quote is cut, not wrapped').toBe(true);
+      expect(quote.getBoundingClientRect().height, 'one line').toBeLessThanOrEqual(24);
+      const height = box.height;
+      await act(async () => { await userEvent.hover(quote); });
+      expect(document.querySelector('[data-chat-reply-preview-popup]')).toBeNull();
+      expect(bubble.getBoundingClientRect().height, 'hovering does not reflow the message').toBe(height);
     });
   }
 });

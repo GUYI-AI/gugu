@@ -141,7 +141,7 @@ describe('an App program as a caller of its App (F16)', () => {
     const disposed: string[] = [];
     const files = createAppFiles({
       account: async () => ({ token: 'synthetic', userId: 'person' }), hasCapability: (_id, cap) => cap === needs,
-      identities: async () => [], faces: async () => ({}), filesUrl: () => '', warn: vi.fn(),
+      identities: async () => [], faces: async () => ({}), warn: vi.fn(),
       sync: { ensureFor: () => {}, pageFor: () => relay.page(program.pageId)!, grant: () => {}, ungrant: () => {},
         revoke: (id, reason, predicate) => { void relay.revoke(id, reason, predicate); }, onPageRelease: listener => relay.onPageRelease(listener) },
       resolveFile: async (ref, actor) => {

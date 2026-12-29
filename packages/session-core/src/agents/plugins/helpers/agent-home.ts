@@ -1,3 +1,4 @@
+import { isAgentHomeRecord as isRecord } from './agent-home-record';
 import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { agentHomeSegments, type ResolvedAgentHome } from '../capabilities/config-root';
@@ -232,10 +233,6 @@ function mergeStateEntries(
     }
   }
   return out;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Descriptor-owned onboarding files are filled only when missing. */

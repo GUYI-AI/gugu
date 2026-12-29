@@ -18,18 +18,6 @@ export interface AcpTranscriptParserDeps {
   turnIndexBase?: number;
 }
 
-export type ReplayResult = {
-  committed: TranscriptTurn[];
-  active: TranscriptTurn | null;
-  config: SessionConfigState;
-  usage: SessionUsage | null;
-  title: string | null;
-  agents: AgentState[];
-  plan: SessionPlans | null;
-};
-
-export type ReplayEntry = NormalizedEvent | { event: NormalizedEvent; ts?: number; at?: number };
-
 export class AcpTranscriptParser {
   private state: ParserState;
   private deps: AcpTranscriptParserDeps;
@@ -39,7 +27,7 @@ export class AcpTranscriptParser {
     this.deps = { ...deps };
   }
 
-  /** #980 接回时没有重放:回合从宿主给的序号接着数(见 `ReducerDeps.turnIndexBase`)。 */
+  /** See `ReducerDeps.turnIndexBase`. */
   setTurnIndexBase(base: number): void {
     this.deps = { ...this.deps, turnIndexBase: base };
   }
@@ -81,17 +69,28 @@ export class AcpTranscriptParser {
   /**
    * Native rows can finish individual parts of the same assistant message. The last boundary names
    * that message even when its row carried no visible content (an empty final thinking fragment).
+   * After a failure its harness may try again from (`retries`), what the agent does next is that turn going on;
+   * a compaction there is drawn in it and leaves it failed: the harness may stop after making room.
    */
-  pushRecordEvent(event: NormalizedEvent, at: number, boundaryMessageId: string | null, turn?: { key: string; opens: boolean }): void {
+  pushRecordEvent(event: NormalizedEvent, at: number, boundary: { messageId: string | null; retries: boolean }, turn?: { key: string; opens: boolean }): void {
     const { committed, active } = this.state.transcript;
     const last = committed.at(-1);
     const messageId = event.kind === 'thinking' || (event.kind === 'message' && event.role === 'assistant')
       ? event.messageId : null;
-    if (!active && last && messageId !== null && messageId === boundaryMessageId) {
+    const triedAgain = !active && boundary.retries && last?.outcome?.kind === 'error' && (messageId !== null || event.kind === 'tool_call' || event.kind === 'compaction');
+    if (!active && last && (triedAgain || (messageId !== null && messageId === boundary.messageId))) {
       // Preserve the turn/item identities; its next native boundary supplies the final outcome/time.
-      this.state = { ...this.state, transcript: { committed: committed.slice(0, -1), active: last } };
+      this.state = { ...this.state, transcript: { committed: committed.slice(0, -1), active: triedAgain ? { ...last, outcome: undefined } : last } };
     }
     this.state = reduce(this.state, { kind: 'event', event, at, ...(turn ? { turnKey: turn.key, opens: turn.opens } : {}) }, this.deps);
+    if (triedAgain && event.kind === 'compaction') this.settleTurn(last!.outcome!, at);
+  }
+
+  /** The last turn failed and its harness tries again: that turn goes on. */
+  goOnAfterFailure(): void {
+    const { committed, active } = this.state.transcript;
+    const last = committed.at(-1);
+    if (!active && last?.outcome?.kind === 'error') this.state = { ...this.state, transcript: { committed: committed.slice(0, -1), active: { ...last, outcome: undefined } } };
   }
 
   hasEntity(event: NormalizedEvent): boolean {
@@ -100,18 +99,6 @@ export class AcpTranscriptParser {
 
   entityOwner(event: NormalizedEvent): TranscriptTurn | undefined {
     return findEntityOwner(this.state.transcript, event);
-  }
-
-  /** Drop a local submitted row only after a receipt identifies its native echo. */
-  removeSubmittedMessage(messageId: string): void {
-    const update = (turn: TranscriptTurn): TranscriptTurn => {
-      const items = turn.items.filter(item => item.kind !== 'message'
-        || !(item.id === messageId || item.id.endsWith(`:${messageId}`)));
-      return items.length === turn.items.length ? turn : { ...turn, items,
-        initiator: items.some(item => item.kind === 'message' && item.role === 'user') ? 'user' : 'agent' };
-    };
-    this.state = { ...this.state, transcript: { committed: this.state.transcript.committed.map(update),
-      active: this.state.transcript.active ? update(this.state.transcript.active) : null } };
   }
 
   /**
@@ -146,13 +133,6 @@ export class AcpTranscriptParser {
 
   endReplay(at = Date.now(), outcome?: TranscriptTurnOutcome): void {
     this.state = reduce(this.state, { kind: 'replay_end', at, ...(outcome ? { outcome } : {}) }, this.deps);
-  }
-
-  /**
-   * Reset all slices to their initial state.
-   */
-  reset(): void {
-    this.state = initialState();
   }
 
   /**
@@ -277,40 +257,5 @@ export class AcpTranscriptParser {
 
   get plan(): SessionPlans | null {
     return this.state.plan;
-  }
-
-  /**
-   * Fold a finite iterable of domain events and return all four slices.
-   *
-   * The trailing active transcript turn (if any) is closed at EOF — there is
-   * no stopReason available during replay. Config / usage / title are returned
-   * as-of the last update seen.
-   *
-   * @param updates  Domain deltas with optional source timestamps.
-   * @param deps     The projection identity.
-   * @returns        { committed, active, config, usage, title }
-   */
-  static replay(updates: Iterable<ReplayEntry>, deps: AcpTranscriptParserDeps): ReplayResult {
-    const parser = new AcpTranscriptParser(deps);
-    let at = 0;
-
-    parser.beginReplay(at);
-    for (const entry of updates) {
-      const event = 'kind' in entry ? entry : entry.event;
-      at = 'kind' in entry ? at : (entry.at ?? entry.ts ?? at);
-      parser.pushEvent(event, at);
-      at += 1;
-    }
-    parser.endReplay(at);
-
-    return {
-      committed: [...parser.history],
-      active: parser.activeTurn,
-      config: parser.config,
-      usage: parser.usage,
-      title: parser.title,
-      agents: [...parser.agents],
-      plan: parser.plan,
-    };
   }
 }

@@ -5,7 +5,8 @@
  * 删除先问人,问句念的是 agent 给的标题,删前再核对一次 —— 对不上就不删。
  */
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
-import { bad, clampInt, fail, MAC_PRIVACY, num, ok, str, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
+import { bad, clampInt, fail, launchHidden, MAC_PRIVACY, num, ok, str, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
+import { ask } from '../questions'
 
 const APP = '备忘录'
 const DEFAULT_LIMIT = 25
@@ -205,14 +206,8 @@ export const NOTES_JXA_LIB = NOTES_LIB
 type ScriptResult = Record<string, unknown> & { error?: string }
 
 /** 「备忘录」没开着就先在后台隐藏启动;开着就不碰。 */
-async function launchHidden(ctx: FamilyContext) {
-  const running = await ctx.deps.exec('/usr/bin/pgrep', ['-x', 'Notes'], { signal: ctx.signal, timeoutMs: 5000 })
-  if (running.code === 0) return
-  await ctx.deps.exec('/usr/bin/open', ['-g', '-j', '-b', 'com.apple.Notes'], { signal: ctx.signal, timeoutMs: 15_000 })
-}
-
 async function notes(ctx: FamilyContext, script: string, input: unknown): Promise<ScriptResult> {
-  await launchHidden(ctx)
+  await launchHidden(ctx, 'Notes', 'com.apple.Notes')
   const value = await ctx.deps.jxa(NOTES_LIB + script, input, { app: APP, signal: ctx.signal, timeoutMs: 280_000 })
   if (!value || typeof value !== 'object') throw new Error('the Notes script returned nothing')
   return value as ScriptResult
@@ -253,9 +248,8 @@ export function createNotesFamily(): ActionFamily {
       platforms: ['darwin'],
       iconApp: '/System/Applications/Notes.app',
       settingsUrl: MAC_PRIVACY('Privacy_Automation'),
-      osPermission: '系统设置 → 隐私与安全性 → 自动化 → 咕咕 → 打开「备忘录」',
       async probe(ctx) {
-        await launchHidden(ctx)
+        await launchHidden(ctx, 'Notes', 'com.apple.Notes')
         // 第一次会弹「允许咕咕控制备忘录吗」:等人点。
         await ctx.deps.jxa(PROBE_SCRIPT, {}, { app: APP, signal: ctx.signal, timeoutMs: 170_000 })
         return ok(null)
@@ -368,7 +362,7 @@ export function createNotesFamily(): ActionFamily {
               ok: false,
               code: 'needs_confirmation',
               message: `Folder "${String(r.folder)}" already has a note titled "${input.name}". Ask the person; call again with confirmed: true to create another one (or use notes.update on the existing note).`,
-              confirm: { question: `备忘录文件夹「${String(r.folder)}」里已经有一条叫「${input.name}」的备忘录了，还要再建一条同名的吗？`, details: { folder: r.folder, existing } },
+              confirm: { question: ask('noteExists', { folder: String(r.folder), name: input.name }), details: { folder: r.folder, existing } },
             }
           }
           if (!r.id) return ok({ ...r, warning: 'Notes created the note but did not return its id; do not retry — find it with notes.list.' })
@@ -411,7 +405,7 @@ export function createNotesFamily(): ActionFamily {
           additionalProperties: false,
         },
         validate: (args) => idError(args) ?? (typeof args.name === 'string' ? null : 'name (the note title, as listed) is required'),
-        question: (args) => `要删除备忘录「${str(args, 'name') || '（无标题）'}」吗？（会先放进「最近删除」）`,
+        question: (args) => ask('noteDelete', { name: str(args, 'name') || ask('untitled') }),
         async run(args, ctx) {
           const input = { id: str(args, 'id'), name: typeof args.name === 'string' ? args.name : '' }
           const r = await notes(ctx, DELETE_SCRIPT, input)

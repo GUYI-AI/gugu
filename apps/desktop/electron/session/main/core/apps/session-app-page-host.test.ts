@@ -19,7 +19,6 @@ vi.mock('./app-session-app-pages', () => ({
   },
 }));
 vi.mock('./apps-root', () => ({ appsService: vi.fn() }));
-vi.mock('../app-pages/bindings', () => ({ appPagePresentation: vi.fn() }));
 vi.mock('./session-file-payloads', () => ({ readSessionFilePayloads: vi.fn(), sessionFilePayloadSource: vi.fn() }));
 vi.mock('./app-agent-context', () => ({ agentSessionContext: async () => ({ projectId: 'project' }) }));
 vi.mock('../session-extension-services', () => ({
@@ -41,9 +40,10 @@ afterEach(() => vi.unstubAllEnvs());
 
 it('does not publish or lease a server task page after cancellation during protocol loading', async () => {
   vi.stubEnv('GUGU_SERVER_MODE', '1');
+  vi.stubEnv('GUGU_DEVICE_KIND', 'server');
   const lease = new AbortController();
   const reason = new Error('Task page access ended');
-  const select = ports.selectPage({ sessionId: 'task', signal: lease.signal, lifetime: lease.signal });
+  const select = ports.selectPage({ appId: 'browser-use', sessionId: 'task', signal: lease.signal, lifetime: lease.signal });
   await ports.protocolLoadStarted.promise;
   lease.abort(reason);
   ports.protocolLoaded.resolve();

@@ -12,7 +12,7 @@ import { SessionLocalizationProvider } from '@renderer/localization/localization
 import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@renderer/index.css';
-import { writeInterface } from '@/lib/viewStateTable'
+import { writeInterface } from '@/lib/workspace/workspace'
 
 /**
  * GUYI-AI/gugu#2548 ⑤ the inner column folded: its expand button floats at its block's content top-left, in the restore

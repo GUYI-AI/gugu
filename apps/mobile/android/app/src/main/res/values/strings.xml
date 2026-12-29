@@ -9,11 +9,54 @@
     <string name="startup_retry">Retry</string>
     <string name="startup_close">Close</string>
     <!-- #7199 健康:Health Connect 授权页「隐私权政策」点进来的那一页(HealthRationaleActivity)。 -->
-    <string name="health_rationale_title">咕咕怎么用你的健康数据</string>
-    <string name="health_rationale_body">这台手机上的任务智能体按你的需要读取已授权的健康数据，授权可随时撤销。</string>
+    <string name="health_rationale_title">How Gugu uses your health data</string>
+    <string name="health_rationale_body">Task Agents on this phone read only the health data you authorize when you need it; you can revoke access at any time.</string>
     <string name="startup_compat">Compatibility startup</string>
     <string name="startup_restore">Restore startup animation</string>
     <string name="startup_policy_failed">The startup setting could not be saved. Your previous setting is still active.</string>
     <string name="photo_picker_read_failed">Could not open one or more selected photos.</string>
     <string name="recording_sync_notification_prefix">"Recording sync is on · "</string>
+    <string name="ongoing_channel">Background running</string>
+    <string name="ongoing_channel_description">The one notification that stays while Gugu runs in the background</string>
+    <string name="ongoing_standby">Gugu is on standby</string>
+    <string name="ongoing_standby_hint">Still on after you leave: %1$s. Tap to open Gugu.</string>
+    <string name="ongoing_reason_messages">new message alerts</string>
+    <string name="ongoing_reason_phone">agent access to this phone</string>
+    <string name="ongoing_reason_separator">", "</string>
+    <string name="ongoing_open">Tap to open Gugu</string>
+    <string name="ongoing_preparing">An agent on this phone is getting ready</string>
+    <string name="ongoing_replying">An agent on this phone is replying</string>
+    <string name="ongoing_using_tool">An agent on this phone is using a tool</string>
+    <string name="ongoing_running">An agent on this phone is working</string>
+    <string name="ongoing_stopping">Stopping the agent on this phone</string>
+    <string name="ongoing_waiting_hint">Tap to open Gugu and respond</string>
+    <string name="ongoing_action">An agent is using this phone</string>
+    <string name="ongoing_action_hint">Now: %1$s. Tap to open Gugu.</string>
+    <string name="ongoing_failed">Agents on this phone are not connected</string>
+    <string name="ongoing_failed_hint">Tap to open Gugu and see why</string>
+    <string name="ongoing_stopped">Agents on this phone have stopped</string>
+    <string name="ongoing_stopped_hint">Their history is kept. Open Gugu to turn them on again.</string>
+    <string name="ongoing_connecting">Agents on this phone are connecting</string>
+    <string name="ongoing_connecting_hint">They can work once connected. Tap to open Gugu.</string>
+    <plurals name="ongoing_reason_computers">
+        <item quantity="one">tasks on %1$d computer</item>
+        <item quantity="other">tasks on %1$d computers</item>
+    </plurals>
+    <plurals name="ongoing_waiting">
+        <item quantity="one">%1$d agent is waiting for you</item>
+        <item quantity="other">%1$d agents are waiting for you</item>
+    </plurals>
+    <string name="phone_agent_stop_action">Stop this agent</string>
+    <string name="phone_agent_error_android_version">The phone agent needs Android 8 or later.</string>
+    <string name="phone_agent_error_state_file">The phone agent’s status file is damaged. Start the phone agent again under “This phone”.</string>
+    <string name="phone_agent_error_credentials_file">The phone agent’s sign-in file is damaged. Start the phone agent again under “This phone”.</string>
+    <string name="phone_agent_error_folder">Could not create the phone agent’s folder.</string>
+    <string name="phone_agent_error_prepare">Could not prepare the phone agent.</string>
+    <string name="phone_agent_error_exited">The phone agent quit unexpectedly.</string>
+    <string name="phone_agent_error_previous">The previous phone agent did not stop in time, so a new one was not started.</string>
+    <string name="phone_agent_error_not_exited">The phone agent did not stop.</string>
+    <string name="phone_agent_error_configuration">Could not send the phone agent its settings.</string>
+    <string name="phone_agent_error_connection">The connection to the phone agent closed.</string>
+    <string name="share_target_open_with">Send to Gugu</string>
+    <string name="share_target_open_with_beta">Send to Gugu Beta</string>
 </resources>

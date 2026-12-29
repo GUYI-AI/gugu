@@ -1,7 +1,8 @@
+import { toProcessExit } from './exit';
 import { Emitter, onErrorEvents, type Unsubscribe } from '@gugu/session-shared';
 import { listen, type EventEmitterLike } from './events';
 import { createSupervisedProcess } from './supervisor';
-import type { ChildHandle, ManagedProcess, ProcessExit, ProcessHost, ProcessSpec } from './types';
+import type { ChildHandle, ManagedProcess, ProcessHost, ProcessSpec } from './types';
 
 export type UtilityProcessForkOptions = {
   cwd?: string;
@@ -70,13 +71,6 @@ function spawnUtilityChild(deps: { fork: UtilityForkLike }, spec: ProcessSpec): 
     kill(): void {
       process.kill();
     },
-  };
-}
-
-function toProcessExit(code: unknown, signal: unknown): ProcessExit {
-  return {
-    code: typeof code === 'number' ? code : null,
-    signal: typeof signal === 'string' ? signal : null,
   };
 }
 

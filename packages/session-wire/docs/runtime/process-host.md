@@ -5,8 +5,8 @@
 
 It is split into two layers:
 
-- The process core is environment-agnostic: types, restart supervision,
-  `utilityProcessHost()`, and `processTransport()`.
+- The process core is environment-agnostic: types, restart supervision, and
+  `utilityProcessHost()`.
 - The Node implementation lives in `@gugu/session-wire/process/node` because it
   imports `node:child_process`.
 
@@ -99,39 +99,6 @@ live attachments to resync after supervised restarts.
 For app-level workers, prefer [`spawnWorker()` and `lazyWorker()`](./workers.md)
 on the parent side. They layer default supervision, scope-owned logging, and
 entry resolution on top of process runtimes.
-
-The lower-level `processTransport(process)` adapter is still useful when the
-caller wants to manage readiness and reconnect behavior manually. It adapts a
-`ManagedProcess` to `WireTransport`:
-
-```ts
-import { client, connect } from '@gugu/session-wire';
-import { processTransport } from '@gugu/session-wire/process';
-
-const runtime = await host.spawn({ entry: '/path/to/runtime.js' }, scope);
-const contractClient = client(api, connect(processTransport(runtime)));
-```
-
-The child runtime must serve a controller over its IPC messages:
-
-```ts
-const transport: WireTransport = {
-  post: (message) => process.send?.(message),
-  onMessage: (cb) => {
-    const listener = (message: unknown) => {
-      if (isWireMessage(message)) cb(message);
-    };
-    process.on('message', listener);
-    return () => process.off('message', listener);
-  },
-  onDisconnect: (cb) => {
-    process.on('disconnect', cb);
-    return () => process.off('disconnect', cb);
-  },
-};
-
-serve(transport, controller);
-```
 
 ## Supervision
 

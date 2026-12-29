@@ -4,79 +4,54 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Reading } from '@/lib/replica';
 import type { ManagedAgentVersions } from '@shared/core/agents/managed-versions';
-import { ManagedVersionsRow } from './ManagedVersionsRow';
+import { ManagedVersionsRow, displayVersion } from './ManagedVersionsRow';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const state = vi.hoisted(() => ({ owner: 'owner', reading: { state: 'unknown' } as Reading<ManagedAgentVersions>, refresh: vi.fn(), clean: vi.fn(), confirm: vi.fn(), toast: vi.fn() }));
-vi.mock('@/lib/replica', async load => ({ ...await load<typeof import('@/lib/replica')>(), replicaAccount: () => ({ id: state.owner }), useReplica: () => state.reading }));
-vi.mock('./managed-versions-model', () => ({ managedVersions: { refresh: state.refresh }, cleanManagedVersions: state.clean }));
-vi.mock('@/lib/userFacingError', () => ({ messageForUser: String }));
-vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ error: vi.fn() }) }));
+const state = vi.hoisted(() => ({ reading: { state: 'unknown' } as Reading<ManagedAgentVersions> }));
+vi.mock('@/lib/replica', async load => ({ ...await load<typeof import('@/lib/replica')>(), useReplica: () => state.reading }));
+vi.mock('./managed-versions-model', () => ({ managedVersions: {} }));
 vi.mock('@renderer/features/library/library-host', () => ({ useLibraryHost: () => ({ key: 'local', remote: null }) }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string, values?: Record<string, string>) => key + (values ? JSON.stringify(values) : '') }) }));
-vi.mock('@renderer/lib/modal/modal-surface', () => ({ useConfirm: () => state.confirm }));
-vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: state.toast }));
 let root: Root;
 let host: HTMLDivElement;
-const data = { currentVersion: '1.3.0', versions: ['1.1.0', '1.2.0', '1.3.0'] };
-beforeEach(() => { state.owner = 'owner'; state.reading = { state: 'value', value: data, stale: false, error: null }; vi.clearAllMocks(); });
+const value = (data: ManagedAgentVersions): Reading<ManagedAgentVersions> => ({ state: 'value', value: data, stale: false, error: null });
+beforeEach(() => { state.reading = { state: 'unknown' }; });
 afterEach(async () => { if (root) await act(async () => root.unmount()); host?.remove(); });
 async function mount() {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
-  await act(async () => root.render(<ManagedVersionsRow agentId="codex" name="Codex" disabled={false} />));
+  await act(async () => root.render(<ManagedVersionsRow agentId="codex" />));
 }
-const button = (key: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === key)!;
-async function open() { await act(async () => button('agentsPage.oldVersionsClean').click()); }
-describe('approved managed versions row', () => {
-  it('an unknown read never renders an empty inventory or permits cleanup', async () => {
-    state.reading = { state: 'unknown' };
+
+describe('old versions row', () => {
+  it('is not shown when every old version was cleaned up', async () => {
+    state.reading = value({ currentVersion: '0.177.4', versions: ['0.177.4'], inUse: [] });
     await mount();
-    expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(host.textContent).not.toContain('agentsPage.oldVersionsNoOld');
+    expect(host.innerHTML).toBe('');
+  });
+  it('is not shown while reading', async () => {
+    await mount();
+    expect(host.innerHTML).toBe('');
+  });
+  it('says the cleanup could not check, with the reason, when the reading failed', async () => {
+    state.reading = { state: 'error', error: new Error('ps timed out') } as Reading<ManagedAgentVersions>;
+    await mount();
+    expect(host.querySelector('[data-testid="managed-old-versions"]')).not.toBeNull();
+    expect(host.textContent).toContain('agentsPage.oldVersionsUnchecked');
+    expect(host.textContent).toContain('ps timed out');
+  });
+  it('lists only the versions a running session keeps, without the distribution suffix, and offers no action', async () => {
+    const kept = '0.175.1-official-' + '0123456789abcdef'.repeat(2);
+    state.reading = value({ currentVersion: '0.177.4-official-' + 'f'.repeat(32), versions: [kept, '0.177.4-official-' + 'f'.repeat(32)], inUse: [kept] });
+    await mount();
+    expect(host.textContent).toContain('agentsPage.oldVersionsInUse{"version":"v0.175.1"}');
+    expect(host.textContent).not.toContain('official');
+    expect(host.textContent).not.toContain('0.177.4');
     expect(host.querySelector('button')).toBeNull();
   });
-  it('lists old versions, defaults unchecked and prevents selecting the current version', async () => {
-    await mount(); expect(host.textContent).toContain('v1.1.0、v1.2.0');
-    await open();
-    const choices = [...host.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')];
-    expect(choices).toHaveLength(3);
-    expect(choices.every(item => item.getAttribute('aria-checked') === 'false')).toBe(true);
-    expect(choices[0].getAttribute('aria-disabled')).toBe('true');
-    await act(async () => choices[0].click());
-    expect(choices[0].getAttribute('aria-checked')).toBe('false');
-    expect(button('agentsPage.oldVersionsCleanAction').disabled).toBe(true);
-  });
-  it('cleans only a chosen version and only after the existing confirmation', async () => {
-    state.clean.mockResolvedValue({ removed: ['1.1.0'], failed: [], snapshot: data });
-    await mount(); await open();
-    await act(async () => (host.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')[1]).click());
-    await act(async () => button('agentsPage.oldVersionsCleanAction').click());
-    expect(state.clean).not.toHaveBeenCalled();
-    const args = state.confirm.mock.calls[0][0];
-    expect(args.title).toBe('agentsPage.oldVersionsConfirm'); expect(args.variant).toBe('destructive');
-    await act(async () => args.onSuccess());
-    expect(state.clean).toHaveBeenCalledExactlyOnceWith(null, 'codex', ['1.1.0']);
-  });
-  it('a failed read retains the last list and only enables explicit Retry', async () => {
-    await mount(); await open();
-    state.reading = { state: 'value', value: data, stale: true, error: new Error('read failed'), retry: async () => { state.refresh(null, 'codex') } };
-    await act(async () => root.render(<ManagedVersionsRow agentId="codex" name="Codex" disabled={false} />));
-    expect(host.textContent).toContain('agentsPage.oldVersionsReadFailed');
-    expect(host.textContent).toContain('v1.1.0');
-    expect(host.textContent).not.toContain('agentsPage.oldVersionsNoOld');
-    await act(async () => button('common.retry').click());
-    expect(state.refresh).toHaveBeenLastCalledWith(null, 'codex');
-  });
-  it('confirmed empty old inventory shows no cleanup action', async () => {
-    state.reading = { state: 'value', value: { currentVersion: '1.3.0', versions: ['1.3.0'] }, stale: false, error: null };
-    await mount(); expect(host.textContent).toContain('agentsPage.oldVersionsNoOld'); expect(host.querySelector('button')).toBeNull();
-  });
-  it('an account change invalidates an earlier confirmation', async () => {
-    await mount(); await open();
-    await act(async () => host.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')[1].click());
-    await act(async () => button('agentsPage.oldVersionsCleanAction').click());
-    state.owner = 'another';
-    state.confirm.mock.calls[0][0].onSuccess();
-    expect(state.clean).not.toHaveBeenCalled();
+  it('shows a version as v-number: strips the suffix of every distribution kind, keeps a plain npm version', () => {
+    expect(displayVersion('0.177.4-official-' + 'a'.repeat(32))).toBe('v0.177.4');
+    expect(displayVersion('1.2.1-acp-' + 'b'.repeat(32))).toBe('v1.2.1');
+    expect(displayVersion('2.0.0-beta.3')).toBe('v2.0.0-beta.3');
+    expect(displayVersion('v3.1.0')).toBe('v3.1.0');
   });
 });

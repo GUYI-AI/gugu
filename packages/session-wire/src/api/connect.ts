@@ -1,8 +1,7 @@
-import { performanceNow } from '../util/performance-now';
+import { isObjectLike as isRecord } from '../util/is-object-like';
 import { createRequestId } from './request-id';
 import type { Unsubscribe } from '@gugu/session-shared';
 import type { LiveSnapshot, LiveUpdate } from '../live/protocol';
-import type { WireInstrumentation } from '../observability';
 import {
   createBlobConsumer,
   createBlobProducer,
@@ -36,7 +35,6 @@ export type AttachOptions = {
 export type ConnectOptions = {
   /** Optional live-subscription handshake; older peers ignore unrecognized fields. */
   capabilities?: readonly string[];
-  instrumentation?: WireInstrumentation;
 };
 
 type PendingCall = {
@@ -78,9 +76,6 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
   const blobConsumers = new Map<string, BlobConsumer>();
   const blobProducers = new Map<string, BlobProducer>();
   const disconnectListeners = new Set<() => void>();
-  const instrumentation = options.instrumentation;
-
-  instrumentation?.transport?.({ event: 'connect' });
 
   transport.onMessage((message) => {
     if (message.kind === 'result') {
@@ -151,7 +146,6 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
   });
 
   transport.onDisconnect(() => {
-    instrumentation?.transport?.({ event: 'disconnect' });
     for (const pendingCall of pending.values()) {
       pendingCall.cleanup();
       pendingCall.reject(new WireError('DISCONNECTED', 'Wire transport disconnected', {
@@ -171,7 +165,6 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
   });
 
   transport.onReconnect?.(() => {
-    instrumentation?.transport?.({ event: 'reconnect' });
     for (const [topic, entry] of attachments) {
       entry.established = establishAttachment(topic, entry, true);
     }
@@ -182,34 +175,9 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
     options: CallOptions = {}
   ): Promise<unknown> {
     const context = requestContext(message);
-    const isCall = message.kind === 'call';
-    const callStart = isCall ? performanceNow() : 0;
-    if (isCall) {
-      instrumentation?.callStart?.({
-        callId: message.id,
-        path: message.path,
-        input: message.input,
-        side: 'client',
-      });
-    }
     return new Promise((resolve, reject) => {
-      const cancel = (durationMs: () => number): void => {
-        const errorMessage = 'Wire call cancelled';
-        if (isCall) {
-          instrumentation?.cancel?.({ callId: message.id, side: 'client' });
-          instrumentation?.callEnd?.({
-            callId: message.id,
-            path: message.path,
-            side: 'client',
-            durationMs: durationMs(),
-            ok: false,
-            errorCode: 'CANCELLED',
-            errorMessage,
-          });
-        }
-        reject(new WireError('CANCELLED', errorMessage, { context }));
-      };
-      if (options.signal?.aborted) return cancel(() => 0);
+      const cancel = (): void => reject(new WireError('CANCELLED', 'Wire call cancelled', { context }));
+      if (options.signal?.aborted) return cancel();
 
       const onAbort = (): void => {
         const pendingCall = pending.get(message.id);
@@ -221,7 +189,7 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
         } catch {
           // The peer may already be gone; the local call is still cancelled.
         }
-        cancel(() => performanceNow() - callStart);
+        cancel();
       };
       const cleanup = (): void => options.signal?.removeEventListener('abort', onAbort);
       options.signal?.addEventListener('abort', onAbort, { once: true });
@@ -246,33 +214,7 @@ export function connect(transport: WireTransport, options: ConnectOptions = {}):
   return {
     call(path, input, options) {
       const id = createRequestId();
-      const start = performanceNow();
-      return request({ kind: 'call', id, path, input, upload: options?.upload }, options).then(
-        (value) => {
-          instrumentation?.callEnd?.({
-            callId: id,
-            path,
-            side: 'client',
-            durationMs: performanceNow() - start,
-            ok: true,
-            result: value,
-          });
-          return value;
-        },
-        (error: unknown) => {
-          if (error instanceof WireError && error.code === 'CANCELLED') throw error;
-          instrumentation?.callEnd?.({
-            callId: id,
-            path,
-            side: 'client',
-            durationMs: performanceNow() - start,
-            ok: false,
-            errorCode: error instanceof WireError ? error.code : 'HANDLER_ERROR',
-            errorMessage: error instanceof Error ? error.message : String(error),
-          });
-          throw error;
-        }
-      );
+      return request({ kind: 'call', id, path, input, upload: options?.upload }, options);
     },
     openBlobConsumer(channel) {
       const base = createBlobConsumer({
@@ -430,10 +372,6 @@ function requestContext(message: RequestMessage): WireErrorContext {
     ...(providerSessionId ? { providerSessionId } : {}),
     ...(agentUserId ? { agentUserId } : {}),
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 function toWireError(error: unknown): WireError {

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useState } from 'react'
 import { pickSections, type PickItem } from '../../../../apps/desktop/src/lib/pick/pickSections'
 import { ChatPickSheet } from '../../../../apps/desktop/src/components/chat/ChatPickSheet'
-import { clickElement, createReactHarness } from '../../../support/testHarness'
+import { clickElement, createReactHarness, typeInto } from '../../../support/testHarness'
 
 const { mobileShell } = vi.hoisted(() => ({ mobileShell: vi.fn(() => false) }))
 vi.mock('../../../../apps/desktop/src/hooks/useMobileShell', () => ({ useMobileShell: mobileShell }))
@@ -85,4 +86,37 @@ it('keeps mobile single-select immediately actionable through the row', async ()
   await clickElement(row)
   expect(onToggle).toHaveBeenCalledExactlyOnceWith('chat')
   expect(sheet().querySelector('[data-pick-disclosure="chat"]')?.getAttribute('aria-expanded')).toBe('false')
+})
+
+// Forwarding and Share Intake on a phone once hung their own clear button beside a half-width box, shown while empty.
+it.each([
+  ['desktop', false, {}],
+  ['phone', true, {}],
+  ['phone forwarding', true, { mobileForward: true }],
+  ['phone share intake', true, { mobileShareIntake: true }],
+] as const)('clears the search from inside the box only once something is typed (%s)', async (_, mobile, mode) => {
+  mobileShell.mockReturnValue(mobile)
+  function Picker() {
+    const [query, setQuery] = useState('')
+    return <ChatPickSheet testId="test-picker" title="Pick chats" placeholder="Find chats" empty="No matching chats"
+      query={query} onQuery={setQuery} onClose={vi.fn()} onToggle={vi.fn()} sections={chats(query)} selected={new Set()}
+      actionLabel="Forward" onAction={vi.fn()} {...mode} />
+  }
+  await harness.render(<Picker />)
+  const field = () => sheet().querySelector<HTMLElement>('[data-slot="search-field"]')!
+  const input = () => field().querySelector<HTMLInputElement>('input')!
+  const clears = () => [...sheet().querySelectorAll<HTMLButtonElement>('button')].filter(button => button.getAttribute('aria-label') === field().querySelector('button')?.getAttribute('aria-label'))
+  expect(field().querySelector('button')).toBeNull()
+
+  await typeInto(input(), 'release')
+  const clear = field().querySelector<HTMLButtonElement>('button')!
+  expect(clear).not.toBeNull()
+  expect(clears()).toEqual([clear])
+  const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+  clear.dispatchEvent(press)
+  expect(press.defaultPrevented).toBe(true)
+  await clickElement(clear)
+  expect(input().value).toBe('')
+  expect(document.activeElement).toBe(input())
+  expect(field().querySelector('button')).toBeNull()
 })

@@ -1,6 +1,7 @@
 import type { TranscriptItem, TranscriptTurn } from '../acp/models/turns/turn';
 import type { SessionRecordLocator, SessionRecordSource } from './contract';
-import { coveredBy, ownIds, ranFrom, turnAnchor } from './runtime-turn';
+import { coveredBy, ownIds, ranFrom, recordCallId, turnAnchor } from './runtime-turn';
+import type { ToolApproval } from '../acp/models/turns/tool-calls';
 import { hasRefs, resolveJournalTurn, type TranscriptPlace } from './journal-v2';
 
 /**
@@ -19,8 +20,9 @@ const NO_TRANSCRIPT: TranscriptPlace = { path: null, read: false };
  * A session's turns from Gugu's journal and its agent's record. The journal holds each turn its host ran, whole and as
  * drawn; what was drawn and in which order is the journal's to say, the host having seen it happen. The record gives:
  *
- * - the turns the journal does not cover (run before Gugu kept whole turns, or outside Gugu), each by when it started
- *   among the journal's (a record turn with no start stays where it is);
+ * - the turns the journal does not cover (run before Gugu kept whole turns, or outside Gugu), each by when it ran
+ *   (`ranFrom`) among the journal's: a message may wait long after it was sent, and a fork taken meanwhile writes the
+ *   history it copies with a later time (a record turn with no start stays where it is);
  * - for a journaled turn, what only the record holds, by id (`withRecord`).
  *
  * A record turn is covered by a journaled turn (`coveredBy`) when it holds something the agent numbered in that turn, or
@@ -75,8 +77,9 @@ export function foldJournal(turns: readonly TranscriptTurn[], journal: readonly 
   };
   for (const row of own) {
     const turn = turns[row]!;
-    if (turn.startedAt !== undefined) {
-      while (next < journal.length && (journal[next]!.startedAt ?? -Infinity) < turn.startedAt) out.push(drawn(next++));
+    const began = ranFrom(turn);
+    if (began !== undefined) {
+      while (next < journal.length && (ranFrom(journal[next]!) ?? -Infinity) < began) out.push(drawn(next++));
     }
     out.push({ turn, rows: [row], line: null });
   }
@@ -143,15 +146,21 @@ function withRecordedCalls(items: readonly TranscriptItem[], parts: readonly Tra
   const calls = new Map<string, TranscriptItem>();
   const learn = (list: readonly TranscriptItem[]): void => {
     for (const item of list) {
-      if (item.kind === 'tool-group') learn(item.children as TranscriptItem[]);
-      else if ('toolCallId' in item && typeof item.toolCallId === 'string') calls.set(`${item.kind}:${item.toolCallId}`, item);
+      if (item.kind === 'tool-group') { learn(item.children as TranscriptItem[]); continue; }
+      const call = recordCallId(item);
+      if (call) calls.set(`${item.kind}:${call}`, item);
     }
   };
   for (const part of parts) learn(part.items);
   if (calls.size === 0) return items;
   const copied = (list: readonly TranscriptItem[]): TranscriptItem[] => list.map((item) => {
     if (item.kind === 'tool-group') return { ...item, children: copied(item.children as TranscriptItem[]) } as TranscriptItem;
-    if ('toolCallId' in item && typeof item.toolCallId === 'string') { const copy = calls.get(`${item.kind}:${item.toolCallId}`); return copy ? { ...copy, id: item.id, seq: item.seq } as TranscriptItem : item; }
+    if ('toolCallId' in item && typeof item.toolCallId === 'string') {
+      const copy = calls.get(`${item.kind}:${item.toolCallId}`);
+      // The answer a person gave on its approval card is the journal's alone (`ToolApproval`): the record's copy has none.
+      const { approval } = item as { approval?: ToolApproval };
+      return copy ? { ...copy, id: item.id, seq: item.seq, ...(approval ? { approval } : {}) } as TranscriptItem : item;
+    }
     return item;
   });
   return copied(items);

@@ -3,6 +3,7 @@
  * `enabled` retains the installation-bound consent gate for existing grants; the
  * UI enables it only with an explicit category choice. It never permits remote actions.
  */
+import { subscribeSetWithRemoval } from '@gugu/core/shared/subscribeSet';
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
 import { PHONE_ACTION_GROUPS, type PhoneActionGroup, type PhoneGroupGrants } from './phoneActionCatalog'
@@ -52,8 +53,9 @@ export function readPhoneDeviceSettings(userId: string | null): PhoneDeviceSetti
   return userId ? read(userId) : DEFAULT_PHONE_DEVICE_SETTINGS
 }
 
-export function setPhoneDeviceEnabled(userId: string, enabled: boolean): void {
-  write(userId, { ...read(userId), enabled })
+/** Has this account ever chosen anything about this phone here: until then, off is not a choice. */
+export function phoneSettingsSaved(userId: string): boolean {
+  return localStorage.getItem(KEY_PREFIX + userId) !== null
 }
 
 export function setPhoneAgentHostEnabled(userId: string, hostEnabled: boolean): void {
@@ -85,8 +87,7 @@ export function connectPhoneActionGroupChoice(userId: string, group: PhoneAction
 }
 
 export function subscribePhoneDeviceSettings(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return subscribeSetWithRemoval(listeners, listener)
 }
 
 export function usePhoneDeviceSettings(userId: string | null): PhoneDeviceSettings {
@@ -121,7 +122,7 @@ function clearInstallationChoices(): void {
   for (const owner of owners) {
     const next = { enabled: false, hostEnabled: false, groups: allOff() }
     cache.set(owner, next)
-    try { localStorage.setItem(KEY_PREFIX + owner, JSON.stringify(next)) }
+    try { if (phoneSettingsSaved(owner)) localStorage.setItem(KEY_PREFIX + owner, JSON.stringify(next)) }
     catch (error) { failure ??= error }
   }
   for (const listener of [...listeners]) listener()

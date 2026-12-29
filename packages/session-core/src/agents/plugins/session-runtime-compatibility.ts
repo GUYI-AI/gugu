@@ -120,7 +120,7 @@ export class SessionRuntimeCompatibilityError extends Error {
         : 'a declared version';
     const runtime = input.runtime === 'node' ? 'Node runtime' : 'harness runtime';
     const message = input.code === 'runtime-version-probe-cancelled'
-      ? `${input.providerId} ${input.surface}: start cancelled while checking the engine executable.`
+      ? `${input.providerId} ${input.surface}: start cancelled while checking the agent's executable.`
         + `${describeProbe(input.probe ?? null)}`
       : input.code === 'runtime-surface-undeclared'
       ? `${input.providerId} does not declare session surface '${input.surface}'; refusing to execute.`
@@ -129,9 +129,9 @@ export class SessionRuntimeCompatibilityError extends Error {
       : input.code === 'runtime-node-not-found'
         ? `Node.js was not found on PATH. Install a supported Node.js version (${requirement}), add it to PATH, then restart Gugu and retry.`
       : input.code === 'runtime-entry-unresolved'
-        ? `${input.providerId} ${input.surface} runs through Node, but ${input.executable ?? 'the harness executable'}`
+        ? `${input.providerId} ${input.surface} runs through Node, but ${input.executable ?? 'its executable'}`
           + ' is a Windows shell script whose JavaScript entry could not be read from it; refusing to hand it to node.'
-          + ' Reinstall the engine, then retry.'
+          + ' Reinstall it, then retry.'
       : `${input.providerId} ${input.surface} requires ${runtime} ${requirement}; found ${installed}.`
           + `${describeProbe(input.probe ?? null)} Update it, then retry.`;
     super(message, input.cause === undefined ? undefined : { cause: input.cause });

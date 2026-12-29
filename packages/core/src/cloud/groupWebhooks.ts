@@ -1,8 +1,8 @@
-import type { GroupAdminRpcClient } from './groupAdmin'
+import { rpcData, type GroupAdminRpcClient } from './groupAdmin'
 
 // #3934 群 Webhook:外部系统拿地址往群里发消息,不占账号、不算成员(设计 gugu-dev#1529,后端 gugu-supabase #420)。
 // 人和 agent 共用这一份:actor 是「以谁的身份」,由已登录的 App 或可信的 MCP 会话给(❌ 模型参数),数据库只放行
-// 该群的群主或管理员(owner 11-26 21:39:管理员 agent 跟人一样能建)。owner 11-26 定「随时复制」:口令随行返回。
+// 该群的群主或管理员(owner 11-26 21:39:管理员 agent 跟人一样能建)。群里的话题有自己的 Webhook(gugu-backend#66):chatId 给话题,权限仍看来源群。owner 11-26 定「随时复制」:口令随行返回。
 // 指向存在 Webhook 上(owner 11-26 21:28):调地址的一方改不了;不指向就按收听规则,谁开着主动收听谁收到。
 
 export const GROUP_WEBHOOK_NAME_MAX = 32
@@ -52,15 +52,9 @@ export function createGroupWebhooks(client: GroupAdminRpcClient, actor: string) 
 
   // Every call names its function and arguments literally, as createGroupAdmin does: the release contract gate reads
   // `.rpc('name', { keys })` from source, and a call built from variables would be one it cannot check.
-  async function call(response: ReturnType<GroupAdminRpcClient['rpc']>): Promise<unknown> {
-    const { data, error } = await response
-    // The SQLSTATE travels with the message, as createGroupAdmin does.
-    if (error) throw Object.assign(new Error(error.message), error.code ? { code: error.code } : {})
-    return data
-  }
   /** A function returning its table gives PostgREST an array; each change names exactly one webhook. */
   async function one(name: string, response: ReturnType<GroupAdminRpcClient['rpc']>): Promise<GroupWebhook> {
-    const data = await call(response)
+    const data = await rpcData(response)
     const rows = Array.isArray(data) ? data : [data]
     if (rows.length !== 1) throw new Error(`${name}: database returned ${rows.length} rows`)
     return groupWebhookFromRow(rows[0])
@@ -68,7 +62,7 @@ export function createGroupWebhooks(client: GroupAdminRpcClient, actor: string) 
 
   return {
     async list(chatId: string): Promise<GroupWebhook[]> {
-      const data = await call(client.rpc('group_webhooks_list', { p_chat_id: chatId, p_as_user_id: actor }))
+      const data = await rpcData(client.rpc('group_webhooks_list', { p_chat_id: chatId, p_as_user_id: actor }))
       if (!Array.isArray(data)) throw new Error('group_webhooks_list: database returned no list')
       return data.map(groupWebhookFromRow)
     },

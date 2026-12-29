@@ -3,6 +3,7 @@ import { basename, dirname, join, sep } from 'node:path';
 import { readFirstLines } from '@gugu/core/local/agent/transcriptInventory';
 import { readAllLines } from '@gugu/core/local/jsonl.mjs';
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
+import { isReceiptTurn } from '@gugu/core/local/agent/transcriptSource';
 
 import { claudeFilePatch } from '../../acp/transport/claude-file-patch';
 import type { NormalizedEvent } from '../../acp/reducer/normalized-event';
@@ -10,7 +11,6 @@ import { claudeCompactAnchor, claudeCompactCommand, claudeCompactSummary, readCl
 
 import {
   type RecordEntry,
-  type RecordLineageNode,
   type SessionRecordLocator,
   type SessionRecordResume,
   type SessionRecordSource,
@@ -20,7 +20,6 @@ import { findUnder, isFile } from './find-file';
 import { locateImages } from './record-images';
 import {
   SessionRecordNotFoundError,
-  SessionRecordForkDivergedError,
   asRecord,
   boundaryEntry,
   emitJsonLines,
@@ -40,8 +39,9 @@ import { hasEvent, initialTree, keepNode, markTurn, type RecordFork, type Record
 import { withSubagentSources } from './subagent-sources';
 
 
-/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。 */
-const CLAUDE_RESUME_VERSION = 9;
+/** 续读点里那份 claude 自己的数据。形状或读法变了就升版本号,老存档一律作废重读（升哪个号：`turn-fold.ts` @@@version-knobs）。8: 读出压缩和 `/compact` 那一轮。9: 压缩的摘要和被拒的 `/compact`（`withCompaction`）。10: 失败的 `/compact` 按它报错输出那行的 id（`failedCompactionEntries`）。 */
+// 11: remember which background commands a later task notification can finish across a resume.
+const CLAUDE_RESUME_VERSION = 11;
 type Launch = { name: string; input: unknown };
 type ClaudeResumeData = {
   version: number;
@@ -51,6 +51,7 @@ type ClaudeResumeData = {
   seenUuids: string[];
   lastUuid: string | null;
   launches: Record<string, Launch>;
+  backgroundTasks: string[];
   childRoots: Record<string, string[]>;
   /** Includes earlier files in a continuation chain, not just the live tail. */
   consumedFiles?: Array<[string, number]>;
@@ -71,6 +72,9 @@ const FORK_MAX_HOPS = 8;
 
 /** 首条消息之前只有几行元数据；读到这么多行还没见到消息就当它不是续写。 */
 const HEAD_SCAN_MAX_LINES = 50;
+
+/** A continuation is handed on in batches of about this many characters: the tail reader's segment (1 MiB). */
+const CONTINUATION_BATCH_CHARS = 1 << 20;
 
 export function createClaudeJsonlSource(
   locator: SessionRecordLocator,
@@ -114,14 +118,14 @@ class ClaudeJsonlSource implements SessionRecordSource {
   /** Continuations copy from the first message or a compact boundary, whose UUID anchors the new file. */
   private anchors = new Set<string>();
   private stopped = false;
-  private lineage: RecordLineageNode[] = [];
+  private consumedFiles = new Map<string, number>();
+  // Read by nothing since the archive budget and the fork cut went; they stay while `fullRead` (a frozen legacy whole
+  // read, see scripts/checks/native-history-reads.cjs) resets them, and go with that read.
+  private consumedBytes = 0;
+  private lineage: unknown[] = [];
   private lineageValid = true;
   private inherited = 0;
   private ownIncrement = false;
-  private consumedFiles = new Map<string, number>();
-  // Read by nothing since the archive budget went; it stays while `fullRead` (a frozen legacy whole read, see
-  // scripts/checks/native-history-reads.cjs) resets it, and goes with that read.
-  private consumedBytes = 0;
 
   private rememberConsumed(path: string, bytes: number): void {
     this.consumedBytes += bytes - (this.consumedFiles.get(path) ?? 0);
@@ -158,9 +162,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       this.reading = false;
     }
     if (this.stopped) return;
-    if (this.options?.readMode === 'snapshot') {
-      if (!this.nativeChild && this.options.parentLineage && this.inherited === 0) throw new SessionRecordForkDivergedError();
-    } else this.reader!.start();
+    if (this.options?.readMode !== 'snapshot') this.reader!.start();
   }
 
   /**
@@ -206,6 +208,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
           // 先清去重表再转发：TailReader 在 onRestart 之后紧接着把整份文件当"新行"送进来，
           // 不清的话每一条都会撞上 seenUuids 被丢掉 —— 订阅者拿到一条空时间线。
           this.launches = {};
+          this.backgroundTasks.clear();
           this.compaction = null;
           this.summaries = {};
           this.childRoots = {};
@@ -244,6 +247,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (tailPath === null || tailPath !== data.tailPath) return false;
     if (tailPath !== path) this.reader!.retarget(tailPath);
     this.launches = data.launches;
+    this.backgroundTasks = new Set(data.backgroundTasks);
     this.compaction = data.compaction ?? null;
     this.summaries = data.summaries ?? {};
     this.childRoots = data.childRoots;
@@ -278,6 +282,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       seenUuids: [...this.seenUuids],
       lastUuid: this.lastUuid,
       launches: this.launches,
+      backgroundTasks: [...this.backgroundTasks],
       compaction: this.compaction,
       summaries: this.summaries,
       childRoots: this.childRoots,
@@ -315,8 +320,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
     return `${path}:${info.ino}:${info.size}:${info.mtimeMs}${children}`;
   }
 
-  getLineage(): readonly RecordLineageNode[] | null { return this.lineageValid ? this.lineage : null; }
-
   stop(): void {
     this.stopped = true;
     this.reader?.stop();
@@ -348,7 +351,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
     if (tailPath !== path) this.reader!.retarget(tailPath);
   }
 
-  /** `offsets` 只有尾读器读的行才有(分叉文件整份读进来的没有):有它才给工具图记原文位置。 */
+  /** `offsets` 只有尾读器读的行才有(串进来的续接文件的行没有):有它才给工具图记原文位置。 */
   private emitLines(lines: string[], offsets?: number[]): void {
     if (this.stopped || !this.events) return;
     if (offsets && this.reader) this.rememberConsumed(this.reader.currentPath,
@@ -434,33 +437,12 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.seenUuids.add(uuid);
     this.lastUuid = uuid;
     if (!this.nativeChild && record.isSidechain === true) return [];
-    if (!this.recordSnapshotLineage(record, uuid)) return [];
     const content = asRecord(record.message)?.content;
     const blocks = Array.isArray(content) ? content.map(asRecord) : [];
     this.rememberToolLaunches(blocks);
     // Pair each launch with the result that supplies its native identity.
     const decoded = this.withCompaction(record, uuid, decodeClaudeRecord(this.nativeChild ? { ...record, isSidechain: false } : record, uuid));
     return [...decoded.flatMap((entry) => this.decodeToolLaunch(entry, record)), ...this.backgroundTaskEntries(record, content, blocks, uuid)];
-  }
-
-  private recordSnapshotLineage(record: Record<string, unknown>, uuid: string): boolean {
-    if (this.options?.readMode !== 'snapshot' || this.nativeChild || this.reader?.currentPath !== this.primaryPath) return true;
-    const parentUuid = record.parentUuid;
-    const valid = parentUuid === null || typeof parentUuid === 'string';
-    if (valid) this.lineage.push({ uuid, parentUuid });
-    else this.lineageValid = false;
-    const parent = this.options.parentLineage;
-    if (!parent) return true;
-    if (!valid) throw new SessionRecordForkDivergedError();
-    if (this.ownIncrement) return true;
-    const node = parent[this.inherited];
-    if (node?.uuid === uuid && node.parentUuid === parentUuid) {
-      this.inherited++;
-      return false;
-    }
-    if (this.inherited === 0 || parentUuid !== parent[this.inherited - 1].uuid) throw new SessionRecordForkDivergedError();
-    this.ownIncrement = true;
-    return true;
   }
 
   private rememberToolLaunches(blocks: Array<Record<string, unknown> | null>): void {
@@ -543,8 +525,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       const next = await this.findContinuation(currentPath, leaf, visited);
       if (!next) return currentPath;
       visited.add(next.path);
-      this.rememberConsumed(next.path, next.bytes);
-      this.emitLines(next.lines);
+      this.rememberConsumed(next.path, await this.emitContinuation(next.path, next.size));
       const newLeaf = this.lastUuid;
       if (newLeaf === leaf) return currentPath; // 没带来新记录，别在原地打转
       leaf = newLeaf;
@@ -558,17 +539,38 @@ class ClaudeJsonlSource implements SessionRecordSource {
     fromPath: string,
     leaf: string,
     visited: Set<string>
-  ): Promise<{ path: string; lines: string[]; bytes: number } | null> {
+  ): Promise<{ path: string; size: number } | null> {
     const candidates = await this.continuationCandidates(fromPath, visited);
     for (const candidate of candidates) {
       // Read only the first message before opening a candidate's whole file.
       // Without this head check, opening one small session read 17 unrelated files (~125 MB) in a real transcript directory.
       const head = await readFirstMessageUuid(candidate.path);
       if (!head || !this.anchors.has(head)) continue;
-      const continuation = await readContinuation(candidate.path, leaf, candidate.size);
-      if (continuation) return continuation;
+      if (await holdsLeaf(candidate.path, leaf, candidate.size)) return candidate;
     }
     return null;
+  }
+
+  /**
+   * @@@continuation-stream - a continuation's lines go to `emitLines` a segment at a time, as the tail reader's do, and
+   * are not kept: a continuation file can be as large as the record it continues, and the fold's heap must not grow with it.
+   * Returns how far the file was read.
+   */
+  private async emitContinuation(path: string, end: number): Promise<number> {
+    const read = { bytes: 0 };
+    let lines: string[] = [];
+    let chars = 0;
+    for await (const line of readAllLines(path, undefined, read, end)) {
+      if (line.trim().length === 0) continue;
+      lines.push(line);
+      chars += line.length;
+      if (chars < CONTINUATION_BATCH_CHARS) continue;
+      this.emitLines(lines);
+      lines = [];
+      chars = 0;
+    }
+    if (lines.length > 0) this.emitLines(lines);
+    return read.bytes;
   }
 
   /**
@@ -602,9 +604,10 @@ function failedCompactionEntries(record: Record<string, unknown>, uuid: string, 
   const output = localCommandOutput(record);
   if (output === null) return entries;
   const at = parseTimestamp(record.timestamp);
-  // The error is Claude's own words: the row keeps them out of its copy (user-copy-leak).
+  // The error is Claude's own words: the row keeps them out of its copy (user-copy-leak). The line that holds them is the
+  // compaction's: live, the adapter names it (its error output's frame carries this uuid), as it names a boundary line.
   const failed: RecordEntry = { key: `claude:${uuid}#compaction`, ...(at !== undefined ? { at } : {}), event: { kind: 'compaction',
-    compactionId: messageId ?? uuid, status: 'failed', trigger: 'manual', ...(output ? { error: output } : {}) } };
+    compactionId: uuid, status: 'failed', trigger: 'manual', ...(output ? { error: output } : {}) } };
   return [held, failed, boundaryEntry(`claude:${uuid}`, parseTimestamp(record.timestamp), { kind: 'turn_end', stopReason: 'end_turn', ...(messageId ? { messageId } : {}) })];
 }
 
@@ -649,18 +652,14 @@ async function continuationFiles(fromPath: string): Promise<Array<{ path: string
   return files.map(({ path, size }) => ({ path, size }));
 }
 
-async function readContinuation(path: string, leaf: string, end: number): Promise<{ path: string; lines: string[]; bytes: number } | null> {
+/** Whether the file's first `end` bytes hold the line `leaf`, read a line at a time and kept nowhere. */
+async function holdsLeaf(path: string, leaf: string, end: number): Promise<boolean> {
   // 逐行读：续写文件可以超过 V8 单个字符串的上限（约 512 MiB）。读失败照常抛出，不当成「不是续写」跳过。
-  const read = { bytes: 0 };
-  const lines: string[] = [];
-  let continues = false;
-  for await (const line of readAllLines(path, undefined, read, end)) {
-    if (line.trim().length === 0) continue;
-    lines.push(line);
+  for await (const line of readAllLines(path, undefined, undefined, end)) {
     // 先做一次子串预判：leaf 不在这一行里，就不用解析它。
-    if (!continues && line.includes(leaf) && parseJson(line)?.uuid === leaf) continues = true;
+    if (line.includes(leaf) && parseJson(line)?.uuid === leaf) return true;
   }
-  return continues ? { path, lines, bytes: read.bytes } : null;
+  return false;
 }
 
 async function readFirstMessageUuid(path: string): Promise<string | null> {
@@ -749,18 +748,19 @@ function decodeClaudeRecord(
  * @@@merged-inputs - Claude takes the inputs that queued while it worked in together, as one user line with a text
  * block each (`mergedSendUuids`): a delivery and the words the person typed after it land in one line. Under one
  * message id they would fold into one text, the envelope first, and read as the person's words. Each run of blocks
- * from one source is a message of its own: deliveries side by side stay one batch, as the delivery reader reads them;
- * a later run goes into the same turn (`steering`). `null` at an index = not a user text block.
+ * from one source is a message of its own: deliveries side by side stay one batch, as the delivery reader reads them,
+ * and each block drawn as a receipt is alone, as its reader takes the whole text. A later run goes into the same turn
+ * (`steering`). `null` at an index = not a user text block.
  */
 function inputRuns(items: readonly ClaudeRecordItem[], messageId: string | null): Array<{ messageId: string | null; run: number } | null> {
   let run = -1;
-  let delivered: boolean | null = null;
+  let last: 'delivery' | 'receipt' | 'words' | null = null;
   return items.map((item) => {
     if (item.kind !== 'text' || item.role !== 'user') return null;
-    const delivery = isDeliveryEnvelope(item.text);
-    if (delivery !== delivered) {
+    const source = isDeliveryEnvelope(item.text) ? 'delivery' : isReceiptTurn(item.text) ? 'receipt' : 'words';
+    if (source !== last || source === 'receipt') {
       run += 1;
-      delivered = delivery;
+      last = source;
     }
     return { messageId: run === 0 || messageId === null ? messageId : `${messageId}#${run}`, run };
   });

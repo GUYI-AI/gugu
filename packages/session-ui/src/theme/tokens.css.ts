@@ -77,8 +77,6 @@ export const tokenVars = createGlobalThemeContract(
   (name) => nsName(name ?? '')
 );
 
-export type TokenVars = typeof tokenVars;
-
 // ── Assign static values at :root ─────────────────────────────────────────────
 
 globalStyle(':root', {

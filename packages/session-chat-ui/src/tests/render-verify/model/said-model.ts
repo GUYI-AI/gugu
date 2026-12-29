@@ -137,14 +137,17 @@ export function moves(before: readonly Element[], after: readonly Element[]): { 
  *   by the rewind default, not walked yet: echoed→sending
  *   state layer with a lost echo (one delivery whose line never comes), seed 42:
  *   sending→taken       7   the host settled it and the record has no copy (#4855's case)
+ *   with the host's inserts (#5882), by the rewind default:
+ *   echoed→taken            a rewind dropped its line while the host still holds it as taken (no turn that ended showed it)
  *
  * Not walked, so not legal: anything else into `taken` (in clean runs the host keeps a receipt in flight until the
  * record has the copy, 12-07 juma3), sending→failed and failed→sending (the corpus has no failed receipt).
  */
 export const EDGES: ReadonlySet<Move> = new Set<Move>([
   'absent→echoed', 'absent→sending', 'sending→echoed', 'echoed→absent', 'echoed→sending', 'held→echoed', 'absent→held', 'sending→taken',
+  'echoed→taken',
 ]);
-export const REWIND: ReadonlySet<Move> = new Set<Move>(['echoed→absent', 'echoed→sending']);
+export const REWIND: ReadonlySet<Move> = new Set<Move>(['echoed→absent', 'echoed→sending', 'echoed→taken']);
 
 /**
  * Layer 2 on the row list: an element that changes state keeps its place, the same elements before it (those drawn

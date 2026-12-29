@@ -13,4 +13,5 @@ export const kilocodeModelCredential = opencodeFamilyModelCredential({
   configFileBase: 'kilo',
   // Kilo's own gateway is built in, so it is not in the models.dev snapshot (kilo-sessions.ts reads this variable).
   builtinProvider: { id: 'kilo', envVars: kilocodeVendorKeyAccount.envVars },
+  modelList: { args: () => ['models', '--verbose'], priced: true },
 });

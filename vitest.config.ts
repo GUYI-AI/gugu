@@ -14,6 +14,7 @@ import { provenance } from './packages/session-chat-ui/src/tests/render-verify/p
 import { DurationSequencer } from './scripts/test-infra/vitest-duration-sequencer'
 import { LAZY_LANG_MODULES } from './packages/session-chat-ui/src/core/highlight/lazy-langs'
 import { pdfjsResources } from './scripts/build/pdfjs-resources.mts'
+import { editionAliases } from './scripts/edition/edition.mjs'
 
 // The Mac Studio CI slots all share one 32-core host, and vitest sizes its worker pool from the
 // core count of the *machine*, not of the slot. Eight slots left uncapped therefore ask for roughly
@@ -91,9 +92,10 @@ const unitModuleCache = process.env.GUGU_CI_SLOT_ID || process.env.GUGU_VITEST_M
 // (6 workers, three back-to-back pairs: test:unit wall 192–406 s → 147 s, CPU −27–45 %). tests/support/file-start-reset.ts
 // runs first in each file and puts back, by name, what a file can change on the worker; a file removes what it adds
 // itself (see there). The browser projects are not in this: they reload their page per file.
+const runProgramFromSource = resolve(__dirname, 'tests/support/run-program-from-source.ts')
 const sharedWorker = (...setupFiles: string[]) => ({
   isolate: false,
-  setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), ...setupFiles, resolve(__dirname, 'tests/support/official-installation.ts'), resolve(__dirname, 'tests/support/file-start-globals.ts')],
+  setupFiles: [resolve(__dirname, 'tests/support/file-start-reset.ts'), resolve(__dirname, 'tests/support/no-real-backend.ts'), ...setupFiles, resolve(__dirname, 'tests/support/official-installation.ts'), resolve(__dirname, 'tests/support/file-start-globals.ts')],
 })
 
 // Tests must not depend on a gitignored .env.local. Provide dummy Supabase
@@ -109,6 +111,8 @@ const guguTestEnv = {
 // .env) lands in import.meta.env and outranks both guguTestEnv and a test's vi.stubEnv of the
 // GUGU_* name. Drop them before Vite resolves env so every run sees the same dummy config.
 for (const key of Object.keys(guguTestEnv)) delete process.env[key]
+// A test run started from inside Gugu inherits the computer's folder, where tests would install programs for real.
+delete process.env.GUGU_TOOLS_HOME
 
 // @@@task-fusion (#2802) — 会话页的别名与构建共用同一张表(emdash-aliases.mjs),别在这里另抄一份:
 // 从前 app 配置、每个包的 vitest 配置、构建配置各抄一份,漂移就是这么来的。
@@ -116,6 +120,7 @@ const sessionAliases = emdashAliasEntries.map(([find, replacement]) => ({ find, 
 
 const alias = [
   ...sessionAliases,
+  ...Object.entries(editionAliases()).map(([find, replacement]) => ({ find, replacement })),
   {
     find: '@gugu/core',
     replacement: fileURLToPath(new URL('./packages/core/src', import.meta.url)),
@@ -249,6 +254,8 @@ function collectRest(rest: string, projects: TestProjectInlineConfiguration[]): 
 
 export default defineConfig({
   resolve: { alias },
+  // Browser tests load the same icons as the app.
+  publicDir: 'apps/desktop/public',
   // Build-time constants vite.config.mts bakes from a file (not from the environment), so tests see the same value.
   define: {
     // Tests render the desktop renderer (the default GUGU_TARGET).
@@ -307,7 +314,7 @@ export default defineConfig({
         test: {
           name: 'gugu',
           ...unitModuleCache,
-          ...sharedWorker('tests/support/setup.ts'),
+          ...sharedWorker('tests/support/setup.ts', runProgramFromSource, resolve(__dirname, 'tests/support/signed-out-auth.ts'), resolve(__dirname, 'tests/support/no-shell-stores.ts')),
           environment: 'node',
           // 收 .tsx:只收 .ts 会把每个 React 用例逼成 createElement 写法,而
           // `createElement(C, props, children)` 的三参重载绕过 props 类型 ——
@@ -317,8 +324,7 @@ export default defineConfig({
           // another project includes (collectRest below adds their includes to this exclude). A test placed outside
           // every other project's directories therefore still runs here, instead of being collected by nothing.
           // tests/unit/scripts thus goes to `tooling`, tests/contract to `supabase-contract`, tests/integration to
-          // `gugu-integration`. A file another project includes but excludes by name stays uncollected: that is the
-          // named exclusion (session-main's local-pty.integration.test.ts).
+          // `gugu-integration`. A file another project includes but excludes by name stays uncollected.
           include: ['**/*.test.{ts,tsx}'],
           // Dependencies and hidden directories (nested worktrees, caches) are not this repository's tests.
           exclude: ['**/node_modules/**', '**/.*/**'],
@@ -331,7 +337,9 @@ export default defineConfig({
         test: {
           name: 'supabase-contract',
           environment: 'jsdom',
-          setupFiles: ['tests/support/setup.ts'],
+          // Contract tests exercise the client against the community schema; which services the installation offers is
+          // the official default here too, so code that asks capabilities() first does not reach for the network.
+          setupFiles: ['tests/support/setup.ts', 'tests/support/official-installation.ts'],
           include: ['tests/contract/**/*.test.ts'],
           env: guguTestEnv,
         },
@@ -401,7 +409,10 @@ export default defineConfig({
           // @@@file-flush — see vitest-file-flush.ts: these suites asked for ~2.9k physical flushes per run.
           ...sharedWorker(
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-node-setup.ts'),
+            runProgramFromSource,
             resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'),
+            resolve(__dirname, 'tests/support/signed-out-auth.ts'),
+            resolve(__dirname, 'tests/support/no-shell-stores.ts'),
           ),
           include: [
             'apps/desktop/electron/session/**/*.test.ts',
@@ -418,10 +429,6 @@ export default defineConfig({
             'apps/desktop/electron/session/main/db/tests/migrations/**',
             'apps/desktop/electron/session/main/core/**/*.db.test.ts',
             'apps/desktop/electron/session/main/db/*.db.test.ts',
-            // 要真起 node-pty 进程 → `posix_spawnp failed`,macOS 真机同样复现。根因(2026-09-29 mac1):pnpm install
-            // 出来的 node-pty prebuilds/<平台>/spawn-helper 是 0644(打包走 rebuild:native 从源码编,build-gugu-server
-            // 显式 chmod,都绕开了它);给它 x 之后这个文件 3/3 绿。要收进来得先让测试环境有可执行的 helper。
-            'apps/desktop/electron/session/main/core/pty/local-pty.integration.test.ts',
           ],
         },
       },
@@ -433,7 +440,7 @@ export default defineConfig({
           name: 'session-main-db',
           environment: 'node',
           // @@@file-flush — see vitest-file-flush.ts: ~8.5k physical flushes per run, the mac CI's main stall.
-          ...sharedWorker(resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'), resolve(__dirname, 'apps/desktop/session-tooling/vitest-egress-setup.ts')),
+          ...sharedWorker(runProgramFromSource, resolve(__dirname, 'apps/desktop/session-tooling/vitest-file-flush.ts'), resolve(__dirname, 'apps/desktop/session-tooling/vitest-egress-setup.ts')),
           include: [
             'apps/desktop/electron/session/main/core/**/*.db.test.ts',
             'apps/desktop/electron/session/main/db/*.db.test.ts',
@@ -545,8 +552,8 @@ export default defineConfig({
             'apps/desktop/src/session/renderer/tests/browser/html-render-phone-height.test.tsx',
             ...SCROLLBARS_SHOWN,
           ]),
-          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts'],
-          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}'],
+          setupFiles: ['tests/support/browser-locale-reset.ts', 'tests/support/browser-replica-reset.ts', 'tests/support/browser-workspace-reset.ts', 'tests/support/browser-pointer-reset.ts', 'tests/support/browser-focus-modality.ts', 'tests/support/official-installation.ts', 'tests/support/browser-keyboard-inset-guard.ts', 'tests/support/signed-out-auth.ts', 'tests/support/no-shell-stores.ts'],
+          include: ['apps/desktop/src/session/renderer/tests/browser/**/*.test.{ts,tsx}', 'apps/desktop/edition*/tests/browser/**/*.test.{ts,tsx}'],
         },
       },
       {

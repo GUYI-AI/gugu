@@ -1,13 +1,15 @@
-import type { ExtensionHostEvent } from '@shared/extensions/bridge-protocol';
+import type { ExtensionHostEvent, ExtensionChat, ExtensionMember } from '@shared/extensions/bridge-protocol';
 import type { AppSurfaceCaller } from '../app-pages/bindings';
 import type { DesktopFilePage } from '@main/core/apps/app-files';
 
 /**
  * Who calls (真源原则 13: where a page is only fills its context): one of the App's pages, its background page, or its
  * MCP program. The last two sit in no session, no chat and no tab. Every verb takes its target as a parameter, so the
- * three are answered by one `dispatch`; a verb only one of them has says so in its row (`VerbFacts.only`).
+ * three are answered by one `dispatch`; a verb only one of them has says so in its row (`VerbFacts.hosts`).
  */
 export interface BridgeCaller extends AppSurfaceCaller {
+  /** Chat context drawn by the host when this page made its call. */
+  drawnIn?: { chat: ExtensionChat | null; members?: ExtensionMember[] };
   /** As the files code sees this call: which file it may open without a capability (`ctx.file`; a program's, handed). */
   filePage(args: Record<string, unknown>, resource?: boolean): DesktopFilePage;
   /** File scope as a resource container; only a program derives its authority from the named parameters. */

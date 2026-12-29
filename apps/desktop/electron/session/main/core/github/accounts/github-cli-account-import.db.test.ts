@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IExecutionContext } from '@gugu/session-core/exec';
 import type { GitHubUser } from '@shared/github';
 import { GitHubCliTokenReader } from '../services/github-cli-token-reader';
+import { GitHubAccountService } from './github-account-service';
 import { GITHUB_PROVIDER_ID, upsertGitHubAccount } from './github-accounts';
 import { GitHubCliAccountImportService } from './github-cli-account-import';
 
@@ -356,5 +357,24 @@ describe('GitHubCliAccountImportService', () => {
       { id: 'github.com:42', credentialSource: 'cli' },
     ]);
     await expect(fixture.registry.listAccounts(GITHUB_PROVIDER_ID)).resolves.toHaveLength(1);
+  });
+
+  it('tells an import that gh is too old, and still reads as signed out everywhere else', async () => {
+    const failing = (stderr: string) => new GitHubCliTokenReader({
+      exec: vi.fn().mockRejectedValue(Object.assign(new Error('Command failed'), { stderr })),
+    });
+    const importThrough = (reader: GitHubCliTokenReader) => new GitHubAccountService(
+      fixture.registry,
+      new GitHubCliAccountImportService(fixture.registry, reader, { getAuthenticatedUser })
+    ).importCliAccounts();
+    const outdated = failing('unknown flag: --json\n\nUsage:  gh auth status [flags]\n');
+
+    await expect(outdated.readAccounts()).resolves.toEqual([]);
+    await expect(importThrough(outdated)).resolves.toEqual({
+      success: true, accounts: [], importedAccountIds: [], cliOutdated: true,
+    });
+    await expect(importThrough(failing('You are not logged into any GitHub hosts.'))).resolves.toEqual({
+      success: true, accounts: [], importedAccountIds: [],
+    });
   });
 });

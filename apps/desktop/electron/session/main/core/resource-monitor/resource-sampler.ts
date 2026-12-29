@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import { app } from 'electron';
+import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
 import pidusage from 'pidusage';
 import { ptySessionRegistry } from '@main/core/pty/pty-session-registry';
 import { appSettingsService } from '@main/core/settings/settings-service';
@@ -8,10 +9,13 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { collectRendererMetrics } from './renderer-metrics';
 import { collectAcpResourceRoots } from '../acp/runtime-process/resource-roots';
+import { resourceSessionLabels } from '../acp/runtime-process/resource-session-labels';
 import { accountProcessTrees, type ResourceProcess, type ResourceProcessRoot } from './process-accounting';
 import { listResourceProcesses, collectLedgerResourceRoots } from './owned-processes';
 import { collectResourceContext } from './context';
 import { footprintReader } from './footprint';
+import type { WindowReadings } from './window-readings';
+import { absent, windowAsker } from '../../../../foundation/server/window-calls';
 import { commitPageTotals, pageMetricsSince, readPageTotals, stopPageCounters, type PageTotals } from './page-metrics';
 import { resourceHistory } from './history';
 import { parsePtySessionId } from '@shared/core/pty/ptySessionId';
@@ -43,19 +47,30 @@ export function sampleOnce(): Promise<ResourceSnapshot> {
   inFlight ??= collectSample().finally(() => { inFlight = null; });
   return inFlight;
 }
+/** A terminal's name: a plain terminal's own; a session terminal's through the one listing source (@@@session-outside-home),
+ * its id's scope being its session. */
+async function ptyLabels(active: ReturnType<typeof ptySessionRegistry.listActiveSessions>): Promise<(ptySessionId: string) => string | undefined> {
+  const scope = (id: string) => parsePtySessionId(id)?.scopeId;
+  const labels = await resourceSessionLabels([...new Set(active.flatMap(a => scope(a.ptySessionId) ?? []))]);
+  const own = new Map(active.flatMap(a => a.metadata?.terminalName ? [[a.ptySessionId, a.metadata.terminalName] as const] : []));
+  return (id) => { const session = scope(id); return own.get(id) ?? (session === undefined ? undefined : labels.get(session)); };
+}
+
 async function collectSample(): Promise<ResourceSnapshot> {
   const active = ptySessionRegistry.listActiveSessions();
-  const { usage: appUsage, processes: electronProcesses } = sampleAppUsage();
+  const labelOf = await ptyLabels(active);
+  const fromWindow = await readWindow();
+  const { usage: appUsage, processes: electronProcesses } = sampleAppUsage(fromWindow);
   // Keep Windows sampling to its existing roots until it has a native process-tree reader.
   if (process.platform === 'win32') {
     const pids = active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [a.pid] : []);
-    const entries = ptyEntries(active, await samplePidUsage(pids));
-    return completeSnapshot(appUsage, electronProcesses, entries, undefined, 'electron-and-pty-roots');
+    const entries = ptyEntries(active, labelOf, await samplePidUsage(pids));
+    return completeSnapshot(fromWindow, appUsage, electronProcesses, entries, undefined, 'electron-and-pty-roots');
   }
   const roots: ResourceProcessRoot[] = [
     { id: 'electron-main', pid: process.pid, kind: 'electron', label: 'Main' },
     ...electronProcesses.map(p => ({ id: `electron:${p.pid}`, pid: p.pid, kind: 'electron' as const, label: p.name ?? p.type })),
-    ...active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [{ id: a.ptySessionId, pid: a.pid, kind: 'pty' as const, label: a.metadata?.title ?? a.ptySessionId }] : []),
+    ...active.flatMap(a => typeof a.pid === 'number' && a.pid > 0 ? [{ id: a.ptySessionId, pid: a.pid, kind: 'pty' as const, label: labelOf(a.ptySessionId) ?? a.ptySessionId }] : []),
   ];
   const [processes, acpRoots] = await Promise.all([
     listResourceProcesses().catch((cause: unknown) => { throw new ProcessListReadError(cause); }),
@@ -68,9 +83,9 @@ async function collectSample(): Promise<ResourceSnapshot> {
   mergeElectronProcessUsage(electronProcesses, usage);
   const { groups: processGroups, pidsByRoot } = accountProcessTrees(roots, processes, usage);
   const appProcesses = summarizeUnassignedElectron(roots, processGroups, pidsByRoot, electronProcesses, appUsage);
-  const entries = ptyEntries(active, usage, { processes, pidsByRoot });
+  const entries = ptyEntries(active, labelOf, usage, { processes, pidsByRoot });
 
-  return completeSnapshot(appUsage, appProcesses, entries, processGroups, 'owned-process-tree', memory);
+  return completeSnapshot(fromWindow, appUsage, appProcesses, entries, processGroups, 'owned-process-tree', memory);
 }
 
 function usageForPid(usage: ProcessUsageMap, pid: number): ProcessUsage | undefined {
@@ -105,7 +120,7 @@ function summarizeUnassignedElectron(
 }
 
 function ptyEntries(
-  active: ReturnType<typeof ptySessionRegistry.listActiveSessions>, usage: ProcessUsageMap,
+  active: ReturnType<typeof ptySessionRegistry.listActiveSessions>, labelOf: (ptySessionId: string) => string | undefined, usage: ProcessUsageMap,
   tree?: { processes: ResourceProcess[]; pidsByRoot: Map<string, number[]> },
 ): ResourcePtyEntry[] {
   return active.flatMap(a => {
@@ -122,7 +137,7 @@ function ptyEntries(
     return [{
       ...parsed, ptySessionId: a.ptySessionId, pid: a.pid, ppid: rootUsage?.ppid,
       cpu: stats?.cpu ?? 0, memory: stats?.memory ?? 0,
-      providerId: a.metadata?.providerId, title: a.metadata?.title,
+      providerId: a.metadata?.providerId, title: labelOf(a.ptySessionId),
     }];
   });
 }
@@ -144,7 +159,19 @@ async function applyFootprints(usage: ProcessUsageMap): Promise<Pick<ResourceSna
   return { memoryMetric: 'footprint', ...(fallbacks ? { memoryFallbacks: fallbacks } : {}) };
 }
 
+/** Page counters are read while monitoring runs and the person left them on. */
+function pageCountersOn(): Promise<boolean> {
+  return appSettingsService.get('resourceMonitor').then((settings) => settings.pageCounters && timer !== null, () => false);
+}
+
+/** What the window reads for this process (window-readings.ts); null where this process reads its own. */
+async function readWindow(): Promise<WindowReadings | null> {
+  const ask = windowAsker('resourceReadings');
+  return ask ? await ask({ counters: await pageCountersOn() }) : null;
+}
+
 async function completeSnapshot(
+  fromWindow: WindowReadings | null,
   appUsage: ResourceAppUsage,
   appProcesses: ResourceAppProcess[],
   entries: ResourcePtyEntry[],
@@ -152,17 +179,14 @@ async function completeSnapshot(
   processTreeScope: ResourceSnapshot['processTreeScope'],
   memory: Pick<ResourceSnapshot, 'memoryMetric' | 'memoryFallbacks'> = { memoryMetric: 'rss' },
 ): Promise<ResourceSnapshot> {
-  const [renderers, countersOn] = await Promise.all([
-    collectRendererMetrics(),
-    appSettingsService.get('resourceMonitor').then((settings) => settings.pageCounters, () => false),
-  ]);
-  // Checked after the awaits: a sample still running when monitoring stops must not attach to the window again.
-  const totals = await readPageTotals(renderers, countersOn && timer !== null);
+  const renderers = fromWindow ? fromWindow.renderers : await collectRendererMetrics();
+  // Asked after the await: a sample still running when monitoring stops must not attach to the window again.
+  const totals = fromWindow ? fromWindow.totals : await readPageTotals(renderers, !accountProcessModeOn() && await pageCountersOn());
   const page = pageMetricsSince(totals);
   const snapshot: ResourceSnapshot = {
     timestamp: Date.now(),
     runId,
-    context: await collectResourceContext(),
+    context: await collectResourceContext(fromWindow?.windows),
     cpuCount: CPU_COUNT,
     totalMemoryBytes: TOTAL_MEMORY_BYTES,
     app: appUsage,
@@ -219,9 +243,17 @@ function aggregateProcessUsage(pids: number[], usage: ProcessUsageMap): ProcessU
 const MIN_CPU_INTERVAL_MS = 1000;
 let cpuBaseline: { at: number; seconds: Map<number, number> } | null = null;
 
-function sampleAppUsage(): { usage: ResourceAppUsage; processes: ResourceAppProcess[] } {
+/** The window's processes and this one, which is not among them: it is Gugu's too, and counts its own CPU time. */
+function appMetrics(fromWindow: WindowReadings | null) {
+  const own = app.getAppMetrics();
+  if (!fromWindow) return own;
+  const { user, system } = process.cpuUsage();
+  return [...fromWindow.metrics, ...own.map((m) => ({ ...m, type: 'Utility' as const, name: 'Account', cpu: { ...m.cpu, cumulativeCPUUsage: (user + system) / 1e6 } }))];
+}
+
+function sampleAppUsage(fromWindow: WindowReadings | null): { usage: ResourceAppUsage; processes: ResourceAppProcess[] } {
   try {
-    const metrics = app.getAppMetrics();
+    const metrics = appMetrics(fromWindow);
     if (!metrics.length) throw new Error('Application process metrics were empty');
     const now = Date.now();
     const base = cpuBaseline && now - cpuBaseline.at >= MIN_CPU_INTERVAL_MS ? cpuBaseline : null;
@@ -256,7 +288,7 @@ const openSubscriptions = new Map<string, boolean>();
 const latestSequenceByClient = new Map<string, number>();
 
 /** Advanced diagnostics belong to the open page, never to a persisted setting. */
-export function hasResourceMonitorInternals(): boolean {
+function hasResourceMonitorInternals(): boolean {
   return [...openSubscriptions.values()].some(Boolean);
 }
 
@@ -337,6 +369,10 @@ export function stopResourceSampler(): void {
   samplingSince = null;
   settleRecordedWaiters({ error: new Error('The resource monitor stopped before its first sample') });
   stopPageCounters();
+  void windowAsker('resourceReadings')?.({ stop: true }).catch((error: unknown) => {
+    // A window that is gone took its readings with it.
+    if (!absent(error)) log.warn('resource monitor: the window did not stop its page counters', error);
+  });
   try { pidusage.clear(); } catch { /* Stop remains complete if the library cache cannot be cleared. */ }
 }
 
@@ -362,7 +398,8 @@ export function setResourceMonitorOpen(
 
 export async function reconcileResourceSampler(): Promise<void> {
   try {
-    const { enabled } = await appSettingsService.get('resourceMonitor');
+    // Only an account host has persistent sampler settings. The window's on-demand timer must expire independently.
+    const enabled = !accountProcessModeOn() && (await appSettingsService.get('resourceMonitor')).enabled;
     if (enabled || Date.now() < demandUntil) startResourceSampler();
     else stopResourceSampler();
   } catch (err) {

@@ -46,6 +46,11 @@ it commits `RETIRED_EMPTY` before publishing anonymous/expired. A late refresh
 cannot cache or republish the retired login. Local success alone does not assert
 remote logout.
 
+The same step drops the phone's agent host (`abandonForLocalExit`): it stops
+locally, without the account's credentials and without waiting for the network,
+and the next sign-in configures a new one. The device row is not withdrawn; it
+goes offline when its heartbeats end.
+
 Local retirement also withdraws APNs registration and delivered notifications
 before admitting the credential write. After a successful empty-envelope commit,
 one best-effort native attempt uses only the captured original, unexpired access
@@ -55,6 +60,13 @@ redirects and does not retry or refresh. It never reads or modifies current Auth
 The UI does not wait for it. Both confirmed operations remove only that original
 transaction's deferred metadata; any failure retains metadata without asserting
 success. A later login cannot supply credentials or acquire its cleanup result.
+
+An emptied envelope is not always a sign-out. The phone keeps several accounts
+signed in, and puts the shown one away (`keepsLogin`) before the app moves to
+another server, so that the page there finds no login. This device stops as above,
+but the login stays good: no cleanup metadata is written, no push installation is
+closed and no Auth session is revoked. Only the caller knows the difference, so
+it says so with the write.
 
 Local writes persist `localStopComplete: false`, stop native execution, and only
 then persist `true`. This phase is separate from verified `cleanupComplete` and

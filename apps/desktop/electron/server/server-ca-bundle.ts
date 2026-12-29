@@ -7,8 +7,8 @@
  * 通过 SSL_CERT_FILE 指给子进程。系统有证书就完全不碰(企业自签根证书这类只在系统那份里)。
  */
 import fs from 'node:fs'
-import path from 'node:path'
 import { bundledCaPem } from '../foundation/egress/certificates'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 const SYSTEM_CA_FILES = [
   '/etc/ssl/certs/ca-certificates.crt', // Debian / Ubuntu / Alpine
@@ -21,7 +21,7 @@ const SYSTEM_CA_FILES = [
 export function ensureCaBundleForChildren(dataDir: string, env: NodeJS.ProcessEnv = process.env): string | null {
   if (env.SSL_CERT_FILE || env.SSL_CERT_DIR) return null
   if (SYSTEM_CA_FILES.some((file) => fs.existsSync(file))) return null
-  const bundle = path.join(dataDir, 'ca-bundle.pem')
+  const bundle = dataPath(dataDir, 'ca-bundle.pem')
   const wanted = bundledCaPem()
   // #6264 磁盘满时每次启动都「截断再写」会把证书文件写坏、再抛异常让守护进程秒退(systemd 每 3 秒重来一次)。
   // 内容没变就不写;要写就先写临时文件再改名 —— 写不进去时旧的那份还完好,照样能用。

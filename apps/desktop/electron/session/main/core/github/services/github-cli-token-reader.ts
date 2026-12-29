@@ -7,6 +7,13 @@ import { normalizeRepositoryHost } from '@shared/repository-ref';
 
 const GITHUB_CLI_AUTH_STATUS_TIMEOUT_MS = 5_000;
 
+/** `gh` predates `auth status --json` (added in 2.81.0): it may well be logged in, we just cannot read it. */
+export class GitHubCliOutdatedError extends Error {
+  constructor() {
+    super('GitHub CLI is too old to report accounts as JSON (2.81.0 or newer is needed).');
+  }
+}
+
 /** One authenticated host entry as reported by `gh auth status`. */
 type GitHubCliAccount = {
   host: string;
@@ -59,6 +66,16 @@ export class GitHubCliTokenReader {
 
   /** Every host gh reports as successfully authenticated, with its token. */
   async readAccounts(): Promise<GitHubCliAccount[]> {
+    try {
+      return await this.readAccountsOrReportOutdated();
+    } catch (error) {
+      if (error instanceof GitHubCliOutdatedError) return [];
+      throw error;
+    }
+  }
+
+  /** As `readAccounts`, but an outdated gh throws `GitHubCliOutdatedError`: for the import a person asked for. */
+  async readAccountsOrReportOutdated(): Promise<GitHubCliAccount[]> {
     const stdout = await this.readCliStatus();
     if (!stdout) return [];
 
@@ -102,7 +119,10 @@ export class GitHubCliTokenReader {
         }
       );
       return stdout;
-    } catch {
+    } catch (error) {
+      if (String((error as { stderr?: unknown }).stderr).includes('unknown flag: --json')) {
+        throw new GitHubCliOutdatedError();
+      }
       return null;
     }
   }

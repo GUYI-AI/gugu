@@ -108,6 +108,10 @@ export interface CloudMarketEntry {
    * 清单请求的大小于是不随扩展数 × 图标大小增长。
    */
   iconUrl: string | null;
+  /** Optional catalog cover, independent of the ZIP and the release's immutable screenshot list. */
+  coverUrl?: string;
+  /** Ordered guidance for screenshots in the selected version, keyed by their full download URL. */
+  gallery?: MarketIndexApp['gallery'];
   /** 弃用:划掉、不推荐;可指替代扩展。null = 正常。 */
   deprecated: { note: string | null; replacedBy: string | null } | null;
   /** 这一版这台机器装不装得了。清单只放能装的最新一版,所以通常是 null;全都装不了时放最新版并说明原因。 */
@@ -132,7 +136,14 @@ export interface CloudMarketEntry {
 export const FEATURED_COUNT = 3;
 
 /** 下载站上 `market/` 根里的一个文件:相对路径,❌ `..`、❌ 绝对地址 —— 只能落在 market 根下面。 */
-const marketPath = z.string().regex(/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]*$/);
+export const marketPath = z.string().regex(/^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]*$/);
+
+const caption = z.string().trim().min(1).max(80);
+const galleryEntry = z.union([
+  z.strictObject({ src: marketPath, zh: caption, en: caption }),
+  z.strictObject({ src: marketPath, hide: z.literal(true) }),
+  z.strictObject({ src: marketPath }),
+]);
 
 /** A version's signed release on the download site (`market/releases/<id>/<version>-<sha>/`), as the index names it. */
 const marketReleaseRefSchema = z.object({ keyId: z.string(), manifest: marketPath, signature: marketPath });
@@ -146,11 +157,15 @@ const marketReleaseRefSchema = z.object({ keyId: z.string(), manifest: marketPat
  */
 export const marketIndexSchema = z.object({
   hostApi: hostApiSchema.optional().catch(undefined),
+  /** The experts (market-experts.ts), each read on its own: one that does not parse never takes the Apps out. */
+  experts: z.array(z.unknown()).optional().catch(undefined),
   apps: z.array(
     z.object({
       id: z.string(),
       /** 官方精选(#7059)。可选:旧的目录没有这一键,读作 false。 */
       featured: z.boolean().optional(),
+      cover: marketPath.optional().catch(undefined),
+      gallery: z.array(galleryEntry).max(8).optional().catch(undefined),
       /** 首启默认组(161 10-15)。可选:没有这一键读作 false。 */
       firstRun: z.boolean().optional(),
       deprecated: z.object({ note: z.string().nullable(), replacedBy: z.string().nullable() }).nullable(),
@@ -259,7 +274,7 @@ export type MarketInstallRecord = MarketCodeSource & { release?: MarketReleasePr
 const GUGU_APPS_REPO = 'GUYI-AI/gugu-apps';
 /**
  * The same repository under its name before the move (GitHub redirects it). The index's CI still records this name for
- * every App it builds from `sources/` — the first-run Apps among them — and a published version never changes, so these
+ * every App it builds from `sources/`, and a published version never changes, so these
  * stay valid. Compiled releases (`release.keyId`) are recorded under the current name.
  */
 const GUGU_APPS_REPO_FORMER_NAME = 'shuxueshuxue/gugu-apps';
@@ -267,8 +282,7 @@ const GUGU_APPS_REPO_FORMER_NAME = 'shuxueshuxue/gugu-apps';
 /**
  * Whether a market version's code is in gugu's own market repository, under either of its names: gugu's own App, reviewed
  * and published by gugu. The index's CI rebuilt the published bytes from that repository's commit, so this is a fact about
- * the code, not something the index entry merely says. The one check for "the official market source" — the first-run set
- * and the assistant's product rules (#1931) both ask it.
+ * the code, not something the index entry merely says. Forking asks it: such an App is cloned from that repository's `sources/`.
  */
 export function isOfficialMarketSource(source: Pick<MarketCodeSource, 'repo'>): boolean {
   return source.repo === GUGU_APPS_REPO || source.repo === GUGU_APPS_REPO_FORMER_NAME;

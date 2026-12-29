@@ -1,7 +1,6 @@
 import type { GitBranchRef, GitRemote } from '@gugu/session-core/git';
 import { RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
-import { GitBranch } from '@/lib/icons'
 import React, { useMemo, useState } from 'react';
 import { Badge } from '@renderer/lib/ui/badge';
 import {
@@ -11,8 +10,6 @@ import {
   ComboboxInput,
   ComboboxItem,
   ComboboxList,
-  ComboboxTrigger,
-  ComboboxValue,
 } from '@renderer/lib/ui/combobox';
 import { InputGroupButton } from '@renderer/lib/ui/input-group';
 import { Select, SelectTrigger } from '@renderer/lib/ui/select';
@@ -36,8 +33,16 @@ interface BranchSelectorProps {
   value?: GitBranchRef;
   onValueChange: (value: GitBranchRef) => void;
   remoteOnly?: boolean;
+  /** No remote: no 本地/远程 switch. */
+  localOnly?: boolean;
+  side?: 'top' | 'bottom';
+  contentClassName?: string;
+  /** One more row under the list. */
+  footer?: (query: string, close: () => void) => React.ReactNode;
   branchLabelRemote?: BranchLabelRemoteMode;
-  trigger?: React.ReactNode;
+  trigger: React.ReactNode;
+  /** Where focus goes when the list closes: back to the trigger when true, nowhere by default. */
+  finalFocus?: boolean;
   onRefresh?: () => void;
   isRefreshing?: boolean;
   remotes?: GitRemote[];
@@ -49,8 +54,13 @@ export function BranchSelector({
   value,
   onValueChange,
   remoteOnly = false,
+  localOnly = false,
+  side,
+  contentClassName,
+  footer,
   branchLabelRemote = 'full',
   trigger,
+  finalFocus,
   onRefresh,
   isRefreshing = false,
   remotes,
@@ -65,7 +75,7 @@ export function BranchSelector({
     { tab: BranchSelectorTab; valueKey: string } | undefined
   >(undefined);
   const overriddenTab = tabOverride?.valueKey === valueKey ? tabOverride.tab : undefined;
-  const tab = remoteOnly ? 'remote' : (overriddenTab ?? value?.type ?? 'local');
+  const tab = remoteOnly ? 'remote' : localOnly ? 'local' : (overriddenTab ?? value?.type ?? 'local');
   const inputRef = React.useRef<HTMLInputElement>(null);
   const keepOpenForRemoteSelectRef = React.useRef(false);
   const [open, setOpen] = useState(false);
@@ -141,18 +151,13 @@ export function BranchSelector({
         return true;
       }}
     >
-      {trigger ?? (
-        <ComboboxTrigger className="hover:bg-row-hover flex h-9 items-center justify-between rounded-md border border-border px-2.5 py-1 text-left text-sm outline-none">
-          <div className="text-foreground-muted flex items-center gap-2">
-            <GitBranch />
-            <ComboboxValue placeholder={translate('git.selectBranch')} />
-          </div>
-        </ComboboxTrigger>
-      )}
+      {trigger}
       <ComboboxContent
-        className={cn('min-w-(--anchor-width) border', showRemoteFooter ? 'pb-0' : 'pb-1')}
+        side={side}
+        finalFocus={finalFocus}
+        className={cn('min-w-(--anchor-width) border', showRemoteFooter || footer ? 'pb-0' : 'pb-1', contentClassName)}
       >
-        {!remoteOnly && (
+        {!remoteOnly && !localOnly && (
           <ToggleGroup
             value={[tab]}
             onValueChange={([value]) => {
@@ -219,6 +224,7 @@ export function BranchSelector({
           )}
         </ComboboxList>
         <ComboboxEmpty>{translate(branches.length === 0 ? 'git.noBranches' : 'git.noMatchingBranches')}</ComboboxEmpty>
+        {footer && <div className="border-t border-border p-1">{footer(inputValue, () => { setOpen(false); setInputValue(''); })}</div>}
         {showRemoteFooter && (
           <div className="border-t border-border">
             <Select

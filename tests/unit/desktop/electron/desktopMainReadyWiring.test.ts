@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean; accountProcesses?: boolean } = {}) {
+function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
   const calls: string[] = []
   const record = (name: string) => { calls.push(name) }
   const sessionOwner = Promise.withResolvers<void>()
@@ -24,7 +24,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     'installBuiltRendererProtocol', 'registerDefaultDesktopProtocol', 'setupRendererCommandIpcHandlers',
     'refreshApplicationMenu', 'hydrateLoginShellPath', 'ensureWindowsNpmGlobalBinInPath',
     'installLocalSessionLiveHooks', 'installDesktopPasswordVaultHost', 'installDesktopProjectHost',
-    'setSessionpageAgentCardRevoker', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady',
+    'setSessionpageAgentCardRevoker', 'startInstallationCapabilities', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady',
     'resumeDeclaredUploads', 'purgeUpdaterCacheOnce', 'reportInstallerFailuresOnce', 'sweepDesktopStartupSettings',
     'startDesktopServerRuntime', 'fatalSessionpageBoot', 'focusMainWindow',
   ]
@@ -50,16 +50,16 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     HostLocaleStore: class {},
     isDevtoolsLocked: () => false, devtoolsLockLogger: {},
     hasSingleInstanceLock: options.ownsLock ?? true,
-    accountProcessHost: options.accountProcesses ? {} : null,
-    SERVER_MODE: options.serverMode ?? false, IS_TEST_MODE: true,
+    accountProcessHost: options.serverMode ? null : {},
+    SERVER_MODE: options.serverMode ?? false, ACCOUNT_HELD: false, IS_TEST_MODE: true,
     onElectronCloudResponse: noop, notifyRendererCloudAnswered: noop,
     getAppGatewayHost: noop, GUGU_LINK_SCHEME: 'gugu', stableMcpPersistence: noop,
-    remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop,
+    remoteFileTempRoot: '/scratch', recordDeviceSleep: noop, notifyRendererForeground: noop, resumeAccountMessaging: noop, resumeFromNativeSleep: noop,
     state: {
       emdashBridgeModule: null as typeof importedBridge | null,
       authProvider: null, isQuitting: false, deviceRuntimeHost: null, mainWindow: null, crossMachineRequester: null,
       primaryGuguMcpHost: null, emdashBridge: null, desktopClosureBootReady: false, serverAuth: null,
-      notifyNativePublicationIdentityChanged: null as (() => void) | null, adoptCloudSessionNames: null,
+      notifyNativePublicationIdentityChanged: null as (() => void) | null, notifyNativePublicationAuthRefreshed: null as (() => void) | null, adoptCloudSessionNames: null,
       reconcileSessionpagePlatformOnResume: null, sessionpageArchival: undefined, watchOwnerConnections: null,
       sessionpageLocalSessionSource: null,
     },
@@ -71,21 +71,22 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     loginShellEnvSnapshot: noop,
     ensureUtf8Locale: () => { record('server-locale'); return { lang: null } },
     sweepStaleRendezvousSocksNow: async () => 0,
-    getSessionpageLocalDelivery: noop, onSessionpageSessionLive: noop, createBootOwnerReader: () => noop,
-    readAuth: noop, invokeRendererAuth: noop, createSessionMessageRouter: noop,
+    getSessionpageLocalDelivery: noop, onSessionpageSessionLive: noop,
+    readAuth: noop, createSessionMessageRouter: noop,
     rendererAccountKnown: Promise.withResolvers<void>(),
     createSenderBinding: noop, createLocalSessionsOfAgents: noop, createRemoteCaller: noop, createResolvePrefixes: noop,
     createUnifiedSessionMessage: noop, setLocalSessionActionDispatcher: noop, createLocalSessionActionDispatcher: noop,
     crossMachine: noop, deviceActionCaller: noop, deviceActionsRuntime: noop, localSessionPeers: [],
-    installCrossMachineSessionHost: noop, ensureSessionpageSessionReady: noop, subscribeToLocalSessionStatus: noop,
+    installOtherMachines: () => record('other-machines'), installDirectMachines: () => record('direct-machines'),
+    installCrossMachineSessionHost: () => record('session-host-actions'), ensureSessionpageSessionReady: noop, subscribeToLocalSessionStatus: noop,
     kickInboxForAgent: noop, installSessionLifeSourceHost: noop, settleSessionLifeSources: noop,
     getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
     startSessionpageAgentArchivalSync: () => { record('archival-sync'); return { stop: noop } }, installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
     tellRenamedAgentsSession: noop, accountId: () => 'owner',
     startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop } },
-    startNativeInbox: () => { record('native-inbox'); return { dispose: noop, identityChanged: () => record('publication-identity-changed') } },
+    startNativeInbox: () => { record('native-inbox'); return { dispose: noop, identityChanged: () => record('publication-identity-changed'), authRefreshed: () => record('publication-auth-refreshed') } },
     createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
-    createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
+    desktopClosureHost: noop, revokeAgentCards: noop, reportAgentSandboxes: noop,
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
     createLandChatPageFirstTurn: noop, getLocalDeviceSelfSnapshot: noop, envelopeSenderIdentities: noop,
     SESSION_SHELL_CHANNELS: { ensureAgentAddress: 'ensure' }, ipcMain: { removeHandler: noop }, handleShellChannel: noop,
@@ -97,9 +98,10 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     desktopClosureReady: { resolve: noop, reject: noop }, createDeviceSessionpageBridge: noop, startSessionpageAgentRehydration: noop, resumeAccountClosureV2: noop,
     watchPlatformCredentialsBoot: noop, refreshPlatformCredentials: noop, syncResourceMonitorPermission: noop,
     watchSessionLifeBoot: noop, restorePlatformRelaySessions: noop, desktopAuthProvider: noop, liveTmuxSessionIds: noop,
+    createPlatformDraftText: noop,
     startSessionBootRoster: () => record('register-roster'), createSessionpageBootContinuation: () => () => record('session-continuation'),
     remoteShellHandlers: {}, desktopFiles: {}, createPrimaryDeviceRpcHandlers: noop, ensureServerTunnelEndpoint: noop,
-    sshMachineStore: null, flushPendingGuguLinks: noop, appCallerSessionContext: noop, sessionpageActivityLogger: {},
+    sshMachineStore: null, appCallerSessionContext: noop, sessionpageActivityLogger: {}, ownedAgentsChanged: noop,
     updateChecks: { startAutomatic: () => record('auto-update') }, signalExit: { stopping: noop }, killEnginesOnCrash: noop,
     trayHost: { startTray: () => record('start-tray') },
     integrationMcp: { ensureHost: noop },
@@ -144,14 +146,13 @@ describe('desktop main ready lifecycle', () => {
     expect(f.calls).toEqual(['installHostEgress'])
   })
 
-  it('keeps the first window hidden through backend boot and runs continuation before navigating it', async () => {
-    const f = setup({ bridge: true })
+  it('boots the session host before anything reads its database, and only then serves', async () => {
+    const f = setup({ bridge: true, serverMode: true })
     const finished = f.run()
     await vi.waitFor(() => expect(f.calls).toContain('task-owner:owner'))
     expect(f.calls).not.toContain('boot-session')
     f.sessionOwner.resolve()
     await vi.waitFor(() => expect(f.calls).toContain('register-roster'))
-    expect(f.calls).not.toContain('loadMainWindowContents')
     // What reads the session database starts only once the boot migrated it.
     expect(f.calls).not.toContain('archival-sync')
     expect(f.calls).not.toContain('native-inbox')
@@ -160,26 +161,23 @@ describe('desktop main ready lifecycle', () => {
     f.boot.resolve()
     await finished
     expectOrder(f.calls, [
-      'installHostEgress', 'startPersistedMcpHosts', 'reapDesktopStartupEngines', 'installHostLocaleStore',
-      'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'setupRendererCommandIpcHandlers',
-      'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath',
+      'installHostEgress', 'installHostLocaleStore', 'startPersistedMcpHosts', 'reapDesktopStartupEngines',
+      'removeRetiredDesktopCodexRuns', 'installBuiltRendererProtocol', 'import-bridge', 'device-preferences', 'hydrateLoginShellPath', 'server-locale',
       'message-router', 'task-owner:owner', 'publish-identity', 'owner-connections', 'boot-session', 'register-roster',
-      'archival-sync', 'native-inbox', 'session-continuation', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
-      'auto-update', 'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
+      'archival-sync', 'native-inbox', 'session-continuation', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads',
+      'sweepDesktopStartupSettings', 'startDesktopServerRuntime',
     ])
-    expect(f.calls).not.toContain('boot-window-host')
+    for (const step of ['boot-window-host', 'create-window:false', 'loadMainWindowContents', 'auto-update', 'start-tray']) {
+      expect(f.calls).not.toContain(step)
+    }
     f.context.state.notifyNativePublicationIdentityChanged?.()
     expect(f.calls.filter(call => call === 'publication-identity-changed')).toHaveLength(1)
-    const activate = f.handlers.get('activate')
-    activate?.()
-    expect(f.calls.at(-1)).toBe('focusMainWindow')
-    f.windows.length = 0
-    activate?.()
-    expect(f.calls.at(-1)).toBe('create-window:true')
+    f.context.state.notifyNativePublicationAuthRefreshed?.()
+    expect(f.calls.filter(call => call === 'publication-auth-refreshed')).toHaveLength(1)
   })
 
   it('starts no session database reader when the boot fails', async () => {
-    const f = setup({ bridge: true })
+    const f = setup({ bridge: true, serverMode: true })
     const finished = f.run()
     await vi.waitFor(() => expect(f.calls).toContain('task-owner:owner'))
     f.sessionOwner.resolve()
@@ -204,13 +202,23 @@ describe('desktop main ready lifecycle', () => {
 
   // The account's sessions run in its own process (one database is never open in two): the window boots none of its own,
   // and answers only what is its own (its dialogs, App views, previews) before the page loads.
-  it('boots no session host of its own when the accounts run in their own processes', async () => {
-    const f = setup({ bridge: true, accountProcesses: true })
+  it('boots no session host in the desktop window', async () => {
+    const f = setup({ bridge: true })
     await f.run()
-    expectOrder(f.calls, ['create-window:false', 'import-bridge', 'device-preferences', 'boot-window-host', 'loadMainWindowContents', 'start-tray'])
-    for (const step of ['message-router', 'publish-identity', 'boot-session', 'register-roster', 'session-continuation']) {
+    expectOrder(f.calls, [
+      'refreshApplicationMenu', 'create-window:false', 'import-bridge', 'device-preferences', 'boot-window-host', 'other-machines',
+      'direct-machines', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady', 'resumeDeclaredUploads', 'auto-update',
+      'sweepDesktopStartupSettings', 'start-tray', 'register:activate',
+    ])
+    for (const step of ['message-router', 'session-host-actions', 'publish-identity', 'boot-session', 'register-roster', 'session-continuation']) {
       expect(f.calls).not.toContain(step)
     }
+    const activate = f.handlers.get('activate')
+    activate?.()
+    expect(f.calls.at(-1)).toBe('focusMainWindow')
+    f.windows.length = 0
+    activate?.()
+    expect(f.calls.at(-1)).toBe('create-window:true')
   })
 
   it('reports a bridge load failure before starting either runtime', async () => {

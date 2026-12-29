@@ -19,11 +19,6 @@ import React, { createContext, useContext } from 'react';
 
 const SurfaceContext = createContext<SurfaceScopeName>('base');
 
-/** Returns the surface scope (elevation level or role) of the nearest <Surface> ancestor. */
-export function useSurfaceLevel(): SurfaceScopeName {
-  return useContext(SurfaceContext);
-}
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export interface SurfaceProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -61,9 +56,8 @@ export function Surface({
   const elevationClass = emphasis ? 'surface-emphasis' : level ? `surface-${level}` : undefined;
   const statusClass = status ? `surface-${status}` : undefined;
 
-  // Resolve the context value so JS consumers of useSurfaceLevel() get the
-  // correct level. When using emphasis or status, we propagate the parent level
-  // unchanged (the CSS cascade handles the visual shift; React context is for JS use only).
+  // Nested surfaces inherit the level. With emphasis or status the parent level is passed on unchanged
+  // (the CSS cascade handles the visual shift).
   const parentLevel = useContext(SurfaceContext);
   const contextValue: SurfaceScopeName = level ?? parentLevel;
 

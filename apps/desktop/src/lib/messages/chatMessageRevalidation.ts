@@ -1,3 +1,4 @@
+import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { agentReaderUserId } from '@gugu/core/shared/ui/messageState'
 import type {
   MessageDeliveryRefusalReason,
@@ -35,8 +36,9 @@ export interface MessageOverlay {
   // not just the viewer's own) — RLS already exposes co-members' rows. Powers watermark-independent receipts.
   readers: string[]
   delivery_blocks: NonNullable<MessageItem['delivery_blocks']>
-  /** The agents it wakes: read only for my own messages sent and not retracted that come without them (a page's rows). */
+  /** The agents it wakes and still waits on: read only for my own messages sent and not retracted that come without them (a page's rows). */
   wakes?: string[]
+  waiting_agents?: string[]
 }
 
 export interface MessageOverlayRows {
@@ -44,37 +46,30 @@ export interface MessageOverlayRows {
   deliveries: { message_id: string; status: MessageDeliveryStatus; device_id: string }[]
   delivery_blocks: { message_id: string; agent_user_id: string; reason: MessageDeliveryRefusalReason }[]
   /** Of the messages wakes were asked for: every one gets a list. */
-  wakes?: { asked: readonly string[]; rows: { message_id: string; agent_user_id: string }[] }
+  wakes?: { asked: readonly string[]; rows: { message_id: string; agent_user_id: string }[]; waits: { message_id: string; agent_user_id: string }[] }
 }
 
 // @@@msg-cache (#621/P2/#947) - the mutable BODY fields of an already-cached message that can change after
 // it was fetched and have no realtime: an edit rewrites content/content_type, a retract stamps
 // retracted_at. A delete (global or delete-for-me) removes the id from the view entirely — that case
 // is reported via `presentIds` below, not here.
-// @@@overlay-in-chunked — see git history for full context.
-const OVERLAY_IN_CHUNK = 64
 
 async function fetchOverlayRows<T>(
-  table: 'message_reactions' | 'message_deliveries' | 'message_agent_delivery_blocks',
+  table: 'message_reactions' | 'message_deliveries' | 'message_agent_delivery_blocks' | 'message_agent_waits',
   columns: string,
   messageIds: string[],
   /** Set for facts the caller cannot do without: a failed read throws with this message instead of coming back short. */
   unavailable?: string,
 ): Promise<T[]> {
-  const rows: T[] = []
-  for (let i = 0; i < messageIds.length; i += OVERLAY_IN_CHUNK) {
-    const chunk = messageIds.slice(i, i + OVERLAY_IN_CHUNK)
+  return fetchInChunks(messageIds, async (chunk) => {
     const { data, error } = await chatDb.from(table).select(columns).in('message_id', chunk)
     if (error) {
       if (unavailable) throw new Error(`${unavailable}: ${error.message}`)
-      console.warn(
-        `[chat] ${table} overlay fetch failed (offset ${i}/${messageIds.length}): ${error.message}`
-      )
-      continue
+      console.warn(`[chat] ${table} overlay fetch failed (${chunk.length} of ${messageIds.length} ids): ${error.message}`)
+      return []
     }
-    if (data) rows.push(...(data as T[]))
-  }
-  return rows
+    return (data ?? []) as T[]
+  })
 }
 
 /**
@@ -83,9 +78,9 @@ async function fetchOverlayRows<T>(
  * read on in pages until it holds as many rows as the server counted.
  */
 async function fetchWakeRows(messageIds: readonly string[]): Promise<{ message_id: string; agent_user_id: string }[]> {
-  const rows: { message_id: string; agent_user_id: string }[] = []
-  for (let i = 0; i < messageIds.length; i += OVERLAY_IN_CHUNK) {
-    const chunk = messageIds.slice(i, i + OVERLAY_IN_CHUNK)
+  // Chunks side by side; a chunk's pages one after another (each goes on from the one before).
+  return fetchInChunks(messageIds, async (chunk) => {
+    const rows: { message_id: string; agent_user_id: string }[] = []
     // The first answer's count is the chunk's: one that is not a count, that changes between pages (an agent removed
     // meanwhile), or a page that is empty or runs past it, refuses the whole read before anything is stored.
     for (let read = 0, total: number | null = null; total === null || read < total;) {
@@ -101,8 +96,8 @@ async function fetchWakeRows(messageIds: readonly string[]): Promise<{ message_i
       rows.push(...page)
       read += page.length
     }
-  }
-  return rows
+    return rows
+  })
 }
 /** One page of wake rows asked for: the server may answer fewer (its own cap), and the read goes on from there. */
 const WAKE_PAGE = 1000
@@ -135,7 +130,7 @@ async function fetchMessageOverlays(
 }
 
 async function readMessageOverlays(messageIds: string[], userId: string, wakesOf: readonly string[]): Promise<Map<string, MessageOverlay>> {
-  const [reactions, deliveries, blocks, wakes] = await Promise.all([
+  const [reactions, deliveries, blocks, wakes, waits] = await Promise.all([
     fetchOverlayRows<MessageOverlayRows['reactions'][number]>(
       'message_reactions', 'message_id, user_id, emoji', messageIds,
     ),
@@ -147,8 +142,9 @@ async function readMessageOverlays(messageIds: string[], userId: string, wakesOf
     ),
     // None of mine to ask for: no request.
     wakesOf.length ? fetchWakeRows(wakesOf) : [],
+    wakesOf.length ? fetchOverlayRows<{ message_id: string; agent_user_id: string }>('message_agent_waits', 'message_id, agent_user_id', [...wakesOf]) : [],
   ])
-  return foldMessageOverlays(messageIds, userId, { reactions, deliveries, delivery_blocks: blocks, wakes: { asked: wakesOf, rows: wakes } })
+  return foldMessageOverlays(messageIds, userId, { reactions, deliveries, delivery_blocks: blocks, wakes: { asked: wakesOf, rows: wakes, waits } })
 }
 
 export function foldMessageOverlays(
@@ -197,7 +193,8 @@ export function foldMessageOverlays(
       delivery_status: ownDeliveryStatusMap.get(id) ?? null,
       readers: [...(readersMap.get(id) ?? [])],
       delivery_blocks: blocks.filter((block) => block.message_id === id).map(({ agent_user_id, reason }) => ({ agent_user_id, reason })),
-      ...(woken.has(id) ? { wakes: woken.get(id)!.sort() } : {}),
+      ...(woken.has(id) ? { wakes: woken.get(id)!.sort(),
+        waiting_agents: wakes!.waits.filter((wait) => wait.message_id === id).map((wait) => wait.agent_user_id).sort() } : {}),
     })
   }
   return out

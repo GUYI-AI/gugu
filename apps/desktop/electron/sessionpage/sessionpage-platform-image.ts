@@ -1,14 +1,20 @@
 import type { RuntimeAuth } from '@gugu/core'
+import { getSupabaseUrl } from '@gugu/core/cloud/config'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
 import { invokeMediaModelAccess } from '../model-access'
 import {
   IMAGE_EDIT_ROUTE, IMAGE_ROUTE, imageContentType, type GeneratedImage, type ImageResult, type SessionImageGeneration,
 } from '../mcp/gugu-image-generation'
+import { onAccountToolsTicket } from './account-tools-call'
 import { accountToolsAvailable, accountToolsTicket } from './account-tools-ticket'
+import { labelAiImage, type DrawAiMark } from './ai-image-label'
 import { gatewayRefusal, platformToolFailure } from './platform-tool-failure'
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+/** A black 64×64 PNG, to draw the AI mark on before anything is paid for. */
+const BLANK_PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAG0lEQVR42u3BgQAAAADDoPlT3+AEVQEAAAB8AxBAAAG9PLePAAAAAElFTkSuQmCC', 'base64')
 const CHOOSE = 'Call session_list_models with output_modalities image to see the models and prices available, then choose one, or leave model out to use the default.'
 
 /** media_models for pictures, as model-access answers it. */
@@ -21,7 +27,7 @@ type ImageListing = { models?: { id: string; price_cny?: number | null }[]; defa
  * alphabetical. The ticket only says which models it may reach. The call goes to the gateway directly, so the per-call
  * cap the service names is held here, before anything is sent.
  */
-export function platformImageGeneration(): SessionImageGeneration {
+export function platformImageGeneration(draw: DrawAiMark): SessionImageGeneration {
   /** The listing, priced for this call: the gateway may price an edit, or another size, differently. */
   const models = async (auth: RuntimeAuth, signal: AbortSignal, call: { size: string; edit: boolean }) =>
     invokeMediaModelAccess(auth, { action: 'media_models', modality: 'image', ...call }, signal)
@@ -33,26 +39,34 @@ export function platformImageGeneration(): SessionImageGeneration {
       const ticket = await accountToolsTicket(auth, signal)
       if (ticket.spendBlocked) throw new Error(ticket.spendBlocked)
       const { model, price } = chooseModel(await models(auth, signal, { size, edit: !!image }) as ImageListing, requested)
+      // Asked before the paid call: a server that cannot answer refuses here, with nothing charged.
+      const labelled = await capabilityOffered('ai_content_label')
       const route = image ? IMAGE_EDIT_ROUTE : IMAGE_ROUTE
       if (!ticket.callableRoutes[route]?.includes(model)) {
         throw platformToolFailure(`This account cannot ${image ? 'change pictures' : 'draw pictures'} with ${model}.`, 'not-charged',
           image ? 'Leave image_path out to draw a new picture, or choose another model.' : CHOOSE)
       }
-      const { token, relayUrl: baseUrl } = ticket
+      // The mark goes on after the paid call, on a desktop by the window, which may not be connected. So one is drawn now,
+      // while a failure costs nothing.
+      if (labelled) await draw(BLANK_PICTURE, 'image/png').catch((error: unknown) => {
+        throw platformToolFailure(`No AI-generated mark can be drawn right now, so no picture was made (${error instanceof Error ? error.message : String(error)}).`,
+          'not-charged', 'Try again in a moment.')
+      })
       signal.throwIfAborted()
       const cancelled = () => platformToolFailure('The picture was cancelled or timed out.', 'may-be-charged', 'Try again.')
-      let response: Response
-      try {
-        response = await egress.fetch(`${baseUrl.replace(/\/$/, '')}${route}`, {
-          ...imageRequestBody(token, { ...options, model, prompt, size }, image),
-          signal, redirect: 'error',
-          // A picture takes about a minute upstream: egress's 30 s header deadline would cut every one off. The 180 s
-          // signal above is this call's only deadline.
-          timeoutMs: 0,
-        })
-      } catch {
-        throw signal.aborted ? cancelled() : platformToolFailure('The image service could not be reached.', 'not-charged', 'Try again in a moment.')
-      }
+      const response = await onAccountToolsTicket(auth, ticket, signal, async ({ token, relayUrl: baseUrl }) => {
+        try {
+          return await egress.fetch(`${baseUrl.replace(/\/$/, '')}${route}`, {
+            ...imageRequestBody(token, { ...options, model, prompt, size }, image),
+            signal, redirect: 'error',
+            // A picture takes about a minute upstream: egress's 30 s header deadline would cut every one off. The 180 s
+            // signal above is this call's only deadline.
+            timeoutMs: 0,
+          })
+        } catch {
+          throw signal.aborted ? cancelled() : platformToolFailure('The image service could not be reached.', 'not-charged', 'Try again in a moment.')
+        }
+      })
       if (!response.ok) throw await gatewayRefusal(response, 'image')
       let first: { b64_json?: unknown; url?: unknown } | undefined
       try { first = ((await response.json()) as { data?: { b64_json?: unknown; url?: unknown }[] }).data?.[0] } catch {
@@ -63,7 +77,13 @@ export function platformImageGeneration(): SessionImageGeneration {
       })
       const contentType = imageContentType(bytes)
       if (!contentType) throw platformToolFailure('The image service answered with something that is not a picture.', 'may-be-charged', 'Try again.')
-      return { bytes, contentType, model, price_cny: price } satisfies ImageResult
+      const picture = { bytes, contentType }
+      if (!labelled) return { ...picture, model, price_cny: price } satisfies ImageResult
+      const marked = await labelAiImage(picture, new URL(getSupabaseUrl()).hostname, draw).catch((error: unknown) => {
+        throw platformToolFailure(`The picture was drawn but could not be marked as AI-generated, so it was not saved (${error instanceof Error ? error.message : String(error)}).`,
+          'may-be-charged', 'Try again.')
+      })
+      return { ...marked, model, price_cny: price } satisfies ImageResult
     },
   }
 }

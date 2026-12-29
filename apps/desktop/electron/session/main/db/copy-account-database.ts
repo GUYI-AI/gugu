@@ -26,15 +26,28 @@ function keepKey(key: string, value: string, account: string | undefined, keep: 
   }
   // Machine-wide keys go with a fresh copy; a merge keeps the ones the account already has.
   if (key === 'native-personal-publication-order' || key.startsWith('fork-capture-tombstone:')) return !merging;
-  // The workspace layout (every view-state row but a session's) was the one layout this device showed: each account takes a copy.
+  // The workspace is keyed by its account (`workspace:<account>/<node>`): the account takes its own rows only — another
+  // account's would sit under a key it never reads. A session's node goes with the session; a merge keeps the account's
+  // own other nodes.
+  const workspace = /^view-state:workspace:([^/]+)\/(.*)$/.exec(key);
+  if (workspace) {
+    const [, owner, node] = workspace;
+    if (owner !== account) return false;
+    const [, sessionNode] = /^sessions\/([^/]+)$/.exec(node) ?? [];
+    return sessionNode ? keep.has(sessionNode) : !merging;
+  }
+  // The rest of the view state, stored before the workspace, was the one this device showed: each account takes a copy (a
+  // session's rows, `session:<id>`, `session:<id>:tabs`, go with the session); the renderer moves it into the account's
+  // workspace at its next start. A merge keeps what the account already has.
   if (key.startsWith('view-state:') && !key.startsWith('view-state:session:')) return !merging;
   const [, id] = /^(?:session[^:]*|native-prompt[^:]*|native-conversation-(?:inbox|activity|read)|view-state:session):([^:]+)/.exec(key) ?? [];
   return keep.has(id);
 }
 
-// Copy only attributable rows. Unscoped queues, secrets and caches stay in the original. The palette and workspace
-// indexes rebuild on boot without their version keys. Session text search has a separate index with its own version.
-function copyRows(source: Database.Database, dest: Database.Database, account?: string) {
+// Copy only attributable rows. Unscoped queues and caches stay in the original; connections and keys, which say no
+// account either, go to the one that ran last (`last`). The palette and workspace indexes rebuild on boot without their
+// version keys. Session text search has a separate index with its own version.
+function copyRows(source: Database.Database, dest: Database.Database, account?: string, last = false) {
   const has = (name: string) => source.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?").get(name);
   function copy(name: string, condition: string) {
     if (!/^[a-z_]+$/.test(name)) throw new Error('Unexpected session table during upgrade');
@@ -48,7 +61,7 @@ function copyRows(source: Database.Database, dest: Database.Database, account?: 
   copy('sessions', 'belongs(id)');
   for (const table of messageTables(source)) copy(table, 'account_id = current_account()');
   if (has('kv')) copy('kv', 'keep_key(key, value)');
-  for (const table of ['__drizzle_migrations', 'app_settings']) if (has(table)) copy(table, '1');
+  for (const table of ['__drizzle_migrations', 'app_settings', ...last ? ['provider_accounts', 'app_secrets'] : []]) if (has(table)) copy(table, '1');
   if (has('projects')) {
     copy('projects', 'id IN (SELECT project_id FROM main.sessions)');
     for (const name of ['project_remotes', 'project_settings']) if (has(name)) copy(name, 'project_id IN (SELECT id FROM main.projects)');
@@ -75,7 +88,7 @@ function copyRows(source: Database.Database, dest: Database.Database, account?: 
 
 /** @@@account-snapshot - Read the shared SQLite store including committed WAL pages, and build a fresh file.
  * Recreate indexes and triggers after loading rows so the copy never fires activity, publication or indexing hooks. */
-export function copyAccountDatabase(source: Database.Database, path: string, ids: string[], account?: string) {
+export function copyAccountDatabase(source: Database.Database, path: string, ids: string[], account?: string, last?: boolean) {
   const dest = new Database(path);
   try {
     const keep = new Set(ids);
@@ -90,7 +103,7 @@ export function copyAccountDatabase(source: Database.Database, path: string, ids
       ORDER BY s.rowid`).all() as { type: string; sql: string }[];
     dest.transaction(() => {
       for (const item of schema) if (item.type === 'table') dest.exec(item.sql);
-      copyRows(source, dest, account);
+      copyRows(source, dest, account, last);
       for (const item of schema) if (item.type !== 'table') dest.exec(item.sql);
       dest.pragma(`user_version = ${Number(source.pragma('user_version', { simple: true }))}`);
       if (account && dest.prepare('SELECT count(*) FROM main.sessions').pluck().get() !== ids.length) {

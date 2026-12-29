@@ -4,7 +4,7 @@
  * fed to the real session store (AcpChatStore) through the three doors it reads — the host's timeline
  * (`sessionTimeline.*`, acp-chat-store.test-host), the host's queue (`sessionLifeView`), the sender's outbox
  * (`queuedSessionInputs`) — and the page drawn from what the store then holds (`store.chatState`) through the same chain
- * as the world's own page (`pageOf`). The world's page starts at `projectSessionPendingDeliveries`; the product starts
+ * as the world's own page (`pageOf`). The world's page starts at `hostRowPrompts`; the product starts
  * here, so what the store does on its own (the sender's copy, a failed life, rows drawn as their turns) is judged too.
  * Output: .report/store-<family>.json. Report-only.
  */

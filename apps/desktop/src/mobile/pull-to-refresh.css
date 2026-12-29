@@ -1,0 +1,11 @@
+/* @@@pull-to-refresh 拉开的那一块:闲着时不占位(flex 容器里 display:none 也不吃 gap);高度跟手指;收回的滑动在 PullToRefresh 里用 transform 做。 */
+.gg-pull {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--muted-fg);
+  font-size: var(--font-caption);
+}
+.gg-pull[data-phase='idle'] { display: none; }

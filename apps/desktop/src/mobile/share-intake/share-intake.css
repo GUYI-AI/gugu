@@ -1,7 +1,5 @@
 /* 「发送到」页(product spec)的样式表。
  *
- * ⚠️ 每条选择器都挂在 .gg-si 之下,理由同 agent-watch.css:tokens.css 有一条未分层的全局重置
- * `*:not(…) { margin:0; padding:0 }`,特异性 (0,1,0) 且排在本表之后 —— 单类选择器写的 padding 会被它平掉。
  * 几何一律取 tokens.css 的刻度,本表不拍新数(间距 --spacing-xs…2xl = 4/8/12/16/20/24)。
  */
 
@@ -108,16 +106,11 @@
   line-height: inherit;
   color: var(--fg);
 }
-:root[data-phone-root] .gg-phone-share-picker [data-share-intake-search] {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-block: 16px 0;
-  margin-inline-start: 8px;
-}
 :root[data-phone-root] .gg-phone-share-picker [data-slot='search-field'] {
+  width: auto;
+  margin-block: 16px 0;
+  margin-inline: 8px;
   min-height: 44px;
-  width: min(201px, calc(100% - 48px));
   padding-inline: 16px;
   border-color: transparent;
   border-radius: 100px;
@@ -128,11 +121,6 @@
 }
 :root[data-phone-root] .gg-phone-share-picker [data-slot='search-field'] > svg {
   display: none;
-}
-:root[data-phone-root] .gg-phone-share-picker .gg-share-search-clear {
-  background: transparent;
-  color: var(--muted-fg);
-  opacity: 1;
 }
 :root[data-phone-root] .gg-phone-share-picker [role='listbox'] {
   border-block-start: 0;
@@ -151,7 +139,3 @@
   color: var(--fg);
 }
 :root[data-phone-root] .gg-phone-share-picker .gg-chat-picker-header > [data-slot='icon-button'] svg path { stroke-width: 1.75; }
-:root[data-phone-root] .gg-phone-share-picker .gg-share-search-clear svg {
-  width: 24px;
-  height: 24px;
-}

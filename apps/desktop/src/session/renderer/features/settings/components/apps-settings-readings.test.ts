@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MarketDownloadProgress } from '@shared/extensions/market';
 import { marketDownloadProgressChannel } from '@shared/extensions/marketEvents';
 import { until } from '../../../../../../../../tests/support/awaitCondition';
+import { followRendererSession, queryClient } from '@/lib/replica';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -43,11 +44,12 @@ const h = vi.hoisted(() => {
   };
   const host = { key: 'remote:x', online: true, remote: true };
   const onEvent = vi.fn<(channel: unknown, listener: (value: MarketDownloadProgress) => void) => () => void>(() => () => undefined);
-  return { item, page, api, host, onEvent };
+  const ranking = vi.fn(async (): Promise<{ data: { app_id: string; score: number }[]; error: null }> => ({ data: [], error: null }));
+  return { item, page, api, host, onEvent, ranking };
 });
 
 vi.mock('@/lib/connection', () => import('../../../../../../../../tests/support/quietConnection'));
-vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: async () => ({ data: [], error: null }) }, getCurrentAuthUserId: async () => 'test-account', identityDb: {} }));
+vi.mock('@/lib/supabase', () => ({ chatDb: { rpc: (name: string) => name === 'market_install_ranking' ? h.ranking() : Promise.resolve({ data: [], error: null }) }, getCurrentAuthUserId: async () => 'test-account', identityDb: {} }));
 vi.mock('@renderer/lib/ipc', () => ({
   rpc: { extensions: {}, app: {} },
   rpcOn: () => ({ extensions: h.api }),
@@ -57,7 +59,6 @@ vi.mock('@renderer/lib/ipc', () => ({
 vi.mock('@renderer/lib/hooks/use-toast', () => ({ toast: vi.fn(), useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@renderer/lib/modal/modal-provider', () => ({ useShowModal: () => vi.fn() }));
 vi.mock('@renderer/features/apps/register-app-tabs', () => ({ registerInstalledAppTabs: vi.fn() }));
-vi.mock('@renderer/features/apps/panel/app-given-section', () => ({ AppGivenSection: () => null }));
 vi.mock('@renderer/features/library/library-host', async () => ({
   useLibraryHost: () => ({
     extensions: { key: h.host.key, api: h.api, onEvent: h.onEvent, local: !h.host.remote, pickFolder: vi.fn() },
@@ -69,6 +70,7 @@ const { SessionLocalizationProvider } = await import('@renderer/localization/loc
 const { AppsSettingsCard } = await import('./AppsSettingsCard');
 const { appState } = await import('@renderer/lib/stores/app-state');
 const { openAppsLocation } = await import('@renderer/features/apps/apps-location');
+const { marketChanged } = await import('@renderer/features/apps/market-replicas');
 
 describe('the App page when a read fails or cannot be asked', () => {
   let root: Root;
@@ -86,6 +88,10 @@ describe('the App page when a read fails or cannot be asked', () => {
   }
 
   beforeEach(() => {
+    followRendererSession('SIGNED_IN', 'me');
+    // The market's top card turns by itself; jsdom has no media queries.
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
     document.body.innerHTML = '<div id="root"></div>';
     localStorage.clear();
     sessionStorage.clear();
@@ -119,6 +125,113 @@ describe('the App page when a read fails or cannot be asked', () => {
     await turn();
     expect(listed).toContain('notes');
     expect(h.api.list).toHaveBeenCalledTimes(asked);
+  });
+
+  it('reuses a fresh complete shelf and revalidates an older one without hiding its rows', async () => {
+    const first = () => h.api.market.mock.calls.filter(([args]) => args.query === '');
+    await open();
+    await click(document.querySelector('[data-testid="apps-section-market"]')!);
+    await expect.poll(cards).toHaveLength(2);
+    const drawn = cards();
+    expect(first()).toHaveLength(1);
+    await act(async () => root.render(null));
+    await open();
+    await turn();
+    expect(cards()).toEqual(drawn);
+    expect(first()).toHaveLength(1);
+    expect(h.api.marketRefresh).toHaveBeenCalledTimes(1);
+
+    await act(async () => root.render(null));
+    const now = Date.now();
+    const time = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+    const next = Promise.withResolvers<ReturnType<typeof h.page>>();
+    try {
+      h.api.market.mockImplementationOnce(() => next.promise);
+      await open();
+      await expect.poll(() => first().length).toBe(2);
+      expect(cards()).toEqual(drawn);
+      await act(async () => next.resolve(h.page(['new'], 0, false)));
+      await expect.poll(cards).toEqual(['new']);
+    } finally {
+      time.mockRestore();
+    }
+  });
+
+  it('invalidates just once when the host changes its catalog while the market is closed', async () => {
+    await open();
+    await click(document.querySelector('[data-testid="apps-section-market"]')!);
+    await expect.poll(cards).toHaveLength(2);
+    await act(async () => root.render(null));
+    const changed = '2026-10-16T02:00:00.000Z';
+    expect(marketChanged(h.host.key, '2026-10-16T01:00:00.000Z')).toBe(false);
+    expect(marketChanged(h.host.key, changed)).toBe(true);
+    expect(marketChanged(h.host.key, changed)).toBe(false);
+    expect(h.api.market).toHaveBeenCalledTimes(1);
+    h.api.market.mockResolvedValueOnce(h.page(['updated'], 0, false));
+    await open();
+    await expect.poll(cards).toEqual(['updated']);
+    expect(h.api.market).toHaveBeenCalledTimes(2);
+  });
+
+  it('restores the ranked shelf before either background read returns after a restart', async () => {
+    followRendererSession('SIGNED_IN', 'returning');
+    h.ranking.mockResolvedValueOnce({ data: [{ app_id: 'two', score: 10 }], error: null });
+    await open();
+    await click(document.querySelector('[data-testid="apps-section-market"]')!);
+    await expect.poll(cards).toEqual(['two', 'one']);
+    await act(async () => root.render(null));
+    // Restart with only the persisted storage. No live query or observer survives.
+    const disk = { ...localStorage };
+    followRendererSession('SIGNED_OUT', null);
+    queryClient.clear();
+    for (const [key, value] of Object.entries(disk)) localStorage.setItem(key, value);
+    followRendererSession('SIGNED_IN', 'returning');
+    const rank = Promise.withResolvers<Awaited<ReturnType<typeof h.ranking>>>();
+    const page = Promise.withResolvers<ReturnType<typeof h.page>>();
+    h.ranking.mockImplementationOnce(() => rank.promise);
+    h.api.market.mockImplementationOnce(() => page.promise);
+    await open();
+    await turn();
+    expect(cards()).toEqual(['two', 'one']);
+    await act(async () => {
+      page.resolve(h.page(['one', 'two'], 0, false));
+      rank.resolve({ data: [{ app_id: 'one', score: 20 }], error: null });
+    });
+    await expect.poll(cards).toEqual(['one', 'two']);
+  });
+
+  it('keeps a previous account’s ranking out of the next account’s first frame', async () => {
+    followRendererSession('SIGNED_IN', 'first-account');
+    h.ranking.mockResolvedValueOnce({ data: [{ app_id: 'two', score: 10 }], error: null });
+    await open();
+    await click(document.querySelector('[data-testid="apps-section-market"]')!);
+    await expect.poll(cards).toEqual(['two', 'one']);
+    await act(async () => root.render(null));
+    followRendererSession('SIGNED_IN', 'other-account');
+    const rank = Promise.withResolvers<Awaited<ReturnType<typeof h.ranking>>>();
+    h.ranking.mockImplementationOnce(() => rank.promise);
+    await open();
+    await turn();
+    expect(cards()).toEqual([]);
+    await act(async () => rank.resolve({ data: [], error: null }));
+    await expect.poll(cards).toEqual(['one', 'two']);
+  });
+
+  it('keeps the visible rows on a failed index change and replaces them on retry', async () => {
+    await open();
+    await click(document.querySelector('[data-testid="apps-section-market"]')!);
+    await expect.poll(cards).toHaveLength(2);
+    const drawn = cards();
+    const unavailable = { ...h.page([], 0, false).data, errorKind: 'unreachable', error: 'offline' };
+    h.api.market.mockResolvedValueOnce({ success: true, data: unavailable });
+    await act(async () => { marketChanged(h.host.key, '2026-10-16T03:00:00.000Z'); });
+    await expect.poll(() => h.api.market.mock.calls.length).toBe(2);
+    await turn();
+    expect(cards()).toEqual(drawn);
+    expect(alert()).not.toBeNull();
+    h.api.market.mockResolvedValueOnce(h.page(['replacement'], 0, false));
+    await click(alert()!.querySelector('button')!);
+    await expect.poll(cards).toEqual(['replacement']);
   });
 
   it('loading more asks only the next page; when it fails the rows drawn stay, the failure is said, and retry reads that page', async () => {

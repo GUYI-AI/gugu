@@ -28,7 +28,6 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(functio
     if (!node) return;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(node, '');
     node.dispatchEvent(new Event('input', { bubbles: true }));
-    node.focus();
   };
   return (
     <SearchField

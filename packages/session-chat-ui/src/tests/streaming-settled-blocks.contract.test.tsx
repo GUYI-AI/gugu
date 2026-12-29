@@ -116,8 +116,8 @@ async function readReply({ host, view }: Conversation, start: string) {
   const whole = pressedSelection(body).text;
   selection.removeAllRanges();
   const aria = body.closest('[data-user-card]')!.querySelector('[role="note"]')!.getAttribute('aria-label');
-  const hits = view.find(query).total;
-  view.find('');
+  const hits = (await view.find(query))?.total;
+  void view.find('');
   return { picked, whole, aria, hits };
 }
 

@@ -41,7 +41,7 @@ gugu.onNotificationClicked(({ tag }) => { if (tag === f.entry.id) document.query
 ## The calls
 
 <!-- table: calls notify onNotificationClicked -->
-- `gugu.notify(banner: { title: string; body?: string; tag?: string; data?: unknown; open?: { session: string; tab?: string } | { chat: string } | { file: FileRef } })` (needs `notifications`; not on a phone, not in a program): A banner under your App's name; 10 a minute. The same `tag` updates one. `open`: what a click opens, else your own page.
+- `gugu.notify(banner: { title: string; body?: string; tag?: string; data?: unknown; open?: { session: string; tab?: string } | { chat: string } | { file: FileRef } })` (needs `notifications`; not on a phone): A banner under your App's name; 10 a minute. The same `tag` updates one. `open`: what a click opens, else your own page. A program has it from API 84.
 - `gugu.onNotificationClicked(handler: (click: { tag?: string; data?: unknown }) => void): Off` (not on a phone, not in a program): Yours was clicked: the background page and the page it opened hear it.
 <!-- /table -->
 

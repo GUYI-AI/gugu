@@ -1,18 +1,17 @@
-import { nativeDesktopAccountClosureV2, resumeDesktopAgentsAfterAccountClosure } from './desktopAccountClosureV2'
+import { nativeDesktopAccountClosureV2 } from './desktopAccountClosureV2'
 import { nativeDesktopAccountClosure } from './desktopAccountClosure'
-import type { RpcRouter } from '@main/rpc'
-import { createRPCClient } from '@shared/lib/ipc/rpc'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { normalizeDeviceRow } from '@gugu/core/cloud/devices'
 import type { HumanAuthSession } from '@gugu/core'
 import type { AppPlatform, SystemPermission } from './types'
 import type { FeedbackAttachments } from '../../shared/feedback-attachments'
+import { readSessionFeedback } from '../lib/diagnostics/sessionFeedback'
 import { writeBrowserClipboardText } from './browserClipboard'
 import { desktopIpc } from './desktopIpc'
 import { unavailableCapability } from './errors'
 import { systemSettingsUrl, type HostOs } from '../../shared/system-settings-urls'
 import { detectHostOs } from '@shared/host-os'
-import { electronAuthCallbacks, watchElectronOpenedLinks } from './electronOpenedLinks'
+import { electronAuthCallbacks, subscribeElectronOpenedLinks, watchElectronOpenedLinks } from './electronOpenedLinks'
 
 /** @@@host-os 系统探针只有 `@shared/host-os` 一条;这里只是把 'other' 翻成本地的 ''。 */
 function hostOs(): HostOs {
@@ -34,7 +33,7 @@ export function desktopSystemPermissions(os: HostOs): SystemPermission[] {
 const DESKTOP_SYSTEM_PERMISSIONS: readonly SystemPermission[] = desktopSystemPermissions(hostOs())
 
 function electronApi() {
-  return window.electronAPI
+  return globalThis.window?.electronAPI
 }
 
 function unavailable(feature: string): Error {
@@ -66,11 +65,11 @@ async function saveThroughMainDialog(blob: Blob, filename: string): Promise<{ sa
 export const electronPlatform: AppPlatform = {
   accountClosure: nativeDesktopAccountClosure,
   accountClosureV2: nativeDesktopAccountClosureV2,
-  resumeAgentsAfterAccountClosure: resumeDesktopAgentsAfterAccountClosure,
   kind: 'electron',
-  documentTitle: '咕咕 Desktop',
+  documentTitleSuffix: ' Desktop',
   authCallbacks: electronAuthCallbacks,
   watchOpenedLinks: watchElectronOpenedLinks,
+  subscribeOpenedLinks: subscribeElectronOpenedLinks,
   oauthBrowser: {
     async openLinkBrowser(url, redirectTo) {
       const api = electronApi()
@@ -128,6 +127,11 @@ export const electronPlatform: AppPlatform = {
     if (!api?.subscribeHostCloudAnswers) throw unavailable('Host cloud answers subscription')
     return api.subscribeHostCloudAnswers(listener)
   },
+  subscribeHostAuthRenewal(listener) {
+    const api = electronApi()
+    if (!api?.onHumanAuthRenewal) throw unavailable('Host auth renewal subscription')
+    return api.onHumanAuthRenewal(listener)
+  },
   subscribeAppActive(listener) {
     const api = electronApi()
     if (!api?.subscribeAppActive) throw unavailable('App active subscription')
@@ -172,7 +176,7 @@ export const electronPlatform: AppPlatform = {
   async collectFeedback(context) {
     const api = electronApi()
     if (!api?.collectFeedback) throw unavailable('Feedback attachments')
-    return (await api.collectFeedback(context)) as FeedbackAttachments
+    return (await api.collectFeedback(context, await readSessionFeedback(context))) as FeedbackAttachments
   },
   async readDeviceFreeCreditsStatus(expectedUserId) {
     const api = electronApi()
@@ -244,18 +248,17 @@ export const electronPlatform: AppPlatform = {
   async shareToApps() {
     throw unavailable('Share to other apps')
   },
-  async prepareAccountIdentityMigration(ownerId: string) {
-    const api = electronApi()
-    if (!api?.prepareAccountIdentityMigration) throw unavailable('Account identity migration')
-    await api.prepareAccountIdentityMigration(ownerId)
-  },
-  async finishAccountIdentityMigration(ownerId: string) {
-    const api = electronApi()
-    if (!api?.finishAccountIdentityMigration) throw unavailable('Account identity migration')
-    await api.finishAccountIdentityMigration(ownerId)
-  },
   // Present only when main decides sign-outs (accounts in their own processes): the coordinator picks its way by it.
   commitAccountSignOut: globalThis.window?.electronAPI?.commitAccountSignOut,
+  listPageSignIns: globalThis.window?.electronAPI?.listPageSignIns,
+  describePageSignIn: globalThis.window?.electronAPI?.describePageSignIn,
+  openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
+  forgetPageSignIn: globalThis.window?.electronAPI?.forgetPageSignIn,
+  lostPageSignIn: globalThis.window?.electronAPI?.lostPageSignIn,
+  moveToPageSignIn: globalThis.window?.electronAPI?.moveToPageSignIn,
+  arrivingPageSignIn: globalThis.window?.electronAPI?.arrivingPageSignIn,
+  renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
+  leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next) => electronApi()!.leavePageSignIn!(next)),
   async writeHumanAuthSession(session: HumanAuthSession) {
     const api = electronApi()
     if (!api?.writeHumanAuthSession) throw unavailable('Local human auth session')
@@ -265,11 +268,6 @@ export const electronPlatform: AppPlatform = {
     const api = electronApi()
     if (!api?.clearHumanAuthSession) throw unavailable('Local human auth session')
     await api.clearHumanAuthSession(reason)
-  },
-  notifyScheduledTasksChanged() {
-    const api = electronApi()
-    if (!api?.notifyScheduledTasksChanged) throw unavailable('Device runtime notification')
-    api.notifyScheduledTasksChanged()
   },
   getPathForFile(file) {
     return electronApi()?.getPathForFile(file) ?? ''
@@ -286,9 +284,9 @@ export const electronPlatform: AppPlatform = {
     api.rendererCmdResult(domain, reqId, result)
   },
   async getLocalUsageSnapshot(request) {
-    const api = electronApi()
-    if (!api?.invoke) throw unavailable('Local usage snapshot')
-    return await createRPCClient<Pick<RpcRouter, 'usage'>>((...args) => api.invoke(...args)).usage.localDaily(request)
+    const ipc = desktopIpc()
+    if (!ipc) throw unavailable('Local usage snapshot')
+    return await ipc.rpc.usage.localDaily(request)
   },
   async getLocalDeviceSelfSnapshot(): Promise<Device | null> {
     const api = electronApi()

@@ -2,9 +2,9 @@ import { acpFailureReason, type AcpStartProgress, type AcpStartSessionError, typ
 
 const START_STAGE_PHRASE: Record<AcpStartStage, string> = {
   'preparing-adapter': 'preparing the ACP adapter',
-  'checking-executable': 'checking the engine executable',
-  'starting-engine': 'waiting for the engine to initialize',
-  'opening-session': 'opening the engine session',
+  'checking-executable': 'checking the agent\'s executable',
+  'starting-engine': 'waiting for the agent to initialize',
+  'opening-session': 'opening the agent session',
 };
 
 /**
@@ -18,7 +18,8 @@ export function startFailureMessage(
   now: number,
 ): string {
   const reason = acpFailureReason(error);
-  if (!progress) return reason;
+  // Said for the person as it is, whichever step met it.
+  if (!progress || (!abandoned && error.cause?.name === 'HarnessStartupError')) return reason;
   const where = START_STAGE_PHRASE[progress.stage]
     + (progress.executable ? ` (${progress.executable})` : '');
   const waited = `${((now - progress.since) / 1000).toFixed(1)}s in this step, `

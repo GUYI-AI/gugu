@@ -25,9 +25,11 @@ const store = { chats, rosterIds: {} as Record<string, string[]>, identitiesById
 vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({ useChatStore: () => store }))
 // The person's own agents (contacts they own), wherever they run.
 const agent = (id: string, display_name: string) => ({ id, display_name, avatar: null, type: 'agent', owner_user_id: 'me', created_at: '2026-11-02T08:00:00.000Z' })
-vi.mock('../../../../apps/desktop/src/components/settings/channels/channelAgents', () => ({
-  useOwnedAgents: () => [agent('a-other', 'Codex 5'), agent('a-sibling', 'Same project'), agent('a-here', 'This page')],
-}))
+// Each agent's computer is in its profile (`device_id`); a test that does not care leaves the profile unread.
+let owned: Array<Record<string, unknown>> = []
+const unplaced = () => [agent('a-other', 'Codex 5'), agent('a-sibling', 'Same project'), agent('a-here', 'This page')]
+const on = (id: string, name: string, device_id: string) => ({ ...agent(id, name), desired_status: null, device_id })
+vi.mock('../../../../apps/desktop/src/components/settings/channels/channelAgents', () => ({ useOwnedAgents: () => owned }))
 
 const computers = [
   { device_id: 'first', label: 'First computer', is_online: true },
@@ -53,7 +55,7 @@ vi.mock('../../../../apps/desktop/src/store/auth', () => ({ useAuth: () => ({ us
 // Each agent's session's last interaction (presence): the agent order the sheet falls back to (compareByRecentActivity).
 const lastInteractedAt: Record<string, string> = {}
 vi.mock('../../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => ({
-  useAgentRecentActivity: (ids: readonly string[]) => Object.fromEntries(ids.map((id) => [id, { actions: [], lastActiveAt: null, lastInteractedAt: lastInteractedAt[id] ?? null }])),
+  useAgentRecentActivity: (ids: readonly string[]) => Object.fromEntries(ids.map((id) => [id, { lastInteractedAt: lastInteractedAt[id] ?? null }])),
 }))
 
 const { DispatchSheet } = await import('../../../../apps/desktop/src/components/chat/DispatchSheet')
@@ -63,6 +65,7 @@ const ask = (over: Record<string, unknown>) => pickDispatchTarget({ draft: true,
 let container: HTMLDivElement
 let root: Root
 beforeEach(async () => {
+  owned = unplaced()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -93,6 +96,22 @@ describe('DispatchSheet', () => {
     await click(document.body.querySelector('[data-testid="dispatch-sheet-close"]') ?? document.querySelector('[aria-label="关闭"]'))
     await picked
   })
+  it.each(['gugu', { title: 'Play as', subject: 'soup', body: 'one agent', action: 'Go', search: 'Search', empty: 'None' }])(
+    'a pick lists the person\'s agents by the computer each is on, one that is off last and said so (%s)', async (pick) => {
+      owned = [on('a-off', 'Sleeper', 'offline'), on('a-far', 'Far', 'second'), on('a-near', 'Near', 'first')]
+      let picked: Promise<unknown> = Promise.resolve()
+      await act(async () => { picked = ask({ draft: false, offers: ['my-agent'], text: '', pick, preselect: 'user:a-off' }) })
+      const sections = [...document.body.querySelectorAll('[data-pick-section]')]
+      expect(sections.map((s) => s.getAttribute('data-pick-section'))).toEqual(['computer:first', 'computer:second', 'computer:offline'])
+      expect(document.body.textContent).toContain('Offline computer · 离线')
+      expect(rowIds().at(-1)).toBe('agent:user:a-off')
+      expect(ticked()).toEqual(['agent:user:a-off'])
+      expect(document.body.querySelector('[data-testid="dispatch-pick"]') === null).toBe(pick === 'gugu')
+      expect(document.body.textContent).toContain(pick === 'gugu' ? '选择智能体' : 'Play as')
+      await click(document.body.querySelector('[data-pick-row="agent:user:a-near"]'))
+      await click(document.body.querySelector('[data-testid="dispatch-sheet-action"]'))
+      await expect(picked).resolves.toEqual({ to: { agent: 'user:a-near' }, visible: false, text: '' })
+    })
   it('shows and searches a fresh agent by the real name used for dispatch', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')
@@ -188,6 +207,22 @@ describe('DispatchSheet', () => {
     expect([...document.body.querySelectorAll('[data-testid="dispatch-pill"]')].map((p) => p.textContent)).toEqual(['@round.soup.json'])
     // Nothing picked: nothing to send.
     expect(button('发送')?.disabled).toBe(true)
+    // The corner button opens the text over the rows, and closes it again.
+    const rows = document.body.querySelector<HTMLElement>('[role="listbox"]')!
+    const opener = document.body.querySelector<HTMLButtonElement>('[data-testid="dispatch-text-open"]')!
+    await click(opener)
+    expect([rows.hidden, opener.getAttribute('aria-expanded')]).toEqual([true, 'true'])
+    await click(opener)
+    expect([rows.hidden, opener.getAttribute('aria-expanded')]).toEqual([false, 'false'])
+    // Opened, then a name typed: the rows come back and the button goes (it could not hide them); cleared, both return.
+    await click(opener)
+    await type(document.body.querySelector('input') as HTMLInputElement, 'k')
+    expect([rows.hidden, document.body.querySelector('[data-testid="dispatch-text-open"]')]).toEqual([false, null])
+    await type(document.body.querySelector('input') as HTMLInputElement, '')
+    const reopened = document.body.querySelector<HTMLButtonElement>('[data-testid="dispatch-text-open"]')!
+    expect([rows.hidden, reopened.getAttribute('aria-expanded')]).toEqual([true, 'true'])
+    await click(reopened)
+    expect([rows.hidden, reopened.getAttribute('aria-expanded')]).toEqual([false, 'false'])
     // An agent of theirs: no 「visible」, that is a chat's.
     await click(document.body.querySelector('[data-pick-row="agent:user:a-here"]'))
     expect(document.body.querySelector('[data-testid="dispatch-visible"]')).toBeNull()
@@ -243,6 +278,24 @@ describe('DispatchSheet', () => {
     expect(ticked()).toEqual(['agent:user:a-sibling'])
     await click(document.body.querySelector('[data-testid="dispatch-sheet-action"]'))
     await expect(picked).resolves.toEqual({ to: { agent: 'user:a-sibling' }, visible: false, text: '' })
+  })
+
+  it('a preselect the sheet does not list ticks nothing: not the person\'s, or no composer here for a draft; the sheet opens as without one', async () => {
+    let picked: Promise<unknown> = Promise.resolve()
+    await act(async () => { picked = ask({ draft: false, offers: ['my-agent', 'new-agent'], text: 'fix it', preselect: 'user:a-gone' }) })
+    expect(rowIds()).toEqual(['agent:user:a-other', 'agent:user:a-sibling', 'agent:user:a-here', 'new:agent'])
+    expect(ticked()).toEqual([])
+    expect(document.body.querySelector('[data-testid="dispatch-sheet-action"]')?.hasAttribute('disabled')).toBe(true)
+    await click(document.body.querySelector('[data-pick-row="agent:user:a-other"]'))
+    await click(document.body.querySelector('[data-testid="dispatch-sheet-action"]'))
+    await expect(picked).resolves.toEqual({ to: { agent: 'user:a-other' }, visible: false, text: 'fix it' })
+
+    // A draft lists only the agents with a session here: one elsewhere is not ticked, nor any other in its place.
+    await act(async () => { picked = ask({ preselect: 'user:a-sibling', local: ['user:a-here'] }) })
+    expect(rowIds()).toEqual(['agent:user:a-here', 'chat:c-group', 'chat:c-dm'])
+    expect(ticked()).toEqual([])
+    await click(document.body.querySelector('[data-testid="dispatch-sheet-close"]') ?? document.querySelector('[aria-label="关闭"]'))
+    await expect(picked).resolves.toBeNull()
   })
 
   it('a pick is taken back by its chip\'s × or by its row again, and Send turns off again', async () => {

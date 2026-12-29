@@ -37,7 +37,7 @@ describe('transcription in the output grid', () => {
       const boundary = host.querySelector('[data-agent-conversation-message="steer"]');
       expect(boundary).not.toBeNull();
       expect(slot()!.compareDocumentPosition(boundary!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(Array.from(slot()!.closest('[data-slot="turn-outputs"]')!.children)
+      expect(Array.from(slot()!.closest('[data-slot="turn-outputs"]')!.querySelectorAll('[data-output-id]'))
         .map(card => card.getAttribute('data-output-id'))).toEqual(['transcription:transcription:0', 'illustration:image:0']);
 
       const itemId = '00000000-0000-4000-8000-000000000106';

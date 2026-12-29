@@ -1,0 +1,38 @@
+/* Only transforms move, so the light runs on the compositor. */
+.mk-forge-button {
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  background: none;
+  padding-inline: 14px;
+  color: var(--forge-ink);
+  font-weight: 600;
+  box-shadow: 0 2px 10px color-mix(in oklab, var(--forge-rose) 28%, transparent);
+}
+.mk-forge-button:hover { box-shadow: 0 3px 18px color-mix(in oklab, var(--forge-rose) 55%, transparent); opacity: 1; }
+.mk-forge-button > svg { color: var(--forge-gold); }
+.mk-forge-light { position: absolute; inset: 0; z-index: -1; overflow: hidden; border-radius: inherit; background: var(--forge-violet); }
+/* The light: two arcs of a wheel turning behind the face, which leaves 1.5px of it showing. */
+.mk-forge-light > i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 180px;
+  height: 180px;
+  margin: -90px 0 0 -90px;
+  background: conic-gradient(var(--forge-violet), var(--forge-rose), var(--forge-ember), var(--forge-gold), var(--forge-violet) 50%, var(--forge-rose), var(--forge-ember), var(--forge-gold), var(--forge-violet));
+  animation: mk-forge-turn 5s linear infinite;
+}
+.mk-forge-light > b { position: absolute; inset: 1.5px; overflow: hidden; border-radius: 6.5px; background: var(--forge-face); }
+.mk-forge-light > b::after {
+  position: absolute;
+  inset-block: -8px;
+  left: 0;
+  width: 44px;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--forge-gold) 55%, transparent), transparent);
+  content: '';
+  transform: translateX(-60px) skewX(-20deg);
+  animation: mk-forge-glint 4.5s ease-in-out infinite;
+}
+@keyframes mk-forge-turn { to { transform: rotate(1turn); } }
+@keyframes mk-forge-glint { 0%, 55% { transform: translateX(-60px) skewX(-20deg); } 85%, 100% { transform: translateX(220px) skewX(-20deg); } }

@@ -1,8 +1,9 @@
 {
   "stable": "https://download.gugu.nextmind.space/releases/desktop/latest/",
   "beta": "https://download.gugu.nextmind.space/releases/desktop/beta/",
+  "stableRelease": "https://download.gugu.nextmind.space/releases/{platform}/{version}/",
   "androidStable": "https://download.gugu.nextmind.space/releases/latest.json",
+  "androidStableRelease": "https://download.gugu.nextmind.space/releases/android/{version}/latest.json",
   "androidBeta": "https://download.gugu.nextmind.space/releases/android/beta/latest.json",
-  "site": "https://gugu.nextmind.space/",
   "market": "https://download.gugu.nextmind.space/market/"
 }

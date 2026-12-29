@@ -8,14 +8,18 @@ import { describe, expect, it } from 'vitest'
 const { SESSION_TOOL_DEFS } = await import('../../../../apps/desktop/electron/mcp/gugu-session-tool')
 const { registerSessionpageTools, withResolvedChatId } = await import('../../../../apps/desktop/electron/mcp/sessionpage-tool-registrar')
 // @ts-expect-error — the injected MCP server is untyped .mjs; the runtime import works.
-const { resolveOwnerGroupOf } = await import('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs')
+const { resolveOwnerGroupOf, RpcHttpError } = await import('../../../../apps/desktop/electron/mcp/gugu-im-server.mjs')
 
 const GROUP = '33333333-3333-4333-8333-333333333333'
 const OTHER_GROUP = '44444444-4444-4444-8444-444444444444'
 const context = { agentId: '11111111-1111-4111-8111-111111111111', supabaseUrl: '', anonKey: '', getAccessToken: async () => 'token' }
 const restGet = async (path: string) => { throw new Error(`unexpected read ${path}`) }
 const restRpc = async (name: string, body: Record<string, unknown>) => {
-  if (name === 'chat_facts') return body.p_chat_id === '229808' ? [{ id: GROUP, kind: 'group', public_id: 229808 }] : []
+  if (name === 'chat_facts') {
+    if (body.p_chat_id === '229808') return [{ id: GROUP, kind: 'group', public_id: 229808 }]
+    // The database refuses a number no chat has (GCR01), in the words a chat the caller is not in gets.
+    throw new RpcHttpError(400, { detail: 'You cannot read this chat: it does not exist, or you are not a member of it. — chat_not_readable' })
+  }
   if (name !== 'list_owner_groups_as') throw new Error(`unexpected rpc ${name}`)
   return [{ chat_id: GROUP, public_id: 229808, name: 'Team', member_count: 2, joined: true, agent_join_needs_approval: false }]
 }
@@ -72,7 +76,7 @@ describe('session_spawn chat_id', () => {
     const { result, dispatched } = await spawn({ prompt: 'go', chat_id: '999999' })
     const answer = await result as { isError?: boolean; content: { text: string }[] }
     expect(answer.isError).toBe(true)
-    expect(answer.content[0]!.text).toContain('chat_id 999999: no conversation you can see has this public_id')
+    expect(answer.content[0]!.text).toContain('You cannot read this chat: it does not exist, or you are not a member of it.')
     expect(dispatched).toEqual([])
   })
 

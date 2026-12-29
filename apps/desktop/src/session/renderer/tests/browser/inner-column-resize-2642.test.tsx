@@ -20,7 +20,7 @@ import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@renderer/index.css';
-import { readInterface, writeInterface } from '@/lib/viewStateTable';
+import { readInterface, writeInterface } from '@/lib/workspace/workspace';
 
 /**
  * GUYI-AI/gugu#2642 the inner column (a group's / project's agents and topics) is resized by dragging its right edge, with

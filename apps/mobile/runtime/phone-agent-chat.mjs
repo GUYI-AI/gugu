@@ -2,6 +2,7 @@ import { windowResult, matchesAgentStatus } from '../../../packages/core/src/sha
 import { effectiveGroupRules } from '../../../packages/core/src/local/agent/groupRules.ts'
 import { uuid } from './phone-agent-store.mjs'
 import { matchIdPrefix, messageSeqOf, uuidPrefixRange } from '../../../packages/core/src/shared/idPrefix.ts'
+import { resolveReplyDelivery } from '../../../packages/core/src/shared/replyDelivery.ts'
 
 const row = (value) => Array.isArray(value) ? value[0] : value
 const result = (value) => ({ content: [{ type: 'text', text: JSON.stringify(value) }], details: value })
@@ -34,7 +35,8 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
     // read is judged by the owner's token, so a group the agent is in without its owner named no chat by number.
     if (!/^\d+$/.test(address)) return uuid(address, 'chat_id')
     const row = await facts(address)
-    if (typeof row?.id !== 'string') throw new Error(`chat_id ${address}: no conversation you can see has this public_id. Either no chat has this number, or neither you nor your owner is in it (for a topic: in its group). Use an id from message_conversations`)
+    // A number no chat has, or one this agent cannot read, is refused by the database with its reason (GCR01).
+    if (typeof row?.id !== 'string') throw new Error(`chat_facts answered public_id ${address} without a chat`)
     return uuid(row.id, 'chat_id')
   }
   const userId = async (address) => {
@@ -87,8 +89,8 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
   const replyTarget = async (value, id) => {
     if (!value) return { replyToMessageId: null }
     const source = await message(value, id, 'reply source')
-    const author = source.is_whisper ? null : source.sender_user_id
-    return { replyToMessageId: source.id, ...(author && { author }) }
+    if (source.is_whisper) return { replyToMessageId: source.id, whisper: source }
+    return { replyToMessageId: source.id, ...(source.sender_user_id && { author: source.sender_user_id }) }
   }
   const facts = async (id) => row(await cloud.rpc('chat', 'chat_facts', { p_chat_id: id, p_as_user_id: agent.agentUserId }))
   const rules = (id) => effectiveGroupRules(id, facts)
@@ -101,11 +103,16 @@ export function createPhoneChatAccess({ agent, cloud, store }) {
   // Omission addresses the public reply's author. An explicit [] must not become a mention.
   const sendTarget = async (args, id, resolve = userId) => {
     let recipients = args.to_user_ids ? await Promise.all(args.to_user_ids.map(resolve)) : null
-    if (args.whisper && recipients?.length !== 1) throw new Error('A whisper must name exactly one recipient')
-    const { replyToMessageId, author } = await replyTarget(args.reply_to_message_id, id)
+    const { replyToMessageId, author, whisper } = await replyTarget(args.reply_to_message_id, id)
+    // A reply keeps the whisper setting of the message it replies to, by the desktop's rule.
+    const delivery = resolveReplyDelivery({ senderUserId: agent.agentUserId, source: whisper, toUserIds: recipients, whisper: args.whisper })
+    if (!delivery) throw new Error('message_send: cannot resolve the participants of this whisper reply')
+    const { isWhisper } = delivery
+    if (isWhisper) recipients = delivery.toUserIds
+    if (isWhisper && recipients.length !== 1) throw new Error('A whisper must name exactly one recipient')
     if (!recipients && author && author !== agent.agentUserId && ['group', 'topic'].includes((await facts(id))?.kind)) recipients = [author]
     await beforeWrite(id, recipients)
-    return { replyToMessageId, recipients }
+    return { replyToMessageId, recipients, isWhisper }
   }
   return { chats, chatId, userId, message, messageId, replyTarget, sendTarget, members, facts, rules, beforeWrite }
 }

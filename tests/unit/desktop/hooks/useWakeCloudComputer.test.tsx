@@ -29,3 +29,20 @@ it('offers a manual wake when a failed presence read recovers without waking on 
     expect(retry()).toBeNull()
   } finally { page.cleanup() }
 })
+
+function LostHeader() {
+  const { issue, retry } = useCloudComputerWake({ device_id: 'host', cloud_computer: 'asleep' })
+  return <CloudWakeAction credit={null} lost={issue?.kind === 'computer_lost'} retry={issue ? retry : undefined} />
+}
+
+it('offers no retry for a cloud computer the provider reclaimed', async () => {
+  const { CloudComputerWakeError } = await import('@gugu/core/cloud/cloudComputer')
+  wake.mockReset().mockRejectedValueOnce(new CloudComputerWakeError('failed', 'Cloud host failed', 'computer_lost'))
+  const page = createReactHarness()
+  try {
+    await act(async () => { await page.render(<LostHeader />) })
+    expect(wake).toHaveBeenCalledTimes(1)
+    expect(page.container.querySelector('[data-testid="agent-watch-cloud-computer-retry"]')).toBeNull()
+    expect(page.container.querySelector('button')).toBeNull()
+  } finally { page.cleanup() }
+})

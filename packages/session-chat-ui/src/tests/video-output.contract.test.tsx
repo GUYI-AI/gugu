@@ -6,7 +6,7 @@ import type { TranscriptTurn } from '@session-chat/model';
 import { createChatState } from '@session-chat/state/chat-state';
 import { videoOutput } from '@session-chat/state/video-output';
 import { until } from '../../../../tests/support/awaitCondition';
-import clip from '../../../../apps/desktop/src/assets/product-tour/feature-1.webm?url';
+import clip from './fixtures/clip.webm?url';
 
 const call = {
   kind: 'mcp-tool-call', id: 'clip', seq: 1, toolCallId: 'clip',

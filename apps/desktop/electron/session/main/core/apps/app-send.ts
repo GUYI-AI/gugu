@@ -4,7 +4,6 @@ import { AppSendError, dispatchFromApp, type DispatchHere } from '@shared/extens
 import { account } from './app-account';
 import { createAppMessages } from '@shared/extensions/app-messages-core';
 import { createAppCloud, type CloudChannel } from '@shared/extensions/app-cloud-core';
-import { subscribeStatusName } from '@gugu/core/cloud/deviceRpcProtocol';
 import { pillCite } from '@gugu/session-shared/markdown';
 import { selectionConversationOf } from '@shared/extensions/file-selection';
 import type { ExtensionChatFolder } from '@shared/extensions/bridge-protocol';
@@ -25,8 +24,6 @@ const APP_SEND_CODES = ['denied', 'invalid', 'not-found', 'rate-limited', 'faile
  * started. The target is the call's or the person's, never where the page is (真源原则 13).
  */
 
-export { AppSendError };
-export { chatSelectionPillsForApp } from './app-account';
 
 /** `gugu.messages`: a chat's messages, read with the same account (the shared answer, `app-messages-core.ts`, the phone's too). */
 export const messagesForApp = createAppMessages({ account });
@@ -37,9 +34,8 @@ const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) => {
   let stopped = false;
   void (async () => {
     await account();
-    const unsubscribe = await subscribeAppCloudRealtime(topic, event, onPayload, (status) => {
-      const name = subscribeStatusName(status);
-      if (!stopped && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))) onSubscribed();
+    const unsubscribe = await subscribeAppCloudRealtime(topic, event, onPayload, () => {
+      if (!stopped) onSubscribed();
     });
     if (stopped) await unsubscribe();
     else stop = unsubscribe;

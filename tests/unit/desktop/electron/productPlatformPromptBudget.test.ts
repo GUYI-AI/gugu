@@ -95,12 +95,16 @@ describe('a routing or usage sentence has one owner (#6634 问题 15)', () => {
     ['instead of only reporting its path', 'surface routing'],
     // Text typed straight into the session is answered in printed output: said once, in <gugu_transport>.
     ['is read here: answer in your printed output', '<gugu_transport>'],
+    // A reply sent elsewhere is not recapped in the session: said once, for every route (#6162 layer 1); no envelope repeats it.
+    ["Don't recap a sent reply here", '<gugu_transport>'],
     // How to call a 咕咕 tool: said once, in <gugu_tools>; the surface block only names where the tools are.
     ['as their definitions specify', '<gugu_tools>'],
     // Who a message addresses: said once, in <gugu_collaboration>; to_user_ids keeps only its own constraint.
     ['a remembered name is not an address', '<gugu_collaboration>'],
     // Who a topic notifies: topic_open's.
     ['Only participants are notified', 'topic_open description'],
+    // Which message a topic grows from: topic_open's source_message_id.
+    ['never just the latest line', 'topic_open description'],
   ])('%s — only in the %s', (phrase) => {
     expect(count(phrase)).toBe(1)
   })

@@ -1,6 +1,8 @@
+import { brand } from '@/lib/brand'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useState, type ReactNode } from 'react'
+import { Button as ButtonPrimitive } from '@base-ui/react/button'
 import type { AgentDisplayStatus, GroupMemberRole, GroupMemberType, ListenMode } from '@gugu/core/shared/types/chat'
 import { LISTEN_MODES } from '@gugu/core/shared/types/chat'
 import { createContactQrPayload, createGuguQrUrl } from '@gugu/core/shared/qrPayload'
@@ -17,20 +19,22 @@ import { useAgentDisplayStatus } from '../hooks/useAgentDisplayStatus'
 import { AgentHarnessModelChips } from './AgentHarnessModelChips'
 import { Button } from './ui/Button'
 import { AgentCardActions } from './AgentCardActions'
+import { AddFriendAction } from './AddFriendAction'
+import { CopyValue } from './CopyValue'
 import { Hint } from './ui/Tooltip'
 import { Unknown } from './ui/Unknown'
 import { FieldList } from './contactsDetailControls'
 import { cn } from '@/lib/cn'
-import { FacemaskCircle, MessageCircle, Pencil, Search, Share } from '@/lib/icons'
+import { FacemaskCircle, MessageCircle, Pencil, Search, Settings, Share } from '@/lib/icons'
+import { Chip } from './ui/Chip'
+import { groupBotPollLine, type GroupBot } from '../lib/groups/groupBots'
 import { ProfileCardAction } from './contacts/ProfileCardAction'
-import { useContact } from '../hooks/useContact'
-import { ShareAgentModal } from './contacts/ShareAgentModal'
-import { peopleContacts } from './contacts/contactSelectors'
-import { useContactsStore } from '../store/contactsContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useAgentSessionEntry } from '@/components/session-watch/useAgentSessionRow'
 import type { AgentSession } from '@/session/renderer/features/sessions/stores/agent-sessions-bridge'
 import { AliasInput } from './contacts/AliasInput'
+import { PersonSafetyMenu } from './safety/PersonSafetyMenu'
+import { useIpRegion } from './safety/useIpRegion'
 
 // @@@float-one-edge (Refs #6104) — 名片是浮层:圆角 xl(12) + 一层 lift,❌ 不再叠描边。
 const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--card)] text-[var(--fg)] shadow-[var(--shadow-lift)]'
@@ -38,15 +42,13 @@ const profileCardClass = 'gg-pop w-[284px] overflow-hidden rounded-xl bg-[var(--
 const profileFillClass = 'gg-pop w-full text-[var(--fg)]'
 const profileSingleClass = 'gg-pop--single'
 // @@@panel-chrome 名片内一条左边线 16,头与正文之间只留白;只有管理区上方一条线(与全 app 同一个灰)。
-const profileHeaderClass = 'gg-pop-ph flex items-center gap-3.5 px-4 pb-1 pt-4'
+const profileHeaderClass = 'gg-pop-ph flex items-center gap-3.5 pb-1 pl-4 pr-11 pt-4'
 const profileHeaderTextClass = 'gg-pop-ph-text flex min-w-0 flex-col'
 // 名字最多两行:窄卡里一行放不下的名字(agent 名常是一句话)折行,❌ 截成省略号。
 const profileNameClass = 'gg-pop-pn min-w-0 line-clamp-2 [overflow-wrap:anywhere] text-base font-semibold leading-snug text-[var(--fg)]'
-// 人的「发消息」保持原样，智能体是 @ 和「打开会话」两个等宽按钮；悄悄话 / 查找 / 分享仍共用 ProfileCardAction。
-const profileActionsClass = 'gg-pop-pacts flex flex-col gap-2 px-4 pb-3 pt-3'
-const profilePrimaryActionClass = 'w-full gap-2'
-// 固定三格:某一项不出现(非主人看 agent 没有「分享」)时其余项留在原位,❌ 撑宽占掉它的位置。
-const profileSecondaryRowClass = 'grid grid-cols-3 gap-1'
+// 一行最多四颗，都是 ProfileCardAction：平时没有底色。四个格子的位置是固定的,第一颗的中心对着头像的中心,少几颗就空出右边。
+const profileActionsClass = 'gg-pop-pacts px-4 pb-2 pt-2 has-[>div:empty]:hidden'
+const profileActionRowClass = 'grid grid-flow-col auto-cols-fr'
 const profileFieldsClass = 'gg-pop-fields gap-x-2 gap-y-1.5 px-4 pb-3.5'
 const profileFieldRowClass = 'gg-pop-field-row col-span-2 grid grid-cols-subgrid items-start text-[length:var(--font-caption)] leading-[var(--lh-caption)]'
 const profileFieldLabelClass = 'gg-pop-field-label whitespace-nowrap text-[var(--text-secondary)]'
@@ -81,9 +83,13 @@ function listenModeButtonClass(active: boolean): string {
 // ── Public types ──────────────────────────────────────────────────────────────
 
 export interface MemberProfileCardModel {
+  peerControls?: import('@/lib/messages/conversationPeer').PeerControls
   id: string
   guguNumber?: number | null
+  /** Their own name: an @, a send and a share write this one. */
   displayName: string; removedAt?: string | null
+  /** My alias for them, drawn in its place where only I read (memberShownName). */
+  alias?: string | null
   avatar: string | null
   email: string | null
   /** Bio text from ContactUser.bio or agent profile. Null = no bio set. */
@@ -91,6 +97,8 @@ export interface MemberProfileCardModel {
   type: GroupMemberType
   ownerUserId?: string | null
   ownerDisplayName?: string | null
+  /** My alias for the owner, drawn in place of their own name where I alone read it. */
+  ownerAlias?: string | null
   role: GroupMemberRole
   profileScope?: 'group' | 'direct'
   /**
@@ -180,6 +188,13 @@ type MemberProfileCardProps = {
   editControls?: MemberProfileEditControls
   aliasControls?: MemberProfileAliasControls
   fill?: boolean
+  /**
+   * gugu-dev#2745 This member is a group bot: 「机器人」 by its name, where it runs instead of a device, 收到什么 instead of
+   * the listen mode; no model, folders, session, whisper or share.
+   */
+  bot?: GroupBot | null
+  /** Its creator's 「设置」 (the bot's settings page in the group info). */
+  onOpenBotSettings?: () => void
 }
 
 function profileAvatarSize(phone: boolean, isSingle: boolean) {
@@ -202,7 +217,8 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
   const permissions = profilePermissions(props, isAgent, user?.id, session, t)
   const { isSingle } = permissions
   const share = useProfileShare(member, isAgent, user?.id)
-  const { showShare, setShowShare, shareQrValue, ownedAgentContact, SelfOrContactShare, contacts } = share
+  const region = useIpRegion(isAgent ? null : member.id)
+  const { showShare, setShowShare, shareQrValue, SelfOrContactShare } = share
 
   const handleOpenChat = () => {
     if (!onOpenChat) return
@@ -224,28 +240,25 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
 
   return (
     <>
-    <div data-phone-member-card={phone || undefined} className={cn(fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
+    <div data-phone-member-card={phone || undefined} className={cn('relative', fill ? profileFillClass : profileCardClass, isSingle && profileSingleClass)}>
+      <PersonSafetyMenu className="absolute right-2 top-2" person={{ id: member.id, name: member.displayName, ownerUserId: member.ownerUserId }} />
       {/* ── Header: avatar + name + tag (prototype .ph, line 445-446) ── */}
-      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel, phone })}
+      {profileHeader(member, { isAgent, shownName, avatarSize, statusLabel: props.bot ? '' : statusLabel, phone, bot: !!props.bot, botTag: t('message.botTag', { ns: 'messaging' }) })}
 
-      {!groupPhone && profileActions(props, permissions, share, handleOpenChat, t)}
+      {profileActions(props, permissions, handleOpenChat, t, user?.id)}
       {groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {/* The group agent keeps identity fields only; other profiles preserve their existing fields. */}
-      {profileDataFields(props, permissions, t)}
+      {profileDataFields(props, permissions, share, region, t)}
       {!groupPhone && profileListenMode(props, permissions, listenHeading, t)}
       {profileManage(props, permissions, user?.id, t)}
-      {groupPhone && profileActions(props, permissions, share, handleOpenChat, t)}
     </div>
     {showShare && shareQrValue ? (
       <SelfOrContactShare
         title={member.displayName}
-        subtitle="咕咕"
+        subtitle={brand().wordmark}
         qrValue={shareQrValue}
         onClose={() => { setShowShare(false) }}
       />
-    ) : null}
-    {showShare && ownedAgentContact ? (
-      <ShareAgentModal agent={ownedAgentContact} contacts={peopleContacts(contacts)} onClose={() => { setShowShare(false) }} />
     ) : null}
     </>
   )
@@ -254,7 +267,7 @@ export function MemberProfileCard(props: MemberProfileCardProps) {
 type ProfileTranslate = TFunction<['contacts', 'messaging']>
 
 function profilePermissions(
-  { member, onOpenChat, editControls }: MemberProfileCardProps,
+  { member, onOpenChat, editControls, bot }: MemberProfileCardProps,
   isAgent: boolean, userId: string | undefined, session: AgentSession | undefined, t: ProfileTranslate,
 ) {
   // single = direct scope (not in a group) → matches prototype .pop.single
@@ -263,7 +276,7 @@ function profilePermissions(
   // 别人的 agent 不能私聊(#509):不画能点的「发消息」(#6832)。通讯录那边同一条规则见 ContactsPanel 的 isOwnedAgent。
   // An agent's「发消息」opens its session and nothing else (#622): no session found → no button, ❌ a DM fallback. The DM
   // itself stays reachable where the product offers it; only this entry is closed.
-  const canOpenChat = !!onOpenChat && (!isAgent || (member.ownerUserId === userId && !!session))
+  const canOpenChat = !!onOpenChat && !bot && (!isAgent || (member.ownerUserId === userId && !!session))
   const editBusy = !!editControls?.busy
   const rosterUnknown = member.membership === 'unknown'
   const showEdits = isGroupProfile && !rosterUnknown && (editControls?.canChangeRole || editControls?.canRemove || editControls?.transferOwner)
@@ -277,7 +290,7 @@ function profilePermissions(
   // @@@1208 (#857 收尾) 仅当父级(agent 的主人)接了 onChangeListenMode 才让分段控件可交互;否则只读镜像。
   const canEditListenMode = showListenMode && !!editControls?.onChangeListenMode
 
-  return { isAgent, isSingle, isGroupProfile, canWhisper: isGroupProfile && member.id !== userId, canOpenChat, editBusy, rosterUnknown, showEdits, roleLabel, showListenMode, listenMode, canEditListenMode }
+  return { isAgent, isSingle, isGroupProfile, canWhisper: isGroupProfile && member.id !== userId && !bot, canOpenChat, editBusy, rosterUnknown, showEdits, roleLabel, showListenMode, listenMode, canEditListenMode }
 }
 
 function profileRoleLabel(rosterUnknown: boolean, role: MemberProfileCardModel['role'], t: ProfileTranslate) {
@@ -288,31 +301,26 @@ function profileRoleLabel(rosterUnknown: boolean, role: MemberProfileCardModel['
 type ProfilePermissions = ReturnType<typeof profilePermissions>
 
 function useProfileShare(member: MemberProfileCardModel, isAgent: boolean, userId: string | undefined) {
-  // @@@share — 同一个「分享」,各自用已有的那条路:
-  // 人 (#1111) 复用 contact QR 分享卡(SharePosterDialog),由咕咕号生成 add-me QR;无咕咕号 → 按钮禁用并说明原因。
-  // agent 走通讯录名片同一个 ShareAgentModal(share_agent:选好友 → 发入群邀请)。它是 owner-only,非主人不给入口
-  // (与 ContactsPanel 的 isOwnedAgent 同一条规则);❌ 给 agent 出咕咕号海报(agent 的号是懒分配的,群里那张卡常常没有号)。
+  // @@@share — 只分享人 (#1111):复用 contact QR 分享卡,由咕咕号生成 add-me QR;无咕咕号 → 按钮禁用并说明原因。
   const [showShare, setShowShare] = useState(false)
-  const { contacts } = useContactsStore()
-  const ownedAgentContact = useContact(isAgent && member.ownerUserId === userId ? member.id : null)
   const shareQrValue =
     !isAgent && typeof member.guguNumber === 'number' && Number.isInteger(member.guguNumber) && member.guguNumber > 0
       ? createGuguQrUrl(createContactQrPayload(member.guguNumber))
       : null
-  const showShareAction = !isAgent || !!ownedAgentContact
-  const canShare = isAgent ? !!ownedAgentContact : shareQrValue !== null
   const SelfOrContactShare = member.id === userId ? PersonalSharePreview : SharePosterDialog
-  return { showShare, setShowShare, shareQrValue, ownedAgentContact, SelfOrContactShare, contacts, showShareAction, canShare }
+  return { showShare, setShowShare, shareQrValue, SelfOrContactShare }
 }
 
 function profileHeader(
   member: MemberProfileCardModel,
-  { isAgent, shownName, avatarSize, statusLabel, phone }: {
+  { isAgent, shownName, avatarSize, statusLabel, phone, bot, botTag }: {
     isAgent: boolean
     shownName: string
     avatarSize: number
     statusLabel: string
     phone: boolean
+    bot: boolean
+    botTag: string
   },
 ) {
   const status = member.agentStatus
@@ -329,7 +337,9 @@ function profileHeader(
         />
       </div>
       <div className={profileHeaderTextClass} style={{ flex: 1, minWidth: 0 }}>
-        {isAgent ? <OwnedAgentNameEditor key={member.id} agentId={member.id} name={member.displayName} ownerUserId={member.ownerUserId} status={status} membership={member.membership} className={cn('text-base font-semibold', !phone && '[--control-h-sm:24px]')}><span className={profileNameClass}>{shownName}</span></OwnedAgentNameEditor> : <div className={profileNameClass}>{member.displayName}</div>}
+        {/* A bot's name is changed on its settings page (gugu-dev#2745); its 机器人 tag sits by the name. */}
+        {bot ? <div className="flex min-w-0 items-center gap-2"><span className={profileNameClass}>{shownName}</span><Chip appearance="filled" className="shrink-0" data-profile-bot-tag="true">{botTag}</Chip></div>
+          : isAgent ? <OwnedAgentNameEditor key={member.id} agentId={member.id} name={member.displayName} ownerUserId={member.ownerUserId} status={status} membership={member.membership} className={cn('text-base font-semibold', !phone && '[--control-h-sm:24px]')}><span className={profileNameClass}>{shownName}</span></OwnedAgentNameEditor> : <div className={profileNameClass}>{member.displayName}</div>}
         {/* One metadata line, the same cells-with-gap idiom as the agent's row in the member list. */}
         {isAgent ? (
           <div data-profile-agent-meta className={profileAgentMetaClass}>
@@ -338,89 +348,73 @@ function profileHeader(
           </div>
         ) : null}
         {/* 状态与主人那行之下:harness 与模型两枚胶囊(owner 11-26「看不出它是什么智能体」)。 */}
-        {isAgent ? <AgentHarnessModelChips agentId={member.id} className="mt-2" /> : null}
+        {isAgent && !bot ? <AgentHarnessModelChips agentId={member.id} className="mt-2" /> : null}
       </div>
     </div>
   )
 }
 
 function profileActions(
-  { member, onWhisper, onFindMessages, onMentionAgent }: MemberProfileCardProps,
+  { member, onWhisper, onFindMessages, onMentionAgent, bot, onOpenBotSettings }: MemberProfileCardProps,
   { isAgent, canOpenChat, canWhisper }: ProfilePermissions,
-  { showShareAction, canShare, setShowShare }: ReturnType<typeof useProfileShare>,
   handleOpenChat: () => void,
   t: ProfileTranslate,
+  userId: string | undefined,
 ) {
   return (
-    <div className={profileActionsClass}>
-      {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : canOpenChat ? (
-        <Button
-          size="lg"
-          variant="primary"
-          data-testid="member-profile-send-message-button"
-          className={profilePrimaryActionClass}
-          onClick={handleOpenChat}
-        >
-          <MessageCircle size={16} />
-          <span className="truncate">{t('common.sendMessage')}</span>
-        </Button>
+    <div className={profileActionsClass}><div className={profileActionRowClass}>
+      {isAgent ? <AgentCardActions onMention={onMentionAgent} onOpenSession={canOpenChat ? handleOpenChat : undefined} /> : <>
+        {canOpenChat ? <ProfileCardAction stacked icon={MessageCircle} label={t('profile.sendMessageShort')} title={t('common.sendMessage')} testId="member-profile-send-message-button" onClick={handleOpenChat} /> : null}
+        {!bot && !member.removedAt ? <AddFriendAction key={member.id} peer={{ id: member.id, name: member.displayName, avatarUrl: member.avatar }} currentUserId={userId ?? null} /> : null}
+      </>}
+
+      {/* 悄悄话 — 群聊里查看他人且父组件提供 onWhisper 时显示（对标设计稿 .pbtn.hide-single）。 */}
+      {canWhisper && onWhisper ? (
+        <ProfileCardAction stacked
+          icon={FacemaskCircle}
+          label={t('profile.whisper')}
+          onClick={() => {
+            onWhisper({
+              id: member.id,
+              displayName: member.displayName,
+              avatar: member.avatar,
+              email: member.email,
+              bio: member.bio ?? null,
+              type: member.type,
+            })
+          }}
+        />
       ) : null}
 
-      <div className={profileSecondaryRowClass}>
-        {/* 悄悄话 — 群聊里查看他人且父组件提供 onWhisper 时显示（对标设计稿 .pbtn.hide-single）。 */}
-        {canWhisper && onWhisper ? (
-          <ProfileCardAction
-            stacked
-            icon={FacemaskCircle}
-            label={t('profile.whisper')}
-            onClick={() => {
-              onWhisper({
-                id: member.id,
-                displayName: member.displayName,
-                avatar: member.avatar,
-                email: member.email,
-                bio: member.bio ?? null,
-                type: member.type,
-              })
-            }}
-          />
-        ) : null}
+      {onFindMessages ? (
+        <ProfileCardAction stacked icon={Search} label={t('profile.findMessagesShort')} title={t('profile.findMessages')}
+          testId="member-profile-find-messages-button" onClick={onFindMessages} />
+      ) : null}
 
-        {onFindMessages ? (
-          <ProfileCardAction
-            stacked
-            icon={Search}
-            label={t('profile.findMessagesShort')}
-            title={t('profile.findMessages')}
-            testId="member-profile-find-messages-button"
-            onClick={onFindMessages}
-          />
-        ) : null}
+      {bot && onOpenBotSettings ? (
+        <ProfileCardAction stacked icon={Settings} label={t('group.bots.settings', { ns: 'messaging' })} testId="member-profile-bot-settings" onClick={onOpenBotSettings} />
+      ) : null}
 
-        {showShareAction ? (
-          <ProfileCardAction
-            stacked
-            icon={Share}
-            label={t('common.share')}
-            disabled={!canShare}
-            title={canShare ? undefined : t('profile.shareUnavailable')}
-            onClick={() => { if (canShare) setShowShare(true) }}
-          />
-        ) : null}
-      </div>
-    </div>
+    </div></div>
   )
 }
 
 function profileDataFields(
-  { member, aliasControls }: MemberProfileCardProps,
+  { member, aliasControls, bot }: MemberProfileCardProps,
   { isAgent, isGroupProfile, roleLabel }: ProfilePermissions,
+  { shareQrValue, setShowShare }: ReturnType<typeof useProfileShare>,
+  region: ReturnType<typeof useIpRegion>,
   t: ProfileTranslate,
 ) {
-  return member.bio || member.email || !(isAgent && isGroupProfile) ? (
+  return member.bio || member.email || bot || !(isAgent && isGroupProfile) ? (
     <FieldList className={profileFieldsClass}>
       {member.bio ? <DataRow field="bio" label={t('profile.bio')} value={member.bio} /> : null}
+      {bot ? <DataRow field="bot-origin" label={t('group.bots.runsOn', { ns: 'messaging' })} value={<>
+        <div>{[t('group.bots.external', { ns: 'messaging' }), bot.origin].filter(Boolean).join(' · ')}</div>
+        <div>{groupBotPollLine((key, options) => t(key, { ...options, ns: 'messaging' }), bot, Date.now())}</div>
+      </>} /> : null}
       {member.email ? <DataRow field="email" label={t('profile.email')} value={member.email} /> : null}
+      {region ? <DataRow field="ip-region" label={region.label} value={region.value} /> : null}
       {!(isAgent && isGroupProfile) ? (
         <>
           {/* key: one popover card shows member after member; a draft, pending save or failure belongs to one of them. */}
@@ -428,7 +422,17 @@ function profileDataFields(
           {isGroupProfile ? (
             <DataRow field="role" label={t('profile.groupRole')} value={roleLabel} />
           ) : null}
-          <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : member.guguNumber} />
+          <DataRow field="id" label={t('common.guguNumber')} value={member.guguNumber == null ? t('common.unassigned') : (
+            <span className="inline-flex h-[1lh] items-center gap-3">
+              <CopyValue bare pressValue feedback="inline" value={String(member.guguNumber)} message={t('common.copiedGuguNumber')} />
+              {shareQrValue && !bot ? (
+                <ButtonPrimitive aria-label={t('common.share')} title={t('common.share')} data-testid="member-profile-share-button" onClick={() => setShowShare(true)}
+                  className="gg-pop-share group/share relative inline-flex after:absolute after:-inset-y-2 after:-right-2 after:-left-px cursor-pointer items-center border-0 bg-transparent p-0 text-[inherit]">
+                  <Share aria-hidden className="size-3.5 shrink-0 text-[var(--faint-fg)] group-hover/share:text-[var(--fg)]" />
+                </ButtonPrimitive>
+              ) : null}
+            </span>
+          )} />
         </>
       ) : null}
     </FieldList>
@@ -436,14 +440,16 @@ function profileDataFields(
 }
 
 function profileListenMode(
-  { member, editControls }: MemberProfileCardProps,
+  { member, editControls, bot }: MemberProfileCardProps,
   { showListenMode, rosterUnknown, listenMode, canEditListenMode, editBusy, showEdits }: ProfilePermissions,
   listenHeading: string, t: ProfileTranslate,
 ) {
   return showListenMode ? (
     <div className={profileListenClass}>
       <div className="flex h-8 items-center gap-3">
-        <div className={profileListenLabelClass}>{listenHeading}</div>
+        <div className={profileListenLabelClass}>{bot ? t('group.bots.receives', { ns: 'messaging' }) : listenHeading}</div>
+        {/* A bot's 收到什么 is said, not switched, on its card: whoever may change it does so on its settings page. */}
+        {bot ? <span className="ml-auto text-sm text-[var(--muted-fg)]" data-profile-bot-receives={member.id}>{rosterUnknown ? <Unknown /> : t(listenMode === 'active' ? 'group.bots.listenActive' : 'group.bots.listenPassive', { ns: 'messaging' })}</span> : (
         <div className={profileListenSegmentClass} role="group" aria-label={listenHeading}>
           {rosterUnknown ? <Unknown /> : LISTEN_MODES.map((mode) => (
             <Hint key={mode} label={t(`group.memberList.listen.${mode}Hint`, { ns: 'messaging' })} side="top">
@@ -459,7 +465,7 @@ function profileListenMode(
               </button>
             </Hint>
           ))}
-        </div>
+        </div>)}
       </div>
       {/* 只接了档位的卡(消息头像 / 话题)没有下面那块管理区,没改成的原因就写在分段下面。 */}
       {!showEdits && editControls?.editError ? (

@@ -11,7 +11,7 @@ export type HostLink = `library:${LibraryTab}`;
 export const HOST_LINKS = LIBRARY_TABS.map((tab) => `library:${tab}` as const) as unknown as readonly [HostLink, ...HostLink[]];
 
 const HOST_LINK_TARGETS = {
-  'library:prompts': { view: 'settings', section: 'prompts' },
+  'library:prompts': { view: 'apps', params: { location: { tab: 'skills', installed: {} } } },
   'library:agents': { view: 'apps', params: { location: { tab: 'agents' } } },
   'library:integrations': { view: 'apps', params: { location: { tab: 'connectors' } } },
   'library:mcp': { view: 'apps', params: { location: { tab: 'connectors', installed: { direct: true } } } },

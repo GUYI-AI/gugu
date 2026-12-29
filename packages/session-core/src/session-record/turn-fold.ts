@@ -4,7 +4,7 @@ import { HostPrompts, type HostPromptReceipts, type PromptTurnReceipts } from '.
 import { applyHostTurnEnd, type HostTurnEnd } from './host-turn-end';
 import { ownIds, ranFrom } from './runtime-turn';
 import { journalSkeleton } from './journal-skeleton';
-import { decodeJournalTurn, encodeJournalTurn, type TranscriptPlace } from './journal-v2';
+import { decodeJournalTurn, encodeJournalTurn, REF_META, type TranscriptPlace } from './journal-v2';
 import { markHistoryReverted } from '../acp/models/turns/history-reverted';
 import { slimTurn } from './slim-turn';
 import { withoutRanInserts } from './inserts';
@@ -13,10 +13,10 @@ import type { NormalizedEvent } from '../acp/reducer/normalized-event';
 import type { ParserState } from '../acp/reducer/reducer';
 import type { AgentState } from '../acp/models/agents';
 import { AcpTranscriptParser } from '../acp/reducer';
-import { forEachImage, toolCallName, type ToolImage, type ToolImageRef, type ToolNode } from '../acp/models/turns/tool-calls';
+import { forEachImage, toolCallName, type ToolImage, type ToolImageRef } from '../acp/models/turns/tool-calls';
 import type { TranscriptItem, TranscriptTurn, TranscriptTurnOutcome } from '../acp/models/turns/turn';
 import { RECENT_ACTION_MAX_ENTRIES, recentActionName } from '../acp/recent-actions';
-import { upstreamSaid } from '../acp/upstream-said';
+import { isReplyCut, upstreamSaid } from '../acp/upstream-said';
 import { redactSecrets } from '@gugu/session-shared/logger';
 import { questionAnswered, readQuestion } from './sources/question-tools';
 import type {
@@ -49,11 +49,27 @@ import type { JournalMissing, JournalRecord } from './contract';
  * generation of the store.
  */
 
+/**
+ * @@@version-knobs - Which number to bump for a change, so a checkpoint saved before it is not read on as if after it.
+ * A mismatch is not an error: what it guards is read again from the start of its file, the whole fold with it.
+ *
+ * | Changed | Bump | Read again |
+ * |---------|------|------------|
+ * | what a harness's parser makes of its record (events, ids, kept state) | that source's resume version: `CLAUDE_RESUME_VERSION` (`claude-jsonl.ts`), `resumeVersion` in `codex-jsonl.ts`, `copilot-events.ts`, `tree-jsonl.ts` | that harness's sessions, each on its next open (the source resets: `jsonl-tail-source.ts`) |
+ * | how gugu's journal is read (`gugu-journal.ts`) | its `resumeVersion` | every session with a journal, on its next open |
+ * | the fold, the reducer it runs, or what a checkpoint or stored segment holds | `FOLD_CHECKPOINT_VERSION` below | every session: on its next open (`fold.ts`), and indexed ones in the background (`checkpointOutdated`) |
+ * | an optional field older data lacks, read with a default | neither | nothing |
+ *
+ * A `FOLD_CHECKPOINT_VERSION` bump re-reads every record whole, the largest being gigabytes: its line below says why,
+ * and its PR says what the re-read costs and why a narrower bump or reading the old shape would not do.
+ */
 // 14: a stored count need not end a segment (the last one is written again as turns settle); `parked` turns.
 // 16: a held journal turn keeps its pictures' places only (`journalImages`); before, they were inline in `journal`.
 // 17: a journal's records are folded one after another (`FoldSegment`), each turn by its `src`; turns an out-of-order
-// journal line stored twice before are folded once. Keep `version` the first key: `checkpointOutdated` reads only it.
-export const FOLD_CHECKPOINT_VERSION = 17;
+// journal line stored twice before are folded once.
+// 18: every stored journal turn's line key and seq (`storedLines`): a later line of it replaces it in place.
+// Keep `version` the first key: `checkpointOutdated` reads only it.
+export const FOLD_CHECKPOINT_VERSION = 18;
 
 /** Why a fold has no checkpoint to write now (`TurnFold.checkpoint`). */
 type CheckpointWithheld = { readonly withheld: string };
@@ -65,6 +81,8 @@ export type FoldCheckpoint = {
   readonly epoch: string;
   readonly lastAt: number | null;
   readonly lastBoundaryMessageId: string | null;
+  /** The last boundary was a failure its harness may go on from by itself (`RecordBoundary.retries`). */
+  readonly lastBoundaryRetries?: boolean;
   /** The reducer's state: the record turns not yet in the store. */
   readonly parser: ParserState;
   /** The journal's turns not yet in the store, by key, in the order they were read. */
@@ -72,6 +90,8 @@ export type FoldCheckpoint = {
   readonly stored: StoredTurns;
   /** What the journal turns that left last cover (`StoredCover`): a late record copy of one is not drawn again. */
   readonly cover: readonly StoredCover[];
+  /** Stored journal line keys and positions. A named record awaiting its first line uses a record: key. */
+  readonly storedLines: readonly (readonly [string, number])[];
   /** Stored turns whose call still runs (`Parked`), written again as their record goes on. */
   readonly parked: readonly Parked[];
   readonly seenKeys: readonly string[];
@@ -116,6 +136,13 @@ export type JournalImagePlace = Omit<RecordImageRef, 'path'>;
 /** A journal turn the fold holds: whole, or its skeleton (`journalSkeleton`) until it is read back from its line. */
 /** `reverted`: the reverts that marked a turn held as its skeleton (`markHistoryReverted`), marked again when read back. */
 type JournalTurn = { readonly key: string; turn: TranscriptTurn; readonly line?: RecordLine; whole: boolean; reverted?: Array<{ count: number; at: number }> };
+
+/** First turn removed in runtime order. Only a complete journal can use time when its anchor is missing. */
+export function journalRevertIndex(journal: readonly { turn: TranscriptTurn }[], { anchor, startedAt }: JournalRevert, hasStored = false): number {
+  const from = journal.findIndex(({ turn }) => turn.items.some(item => item.kind === 'message' && item.role === 'user' && item.revertAnchor === anchor));
+  if (from >= 0 || hasStored || startedAt === null) return from;
+  return journal.findIndex(({ turn }) => (ranFrom(turn) ?? -Infinity) >= startedAt);
+}
 
 export type TurnFoldDeps = {
   sessionId: string;
@@ -206,6 +233,7 @@ export class TurnFold {
   private seenKeys = new Set<string>();
   private lastAt: number | null = null;
   private lastBoundaryMessageId: string | null = null;
+  private lastBoundaryRetries = false;
   /**
    * The journal's turns not in the store, by when each ran (`ranFrom`), the order they are merged in. While the fold
    * first reads, each is kept as its skeleton (`journalSkeleton`) and read back whole from its line when it is stored or
@@ -240,6 +268,10 @@ export class TurnFold {
    * written again); none are gathered while the fold first reads.
    */
   private left = new Map<string, TranscriptTurn>();
+  /** @@@stored-line-replace - each stored journal turn's line key → its seq (`FoldCheckpoint.storedLines`). */
+  private storedLines = new Map<string, number>();
+  /** Stored turns being replaced by a later line of theirs (`replaceStored`), in the order their lines were read. */
+  private replacing: Promise<void> = Promise.resolve();
   private questionMap = new Map<string, Settlement>();
   private questionsAwaitingInput = new Map<string, string>();
   private changedQuestions = new Set<string>();
@@ -529,9 +561,6 @@ export class TurnFold {
   /** The record is not written yet: the fold reads it once `catchUp` finds it. */
   awaiting(): boolean { return this.record.awaiting?.() === true; }
 
-  lineage() { return this.record.getLineage?.() ?? null; }
-
-  get locator() { return this.record.locator; }
 
   /** The merged turns not in the store, oldest first, each with its place. */
   tail(): readonly TranscriptTurn[] { return this.fold().tail; }
@@ -543,12 +572,18 @@ export class TurnFold {
     return value.flatMap(({ line, missing }) => line === null || !missing ? [] : [{ line: lines[line]!.key.replace(/^gugu:/, ''), refs: missing }]);
   }
 
-  /** The record's turn in progress (none: the last one ended), as the tail holds it. */
-  get activeRecordTurn(): TranscriptTurn | null { return this.parser.activeTurn; }
+  /**
+   * The journal lines of the tail drawn without some of what they refer to, by key: the record has not caught up with
+   * them yet (`FoldedTurn.waiting`), or it went past them without it (`missing`, until the host fills them). With or
+   * without the record: a line the fold reads before its agent wrote the record is drawn without it too.
+   */
+  partialLines(): string[] {
+    const { value, lines } = this.fold();
+    return value.flatMap(({ line, missing, waiting }) => line !== null && (missing || waiting) ? [lines[line]!.key] : []);
+  }
 
   /** The record's subagents, the running ones with their calls (`subagent_update`). */
   get agents(): readonly AgentState[] { return this.parser.agents; }
-
 
   /** The questions the record holds (`readQuestion`), as the record answered them; a host's claims are not here. */
   questions(): ReadonlyMap<string, Settlement> { return this.questionMap; }
@@ -692,6 +727,7 @@ export class TurnFold {
     await this.journalSource?.catchUp?.();
     // A later record this read named a turn of: caught up once gone on to it.
     while (this.switching) await this.switching;
+    await this.replaced();
   }
 
   /** Where the record was looked for when this fold went on without it (`recordAbsent`); null: it has its record. */
@@ -719,7 +755,8 @@ export class TurnFold {
     if (this.restarting) return { withheld: 'a source started over and is being read again' };
     const reading = this.record.resumePoint?.();
     const journalReading = this.journalSource?.resumePoint?.();
-    // The checkpoint names the stored segments: each must be on disk first.
+    // The checkpoint names the stored segments: each must be on disk first, with the turns replaced since in them.
+    await this.replaced();
     await this.writes;
     const [resume, journalResume] = await Promise.all([reading, journalReading]);
     if (this.restarting) return { withheld: 'a source started over and is being read again' };
@@ -740,10 +777,12 @@ export class TurnFold {
       epoch: this.epochValue,
       lastAt: this.lastAt,
       lastBoundaryMessageId: this.lastBoundaryMessageId,
+      lastBoundaryRetries: this.lastBoundaryRetries,
       parser,
       journal: this.journal.map(({ key, turn }) => [key, turn] as const),
       stored: this.stored,
       cover: this.cover,
+      storedLines: [...this.storedLines],
       parked: this.parked.map(({ seq, rows, journal }) => ({ seq, rows, journal })),
       seenKeys: [...this.seenKeys],
       questions: [...this.questionMap.values()],
@@ -756,11 +795,13 @@ export class TurnFold {
     };
   }
 
-  dispose(): void {
+  /** Stops reading; settles once what was already being written to the store is written (`whenWritten`). */
+  dispose(): Promise<void> {
     this.disposed = true;
     this.listeners.clear();
     this.record.stop();
     this.journalSource?.stop();
+    return this.whenWritten();
   }
 
   /**
@@ -824,8 +865,10 @@ export class TurnFold {
     this.parser.setTurnIndexBase(checkpoint.stored.records);
     this.lastAt = checkpoint.lastAt;
     this.lastBoundaryMessageId = checkpoint.lastBoundaryMessageId;
+    this.lastBoundaryRetries = checkpoint.lastBoundaryRetries ?? false;
     for (const [key, turn] of checkpoint.journal) this.keepJournal(key, turn, undefined);
     this.cover = [...checkpoint.cover];
+    this.storedLines = new Map(checkpoint.storedLines);
     this.parked = checkpoint.parked.map((one) => ({ ...one }));
     this.seenKeys = new Set(checkpoint.seenKeys);
     this.questionMap = new Map(checkpoint.questions.map((one) => [one.itemId, one]));
@@ -852,14 +895,19 @@ export class TurnFold {
       const at = entry.at ?? this.lastAt ?? this.now();
       this.lastAt = at;
       if (entry.boundary) {
+        // A try that ended with nothing drawn: the turn ends as its last try did. A failure that is no try (the phone's own end mark) says nothing new.
+        if (this.lastBoundaryRetries && (entry.boundary.kind !== 'turn_failed' || entry.boundary.retries)) this.parser.goOnAfterFailure();
         this.lastBoundaryMessageId = entry.boundary.messageId ?? null;
+        this.lastBoundaryRetries = entry.boundary.kind === 'turn_failed' && entry.boundary.retries === true;
         // 边界不是内容：它不进时间线，只把当前这一轮关掉并给它结局。没有活着的一轮时 reducer 自己 no-op。
         this.parser.settleTurn(outcomeOf(entry.boundary), at);
       } else if (entry.event) {
         const event = guguToolEvent(entry.event, this.record.locator.toolNames);
         this.keepImageOrigins(entry.imageOrigins, event);
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
-        this.parser.pushRecordEvent(event, at, this.lastBoundaryMessageId, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
+        this.parser.pushRecordEvent(event, at, { messageId: this.lastBoundaryMessageId, retries: this.lastBoundaryRetries }, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
+        // Making room is part of trying again; anything else ends the wait: the agent went on, or was given something new.
+        if (event.kind !== 'compaction') this.lastBoundaryRetries = false;
         this.recordTurnActions(at);
         this.recordSubagentActions(at);
         this.trackQuestion(event, at);
@@ -871,6 +919,26 @@ export class TurnFold {
     this.merged = null;
     this.drain();
     this.changed({});
+  }
+
+  /** A named record may have left memory before its first journal line. Adopt that position
+   * for this line and all revisions. Counted ids restart with a runtime and cannot be matched. */
+  private storedLinePosition(key: string, turn: TranscriptTurn): number | undefined {
+    if (this.journalKeys.has(key)) return undefined;
+    const existing = this.storedLines.get(key);
+    if (existing !== undefined || turn.referenceId === undefined) return existing;
+    const record = `record:${turn.id}`;
+    const position = this.storedLines.get(record);
+    if (position !== undefined) {
+      this.storedLines.delete(record);
+      this.storedLines.set(key, position);
+    }
+    return position;
+  }
+
+  private rememberStoredLine(turn: TranscriptTurn, line: JournalTurn | null): void {
+    if (line) this.storedLines.set(line.key, turn.seq);
+    else if (this.journalSource && turn.referenceId !== undefined) this.storedLines.set(`record:${turn.id}`, turn.seq);
   }
 
   private applyJournal(entries: RecordEntry[]): void {
@@ -885,6 +953,8 @@ export class TurnFold {
       if (entry.record) { this.deps.onRecordNamed?.(entry.record); continue; }
       if (!entry.committed) continue;
       if (entry.src !== undefined && (this.ownSegment || this.deps.onNextRecord) && entry.src > (this.ownSegment?.src ?? -1)) { this.goingOn(entry.src); continue; }
+      const stored = this.storedLinePosition(entry.key, entry.committed);
+      if (stored !== undefined) { this.replaceStored(stored, entry.committed, entry.imageOrigins); continue; }
       this.keepJournal(entry.key, entry.committed, entry.line, entry.imageOrigins);
       changed = true;
     }
@@ -927,14 +997,9 @@ export class TurnFold {
    * from the start, where the revert is read before anything is stored.
    */
   private revertJournal(revert: JournalRevert, at: number): boolean {
-    const opens = (turn: TranscriptTurn) => turn.items.some((item) => item.kind === 'message' && item.role === 'user' && item.revertAnchor === revert.anchor);
-    let from = this.journal.findIndex(({ turn }) => opens(turn));
-    if (from < 0) {
-      if (this.storedOwn > 0) return false;
-      if (revert.startedAt === null) return true;
-      from = this.journal.findIndex(({ turn }) => (ranFrom(turn) ?? -Infinity) >= revert.startedAt!);
-      if (from < 0) return true;
-    } else if (this.storedOwn > 0 && from === 0) return false;
+    const from = journalRevertIndex(this.journal, revert, this.storedOwn > 0);
+    if (this.storedOwn > 0 && from <= 0) return false;
+    if (from < 0) return true;
     const removed = this.journal.slice(from);
     const kept = this.journal.slice(0, from);
     const asked = removed.filter(({ turn }) => turn.items.some((item) => item.kind === 'message' && item.role === 'user')).length;
@@ -1058,6 +1123,7 @@ export class TurnFold {
     this.journalKeys = new Map();
     this.journalRevision += 1;
     this.cover = [];
+    this.storedLines = new Map();
   }
 
   private clearRecord(): void {
@@ -1066,6 +1132,7 @@ export class TurnFold {
     this.seenKeys = new Set();
     this.lastAt = null;
     this.lastBoundaryMessageId = null;
+    this.lastBoundaryRetries = false;
     this.questionMap = new Map();
     this.questionsAwaitingInput = new Map();
     this.recent = new Map();
@@ -1231,6 +1298,7 @@ export class TurnFold {
         ({ turn: tail[first + offset]!, line: line === null ? null : lines[line]!, records: rows.map((row) => committed[row]!) }));
       const readingBack = new Map<JournalTurn, Parked>();
       for (const { turn, line, records } of parts) {
+        this.rememberStoredLine(turn, line);
         if (records.length === 0 || !hasRunningItem(turn.items)) continue;
         const one: Parked = { seq: turn.seq, rows: records.map((row) => row.id), journal: line?.turn ?? null, written: records, ...(line && !line.whole ? { reading: true as const } : {}) };
         parking.push(one);
@@ -1243,7 +1311,8 @@ export class TurnFold {
         if (this.storeFailed || this.stored.generation !== generation) throw new SegmentDropped();
         const own = await this.segmentOf(parts, origins, (line, whole) => {
           const one = readingBack.get(line);
-          if (one) { one.journal = whole; delete one.reading; }
+          // A later line of it, read meanwhile (`replaceStored`), is what it is drawn from now.
+          if (one?.reading) { one.journal = whole; delete one.reading; }
         });
         if (tell && this.stored.generation === generation) {
           for (const turn of own.turns) this.left.set(turn.id, turn);
@@ -1307,26 +1376,51 @@ export class TurnFold {
    */
   private settled(value: readonly FoldedTurn[], start: number, whole = true): number {
     const history = this.parser.history.length;
-    // The record's newest turn waits for its line as the last turn does when a turn with no record began before it ended
-    // (an owner notification, journaled as it was sent: its line comes after that one), or when it has no end yet and is
-    // not running: until the record's next turn.
-    const newest = value.findLastIndex(({ rows }) => rows.length > 0);
-    const after = value[newest + 1]?.turn;
-    const inside = newest >= 0 && after !== undefined && (ranFrom(after) ?? Infinity) <= (value[newest]!.turn.endedAt ?? Infinity);
+    const newest = this.newestInside(value);
     let cut = 0;
     while (cut < value.length) {
       const { rows, line, waiting } = value[cut]!;
       // The record's turn in progress is its last row.
       if (rows.some((row) => row >= history)) break;
+      // A failure its harness may still go on from: that turn is opened again (`pushRecordEvent`), so it stays.
+      if (this.lastBoundaryRetries && rows.includes(history - 1)) break;
       // The last turn: held while a source still lacks it, or the record has not yet written what it refers to
       // (`FoldedTurn.waiting`): stored, a turn is drawn settled (`foldJournal`) and never drawn again.
       if (cut === value.length - 1 && (waiting || !this.complete(rows.length > 0, line !== null))) break;
-      if (cut === newest && inside && !this.complete(true, line !== null)) break;
+      if (this.awaitsLine(value, cut, newest)) break;
       // Held while what the runtime drew of it may still be written in its line (`FoldChange.missing`), not for long.
       if (value[cut]!.missing && !this.recordAbsent && value.length - cut <= HELD_FOR_FILL_TURNS) break;
       cut += 1;
     }
     return whole && this.reading && this.readSince < SETTLED_READ_CHARS ? Math.floor((start + cut) / TIMELINE_SEGMENT_TURNS) * TIMELINE_SEGMENT_TURNS - start : cut;
+  }
+
+  /**
+   * The record's newest turn, when it waits for its line as the last turn does: a turn with no record began before it
+   * ended (an owner notification, journaled as it was sent: its line comes after that one), or it has no end yet and is
+   * not running: until the record's next turn. -1 when it does not.
+   */
+  private newestInside(value: readonly FoldedTurn[]): number {
+    const newest = value.findLastIndex(({ rows }) => rows.length > 0);
+    const after = value[newest + 1]?.turn;
+    return newest >= 0 && after !== undefined && (ranFrom(after) ?? Infinity) <= (value[newest]!.turn.endedAt ?? Infinity) ? newest : -1;
+  }
+
+  /**
+   * Whether the turn at `at` waits for its line: the record's newest turn that waits as the last turn does
+   * (`newestInside`), or a turn the host ran (named by its receipts, `HostPrompts.restore`) until a later line is
+   * written or the host runs a later turn. A turn begun before this one ended is not that later one: a message sent
+   * to interrupt a turn is in the record before that turn's line is written. A runtime that dies mid-turn has its agent end the turn in the record at once,
+   * and its line is written only when the worker restarts (`commitLeftRunningTurns`): stored first, the record's copy is
+   * drawn on its own, and the line again beside it. A later turn the host ran comes from the restarted worker, after that
+   * commit: a line still missing then is not coming, and the turn is not held for it.
+   */
+  private awaitsLine(value: readonly FoldedTurn[], at: number, newestInside: number): boolean {
+    const { turn, rows, line } = value[at]!;
+    if (at === newestInside && !this.complete(true, line !== null)) return true;
+    return line === null && rows.length > 0 && turn.referenceId !== undefined && this.journalSource !== null
+      && !value.slice(at + 1).some((one) => one.line !== null
+        || (one.turn.referenceId !== undefined && (ranFrom(one.turn) ?? -Infinity) > (turn.endedAt ?? Infinity)));
   }
 
   /** The journal turns that leave with `leaving`: those drawn in them, and a copy that stepped aside before the last. */
@@ -1412,11 +1506,57 @@ export class TurnFold {
     this.merged = null;
   }
 
+  /**
+   * @@@stored-line-replace - A line read for a turn already stored (a revision of it, or its references filled in) is
+   * drawn as a cold fold that read it before storing the turn draws it: with what the record gave the turn, not with what
+   * the line before it said. A parked turn still has its record turns: it is drawn from them (`writeParked`). Any other
+   * kept only the turn as drawn, so the record's part is that turn without what a line alone gives it: its terminals
+   * (the record's are the runtime's own, which a v2 line keeps), and each call the line holds whole (a v2 line holds whole
+   * only a call its record lacks, `@@@legacy-whole-calls`). Then written again at its place and told to readers as a turn
+   * that left; its pictures go by their places, as `keepJournal`'s do.
+   */
+  private replaceStored(seq: number, line: TranscriptTurn, origins?: RecordEntry['imageOrigins']): void {
+    const store = this.deps.turnStore!;
+    const places = new Map<string, RecordImageRef>();
+    keepCommittedOrigins(places, line, origins);
+    const parked = this.parked.find((one) => one.seq === seq);
+    if (parked) {
+      parked.journal = line;
+      delete parked.reading;
+      delete parked.written;
+      for (const [data, ref] of places) this.imageOrigins.set(data, ref);
+      this.writeParked(store);
+      if (!this.suspended) this.changed({});
+      return;
+    }
+    const generation = this.stored.generation;
+    this.replacing = this.replacing.then(async () => {
+      if (this.storeFailed || this.stored.generation !== generation) return;
+      const index = Math.floor(seq / TIMELINE_SEGMENT_TURNS);
+      const stored = (await this.segment(index)).turns.find((turn) => turn.seq === seq);
+      if (this.disposed || this.stored.generation !== generation) return;
+      if (!stored) throw new Error(`turn fold: stored turn ${seq} of a journal line read again is not in its segment`);
+      const drawn = foldJournal([recordPart(stored, line)], [line], this.place, true).find((one) => one.line === 0)?.turn ?? line;
+      const turn = this.withSeq(drawn, seq);
+      this.writeAgain(store, turn, places);
+      if (!this.suspended) {
+        this.left.set(turn.id, turn);
+        this.changed({});
+      }
+    }).catch((error: unknown) => this.deps.onError?.(error));
+  }
+
+  /** Every stored turn replaced by a later line of it (`replaceStored`) is on its way to the store, those queued meanwhile too. */
+  private async replaced(): Promise<void> {
+    let last: Promise<void> | null = null;
+    while (last !== this.replacing) { last = this.replacing; await last; }
+  }
+
   /** A stored turn written again at its place, in the segment it is in. */
-  private writeAgain(store: TimelineTurnStore, turn: TranscriptTurn): void {
+  private writeAgain(store: TimelineTurnStore, turn: TranscriptTurn, places?: ReadonlyMap<string, RecordImageRef>): void {
     const index = Math.floor(turn.seq / TIMELINE_SEGMENT_TURNS);
     const generation = this.stored.generation;
-    const origins = this.takeOrigins([turn]);
+    const origins = new Map([...this.takeOrigins([turn]), ...(places ?? [])]);
     const built = this.writes.then(() => {
       if (this.storeFailed || this.stored.generation !== generation) throw new SegmentDropped();
       return this.leaveImages([turn], origins);
@@ -1736,15 +1876,9 @@ function outcomeOf(boundary: RecordBoundary): TranscriptTurnOutcome {
   if (boundary.kind === 'turn_aborted') return { kind: 'cancelled', reason: 'cancelled' };
   if (boundary.kind === 'turn_failed') {
     // A rebuilt transcript says the same as the live one: the recorded words, read by the one shared parser.
-    const detail = boundary.teamCreditReason
-      ? JSON.stringify({ error: { code: 'credits_exhausted', reason_code: boundary.teamCreditReason } })
-      : boundary.creditExhausted
-      ? '{"error":{"code":"credits_exhausted","message":"Gugu credits"}}'
-      : boundary.detail && redactSecrets(boundary.detail);
-    // A credit refusal is said by its typed card alone: the provider's raw words stay out of the row.
-    const said = boundary.detail && !boundary.teamCreditReason && !boundary.creditExhausted
-      ? upstreamSaid(boundary.detail, boundary.status ? { statusCode: boundary.status } : undefined) : undefined;
-    return { kind: 'error', reason: 'prompt_failed', ...(detail ? { detail } : {}), ...(said ? { said } : {}) };
+    const detail = boundary.detail && redactSecrets(boundary.detail);
+    const said = boundary.detail ? upstreamSaid(boundary.detail, boundary.status ? { statusCode: boundary.status } : undefined) : undefined;
+    return { kind: 'error', reason: 'prompt_failed', ...(detail ? { detail } : {}), ...(said ? { said } : {}), ...(isReplyCut(boundary.detail) ? { replyCut: true } : {}) };
   }
   return { kind: 'done', reason: boundary.stopReason ?? 'end_turn' };
 }
@@ -1784,8 +1918,6 @@ function hasRunningItem(items: readonly TranscriptItem[]): boolean {
   });
 }
 
-export type { ToolNode };
-
 /**
  * A turn at its place (`seq`) in the timeline: the same copy while it stays there, so a reader diffing turns sees it
  * unchanged. Copies are kept by the turn they were made of, and go with it.
@@ -1800,4 +1932,22 @@ export function placing(): (turn: TranscriptTurn, seq: number) => TranscriptTurn
     placed.set(turn, next);
     return next;
   };
+}
+
+/** A stored turn as its record gave it, for a later line of it (`replaceStored`): without what that line holds itself. */
+function recordPart(stored: TranscriptTurn, line: TranscriptTurn): TranscriptTurn {
+  const whole = new Set<string>();
+  const learn = (items: readonly TranscriptItem[]): void => {
+    for (const item of items) {
+      if (item.kind === 'tool-group') learn(item.children as TranscriptItem[]);
+      else if ('toolCallId' in item && typeof item.toolCallId === 'string' && !(item as { _meta?: Record<string, unknown> })._meta?.[REF_META]) whole.add(`${item.kind}:${item.toolCallId}`);
+    }
+  };
+  learn(line.items);
+  const kept = (items: readonly TranscriptItem[]): TranscriptItem[] => items.flatMap((item) => {
+    if (item.kind === 'tool-group') return [{ ...item, children: kept(item.children as TranscriptItem[]) } as TranscriptItem];
+    return 'toolCallId' in item && typeof item.toolCallId === 'string' && whole.has(`${item.kind}:${item.toolCallId}`) ? [] : [item];
+  });
+  const { terminals: _terminals, ...rest } = stored;
+  return { ...rest, items: kept(stored.items) };
 }

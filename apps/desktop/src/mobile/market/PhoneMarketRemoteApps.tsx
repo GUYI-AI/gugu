@@ -4,7 +4,7 @@ import type { Device } from '@gugu/core/shared/types/chat'
 import { AppConnectionListPlaceholder } from '@/components/connections/AppConnectionHero'
 import { PhoneAppManage } from '@/components/settings/PhoneAppManage'
 import { SettingsNote } from '@/components/settings/SettingsPrimitives'
-import { MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice'
+import { MachineConnectionEmpty, MachineConnectionNotice } from '@/components/connection/MachineConnectionNotice'
 import { refreshFailure } from '@/lib/replica'
 import { devicesModel } from '@/store/devicesCache'
 import { AppMonogram } from '@renderer/features/apps/panel/app-monogram'
@@ -29,16 +29,18 @@ export function PhoneMarketRemoteApps({ device, devices }: {
   const showNotice = offline || Boolean(error)
   const installed = inventory.state === 'value' ? inventory.value : null
   const apps = installed?.manifests.filter(app => !installed.isPreinstalled(app.id))
+  const retry = async () => {
+    if (offline) await devicesModel.refresh()
+    const devices = devicesModel.peek()
+    if (offline && !(devices.state === 'value' && devices.value.some(row => row.device_id === device.device_id && row.is_online))) return false
+    await installedApps.reread(hostKey)
+    return true
+  }
+  if (offline && !installed) return <MachineConnectionEmpty reason={t('phoneMarket.deviceOffline')} onRetry={retry} />
   return <>
     <MachineConnectionNotice content="apps" issues={showNotice ? [{
       id: device.device_id, name: device.label || device.hostname, offline, cached: inventory.state === 'value',
-    }] : []} onRetry={async () => {
-      if (offline) await devicesModel.refresh()
-      const devices = devicesModel.peek()
-      if (offline && !(devices.state === 'value' && devices.value.some(row => row.device_id === device.device_id && row.is_online))) return false
-      await installedApps.reread(hostKey)
-      return true
-    }} />
+    }] : []} onRetry={retry} />
     {!showNotice && inventory.state === 'unknown' && <AppConnectionListPlaceholder />}
     {apps?.map(app => {
       const name = localizedManifestText(app, locale).name

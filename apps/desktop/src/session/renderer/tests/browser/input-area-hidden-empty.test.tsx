@@ -53,7 +53,7 @@ it.each(['en-US', 'zh-CN'] as const)('a hidden empty group composer shows its re
   const keys = [...host.querySelectorAll<HTMLElement>('[data-phone-composer-controls] [data-phone-attachment], [data-phone-composer-controls] [data-testid="chat-composer-expressions"]')]
   expect(scroller.getBoundingClientRect().height).toBeLessThanOrEqual(60)
   const keyBoxes = keys.map(key => key.getBoundingClientRect())
-  expect(keyBoxes.map(key => [Math.round(key.width), Math.round(key.height)])).toEqual([[44, 40], [44, 40]])
+  expect(keyBoxes.map(key => [Math.round(key.width), Math.round(key.height)])).toEqual([[44, 32], [44, 32]])
   expect(Math.min(...keyBoxes.map(key => key.top))).toBeGreaterThanOrEqual(scroller.getBoundingClientRect().bottom)
   const ordered = keys.toSorted((left, right) => left.getBoundingClientRect().left - right.getBoundingClientRect().left)
   expect(ordered[0]!.getBoundingClientRect().right).toBeLessThanOrEqual(ordered[1]!.getBoundingClientRect().left)

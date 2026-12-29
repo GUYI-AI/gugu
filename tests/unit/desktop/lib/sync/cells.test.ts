@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { cacheFate } from '../../../../../apps/desktop/src/lib/sync/access'
 import { createCellTable, type CellTable, type Change } from '../../../../../apps/desktop/src/lib/sync/cells'
-import { isListed, lineOf, readTo, type Conversation } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import { isListed, lineOf, readTo, type Conversation } from '@gugu/core/shared/chat-list/conversation'
 import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import { doubtOf, readHeadEvent, readUserEvent } from '../../../../../apps/desktop/src/lib/sync/listEvents'
 import { createServer, ME, type Sent } from './server'

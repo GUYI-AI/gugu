@@ -13,9 +13,9 @@ export type ComposerNotification = {
   agents: NotificationMember[]
 }
 
-/** The server decides membership. The roster supplies display names, avatars and roles. */
+/** The server decides membership. The roster supplies display names, avatars and roles. `namesAgents`: the draft can name an agent, so it gets a line even where none has joined (a topic whose group has agents), and that line offers those. */
 export function composerNotification(audience: NotificationAudience, members: readonly GroupRosterCandidate[],
-  roster: readonly GroupAgentItem[], explicit: readonly string[]): ComposerNotification | null {
+  roster: readonly GroupAgentItem[], explicit: readonly string[], namesAgents = false): ComposerNotification | null {
   const roles = new Map(roster.map(agent => [agent.id, agent.role]))
   const people = members.map<NotificationMember>(member => ({ ...member, role: roles.get(member.id) ?? 'member' }))
   const select = (ids: readonly string[]) => {
@@ -24,9 +24,11 @@ export function composerNotification(audience: NotificationAudience, members: re
   }
   const recipients = select(audience.recipientIds)
   // Never label an incomplete roster as the full audience.
-  if (recipients.length !== audience.recipientIds.length || (!roster.length && !recipients.some(person => person.type === 'agent'))) return null
+  if (recipients.length !== audience.recipientIds.length || (!namesAgents && !roster.length && !recipients.some(person => person.type === 'agent'))) return null
   const kind = audience.everyone ? 'everyone' : !recipients.length ? 'passive' : !audience.directed ? 'listening'
     : explicit.length && recipients.every(person => explicit.includes(person.id)) ? 'mentions' : 'directed'
-  return { kind, recipients, agents: select(audience.agentIds), active: select(audience.activeIds),
+  const agents = select(audience.agentIds)
+  return { kind, recipients, active: select(audience.activeIds),
+    agents: agents.length || audience.blockedCount || !namesAgents ? agents : people.filter(person => person.type === 'agent'),
     blockedCount: audience.blockedCount, rawActiveCount: audience.rawActiveCount, everyoneAccepted: audience.everyoneAccepted }
 }

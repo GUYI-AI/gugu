@@ -93,7 +93,6 @@ export function createWorkspaceFactory(
       defaultBranch,
       portSeed: workDir,
     });
-    const resolveTmux = () => resolveTmuxEnabled(context.settings, context.projectId);
     const sessionLevelSettings = await getEffectiveSessionSettings({
       projectSettings: context.settings,
       sessionFs: fileSystem,
@@ -108,7 +107,7 @@ export function createWorkspaceFactory(
       workspaceId,
       scopeId: workspaceId,
       sessionPath: workDir,
-      tmux: resolveTmux,
+      tmux: resolveTmuxEnabled(),
       shellSetup,
       ctx,
       sessionEnvVars: bootstrapSessionEnvVars,
@@ -258,7 +257,7 @@ type SessionMountOpts = {
   sessionId: string;
   workspaceId: string;
   sessionPath: string;
-  tmuxEnabled: boolean | (() => Promise<boolean>);
+  tmuxEnabled: boolean;
   shellSetup?: string;
   sessionEnvVars: Record<string, string>;
 };
@@ -308,11 +307,10 @@ export async function resolveSessionEnv(
   session: MountedSession,
   workspace: Pick<Workspace, 'path' | 'fileSystem' | 'configPath'>,
   projectPath: string,
-  settings: ProjectSettingsProvider,
-  projectId?: string
+  settings: ProjectSettingsProvider
 ): Promise<{
   sessionEnvVars: Record<string, string>;
-  tmuxEnabled: boolean | (() => Promise<boolean>);
+  tmuxEnabled: boolean;
   shellSetup?: string;
 }> {
   const projectSettings = await settings.get();
@@ -330,7 +328,7 @@ export async function resolveSessionEnv(
       defaultBranch,
       portSeed: workspace.path,
     }),
-    tmuxEnabled: () => resolveTmuxEnabled(settings, projectId),
+    tmuxEnabled: resolveTmuxEnabled(),
     shellSetup: sessionLevelSettings.shellSetup ?? projectSettings.shellSetup,
   };
 }

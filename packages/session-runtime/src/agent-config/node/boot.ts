@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { AgentPluginHost, type CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
+import { AgentPluginHost, agentHomesHome, type CLIAgentPluginProvider } from '@gugu/session-core/agents/plugins';
 import {
   createAgentHomeProvisioner,
   createLocalPluginFs,
@@ -43,7 +43,9 @@ export function bootAgentConfigRuntimeProcess(options: BootAgentConfigRuntimePro
       const homeDir = os.homedir();
       const spawner = new NodePtySpawner();
       const runtimeScope = scope.child('agent-config-runtime');
-      const exec = new NodeExecutionContext({ env });
+      // Engine commands run from the home the reads are relative to: the app's own working directory can be `/`, where
+      // MiMo Code refuses to run ("target is a protected system directory").
+      const exec = new NodeExecutionContext({ root: homeDir, env });
       // 这台机器那本账的**副本** —— 由主进程 `syncHostDependencyLedger` 推进来(#6101)。
       // ❌ 这个进程不自己探「谁装的 / 用户选了哪一份」:它够不到主进程的 KV,自己探出来的
       // 是第二套读数。
@@ -70,7 +72,7 @@ export function bootAgentConfigRuntimeProcess(options: BootAgentConfigRuntimePro
         },
         // 独立 home:声明了 `configRoot` 的家读写咕咕自己那一份配置根。
         // 没有 GUGU_HOME 时返回 undefined = 整套不启用(❌ 不猜路径)。
-        agentHome: createAgentHomeProvisioner(env.GUGU_HOME, homeDir, env),
+        agentHome: createAgentHomeProvisioner(agentHomesHome(env), homeDir, env),
         resolveProviderEnv: options.resolveProviderEnv,
       });
       const expiryFile = env.GUGU_AGENT_AUTH_EXPIRY_FILE?.trim();
@@ -79,7 +81,7 @@ export function bootAgentConfigRuntimeProcess(options: BootAgentConfigRuntimePro
       const harnessHomeKey = (providerId: string): string => {
         let home = homeDir;
         const bundle = options.pluginRegistry.get(providerId)?.capabilities.sessionBundle;
-        const guguHome = env.GUGU_HOME?.trim();
+        const guguHome = agentHomesHome(env);
         if (bundle && guguHome && bundle.injectionMode === 'managed-config-root') {
           try {
             home =

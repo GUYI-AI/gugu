@@ -1,3 +1,4 @@
+import { subscribeSet } from '@gugu/core/shared/subscribeSet';
 import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { rendererLogger } from './log'
 
@@ -11,8 +12,7 @@ const listeners = new Set<Listener>()
  * in any chat both start here. Live only: a channel replays nothing, so what arrived while signed out raises nothing.
  */
 export function subscribeMessageArrivals(listener: Listener): () => void {
-  listeners.add(listener)
-  return () => { listeners.delete(listener) }
+  return subscribeSet(listeners, listener);
 }
 
 export function announceMessageArrivals(accountId: string, arrivals: readonly MessageArrival[]): void {

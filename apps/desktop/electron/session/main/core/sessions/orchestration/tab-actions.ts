@@ -67,7 +67,7 @@ function normalizeOpenInTabUrl(rawUrl: string): string {
  * Every `open_in_tab` target needs this same answer — even the two that never touch the
  * file system, because the target is "this caller's pane" and a closed session has none.
  */
-export async function requireCallerWorkspace(context: SessionCallerContext, signal?: AbortSignal) {
+async function requireCallerWorkspace(context: SessionCallerContext, signal?: AbortSignal) {
   const caller = await callerRow(context);
   signal?.throwIfAborted();
   if (caller.archivedAt) throw new Error('current session is closed');
@@ -84,7 +84,7 @@ export async function requireCallerWorkspace(context: SessionCallerContext, sign
  * 正看着这条会话的桌面(remote-pane.ts)。只在 server 上装(embedded-boot);桌面上始终是 null,走本机面板。
  */
 type RemotePaneOpener = Pick<RemotePaneRoute, 'open' | 'watching'>;
-export let remotePaneOpener: RemotePaneOpener | null = null;
+let remotePaneOpener: RemotePaneOpener | null = null;
 
 export function setRemotePaneOpener(opener: RemotePaneOpener | null): void {
   remotePaneOpener = opener;
@@ -394,25 +394,21 @@ export async function openAppInTab(
  * request-and-wait as `open_in_tab`; one already open anywhere in the task stays where it is, and the tab the person is
  * looking at stays in front. Resolves with the tab kinds it brought up.
  */
-export async function openSessionAppPagesOfApp(
-  target: SessionKey,
-  appId: string,
-  signal?: AbortSignal,
-): Promise<string[]> {
+export async function openSessionAppPagesOfApp(target: SessionKey, appId: string): Promise<string[]> {
   const manifest = appManifestOf(appId);
   if (!manifest) throw new Error(`no installed App with id: ${appId}`);
   const kinds = manifest.contributes.tabs.filter((tab) => tab.perSession).map((tab) => extensionTabKind(appId, tab.name));
+  // Not bound to the program's call: once handed over, the tab opens whether or not that call is still running (a fast
+  // tool call ending first would only drop the reply, and the App would ask again and reopen a tab the person closed).
   for (const tabKind of kinds) {
     // #1607 On a Gugu server the desktop showing this task draws it (or gets it when it opens the task).
-    // Not bound to the program's call: once handed over, the desktop opens it whether or not that call is still running
-    // (a fast tool call ending first would only drop the reply, and the App would ask again on every call).
     if (remotePaneOpener) {
       await remotePaneOpener.open(target.sessionId, { kind: 'app-tab', tabKind, ifAbsent: true }, 'pinned');
       continue;
     }
     const here = requestPaneOpen(sessionOpenAppInPaneResultChannel, 'App tab', (requestId) => {
       events.emit(sessionOpenAppInPaneChannel, { requestId, ...target, tabKind, intent: 'pinned', ifAbsent: true });
-    }, signal);
+    });
     // A desktop task watched from another computer: that computer draws it too (the same hand-over as a server's).
     const elsewhere = remoteSessionViewers?.watching(target.sessionId)
       ? remoteSessionViewers.open(target.sessionId, { kind: 'app-tab', tabKind, ifAbsent: true }, 'pinned')

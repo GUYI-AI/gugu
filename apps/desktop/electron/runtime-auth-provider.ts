@@ -1,5 +1,6 @@
 import { createLogger } from './lib/logger'
-import { RuntimeAuthExpiredError, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
+import { RuntimeAuthExpiredError, RuntimeAuthUnavailableError, accessTokenExpirySeconds, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
+import { serverNow } from '@gugu/core/shared/serverClock'
 
 /**
  * F33 渲染进程推给主进程的会话 —— 桌面主进程登录态的唯一来源。GoTrue 会话本体在渲染进程里，协调器每接受一次会话
@@ -11,21 +12,43 @@ import { RuntimeAuthExpiredError, type RuntimeAuth, type RuntimeAuthProvider } f
  */
 export type PushedRuntimeAuth = RuntimeAuth | 'lost' | null | undefined
 
-export function createPushedRuntimeAuthProvider(pushedAuth: () => PushedRuntimeAuth): RuntimeAuthProvider {
+/** The window renews 120 s before expiry; a token this close to it has missed that, and a request with it may land expired. */
+const PUSHED_TOKEN_MARGIN_SECONDS = 30
+
+/**
+ * @@@pushed-token-expiry - main never sends a token it can tell is spent. A token at or near its `exp` (a sleeping laptop's
+ * window renews late, its timers stopped with the machine) is not handed out: the read fails as the login service not
+ * answering yet, and the window is asked to renew it through its own refresh — still the one refresher. Asked once per
+ * token the window received; the window's refresh owns retries and backoff. `forceRefresh` asks nothing: a live token is
+ * not renewed early (a wake would cost a /token each), and one the backend refused comes through `onElectronAccessTokenExpired`.
+ */
+export function createPushedRuntimeAuthProvider(
+  pushedAuth: () => PushedRuntimeAuth,
+  /** `requestRenewal`: whether a window was there to be asked. */
+  renewal: { requestRenewal: (accessToken: string) => boolean; nowSeconds?: () => number },
+): RuntimeAuthProvider {
+  const now = renewal.nowSeconds ?? (() => serverNow() / 1_000)
+  let asked: string | null = null
+  const ask = (accessToken: string): void => {
+    if (asked === accessToken) return
+    if (renewal.requestRenewal(accessToken)) asked = accessToken
+  }
   return {
     async getAuth() {
       const pushed = pushedAuth()
       // 永久丢失 → 带类型的错，宿主据此发一次性的独立信号。
       if (pushed === 'lost') throw new RuntimeAuthExpiredError('Session permanently lost')
-      return pushed ?? null
+      if (!pushed) return null
+      const exp = accessTokenExpirySeconds(pushed.accessToken)
+      if (exp !== null && exp - PUSHED_TOKEN_MARGIN_SECONDS <= now()) {
+        ask(pushed.accessToken)
+        throw new RuntimeAuthUnavailableError(`The window has not renewed the sign-in: its access token expires at ${new Date(exp * 1_000).toISOString()}`)
+      }
+      return pushed
     },
   }
 }
 
-export interface HumanAuthChangePermit {
-  leave(): Promise<void>
-  mutate<T>(operation: () => Promise<T>): Promise<T>
-}
 interface HumanAuthSessionHost<Mirror extends { access_token: string; refresh_token?: string | null }, Written, Cleared> {
   toAuth: (tokens: { accessToken: string; refreshToken?: string | null }) => RuntimeAuth | null
   set: (auth: PushedRuntimeAuth) => void
@@ -33,16 +56,13 @@ interface HumanAuthSessionHost<Mirror extends { access_token: string; refresh_to
   revoke: () => void
   persist: (mirror: Mirror) => Promise<Written>
   erase: () => Promise<Cleared>
-  /** session-life tears the old account down before its credentials are replaced or cleared (contract v3.1 #10). */
+  /** The account being left is recorded before its credentials are replaced or cleared. */
   leaveIfChanging: (nextUserId: string | null) => Promise<void>
-  enter: () => Promise<void>
   /** Everyone else learns of the change after it is recorded, whether persistence succeeded or not. */
   changed: () => void
   /** Optional native account-closure barrier. Runtime drains happen before it;
    * only the short in-memory and on-disk credential mutation is serialized. */
   mutate?<T>(nextUserId: string | null, operation: () => Promise<T>): Promise<T>
-  /** Native eligibility and source generation are captured before lifecycle effects. */
-  prepareChange?(nextUserId: string | null): Promise<HumanAuthChangePermit>
 }
 
 /**
@@ -56,25 +76,23 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
   return {
     async write(mirror: Mirror): Promise<Written> {
       const next = host.toAuth({ accessToken: mirror.access_token, refreshToken: mirror.refresh_token })
-      const change = await host.prepareChange?.(next?.userId ?? null)
-      await (change ? change.leave() : host.leaveIfChanging(next?.userId ?? null))
+      await host.leaveIfChanging(next?.userId ?? null)
       let changed = false
       try {
         const operation = async () => {
           changed = true
-          host.set(undefined)
+          // Publish only the resolved identity. An intermediate empty owner disconnects the serving account on renewal.
           host.set(next)
           host.revoke()
           return host.persist(mirror)
         }
-        return await (change ? change.mutate(operation) : mutate(next?.userId ?? null, operation))
+        return await mutate(next?.userId ?? null, operation)
       } finally {
-        if (changed) { host.changed(); await host.enter() }
+        if (changed) host.changed()
       }
     },
     async clear(reason: unknown): Promise<Cleared> {
-      const change = await host.prepareChange?.(null)
-      await (change ? change.leave() : host.leaveIfChanging(null))
+      await host.leaveIfChanging(null)
       let changed = false
       try {
         const operation = async () => {
@@ -83,7 +101,7 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
           host.revoke()
           return host.erase()
         }
-        return await (change ? change.mutate(operation) : mutate(null, operation))
+        return await mutate(null, operation)
       } finally {
         if (changed) host.changed()
       }
@@ -92,14 +110,14 @@ export function createHumanAuthSessionIpc<Mirror extends { access_token: string;
 }
 
 interface DesktopAccountChangeEffects {
-  notifyPublication: () => void
-  state: Readonly<{ pushedHumanAuth: PushedRuntimeAuth; emdashBridgeModule: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionNameOwner'> | null }>
+  /** `sameAccount`: a new token for the account already signed in, which is not a change of identity. */
+  notifyPublication: (sameAccount: boolean) => void
+  state: Readonly<{ pushedHumanAuth: PushedRuntimeAuth; emdashBridgeModule: Pick<typeof import('./sessionpage/emdash-main-bridge'), 'setSessionNameOwner' | 'passwordVaultOwnerChanged'> | null }>
   markRendererAccountKnown: () => void
   resumeClosure: () => void
   wakeQuestions: () => Promise<unknown>
   notifyExternalImport: () => void
   resumeDeclaredUploads: () => void
-  invalidateProjection: () => void
   accountId: () => string | null
   adoptCloudSessionNames: () => Promise<void> | undefined
   notifyNativeFiles: (owner: string | null) => Promise<unknown>
@@ -113,17 +131,25 @@ interface DesktopAccountChangeEffects {
 
 /** #5906 Rebind the device owner and command wake on auth changes; waiting for reconciliation can take 30 seconds. */
 export function createDesktopAccountChangeHandler(effects: DesktopAccountChangeEffects): () => void {
+  // @@@same-account-refresh - Every token refresh (hourly) comes through here as well as a sign-in, a sign-out and a
+  // switch. The account is compared so native publication tells them apart; everything below still runs each time,
+  // since it needs the fresh token.
+  let account: string | null | undefined
   return () => {
-    effects.notifyPublication()
+    const now = effects.accountId()
+    effects.notifyPublication(now === account)
+    account = now
     if (effects.state.pushedHumanAuth !== undefined) effects.markRendererAccountKnown()
     effects.resumeClosure()
     void effects.wakeQuestions()
     effects.notifyExternalImport()
     effects.resumeDeclaredUploads()
-    effects.invalidateProjection()
     void effects.state.emdashBridgeModule?.setSessionNameOwner(effects.accountId())
       .then(() => effects.adoptCloudSessionNames())
       .catch(error => createLogger('sessionpage/names').error({ error: String(error) }, 'Task name owner change failed'))
+    // The vault of an account that left is locked now, not on its next use (the window may show it again before then).
+    void effects.state.emdashBridgeModule?.passwordVaultOwnerChanged(effects.accountId())
+      .catch(error => createLogger('password-vault').warn({ error: String(error) }, 'Password vault lock on account change failed'))
     void effects.notifyNativeFiles(effects.accountId()).catch(error => createLogger('files').warn({ error: String(error) }, 'File handle cleanup failed'))
     void effects.refreshRealtimeAuth().catch((error: unknown) => {
       createLogger('device-runtime/auth').warn({ error: String(error) }, 'Realtime account auth update failed')

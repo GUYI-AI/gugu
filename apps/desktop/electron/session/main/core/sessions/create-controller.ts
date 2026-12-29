@@ -1,6 +1,5 @@
 import type { CreateSessionParams } from '@shared/core/sessions/create-session';
 import { createRPCController } from '@shared/lib/ipc/rpc';
-import { generateSessionName } from './name-generation/generateSessionName';
 import { getProjectWorkspaces } from './operations/getProjectWorkspaces';
 import { sessionService } from './session-service';
 import { admitFirstMessages, bindAtCreation, startAfterWorkspace } from './session-life-creation';
@@ -50,5 +49,4 @@ export const sessionCreateController = createRPCController({
   },
   // The desktop task page's launch of the session it just created: its creation turns first, then the workspace.
   provisionWorkspace: (sessionId: string) => provisionWorkspace(sessionId),
-  generateSessionName,
 });

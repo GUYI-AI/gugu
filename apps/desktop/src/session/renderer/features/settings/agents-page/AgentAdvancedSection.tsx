@@ -54,7 +54,7 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
   onRegistryChange
 }: AgentAdvancedSectionProps) {
   const { translate } = useSessionMessages();
-  const { value: storedConfig, defaults, isOverridden, isLoading, error: settingsError, retry: retrySettings, update, reset } = useAgentSettings(agentId);
+  const { value: storedConfig, isLoading, error: settingsError, retry: retrySettings, update } = useAgentSettings(agentId);
 
   const form = useForm({ defaultValues: makeDefaultValues(storedConfig) });
 
@@ -69,6 +69,14 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
     lastStored.current = next;
   }, [isLoading, storedConfig, form]);
 
+  /** Changes only what it is given. A config with nothing left in it is removed by the store. */
+  const save = useCallback((change: Partial<ProviderCustomConfig>, onSuccess?: () => void) => {
+    update({ ...(storedConfig ?? {}), ...change }, {
+      ...(onSuccess ? { onSuccess } : {}),
+      onError: (err) => log.error('Failed to save agent config:', err)
+    });
+  }, [storedConfig, update]);
+
   const commit = useCallback(() => {
     const { extraArgs, envEntries } = form.state.values;
     const envRecord: Record<string, string> = {};
@@ -79,30 +87,15 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
       }
     }
 
-    const isAtDefaults = extraArgs.trim() === '' && envEntries.every((e) => !e.key.trim());
-
-    if (isAtDefaults) {
-      reset(undefined, {
-        onError: (err) => log.error('Failed to reset agent config:', err)
-      });
-    } else {
-      const config: ProviderCustomConfig = {
-        ...(storedConfig ?? {}),
-        extraArgs: extraArgs.trim() || undefined,
-        env: Object.keys(envRecord).length > 0 ? envRecord : undefined
-      };
-      update(config, {
-        onError: (err) => log.error('Failed to save agent config:', err)
-      });
-    }
-  }, [form, storedConfig, reset, update]);
+    save({
+      extraArgs: extraArgs.trim() || undefined,
+      env: Object.keys(envRecord).length > 0 ? envRecord : undefined
+    });
+  }, [form, save]);
 
   const handleResetToDefaults = useCallback(() => {
-    reset(undefined, {
-      onSuccess: () => form.reset(makeDefaultValues(defaults)),
-      onError: (err) => log.error('Failed to reset agent config:', err)
-    });
-  }, [defaults, form, reset]);
+    save({ extraArgs: undefined, env: undefined }, () => form.reset(makeDefaultValues(undefined)));
+  }, [form, save]);
 
   const row = ({ label, control, children: below }: {
     label: React.ReactNode; control: React.ReactNode; children?: React.ReactNode;
@@ -255,6 +248,6 @@ export const AgentAdvancedSection = observer(function AgentAdvancedSection({
         {children}
       </SettingsGroup>
     </div>,
-    isOverridden ? handleResetToDefaults : undefined,
+    storedConfig?.extraArgs || storedConfig?.env ? handleResetToDefaults : undefined,
   );
 });

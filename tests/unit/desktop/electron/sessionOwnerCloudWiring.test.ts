@@ -35,11 +35,9 @@ function setup() {
   }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage-ready-stages.ts', import.meta.url), 'utf8')
   const start = source.indexOf('    const ownerConnections =')
-  const end = source.indexOf('    emdash.setSessionAdmissionPreparation', start)
-  const projectStart = source.indexOf('    // 退役助理的项目登记清理', end)
-  const projectEnd = source.indexOf('    const { sessionpagePlatformHooks, reconcile }', projectStart)
-  if ([start, end, projectStart, projectEnd].some(pos => pos < 0)) throw new Error('Missing session owner cloud wiring')
-  const { outputText } = ts.transpileModule(source.slice(start, end) + source.slice(projectStart, projectEnd), {
+  const end = source.indexOf('    const { sessionpagePlatformHooks, reconcile }', start)
+  if ([start, end].some(pos => pos < 0)) throw new Error('Missing session owner cloud wiring')
+  const { outputText } = ts.transpileModule(source.slice(start, end), {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   })
   const ownerConnections = readFileSync(new URL('../../../../apps/desktop/electron/sessionpage/desktop-owner-connections.ts', import.meta.url), 'utf8')

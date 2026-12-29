@@ -1,4 +1,4 @@
-// @@@task-web-host — 浏览器形态下 electronAPI 桥面的实现:preload 那五个方法,四个过 WebSocket
+// @@@task-web-host — 浏览器形态下的会话页桥面:五个方法,四个过 WebSocket
 // 连会话页宿主,getPathForFile 固定空串(浏览器拿不到本机绝对路径,调用点退化为传文件内容)。
 // 协议见 src/session/shared/lib/ipc/host-ws-protocol.ts;宿主侧见 electron/session/main/host-ws/server.ts。
 //
@@ -17,15 +17,13 @@ import {
   type SessionHostPipe,
   type SessionHostPipeOpener,
 } from '@/session/shared/lib/ipc/session-host-client'
+import type { SessionHostBridge } from '@/session/renderer/lib/electron-api'
 import { rendererLogger } from '../log'
 
 const log = rendererLogger('task-host/ws')
 
-/** 会话页真正用到的桥面(preload 那五个成员);咕咕壳自己的那些方法不在此列。 */
-type SessionHostWsElectronApi = Pick<
-  NonNullable<Window['electronAPI']>,
-  'invoke' | 'eventSend' | 'eventOn' | 'getPathForFile' | 'requestWirePort'
->
+/** 会话页真正用到的桥面;咕咕壳自己的那些方法不在此列。 */
+type SessionHostWsElectronApi = Omit<SessionHostBridge, 'connection'>
 
 type SessionHostEndpoint = { url: string; token: string }
 

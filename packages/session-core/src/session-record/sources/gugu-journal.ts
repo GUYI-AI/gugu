@@ -1,3 +1,4 @@
+import { lstatSync, statSync } from 'node:fs';
 import { open, stat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
@@ -5,7 +6,7 @@ import { withoutRetiredNotices } from '../../acp/models/turns/session-notice';
 import type { TranscriptTurn } from '../../acp/models/turns/turn';
 import type { JournalRecord, RecordEntry, SessionRecordLocator, SessionRecordSource } from '../contract';
 import { isFile } from './find-file';
-import { decodeJournalTurn, type JournalV2Line } from '../journal-v2';
+import { decodeJournalTurn, parseJournalLine, type JournalV2Line } from '../journal-v2';
 import { createJsonlTailSource } from './jsonl-tail-source';
 import type { LineSink } from './jsonl-lines';
 import { TailReader } from './tail-reader';
@@ -26,7 +27,9 @@ export type JournalLine = { id: string; at: number; turn: TranscriptTurn };
 export function createGuguJournalSource(locator: SessionRecordLocator, options?: SessionRecordSourceOptions): SessionRecordSource {
   return createJsonlTailSource<null>(locator, options, {
     name: 'gugu',
-    resumeVersion: 2,
+    // Which number a change bumps: `turn-fold.ts` @@@version-knobs.
+    // 3: read the journal's own background command completions again, including old done: shells.
+    resumeVersion: 3,
     committedLines: true,
     // A session's v2 file is made beside its v1 file on the first write after an upgrade: catching up finds it there.
     continuesElsewhere: true,
@@ -106,7 +109,8 @@ export async function journalRecordsIn(locator: SessionRecordLocator): Promise<J
   await readJournalPrefix(path, (await stat(path)).size, (lines) => {
     for (const raw of lines) {
       // A path learned later is that seq's line again: the last one says it.
-      const record = raw.startsWith('{"k":"source"') ? decodeV2(JSON.parse(raw) as JournalV2Line)?.[0]?.record : undefined;
+      const line = raw.startsWith('{"k":"source"') ? parseJournalLine(raw) : null;
+      const record = line ? decodeV2(line)?.[0]?.record : undefined;
       if (record) named.set(record.seq, record);
     }
   });
@@ -116,6 +120,44 @@ export async function journalRecordsIn(locator: SessionRecordLocator): Promise<J
 /** The v2 journal file of a session, beside its v1 file. */
 export function journalV2Name(sessionId: string): string {
   return `${sessionId}.v2.jsonl`;
+}
+
+/**
+ * A journal file a link on the way to it cannot reach (`unreachableLink`): its disk is not connected. Readers are told
+ * the link (`link`), the session's own path, to say where to look (timeline-entries `journal_unreachable`).
+ */
+export class JournalUnreachableError extends Error {
+  override readonly name = 'JournalUnreachableError';
+  constructor(readonly path: string, readonly link: string) {
+    super(`The session's journal ${path} cannot be reached: ${link} links to a place that is not there; is the disk it is on connected? Nothing was changed: the session opens once it is back.`);
+  }
+}
+
+/**
+ * @@@unreachable-journal - Whether `error`, met reading a journal file at `path`, says the file is not there. A path
+ * through a link whose target cannot be reached (the file, or a folder above it, moved to a disk not connected) is not
+ * "not there": nothing may be made, read past or deleted in its place, so it throws.
+ */
+export async function journalFileMissing(path: string, error: unknown): Promise<boolean> {
+  if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT') return false;
+  const link = unreachableLink(path);
+  if (link !== null) {
+    throw new JournalUnreachableError(path, link);
+  }
+  return true;
+}
+
+/** The link on the way to `path` (itself, or the nearest folder above it that is there) whose target is not there. */
+export function unreachableLink(path: string): string | null {
+  for (let at = path; ; at = dirname(at)) {
+    const entry = (() => { try { return lstatSync(at); } catch { return null; } })();
+    if (!entry) {
+      if (dirname(at) === at) return null;
+      continue;
+    }
+    if (!entry.isSymbolicLink()) return null;
+    try { statSync(at); return null; } catch { return at; }
+  }
 }
 
 /** The history a v2 journal goes on from: its `base` line's file, else the v1 file its head names, as long as it was. */
@@ -130,7 +172,10 @@ async function journalPrefixes(path: string, base?: string): Promise<{ path: str
   const prefix = head?.k === 'head' ? head.prefix : undefined;
   if (!prefix) return [];
   const v1 = join(dirname(path), basename(prefix.v1));
-  return (await isFile(v1)) ? [{ path: v1, endByteOffset: prefix.size }] : [];
+  if (await isFile(v1)) return [{ path: v1, endByteOffset: prefix.size }];
+  // Gone (a restart's history replaced it, `journalConversion`): nothing to go on from. Out of reach: thrown.
+  await stat(v1).catch(async (error: unknown) => { if (!(await journalFileMissing(v1, error))) throw error; });
+  return [];
 }
 
 /** The first `count` lines of a file, as far as its first 64 KiB hold them (a head and a base line are small). */

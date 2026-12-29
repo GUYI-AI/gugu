@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   ptys: [] as Array<{ ptySessionId: string; metadata: { providerId: string } }>,
   /** ACP session rows of codex that have no run right now. */
   resting: [] as string[],
+  /** Rows of terminals alive in tmux that no PTY is attached to. */
+  tmux: [] as Array<{ id: string; projectId: string; provider: string; agentStatus: string | null; config: { model?: string } }>,
 }));
 
 vi.mock('@main/core/acp/agent-status-bridge', () => ({
@@ -23,17 +25,20 @@ vi.mock('./session-life', () => ({ sessionLife: () => ({
   // The scoped sign-out window: each session is held (recorded as its stop) before the swap runs.
   rotate: async (ids: string[], swap: () => Promise<void>) => { for (const id of ids) mocks.calls.push(`stop:${id}`); await swap(); },
 }) }));
-vi.mock('drizzle-orm', () => ({ eq: (_column: unknown, value: string) => value, and: (...values: string[]) => values }));
+vi.mock('@main/core/execution-context/local-execution-context', () => ({ LocalExecutionContext: class {} }));
+vi.mock('@main/core/pty/tmux-session-name', () => ({ listTmuxSessionNames: async () => mocks.tmux.map((row) => row.id) }));
+vi.mock('./session-process', () => ({ sessionsAliveInTmux: (names: string[]) => new Set(names) }));
+vi.mock('drizzle-orm', () => ({ inArray: (_column: unknown, ids: string[]) => ({ ids }), eq: (_column: unknown, value: string) => value, and: (...values: string[]) => values }));
 vi.mock('./session-life-forks', () => ({ runtimeForksOf: (id: string) => [...mocks.forks].filter(([, parent]) => parent === id).map(([fork]) => fork) }));
 vi.mock('@main/db/schema', () => ({ sessions: { id: 'id' } }));
 vi.mock('@main/db/client', () => ({ db: {
-  select: () => ({ from: () => ({ where: (key: string | string[]) => ({
+  select: () => ({ from: () => ({ where: (key: string | string[] | { ids: string[] }) => ({
     get: () => {
       const found = mocks.summaries.get(key as string);
       return found && { projectId: found.projectId, provider: found.providerId, config: { model: mocks.models.get(key as string) } };
     },
     // and(runtime = 'acp', provider = p): every ACP session row of that provider (side chats have none).
-    all: () => [...[...mocks.summaries].filter(([id, found]) => !mocks.forks.has(id) && found.providerId === (key as string[])[1]).map(([id]) => id),
+    all: () => 'ids' in (key as object) ? mocks.tmux.filter((row) => (key as { ids: string[] }).ids.includes(row.id)) : [...[...mocks.summaries].filter(([id, found]) => !mocks.forks.has(id) && found.providerId === (key as string[])[1]).map(([id]) => id),
       ...((key as string[])[1] === 'codex' ? mocks.resting : [])].map((id) => ({ id, config: { model: mocks.models.get(id) } })),
   }) }) }),
 } }));
@@ -85,6 +90,7 @@ beforeEach(() => {
   mocks.forks.clear();
   mocks.ptys = [];
   mocks.resting = [];
+  mocks.tmux = [];
 });
 
 it('stops idle Codex sessions before the credentials change and hands them back afterwards', async () => {
@@ -161,6 +167,19 @@ it('keeps the old subscription and says why when a session does not stop', async
   vi.mocked(stopExactSessionpageSession).mockRejectedValueOnce(new Error('taskkill /T /F 4242 failed: exit 1; Access is denied.'));
   await expect(switchSubscription('codex', 'work', {})).rejects.toThrow('Access is denied');
   expect(vi.mocked(stopExactSessionpageSession)).toHaveBeenCalledTimes(1);
+  expect(mocks.calls).toEqual([]);
+});
+
+it('stops a terminal of that provider still in tmux with nothing attached to it, and refuses while it works', async () => {
+  const row = (id: string, provider: string, agentStatus: string | null = null, model?: string) => mocks.tmux.push({ id, projectId: 'project', provider, agentStatus, config: { model } });
+  row('left', 'claude');
+  row('other', 'codex');
+  row('custom', 'claude', 'working', 'custom:481825a8-60b9-4c83-8d1b-f104e3db0269:model');
+  await switchSubscription('claude', 'work', {});
+  expect(mocks.calls).toEqual(['stop:left', 'select:claude:work', 'reclaimed:left']);
+  mocks.calls.length = 0;
+  row('working', 'claude', 'working');
+  await expect(switchSubscription('claude', 'work', {})).rejects.toMatchObject({ count: 1 });
   expect(mocks.calls).toEqual([]);
 });
 

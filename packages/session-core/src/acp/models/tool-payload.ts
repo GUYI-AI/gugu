@@ -30,6 +30,20 @@ export function hasRecordedAnswers(output: string | null | undefined): boolean {
   }
 }
 
+/** The lines of a file change's hunks, each led by `+`, `-` or a space. */
+export function diffLines(content: readonly EntityContent[]): string[] {
+  return projectToolContent(content).diffs.flatMap(({ patch }) => {
+    if (patch?.format !== 'git_patch') return [];
+    let inHunk = false;
+    return patch.text.split('\n').filter((line) => {
+      if (line.startsWith('@@')) inHunk = true;
+      else if (line.startsWith('diff --git ')) inHunk = false;
+      else return inHunk && /^[ +-]/.test(line);
+      return false;
+    });
+  });
+}
+
 /** A picture block that `projectToolContent` reads into `images`. */
 function isToolImageBlock(block: Record<string, unknown>): block is Record<string, unknown> & ToolImage {
   return block.type === 'image' && typeof block.data === 'string' && block.data !== ''

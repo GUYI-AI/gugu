@@ -7,7 +7,6 @@ import { refreshFailure, useReplica } from '@/lib/replica';
 import { agentConfigList } from './live/agent-config-list';
 import { getAgentConfigRuntimeClient } from '@renderer/lib/agent-config/runtime-client';
 import { log } from '@renderer/utils/logger';
-import { expiredProviderIds } from './harness-auth-expiry';
 
 function authErrorMessage(error: AgentConfigAuthError): string {
   return 'message' in error ? error.message : error.type;
@@ -84,14 +83,4 @@ export function useAgentAuthStatus(
 
   const connectionAuth = list.state === 'value' && providerId ? list.value[providerId]?.connectionAuth : undefined;
   return { auth, connectionAuth, refresh };
-}
-
-/**
- * #6264 这台机器上此刻「登录已失效」的那几家 —— 只订阅,❌ 探。null:不画失效标记。
- */
-export function useExpiredAgentIds(enabled = true): ReadonlySet<string> | null {
-  const list = useReplica(agentConfigList, enabled ? [null] : null);
-  // Its re-read failed: no marks, as when unreadable (❌ the expired set read before drawn as current).
-  const key = list.state === 'value' && !list.error ? [...expiredProviderIds(list.value)].sort().join('\u0000') : null;
-  return useMemo(() => (key === null ? null : new Set(key ? key.split('\u0000') : [])), [key]);
 }

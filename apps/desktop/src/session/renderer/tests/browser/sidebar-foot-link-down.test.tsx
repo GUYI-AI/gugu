@@ -7,9 +7,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { i18n } from '@/i18n';
+import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices';
 import { MeHost } from '@/components/me/MeMenu';
 import { link } from '@/lib/connection/link';
-import { writeInterface } from '@/lib/session/viewStateTable';
+import { writeInterface } from '@/lib/workspace/workspace';
 import { installShellSlots } from '@/lib/shellSlots';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { SIDEBAR_DEFAULT_WIDTH_PX, SIDEBAR_MIN_WIDTH_PX, WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
@@ -31,7 +32,7 @@ beforeEach(async () => { await page.viewport(1200, 800); harness = createReactHa
 afterEach(async () => { await act(async () => link.os(true)); harness.cleanup(); writeInterface(WIDTH, SIDEBAR_DEFAULT_WIDTH_PX); });
 
 it.each([
-  ['zh-CN', SIDEBAR_DEFAULT_WIDTH_PX, true], ['zh-CN', SIDEBAR_MIN_WIDTH_PX, false],
+  ['zh-CN', SIDEBAR_DEFAULT_WIDTH_PX, true], ['zh-CN', SIDEBAR_MIN_WIDTH_PX, true],
   ['en-US', SIDEBAR_DEFAULT_WIDTH_PX, false], ['en-US', SIDEBAR_MIN_WIDTH_PX, false], ['en-US', 320, true],
 ])('%s, %i wide: the words drawn %s, whole; no icon covered', async (locale, width, drawn) => {
   await i18n.changeLanguage(locale);
@@ -68,4 +69,24 @@ it.each([
   const dot = trigger.querySelector<HTMLElement>('.relative > [aria-hidden="true"]')!.getBoundingClientRect();
   expect(dot.width).toBe(12);
   expect(trigger.getBoundingClientRect().height).toBe(height);
+});
+
+it('the account menu shows credits only where the installation offers billing', async () => {
+  await i18n.changeLanguage('en-US');
+  resetInstallationCapabilitiesForTest({ release: 'community', capabilities: new Set() });
+  // The trigger is drawn into the sidebar foot, as in the app.
+  await renderWithAppProviders(harness,
+    <div className="gugu-skin emlight" style={{ position: 'fixed', inset: 0 }}>
+      <SessionLocalizationProvider><WorkspaceLayoutContextProvider>
+        <WorkspaceLayout leftSidebar={<div data-region="left-sidebar" className="relative flex h-full flex-col justify-end"><SidebarOneListFoot /></div>}
+          mainContent={<WorkspaceContentLayout titlebarSlot={null} mainPanel={null} />} />
+      </WorkspaceLayoutContextProvider></SessionLocalizationProvider>
+      <MeHost onTabChange={() => {}} pendingContactsCount={0} />
+    </div>, { auth: { id: 'me', nickname: 'community' } });
+  await vi.waitFor(() => expect(harness.container.querySelector('[data-testid="me-menu-trigger"]')).not.toBeNull());
+  await act(async () => { harness.container.querySelector<HTMLElement>('[data-testid="me-menu-trigger"]')!.click(); });
+  await expect.element(page.getByTestId('me-menu')).toBeVisible();
+  expect(document.querySelector('[data-testid="sidebar-usage"]')).toBeNull();
+  await act(async () => { resetInstallationCapabilitiesForTest({ release: 'official', capabilities: new Set(['billing']) }); });
+  await expect.element(page.getByTestId('sidebar-usage')).toBeVisible();
 });

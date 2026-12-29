@@ -1,23 +1,26 @@
+import { readdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { ptyTurnEnds } from '../sessions/pty-turn-ends';
 import type { IndexSource } from '../session-index/worker';
 import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import { readProjects } from '@main/core/projects/operations/getProjects';
 import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
-import { mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
 import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import {
   type SessionpageProjectSummary,
-  type SessionpageSessionSummary,
   type SessionRecordLocator,
 } from '@gugu/session-core/session-record';
 import { getPlugin, isValidProviderId } from '@main/core/agents/plugin-registry';
 import { db } from '@main/db/client';
 import { sessions, projects, type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
+import { summaryRuntime } from '../sessions/session-row-readers';
 import { locateRecordPlace, locateSessionRecord, type SessionRecordLocation } from './locate';
 import type { RecordPlace } from './record-place';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
 import { sessionLife } from '../sessions/session-life';
+import { sandboxConfigRoot } from '../sessions/sandbox-home';
 import { isAgentActive, parseAgentStatus } from '@gugu/core/shared/agentStatus';
 import { knownHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots';
 
@@ -75,16 +78,6 @@ export function remoteAnswerFor(row: SessionRow): boolean {
 }
 
 /**
- * `runtime` 列为空时按 'pty' 读 —— 与 `mapSessionRowToSession` 同一条既有约定
- * （这一列是后加的，存量行为空且它们全是终端腿）。'acp'/'pty' 之外（今天是 'node'）如实报 unknown。
- */
-export function summaryRuntime(runtime: string | null): SessionpageSessionSummary['runtime'] {
-  if (runtime === 'acp') return 'acp';
-  if (runtime === 'pty' || runtime === null) return 'pty';
-  return 'unknown';
-}
-
-/**
  * 这一家有没有咕咕托管的配置根。今天三家都是 `injectionMode: 'runtime'` ⇒ 恒为 null；
  * 声明自相矛盾时 `resolveAgentHome` 会抛 —— 那是**这一家的** descriptor 有问题，
  * 只让这一条会话变成 unsupported，❌ 不许把整张列表带走。
@@ -101,7 +94,7 @@ function managedConfigRootFor(providerId: string | null): {
       providerId: id,
       injectionMode: bundle.injectionMode,
       configRoot: bundle.configRoot,
-      guguHome: process.env.GUGU_HOME ?? '',
+      guguHome: agentHomesHome(process.env),
       osHomeDir: process.env.HOME ?? '',
       sourceEnv: process.env,
     });
@@ -169,6 +162,8 @@ function toolSpellingFor(row: SessionRow): GuguToolSpelling {
 
 /** Where the row's harness keeps its records: the roots looked in, whichever session's record; a string: why none. */
 function recordHomes(row: SessionRow, managedOnly: boolean) {
+  // Only in its own folder, whatever it says of itself (`sandbox-home.ts`).
+  if (row.config?.sandbox) return { provider: row.provider, managedConfigRoot: sandboxConfigRoot(row.id), managedOnly: true, fallbackConfigRoots: [] };
   const managed = managedConfigRootFor(row.provider);
   if (managed.problem) return managed.problem;
   const legacy = managedOnly && managed.root ? null : connectionRootFor(row);
@@ -196,7 +191,7 @@ export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLo
  * Where an ACP session's records are, for its journal to name which (`source` lines, `fold.ts`): the row's id is not
  * read, so a record the row has not caught up with, or has moved on from, is read all the same. Null: no harness record.
  */
-export function placeRow(row: SessionRow): RecordPlace | null {
+function placeRow(row: SessionRow): RecordPlace | null {
   const homes = recordHomes(row, false);
   if (typeof homes === 'string') return null;
   const place = locateRecordPlace(homes);
@@ -214,6 +209,30 @@ export async function sessionRecordFile(sessionId: string) {
   const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
   const path = await createSessionRecordSource(location.locator, { readMode: 'snapshot' }).recordPath?.().catch(() => null);
   return path?.endsWith('.jsonl') ? { harness: location.locator.harness, path } : null;
+}
+
+/**
+ * No record is written under the session's id: its source found none, and every place it looks in could be read. False
+ * when that cannot be told: a source that names no record file, or a folder it could not open and passed over as empty.
+ * `archived`: whether an archived record counts as one written; a resume does not read an archive.
+ */
+export async function recordAbsent(sessionId: string, { archived = true } = {}): Promise<boolean> {
+  const row = readSessionRow(sessionId);
+  const location = row ? locateRow(row) : null;
+  if (!location?.supported) return false;
+  const { locator } = location;
+  const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
+  if (await createSessionRecordSource(locator, archived ? { readMode: 'snapshot' } : {}).recordPath?.() !== null) return false;
+  for (const folder of [...locator.roots, ...(locator.recordPath ? [dirname(locator.recordPath)] : [])]) {
+    try {
+      await readdir(folder, { recursive: true });
+    } catch (error) {
+      const { code, path } = error as NodeJS.ErrnoException;
+      // Only the folder itself may be missing: one inside it that went meanwhile left the rest unread.
+      if (code !== 'ENOENT' || path !== folder) return false;
+    }
+  }
+  return true;
 }
 
 /**

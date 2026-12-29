@@ -1,11 +1,13 @@
-import { execInProcessGroup } from '@gugu/session-core/exec';
+import { runProgram } from '../../../../foundation/run-program';
 import { constants as fsConstants } from 'node:fs';
 import { access, chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import path from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
 import { lockLocalFile } from '../../lib/proper-lockfile';
 import { replaceManagedLauncher, withManagedLauncherPublication } from './managed-launcher-publication';
+import { prepareSessionRegistry, SESSION_REGISTRY } from './managed-session-registry';
 import { INSTALL_PHASES, type InstallProgressReport } from '@gugu/session-core/deps';
 import { DOWNLOAD_STAGE, isDownloadStageFailure } from '@gugu/session-core/deps/runtime';
 import type { InstallCommandContext, InstallCommandError, InstallCommandOutcome } from '@gugu/session-core/deps/runtime';
@@ -18,6 +20,7 @@ import { buildAgentEnv } from '@main/core/pty/pty-env';
 import { installerEnvironment } from '../../../../foundation/egress/installer';
 import { anySignal } from '@gugu/core/shared/anySignal';
 import { sameRelease, selectInstallSources, type InstallSourceCandidate } from './install-source-race';
+import { nodeArchiveUrl, nodeMirrorEnvironment, rankDownloadMirrors } from './download-mirrors';
 
 const IDLE_MS = 60_000;
 /** 装到一半时多久往日志里记一笔进度:卡住时日志里要看得出停在哪一步(#7199 那次 2.5 分钟一行都没有)。 */
@@ -48,23 +51,6 @@ export function bundledMisePath(): string {
     ? path.join(process.resourcesPath, 'mise-bundle')
     : path.join(app.getAppPath(), 'mise-bundle', osName + '-' + process.arch);
   return path.join(root, 'mise', 'bin', process.platform === 'win32' ? 'mise.exe' : 'mise');
-}
-
-/**
- * Launch the bundled mise once, in the background at startup. Windows Defender scans the unsigned mise.exe on its
- * first launch only (10-35 s on a clean machine, see `MISE_COMMAND_TIMEOUT_MS`); paying that here keeps it out of
- * the person's first agent install. Later launches take 0.1-0.2 s, so this runs on every start without state.
- */
-export async function warmBundledMise(): Promise<void> {
-  const mise = bundledMisePath();
-  const root = path.join(managedAgentPrefix(), 'mise');
-  const started = Date.now();
-  try {
-    await runMiseProcess(mise, ['--version'], { cwd: path.dirname(mise), env: miseEnvironment(root, path.join(root, 'global.toml')), signal: AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS) });
-    log.info('[mise-installer] bundled mise warmed', { ms: Date.now() - started });
-  } catch (error) {
-    log.warn('[mise-installer] bundled mise warm-up failed', { ms: Date.now() - started, error: String(error) });
-  }
 }
 
 function shellQuote(value: string): string { return "'" + value.replaceAll("'", "'\\''") + "'"; }
@@ -118,7 +104,7 @@ export function miseToolSlug(tool: string): string {
  * `#!/usr/bin/env node` 的壳,PATH 里没有 node 就直接 `exec: node: not found`(实测),
  * 所以启动器要把咕咕自己那份 node 的 bin 目录前置进去。
  */
-export function managedLauncher(executable: string, pathPrefix?: string, release?: string, args: readonly string[] = []): string {
+export function managedLauncher(executable: string, pathPrefix?: string, release?: string, args: readonly string[] = [], installDirectory?: string): string {
   if (process.platform === 'win32') {
     const relative = path.relative(managedMiseBinDir(), executable);
     // `%~dp0` 相对:整个托管目录被搬走之后这条壳仍然指得对。
@@ -134,8 +120,13 @@ export function managedLauncher(executable: string, pathPrefix?: string, release
   // 程序按自己的位置找到它们 —— 启动器只指路,❌ 不搬文件。
   const marker = release ? '# ' + RELEASE_MARKER + release + '\n' : '';
   const prefix = pathPrefix ? 'PATH=' + shellQuote(pathPrefix) + ':"$PATH"\nexport PATH\n' : '';
+  // @@@session-registry (managed-session-registry.ts): the pid written here is the agent's after exec. A failed write
+  // (a directory published before registries existed) never blocks the agent from starting. `true`, not `:`: a failed
+  // redirection on a special builtin exits a POSIX shell.
+  const register = installDirectory
+    ? '{ true > ' + shellQuote(path.join(installDirectory, SESSION_REGISTRY) + '/') + '"$$"; } 2>/dev/null\n' : '';
   const fixed = args.map((arg) => ' ' + shellQuote(arg)).join('');
-  return '#!/bin/sh\n' + marker + prefix + 'exec ' + shellQuote(executable) + fixed + ' "$@"\n';
+  return '#!/bin/sh\n' + marker + prefix + register + 'exec ' + shellQuote(executable) + fixed + ' "$@"\n';
 }
 
 /**
@@ -300,10 +291,10 @@ class MiseInstallOperation {
     this.timer = setTimeout(() => { this.idle = true; this.attemptAbort.abort(); }, IDLE_MS);
   }
 
-  private run(args: string[], cancellable = true, onOutput?: (line: string) => void) {
+  private run(args: string[], cancellable = true, onOutput?: (line: string) => void, env = this.env) {
     const deadline = args[0] === 'install' ? undefined : AbortSignal.timeout(MISE_COMMAND_TIMEOUT_MS);
     const signals = [...(cancellable ? [this.signal] : []), ...(deadline ? [deadline] : [])];
-    return runMiseProcess(this.mise, args, { cwd: this.work, env: this.env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
+    return runMiseProcess(this.mise, args, { cwd: this.work, env, ...(signals.length ? { signal: anySignal(signals) } : {}), onOutput });
   }
 
   private async inventory(toolName: string = this.tool): Promise<InventoryRow[]> {
@@ -390,7 +381,7 @@ class MiseInstallOperation {
   }
 
   private installOutputHandler(): (line: string) => void {
-    let lastPhase: string | undefined;
+    let lastPhase: InstallProgressReport['phase'] | undefined;
     let lastActivity: string | undefined;
     // 进度**不许倒退**(capability.ts 的 INSTALL_PHASES 顺序即先后)。npm 后端一次装两样东西:
     // node 先下完装好,包才开始 `checking package` —— 原样转发就会让界面从「安装中」跳回
@@ -403,16 +394,20 @@ class MiseInstallOperation {
       // 94.8 MiB` comes after node's `installing` and is held back from the UI below, but its counts are progress.
       const activity = miseLineActivity(line);
       if (activity !== lastActivity) { lastActivity = activity; this.touch(); }
-      if (lastPhase && phaseRank(report.phase) < phaseRank(lastPhase)) return;
-      lastPhase = report.phase;
-      this.progress(report);
+      const behind = lastPhase !== undefined && phaseRank(report.phase) < phaseRank(lastPhase);
+      // The package is fetched after Node was installed: keep the word already shown, but say what has arrived.
+      if (behind && report.bytesDone === undefined) return;
+      if (!behind) lastPhase = report.phase;
+      this.progress(behind ? { ...report, phase: lastPhase! } : report);
     };
   }
 
-  private launcherPublisher(executable: string, nodeBin: string | undefined, distribution: MiseDistribution) {
+  private launcherPublisher(executable: string, nodeBin: string | undefined, distribution: MiseDistribution, directory: string) {
     return async (assertOwned: () => void) => {
+      // Before the launcher can start a session there: it registers into this directory.
+      if (process.platform !== 'win32') await prepareSessionRegistry(directory);
       const temporaryLauncher = path.join(this.work, 'launcher.tmp');
-      await writeFile(temporaryLauncher, managedLauncher(executable, nodeBin, distribution.version, distribution.kind === 'npm' ? [] : distribution.args));
+      await writeFile(temporaryLauncher, managedLauncher(executable, nodeBin, distribution.version, distribution.kind === 'npm' ? [] : distribution.args, directory));
       await chmod(temporaryLauncher, 0o755);
       this.signal.throwIfAborted();
       assertOwned();
@@ -421,16 +416,34 @@ class MiseInstallOperation {
     };
   }
 
+  /** The Node an npm package runs on: from the faster mirror, from the other one if that fails. */
+  private async installNode(version: string, onOutput: (line: string) => void): Promise<void> {
+    let failure: unknown;
+    for (const mirror of await rankDownloadMirrors((each) => nodeArchiveUrl(version, each), this.baseEnv)) {
+      this.signal.throwIfAborted();
+      const env = await installerEnvironment(nodeArchiveUrl(version, mirror), { ...this.baseEnv, ...nodeMirrorEnvironment(mirror) });
+      log.info('[mise-installer] Node download source', { version, mirror });
+      try {
+        await this.run(['install', 'node@' + version], true, onOutput, env);
+        return;
+      } catch (error) {
+        this.signal.throwIfAborted();
+        log.warn('[mise-installer] Node download failed', { version, mirror, error: String(error) });
+        failure = error;
+      }
+    }
+    throw failure;
+  }
+
   private async runInstall(distribution: MiseDistribution, candidate: string): Promise<void> {
     const repair = this.operation === 'install' && this.candidateExisted;
     const onOutput = this.installOutputHandler();
-    if (repair && distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
-      await this.run(['install', 'node@' + distribution.node], true, onOutput);
+    // Before the package: mise refuses to install an npm package whose Node is missing.
+    if (distribution.kind === 'npm' && !installedVersion(await this.inventory('node'), distribution.node)) {
+      await this.installNode(distribution.node, onOutput);
     }
     // Reinstall only the broken tool, not the Node runtime that other agents may be using.
-    const installArgs = repair ? ['install', '--force', candidate]
-      : distribution.kind === 'npm' ? ['install', 'node@' + distribution.node, candidate] : ['install', candidate];
-    await this.run(installArgs, true, onOutput);
+    await this.run(repair ? ['install', '--force', candidate] : ['install', candidate], true, onOutput);
   }
 
   private async verifyInstallation(distribution: MiseDistribution, installed: InventoryRow | undefined) {
@@ -457,7 +470,7 @@ class MiseInstallOperation {
     // 装旧版必然被判「版本对不上」。
     const probeEnv = environmentWithNode(this.request.runEnv ?? process.env, nodeBin);
     // Windows 上 npm 装出来的入口是 `.cmd` 壳,Node 拒绝直接 spawn 它(#5719 家族),要经一层 cmd。
-    // `execInProcessGroup` 里包壳走 `planDirectSpawn`(与运行时 spawn 同一份转义),超时/取消时整树停 ——
+    // `runProgram` 里包壳走 `planDirectSpawn`(与运行时 spawn 同一份转义),超时/取消时整树停 ——
     // execFile 自带的超时只杀得到壳,真程序留成孤儿。
     // ❌ 从前这里手拼 `'"' + executable + '" --version'` 交给 execFile:Node 会把参数里的引号再转义一遍,
     //    cmd 收到的是 `\"C:\...\qwen.cmd\"`,报「系统找不到指定的路径」—— 装是装上了,验收那一步
@@ -470,14 +483,14 @@ class MiseInstallOperation {
         .catch(() => { throw new Error('Installed archive has no executable at ' + distribution.executable); });
     } else {
       await access(executable);
-      const actual = await execInProcessGroup(executable, ['--version'], {
+      const actual = await runProgram(executable, ['--version'], {
         env: probeEnv,
         signal: this.signal,
         timeout: 15_000,
       });
       assertInstalledVersion(actual.stdout, distribution.version);
     }
-    return this.launcherPublisher(executable, nodeBin, distribution);
+    return this.launcherPublisher(executable, nodeBin, distribution, directory);
   }
 
   private async verifyExistingInstallation(distribution: MiseDistribution, installed: InventoryRow | undefined) {
@@ -528,12 +541,22 @@ class MiseInstallOperation {
     }
   }
 
+  /** Every account's process installs into the computer's folder: one that finds another at this agent waits, and
+   * then finds it installed. */
+  private async lockWork(): Promise<() => Promise<void>> {
+    for (;;) {
+      try { return await lockLocalFile(this.work, 'immediate', error => this.abort.abort(error)); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ELOCKED') throw error; }
+      await sleep(1_000, undefined, { signal: this.operationSignal });
+    }
+  }
+
   async perform(): Promise<MiseOperationResult> {
     try {
       this.signal.throwIfAborted();
-      try { await access(this.mise); } catch { throw new Error('Bundled installation engine is missing. Reinstall Gugu.'); }
+      try { await access(this.mise); } catch { throw new Error('The bundled installer is missing. Reinstall Gugu.'); }
       await mkdir(this.work, { recursive: true });
-      this.releaseLock = await lockLocalFile(this.work, 'immediate', error => this.abort.abort(error));
+      this.releaseLock = await this.lockWork();
       try { await access(this.config); } catch { await writeFile(this.config, ''); }
       if (this.operation === 'uninstall') {
         const selected = this.request.selectedPath;
@@ -559,8 +582,9 @@ class MiseInstallOperation {
       // 更新装的是检查报出来的那一个版本 —— 不知道是哪一个就不装(❌ 退回「各源的 latest 里挑一个」:
       // 那正是「提示有新版 → 从没同步的镜像重装旧版」的来路)。
       if (this.operation === 'update' && !this.request.version) throw new Error('An update needs the release the update check reported');
-      const old = await this.inventory();
+      // Before the first mise command: Windows may examine a new mise.exe for half a minute first.
       this.progress({ phase: 'resolving', elapsedMs: 0 });
+      const old = await this.inventory();
       const sourceSelection = await selectInstallSources({ target: this.target, source: this.request.source, env: this.baseEnv,
         signal: this.operationSignal, version: this.request.version });
       // Persist the decision before starting a potentially long download, as one structured line.

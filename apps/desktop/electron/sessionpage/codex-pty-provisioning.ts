@@ -32,18 +32,15 @@ import {
   type CodexTurnLifecycle,
 } from './codex-app-server-delivery'
 import { registerSessionpageSessionRuntime } from './sessionpage-session-runtime-registry'
-import { backendSessionNameFor, findTmuxBackend, type TmuxBackend, type TmuxBackendDeps } from './tmux-backend'
+import { backendSessionNameFor, findTmuxBackend, type TmuxBackend } from './tmux-backend'
 import { parseCodexAppServerEndpoint, probeCodexAppServerEndpoint } from './codex-app-server-transport'
-
-/** 测试缝:tmux 调用与进程探测。生产用默认那一份。 */
-let tmuxBackendDepsForTest: TmuxBackendDeps | undefined
 
 /**
  * #6264 上一个宿主留在 tmux 里的那台 app-server,还在原地址上应答 ⇒ 交给调用方接回;
  * 在、却不应答(卡死、半死)⇒ 收掉它,调用方照常新起一台。
  */
 async function survivingCodexBackend(name: string): Promise<TmuxBackend | null> {
-  const found = await findTmuxBackend(name, 'codex-app-server', tmuxBackendDepsForTest)
+  const found = await findTmuxBackend(name, 'codex-app-server')
   if (!found) return null
   const endpoint = parseCodexAppServerEndpoint(found.endpoint)
   if (endpoint && await probeCodexAppServerEndpoint(endpoint)) return found
@@ -68,8 +65,6 @@ interface CodexPtyStartInfo {
   cwd: string
   /** The session page project the session runs in (the roster records it as the session's address). */
   projectId?: string | null
-  /** Product conversation owning this runtime-only fork; absent for ordinary PTY sessions. */
-  sourceSessionId?: string
   /** Plugin-owned startup prompt for fresh delivery-bridge paths; injected through app-server before TUI attach. */
   initialPrompt?: string
   /** Provider-native Codex thread to fork. The sessionpage divert replaces `codex fork <id>`, so it must
@@ -115,9 +110,6 @@ interface CodexPtyProvisionDeps extends SessionpageProvisionDeps {
     autonomy: SessionAutonomyCapability | null,
     includePromptBlocks: boolean,
     chatContext?: ProvisionedSessionpageAgent['chatContext'],
-    /** Facts already known during provisioning avoid another identity query (#5331). */
-    // #5331 Pass facts known during creation. In a test with the database 3 s away, the redundant identity read held up the Codex terminal surface.
-    identityFacts?: ProvisionedSessionpageAgent['agentIdentityFacts'],
   ) => Promise<Materialization>
   onTurnLifecycle?: (info: CodexPtyStartInfo, lifecycle: CodexTurnLifecycle) => void
 }
@@ -221,14 +213,12 @@ async function loadPtyEngineOptions(
     { permissionMode: resolveSessionPermissionMode(info) },
     !resumeThreadId,
     provisioned.chatContext,
-    provisioned.agentIdentityFacts,
   ), signal, (ms) => { codexSteps['capabilities-loaded'] = ms })
   // The bundle owns MCP, identity, model, permission and notify in threadConfig (#5380).
-  // The sidecar shares the TUI environment and thread store, including the default CODEX_HOME for runtime-only forks.
+  // The sidecar shares the TUI environment and thread store.
   const runContext = await resolveLocalAgentRunContext(info.providerId, {
     role: 'tui',
     sessionId: info.sessionId,
-    sourceSessionId: info.sourceSessionId,
   })
   // A later provider flag would override the platform route and misroute its token (#2507).
   const extraArgs = capabilities.extraArgs ?? []
@@ -379,7 +369,7 @@ async function provisionAndOverrideOnce(
   const codexSteps: Record<string, number> = {}
 
   const provisioned = await awaitStartupPhase(readSessionpageAgentBinding(
-    { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
+    { sessionId: info.sessionId, providerId: info.providerId, surface: 'tui' },
     deps,
     'codex terminal host',
   ), signal, (ms) => { codexSteps.provisioned = ms })
@@ -411,11 +401,18 @@ async function launchCodexPty(
     (lifecycle) => deps.onTurnLifecycle?.(info, lifecycle),
     {
       sessionId: info.sessionId,
-      onThreadIdChanged: info.onProviderSessionId,
       onThreadRecord: ({ providerSessionId, path }) => observeSessionRecordLocation(info.sessionId, 'codex', providerSessionId, path),
       ...(tmuxBackendName ? { tmuxBackendName } : {}),
-      ...(tmuxBackendDepsForTest ? { tmuxBackendDeps: tmuxBackendDepsForTest } : {}),
       onThreadName: info.onHarnessTitle,
+      // The same question card as on the chat leg; the TUI keeps its own panel, and whichever is answered closes the other.
+      onAsked: (ask) => {
+        void import('@main/core/sessions/agent-question').then(({ postHarnessQuestion }) => postHarnessQuestion(info.sessionId, ask))
+          .catch((error: unknown) => createLogger('sessionpage/pty-start').error({ sessionId: info.sessionId, err: String(error) }, 'A question the agent asked could not be shown'))
+      },
+      onTerminalInput: () => {
+        void import('@main/core/asks').then(({ withdrawHarnessQuestions }) => withdrawHarnessQuestions(info.sessionId, Date.now()))
+          .catch((error: unknown) => createLogger('sessionpage/pty-start').error({ sessionId: info.sessionId, err: String(error) }, 'A question answered in the terminal could not be withdrawn'))
+      },
       onThreadModel: ({ model, modelProvider }) => {
         info.onProviderModel?.(model, modelProvider === CODEX_PLATFORM_PROVIDER_ID ? 'gugu' : 'harness')
       },
@@ -458,7 +455,7 @@ async function launchCodexPty(
           { sessionId: info.sessionId, err: String(error) },
           '接回 tmux 里的 codex app-server 失败 —— 收掉它,新起一台',
         )
-        await survivor.terminate().catch(() => undefined)
+        await survivor.terminate()
         session = makeSession()
       }
     }

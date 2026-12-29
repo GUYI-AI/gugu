@@ -1,3 +1,4 @@
+import { subscribeSetWithRemoval } from '@gugu/core/shared/subscribeSet';
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 type PhoneAgentSetupStep = 'host' | 'notifications' | 'background' | 'tools'
 export interface PhoneAgentSetupProgress { step: PhoneAgentSetupStep; dismissed: boolean; completed: boolean }
@@ -34,6 +35,5 @@ export function openPhoneAgentSetup(ownerId: string): void {
 }
 export function phoneAgentSetupRequest(ownerId: string): number { return requests.get(ownerId) ?? 0 }
 export function subscribePhoneAgentSetup(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+  return subscribeSetWithRemoval(listeners, listener)
 }

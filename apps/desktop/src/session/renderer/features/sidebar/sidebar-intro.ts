@@ -18,7 +18,7 @@ const SIDEBAR_TIPS = ['collapse', 'history'] as const;
 export type SidebarTip = (typeof SIDEBAR_TIPS)[number];
 
 /** As read from `interface`. */
-export type SidebarTipsStored = { sidebarIntro: 'collapse' | 'history' | 'ended'; sidebarHistoryTipSeen: boolean };
+type SidebarTipsStored = { sidebarIntro: 'collapse' | 'history' | 'ended'; sidebarHistoryTipSeen: boolean };
 
 /**
  * `sidebarIntro` is the old two-step intro's place: `collapse` = its first step not reached, `history` = past it, `ended` =
@@ -37,16 +37,17 @@ export function endSidebarTip(tip: SidebarTip, stored: SidebarTipsStored): Parti
 /**
  * The tip drawn, or null. Drawn only while it is up, owed and can be seen: the head on screen (the task page or its sidebar
  * can be a hidden retained surface), the list not swapped for the bell's panel, and no tour on screen (two bubbles at
- * once); `history` also needs the sidebar expanded. Hidden that way it is not ended.
+ * once); `history` also needs the sidebar expanded and 会话历史 still the open page (on another page it would cover what
+ * is there). Hidden that way it is not ended.
  * `stored` undefined = the settings are not read yet: not drawn (❌ flash a bubble the user already ended).
  */
 export function sidebarTipShown(
   stored: SidebarTipsStored | undefined,
   up: ReadonlySet<SidebarTip>,
-  view: { expanded: boolean; onScreen: boolean; notificationsOpen: boolean; touring: boolean }
+  view: { expanded: boolean; historyShown: boolean; onScreen: boolean; notificationsOpen: boolean; touring: boolean }
 ): SidebarTip | null {
   if (stored === undefined || !view.onScreen || view.notificationsOpen || view.touring) return null;
   if (up.has('collapse') && sidebarTipOwed('collapse', stored)) return 'collapse';
-  if (up.has('history') && sidebarTipOwed('history', stored) && view.expanded) return 'history';
+  if (up.has('history') && sidebarTipOwed('history', stored) && view.expanded && view.historyShown) return 'history';
   return null;
 }

@@ -7,7 +7,7 @@ import type { RecordEntry } from './contract';
 import { emptyRecordSource, foldJournal } from './journal-turns';
 import { memoryTurnStore } from './test-support';
 import { TurnFold } from './turn-fold';
-import { decodeJournalTurn, encodeJournalTurn, hasRefs, journalV3Lines, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
+import { decodeJournalTurn, encodeJournalTurn, hasRefs, journalV3Lines, journalV4Lines, resolveJournalTurn, shellOf, type JournalElement, type TranscriptPlace } from './journal-v2';
 import { createGuguJournalSource } from './sources/gugu-journal';
 import { createSessionRecordSource } from './index';
 
@@ -77,6 +77,130 @@ describe('a v2 journal turn drawn from the transcript', () => {
     const { turn, missing } = resolveJournalTurn(final, [], false, PLACE);
     expect(missing).toEqual([]);
     expect(words(turn)).toEqual(['[transcript file /r/rec.jsonl: tool:c1 not found]']);
+  });
+});
+
+describe('the answer a person gave on an approval card', () => {
+  it('is kept by the journal and stays on the call read back from the transcript', () => {
+    const approval = { title: 'ls', about: 'command', answer: 'reject_once', note: 'wait' };
+    const call = { kind: 'execute-tool-call', id: 'rec-4:tool:c', seq: 1, toolCallId: 'c', title: 'ls', command: 'ls', status: 'error' } as TranscriptItem;
+    const drawn = { ...call, id: 'live:tool:c', approval } as TranscriptItem;
+    const journal = decodeJournalTurn(encodeJournalTurn(record([drawn]), true))!;
+    expect(resolveJournalTurn(journal, [record([call])], true, PLACE).turn.items).toEqual([expect.objectContaining({ id: 'live:tool:c', command: 'ls', approval })]);
+  });
+});
+
+describe('a turn that failed with the harness\u2019s own notice', () => {
+  // As recorded when a request is refused (claude `isApiErrorMessage`): the runtime drew the notice as the agent\u2019s text and
+  // journaled a reference to it; reading the record, the notice is the turn's outcome and no item holds its words.
+  const notice = 'API Error: 400 not enough credits. (request id: 1)';
+  const failed = { kind: 'error', reason: 'prompt_failed', detail: notice, said: notice } as const;
+  const journal = (len: number) => line([{ o: sent('go') }, ref('message:m9', shell('message', `${T}:message:m9`, 1, { role: 'assistant' }), { t: 'text', len })], { outcome: failed });
+  const rec = { ...record([]), outcome: failed } as TranscriptTurn;
+
+  it('draws no not-found line for the notice', () => {
+    const { turn, missing } = resolveJournalTurn(journal(notice.length), [rec], true, PLACE);
+    expect(missing).toEqual([]);
+    expect(words(turn)).toEqual(['go']);
+  });
+
+  it('still says a reply was not found when what is missing is something else', () => {
+    const { turn, missing } = resolveJournalTurn(journal(notice.length + 7), [rec], true, PLACE);
+    expect(missing).toEqual(['message:m9/text']);
+    expect(words(turn)).toEqual(['go', '[transcript file /r/rec.jsonl: message:m9 not found]']);
+  });
+});
+
+describe('background command completion after its launch turn ends', () => {
+  const done = { kind: 'background-command-done-tool-call', id: `${T}:tool:command-done:launch`, seq: 2,
+    toolCallId: 'command-done:launch', launchToolCallId: 'launch', name: 'run job', title: 'run job', status: 'done',
+    outcome: 'completed', summary: 'finished', at: 9_000, completedAt: 9_000 } as const;
+  const old = ref('done:command-done:launch', shellOf(done));
+  const launch = { kind: 'execute-tool-call', id: `${T}:tool:launch`, seq: 1, toolCallId: 'launch',
+    title: 'run job', status: 'done', backgroundTaskDone: true } as const;
+
+  it('keeps the entire derived row and looks up only the actual command', () => {
+    const encoded = encodeJournalTurn(record([launch, done]), true);
+    expect(encoded.items).toEqual([{ r: 'tool:launch', s: launch }, { o: done }]);
+    const decoded = decodeJournalTurn(encoded)!;
+    const actual = record([{ ...launch, outputText: 'recorded launch' }]);
+    const result = resolveJournalTurn(decoded, [actual], true, PLACE);
+    expect(result.missing).toEqual([]);
+    expect(result.turn.items).toEqual([{ ...launch, outputText: 'recorded launch' }, done]);
+  });
+
+  it('reads older completion shells without borrowing a later turn or replacing a corrected outcome', () => {
+    const journal = line([old]);
+    expect(hasRefs(journal)).toBe(false);
+    expect(journal.items).toEqual([done]);
+    const earlier = { ...record([{ ...done, outcome: 'failed', summary: 'older' }]), id: T };
+    const later = { ...record([said('other', 'later')]), id: 'other', startedAt: 9_000 };
+    const folded = foldJournal([earlier, later], [journal], PLACE, true);
+    expect(folded.map(item => item.turn.id)).toEqual([T, 'other']);
+    expect(folded[0]!.turn.items).toEqual([done]);
+    expect(folded[0]!.missing).toBeUndefined();
+    expect(resolveJournalTurn(line([ref('done:command-done:launch', shellOf(done), { final: true })]), [], true, PLACE).turn.items).toEqual([done]);
+  });
+
+  it('preserves a nested completion beside a truly missing launch', () => {
+    const group = shell('tool-group', 'group', 0, { children: [ref('tool:launch', launch), old] });
+    const resolved = resolveJournalTurn(line([ref('group:group', group)]), [], true, PLACE);
+    expect(resolved.missing).toEqual(['tool:launch']);
+    expect(resolved.turn.items[0]).toMatchObject({ kind: 'tool-group', children: [
+      { kind: 'session-notice', code: 'transcript-entry-missing', effectiveValue: 'tool:launch' }, done,
+    ] });
+  });
+});
+
+// gugu-dev#2927, as Claude Code 2.1.336 streamed and wrote it: the adapter's compaction is its `compacting` status frame's
+// uuid, which no transcript holds; the transcript holds the compaction as its `compact_boundary` line. The adapter names
+// that line live (`recordId`), and the compaction is referred to by it.
+describe('a Claude compaction referred to by its transcript line', () => {
+  const compaction = (compactionId: string) => ({ kind: 'compaction', id: `${T}:compaction:28530bae`, seq: 1, compactionId, status: 'completed',
+    summary: 'drawn summary', startedAt: 1_000 }) as TranscriptItem;
+  const turnOf = (item: TranscriptItem) => ({ id: T, seq: 4, initiator: 'user', startedAt: 1_000, endedAt: 2_000, outcome: { kind: 'done' }, items: [item] }) as TranscriptTurn;
+  const rec = record([{ kind: 'compaction', id: 'rec-4:compaction:fc266b6a', seq: 0, compactionId: 'fc266b6a', status: 'completed', summary: 'record summary',
+    startedAt: 1_000, trigger: 'manual', preTokens: 120 }]);
+
+  it.each([
+    ['the line the adapter named', 'fc266b6a', ['compaction:record summary'], []],
+    // A host on an adapter that does not name the line (#6124 came with the newest ones only).
+    ['the status frame of an adapter that names no line', '28530bae', ['compaction:drawn summary'], []],
+  ] as const)('under %s', (_case, compactionId, drawn, missing) => {
+    const journal = decodeJournalTurn(encodeJournalTurn(turnOf(compaction(compactionId)), true))!;
+    const resolved = resolveJournalTurn(journal, [rec], true, PLACE);
+    expect(resolved.turn.items.map((item) => item.kind === 'compaction' ? `compaction:${item.summary}` : `[${(item as { detail?: string }).detail}]`)).toEqual(drawn);
+    expect(resolved.missing).toEqual(missing);
+  });
+
+  it('is written whole when a format 3 journal is migrated, as the runtime drew it (`journalV4Lines`)', async () => {
+    const turn = encodeJournalTurn(turnOf(compaction('28530bae')), true);
+    const v3 = [
+      JSON.stringify({ k: 'head', v: 3, journalId: 'J', sessionId: 'S', createdAt: 1 }),
+      JSON.stringify({ k: 'source', seq: 0, at: 1, harness: 'claude', providerSessionId: 'C' }),
+      JSON.stringify({ k: 'turn', key: `${T}@1000`, at: 1_000, src: 0, turn }),
+    ];
+    const migrate = async (lines: readonly string[]) => { const out: string[] = []; for await (const one of journalV4Lines(lines, new Set([0]))) out.push(one); return out; };
+    const v4 = await migrate(v3);
+    const [head, , migrated] = v4.map((one) => JSON.parse(one) as Record<string, unknown>);
+    expect(head).toMatchObject({ k: 'head', v: 4 });
+    expect(migrated).toEqual({ k: 'turn', key: `${T}@1000`, at: 1_000, turn: { ...turn, items: [{ o: compaction('28530bae') }] } });
+    const journal = decodeJournalTurn((migrated as { turn: Parameters<typeof decodeJournalTurn>[0] }).turn)!;
+    expect(resolveJournalTurn(journal, [rec], true, PLACE)).toEqual({ turn: turnOf(compaction('28530bae')), missing: [] });
+    expect(await migrate(v4)).toEqual(v4);
+  });
+
+  it('in a group, is written whole beside the calls that stay references; a group of only whole items is whole', async () => {
+    const call = { kind: 'read-tool-call', id: `${T}:tool:c1`, seq: 2, toolCallId: 'c1', title: 'Read', status: 'done', outputText: 'out' } as TranscriptItem;
+    const group = (children: TranscriptItem[]) => ({ kind: 'tool-group', id: `${T}:group:1`, seq: 1, children }) as unknown as TranscriptItem;
+    const migrate = async (item: TranscriptItem) => {
+      const lines = [JSON.stringify({ k: 'turn', key: `${T}@1000`, at: 1_000, src: 0, turn: encodeJournalTurn(turnOf(item), true) })];
+      const out: string[] = []; for await (const one of journalV4Lines(lines, new Set([0]))) out.push(one);
+      return (JSON.parse(out[0]!) as { turn: { items: JournalElement[] } }).turn.items;
+    };
+    const [mixed] = await migrate(group([compaction('28530bae'), call]));
+    expect(mixed).toMatchObject({ r: `group:${T}:group:1`, s: { children: [{ o: compaction('28530bae') }, { r: 'tool:c1' }] } });
+    expect(await migrate(group([compaction('28530bae')]))).toEqual([{ o: group([compaction('28530bae')]) }]);
   });
 });
 

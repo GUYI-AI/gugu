@@ -1,34 +1,29 @@
-import { snapshotRegistry } from '@renderer/lib/stores/snapshot-registry';
-import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
+import { keepInWorkspace, readWorkspace, writeWorkspace, type WorkspaceNode } from '@/lib/workspace/workspace';
 import type { TabGroupsSnapshot } from '@shared/view-state';
 import type { TabPersistenceAdapter } from './persistence';
 
-/** Shared persistence for a namespaced view, e.g. `session:<id>` or `chat:<id>`. */
+/** Shared persistence for a view's tab strip: the `tabs` field of its workspace node (a session's, a chat's). */
 export class TabViewPersistor implements TabPersistenceAdapter {
-  private readonly _key: string;
-
   constructor(
-    private readonly _viewId: string,
+    private readonly _node: Exclude<WorkspaceNode, string>,
     private readonly _options?: {
       normalize?: (snapshot: TabGroupsSnapshot) => TabGroupsSnapshot;
       migrate?: (aggregate: unknown) => TabGroupsSnapshot | null;
     },
-  ) {
-    this._key = `${_viewId}:tabs`;
-  }
+  ) {}
 
   load(fallback?: unknown): TabGroupsSnapshot | null {
-    let snapshot = viewStateCache.read(this._key) as TabGroupsSnapshot | undefined;
+    let snapshot = readWorkspace<TabGroupsSnapshot>(this._node, 'tabs');
     if (!snapshot) {
-      const migrated = this._options?.migrate?.(fallback ?? viewStateCache.read(this._viewId));
+      const migrated = this._options?.migrate?.(fallback ?? readWorkspace(this._node, 'view'));
       if (!migrated) return null;
       snapshot = migrated;
-      viewStateCache.write(this._key, snapshot);
+      writeWorkspace(this._node, 'tabs', snapshot);
     }
     return this._options?.normalize?.(snapshot) ?? snapshot;
   }
 
   start(getSnapshot: () => TabGroupsSnapshot): () => void {
-    return snapshotRegistry.register(this._key, getSnapshot);
+    return keepInWorkspace(this._node, 'tabs', getSnapshot);
   }
 }

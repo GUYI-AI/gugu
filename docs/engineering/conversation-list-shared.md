@@ -2,7 +2,7 @@
 
 Desktop and phone use the same list, store and menu. Hiding is this device's own choice: nothing reaches the server
 and nothing syncs to the account's other devices. The server has no hide, clear-history or delete-conversation
-operation (gugu-supabase migration `20261203130000_drop_conversation_hide_and_clear`).
+operation (gugu-backend migration `20261203130000_drop_conversation_hide_and_clear`).
 
 ## State
 

@@ -31,6 +31,7 @@ import { dirname, join } from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core'
 import { cacheReplacing, listAgents, updateAgent, type LocalAgentRecord } from '@gugu/core/local/state/agents'
 import { claudeTranscriptDirFor } from '../../core/sessions/fork-lineage'
+import { dataPath, homePath } from '@gugu/core/local/state/localData'
 
 export const DONE_FILE = 'session-naming-v1.done'
 export const SUMMARY_FILE = 'session-naming-v1.summary.json'
@@ -391,7 +392,7 @@ export async function backupBeforeSessionNaming(db: Database.Database, dbPath: s
  * 调用方:`runTaskToSessionOnce` 之后、任何读设置 / 视图状态 / 名册 / 钩子凭据 / 平台票账本之前 await 它。
  */
 export async function runSessionNamingOnce(deps: SessionNamingDeps): Promise<SessionNamingSummary | null> {
-  const dir = join(deps.userData, 'migrations')
+  const dir = dataPath(deps.userData, 'migrations')
   const donePath = join(dir, DONE_FILE)
   if (existsSync(donePath)) return null
   const guguHome = deps.guguHome ?? resolveGuguHome(process.env)
@@ -422,11 +423,11 @@ export async function runSessionNamingOnce(deps: SessionNamingDeps): Promise<Ses
   await step('database', () => migrateDatabase(deps.db, summary.db))
   await step('roster', async () => { summary.files.roster = await migrateRoster(deps.roster ?? defaultRoster) })
   await step('hook sources', async () => {
-    summary.files.hookSources = await rewriteJsonFile(join(deps.userData, 'hook-sources.json'), (value) =>
+    summary.files.hookSources = await rewriteJsonFile(dataPath(deps.userData, 'hook-sources.json'), (value) =>
       Array.isArray(value.records) && value.records.map((record) => renameKey(record, 'sessionId', 'ptySessionId')).some(Boolean), unreadable)
   })
   await step('platform access ledger', async () => {
-    summary.files.accessLedger = await rewriteJsonFiles(await jsonFilesIn(join(guguHome, 'platform-access')), migrateLedgerEntry, unreadable)
+    summary.files.accessLedger = await rewriteJsonFiles(await jsonFilesIn(homePath(guguHome, 'platform-access')), migrateLedgerEntry, unreadable)
   })
   await step('provider continuations', async () => {
     summary.files.continuations = await rewriteJsonFiles(await continuationFiles(projectsDir), (value) => renameKeys(value, [
@@ -436,7 +437,7 @@ export async function runSessionNamingOnce(deps: SessionNamingDeps): Promise<Ses
     ]), unreadable)
   })
   await step('runtime fork ownership', async () => {
-    summary.files.forkOwnership = await rewriteJsonFiles(await jsonFilesIn(join(guguHome, 'runtime-fork-ownership')), (value) => renameKeys(value, [
+    summary.files.forkOwnership = await rewriteJsonFiles(await jsonFilesIn(homePath(guguHome, 'runtime-fork-ownership')), (value) => renameKeys(value, [
       ['sourceConversationId', 'sourceSessionId'],
       ['forkedFromConversationId', 'forkedFromSessionId'],
     ]), unreadable)

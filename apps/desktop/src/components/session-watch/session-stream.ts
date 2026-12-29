@@ -1,5 +1,6 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { Settlement } from '@gugu/session-core/session-record/contract'
+import { link } from '@/lib/connection/link'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
 import { createHeldTurnReader } from './folded-pages'
@@ -76,8 +77,8 @@ function createFollow(first: FollowParams): SessionFollow {
   const id = sessionStreamKey(key)
   const copies = first.client.keeps ? kept : unkept
   let state = initialFollow(newLocalId(), sessionStreams.get()[id] ?? copies.first(key), { reconcileOnSubscribe: first.client.reconcileOnSubscribe })
-  /** What a run holds open: its push listeners, its timers, its reads. Released when the run ends. */
-  const runs = new Map<number, { abort: AbortController; release: Array<() => void>; listening: boolean }>()
+  /** What a run holds open: its push listeners, its one retry, its reads. Released when the run ends. */
+  const runs = new Map<number, { abort: AbortController; release: Array<() => void>; listening: boolean; retry?: ReturnType<typeof setTimeout> }>()
   const runOf = (run: number) => {
     let held = runs.get(run)
     if (!held) runs.set(run, (held = { abort: new AbortController(), release: [], listening: false }))
@@ -118,6 +119,7 @@ function createFollow(first: FollowParams): SessionFollow {
       return reading
     },
     fillHeld: createHeldTurnReader({
+      scope: () => ({ run: state.run, epoch: state.stream.timeline.cursor?.epoch ?? null, closed: state.closed }),
       pages: {
         snapshot: (limit) => follow.params.client.fetchSnapshot(deviceId, sessionId, limit),
         older: (beforeTurnId, limit) => follow.params.client.fetchOlder(deviceId, sessionId, beforeTurnId, limit),
@@ -129,6 +131,7 @@ function createFollow(first: FollowParams): SessionFollow {
     dispose: () => {
       follow.dispatch({ kind: 'close' })
       stopLink()
+      stopBack()
       document.removeEventListener('visibilitychange', onVisible)
       // Its link, phase and error were this follow's (❌ the next open's first frame).
       forgetSessionStream(key)
@@ -158,15 +161,15 @@ function createFollow(first: FollowParams): SessionFollow {
         if (!held.listening) {
           held.listening = true
           held.release.push(client.subscribeSessionEvents(deviceId, subscriptionId, (result) => follow.dispatch({ kind: 'pushed', run, result })))
-          const stopErrors = client.subscribeSessionErrors?.(deviceId, subscriptionId, (err) => follow.dispatch({ kind: 'hostEnded', run, failure: failureOf(err) }))
-          if (stopErrors) held.release.push(stopErrors)
+          held.release.push(client.subscribeSessionErrors(deviceId, subscriptionId, (err) => follow.dispatch({ kind: 'hostEnded', run, failure: failureOf(err) })))
         }
-        return answer(run, client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean), () => ({ kind: 'subscribed', run }), 'loadFailed')
+        return answer(run, client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean), (reply) => ({ kind: 'subscribed', run, current: reply?.current === true }), 'loadFailed')
       }
       case 'unsubscribe': {
         const held = runs.get(effect.run)
         runs.delete(effect.run)
         held?.abort.abort()
+        clearTimeout(held?.retry)
         for (const release of held?.release ?? []) release()
         // 退订是尽力而为:页面已经走了,退订失败只会让宿主多推一会儿给没人听的 subscriptionId。
         void client.unsubscribeSession(deviceId, effect.subscriptionId).catch(() => undefined)
@@ -179,8 +182,11 @@ function createFollow(first: FollowParams): SessionFollow {
           (result) => ({ kind: 'after', run, asked: cursor, result }), 'afterFailed')
       }
       case 'timer': {
-        const timer = setTimeout(() => follow.dispatch({ kind: 'retry', run: effect.run }), effect.ms)
-        runOf(effect.run).release.push(() => clearTimeout(timer))
+        const held = runOf(effect.run)
+        clearTimeout(held.retry)
+        held.retry = setTimeout(() => {
+          if (!effect.seen || document.visibilityState === 'visible') follow.dispatch({ kind: 'retry', run: effect.run })
+        }, effect.ms)
         return
       }
       case 'keep':
@@ -193,6 +199,8 @@ function createFollow(first: FollowParams): SessionFollow {
 
   // 窗口断了:标断开;又通了:那台机器已经拆了这条订阅(订阅跟着窗口生灭),整个重来 —— 手里有游标就只重订 + 补差量。
   const stopLink = first.client.onLinkChange(deviceId, (open) => follow.dispatch({ kind: 'link', open }))
+  // The network is back: a subscription the host dropped meanwhile is taken again, and a read that failed is asked again.
+  const stopBack = link.onReadAgain(() => { if (state.dropped || state.catchUpFailed) void follow.catchUp() })
   const onVisible = () => { if (document.visibilityState === 'visible') void follow.catchUp() }
   document.addEventListener('visibilitychange', onVisible)
   return follow
@@ -243,7 +251,13 @@ export function followSessionStream(params: FollowParams, readFailed: (error: un
   }
 }
 
+/** A cached conversation is readable while its subscription checks the cursor or delivers a newer tail. */
+export function syncingCachedTimeline(key: StreamKey, streams: ReturnType<typeof sessionStreams.get>): boolean {
+  const stream = streams[sessionStreamKey(key)]
+  return stream?.phase === 'ready' && stream.timeline.turns.length > 0 && stream.link !== 'lost' && !stream.error && !sessionStreamSynced(key)
+}
+
 /** The copy held of this session was reconciled with its machine: only then is a row not in it known to be new. */
-export function sessionStreamSynced(key: { deviceId: string; sessionId: string }): boolean {
+function sessionStreamSynced(key: { deviceId: string; sessionId: string }): boolean {
   return follows.get(sessionStreamKey(key))?.state().synced === true
 }

@@ -11,6 +11,8 @@ import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { ChatStoreProvider } from '@/store/chatContext'
+import { chatStore, displayIdentity } from '../../../../../../../tests/support/testHarness'
 
 const { personalPage, picked, stage } = vi.hoisted(() => ({ personalPage: vi.fn(), picked: vi.fn(), stage: vi.fn() }))
 vi.mock('@/lib/stickers/stickerLibraryRepository', async original => ({
@@ -29,13 +31,15 @@ const phonePicker = (name = 'Emoji & stickers') =>
   page.getByTestId('chat-composer-phone-panel').getByRole('region', { name, exact: true })
 const favorites = () => dialog().getByRole('tab', { name: 'Favorites', exact: true })
 const submit = () => page.getByRole('button', { name: 'Send message', exact: true })
-function mount(props: Partial<ChatMessageComposerProps> = {}) {
+/** `whisperTo`: the member the chat's draft is whispering to. */
+function mount(props: Partial<ChatMessageComposerProps> = {}, whisperTo?: string) {
   const owner = props.currentUserId === undefined ? 'expressions-owner' : props.currentUserId
   if (owner !== getRendererSession()?.user.id) publishRendererSession(owner ? 'SIGNED_IN' : 'SIGNED_OUT',
     owner ? { user: { id: owner }, access_token: 'fixture-only' } as Session : null)
-  root.render(<LocalizationProvider>
+  const draftWhispers: Record<string, string> = whisperTo ? { [props.chatId ?? 'expressions-test']: whisperTo } : {}
+  root.render(<LocalizationProvider><ChatStoreProvider value={chatStore({ draftWhispers, identitiesById: whisperTo ? { [whisperTo]: displayIdentity(whisperTo, { display_name: whisperTo === 'peer' ? 'Peer' : 'New' }) } : {} })}>
     <ChatMessageComposer chatId="expressions-test" currentUserId="expressions-owner" onSend={send} {...props} />
-  </LocalizationProvider>)
+  </ChatStoreProvider></LocalizationProvider>)
 }
 beforeEach(async () => {
   await page.viewport(1100, 750)
@@ -90,10 +94,10 @@ it('hides the empty recent section and shows Unicode picks there on reopen', asy
 
 it('sends the saved image on first click without sending, clearing or attaching the existing text draft', async () => {
   mount({ chatId: 'sticker-one-tap', currentUserId: 'owner', isGroupChat: true, onSendAttachments: attach,
-    personalStickerShelf: true, whisperTarget: { userId: 'peer', displayName: 'Peer' } })
+    personalStickerShelf: true }, 'peer')
   await editor().fill('For you'); await trigger().click()
-  await expect.element(dialog().getByRole('tab', { name: 'Pigeon stickers', exact: true })).toBeVisible()
-  expect(dialog().getByRole('tab').elements().map(x => x.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Pigeon stickers'])
+  await expect.element(dialog().getByRole('tab', { name: 'Gugu stickers', exact: true })).toBeVisible()
+  expect(dialog().getByRole('tab').elements().map(x => x.getAttribute('aria-label'))).toEqual(['Emoji', 'Favorites', 'Gugu stickers'])
   await favorites().click()
   await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('sent the isolated sticker, not the draft', () => attach.mock.calls.length === 1 && !dialog().elements().length)
@@ -160,7 +164,7 @@ it('does not deliver if the whisper target changes during readiness', async () =
   const opts = { chatId: 'same', isGroupChat: true, currentUserId: 'owner', personalStickerShelf: true, beforeSend, onSendAttachments: attach }
   mount(opts); await trigger().click(); await favorites().click(); await dialog().getByRole('button', { name: 'Send Party cat' }).click()
   await until('waiting on conversation readiness', () => !!beforeSend.mock.calls.length)
-  mount({ ...opts, whisperTarget: { userId: 'new-peer', displayName: 'New' } })
+  mount(opts, 'new-peer')
   await until('previous picker gone', () => !dialog().elements().length); resume()
   await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   expect(attach).not.toHaveBeenCalled()

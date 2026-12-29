@@ -7,7 +7,7 @@ import { zhCNMessages } from '../../../../apps/desktop/src/session/renderer/loca
 import { makeContractCtx, renderAndMeasureUnit } from './contract'
 
 const signIn: TurnOutcomeItem = { kind: 'turn-outcome', id: 'sign-in:outcome', turnId: 'sign-in',
-  outcome: { kind: 'error', reason: 'prompt_failed', signInRequired: true }, prompt: 'retry me' }
+  outcome: { kind: 'error', reason: 'prompt_failed', signInRequired: true, detail: 'Invalid API key. Please run /login' }, prompt: 'retry me' }
 const said: TurnOutcomeItem = { kind: 'turn-outcome', id: 'said:outcome', turnId: 'said',
   outcome: { kind: 'error', said: 'upstream refused' } }
 
@@ -22,7 +22,7 @@ describe('the turn outcome badge is measured from what it paints', () => {
         const reading = await renderAndMeasureUnit(turnOutcomeUnitDef, data, ctx, host => {
           const badge = host.querySelector<HTMLElement>('[data-slot="turn-outcome-badge"]')!
           const reason = host.querySelector<HTMLElement>('[data-slot="turn-outcome-reason"]')!
-          if (data === signIn) expect(reason.textContent).toBe(locale === 'zh-CN' ? '需要登录' : 'sign-in needed')
+          if (data === signIn) expect(reason.textContent).toBe('Invalid API key. Please run /login')
           expect(badge.textContent).not.toContain('·')
           const range = document.createRange()
           range.selectNodeContents(reason)

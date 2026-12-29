@@ -6,6 +6,8 @@
 //     点了走 #518 的 mentionToInsert 通道 —— 插进去的是真路由 @,不是一段纯文本;
 //   · 有任何一个入群者的资料解析不出(退了群又从没说过话,名册与消息窗口都没有他),整行退回不带按钮的
 //     纯文本:宁可不给点,也不拼一个「未知用户」出来。
+import { memberShownName } from '@/components/memberProfileModels'
+import { shownAs } from '@/lib/contactDisplayName'
 import { Fragment, type CSSProperties } from 'react'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { systemNoticeText } from '@/lib/systemNoticeText'
@@ -63,13 +65,13 @@ export function MemberJoinNotice({ userIds, content, memberProfiles, onMention }
                       className={MENTION_NAME_CLASS}
                       data-testid="member-join-mention"
                       data-user-id={profile.id}
-                      title={t('group.memberJoined.mentionHint', { name: profile.displayName })}
+                      title={t('group.memberJoined.mentionHint', { name: memberShownName(profile) })}
                       onClick={() => onMention({ id: profile.id, name: profile.displayName })}
                     >
-                      {names[index]}
+                      {shownAs(names[index]!, profile.alias)}
                     </Button>
                   ) : (
-                    <span className="gg-member-join-name-static">{names[index]}</span>
+                    <span className="gg-member-join-name-static">{shownAs(names[index]!, profile.alias)}</span>
                   )}
                 </Fragment>
               )

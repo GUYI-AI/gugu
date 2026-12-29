@@ -7,11 +7,11 @@ export interface ProgramConfinement { fsWrite: string[]; hosts: string[]; declar
 export const CONFINE_HOSTS_ENV = 'GUGU_APP_NETWORK_HOSTS';
 
 /** Reads what the person can; writes by real path, as launched. */
-export function confinedNodeArgs(confine: ProgramConfinement): string[] {
+function confinedNodeArgs(confine: ProgramConfinement): string[] {
   return ['--permission', '--allow-worker', '--disable-warning=SecurityWarning', '--allow-fs-read=*',
     ...confine.fsWrite.map((dir) => `--allow-fs-write=${realpathSync(dir)}`)];
 }
-export function confinedEnv(confine: ProgramConfinement): Record<string, string> {
+function confinedEnv(confine: ProgramConfinement): Record<string, string> {
   return { NODE_OPTIONS: '', [CONFINE_HOSTS_ENV]: JSON.stringify({ granted: confine.hosts, declared: confine.declaredHosts }), TMPDIR: join(realpathSync(confine.fsWrite[0]!), '.tmp') };
 }
 

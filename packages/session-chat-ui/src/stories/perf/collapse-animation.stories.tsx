@@ -21,7 +21,7 @@ import type { ChatView } from '@session-chat/chat-view';
 import { generateMockTranscript } from '@session-chat/mock-transcript';
 import type { TranscriptTurn } from '@session-chat/model';
 import { createChatState } from '@session-chat/state/chat-state';
-import type { FrameStats } from '@session-chat/stories/_harness/perf-instrument';
+import { frameStats as stats, type FrameStats } from '@session-chat/stories/_harness/perf-instrument';
 
 const meta: Meta = {
   title: 'Perf/CollapseAnimation',
@@ -72,20 +72,6 @@ function measureFrames(settleMs = 350, maxMs = 2000): Promise<FrameStats> {
 
     raf = requestAnimationFrame(tick);
   });
-}
-
-function stats(deltas: number[]): FrameStats {
-  if (deltas.length === 0) return { count: 0, avgMs: 0, p50Ms: 0, p95Ms: 0, maxMs: 0 };
-  const sorted = [...deltas].sort((a, b) => a - b);
-  const avg = sorted.reduce((s, x) => s + x, 0) / sorted.length;
-  const p = (pct: number) => sorted[Math.floor(sorted.length * pct)] ?? sorted[sorted.length - 1];
-  return {
-    count: sorted.length,
-    avgMs: +avg.toFixed(2),
-    p50Ms: +p(0.5).toFixed(2),
-    p95Ms: +p(0.95).toFixed(2),
-    maxMs: +sorted[sorted.length - 1].toFixed(2),
-  };
 }
 
 // ── Bench component ───────────────────────────────────────────────────────────

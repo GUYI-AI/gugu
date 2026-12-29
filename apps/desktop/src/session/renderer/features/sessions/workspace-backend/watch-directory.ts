@@ -13,7 +13,7 @@ import { workspaceEvents, workspaceRpc } from './workspace-backend';
 type Stop = () => void;
 
 // One topic per active resource. The transport restores the topic on reconnect. Only its host lease needs reopening.
-function listen<T extends object>(projectId: string, request: WorkspaceWatch, event: EventDefinition<T>, changed: (data: T) => void, restored: Stop) {
+function listen<T extends object>(projectId: string, request: WorkspaceWatch, event: EventDefinition<T>, changed: (data: T) => void, restored: Stop, refused?: (error: unknown) => void) {
   const machine = machineRegistry.machineOf(projectId);
   // A machine's link across its clients: a new client after the desktop forgot it and took it back reconnects this watch.
   const client = machine ? (machineClient(machine) ? machineLink(machine) : null) : findSessionHostBridge()?.connection;
@@ -38,6 +38,7 @@ function listen<T extends object>(projectId: string, request: WorkspaceWatch, ev
       off?.();
       off = undefined;
       log.warn('Workspace watch failed', { request, error: String(error) });
+      refused?.(error);
     });
   };
   const offBack = client?.onStateChange(state => {
@@ -59,21 +60,26 @@ function listen<T extends object>(projectId: string, request: WorkspaceWatch, ev
 }
 
 type FileReader = (data: FileChangesEvent) => void;
-const active = new Map<string, { readers: Set<FileReader>; stop: Stop; ensure: Stop }>();
+type Refused = (error: unknown) => void;
+const active = new Map<string, { readers: Set<FileReader>; refused: Set<Refused>; stop: Stop; ensure: Stop }>();
 
-export function watchWorkspacePath(projectId: string, workspaceId: string, path: string, changed: FileReader, kind: 'file' | 'folder' = 'file'): Stop {
+/** `refused`: its machine would not watch it (the workspace is no longer there, say); a reader that names none is not told. */
+export function watchWorkspacePath(projectId: string, workspaceId: string, path: string, changed: FileReader, kind: 'file' | 'folder' = 'file', refused?: Refused): Stop {
   const key = JSON.stringify([projectId, workspaceId, path, kind]);
   let held = active.get(key);
   if (!held) {
     const readers = new Set<FileReader>();
+    const refusedTo = new Set<Refused>();
     const send = (data: FileChangesEvent) => { for (const read of readers) read(data); };
     const listener = listen(projectId, { kind, workspaceId, path }, fileChangesChannel, send,
-      () => send({ projectId, workspaceId, update: { kind: 'resync' } }));
-    active.set(key, held = { readers, ...listener });
+      () => send({ projectId, workspaceId, update: { kind: 'resync' } }), (error) => { for (const tell of [...refusedTo]) tell(error); });
+    active.set(key, held = { readers, refused: refusedTo, ...listener });
   } else held.ensure();
   const read: FileReader = data => changed(data);
   held.readers.add(read);
+  if (refused) held.refused.add(refused);
   return () => {
+    if (refused) held.refused.delete(refused);
     if (held.readers.delete(read) && !held.readers.size) {
       active.delete(key);
       held.stop();

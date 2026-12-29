@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ContactsPanel } from '@/components/ContactsPanel'
+import { PhonePartnersPage } from '@/mobile/partners/PhonePartnersPage'
+import { AUTOMATION_TEST_IDS } from '@/lib/automationDom'
+import { bindMembers } from '../../../support/rosterCells'
+import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
+
+vi.mock('@/lib/chat', () => import('../../../support/contactsChatServiceTestDouble'))
+vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))
+vi.mock('@/lib/contactCategories', async () => {
+  const { replica } = await import('@/lib/replica')
+  return {
+    contactCategories: replica({
+      name: 'testContactCategories', scope: 'account',
+      read: async () => [
+        { id: 'projects', name: 'Projects', members: ['person:alice', 'chat:room', 'person:gone'] },
+        { id: 'reading', name: 'Reading', members: ['person:alice'] },
+      ],
+    }),
+    saveCategories: vi.fn(),
+  }
+})
+
+const auth = { id: 'category-owner', email: 'person@example.test', nickname: 'Owner' }
+const contacts = {
+  contacts: [contact({ id: 'alice', display_name: 'Alice' })],
+  groupChats: [{ id: 'room', name: 'Garden', kind: 'group' as const, avatar_url: null, is_muted: false }],
+}
+let harness: ReturnType<typeof createReactHarness>
+let unbind: () => void
+beforeEach(() => {
+  harness = createReactHarness()
+  unbind = bindMembers(auth.id, { room: [auth.id, 'alice'] })
+})
+afterEach(() => { harness.cleanup(); unbind() })
+const find = (selector: string) => harness.container.querySelector<HTMLElement>(selector)!
+const section = (key: string) => find('[data-section-key="' + key + '"]')
+
+it('opens a mixed group, counts only current rows and keeps search in the original directory', async () => {
+  await renderWithAppProviders(harness, <ContactsPanel />, { auth, contacts, shellTab: 'contacts' })
+  await vi.waitFor(() => expect(section('projects')?.textContent).toContain('2'))
+  await clickElement(section('projects'))
+  expect(find('[data-contact-id="alice"]').textContent).toContain('Alice')
+  expect(find('[data-group-id="room"]').textContent).toContain('Garden')
+  await clickElement(section('reading'))
+  expect(find('[data-group-id="room"]')).toBeNull()
+  await typeInto(find('[data-testid="' + AUTOMATION_TEST_IDS.contactsSearchInput + '"]') as HTMLInputElement, 'Alice')
+  expect(harness.container.querySelectorAll('[data-search-hit="alice"]')).toHaveLength(1)
+  await clickElement(find('[data-search-hit="alice"]'))
+  expect(section('people').hasAttribute('data-selected')).toBe(true)
+})
+
+it('selects a person and a group chat together without inviting a chat to another chat', async () => {
+  await renderWithAppProviders(harness, <ContactsPanel />, { auth, contacts, shellTab: 'contacts' })
+  await clickElement(find('[data-testid="' + AUTOMATION_TEST_IDS.contactsSelectModeButton + '"]'))
+  await clickElement(section('people'))
+  await clickElement(find('[data-contact-id="alice"]'))
+  await clickElement(section('groups'))
+  await clickElement(find('[data-group-id="room"]'))
+  expect(find('[data-group-id="room"]').getAttribute('aria-pressed')).toBe('true')
+  expect(find('[data-testid="category-add-selected"]')).toBeTruthy()
+  const create = find('[data-testid="' + AUTOMATION_TEST_IDS.contactsCreateGroupFromSelection + '"]') as HTMLButtonElement
+  expect(create.disabled).toBe(true)
+})
+
+it('opens the same mixed collection on the phone and still enters the original chat', async () => {
+  const enter = vi.fn()
+  await renderWithAppProviders(harness, <PhonePartnersPage user={auth} active onPushedChange={() => {}} onOpenGroupChat={enter} />, { auth, contacts })
+  await vi.waitFor(() => expect(section('projects')?.textContent).toContain('2'))
+  await clickElement(section('projects'))
+  const page = find('[data-testid="phone-category-page"]')
+  expect(page.textContent).toContain('Alice')
+  await clickElement(page.querySelector<HTMLElement>('[data-testid="phone-partners-group"]')!)
+  expect(enter).toHaveBeenCalledWith(contacts.groupChats[0])
+})

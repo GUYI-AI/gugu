@@ -1,7 +1,8 @@
 import { nativeTheme, type BrowserWindow } from 'electron'
 import type { DevicePreferences } from '../shared/device-preferences'
 import type { createDesktopTrayHost } from './desktop-tray-host'
-import { hostCopy, hostLocaleStore } from './host-locale-store'
+import { onWindowAppearance } from './foundation/window-appearance'
+import { hostCopy, hostLocaleInstalled, hostLocaleStore } from './host-locale-store'
 import { applyNativeThemePreference } from './native-appearance'
 interface DesktopHostPresentationDeps {
   state: Readonly<{
@@ -24,13 +25,15 @@ export function createDesktopHostPresentation(deps: DesktopHostPresentationDeps)
       bridge.setSessionHostCopy(hostCopy().sessionHost)
       bridge.setSessionHostLocale(hostLocaleStore().current())
     },
-    applyHostLocale(preference?: DevicePreferences['locale']) {
-      if (!hostLocaleStore().apply(preference)) return
+    /** True when the language changed (everyone who follows it was told). */
+    applyHostLocale(preference?: DevicePreferences['locale']): boolean {
+      if (!hostLocaleStore().apply(preference)) return false
       trayHost.refreshTrayChrome()
       refreshApplicationMenu()
       host.publishSessionHostLocale()
       deps.state.mainWindow?.webContents.send('window-chrome:labels-changed', hostCopy().windowChrome)
       host.tellHostPresentationChanged()
+      return true
     },
     // Startup and subsequent settings updates share the native preference source.
     applyDevicePreferences({ theme, locale, trayBadge }: DevicePreferences) {
@@ -44,5 +47,10 @@ export function createDesktopHostPresentation(deps: DesktopHostPresentationDeps)
       for (const listener of hostPresentationListeners) listener()
     },
   }
+  // An account's process of the desktop: its window is drawn differently now. Before startup installed the language, the
+  // install itself reads what the window said.
+  onWindowAppearance(() => {
+    if (hostLocaleInstalled() && !host.applyHostLocale()) host.tellHostPresentationChanged()
+  })
   return host
 }

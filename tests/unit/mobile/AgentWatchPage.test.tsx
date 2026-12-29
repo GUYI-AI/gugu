@@ -428,6 +428,23 @@ describe('AgentWatchPage native back routing', () => {
     expect(harness.container.querySelector('[data-testid="projects"]'), 'Back hands control to the actual shell entry').toBeNull()
   })
 
+  it('returns to Projects in the commit that hides the new-agent layer', async () => {
+    const hidden: string[] = []
+    const Shell = ({ active, request }: { active: boolean; request: number }) => {
+      useLayoutEffect(() => {
+        if (!active) hidden.push(harness.container.querySelector('[data-testid="projects"]') ? 'projects' : 'create')
+      })
+      return createNode(PhoneLayer, { open: active }, createNode(AgentWatchPage, { active, createRequest: request, onExit: vi.fn() }))
+    }
+    await harness.render(createNode(Shell, { active: false, request: 0 }))
+    await harness.render(createNode(Shell, { active: true, request: 1 }))
+    await act(async () => { await import('../../../apps/desktop/src/mobile/agent-watch/CreateSessionPage') })
+    expect(harness.container.querySelector('[data-testid="create"]')).toBeTruthy()
+    hidden.length = 0
+    await harness.render(createNode(Shell, { active: false, request: 1 }))
+    expect(hidden).toEqual(['projects'])
+  })
+
   it('system Back cancels external creation directly into its shell origin', async () => {
     const props = { active: true, onExit: vi.fn() }
     await harness.render(createNode(AgentWatchPage, { ...props, createRequest: 0 }))

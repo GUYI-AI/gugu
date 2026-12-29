@@ -14,6 +14,15 @@ it('a closed window leaves the open windows at once and is kept as closing until
   expect(auxWindows.closing.has(id)).toBe(false);
 });
 
+it('none of an account’s windows are drawn again for the next one', () => {
+  const open = auxWindows.add({ kind: 'image', title: 'p', onClosed: () => {} }), closing = auxWindows.add({ kind: 'chat', chatId: 'c5' });
+  auxWindows.setHandle(closing, { closed: false } as Window);
+  auxWindows.remove(closing);
+  auxWindows.setFocused(open);
+  auxWindows.forgetAccount();
+  expect([auxWindows.windows.has(open), auxWindows.closing.size, auxWindows.focusedWindowId]).toEqual([false, 0, null]);
+});
+
 it('a window that never opened, or is already gone, is not kept', () => {
   const never = auxWindows.add({ kind: 'chat', chatId: 'c2' });
   auxWindows.remove(never);

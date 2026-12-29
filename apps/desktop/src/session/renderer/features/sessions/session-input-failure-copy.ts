@@ -3,11 +3,8 @@ import { getAgentInstallErrorPresentation } from '@renderer/features/settings/ag
 import { codexStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { describeSessionFailure, type SessionTranslate } from './stores/session-failure-message';
 import type { SessionFailure } from './stores/session-failure';
-import type { StageName } from '@gugu/core/local/session-life/types';
-import type { AcpStartStage } from '@gugu/session-core/acp';
-import { startWordOf } from '@shared/core/sessions/session-life';
 
-/** Known startup diagnostics have a specific repair; any other start failure says its stage and its error as is (sessionStartFailureLine). */
+/** Known startup diagnostics pick a repair; the failed start itself says its error as is (sessionStartFailureLine). */
 export function codexNeedsUpgrade(reason: unknown): boolean {
   return codexStartupKind(reason) === 'version';
 }
@@ -20,7 +17,7 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
   const copy = { version: 'sessionError.codexUpgrade', missing: 'taskError.codexMissing',
     permission: 'taskError.codexPermission', configuration: 'taskError.codexConfiguration',
     protocol: 'taskError.codexProtocol', exited: 'taskError.codexExited', timeout: 'taskError.codexTimeout',
-    unknown: 'taskError.codexStartFailed',
+    unreachable: 'sessionError.chatgptUnreachable', unknown: 'taskError.codexStartFailed',
     'provider-missing': 'sessionError.codexProviderMissing',
     'provider-mismatch': 'sessionError.codexProviderMismatch',
     'provider-policy': 'sessionError.codexProviderPolicy' } as const;
@@ -28,20 +25,24 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
 }
 
 /**
- * The line a failed start shows: a known Codex diagnostic gets its repair; anything else says which stage failed and the
- * error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d, msg:54458bdc: a failed start shows its error
- * as is). Only an error with no words falls back to the plain retry line.
+ * The line a failed start shows: the error exactly as it was raised, paths and all (owner 12-02 msg:d7980b6d,
+ * msg:54458bdc; shuxue 12-19: the error is shown as is). The condition row's own word says it could not start; nothing is
+ * put in front of the error. Only an error with no words falls back to the plain retry line.
  */
-export function sessionStartFailureLine(error: { message: string }, where: { at: StageName; step?: AcpStartStage | null } | null, translate: SessionTranslate): string {
-  if (isCodexStartupFailure(error)) return sessionStartupFailureCopy(error, translate);
-  const said = error.message.trim();
-  if (!said) return translate('sessionError.startFailedRetry');
-  const word = where ? startWordOf(where.at, where.step) : undefined;
-  // The stage in the words the live line used while it was starting (`startPhaseLabel`), not its internal name.
-  const stage = word === undefined ? null : translate(word === null ? 'transcript.connecting' : `transcript.startWord.${word}`);
-  return stage
-    ? translate('sessionError.startFailedAtError', { stage, error: said })
-    : translate('sessionError.startFailedError', { error: said });
+export function sessionStartFailureLine(error: { message: string }, translate: SessionTranslate): string {
+  return error.message.trim() || translate('sessionError.startFailedRetry');
+}
+
+/** Only these two routing diagnostics go behind Details. A discovery failure alone says nothing about connectivity. */
+export function sessionStartSummary(error: { message: string; startupReason?: unknown; cause?: unknown }, translate: SessionTranslate,
+): { text: string; details: string } | null {
+  const details = error.message.trim();
+  const kind = codexStartupKind(error);
+  if (kind === 'unreachable') return { text: sessionStartupFailureCopy(error, translate), details };
+  if ((kind === null || kind === 'unknown') && /(?:^|:\s)workspace routing discovery failed\s+code=-32603(?:, codexStartupKind=unknown)?$/.test(details)) {
+    return { text: translate('sessionError.routingDiscoveryFailed'), details };
+  }
+  return null;
 }
 
 /** Creation errors are application failures, unlike raw failed-turn contents in the transcript. */

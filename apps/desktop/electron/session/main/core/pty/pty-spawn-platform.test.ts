@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { resolveLocalPtySpawn } from './pty-spawn-platform';
+import { batchKeeps, resolveLocalPtySpawn, startsThroughBatch } from './pty-spawn-platform';
 
 describe('resolveLocalPtySpawn platform branches', () => {
   it('uses ComSpec for the Windows interactive-shell branch', () => {
@@ -102,6 +102,35 @@ describe('Windows .cmd shim spawn', () => {
       cwd: 'C:\\repo',
       warnings: [],
     });
+  });
+
+  it('拒绝 cmd.exe 会改坏或截断的参数', () => {
+    for (const argument of ['a&b', 'say "a" & b', 'first\nsecond']) {
+      expect(() => resolveLocalPtySpawn({
+        platform: 'win32',
+        env: WIN_ENV,
+        fileExists: (candidate) => candidate === CODEX,
+        intent: { kind: 'run-command', cwd: 'C:\\repo', command: { kind: 'argv', command: CODEX, args: [argument] } },
+      })).toThrow('cmd.exe');
+    }
+  });
+
+  it('批处理启动器只在命令行上收它原样转交的首句话', () => {
+    for (const message of ['fix the login page', '修一下登录页', 'compare a & b, then (c)']) {
+      expect(batchKeeps(message), message).toBe(true);
+    }
+    for (const message of ['a\nb', 'say "hi"', '100%', 'done!', 'a&b', 'x,y', 'x'.repeat(6_001)]) {
+      expect(batchKeeps(message), message).toBe(false);
+    }
+    const through = (platform: NodeJS.Platform) => startsThroughBatch({
+      platform,
+      command: CODEX,
+      cwd: 'C:\\repo',
+      env: WIN_ENV,
+      childEnv: WIN_ENV,
+      shellProfile: undefined,
+    });
+    expect(through('darwin')).toBe(false);
   });
 
   // 阳控:同一把尺子在 .ps1 上仍然走 powershell -File,证明它不是「什么都原样返回」。
@@ -261,12 +290,18 @@ describe('Windows .cmd shim resolves to its real executable', () => {
   });
 
   // 阴控:认不全的壳(还 SET 了别的变量)⇒ 照旧起壳,❌ 跳过它。
-  it('认不全的壳照旧起壳', () => {
+  it('认不全的壳照旧起壳,并算作经批处理启动', () => {
     const jsShim = join(dir, 'odd.cmd');
     writeFileSync(jsShim, NPM_CMD_SHIM.replace('SETLOCAL\r\n', 'SETLOCAL\r\nSET NODE_OPTIONS=--inspect\r\n'));
     const resolved = run(jsShim, () => true);
     expect(resolved.command).toBe(jsShim);
     expect(resolved.args).toEqual(['--version']);
     expect(resolved.env).toBeUndefined();
+    const through = (command: string) => startsThroughBatch({
+      platform: 'win32', command, cwd: 'C:\\repo', env: WIN_ENV, childEnv: WIN_ENV, shellProfile: undefined,
+      fileExists: () => true,
+    });
+    expect(through(jsShim)).toBe(true);
+    expect(through(shim)).toBe(false);
   });
 });

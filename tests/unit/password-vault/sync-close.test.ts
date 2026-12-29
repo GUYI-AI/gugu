@@ -24,7 +24,7 @@ async function fixture(rpc: (name: string) => Promise<unknown>, owner = A, share
   const options: VaultSyncOptions = { root: syncDirectory(root, owner), ownerId: owner, deviceId: 'fixture-device', changed() {}, rpc,
     keys: { verifyPerson: async () => {}, wrap: async (bytes, binding) => JSON.stringify(seal(key, bytes, binding)),
       unwrap: async (wrapped, binding) => unseal(key, JSON.parse(wrapped), binding) },
-    vault: { syncExport: async () => [], syncApply: async () => {} } }
+    vault: { syncExport: async () => [], syncApply: async () => {}, startEmpty: async () => {} } }
   return { sync: new VaultSync(options), options, root, file: join(syncDirectory(root, owner), 'sync-device.json') }
 }
 describe('VaultSync actual operation and write-queue shutdown', () => {

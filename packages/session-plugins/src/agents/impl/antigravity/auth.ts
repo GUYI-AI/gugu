@@ -1,3 +1,4 @@
+import { authErrorText as messageOf } from '../../helpers/auth-error-text';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,10 +12,6 @@ const ANTIGRAVITY_HOME_ENV = 'GEMINI_HOME';
 /** macOS 钥匙串:`find-generic-password` 不带 `-w` 只问在不在、不弹框(在 = 0,不在 = 44)。 */
 const SECURITY = '/usr/bin/security';
 const KEYCHAIN_ITEM_NOT_FOUND = 44;
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 /**
  * `agy` 的登录。登录入口:`agy acp --login --gemini-dir <选中账号根>`。官方 CLI ACP 指南说明它与交互式 `agy`

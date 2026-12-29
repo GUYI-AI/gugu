@@ -1,3 +1,5 @@
+import { mapWithConcurrency } from './mapWithConcurrency'
+
 // @@@1666 — PostgREST `.in()` serializes every id into the request URL (`?id=in.(uuid,uuid,…)`), so an
 // unbounded id list must be fetched in bounded chunks and merged client-side. Past the budget below the
 // gateway answers **502 Bad Gateway**, and because that error page carries no CORS headers the browser
@@ -63,8 +65,8 @@ export const IN_FILTER_CHUNK = Math.floor(
 
 /**
  * Fetch rows for `ids` in chunks of `chunkSize`, concatenated in chunk order.
- * Chunks run in parallel (independent reads on a hot path); a rejected chunk
- * rejects the whole fetch — error semantics stay whatever `fetchChunk` throws.
+ * Chunks run in parallel (independent reads on a hot path), `REQUEST_CONCURRENCY` at a time; a rejected chunk rejects
+ * the whole fetch — error semantics stay whatever `fetchChunk` throws.
  */
 export async function fetchInChunks<Id, Row>(
   ids: readonly Id[],
@@ -79,6 +81,6 @@ export async function fetchInChunks<Id, Row>(
   for (let i = 0; i < ids.length; i += chunkSize) {
     chunks.push(ids.slice(i, i + chunkSize))
   }
-  const results = await Promise.all(chunks.map((chunk) => fetchChunk(chunk)))
+  const results = await mapWithConcurrency(chunks, (chunk) => fetchChunk(chunk))
   return results.flat()
 }

@@ -12,6 +12,7 @@ import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
 import { billingLinksAvailable } from '../../lib/appLinks'
+import { accountCannotPurchase, useAccountCanPurchase } from '../../lib/billing/purchaseFact'
 import { openDashboard } from '../../lib/session/openDashboard'
 import { setPlatformModelHidden, type PlatformCatalogModel } from '../../lib/agentModelSelection'
 import { platformModels } from '../../lib/agentModelReplicas'
@@ -27,6 +28,7 @@ import { CustomModelsGroup, ModelProviderRow } from './CustomModelsGroup'
 import { DeviceScopePicker, DeviceScopeStatus } from '@renderer/features/remote-hosts/device-scope-picker'
 import { settingsDeviceStore } from '@renderer/features/remote-hosts/device-scope-store'
 import './ModelSettings.css'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 /**
  * 模型 pane(#7056)—— 照 Cursor 的 Settings › Models:列出咕咕提供的全部模型,开关决定**哪些出现在模型下拉里**。
@@ -45,6 +47,8 @@ const paneLog = rendererLogger('settings/model-pane')
 
 export function ModelSection({ addRequested, onAddClose }: { addRequested?: boolean; onAddClose?: () => void } = {}) {
   const { theme } = useTheme()
+  // Models provided by Gugu exist only where the installation offers platform models.
+  const platformModels = useCapability('platform_models')
   return (
     <SettingsPage className="gg-model-page" data-testid={AUTOMATION_TEST_IDS.settingsModelPane}>
       {platform.capabilities.modelSettings && <SessionUiTheme theme={theme} skin>
@@ -53,7 +57,7 @@ export function ModelSection({ addRequested, onAddClose }: { addRequested?: bool
         <DeviceScopeStatus store={settingsDeviceStore} />
       </div>
       </SessionUiTheme>}
-      <CustomModelsGroup addRequested={addRequested} onAddClose={onAddClose} providedModels={<ProvidedModels />} />
+      <CustomModelsGroup addRequested={addRequested} onAddClose={onAddClose} providedModels={platformModels ? <ProvidedModels /> : undefined} />
       <SessionSettingsSection section="auxiliary-models" />
     </SettingsPage>
   )
@@ -75,7 +79,7 @@ function ProvidedModels() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="gg-model-dialog gg-provided-model-dialog sm:max-w-[480px]" data-testid="settings-model-provided-dialog">
         <DialogHeader><DialogTitle>{t('model.provided')}</DialogTitle></DialogHeader>
-        <DialogContentArea><ProvidedModelCatalog /></DialogContentArea>
+        <DialogContentArea className="gap-2 p-6 pt-0"><ProvidedModelCatalog /></DialogContentArea>
       </DialogContent>
     </Dialog>
   </>
@@ -83,6 +87,7 @@ function ProvidedModels() {
 
 function ProvidedModelCatalog() {
   const billing = useCapability('billing')
+  useAccountCanPurchase()
   const { translate } = useSessionMessages()
   const { t } = useTranslation('settings')
   const catalog = useReplica(platformModels, [])
@@ -116,7 +121,7 @@ function ProvidedModelCatalog() {
     <>
       <SearchField value={query} onChange={event => setQuery(event.target.value)} placeholder={t('model.search')}
         clearLabel={t('model.searchClear')} onClear={() => setQuery('')} data-testid="settings-model-search" />
-      {loadFailed ? <SettingsRow description={loadFailed} control={<Button variant="secondary" size="sm" onClick={retryOf(catalog)}>{t('model.retry')}</Button>} />
+      {loadFailed ? <ReadFailed kind="block" message={loadFailed} onRetry={retryOf(catalog)} />
         : groups === null ? <Unknown className="h-24 w-full" /> : <>
           {catalog.state === 'value' ? <RefreshFailed reading={catalog} /> : null}
           {needle && groups.usable.length === 0 && groups.locked.length === 0 && <SettingsNote>{t('model.noMatch')}</SettingsNote>}
@@ -126,7 +131,7 @@ function ProvidedModelCatalog() {
                 control={<Toggle checked={!model.hidden} onChange={shown => toggle(model, shown)} ariaLabel={t('model.toggleAria', { model: model.displayName })} />} />)}
             </div>
             {groups.locked.length > 0 && <div data-testid="settings-model-locked">
-              <SettingsRow description={t('model.membersOnly')} control={billing && billingLinksAvailable() ? <Button size="sm" variant="secondary"
+              <SettingsRow description={accountCannotPurchase() ? translate('cannotBuy.feature') : t('model.membersOnly')} control={billing && billingLinksAvailable() ? <Button size="sm" variant="secondary"
                 data-testid="settings-model-provided-upgrade" onClick={() => openDashboard()}>{translate('composer.platformModelUpgrade')}</Button> : undefined} />
               {groups.locked.map(model => <SettingsRow key={model.id} data-model-id={model.id} title={model.displayName} />)}
             </div>}

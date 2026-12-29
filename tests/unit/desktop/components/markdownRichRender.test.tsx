@@ -2,6 +2,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as markdown from '@gugu/session-chat-ui/markdown-html'
+import { message } from '../../../support/testHarness'
 import { Markdown } from '../../../../apps/desktop/src/components/markdown/Markdown'
 
 vi.mock('@/platform', () => ({ platform: { kind: 'web' } }))
@@ -38,9 +40,9 @@ afterEach(async () => {
   container.remove()
 })
 
-async function draw(content: string) {
+async function draw(content: string, row?: ReturnType<typeof message>) {
   await act(async () => {
-    root.render(createElement(Markdown, { trust: 'chat', content }))
+    root.render(createElement(Markdown, { trust: 'chat', content, message: row }))
   })
   // Figures are drawn once the shared caches are loaded (a dynamic import, the first time).
   for (let i = 0; i < 100 && container.querySelector('[data-gg-figure="html-render"]:not(:has(.gg-md-html-render__expand))'); i += 1) {
@@ -50,6 +52,33 @@ async function draw(content: string) {
 }
 
 describe('chat markdown rich rendering', () => {
+  it('reuses a message on remount and invalidates its HTML for changed text, mention or layout', async () => {
+    const row = message({ content: '[@Lin](#ggm-first)' })
+    const parse = vi.spyOn(markdown, 'documentToHtml')
+    const show = async (key: string, props: Partial<Parameters<typeof Markdown>[0]> = {}) =>
+      act(async () => { root.render(createElement(Markdown, {
+        key, message: row, trust: 'chat', content: row.content ?? '', mentionMarker: '#ggm-first', ...props,
+      })) })
+    try {
+      await show('first')
+      const original = container.querySelector('[data-mention]')
+      expect(original?.textContent).toBe('@Lin')
+      await show('return')
+      expect(container.querySelector('[data-mention]')?.textContent).toBe('@Lin')
+      expect(container.querySelector('[data-mention]')).not.toBe(original)
+      expect(parse).toHaveBeenCalledTimes(1)
+      await show('different-marker', { mentionMarker: '#ggm-second' })
+      expect(container.querySelector('[data-mention]')).toBeNull()
+      expect(container.textContent).toBe('@Lin')
+      await show('edited', { content: 'first\nsecond', hardBreaks: true })
+      expect(container.querySelector('br')).not.toBeNull()
+      await show('compact', { content: 'first\nsecond', hardBreaks: false })
+      expect(container.querySelector('br')).toBeNull()
+      await show('different-message', { message: { ...row }, content: 'first\nsecond', hardBreaks: false })
+      expect(parse).toHaveBeenCalledTimes(5)
+    } finally { parse.mockRestore() }
+  })
+
   it('draws a complete ```html-render fence as a sandboxed, themed page', async () => {
     await draw('```html-render\n<div id="chart">bars</div>\n```')
     await bringNear(true)
@@ -59,6 +88,21 @@ describe('chat markdown rich rendering', () => {
     expect(doc).toContain('Content-Security-Policy')
     expect(doc).toContain('--fg:rgb(1, 2, 3)')
     expect(doc).toContain('<div id="chart">bars</div>')
+  })
+
+  it('keeps the mounted page when only a reaction changes', async () => {
+    const { wishReaction } = await import('@/lib/outbox/kinds/reaction')
+    const content = '~~~html-render\n<div>interactive</div>\n~~~'
+    const row = message({ content })
+    await draw(content, row)
+    await bringNear(true)
+    const frame = container.querySelector('iframe')
+    expect(frame?.isConnected).toBe(true)
+    const reacted = wishReaction(row.id, '👍', [row]).apply(row)
+    expect(reacted).not.toBe(row)
+    await draw(content, reacted)
+    expect(frame?.isConnected).toBe(true)
+    expect(container.querySelector('iframe')).toBe(frame)
   })
 
   it('mounts the page only near the viewport, and keeps the box at its declared height while it is away', async () => {

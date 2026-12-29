@@ -1,5 +1,6 @@
 import type { ConnectedApp } from '@/components/connections/connected-apps';
 import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon';
+import { ChannelsReadFailed } from '@/components/settings/channels/ChannelsReadFailed';
 import { chatChannels } from './connection-replicas';
 import { WechatConnectDialog } from '@/components/settings/channels/WechatConnectDialog';
 import { useChatChannels } from '@/components/settings/channels/channelAgents';
@@ -27,7 +28,7 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
   const data = useIntegrationsContext();
-  const { client, list, apply } = useChatChannels();
+  const { client, reading, list, apply } = useChatChannels();
   const metadata = app.integration, platform = keptByPlatform(metadata);
   const { abilities, playbooks } = metadata ?? {};
   const ownerConnections = useOwnerConnectionStore(null, route, route?.mode === 'owner' && !platform);
@@ -64,6 +65,7 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
     playbooks={playbooks ?? []}
     connected={app.state === 'connected'}
     status={app.connectionStatus}
+    problem={metadata ? undefined : <ChannelsReadFailed reading={reading} />}
     readOnly={readOnly || !metadata && !(client && list?.kinds.includes('wechat'))}
     local={{ host, deviceId }}
     readDevice={readDevice}

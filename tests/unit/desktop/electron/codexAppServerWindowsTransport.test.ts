@@ -814,20 +814,29 @@ describe('Codex app-server Windows transport (#2808)', () => {
     await expect(failure).rejects.not.toThrow(/debug models|升级 Codex/)
   })
 
-  it('#5635 [control] codex runs but cannot report its catalog: the catalog step is reached and says so', async () => {
+  it('#5635 [control] the catalog launcher sees EOF, reports its own failure and can run again', async () => {
     const dir = makeTempDir('gugu-codex-catalog-old-bin')
     const codexBin = cachedFixtureExecutable(
       'codex-no-debug-models',
-      '#!/usr/bin/env node\nif (process.argv.slice(2).includes("--version")) { process.stdout.write("codex-cli 0.156.0\\n"); process.exit(0) }\nprocess.stderr.write("error: unrecognized subcommand\\n")\nprocess.exit(2)\n'
+      `#!/usr/bin/env node
+if (process.argv.includes('--version')) { console.log('codex-cli 0.156.0'); process.exit(0) }
+require('node:fs').readFileSync(0)
+console.error(process.env.FIXTURE_CATALOG_ERROR)
+process.exitCode = 2
+`
     )
-    const session = new CodexAppServerSession('catalog-old-bin', codexBin, undefined, {
-      startupTimeoutMs: NON_TIMEOUT_STARTUP_TIMEOUT_MS,
-    })
-    sessions.add(session)
-    const failure = session.start(dir, { env: { ...process.env, GUGU_PLATFORM_MODELS: PLATFORM_FACTS } })
-    await expect(failure).rejects.toThrow(/codex debug models --bundled/)
-    await expect(failure).rejects.toThrow('unrecognized subcommand')
-    await expect(failure).rejects.not.toThrow(/请升级/)
+    for (const reason of ['unrecognized subcommand', 'catalog unavailable']) {
+      const session = new CodexAppServerSession('catalog-old-bin', codexBin, undefined, {
+        startupTimeoutMs: NON_TIMEOUT_STARTUP_TIMEOUT_MS,
+      })
+      sessions.add(session)
+      const failure = session.start(dir, {
+        env: { ...process.env, GUGU_PLATFORM_MODELS: PLATFORM_FACTS, FIXTURE_CATALOG_ERROR: reason },
+      })
+      await expect(failure).rejects.toThrow(/codex debug models --bundled/)
+      await expect(failure).rejects.toThrow(reason)
+      await expect(failure).rejects.not.toThrow(/请升级/)
+    }
   })
 
   it('waits for process-group terminal so delayed Codex stderr is complete', async () => {
@@ -1123,7 +1132,7 @@ while :; do sleep 1; done
 
   it('starts the managed codex.exe directly when developer instructions exceed the cmd.exe line limit', () => {
     const launcher = String.raw`C:\Users\tester\gugu-home\agents\mise-bin\codex.cmd`
-    const exe = String.raw`C:\Users\tester\gugu-home\agents\mise-bin\..\mise\data\installs\http-gugu-codex\0.155.1\vendor\x86_64-pc-windows-msvc\bin\codex.exe`
+    const exe = String.raw`C:\Users\tester\gugu-home\agents\mise\data\installs\http-gugu-codex\0.155.1\vendor\x86_64-pc-windows-msvc\bin\codex.exe`
     const shimReader: WindowsShimReader = {
       readShim: (path) => path.toLowerCase() === launcher.toLowerCase()
         ? '@echo off\r\nrem gugu-release: 0.155.1\r\n"%~dp0..\\mise\\data\\installs\\http-gugu-codex\\0.155.1\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe" %*\r\n'
@@ -1195,7 +1204,7 @@ while :; do sleep 1; done
   it('resolves the managed launcher under a home path with spaces and non-ASCII characters', () => {
     const home = String.raw`C:\Users\张 三\gugu home\agents`
     const launcher = `${home}\\mise-bin\\codex.cmd`
-    const exe = `${home}\\mise-bin\\..\\mise\\data\\installs\\http-gugu-codex\\0.167.0\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe`
+    const exe = `${home}\\mise\\data\\installs\\http-gugu-codex\\0.167.0\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe`
     const shimReader: WindowsShimReader = {
       readShim: (path) => path === launcher
         ? '@echo off\r\nrem gugu-release: 0.167.0\r\n"%~dp0..\\mise\\data\\installs\\http-gugu-codex\\0.167.0\\vendor\\x86_64-pc-windows-msvc\\bin\\codex.exe" %*\r\n'

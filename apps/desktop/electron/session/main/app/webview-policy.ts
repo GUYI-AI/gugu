@@ -13,9 +13,10 @@ import {
   validateAppWebviewAttach,
 } from '@main/core/app-pages/webview';
 import { configuredAppIds, appIdForSession } from '@main/core/app-pages/partitions';
+import { pageStorageAccount } from '@main/core/apps/apps-root';
 import { log } from '@main/lib/logger';
 import { PAGE_EXIT_COMMANDS } from '@shared/extensions/host-actions';
-import { appIdFromPartition } from '@shared/extensions/partition';
+import { isAppPartition } from '@shared/extensions/partition';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
 
 /**
@@ -72,8 +73,8 @@ function handleWillAttachWebview(
     return;
   }
 
-  if (appIdFromPartition(partition)) {
-    const validation = validateAppWebviewAttach(params, configuredAppIds());
+  if (isAppPartition(partition)) {
+    const validation = validateAppWebviewAttach(params, configuredAppIds(), pageStorageAccount());
     if (!validation.ok) {
       event.preventDefault();
       log.warn('Denied extension webview attachment', { reason: validation.reason });

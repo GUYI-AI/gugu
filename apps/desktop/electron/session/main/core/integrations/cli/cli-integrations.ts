@@ -1,15 +1,20 @@
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins';
+import { quotePowerShell } from '@gugu/session-core/exec';
 import {
   integrationPluginRegistry,
   type IntegrationCliMethod,
 } from '@gugu/session-plugins/integrations';
 import { readAppSkills } from '../../agents/app-skills';
-import { cliLauncherDir } from './cli-paths';
+import { batchLinesInUtf8 } from '../../pty/windows-batch';
+import { cliHomeEnv } from './cli-home';
+import { cliLauncherDir, cliProgramsRoot, cliToolsRoot } from './cli-paths';
+import { publishProgram } from '../../dependencies/publish-program';
 import { installedCliTool, isCliToolInstalled, type InstalledCliTool } from './cli-tool-installer';
-import { cliToolRecipe, type CliToolRecipe } from './cli-tools';
+import { CLI_TOOLS, cliToolRecipe, type CliToolRecipe } from './cli-tools';
 import { cliToolSupportsHost } from '@shared/integration-cli-platform';
 
 /** 这家集成走官方命令行吗;是 → 它的那一条授权方式。 */
@@ -33,23 +38,23 @@ function cliLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool, p
       if (/[\r\n"]/.test(value)) throw new Error('命令行工具的目录包含无效字符。');
       return value.replace(/%/g, '%%');
     };
-    const env = Object.entries(recipe.env(installed.homeDir)).map(([key, value]) => `set "${key}=${quote(value)}"`).join('\r\n');
-    return `@echo off\r\nsetlocal DisableDelayedExpansion\r\n${env}\r\n"${quote(installed.binPath)}" %*\r\n`;
+    const env = Object.entries(cliHomeEnv(recipe, installed)).map(([key, value]) => `set "${key}=${quote(value)}"`);
+    return ['@echo off', 'setlocal DisableDelayedExpansion', ...batchLinesInUtf8(env, `"${quote(installed.binPath)}" %*`), ''].join('\r\n');
   }
-  const env = Object.entries(recipe.env(installed.homeDir))
+  const env = Object.entries(cliHomeEnv(recipe, installed))
     .map(([key, value]) => `export ${key}=${shellQuote(value)}`)
     .join('\n');
   return `#!/bin/sh\n# 咕咕资源库里连上的 ${recipe.bin} ${installed.version}\n${env}\nexec ${shellQuote(installed.binPath)} "$@"\n`;
 }
 
 function powershellLauncherScript(recipe: CliToolRecipe, installed: InstalledCliTool): string {
-  const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
-  const entries = Object.entries(recipe.env(installed.homeDir));
-  const previous = entries.map(([key]) => `${quote(key)}=[Environment]::GetEnvironmentVariable(${quote(key)},'Process')`).join(';');
-  const env = entries.map(([key, value]) => `$env:${key}=${quote(value)}`).join('\r\n');
+  const entries = Object.entries(cliHomeEnv(recipe, installed));
+  const previous = entries.map(([key]) => `${quotePowerShell(key)}=[Environment]::GetEnvironmentVariable(${quotePowerShell(key)},'Process')`).join(';');
+  const env = entries.map(([key, value]) => `$env:${key}=${quotePowerShell(value)}`).join('\r\n');
+  // Windows PowerShell 5.1 reads a script with no BOM in the system's ANSI code page, which garbles a non-ASCII path.
   // PowerShell environment variables survive a script's local scope. Restore
   // the caller's values even when the vendor executable fails.
-  return `$guguCliPrevious=@{${previous}}\r\ntry {\r\n${env}\r\n& ${quote(installed.binPath)} @args\r\n$guguCliExit=$LASTEXITCODE\r\n} finally {\r\nforeach ($guguCliKey in $guguCliPrevious.Keys) { [Environment]::SetEnvironmentVariable($guguCliKey,$guguCliPrevious[$guguCliKey],'Process') }\r\n}\r\nexit $guguCliExit\r\n`;
+  return `\uFEFF$guguCliPrevious=@{${previous}}\r\ntry {\r\n${env}\r\n& ${quotePowerShell(installed.binPath)} @args\r\n$guguCliExit=$LASTEXITCODE\r\n} finally {\r\nforeach ($guguCliKey in $guguCliPrevious.Keys) { [Environment]::SetEnvironmentVariable($guguCliKey,$guguCliPrevious[$guguCliKey],'Process') }\r\n}\r\nexit $guguCliExit\r\n`;
 }
 
 export async function publishCliLauncher(recipe: CliToolRecipe, installed: InstalledCliTool, guguHome?: string): Promise<void> {
@@ -82,6 +87,30 @@ async function writeLauncher(file: string, script: string): Promise<void> {
 
 export async function removeCliLauncher(recipe: CliToolRecipe, guguHome?: string): Promise<void> {
   for (const suffix of ['', '.cmd', '.ps1']) await fs.rm(path.join(cliLauncherDir(guguHome), recipe.bin + suffix), { force: true });
+}
+
+/**
+ * @@@adopt-account-tools - Each account used to install these programs under its own `integration-tools`. At start, the
+ * version in use moves to the computer's folder and its launcher names the new place, so nobody downloads again. One
+ * that cannot be moved is installed anew when it is next needed.
+ */
+export async function adoptAccountCliTools(warn: (message: string, detail: object) => void): Promise<void> {
+  for (const tool of CLI_TOOLS) {
+    const recipe = cliToolRecipe(tool);
+    const from = path.join(cliToolsRoot(), tool, recipe.version);
+    const to = path.join(cliProgramsRoot(), tool, recipe.version);
+    if (!existsSync(path.join(from, '.complete'))) continue;
+    try {
+      await fs.mkdir(path.dirname(to), { recursive: true });
+      publishProgram(from, to, () => existsSync(path.join(to, '.complete')));
+      // Left where another account's copy was already there.
+      await fs.rm(from, { recursive: true, force: true });
+      const launcher = path.join(cliLauncherDir(), process.platform === 'win32' ? `${recipe.bin}.cmd` : recipe.bin);
+      if (existsSync(launcher)) await publishCliLauncher(recipe, installedCliTool(tool));
+    } catch (error) {
+      warn('could not move an installed connector tool; it will be installed again', { tool, error: String(error) });
+    }
+  }
 }
 
 /**

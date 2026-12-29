@@ -13,7 +13,7 @@
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
-:root[data-phone-root] :is(.gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])), .gg-sheet-content:has(> .gg-camera-permission-body), .gg-sheet-content:has(> :is(.gg-group-join-confirm-body, .gg-group-invite-sheet-body))) {
+:root[data-phone-root] :is(.gg-sheet-content:has(> :is([data-phone-group-name], [data-phone-group-members])), .gg-sheet-content:has(> .gg-camera-permission-body), .gg-sheet-content:has(> .gg-group-invite-sheet-body)) {
   --font-title: var(--phone-name);
   --lh-title: var(--phone-name-line);
   --font-body: var(--phone-name);
@@ -54,52 +54,82 @@
   color: var(--fg);
 }
 [data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-body {
-  padding: 8px 20px max(32px, env(safe-area-inset-bottom));
+  padding: 8px 16px max(32px, env(safe-area-inset-bottom));
 }
 [data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-list { padding: 0; margin: 0; }
+[data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-list + .gg-aw-list { margin-block-start: 8px; }
 [data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-list > [data-slot='section-label'][data-interactive],
 [data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-item {
   min-height: 48px;
   padding: 8px 0;
-  gap: 12px;
+  gap: 16px;
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
   font-weight: 500;
   color: var(--fg);
 }
-[data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-list > [data-slot='section-label'][data-interactive] > svg:first-child {
-  width: 20px;
-  height: 20px;
+/* The fold mark stands in the avatars' 36px column, so that folders, sessions and the page's title share one line of text. */
+[data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-group-fold {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 36px;
 }
+[data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-group-fold > svg { width: 20px; height: 20px; }
+/* The ⋯ glyph ends where the folders' counts do; its 44px target reaches past the edge. */
+[data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-item-wrap > .gg-aw-item-more { margin-inline-end: -14px; }
+[data-phone-shell] .gg-phone-projects .gg-aw .gg-pane-header > .gg-icon-btn { color: var(--fg); }
 [data-phone-shell] .gg-phone-projects .gg-aw .gg-aw-item .gg-list-row-title {
   font-size: var(--phone-name);
   line-height: var(--phone-name-line);
 }
-[data-phone-shell] .gg-phone-projects .gg-aw :is(.gg-aw-group-count, .gg-aw-item-meta) {
+[data-phone-shell] .gg-phone-projects .gg-aw :is(.gg-aw-group-count, .gg-aw-group-path, .gg-aw-item-meta) {
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
   color: var(--muted-fg);
   font-weight: 400;
 }
 
+/* 选择设备(MachinesPage,铺满的弹层):与文件夹页同两条线。 */
+:root[data-phone-root] .gg-phone-machines .gg-aw > .gg-pane-header[data-mobile] {
+  padding-inline: 12px;
+  gap: 12px;
+}
+:root[data-phone-root] .gg-phone-machines .gg-aw > .gg-pane-header .gg-pane-title[data-title-level] {
+  font-size: var(--phone-name);
+  font-weight: 600;
+  line-height: var(--phone-name-line);
+}
+:root[data-phone-root] .gg-phone-machines .gg-aw > .gg-pane-header > .gg-icon-btn { color: var(--fg); }
+:root[data-phone-root] .gg-aw .gg-aw-machine {
+  min-height: 56px;
+  padding: 8px 4px;
+  gap: 16px;
+}
+:root[data-phone-root] .gg-aw .gg-aw-machine .gg-aw-machine-icon { inline-size: 36px; block-size: 36px; }
+:root[data-phone-root] .gg-aw .gg-aw-machine .gg-list-row-title { font-size: var(--phone-name); line-height: var(--phone-name-line); }
+
+/* 有机器连不上(MachineConnectionNotice):内容还在,只是旧了,说一句、不拉警报。 */
+[data-phone-shell] .gg-phone-projects .gg-machine-notice { margin-block-end: 8px; }
+:root[data-phone-root] .gg-machine-notice {
+  padding: 4px 0 4px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--muted);
+  color: var(--muted-fg);
+}
+
 :root[data-phone-root] .gg-sheet-content:has(> .gg-camera-permission-body),
-:root[data-phone-root] .gg-sheet-content:has(> :is(.gg-group-join-confirm-body, .gg-group-invite-sheet-body)) {
+:root[data-phone-root] .gg-sheet-content:has(> .gg-group-invite-sheet-body) {
   margin-inline: 8px;
   margin-block-end: max(8px, env(safe-area-inset-bottom));
-  border-radius: 32px;
+  border-radius: 32px !important;
 }
 :root[data-phone-root] .gg-camera-permission-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 6px 20px 32px;
-}
-:root[data-phone-root] .gg-camera-permission-body .gg-camera-permission-header {
-  line-height: var(--phone-name-line);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
 }
 /* F03: title and close share the same bottom-sheet header. Reserve the signed
  * 40px title-to-copy interval without an absolute offset fixed to the viewport. */
@@ -278,25 +308,23 @@
 :root[data-phone-root] [data-phone-group-members] > :first-child > h3 {
   letter-spacing: -0.025em;
 }
-:root[data-phone-root] .gg-camera-permission-header,
 :root[data-phone-root] .gg-group-invite-sheet-header,
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-header > h3 {
   letter-spacing: -0.02em;
 }
 
-:root[data-phone-root] :is(.gg-camera-permission-header, .gg-group-name-header) > [data-slot='icon-button'] {
+:root[data-phone-root] .gg-group-name-header > [data-slot='icon-button'] {
   color: var(--fg);
 }
-:root[data-phone-root] :is(.gg-camera-permission-header, .gg-group-name-header) > [data-slot='icon-button'] svg {
+:root[data-phone-root] .gg-group-name-header > [data-slot='icon-button'] svg {
   width: 22px;
   height: 22px;
 }
-:root[data-phone-root] :is(.gg-camera-permission-header, .gg-group-name-header) > [data-slot='icon-button'] svg path {
+:root[data-phone-root] .gg-group-name-header > [data-slot='icon-button'] svg path {
   stroke-width: 1.75;
 }
 
-/* F03 and F44 have opposite header corrections; leave the sheet/handle geometry in place. */
-:root[data-phone-root] .gg-camera-permission-body .gg-camera-permission-header { transform: translateY(-2px); }
+/* F44's header correction; leave the sheet/handle geometry in place. */
 :root[data-phone-root] [data-phone-group-name] .gg-group-name-header { transform: translateY(2px); }
 :root[data-phone-root] [data-phone-group-members] [role='listbox'] { padding-block-start: 2px; }
 :root[data-phone-root] [data-phone-group-members] [data-picker-confirm] { transform: translateY(-4px); }

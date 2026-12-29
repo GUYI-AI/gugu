@@ -34,16 +34,13 @@ export class AgentDmReadCursor {
     for (const row of unread) {
       if (!row.is_mine && !row.retracted_at && !this.seen.has(row.id) && !this.skipped.has(row.id)) break
       this.readSeq = row.seq
-      if (this.seen.has(row.id)) this.pending.set(row.id, row)
+      // A system row (a webhook added or deleted) is never a transcript item, so nothing on this page ever shows it:
+      // reached here, it is read like a seen one, or it would stay unread until the next message is seen.
+      if (this.seen.has(row.id) || row.content_type === 'system') this.pending.set(row.id, row)
     }
     // Reporting visibility is not an acknowledgement: an opening store may
     // not yet observe this chat. Retry until its read watermark confirms it.
     return [...this.pending.values()]
-  }
-
-  canFollow(rows: readonly MessageItem[]): boolean {
-    return (!this.firstUnreadId || this.firstWasRead(rows) || this.seen.has(this.firstUnreadId) || this.skipped.has(this.firstUnreadId))
-      && !rows.some(row => row.seq > this.readSeq && !row.is_mine && !row.retracted_at && !row.thread_root_id && !this.skipped.has(row.id))
   }
 }
 

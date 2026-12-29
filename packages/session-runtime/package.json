@@ -9,7 +9,8 @@
   "exports": {
     "./agent-config/node": "./src/agent-config/node/index.ts",
     "./acp-agents/node": "./src/acp-agents/node/index.ts",
-    "./agent-config": "./src/agent-config/index.ts",
+    "./box": "./src/box/box.ts",
+    "./box/process": "./src/box/process.ts",
     "./package.json": "./package.json",
     "./acp-agents": "./src/acp-agents/index.ts"
   },
@@ -18,17 +19,9 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "1.9.0",
+    "@anthropic-ai/sandbox-runtime": "0.0.84",
     "@gugu/session-core": "workspace:*",
     "@gugu/session-shared": "workspace:*",
-    "@gugu/session-wire": "workspace:*",
-    "zod": "^4.4.3"
-  },
-  "peerDependencies": {
-    "node-pty": "1.2.0-beta.18"
-  },
-  "peerDependenciesMeta": {
-    "node-pty": {
-      "optional": true
-    }
+    "@gugu/session-wire": "workspace:*"
   }
 }

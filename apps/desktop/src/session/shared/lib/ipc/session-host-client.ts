@@ -64,6 +64,8 @@ export type SessionHostClient = {
   hello(): SessionHostHello | null
   connect(): Promise<void>
   reconnectNow(options?: { automatic?: boolean }): void
+  /** Opens anew for a different peer: what was asked so far fails, and none of it goes out on the next window. */
+  startOver(): void
   close(): void
 }
 
@@ -115,6 +117,8 @@ type SessionHostRuntime = {
   retryMaxMs: number
   pipe: SessionHostPipe | null
   generation: number
+  /** Openings of an earlier generation fail their waiters instead of handing them to the next one (startOver). */
+  handOnFrom: number
   lastSeenAt: number
   lastTickAt: number
   watchdog: ReturnType<typeof setInterval> | null
@@ -164,6 +168,7 @@ function createSessionHostRuntime(open: SessionHostPipeOpener, options: SessionH
     retryMaxMs: options.retryMaxMs ?? 5000,
     pipe: null,
     generation: 0,
+    handOnFrom: 0,
     lastSeenAt: 0,
     lastTickAt: 0,
     watchdog: null,
@@ -382,6 +387,19 @@ function reconnectNow(runtime: SessionHostRuntime, request?: { automatic?: boole
   reopen(runtime, 'reconnect requested')
 }
 
+function startOver(runtime: SessionHostRuntime): void {
+  runtime.handOnFrom = runtime.generation + 1
+  runtime.versionRefusal = null
+  reopen(runtime, 'peer replaced')
+}
+
+// @@@open-successor — a superseded opening's waiters follow the next opening to the same peer; after startOver the peer
+// is another one, and what they asked was not for it.
+function successorOpening(runtime: SessionHostRuntime, gen: number): Promise<void> {
+  if (gen >= runtime.handOnFrom) return connect(runtime)
+  return Promise.reject(Object.assign(new Error(runtime.failureText('hostConnectionLost')), { code: 'unreachable' }))
+}
+
 /**
  * @@@silent-window
  * 用上次真实 tick 量收帧间隔,排除渲染线程阻塞导致的帧积压。
@@ -474,7 +492,7 @@ function finishHostOpening(runtime: SessionHostRuntime, gen: number, opened: Ses
   if (gen !== runtime.generation || runtime.disposed) {
     // A superseded attempt waits for its successor instead of telling the caller the host is unreachable.
     opened.close()
-    return connect(runtime)
+    return successorOpening(runtime, gen)
   }
   runtime.pipe = opened
   runtime.retryDelay = 1000
@@ -505,7 +523,7 @@ function failHostOpening(runtime: SessionHostRuntime, gen: number, attemptPeerVe
       runtime.opening = null
       runtime.warn('session page host open abandoned; reopening now', { code })
     }
-    return connect(runtime)
+    return successorOpening(runtime, gen)
   }
   if (gen === runtime.generation) {
     runtime.generation += 1
@@ -637,6 +655,7 @@ export function createSessionHostClient(open: SessionHostPipeOpener, options: Se
     hello: () => runtime.lastHello,
     connect: () => connect(runtime),
     reconnectNow: (request) => reconnectNow(runtime, request),
+    startOver: () => startOver(runtime),
     close: () => closeSessionHost(runtime),
   }
 }

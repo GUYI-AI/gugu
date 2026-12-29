@@ -7,7 +7,7 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { askPeople, identityFromRow, profileFromRow, type Identity, type PeopleAsk, type Profile } from './displayIdentity'
 import { recordImTransaction } from './perfCounters'
 import { clearMessageWindows } from './messageWindows'
-import type { Conversation } from './sync/conversation'
+import type { Conversation } from '@gugu/core/shared/chat-list/conversation'
 import { mergeStoredRoster, type StoredRoster } from './sync/listAnswers'
 import { rendererLogger } from './log'
 import { initializeMessages, ingestMessages, retireClosedMessageAccount } from './messageIngest'
@@ -27,12 +27,12 @@ import {
 const repositoryLog = rendererLogger('im/repository')
 
 export type IdentityRow = LocalImRow & { id: string; value: Identity }
-export type ProfileRow = LocalImRow & { id: string; value: Profile }
+type ProfileRow = LocalImRow & { id: string; value: Profile }
 /** A conversation's cell as it was last written (sync/conversation.ts): what the first frame's list is drawn from. */
 export type ChatRow = LocalImRow & { id: string; value: Conversation; /** My own name for it, or for its other side. */ alias: string | null }
-export type StoredCell = Pick<ChatRow, 'value' | 'alias'>
-export type RosterRow = LocalImRow & { id: string; value: StoredRoster }
-export type OutboxRow = LocalImRow & { id: string; value: OutboxRecord }
+type StoredCell = Pick<ChatRow, 'value' | 'alias'>
+type RosterRow = LocalImRow & { id: string; value: StoredRoster }
+type OutboxRow = LocalImRow & { id: string; value: OutboxRecord }
 
 export type ForwardedCopy = { itemId: string; messageId: string }
 export type OutboxOperation =
@@ -342,7 +342,7 @@ function createAccountRepository(
 
 const identityCells = memoizeByReference((rows: readonly IdentityRow[], _: undefined) => new Map(rows.map((row) => [row.id, row.value])))
 const profileCells = memoizeByReference((rows: readonly ProfileRow[], _: undefined) => new Map(rows.map((row) => [row.id, row.value])))
-const PROFILE_KEYS = ['bio', 'agent_public', 'desired_status', 'device_id', 'category', 'is_official', 'local_path', 'updated_at'] as const
+const PROFILE_KEYS = ['bio', 'desired_status', 'device_id', 'category', 'is_official', 'local_path', 'updated_at'] as const
 /** The profile cell a value carries: a full read has every profile field (null or not); people[] has none. */
 function profileFields(value: unknown): Profile | null {
   if (!value || typeof value !== 'object' || !PROFILE_KEYS.every((key) => key in value)) return null

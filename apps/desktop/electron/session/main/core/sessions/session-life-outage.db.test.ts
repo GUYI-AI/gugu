@@ -2,6 +2,8 @@ import { noopLogger } from '@gugu/session-shared/logger';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openFixture } from '@tooling/utils/db';
 import type { AppDb } from '@main/db/client';
+import { START_RETRIES } from '@gugu/core/local/session-life/step';
+import { displayStatus } from '@shared/core/sessions/session-life';
 import type { Gen, StageName, StageOut } from '@gugu/core/local/session-life/types';
 import type { LegAdapter } from './session-life-adapter';
 import { SessionLife } from './session-life';
@@ -13,7 +15,7 @@ import { lifeStore } from './session-pending';
 let fixture: Awaited<ReturnType<typeof openFixture>>;
 beforeEach(async () => {
   fixture = await openFixture('empty'); mocks.db = fixture.db;
-  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title) VALUES ('s','p','S')");
+  fixture.sqlite.exec("INSERT INTO projects(id,name,path) VALUES ('p','P','/repo'); INSERT INTO sessions(id,project_id,title,runtime) VALUES ('s','p','S','acp')");
 });
 afterEach(() => { fixture.close(); mocks.db = undefined; });
 
@@ -32,7 +34,7 @@ function rig(timing: 'next-tool-call' | 'idle-only' = 'next-tool-call', ownedBy 
         return (at === 'identity' ? { kind: 'bound', agentUserId: 'agent' } : { at, gen: ctx.gen, timing }) as StageOut[K];
       }, dispatch, teardown,
       onExit: () => () => {}, onAgent: (_have, cb) => { agent = cb; return () => {}; } }),
-    forks: () => [], allForks: () => [], parentOf: () => null, ownedBy,
+    forks: () => [], parentOf: () => null, ownedBy,
     markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
   return { owner, dispatch, teardown, idle: () => agent(false), platform: (next: () => Promise<void>) => { platform = next; },
     workspace: (next: () => Promise<void>) => { workspace = next; },
@@ -47,10 +49,9 @@ it('waits for initial account restoration before recovering a queued schedule', 
   await r.owner.signIn('A'); await r.owner.quiescent('s');
   expect(lifeStore.row('s', row.seq).state).toBe('accepted');
   expect(r.dispatch).toHaveBeenCalledOnce();
-  await r.owner.signOut();
 });
 
-it('waits through account hydration but keeps a completed sign-out blocked', async () => {
+it('waits through account hydration', async () => {
   const ownership = Promise.withResolvers<boolean>();
   const checked = Promise.withResolvers<void>();
   const r = rig('next-tool-call', () => { checked.resolve(); return ownership.promise; });
@@ -60,10 +61,6 @@ it('waits through account hydration but keeps a completed sign-out blocked', asy
   expect(r.owner.recoverQueuedDelivery('s', 'hydrating-schedule', false)).toEqual({ state: 'waiting' });
   expect(r.dispatch).not.toHaveBeenCalled();
   ownership.resolve(true); await signingIn; await r.owner.quiescent('s');
-  await r.owner.signOut();
-  lifeStore.enqueue({ sessionId: 's', messageId: 'signed-out-schedule', text: 'leave pending', kind: 'session-direct' });
-  await vi.waitFor(() => expect(r.owner.recoverQueuedDelivery('s', 'signed-out-schedule', true))
-    .toEqual({ state: 'blocked', cause: 'The session is signed out' }));
   expect(r.dispatch).toHaveBeenCalledOnce();
 });
 
@@ -89,7 +86,6 @@ it('starts a session the outage failed once the backend is back, after clearing 
   expect(r.dispatch).toHaveBeenCalledTimes(1);
   // A running session is not started again.
   expect(r.owner.startAfterOutage(() => {})).toEqual([]);
-  await r.owner.signOut();
 });
 
 it('starts a session again once the workspace its start failed for mounts, and for no other failure', async () => {
@@ -111,7 +107,6 @@ it('starts a session again once the workspace its start failed for mounts, and f
   expect(r.dispatch).toHaveBeenCalledTimes(1);
   // Mounted again while it runs (the page opened once more): nothing starts.
   expect(r.owner.startAfterRepair('s', 'workspace')).toBe(false);
-  await r.owner.signOut();
 });
 
 it('a stop while the model-access stage never answers settles at once; a late answer is torn down', async () => {
@@ -128,7 +123,6 @@ it('a stop while the model-access stage never answers settles at once; a late an
   await vi.waitFor(() => expect(r.teardown.mock.calls.length).toBe(teardowns + 1));
   expect(r.teardown.mock.calls.at(-1)![0]).toHaveProperty('platform');
   expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
 it('recovers one scheduled queued identity after a start failure without changing duplicate-enqueue semantics', async () => {
@@ -154,7 +148,6 @@ it('recovers one scheduled queued identity after a start failure without changin
   expect(r.owner.recoverQueuedDelivery('s', 'scheduled-stable', true)).toEqual({ state: 'waiting' });
   await r.owner.quiescent('s');
   expect(r.dispatch).toHaveBeenCalledTimes(1);
-  await r.owner.signOut();
 });
 
 it('does not restart a scheduled input after an unknown ACK outcome', async () => {
@@ -167,7 +160,6 @@ it('does not restart a scheduled input after an unknown ACK outcome', async () =
   expect(r.owner.recoverQueuedDelivery('s', 'unknown-ack', true)).toEqual({ state: 'waiting' });
   expect(lifeStore.row('s', row.seq).state).toBe('unknown');
   expect(r.dispatch).toHaveBeenCalledOnce();
-  await r.owner.signOut();
 });
 
 it('waits for a busy recipient without restarting it or duplicating its queued input', async () => {
@@ -182,7 +174,6 @@ it('waits for a busy recipient without restarting it or duplicating its queued i
   r.idle(); await r.owner.quiescent('s');
   expect(lifeStore.row('s', queued.seq).state).toBe('accepted');
   expect(r.dispatch.mock.calls.map(call => call[1].message.id)).toEqual(['current-turn', 'scheduled-after-current-turn']);
-  await r.owner.signOut();
 });
 
 it('does not automate a failed stage that requires a person', async () => {
@@ -193,7 +184,6 @@ it('does not automate a failed stage that requires a person', async () => {
     .toEqual({ state: 'blocked', cause: 'sign-in required' });
   expect(r.owner.read('s').kind).toBe('failed');
   expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
 });
 
 it('never crosses a user stop to recover an earlier queued schedule', async () => {
@@ -206,5 +196,117 @@ it('never crosses a user stop to recover an earlier queued schedule', async () =
   expect(r.owner.recoverQueuedDelivery('s', 'before-user-stop', true))
     .toEqual({ state: 'blocked', cause: 'The session is held: user-stop' });
   expect(r.dispatch).not.toHaveBeenCalled();
-  await r.owner.signOut();
+});
+
+it('starts a failed start again after its backoff while the backend keeps answering, doubling the wait each time', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const r = rig(); await r.owner.signIn('A');
+    let refusals = 2;
+    r.platform(async () => { if (refusals-- > 0) throw new Error('ASSISTANT_ROLE_UNAVAILABLE'); });
+    const row = r.send('during-burst');
+    await r.owner.quiescent('s');
+    expect(r.owner.read('s').kind).toBe('failed');
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(r.owner.read('s').kind).toBe('failed');
+    await vi.advanceTimersByTimeAsync(1_000); await r.owner.quiescent('s');
+    // The second start failed too: its next try waits 60 s, not 30 s.
+    expect(r.owner.read('s').kind).toBe('failed');
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(r.dispatch).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000); await r.owner.quiescent('s');
+    expect(lifeStore.row('s', row.seq).state).toBe('accepted');
+    expect(r.dispatch).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+it('does not retry on its own a start that only a person can resolve', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const r = rig(); await r.owner.signIn('A');
+    r.platform(async () => { throw Object.assign(new Error('sign in to the provider'), { awaitsPerson: true }); });
+    r.send('held'); await r.owner.quiescent('s');
+    expect(r.owner.read('s').kind).toBe('failed');
+    r.platform(async () => {});
+    await vi.advanceTimersByTimeAsync(60 * 60_000); await r.owner.quiescent('s');
+    expect(r.owner.read('s').kind).toBe('failed');
+    expect(r.dispatch).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
+
+it('retries a start that keeps failing START_RETRIES times, then waits: a new delivery starts it once, with no retries anew', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const r = rig(); await r.owner.signIn('A');
+    let starts = 0;
+    r.platform(async () => { starts++; throw new Error('account unavailable'); });
+    r.send('first'); await r.owner.quiescent('s');
+    // 30 s, 1, 2, 4, 8 and 16 min: six retries; then a day passes with none.
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
+    expect(starts).toBe(1 + START_RETRIES);
+    r.send('second'); await r.owner.quiescent('s');
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
+    expect(starts).toBe(2 + START_RETRIES);
+    expect(r.owner.read('s').kind).toBe('failed');
+  } finally { vi.useRealTimers(); }
+});
+
+it('a person\'s stop on a failed start ends its retries, and nothing but the person starts it again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const r = rig(); await r.owner.signIn('A');
+    let starts = 0;
+    r.platform(async () => { starts++; throw new Error('account unavailable'); });
+    r.send('first'); await r.owner.quiescent('s');
+    await r.owner.interrupt('s', { k: 'interrupt', reason: 'user-stop' });
+    expect(r.owner.read('s')).toMatchObject({ kind: 'failed', awaitsPerson: true });
+    // It reads as the writer says once the stop settled its error (idle), not as the failure it was.
+    expect(displayStatus(r.owner.status('s'), 'idle')).toBe('idle');
+    expect(displayStatus(r.owner.status('s'), 'error')).toBe('error');
+    r.send('delivered-after-stop'); await r.owner.quiescent('s');
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000); await r.owner.quiescent('s');
+    expect(starts).toBe(1);
+    r.platform(async () => {});
+    r.owner.start('s'); await r.owner.quiescent('s');
+    expect(r.owner.read('s').kind).toBe('ready');
+  } finally { vi.useRealTimers(); }
+});
+
+it('restarts the sessions the outage failed a bounded few at a time, the next once one of them is up', async () => {
+  const ids = ['s1', 's2', 's3', 's4', 's5'];
+  fixture.sqlite.exec(ids.map(id => `INSERT INTO sessions(id,project_id,title,runtime) VALUES ('${id}','p','${id}','acp')`).join(';'));
+  let down = true;
+  const gates = new Map<string, PromiseWithResolvers<void>>();
+  const starting = new Set<string>(); let most = 0;
+  const dispatch = vi.fn<LegAdapter['dispatch']>(async () => ({ result: 'accepted', nativeReceiptId: 'native' }));
+  const owner = new SessionLife({ logger: noopLogger, sessions: () => ids, store: () => lifeStore,
+    adapter: (sessionId: string) => ({ leg: 'acp', timing: 'next-tool-call',
+      async run<K extends StageName>(at: K, _have: unknown, ctx: { gen: Gen }): Promise<StageOut[K]> {
+        if (at === 'platform') {
+          if (down) throw new Error('gugu-models:unreachable');
+          starting.add(sessionId); most = Math.max(most, starting.size);
+          const gate = Promise.withResolvers<void>(); gates.set(sessionId, gate);
+          await gate.promise; starting.delete(sessionId);
+        }
+        return (at === 'identity' ? { kind: 'bound', agentUserId: `agent-${sessionId}` } : { at, gen: ctx.gen, timing: 'next-tool-call' }) as StageOut[K];
+      }, dispatch, teardown: async () => {},
+      onExit: () => () => {}, onAgent: () => () => {} }),
+    forks: () => [], parentOf: () => null, ownedBy: async () => true,
+    markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {}, publish: () => {}, removed: () => {}, failed: vi.fn(), now: Date.now });
+  await owner.signIn('A');
+  for (const id of ids) owner.enqueue({ sessionId: id, messageId: `m-${id}`, text: 'hi', kind: 'ordinary' });
+  for (const id of ids) await owner.quiescent(id);
+  expect(ids.map(id => owner.read(id).kind)).toEqual(ids.map(() => 'failed'));
+
+  down = false;
+  expect(owner.startAfterOutage(() => {})).toEqual(ids);
+  await vi.waitFor(() => expect(starting.size).toBe(2));
+  expect(ids.filter(id => owner.read(id).kind === 'failed')).toHaveLength(3);
+  for (let released = 0; released < ids.length; released++) {
+    await vi.waitFor(() => expect(gates.size).toBeGreaterThan(released));
+    gates.get([...gates.keys()][released]!)!.resolve();
+  }
+  for (const id of ids) await owner.quiescent(id);
+  expect(dispatch).toHaveBeenCalledTimes(ids.length);
+  expect(most).toBe(2);
 });

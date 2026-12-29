@@ -12,6 +12,7 @@ import { runIntervalRecorder } from './run-interval-recorder';
 import { createTokenScanClient, type TokenCachePager, type TokenScanResult } from './token-scan-client';
 import { spawnTokenScanWorker } from './token-scan-worker/spawn';
 import { TOKEN_LOG_READERS } from './token-readers/registry';
+import { sandboxConfigRoot } from '../sessions/sandbox-home';
 import { configRootsFor } from './token-scan';
 import { requireNativeHome } from '@gugu/session-plugins/agents';
 
@@ -69,14 +70,14 @@ function getTokenScanClient(): ReturnType<typeof createTokenScanClient> {
 async function scanGuguTokens(): Promise<TokenScanResult> {
   const providers = TOKEN_LOG_READERS.map((reader) => reader.provider);
   const providerSessions = db
-    .select({ provider: sessions.provider, providerSessionId: sessions.providerSessionId })
+    .select({ id: sessions.id, config: sessions.config, provider: sessions.provider, providerSessionId: sessions.providerSessionId })
     .from(sessions)
     .where(isNotNull(sessions.providerSessionId))
     .all()
-    .filter((row): row is { provider: string; providerSessionId: string } =>
+    .filter((row): row is typeof row & { provider: string; providerSessionId: string } =>
       row.provider !== null && row.providerSessionId !== null && providers.includes(row.provider)
     )
-    .map((row) => ({ provider: row.provider, providerSessionId: row.providerSessionId.trim() }))
+    .map((row) => ({ provider: row.provider, providerSessionId: row.providerSessionId.trim(), ...(row.config?.sandbox ? { root: sandboxConfigRoot(row.id) } : {}) }))
     .filter((row) => row.providerSessionId.length > 0);
   const rootsByProvider: Record<string, string[]> = {};
   for (const reader of TOKEN_LOG_READERS) {

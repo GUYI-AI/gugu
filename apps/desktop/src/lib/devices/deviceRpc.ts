@@ -498,7 +498,7 @@ export function subscribeDeviceRpcEvents(
  * Test-only: 把一条**推送事件**塞进这台设备的频道(与 `_injectDeviceRpcReplyForTesting` 同族)。
  * 频道没开着时是 no-op —— 与真实通路一致:没订阅就收不到。
  */
-export function _injectDeviceRpcEventForTesting(deviceId: string, payload: unknown): void {
+function _injectDeviceRpcEventForTesting(deviceId: string, payload: unknown): void {
   if (!pipeHandlers.has(deviceId)) return
   dispatchDeviceEvent(deviceId, payload)
 }

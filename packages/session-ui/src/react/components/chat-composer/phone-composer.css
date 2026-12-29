@@ -74,7 +74,6 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: transparent;
   box-shadow: none;
   position: relative;
   z-index: 1;
@@ -84,18 +83,20 @@
 [data-slot='composer'][data-phone-capsule] [data-phone-editor-toggle] {
   align-self: start;
   margin-top: 4px;
+  background: transparent;
   color: var(--text-secondary);
 }
 [data-slot='composer'][data-phone-capsule] [data-phone-send] {
   align-self: end;
   margin-bottom: var(--phone-composer-action-bottom);
-  color: var(--color-white);
   border: 9px solid transparent;
-  background: var(--live-light);
   background-clip: padding-box;
 }
+[data-slot='composer'][data-phone-capsule] [data-composer-action='send'] {
+  color: var(--color-white);
+  background-color: var(--live-light);
+}
 [data-slot='composer'][data-phone-capsule] [data-phone-send]:is(:disabled, [data-disabled]) { opacity: 0.45; }
-[data-slot='composer'][data-phone-capsule] [data-phone-send][data-composer-action='stop'] { background-color: var(--danger-solid); }
 [data-slot='composer'][data-phone-capsule] [data-phone-send] > svg { width: 16px; height: 16px; }
 [data-slot='composer'][data-phone-capsule] [data-phone-editor-toggle] > svg { width: 20px; height: 20px; }
 /* Metadata belongs above the input; it never competes with the attachment or send target. */

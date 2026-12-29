@@ -101,8 +101,8 @@ export type SshUpgradeEvent = {
   /** waitingIdle:那台机器上这个账号有 agent 在跑,装好了、等它空闲再换(人可以点「现在重启更新」)。 */
   phase: 'updating' | 'done' | 'failed' | 'desktopTooOld' | 'waitingIdle' | 'confirmationRequired' | 'unconfirmed'
   percent?: number | null
-  /** 没升成,因为那台机器上的 server 老到没法自动更新:请人在那台机器上跑的安装命令。 */
-  reinstall?: string
+  /** 手动重装命令，或没有可用下载站时的配置提示。其他失败才建议重试。 */
+  reinstall?: string | { reason: 'noDownloadSite' }
   /** A click's bounded observer ended; the host's A7 request remains authoritative. */
   request?: number
   reportedVersion?: string | null

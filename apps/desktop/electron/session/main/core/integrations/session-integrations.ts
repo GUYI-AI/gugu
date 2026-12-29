@@ -6,7 +6,7 @@ import {
 } from '@gugu/session-plugins/integrations';
 import type { IntegrationUpstream } from '../../../../integration-mcp-bridge';
 import { integrationCredentialStore } from './integration-credential-store-instance';
-import { integrationConnectionService } from './integration-connection-service';
+import { integrationConnectionService, mcpOAuthServerUrl } from './integration-connection-service';
 import { isMailIntegration, mailIntegrationTools } from './mail/mail-tools';
 import type { PlatformCredentialService } from './platform-credentials';
 import { platformCredentials } from './platform-credentials-instance';
@@ -26,12 +26,6 @@ function keyedMcp(integrationId: string): IntegrationKeyedMcp | null {
   const methods = integrationPluginRegistry.get(integrationId)?.capabilities.auth.methods ?? [];
   for (const method of methods) if (method.kind === 'form' && method.mcp) return method.mcp;
   return null;
-}
-
-function mcpOAuthServerUrl(integrationId: string): string | null {
-  const methods = integrationPluginRegistry.get(integrationId)?.capabilities.auth.methods ?? [];
-  const method = methods.find((candidate) => candidate.kind === 'mcp-oauth');
-  return method?.kind === 'mcp-oauth' ? method.serverUrl : null;
 }
 
 /**

@@ -2,7 +2,7 @@ import type { WebContents } from 'electron'
 import { createLogger } from './lib/logger'
 
 /** Grep the main log for this to read what the shell policy (report-only) would have refused. */
-export const SHELL_CSP_LOG_PREFIX = '[shell-csp-report-only]'
+const SHELL_CSP_LOG_PREFIX = '[shell-csp-report-only]'
 
 const logger = createLogger('shell-csp')
 const seen = new Set<string>()

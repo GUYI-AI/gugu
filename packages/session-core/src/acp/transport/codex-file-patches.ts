@@ -1,3 +1,5 @@
+// Read by both the live Codex bridge (`codex-app-server-acp.mjs`) and the rollout parser (`session-record/sources/
+// codex-jsonl.ts`): a change here changes Codex history too and bumps its `resumeVersion` (@@@version-knobs).
 // Native Codex file facts enter ACP once. Patch bytes are never expanded into file contents.
 import { textFilePatch } from '../../lib/text-diff.ts'
 

@@ -43,8 +43,6 @@ export interface MentionItem {
   annotation?: string;
   /** When provided, selecting this item inserts raw text instead of a mention node. */
   insertText?: string;
-  /** Host-controlled resolving state for mention pills. Not included in plain-text serialization. */
-  pending?: boolean;
   /** 弹层里的一行说明(例如「还没读到那台机器上的任务」):照样列出,选不了,❌ 插进消息。 */
   disabled?: boolean;
 }
@@ -56,6 +54,8 @@ export type RenderMentionIcon = (attrs: {
   name?: string;
   role?: MentionRole | null;
   engine?: string | null;
+  /** The box it is drawn in: 14 in a pill (the default), 20 in a menu row's icon slot. */
+  size?: number;
 }) => ReactNode | null;
 
 // ── Context mention provider ──────────────────────────────────────────────────
@@ -138,8 +138,11 @@ export type CommandQuery = (query: string, requery?: boolean) => Promise<Command
 // ── Props ─────────────────────────────────────────────────────────────────────
 
 export interface PromptEditorRef {
-  /** One recording: provisional tail, append-only final words, and exact pre-recording document restoration. */
-  beginDictation(placement?: 'end' | 'caret'): { partial(text: string): void; append(text: string): void; restore(): void } | null;
+  /**
+   * One recording: a provisional tail, its final words, and exact pre-recording document restoration. The text comes in
+   * segments; after `retain`, `append` corrects each segment the user has not edited.
+   */
+  beginDictation(placement?: 'end' | 'caret'): { partial(segments: readonly string[]): void; append(segments: readonly string[]): void; retain?(): boolean; restore(): void } | null;
   /** Focus the editor, optionally moving the caret to a document boundary. */
   focus(position?: 'start' | 'end'): void;
   /** Clear all content. */
@@ -156,12 +159,6 @@ export interface PromptEditorRef {
   isComposing(): boolean;
   /** Imperatively insert a mention node at the current cursor position. */
   insertMention(item: MentionItem, options?: { keepSelection?: boolean }): void;
-  /** Ensure a mention node exists at the start of the editor, replacing duplicates. */
-  prependMention(item: MentionItem): void;
-  /** Remove all mention nodes with the given id. */
-  removeMention(id: string): void;
-  /** Update the pending state for mention nodes with the given id. */
-  setMentionPending(id: string, pending: boolean): void;
   /** The inline images in the document, in order (their attachment ids). */
   inlineImageIds(): string[];
   /** Place pictures at the caret, or at the point under `at` (a drop's client coordinates). */
@@ -217,6 +214,11 @@ export interface PromptEditorProps {
   onMentionInsert?: (item: MentionItem) => void;
   /** Reports whether the mention picker is visible. */
   onMentionMenuOpenChange?: (open: boolean) => void;
+  /**
+   * The box the @ and / menus are docked to instead of the caret (a phone's composer): as wide as it, against its edge,
+   * touch-list rows. Omitted: the menus open at the caret.
+   */
+  menuAnchorRef?: React.RefObject<HTMLElement | null>;
   /**
    * Preferred: typed provider for @ mention suggestions.
    * When both `mentionProvider` and `queryMentions` are provided,

@@ -36,8 +36,10 @@ async function open(owner: string | null) {
   const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
   windowLock = { release: releaseHeldDirectories };
   host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
+  expect(host.sessionDataOfAnotherAccount('someone else'), 'none is open yet').toBe(false);
   const dir = host.sessionDataDir();
   expect(host.sessionDataAccountId()).toBe(owner);
+  expect(['someone else', ...(owner ? [owner] : [])].map(host.sessionDataOfAnotherAccount)).toEqual([true, ...(owner ? [false] : [])]);
   return dir;
 }
 
@@ -118,20 +120,61 @@ it('exports each legacy history before 0055 even after a signed-out boot and an 
   old.close();
 });
 
-it('gives each split account a copy of the workspace layout, and session rows only to their own account', async () => {
+it('gives each split account its own workspace rows and a copy of the older view state, a session\'s layout only to its own account', async () => {
   legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
   const db = new Database(join(state.root, 'gugu4.db'));
   const insert = db.prepare("INSERT INTO kv (key, value) VALUES (?, '{}')");
-  for (const key of ['sidebar', 'navigation', 'chat:c1:tabs', 'view:A//screen', 'session:a:tabs', 'session:b:tabs']) insert.run('view-state:' + key);
+  for (const key of ['sidebar', 'navigation', 'chat:c1:tabs', 'view:A//screen', 'session:a:tabs', 'session:b:tabs',
+    'workspace:A/shell', 'workspace:A/chats/c1', 'workspace:A/sessions/a', 'workspace:A/sessions/b', 'workspace:B/shell']) insert.run('view-state:' + key);
   db.close();
   await open('A');
   const layout = (account: string) => {
     const copy = new Database(join(state.root, 'accounts', account, 'gugu4.db'), { readonly: true });
     try { return copy.prepare("SELECT key FROM kv WHERE key LIKE 'view-state:%' ORDER BY key").pluck().all(); } finally { copy.close(); }
   };
-  const shared = ['chat:c1:tabs', 'navigation', 'sidebar', 'view:A//screen'];
-  expect(layout('A')).toEqual([...shared, 'session:a:tabs'].map(key => 'view-state:' + key).sort());
-  expect(layout('B')).toEqual([...shared, 'session:b:tabs'].map(key => 'view-state:' + key).sort());
+  // Stored before the workspace: each account takes a copy, moved into its own workspace by the renderer.
+  const older = ['chat:c1:tabs', 'navigation', 'sidebar', 'view:A//screen'];
+  expect(layout('A')).toEqual([...older, 'session:a:tabs', 'workspace:A/shell', 'workspace:A/chats/c1', 'workspace:A/sessions/a']
+    .map(key => 'view-state:' + key).sort());
+  // B never reads A's keys: none of them come along, not even the node of B's own session written under A.
+  expect(layout('B')).toEqual([...older, 'session:b:tabs', 'workspace:B/shell'].map(key => 'view-state:' + key).sort());
+});
+
+it('gives the connections and keys, which name no account, to the one that ran last, and says whom the data names', async () => {
+  legacy(['a', 'b'], [['a', 'A'], ['b', 'B']]);
+  const db = new Database(join(state.root, 'gugu4.db'));
+  db.exec("INSERT INTO provider_accounts (id, provider_id, account_id, credential_ref, created_at, updated_at) VALUES ('x', 'harness:claude', 'work', '', 1, 1); INSERT INTO app_secrets (key, secret) VALUES ('model', 'sealed')");
+  db.close();
+  await open('B');
+  const kept = (account: string) => {
+    const copy = new Database(join(state.root, 'accounts', account, 'gugu4.db'), { readonly: true });
+    try { return ['SELECT account_id FROM provider_accounts', 'SELECT key FROM app_secrets'].flatMap(sql => copy.prepare(sql).pluck().all()); } finally { copy.close(); }
+  };
+  expect([kept('A'), kept('B')]).toEqual([[], ['work', 'model']]);
+  expect(JSON.parse(readFileSync(join(state.root, 'legacy-session-data', 'summary.json'), 'utf8'))).toMatchObject({ found: ['A', 'B'] });
+});
+
+// A data folder copied to another computer without the home that says who ran last: someone else signs in there first.
+it.each([['one account', [['a', 'A']]], ['two', [['a', 'A'], ['b', 'B']]]])('leaves the connections and keys of %s in the backup when nobody is known to have run last', async (_which, bindings) => {
+  legacy(bindings.map(([id]) => id!), bindings);
+  const db = new Database(join(state.root, 'gugu4.db'));
+  db.exec("INSERT INTO provider_accounts (id, provider_id, account_id, credential_ref, created_at, updated_at) VALUES ('x', 'harness:claude', 'work', '', 1, 1); INSERT INTO app_secrets (key, secret) VALUES ('model', 'sealed')");
+  db.close();
+  windowLock?.release();
+  vi.resetModules();
+  state.owner = null;
+  const host = await import('./session-data-dir');
+  const { holdDirectory, releaseDirectory, releaseHeldDirectories } = await import('../../../server/server-account-instance-lock');
+  windowLock = { release: releaseHeldDirectories };
+  host.setAccountDirectoryLock(holdDirectory, releaseDirectory);
+  host.makeAccountDirectory(state.root, 'C');
+  const kept = (dir: string) => {
+    const copy = new Database(join(state.root, dir, 'gugu4.db'), { readonly: true });
+    try { return ['SELECT account_id FROM provider_accounts', 'SELECT key FROM app_secrets', 'SELECT id FROM sessions'].flatMap(sql => copy.prepare(sql).pluck().all()); } finally { copy.close(); }
+  };
+  expect(kept(join('accounts', 'C'))).toEqual([]);
+  expect(kept(join('accounts', 'A'))).toEqual(['a']);
+  expect(kept('legacy-session-data')).toEqual(['work', 'model', ...bindings.map(([id]) => id)]);
 });
 
 it('keeps unbound sessions on a single-account machine', async () => {
@@ -433,6 +476,18 @@ it('refuses to open an account\'s sessions in the window while its own process h
   windowLock?.release();
   expect(later.acquire(dir)).toBe(true);
   later.release();
+});
+
+// What reads the session database at boot (a machine record's adoption among them) reads an account's directory in every
+// shape a process starts in; one build (#5730) opened a server's at its root (@@@machine-record-account-dir).
+it('opens an account\'s directory on a new desktop, an upgraded one, a server and a desktop account process', async () => {
+  expect(await open(null)).toBe(join(state.root, 'accounts', 'signed-out'));
+  rmSync(state.root, { recursive: true }); mkdirSync(state.root);
+  legacy(['a'], [['a', 'A']]);
+  expect(await open('A')).toBe(join(state.root, 'accounts', 'A'));
+  expect(await served('A')).toBe(join(state.root, 'accounts', 'A'));
+  state.userData = join(state.root, 'accounts', 'A');
+  expect(await served('A', 'desktop')).toBe(join(state.root, 'accounts', 'A'));
 });
 
 // Review (round 12): the signed-out directory opens under the same lock as an account's: a second process opening it

@@ -23,14 +23,14 @@
  * ❌ 不在行底下单独摆一颗按钮 —— owner 对那种形态的原话是「你这样搞得很突兀」。
  * 没有可做的事就只说事实（例如引擎正在更新：等几秒它自己就好了）。
  */
-import { For } from 'solid-js';
+import { For, Show } from 'solid-js';
 import type { MeasureCtx } from '@session-chat/core/define';
 import { readableLabel, rowTranslator } from '../readable-label';
 import { defineUnit } from '@session-chat/core/units';
 import { useChatTranslator } from '@session-chat/localization';
 import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import type { SessionConditionItem } from '@session-chat/model';
-import { boundaryAction, boundaryLabel, boundaryRow, boundaryRule } from './boundary.css';
+import { boundaryAction, boundaryLabel, boundaryRaw, boundaryRow, boundaryRule } from './boundary.css';
 
 /** 行高（px）。与 `compaction` / `context-reset` / 日界行同一个解剖。 */
 const SESSION_CONDITION_ROW_H = 24;
@@ -59,17 +59,32 @@ function conditionLabel(data: SessionConditionItem, translate: import('@session-
       );
 }
 
+/** The conversation's fold switch for 详情: by the raised text too, so another failure starts closed. */
+const rawKey = (data: SessionConditionItem) => `${data.id}:${data.raw}`;
+/** The opened text's padding, both sides of each axis, and its gap from the row. */
+const RAW_PAD = 8;
+const RAW_GAP = 6;
+
 function boundaryLayout(data: SessionConditionItem, ctx: MeasureCtx) {
-  const actions = (data.actions ?? []).reduce((sum, action) => sum + readableLabel(action.label, ctx).width + 10, 0);
-  return readableLabel(conditionLabel(data, rowTranslator(ctx)), ctx, ctx.width - 20 - actions, 12, 18);
+  const translate = rowTranslator(ctx);
+  const words = [...(data.actions ?? []).map(action => action.label), ...(data.raw ? [translate('transcript.condition.details')] : [])];
+  const actions = words.reduce((sum, word) => sum + readableLabel(word, ctx).width + 10, 0);
+  return readableLabel(conditionLabel(data, translate), ctx, ctx.width - 20 - actions, 12, 18);
 }
+
+const rowHeight = (data: SessionConditionItem, ctx: MeasureCtx) => Math.max(SESSION_CONDITION_ROW_H, boundaryLayout(data, ctx).height + 6);
+const rawLayout = (data: SessionConditionItem, ctx: MeasureCtx) =>
+  data.raw && ctx.expanded(rawKey(data)) ? readableLabel(data.raw, ctx, ctx.width - 2 * RAW_PAD, 12, 18) : null;
 
 export const sessionConditionUnitDef = defineUnit<SessionConditionItem, { rowH: number }>({
   kind: 'session-condition',
   margin: { top: 16, bottom: 12 },
   vars: { rowH: SESSION_CONDITION_ROW_H },
 
-  measure(data, ctx, vars_) { return Math.max(vars_.rowH, boundaryLayout(data, ctx).height + 6); },
+  measure(data, ctx) {
+    const raw = rawLayout(data, ctx);
+    return rowHeight(data, ctx) + (raw ? raw.height + 2 * RAW_PAD + RAW_GAP : 0);
+  },
 
   Render(props) {
     const translate = useChatTranslator();
@@ -77,35 +92,55 @@ export const sessionConditionUnitDef = defineUnit<SessionConditionItem, { rowH: 
     const layout = () => boundaryLayout(props.data, props.ctx.measureCtx!());
     const label = () => conditionLabel(props.data, translate);
 
+    const raw = () => rawLayout(props.data, props.ctx.measureCtx!());
+
     return (
-      <div
-        data-slot="session-condition"
-        data-condition-code={props.data.code}
-        role="status"
-        aria-label={label()}
-        class={boundaryRow}
-        // Keep the readable condition and its actions; diagnostics belong to the host log.
-        title={label()}
-        style={{ height: `${Math.max(props.vars.rowH, layout().height + 6)}px` }}
-      >
-        <span data-slot="session-condition-rule" aria-hidden="true" class={boundaryRule} />
-        <span data-slot="session-condition-label" class={boundaryLabel}>
-          {layout().text}
-        </span>
-        <For each={props.data.actions ?? []}>
-          {(action, index) => (
+      <div>
+        <div
+          data-slot="session-condition"
+          data-condition-code={props.data.code}
+          role="status"
+          aria-label={label()}
+          class={boundaryRow}
+          // Keep the readable condition and its actions; diagnostics stay behind 详情 and in the host log.
+          title={label()}
+          style={{ height: `${rowHeight(props.data, props.ctx.measureCtx!())}px` }}
+        >
+          <span data-slot="session-condition-rule" aria-hidden="true" class={boundaryRule} />
+          <span data-slot="session-condition-label" class={boundaryLabel}>
+            {layout().text}
+          </span>
+          <For each={props.data.actions ?? []}>
+            {(action, index) => (
+              <button
+                type="button"
+                data-slot="session-condition-action"
+                class={boundaryAction}
+                disabled={action.pending}
+                onClick={event => commands().onConditionAction?.({ index: index(), anchor: event.currentTarget })}
+              >
+                {action.label}
+              </button>
+            )}
+          </For>
+          <Show when={props.data.raw}>
             <button
               type="button"
-              data-slot="session-condition-action"
+              data-slot="session-condition-details"
               class={boundaryAction}
-              disabled={action.pending}
-              onClick={event => commands().onConditionAction?.({ index: index(), anchor: event.currentTarget })}
+              aria-expanded={props.ctx.viewState.isCollapsed(rawKey(props.data))}
+              data-collapse-id={rawKey(props.data)}
+              data-collapse-anchor={props.data.id}
             >
-              {action.label}
+              {translate('transcript.condition.details')}
             </button>
-          )}
-        </For>
-        <span data-slot="session-condition-rule" aria-hidden="true" class={boundaryRule} />
+          </Show>
+          <span data-slot="session-condition-rule" aria-hidden="true" class={boundaryRule} />
+        </div>
+        <Show when={raw()}>
+          {/* ❌ `<pre>`: its monospace default is wider than the font the breaks were measured in. */}
+          {(shown) => <div data-slot="session-condition-raw" class={boundaryRaw} style={{ 'margin-top': `${RAW_GAP}px`, padding: `${RAW_PAD}px` }}>{shown().text}</div>}
+        </Show>
       </div>
     );
   },

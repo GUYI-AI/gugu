@@ -73,5 +73,8 @@ export const browserLinkCopiedChannel = defineEvent<{
   url: string;
 }>('browser:link-copied');
 
+/** A download from a web tab did not reach the place the person chose. */
+export const browserDownloadFailedChannel = defineEvent<{ filename: string }>('browser:download-failed');
+
 /** Space released in the native guest returns the person to annotation mode. */
 export const browserAnnotationSpaceChannel = defineEvent<{ browserId: string; pressed: boolean }>('browser:annotation-space');

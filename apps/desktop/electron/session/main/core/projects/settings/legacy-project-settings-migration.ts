@@ -132,7 +132,6 @@ export async function migrateLegacyProjectSettingsIfNeeded({
         defaultBranchFallback
       );
     }
-    if (legacy.tmux !== undefined) next.tmux = legacy.tmux;
   }
 
   if (legacy && !shareableAlreadyMigrated) {
