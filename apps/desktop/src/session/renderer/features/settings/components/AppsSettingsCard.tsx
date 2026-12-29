@@ -6,13 +6,15 @@ import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useAppDetailRequest } from '@renderer/features/apps/use-app-detail-request';
 import { AddSkillButton } from '@renderer/features/apps/installed/InstalledSkills';
 import { SkillMarket } from '@renderer/features/apps/skill-market/SkillMarket';
+import { skillPlace } from '@renderer/features/apps/skill-market/skill-market';
 import { closeAppsDetail, currentAppsLocation, moveAppsLocation, openAppsLocation, previousAppsLocation, type AppsLocation, type AppsTab } from '@renderer/features/apps/apps-location';
 import { transferPercent } from '@/lib/files/transferPercent';
 import { messageForUser } from '@/lib/userFacingError';
 import { BookOpen, CircleAlert, Compass, Download, LayoutGrid, Plug, SquareTerminal, UserRound } from '@/lib/icons';
 import type { Expert } from '@/lib/experts';
+import type { Forging } from '@renderer/features/apps/panel/expert-forge';
 import { ExpertMarket } from '@renderer/features/apps/panel/expert-market';
-import { expertChoices } from '@renderer/features/sessions/expert-choice';
+import { expertChoices, pickExpert } from '@renderer/features/sessions/expert-choice';
 import { UI_EVENTS } from '@/lib/uiEvents';
 import { action } from 'mobx';
 import { observer } from 'mobx-react-lite';
@@ -51,10 +53,11 @@ import { askInShell, installConsentPrompt, type InstallConsentAsk } from '@rende
 import { alsoOnMachines, INSTALL_CONSENT_HUMAN_WINDOW_MS, type InstallGrant, type InstallAlsoOnMachine } from '@shared/extensions/host-actions';
 import { findRemoteHostsBridge } from '@shared/remote-hosts';
 import { installedElsewhere } from '@renderer/features/apps/installed-elsewhere';
-import { appAgentStatus, appDataBytes, marketChanged, marketEntry, marketInstallRanking, marketSearch, marketShelf } from '@renderer/features/apps/market-replicas';
+import { appAgentStatus, appDataBytes, marketChanged, marketEntry, marketSearch, marketShelf, MarketUnreachable, useMarketInstallRanking } from '@renderer/features/apps/market-replicas';
 import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/apps/panel/agent-market-content';
 import { AddConnectorButton, ConnectorMarketPage } from '@renderer/features/apps/panel/connector-market-page';
+import { connectorPlace } from '@renderer/features/apps/panel/connector-market-catalog';
 import { DesktopAppMarket } from '@renderer/features/apps/panel/desktop-app-market';
 import { MarketDetailConfirmations } from '@renderer/features/apps/panel/market-detail-dialog';
 import { MarketAppDevices } from '@renderer/features/apps/panel/market-detail-app-devices';
@@ -153,7 +156,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const location = currentAppsLocation();
   const tab = location.tab;
   const installedPlace = installedPlaceOf(location);
-  const [expertKind, setExpertKind] = useState<Expert['kind']>('expert');
+  // Kept across the tabs: the forge sends people to the skill market and they come back to what they had picked.
+  const [forging, setForging] = useState<Forging | null>(null);
   const lastInstalled = useRef(installedPlace);
   const setTab = (next: AppsTab) => {
     if (next === tab) return;
@@ -174,7 +178,6 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       moveAppsLocation((here) => ({ ...here, installed: undefined, detail: undefined }));
     }
   };
-  const [skillCategory, setSkillCategory] = useState('all');
   const [agentCategory, setAgentCategory] = useState<AgentMarketFilter>('all');
   const [chip, setChip] = useState<'all' | MarketCategory>('all');
   // 刚在产品页里装好的那一个:那一页头下面说一句「装好了」和去哪找它。
@@ -189,6 +192,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   });
 
   const scroller = () => scrollingAncestor(rootRef.current);
+  // The connector and skill markets keep their own words, pages and scroll (@@@market-listing).
+  const place = location.installed ? null : tab === 'connectors' ? connectorPlace : tab === 'skills' ? skillPlace : null;
   const [query, setQuery] = useState('');
   // 搜索词打到服务端去,所以敲字要缓一拍 —— 每个字符一趟请求是在替用户刷自己的清单接口。
   const debouncedQuery = useDebounce(tab === 'market' ? query.trim() : '', 250);
@@ -199,7 +204,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // The market's home (featured, its order, popular) is drawn from the shelf and the install ranking together: read with
   // the shelf, and the home waits for it (an unreadable ranking = the catalog's order). ❌ The home drawn without it and
   // re-sorted when it lands: the first open of Apps showed one page, then another.
-  const rankingReading = useReplica(marketInstallRanking, machineOffline || inventoryOnly ? null : []);
+  const rankingReading = useMarketInstallRanking(!machineOffline && !inventoryOnly);
   const searchArgs = marketSearchArgs(machineOffline, inventoryOnly, debouncedQuery, host.key, pages);
   const searchReading = useReplica(marketSearch, searchArgs);
   const searchBefore = useReplica(marketSearch, searchArgs && pages > 1 ? [host.key, debouncedQuery, pages - 1] : null, { read: false });
@@ -324,7 +329,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // An App's page opens at its top; the list comes back as far down as it was left.
   useLayoutEffect(() => {
     const scrolled = scroller();
-    if (scrolled) scrolled.scrollTop = detailId ? 0 : location.scroll ?? 0;
+    if (scrolled && (detailId || !place)) scrolled.scrollTop = detailId ? 0 : location.scroll ?? 0;
   }, [detailId, tab]);
   useBrowseList(rootRef, scroller, browsing?.subject.manifest.id ?? skillId, shelf.status === 'ready' ? shelf.items.length : 0);
 
@@ -354,8 +359,6 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
 
   // 下载站那一趟回来了(打开这一页时去的那趟,或者别处 —— 启动、安装 —— 去的):变了,市场这一块和「有新版 / 被撤回」
   // 一起从新的那份重读(两边永远是同一刻,10-08 的一致性);没变什么都不重画;没取到,照旧画手上那份、页头写「上次更新于 …」。
-  const fullShelfRef = useRef(fullShelf);
-  fullShelfRef.current = fullShelf;
   const onMarketRefreshed = (refreshed: MarketRefreshed) => {
     if (refreshed.outcome === 'failed') {
       setMarketStale(refreshed.fetchedAt);
@@ -363,8 +366,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     }
     setMarketStale(null);
     // 变了:这台机器的市场那几份重读(推送和回答报的同一刻只读一回,marketChanged 按那一刻去重);画着的那份就是这一刻的也不读。
-    if (refreshed.outcome !== 'changed' || refreshed.fetchedAt === fullShelfRef.current?.fetchedAt) return;
-    if (!marketChanged(host.key, refreshed.fetchedAt)) return;
+    if (refreshed.outcome !== 'changed' || !marketChanged(host.key, refreshed.fetchedAt)) return;
     // 本机那份「有新版」由 wireMarketRefresh 跟着推送重查;别的机器的推送未必转得过来,这里查。
     if (!host.local) void marketUpdates.refresh(host.key);
   };
@@ -385,15 +387,17 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     // With it 「有什么要告诉你的」 too (spec:启动时一次、打开设置页时一次,❌ 轮询;启动时那一次是 wire-market-refresh 的)。
     void refresh();
     if (inventoryOnly) return;
-    // 这一次和下面的市场清单都先从那台机器手上的目录答(❌ 等下载站);同时让它去下载站取一趟,回来的结果走
-    // onMarketRefreshed。结果用回答带回:别的机器的推送未必转得到这个窗口。比这一版旧的机器没有这一问,照旧现取。
+    // A remount forgets openedAt. The shared shelf still knows when it was read for this host.
+    // A restored shelf is stale, so it always checks the index behind the first frame.
+    const held = marketShelf.peek(host.key);
+    if (held.state === 'value' && !held.stale && !held.error) return;
     void api
       .marketRefresh()
       .then((result) => {
         if (result.success && result.data) onMarketRefreshedRef.current(result.data);
       })
       .catch((error: unknown) => log.warn('App market refresh not asked:', error));
-  }, [refresh, shown, inventoryOnly]);
+  }, [refresh, shown, inventoryOnly, host.key]);
 
   /**
    * 从市场装:装法只有一条 —— main 的 installExtensionFromMarket(群里的「用 X 打开」、首启那一页、agent 的 app_install 走的
@@ -761,7 +765,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const takeExpert = (expert: Expert, prompt?: string) => {
     const composer = expertChoices.takeMarketComposer();
     const draftKey = composer?.draftKey ?? NEW_SESSION_DRAFT_KEY;
-    expertChoices.set(draftKey, expert);
+    pickExpert(draftKey, expert);
     if (prompt) composerDrafts.set(draftKey, prompt);
     if (composer) composer.reopen();
     else navigate('new-session');
@@ -883,7 +887,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     setQuery(replacementId);
   };
 
-  const searchPlaceholder = searchPlaceholderOf(tab, translate, expertKind);
+  const searchPlaceholder = forging && tab === 'experts' ? translate('forge.search') : searchPlaceholderOf(tab, translate);
   const pendingPermissionsOf = (appId: string) => pendingPermissionsIn(pendingPermissions, appId);
 
   if (renderInstalledApps) {
@@ -943,8 +947,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       containerClassName="w-full min-w-0"
       placeholder={searchPlaceholder}
       aria-label={searchPlaceholder}
-      value={query}
-      onChange={(event) => { setQuery(event.target.value); if (tab === 'skills' && event.target.value) setSkillCategory('all'); }}
+      value={place ? place.query : query}
+      onChange={(event) => (place ? place.search : setQuery)(event.target.value)}
     />
   );
 
@@ -1166,13 +1170,14 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         <fieldset disabled={!!notice?.readOnly} className="contents">
           {listing && installedPage}
 
-          {shownTab === 'skills' && <SkillMarket query={query} category={skillCategory} onCategory={(next) => { setSkillCategory(next); setQuery(''); }} selected={skillId}
+          {shownTab === 'skills' && <SkillMarket selected={skillId}
             onOpen={(id) => (skillId ? replacePage : openPage)({ page: 'skill', extensionId: id })} onBack={() => closeAppsDetail({ ...location, detail: undefined })} />}
 
-          {shownTab === 'connectors' && <ConnectorMarketPage query={query} />}
+          {shownTab === 'connectors' && <ConnectorMarketPage />}
 
           {shownTab === 'experts' && (
-            <ExpertMarket query={query} installedOnly={!!installedPlace} kind={expertKind} onKindChange={setExpertKind} onUse={takeExpert} />
+            <ExpertMarket query={query} installedOnly={!!installedPlace} onUse={takeExpert}
+              forging={forging} onForge={(next) => { if (!next !== !forging) setQuery(''); setForging(next); }} />
           )}
 
           {shownTab === 'agents' && onOpenAgentDetail && (
@@ -1207,41 +1212,30 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
                 )}
 
                 {!machineOffline && (appShelf.status === 'error' || shownFailure) && (
-                  <div className="mk-status" role="alert">
+                  <div className="mk-status" role="alert" data-testid={shownFailure instanceof MarketUnreachable ? 'app-market-offline' : undefined}>
                     <CircleAlert className="size-4 shrink-0" />
-                    <span className="min-w-0">{translate('apps.marketUnavailable')}</span>
+                    <span className="min-w-0">{translate(shownFailure instanceof MarketUnreachable ? 'apps.marketOfflineUnreachable' : 'apps.marketUnavailable')}</span>
                     <Button type="button" variant="ghost" size="sm" onClick={retryShelf}>
                       {translate('apps.retry')}
                     </Button>
                   </div>
                 )}
 
-                {!machineOffline &&
-                  appShelf.status === 'ready' &&
-                  (appShelf.errorKind ? (
-                    // 连不上下载站:只说这一句和「重试」—— 市场只有这一个来源,已装的 App 照常能用(App 市场方案 10-07);
-                    // ❌ 再画「这里还没有 App」:读不到清单和清单是空的是两件事。
-                    <div className="mk-status" role="status" data-testid="app-market-offline">
-                      <span>{translate('apps.marketOfflineUnreachable')}</span>
-                      <Button type="button" variant="ghost" size="sm" onClick={retryShelf}>
-                        {translate('apps.retry')}
-                      </Button>
-                    </div>
-                  ) : (
-                    <DesktopAppMarket
-                      shelf={appShelf}
-                      scores={rankingReading.state === 'value' ? rankingReading.value : null}
-                      query={appShelf.query}
-                      category={chip}
-                      onCategoryChange={setChip}
-                      statusOf={marketStatus}
-                      onOpen={openShelfDetail}
-                      resourceOf={resourceOf}
-                      sentinelRef={sentinelRef}
-                      stale={marketStale ? translate('apps.marketStale', { time: marketStaleTime(marketStale, locale) }) : null}
-                      selectedId={browsing?.subject.manifest.id}
-                    />
-                  ))}
+                {!machineOffline && appShelf.status === 'ready' && (
+                  <DesktopAppMarket
+                    shelf={appShelf}
+                    scores={rankingReading.state === 'value' ? rankingReading.value : null}
+                    query={appShelf.query}
+                    category={chip}
+                    onCategoryChange={setChip}
+                    statusOf={marketStatus}
+                    onOpen={openShelfDetail}
+                    resourceOf={resourceOf}
+                    sentinelRef={sentinelRef}
+                    stale={marketStale ? translate('apps.marketStale', { time: marketStaleTime(marketStale, locale) }) : null}
+                    selectedId={browsing?.subject.manifest.id}
+                  />
+                )}
               </div>
               {browsing && <div className="mk-browse-page" data-testid="apps-product">{productPage(browsing)}</div>}
             </div>

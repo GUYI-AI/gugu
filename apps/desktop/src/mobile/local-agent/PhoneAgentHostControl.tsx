@@ -6,7 +6,9 @@ import { usePhoneDeviceSettings } from '../phone-device/phoneDeviceSettings'
 import { phoneAgentAvailable } from './nativeAgent'
 import { Capacitor } from '@capacitor/core'
 import { platform } from '@/platform'
+import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { PhoneAgentHostView } from './PhoneAgentHostView'
+import { phoneHostFailed } from './phoneHostFailed'
 const IOSPhoneAgentHostControl = lazy(() => import('./IOSPhoneAgentHostControl').then(module => ({ default: module.IOSPhoneAgentHostControl })))
 
 /** Hosting is a device setting; Agent creation and conversations stay in their existing flows. */
@@ -18,7 +20,7 @@ function AndroidPhoneAgentHostControl({ ownerId, setup, summary }: { ownerId: st
   const [error, setError] = useState<string | null>(null)
   const host = phone.host?.ownerId === ownerId ? phone.host : null
   const ready = settings.hostEnabled && host?.ready && host.status === 'ready'
-  const failed = settings.hostEnabled && (host?.status === 'failed' || host?.status === 'interrupted' || host?.status === 'stopped' || phone.link.state === 'error')
+  const failed = settings.hostEnabled && phoneHostFailed(host, phone.link.state === 'error')
   const hostError = !settings.hostEnabled ? null
     : host?.status === 'failed' || host?.error || phone.link.state === 'error'
       ? t('devices.phoneActions.host.operationFailed')
@@ -56,13 +58,14 @@ function AndroidPhoneAgentHostControl({ ownerId, setup, summary }: { ownerId: st
     finally { setChanging(null) }
   }
 
-  return <PhoneAgentHostView setup={setup} summary={summary} enabled={settings.hostEnabled} ready={!!ready} failed={!!failed}
+  return <PhoneAgentHostView setup={setup} summary={summary} enabled={settings.hostEnabled} ready={!!ready} failed={failed}
     changing={changing} error={error} hostError={hostError} statusText={statusText} changeHost={changeHost}
     enable={() => { void enable() }} />
 }
 
 export function PhoneAgentHostControl(props: { ownerId: string; setup?: boolean; summary?: boolean }) {
-  if (!platform.capabilities?.phoneAgentHost) return null
+  const phoneAgents = usePhoneAgentsOffered()
+  if (!phoneAgents || !platform.capabilities?.phoneAgentHost) return null
   return Capacitor.getPlatform() === 'ios'
     ? <Suspense fallback={null}><IOSPhoneAgentHostControl {...props} /></Suspense>
     : <AndroidPhoneAgentHostControl {...props} />

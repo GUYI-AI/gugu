@@ -19,22 +19,37 @@ const fileMenu = replica({
   name: 'desktopChatFileActions',
   scope: 'account',
   networkMode: 'always',
-  read: async (_account: string, source: AttachmentSource, part: 'menu' | 'programs'): Promise<FileOption[]> =>
-    desktopFileOptions(source)?.(part === 'menu' ? 'menu' : undefined) ?? [],
-  keep: 0,
+  read: async (_account: string, source: AttachmentSource): Promise<FileOption[]> =>
+    desktopFileOptions(source)?.('menu') ?? [],
+  keep: 60_000,
   fresh: 0,
 })
 
-// The portal mounts these rows only when Open With is expanded.
-function Programs({ source, run }: { source: AttachmentSource; run: (pick: FilePick) => void }) {
+// Keep a warm submenu for the same account, file and revision. Every pick still
+// rechecks access, the revision and the system's current list on the host.
+const filePrograms = replica({
+  name: 'desktopChatFilePrograms',
+  scope: 'account',
+  networkMode: 'always',
+  read: async (_account: string, source: AttachmentSource, sha: string): Promise<FileOption[]> => {
+    const rows = await desktopFileOptions(source)?.()
+    return rows?.filter(row => 'choices' in row && row.choices.every(choice => choice.pick.sha === sha)) ?? []
+  },
+  fresh: 30_000,
+  keep: 60_000,
+})
+
+function Programs({ source, sha, run }: { source: AttachmentSource; sha?: string; run: (pick: FilePick) => void }) {
   const { t } = useTranslation('messaging')
-  const reading = useReplica(fileMenu, [source, 'programs'])
+  const reading = useReplica(filePrograms, sha ? [source, sha] : null)
   if (reading.state === 'unknown') return <MenuItem disabled>{t('common.loading')}</MenuItem>
-  if (reading.state === 'error' || reading.error || !reading.value.length) return <MenuItem disabled>{t('linkPill.fileUnavailable')}</MenuItem>
+  if (reading.state === 'error' || reading.error) return <MenuItem disabled>{t('linkPill.fileUnavailable')}</MenuItem>
   const programs = reading.value.find(row => 'choices' in row)
   if (!programs) return <MenuItem disabled>{t('header.noApps')}</MenuItem>
-  return <>{programs.choices.map(({ label, pick }, index) =>
-    <MenuItem key={index} onClick={() => run(pick)}>{label}</MenuItem>)}</>
+  return <>{programs.choices.map(({ icon, label, pick }) =>
+    <MenuItem key={pick.action === 'open' ? pick.handler : label}
+      icon={icon ? <img src={icon} width={18} height={18} alt="" draggable={false} /> : <AppWindow size={15} />}
+      onClick={() => run(pick)}>{label}</MenuItem>)}</>
 }
 
 type MenuOptions = {
@@ -54,7 +69,7 @@ export function DesktopFileMenu({ source, ...props }: MenuOptions & { source?: A
 function FileRows({ source, close, items = [], children }: MenuOptions & { source: AttachmentSource }) {
   const { i18n } = useTranslation('messaging')
   const { toast } = useToast()
-  const reading = useReplica(fileMenu, [source, 'menu'])
+  const reading = useReplica(fileMenu, [source])
   const request = desktopFileOptions(source)
   if (!request) return children?.(items) ?? null
   const labels = hostCatalog(matchSupportedLocale(i18n.resolvedLanguage) ?? FALLBACK_LOCALE).fileActions
@@ -73,17 +88,24 @@ function FileRows({ source, close, items = [], children }: MenuOptions & { sourc
   // A pending file check can enable a command, but it cannot move Reply or replace it under the pointer.
   const original = items.find(item => item.key === 'download')
   const saveAs = choice('saveAs')
+  const file = rows.find(row => 'pick' in row)
+  const sha = file && 'pick' in file ? file.pick.sha : undefined
+  const other = items.filter(item => item.key !== 'download' && item.key !== 'showInFolder')
+  const folder = items.find(item => item.key === 'showInFolder')
   return <>
+    {children?.(folder ? [...other, folder] : other)}
+    {children && <MenuSeparator />}
+    {reading.state !== 'unknown' && !sha
+      ? <MenuItem icon={<AppWindow size={15} />} data-testid="file-open-with" disabled>{labels.open}</MenuItem>
+      : <MenuSubmenu label={labels.open} icon={<AppWindow size={15} />} data-testid="file-open-with"
+          wide onIntent={() => { if (sha) void filePrograms.prefetch(source, sha) }}>
+          <Programs source={source} sha={sha} run={run} />
+        </MenuSubmenu>}
     {command('reveal', translateSessionMessage(REVEAL_LABEL_KEY), <FolderOpen size={15} />)}
-    <MenuSubmenu label={labels.open} icon={<AppWindow size={15} />} data-testid="file-open-with">
-      <Programs source={source} run={run} />
-    </MenuSubmenu>
     {command('copy', labels.path, <Copy size={15} />)}
     {saveAs ? command('saveAs', labels.saveAs, <Download size={15} />)
       : original && !choice('download') ? <MenuItem data-testid="file-download" icon={<Download size={15} />}
           disabled={original.disabled} onClick={original.onSelect}>{original.label}</MenuItem>
       : command('download', labels.download, <Download size={15} />)}
-    {children && <MenuSeparator />}
-    {children?.(items.filter(item => item.key !== 'download'))}
   </>
 }

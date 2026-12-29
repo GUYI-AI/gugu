@@ -10,11 +10,12 @@ import { safeFailureLine } from '@/session/renderer/features/sessions/gugu-reaso
 import { useToast } from '../toastContext'
 import type { MessageActionTarget, MessageMenuAbout } from './messageActionItems'
 import { downloadSendFiles } from './messageAlbumDownload'
-import { downloadBlob } from '@/lib/files/download'
+import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
 import type { MessageStickerSource } from './sticker-library/messageStickerAction'
 
-async function originalImage(source: AttachmentSource): Promise<Blob> {
+/** A file's own bytes, read whole: what a copy or a save takes, never the thumbnail a row draws. */
+export async function originalBytes(source: AttachmentSource): Promise<Blob> {
   if (source.kind === 'url') {
     const local = sentFileCopy(source)
     if (local) return local
@@ -30,11 +31,11 @@ export function useMessageFileHandlers() {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
   const report = (title: string, error: unknown) => toast(title, 'error', transferBudgetText(error) ?? safeFailureLine(String((error as Error)?.message ?? error)))
-  const copyImage = async (read: () => Promise<Blob>) => {
+  const copyImage = async (read: () => Promise<Blob>, told?: string) => {
     if (!canWriteImageToClipboard()) { toast(t('shell.imagePreview.copyUnsupported', { ns: 'main' }), 'error'); return }
     try {
       await writeImageBlobToClipboard(await read())
-      notifyCopied(t('message.copied'))
+      notifyCopied(told ?? t('message.copied'))
     } catch (error) {
       report(t('shell.imagePreview.copyFailed', { ns: 'main' }), error)
     }
@@ -45,7 +46,7 @@ export function useMessageFileHandlers() {
         .catch((error: unknown) => report(t('chatArea.filePreview.showInFolderFailed'), error))
     },
     failed: (error: unknown) => { report(t('chatArea.downloadFailed'), error) },
-    copy: (read: () => Promise<Blob>) => { void copyImage(read) },
+    copy: (read: () => Promise<Blob>, told?: string) => { void copyImage(read, told) },
   }
 }
 
@@ -73,8 +74,19 @@ export function chatMenuFile(rows: readonly MessageItem[], id: string, streaming
   const present = media.source.kind !== 'gone'
   return {
     source: media.source, chatId: row.chat_id, fileName: media.fileName, mimeType: media.mimeType, sticker: { message: row, media, streaming },
-    ...(present ? { read: () => originalImage(media.source), download: () => downloadSendFiles([row]) } : {}),
+    ...(present ? { read: () => originalBytes(media.source), download: () => downloadSendFiles([row]) } : {}),
   }
+}
+
+/** 复制 from the menu of pictures sent without words: the clipboard holds one picture, so of several it takes the
+ *  first and says so (`ofSeveral`). */
+export function firstPictureCopy(rows: readonly MessageItem[], streaming: boolean,
+  handlers: Omit<Parameters<typeof messageFileActions>[1], 'copy'> & ReturnType<typeof useMessageFileHandlers>, ofSeveral: string): (() => void) | undefined {
+  const pictures = rows.filter(row => parseAttachmentContent(row.content, row)?.kind === 'image')
+  if (!pictures.length) return undefined
+  return messageFileActions(chatMenuFile(pictures, pictures[0]!.id, streaming), {
+    ...handlers, copy: read => handlers.copy(read, pictures.length > 1 ? ofSeveral : undefined),
+  }).copyAttachment
 }
 
 /**
@@ -100,6 +112,10 @@ export function messageFileActions(file: MenuFile | null, { hasWords, mobile, gr
     onShowInFolder: itemId && chatId && showInFolder ? () => showInFolder(chatId, itemId) : undefined,
     copyAttachment: image && read ? () => copy(read) : undefined,
     stickerSource: file.sticker,
-    onDownload: read ? () => { void (download ? download() : read().then(blob => downloadBlob(blob, file.fileName))).catch(failed); close() } : undefined,
+    onDownload: read ? () => {
+      // Without a way of its own it is the file's bytes under its name, keyed by where they come from.
+      void (download ? download() : saveWithFeedback(source ? JSON.stringify(source) : file.fileName, file.fileName, async task => task.save(await read(), file.fileName))).catch(failed)
+      close()
+    } : undefined,
   }
 }

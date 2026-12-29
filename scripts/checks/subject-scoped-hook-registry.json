@@ -14,6 +14,10 @@
     "  derived        —— 没有自有 state,值全部由下游 hook 当场派生",
     "  no-own-state   —— 只有 ref / useMemo,不承载『关于某个主体的读数』"
   ],
+  "apps/desktop/src/hooks/useTopicSourceId.ts::useTopicSourceId": {
+    "how": "derived",
+    "why": "No state of its own: the chat list summary and the topic record replica are both looked up by the current chat id in render."
+  },
   "apps/desktop/src/hooks/useContact.ts::useMyAgent": {
     "how": "keyed-map",
     "why": "The person's cells and the by-id read are looked up by the current id during render; useMemo depends on them."
@@ -21,6 +25,14 @@
   "apps/desktop/src/hooks/useContact.ts::useContact": {
     "how": "keyed-map",
     "why": "The person's cells, whether they are my friend, and my name for them are looked up by the current id during render."
+  },
+  "apps/desktop/src/hooks/useDirectoryAliases.ts::useAliasTarget": {
+    "how": "derived",
+    "why": "Each render looks up the current person in the current account's contacts or directory and returns no target until their alias is known. The hook keeps no state of its own."
+  },
+  "apps/desktop/src/hooks/useFriendRequest.ts::useFriendRequest": {
+    "how": "subject-scoped",
+    "why": "The only state of its own, the send in progress, is stored with the account and person it is for and reads false for any other; offered and pending are read at render time from the friend list and sent requests with the current ids."
   },
   "apps/desktop/src/hooks/useRejectedSessionInputCommands.ts::useRejectedSessionInputCommands": {
     "how": "subject-scoped",

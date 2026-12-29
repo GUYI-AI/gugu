@@ -83,9 +83,10 @@ test('the same seen action persists the phone host read bit, preserves the error
     const agent = { agentUserId: agentId, sessionId, status: 'error', lastError: 'original failure', agentStatusSeen: 0 }
     store.state.agents[agentId] = agent
     await store.save()
-    let published = 0, verified = 0
-    const api = createPhoneTaskApi({ store, findSession: id => { assert.equal(id, sessionId); return agent }, verifyAgent: async id => { assert.equal(id, agentId); verified++ }, publish: () => published++ })
-    assert.deepEqual(await api('sessions.markSessionSeen', [sessionId]), { value: undefined })
+    let published = 0
+    const api = createPhoneTaskApi({ store, findSession: id => { assert.equal(id, sessionId); return agent }, publish: () => published++ })
+    // As another device gets it: the answer goes as JSON, which drops an undefined value, and the caller takes that for none.
+    assert.deepEqual(JSON.parse(JSON.stringify(await api('sessions.markSessionSeen', [sessionId]))), { value: null })
     const path = join(store.directory, 'host.json')
     const saved = JSON.parse(await readFile(path, 'utf8')).agents[agentId]
     assert.equal(saved.agentStatusSeen, 1)
@@ -98,10 +99,16 @@ test('the same seen action persists the phone host read bit, preserves the error
     await assert.rejects(api('sessions.markSessionSeen', [sessionId]), error => ['EISDIR', 'EPERM', 'ENOTEMPTY'].includes(error.code))
     assert.equal(agent.agentStatusSeen, 0)
     assert.equal(published, 1)
-    assert.equal(verified, 2)
   } finally { await rm(root, { recursive: true }) }
 })
 
+test('an agent whose identity was removed can still have its failure marked read', async () => {
+  const agent = { agentUserId: randomUUID(), sessionId: randomUUID(), status: 'error', agentStatusSeen: 0 }
+  const api = createPhoneTaskApi({ store: { save: async () => {} }, findSession: () => agent, publish: () => {},
+    verifyAgent: async () => { throw Object.assign(new Error('The agent does not belong to this phone'), { code: 'not_granted' }) } })
+  assert.deepEqual(await api('sessions.markSessionSeen', [agent.sessionId]), { value: null })
+  assert.equal(agent.agentStatusSeen, 1)
+})
 
 test('only the authoritative refusal stops recovery; a save failure remains uncertain and replay keeps one job', async () => {
   const store = { state: { jobs: {} }, save: async () => { if (!saved) throw new Error('save still unavailable') } }

@@ -25,6 +25,7 @@
 import { metadataSeparator } from '@/i18n/format'
 import { openCreditSettings } from '@/lib/billing/settingsDestination';
 import { billingLinksAvailable } from '@/lib/appLinks';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 import type {
   ChatCommands,
   ChatContext,
@@ -49,6 +50,7 @@ import { offerSentMessageSlot } from '@/components/chat/sentMessageSlots';
 import { guguReasonText, safeFailureLine } from '@renderer/features/sessions/gugu-reason';
 import { guguReasonOf } from '@gugu/session-core/session-record/contract';
 import { useTranslation } from 'react-i18next';
+import { SentReplyQuote } from '@/components/chat/SentReplyQuote';
 import { OneLineQuote } from '@/components/chat/OneLineQuote';
 import { quoteLineText } from '@/components/chat/quoteLineText';
 import { useQuotedMessages } from './use-quoted-messages';
@@ -123,6 +125,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   const propsRef = useRef(props);
   propsRef.current = props;
   const shown = useContext(SurfaceShownContext);
+  const canPurchase = useAccountCanPurchase();
   const popupLayer = useUiPortalContainer();
   const popupLayerRef = useRef(popupLayer);
   popupLayerRef.current = popupLayer;
@@ -253,7 +256,7 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
   // Push command callbacks reactively so inline functions are never stale.
   useEffect(() => {
     viewRef.current?.setCommands(transcriptCommands({ popupContainer, onTooltipMount, onQuoteLineMount, quoteLineText: quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown }, props.commands));
-  }, [popupContainer, onTooltipMount, onQuoteLineMount, quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands]);
+  }, [popupContainer, onTooltipMount, onQuoteLineMount, quoteText, onInputSendFailureMount, onMessageBodyMount, onFileLinksShown, props.commands, canPurchase]);
 
   // Layout lives on the process-long context (measurement-coupled), not on the
   // view: applying it here rather than at createChatView keeps the preference
@@ -268,10 +271,10 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     ref,
     style: { height: '100%', ...props.style },
     className: props.className,
-  }), tooltips.map(renderTranscriptTooltip), quoteLines.map(renderTranscriptQuoteLine), inputFailures.map(entry =>
+  }), tooltips.map(renderTranscriptTooltip), quoteLines.map((entry, index) => renderTranscriptQuoteLine(entry, index, props.state)), inputFailures.map(entry =>
     createPortal(createElement(FailedSendStatus, {
       reason: entry.error,
-      label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 64)].filter(Boolean).join(metadataSeparator()),
+      label: entry.discardable === false ? translateSessionMessage('transcript.sendFailed') : [translateSessionMessage('transcript.sendFailed'), safeFailureLine(entry.reason ?? entry.error ?? '').slice(0, 160)].filter(Boolean).join(metadataSeparator()),
       onRetry: entry.retryable ? () => propsRef.current.commands?.onRetrySend?.(entry.itemId) : undefined,
       onDiscard: entry.discardable === false ? undefined : () => propsRef.current.commands?.onDiscardSend?.(entry.itemId),
     }), entry.root, entry.itemId)
@@ -301,7 +304,14 @@ function renderTranscriptTooltip(entry: TranscriptTooltip, index: number) {
   }), entry.root, String(index));
 }
 
-function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number) {
+function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number, state: ChatState) {
+  if (entry.sentReply) {
+    const key = 'sent:' + entry.sentReply.messageId;
+    return createPortal(createElement(SentReplyQuote, {
+      ...entry.sentReply, label: entry.label,
+      onLine: ({ sender, text }) => state.session.setQuotedMessage(key, { from: sender, fromId: null, content: text, gone: false }),
+    }), entry.root, key);
+  }
   return createPortal(createElement(OneLineQuote, { variant: 'inline', mine: entry.mine, sender: entry.sender, text: entry.text,
     label: entry.label, onOpen: entry.onOpen }), entry.root, `quote-${index}`);
 }
@@ -310,7 +320,4 @@ function renderTranscriptQuoteLine(entry: TranscriptQuoteLine, index: number) {
 export type {
   ChatView,
   ChatCommands,
-  ChatContext,
-  ChatState,
-  TranscriptTurn,
 } from '@gugu/session-chat-ui';

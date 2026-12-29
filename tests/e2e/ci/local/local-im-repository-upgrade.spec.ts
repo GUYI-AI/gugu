@@ -84,7 +84,7 @@ test('real repository API commits, selects, subscribes, hands an older build\'s 
       // A full read of a person: the identity cell and the profile cell.
       transaction.putIdentity({
         id: 'identity-1', type: 'human', display_name: 'One', avatar: null,
-        gugu_number: null, bio: null, owner_user_id: null, agent_public: null,
+        gugu_number: null, bio: null, owner_user_id: null,
         desired_status: null, device_id: null, category: null, is_official: null,
         local_path: null, created_at: null, updated_at: '2026-08-09T00:00:00.000Z',
       })
@@ -726,7 +726,7 @@ function healthyRows() {
   return {
     identity: [{ accountId, id: 'identity-ok', value: {
       id: 'identity-ok', type: 'human', display_name: 'Healthy', avatar: null, gugu_number: null, bio: null, owner_user_id: null,
-      agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, created_at: null, updated_at: at,
+      desired_status: null, device_id: null, category: null, is_official: null, local_path: null, created_at: null, updated_at: at,
     } }],
     chat: [{ accountId, id: 'chat-ok', order: 0, value: { id: 'chat-ok', kind: 'group', name: 'Healthy', created_at: at } }],
     membership: [{ accountId, chatId: 'chat-ok', identityId: 'identity-ok', value: { role: 'member' } }],
@@ -765,7 +765,7 @@ async function expectDroppedAlone(page: Page, store: 'identity' | 'profile' | 'c
     await written.transaction((transaction: Record<string, (...args: unknown[]) => void>) => {
       transaction.putIdentity({
         id: 'identity-ok', type: 'human', display_name: 'Healthy', avatar: null, gugu_number: null, bio: null, owner_user_id: null,
-        agent_public: null, desired_status: null, device_id: null, category: null, is_official: null, local_path: null, created_at: null,
+        desired_status: null, device_id: null, category: null, is_official: null, local_path: null, created_at: null,
         updated_at: '2026-08-09T00:00:00.000Z',
       })
       transaction.putChat(emptyConversation('chat-ok'), null)

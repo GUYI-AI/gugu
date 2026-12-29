@@ -437,6 +437,30 @@ describe('session start with a first message', () => {
     expect(retry).toHaveBeenCalledOnce();
   });
 
+  it('详情 opens in the conversation it was clicked in: the same failure elsewhere stays closed', async () => {
+    const failure = { code: 'start-failed', label: 'Codex could not start.', detail: 'x', raw: 'first line\nsecond line\nthird line', actions: [{ label: 'Retry' }] } as const;
+    const [one, other] = [mount('double'), mount('double')];
+    const row = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-slot="session-condition"]')!;
+    const details = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-slot="session-condition-details"]')!;
+    const raw = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-slot="session-condition-raw"]');
+    for (const { state } of [one, other]) state.session.setCondition(failure);
+    await until('both rows mount', () => !!row(one.host) && !!row(other.host));
+
+    details(one.host).click();
+    await until('the raised text opens', () => !!raw(one.host));
+    expect(raw(one.host)!.textContent).toContain('third line');
+    expect(details(one.host).getAttribute('aria-expanded')).toBe('true');
+    expect(raw(other.host)).toBeNull();
+    expect(details(other.host).getAttribute('aria-expanded')).toBe('false');
+
+    one.state.session.setCondition({ ...failure, raw: 'another failure' });
+    await until('another failure starts closed', () => !raw(one.host));
+    one.state.session.setCondition(failure);
+    await until('the one already read is still open', () => !!raw(one.host));
+    details(one.host).click();
+    await until('it closes', () => !raw(one.host));
+  })
+
   it('an action whose call is in flight is disabled: a second click does not repeat it', async () => {
     const { state, host, view } = mount('double')
     const restart = vi.fn()
@@ -484,7 +508,7 @@ describe('incoming deliveries share the transcript layout', () => {
     state.transcript.history.seed(history)
     state.session.setPendingMessages(inputs)
     state.session.setCondition({ code: 'auth-required', detail: 'sign-in-missing', label: 'Host status remains visible' })
-    for (let seq = 0; seq < 3; seq++) view.openItem(`echo-${seq}`)
+    for (let seq = 0; seq < 3; seq++) view.revealItem(`echo-${seq}`)
     await until('all native messages replace their unknown markers', () => host.querySelectorAll('[data-user-card]').length === 3 && !host.querySelector('[data-send-state="unknown"]'))
     expect(host.querySelectorAll('[data-user-card]')).toHaveLength(3)
     expect(host.querySelectorAll('[data-send-state="unknown"] button')).toHaveLength(0)
@@ -526,7 +550,7 @@ it('removes the tail fallback as soon as out-of-budget native history arrives, a
   await until('the budget fallback is in the normal transcript', () => !!host.querySelector('[data-user-card="budget-fallback"]') && !!host.querySelector('[data-send-state="unknown"]'))
   const native: TranscriptTurn = { id: 'legacy', seq: 50, initiator: 'agent', items: [{ kind: 'message', id: 'legacy-native', seq: 0, role: 'user', text: input.text }] }
   state.transcript.history.seed([native, newest])
-  view.openItem('legacy-native')
+  view.revealItem('legacy-native')
   await until('native history removes the fallback in the same handoff', () => !!host.querySelector('[data-user-card="legacy-native"]') && !host.querySelector('[data-user-card="budget-fallback"]'))
   expect(host.querySelectorAll('[data-send-state="unknown"]')).toHaveLength(0)
   state.transcript.history.prepend([{ id: 'older', seq: 10, initiator: 'user', items: [{ kind: 'message', id: 'older-user', seq: 0, role: 'user', text: 'Earlier history' }] }])
@@ -538,7 +562,7 @@ it('removes the tail fallback as soon as out-of-budget native history arrives, a
   await until('a narrower history window omits the native row', () => !host.querySelector('[data-user-card="legacy-native"]'))
   expect(host.querySelector('[data-user-card="budget-fallback"]')).toBeNull()
   state.transcript.history.seed([native, newest])
-  view.openItem('legacy-native')
+  view.revealItem('legacy-native')
   await until('the same native identity returns without a false unresolved marker', () => !!host.querySelector('[data-user-card="legacy-native"]') && !host.querySelector('[data-send-state="unknown"]'))
   expect(host.querySelector('[data-user-card="budget-fallback"]')).toBeNull()
 })

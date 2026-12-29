@@ -12,7 +12,7 @@ type RouterOptions = {
   scratchRoot: string;
   harness: ConversionHarness;
   upstream: string;
-  /** The custom-model forwarder's token for this app process; the router sends it upstream to the local relay. */
+  /** The custom-model forwarder's own local key; the router sends it upstream to the local relay. */
   relayKey: string;
 };
 
@@ -151,7 +151,7 @@ function assertRouterOptions(upstream: URL, options: RouterOptions): void {
 /**
  * Runs the pinned foreground converter against a local relay in a private directory.
  * The stock binary has no ingress authentication (owner 11-19: accepted for user-configured third-party models). Its
- * upstream is gugu's custom-model forwarder, so the router holds only the forwarder's per-process token, never a key.
+ * upstream is gugu's custom-model forwarder, so the router holds only the forwarder's local key, never a model key.
  */
 export async function launchConversionRouter(options: RouterOptions): Promise<ConversionRouter> {
   const upstream = new URL(options.upstream);

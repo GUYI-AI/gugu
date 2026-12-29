@@ -1,15 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  McpServerPanel,
-  type McpServer as AssistantMcpServer,
-} from '@/components/assistant-ui/elements/mcp-server-panel';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AcpMcpStatus } from '@gugu/session-core/acp';
-import { mono } from '@/components/assistant-ui/elements/surfaces';
+import { menuGroupLabel, menuNote } from '@gugu/session-ui/styles/recipes/menu';
+import { menuRowClassName, menuRowIconClassName, menuRowLabelClassName, menuSeparatorClassName } from '@/components/ui/Menu';
 import { BookOpen } from '@/lib/icons';
 import { cn } from '@/lib/utils';
 import { Button } from '@renderer/lib/ui/button';
-import { Popover, PopoverContent } from '@renderer/lib/ui/popover';
-import { Switch } from '@renderer/lib/ui/switch';
+import { CheckMenuFooter, CheckMenuRow } from '@renderer/lib/ui/check-menu';
+import { Popover, PopoverContent, PopoverTitle } from '@renderer/lib/ui/popover';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 
 export interface McpSessionPanelAdapterServer {
@@ -63,11 +60,7 @@ function rowKey(server: McpSessionPanelAdapterServer) {
   return `${server.library ?? server.extension?.id ?? 'session'}:${server.name}`;
 }
 
-/**
- * Gugu owns the session-level controls; assistant-ui owns the panel markup.
- * The panel stays a direct registry copy, while this adapter supplies the
- * session draft, disabled explanation, and the existing reload hand-off.
- */
+/** The agent's MCP servers as a list to choose from: the draft, why it cannot change, and the reload hand-off. */
 export function McpSessionPanelAdapter({
   open,
   onOpenChange,
@@ -83,15 +76,6 @@ export function McpSessionPanelAdapter({
   const { translate } = useSessionMessages();
   const [draft, setDraft] = useState<Record<string, boolean>>(() => initialDraft(servers));
   const popupRef = useRef<HTMLDivElement | null>(null);
-  // State, not a ref: the popup mounts after `open` flips, and the measuring effect has to run
-  // again once the element it measures exists.
-  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
-  /**
-   * Where each server row of the assistant-ui panel actually sits. The switches and notes are laid
-   * over those rows, so they are placed from the measured rows — a guessed row height drifts a few
-   * pixels per row and, seven rows down, a switch sits beside the wrong server.
-   */
-  const [rowBoxes, setRowBoxes] = useState<{ top: number; height: number }[]>([]);
 
   // Keep the composer trigger for ownership/scroll context, but place this controlled popover at
   // the viewport's centre through Base UI's virtual-anchor support. The anchor sits half the
@@ -117,54 +101,6 @@ export function McpSessionPanelAdapter({
     }
   }, [open, servers]);
 
-  useLayoutEffect(() => {
-    if (!frame) return;
-    const measure = () => {
-      const panel = frame.querySelector('[data-slot="mcp-server-panel"]');
-      if (!panel) return;
-      // The panel's first child is its header; every child after it is one server row. Layout
-      // offsets, ❌ not getBoundingClientRect: the popup opens with a zoom-in, and a rect read
-      // mid-animation is scaled — every row came out a little higher than the one before.
-      // (The frame is the rows' offsetParent — it is the positioned element around them.)
-      setRowBoxes(
-        [...panel.children].slice(1).map((row) => {
-          const element = row as HTMLElement;
-          return { top: element.offsetTop, height: element.offsetHeight };
-        })
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(frame);
-    return () => observer.disconnect();
-  }, [frame, servers, live]);
-
-  useEffect(() => {
-    if (!open) return;
-    // Base UI's default focus walk lands on the first assistant-ui server row. Keep the
-    // popover visually neutral on open; row focus remains available after an explicit key/tab move.
-    const raf = requestAnimationFrame(() => {
-      const content = document.querySelector<HTMLElement>('[data-testid="mcp-session-popover"]');
-      content?.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [open]);
-
-  const panelServers = useMemo<AssistantMcpServer[]>(
-    () =>
-      servers.map((server) => ({
-        id: rowKey(server),
-        name: server.name,
-        // The session panel intentionally has no transport/tool facts. The
-        // registry component still receives its required shape without
-        // inventing runtime details that this RPC does not provide.
-        transport: '',
-        status: server.enabled ? 'connected' : 'failed',
-        tools: [],
-      })),
-    [servers]
-  );
-
   const toggleableServers = servers.filter((server) => !server.readOnly);
   const changed = servers.some(
     (server) => !server.readOnly && (draft[server.name] ?? server.enabled) !== server.enabled
@@ -174,11 +110,6 @@ export function McpSessionPanelAdapter({
   const disabledReason = toggleSupported
     ? undefined
     : translate('mcpSession.unsupported', { harness: harnessName });
-  // 覆盖掉面板自带的 paper 表面(圆角/边框/底色/阴影)(design.md:一层浮层只许有一层抬升 ——
-  // PopoverContent 已经是那层表面,这里不该再叠一层卡)。
-  const panelClassName =
-    "rounded-none border-0 bg-transparent shadow-none dark:bg-transparent pr-12 pt-0 pb-1 [&>div:first-child]:hidden [&>div>button>svg:first-child]:hidden [&>div>button>span:nth-of-type(2)]:hidden [&>div>button>span[aria-hidden]]:hidden [&>div>button>span.sr-only]:hidden [&_[data-mcp-dot=failed]]:border [&_[data-mcp-dot=failed]]:border-foreground/30 [&_[data-mcp-dot=failed]]:bg-transparent";
-
   const heading = live?.kind === 'ready'
     ? live.truncated ? 'partial' : live.servers.length === 0 ? 'empty' : null
     : live?.kind;
@@ -218,128 +149,86 @@ export function McpSessionPanelAdapter({
     );
   };
 
+  const draftOf = (server: McpSessionPanelAdapterServer) => (server.readOnly ? server.enabled : draft[server.name] ?? server.enabled);
+  const groupMixed = toggleableServers.some(draftOf) && !toggleableServers.every(draftOf);
+
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
+      {/* The popup takes the focus as it opens: no row is lit until a key moves to one. */}
       <PopoverContent
+        ref={popupRef}
+        initialFocus={popupRef}
         anchor={viewportAnchor}
         align="center"
         sideOffset={0}
-        className={cn('gap-0 overflow-visible p-0', live ? 'w-[min(480px,92vw)]' : 'w-[min(384px,92vw)]')}
+        menu
+        className={cn('overflow-clip outline-none', live ? 'w-[min(420px,92vw)]' : 'w-[min(340px,92vw)]')}
         data-testid="mcp-session-popover"
       >
-        <div ref={popupRef} className="flex flex-col">
-          <div
-            ref={setFrame}
-            className="relative flex max-h-[calc(100vh-96px)] flex-col overflow-y-auto"
-            data-testid="mcp-session-list"
-          >
-            {/* 原件的抬头是写死的英文「Servers · N of M connected」:整行藏掉,这里按界面语言写一行同样的标题。 */}
-            <div className="px-4 pt-3 pb-1">
-              <span className="text-[length:var(--font-body)] font-medium">{translate('mcpSession.panelTitle')}</span>
-              {heading && <span role="status" className="ml-2 text-tiny text-foreground-muted">{translate(`mcpSession.live.${heading}`)}</span>}
-            </div>
-            <McpServerPanel
-              servers={panelServers}
-              className={cn(panelClassName, connections && '[&>div>button>span:first-of-type]:max-w-[32%]')}
-              data-testid="mcp-session-panel"
-            />
-
-            {/* 行尾说明与开关叠在面板那一行上(面板是 assistant-ui 原件,不改它的标记)。 */}
-            {servers.map((server, index) => {
-              const box = rowBoxes[index];
-              if (!box) return null;
-              const note = [liveNote(server), rowNote(server)].filter(Boolean).join(' · ');
-              return (
-                <div
-                  key={rowKey(server)}
-                  className="pointer-events-none absolute inset-x-3 flex items-center justify-end gap-2"
-                  style={{ top: box.top, height: box.height }}
-                  data-testid={`mcp-session-row-${server.name}`}
-                >
-                  {note && (
-                    <span className={cn('pointer-events-auto truncate text-tiny text-foreground-muted', connections && !server.readOnly ? 'max-w-[49%]' : 'max-w-[60%]')} title={note}>
-                      {note}
-                    </span>
-                  )}
-                  {!server.readOnly && !groupMode && (
-                    <Switch
-                      className="pointer-events-auto"
-                      checked={draft[server.name] ?? server.enabled}
-                      disabled={!toggleSupported}
-                      aria-label={server.name}
-                      data-testid={`mcp-session-switch-${server.name}`}
-                      onCheckedChange={(next) =>
-                        setDraft((previous) => ({ ...previous, [server.name]: next }))
-                      }
-                    />
-                  )}
-                </div>
-              );
-            })}
-
+        <PopoverTitle className={cn(menuGroupLabel, 'shrink-0 py-2')}>
+          {translate('mcpSession.panelTitle')}
+          {heading && <span role="status" className="ml-2">{translate(`mcpSession.live.${heading}`)}</span>}
+        </PopoverTitle>
+        {/* As wide as the surface, so a separator reaches its edges without scrolling sideways. */}
+        <div className="-mx-1 min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-1" data-testid="mcp-session-list">
+          <div data-testid="mcp-session-panel">
             {groupMode && (
-              <div className="absolute right-3 top-3 flex items-center">
-                <Switch
-                  checked={groupOn}
-                  disabled={!toggleSupported}
-                  aria-label={translate('mcpSession.groupLabel', { harness: harnessName, count: String(toggleableServers.length) })}
-                  data-testid="mcp-session-group-switch"
-                  onCheckedChange={(next) =>
-                    setDraft((previous) => ({
-                      ...previous,
-                      ...Object.fromEntries(toggleableServers.map((server) => [server.name, next])),
-                    }))
-                  }
+              <CheckMenuRow
+                name={translate('mcpSession.groupLabel', { harness: harnessName, count: String(toggleableServers.length) })}
+                checked={groupOn && !groupMixed}
+                indeterminate={groupMixed}
+                disabled={!toggleSupported}
+                testId="mcp-session-group-check"
+                onCheckedChange={(next) =>
+                  setDraft((previous) => ({
+                    ...previous,
+                    ...Object.fromEntries(toggleableServers.map((server) => [server.name, next])),
+                  }))
+                }
+              />
+            )}
+            {servers.map((server) => (
+              <div key={rowKey(server)} data-testid={`mcp-session-row-${server.name}`}>
+                <CheckMenuRow
+                  name={server.name}
+                  note={[liveNote(server), rowNote(server)].filter(Boolean).join(' · ')}
+                  checked={draftOf(server)}
+                  disabled={server.readOnly || groupMode || !toggleSupported}
+                  testId={server.readOnly || groupMode ? undefined : `mcp-session-check-${server.name}`}
+                  onCheckedChange={(next) => setDraft((previous) => ({ ...previous, [server.name]: next }))}
                 />
               </div>
-            )}
+            ))}
+          </div>
 
-            {(toggleableServers.length === 0 || disabledReason) && (
-              <div className="flex flex-col gap-1 px-4 pb-1 text-xs text-foreground-muted">
-                {toggleableServers.length === 0 && (
-                  <p data-testid="mcp-session-empty">{translate('mcpSession.empty')}</p>
-                )}
-                {disabledReason && <p data-testid="mcp-session-unsupported">{disabledReason}</p>}
-              </div>
-            )}
+          {toggleableServers.length === 0 && <p className={menuNote} data-testid="mcp-session-empty">{translate('mcpSession.empty')}</p>}
+          {disabledReason && <p className={menuNote} data-testid="mcp-session-unsupported">{disabledReason}</p>}
 
-            {skills.length > 0 && (
-              <div className="flex flex-col gap-1 px-3 pt-2" data-testid="mcp-session-skills">
-                <div className="flex items-baseline justify-between pb-1 pl-1">
-                  <span className="text-[length:var(--font-body)] font-medium">{translate('mcpSession.skillsTitle')}</span>
-                  <span className={cn(mono, 'text-foreground/35 tabular-nums')}>{skills.length}</span>
+          {skills.length > 0 && (
+            <div data-testid="mcp-session-skills">
+              <div className={menuSeparatorClassName} />
+              <div className={menuGroupLabel}>{translate('mcpSession.skillsTitle')}</div>
+              {skills.map((skill) => (
+                <div key={`${skill.extension.id}/${skill.name}`} className={cn(menuRowClassName, 'cursor-default')} data-testid={`mcp-session-skill-${skill.name}`}>
+                  <span className={menuRowIconClassName}><BookOpen aria-hidden /></span>
+                  <span className={cn(menuRowLabelClassName, 'truncate')}>{skill.name}</span>
+                  <span className="max-w-[55%] shrink-0 truncate text-[length:var(--font-caption)] text-[var(--menu-icon)]">
+                    {translate('mcpSession.fromExtension', { name: skill.extension.name })}
+                  </span>
                 </div>
-                {skills.map((skill) => (
-                  <div
-                    key={`${skill.extension.id}/${skill.name}`}
-                    className="flex h-8 items-center gap-2 pl-2"
-                    data-testid={`mcp-session-skill-${skill.name}`}
-                  >
-                    <BookOpen className="size-3.5 shrink-0 text-foreground/35" />
-                    <span className="min-w-0 flex-1 truncate text-[length:var(--font-body)]">{skill.name}</span>
-                    <span className="max-w-[60%] shrink-0 truncate text-tiny text-foreground-muted">
-                      {translate('mcpSession.fromExtension', { name: skill.extension.name })}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center justify-end gap-2 px-3 pb-2 pt-3">
-            <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
-              {translate('common.cancel')}
-            </Button>
-            <Button
-              size="sm"
-              disabled={!changed || !toggleSupported}
-              data-testid="mcp-session-apply"
-              onClick={apply}
-            >
-              {translate('mcpSession.apply')}
-            </Button>
-          </div>
+              ))}
+            </div>
+          )}
         </div>
+
+        <CheckMenuFooter>
+          <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+            {translate('common.cancel')}
+          </Button>
+          <Button size="sm" disabled={!changed || !toggleSupported} data-testid="mcp-session-apply" onClick={apply}>
+            {translate('mcpSession.apply')}
+          </Button>
+        </CheckMenuFooter>
       </PopoverContent>
     </Popover>
   );

@@ -6,12 +6,6 @@ export type GitCommandError = {
   stderr?: string;
 };
 
-export type CloneRepositoryError =
-  | { type: 'target_exists'; path: string; message: string }
-  | { type: 'auth_failed'; message: string }
-  | { type: 'remote_not_found'; message: string }
-  | GitCommandError;
-
 export type FetchError =
   | { type: 'no_remote'; message?: string }
   | { type: 'remote_not_found'; remote?: string; message: string }
@@ -44,21 +38,8 @@ export type PullError =
   | { type: 'network_error'; message: string }
   | GitCommandError;
 
-export type CreateBranchError =
-  | { type: 'already_exists'; branch: string; message: string }
-  | { type: 'invalid_name'; branch: string; message: string }
-  | { type: 'invalid_base'; branch: string; from: string; message: string }
-  | { type: 'fetch_failed'; remote: string; branch: string; error: FetchError }
-  | GitCommandError;
-
 export type FetchPrForReviewError =
   | { type: 'not_found'; prNumber: number; message: string }
-  | GitCommandError;
-
-export type DeleteBranchError =
-  | { type: 'not_found'; branch: string; message: string }
-  | { type: 'not_merged'; branch: string; message: string }
-  | { type: 'is_current'; branch: string; message: string }
   | GitCommandError;
 
 function errorStringProperty(error: unknown, property: 'stdout' | 'stderr' | 'message'): string {
@@ -103,31 +84,6 @@ const NETWORK_PHRASES = [
 
 function isGitNetworkError(lowerMessage: string): boolean {
   return NETWORK_PHRASES.some((phrase) => lowerMessage.includes(phrase));
-}
-
-export function classifyCloneRepositoryError(
-  error: unknown,
-  targetPath: string
-): CloneRepositoryError {
-  const commandError = toGitCommandError(error);
-  const message = commandError.message.toLowerCase();
-  if (
-    message.includes('already exists and is not an empty directory') ||
-    (message.includes('destination path') && message.includes('already exists'))
-  ) {
-    return { type: 'target_exists', path: targetPath, message: commandError.message };
-  }
-  if (message.includes('authentication') || message.includes('permission denied')) {
-    return { type: 'auth_failed', message: commandError.message };
-  }
-  if (
-    message.includes('repository not found') ||
-    message.includes('does not appear to be a git repository') ||
-    message.includes('not found')
-  ) {
-    return { type: 'remote_not_found', message: commandError.message };
-  }
-  return commandError;
 }
 
 export function classifyFetchError(error: unknown, remote: string | undefined): FetchError {
@@ -239,48 +195,6 @@ export function classifyPullError(error: unknown): PullError {
     return { type: 'auth_failed', message: commandError.message };
   }
   if (isGitNetworkError(message)) return { type: 'network_error', message: commandError.message };
-  return commandError;
-}
-
-export function classifyCreateBranchError(
-  error: unknown,
-  branch: string,
-  from: string
-): CreateBranchError {
-  const commandError = toGitCommandError(error);
-  const stderr = commandError.stderr ?? commandError.message;
-  if (stderr.includes('already exists')) {
-    return { type: 'already_exists', branch, message: commandError.message };
-  }
-  if (
-    stderr.includes('not a valid object name') ||
-    stderr.includes('Not a valid object name') ||
-    stderr.includes('invalid reference')
-  ) {
-    return { type: 'invalid_base', branch, from, message: commandError.message };
-  }
-  if (stderr.includes('not a valid branch name')) {
-    return { type: 'invalid_name', branch, message: commandError.message };
-  }
-  return commandError;
-}
-
-export function classifyDeleteBranchError(error: unknown, branch: string): DeleteBranchError {
-  const commandError = toGitCommandError(error);
-  const stderr = (commandError.stderr ?? commandError.message).toLowerCase();
-  if (
-    stderr.includes('checked out') ||
-    stderr.includes('currently checked out') ||
-    stderr.includes('cannot delete branch')
-  ) {
-    return { type: 'is_current', branch, message: commandError.message };
-  }
-  if (stderr.includes('not found')) {
-    return { type: 'not_found', branch, message: commandError.message };
-  }
-  if (stderr.includes('not fully merged')) {
-    return { type: 'not_merged', branch, message: commandError.message };
-  }
   return commandError;
 }
 

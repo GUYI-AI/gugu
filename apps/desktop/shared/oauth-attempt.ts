@@ -1,4 +1,7 @@
 import { sitePage } from '@gugu/core/shared/siteOrigin'
+import { guguLinkScheme } from '@gugu/core/shared/ui/guguLink'
+
+declare const __GUGU_TIER__: string | undefined
 
 export const OAUTH_ATTEMPT_PARAM = 'gugu_oauth_attempt'
 /**
@@ -8,7 +11,11 @@ export const OAUTH_ATTEMPT_PARAM = 'gugu_oauth_attempt'
 export function oauthHandoffUrl(): string | null {
   return sitePage('zh/auth/callback/')
 }
-const HANDOFF_SCHEMES = new Set(['gugu:', 'gugu-beta:', 'gugu-dev:'])
+/** The schemes a browser may hand a sign-in back to: stable, Beta, a source run, and whatever this build's tier answers to. */
+function isHandoffScheme(protocol: string): boolean {
+  const own = guguLinkScheme({ tier: typeof __GUGU_TIER__ === 'string' ? __GUGU_TIER__ : undefined, devLaunch: false })
+  return ['gugu:', 'gugu-beta:', 'gugu-dev:', `${own}:`].includes(protocol)
+}
 export const isOAuthAttemptId = (value: unknown): value is string => typeof value === 'string'
   && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
 
@@ -34,7 +41,7 @@ export function isOAuthAttemptRedirect(raw: string, base: string): boolean {
     if (!handoffUrl) return false
     const expected = new URL(base), handoff = new URL(handoffUrl)
     const attempt = url.searchParams.get(OAUTH_ATTEMPT_PARAM)
-    return HANDOFF_SCHEMES.has(expected.protocol) && expected.host === 'auth' && expected.pathname === '/callback'
+    return isHandoffScheme(expected.protocol) && expected.host === 'auth' && expected.pathname === '/callback'
       && !expected.username && !expected.password && !expected.search && !expected.hash
       && url.origin === handoff.origin && url.pathname === handoff.pathname && !url.username && !url.password && !url.hash
       && [...url.searchParams.keys()].length === 2 && url.searchParams.getAll('scheme').length === 1
@@ -47,7 +54,7 @@ export function isOAuthAttemptRedirect(raw: string, base: string): boolean {
 /** Only the outbound browser leg changes; native delivery/PKCE keep one attempt. */
 export function oauthHandoffRedirect(native: string): string {
   const callback = new URL(native), base = `${callback.protocol}//auth/callback`
-  if (!HANDOFF_SCHEMES.has(callback.protocol) || !isOAuthAttemptRedirect(native, base)) throw new Error('Invalid OAuth attempt callback')
+  if (!isHandoffScheme(callback.protocol) || !isOAuthAttemptRedirect(native, base)) throw new Error('Invalid OAuth attempt callback')
   const handoffUrl = oauthHandoffUrl()
   if (!handoffUrl) throw new Error('This build has no website for the OAuth handoff')
   const url = new URL(handoffUrl)

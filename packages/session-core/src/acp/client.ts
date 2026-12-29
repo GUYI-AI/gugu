@@ -9,8 +9,6 @@ export {
   RECENT_ACTION_MAX_ENTRIES,
   RECENT_ACTION_WINDOW_MS,
   recentActionName,
-  recentActionsFromTurns,
-  type RecentActionSummary,
 } from './recent-actions';
 export { runningBackgroundCommands, type RunningBackgroundCommand } from './background-commands';
-export { isCodexRefreshTokenRevoked } from './sign-in-failure';
+export { isCodexRefreshTokenRevoked, isCodexRoutingRefused } from './sign-in-failure';

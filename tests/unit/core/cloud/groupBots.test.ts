@@ -31,7 +31,7 @@ describe('group bots (gugu-dev#2745), as gugu-supabase #739 returns them', () =>
     await bots.setDisabled('bot-1', true)
     expect(chat.rpc.mock.calls).toEqual([['group_bots', { p_chat_id: 'group-1' }]])
     expect(identity.rpc.mock.calls).toEqual([
-      ['create_group_bot', { p_chat_id: 'group-1', p_display_name: '小M', p_origin: 'Muse' }],
+      ['create_group_bot_v2', { p_chat_id: 'group-1', p_display_name: '小M', p_origin: 'Muse', p_confirmed: false }],
       ['set_bot_origin', { p_agent_user_id: 'bot-1', p_origin: null }],
       ['set_bot_disabled', { p_agent_user_id: 'bot-1', p_disabled: true }],
     ])

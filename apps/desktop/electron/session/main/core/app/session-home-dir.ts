@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
 import { tierSuffix } from '@gugu/core/shared/ui/guguLink';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /** vite define 在 electron 主进程包里把它换成字面量;单测里没有这个 define,用 typeof 兜住。 */
 declare const __GUGU_TIER__: string | undefined;
@@ -71,7 +72,7 @@ export function sessionHomeDir(): string {
 
 /** 旧的非 ASCII 位置(只在需要搬家时才有意义;已经是 ASCII 的装法这里恒等于新位置)。 */
 export function legacySessionHomeDir(): string {
-  return path.join(app.getPath('userData'), 'task-home');
+  return dataPath(app.getPath('userData'), 'task-home');
 }
 
 /**

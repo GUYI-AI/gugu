@@ -17,7 +17,8 @@ export type ToWorker =
   | {
       type: 'scan';
       id: number;
-      providerSessions: Array<{ provider: string; providerSessionId: string }>;
+      /** `root`: a sandboxed session's own config folder, the only place its log is looked for. */
+      providerSessions: Array<{ provider: string; providerSessionId: string; root?: string }>;
       rootsByProvider: Record<string, string[]>;
       /** sessionId → 来源时间段,用来把 token 分成咕咕模型 / 自己账号(见 model-source.ts)。 */
       sourcesByProviderSession: Record<string, SourceSpans>;

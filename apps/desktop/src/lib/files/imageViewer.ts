@@ -36,6 +36,8 @@ export interface ImageViewerItem {
   thumbRect?: { x: number; y: number; width: number; height: number }
   /** 气泡里画的是缩略图时:取原图(object URL)。查看器先用 url 打开,翻到这一张再换成原图。 */
   full?: (progress?: FileProgress) => Promise<string>
+  /** `full`'s address when this device already has the original, else nothing: never downloads. */
+  kept?: () => Promise<string | null>
   /** 原图的像素尺寸,取自文件记录。查看器从打开到关闭都按它排版:缩略图、原图只是画进同一个框的像素。 */
   size?: Size
   /** File previews keep their existing citation producer when opening the shared image viewer. */
@@ -47,9 +49,9 @@ export interface ImageViewerItem {
 }
 
 /** 缩略图 <img> → 取它原图的办法(附件进群文件夹 ③:气泡用 CDN 缩略图,原图到看的时候才下)。 */
-const fullImageLoaders = new WeakMap<HTMLImageElement, Pick<ImageViewerItem, 'full' | 'resource' | 'file' | 'source' | 'size'>>()
-export function registerFullImage(thumb: HTMLImageElement, load: () => Promise<string>, resource?: ResourceContext, file?: ImageViewerItem['file'], source?: ImageViewerItem['source'], size?: Size): () => void {
-  const entry = { full: load, resource, file, ...(source ? { source } : {}), ...(size ? { size } : {}) }
+const fullImageLoaders = new WeakMap<HTMLImageElement, Pick<ImageViewerItem, 'full' | 'kept' | 'resource' | 'file' | 'source' | 'size'>>()
+export function registerFullImage(thumb: HTMLImageElement, original: Required<Pick<ImageViewerItem, 'full' | 'kept'>>, resource?: ResourceContext, file?: ImageViewerItem['file'], source?: ImageViewerItem['source'], size?: Size): () => void {
+  const entry = { ...original, resource, file, ...(source ? { source } : {}), ...(size ? { size } : {}) }
   fullImageLoaders.set(thumb, entry)
   return () => {
     if (fullImageLoaders.get(thumb) === entry) fullImageLoaders.delete(thumb)

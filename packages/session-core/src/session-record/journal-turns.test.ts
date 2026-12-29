@@ -40,6 +40,14 @@ describe('a turn its host journaled as drawn', () => {
     expect(merged(record, [drawn])[0]!.items[1]).toEqual(call('S:turn:3:tool:call-1', 1, 'the whole output'));
   });
 
+  it('keeps on that call the answer a person gave on its approval card, which the record does not have', () => {
+    const call = (id: string, more: object = {}) => ({ kind: 'tool', id, seq: 1, toolCallId: 'call-1', title: 'ls', status: 'completed', ...more }) as unknown as TranscriptTurn['items'][number];
+    const approval = { title: 'ls', about: 'command', answer: 'reject_once', note: 'wait' };
+    const drawn = turn('S:turn:3', [prompt('S:turn:3', 'write'), call('S:turn:3:tool:call-1', { approval })], { outcome: { kind: 'done' } });
+    const record = [turn('rec-3', [prompt('rec-3', 'write'), call('rec-3:tool:call-1', { outputText: 'the whole output' })])];
+    expect(merged(record, [drawn])[0]!.items[1]).toEqual(call('S:turn:3:tool:call-1', { outputText: 'the whole output', approval }));
+  });
+
   it('takes how the turn ended from the runtime, and why from the record when the runtime could not say', () => {
     // CodeBuddy's empty model stream as its record reads back (`turn_failed` with its sentence): detail and what it said.
     const sentence = 'Empty stream: upstream gateway sent only placeholder chunks without any model output (chunks=0, bytes=0, elapsed=0ms)';
@@ -98,6 +106,14 @@ describe('the record beside the journal', () => {
     const outside = turn('rec-cli', [user('rec-cli:message:n-3', 'typed in a terminal')], { startedAt: 3_000 });
     const later = turn('J:4', [user('m-4', 'fourth')], { startedAt: 4_000, endedAt: 4_500, outcome: { kind: 'done' } });
     expect(ids(merged([before, copy, outside], [journaled, later]))).toEqual(['rec-old', 'J:2', 'rec-cli', 'J:4']);
+  });
+
+  it('history a fork copied while a sent message waited for its agent is above that message', () => {
+    // Sent at 2_000 and opened at 3_000, once the signed-in account was swapped: the fork re-stamped the history it copied.
+    const journaled = turn('J:1', [user('m-1', 'go on')], { startedAt: 2_000, openedAt: 3_000, endedAt: 3_500, outcome: { kind: 'done' } });
+    const copied = turn('rec-old', [user('rec-old:message:n-0', 'before the fork')], { startedAt: 2_900 });
+    const record = turn('rec-1', [user('rec-1:message:n-1', 'go on')], { startedAt: 3_020 });
+    expect(ids(merged([copied, record], [journaled]))).toEqual(['rec-old', 'J:1']);
   });
 
   it('the same words sent again after a failure are two journaled turns, each with its own record copy', () => {

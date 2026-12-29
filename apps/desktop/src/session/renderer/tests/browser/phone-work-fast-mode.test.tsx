@@ -58,7 +58,7 @@ const Conversation = observer(() => {
   const sidebar = usePhoneSessionSidebar({ sessionId: 'room-task', entry: 'chat:room' })
   return <AgentWatchScreen title={host.normal ? '整理项目代码' : 'Fast 验收任务'} testId="fast-phone-work" bodyFill><SessionConversation
     timeline={emptyAgentWatchTimeline()} deviceId="qa-fast-device" sessionId="room-task" agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp"
-    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
     composerControls={sidebar.anchor ? (modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} /> : undefined}
   /></AgentWatchScreen>
@@ -128,7 +128,7 @@ for (const { normal, width, theme } of scenarios) it(normal
     await page.elementLocator(document.querySelector<HTMLElement>('[data-dimension="effort"][data-testid="agent-watch-create-options-drill"]')!).click()
     const levels = Array.from(document.querySelectorAll('[data-testid="phone-thinking-options"] [role="radio"]'))
     expect(levels.map(level => level.getAttribute('data-option-id'))).toEqual(['low', 'medium', 'high'])
-    expect(levels.map(level => level.querySelector('.gg-aw-choice-label')?.textContent)).toEqual(['低', '中', '高'])
+    expect(levels.map(level => level.querySelector('.gg-phone-composer-choice-name')?.textContent)).toEqual(['低', '中', '高'])
     await page.getByTestId('agent-watch-create-controls-sheet-back').click()
   }
   const toggle = panel.getByRole('switch', { name: '快速模式', exact: true })

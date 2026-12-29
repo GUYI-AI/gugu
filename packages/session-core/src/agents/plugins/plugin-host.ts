@@ -46,11 +46,6 @@ import { readAgentMemoryDocuments, type AgentMemoryDocument } from './capabiliti
 import type { AgentCommand, CommandContext } from './capabilities/prompt';
 import { declaresSessionTuiLeg, harnessSelfUpdateLaunch } from './capabilities/session-bundle';
 import type { AgentConfigRoot, AgentInjectionMode } from './capabilities/session-bundle';
-import type {
-  SessionCapabilityBundle,
-  SessionMaterialization,
-  SessionMaterializationContext,
-} from './capabilities/session-bundle';
 import type { CLIAgentPluginProvider } from './index';
 
 export type ResolvedAcpProvider = {
@@ -189,6 +184,7 @@ function acpSpawnContext(ctx: AgentHostAcpSpawnOptions, cli: string): AcpSpawnCo
     // #2507 Codex's built-in provider ignored a bare OPENAI_API_KEY and failed every turn with Missing bearer. Send the selected connection arguments on ACP too.
     ...(connectionArgs?.length ? { connectionArgs } : {}),
     ...(acpAdapterEntry ? { adapterEntry: acpAdapterEntry } : {}),
+    ...(runContext.sandbox ? { sandboxed: true } : {}),
   };
 }
 
@@ -262,12 +258,6 @@ export class AgentPluginHost {
     const home = await this.provisionAgentHome(providerId);
     if (!home || !this.deps.agentHome) return this.fs;
     return this.deps.agentHome.createFs(home.shadowHome);
-  }
-
-  /** 这一家眼里的「home」。独立 home 的家 = 影子 home;其余 = 用户真 OS home。 */
-  async homeDirFor(providerId: string): Promise<string> {
-    const home = await this.provisionAgentHome(providerId);
-    return home?.shadowHome ?? this.homeDir;
   }
 
   /**
@@ -727,30 +717,6 @@ export class AgentPluginHost {
     return makeHarnessRuntimeIdentity({
       providerId, executable: realpath, probe, versionLine: this.registry.get(providerId)?.capabilities.hostDependency.versionLine,
     });
-  }
-
-  async materializeSessionBundle(
-    providerId: string,
-    ctx: SessionMaterializationContext,
-    bundle: SessionCapabilityBundle
-  ): Promise<Result<SessionMaterialization, AgentHostError>> {
-    const provider = this.registry.get(providerId);
-    if (!provider) return err({ type: 'unknown-provider', providerId });
-    if (!provider.capabilities.sessionBundle.surfaces.includes(ctx.surface)) {
-      return err({
-        type: 'capability-unsupported',
-        providerId,
-        capability: `sessionBundle:${ctx.surface}`,
-      });
-    }
-    const behavior = provider.behavior.sessionBundle;
-    if (!behavior) {
-      return err({
-        type: 'invalid-state',
-        message: `Provider '${providerId}' declares session bundle surfaces without behavior`,
-      });
-    }
-    return ok(behavior.materialize(ctx, bundle));
   }
 
   /**

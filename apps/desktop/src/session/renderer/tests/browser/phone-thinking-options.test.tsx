@@ -3,9 +3,10 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { MessageProvider } from '@gugu/session-ui/react/components'
-import { LocalizationProvider } from '@/i18n'
+import { LocalizationProvider, setLocalePreference } from '@/i18n'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { PhoneThinkingOptions } from '@/mobile/composer/PhoneThinkingOptions'
+import '@/i18n/registerMainCatalog'
 import '@/components/session-watch/create-controls-catalog'
 import '@/styles/tokens.css'
 
@@ -46,4 +47,12 @@ it('renders Fast without reasoning levels and waits for externally accepted stat
   acceptFast(true)
   await expect.element(page.elementLocator(button)).toHaveAttribute('aria-checked', 'true')
   expect(changed).not.toHaveBeenCalled()
+})
+it('the summary row says Default when no level is selected, not a blank', async () => {
+  setLocalePreference('zh-CN')
+  host = document.body.appendChild(document.createElement('div')); root = createRoot(host)
+  root.render(<LocalizationProvider><MessageProvider locale="zh-CN" translate={translateSessionMessage}>
+    <PhoneThinkingOptions effortOptions={{ low: { name: '低' } }} onOpenEffort={() => undefined} />
+  </MessageProvider></LocalizationProvider>)
+  await expect.element(page.getByTestId('agent-watch-create-options-drill')).toHaveTextContent('默认')
 })

@@ -163,7 +163,7 @@ describe('模型面板:单行清单 · 悬浮详情卡 · 底部去路', () => {
     await until('both detail surfaces settle', () => [card, submenu].every(element =>
       !element.hasAttribute('data-starting-style') && element.getAnimations().every(animation => animation.playState === 'finished')
     ))
-    expect(submenu.getBoundingClientRect().right).toBeCloseTo(card.getBoundingClientRect().left, 0)
+    expect(submenu.getBoundingClientRect().right).toBeCloseTo(card.getBoundingClientRect().left - 4, 0)
     await low.click()
     // A level picked here is the person's (gugu-dev#1579): it follows later model switches.
     expect(onModelChange).toHaveBeenCalledExactlyOnceWith('opus', 'low', true)

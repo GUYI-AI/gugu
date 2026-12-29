@@ -7,6 +7,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { DeviceActionCallRecord } from '@gugu/core/cloud/deviceActionHost'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 interface DeviceActionGrants {
   /** 连上了的组(`calendar`、`files.desktop`……)。 */
@@ -28,6 +29,7 @@ export interface DeviceActionGrantsStore {
   resetActionOverrides(): DeviceActionGrants
   recent(): DeviceActionCallRecord[]
   record(entry: DeviceActionCallRecord): void
+  forgetRecent(): void
   /** `grants` = 授权变了(要重新登记);`recent` = 只是多了一条最近调用。 */
   onChange(listener: (kind: 'grants' | 'recent') => void): () => void
 }
@@ -123,6 +125,10 @@ export function createDeviceActionGrantsStore(file: string): DeviceActionGrantsS
       }
       notify('recent')
     },
+    forgetRecent() {
+      recent.length = 0
+      notify('recent')
+    },
     onChange(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -131,5 +137,5 @@ export function createDeviceActionGrantsStore(file: string): DeviceActionGrantsS
 }
 
 export function defaultDeviceActionGrantsFile(userData: string): string {
-  return path.join(userData, 'device-action-grants.json')
+  return dataPath(userData, 'device-action-grants.json')
 }

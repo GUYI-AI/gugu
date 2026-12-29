@@ -1,9 +1,14 @@
+import { createHash } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { reactionLabel } from '@gugu/core/shared/ui/reactionCatalog'
 import manifest from './fluent-assets/manifest.json'
 import { fluentEmojiAsset, fluentEmojiCatalog } from './fluent-emoji-assets'
 
-type Entry = { unicode: string; key: string; animated?: false; en?: string; zh?: string }
+declare const __GUGU_MARKET_URL__: string
+
+type Entry = { unicode: string; key: string; animated?: string; en?: string; zh?: string }
 const entries = manifest.entries as readonly Entry[]
 
 it('ships a single catalog of 103 unique exact Unicode graphemes, all with stills', () => {
@@ -23,16 +28,18 @@ it('ships a single catalog of 103 unique exact Unicode graphemes, all with still
   }
 })
 
-it('only assigns separate on-demand animation URLs for entries with animation', () => {
-  expect(entries.filter(({ animated }) => animated === false)).toHaveLength(12)
-  for (const { unicode, animated } of entries) {
-    const motion = fluentEmojiAsset(unicode)?.animated
-    if (animated === false) expect(motion).toBeUndefined()
-    else {
-      expect(motion).toMatch(/\.animated\.webp/)
-      expect(motion).not.toMatch(/^data:/)
-    }
-  }
+it('points animations at the download site, never at a file in the package', () => {
+  expect(entries.filter(({ animated }) => !animated)).toHaveLength(12)
+  for (const { unicode, animated } of entries)
+    expect(fluentEmojiAsset(unicode)?.animated).toBe(animated && __GUGU_MARKET_URL__ + 'emoji/' + animated)
+})
+
+it('names every published animation by the hash of its bytes', () => {
+  const directory = fileURLToPath(new URL('./fluent-assets/animated/', import.meta.url))
+  const named = entries.flatMap(({ key, animated }) => animated ? [{ key, animated }] : [])
+  expect(readdirSync(directory).sort()).toEqual(named.map(({ animated }) => animated).sort())
+  for (const { key, animated } of named)
+    expect(animated).toBe(key + '.' + createHash('sha256').update(readFileSync(directory + animated)).digest('hex').slice(0, 16) + '.webp')
 })
 
 it('does not reinterpret a different presentation sequence, text, or an assetless emoji', () => {

@@ -6,6 +6,19 @@
  * TranscriptItem is the accumulated materialized state.
  *
  * Contrast with TranscriptItem (accumulated materialized state).
+ *
+ * @@@event-producers - Who makes each kind. A record read again from its file (`session-record/sources/`) only
+ * brings back the kinds a record parser makes; what only the live stream sends is gone from a re-read turn.
+ * - Live ACP stream (`acp/transport/decode.ts`) and record parsers both: `message`, `thinking`, `tool_call`,
+ *   `tool_update`, `subagent`, `subagent_update`, `subagent_done`, `subagent_stream`, `async_task`,
+ *   `async_task_state`, `compaction`, `compaction_summary_chunk`, `ignored`.
+ * - Live session only (session state and control, from `decode.ts` or the host runtime): every other kind, e.g.
+ *   `prompt_result`, `plan`, `usage`, `config`, `modes_state`, `terminal_*`, `title`, `session_notice`,
+ *   `transcript_path`.
+ * - A record's turn boundaries are not events here: they come as `RecordEntry.boundary`.
+ * A record parser's output is cached per harness: changing it bumps that harness's resume version
+ * (`session-record/turn-fold.ts` @@@version-knobs). Some record helpers live in `acp/transport/` (`codex-*.ts`,
+ * `claude-file-patch.ts`): each says who reads it.
  */
 
 import type {
@@ -13,13 +26,14 @@ import type {
   ToolCallLocation,
 } from '@agentclientprotocol/sdk';
 import type { AttachmentRef } from '../models/attachments';
+import type { HarnessAsk } from '../harness-ask';
 import type { TurnAnnotation } from '../models/turn-annotations';
 import type { SessionCommandDefinition, SessionUsage } from '../models/config';
 import type { PlanEntryInput } from '../models/plan';
 import type { SessionNoticeCode } from '../models/turns/session-notice';
 import type { CompactionStatus } from '../models/turns/compaction';
 import type { TranscriptTurnTrigger } from '../models/turns/turn';
-import type { ToolImage } from '../models/turns/tool-calls';
+import type { ToolApproval, ToolImage } from '../models/turns/tool-calls';
 import type { TerminalExit, TerminalState } from '../models/terminals';
 import type { EntityContent, EntityMeta } from '../models/entity-content';
 import type { SessionTerminalUpdate, SessionTerminalChunk } from '../session-protocol';
@@ -396,6 +410,8 @@ export type NormalizedEvent =
       backgroundTaskId?: string;
       /** 那个后台任务的完成通知到了 —— 它不再在跑(#5117)。 */
       backgroundTaskDone?: true;
+      /** The person answered this call's approval card (the session cell stamps it). */
+      approval?: ToolApproval;
       exitStatus?: TerminalExit;
     }
   | {
@@ -438,6 +454,11 @@ export type NormalizedEvent =
       /** Usage figures from usage_update. */
       kind: 'usage';
       usage: SessionUsage;
+    }
+  | {
+      /** A question the harness asked without waiting. The host raises it as a card; it is not part of the transcript. */
+      kind: 'harness_ask';
+      ask: HarnessAsk;
     }
   | {
       /** Session title from session_info_update. */
@@ -493,6 +514,8 @@ export type NormalizedEvent =
        */
       kind: 'context_reset';
       reason: string;
+      /** What the row says, when the source knows more than "a new session started". */
+      title?: string;
     }
   | {
       /**

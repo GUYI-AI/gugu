@@ -45,11 +45,14 @@ function senderPrompt(input: SessionInput): PendingPrompt {
 
 /** The sender's copy of one ordinary input, until its host draws it: its row, or (`emitsInserts`, a host that draws the
  * messages it holds in the timeline) its message there. From then on the host's is its one owner and this copy draws
- * nothing. */
+ * nothing. `atRest`: the host runs and starts nothing for the session (`lifeAtRest`). */
 export function projectSessionPendingInput(prior: PendingPrompt | null, sender: readonly SessionInput[],
-  host: readonly HostPendingRow[], turns: readonly TranscriptTurn[], emitsInserts: boolean): PendingPrompt | null {
+  host: readonly HostPendingRow[], turns: readonly TranscriptTurn[], emitsInserts: boolean, atRest = false): PendingPrompt | null {
   const hosted = (id: string) => host.some(row => row.messageId === id)
-  const previous = sender.some(row => row.id === prior?.id && row.admission === 'rejected') ? null : prior
+  // A row this page saw its host hold (`hostSequence`) and hold no more, with nothing running to have taken it: it was
+  // stopped and deleted while this page did not hear of it. The timeline will not have it.
+  const letGo = atRest && prior?.hostSequence !== undefined && !hosted(prior.id)
+  const previous = letGo || sender.some(row => row.id === prior?.id && row.admission === 'rejected') ? null : prior
   const ordinary = sender.filter(row => row.admission !== 'rejected' && row.queued === false && !hosted(row.id))
   const terminal = previous?.delivery?.state === 'failed' || previous?.delivery?.state === 'unknown'
   const input = ordinary.find(row => !previous?.delivery || row.id === previous.id)
@@ -60,8 +63,13 @@ export function projectSessionPendingInput(prior: PendingPrompt | null, sender: 
   // answer was the last word: a message it took at once has no row, and nothing would ever take the copy over.
   const prompt = input ? senderPrompt(input) : emitsInserts && previous?.delivery
     && !(previous.delivery.state === 'failed' && previous.delivery.retryable === true)
-    ? { ...previous, held: true, delivery: { state: 'receiving' as const } } : null
+    ? { ...previous, held: true, delivery: { state: 'receiving' as const }, ...hostSequenceOf(host, previous.id) } : null
   return prompt && !inputTakenOver(prompt.id, turns) ? prompt : null
+}
+
+function hostSequenceOf(host: readonly HostPendingRow[], id: string): Pick<PendingPrompt, 'hostSequence'> {
+  const row = host.find(one => one.messageId === id)
+  return row ? { hostSequence: row.seq } : {}
 }
 
 /** Rejected inputs use ordinary transcript messages, including more than one refusal for a task. */

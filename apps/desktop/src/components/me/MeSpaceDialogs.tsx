@@ -1,72 +1,85 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { edition } from '@gugu/edition/renderer'
+import type { SpaceDialogRequest } from '@gugu/edition-api/contract/renderer'
+import { AskSheet, AskText } from '@/components/ui/Ask'
 import { Button } from '@/components/ui/Button'
-import { Field } from '@/components/ui/Field'
 import { IconButton } from '@/components/ui/IconButton'
+import { useBackLayer } from '@/components/ui/sheetStack'
+import { Dialog } from '@/components/ui/Dialog'
 import { X } from '@/lib/icons'
+import { platform } from '@/platform'
+import { rendererLogger } from '@/lib/log'
 import { useAuth } from '@/store/auth'
-import { TeamDialog } from '@/features/team/TeamPrimitives'
-import { TeamAuthPane } from '@/features/team/TeamAuthPane'
-import { teamInvitation } from '@/features/team/invitation'
-import { useTeamSession } from '@/features/team/context'
-import type { Space } from '@/features/accounts/spaces'
+import { spaces, type Space } from '@/features/accounts/spaces'
 import { LoginPage } from '@/pages/LoginPage'
 
-export type SpaceDialog = { kind: 'create' } | { kind: 'join' } | { kind: 'sign-in'; space: Space }
+export type SpaceDialog = Exclude<SpaceDialogRequest, { kind: 'sign-in' }> | { kind: 'sign-in'; space: Space }
+  | { kind: 'another' }
 
 /**
- * What my menu's space rows open (@@@me-spaces): creating a team, joining one with a pasted invitation link, signing an
- * account in again. Each signs in a new identity the way the sign-in pages do (sessionCoordinator's interactive sign-in),
- * so the account shown before stays signed in, kept for a switch back; the dialog closes once another account shows.
+ * What the space rows open (@@@me-spaces): signing an account in again or another one, and what the edition offers to
+ * create or join. Each signs in a new identity the way the sign-in pages do (sessionCoordinator's interactive sign-in), so the
+ * account shown before stays signed in, kept for a switch back; the dialog closes once another account shows.
  */
 export function MeSpaceDialogs({ dialog, onClose }: { dialog: SpaceDialog; onClose: () => void }) {
   const { user } = useAuth()
   const shownAtOpen = useRef(user?.id ?? null)
   const [personal, setPersonal] = useState(dialog.kind === 'sign-in' && dialog.space.kind === 'personal')
   useEffect(() => { if (user && user.id !== shownAtOpen.current) onClose() }, [user, onClose])
-  if (dialog.kind === 'join') return <JoinDialog onClose={onClose} />
-  if (personal) return <PersonalSignIn onClose={onClose} />
-  return <TeamSignIn initialMode={dialog.kind === 'create' ? 'create' : 'sign_in'} onPersonal={() => setPersonal(true)} onClose={onClose} />
-}
-
-function TeamSignIn({ initialMode, onPersonal, onClose }: { initialMode: 'sign_in' | 'create'; onPersonal: () => void; onClose: () => void }) {
-  const { t } = useTranslation('team')
-  // shuxue msg:6f5aae9c: the admin is most often me, so my personal account's email is filled in, to keep or change.
-  // ❌ A team's own sign-in address (a team shown): it is no one's mailbox.
-  const { user } = useAuth(), personal = useTeamSession().status === 'personal'
-  return <TeamDialog title={t(initialMode === 'create' ? 'create' : 'signIn')} onClose={onClose}>
-    <TeamAuthPane googleEnabled={false} initialMode={initialMode} initialEmail={personal ? user?.email ?? '' : ''} onPersonal={onPersonal} />
-  </TeamDialog>
-}
-
-/** A personal account signs in on the sign-in page, over the window: the account shown stays signed in underneath. */
-function PersonalSignIn({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation('team')
-  return <div className="gg-me-sign-in-again" data-testid="me-personal-sign-in">
-    <IconButton className="gg-me-sign-in-again-close" aria-label={t('close')} onClick={onClose}><X size={18} /></IconButton>
-    <LoginPage />
-  </div>
-}
-
-/** 「加入团队」: the link pasted here goes to the app's one invitation inbox, as an opened link does (invitation.ts). */
-export function JoinDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation('team')
-  const { t: tMain } = useTranslation('main')
-  const [link, setLink] = useState(''), [invalid, setInvalid] = useState(false)
-  const submit = () => {
-    if (!teamInvitation.receive(link.trim())) { setInvalid(true); return }
-    onClose()
+  const EditionDialog = edition.me.SpaceDialog
+  if (dialog.kind === 'sign-in' && dialog.space.disabled) return <DisabledSpace space={dialog.space} onClose={onClose} />
+  if (dialog.kind === 'another' || personal || !EditionDialog) return <PersonalSignIn onClose={onClose} />
+  // Only the row being signed in again: another address typed on the same page is another account.
+  const markDisabled = (address: string) => {
+    if (dialog.kind !== 'sign-in' || dialog.space.address?.toLowerCase() !== address.trim().toLowerCase()) return
+    const { accountId } = dialog.space
+    void platform.lostPageSignIn?.(accountId, true).then(() => spaces.refresh())
+      .catch((error: unknown) => rendererLogger('accounts/spaces').error({ error: String(error) }, 'a disabled account could not be marked on its row'))
   }
-  return <TeamDialog title={t('acceptInvitation')} onClose={onClose} actions={<>
-    <Button onClick={onClose}>{t('cancel')}</Button>
-    <Button variant="primary" disabled={!link.trim()} onClick={submit} data-testid="me-space-join-continue">{t('continue')}</Button>
-  </>}>
-    <form onSubmit={event => { event.preventDefault(); submit() }}>
-      <Field.Root invalid={invalid}>
-        <Field.Label>{tMain('shell.spaceJoinLink')}</Field.Label>
-        <Field.Input value={link} autoFocus data-testid="me-space-join-link" onChange={event => { setLink(event.target.value); setInvalid(false) }} />
-        {invalid && <Field.Error match>{t('invitationInvalid')}</Field.Error>}
-      </Field.Root>
-    </form>
-  </TeamDialog>
+  return <EditionDialog request={dialog} onPersonal={() => setPersonal(true)} onClose={onClose} onDisabled={markDisabled} />
+}
+
+/** A row whose account is disabled opens this instead of a sign-in: why, and taking it off this device. */
+function DisabledSpace({ space, onClose }: { space: Space; onClose: () => void }) {
+  const { t } = useTranslation('main')
+  const { t: tMessaging } = useTranslation('messaging')
+  const [failed, setFailed] = useState(false)
+  const words = { kind: t(edition.settings.organizationLabelKey), name: space.name ?? space.address ?? '' }
+  const remove = () => {
+    setFailed(false)
+    void platform.forgetPageSignIn!(space.accountId).then(() => spaces.refresh()).then(onClose, (error: unknown) => {
+      rendererLogger('accounts/spaces').error({ error: String(error) }, 'a disabled account could not be removed from this device')
+      setFailed(true)
+    })
+  }
+  return <AskSheet onClose={onClose} testId="me-space-disabled" title={t('shell.spaceDisabled', words)} zIndex="var(--z-settings-modal)"
+    actions={<>
+      <Button onClick={onClose}>{tMessaging('common.cancel')}</Button>
+      <Button variant="danger" data-testid="me-space-remove" onClick={remove}>{t('shell.spaceRemove')}</Button>
+    </>}>
+    <AskText>{t('shell.spaceDisabledHint', words)}</AskText>
+    {failed && <AskText tone="danger">{t('shell.spaceRemoveFailed')}</AskText>}
+  </AskSheet>
+}
+
+/**
+ * A personal account signs in on the sign-in page, over the window: the account shown stays signed in underneath. It is
+ * a dialog of its own, so it covers the window from wherever it was opened (a settings page scrolls, and holds whatever
+ * is fixed inside it).
+ */
+function PersonalSignIn({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation('main')
+  // Android Back closes this page, not the one under it.
+  useBackLayer(onClose)
+  return <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}>
+    <Dialog.Portal>
+      <Dialog.Popup className="gg-me-sign-in-again gg-window-layer" data-testid="me-personal-sign-in">
+        <Dialog.Title className="sr-only">{t('shell.spaceSignInAnother')}</Dialog.Title>
+        <LoginPage overWindow />
+        {/* After the page in the document, or the page's drag strip takes the press on desktop. */}
+        <IconButton className="gg-me-sign-in-again-close" aria-label={t('shell.spaceSignInClose')} onClick={onClose}><X size={18} /></IconButton>
+      </Dialog.Popup>
+    </Dialog.Portal>
+  </Dialog.Root>
 }

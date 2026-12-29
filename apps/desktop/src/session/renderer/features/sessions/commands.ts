@@ -19,7 +19,6 @@ import { canStartSideSession, startSideSession } from './start-side-session';
 import { terminalEnabledSnapshot } from '@renderer/features/settings/use-terminal-enabled';
 
 type SessionView = ReturnType<typeof getSessionView>;
-type SessionPage = NonNullable<ReturnType<typeof getSessionPageStore>>;
 type GitWorktree = ReturnType<typeof getSessionGitWorktreeStore>;
 type GitRepository = ReturnType<typeof getGitRepositoryStore> | undefined;
 
@@ -138,7 +137,7 @@ function browserCommands(resource: BrowserTabResource | undefined): AppCommand[]
   ];
 }
 
-function gitCommands(git: GitWorktree, repository: GitRepository, sessionPageStore: SessionPage): AppCommand[] {
+function gitCommands(git: GitWorktree, repository: GitRepository): AppCommand[] {
   const gitPushDef = COMMANDS['session.gitPush'];
   return [
     // ── Git ────────────────────────────────────────────────────────────
@@ -164,16 +163,8 @@ function gitCommands(git: GitWorktree, repository: GitRepository, sessionPageSto
       enabled: git != null,
       execute() {
         if (!git) return;
-        if (git.isBranchPublished) {
-          void runGitPush(git);
-        } else {
-          if (!repository) return;
-          void runGitPublishBranch({
-            repository,
-            branchName: git.branchName,
-            workspaceId: sessionPageStore.workspaceId ?? undefined,
-          });
-        }
+        if (git.isBranchPublished) void runGitPush(git);
+        else void runGitPublishBranch(git);
       },
     },
   ];
@@ -203,7 +194,7 @@ export function createSessionCommandProvider(projectId: string, sessionId: strin
       return [
         ...workspaceCommands(projectId, sessionId, sessionView),
         ...browserCommands(browser),
-        ...gitCommands(git, repository, sessionPageStore),
+        ...gitCommands(git, repository),
         {
           ...COMMANDS['session.stageAll'],
           enabled: git != null,

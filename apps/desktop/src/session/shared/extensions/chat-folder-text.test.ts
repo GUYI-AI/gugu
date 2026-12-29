@@ -63,7 +63,7 @@ describe('readDocumentText', () => {
   });
 
   // What the function answers when the document is not there for this reader: HTTP 200 and a status that is not `ready`
-  // (gugu-supabase file_transfer_download_as returns the resolver's answer as it is).
+  // (gugu-backend file_transfer_download_as returns the resolver's answer as it is).
   it('a deleted document, one outside the reader\'s chats and a refused message are said as 404 / 403, never as text', async () => {
     for (const [status, http] of [['gone', 404], ['denied', 403], ['missing', 404], ['expired', 404]] as const) {
       answer = () => Response.json({ status });

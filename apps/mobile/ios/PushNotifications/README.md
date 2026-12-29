@@ -1,6 +1,6 @@
 # Visible APNs client
 
-Visible notification permission, native registration custody, and scoped reconciliation hints. No background mode, service extension, HTTP implementation, arbitrary navigation, Agent execution or token storage. Server wire mapping is pinned to `GUYI-AI/gugu-supabase@3b473356f3b99ab8de6b19c5dec16de586498227` (`services/push/README.md`). The original-session close RPC is pinned to `GUYI-AI/gugu-supabase@f0e6ead08f5443efbd579f6f48c2915b45f522cd` (`services/push/README.md:35`). Database behavior and CI must be verified separately before deployment.
+Visible notification permission, native registration custody, and scoped reconciliation hints. No background mode, service extension, HTTP implementation, arbitrary navigation, Agent execution or token storage. The server side of push delivery is not part of the open-source release. Database behavior and CI must be verified separately before deployment.
 
 ## Integration owned by the App integrator
 

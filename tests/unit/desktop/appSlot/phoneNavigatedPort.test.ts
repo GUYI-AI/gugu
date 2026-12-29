@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { rpcQuery } from '../../../support/rpcQuery'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { followRendererSession } from '../../../../apps/desktop/src/lib/replica'
 import { hostAppFrame } from '../../../../apps/desktop/src/components/appSlot/phoneAppHost'
 import { installedApps } from '../../../../apps/desktop/src/session/renderer/features/apps/installed-apps'
 import { APP_FRAME_MARKER, SYNC_PORT_WINDOW_MESSAGE } from '../../../../apps/desktop/src/session/shared/extensions/app-runtime-protocol'
@@ -39,6 +40,7 @@ let frame: HTMLIFrameElement
 let posted: ReturnType<typeof vi.fn>
 let host: ReturnType<typeof hostAppFrame>
 beforeEach(() => {
+  followRendererSession('SIGNED_IN', 'me')
   // What the phone has installed is read (nothing): an App's calls are answered against it.
   installedApps.set(['phone'], { extensions: [], invalid: [] } as never)
   frame = document.createElement('iframe')

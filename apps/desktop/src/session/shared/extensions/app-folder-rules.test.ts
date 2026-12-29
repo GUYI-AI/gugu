@@ -15,9 +15,7 @@ describe('folderRuleDetail', () => {
       .toEqual({ reason: 'rules-syntax', line: 2, column: 3, message: 'expected a statement' });
   });
 
-  it('keeps the reason when a backend said no details, and says nothing for any other refusal', () => {
-    expect(folderRuleDetail('workspace_rule_denied', null)).toEqual({ reason: 'folder-rule' });
-    expect(folderRuleDetail('workspace_rule_denied', 'not json')).toEqual({ reason: 'folder-rule' });
+  it('keeps its own reason, and says nothing for any other refusal', () => {
     // A statement can not name its own reason.
     expect(folderRuleDetail('workspace_rule_denied', '{"reason":"other","line":1}')).toEqual({ reason: 'folder-rule', line: 1 });
     expect(folderRuleDetail('workspace_name_taken', '{"line":1}')).toBeUndefined();

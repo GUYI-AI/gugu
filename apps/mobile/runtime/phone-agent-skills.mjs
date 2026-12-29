@@ -1,21 +1,13 @@
 import { uuid } from './phone-agent-store.mjs'
+import { phoneText } from './phone-text.mjs'
+import { hostText } from '../../desktop/shared/host-localization.ts'
 
 const failure = (code, message) => Object.assign(new Error(message), { code })
 const result = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
 const idPattern = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
-const revisionSchema = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }
 const idSchema = { type: 'string', pattern: idPattern }
 
-export const PHONE_SKILL_LIMITS = Object.freeze({ maxSkills: 20, maxNameChars: 80, maxDescriptionChars: 512, maxInstructionChars: 16384, maxTotalBytes: 131072 })
-const PHONE_SKILL_SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['id', 'name', 'description', 'instructions', 'enabled'],
-  properties: { id: idSchema, name: { type: 'string', minLength: 1, maxLength: PHONE_SKILL_LIMITS.maxNameChars }, description: { type: 'string', maxLength: PHONE_SKILL_LIMITS.maxDescriptionChars }, instructions: { type: 'string', minLength: 1, maxLength: PHONE_SKILL_LIMITS.maxInstructionChars }, enabled: { type: 'boolean' } },
-}
-export const PHONE_SKILLS_SCHEMAS = {
-  get: { type: 'object', additionalProperties: false, required: ['conversationId'], properties: { conversationId: idSchema } },
-  set: { type: 'object', additionalProperties: false, required: ['conversationId', 'expectedRevision', 'skills'], properties: { conversationId: idSchema, expectedRevision: revisionSchema, skills: { type: 'array', maxItems: PHONE_SKILL_LIMITS.maxSkills, items: PHONE_SKILL_SCHEMA } } },
-  response: { type: 'object', additionalProperties: false, required: ['conversationId', 'revision', 'updatedAt', 'skills', 'editable', 'busy', 'limits'], properties: { conversationId: idSchema, revision: revisionSchema, updatedAt: { type: ['string', 'null'], format: 'date-time' }, skills: { type: 'array', maxItems: PHONE_SKILL_LIMITS.maxSkills, items: PHONE_SKILL_SCHEMA }, editable: { type: 'boolean' }, busy: { type: 'boolean' }, limits: { type: 'object', additionalProperties: false, required: Object.keys(PHONE_SKILL_LIMITS), properties: Object.fromEntries(Object.entries(PHONE_SKILL_LIMITS).map(([key, value]) => [key, { const: value }])) } } },
-}
+const PHONE_SKILL_LIMITS = Object.freeze({ maxSkills: 20, maxNameChars: 80, maxDescriptionChars: 512, maxInstructionChars: 16384, maxTotalBytes: 131072 })
 
 const object = (value, keys, required = keys) => {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some((key) => !keys.includes(key)) || required.some((key) => !Object.hasOwn(value, key))) throw failure('invalid_args', 'Skill 配置字段无效')
@@ -32,7 +24,7 @@ const text = (value, name, max, allowEmpty = false, trim = false) => {
   return normalized
 }
 const itemsOf = (value) => {
-  if (!Array.isArray(value) || value.length > PHONE_SKILL_LIMITS.maxSkills) throw failure('invalid_args', `每个任务最多配置 ${PHONE_SKILL_LIMITS.maxSkills} 个 Skill`)
+  if (!Array.isArray(value) || value.length > PHONE_SKILL_LIMITS.maxSkills) throw failure('invalid_args', hostText(phoneText().skillsMax, { count: String(PHONE_SKILL_LIMITS.maxSkills) }))
   const ids = new Set()
   const items = value.map((entry) => {
     object(entry, ['id', 'name', 'description', 'instructions', 'enabled'])
@@ -42,7 +34,7 @@ const itemsOf = (value) => {
     if (typeof entry.enabled !== 'boolean') throw failure('invalid_args', 'Skill enabled 必须是布尔值')
     return { id, name: text(entry.name, 'Skill 名称', PHONE_SKILL_LIMITS.maxNameChars, false, true), description: text(entry.description, 'Skill 简介', PHONE_SKILL_LIMITS.maxDescriptionChars, true), instructions: text(entry.instructions, 'Skill 正文', PHONE_SKILL_LIMITS.maxInstructionChars), enabled: entry.enabled }
   })
-  if (Buffer.byteLength(JSON.stringify(items), 'utf8') > PHONE_SKILL_LIMITS.maxTotalBytes) throw failure('invalid_args', `Skill 配置总量不能超过 ${PHONE_SKILL_LIMITS.maxTotalBytes} 字节`)
+  if (Buffer.byteLength(JSON.stringify(items), 'utf8') > PHONE_SKILL_LIMITS.maxTotalBytes) throw failure('invalid_args', hostText(phoneText().skillsTotal, { count: String(PHONE_SKILL_LIMITS.maxTotalBytes) }))
   return items
 }
 const validRevision = (value) => Number.isSafeInteger(value) && value >= 0
@@ -55,7 +47,7 @@ const configOf = (agent) => {
     // Reads must not silently repair, trim, case-fold or discard a damaged saved entry.
     if (items.some((item, index) => item.id !== config.items[index].id || item.name !== config.items[index].name)) throw failure('invalid_args', '已保存 Skill 字段不符合当前格式')
     return { revision: config.revision, updatedAt: config.updatedAt, items }
-  } catch (error) { throw failure('skill_config_invalid', `已保存的 Skill 配置无法读取：${error.message}`) }
+  } catch (error) { throw failure('skill_config_invalid', hostText(phoneText().skillsUnreadable, { reason: error.message })) }
 }
 
 /** Markdown-only, owner-authored task guidance. This never calls Pi's filesystem Skill or
@@ -85,7 +77,7 @@ export function createPhoneSkillsRuntime({ ownerId, deviceId, store, findSession
   const invoke = (channel, args, _requestId, source = { kind: 'device-rpc' }) => {
     if (channel !== 'sessionTimeline.phoneSkillsGet' && channel !== 'sessionTimeline.phoneSkillsSet') return null
     const writing = channel === 'sessionTimeline.phoneSkillsSet'
-    if (writing && !nativeOwner(source)) throw failure('not_granted', '只能由主人在这台手机的 Skill 设置界面保存配置')
+    if (writing && !nativeOwner(source)) throw failure('not_granted', phoneText().skillsOwnerOnly)
     if (!Array.isArray(args) || args.length !== 1) throw failure('invalid_args', 'Skill 请求须提供一份任务配置')
     const input = object(args[0], writing ? ['conversationId', 'expectedRevision', 'skills'] : ['conversationId'])
     const agent = findSession(idOf(input.conversationId, 'conversationId'))
@@ -97,10 +89,10 @@ export function createPhoneSkillsRuntime({ ownerId, deviceId, store, findSession
       await check(agent)
       const current = configOf(agent)
       if (!writing) return { value: response(agent, source) }
-      if (busy(agent)) throw failure('session_busy', '任务正在运行、排队或等待确认，请结束或取消后再修改 Skill')
+      if (busy(agent)) throw failure('session_busy', phoneText().skillsBusy)
       // An identical retry is harmless even if its successful answer was lost.
       if (JSON.stringify(items) === JSON.stringify(current.items)) return { value: response(agent, source) }
-      if (expected !== current.revision) throw failure('conflict', 'Skill 已在另一处改变，请重新读取后再保存')
+      if (expected !== current.revision) throw failure('conflict', phoneText().skillsConflict)
       if (current.revision === Number.MAX_SAFE_INTEGER) throw failure('skill_config_invalid', 'Skill 配置版本已超出可写范围')
       const previous = { skills: agent.skills, hadSkills: Object.hasOwn(agent, 'skills') }
       editing.add(agent.agentUserId)
@@ -113,8 +105,8 @@ export function createPhoneSkillsRuntime({ ownerId, deviceId, store, findSession
           // A concurrent inbox save may have queued a complete newer journal snapshot. Write
           // the rolled-back configuration after it before allowing this task to drain again.
           try { await store.save() }
-          catch (rollbackError) { throw Object.assign(failure('skill_persist_failed', 'Skill 保存及旧配置恢复均失败，请检查手机存储并重新打开核对配置'), { cause: new AggregateError([error, rollbackError]) }) }
-          throw Object.assign(failure('skill_persist_failed', 'Skill 未能保存，请检查手机存储后重试'), { cause: error })
+          catch (rollbackError) { throw Object.assign(failure('skill_persist_failed', phoneText().skillsSaveFailedBoth), { cause: new AggregateError([error, rollbackError]) }) }
+          throw Object.assign(failure('skill_persist_failed', phoneText().skillsSaveFailed), { cause: error })
         }
         bound(agent)
         onChanged(agent)

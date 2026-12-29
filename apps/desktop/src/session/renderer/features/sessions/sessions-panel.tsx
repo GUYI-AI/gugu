@@ -38,7 +38,9 @@ import {
 import { ProviderSessionMissingView } from './provider-session-missing-view';
 import { SessionStartFailedView } from './session-start-failed-view';
 import { rpc } from '@renderer/lib/ipc';
+import { getSessionPageStore } from './stores/session-selectors';
 import { sessionStartStage } from './stores/session-start-stages';
+import { getSessionPtyManager } from './stores/session-pty-manager';
 import { sessionStartupFailures } from './stores/session-startup-failures';
 import { requestTerminalModelMenu } from './view/terminal-model-menu-request';
 import { useSessionStartupFailure } from './use-session-startup-failure';
@@ -72,6 +74,8 @@ export const SessionsPanel = observer(function SessionsPanel() {
   const activeSession = activeResource?.store ?? null;
   const registryFailure = activeResource?.loadFailure;
   const activeSessionStoreId = activeSession?.data.id ?? null;
+  // A session this page is creating is drawn before the host has it: its questions are read once the host does.
+  const beingCreated = activeSession && getSessionPageStore(activeSession.data.projectId, activeSession.data.id)?.state === 'unregistered';
   const activePtySession = activeSession
     ? (sessions.ptySessions.get(activeSession.data.id) ?? null)
     : null;
@@ -84,6 +88,11 @@ export const SessionsPanel = observer(function SessionsPanel() {
       onRetry={() => sessionStartupFailures.retry(startupFailure.sessionId)}
       providerId={activeSession?.data.providerId ?? null}
       onSwitchModel={() => requestTerminalModelMenu(startupFailure.sessionId)}
+      onStartFresh={activeSession?.data.providerSessionState === 'missing' && activeSession.data.firstUtterance
+        ? () => getSessionPtyManager(startupFailure.sessionId).recoverTerminal(
+          sessions.projectId, () => sessions.restartSession(startupFailure.sessionId),
+        )
+        : undefined}
     />
   ) : null;
   // #6183 启动不设墙钟 ⇒ 这一步要看得见、能取消。取消走既有的停止会话,失败原文照旧进启动失败账本。
@@ -196,9 +205,10 @@ export const SessionsPanel = observer(function SessionsPanel() {
               终端这条腿的内容活在 tmux 里（history-limit，见 tmux-session-name.ts），会话跑完
               它还在 —— 一整块替换掉，用户就再也看不到自己跑过什么。
               判据与聊天那条腿一致：**有东西可看就不许盖**。所以只有当这条会话确实没有
-              终端可画时，恢复界面才成为这一块的内容；有终端就照常画终端，恢复入口挪到
-              下面 ContextBar 那一行旁边。 */}
+              终端可画时，恢复界面才成为这一块的内容；有终端就照常画终端，恢复入口在
+              终端下面的启动失败那一格（onStartFresh）。 */}
           {activeSession?.data.providerSessionState === 'missing'
+          && !(startupFailure && activeSession.data.firstUtterance)
           && !(activePtySession?.status === 'ready' && activePtySession.pty && activePtySession.hasOutput) ? (
             <ProviderSessionMissingView
               sessionId={activeSession.data.id}
@@ -321,7 +331,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
             </div>
           ) : null}
           {account && device && <TerminalDraft id={draftId(device)} />}
-          <SessionHostQuestion sessionId={activeSessionStoreId} session={activeSession} />
+          <SessionHostQuestion sessionId={beingCreated ? null : activeSessionStoreId} />
           <SessionPasswordRequest sessionId={activeSessionStoreId} session={activeSession} />
           <ContextBar
             sessionId={activeSessionId(pane)}

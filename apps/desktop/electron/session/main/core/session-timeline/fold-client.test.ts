@@ -56,6 +56,16 @@ describe('the fold process', () => {
     await expect(folded).resolves.toBeUndefined();
   });
 
+  it('a fold that failed on a journal out of reach rejects with that error, its link kept', async () => {
+    const { host, started } = fakeHost();
+    const client = createFoldClient(() => {}, undefined, host);
+    const folded = client.fold(request('a'), 'index');
+    await settle();
+    const asked = started[0]!.sent[0] as Extract<FoldMessage, { fold: FoldRequest }>;
+    started[0]!.reply({ id: asked.id, error: { name: 'JournalUnreachableError', message: 'cannot be reached', link: '/disk/journal' } });
+    await expect(folded).rejects.toMatchObject({ name: 'JournalUnreachableError', message: 'cannot be reached', link: '/disk/journal' });
+  });
+
   it('ending (out of memory: an error, then its exit) fails what it was asked and the feeds it kept, says which sessions and why, and the next request starts another', async () => {
     const { host, started } = fakeHost();
     const warnings: Array<[string, Record<string, unknown>]> = [];
@@ -66,7 +76,7 @@ describe('the fold process', () => {
     await settle();
     const open = started[0]!.sent[0] as Extract<FoldMessage, { open: FoldRequest }>;
     started[0]!.reply({ id: open.id, opened: { feed: 7, change: { reset: 'source_replaced' }, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: [], order: [],
-      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, lineage: null, missing: [], partial: [] } });
+      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, missing: [], partial: [] } });
     await opening;
     const folding = client.fold(request('big'), 'open');
     await settle();
@@ -108,7 +118,7 @@ describe('the fold process', () => {
     await settle();
     const open = started[0]!.sent[0] as Extract<FoldMessage, { open: FoldRequest }>;
     started[0]!.reply({ id: open.id, opened: { feed: 7, change: { reset: 'source_replaced' }, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: [], order: [],
-      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, lineage: null, missing: [], partial: [] } });
+      turns: [], questions: [], recentActions: [], agents: [], awaiting: false, missing: [], partial: [] } });
     await opening;
     const folding = client.fold(request('big'), 'open');
     await settle();

@@ -156,6 +156,7 @@ describe('GitHubApiAuthService', () => {
         type: 'token_missing',
         host: 'github.com',
         accountId: 'github.com:42',
+        login: 'monalisa',
         message: 'Selected GitHub account github.com:42 is missing a saved token.',
         hint: 'Connect GitHub from account settings.',
       })

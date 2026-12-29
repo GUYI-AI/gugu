@@ -7,6 +7,25 @@ import { readMcpOAuthCredentials } from './mcp-oauth';
 import { listMcpToolNames, withMcpClient } from './mcp-tool-client';
 
 /**
+ * 经托管 MCP 走的那几家(Linear、Notion):错误来自 HTTP / MCP,按状态码说成这一家的话。
+ */
+export function toHostedMcpError(error: unknown, name: string, fallback: string): IntegrationError {
+  if (error instanceof StreamableHTTPError && typeof error.code === 'number') {
+    if (error.code === 401 || error.code === 403) {
+      return { type: 'auth_failed', message: `${name} authorization expired or was revoked. Reconnect ${name}.` };
+    }
+    if (error.code === 429) {
+      return { type: 'rate_limited', message: `${name} rate limit exceeded. Please try again shortly.` };
+    }
+    if (error.code >= 500) {
+      return { type: 'host_unreachable', message: `${name} is temporarily unavailable. Please try again.` };
+    }
+  }
+  if (error instanceof Error && error.message) return { type: 'generic', message: error.message };
+  return { type: 'generic', message: fallback };
+}
+
+/**
  * 只当「给 agent 用的服务」的托管 MCP(飞书、腾讯文档、滴答清单):咕咕自己不调它的任何工具,
  * agent 拿到的是那一家原样给的整套工具。所以「连得上」的判据只有一条 —— 用存下的令牌能列出工具。
  * ❌ 在这里钉具体工具名:那是别人家会改的东西,钉了只会让一次改名变成「连不上」。

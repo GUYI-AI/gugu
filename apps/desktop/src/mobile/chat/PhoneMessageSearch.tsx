@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Clock, LinkPhone } from '@/lib/icons'
 import { useShellTabStore } from '@/lib/shellTab'
 import { useTranslation } from 'react-i18next'
 import { Sheet } from '@/components/ui/Sheet'
@@ -7,7 +6,7 @@ import { sessionSkinClassName } from '@/components/sessionpage/sessionSkin'
 import { useTheme } from '@/store/theme'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { GlobalSearch } from '@/session/renderer/features/global-search/global-search'
-import { searchFromShortcut, useSearchSession } from '@/session/renderer/features/global-search/search-session'
+import { searchFromShortcut } from '@/session/renderer/features/global-search/search-session'
 import '@/session/renderer/index.css'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import './phone-message-search.css'
@@ -38,10 +37,8 @@ export function PhoneMessageSearch() {
 
 function PhoneSearchContent({ mobile, onClose, onOpen }: { mobile: boolean; onClose: () => void; onOpen: () => void }) {
   const { theme } = useTheme()
-  const { chips } = useSearchSession()
-  const inConversation = chips.some(chip => chip.kind === 'in')
   return <div className={`${sessionSkinClassName(theme)} h-full`}
-    data-phone-message-search={mobile ? '' : undefined} data-phone-conversation-search={mobile && inConversation ? '' : undefined}>
-    <GlobalSearch sessions={false} onClose={onClose} onOpen={onOpen} rootLinkIcon={mobile ? LinkPhone : undefined} rootRecentIcon={mobile ? Clock : undefined} />
+    data-phone-message-search={mobile ? '' : undefined}>
+    <GlobalSearch sessions={false} phone={mobile} onClose={onClose} onOpen={onOpen} />
   </div>
 }

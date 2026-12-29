@@ -16,6 +16,7 @@ import { execFile, execFileSync, windowsSystemProgram } from '@gugu/core/local/c
 import { promisify } from 'node:util'
 import path from 'node:path'
 import { atomicWriteText, resolveGuguHome } from '@gugu/core/local/state/paths'
+import { homePath } from '@gugu/core/local/state/localData'
 
 const execFileAsync = promisify(execFile)
 
@@ -46,8 +47,8 @@ export interface EnginePidRecord {
  * `<userData>/gugu-home-accounts/<id>` —— 台账于是落进一个 `createReapDeps()` 从不扫描的目录,
  * 那些引擎组既收不到、也不计进 retained,永久泄漏且无人知道。删掉形参 = 这个分叉在类型层面不存在。
  */
-export function enginePidDir(): string {
-  return path.join(resolveGuguHome(process.env), 'engine-pids')
+export function enginePidDir(env: NodeJS.ProcessEnv = process.env): string {
+  return homePath(resolveGuguHome(env), 'engine-pids')
 }
 
 /** 按会话(agent, conversation)哈希出稳定文件名;写/删两侧同源。 */
@@ -310,14 +311,19 @@ function isPidAliveReal(pid: number): boolean {
   }
 }
 
-function isProcessGroupAliveReal(pgid: number): boolean {
+/**
+ * Whether an engine of ours is left in the group. A group may be signalled while it holds one process we may signal, and
+ * the engines run as this user: with EPERM only others are left (a root process an agent started), or on macOS only
+ * finished ones.
+ */
+export function isProcessGroupAliveReal(pgid: number): boolean {
   if (process.platform === 'win32') return isPidAliveReal(pgid)
   try {
     process.kill(-pgid, 0)
     return true
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
-    return code !== 'ESRCH'
+    return code !== 'ESRCH' && code !== 'EPERM'
   }
 }
 
@@ -427,7 +433,7 @@ export async function listLiveProcesses(platform: NodeJS.Platform = process.plat
   throw new Error(`No process table reader for ${platform}`)
 }
 
-function killWindowsProcessTreeReal(pid: number): void {
+export function killWindowsProcessTreeReal(pid: number): void {
   execFileSync(windowsSystemProgram('taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
 }
 

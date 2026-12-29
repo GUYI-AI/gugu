@@ -8,7 +8,7 @@ import { customModelOptionId } from '@gugu/session-core/models/custom-model';
  * 这里从头走到尾:真的连接表 → 主进程真的 run context 解析(`resolveLocalAgentRunContext`)→ worker 真的
  * `AgentPluginHost.buildAcpSpawn` 与真的 codex / claude 插件,看适配器拿到的 argv 与环境。
  */
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -22,7 +22,7 @@ import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provid
 import { requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
 import { releaseNativeCodexAuthSources } from './codex-native-auth-source';
 
-const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', userHome: '', clis: {} as Record<string, string> }));
+const state = vi.hoisted(() => ({ fixture: null as RegistryFixture | null, home: '', userHome: '', clis: {} as Record<string, string>, envOptions: {} as { agentApiVars?: boolean; includeUserShellEnv?: boolean } }));
 // A source-level DB fixture has no emitted desktop worker. Substitute only the SDK read;
 // production still parses and applies the policy, including a rejected read.
 const readManaged = vi.hoisted(() => vi.fn<(env: NodeJS.ProcessEnv) => Promise<unknown>>());
@@ -47,7 +47,7 @@ vi.mock('electron', () => ({ app: { getPath: () => state.home } }));
 vi.mock('@main/lib/logger', () => ({ log: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 // 够到机器的几处换成临时目录里的东西:用户的 shell 环境、这一家的 CLI(会报版本的假程序)、桥入口、设置。
 vi.mock('@main/core/pty/pty-env', () => ({
-  buildAgentEnv: () => ({
+  buildAgentEnv: (options: { agentApiVars?: boolean; includeUserShellEnv?: boolean }) => (state.envOptions = options, {
     HOME: state.userHome,
     PATH: process.env.PATH ?? '',
     CODEX_HOME: join(state.userHome, '.codex'),
@@ -62,6 +62,7 @@ vi.mock('@main/core/acp/transport/local-acp-process-host', () => ({ resolveLocal
 vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: async (providerId: string) => state.clis[providerId] }));
 vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: async (providerId: string) => `/bridge/${providerId}-acp.mjs`, resolveHostAcpCliVersion: async () => undefined }));
 vi.mock('@main/core/settings/provider-settings-service', () => ({ providerOverrideSettings: { getItem: () => undefined } }));
+vi.mock('@main/db/session-data-dir', () => ({ sessionDataAccountId: () => 'account-a' }));
 
 const { appSettingsService } = await import('../settings/settings-service');
 const { resolveLocalAgentRunContext } = await import('./agent-run-context');
@@ -85,7 +86,7 @@ let host: AgentPluginHost;
 
 beforeEach(async () => {
   readManaged.mockReset().mockResolvedValue({});
-  state.home = await mkdtemp(join(tmpdir(), 'gugu-connection-acp-'));
+  state.home = await realpath(await mkdtemp(join(tmpdir(), 'gugu-connection-acp-')));
   state.userHome = join(state.home, 'user');
   vi.stubEnv('GUGU_HOME', join(state.home, 'gugu-home'));
   // 版本探针真跑:一个只会报版本的假 CLI,版本高于这一家聊天腿的下界。
@@ -183,6 +184,45 @@ it('passes the selected account to Codex while retaining the history directory',
   expect(await requestNativeCodexAccess(spawn.env!)).toMatchObject({ accessToken: 'fixture-account-token' });
 });
 
+it('a signed-in Codex outside the sandbox is launched word for word as before there was one', async () => {
+  const account = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Named' });
+  const idToken = Buffer.from(JSON.stringify({ sub: 'named-user' })).toString('base64url');
+  await writeFile(join(state.home, 'harness-connections', 'codex', account.id, '.codex', 'auth.json'), JSON.stringify({
+    auth_mode: 'chatgpt', tokens: { id_token: `h.${idToken}.s`, access_token: 'fixture-account-token', account_id: 'workspace' },
+  }));
+  await selectHarnessConnection('codex', account.id);
+  const { command, args, env, cwd } = await acpSpawn('codex');
+  // The person's own shell settings and API variables go in; both are what leaving the option out means.
+  expect([state.envOptions.agentApiVars ?? true, state.envOptions.includeUserShellEnv ?? true]).toEqual([true, true]);
+  const plain = (text: string) => text.replaceAll(state.home, '<home>').replaceAll(process.execPath, '<node>').replaceAll(process.env.PATH ?? '', '<path>')
+    .replaceAll(account.id, '<account>').replaceAll(env!.GUGU_CODEX_NATIVE_AUTH_BEARER!, '<bearer>').replace(/127\.0\.0\.1:\d+\/native\/\w+/, '<sign-in>');
+  expect(JSON.parse(plain(JSON.stringify({ command, args, env, cwd })))).toMatchInlineSnapshot({ env: { GUGU_CODEX_NOTIFY_CONFIG: expect.stringContaining('GUGU_HOOK_PORT') } }, `
+    {
+      "args": [
+        "/bridge/codex-acp.mjs",
+        "-c",
+        "projects={ "<home>" = { trust_level = "trusted" } }",
+      ],
+      "command": "<node>",
+      "cwd": "<home>",
+      "env": {
+        "CLAUDE_CONFIG_DIR": "<home>/user/.claude",
+        "CODEX_HOME": "<home>/gugu-home/agent-homes/codex/.codex",
+        "ELECTRON_RUN_AS_NODE": "1",
+        "GUGU_CODEX_BIN": "<home>/codex",
+        "GUGU_CODEX_NATIVE_AUTH_BEARER": "<bearer>",
+        "GUGU_CODEX_NATIVE_AUTH_ENDPOINT": "http://<sign-in>",
+        "GUGU_CODEX_NATIVE_AUTH_ROOT": "<home>/harness-connections/codex/<account>/.codex",
+        "GUGU_CODEX_NOTIFY_CONFIG": StringContaining "GUGU_HOOK_PORT",
+        "HOME": "<home>/user",
+        "NO_PROXY": "localhost,127.0.0.1,::1",
+        "PATH": "<path>",
+        "no_proxy": "localhost,127.0.0.1,::1",
+      },
+    }
+  `);
+});
+
 it('Claude keeps its ACP options and receives the selected upstream model through a protected settings file', async () => {
   const key = await saveCustomModel({ name: 'Provider', apiKey: 'claude-secret', preset: null, endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://api.anthropic.com' }], models: [{ id: 'model-two' }] });
   state.fixture!.sqlite.exec("INSERT OR IGNORE INTO projects (id,name,path) VALUES ('project','Project','/repo')");
@@ -210,7 +250,7 @@ it('Claude keeps its ACP options and receives the selected upstream model throug
     if (process.platform !== 'win32') expect((await stat(settings)).mode & 0o777).toBe(0o600);
     const document = await readFile(settings, 'utf8');
     expect(document).not.toMatch(/claude-secret|custom:/);
-    expect(JSON.parse(document).env).toMatchObject({ ANTHROPIC_MODEL: 'model-two' });
+    expect(JSON.parse(document).env).toMatchObject({ ANTHROPIC_MODEL: 'model-two', CLAUDE_CODE_EFFORT_LEVEL: '' });
     const terminal = await resolveLocalAgentRunContext('claude', { role: 'tui', sessionId: 'session-1' });
     expect(terminal.extraArgs).toEqual(['--settings', settings]);
     expect(terminal.extraArgs.join(' ')).not.toContain('sk-gugu-');
@@ -310,6 +350,25 @@ it.each([
   const spawn = await acpSpawn('claude');
   expect(spawn.env.ENABLE_TOOL_SEARCH).toBe(flag);
   expect((await claudeSessionSettings()).env.ENABLE_TOOL_SEARCH).toBe(flag);
+});
+
+it.each([
+  { name: 'no list and no Claude name', modelId: 'ark-code-latest', force: '1' },
+  { name: 'a list without Claude', modelId: 'glm-5.4', catalogModels: ['glm-5.4', 'deepseek-v4-pro'], force: '1' },
+  { name: 'a Claude session model', modelId: 'claude-sonnet-5', force: undefined },
+  { name: 'Claude in the list', modelId: 'glm-5.4', catalogModels: ['glm-5.4', 'claude-haiku-5-5'], force: undefined },
+  { name: 'another enabled Claude model', modelId: 'glm-5.4', others: [{ id: 'claude-sonnet-5' }], force: undefined },
+  { name: 'a switched-off Claude model', modelId: 'glm-5.4', disabledModels: [{ id: 'claude-sonnet-5' }], force: undefined },
+])('forces one model on every subagent only when the address is not known to serve Claude: $name', async ({ modelId, catalogModels, others = [], disabledModels, force }) => {
+  const connection = await saveCustomModel({ name: 'Provider', apiKey: 'claude-secret', preset: null, models: [{ id: modelId }, ...others], catalogModels, disabledModels,
+    endpoints: [{ protocol: 'anthropic-messages', baseUrl: 'https://relay.example' }] });
+  state.fixture!.sqlite.exec("INSERT OR IGNORE INTO projects (id,name,path) VALUES ('project','Project','/repo')");
+  state.fixture!.sqlite.prepare('INSERT INTO sessions (id,project_id,provider,runtime,config) VALUES (?,?,?,?,?)').run('session-1', 'project', 'claude', 'acp', JSON.stringify({ version: '1', type: 'acp', model: customModelOptionId({ connectionId: connection.id, modelId }) }));
+  for (const env of [(await acpSpawn('claude')).env, (await claudeSessionSettings()).env]) {
+    expect(env.CLAUDE_CODE_SUBAGENT_MODEL_FORCE).toBe(force);
+    // The settings document outranks the user's own settings: naming a model there would replace the one they set.
+    expect(env).not.toHaveProperty('CLAUDE_CODE_SUBAGENT_MODEL');
+  }
 });
 
 // unreviewable: GLM on an Anthropic-format connection, whose verdict the CLI cannot parse.

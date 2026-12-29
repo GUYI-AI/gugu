@@ -97,11 +97,6 @@ export type StandardCommandSpec = {
    * so no sessionIdFlag is emitted. Set either this or forkFlag for a fork-capable provider.
    */
   forkCommand?: string;
-  /**
-   * When true, sessionIdFlag is injected on both fresh AND resume sessions.
-   * Use for providers like Antigravity that identify conversations by ID on every invocation.
-   */
-  cliSessionIdAlways?: boolean;
   /** Add the logical session id to an additive fork. Providers that mint the child id in init
    * (Claude) must leave this false so the source/child binding stays provider-owned. */
   cliSessionIdOnFork?: boolean;
@@ -224,10 +219,7 @@ function appendSessionFlags(args: string[], ctx: CommandContext, spec: StandardC
 }
 
 function appendResumeFlags(args: string[], ctx: CommandContext, spec: StandardCommandSpec, validCliSessionId: string | undefined): void {
-  if (spec.cliSessionIdAlways && spec.cliSessionIdFlag && ctx.cliSessionId) {
-    // Always inject session ID on resume too (e.g. Antigravity --conversation=)
-    appendFlagValue(args, spec.cliSessionIdFlag, ctx.cliSessionId);
-  } else if (spec.resumeFlag) {
+  if (spec.resumeFlag) {
     if (spec.cliSessionIdFlag && validCliSessionId) {
       // resumeFlag takes the session ID (e.g. '--resume <id>' or '-r <id>')
       args.push(...splitFlag(spec.resumeFlag), validCliSessionId);

@@ -1,5 +1,4 @@
 import { err } from '@gugu/session-shared';
-import { checkSourceConnection as checkProviderConnection } from '@main/core/integrations/connection-statuses';
 import { projectManager } from '@main/core/projects/project-manager';
 import type {
   IssueContextResult,
@@ -9,12 +8,6 @@ import type {
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import type { IssueContextOpts, IssueQueryOpts, IssueSearchOpts } from './issue-provider';
 import { getIssueProvider } from './registry';
-
-const DEFAULT_CAPABILITIES = {
-  requiresProjectPath: false,
-  requiresRepositoryUrl: false,
-  supportsIssueContext: false,
-} as const;
 
 async function withResolvedRemote<T extends IssueQueryOpts>(opts: T): Promise<T> {
   if (!opts.projectId) return opts;
@@ -40,19 +33,6 @@ async function withResolvedRemote<T extends IssueQueryOpts>(opts: T): Promise<T>
 }
 
 export const issueController = createRPCController({
-  checkConnection: async (provider: IssueProviderType) => {
-    const issueProvider = getIssueProvider(provider);
-    if (!issueProvider) {
-      return {
-        connected: false,
-        error: `Unknown provider: ${provider}`,
-        capabilities: DEFAULT_CAPABILITIES,
-      };
-    }
-
-    return checkProviderConnection(issueProvider);
-  },
-
   searchIssues: async (
     provider: IssueProviderType,
     opts: IssueSearchOpts

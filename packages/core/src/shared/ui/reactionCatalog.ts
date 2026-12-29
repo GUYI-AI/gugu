@@ -61,7 +61,7 @@ export function reactionLabel(emoji: string, language: string): string | null {
 
 /**
  * 一条系统通知里出现了哪些目录里的表情 → 每个一行「表情 = 中文名 (English)」,给 agent 读;一个都没有就 undefined。
- * 通知由库写、只带表情(见 gugu-supabase `20260926103000_agent_reaction_notice_6562.sql`),名字在这里补上。
+ * 通知由库写、只带表情(见 gugu-backend `20260926103000_agent_reaction_notice_6562.sql`),名字在这里补上。
  */
 export function describeReactions(text: string): string | undefined {
   const lines = REACTIONS

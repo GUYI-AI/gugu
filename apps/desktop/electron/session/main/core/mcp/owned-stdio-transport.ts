@@ -18,6 +18,10 @@ const STDERR_TAIL_BYTES = 4096;
  */
 const hostPath = () => (process.platform === 'win32' ? getWindowsEnvValue(process.env, 'PATH') : process.env.PATH) ?? '';
 
+/** The environment a program Gugu starts for the person gets; `extra` wins. */
+export const ownedStdioEnv = (extra: Record<string, string> = {}): Record<string, string> =>
+  ({ ...buildUserShellBaseEnv({ loginShellEnv: loginShellEnv() }), PATH: hostPath(), ...extra });
+
 interface OwnedStdioSpawn {
   command: string;
   args: string[];
@@ -73,7 +77,7 @@ export class OwnedStdioTransport implements Transport {
       const spec = this.spawn();
       this.owned = spawnOwnedChild(spec.command, spec.args, {
         cwd: spec.cwd,
-        env: { ...buildUserShellBaseEnv({ loginShellEnv: loginShellEnv() }), PATH: hostPath(), ...spec.env },
+        env: ownedStdioEnv(spec.env),
         stdio: spec.stdio ?? 'pipe',
         ...(spec.serialization ? { serialization: spec.serialization } : {}),
         detached: true,

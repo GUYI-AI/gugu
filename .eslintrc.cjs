@@ -1,4 +1,5 @@
 const buttonStyleDebt = require('./scripts/checks/button-style-debt-baseline.json')
+const mainProcessPrograms = require('./scripts/checks/main-process-programs.cjs')
 
 // @@@spawnsync-input (#3766) —— 这段是这条缺陷在本仓的**唯一**完整说明,别处只留一行指回这里。
 //
@@ -165,9 +166,7 @@ module.exports = {
     'release',
     'playwright-report',
     'test-results',
-    // @@@storybook-gate (#3526) — storybook build 的产物。它是编译输出而不是源码,lint 带
-    // --max-warnings 0,不排除的话本地跑过一次 storybook build 就有 35 个产物文件把整道门刷红,
-    // 而真实源码里一条问题都没有 —— 那样的红读起来像「这次改动破坏了 lint」。
+    // Local Storybook builds generate JavaScript here.
     'storybook-static',
     'storybook-static-chat',
     '.eslintrc.cjs',
@@ -232,7 +231,7 @@ module.exports = {
       // Type-only import 会在编译期擦除，仍允许用根出口共享类型。
       // #6264:session-record 根出口同样带 Node-only 的记录源(fs / sqlite);值导入走 /contract。
       // 范围扩到整个 apps/desktop/src(都是渲染进程),漏过一次就是整页白屏。
-      files: ['apps/desktop/src/**/*.{ts,tsx}'],
+      files: ['apps/desktop/src/**/*.{ts,tsx}', 'apps/desktop/edition-private/{ui,domain,wire}/**/*.{ts,tsx}'],
       rules: {
         '@typescript-eslint/no-restricted-imports': [
           'error',
@@ -291,6 +290,14 @@ module.exports = {
       }
     },
     {
+      // The main process starts a program through runProgram; the listed files start one themselves, each with its reason.
+      files: ['apps/desktop/electron/**/*.{ts,mts}'],
+      excludedFiles: mainProcessPrograms.files,
+      rules: {
+        'no-restricted-imports': ['error', { patterns: [radixImportGate, growingListGate], paths: [...childProcessImportGate, ...mainProcessPrograms.gates] }]
+      }
+    },
+    {
       // 构建脚本、测试与公共模块本身照旧直接用 node:child_process(它们不在 GUI 进程里起子进程)。
       // 同名规则在 override 里是整条替换:这里只把 radix 那一半原样留下。
       files: [
@@ -319,7 +326,7 @@ module.exports = {
       // session/renderer 沿用与上面 task-fusion override 相同的目录级排除边界：
       // 它是独立并入的组件/视觉体系，不套用主应用的 Button，因此是永久的原则性排除；其余临时债
       // 来自机器可读 baseline，并由 shrink-only 元测试禁止扩张、催促删除陈旧条目。
-      files: ['apps/desktop/src/**/*.tsx'],
+      files: ['apps/desktop/src/**/*.tsx', 'apps/desktop/edition-private/ui/**/*.tsx'],
       excludedFiles: [
         'apps/desktop/src/session/**',
         ...buttonStyleDebt

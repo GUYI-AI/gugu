@@ -13,7 +13,7 @@ const fx = vi.hoisted(() => ({
 }))
 
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/ipc', () => ({
-  events: { on: (_event: unknown, cb: (event: { result: unknown }) => void) => { fx.listener = cb; return () => { fx.listener = null } } },
+  onMachineEvent: (_machine: unknown, _event: unknown, cb: (event: { result: unknown }) => void) => { fx.listener = cb; return () => { fx.listener = null } },
   rpc: {},
   rpcOn: () => ({
     sessionTimeline: {

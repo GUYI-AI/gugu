@@ -9,6 +9,12 @@ import static org.junit.Assert.*;
 public class ChatInboxTest {
     private static int seq = 0;
 
+    @Test public void onlyConversationMessagesHaveATapTarget() {
+        assertFalse(new ChatInbox.Message(ChatInbox.NOTICE_ID_PREFIX + "a", "agent", "A", "alert", 1).hasMessageId());
+        assertFalse(new ChatInbox.Message(ChatInbox.LISTED_ID_PREFIX + "b", "agent", "A", "listed", 2).hasMessageId());
+        assertTrue(new ChatInbox.Message("c", "agent", "A", "reply", 3).hasMessageId());
+    }
+
     private static ChatConversationNotification message(String chatId, String kind, String title, String author, String body) {
         return ChatConversationNotification.parse("account-1", chatId, "m-" + (++seq), 1_767_225_600_000L + seq, kind,
             title, body, author.toLowerCase(), author, null, null, false, false);

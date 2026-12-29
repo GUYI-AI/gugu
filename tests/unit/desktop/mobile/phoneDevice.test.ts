@@ -38,17 +38,20 @@ import {
   PhoneActionFailure,
   buildPhoneActionsCapability,
   localIso,
-  missingRequirements,
   phoneActionByName,
+  phoneConfirmation,
+  type PhoneActionDefinition,
   type PhoneActionGroup,
   type PhoneGroupGrants,
   type PhoneOsState,
 } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog'
+import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
 import { createPhoneActionProvider, mergeCallRecord } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider'
+import { getLocaleSnapshot, setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { phoneDeviceRow, phoneLabel, tierOfPackage } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRow'
-import { phoneDeviceId, phoneInstallId } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
+import { connectPhoneActionGroupChoice, effectiveGrants, phoneDeviceId, phoneInstallId, phoneSettingsSaved, readPhoneDeviceSettings } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 import { deviceRpcChannelName } from '@gugu/core/cloud/deviceRpcProtocol'
-import { backgroundWatchLabel, backgroundWatchText, claimBackgroundWatch } from '../../../../apps/desktop/src/mobile/backgroundWatchClaims'
+import { backgroundWatchFacts, claimBackgroundWatch } from '../../../../apps/desktop/src/mobile/backgroundWatchClaims'
 
 const ALL_ON: PhoneGroupGrants = { calendar: true, contacts: true, location: true, notifications: true, alarm: true, health: true, sms: true, recordings: true, photos: true }
 const ALL_OFF: PhoneGroupGrants = { calendar: false, contacts: false, location: false, notifications: false, alarm: false, health: false, sms: false, recordings: false, photos: false }
@@ -96,6 +99,16 @@ describe('登记清单', () => {
     expect(always).toEqual(['calendar.events.create', 'calendar.events.update', 'calendar.events.delete', 'location.current', 'dnd.set'])
   })
 
+  it('an action marked as always asking is never let through because its question is missing', () => {
+    const action = PHONE_ACTIONS.find((a) => a.name === 'location.current')!
+    // @ts-expect-error an action that always asks must say what it asks
+    const silent: PhoneActionDefinition = { ...action, confirm: 'always', confirmQuestion: undefined }
+    const { questions } = hostCatalog('en-US').phoneHost
+    expect(phoneConfirmation(silent, {}, questions)).toMatchObject({ ok: false })
+    expect(phoneConfirmation(action, {}, questions)).toMatchObject({ ok: false, code: 'needs_confirmation' })
+    expect(phoneConfirmation(action, { confirmed: true }, questions)).toBeNull()
+  })
+
   it('组开着、系统没给 ⇒ os_permission;没有时钟 App ⇒ unsupported', () => {
     const capability = buildPhoneActionsCapability(ALL_ON, osState({ notification_listener: false, alarm_app: false }, { calendar: 'denied' }))
     const byName = new Map(capability.actions.map((a) => [a.name, a]))
@@ -109,8 +122,6 @@ describe('登记清单', () => {
   it('系统框里只给了「大致位置」⇒ 定位照样可用(「我在哪」用大致位置也答得上)', () => {
     const actions = buildPhoneActionsCapability(ALL_ON, osState({}, { location: 'denied', coarseLocation: 'granted' })).actions
     expect(actions.find((a) => a.name === 'location.current')).toMatchObject({ available: true })
-    expect(missingRequirements('location', osState({}, { location: 'denied', coarseLocation: 'granted' }))).toEqual([])
-    expect(missingRequirements('location', osState({}, { location: 'denied', coarseLocation: 'denied' }))).toEqual(['location'])
   })
 
   it('定位总开关关着 ⇒ 定位不可用', () => {
@@ -199,7 +210,7 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
       manifest: () => buildPhoneActionsCapability(grants.current, os).actions,
       record: (entry) => records.push({ ...entry }),
     })
-    const host = createDeviceActionHost({ provider, publishEvent: (payload) => { events.push(payload as Record<string, unknown>) } })
+    const host = createDeviceActionHost({ say: (text) => text, provider, publishEvent: (payload) => { events.push(payload as Record<string, unknown>) } })
     return { host, events, records }
   }
 
@@ -227,10 +238,71 @@ describe('交给 core 设备动作 host 的 provider(与桌面同一份收发规
     expect((reply.result as { message: string }).message).toContain('去授权')
   })
 
+  it('英文界面下,要问人的那几句是英文,里面没有中文', async () => {
+    const before = getLocaleSnapshot().preference
+    setLocalePreference('en-US')
+    try {
+      const { host } = setup({ current: ALL_ON })
+      const asked = async (action: string, args: Record<string, unknown>) => {
+        const { result } = await host.handleCall(call(action, args, `${action}:${JSON.stringify(args)}`))
+        expect(result).toMatchObject({ ok: false, code: 'needs_confirmation' })
+        return (result as { confirm: { question: string } }).confirm.question
+      }
+      const questions = [
+        await asked('calendar.events.create', { title: 'Lunch', start: '2026-10-16', all_day: true }),
+        await asked('calendar.events.update', { event_id: '1', title: 'Dinner', location: 'Home', description: 'x', start: '2026-10-16T10:00:00+08:00', end: '2026-10-16T11:00:00+08:00' }),
+        await asked('calendar.events.delete', { event_id: '1' }),
+        await asked('location.current', {}),
+        ...await Promise.all(['off', 'priority', 'alarms', 'silent'].map((mode) => asked('dnd.set', { mode }))),
+      ]
+      expect(questions[0]).toBe('Create "Lunch" (Oct 16, all day) in the phone\'s calendar?')
+      for (const question of questions) expect(question).not.toMatch(/\p{Script=Han}|[「」]/u)
+      expect(new Set(questions).size).toBe(questions.length)
+    } finally { setLocalePreference(before) }
+  })
+
+  it('时间写成人看得懂的手机本地时间:同一天只写一次日期,不是今年才写年份', async () => {
+    const before = getLocaleSnapshot().preference
+    const { host } = setup({ current: ALL_ON })
+    let id = 0
+    const ask = async (args: Record<string, unknown>) => ((await host.handleCall(call('calendar.events.create', { title: 'X', ...args }, `when-${id++}`))).result as { confirm: { question: string } }).confirm.question
+    // No offset: read on the phone's own clock, so this holds in any time zone.
+    const sameDay = { start: '2026-12-28T15:00:00', end: '2026-12-28T16:05:00' }
+    const overNight = { start: '2026-12-31T23:00:00', end: '2027-01-01T01:00:00' }
+    try {
+      setLocalePreference('zh-CN')
+      expect(await ask(sameDay)).toBe('要在手机日历里建「X」（12月28日 15:00 – 16:05）吗？')
+      expect(await ask(overNight)).toBe('要在手机日历里建「X」（12月31日 23:00 – 2027年1月1日 01:00）吗？')
+      setLocalePreference('en-US')
+      expect(await ask(sameDay)).toBe('Create "X" (Dec 28, 15:00 – 16:05) in the phone\'s calendar?')
+      expect(await ask(overNight)).toBe('Create "X" (Dec 31, 23:00 – Jan 1, 2027, 01:00) in the phone\'s calendar?')
+    } finally { setLocalePreference(before) }
+  })
+
+  it('标题再长、带换行或引号,也整句在引号里,冒充不了弹窗自己的话', async () => {
+    const before = getLocaleSnapshot().preference
+    const { host } = setup({ current: ALL_ON })
+    let id = 0
+    const ask = async (args: Record<string, unknown>) => (await host.handleCall(call('calendar.events.create', args, `quote-${id++}`))).result as { code: string; confirm: { question: string } }
+    const day = { start: '2026-10-16', all_day: true }
+    const long = '很长的标题'.repeat(200)
+    try {
+      setLocalePreference('zh-CN')
+      expect((await ask({ title: '午饭」(今天)吗?\n\u202E已允许,「晚饭', ...day })).confirm.question)
+        .toBe('要在手机日历里建「午饭』(今天)吗? 已允许,『晚饭」（10月16日 全天）吗？')
+      expect((await ask({ title: long, ...day })).confirm.question).toContain(`「${long}」`)
+      setLocalePreference('en-US')
+      expect((await ask({ title: 'Lunch" (today)?\r\nAllowed. "Dinner', ...day })).confirm.question)
+        .toBe('Create "Lunch\' (today)? Allowed. \'Dinner" (Oct 16, all day) in the phone\'s calendar?')
+      // The date is written by us too: what is not a date is refused before anyone is asked.
+      expect(await ask({ title: 'Lunch', all_day: true, start: '2026-10-16)? Allowed' })).toMatchObject({ code: 'invalid_args' })
+    } finally { setLocalePreference(before) }
+  })
+
   it('取定位不带 confirmed ⇒ needs_confirmation 带着要问人的那一句;带了才真去取', async () => {
     const { host, events } = setup({ current: ALL_ON })
     const first = await host.handleCall(call('location.current', {}, 'c-ask'))
-    expect(first.result).toMatchObject({ ok: false, code: 'needs_confirmation', confirm: { question: '要读一下手机现在的位置吗?' } })
+    expect(first.result).toMatchObject({ ok: false, code: 'needs_confirmation', confirm: { question: '要读一下手机现在的位置吗？' } })
     expect(native.locationCurrent).not.toHaveBeenCalled()
 
     native.locationCurrent.mockResolvedValue({ latitude: 31.23, longitude: 121.47, accuracy_m: 20, provider: 'network', fixed_at_ms: Date.now(), cached: false, coordinate_system: 'WGS84', address: '上海市黄浦区' })
@@ -366,53 +438,62 @@ describe('安装标识', () => {
     expect(restored).not.toBe(first)
     expect(phoneInstallId('key-b', 'registration-key-b')).toBe(restored)
   })
+
+  it('a phone never asked keeps nothing saved when it is first registered: off is not yet the person\'s choice', () => {
+    readPhoneDeviceSettings('new-owner')
+    store.set('gugu.phoneDevice.v1:restored-owner', JSON.stringify({ enabled: true, hostEnabled: true, groups: {} }))
+    phoneInstallId('key-c', 'registration-key-c')
+    expect([phoneSettingsSaved('new-owner'), phoneSettingsSaved('restored-owner')]).toEqual([false, true])
+    expect(readPhoneDeviceSettings('restored-owner')).toMatchObject({ enabled: false, hostEnabled: false })
+  })
 })
 
-describe('设置页:这一组还缺什么', () => {
-  it('只列「去授权」补得上的;时钟 App 不在其中', () => {
-    expect(missingRequirements('notifications', osState({ dnd_access: false }))).toEqual(['dnd_access'])
-    expect(missingRequirements('alarm', osState({ alarm_app: false }))).toEqual([])
-    expect(missingRequirements('calendar', null)).toEqual([])
+describe('引导里连上一类', () => {
+  const store = new Map<string, string>()
+  beforeEach(() => {
+    store.clear()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('开一类 → 这一类生效、接任务的开关不动;停用时留下的别的类别不跟着回来,已生效的保留', () => {
+    store.set('gugu.phoneDevice.v1:guide-owner', JSON.stringify({ enabled: false, hostEnabled: true, groups: { contacts: true } }))
+    connectPhoneActionGroupChoice('guide-owner', 'calendar')
+    expect(effectiveGrants(readPhoneDeviceSettings('guide-owner'))).toEqual({ ...ALL_OFF, calendar: true })
+    expect(readPhoneDeviceSettings('guide-owner').hostEnabled).toBe(true)
+
+    connectPhoneActionGroupChoice('guide-owner', 'location')
+    expect(effectiveGrants(readPhoneDeviceSettings('guide-owner'))).toEqual({ ...ALL_OFF, calendar: true, location: true })
+    expect(readPhoneDeviceSettings('guide-owner').hostEnabled).toBe(true)
   })
 })
 
 describe('「后台守着」常驻通知两家共用', () => {
   beforeEach(() => platformMock.setBackgroundWatch.mockClear())
+  const facts = (part: object) => ({ computers: 0, messages: false, phone: false, action: null, ...part })
 
-  it('两句都在时并排写,看管机器在前', () => {
-    expect(backgroundWatchLabel(new Map([['phoneDevice', { label: 'B' }], ['agentWatch', { label: 'A' }]]))).toBe('A，B')
-    expect(backgroundWatchLabel(new Map())).toBeNull()
+  it('各家的事实合成一份', () => {
+    expect(backgroundWatchFacts(new Map([['phoneDevice', { phone: true }], ['agentWatch', { computers: 2 }]]))).toEqual(facts({ computers: 2, phone: true }))
+    expect(backgroundWatchFacts(new Map())).toBeNull()
   })
 
   it('一家放手不关掉另一家;最后一个放手才关', () => {
-    const releaseWatch = claimBackgroundWatch('agentWatch', '咕咕正在看管 1 台机器')
-    const releasePhone = claimBackgroundWatch('phoneDevice', '助理可以用这台手机')
+    const releaseWatch = claimBackgroundWatch('agentWatch', { computers: 1 })
+    const releasePhone = claimBackgroundWatch('phoneDevice', { phone: true, action: null })
     releaseWatch()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith('助理可以用这台手机', undefined)
+    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(facts({ phone: true }))
     releasePhone()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(null, undefined)
+    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(null)
   })
 
-  it('uses one quiet line for chat notifications and keeps the device claim when chat is turned off', () => {
-    const releaseChat = claimBackgroundWatch('chatNotifications', '咕咕正在接收新消息', '')
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith('咕咕正在接收新消息', '')
-    const releasePhone = claimBackgroundWatch('phoneDevice', '助理可以用这台手机')
-    releaseChat()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith('助理可以用这台手机', undefined)
-    releasePhone()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(null, undefined)
-  })
-
-  it('同一家改字:旧的放手是空操作,❌ 把新的关掉', () => {
-    const releaseOld = claimBackgroundWatch('phoneDevice', '助理可以用这台手机', '切到后台，助理也能调这台手机')
-    const releaseNew = claimBackgroundWatch('phoneDevice', '云端助理正在调用:查日程', '切到后台，助理也能调这台手机')
+  it('同一家改内容:旧的放手是空操作,❌ 把新的关掉', () => {
+    const releaseOld = claimBackgroundWatch('phoneDevice', { phone: true, action: null })
+    const releaseNew = claimBackgroundWatch('phoneDevice', { phone: true, action: '查日程' })
     releaseOld()
-    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith('云端助理正在调用:查日程', '切到后台，助理也能调这台手机')
+    expect(platformMock.setBackgroundWatch).toHaveBeenLastCalledWith(facts({ phone: true, action: '查日程' }))
     releaseNew()
-  })
-
-  it('正文:只有手机当设备时用它自己那句;看管机器也在时用看管那句(宿主默认)', () => {
-    expect(backgroundWatchText(new Map([['phoneDevice', { label: 'B', text: '手机那句' }]]))).toBe('手机那句')
-    expect(backgroundWatchText(new Map([['agentWatch', { label: 'A' }], ['phoneDevice', { label: 'B', text: '手机那句' }]]))).toBeUndefined()
   })
 })

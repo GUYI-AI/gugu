@@ -4,6 +4,7 @@ import { FileMark } from '@gugu/session-ui/file-mark';
 import { TabKindMark } from '../apps/app-mark';
 import { WORKSPACE_APP_KIND } from '../chats/chat-tabs/chat-panel-item';
 import { Button } from '@renderer/lib/ui/button';
+import { cn } from '@/lib/cn';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import type { TabViewContext } from '../tabs/core/tab-provider';
 import { recentToolPanel, useRecentTools, type RecentTool } from './workspace-recent-tools';
@@ -52,6 +53,9 @@ function BrowserWorkspaceStartPage({ actions, recent }: {
   );
 }
 
+/** A name may also break after its - and _, so a date after one stays whole (`方案-` / `20261223.html`). */
+const breakable = (name: string) => name.split(/(?<=[-_])(?=[^\s])/).flatMap((part, index) => index ? [<wbr key={index} />, part] : [part]);
+
 export const START_TILE_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2';
 
 /** The start pages' one tile: icon over name. `corner` is a control that shows on hover, e.g. remove from Recent. */
@@ -66,12 +70,13 @@ export function StartTile({ icon, label, title, disabled, disabledReason, onClic
   corner?: ReactNode;
 }) {
   return <div className="group/tile relative min-w-0 rounded-md hover:bg-row-hover kbd-focus-within:bg-row-hover">
-    <Button variant="ghost" data-region-row="" className="h-22 w-full flex-col gap-2 px-2 text-foreground hover:bg-transparent"
+    <Button variant="ghost" data-region-row="" className="h-full min-h-22 w-full flex-col justify-start gap-2 px-2 py-4 text-foreground hover:bg-transparent"
       title={title} disabled={disabled} disabledReason={disabledReason} onClick={onClick}>
       {/* Action icons arrive sized for a row (size-3.5); the tile draws every one at the Recent size. An svg with no
           size class is the Button's (size-4, the more specific rule): an icon drawn here says its size. */}
       <span className="flex size-7 items-center justify-center [&_:is(svg,img,span)]:size-7">{icon}</span>
-      <span className="w-full truncate text-center text-xs">{label}</span>
+      {/* Two lines: files of one series differ at the end of their names. A name with a - or _ breaks there; one without, in the middle. */}
+      <span className={cn('line-clamp-2 w-full text-center text-xs whitespace-normal wrap-anywhere', /[-_]/.test(label) ? 'text-pretty' : 'text-balance')}>{breakable(label)}</span>
     </Button>
     {corner && <span className="absolute top-1 right-1 opacity-0 group-hover/tile:opacity-100 group-tile-kbd-focus:opacity-100">{corner}</span>}
   </div>;

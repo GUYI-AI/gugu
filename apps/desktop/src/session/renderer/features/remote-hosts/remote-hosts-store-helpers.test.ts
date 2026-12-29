@@ -39,7 +39,7 @@ const summary = (overrides: Partial<SessionpageSessionSummary> = {}): Sessionpag
 }) as SessionpageSessionSummary;
 
 const profile = (overrides: Partial<Profile> = {}): Profile => ({
-  id: 'agent-1', bio: null, agent_public: null, desired_status: null, device_id: null, category: null, is_official: null,
+  id: 'agent-1', bio: null, desired_status: null, device_id: null, category: null, is_official: null,
   local_path: null, updated_at: null, ...overrides,
 } as Profile);
 const identity = (overrides: Partial<DisplayIdentity> = {}): DisplayIdentity => ({

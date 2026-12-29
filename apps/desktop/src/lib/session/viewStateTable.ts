@@ -11,8 +11,8 @@ import { forgetWorkspace, workspaceNodeBack, writeWorkspace } from '../workspace
  * words, what is expanded, an edit not saved yet. A component reads and writes its panel's entry here instead of keeping it
  * in its own state, so switching away, a remount or a new React key no longer loses it.
  *
- * Stored in the view-state cache, which has every entry from the first frame (desktop: main's database through preload;
- * web and phone: localStorage). Each panel kind has caps (view-state-models.ts). A panel marked `persist: false` stays in
+ * Stored in the view-state cache, which has every entry before the account is drawn (desktop: the account's session
+ * database; web and phone: localStorage). Each panel kind has caps (view-state-models.ts). A panel marked `persist: false` stays in
  * memory only: a settings dialog's unsaved edit is gone after a restart, by design. View state has no `unknown`: nothing
  * written yet is the panel's initial value. The account's in-memory entries leave when it signs out; a conversation left
  * or deleted takes its entries with it (forgetConversation).
@@ -33,21 +33,21 @@ observeRendererSession(({ event, session }) => {
   memoryOwner = next
 })
 
-// The account the table keys by changes (another person signs in, or the first account of a start that had none known):
-// what is kept per account is read again by its owner.
-const accountListeners = new Set<(account: string | null) => void>()
-let keyedAccount = replicaAccount().id
-observeRendererSession(() => {
-  const next = replicaAccount().id
-  if (next === keyedAccount) return
-  keyedAccount = next
-  for (const listener of [...accountListeners]) listener(next)
-})
-
-/** Called with the new account each time the table's account changes. */
+/**
+ * Called with the account each time another one's entries are here (another person signed in, or the first account of a
+ * start): what is kept per account is read again by its owner.
+ */
 export function onViewStateAccount(listener: (account: string | null) => void): () => void {
-  accountListeners.add(listener)
-  return () => { accountListeners.delete(listener) }
+  return viewStateCache.onAccount(listener)
+}
+
+/** Whether this account's entries are here: until then an entry reads as never written, and a write is not kept. */
+export function viewStateHeld(account: string | null): boolean {
+  return viewStateCache.holds(account)
+}
+
+export function useViewStateHeld(account: string | null): boolean {
+  return useSelect(viewStateCache.changes, () => viewStateCache.holds(account))
 }
 
 const log = rendererLogger('view-state')
@@ -114,9 +114,14 @@ export function forgetConversation(conversation: string): void {
 
 /**
  * View state kept in localStorage before the table (each key read by `move`, which writes it here): moved over once, when
- * the owning module loads, then every matching key goes. A value `move` cannot read is reported and left in place.
+ * the owning module loads and the table has its entries, then every matching key goes. A value `move` cannot read is
+ * reported and left in place.
  */
 export function takeLegacyLocalStorage(match: (key: string) => boolean, move: (key: string, raw: string) => void): void {
+  viewStateCache.whenHeld(() => moveLocalStorage(match, move))
+}
+
+function moveLocalStorage(match: (key: string) => boolean, move: (key: string, raw: string) => void): void {
   if (typeof localStorage === 'undefined') return
   const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((key): key is string => !!key && match(key))
   for (const key of keys) {
@@ -141,9 +146,9 @@ export function takeLegacyInterface<T>(legacyKey: string, name: string, parse: (
  * pointer) moves nothing and keeps the old keys; they move when the first account is published.
  */
 export function takeLegacyLocalStorageForAccount(match: (key: string) => boolean, move: (key: string, raw: string, account: string) => void): void {
-  const run = (account: string) => takeLegacyLocalStorage(match, (key, raw) => move(key, raw, account))
+  const run = (account: string) => moveLocalStorage(match, (key, raw) => move(key, raw, account))
   const account = replicaAccount().id
-  if (account) return run(account)
+  if (account && viewStateCache.holds(account)) return run(account)
   const stop = onViewStateAccount((next) => {
     if (!next) return
     stop()

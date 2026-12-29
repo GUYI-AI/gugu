@@ -7,8 +7,8 @@ const PROBE_SIDE = 100;
  * @@@css-pixel-picture - A picture of a page for an agent: one pixel per CSS pixel of what the page shows, whatever the
  * display's scale, so a point in it is a point to click and a 2x display does not give the model four times the pixels.
  *
- * The scale is read off a capture, not computed from the layout metrics: on a page whose scale is emulated (every page
- * of the standalone browser) the layout viewport is reported in CSS pixels as well, so `css / layout` reads 1 there and a
+ * The scale is read off a capture, not computed from the layout metrics: on a page whose scale is emulated (a server page
+ * sized for a 2x screen) the layout viewport is reported in CSS pixels as well, so `css / layout` reads 1 there and a
  * 400×800 page at 2x came out 800×1600 (measured on Chrome 155). A small corner is captured at scale 1 and its pixel
  * width divided by its CSS width.
  *

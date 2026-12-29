@@ -6,4 +6,4 @@ export const startPage = style({
   background: 'color-mix(in srgb, var(--background) 98%, var(--foreground))', fontFamily: SESSION_CHAT_FONT_STACK.sans.join(', '),
   containerType: 'inline-size',
 });
-export const content = style({ maxWidth: 720, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 40 });
+export const content = style({ maxWidth: 720, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 36 });

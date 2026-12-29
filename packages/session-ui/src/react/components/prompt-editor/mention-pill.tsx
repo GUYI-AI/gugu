@@ -50,7 +50,6 @@ export function MentionPill(props: NodeViewProps) {
   const { node, deleteNode } = props;
   const attrs = node.attrs as Partial<MentionAttrs>;
   const { name, kind, role, engine, isParticipant, mark, link, title, unavailable } = mentionDisplayOf(attrs);
-  const pending = attrs.pending === true;
   // A file's place stays whole and the name gives way, as in the sent message (`fileLabelParts`).
   const chip = !!mark || link;
   const { name: pillName, place } = mark === 'file' ? fileLabelParts(name) : { name, place: '' };
@@ -78,7 +77,6 @@ export function MentionPill(props: NodeViewProps) {
         className={cx(
           styles.pill,
           chip ? 'gg-md-mention' : styles.pillPlain,
-          pending && styles.pillPending,
         )}
         data-unavailable={unavailable}
         data-link-mark={attrs.linkMark ?? undefined}
@@ -87,7 +85,6 @@ export function MentionPill(props: NodeViewProps) {
         data-mention-role={role ?? undefined}
         data-mention-engine={engine ?? undefined}
         data-mention-title={title}
-        data-mention-pending={pending || undefined}
         title={title}
       >
         {/* File icon area — relative so the ✕ overlay is positioned inside it. Participant pills have no ✕:

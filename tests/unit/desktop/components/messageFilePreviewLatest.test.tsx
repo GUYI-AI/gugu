@@ -181,3 +181,49 @@ it('drops the previous error without switching back to the opener while a new re
   await vi.waitFor(() => expect(harness.container.textContent).toContain('body v2'))
   expect(attachmentBytes).toHaveBeenCalledTimes(2)
 })
+
+function pendingBody() {
+  const body = new Blob(['shared body'])
+  const decode = vi.spyOn(body, 'text')
+  const pending = Promise.withResolvers<void>()
+  const read = async () => {
+    await pending.promise
+    return { status: 'ready', blob: body, link: {}, acknowledged: Promise.resolve() }
+  }
+  return {
+    read, decode,
+    async finish() {
+      await act(async () => { pending.resolve() })
+      await vi.waitFor(() => expect(queryClient.isFetching({ queryKey: ['read-model:once'] })).toBe(0))
+    },
+  }
+}
+
+it.each([0, 1])('decodes a shared read only for the %i previews still open when it finishes', async remaining => {
+  const held = pendingBody()
+  attachmentBytes.mockImplementationOnce(held.read).mockImplementationOnce(held.read)
+  const preview = (key: string) => createElement(MessageFilePreview, {
+    key, file: { kind: 'file', fileName: 'notes.txt', mimeType: 'text/plain', sizeBytes: 11, source: { kind: 'message', messageId: 'm' } }, onClose() {},
+  })
+  await harness.render([preview('closing'), preview('other')])
+  await vi.waitFor(() => expect(attachmentBytes).toHaveBeenCalledTimes(2))
+  await harness.render(remaining ? [preview('other')] : null)
+  await held.finish()
+  if (remaining) await vi.waitFor(() => expect(harness.container.textContent).toContain('shared body'))
+  expect(held.decode).toHaveBeenCalledTimes(remaining)
+  expect(attachmentBytes).toHaveBeenCalledTimes(2)
+})
+
+it('skips decoding a superseded revision when it resolves after its replacement', async () => {
+  await open()
+  await vi.waitFor(() => expect(harness.container.textContent).toContain('body v1'))
+  const held = pendingBody()
+  attachmentBytes.mockImplementationOnce(held.read)
+  await act(async () => { chatFileMetadata.set(['f1'], metadata(2)) })
+  await vi.waitFor(() => expect(attachmentBytes).toHaveBeenCalledTimes(2))
+  await act(async () => { chatFileMetadata.set(['f1'], metadata(3)) })
+  await vi.waitFor(() => expect(harness.container.textContent).toContain('body v3'))
+  await held.finish()
+  expect(held.decode).not.toHaveBeenCalled()
+  expect(harness.container.textContent).toContain('body v3')
+})

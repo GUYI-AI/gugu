@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { queryClient, replica, useReplica, type Reading } from '@/lib/replica';
+import { queryClient, ofMachine, replica, useReplica, type Reading } from '@/lib/replica';
 import { keepLibraryHost, libraryHostOf, useLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
 import { CONNECTIONS } from '@/components/connections/connection-replicas';
 import { refreshTag } from '@/lib/replica';
@@ -10,7 +10,7 @@ import type { GitHubAccountSummary } from '@shared/github';
  */
 const githubAccounts = replica({
   name: 'githubAccounts',
-  scope: 'device',
+  ...ofMachine,
   read: (_owner, hostKey: string): Promise<GitHubAccountSummary[]> => libraryHostOf(hostKey).github.listAccounts(),
   fresh: 30_000,
 });
@@ -29,8 +29,10 @@ export function refreshGitHubAccountState(): void {
   void refreshTag(CONNECTIONS);
 }
 
-export function useGitHubAccounts(): Reading<GitHubAccountSummary[]> {
-  const host = keepLibraryHost(useLibraryHost());
+/** `on` names a machine other than the one the surrounding page is showing. */
+export function useGitHubAccounts(on?: LibraryHost): Reading<GitHubAccountSummary[]> {
+  const around = useLibraryHost();
+  const host = keepLibraryHost(on ?? around);
   return useReplica(githubAccounts, askable(host) ? [host.key] : null);
 }
 

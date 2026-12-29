@@ -52,6 +52,7 @@ Your own bundle and any host you did not name are told apart by the sandbox: loc
 - `agents:read:all-machines`: on all their computers
 - `agents:history`: what the agents you started said
 - `agents:history:all`: what every agent on this computer said, and recorded command-line sessions
+- `agents:history:all-machines`: on all their computers
 - `agents:control`: starting agents, telling and stopping the ones you started
 - `agents:control:all`: any agent on this computer
 - `agents:control:all-machines`: on all their computers

@@ -95,6 +95,18 @@ it('uses a blank native mount and loads the forwarded URL once registration fini
   expect(browserSessionStore.getSession(browserId)?.currentUrl).toBe(forwardedUrl);
 });
 
+it('loads the forwarded URL when forwarding finishes after the page attached', async () => {
+  const pending = Promise.withResolvers<{ url: string }>();
+  const resolve: BrowserUrlResolver = vi.fn(() => pending.promise);
+  await harness.render(<BrowserUrlResolverContext.Provider value={resolve}>
+    <StandaloneBrowserPane browserId={browserId} visible />
+  </BrowserUrlResolverContext.Provider>);
+  expect(harness.container.querySelector('[data-native-browser]')).not.toBeNull();
+
+  await act(async () => { pending.resolve({ url: forwardedUrl }); });
+  expect(ipc.navigatePage).toHaveBeenCalledExactlyOnceWith({ browserId, url: forwardedUrl });
+});
+
 it('covers the native surface on a forwarding error and retries the same address', async () => {
   const resolve = vi.fn<BrowserUrlResolver>()
     .mockResolvedValueOnce({ error: 'Fixture forwarding failed' })

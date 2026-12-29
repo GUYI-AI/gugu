@@ -17,7 +17,7 @@ export async function historyReading(since: number, until: number): Promise<{ po
   const first = points[0]?.timestamp ?? resourceSamplingSince() ?? until;
   // Nothing is recorded while the monitor is off: say from when there is, ❌ let a quiet stretch read as an idle app.
   const note = first > from + 60_000
-    ? `Recorded only from ${new Date(first).toISOString()}: the resource monitor was not sampling before that (it samples while on in Settings → Resource monitor, and for a while after each perf.* reading).`
+    ? `Recorded only from ${new Date(first).toISOString()}. Only sampled intervals have data. A device snapshot or history request starts or extends 15 minutes of sampling.`
     : undefined;
   return { points: points.map(publicResourcePoint), count, ...(note ? { note } : {}) };
 }

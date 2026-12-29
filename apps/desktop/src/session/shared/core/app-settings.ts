@@ -12,12 +12,7 @@ import { openInAppIdSchema } from '@shared/openInApps';
 import { SESSION_TITLE_INSTRUCTIONS_MAX } from '@shared/core/sessions/session-title-namer';
 import { ENVIRONMENT_IMPORT_CATEGORIES } from '@shared/core/session-import/environment-import';
 import { COMMANDS } from '@shared/commands';
-import { VOICE_INPUT_LANGUAGES, type DevicePreferences } from '../../../../shared/device-preferences';
 import { isGuguPermissionMode, type GuguPermissionMode } from '@gugu/session-core/acp/client';
-
-const projectSettingsSchema = z.object({
-  tmuxByDefault: z.boolean(),
-});
 
 const localProjectSettingsSchema = z.object({
   defaultProjectsDirectory: z.string(),
@@ -28,6 +23,12 @@ const notificationSettingsSchema = z.object({
   enabled: z.boolean(),
   sound: z.boolean(),
 });
+
+/**
+ * `titleModel` / `statusModel` as they ship: the model this installation provides. It names no model; which one
+ * answers is decided per call (electron/sessionpage/utility-model.ts).
+ */
+export const INSTALLATION_DEFAULT_MODEL = 'default';
 
 const sessionSettingsSchema = z.object({
   autoGenerateName: z.boolean(),
@@ -41,12 +42,14 @@ const sessionSettingsSchema = z.object({
   idleCompaction: z.boolean(),
   includeIssueContextByDefault: z.boolean(),
   /**
-   * #7337 咕咕给会话起名用的平台模型(按积分计费,记在这条会话的 agent 名下);null = 不用模型起名,
-   * 标题留在 harness 起的名或首轮兜底上。出厂值见 `SESSION_TITLE_DEFAULT_MODEL`。
+   * #7337 咕咕给会话起名用的模型:`INSTALLATION_DEFAULT_MODEL`(出厂值);平台模型 id(按积分计费,记在这条会话的 agent
+   * 名下);或用户连接里的 `custom:` 模型(用他自己的 Key)。null = 不用模型起名,标题留在 harness 起的名或首轮兜底上。
    */
   titleModel: z.string().min(1).nullable(),
   /** 起名时追加给模型的风格要求(「用英文」「前面带项目名」);改不了输出格式与「首轮当数据」那两条硬规则。 */
   titleInstructions: z.string().max(SESSION_TITLE_INSTRUCTIONS_MAX),
+  /** 写「智能体在干什么」那一句用的模型(取值同 `titleModel`);null = 不写。只有 edition 要这一句的账号用得到。 */
+  statusModel: z.string().min(1).nullable(),
 });
 
 const terminalSettingsSchema = z.object({
@@ -62,23 +65,6 @@ const terminalSettingsSchema = z.object({
   macOptionIsMeta: z.boolean(),
   defaultShell: z.enum(TERMINAL_SHELL_IDS),
 });
-
-/** @@@device-preferences — this device's own preferences (shared/device-preferences.ts); main applies theme, language and tray badge. */
-const devicePreferencesSchema = z.object({
-  theme: z.enum(['light', 'dark', 'system']),
-  locale: z.enum(['system', 'zh-CN', 'en-US']),
-  voiceInputLanguage: z.enum(VOICE_INPUT_LANGUAGES).default('follow'),
-  voiceInputModel: z.string().min(1).nullable().default(null),
-  sidebarTint: z.boolean(),
-  trayBadge: z.boolean(),
-  chatMessages: z.boolean(),
-  chatSound: z.boolean(),
-  meetingReminder: z.boolean(),
-  composerListeningHint: z.boolean().default(true),
-  composerMentionHint: z.boolean().default(true),
-  groupDetailsEntryHint: z.boolean().nullable().default(null),
-  composerListeningIntroSeen: z.boolean().default(false),
-}) satisfies z.ZodType<DevicePreferences>;
 
 /** Commands folded into another one: a key the user gave the old one is the other's, unless that has its own. */
 const MERGED_COMMANDS = {
@@ -303,7 +289,6 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     autoReviewModel: autoReviewModelSchema,
     contextThresholds: contextThresholdsSchema,
     localProject: localProjectSettingsSchema,
-    project: projectSettingsSchema,
     sessions: sessionSettingsSchema,
     defaultAgent: defaultAgentSchema,
     newSessionMemory: newSessionMemorySchema,
@@ -311,7 +296,6 @@ export function createAppSettingsSchemas(isValidProviderId: (value: unknown) => 
     dataImport: dataImportSettingsSchema,
     keyboard: keyboardSettingsSchema,
     notifications: notificationSettingsSchema,
-    devicePreferences: devicePreferencesSchema,
     openIn: openInSettingsSchema,
     interface: interfaceSettingsSchema,
     terminal: terminalSettingsSchema,

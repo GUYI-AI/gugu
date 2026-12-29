@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { bindMembers } from '../../../support/rosterCells'
-import { TopicInviteSheet } from '@/components/chat/RoomCardActions'
 import { publishSelfIdentity } from '@/lib/selfIdentityBridge'
 import { AppUnreadBindingSection } from '@renderer/features/apps/panel/app-unread-binding-section'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
-import { chat, clickElement, createReactHarness, displayIdentity, renderWithAppProviders, typeInto } from '../../../support/testHarness'
+import { chat, clickElement, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
 
 let ui: ReturnType<typeof createReactHarness>
 const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
@@ -14,19 +12,6 @@ const ids = () => [...document.querySelectorAll<HTMLElement>('[data-pick-row]')]
 
 beforeEach(() => { ui = createReactHarness() })
 afterEach(() => { ui.cleanup(); publishSelfIdentity(null) })
-
-it('searching a topic invitation never offers existing participants or people outside the source', async ({ onTestFinished }) => {
-  const identitiesById = Object.fromEntries(['self', 'joined', 'outside', 'can-invite'].map(id =>
-    [id, displayIdentity(id, { display_name: '设计' })]))
-  onTestFinished(bindMembers('self', { group: ['self', 'joined', 'can-invite'], topic: ['joined'] }))
-  const source = chat({ id: 'group', kind: 'group' })
-  const topic = chat({ id: 'topic', kind: 'topic', source_chat_id: 'group' })
-  await renderWithAppProviders(ui, <TopicInviteSheet chat={topic} onClose={vi.fn()} />, {
-    auth: { id: 'self' }, chat: { identitiesById, chats: [source, topic] },
-  })
-  await typeInto(byId('topic-invite-picker').querySelector('input')!, 'sheji')
-  expect(ids()).toEqual(['can-invite'])
-})
 
 async function openBindingPicker() {
   const visible = ['设计评审', '设计'].map((name, index) => ({ id: 'room-' + index, name, kind: 'group' as const }))

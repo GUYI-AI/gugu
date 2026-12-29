@@ -8,7 +8,7 @@ type FileWorkspace = { projectId: string; workspaceId: string };
 export function OpenWithSystemButton({ absolutePath, workspace }: { absolutePath: string; workspace?: FileWorkspace }) {
   const { translate } = useSessionMessages();
   return (
-    <Button size="sm" variant="outline" className="mt-4" onClick={() => void openPathWithFailureToast(absolutePath, workspace)}>
+    <Button size="sm" variant="outline" onClick={() => void openPathWithFailureToast(absolutePath, workspace)}>
       {translate('file.openWithSystem')}
     </Button>
   );

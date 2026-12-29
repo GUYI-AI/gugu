@@ -13,7 +13,15 @@ struct GuguIOSBackendConfiguration: Decodable {
         return url
     }
 
-    static func load(bundle: Bundle = .main) throws -> GuguIOSBackendConfiguration {
+    /// The self-hosted server typed on the sign-in screen; it replaces the packaged backend.
+    static let ownServerDefaultsKey = "gugu.own-server"
+
+    static func load(bundle: Bundle = .main, defaults: UserDefaults = .standard) throws -> GuguIOSBackendConfiguration {
+        if let own = defaults.dictionary(forKey: ownServerDefaultsKey) as? [String: String] {
+            let typed = GuguIOSBackendConfiguration(version: 1, supabaseUrl: own["url"] ?? "", anonKey: own["anonKey"] ?? "")
+            _ = try typed.baseURL()
+            return typed
+        }
         guard let path = bundle.url(forResource: "GuguBackend", withExtension: "json", subdirectory: "HostRuntime") else { throw invalid() }
         let bytes = try Data(contentsOf: path)
         guard bytes.count <= 32768 else { throw invalid() }

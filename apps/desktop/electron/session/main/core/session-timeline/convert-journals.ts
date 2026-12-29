@@ -12,7 +12,7 @@ export type JournalConversionResult = 'converted' | 'differs' | 'skipped';
  * the one before: checked, the v2 file switched to go on from the conversion, and the v1 file deleted. A conversion
  * that folds differently keeps the v1 file and is said in the log.
  */
-export async function convertSessionJournal(sessionId: string): Promise<JournalConversionResult> {
+async function convertSessionJournal(sessionId: string): Promise<JournalConversionResult> {
   const row = readSessionRow(sessionId, { includeArchived: true });
   if (!row) return 'skipped';
   const conversion = await journalConversion(sessionId);

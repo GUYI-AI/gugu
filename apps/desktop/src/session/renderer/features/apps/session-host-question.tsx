@@ -17,7 +17,6 @@ export function SessionHostQuestion({
   settlements,
 }: {
   sessionId: string | null;
-  session: { status: string | null; detail: string | null } | null | undefined;
   /** What the page's own feed already holds of this session's asks; absent = follow the timeline here. */
   settlements?: Readonly<Record<string, Settlement>> | null;
 }) {

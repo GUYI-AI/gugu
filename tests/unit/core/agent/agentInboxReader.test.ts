@@ -9,12 +9,13 @@
  *
  * 每条判据都带必失败对照(变异构造为显式测试用例,红以「断言变异后必然出现坏结果」的形式常驻)。
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { errorDetail } from '@gugu/session-shared'
 import {
   __pullOnceUnguardedForTests,
   kickAgentInboxPull,
   pullAgentInbox,
+  agentsWithInbox,
   markInboxRowsRead,
   discloseInboxRowsFailed,
   resetAgentInboxReaderStateForTests,
@@ -28,7 +29,8 @@ import {
   postDeliveryDisclosureRow,
   deliveryDisclosureMessage,
 } from '@gugu/core/local/agent/agentInboxReader'
-import { recordSessionContextRules } from '@gugu/core/local/agent/groupRules'
+import { recordSessionContextRules, recordSessionRulesUnread } from '@gugu/core/local/agent/groupRules'
+import { installEgress, type Egress } from '@gugu/core/shared/egress'
 import { forgetInstructionsTold, recordInstructionsTold } from '@gugu/core/local/agent/agentInstructions'
 import { resolveListenModeDefault } from '@gugu/core/cloud/listenMode'
 import { buildAgentDeliveryEnvelope, readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
@@ -231,8 +233,8 @@ function makeDeps(
     wake: (agentUserId) => { wakes.push(agentUserId) },
     fetchUnread: cloud.fetchUnread,
     markRead: cloud.markRead,
-    failureAutoReply: async () => true,
     readInstructions: async () => ({ text: '', hash: '' }),
+    clearWaits: async () => {},
     ...overrides,
   }
   return { deps, injections, handovers, wakes }
@@ -459,17 +461,34 @@ describe('an enqueuing host (session-life)', () => {
     expect(postDisclosure).toHaveBeenCalledOnce()
   })
 
-  it('an unknown outcome is said truthfully and stays unread (not an agent read); a retained one is said and stays unread', async () => {
+  it('an unknown outcome is said truthfully and stays unread (not an agent read); a retained one only clears the waits and stays unread', async () => {
     const cloud = cloudWith(1, 2)
     const said: Array<{ reason: string }> = []
     const marked: string[] = []
-    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
+    const cleared: Array<{ agentUserId: string; chatId: string }> = []
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason }) }, markRead: async ({ messageId }) => { marked.push(messageId) },
+      clearWaits: async (input) => { cleared.push(input) } })
     const source = (seq: number) => ({ row: { ...row(seq), chatKind: 'dm', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
       notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: null,
       isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow })
     await discloseInboxRowsFailed(AGENT, [source(1)], deps, { kind: 'unknown' })
     await discloseInboxRowsFailed(AGENT, [source(2)], deps, { kind: 'retained' })
-    expect(said.map((entry) => entry.reason)).toEqual(['outcomeUnknown', 'notAdmitted'])
+    expect(said.map((entry) => entry.reason)).toEqual(['outcomeUnknown'])
+    expect(cleared).toEqual([{ agentUserId: AGENT, chatId: source(2).row.chatId }])
+    expect(marked).toEqual([])
+  })
+
+  it('a start refused until a person acts is said in the chat in the refusal\'s words, and the message stays unread', async () => {
+    const cloud = cloudWith(1)
+    const said: Array<{ reason: string; error?: string; addressed?: unknown }> = []
+    const marked: string[] = []
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, error: row.error, addressed: row.addressed }) }, markRead: async ({ messageId }) => { marked.push(messageId) } })
+    const source = { row: { ...row(1), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
+      notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
+      isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow }
+    const disclosure = await discloseInboxRowsFailed(AGENT, [source], deps, { kind: 'retained', refusal: { said: 'needs a membership', reason: 'modelUnavailable' } })
+    expect(disclosure).toEqual({ said: true, reason: 'modelUnavailable' })
+    expect(said).toEqual([{ reason: 'modelUnavailable', error: 'needs a membership', addressed: [{ userId: row(1).senderUserId, messageIds: [row(1).id] }] }])
     expect(marked).toEqual([])
   })
 
@@ -487,6 +506,17 @@ describe('an enqueuing host (session-life)', () => {
     // Unclassified, so the row says the agent's own error as it was given.
     expect(said).toEqual([{ reason: 'generic', chatId: row(1).chatId, turn: true, error: 'The Claude Agent process exited unexpectedly' }])
     expect(marked).toEqual([])
+  })
+
+  it('a turn the runtime found out of credits is said with that reason, whatever its words', async () => {
+    const cloud = cloudWith(1)
+    const said: Array<{ reason: string; error?: string }> = []
+    const { deps } = makeDeps(cloud, { postDisclosure: async (row) => { said.push({ reason: row.reason, error: row.error }) } })
+    const source = { row: { ...row(1), chatKind: 'group', chatPublicId: null, chatName: null, chatCreatorUserId: null, listenMode: 'active',
+      notificationLevel: 'all', lastReadSeq: 0, senderType: 'human', senderDisplayName: null, senderGuguNumber: null, contentType: 'text', toUserIds: [AGENT],
+      isWhisper: false, replyToMessageId: null, replyToSenderUserId: null, replyToContent: null } as AgentInboxUnreadRow }
+    await discloseInboxRowsFailed(AGENT, [source], deps, { kind: 'turnFailed', cause: { name: 'WireError', message: 'refused', code: 'credits_exhausted' } })
+    expect(said).toEqual([{ reason: 'creditsQuota', error: 'refused' }])
   })
 
   // A failure row is public: about whispers alone it would tell the chat who was whispered to (the #1247 rule for undelivered).
@@ -1367,19 +1397,18 @@ describe('三态判决与失败面', () => {
     } finally { await runtime.dispose() }
   })
 
-  it('describes an unaccepted retained message as pending, and a later successful admission consumes it once', async () => {
+  it('writes a notice that addresses no one; a message not yet admitted is consumed once by a later admission', async () => {
     const post = vi.fn<typeof fetch>(async () => new Response('', { status: 201 }))
     vi.stubGlobal('fetch', post)
     try {
-      await postDeliveryDisclosureRow({ agentUserId: AGENT, chatId: 'chat-a', key: 'notice', reason: 'notAdmitted' }, 'test-token')
+      await postDeliveryDisclosureRow({ agentUserId: AGENT, chatId: 'chat-a', key: 'notice', reason: 'deliveryRejected' }, 'test-token')
       const body = JSON.parse(post.mock.calls[0]![1]!.body as string)
       // A notice addresses no one: a reply target reads to the backend as naming its sender, and two agents' failure
       // notices then woke each other in turn. It goes on the chat's main timeline.
       expect(body).not.toHaveProperty('reply_to_message_id')
       expect(body).toMatchObject({ content_type: 'system' })
       expect(body).not.toHaveProperty('thread_root_id')
-      expect(body.content).toBe('消息已保留，助理就绪后回复。')
-      expect(body.content).not.toMatch(/failed|could not hand|失败/)
+      expect(body.content).toBe('This message did not reach the assistant and will not be resent automatically.')
     } finally { vi.unstubAllGlobals() }
     const cloud = seed()
     const { deps } = makeDeps(cloud, { inject: async () => 'not-live', postDisclosure: async () => {} })
@@ -1443,7 +1472,7 @@ describe('三态判决与失败面', () => {
     for (const [post, said] of [[async () => {}, true], [async () => { throw new Error('post refused') }, false]] as const) {
       resetAgentInboxReaderStateForTests()
       const cloud = seed()
-      const { deps } = makeDeps(cloud, { inject: async () => { throw failure }, postDisclosure: post })
+      const { deps } = makeDeps(cloud, { inject: async () => { throw failure }, recordFailure: async () => {}, postDisclosure: post })
       const thrown = await pullAgentInbox(AGENT, deps).then(() => null, (error: unknown) => error)
       expect(isSaidInChat(thrown)).toBe(said)
       expect((thrown as Error).message).toBe('provider exploded')
@@ -1564,21 +1593,6 @@ describe('三态判决与失败面', () => {
     expect(notices[0]!.addressed).toEqual(named ? [{ userId: HUMAN, messageIds: [cloud.rows[0]!.id] }] : [])
     expect(cloud.markReadCalls).toHaveLength(1)
     expect((await pullAgentInbox(AGENT, deps)).injected).toBe(0)
-  })
-
-  it('with the owner\'s auto-reply off, says nothing in the chat and leaves the failure to the owner', async () => {
-    const cloud = seed()
-    cloud.rows[0]!.toUserIds = [AGENT]
-    const notices: unknown[] = []
-    const { deps } = makeDeps(cloud, {
-      inject: async (input) => ({ verdict: 'enqueued', completion: agentTakes(deps, input, Promise.reject(new Error('HTTP 429 rate_limit_error: You\'ve hit your 5-hour limit'))) }),
-      postDisclosure: async row => { notices.push(row) },
-      failureAutoReply: async () => false,
-    })
-    const admitted = await pullAgentInbox(AGENT, deps)
-    const failure = await admitted.completion!.catch((error: unknown) => error)
-    expect(notices).toEqual([])
-    expect(failure).toMatchObject({ disclosedInChat: false, reason: 'fiveHourQuota' })
   })
 
   // Owner 11-30 (「失败不就是失败, 和有没有回复有毛线关系」): a turn that failed is said as failed in its chat, though the
@@ -1953,11 +1967,14 @@ describe('partial batch admission', () => {
       .mockRejectedValueOnce(refused)
     const recordFailure = vi.fn<NonNullable<AgentInboxReaderDeps['recordFailure']>>().mockRejectedValueOnce(new Error('failure store unavailable'))
     const postDisclosure = vi.fn(async () => {})
-    const { deps } = makeDeps(cloud, { inject, recordFailure, postDisclosure })
+    const clearWaits = vi.fn(async () => {})
+    const { deps } = makeDeps(cloud, { inject, recordFailure, postDisclosure, clearWaits })
 
     await expect(pullAgentInbox(AGENT, deps)).rejects.toThrow(refused.message)
     expect(recordFailure).toHaveBeenCalledOnce()
-    expect(postDisclosure).toHaveBeenCalledOnce()
+    // Held for a later delivery: the chat gets no row, and its senders are no longer told they wait.
+    expect(postDisclosure).not.toHaveBeenCalled()
+    expect(clearWaits).toHaveBeenCalledOnce()
     expect(inject.mock.calls.map(([item]) => item.sourceMessageId)).toEqual([1, 2, 3].map(seq => message(seq).id))
     expect(cloud.markReadCalls.map(call => call.messageId)).toEqual([message(2).id, message(3).id])
   })
@@ -2028,6 +2045,48 @@ describe('group rules on the next delivery (the session context said what the se
     await pullAgentInbox(AGENT, d.deps)
     expect(d.told()).toEqual(['Rule A'])
   })
+
+  it('a failed read of the rules does not cost the message: it is delivered, and the next one tells them', async () => {
+    const recordFailure = vi.fn(async () => {}), postDisclosure = vi.fn(async () => {})
+    const d = rig({ text: 'Rule A' }, { recordFailure, postDisclosure })
+    recordSessionContextRules(AGENT, [])
+    d.readChatFacts.mockRejectedValueOnce(new Error('chat_facts failed: HTTP 500'))
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(2)
+    d.post(3)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual([null, 'Rule A', null])
+    expect(recordFailure).not.toHaveBeenCalled()
+    expect(postDisclosure).not.toHaveBeenCalled()
+  })
+
+  it('after a failed start read, a room whose rules are gone says so once', async () => {
+    const d = rig({ text: '' })
+    recordSessionRulesUnread(AGENT)
+    d.post(1)
+    await pullAgentInbox(AGENT, d.deps)
+    d.post(2)
+    await pullAgentInbox(AGENT, d.deps)
+    expect(d.told()).toEqual(['removed', null])
+  })
+
+  it('once the unread rows are here, no failing server request costs a message', async () => {
+    const asked: string[] = []
+    installEgress({ fetch: async (input: string | URL | Request) => { asked.push(String(input)); return new Response('{"message":"down"}', { status: 500 }) } } as unknown as Egress)
+    vi.stubEnv('GUGU_SUPABASE_URL', 'https://cloud.example')
+    vi.stubEnv('GUGU_SUPABASE_ANON_KEY', 'anon')
+    try {
+      const recordFailure = vi.fn(async () => {})
+      const d = rig({ text: '' }, { readChatFacts: undefined, recordFailure })
+      recordSessionContextRules(AGENT, [])
+      d.post(1)
+      await pullAgentInbox(AGENT, d.deps)
+      expect(asked.length).toBeGreaterThan(0)
+      expect(d.injections.map(entry => entry.messageId)).toEqual([msg(1)])
+      expect(recordFailure).not.toHaveBeenCalled()
+    } finally { vi.unstubAllEnvs() }
+  })
 })
 
 describe('the owner\'s instructions on the next delivery (the session context said which text the session has)', () => {
@@ -2043,7 +2102,11 @@ describe('the owner\'s instructions on the next delivery (the session context sa
     const readInstructions = vi.fn(async () => ({ ...now }))
     const d = makeDeps(cloud, { readChatFacts: async () => ({ kind: 'group', source_chat_id: null, group_prompt: '' }),
       readInstructions, postDisclosure: async () => {}, ...overrides })
-    const told = () => d.injections.map((entry) => /^<owner_instructions>\n([\s\S]*?)\n<\/owner_instructions>/.exec(entry.text)?.[1] ?? null)
+    // Told inside the delivery's envelope: what the envelope's reader draws is still only the message.
+    const told = () => d.injections.map((entry) => {
+      expect(readDeliveryEnvelope(entry.text)?.body).toMatch(/^m\d+$/)
+      return /^<gugu_delivery [^>]*>\n {2}<owner_instructions><!\[CDATA\[([\s\S]*?)\]\]><\/owner_instructions>/.exec(entry.text)?.[1] ?? null
+    })
     return { ...d, post, readInstructions, told }
   }
 
@@ -2054,7 +2117,7 @@ describe('the owner\'s instructions on the next delivery (the session context sa
     expect({ told: d.told(), reads: d.readInstructions.mock.calls.length }).toEqual({ told: [null], reads: 0 })
   })
 
-  it('tells changed instructions once, ahead of the delivery, then nothing while they stay; emptied ones are taken back', async () => {
+  it('tells changed instructions once, in the delivery, then nothing while they stay; emptied ones are taken back', async () => {
     const now = at('Answer in French.')
     const d = rig(now)
     recordSessionContextRules(AGENT, [])
@@ -2123,5 +2186,36 @@ describe('the owner\'s instructions on the next delivery (the session context sa
     const without = await calls(''), withThem = await calls('Answer in French.')
     expect(withThem.told).toEqual(['Answer in French.'])
     expect(withThem.called).toEqual(without.called)
+  })
+})
+
+describe('which agents of a whole roster have unread rows (a waking computer)', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  /** PostgREST answering `Prefer: count=exact`; `limit` is its row limit. */
+  function server(limit: number) {
+    const batches: number[] = []
+    installEgress({ fetch: async (_input: string | URL | Request, init?: RequestInit) => {
+      const ids = (JSON.parse(String(init?.body)) as { p_agent_user_ids: string[] }).p_agent_user_ids
+      batches.push(ids.length)
+      const rows = ids.slice(0, limit).map(agent_user_id => ({ agent_user_id }))
+      const exact = new Headers(init?.headers).get('Prefer') === 'count=exact'
+      return new Response(JSON.stringify(rows), { headers: { 'content-range': `${rows.length ? `0-${rows.length - 1}` : '*'}/${exact ? ids.length : '*'}` } })
+    } } as unknown as Egress)
+    vi.stubEnv('GUGU_SUPABASE_URL', 'https://cloud.example')
+    vi.stubEnv('GUGU_SUPABASE_ANON_KEY', 'anon')
+    return batches
+  }
+  const roster = Array.from({ length: 1500 }, (_, at) => `agent-${at}`)
+
+  it('asks within the row limit and returns every agent named', async () => {
+    const batches = server(1000)
+    expect(await agentsWithInbox(roster, 'token')).toEqual(roster)
+    expect(batches).toEqual([1000, 500])
+  })
+
+  it('refuses an answer a smaller server limit cut short', async () => {
+    server(800)
+    await expect(agentsWithInbox(roster, 'token')).rejects.toThrow('Incomplete inbox roster')
   })
 })

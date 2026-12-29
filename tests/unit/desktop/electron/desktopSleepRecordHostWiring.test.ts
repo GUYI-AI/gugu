@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 type Sleep = { since: number; until: number; source: 'native-power' | 'fc-confirmed' }
 
-function setup() {
+function setup(accountProcessHost: { deviceSlept: (sleep: Sleep) => void } | null = null) {
   const recordConfirmedDeviceSleep = vi.fn((_sleep: Sleep) => {})
   const loadEmdashBridge = vi.fn<() => { recordConfirmedDeviceSleep: typeof recordConfirmedDeviceSleep } | null>(
     () => ({ recordConfirmedDeviceSleep }),
@@ -26,11 +26,21 @@ function setup() {
   const createDesktopSleepRecorder = runInNewContext(`${helperJs}\nexports.createDesktopSleepRecorder`, {
     exports: {}, require: () => globals,
   })
-  const recordDeviceSleep = runInNewContext(outputText, { ...globals, createDesktopSleepRecorder }) as (sleep: Sleep) => void
+  const recordDeviceSleep = runInNewContext(outputText, { ...globals, createDesktopSleepRecorder, accountProcessHost }) as (sleep: Sleep) => void
   return { ...globals, recordDeviceSleep, recordConfirmedDeviceSleep, error }
 }
 
 describe('desktop sleep logging', () => {
+  // The window's own session module has no activity journal then: it would drop the interval.
+  it('hands the sleep to the account processes when the sessions are there', () => {
+    const deviceSlept = vi.fn()
+    const f = setup({ deviceSlept })
+    const sleep = { since: 1, until: 2, source: 'native-power' } as const
+    f.recordDeviceSleep(sleep)
+    expect(deviceSlept).toHaveBeenCalledExactlyOnceWith(sleep)
+    expect(f.loadEmdashBridge).not.toHaveBeenCalled()
+  })
+
   it('looks up a current bridge on each native or confirmed sleep record', () => {
     const f = setup()
     const native = { since: 1, until: 2, source: 'native-power' } as const

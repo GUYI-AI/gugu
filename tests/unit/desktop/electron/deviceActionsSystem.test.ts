@@ -9,6 +9,7 @@ import type { FamilyDeps } from '../../../../apps/desktop/electron/device-action
 import { createSystemFamily, invokesScreenCapture } from '../../../../apps/desktop/electron/device-actions/families/system'
 import { createDeviceActionGrantsStore } from '../../../../apps/desktop/electron/device-actions/grants-store'
 import type { ExecResult } from '../../../../apps/desktop/electron/device-actions/mac-scripts'
+import { HostLocaleStore, installHostLocaleStore } from '../../../../apps/desktop/electron/host-locale-store'
 import { createDeviceActionsProvider } from '../../../../apps/desktop/electron/device-actions/provider'
 
 let dir: string
@@ -16,6 +17,7 @@ let home: string
 const realHome = process.env.HOME
 
 beforeEach(() => {
+  installHostLocaleStore(new HostLocaleStore(() => ['zh-CN']))
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gugu-das-'))
   home = path.join(dir, 'home')
   for (const d of ['Desktop', 'Documents', 'Downloads']) fs.mkdirSync(path.join(home, d), { recursive: true })

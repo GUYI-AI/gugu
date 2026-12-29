@@ -36,12 +36,6 @@ pnpm test:unit       # 包括 tooling；项目列表以根 package.json 为准
 DB / 迁移那两个要**系统 Node 编译**的 better-sqlite3(仓库根那份始终是 electron 编译的):
 先跑一次 `pnpm session:db:setup`。
 
-## 一处具名排除(#2633)
-
-理由写在 `vitest.config.ts` 里:
-
-- `core/pty/local-pty.integration.test.ts` —— node-pty 的 spawn-helper 在上游 tarball 里没有执行位
-
 ⚠️ 排除项一律写在配置里。projects 模式下命令行 `--exclude` **到不了**各 project 的配置(实测加了照跑)。
 
 ## CI

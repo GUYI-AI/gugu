@@ -4,7 +4,8 @@ import Foundation
     static func main() throws {
         let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         var results: [[String: Any]] = []
-        for scenario in ["late_receipt_preserves_replacement", "replacement_write_preserves_late_receipt", "latest_reads_and_single_claim"] {
+        for scenario in ["late_receipt_preserves_replacement", "replacement_write_preserves_late_receipt", "latest_reads_and_single_claim",
+                         "unchanged_file_is_not_read_again"] {
             let directory = root.appendingPathComponent(scenario)
             do {
                 try run(scenario, root: directory)
@@ -22,6 +23,7 @@ import Foundation
 
     static func run(_ scenario: String, root: URL) throws {
         let owner = UUID().uuidString, install = UUID().uuidString
+        if scenario == "unchanged_file_is_not_read_again" { return try unchangedFile(root: root, owner: owner, install: install) }
         let oldContext = context(owner, install)
         let old = try GuguHostJournal(root: root, ownerId: owner, installationId: install)
         _ = try old.admit(oldContext, prompt: "old", modelId: "no-network")
@@ -50,7 +52,7 @@ import Foundation
             try require((disk["jobs"] as? [String: Any])?[next.jobId] != nil, "Late receipt deleted replacement job")
             try require(try replacement.calls(jobId: oldContext.jobId).first?["status"] as? String == "completed", "Replacement did not read late receipt")
             if scenario == "replacement_write_preserves_late_receipt" {
-                try replacement.record(next, event: ["type": "rotation_followup"], messages: nil)
+                try replacement.record(next, event: ["type": "message_end"], messages: nil)
                 disk = try snapshot(root, owner)
             }
             let saved = (disk["calls"] as? [String: [String: Any]])?[write.requestId]
@@ -60,6 +62,26 @@ import Foundation
         }
         let disk = try snapshot(root, owner)
         try JSONSerialization.data(withJSONObject: disk, options: [.prettyPrinted, .sortedKeys]).write(to: root.appendingPathComponent("verified-disk.json"))
+    }
+
+    /// The file is parsed again only when it was replaced: shown by taking the permission to read it away.
+    static func unchangedFile(root: URL, owner: String, install: String) throws {
+        let journal = try GuguHostJournal(root: root, ownerId: owner, installationId: install)
+        let first = context(owner, install)
+        _ = try journal.admit(first, prompt: "first", modelId: "no-network")
+        let path = root.appendingPathComponent(owner).appendingPathComponent("host.json").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        try require(try journal.job(first.jobId)["prompt"] as? String == "first", "Unchanged journal was not answered")
+        try require(try journal.jobs(in: first).count == 1, "Unchanged journal lost its task list")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        let other = try GuguHostJournal(root: root, ownerId: owner, installationId: install)
+        let next = context(owner, install)
+        _ = try other.admit(next, prompt: "written by another handle", modelId: "no-network")
+        try require(try journal.job(next.jobId)["prompt"] as? String == "written by another handle", "A replaced journal was not read again")
+        try FileManager.default.removeItem(atPath: path)
+        do { _ = try journal.job(first.jobId); throw failure("A removed journal still answered") }
+        catch let error as GuguHostFailure where error.code == "rotation_regression" { throw error }
+        catch {}
     }
 
     static func context(_ owner: String, _ install: String) -> GuguHostContext {

@@ -49,7 +49,7 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
 const { agentHookService } = await import('../agent-hooks/agent-hook-service');
 const { agentStatusWriter } = await import('./agent-status-writer');
 const { readInterruptedTurn } = await import('./interrupted-turns');
-const { mapSessionRowToLifecycle } = await import('@main/core/sessions/utils');
+const { mapSessionRowToSession } = await import('@main/core/sessions/utils');
 
 const tmuxName = (sessionId: string) => makeTmuxSessionName(makePtySessionId('p1', sessionId, sessionId));
 
@@ -112,7 +112,7 @@ describe('settling after a restart leaves sessions whose engine survived in tmux
     expect(readInterruptedTurn('acp')).toBe(reason);
     expect(readInterruptedTurn('idle')).toBeNull();
     const row = await fixture.db.query.sessions.findFirst({ where: (t, { eq }) => eq(t.id, 'acp') });
-    expect(mapSessionRowToLifecycle(row!)).toMatchObject({ agentStatus: 'idle', agentStatusDetail: 'plain', interruptedBy: reason });
+    expect(mapSessionRowToSession(row!)).toMatchObject({ agentStatus: 'idle', agentStatusDetail: 'plain', interruptedBy: reason });
 
     await agentStatusWriter.restart({ sessionId: 'acp', projectId: 'p1' });
     expect(status('acp').status).toBe('working');

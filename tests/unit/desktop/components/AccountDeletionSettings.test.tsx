@@ -10,7 +10,7 @@ import { followRendererSession, queryClient } from '../../../../apps/desktop/src
 import { setLocalePreference } from '../../../../apps/desktop/src/i18n'
 
 const f = vi.hoisted(() => {
-  const state = { owner: 'A', current: null as unknown as AccountClosureV2FlowState }
+  const state = { owner: 'A', billing: true, current: null as unknown as AccountClosureV2FlowState }
   const listeners = new Set<() => void>()
   return {
     state, listeners, spending: { current: null as unknown as SpendingSnapshot }, spendingUsers: [] as unknown[],
@@ -25,6 +25,10 @@ vi.mock('../../../../apps/desktop/src/components/settings/accountDeletion/accoun
 vi.mock('../../../../apps/desktop/src/lib/sessionPublication', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../../apps/desktop/src/lib/sessionPublication')>(),
   getRendererSession: () => ({ user: { id: f.state.owner } }),
+}))
+vi.mock('../../../../apps/desktop/src/lib/installationCapabilities', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../../apps/desktop/src/lib/installationCapabilities')>(),
+  useCapabilityAnswer: () => f.state.billing,
 }))
 vi.mock('../../../../apps/desktop/src/lib/billing/useSpendingPower', () => ({
   useSpendingPower: (user: unknown) => { f.spendingUsers.push(user); return user ? f.spending.current : { state: 'unknown', balance: null } },
@@ -45,7 +49,7 @@ const balance = (value: SpendingSnapshot['balance'], state: SpendingSnapshot['st
 const emit = () => { f.state.current = { ...f.state.current }; for (const listener of [...f.listeners]) listener() }
 beforeEach(() => {
   readModelNotify.setScheduler((callback) => { callback() })
-  queryClient.clear(); harness = createReactHarness(); setLocalePreference('zh-CN'); f.state.owner = 'A'
+  queryClient.clear(); harness = createReactHarness(); setLocalePreference('zh-CN'); f.state.owner = 'A'; f.state.billing = true
   followRendererSession('SIGNED_IN', 'A')
   f.state.current = { policy: policy(false), operation: null, busy: false, error: null }
   for (const method of [f.controller.refresh, f.controller.sendCode, f.controller.confirm, f.controller.cancel, f.controller.recoverOriginal]) method.mockReset().mockResolvedValue(undefined)
@@ -78,6 +82,13 @@ describe('admission is the native policy read for this account', () => {
     f.spending.current = balance(20)
     await harness.render(createNode(AccountDeletionSettings, { ownerId: 'A' })); await settle()
     expect(dialog().textContent).toContain('放弃剩余 20 积分')
+    expect(button('发送验证码').disabled).toBe(false)
+  })
+  it('an installation without billing waits for no balance and asks for no forfeit', async () => {
+    f.state.current.policy = policy(true); f.state.billing = false; f.spending.current = balance(null, 'unknown')
+    await open()
+    expect(dialog().textContent).not.toContain('正在读取剩余积分')
+    expect(dialog().textContent).not.toContain('放弃剩余')
     expect(button('发送验证码').disabled).toBe(false)
   })
   it('a balance that cannot be read blocks sending the code and says so', async () => {

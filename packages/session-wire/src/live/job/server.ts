@@ -16,22 +16,12 @@ export type LiveJobHandler<I, P, R, E> = (
   ctx: LiveJobContext<P>
 ) => Promise<Result<R, E>> | Result<R, E>;
 
-export type LiveJobListEntry = {
-  jobId: string;
-  status: LiveJobState<unknown, unknown, unknown>['status'];
-  startedAt: number;
-  finishedAt?: number;
-};
-
 export type LiveJobOptions<E = unknown> = {
   generation?: number;
   terminalRetainMs?: number;
   idFactory?: () => string;
   clock?: () => number;
   toError?: (err: unknown) => E;
-  onRunStarted?: (entry: LiveJobListEntry) => void;
-  onRunChanged?: (entry: LiveJobListEntry) => void;
-  onRunEvicted?: (jobId: string) => void;
 };
 
 type LiveJobRun<P, R, E> = {
@@ -88,7 +78,6 @@ export class LiveJob<I, P, R, E> {
     };
 
     this.runs.set(jobId, run);
-    this.options.onRunStarted?.(this.toListEntry(jobId, run));
     void this.execute(jobId, input, run);
 
     return { jobId };
@@ -106,14 +95,6 @@ export class LiveJob<I, P, R, E> {
 
   snapshot(jobId: string): LiveSnapshot<LiveJobState<P, R, E>> | undefined {
     return this.runs.get(jobId)?.model.snapshot();
-  }
-
-  getState(jobId: string): LiveJobState<P, R, E> | undefined {
-    return this.snapshot(jobId)?.data;
-  }
-
-  private liveJob(jobId: string): LiveState<LiveJobState<P, R, E>> | undefined {
-    return this.runs.get(jobId)?.model;
   }
 
   dispose(): void {
@@ -200,26 +181,14 @@ export class LiveJob<I, P, R, E> {
 
   private scheduleEviction(jobId: string, run: LiveJobRun<P, R, E>): void {
     if (this.runs.get(jobId) !== run) return;
-    this.options.onRunChanged?.(this.toListEntry(jobId, run));
     if (run.evictionTimer) clearTimeout(run.evictionTimer);
     run.evictionTimer = setTimeout(() => {
       if (this.runs.get(jobId) !== run) return;
       this.runs.delete(jobId);
-      this.options.onRunEvicted?.(jobId);
     }, this.terminalRetainMs);
   }
 
   private isRunning(run: LiveJobRun<P, R, E>): boolean {
     return run.model.snapshot().data.status === 'running';
-  }
-
-  private toListEntry(jobId: string, run: LiveJobRun<P, R, E>): LiveJobListEntry {
-    const state = run.model.snapshot().data;
-    return {
-      jobId,
-      status: state.status,
-      startedAt: state.startedAt,
-      finishedAt: state.status === 'running' ? undefined : state.finishedAt,
-    };
   }
 }

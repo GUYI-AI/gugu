@@ -1,3 +1,4 @@
+import type { Result } from '@gugu/session-shared';
 import { definePluginCapability } from '@gugu/session-shared/plugins';
 import z from 'zod';
 import type { IntegrationCredentials, IntegrationHostContext } from '../host';
@@ -101,8 +102,6 @@ const authDescriptorSchema = z.object({
   methods: z.array(authMethodSchema).min(1),
 });
 
-export type IntegrationAuthField = z.infer<typeof authFieldSchema>;
-export type IntegrationAuthMethod = z.infer<typeof authMethodSchema>;
 export type IntegrationKeyedMcp = z.infer<typeof keyedMcpSchema>;
 export type IntegrationCliMethod = z.infer<typeof cliMethodSchema>;
 export type IntegrationCliTool = IntegrationCliMethod['tool'];
@@ -126,7 +125,7 @@ export type VerifyResult =
       displayName?: string; // user or workspace name
       displayDetail?: string; // e.g. organization or host
       /**
-       * Normalized record for the host to persist when it differs from the
+       * Normalized record for the host to persist on connecting when it differs from the
        * verified input (e.g. derived ids resolved during validation). When
        * omitted, the host persists the input credentials as-is.
        */
@@ -137,6 +136,13 @@ export type VerifyResult =
    * ❌ 只交 `message` —— 那是一句写死的英文,中文界面上照样是英文(10-07 资源库体检)。
    */
   | { connected: false; error?: IntegrationError };
+
+/** A provider's checked credentials as what `verify` answers. */
+export function toVerifyResult(
+  result: Result<Omit<Extract<VerifyResult, { connected: true }>, 'connected'>, IntegrationError>
+): VerifyResult {
+  return result.success ? { connected: true, ...result.data } : { connected: false, error: result.error };
+}
 
 export type IIntegrationAuthBehavior = {
   verify(host: IntegrationHostContext, credentials: IntegrationCredentials): Promise<VerifyResult>;

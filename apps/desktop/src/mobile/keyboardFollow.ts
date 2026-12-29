@@ -3,8 +3,8 @@ import type { PhoneViewport } from './usePhoneViewport'
 
 const itself = (element: HTMLElement) => element
 
-/** A CSS time as milliseconds ("200ms", "0.2s"). */
-function milliseconds(value: string): number {
+/** A CSS time as milliseconds ("200ms", "0.2s"): a build rewrites 200ms as .2s. */
+export function milliseconds(value: string): number {
   const time = value.trim()
   return time.endsWith('ms') ? parseFloat(time) : parseFloat(time) * 1000
 }

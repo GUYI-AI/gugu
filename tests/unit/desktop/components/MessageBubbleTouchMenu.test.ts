@@ -6,6 +6,7 @@ import { flushSync } from 'react-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { notifyCopied } from '@/lib/copyFeedback'
 import { MessageBubble } from '../../../../apps/desktop/src/components/chat/MessageBubble'
+import { firstPictureCopy } from '../../../../apps/desktop/src/components/chat/messageFileActions'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import type { ToastType } from '../../../../apps/desktop/src/components/toastContext'
 import type { MemberProfileCardModel } from '../../../../apps/desktop/src/components/MemberProfileCard'
@@ -105,6 +106,42 @@ describe('MessageBubble touch menu', () => {
       await clickElement(menuItem('复制'))
     }
     expect(nativeWrite).toHaveBeenCalledExactlyOnceWith('Counter result')
+  })
+
+  const file = '[附件] list.docx (application/octet-stream)\n[URL] https://example.com/list.docx\n[Size] 3516\n[Kind] file'
+  it.each([true, false].flatMap(compactMobile => [
+    ['a file sent with words', `${file}\n[Caption]\nrelease checklist`, 'release checklist', compactMobile],
+    ['a voice message', '[附件] voice.m4a (audio/mp4)\n[语音] durationMs=2100\n[转写] see you at three', 'see you at three', compactMobile],
+    ['a file without words', file, null, compactMobile],
+  ] as const))('copies what was said, never how the row is stored: %s (case %#)', async (_, content, words, compactMobile) => {
+    const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
+    await renderMessage(vi.fn(), compactMobile, vi.fn(), { contentType: 'attachment', content })
+    if (compactMobile) await longPress()
+    else await contextMenu()
+    expect(actionKeys()).toContain('forward')
+    if (words === null) return expect(actionKeys()).not.toContain('copy')
+    await clickElement(document.querySelector('[data-testid="message-action-copy"]')!)
+    expect(nativeWrite).toHaveBeenCalledExactlyOnceWith(words)
+  })
+
+  it('copies the first of several pictures sent without words, and says which', () => {
+    const picture = (id: string, name: string) => message({ id, content_type: 'attachment',
+      content: `[附件] ${name} (image/png)\n[URL] https://example.com/${name}\n[Size] 10\n[Kind] image` })
+    const copy = vi.fn()
+    const handlers = { showInFolder: vi.fn(), failed: vi.fn(), copy, hasWords: false, mobile: false, close: vi.fn() }
+    firstPictureCopy([message({ id: 'doc', content_type: 'attachment', content: file }), picture('a', 'a.png'), picture('b', 'b.png')], false, handlers, 'first of them')!()
+    firstPictureCopy([picture('a', 'a.png')], false, handlers, 'first of them')!()
+    expect(copy.mock.calls.map(([, told]) => told)).toEqual(['first of them', undefined])
+    expect(firstPictureCopy([message({ id: 'doc', content_type: 'attachment', content: file })], false, handlers, 'first of them')).toBeUndefined()
+  })
+
+  it('copies the words picked inside a file bubble sent without words', async () => {
+    const nativeWrite = vi.spyOn(platform, 'writeClipboardText').mockResolvedValue(undefined)
+    await renderMessage(vi.fn(), false, vi.fn(), { contentType: 'attachment', content: file })
+    selectTextIn(messageBubble(), 'list')
+    await contextMenu()
+    await clickElement(menuItem('复制'))
+    expect(nativeWrite).toHaveBeenCalledExactlyOnceWith('list')
   })
 
   it.each(['text', 'link', 'selection'] as const)('copies %s through the native shell instead of the denied WebView clipboard (#938)', async (kind) => {
@@ -319,7 +356,7 @@ describe('MessageBubble touch menu', () => {
     await contextMenu()
     expect(actionKeys()).toEqual(['reply', 'copy', 'forward', 'star', 'openTopic', 'more'])
     await clickElement(document.querySelector('[data-testid="message-action-more"]')!)
-    expect(actionKeys()).toEqual(['reply', 'copy', 'forward', 'star', 'openTopic', 'more', 'select', 'delete'])
+    expect(actionKeys()).toEqual(['reply', 'copy', 'forward', 'star', 'openTopic', 'more', 'select', 'report', 'delete'])
     await clickElement(menuItem('回复'))
     expect(onQuote).toHaveBeenCalledWith(expect.objectContaining({ id: 'msg-1', content: 'hello from mobile' }))
     expect(document.querySelector('[role="menu"]')).toBeNull()
@@ -397,7 +434,7 @@ describe('MessageBubble touch menu', () => {
     await longPress()
     expect(document.body.textContent).toContain('复制')
     expect(document.body.textContent).toContain('转发')
-    expect(document.body.textContent).toContain('删除')
+    expect(document.body.textContent).toContain('更多')
   })
   it('cancels the long press when touch movement becomes a scroll gesture', async () => {
     await renderMessage()
@@ -523,8 +560,6 @@ describe('MessageBubble touch menu', () => {
     expect(document.activeElement).toBe(buttons[1])
     await clickElement(buttons[1])
     expect(onReaction).toHaveBeenCalledWith('msg-1', '❤️')
-    expect(localStorage.getItem('emoji-mart.frequently')).toBeNull()
-    expect(localStorage.getItem('emoji-mart.last')).toBeNull()
     expect(document.body.querySelector('[role="toolbar"][aria-label="快速回应"]')).toBeNull()
   })
   it('mobile long press opens one menu by the bubble (no bottom sheet): reactions, reply first, then the shared actions', async () => {
@@ -535,7 +570,7 @@ describe('MessageBubble touch menu', () => {
     expect(document.body.querySelector('[data-slot="sheet-content"]'), 'owner 10-26:❌ 底部抽屉').toBeNull()
     const menu = document.body.querySelector('[data-testid="message-action-menu"]') as HTMLElement
     const rows = [...menu.querySelectorAll('[data-testid^="message-action-"]')].map((el) => el.getAttribute('data-testid'))
-    expect(rows).toEqual(['message-action-reply', 'message-action-copy', 'message-action-selectText', 'message-action-forward', 'message-action-star', 'message-action-delete'])
+    expect(rows).toEqual(['message-action-reply', 'message-action-copy', 'message-action-selectText', 'message-action-forward', 'message-action-star', 'message-action-more'])
     await clickElement(menu.querySelector('[data-testid="message-action-reply"]') as HTMLElement)
     expect(onQuote).toHaveBeenCalledWith(expect.objectContaining({ id: 'msg-1' }))
     expect(document.body.querySelector('[role="menu"]')).toBeNull()
@@ -568,7 +603,7 @@ describe('MessageBubble touch menu', () => {
     })
     const sheet = document.querySelector('[role="menu"]')!
     expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1)
-    expect(sheet.querySelector('[role="group"][aria-label="快速回应"]')).toBeNull()
+    expect(sheet.querySelectorAll('[role="group"][aria-label="快速回应"] [role="menuitem"]'), 'the strip stays, so ＋ can take the catalog back').toHaveLength(7)
     expect(sheet.querySelector('[data-testid="message-action-reply"]')).toBeNull()
     expect(sheet.querySelector('input')).toBeNull()
     expect([...sheet.querySelectorAll('section[aria-label="表态"] button')].map((button) => button.textContent)).toEqual(REACTIONS.filter(({ kind }) => kind === 'mood').map(({ emoji }) => emoji))
@@ -615,7 +650,7 @@ describe('MessageBubble touch menu', () => {
     expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1)
     expect(document.querySelector('[aria-label="快速回应"]')).toBeNull()
     expect(document.querySelector('[aria-label="更多表情"]')).toBeNull()
-    expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent?.trim())).toEqual(['回复', '复制', '转发', '收藏', '删除'])
+    expect([...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent?.trim())).toEqual(['回复', '复制', '转发', '收藏', '更多'])
     await clickElement(menuItem('回复'))
     expect(onQuote).toHaveBeenCalledWith(expect.objectContaining({ id: 'msg-1' }))
     expect(document.querySelector('[role="menu"]')).toBeNull()
@@ -626,7 +661,7 @@ describe('MessageBubble touch menu', () => {
     await clickElement(document.querySelector('[aria-label="更多表情"]') as HTMLElement)
     await act(async () => { await vi.dynamicImportSettled() })
     expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1)
-    expect(document.querySelector('[role="group"][aria-label="快速回应"]')).toBeNull()
+    expect(document.querySelector('[role="group"][aria-label="快速回应"]')).not.toBeNull()
     expect(document.querySelectorAll('section[aria-label="工作状态"] button')).toHaveLength(6)
   })
   // @@@copy-fail-loud (#1123) — clipboard 复制必须 await + 反馈，失败不静默。
@@ -665,7 +700,7 @@ async function renderMessage(
   onReaction = vi.fn(),
   options: {
     content?: string
-    contentType?: 'widget'
+    contentType?: 'widget' | 'attachment'
     file?: { id: string }
     isMine?: boolean
     isAgent?: boolean

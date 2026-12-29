@@ -66,7 +66,8 @@ const { agentStatusWriter } = await import('./agent-status-writer');
 const { setSessionHostCopy } = await import('../host-copy');
 const { hostCatalog } = await import('../../../../../shared/host-localization');
 const { setSystemNotificationsUsable } = await import('../agent-hooks/system-notifications');
-const { setAgentNotificationOpener } = await import('../agent-hooks/notification');
+const { setAgentNotificationPorts } = await import('../agent-hooks/notification');
+const { agentBannerClicked } = await import('../apps/app-notification-window');
 
 let clock = 1_000;
 let cid = 'c0';
@@ -80,8 +81,8 @@ describe('desktop agent banners follow the status reading, whatever path it came
   const deliver = async (e: AgentEvent) => {
     agentHookService.emitAgentEvent(e);
     await statusWritesSettled(agentStatusWriter, e.sessionId);
-    // 横幅在写入落定之后异步发出(读设置、读会话名)。
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // 横幅在写入落定之后异步发出(读设置、读会话名、交给窗口)。
+    await new Promise((resolve) => setTimeout(resolve, 20));
   };
 
   beforeAll(async () => {
@@ -100,6 +101,7 @@ describe('desktop agent banners follow the status reading, whatever path it came
     mocks.banners.length = 0;
     notifications.instances.length = 0;
     mocks.settings.enabled = true; mocks.settings.sound = true;
+    setAgentNotificationPorts({ bannerClicked: agentBannerClicked, open: async () => {} });
     cid = `c${clock}`;
     fixture.sqlite.prepare(`INSERT INTO projects (id, name, path) VALUES ('p1', 'P', '/repo')`).run();
     fixture.sqlite
@@ -107,8 +109,8 @@ describe('desktop agent banners follow the status reading, whatever path it came
       .run(cid);
   });
   afterEach(() => {
-    for (const notification of notifications.instances) notification.emit('close');
-    setAgentNotificationOpener(undefined);
+    for (const notification of notifications.instances) notification.emit('close', {});
+    setAgentNotificationPorts(undefined);
     fixture.close();
     mocks.db = undefined;
   });
@@ -133,10 +135,11 @@ describe('desktop agent banners follow the status reading, whatever path it came
     const open = vi.fn(async () => {
       expect(notifications.window.focus).toHaveBeenCalledOnce();
     });
-    setAgentNotificationOpener(open);
+    setAgentNotificationPorts({ bannerClicked: agentBannerClicked, open });
     await deliver(event('start'));
     await deliver(event('wait', { waitKind: 'approval', waitId: 'w1' }));
     notifications.instances[0].emit('click');
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
     expect(open).toHaveBeenCalledExactlyOnceWith({ kind: 'session', projectId: 'p1', sessionId: cid });
     await open.mock.results[0].value;
   });

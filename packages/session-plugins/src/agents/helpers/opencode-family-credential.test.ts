@@ -11,11 +11,15 @@ function ctx(input: {
   env?: Record<string, string>;
   fsFollowsConfigRoot?: boolean;
   readError?: boolean;
+  /** What the engine's `models` command prints. */
+  listed?: string;
+  cliVersion?: string;
 }): AgentAuthContext {
   return {
     cli: 'opencode',
     env: input.env ?? {},
-    exec: vi.fn(),
+    exec: vi.fn(async () => ({ stdout: input.listed ?? '', stderr: '' })),
+    ...(input.cliVersion ? { cliVersion: input.cliVersion } : {}),
     fs: {
       read: vi.fn(async (path: string) => {
         if (input.readError) throw new Error('EACCES');
@@ -36,6 +40,7 @@ const judge = opencodeFamilyModelCredential({
   dataDirName: 'opencode',
   configFileBase: 'opencode',
   homeEnvVar: 'OPENCODE_TEST_HOME',
+  modelList: { args: () => ['models'] },
 });
 
 // 引擎自缓存的 models.dev 快照(实测形状:顶层 provider id → { env: [...] })。
@@ -175,6 +180,33 @@ describe('opencodeFamilyModelCredential', () => {
         'opencode/big-pickle'
       )
     ).resolves.toBe('uncredentialed');
+  });
+});
+
+describe('a model the engine serves without a credential', () => {
+  // Shapes read from the engines on a machine with no login: OpenCode 1.19.6, MiMo Code 0.1.15.
+  const OPENCODE_LISTED = 'opencode/big-pickle\nopencode/beam-free\n';
+  const block = (id: string, input: number) =>
+    `${id} — window 1M, compacts at 900K\n{\n  "id": "${id.split('/')[1]}",\n  "cost": {\n    "input": ${input},\n    "output": 0\n  }\n}\n`;
+  const mimo = opencodeFamilyModelCredential({ dataDirName: 'mimocode', configFileBase: 'mimocode', modelList: { args: () => ['models', '--verbose'], priced: true } });
+
+  it('OpenCode: a listed model runs', async () => {
+    const engine = ctx({ listed: OPENCODE_LISTED });
+    await expect(judge(engine, 'opencode/big-pickle')).resolves.toBe('credentialed');
+    expect(engine.exec).toHaveBeenCalledWith('opencode', ['models'], expect.anything());
+  });
+
+  it('OpenCode: a model it does not list still needs a credential', async () => {
+    await expect(
+      judge(ctx({ files: { '.cache/opencode/models.json': MODELS_JSON }, listed: OPENCODE_LISTED }), 'opencode/claude-sonnet-4-6')
+    ).resolves.toBe('uncredentialed');
+  });
+
+  it('MiMo Code: the price decides, since it lists paid models without a login', async () => {
+    await expect(mimo(ctx({ listed: block('mimo/mimo-auto', 0) }), 'mimo/mimo-auto')).resolves.toBe('credentialed');
+    // The same model at a reasoning level, as the session's own list names it.
+    await expect(mimo(ctx({ listed: block('mimo/mimo-auto', 0) }), 'mimo/mimo-auto/high')).resolves.toBe('credentialed');
+    await expect(mimo(ctx({ listed: block('xiaomi/mimo-v2.5', 0.14) }), 'xiaomi/mimo-v2.5')).resolves.toBe('unknown');
   });
 });
 

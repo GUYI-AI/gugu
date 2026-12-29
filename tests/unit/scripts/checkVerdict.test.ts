@@ -891,6 +891,8 @@ if (args[0] === 'pr') {
         [MAC]: { decider: DECIDER, output: 'desktop-mac' },
         'Desktop app build (macos-15) / Route': { decider: DECIDER, output: 'desktop-mac' },
         [ANDROID]: { decider: DECIDER, output: 'android' },
+        'iOS tests / Route': { decider: DECIDER, output: 'ios' },
+        'iOS tests / iOS Swift tests': { decider: DECIDER, output: 'ios' },
         ...Object.fromEntries([
           'Session database, chat UI browser and tooling / Route',
           'Session database, chat UI browser and tooling / Session database, chat UI browser and tooling',
@@ -898,7 +900,7 @@ if (args[0] === 'pr') {
         'Client and community database contracts': { decider: DECIDER, output: 'contract' },
         'Tooling tests': { decider: DECIDER, output: 'tests' },
         ...Object.fromEntries([
-          ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Projection native media', 'Web E2E (local)',
+          ...[1, 2, 3, 4].map(group => `Session browser project (${group}/4)`), 'Web E2E (local)',
         ].map(name => [name, { decider: DECIDER, output: 'browser' }]))
       })
     })

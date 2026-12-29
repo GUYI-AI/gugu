@@ -1,4 +1,4 @@
-import type { IntegrationCliTool, IntegrationCredentials, IntegrationError } from '@gugu/session-plugins/integrations';
+import type { IntegrationCliTool, IntegrationCredentials, IntegrationError, McpOAuthCredentials } from '@gugu/session-plugins/integrations';
 import {
   accessTokenExpiresSoon,
   integrationPluginRegistry,
@@ -27,10 +27,10 @@ import { integrationCredentialStore } from './integration-credential-store-insta
 import {
   authorizeMcpServer,
   McpReauthorizationRequiredError,
-  refreshMcpCredentials,
 } from './mcp-oauth-flow';
 import { platformCredentials } from './platform-credentials-instance';
-import { SecureStorageUnavailableError } from '@main/core/secrets/secure-storage-unavailable';
+import { renewSignIn, signInInUse } from './renew-sign-in';
+import { SecureStorageUnavailableError } from '../../../../foundation/secrets/secure-storage-unavailable';
 import { sessionHostCopy } from '@main/core/host-copy';
 
 /** 改了服务器 / 地址、授权码却留空:要重新填(界面按 `secret_required` 说,❌ 当成格式不对)。 */
@@ -106,13 +106,13 @@ function connectionCheckFailure(
     error: error instanceof Error ? error.message : 'Connection check failed.',
     // ❌ Rejected or unsupported renewal leaves the connection expired. Ask the person to reconnect in the app's language.
     ...(duringRefresh && error instanceof McpReauthorizationRequiredError ? { errorType: 'authorization_expired' } : {}),
+    ...(error instanceof SecureStorageUnavailableError ? { errorType: 'secure_storage_unavailable' } : {}),
     capabilities,
   };
 }
 
 export class IntegrationConnectionService {
   private readonly pendingAuthorizations = new Map<string, AbortController>();
-  private readonly pendingRefreshes = new Map<string, Promise<IntegrationAccountRecord | null>>();
   private readonly cliLogins = new Map<string, PendingCliLogin>();
   /** 正在装 / 正在起登录的那一次连接的号(见 cliLoginStart)。 */
   private readonly cliStarts = new Map<string, symbol>();
@@ -431,29 +431,20 @@ export class IntegrationConnectionService {
     return result;
   }
 
-  /** Share refreshes because providers can rotate tokens on first use. */
   async getFreshAccount(integrationId: string, accountId?: string): Promise<IntegrationAccountRecord | null> {
     const account = await integrationCredentialStore.getAccount(integrationId, accountId);
     if (!account || !mcpOAuthServerUrl(integrationId)) return account;
     const parsed = mcpOAuthCredentialsSchema.safeParse(account.credentials);
     // An unparseable record is reported by the plugin, which owns the reconnect wording.
-    if (!parsed.success || !accessTokenExpiresSoon(parsed.data)) return account;
-
+    if (!parsed.success) return account;
     const key = `${integrationId}:${account.accountId}`;
-    const inFlight = this.pendingRefreshes.get(key);
-    if (inFlight) return inFlight;
-
-    const refresh = (async () => {
-      const refreshed = await refreshMcpCredentials(parsed.data);
-      const next = { ...account, credentials: toIntegrationCredentials(refreshed) };
-      // Disconnect or reauthorization wins over an in-flight refresh.
-      if (!(await integrationCredentialStore.compareAndSwapAccount(integrationId, account, next.credentials))) {
-        return integrationCredentialStore.getAccount(integrationId, account.accountId);
-      }
-      return next;
-    })().finally(() => this.pendingRefreshes.delete(key));
-    this.pendingRefreshes.set(key, refresh);
-    return refresh;
+    let signIn: McpOAuthCredentials | null = signInInUse(key, parsed.data);
+    if (accessTokenExpiresSoon(signIn)) signIn = await renewSignIn(key, async () => {
+      const stored = await integrationCredentialStore.getAccount(integrationId, account.accountId);
+      const read = mcpOAuthCredentialsSchema.safeParse(stored?.credentials);
+      return stored && read.success ? { credentials: read.data, replace: (next) => integrationCredentialStore.compareAndSwapAccount(integrationId, stored, toIntegrationCredentials(next)) } : null;
+    });
+    return signIn && { ...account, credentials: toIntegrationCredentials(signIn) };
   }
 
   async connect(
@@ -703,11 +694,8 @@ export class IntegrationConnectionService {
           capabilities,
         };
       }
-      if (result.credentials
-        && !(await integrationCredentialStore.compareAndSwapAccount(integrationId, account, result.credentials))) {
-        // Disconnected or authorized again during the check: this result is about credentials that are gone.
-        return { connected: false, error: 'The connection changed during this check.', capabilities };
-      }
+      // A check only reads: writing the record back made two checks at once refuse each other. Disconnected meanwhile: not connected.
+      if (!(await integrationCredentialStore.getAccount(integrationId, account.accountId))) return { connected: false, capabilities };
       return {
         connected: true,
         displayName: result.displayName,

@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto'
-import { chmod, link, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, readFile, readdir, readlink, rm, stat, symlink } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve, sep } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type {
@@ -11,9 +10,12 @@ import type {
   RetiredArtifact,
   TomlOverlay,
 } from '@gugu/session-core/agents/plugins'
+import { AGENT_HOMES_DIRNAME, agentHomesHome } from '@gugu/session-core/agents/plugins'
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml'
 import { createLogger } from './lib/logger'
 import { directoryLinkType, parseJsoncObject } from '@gugu/session-core/agents/plugins/helpers'
+import { homePath } from '@gugu/core/local/state/localData'
+import { atomicWriteText, oneWriterAtATime } from '@gugu/core/local/state/paths'
 
 interface ApplicableSessionMaterialization {
   artifacts?: readonly GeneratedArtifact[]
@@ -23,6 +25,15 @@ interface ApplicableSessionMaterialization {
   symlinks?: readonly GeneratedSymlink[]
   directorySymlinkOverlays?: readonly DirectorySymlinkOverlay[]
   retiredArtifacts?: readonly RetiredArtifact[]
+}
+
+/**
+ * The Gugu root a session file lies under: this process's home, or the `agent-homes` its harnesses run in, which an
+ * account's process takes from the machine's home (config-root.ts @@@agent-homes-shared).
+ */
+function guguRootOf(guguHome: string, candidate: string): string {
+  const agentHomes = homePath(resolve(agentHomesHome(process.env) || guguHome), AGENT_HOMES_DIRNAME)
+  return resolve(candidate).startsWith(`${agentHomes}${sep}`) ? agentHomes : guguHome
 }
 
 function within(root: string, candidate: string, label: string): string {
@@ -94,19 +105,6 @@ async function readJsoncSource(file: string): Promise<Record<string, unknown>> {
   return parsed
 }
 
-export async function atomicWrite(file: string, content: string, mode: number): Promise<void> {
-  await mkdir(dirname(file), { recursive: true })
-  const temp = `${file}.${randomUUID()}.tmp`
-  try {
-    await writeFile(temp, content, { encoding: 'utf8', mode })
-    await rename(temp, file)
-    await chmod(file, mode)
-  } catch (error) {
-    await rm(temp, { force: true }).catch(() => undefined)
-    throw error
-  }
-}
-
 async function applyJsonMerge(cwd: string, merge: JsonMerge): Promise<void> {
   if (merge.kind !== 'json-merge' || merge.conflict !== 'fail') {
     throw new Error(`Unsupported session config merge for '${merge.path}'`)
@@ -114,7 +112,7 @@ async function applyJsonMerge(cwd: string, merge: JsonMerge): Promise<void> {
   const file = within(cwd, resolve(cwd, merge.path), 'Session config')
   const existing = await readJsonObject(file)
   const merged = mergeWithoutConflicts(existing, merge.patch)
-  await atomicWrite(file, `${JSON.stringify(merged, null, 2)}\n`, merge.mode)
+  await atomicWriteText(file, `${JSON.stringify(merged, null, 2)}\n`, merge.mode)
 }
 
 async function readTomlObject(file: string): Promise<Record<string, unknown>> {
@@ -132,7 +130,7 @@ async function applyTomlOverlay(guguHome: string, overlay: TomlOverlay): Promise
   if (overlay.conflict !== 'fail' && overlay.conflict !== 'gugu-owns') {
     throw new Error(`Unsupported TOML overlay conflict policy for '${overlay.path}'`)
   }
-  const file = within(guguHome, overlay.path, 'Session TOML config')
+  const file = within(guguRootOf(guguHome, overlay.path), overlay.path, 'Session TOML config')
   const existing = await readTomlObject(overlay.sourcePath)
   // `gugu-owns`:补丁赢。只用于「读写咕咕自己那份配置根」(独立 home)——
   // 那些键从头到尾就是咕咕写的,第二次会话把它们改成新值是正常的,不是冲突。
@@ -140,7 +138,7 @@ async function applyTomlOverlay(guguHome: string, overlay: TomlOverlay): Promise
   const merged = overlay.conflict === 'gugu-owns'
     ? mergeOverwriting(existing, overlay.patch)
     : mergeWithoutConflicts(existing, overlay.patch)
-  await atomicWrite(file, stringifyToml(merged), overlay.mode)
+  await atomicWriteText(file, stringifyToml(merged), overlay.mode)
 }
 
 /**
@@ -155,26 +153,28 @@ async function applyJsonOverlay(guguHome: string, overlay: JsonOverlay): Promise
   if (overlay.conflict !== 'fail' && overlay.conflict !== 'gugu-owns') {
     throw new Error(`Unsupported JSON overlay conflict policy for '${overlay.path}'`)
   }
-  const file = within(guguHome, overlay.path, 'Session JSON config')
+  const file = within(guguRootOf(guguHome, overlay.path), overlay.path, 'Session JSON config')
   const existing = await readJsoncSource(overlay.sourcePath)
   const merged = overlay.conflict === 'gugu-owns'
     ? mergeOverwriting(existing, overlay.patch)
     : mergeWithoutConflicts(existing, overlay.patch, [], new Set(overlay.concatArraysUnder ?? []))
-  await atomicWrite(file, `${JSON.stringify(merged, null, 2)}\n`, overlay.mode)
+  const kept = overlay.retire ? withoutRetired(merged, overlay.patch, overlay.retire) : merged
+  await atomicWriteText(file, `${JSON.stringify(kept, null, 2)}\n`, overlay.mode)
 }
 
-const overlayWrites = new Map<string, Promise<void>>()
-
-/**
- * 同一份文件的合并写排队:读—合并—改名不是一步,几条会话同时起、写同一份共用配置(Antigravity 的
- * `mcp_config.json`)时,后落盘的那份会丢掉先落盘的键。
- */
-export function oneWriterAtATime(file: string, write: () => Promise<void>): Promise<void> {
-  const next = (overlayWrites.get(file) ?? Promise.resolve()).catch(() => undefined).then(write)
-  overlayWrites.set(file, next)
-  return next.finally(() => {
-    if (overlayWrites.get(file) === next) overlayWrites.delete(file)
-  })
+function withoutRetired(
+  config: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  { table, program, names }: NonNullable<JsonOverlay['retire']>,
+): Record<string, unknown> {
+  const entries = config[table]
+  if (!isRecord(entries)) return config
+  const writing = isRecord(patch[table]) ? patch[table] : {}
+  // The install path moves with the app's version and channel, so the program is known by its file name.
+  const runsIt = (entry: unknown) => isRecord(entry) && Array.isArray(entry.args)
+    && typeof entry.args[0] === 'string' && entry.args[0].split(/[\\/]/).pop() === program
+  return { ...config, [table]: Object.fromEntries(Object.entries(entries).filter(
+    ([name, entry]) => Object.hasOwn(writing, name) || !names.includes(name) || !runsIt(entry))) }
 }
 
 /**
@@ -237,7 +237,7 @@ async function applySymlink(guguHome: string, link: GeneratedSymlink): Promise<v
     if (link.optionalSource) return
     throw Object.assign(new Error(`Session symlink source does not exist: ${link.sourcePath}`), { code: 'ENOENT' })
   }
-  const target = within(guguHome, link.path, 'Session symlink')
+  const target = within(guguRootOf(guguHome, link.path), link.path, 'Session symlink')
   const targetKind = await pathKind(target)
   if (targetKind === 'symlink') {
     const current = resolve(dirname(target), await readlink(target))
@@ -261,17 +261,15 @@ async function applyDirectorySymlinkOverlay(
   if (sourceKind !== 'directory') {
     throw new Error(`Directory overlay source is not a directory: ${overlay.sourcePath}`)
   }
-  const target = within(guguHome, overlay.path, 'Session directory overlay')
+  const target = within(guguRootOf(guguHome, overlay.path), overlay.path, 'Session directory overlay')
   await mkdir(target, { recursive: true })
-  const suffixes = overlay.includeSuffixes
   for (const entry of await readdir(overlay.sourcePath)) {
-    if (suffixes && !suffixes.some((suffix) => entry.endsWith(suffix))) continue
     // The session's own file, or a link it already made.
     if (await pathKind(resolve(target, entry)) !== 'missing') continue
     const sourcePath = resolve(overlay.sourcePath, entry)
     // Windows makes a file symlink only with developer mode; a hard link needs nothing and reads the same file.
     if (process.platform === 'win32' && await sourcePathKind(sourcePath) === 'file') {
-      await link(sourcePath, within(guguHome, resolve(target, entry), 'Session directory overlay'))
+      await link(sourcePath, within(target, resolve(target, entry), 'Session directory overlay'))
       continue
     }
     await applySymlink(guguHome, { sourcePath, path: resolve(target, entry), optionalSource: false })
@@ -292,7 +290,7 @@ async function retireArtifacts(
     if (!isAbsolute(artifact.path)) {
       throw new Error(`Retired artifact path must be absolute: ${artifact.path}`)
     }
-    const root = artifact.target === 'workspace' ? cwd : guguHome
+    const root = artifact.target === 'workspace' ? cwd : guguRootOf(guguHome, artifact.path)
     const file = within(
       root,
       artifact.path,
@@ -346,6 +344,8 @@ export async function applySessionMaterialization(input: {
     await applyTomlOverlay(guguHome, overlay)
   }
   for (const overlay of input.materialization.jsonOverlays ?? []) {
+    // 同一份文件的合并写排队:读—合并—改名不是一步,几条会话同时起、写同一份共用配置(Antigravity 的
+    // `mcp_config.json`)时,后落盘的那份会丢掉先落盘的键。
     await oneWriterAtATime(resolve(overlay.path), () => applyJsonOverlay(guguHome, overlay))
   }
   for (const link of input.materialization.symlinks ?? []) {
@@ -366,13 +366,13 @@ export async function applySessionMaterialization(input: {
     if (!isAbsolute(artifact.path)) {
       throw new Error(`Session artifact path must be absolute: ${artifact.path}`)
     }
-    const root = artifact.target === 'workspace' ? cwd : guguHome
+    const root = artifact.target === 'workspace' ? cwd : guguRootOf(guguHome, artifact.path)
     const file = within(root, artifact.path, artifact.target === 'workspace'
       ? 'Session workspace artifact'
       : 'Session artifact')
     const terminal = artifact.terminalOwned ? input.terminal : undefined
-    if (terminal) within(resolve(guguHome, 'runtime-sessions'), file, 'Terminal artifact')
-    if (terminal?.start !== 'reattach') await atomicWrite(file, artifact.content, artifact.mode)
+    if (terminal) within(resolve(homePath(guguHome, 'runtime-sessions')), file, 'Terminal artifact')
+    if (terminal?.start !== 'reattach') await atomicWriteText(file, artifact.content, artifact.mode)
     if (terminal) await terminal.record(file)
   }
   await retireArtifacts(cwd, guguHome, input.materialization.retiredArtifacts ?? [])

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { compareCreditAmounts, type CreditAmount } from '@gugu/core/billing/creditAmount'
 import { useSpendingPower } from '../../../lib/billing/useSpendingPower'
+import { useCapabilityAnswer } from '../../../lib/installationCapabilities'
 import { replicaAccount, useReplica } from '../../../lib/replica'
 import { useSelect, type Readable } from '../../../lib/selectStore'
 import { getRendererSession } from '../../../lib/sessionPublication'
@@ -37,9 +38,11 @@ export function AccountDeletionSettings({ ownerId }: { ownerId: string }) {
   // Credits matter only to a fresh closure; an original operation is recovered or cancelled without them.
   const freshClosure = open && available && !operation?.recoveryOnly && !(operation && terminal.includes(operation.phase))
   const spending = useSpendingPower(freshClosure ? { id: ownerId } : null)
-  const balance = spending.state === 'value' ? stated(spending.balance) : null
-  const readingBalance = freshClosure && spending.state === 'unknown'
-  const balanceFailed = freshClosure && spending.state !== 'unknown' && balance === null
+  // An installation without billing holds no credits: there is no balance to read, and nothing to forfeit.
+  const noCredits = useCapabilityAnswer('billing') === false
+  const balance = noCredits ? 0 : spending.state === 'value' ? stated(spending.balance) : null
+  const readingBalance = freshClosure && !noCredits && spending.state === 'unknown'
+  const balanceFailed = freshClosure && !noCredits && spending.state !== 'unknown' && balance === null
 
   const originalOwner = () => {
     const nativeOwner = controller?.getSnapshot().operation?.ownerId

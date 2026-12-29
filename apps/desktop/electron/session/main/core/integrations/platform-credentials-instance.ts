@@ -1,6 +1,8 @@
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config';
 import { createPlatformIntegrationsClient } from '@gugu/core/cloud/platformIntegrations';
+import { userIdFromSupabaseAccessToken } from '@gugu/core/cloud/runtimeAuthProvider';
 import { currentAccountAccessToken } from '@main/core/apps/account-token';
+import { sessionDataAccountId } from '@main/db/session-data-dir';
 import { providerAccountRegistry } from '@main/core/provider-accounts/provider-account-registry-instance';
 import { log } from '@main/lib/logger';
 import { PlatformCredentialService, platformCustodyProviders } from './platform-credentials';
@@ -26,6 +28,10 @@ export const platformCredentials = new PlatformCredentialService({
     }),
   }),
   installationRunsNoPlatform,
+  accountsAreOwn: async () => {
+    const token = await currentAccountAccessToken();
+    return token !== null && userIdFromSupabaseAccessToken(token) === sessionDataAccountId();
+  },
   accounts: providerAccountRegistry,
   providers: platformCustodyProviders,
   log,

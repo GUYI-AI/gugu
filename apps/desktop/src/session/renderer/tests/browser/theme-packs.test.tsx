@@ -12,7 +12,7 @@ import {
   setUnchosenThemePack,
 } from '@/session/renderer/lib/theme/theme-pack-store'
 import { writeThemePreference } from '@/session/renderer/lib/theme/host-theme'
-import { groundCss, resolvePalette } from '@/session/renderer/lib/theme/theme-packs'
+import { resolvePalette } from '@/session/renderer/lib/theme/theme-packs'
 import { appThemeColors } from '@/session/renderer/lib/theme/app-theme-colors'
 import { applyThemeColors } from '@/session/app-runtime/theme-colors'
 import { BUILTIN_THEME_PACKS } from '@/session/renderer/lib/theme/theme-pack-store'
@@ -23,6 +23,8 @@ beforeEach(() => {
   writeThemePreference('light')
 })
 afterEach(() => {
+  delete document.documentElement.dataset.windowMaterial
+  delete document.documentElement.dataset.sidebarTint
   resetThemePacks()
   localStorage.clear()
 })
@@ -49,15 +51,28 @@ it('a chosen pack out-ranks tokens.css on the root, in both modes', () => {
   chooseThemePack(pack.id)
   const read = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
   expect(read('--bg')).toBe(resolvePalette(pack.modes.light!, 'light').bg)
-  // The window ground is drawn by a more specific rule (the window material); it still takes the theme's ground.
-  document.documentElement.dataset.windowMaterial = 'opaque'
-  expect(read('--shell-bg')).toBe(groundCss(resolvePalette(pack.modes.light!, 'light').ground))
-  delete document.documentElement.dataset.windowMaterial
   writeThemePreference('dark')
   expect(read('--bg')).toBe(resolvePalette(pack.modes.dark!, 'dark').bg)
   expect(read('--muted-fg')).toBe(resolvePalette(pack.modes.dark!, 'dark').mutedFg)
   resetThemePacks()
   expect(read('--bg')).toBe('#0f0f0f')
+})
+
+it.each(['light', 'dark'] as const)('%s: only a desktop window draws the full ground, independently of sidebar tint', (tone) => {
+  const pack = BUILTIN_THEME_PACKS.find((p) => p.id === 'tokyo-night')!
+  chooseThemePack(pack.id)
+  writeThemePreference(tone)
+  const root = document.documentElement
+  const read = (name: string) => getComputedStyle(root).getPropertyValue(name).trim()
+  expect(read('--shell-bg')).not.toContain('gradient')
+  root.dataset.windowMaterial = 'opaque'
+  const ground = read('--shell-bg')
+  for (const stop of resolvePalette(pack.modes[tone]!, tone).ground) expect(ground).toContain(stop)
+  expect(ground.match(/radial-gradient/g)).toHaveLength(4)
+  const sidebar = read('--sidebar')
+  root.dataset.sidebarTint = 'on'
+  expect(read('--sidebar')).not.toBe(sidebar)
+  expect(read('--shell-bg')).toBe(ground)
 })
 
 it('a machine that never chose a theme gets the host default; choosing Gugu default stays a choice', () => {

@@ -5,6 +5,7 @@ import { iosHostRuntime, useIOSHostRuntimeSnapshot } from '../ios-host/iosHostRu
 import { iosHostFailure, sameIOSBinding, type IOSAgentError } from '../ios-host/iosAgentClient'
 import { usePhoneHostIdentity } from './usePhoneHostIdentity'
 import { PhoneAgentHostView } from './PhoneAgentHostView'
+import { phoneHostFailed } from './phoneHostFailed'
 
 type HostChange = 'stop' | 'restart'
 type HostOperation = { binding: IOSOwnerBinding; status: HostChange | 'failed'; error?: IOSAgentError }
@@ -21,7 +22,7 @@ export function IOSPhoneAgentHostControl({ ownerId, setup, summary }: { ownerId:
   const changing = operationFailed ? null : status
   const identityFailed = publication.status === 'failed' || publication.status === 'unavailable'
   const ready = current && phase === 'configured' && host?.status === 'ready' && host.ready
-  const failed = current && (phase === 'failed' || host?.status === 'failed' || host?.status === 'interrupted' || host?.status === 'stopped')
+  const failed = current && phoneHostFailed(host, phase === 'failed')
   const failure = () => identityFailed ? publication.error : current
     ? operationFailed ? operation?.error : runtimeError ?? (host?.errorCode ? iosHostFailure({ code: host.errorCode, message: host.error ?? t('devices.phoneActions.host.retryHint') }) : null)
     : null

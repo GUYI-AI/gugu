@@ -2,7 +2,11 @@ import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { currentAuthSessionSignal } from './authSessionLoss'
 import { displayIdentityFromRow, type DisplayIdentity } from './displayIdentity'
 import { identityDb } from './supabase'
-export const DISPLAY_IDENTITY_SELECT = 'id, gugu_number, display_name, avatar, bio, type, owner_user_id, agent_public, desired_status, removed_at, session_archived_at, session_lifecycle_revision, device_id, category, is_official, local_path, created_at, updated_at, onboarded_at'
+const IDENTITY_COLUMNS = 'id, gugu_number, display_name, avatar, bio, type, owner_user_id, desired_status, removed_at, session_archived_at, session_lifecycle_revision, device_id, category, is_official, created_at, updated_at, onboarded_at'
+// @@@identity-local-path - identity.users.local_path is always null: a trigger keeps the folder in identity.agent_paths,
+// which its owner alone reads. A read of users embeds it there; the active_users view already joins it.
+export const DISPLAY_IDENTITY_SELECT = `${IDENTITY_COLUMNS}, ...agent_paths(local_path)`
+const ACTIVE_IDENTITY_SELECT = `${IDENTITY_COLUMNS}, local_path`
 async function readActiveDisplayIdentities(query: PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>): Promise<DisplayIdentity[]> {
   const { data, error } = await query
   if (error) throw new Error(error.message)
@@ -12,16 +16,22 @@ export async function readDisplayIdentities(ids: readonly string[], signal: Abor
   const rows = await fetchInChunks([...new Set(ids.filter(Boolean))], async (chunk) => { const { data, error } = await identityDb.from('users').select(DISPLAY_IDENTITY_SELECT).in('id', chunk).abortSignal(signal); if (error) throw new Error(error.message); return data ?? [] })
   return rows.map(displayIdentityFromRow)
 }
-export async function readRequiredDisplayIdentities(ids: readonly string[]): Promise<DisplayIdentity[]> {
+export async function readRequiredDisplayIdentities(ids: readonly string[], signal?: AbortSignal): Promise<DisplayIdentity[]> {
   if (ids.some((id) => typeof id !== 'string' || id.trim() === '')) throw new Error('Canonical identity candidate has no id')
   const required = [...new Set(ids)]
-  const identities = await readDisplayIdentities(required)
+  const identities = await readDisplayIdentities(required, signal)
   const byId = new Map(identities.map((identity) => [identity.id, identity]))
   return required.map((id) => { const identity = byId.get(id); if (!identity) throw new Error(`Canonical identity ${id} was not returned`); return identity })
 }
 /** The owner's agents in the live directory: active_users omits removed and session-archived identities. */
 export async function readOwnedDisplayIdentities(ownerUserId: string, signal: AbortSignal = currentAuthSessionSignal()): Promise<DisplayIdentity[]> {
-  return readActiveDisplayIdentities(identityDb.from('active_users').select(DISPLAY_IDENTITY_SELECT).eq('type', 'agent').eq('owner_user_id', ownerUserId).abortSignal(signal))
+  return readActiveDisplayIdentities(identityDb.from('active_users').select(ACTIVE_IDENTITY_SELECT).eq('type', 'agent').eq('owner_user_id', ownerUserId).abortSignal(signal))
+}
+/** Whether this person ever had an agent: removed and archived ones keep their row, and count. */
+export async function readEverOwnedAgent(ownerUserId: string, signal: AbortSignal = currentAuthSessionSignal()): Promise<boolean> {
+  const { data, error } = await identityDb.from('users').select('id').eq('type', 'agent').eq('owner_user_id', ownerUserId).limit(1).abortSignal(signal)
+  if (error) throw new Error(error.message)
+  return data.length > 0
 }
 /** Every unremoved agent bound to a device, archived ones included: deleting the device takes them all. */
 export async function readDeviceDisplayIdentities(deviceId: string): Promise<DisplayIdentity[]> {

@@ -6,28 +6,38 @@ import { tokenVars } from '@session-ui/theme/tokens.css';
 // 这里只写这个弹层自己的排法。它由 TipTap 的 suggestion 插件按光标位置定位,没有 Base UI 的
 // `--available-height`,所以列表自己封一个高度(240px)。
 
+/** The list's width; its placement keeps the same room for it (`popupPlacement`). */
+export const popupWidth = 360;
+
 export const popupRoot = style({
   zIndex: 'var(--z-menu, 50)',
-  minWidth: '220px',
-  maxWidth: 'min(340px, calc(100vw - 16px))',
+  // One width, whatever the rows say: a list that follows its longest row changes width with every letter typed.
+  width: `min(${popupWidth}px, calc(100vw - 16px))`,
   // The list below scrolls; the surface itself does not.
   overflow: 'hidden',
   padding: 0,
 });
 
 /** Docked to a box (a phone's composer, `docked`): as wide as the box, whatever its width. */
-export const popupDocked = style({ minWidth: 0, maxWidth: 'none' });
+export const popupDocked = style({});
 
 export const popupHeader = style({
   borderBottom: '1px solid var(--border)',
 });
 
 export const popupList = style({
-  maxHeight: '240px',
+  // A long menu's cap (@@@menu-long-list), less when the window has less room (`--popup-room`, popupPlacement).
+  maxHeight: 'min(420px, var(--popup-room, 420px))',
   overflowY: 'auto',
   // The 4px above the first and below the last item is the list's own padding (GrowingList `padding`).
   padding: '0 4px',
+  // A mouse host's scrollbar takes 4px (tokens.css): both sides reserve it in place of the padding, so a row stands 4px
+  // from either edge whether the list scrolls or not.
+  '@media': { '(hover: hover) and (pointer: fine)': { paddingInline: 0, scrollbarGutter: 'stable both-edges' } },
 });
+
+/** The ↵ of the highlighted row. Every row keeps its place, so a note before it does not move with the highlight. */
+export const popupItemHint = style({ width: 16, textAlign: 'end' });
 
 export const popupSection = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between' });
 
@@ -103,20 +113,6 @@ export const popupItemDescriptionMono = style([
     letterSpacing: '-0.025em',
   },
 ]);
-
-export const popupDismiss = style({
-  display: 'inline-flex',
-  width: '1rem',
-  height: '1rem',
-  flexShrink: 0,
-  alignItems: 'center',
-  justifyContent: 'center',
-  borderRadius: 'var(--radius-control)',
-  opacity: 0.5,
-  selectors: {
-    '&:hover': { opacity: 1 },
-  },
-});
 
 /** A docked list's single-line rows are a dense touch list: 32 high, not a menu's touch-height rows (unlayered: over the recipe). */
 globalStyle(`${popupDocked} ${menuRow}:not(${popupItemStacked})`, { minHeight: 32, paddingBlock: 0, paddingInline: 8 });

@@ -32,6 +32,7 @@ import { cacheReplacing, listAgents, updateAgent, type LocalAgentRecord } from '
 import { makeTmuxSessionName, TMUX_SESSION_PREFIX } from '../../core/pty/tmux-session-name'
 import { makePtySessionId } from '../../../../../src/session/shared/core/pty/ptySessionId'
 import { BACKEND_SESSION_PREFIX, defaultTmuxBackendDeps } from '../../core/pty/tmux-backend-deps'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 export const DONE_FILE = 'task-to-session-v1.done'
 export const SUMMARY_FILE = 'task-to-session-v1.summary.json'
@@ -189,7 +190,7 @@ async function keepOrphanAttachments(
     summary.orphans.attachments.push(entry)
     // 'reference' 指向用户自己的文件:不归我们,❌ 挪。
     if (row.origin !== 'copy') continue
-    const dest = join(userData, 'migrations', ORPHAN_DIR, row.task_id, `${row.ref}-${basename(storedPath)}`)
+    const dest = dataPath(userData, 'migrations', ORPHAN_DIR, row.task_id, `${row.ref}-${basename(storedPath)}`)
     try {
       if (existsSync(storedPath)) {
         await mkdir(dirname(dest), { recursive: true })
@@ -215,7 +216,7 @@ async function moveBrowserPartitions(
   summary: TaskToSessionSummary,
   failures: string[],
 ): Promise<void> {
-  const partitionsDir = join(userData, 'Partitions')
+  const partitionsDir = dataPath(userData, 'Partitions')
   let names: string[]
   try {
     names = await readdir(partitionsDir)
@@ -239,7 +240,7 @@ async function moveBrowserPartitions(
     const from = join(partitionsDir, name)
     try {
       if (!sessionId) {
-        const movedTo = join(userData, 'migrations', ORPHAN_DIR, taskId, `partition-${name}`)
+        const movedTo = dataPath(userData, 'migrations', ORPHAN_DIR, taskId, `partition-${name}`)
         await mkdir(dirname(movedTo), { recursive: true })
         await rename(from, movedTo)
         summary.browserPartitions.orphaned.push({ from: name, movedTo })
@@ -265,7 +266,7 @@ async function moveBrowserPartitions(
  * 新名字已经在(重跑)就保留新的那条。和本目录其余各项一起删(本文件头:能直接升级上来的最低版本越过 0032 时)。
  */
 async function renameOpenWithKeys(userData: string): Promise<number> {
-  const path = join(userData, 'task-extensions', '.open-with-defaults.json')
+  const path = dataPath(userData, 'task-extensions', '.open-with-defaults.json')
   let text: string
   try {
     text = await readFile(path, 'utf8')
@@ -292,7 +293,7 @@ async function renameOpenWithKeys(userData: string): Promise<number> {
  * `sweepOrphanTmuxBackends` 落定。
  */
 export async function runTaskToSessionOnce(deps: TaskToSessionDeps): Promise<TaskToSessionSummary | null> {
-  const dir = join(deps.userData, 'migrations')
+  const dir = dataPath(deps.userData, 'migrations')
   const donePath = join(dir, DONE_FILE)
   if (existsSync(donePath)) return null
   const { db } = deps

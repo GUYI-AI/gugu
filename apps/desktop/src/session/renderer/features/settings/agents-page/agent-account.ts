@@ -3,6 +3,7 @@ import {
   agentAccountForm,
   type AgentCapabilities,
   type AgentPayload,
+  type OfferedAgent,
   type DependencyStatus,
 } from '@shared/core/agents/agent-payload';
 
@@ -70,7 +71,7 @@ type AccountTarget = {
 };
 
 export function resolveAccountTarget(
-  agent: Pick<AgentPayload, 'capabilities' | 'status'>
+  agent: Pick<OfferedAgent, 'capabilities' | 'status'>
 ): AccountTarget | null {
   const method = resolveSignInMethod(agent.capabilities);
   return method ? { method, installStatus: agent.status } : null;
@@ -84,7 +85,7 @@ export function resolveAccountTarget(
  * 两样都没有 ⇒ false:❌ 摆一颗点了登不上的按钮。
  */
 export function agentOffersConnections(
-  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'status'> | null | undefined
+  agent: Pick<OfferedAgent, 'id' | 'capabilities' | 'status'> | null | undefined
 ): boolean {
   return agentAccessMethods(agent).length > 0;
 }
@@ -95,14 +96,14 @@ export function agentOffersConnections(
  * opens the sign-in itself.
  */
 export function agentSignsInOnly(
-  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'status'> | null | undefined
+  agent: Pick<OfferedAgent, 'id' | 'capabilities' | 'status'> | null | undefined
 ): boolean {
   return !!agent && agentAccountForm(agent) === null && resolveAccountTarget(agent) !== null;
 }
 
 /** The ways the connection panel offers, in its order; empty = no panel. */
 function agentAccessMethods(
-  agent: Pick<AgentPayload, 'id' | 'capabilities' | 'status'> | null | undefined
+  agent: Pick<OfferedAgent, 'id' | 'capabilities' | 'status'> | null | undefined
 ): Array<'account' | 'api-key'> {
   if (!agent) return [];
   const form = agentAccountForm(agent);

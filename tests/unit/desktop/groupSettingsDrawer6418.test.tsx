@@ -273,8 +273,8 @@ describe('settings held above the panel (the chat area): opening the panel reads
   const rules = () => q('[data-testid="group-settings-rules"]')?.textContent ?? ''
 
   it.each([
-    ['EgressError: egress connect: fixture.invalid', '网络连接失败，请检查网络后重试'],
-    ['Unexpected response from fixture.invalid', '操作未完成，请重试'],
+    ['EgressError: egress connect: fixture.invalid', '网络连接失败，请检查网络'],
+    ['Unexpected response from fixture.invalid', '操作未完成'],
   ])('keeps internal diagnostics out of a failed read and reloads on retry (%s)', async (message, reason) => {
     getSettings.mockRejectedValue(new Error(message))
     await renderHost(true)

@@ -1,3 +1,4 @@
+import { serverCommand } from '@gugu/core/cloud/serverCommand';
 import { sha256Hex as hash } from '@gugu/core/local/sha256Hex';
 import { randomUUID } from 'node:crypto';
 import { constants, promises as fs, type Stats } from 'node:fs';
@@ -30,7 +31,7 @@ const FILE_LIMIT = 50 * 1024 * 1024;
 export class AgentHomeNotImported extends Error {
   readonly code = AGENT_HOME_NOT_IMPORTED;
   constructor(readonly providerId: string, options?: ErrorOptions) {
-    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions, or on a server with gugu-server agent-home import ${providerId}.`, options);
+    super(`${providerId} has no imported configuration to compare yet. Import it first in Settings → Subscriptions, or on a server with ${serverCommand()} agent-home import ${providerId}.`, options);
     this.name = 'AgentHomeNotImported';
   }
 }
@@ -579,76 +580,6 @@ function groupCount(items: Item[], group: AgentHomeGroupId): number {
     })).size;
   }
   return items.reduce((count, item) => count + item.count, 0);
-}
-
-/** Metadata only: source file contents stay in this process. */
-export type AgentHomeDirectorySnapshot = {
-  files: { path: string; hash: string; mode: number; linkTarget?: string }[];
-  directories: { path: string; mode: number }[];
-  issues: AgentHomeImportIssue[];
-};
-
-const resourceRelativePath = (path: string) => path === '.' ? '' : path.replace(/^\.\//, '');
-
-/** Snapshot a selected resource without a home marker. Pass an empty managed stage to copy it for publication. */
-export async function snapshotAgentHomeDirectory(
-  home: ResolvedAgentHome,
-  source: string,
-  options: { destination?: string; signal?: AbortSignal } = {},
-): Promise<AgentHomeDirectorySnapshot> {
-  options.signal?.throwIfAborted();
-  const root = await disk.realpath(source);
-  const resourceHome: ResolvedAgentHome = {
-    ...home,
-    userConfigRoot: root,
-    configRoot: options.destination ?? home.configRoot,
-    // Credential exclusions remain anchored to the original configuration, not a skill's asset names.
-    credentialPaths: home.credentialPaths.map((path) => resolve(home.userConfigRoot, path)),
-    carryExclusions: [],
-    importGroups: [{ id: 'skills', paths: ['.'], evidence: 'Selected complete resource directory.' }],
-  };
-  if (options.destination) {
-    await noLinks(home.shadowHome, options.destination);
-    if ((await disk.readdir(options.destination)).length) throw new Error('Resource staging directory is not empty');
-  }
-  const collected = await collect(resourceHome, {
-    root,
-    signal: options.signal,
-    consume: options.destination ? async (snapshots) => {
-      for (const entries of byTarget(snapshots)) {
-        options.signal?.throwIfAborted();
-        await writeItem(resourceHome, entries, 'import', undefined, options.signal);
-      }
-    } : undefined,
-  });
-  const directories = collected.directories.map(({ path, mode }) => ({ path: resourceRelativePath(path), mode }));
-  if (options.destination) {
-    // Include empty directories and restore their modes only after all file writes have finished.
-    for (const directory of directories) {
-      options.signal?.throwIfAborted();
-      await makeDirectory(resourceHome, join(options.destination, directory.path));
-    }
-    for (const item of collected.items) {
-      options.signal?.throwIfAborted();
-      const target = join(options.destination, item.target);
-      if (item.linkTarget === undefined) await disk.chmod(target, item.mode);
-      // macOS applies the process umask when creating links, and their mode is part of the
-      // snapshot fingerprint. Change only this new private link, never its resource target.
-      else if (process.platform === 'darwin') await disk.lchmod(target, item.mode);
-    }
-    for (const directory of [...directories].reverse()) {
-      options.signal?.throwIfAborted();
-      await disk.chmod(join(options.destination, directory.path), directory.mode);
-    }
-  }
-  options.signal?.throwIfAborted();
-  return {
-    files: collected.items.map(({ path, hash, mode, linkTarget }) => ({
-      path: resourceRelativePath(path), hash, mode, ...(linkTarget !== undefined ? { linkTarget } : {}),
-    })),
-    directories,
-    issues: collected.issues,
-  };
 }
 
 export async function scanAgentHome(home: ResolvedAgentHome) {

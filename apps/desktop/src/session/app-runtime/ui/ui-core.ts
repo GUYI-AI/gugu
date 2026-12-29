@@ -45,3 +45,8 @@ export function timePhrase(date: Date, now: Date, zh: boolean): string {
 
 /** `<gugu-device-picker>`'s own words, as the host's picker says them (session.deviceLocal, machinePicker.offline). */
 export const deviceWords = (zh: boolean) => zh ? { here: '本机', offline: '离线' } : { here: 'This computer', offline: 'Offline' };
+
+/** `<gugu-agent-picker>`'s own words. */
+export const agentPickerWords = (zh: boolean) => zh
+  ? { choose: '选择智能体', gone: '智能体已不在', unread: '已选的智能体' }
+  : { choose: 'Choose an agent', gone: 'Agent no longer there', unread: 'Chosen agent' };

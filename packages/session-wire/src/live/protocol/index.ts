@@ -1,4 +1,4 @@
-import type { Serializable, SerializedError, Unsubscribe } from '@gugu/session-shared';
+import type { SerializedError, Unsubscribe } from '@gugu/session-shared';
 import { z } from 'zod';
 import type { Patch } from '../state/immer-setup';
 
@@ -79,61 +79,6 @@ export const eventStreamDeltaSchema = z.object({
 });
 
 export type EventStreamDelta = z.infer<typeof eventStreamDeltaSchema>;
-
-/**
- * ⚠️ `data` 与 `code` 这两格**必须在** —— 少了它们,zod 会在**过线时把它们剥掉**。
- *
- * 出口校验在 dev 是 `'full'`、在生产是 `'inputs'`(见 acp runtime-process host)⇒ 少写这两格的话,
- * 「发送失败」那条 toast 在 `pnpm dev` 下只剩一句 message,而在打好的包里是完整的
- * 「message + code=… + 结构化负载」。**同一次失败在两种构建下说两句不同的话**,
- * 而这张票(#5858)的 A/B 读数恰恰要在 dev 上能复现。
- */
-export const serializedErrorSchema = z.object({
-  name: z.string(),
-  message: z.string(),
-  stack: z.string().optional(),
-  // `z.custom<Serializable>()` 而不是 `z.unknown()`:后者推出来的 `data` 是 `unknown`,
-  // 与 `SerializedError.data`(`Serializable | undefined`)不兼容,消费方会整条类型不匹配。
-  // 这里不做深校验 —— `toSerializedError` 在 catch 边界上已经只收一层原始值(见那一处注释)。
-  data: z.custom<Serializable>().optional(),
-  code: z.union([z.number(), z.string()]).optional(),
-});
-
-export function liveJobStateSchema<
-  P extends z.ZodTypeAny,
-  R extends z.ZodTypeAny,
-  E extends z.ZodTypeAny,
->(progress: P, result: R, error: E) {
-  return z.discriminatedUnion('status', [
-    z.object({
-      status: z.literal('running'),
-      startedAt: z.number().int().nonnegative(),
-      progress: z.array(progress),
-      progressCount: z.number().int().nonnegative(),
-    }),
-    z.object({
-      status: z.literal('succeeded'),
-      startedAt: z.number().int().nonnegative(),
-      finishedAt: z.number().int().nonnegative(),
-      progress: z.array(progress),
-      result,
-    }),
-    z.object({
-      status: z.literal('failed'),
-      startedAt: z.number().int().nonnegative(),
-      finishedAt: z.number().int().nonnegative(),
-      progress: z.array(progress),
-      error: error.optional(),
-      cause: serializedErrorSchema.optional(),
-    }),
-    z.object({
-      status: z.literal('cancelled'),
-      startedAt: z.number().int().nonnegative(),
-      finishedAt: z.number().int().nonnegative(),
-      progress: z.array(progress),
-    }),
-  ]);
-}
 
 export type LiveJobState<P, R, E> =
   | {

@@ -12,6 +12,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { page } from 'vitest/browser'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@renderer/index.css'
+import { setKeyboardInset } from '@gugu/session-ui/react/primitives'
 
 let root: Root | null = null
 let container: HTMLDivElement | null = null
@@ -27,7 +28,7 @@ afterEach(() => {
   container?.remove()
   root = null
   container = null
-  document.documentElement.style.removeProperty('--phone-keyboard-inset')
+  setKeyboardInset(null)
 })
 
 const person = (id: string): ComboboxPopupItem => ({ id, label: id, description: 'member' })
@@ -45,7 +46,7 @@ const listbox = () => document.querySelector<HTMLElement>('[role="listbox"]')!
 
 it('opens above an anchor that sits on the native keyboard', async () => {
   const keyboard = Math.round(innerHeight * 0.4)
-  document.documentElement.style.setProperty('--phone-keyboard-inset', `${keyboard}px`)
+  setKeyboardInset(keyboard)
   // A composer resting on the keyboard: a keyboard's height of window is left below it, all of it covered.
   const composer = new DOMRect(12, innerHeight - keyboard - 88, 300, 88)
   mount(composer, false)

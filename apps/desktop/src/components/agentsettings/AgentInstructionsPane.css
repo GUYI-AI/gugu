@@ -31,7 +31,7 @@
 .gg-ai-quiet { margin: 0; color: var(--muted-fg); }
 .gg-ai-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0 8px; min-height: 32px; box-sizing: border-box; padding: 0 12px; border-top: 1px solid var(--border); font-size: var(--font-caption); line-height: var(--lh-caption); color: var(--muted-fg); }
 /* 带按钮和不带按钮时一样高，状态变了下面的内容不跳 */
-.gg-ai-foot .gg-btn, .gg-ai-foot button { height: 24px; min-height: 0; margin-right: -8px; padding: 0 8px; }
+.gg-ai-foot button { height: 24px; min-height: 0; margin-right: -8px; padding: 0 8px; }
 .gg-ai-acts { display: flex; gap: 8px; }
 .gg-ai[data-mobile] .gg-ai-foot { min-height: 44px; }
 .gg-ai[data-mobile] .gg-ai-foot button { height: 36px; }

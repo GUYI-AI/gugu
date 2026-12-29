@@ -103,8 +103,8 @@ const REVIEW_FIELDS = ['autoReviewAllowed', 'autoReviewUnavailable', 'autoReview
 /**
  * A Gugu-model session's menu verdict once its ticket is issued. The launch resolved the reviewer from the ticket's
  * switchable models, the ones the CLI can actually call, and wrote that reviewer or `disableAutoMode` into the
- * session's settings. The run context resolved it from the account catalog, which can list a model the ticket lacks
- * (an old edge function sends no switchable models at all). The menu says what the CLI runs.
+ * session's settings. The run context resolved it from the account catalog, which can list a model the ticket lacks.
+ * The menu says what the CLI runs.
  */
 export function withLaunchedReview<C extends Partial<AgentRunContext>>(context: C, launched: ClaudeReviewRunContext): C {
   const next: Partial<AgentRunContext> = { ...context };

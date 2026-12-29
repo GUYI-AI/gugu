@@ -118,8 +118,8 @@ export async function installAppFromMarket(
         if (!prepared.release) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`);
       }
       const installed = service.installFromDirectory(prepared.sourceDir, manifestDigest, 'market', undefined, variant, marketInstallRecord(prepared));
-      (dependencies.afterInstall ?? applyInstalledApp)(installed);
-      const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged);
+      const refreshed = (await (dependencies.afterInstall ?? applyInstalledApp)(installed)) !== false;
+      const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged, refreshed);
       return { installed: true, outcome: 'confirmed', ...summary, manifest: installed.manifest, rootDir: installed.rootDir, asked: false, announced };
     }
     const consent = install.consent ?? { kind: 'here' as const };

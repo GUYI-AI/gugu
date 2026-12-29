@@ -18,7 +18,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const ROOT = 'apps/desktop/src'
+const ROOTS = ['apps/desktop/src']
 const BASELINE = 'scripts/checks/check-panel-motion-baseline.json'
 const SKIPPED_DIRECTORIES = new Set(['.git', 'node_modules', 'dist', 'dist-electron', 'build', 'coverage', 'out', 'tests'])
 
@@ -64,7 +64,7 @@ function main() {
   const baseline = JSON.parse(readFileSync(path.join(repoRoot, BASELINE), 'utf8'))
   const transitions = new Map()
   const importers = new Set()
-  for (const full of collect(path.join(repoRoot, ROOT))) {
+  for (const full of ROOTS.flatMap((root) => collect(path.join(repoRoot, root)))) {
     const file = path.relative(repoRoot, full).split(path.sep).join('/')
     const text = readFileSync(full, 'utf8')
     const kind = file.endsWith('.css') ? 'css' : 'ts'

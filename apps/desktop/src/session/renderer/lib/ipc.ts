@@ -2,8 +2,9 @@ import type { RpcRouter } from '@main/rpc';
 import { createEventEmitter, type EmitterAdapter } from '@shared/lib/ipc/events';
 import { createRPCClient } from '@shared/lib/ipc/rpc';
 import type { SessionHostBridgeApi } from '@shared/lib/ipc/session-host-client';
-import { findSessionHostBridge, type SessionHostBridge } from './electron-api';
+import { findSessionHostBridge, onSessionHostEvent, type SessionHostBridge } from './electron-api';
 import { machineClient, machineEventOn, reportMachineOutdated } from './machine-clients';
+import { finishOnProtocol20Host } from './protocol-20-host';
 import { collectEntityIds, machineCodec as codecOf, machineOfChannel, machineRegistry } from './machine-routing';
 
 // @@@task-fusion (#2802) / @@@task-web-host — 桥的解析在 electron-api.ts(桌面 preload 或网页版
@@ -17,14 +18,13 @@ const unavailable: SessionHostBridge = ({
         eventSend: (channel: string) => {
           throw new Error(`electronAPI.eventSend is unavailable for ${channel}`);
         },
-        eventOn: () => () => {},
         getPathForFile: () => '',
       } as unknown as SessionHostBridge);
 
 const electronAPI: SessionHostBridge = {
   invoke: (channel, ...args) => (findSessionHostBridge() ?? unavailable).invoke(channel, ...args),
   eventSend: (channel, data) => (findSessionHostBridge() ?? unavailable).eventSend(channel, data),
-  eventOn: (channel, cb) => (findSessionHostBridge() ?? unavailable).eventOn(channel, cb),
+  eventOn: onSessionHostEvent,
   getPathForFile: (file) => (findSessionHostBridge() ?? unavailable).getPathForFile(file),
   requestWirePort: (channel) => (findSessionHostBridge() ?? unavailable).requestWirePort(channel),
 };
@@ -95,6 +95,7 @@ async function invokeOn(deviceId: string, channel: string, args: unknown[]): Pro
       }
       throw error;
     });
+  await finishOnProtocol20Host(deviceId, rpcOn(deviceId), channel, args, result);
   return receiveFrom(deviceId, result);
 }
 

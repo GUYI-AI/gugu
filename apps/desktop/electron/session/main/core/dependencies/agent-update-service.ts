@@ -75,7 +75,6 @@ export class AgentUpdateService {
    * (`mise-process.ts` 的 `miseProgress`,#6335 删掉了从前那条没人读的「预估总量」链)。
    */
   private readonly latestVersionService: LatestVersionService;
-  private readonly logger?: Logger;
   /** Cache of latest versions keyed by dependency and, for npm, registry. */
   private latestVersionCache = new Map<string, string | null>();
 
@@ -89,7 +88,6 @@ export class AgentUpdateService {
 
   constructor(options?: { logger?: Logger }) {
     this.latestVersionService = new LatestVersionService({ logger: options?.logger });
-    this.logger = options?.logger;
   }
 
   /**
@@ -354,7 +352,7 @@ export class AgentUpdateService {
     const updates = descriptor?.updates;
     const strategyKind = updates?.kind === 'supported' ? updates.update.kind : ('none' as const);
     /**
-     * 机器上本来就有的那份,「更新」= 咕咕装一份最新的并切过去(spec harness-install-panel)。
+     * 机器上本来就有的那份,「更新」= 问过之后咕咕装一份最新的并换过去(spec harness-install-panel)。
      * 所以只要咕咕在这台机器上装得了这一家,新版本就照实报出来 —— 界面上的「更新」接得住
      * (`resolveManagedUpdate` 的 install 分支)。
      *
