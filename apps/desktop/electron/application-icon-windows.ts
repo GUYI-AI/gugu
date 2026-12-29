@@ -1,5 +1,5 @@
 import { app, BrowserWindow, nativeImage, shell, type NativeImage } from 'electron'
-import { lstatSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { win32 } from 'node:path'
 import { readStateFile, writeStateFile } from './app-state'
 import { setWindowsTrayIcon } from './desktop-tray-host'
@@ -11,7 +11,7 @@ function iconId(id: unknown): id is string {
     && !/^(default|auto|con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(id)
 }
 
-function installation(local: string): WindowsInstallation {
+function installation(): WindowsInstallation {
   const exe = process.execPath
   const { name, productName, guguWindowsAppId: appId, description } = JSON.parse(
     readFileSync(win32.join(app.getAppPath(), 'package.json'), 'utf8'),
@@ -21,19 +21,7 @@ function installation(local: string): WindowsInstallation {
     || !/^[a-z0-9-]+$/.test(name) || win32.basename(exe).toLowerCase() !== name + '.exe') {
     throw new Error('Invalid Windows application identity')
   }
-  const installed = { exe, appId, description, productName, shortcutName: productName, originalIcon: exe }
-  // The production installer can have a single, user-local distributor
-  // icon. It stays the installation default even after changing servers.
-  const directory = win32.join(local, 'gugu-partner')
-  if (name === 'gugu' && lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
-    const icons = readdirSync(directory, { withFileTypes: true }).filter(f => f.isFile() && /^.+\.ico$/i.test(f.name))
-    if (icons.length > 1) throw new Error('Ambiguous Windows installation icon')
-    if (icons.length) {
-      installed.shortcutName = icons[0].name.slice(0, -4)
-      installed.originalIcon = win32.join(directory, icons[0].name)
-    }
-  }
-  return installed
+  return { exe, appId, description, productName }
 }
 
 type WindowIcon = { path: string; image: NativeImage; appId?: string }
@@ -52,7 +40,7 @@ function installedApplication() {
     || process.env.GUGU_USER_DATA_DIR
   const packaged = app.isPackaged && !isolated
   if (packaged && (!local || !/^[a-z]:\\/i.test(local))) throw new Error('Missing Windows local application data directory')
-  const install = packaged && local ? installation(local) : undefined
+  const install = packaged ? installation() : undefined
   return { local, install }
 }
 
@@ -77,7 +65,7 @@ async function applyWindowIcon(path: string, install?: WindowsInstallation) {
 async function applyIcon(id: string, assetDirectory: string): Promise<void> {
   if (id !== 'default' && !iconId(id)) throw new Error('Invalid Windows application icon')
   const { local, install } = installedApplication()
-  const path = id === 'default' ? install?.originalIcon ?? process.execPath : win32.join(assetDirectory, id + '.ico')
+  const path = id === 'default' ? process.execPath : win32.join(assetDirectory, id + '.ico')
   await applyWindowIcon(path, install)
   if (!install || !local) return
   // Install the first window's icon synchronously. Yield before touching
