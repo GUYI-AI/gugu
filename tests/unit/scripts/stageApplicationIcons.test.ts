@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { crc32, deflateSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import sharp from 'sharp'
@@ -7,6 +8,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { applicationIconInputs, releaseIconInputs } from '../../../scripts/build/application-icon-catalog.mts'
 import { prepareApplicationIcons } from '../../../scripts/build/application-icons.mts'
 import { stageApplicationIcons } from '../../../scripts/build/stage-application-icons.mts'
+import { prepareAndroidApplicationIcons } from '../../../scripts/build/prepare-android-application-icons.mts'
+import { prepareIOSApplicationIcons } from '../../../scripts/build/prepare-ios-application-icons.mts'
 
 const roots: string[] = []
 afterEach(() => {
@@ -79,4 +82,38 @@ it('rejects missing, invalid and empty inputs when staging is explicitly request
   for (const key of ['', 'foo', '0'.repeat(64)]) {
     expect(() => releaseIconInputs(root, key)).toThrow()
   }
+})
+
+it('uses the verified release pixels even if both phone builds find a different cached image under the same id', async () => {
+  const { root, source, picture: path } = fixture()
+  writeFileSync(path, await picture('red'))
+  const first = stageApplicationIcons(root, source)
+  writeFileSync(path, await picture('blue'))
+  const second = stageApplicationIcons(root, source)
+  vi.stubEnv('GUGU_APPLICATION_ICONS_SHA256', first)
+  await prepareApplicationIcons(root)
+  vi.stubEnv('GUGU_APPLICATION_ICONS_SHA256', second)
+  await prepareAndroidApplicationIcons(root, join(root, 'android/AndroidManifest.xml'), join(root, 'android/res'))
+  await prepareIOSApplicationIcons(root)
+  const ios = 'apps/mobile/ios/App/GeneratedApplicationIcons/AlternateIcons.xcassets/GuguIcon-sample.appiconset/GuguIcon-sample.png'
+  const android = 'android/res/mipmap-xxxhdpi/gugu_channel_sample.png'
+  for (const file of [ios, android]) {
+    const pixel = await sharp(join(root, file)).resize(1, 1).raw().toBuffer()
+    expect(pixel.subarray(0, 3).toString('hex')).toBe('0000ff')
+  }
+})
+
+it('refuses invalid PNG scanline filters even if the chunk CRC is correct', async () => {
+  const { root, source, picture: path } = fixture()
+  const valid = await picture('red')
+  const lines = Buffer.alloc((1 + 3 * 1024) * 1024)
+  lines[0] = 5
+  const encoded = deflateSync(lines)
+  const chunk = Buffer.alloc(12 + encoded.length)
+  chunk.writeUInt32BE(encoded.length)
+  chunk.write('IDAT', 4)
+  encoded.copy(chunk, 8)
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4)
+  writeFileSync(path, Buffer.concat([valid.subarray(0, 33), chunk, valid.subarray(-12)]))
+  expect(() => stageApplicationIcons(root, source)).toThrow(/filter/)
 })

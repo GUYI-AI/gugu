@@ -68,3 +68,13 @@ describe('Windows stage path budget', () => {
     expect(paths.windowsInstallDirName({ productFilename: 'Gugu', sanitizedName: 'gugu' })).toBe('Gugu')
   })
 })
+
+it('does not log a packaged application icon identifier in an over-budget path', () => {
+  const appOutDir = tree(12 + 14)
+  const icons = join(appOutDir, 'resources', 'application-icons')
+  mkdirSync(icons, { recursive: true })
+  writeFileSync(join(icons, 'exampleid.ico'), 'sample')
+  const measure = () => paths.checkWindowsStagePaths({ appOutDir, installDirName: 'x'.repeat(240) })
+  expect(measure).toThrow(/windows-stage-path/)
+  expect(measure).not.toThrow(/exampleid/)
+})
