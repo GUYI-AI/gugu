@@ -383,7 +383,7 @@ export interface DeviceCapabilities extends Partial<DeviceHostInfo> {
   actions?: DeviceActionsSummary
 }
 
-export type GuguSettingsScope = 'user' | 'prompts' | 'contact-groups' | `device:${string}` | `chat:${string}`
+export type GuguSettingsScope = 'user' | 'prompts' | 'contact-groups' | `device:${string}` | `chat:${string}` | 'apps'
 
 export interface GuguSettingsRow {
   scope: GuguSettingsScope
