@@ -21,6 +21,12 @@ export function installedOrigin(raw: string): string | null {
   } catch { return null }
 }
 
+// A cancelled account switch is a decision to stay here, not a failed server probe.
+function launchDecision(answer: OwnServerProbe): 'restart' | 'continue' | null {
+  if (answer.ok) return 'restart'
+  return answer.fault === 'kept' ? 'continue' : null
+}
+
 /** A saved choice wins, even if the installer ran again. Consume the hint so leaving the server stays effective. */
 export async function applyInstalledServer(path: string, alreadyConnected: boolean,
   connect: (origin: string) => Promise<OwnServerProbe>, retry: (invalid: boolean) => Promise<boolean>): Promise<'continue' | 'restart' | 'quit'> {
@@ -31,9 +37,10 @@ export async function applyInstalledServer(path: string, alreadyConnected: boole
     }
     const file = lstatSync(path)
     const origin = file.isFile() && file.size <= 1024 && installedOrigin(readFileSync(path, 'utf8'))
-    if (origin && (await connect(origin)).ok) {
+    const decision = origin && launchDecision(await connect(origin))
+    if (decision) {
       rmSync(path)
-      return 'restart'
+      return decision
     }
     if (!await retry(!origin)) return 'quit'
   }
@@ -65,9 +72,10 @@ export async function applyMacServerHint(receipt: string, alreadyConnected: bool
         return 'continue'
       }
       confirmed = origin
-      if ((await connect(origin)).ok) {
+      const decision = launchDecision(await connect(origin))
+      if (decision) {
         remember()
-        return 'restart'
+        return decision
       }
     }
     if (!await retry(!origin)) return 'quit'

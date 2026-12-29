@@ -54,6 +54,21 @@ it('keeps a saved user choice and consumes the installer file even if the instal
   expect(connect).not.toHaveBeenCalled()
 })
 
+it('stays on the current server after a cancelled switch without offering a network retry', async () => {
+  const stay = vi.fn(async () => ({ ok: false as const, fault: 'kept' as const }))
+  writeFileSync(path, origin)
+  await expect(applyInstalledServer(path, false, stay, retry)).resolves.toBe('continue')
+  expect(existsSync(path)).toBe(false)
+
+  const confirm = vi.fn(async () => true)
+  const launch = () => applyMacServerHint(path, false, () => 'team.example', confirm, stay, retry)
+  await expect(launch()).resolves.toBe('continue')
+  await expect(launch()).resolves.toBe('continue')
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(stay).toHaveBeenCalledTimes(2)
+  expect(retry).not.toHaveBeenCalled()
+})
+
 it('never sends a malformed address and retains a failed attempt for the next launch', async () => {
   writeFileSync(path, 'team.example/invite')
   expect(await applyInstalledServer(path, false, connect, retry)).toBe('quit')
