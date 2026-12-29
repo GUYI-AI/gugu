@@ -60,7 +60,7 @@ export default {
     hostIdentityChanged: '这台设备的智能体宿主身份已变化。',
     hostIdentityChangedKeepRequest: '这台设备的智能体宿主身份已变化，请保留原请求编号核对结果。',
     hostAccountMismatch: '这台设备上的智能体宿主请求与账号不匹配。',
-    notificationSettingsUnknown: '尚未读到已保存的这台设备智能体通知设置。',
+    notificationSettingsUnknown: '尚未读到这台设备上保存的智能体通知设置。',
     ownerUnavailable: '此安装包暂未提供这台设备的身份核验。',
     ownerInvalid: '未读到有效的设备身份，请重新核验。',
     retirementFailed: '这台设备的身份退役尚未完成，请重试。',

@@ -277,7 +277,7 @@ const HOST_CATALOG = {
       callerOutdated: '请更新发起调用的那台电脑上的咕咕',
       callerDeviceOutdated: '请更新发起调用的那台设备上的咕咕',
       callerInvalid: '发起调用的一端版本太旧或连接信息无效',
-      askTaskAgent: '请把这台手机上的事交给这台手机上的任务智能体',
+      askTaskAgent: '请把手机上的事交给这台手机的任务智能体',
       requestReused: '原请求编号不能更换内容',
       resultUnverifiable: '这台手机上的任务没有返回可核验结果',
       requestUnreadable: '发给这台手机的请求无法编码',
