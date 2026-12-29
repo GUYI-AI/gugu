@@ -186,7 +186,6 @@ function configAtBirth(
     ...(input.libraryMcp?.length && { libraryMcp: [...input.libraryMcp] }),
     ...opening,
     ...(firstUtterance && { firstUtterance }),
-    ...(input.origin?.kind === 'import' && input.origin.importNamingExcerpt && { importNamingExcerpt: input.origin.importNamingExcerpt }),
     ...(input.startupOrigin && { startupOrigin: input.startupOrigin }),
     ...(input.initialMessageId && { initialMessageId: input.initialMessageId }),
     ...(input.taskChatId && { taskChatId: input.taskChatId }),

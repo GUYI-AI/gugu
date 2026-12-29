@@ -181,7 +181,7 @@ describe('archiveSession', () => {
     insertSession('needs-cloud');
     identityHost.detachmentTarget.mockResolvedValue(target);
     detach.mockRejectedValueOnce(new Error('lost response'));
-    await expect(archiveSession('p1', 'needs-cloud')).rejects.toThrow('lost response');
+    await expect(archiveSession('p1', 'needs-cloud')).rejects.toThrow('agent_detach_pending');
     expect(archivedAt('needs-cloud')).toBeNull();
     const pending = detach.mock.calls[0][0];
     expect(pending.revision).toBe(7);
@@ -189,6 +189,7 @@ describe('archiveSession', () => {
     await retryDetachedArchives();
     expect(detach.mock.calls[1][0]).toEqual(pending);
     expect(fixture.sqlite.prepare("SELECT value FROM kv WHERE key='pending-detached-archive:needs-cloud'").get()).toBeUndefined();
+    await expect(archiveSession('p1', 'needs-cloud')).resolves.toEqual({ archived: [], unreached: [] });
     await restoreSession('p1', 'needs-cloud');
     const { sessionArchivalState } = await import('./session-archival');
     const interval = sessionArchivalState('needs-cloud')?.intervals[0];
@@ -210,11 +211,23 @@ describe('archiveSession', () => {
     expect(detach).toHaveBeenCalledTimes(1);
     expect(archivedAt('denied')).toBeNull();
     detach.mockRejectedValueOnce(new Error('timeout'));
-    await expect(archiveSession('p1', 'denied')).rejects.toThrow('timeout');
+    await expect(archiveSession('p1', 'denied')).rejects.toThrow('agent_detach_pending');
+    await expect(archiveSession('p1', 'denied', { removeSocialIdentity: false })).rejects.toThrow('agent_detach_pending');
     identityHost.detachmentTarget.mockResolvedValue({ ...target, userId: 'changed' });
     await expect(archiveSession('p1', 'denied')).rejects.toThrow('no longer matches');
     expect(detach).toHaveBeenCalledTimes(2);
     expect(archivedAt('denied')).toBeNull();
+  });
+
+  it.each(['P0001', '55P03', '40P01', 'PT409', 'PGRST202'])('does not detach after denial %s when the owner chooses to keep seats', async code => {
+    insertSession('keep');
+    identityHost.detachmentTarget.mockResolvedValue(target);
+    detach.mockRejectedValueOnce(Object.assign(new Error('transaction rejected'), { code }));
+    await expect(archiveSession('p1', 'keep')).rejects.toThrow('transaction rejected');
+    await archiveSession('p1', 'keep', { removeSocialIdentity: false });
+    await retryDetachedArchives();
+    await expect(archiveSession('p1', 'keep')).rejects.toMatchObject({ code: '55000', message: 'agent_restore_before_detach' });
+    expect(detach).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the existing offline archive and restore path when removal is explicitly false', async () => {

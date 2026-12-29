@@ -31,6 +31,7 @@ import { deviceKind } from '../../shared/device-kind'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
 import { startSessionpageAgentArchivalSync } from './sessionpage-agent-archival'
 import { emdashSessionpageInventory, onEmdashSessionpageArchivalTrigger } from '../session/main/core/sessions/host-inventory'
+import { retryDetachedArchives } from '../session/main/core/sessions/archiveSession'
 import { sessionArchivalState } from '../session/main/core/sessions/session-archival'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 import {
@@ -195,7 +196,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
       archival?.stop()
       archival = next ? startSessionpageAgentArchivalSync({
         getAuth: auth.get, resolveDeviceId, inventory: emdashSessionpageInventory,
-        liveState: sessionArchivalState, subscribe: onEmdashSessionpageArchivalTrigger,
+        liveState: sessionArchivalState, retryDetachedArchives, subscribe: onEmdashSessionpageArchivalTrigger,
       }) : undefined
       await setSessionNameOwner(next?.userId ?? null)
       // The browser pushes auth when it reconnects: names renamed meanwhile are published now.

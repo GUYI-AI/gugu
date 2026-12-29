@@ -57,7 +57,7 @@ export function SessionPreviewPane({
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto p-3">
       <div className="flex flex-col gap-1">
-        <span className="text-sm text-foreground">{session.title || preview?.title}</span>
+        <span className="text-sm text-foreground">{preview?.title ?? session.title}</span>
         <span className="text-xs break-all text-foreground-muted" title={session.cwd ?? undefined}>
           {session.cwd ?? translate('sessionImport.unknownDirectory')}
         </span>

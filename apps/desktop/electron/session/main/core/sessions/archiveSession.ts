@@ -106,9 +106,15 @@ export async function archiveOneLocked(projectId: string, sessionId: string, ski
     .limit(1);
   if (!row) return [];
   const previous = sessionArchivalState(sessionId)!;
-  if (row.archivedAt && !permanent && !confirmedRemoval && !previous.removedIdentity) return [];
+  if (row.archivedAt && !permanent && !confirmedRemoval && !previous.removedIdentity) {
+    if (removeSocialIdentity && !previous.detached && await sessionIdentityHost().detachmentTarget?.(sessionId)) {
+      throw Object.assign(new Error('agent_restore_before_detach'), { code: '55000' });
+    }
+    return [];
+  }
   const mustRemove = permanent || !!confirmedRemoval;
-  const detached = !mustRemove && !previous.removedIdentity && (removeSocialIdentity || pendingDetachment(sessionId))
+  if (!mustRemove && !removeSocialIdentity && pendingDetachment(sessionId)) throw new Error('agent_detach_pending');
+  const detached = !mustRemove && !previous.removedIdentity && removeSocialIdentity
     ? await detachBeforeArchive(sessionId) : undefined;
   // No local half state: failed/offline identity removal leaves this task unarchived.
   if (confirmedRemoval && previous.removedIdentity && confirmedRemoval.userId !== previous.removedIdentity.userId) throw new Error('Removed identity does not match the archival receipt');

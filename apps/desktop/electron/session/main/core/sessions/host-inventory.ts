@@ -1,5 +1,4 @@
 import { log } from '@main/lib/logger'
-import { retryDetachedArchives } from './archiveSession'
 import { sessionArchivalInventory } from './session-archival'
 import { sessionEvents } from './session-events'
 
@@ -7,7 +6,6 @@ import { sessionEvents } from './session-events'
 export async function emdashSessionpageInventory(): Promise<{
   archival: ReturnType<typeof sessionArchivalInventory>
 }> {
-  await retryDetachedArchives()
   return { archival: sessionArchivalInventory() }
 }
 

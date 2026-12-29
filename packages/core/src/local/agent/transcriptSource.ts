@@ -101,7 +101,6 @@ export interface JsonlTranscriptSourceSpec {
    * 路径不受信任，围栏松一寸，导入面板就变成任意文件读取器（走 IPC 的那种）。
    */
   readonly recordsDir: string
-  readonly tailTitles?: boolean
   /**
    * 一行解析出的 JSON 对象 → 一帧。**纯函数**，不碰磁盘、不看上下文（通用层不保证顺序之外的
    * 任何东西）。解析不出 JSON 的行通用层已经滤掉，这里拿到的一定是对象。

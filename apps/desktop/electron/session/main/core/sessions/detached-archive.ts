@@ -51,10 +51,13 @@ export async function detachBeforeArchive(sessionId: string): Promise<SessionArc
   try {
     await target.detach(pending.operation, pending.live)
   } catch (error) {
-    // A stale revision is a definite rejection. A timeout is ambiguous and keeps its replay key.
+    // A PostgreSQL/PostgREST refusal rolled back. A lost reply may have committed.
     const code = (error as { code?: string })?.code
-    if (code && ['PT409', '22023', '42501', '55000', 'PGRST202'].includes(code)) clearDetachment(sessionId)
-    throw error
+    if (typeof code === 'string' && /^(?:[A-Z0-9]{5}|PGRST[0-9A-Z]{3})$/.test(code)) {
+      clearDetachment(sessionId)
+      throw error
+    }
+    throw new Error('agent_detach_pending', { cause: error })
   }
   return pending.operation.intervals[0]
 }

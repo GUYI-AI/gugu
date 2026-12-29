@@ -65,6 +65,7 @@ export function setSessionArchival(sessionId: string, archived: boolean, at = ne
     }
     const archivedAt = archived ? row.archivedAt ?? at : null
     const state: SessionArchivalState = { sessionId, archivedAt, revision: prior.revision + 1, intervals,
+      ...(intervalId && { detached: true }),
       removedIdentity: archived ? removedIdentity ?? prior.removedIdentity : null }
     tx.insert(kv).values({ key: keyFor(sessionId), value: JSON.stringify(state), updatedAt: Date.now() })
       .onConflictDoUpdate({ target: kv.key, set: { value: JSON.stringify(state), updatedAt: Date.now() } }).run()

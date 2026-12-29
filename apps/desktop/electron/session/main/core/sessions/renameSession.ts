@@ -63,7 +63,7 @@ export async function adoptLegacySessionNames(): Promise<number> {
 export function sessionTitleIsFallback(sessionId: string): { fallback: boolean; firstUtterance: string | undefined } {
   const row = readRow(sessionId);
   if (!row) return { fallback: false, firstUtterance: undefined };
-  return { fallback: isAgentDefaultName(sessionName(row), row.provider), firstUtterance: row.config?.firstUtterance ?? row.config?.importNamingExcerpt };
+  return { fallback: isAgentDefaultName(sessionName(row), row.provider), firstUtterance: row.config?.firstUtterance };
 }
 
 async function writeSessionName(sessionId: string, rawName: string, source: 'manual' | 'auto'): Promise<boolean> {

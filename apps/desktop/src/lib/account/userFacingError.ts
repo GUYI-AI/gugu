@@ -9,6 +9,8 @@ import { authSessionFailureCopy } from './authSessionFailureCopy'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
 
 const CONVERSATION_FAILURES = {
+  agent_detach_pending: 'session.archiveDetachPending',
+  agent_restore_before_detach: 'session.archiveRestoreBeforeDetach',
   GHH01: 'groupSettings.hideHistoryRetired',
   native_conversation_publication_denied: 'nativePublication.denied',
   dm_friendship_required: 'humanDm.friendshipRequired',

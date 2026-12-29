@@ -1,3 +1,4 @@
+import { messageForUser } from './userFacingError'
 import type { RpcRouter } from '@main/rpc'
 import { observeHostClock } from './devices/hostClocks'
 import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
@@ -311,7 +312,10 @@ export function updateSession(
   input: { conversationId: string; title?: string; pinned?: boolean; archived?: true; removeSocialIdentity?: boolean },
 ): Promise<{ title: string; isPinned: boolean; archived: boolean }> {
   const timeline = rpc(deviceId).sessionTimeline
-  return value(input.archived && input.removeSocialIdentity !== false ? timeline.archiveRetainingIdentity(input) : timeline.sessionUpdate(input))
+  if (!input.archived || input.removeSocialIdentity === false) return value(timeline.sessionUpdate(input))
+  return value(timeline.archiveRetainingIdentity(input)).catch(error => {
+    throw new Error(messageForUser(error), { cause: error })
+  })
 }
 
 /**

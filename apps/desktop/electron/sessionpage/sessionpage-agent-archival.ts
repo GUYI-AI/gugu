@@ -30,6 +30,7 @@ export interface SessionpageArchivalSyncDeps {
   resolveDeviceId: () => Promise<string | null>
   inventory: () => Promise<{ archival: SessionArchivalState[] }>
   subscribe: (listener: (reason?: string, sessionId?: string) => void) => () => void
+  retryDetachedArchives?: () => Promise<void>
   liveState?: (sessionId: string) => SessionArchivalState | null
   env?: NodeJS.ProcessEnv
   bindings?: () => Promise<Array<{ agentUserId: string; ownerUserId: string; sessionId: string }>>
@@ -120,6 +121,9 @@ export class SessionpageAgentArchivalSync {
   }
 
   private async synchronize(): Promise<void> {
+    // Recover the durable detach requests before sending ordinary lifecycle updates.
+    // Inventory itself remains a read and cannot initiate membership changes.
+    if (this.deps.retryDetachedArchives && await this.deps.getAuth()) await this.deps.retryDetachedArchives()
     const inventory = await this.deps.inventory()
     await (this.deps.projectRoster ?? projectArchivalOntoRoster)(inventory.archival, this.deps.env ?? process.env)
     const auth = await this.deps.getAuth()
