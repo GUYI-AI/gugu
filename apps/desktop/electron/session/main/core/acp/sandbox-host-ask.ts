@@ -30,7 +30,7 @@ async function allowed(sessionId: string, requestId: string, host: string): Prom
       itemId: requestId,
       kind: 'permission',
       // What a surface that does not know this source shows; those that do word it in their own language.
-      title: `The sandbox wants to connect to ${host}`,
+      title: `The isolated run wants to connect to ${host}`,
       options: [
         { optionId: SANDBOX_HOST_ALLOW, name: 'Allow', kind: 'allow_once' },
         { optionId: SANDBOX_HOST_ALLOW_SESSION, name: 'Allow and do not ask about this domain again in this session', kind: 'allow_always' },

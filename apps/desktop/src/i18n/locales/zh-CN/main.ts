@@ -669,7 +669,7 @@ export default {
     "backToMy": "返回我的",
     "close": "关闭设置",
     "general": {
-      "sandboxRule": "沙盒规则：拉人进群前先确认",
+      "sandboxRule": "隔离运行规则：拉人进群前先确认",
       "sandboxRuleRequired": "由你所在的组织开启",
       "composerHints": "辅助提示",
       "groupDetailsEntryHint": "群详情入口提示",

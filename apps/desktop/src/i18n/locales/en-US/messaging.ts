@@ -600,13 +600,13 @@ export default {
         "create": "Create"
       },
       "new": {
-        "agent": "The new agent is not sandboxed: it can read and change files and run commands on its computer.",
+        "agent": "The new agent has Run isolated off: it can read and change files and run commands on its computer.",
         "bot": "A bot is run by a program outside Gugu, and Gugu can't control what it does."
       },
-      "others": "Someone else’s agent in this group is not sandboxed: it can read and change files and run commands on its computer.",
-      "own": "“{{name}}” is not sandboxed: it can read and change files and run commands on its computer.",
-      "ownAndOthers": "{{own}} Someone else’s agent here is not sandboxed either.",
-      "owns": "{{total}} of your agents, including “{{name}}”, are not sandboxed: they can read and change files and run commands on their computers.",
+      "others": "Someone else’s agent in this group has Run isolated off: it can read and change files and run commands on its computer.",
+      "own": "“{{name}}” has Run isolated off: it can read and change files and run commands on its computer.",
+      "ownAndOthers": "{{own}} Someone else’s agent here has Run isolated off too.",
+      "owns": "{{total}} of your agents, including “{{name}}”, have Run isolated off: they can read and change files and run commands on their computers.",
       "then": {
         "add": {
           "many": "Everyone in the group will be able to give them tasks.",
