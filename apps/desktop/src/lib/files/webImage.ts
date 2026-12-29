@@ -1,7 +1,7 @@
 import { platform } from '../../platform'
 import { replica } from '../replica'
 import { rendererLogger } from '../log'
-import { attachmentCache, attachmentCacheOrigin, putAttachment } from '../fileAccess'
+import { attachmentCacheOrigin, matchAttachment, putAttachment } from '../fileAccess'
 
 const reading = new Map<string, Promise<Blob>>()
 
@@ -21,7 +21,7 @@ function webImageBlob(url: string): Promise<Blob> {
   if (!read) {
     read = (async () => {
       const key = `${attachmentCacheOrigin}/web/${await sha256Hex(url)}`
-      const kept = await (await attachmentCache()).match(key)
+      const kept = await matchAttachment(key)
       if (kept) return kept.blob()
       const blob = await platform.fetchWebImage(url)
       await putAttachment(key, blob)
@@ -62,7 +62,7 @@ export const marketIcon = replica({
   name: 'market-icon',
   scope: 'device',
   read: async (_device: string, url: string) => {
-    const kept = await (await attachmentCache()).match(await iconKey(url))
+    const kept = await matchAttachment(await iconKey(url))
     if (!kept) return url
     if (iconStale(kept)) void keepMarketIcon(url)
     return URL.createObjectURL(await kept.blob())
@@ -76,7 +76,7 @@ export async function keepMarketIcon(url: string): Promise<void> {
   keeping.add(url)
   try {
     const key = await iconKey(url)
-    const kept = await (await attachmentCache()).match(key)
+    const kept = await matchAttachment(key)
     // Another card with the same address may have kept it already.
     if (!kept || iconStale(kept)) {
       const blob = await platform.fetchWebImage(url)
