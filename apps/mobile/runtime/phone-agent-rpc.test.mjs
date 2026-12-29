@@ -55,6 +55,83 @@ function fixture({ autoSubscribe = () => true, onCommand = async () => undefined
   return { cloud, channels, connectivity, warnings, invocations, starting, deviceRuns: () => deviceRuns, ticks: () => ticks, named: (name) => channels.filter((channel) => channel.name === name) }
 }
 
+for (const ack of ['ok', 'error']) test(`initial phone subscriptions overlap but command dispatch waits for the ready acknowledgement (${ack})`, async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const fx = fixture({ autoSubscribe: () => false })
+  await flush()
+  // Withhold both replies. A sequential implementation cannot open the second channel.
+  assert.deepEqual(fx.channels.map(channel => channel.name).sort(), [commandsName, sharedName])
+  const [shared] = fx.named(sharedName)
+  const [commands] = fx.named(commandsName)
+  const ready = Promise.withResolvers()
+  const announcements = []
+  shared.send = message => { announcements.push(message.payload.type); return ready.promise }
+  commands.status('SUBSCRIBED')
+  commands.broadcast({}, 'command_created')
+  await flush()
+  assert.deepEqual(announcements, [])
+  shared.status('SUBSCRIBED')
+  commands.broadcast({}, 'command_created')
+  await flush()
+  assert.deepEqual(announcements, ['taskhost.ready'])
+  assert.deepEqual(fx.connectivity, [])
+  assert.equal(fx.ticks(), 0)
+  ready.resolve(ack)
+  if (ack !== 'ok') {
+    await assert.rejects(fx.starting, /phone RPC send failed/)
+    await flush()
+    assert.equal(fx.connectivity.includes(true), false)
+    assert.equal(fx.ticks(), 0)
+    assert.equal(fx.channels.every(channel => channel.removed), true)
+    return
+  }
+  const rpc = await fx.starting
+  try {
+    await flush()
+    assert.deepEqual(fx.connectivity, [true])
+    assert.equal(fx.ticks(), 1)
+    commands.broadcast({}, 'command_created')
+    await flush()
+    assert.equal(fx.ticks(), 2)
+  } finally { await rpc.close() }
+})
+
+test('a failed initial command subscription closes a pending shared join without announcing', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const fx = fixture({ autoSubscribe: () => false })
+  await flush()
+  assert.equal(fx.named(commandsName).length, 1)
+  fx.named(commandsName)[0].status('CHANNEL_ERROR', new Error('command channel refused'))
+  await assert.rejects(fx.starting, /command channel refused/)
+  const [shared] = fx.named(sharedName)
+  shared.status('SUBSCRIBED')
+  await advance(t, 60_000)
+  assert.deepEqual(shared.sent, [])
+  assert.deepEqual(fx.connectivity, [false])
+  assert.equal(fx.ticks(), 0)
+  assert.equal(fx.channels.length, 2)
+  assert.equal(fx.channels.every(channel => channel.removed), true)
+})
+
+test('a late ready acknowledgement cannot reopen a failed command subscription', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
+  const fx = fixture({ autoSubscribe: () => false })
+  await flush()
+  const ready = Promise.withResolvers()
+  const [shared] = fx.named(sharedName)
+  shared.send = () => ready.promise
+  shared.status('SUBSCRIBED')
+  await flush()
+  assert.equal(fx.named(commandsName).length, 1)
+  fx.named(commandsName)[0].status('CLOSED')
+  await assert.rejects(fx.starting, /CLOSED/)
+  ready.resolve('ok')
+  await advance(t, 60_000)
+  assert.deepEqual(fx.connectivity, [false])
+  assert.equal(fx.ticks(), 0)
+  assert.equal(fx.channels.every(channel => channel.removed), true)
+})
+
 test('terminal CLOSED rebuilds both persistent channels once and ignores retired/duplicate callbacks', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] })
   const fx = fixture()
