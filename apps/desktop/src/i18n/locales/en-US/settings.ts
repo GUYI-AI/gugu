@@ -19,7 +19,7 @@ export default {
     "cancel": "Cancel",
     "deleting": "Closing account…",
     "phoneCheckResult": "Check result",
-    "phoneLocalPending": "The account is closed. Local cleanup is not finished. You can retry it manually later.",
+    "phoneLocalPending": "The account is closed. Cleanup on this device is not finished. You can retry it manually later.",
     "closeResultUnknown": "Account closure is unconfirmed. Do not repeat this action.",
     "deleted": "Account closed",
     "unavailable": "Account information is unavailable"
@@ -326,7 +326,7 @@ export default {
       "unmapped": {
         "status": "SSH not configured",
         "title": "Set up SSH on this computer",
-        "body": "Choose a local SSH connection for this registered device.",
+        "body": "Choose an SSH connection on this computer for this registered device.",
         "action": "Set up connection"
       },
       "notSignedIn": {
@@ -569,8 +569,8 @@ export default {
       "actionsNote": "Each tool permission applies independently.",
       "resetOverrides": "Allow all again",
       "denyAll": "Deny all",
-      "denyAllHint": "Pause local tools and keep existing permissions.",
-      "denyAllOn": "Local tools are paused.",
+      "denyAllHint": "Pause the tools on this computer and keep existing permissions.",
+      "denyAllOn": "Tools on this computer are paused.",
       "recent": "Recent calls",
       "recentEmpty": "No calls yet",
       "recentOk": "Done",
@@ -608,8 +608,8 @@ export default {
         "files_downloads": "Used to access the Downloads folder on this Mac.",
         "files_other": "Used to access other locations on this Mac.",
         "clipboard": "Used to read and write clipboard contents.",
-        "location": "Used to use this device's location for local context and geocoding.",
-        "device": "Used to read this device's battery and power state.",
+        "location": "Used to use this computer's location for local context and geocoding.",
+        "device": "Used to read this computer's battery and power state.",
         "system": "Used to read apps, users and system info on this computer.",
         "shell": "Used to run local terminal and automation commands on this computer (asks you every time).",
         "notification": "Used to show system notifications on this computer.",
@@ -1156,7 +1156,6 @@ export default {
     "filesCloud": "Upload to the cloud",
     "filesMachineHint": "Files stay on the device they were sent from. The first time someone who cannot reach that device opens one, the device uploads it to the cloud, where it then stays. While that device is offline, such a file cannot be opened.",
     "filesCloudHint": "Every file sent from this device is stored in the cloud.",
-    "retry": "Retry",
     "retentions": {
       "1d": "1 day",
       "7d": "7 days",
@@ -1200,8 +1199,8 @@ export default {
     "compareUnavailable": "Could not load comparison data",
     "deviceFilter": "Device",
     "emptyHeat": "No data yet",
-    "engines": "By engine",
-    "enginesEmpty": "No engine usage in this period.",
+    "engines": "By agent type",
+    "enginesEmpty": "No usage by agent type in this period.",
     "cacheHit": {
       "label": "Cache hit",
       "hint": "Cache-read tokens as a share of all input tokens",
@@ -1230,7 +1229,7 @@ export default {
       "callShare": "Call distribution",
       "callTrend": "Call trend",
       "colCost": "Cost",
-      "colEngine": "Engine",
+      "colEngine": "Agent type",
       "colModel": "Model",
       "colRuntime": "Run time",
       "colSessions": "Agents",

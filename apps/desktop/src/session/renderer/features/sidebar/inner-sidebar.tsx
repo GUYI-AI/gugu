@@ -235,9 +235,9 @@ const InnerTopicsSection = observer(function InnerTopicsSection({ chatId, place,
             画成搜索图标(刘威 11-29):摊开后顶上就是搜索框(已聚焦),大家本来就把它当搜索用。 */}
         {!collapsed ? (
           levelTwo ? (
-            <Button variant="ghost" size="xs" data-inner-topics-drill="back" onClick={() => setInnerSidebarTopicsAll(null)}>
-              <ChevronLeft data-icon="inline-start" />
-              {translate('common.back')}
+            // The arrow alone, the size of the search icon it replaces: with a word on it the title has no room at 200-220px.
+            <Button variant="ghost" size="icon-xs" data-inner-topics-drill="back" aria-label={translate('common.back')} onClick={() => setInnerSidebarTopicsAll(null)}>
+              <ChevronLeft />
             </Button>
           ) : (
             <Button variant="ghost" size="icon-xs" data-inner-topics-drill="all" aria-label={translate('sidebar.searchTopics')} onClick={() => setInnerSidebarTopicsAll(chatId)}>

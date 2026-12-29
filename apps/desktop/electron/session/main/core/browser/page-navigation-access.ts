@@ -1,9 +1,10 @@
-import type { WebContents, WebContentsDidStartNavigationEventParams } from 'electron';
+import type { WebContentsDidStartNavigationEventParams } from 'electron';
+import type { LeasablePage } from './page-protocol';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { trackPageNavigation } from './page-navigation-tracker';
 
 /** Prune native history so page scripts and native back inputs share the CDP URL boundary. */
-export function pageNavigationAccess(contents: WebContents, revoke: (reason: string) => void, allows: (url: string) => boolean = isSupportedBrowserNavigationUrl) {
+export function pageNavigationAccess(contents: LeasablePage, revoke: (reason: string) => void, allows: (url: string) => boolean = isSupportedBrowserNavigationUrl) {
   const tracked = trackPageNavigation(contents);
   const reason = 'page protocol: unsupported navigation URL';
   const assertCurrent = () => {

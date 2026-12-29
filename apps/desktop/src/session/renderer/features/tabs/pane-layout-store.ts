@@ -1396,7 +1396,6 @@ export class PaneLayoutStore<R extends TabRegistry = TabRegistry> {
           return (tabId === pair.side) === sideFirst ? 'start' : 'end';
         },
         pairSide: () => (paneId === this.sidePaneId ? undefined : this.sideGroup),
-        isSide: () => paneId === this.sidePaneId,
         separatePair: () => this.unpair({ declined: true }),
       },
     });

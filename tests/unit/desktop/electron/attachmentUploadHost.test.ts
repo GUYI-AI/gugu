@@ -14,7 +14,7 @@ it('declares and finishes a picked byte-backed attachment with a long Chinese fi
   const sha256 = createHash('sha256').update(content).digest('hex')
   const staging_key = 'direct/fixture/permit'
   const nameOnDisk = attachmentDownloadName(name)
-  const folder = join(home, 'file-store', sha256)
+  const folder = join(home, 'file-store', sha256.slice(0, 32))
   const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
     const route = new URL(String(input)).pathname.split('/').at(-1)
     if (route === 'upload') return Response.json({ staging_key, status: 'stored' })

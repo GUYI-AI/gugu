@@ -5,6 +5,7 @@ import { nativeAndroidAccountClosureV2 } from './androidAccountClosureV2'
 import { nativePhoneAgentHostAvailable } from './phoneAgentHostCapability'
 import { localNotificationTap, schedulePhoneNotification } from './phoneNotificationOutlet'
 import { conversationNotificationsAvailable, listConversationNotifications, readConversationNotifications, showConversationNotification, subscribeConversationNotificationTaps } from './capacitorChatNotifications'
+import { pluginSubscription } from './pluginSubscription'
 import { registerPlugin, type PermissionState } from '@capacitor/core'
 import { nativeTextSelection } from './nativeTextSelection'
 import { BackgroundMode } from '@anuradev/capacitor-background-mode'
@@ -233,60 +234,29 @@ export const capacitorPlatform: AppPlatform = {
   installUpdate,
   systemPermissions: ['notifications', 'camera', 'batteryOptimization', 'microphone'],
   subscribeAppForeground(listener, onError) {
-    let active = true
-    let handle: { remove: () => Promise<void> } | null = null
-    void App.addListener('resume', () => { if (active) listener() }).then((registered) => {
-      handle = registered
-      if (!active) void registered.remove().catch(onError)
-    }, onError)
-    return () => {
-      if (!active) return
-      active = false
-      if (handle) void handle.remove().catch(onError)
-    }
+    return pluginSubscription((live) => App.addListener('resume', () => { if (live()) listener() }), onError)
   },
   subscribeOpenedLinks(listener, onError) {
     return subscribeNativeOpenedLinks('navigation', listener, onError)
   },
   subscribeNotificationClicks(listener) {
-    let active = true
-    let handle: { remove: () => Promise<void> } | null = null
     // The plugin retains a cold-start tap until this first subscription, after MainLayout is ready.
-    void LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
-      if (!active || event.actionId !== 'tap') return
+    const stopLocalTaps = pluginSubscription((live) => LocalNotifications.addListener('localNotificationActionPerformed', (event) => {
+      if (!live() || event.actionId !== 'tap') return
       listener(localNotificationTap(event.notification.extra))
-    }).then(
-      (registered) => {
-        handle = registered
-        if (!active) void registered.remove().catch(() => undefined)
-      },
-      () => undefined,
-    )
+    }))
     const stopConversationTaps = subscribeConversationNotificationTaps(listener)
     return () => {
       stopConversationTaps()
-      if (!active) return
-      active = false
-      if (handle) void handle.remove().catch(() => undefined)
+      stopLocalTaps()
     }
   },
   subscribeAppActive(listener) {
-    let active = true
-    let handle: { remove: () => Promise<void> } | null = null
-    // 先报一次当下,调用方不必自己猜初值。
-    void App.getState().then((state) => { if (active) listener(state.isActive) }, () => undefined)
-    void App.addListener('appStateChange', (state) => { if (active) listener(state.isActive) }).then(
-      (registered) => {
-        handle = registered
-        if (!active) void registered.remove().catch(() => undefined)
-      },
-      () => undefined,
-    )
-    return () => {
-      if (!active) return
-      active = false
-      if (handle) void handle.remove().catch(() => undefined)
-    }
+    return pluginSubscription((live) => {
+      // 先报一次当下,调用方不必自己猜初值。
+      void App.getState().then((state) => { if (live()) listener(state.isActive) }, () => undefined)
+      return App.addListener('appStateChange', (state) => { if (live()) listener(state.isActive) })
+    })
   },
   async showNotification(payload) {
     if (androidPushConfirmed() && suppressAndroidLocalPushNotification(true, (await App.getState()).isActive, payload.chatId, payload.kind)) {

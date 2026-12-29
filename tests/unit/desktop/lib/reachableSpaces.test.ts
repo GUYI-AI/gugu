@@ -87,3 +87,18 @@ it('keeps the borrow of a kept sign-in to the account switcher', () => {
     'apps/desktop/src/platform/mobileRuntimeRegistry.ts', 'apps/desktop/src/platform/types.ts',
   ])
 })
+
+it('keeps the picture with the sign-in and does not use it for a different reachable space', async () => {
+  const avatarUrl = 'https://example.test/me.png', logo = 'data:image/png;base64,AA=='
+  test.listed = [
+    { ...me, space: { ...me.space!, avatarUrl } },
+    { ...studio, space: { ...studio.space!, logo } },
+  ]
+  await spaces.refresh()
+  const [personal, lab, kept] = spaces.getSnapshot()
+  expect(personal.avatarUrl).toBe(avatarUrl)
+  expect(lab.logo).toBeUndefined()
+  expect(lab.avatarUrl).toBeUndefined()
+  expect(kept.logo).toBe(logo)
+  expect(kept.avatarUrl).toBeUndefined()
+})

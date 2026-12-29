@@ -54,7 +54,12 @@ import { composeAgentSpawnEnv, type AgentRunContext } from '@gugu/session-core/a
 import { resolveLocalAgentRunContext } from '@main/core/agents/agent-run-context';
 import { buildAgentHookEnv } from '@main/core/pty/pty-env';
 import { ptySessionRegistry } from '@main/core/pty/pty-session-registry';
-import { logLocalPtySpawnWarnings, resolveLocalPtySpawn } from '@main/core/pty/pty-spawn-platform';
+import {
+  batchKeeps,
+  logLocalPtySpawnWarnings,
+  resolveLocalPtySpawn,
+  startsThroughBatch,
+} from '@main/core/pty/pty-spawn-platform';
 import { makePtyId } from '@main/core/pty/ptyId';
 import {
   getTerminalColorEnv,
@@ -113,9 +118,6 @@ import {
 
 const DEFAULT_COLS = 80;
 const DEFAULT_ROWS = 24;
-// The first roster read is immediate. Each miss, including the last, consumes one delay.
-const ROSTER_BINDING_ATTEMPTS = 20;
-const ROSTER_BINDING_POLL_MS = 100;
 const autonomyDebugLogger = log.child({ scope: 'autonomy-debug' });
 
 class LocalSessionGenerationStaleError extends Error {
@@ -546,7 +548,7 @@ export class LocalSessionProvider implements SessionProvider {
       });
     }
 
-    const startup = await this.prepareStartupPrompt(attempt, agentSession);
+    const startup = await this.prepareStartupPrompt(attempt, agentSession, runContext, executableCli);
     const storageForkedProviderSessionId = await this.prepareStorageFork(attempt, runContext);
     // argv 上到底有没有续跑 flag:存档分叉之后是「续跑子会话」。
     const commandResuming = agentSession.isResuming || storageForkedProviderSessionId !== undefined;
@@ -589,7 +591,12 @@ export class LocalSessionProvider implements SessionProvider {
     });
   }
 
-  private async prepareStartupPrompt(attempt: LocalStart, agentSession: SessionCommandArgs) {
+  private async prepareStartupPrompt(
+    attempt: LocalStart,
+    agentSession: SessionCommandArgs,
+    runContext: AgentRunContext,
+    executableCli: string,
+  ) {
     const { session, plugin, initialPrompt, mark } = attempt;
     // 对话页「新建 Agent」的首句是**一条真的咕咕消息**(spec delivery-routing:聊天页新建 agent
     // 的人类首句对声明 startup channel 的非 Codex PTY provider 在 spawn 时消费 chat delivery
@@ -625,8 +632,18 @@ export class LocalSessionProvider implements SessionProvider {
     // markdown file and hand the agent a short pointer message instead (ENG-1546).
     // ⚠️ 对话页首轮只换**信封里的正文**:信封本身(「这是一条谁发来的咕咕消息」、消息 id)原样留着,
     //    聊天里那条消息也还是全文。
+    // A batch launcher (Windows) cannot carry every message on its command line (@@@batch-arguments).
     if (!agentSession.isResuming && initialPrompt) {
-      attempt.spill = await spillLargePrompt(initialPrompt, renderEnvelope);
+      const onCommandLine = plugin.capabilities.prompt.kind === 'argv' && !startupTurnViaLocalSession;
+      const batch = onCommandLine && startsThroughBatch({
+        platform: process.platform,
+        env: process.env,
+        childEnv: composeAgentSpawnEnv(runContext),
+        cwd: this.sessionPath,
+        command: executableCli,
+        shellProfile: this.shellProfile,
+      });
+      attempt.spill = await spillLargePrompt(initialPrompt, renderEnvelope, batch ? batchKeeps : undefined);
     }
     mark('startup-envelope+spill');
     // A person's first line from the task page is a personal input, as each later line sent through sendMessage is,
@@ -1291,7 +1308,7 @@ export class LocalSessionProvider implements SessionProvider {
         alive: () => ptySessionRegistry.get(ptySessionId) === pty,
         screenText: () => ptySessionRegistry.screenText(ptySessionId, SCREEN_LINES),
         report: ({ lines, alive }) => {
-          log.error('LocalSessionProvider: the terminal harness did not take the first message', {
+          log.error('LocalSessionProvider: the terminal agent did not take the first message', {
             sessionId: session.id,
             providerId: session.providerId,
             harnessVersion: compatibleRuntime.harnessVersion,
@@ -1384,43 +1401,32 @@ export class LocalSessionProvider implements SessionProvider {
     pty: Pty,
     admission: LocalSessionAdmission,
   ): Promise<void> {
-    for (let attempt = 0; attempt < ROSTER_BINDING_ATTEMPTS; attempt += 1) {
-      if (this.ptysBySession.get(ptySessionId) !== pty) {
-        throw new LocalSessionGenerationStaleError(
-          `session-page local-session PTY became stale before identity binding for ${session.id}`,
-        );
-      }
-      const agent = await localAgentForSession(session.id, process.env);
-      if (agent?.gugu_user_id) {
-        if (this.ptysBySession.get(ptySessionId) !== pty) {
-          throw new LocalSessionGenerationStaleError(
-            `session-page local-session PTY became stale before identity binding for ${session.id}`,
-          );
-        }
-        const binding: Parameters<typeof registerLocalSessionDelivery>[1] = {
-          sessionId: session.id,
-          providerId: session.providerId,
-          waitUntilReady: () => admission.waitUntilReady(),
-          sendMessage: (message, beforeAdmission) => this.sendMessage(session, {
-            id: message.id,
-            text: message.text,
-            kind: message.kind,
-          }, beforeAdmission, admission),
-        };
-        registerLocalSessionDelivery(agent.gugu_user_id, binding);
-        if (resolveSessionpageSessionIntegration(session.providerId, 'tui').nativeInput) {
-          // A message that found the extension away stayed unread; when it polls again, this live edge pulls it.
-          const forget = extensionInputChannels.track(admission.sourceId, () => {
-            if (this.ptysBySession.get(ptySessionId) === pty) registerLocalSessionDelivery(agent.gugu_user_id!, binding);
-          });
-          pty.onExit(forget);
-        }
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, ROSTER_BINDING_POLL_MS));
+    // session-life's identity stage wrote this binding before the process stage spawned the PTY: one read finds it.
+    const agent = await localAgentForSession(session.id, process.env);
+    if (this.ptysBySession.get(ptySessionId) !== pty) {
+      throw new LocalSessionGenerationStaleError(
+        `session-page local-session PTY became stale before identity binding for ${session.id}`,
+      );
     }
-    const waitSeconds = ROSTER_BINDING_ATTEMPTS * ROSTER_BINDING_POLL_MS / 1_000;
-    throw new Error(`session-page agent roster binding not found for ${session.id} after ${waitSeconds} seconds`);
+    if (!agent?.gugu_user_id) throw new Error(`session-page agent roster binding not found for ${session.id}`);
+    const binding: Parameters<typeof registerLocalSessionDelivery>[1] = {
+      sessionId: session.id,
+      providerId: session.providerId,
+      waitUntilReady: () => admission.waitUntilReady(),
+      sendMessage: (message, beforeAdmission) => this.sendMessage(session, {
+        id: message.id,
+        text: message.text,
+        kind: message.kind,
+      }, beforeAdmission, admission),
+    };
+    registerLocalSessionDelivery(agent.gugu_user_id, binding);
+    if (resolveSessionpageSessionIntegration(session.providerId, 'tui').nativeInput) {
+      // A message that found the extension away stayed unread; when it polls again, this live edge pulls it.
+      const forget = extensionInputChannels.track(admission.sourceId, () => {
+        if (this.ptysBySession.get(ptySessionId) === pty) registerLocalSessionDelivery(agent.gugu_user_id!, binding);
+      });
+      pty.onExit(forget);
+    }
   }
 
   private detachPty(ptySessionId: string): void {
@@ -1458,11 +1464,6 @@ export class LocalSessionProvider implements SessionProvider {
       this.knownPtySessionIds.delete(ptySessionId);
       this.supervisor.forget(ptySessionId);
     }
-  }
-
-  /** Whether this session has a PTY attached right now (its engine may still run in tmux without one). */
-  hasPty(sessionId: string): boolean {
-    return this.ptysBySession.has(makePtySessionId(this.projectId, sessionId, sessionId));
   }
 
   ownsSession(sessionId: string): boolean {

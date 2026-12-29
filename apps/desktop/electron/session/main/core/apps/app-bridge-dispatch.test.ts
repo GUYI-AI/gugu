@@ -85,7 +85,7 @@ const hooks = vi.hoisted(() => ({
     get: vi.fn(), list: vi.fn(), read: vi.fn(),
     schedules: vi.fn(), control: vi.fn(), watch: vi.fn(),
   },
-  agents: { visible: vi.fn(), list: vi.fn(), readHistory: vi.fn(), stop: vi.fn() },
+  agents: { visible: vi.fn(), list: vi.fn(), readHistory: vi.fn(), readElsewhere: vi.fn(), stop: vi.fn() },
   notify: vi.fn(),
   contextMenu: vi.fn(),
   chatList: vi.fn(),
@@ -202,6 +202,7 @@ vi.mock('./app-agents', () => ({
   visibleAgentsForApp: hooks.agents.visible,
   listAgentsForApp: hooks.agents.list,
   readAgentHistoryForApp: hooks.agents.readHistory,
+  readAgentHistoryElsewhere: hooks.agents.readElsewhere,
   stopAgentForApp: hooks.agents.stop,
 }));
 vi.mock('./app-notification-window', () => ({ showAppNotification: hooks.notify }));
@@ -908,6 +909,15 @@ describe('extension host method routing', () => {
     expect(hooks.credentials.choose).toHaveBeenCalledTimes(1);
   });
 
+  it('reads an agent card by id only with the reach that lists every computer', async () => {
+    await bind();
+    for (const narrow of ['agents:read', 'agents:read:all'] as const) {
+      hooks.capabilities.clear();
+      hooks.capabilities.add(narrow);
+      expect(await call(PAGE, 'agentCard', { agentId: `user:${AGENT}` })).toMatchObject({ ok: false, code: 'denied' });
+    }
+  });
+
   it('opens the host’s list of computers at the element, and tells the App only the picked one', async () => {
     const { setPickedDevices } = await import('./app-bridge');
     await bind();
@@ -916,6 +926,8 @@ describe('extension host method routing', () => {
     expect(await call(PAGE, 'chooseDevice', box)).toMatchObject({ ok: false });
     expect(await call(PAGE, 'chooseDevice', { ...box, viewport: 0 }, true)).toMatchObject({ ok: false, code: 'invalid' });
     expect(await call(AGENT_PAGE, 'chooseDevice', box, true)).toMatchObject({ ok: false, code: 'unavailable' });
+    expect(await call(PAGE, 'chooseAgent')).toMatchObject({ ok: false });
+    expect(await call(AGENT_PAGE, 'chooseAgent', {}, true)).toMatchObject({ ok: false, code: 'unavailable' });
     expect(hooks.inWindow).not.toHaveBeenCalled();
     // The App is the page's, whatever the page says; the window's answer (its list) never reaches the page.
     hooks.inWindow.mockResolvedValueOnce(['every', 'computer']);
@@ -1013,6 +1025,12 @@ describe('extension host method routing', () => {
     expect(hooks.agents.visible).toHaveBeenCalledExactlyOnceWith({ scope: 'own', extensionId: APP });
     expect(hooks.agents.readHistory).toHaveBeenCalledExactlyOnceWith({ ...args, visibleAgents });
     expect(await answerCall(program, 'readAgentHistory', { ...args, before: '0' })).toMatchObject({ ok: false, code: 'invalid' });
+    expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
+    // `:all-machines` and an agent not here: its own computer reads it.
+    hooks.reach = 'all-machines';
+    hooks.agents.readElsewhere.mockResolvedValueOnce({ messages: [], nextCursor: null });
+    expect(await answerCall(program, 'readAgentHistory', { agentId: 'user:elsewhere' })).toEqual(ok({ messages: [], nextCursor: null }));
+    expect(hooks.agents.readElsewhere).toHaveBeenCalledExactlyOnceWith({ app: { extensionId: APP, extensionName: 'Notebook' }, agentId: 'user:elsewhere' });
     expect(hooks.agents.readHistory).toHaveBeenCalledTimes(1);
   });
 

@@ -226,6 +226,18 @@ describe('an App page with gugu\'s look', () => {
     expect(css(mark('folder-own'), 'color')).toBe('rgb(1, 2, 3)');
   });
 
+  it('keeps a closed dialog hidden when it carries a class that sets display', () => {
+    for (const className of ['card', 'row', 'stack', 'list']) {
+      const dialog = Object.assign(document.createElement('dialog'), { className, textContent: '删除这笔记录？' });
+      document.body.append(dialog);
+      expect(css(dialog, 'display'), className).toBe('none');
+      dialog.showModal();
+      expect(css(dialog, 'display'), className).not.toBe('none');
+      dialog.close();
+      dialog.remove();
+    }
+  });
+
   it('loses to the App\'s own CSS, with no !important: the whole look is in @layer gugu', () => {
     const own = document.createElement('style');
     own.textContent = 'button { border-radius: 0; min-height: 50px } body { font-size: 18px }';

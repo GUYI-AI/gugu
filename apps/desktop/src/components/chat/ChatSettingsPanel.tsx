@@ -18,6 +18,7 @@ import { GroupMembersSection } from './GroupMembersSection'
 import type { OpenablePage } from './useSettingsPages'
 import { MemberListPanel, type MemberListPanelProps } from './MemberListPanel'
 import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
+import { PersonAliasRow } from './GroupInfoRows'
 import { ChatManagementActions, PhoneChatDetails } from './ChatManagementActions'
 import { SettingsPageHead } from './groupSettingsUi'
 import { settingsDangerRowStyle, settingsSectionLabelStyle } from './groupSettingsStyles'
@@ -144,6 +145,7 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
   const MAX_SHOWN = 9
   const shownMembers = drawerProfiles.slice(0, MAX_SHOWN)
   const { identitiesById } = useChatStore('identitiesById')
+  const peer = activeChat.kind === 'dm' ? identitiesById[activeChat.peer_user_id ?? ''] : undefined
   const names = useShownAgentName(shownMembers.map(member => ({ name: member.displayName, createdAt: member.type === 'agent' ? identitiesById[member.id]?.created_at ?? undefined : undefined })))
   const overflow = drawerProfiles.length - MAX_SHOWN
 
@@ -205,6 +207,7 @@ function ChatRightPanelBody({ mobile, activeChat, initialPage, opening, onClose,
               </div>
             )}
           </div>
+          <PersonAliasRow personId={peer?.type === 'human' ? peer.id : null} mobile={mobile} />
           <div className="mb-4"><GroupAgentFloodSettings key={activeChat.id} chatId={activeChat.id} /></div>
         </>
       )}

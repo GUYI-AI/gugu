@@ -32,7 +32,7 @@ export type { SessionLiveReply } from './live-reply';
  * person answers it wherever they follow that session, and the first answer settles it (`respond`). `kind` says how a
  * surface draws it; `payload` is that kind's own.
  */
-export const ASK_SOURCES = ['harness-permission', 'harness-question', 'agent-question', 'app-install', 'device-capability', 'password'] as const;
+export const ASK_SOURCES = ['harness-permission', 'harness-question', 'agent-question', 'app-install', 'device-capability', 'sandbox-host', 'password'] as const;
 export type AskSource = (typeof ASK_SOURCES)[number];
 export type AskOrigin = { source: AskSource; payload?: unknown };
 
@@ -248,6 +248,11 @@ export interface SessionRecordSourceEvents {
    * from, when the source can tell; a fold's first read lets settled turns go by it (`TurnFold.settled`).
    */
   onEntries(entries: RecordEntry[], size?: number): void;
+  /**
+   * Asked between the pieces of a long read: settles once the next piece may be sent; undefined, or absent: now. A file
+   * is read faster than its turns are stored, and what waits to be stored is held in memory (`TurnFold.room`).
+   */
+  room?(): Promise<void> | undefined;
   /** 记录整份换掉了（分叉、被删重建、库被重置）。首次读取发现分叉时，须等重置完成才交付重读的条目。 */
   onReset(reason: Extract<RecordResetReason, 'source_replaced' | 'source_unreadable'>): void | Promise<void>;
   /** A live source can no longer follow its record. Keep existing history and expose the failure. */
@@ -269,9 +274,6 @@ export type SessionRecordResume = {
   readonly fingerprint: string;
 };
 
-/** Native primary-file lineage, used only to prove a fork's inherited prefix; never persisted. */
-export type RecordLineageNode = { uuid: string; parentUuid: string | null };
-
 export interface SessionRecordSource {
   readonly locator: SessionRecordLocator;
   /**
@@ -291,7 +293,6 @@ export interface SessionRecordSource {
   catchUp?(): Promise<void>;
   /** The record is not written yet: the source gave no entries and reads it once `catchUp` finds it. */
   awaiting?(): boolean;
-  getLineage?(): readonly RecordLineageNode[] | null;
   stop(): void;
   /** The record file as it is now (a snapshot source also finds a `.zst` archive); a filled-in picture is read back from it. */
   recordPath?(): Promise<string | null>;
@@ -648,7 +649,6 @@ export type JournalFoldChange = { readonly missing?: readonly JournalMissing[]; 
 export interface SessionTimeline {
   readonly epoch: string;
   getCursor(): RecordCursor;
-  getRecordLineage?(): readonly RecordLineageNode[] | null;
   readToolImage?(itemId: string, index: number): Promise<import('../acp/models/turns/tool-calls').ToolImage | null>;
   /** The newest turns, the stored ones among them read from the store (@@@no-resident-turns). */
   getSnapshot(options?: { limit?: number }): Promise<TimelineSnapshot>;
@@ -747,12 +747,13 @@ export interface SessionTimeline {
 // 会话页的读写都在会话页路由表上(手机和别的电脑开 `taskhost.*` 窗口问)。agent 的 session_* 跨机器动作(owner
 // 2026-09-30)是同一张表上的 `agentSession.<动作>(caller, action)`,经 `taskhost.call` 一问一答:载荷是本机工具的那一份
 // (`SessionAction`,外加 locate / peers / app_install),应答是那个动作的结果(id 裸的,发起方在 MCP 边界编码)。
-// 另一台机器上的 App 调用方只收 `message`、`spawn` 和 `app_call`;`app_call` 也只收 App(agent 在自己那台机器上有
+// 另一台机器上的 App 调用方只收 `message`、`spawn`、`app_history` 和 `app_call`;后两个也只收 App(`app_call`:agent 在自己那台机器上有
 // 文件工具、有自己的工具)。一条会话工作副本里的文件经 `app_call` 的 `filesList` / `filesRead` 读。
 
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
+  'app_history',
 ] as const;
 
 /** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
@@ -813,6 +814,8 @@ export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
 } };
 /** App 调用方给一条会话发消息(会话 id 由发起方从那台机器的会话列表里取)。 */
 export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string } & AppMessageOptions;
+/** App 调用方读那台机器上一个 agent 的一页对话(`agents:history:all-machines`);`before` 是上一页给的游标。答一页,超过 `APP_CALL_MAX_BYTES` 就少给几轮。 */
+export type AppHistoryAction = { action: 'app_history'; session_ids: [string]; before?: number };
 
 /**
  * App 调用方让那台机器替它的页面做一个「跟着会话的机器」的动词(页面在那台机器的一条会话里;owner 10-16「程序跟着数据」):
@@ -891,7 +894,6 @@ export const SESSION_OPTION_DIMENSIONS = ['mode', 'model', 'effort', 'fast'] as 
 export type SessionOptionDimension = (typeof SESSION_OPTION_DIMENSIONS)[number];
 
 export type SessionpageSessionCancelRequest = { conversationId: string; turnId?: string };
-export type SessionpageSessionDeleteRequest = { conversationId: string };
 /** 三格都可选,给了哪格改哪格;`archived: true` 只归档(手机上不列归档的,取消归档在桌面做)。 */
 export type SessionpageSessionUpdateRequest = {
   conversationId: string;
@@ -1044,7 +1046,7 @@ export type SessionpageScheduleDigest = {
  */
 /** 展示(产品词):编程 = 终端腿,通用 = 聊天腿。与桌面 composer 的 SessionView 同一套词。 */
 export type SessionpageSessionView = 'code' | 'general';
-export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access' | 'own';
+export type SessionpagePermissionMode = 'plan' | 'read-only' | 'edit' | 'ai-review' | 'full-access';
 
 export type SessionpageHarnessOption = {
   id: string;
@@ -1165,7 +1167,8 @@ export type SessionpageSessionCreateModels = {
   /** 咕咕那一组缺席的原因（产品定性原话）；在场时 null。 */
   guguReason: string | null;
   /**
-   * `selected`(这家自家的默认模型)在那台机器上有没有凭据(#6264)—— 与桌面 composer 定默认值用的同一个读数。
+   * 请求点名的自家模型(没点名就是 `selected`,这家自家的默认)在那台机器上跑不跑得动(#6264):有凭据,或引擎
+   * 不要凭据就给跑。与桌面 composer 定默认值用的同一个读数,它答得出时盖过下面的账号读数。
    * 有的家(codex)没登录也报得出自家目录,光看 `harnessState: ready` 会把默认按在一个一跑就 401 的模型上。
    * 旧版机器端不报 = 缺席,按 `unknown` 处理(维持原行为)。
    */

@@ -95,6 +95,6 @@ it('localizes unavailable index errors and refuses to turn unknown diagnostics i
   api.scanCodexTasks.mockResolvedValue({ status: 'unavailable', reason: 'unsupported-index', rows: [], blocked: [] })
   const provider = withCodexTaskImport(base)
   await expect(provider.scan(null)).rejects.toThrow('codex-import-index-unreadable:')
-  expect(importFailureDescription(new Error('Error: codex-import-index-unreadable:'))).toContain('local Codex task index')
+  expect(importFailureDescription(new Error('Error: codex-import-index-unreadable:'))).toContain('The Codex task index on this computer')
   expect(importFailureDescription(new Error('EACCES /private/source'))).toBeUndefined()
 })

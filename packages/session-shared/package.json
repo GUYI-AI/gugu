@@ -10,6 +10,7 @@
   ],
   "exports": {
     "./content-menu": "./src/content-menu.ts",
+    "./open-layer": "./src/open-layer.ts",
     "./voice-level": "./src/voice-level.ts",
     "./canonical-path": "./src/canonical-path.ts",
     "./copy-confirmation": "./src/copy-confirmation.ts",

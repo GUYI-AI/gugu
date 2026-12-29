@@ -75,7 +75,7 @@ export const zhCNSessionScheduleMessages: Record<SessionScheduleMessageKey, stri
   'sessionSchedule.more': '+{count}',
   'sessionSchedule.listTitle': '此智能体有 {count} 个定时',
   'sessionSchedule.lastDelivered': '上次 {when} 已送达',
-  'sessionSchedule.missed.deadline_exceeded': '{when} 已错过：本机当时未开机',
+  'sessionSchedule.missed.deadline_exceeded': '{when} 已错过：这台电脑当时未开机',
   'sessionSchedule.missed.previous_running': '{when} 已错过：上一次尚未运行完成',
   'sessionSchedule.missed.other': '{when} 已错过',
   'sessionSchedule.failed.interrupted_by_restart': '{when} 未送达：{brand}已重启',

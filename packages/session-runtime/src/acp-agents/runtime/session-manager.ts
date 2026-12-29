@@ -526,6 +526,8 @@ export class SessionManager implements InboundRouter {
         capabilitySpawnEnv: input.capabilitySpawnEnv,
         capabilitySpawnArgs: input.capabilitySpawnArgs,
         buildClient: (_agent, context) => buildAgentClient(context, this, input.runContext.sandbox ? null : this.ports),
+        // A side chat has no conversation of its own to be asked in: its source's.
+        askSandboxHost: (host, signal) => this.deps.askSandboxHost(input.sourceSessionId ?? input.sessionId, host, signal),
         onStderrLine: (line: string) => {
           noteCodexPreparation(input.providerId, line, this.startProgress, input.sessionId, () => this.syncRecord(record));
           const failure = behavior.turnFailure?.fromStderrLine?.(line);
@@ -1345,10 +1347,6 @@ export class SessionManager implements InboundRouter {
     return result;
   }
 
-  isRunning(sessionId: string): boolean {
-    return this.cells.has(sessionId);
-  }
-
   turnEnvelope(sessionId: string): TurnEnvelope | null {
     return this.cells.get(sessionId)?.cell.turnEnvelope ?? null;
   }
@@ -1727,14 +1725,12 @@ export class SessionManager implements InboundRouter {
     voiceCallActive?: boolean;
     voiceCallPrompt?: string;
     credentialRefusal?: { code: string; said: string } | null;
-    gatewayRefusal?: string;
   }): { delivered: boolean } {
     const record = this.cells.get(input.sessionId);
     if (!record || record.phase === 'lost') return { delivered: false };
     if (input.voiceCallActive !== undefined) record.cell.setVoiceCallActive(input.voiceCallActive, input.voiceCallId, input.voiceCallPrompt);
     if (input.turnContext) record.cell.setTurnContext(input.turnContext.key, input.turnContext.text);
     if (input.credentialRefusal !== undefined) record.cell.noteCredentialRefusal(input.credentialRefusal);
-    if (input.gatewayRefusal) record.cell.noteGatewayRefusal(input.gatewayRefusal);
     if (input.notice) {
       if (record.phase === 'ready') this.pushSessionNotice(record, input.notice);
       else record.announcedNotices.push(input.notice);
@@ -1976,7 +1972,6 @@ export class SessionManager implements InboundRouter {
     }
     return ok();
   }
-
 
   private async beginSessionMetadata(record: SessionRecord, behavior: IAcpBehavior): Promise<(response: unknown) => Promise<void>> {
     const { input } = record;

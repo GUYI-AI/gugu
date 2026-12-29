@@ -51,17 +51,20 @@ export function applyStartToAuthExpiry(
   });
 }
 
+function writeAuthExpiry(effect: AuthExpiryEffect, sessionId: Parameters<AuthExpiryWriter['mark']>[1], writer: AuthExpiryWriter, failure: string): Promise<void> | null {
+  if (!effect) return null;
+  const run = effect.kind === 'mark' ? writer.mark(effect.providerId, sessionId) : writer.clear(effect.providerId, sessionId);
+  return run.catch((error: unknown) => {
+    writer.log(failure, { providerId: effect.providerId, effect: effect.kind, error: String(error) });
+  });
+}
+
 /** 把一条回合的结局落到标记上。写失败只记日志 —— ❌ 冒到会话那一侧(那会把一次状态写失败升级成会话出错)。 */
 export function applyTurnToAuthExpiry(
   event: Parameters<typeof authExpiryEffect>[0],
   writer: AuthExpiryWriter
 ): Promise<void> | null {
-  const effect = authExpiryEffect(event);
-  if (!effect) return null;
-  const run = effect.kind === 'mark' ? writer.mark(effect.providerId, event.sessionId) : writer.clear(effect.providerId, event.sessionId);
-  return run.catch((error: unknown) => {
-    writer.log('auth expiry update failed', { providerId: effect.providerId, effect: effect.kind, error: String(error) });
-  });
+  return writeAuthExpiry(authExpiryEffect(event), event.sessionId, writer, 'auth expiry update failed');
 }
 
 // ── 「编程」(终端)会话这条腿 ───────────────────────────────────────────────────
@@ -103,10 +106,5 @@ export function applyHookToAuthExpiry(
   event: Parameters<typeof hookAuthExpiryEffect>[0],
   writer: AuthExpiryWriter
 ): Promise<void> | null {
-  const effect = hookAuthExpiryEffect(event);
-  if (!effect) return null;
-  const run = effect.kind === 'mark' ? writer.mark(effect.providerId, event.sessionId) : writer.clear(effect.providerId, event.sessionId);
-  return run.catch((error: unknown) => {
-    writer.log('auth expiry update from hook failed', { providerId: effect.providerId, effect: effect.kind, error: String(error) });
-  });
+  return writeAuthExpiry(hookAuthExpiryEffect(event), event.sessionId, writer, 'auth expiry update from hook failed');
 }

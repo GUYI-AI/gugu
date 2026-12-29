@@ -92,6 +92,28 @@ import Foundation
             if mode == "new-login" { check(stored?.accessToken == next, "new-login: late old cleanup cannot alter the new login") }
             else { check(stored == nil, "\(mode): remote completion cannot restore the old login") }
         }
+        // A login put away for another account or server is not signed out: this device stops, the server hears nothing.
+        let store = GuguIOSOwnerRetirementStore(directory: root.appendingPathComponent("set-aside"))
+        var stored: GuguIOSStoredSession? = .init(ownerId: owner, accessToken: old, expiresAt: Date().addingTimeInterval(3600))
+        var localStops = 0, cleanups = 0
+        let session = GuguIOSOwnerSession(readStored: { stored }, installationId: { install },
+            verifyUser: { _, _ in fatalError("Setting aside cannot verify online") }, stopNative: { done in done(.success(())) },
+            retirementStore: store, stopLocal: { done in localStops += 1; done(.success(())) },
+            localSignOutCommitted: { _, _ in cleanups += 1 })
+        let aside = try await withCheckedThrowingContinuation { continuation in
+            session.prepareLocalMainWrite(nextOwnerId: nil, keepsLogin: true) { continuation.resume(with: $0) }
+        }
+        try session.commitMainWrite(aside) { stored = nil }
+        check(stored == nil && localStops == 1, "set-aside: the main login is cleared and this device stops")
+        check(cleanups == 0, "set-aside: no push close and no logout follow")
+        check(!FileManager.default.fileExists(atPath: root.appendingPathComponent("set-aside").appendingPathComponent(owner).path), "set-aside: no cleanup is recorded as owed")
+        let settled = try store.snapshot() == nil
+        check(settled, "set-aside: no retirement is left open")
+        let back = try await withCheckedThrowingContinuation { continuation in
+            session.prepareLocalMainWrite(nextOwnerId: owner, nextAccessToken: old) { continuation.resume(with: $0) }
+        }
+        try session.commitMainWrite(back) { stored = .init(ownerId: owner, accessToken: old, expiresAt: Date().addingTimeInterval(3600)) }
+        check(stored?.accessToken == old, "set-aside: the same login can be put back")
         print("SUMMARY \(checks) native local-first remote cleanup checks; injected HTTP, no live account")
     }
 }

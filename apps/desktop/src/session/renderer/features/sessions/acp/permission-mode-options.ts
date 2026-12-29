@@ -1,8 +1,9 @@
 import {
   classifyProviderPermissionMode,
   permissionModeSupportsBillingRoute,
-  GUGU_PERMISSION_MODES,
+  PERMISSION_TIERS,
   type GuguPermissionMode,
+  type PermissionTier,
   type ProviderPermissionModeMap,
 } from '@gugu/session-core/acp/client';
 import type { LiveSettingCapability } from '@gugu/session-core/agents/plugins';
@@ -69,15 +70,14 @@ export const PERMISSION_TIER_LABEL_KEYS = {
   edit: 'sessionSettings.permissionEdit',
   'ai-review': 'sessionSettings.permissionAiReview',
   'full-access': 'sessionSettings.permissionFullAccess',
-  own: 'sessionSettings.permissionOwn',
-} as const satisfies Record<GuguPermissionMode, SessionMessageLookupKey>;
+} as const satisfies Record<PermissionTier, SessionMessageLookupKey>;
 
 export function localizePermissionModeOptions(
   options: Options | null,
   translate: Translate,
   agentName: string,
   modeMap?: ProviderPermissionModeMap,
-  nameForTier?: (tier: GuguPermissionMode) => string
+  nameForTier?: (tier: PermissionTier) => string
 ): Options | null {
   if (!options) return null;
   // The host names its own reasons and labels by message key; a harness's own mode names pass through as they are.
@@ -87,7 +87,7 @@ export function localizePermissionModeOptions(
     description: shown(option.description),
   }]));
 
-  const labels: Record<GuguPermissionMode, { name: string; description: string }> = {
+  const labels: Record<PermissionTier, { name: string; description: string }> = {
     plan: {
       name: translate(PERMISSION_TIER_LABEL_KEYS.plan),
       description: translate('sessionSettings.permissionPlanHint'),
@@ -108,14 +108,10 @@ export function localizePermissionModeOptions(
       name: translate(PERMISSION_TIER_LABEL_KEYS['full-access']),
       description: translate('sessionSettings.permissionFullAccessHint'),
     },
-    own: {
-      name: translate(PERMISSION_TIER_LABEL_KEYS.own, { agent: agentName }),
-      description: translate('sessionSettings.permissionOwnHint', { agent: agentName }),
-    },
   };
 
   const collapsed: Options = {};
-  for (const rung of GUGU_PERMISSION_MODES) {
+  for (const rung of PERMISSION_TIERS) {
     // 规划由 `/plan` 进出(照 Orca),不在档位下拉里。
     if (rung === 'plan' && modeMap['read-only']) continue;
     const id = reportedIdFor(rung, options, modeMap);

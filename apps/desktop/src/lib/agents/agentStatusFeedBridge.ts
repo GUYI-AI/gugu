@@ -5,6 +5,8 @@ import type { LifeStatus, LifeView } from '@/session/shared/core/sessions/sessio
 import { setLocalAgentStatus, type LocalAgentStatus } from '../agentPresenceStore'
 import { parseProviderBlocker, parseProviderReviewGate } from '../sessionpageAgentProjection'
 import { desktopIpc, type DesktopIpc } from '../../platform/desktopIpc'
+import { localHostLinkOpen, onLocalHostLinkChange } from '@/session/renderer/lib/electron-api'
+import { AGENT_STATUS_FEED_SNAPSHOT_CHANNEL, agentStatusFeedEvent } from '@/session/shared/lib/ipc/shell-port'
 
 // 宿主按 agent 的流(spec agent-status-writer「宿主按 agent 的流」)在渲染层的落点。**渲染层的单属主** ——
 // 一个 app 级单例,不挂在任何视图上。
@@ -15,9 +17,6 @@ import { desktopIpc, type DesktopIpc } from '../../platform/desktopIpc'
 //   ③ 每一条按 agentId 写进那张唯一的表(setLocalAgentStatus)。
 // 先后只看宿主盖的版本(宿主进程里单调递增的一个数,出现、变化、消失都盖):快照与变化谁先到结果都一样,
 // 比已知旧的那一句对已知的没有话可说。❌ 不轮询、❌ 不在读的时候顺手纠正、❌ 自己推导状态。
-const AGENT_STATUS_FEED_EVENT = 'agent-status-feed'
-const AGENT_STATUS_FEED_SNAPSHOT = 'agent-status-feed:snapshot'
-
 /** 每个 agent 已经写进表的那一句的版本。它存在只为了认出乱序到达的旧话。 */
 const applied = new Map<string, number>()
 let installed = false
@@ -113,7 +112,7 @@ function apply(agentUserId: string, local: LocalAgentStatus | null, version: num
 
 /** (重)连接时的那一次对齐。快照里没有的 agent 此刻不绑在这台机器上:比快照旧的那一句作废。 */
 async function reconcile(api: DesktopIpc): Promise<void> {
-  const raw = await api.invoke(AGENT_STATUS_FEED_SNAPSHOT)
+  const raw = await api.invoke(AGENT_STATUS_FEED_SNAPSHOT_CHANNEL)
   if (!raw || typeof raw !== 'object') throw new Error('agent status feed snapshot is malformed')
   const version = readVersion((raw as { version?: unknown }).version, 'agent status feed snapshot')
   const entries = (raw as { entries?: unknown }).entries
@@ -136,7 +135,7 @@ export function installAgentStatusFeedBridge(): void {
   // 那一行 —— 不是降级兜底,是这条腿本来就不存在。
   if (!api) return
   installed = true
-  api.eventOn(AGENT_STATUS_FEED_EVENT, (value) => {
+  api.eventOn(agentStatusFeedEvent.name, (value) => {
     if (!value || typeof value !== 'object') throw new Error('agent status feed event is malformed')
     const event = value as { entry?: unknown; version?: unknown }
     apply(
@@ -145,5 +144,16 @@ export function installAgentStatusFeedBridge(): void {
       readVersion(event.version, 'agent status feed event'),
     )
   })
-  void reconcile(api)
+  // The host is the signed-in account's process. What it said goes with the link to it, and the process that answers next
+  // (another account, or the same one started again) counts its versions from the beginning.
+  onLocalHostLinkChange((open) => {
+    if (open) void reconcile(api)
+    else forget()
+  })
+  if (localHostLinkOpen()) void reconcile(api)
+}
+
+function forget(): void {
+  for (const agentUserId of applied.keys()) setLocalAgentStatus(agentUserId, null)
+  applied.clear()
 }

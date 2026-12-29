@@ -21,7 +21,7 @@ import { displayWidth } from './session-title-namer';
 
 export const SESSION_STATUS_DEFAULT_MODEL = 'gpt-6-luna';
 /** A long stretch of work is told by its newest rounds only. */
-export const STATUS_MAX_ROUNDS = 40;
+const STATUS_MAX_ROUNDS = 40;
 const MAX_INSTRUCTIONS = 5;
 
 const INSTRUCTION_CHARS = 300;

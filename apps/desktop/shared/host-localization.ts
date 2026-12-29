@@ -39,11 +39,11 @@ const HOST_CATALOG = {
     hostErrors: {
       secretsAway: '暂时读不出保存的密钥，请重试。',
       noKeychain: '这台电脑没有系统钥匙串，存不了密钥和登录信息。请装好并解锁钥匙串，再重启咕咕。',
-      agentNotOnDevice: '这个智能体不在当前设备上运行。',
+      agentNotOnDevice: '这个智能体不在这台设备上运行。',
       modelSessionUnknown: '模型默认已更新，但暂时无法确定该智能体的当前会话（{detail}）。请稍后重试。',
       modelRuntimeUnavailable: '模型默认已更新，但任务页运行时不可用，当前会话未能切换。',
       agentRuntimeNotConnected: '智能体运行时尚未连接。',
-      engineWithoutGuguModels: '这个智能体的引擎不支持咕咕提供的模型。',
+      engineWithoutGuguModels: '这类智能体不支持咕咕提供的模型。',
       guguModelNotOpen: '这个咕咕模型尚未对当前智能体开放（{model} / {protocol}）。',
       membershipRequired: '咕咕 {model} 需要开通会员。',
       membershipUnbuyable: '当前账号无法使用咕咕 {model}。如有需要，请联系管理员。',
@@ -120,11 +120,11 @@ const HOST_CATALOG = {
     chatCard: {
       messagesOne: '{count} 条新消息',
       messagesOther: '{count} 条新消息',
-      conversationsOne: '来自 {count} 个会话',
-      conversationsOther: '来自 {count} 个会话',
+      conversationsOne: '来自 {count} 个对话',
+      conversationsOther: '来自 {count} 个对话',
       authorSaid: '{author}：{body}',
-      unsureOne: '{count} 个会话有新消息',
-      unsureOther: '{count} 个会话有新消息',
+      unsureOne: '{count} 个对话有新消息',
+      unsureOther: '{count} 个对话有新消息',
     },
     /**
      * 会话页那一侧(electron/session/main)写给人看的字,由宿主整块注入(session/main/core/host-copy.ts)。
@@ -134,7 +134,7 @@ const HOST_CATALOG = {
      */
     sessionHost: {
       finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
-      /** 给 agent 的话里点到一档权限时,用界面上的叫法(和渲染层 sessionSettings.permission* 一字不差)。 */
+      /** 给 agent 的话里点到一档权限时,用界面上的叫法(和渲染层 sessionSettings.permission* 一字不差;`own` 只剩老会话记着,界面上没有这一项)。 */
       permissionTier: {
         plan: '规划', 'read-only': '每次询问', edit: '自动接受编辑', 'ai-review': '替我批准', 'full-access': '完全访问',
         own: '用 {agent} 自己的设置',
@@ -183,18 +183,20 @@ const HOST_CATALOG = {
         feishuPersonalUnconfirmed: '飞书未能确认个人账号的授权，请重新连接。',
         authorizationInvalid: '授权已失效，请重新连接。',
       },
+      /** 本机关着「终端（TUI）模式」时,谁要新建终端会话都收到这一句(人和智能体都读得到)。 */
+      terminalModeOff: '电脑「{computer}」没有开启「允许以终端（TUI）模式启动智能体」，所以没有新建终端会话。请改用通用（ACP）模式（session_spawn 传 transport: "acp"），或在那台电脑的设置 → 通用里开启它。',
       /** 沙盒开不起来、会话不能进沙盒时给人看的话。 */
       sandbox: {
-        untested: '{agent} 还没在沙盒里测过，所以不能在沙盒里运行。请换一个智能体，或者新建一个不开沙盒的聊天。',
-        account: '沙盒还不支持用账号登录的智能体。请让这个会话改用咕咕额度，或你自己添加的模型；不需要沙盒的话，新建一个不开沙盒的聊天。',
-        homeFolder: '这个会话的文件夹包含你的整个主目录，所以不能在沙盒里运行。请换一个项目文件夹。',
-        chatOnly: '终端还不支持沙盒，所以开着沙盒的会话只能用聊天。',
+        untested: '{agent} 还没在隔离运行里测过，所以不能隔离运行。请换一个智能体，或者新建一个不开隔离运行的聊天。',
+        account: '隔离运行还不支持用账号登录的智能体。请让这个会话改用咕咕额度，或你自己添加的模型；不需要隔离运行的话，新建一个不开隔离运行的聊天。',
+        homeFolder: '这个会话的文件夹包含你的整个主目录，所以不能隔离运行。请换一个项目文件夹。',
+        chatOnly: '终端还不支持隔离运行，所以开着隔离运行的会话只能用聊天。',
         /** 起沙盒的那个进程说的,随这一次的计划带过去。 */
         start: {
-          missing: '沙盒没能启动：这台电脑缺少它要的东西（{missing}）。请装好再重试。',
-          ubuntu: '沙盒没能启动：这台 Ubuntu 默认不让程序建立沙盒。请在终端里运行下面这条命令（要管理员密码），再重试。它只放行沙盒用的 bwrap，并且一直有效；代价是别的程序也能借 bwrap 建立隔离环境。\n\n{command}\n\n如果咕咕跑在容器里，请让管理容器的人放开这个限制。',
-          denied: '沙盒没能启动：系统不让程序建立沙盒。这在容器里常见，请让管理容器的人放开。',
-          linkedFolder: '沙盒没能启动：智能体要用的程序 {file} 装在一个软链接文件夹里，沙盒里找不到它。请把它装到普通文件夹里，或者新建一个不开沙盒的聊天。',
+          missing: '隔离运行没能启动：这台电脑缺少它要的东西（{missing}）。请装好再重试。',
+          ubuntu: '隔离运行没能启动：这台 Ubuntu 默认不让程序建立隔离环境。请在终端里运行下面这条命令（要管理员密码），再重试。它只放行隔离运行用的 bwrap，并且一直有效；代价是别的程序也能借 bwrap 建立隔离环境。\n\n{command}\n\n如果咕咕跑在容器里，请让管理容器的人放开这个限制。',
+          denied: '隔离运行没能启动：系统不让程序建立隔离环境。这在容器里常见，请让管理容器的人放开。',
+          linkedFolder: '隔离运行没能启动：智能体要用的程序 {file} 装在一个软链接文件夹里，隔离运行时找不到它。请把它装到普通文件夹里，或者新建一个不开隔离运行的聊天。',
         },
       },
       sessionOptions: {
@@ -237,7 +239,7 @@ const HOST_CATALOG = {
         cancelled: '手机上的任务已取消。',
         interrupted: '手机上的任务中断了，不确定做没做成，请到手机上看一下。',
       },
-      agentNotOnThisPhone: '此智能体当前不属于这个账号或这台手机，已停止执行；本机任务和历史已保留。',
+      agentNotOnThisPhone: '此智能体当前不属于这个账号或这台手机，已停止执行；这台手机上的任务和历史已保留。',
       agentGone: '这台手机已不再持有该智能体',
       phoneAgentsOnly: '这台手机只能创建手机智能体',
       deviceMismatch: '手机设备登记信息与当前宿主不一致',
@@ -275,10 +277,10 @@ const HOST_CATALOG = {
       callerOutdated: '请更新发起调用的那台电脑上的咕咕',
       callerDeviceOutdated: '请更新发起调用的那台设备上的咕咕',
       callerInvalid: '发起调用的一端版本太旧或连接信息无效',
-      askTaskAgent: '请通过这台手机上的任务智能体委托本机工作',
+      askTaskAgent: '请把手机上的事交给这台手机的任务智能体',
       requestReused: '原请求编号不能更换内容',
-      resultUnverifiable: '本机任务没有返回可核验结果',
-      requestUnreadable: '本机任务请求无法编码',
+      resultUnverifiable: '这台手机上的任务没有返回可核验结果',
+      requestUnreadable: '发给这台手机的请求无法编码',
       calendarNotConnected: '咕咕还不能用这台手机的日历。请用户在咕咕的「我的 → 本机控制」里连接日历，然后再试一次。',
       calendarAccessChanged: '日历连接有变动，智能体看不到上面的对话了。可以接着发消息。',
       skillsMax: '每个任务最多配置 {count} 个 Skill',
@@ -342,7 +344,7 @@ const HOST_CATALOG = {
       hoursAgo: '{count} 小时前',
       daysAgo: '{count} 天前',
       serverHasNone: '「{device}」是咕咕 server，不提供设备动作；要用屏幕、剪贴板、通知这些，请调用户自己的电脑或手机',
-      otherDevice: '设备能力只能由这台设备上的任务 Agent 使用。请在这台设备上创建任务 Agent：session_spawn device="device:{id}"。若任务宿主未启用，请主人先到那台设备开启任务宿主；不能由其他设备代调。',
+      otherDevice: '设备能力只能由这台设备上的任务智能体使用。请在这台设备上创建任务智能体：session_spawn device="device:{id}"。若任务宿主未启用，请主人先到那台设备开启任务宿主；不能由其他设备代调。',
       offline: '「{device}」现在离线（最后在线：{seen}），这次没有发出去；那台设备上的咕咕开着、联网后再试',
       listUnreadable: '「{device}」读取动作清单失败，这次没有发出去：{detail}',
       notSupported: '「{device}」上的咕咕还不支持被调用动作（版本太旧或还没接入），更新那台设备上的咕咕后再试',
@@ -535,7 +537,7 @@ const HOST_CATALOG = {
     sshInstall: {
       logConnect: '── 连接 {machine} ──',
       logDownload: '── 在 {machine} 上下载 ──',
-      logDesktopDownload: '── 该设备无法连接下载站,改由本机下载后传输 ──',
+      logDesktopDownload: '── 该设备无法连接下载站,改由这台电脑下载后传输 ──',
       logService: '── 注册常驻服务 ──',
       logLogin: '── 登录 ──',
       needsFetcher: '安装失败:需要 curl 或 wget 其中之一',
@@ -612,7 +614,7 @@ const HOST_CATALOG = {
       modelSessionUnknown: "The default model was updated, but the agent's current session could not be determined ({detail}). Try again later.",
       modelRuntimeUnavailable: 'The default model was updated, but the task runtime is not available, so the current session was not switched.',
       agentRuntimeNotConnected: 'The agent runtime is not connected yet.',
-      engineWithoutGuguModels: "This agent's engine does not support Gugu models.",
+      engineWithoutGuguModels: "This agent type does not support Gugu models.",
       guguModelNotOpen: 'This Gugu model is not available to this agent ({model} / {protocol}).',
       membershipRequired: 'Gugu {model} requires a membership.',
       membershipUnbuyable: 'Gugu {model} is unavailable to the current account. Contact your administrator if you need this.',
@@ -736,16 +738,17 @@ const HOST_CATALOG = {
         feishuPersonalUnconfirmed: 'Feishu could not confirm the authorization of your personal account. Connect again.',
         authorizationInvalid: 'The authorization is no longer valid. Connect again.',
       },
+      terminalModeOff: 'No terminal session was created: "Allow starting agents in terminal (TUI) mode" is off on the computer "{computer}". Use General (ACP) mode instead (session_spawn: pass transport "acp"), or turn it on in Settings → General on that computer.',
       sandbox: {
-        untested: '{agent} has not been tested in the sandbox, so it cannot run there. Choose another agent, or start a new chat without the sandbox.',
-        account: 'The sandbox does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need the sandbox, start a new chat without it.',
-        homeFolder: 'This session\'s folder contains your whole home folder, so it cannot run in the sandbox. Choose a project folder instead.',
-        chatOnly: 'Terminals do not support the sandbox yet, so a sandboxed session can only be a chat.',
+        untested: '{agent} has not been tested with Run isolated, so it cannot run isolated. Choose another agent, or start a new chat with Run isolated off.',
+        account: 'Run isolated does not support agents signed in with an account yet. Switch this session to Gugu credits or a model you added. If you do not need it, start a new chat with Run isolated off.',
+        homeFolder: 'This session\'s folder contains your whole home folder, so it cannot run isolated. Choose a project folder instead.',
+        chatOnly: 'Terminals do not support Run isolated yet, so an isolated session can only be a chat.',
         start: {
-          missing: 'The sandbox could not start: this computer is missing something it needs ({missing}). Install it, then try again.',
-          ubuntu: 'The sandbox could not start: this Ubuntu does not let programs make a sandbox by default. Run the command below in a terminal (it asks for an administrator password), then try again. It allows only bwrap, which the sandbox uses, and the change is permanent. The cost is that other programs can then use bwrap to isolate themselves too.\n\n{command}\n\nIf this is a container, ask whoever manages it to allow this.',
-          denied: 'The sandbox could not start: the system does not let programs make one. This is common in containers. Ask whoever manages it to allow this.',
-          linkedFolder: 'The sandbox could not start: the agent needs {file}, which is installed in a linked folder and cannot be found in the sandbox. Install it in an ordinary folder, or start a new chat without the sandbox.',
+          missing: 'The isolated run could not start: this computer is missing something it needs ({missing}). Install it, then try again.',
+          ubuntu: 'The isolated run could not start: this Ubuntu does not let programs make an isolated environment by default. Run the command below in a terminal (it asks for an administrator password), then try again. It allows only bwrap, which Run isolated uses, and the change is permanent. The cost is that other programs can then use bwrap to isolate themselves too.\n\n{command}\n\nIf this is a container, ask whoever manages it to allow this.',
+          denied: 'The isolated run could not start: the system does not let programs make an isolated environment. This is common in containers. Ask whoever manages it to allow this.',
+          linkedFolder: 'The isolated run could not start: the agent needs {file}, which is installed in a linked folder and cannot be found there. Install it in an ordinary folder, or start a new chat with Run isolated off.',
         },
       },
       sessionOptions: {

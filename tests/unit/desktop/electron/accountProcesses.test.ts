@@ -38,6 +38,11 @@ const serve = () => setTimeout(() => {
   if (process.env.FAKE_RAW_REPORT) return fs.writeSync(3, process.env.FAKE_RAW_REPORT + '\\n')
   fs.writeSync(3, JSON.stringify({ event: 'ready', socket: '/run/' + input.account + '.sock' }) + '\\n')
   if (process.env.FAKE_KEYS === '1') askKeys()
+  // As a fatal error: the summary is written, and the process exits at once.
+  if (process.env.FAKE_FATAL_SUMMARY) {
+    fs.writeSync(3, JSON.stringify({ event: 'error-summary', summary: { type: 'TypeError' } }) + '\\n')
+    process.exit(1)
+  }
   setTimeout(() => fs.writeSync(3, JSON.stringify({ event: 'device', deviceId: 'device-of-' + input.account + '-' + process.pid }) + '\\n'), Number(process.env.FAKE_DEVICE_MS || 0))
   if (process.env.FAKE_CRASH_MS) setTimeout(() => process.exit(5), Number(process.env.FAKE_CRASH_MS))
 }, Number(process.env.FAKE_REPORT_MS || 0))
@@ -128,7 +133,7 @@ beforeEach(() => {
     appearance: () => ({ locale: 'zh-CN', dark: false }),
     keys: async () => { throw new Error('nothing asks here') },
     makeDirectory: (id) => { made.push([id, existsSync(path.join(root, 'userData', 'accounts', id))]) },
-    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '', FAKE_RAW_REPORT: '', FAKE_KEYS: '' },
+    env: { ...process.env, FAKE_EXIT: '', FAKE_FAIL: '', FAKE_REPORT_MS: '', FAKE_DEVICE_MS: '', FAKE_STOP_MS: '', FAKE_IGNORE_EOF: '', FAKE_SIGNOUT_CODE: '', FAKE_SIGNOUT_HANG: '', FAKE_SIGNOUT_FAIL_ONCE: '', FAKE_CRASH_MS: '', FAKE_SIGNOUT_DELAY_MS: '', FAKE_RAW_REPORT: '', FAKE_KEYS: '', FAKE_FATAL_SUMMARY: '' },
     readyTimeoutMs: 10_000,
   }
   processes = createAccountProcesses(deps)
@@ -200,6 +205,15 @@ describe('account processes', () => {
     expect(later.device(A)).toBe(`device-of-${A}-${running.pid}`)
     await later.stop(A)
     expect(later.device(A)).toBeNull()
+  })
+
+  it('passes on the error summary of a process that ends right after writing it', async () => {
+    const got: unknown[][] = []
+    deps.env = { ...deps.env, FAKE_FATAL_SUMMARY: '1' }
+    const failing = createAccountProcesses({ ...deps, errorSummary: (...args) => got.push(args) })
+    await failing.ensure(A, mint).catch(() => undefined)
+    await vi.waitFor(() => expect(got).toEqual([[A, { type: 'TypeError' }, undefined]]))
+    await failing.stopAll()
   })
 
   it('signs out once its process has stopped, in a process of its own; the window never touches the stored sign-in', async () => {

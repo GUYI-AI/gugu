@@ -123,7 +123,7 @@ describe('atomic writes keep final and temporary file names separate', () => {
       download: async (_revision, _context, sink) => {
         await sink.write(fixture)
         const bytes = await sink.commit()
-        staging(await readdir(join(directory, sha)))
+        staging(await readdir(join(directory, sha.slice(0, 32))))
         return bytes
       },
     }

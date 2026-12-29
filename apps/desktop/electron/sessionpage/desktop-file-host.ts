@@ -10,8 +10,10 @@ import { egress } from '@gugu/core/shared/egress'
 import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
 import { systemOnline } from '../foundation/egress/system-online'
 import type { BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
+import { accountHomeEnv } from '../account-closure/service'
 import { createAttachmentUploadHost } from '../attachmentUploadHost'
 import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
+import { windowHeldFiles } from '../heldFileRecords'
 import { rendererImagePreview, rendererMarkPicture } from '../imagePreview'
 import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
@@ -21,6 +23,8 @@ import { askSaveTarget, loadFileHandlers, setFolderFileActions } from './host-ap
 import { sanitizeRemoteFileName } from '../remoteFileOpen'
 import { openedCopy, savedCopy } from '../openedFile'
 import { hostCopy } from '../host-locale-store'
+import type { MacHelperClient } from '../device-actions/native/mac-helper-client'
+import { macFileIcons } from '../device-actions/native/mac-file-icons'
 import { chatFileActions } from '../chatFileActions'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
@@ -28,11 +32,13 @@ import { platformAudioTranscription } from './sessionpage-platform-transcription
 import { platformVideoGeneration } from './sessionpage-platform-video'
 import { nodeDrawAiMark } from './ai-image-label'
 import { platformImageGeneration } from './sessionpage-platform-image'
-import { dataPath, homePath } from '@gugu/core/local/state/localData'
+import { dataPath } from '@gugu/core/local/state/localData'
+import { sessionDataDirFor } from '../../shared/session-layout'
 
 export function installDesktopFileHost({
-  readAuth, requireAuth, accountProcessDevice, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
+  macHelper, readAuth, requireAuth, accountProcessDevice, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
 }: {
+  macHelper: () => MacHelperClient | null
   readAuth: RuntimeAuthProvider['getAuth']
   requireAuth: () => Promise<RuntimeAuth>
   accountProcessDevice?: (owner: string) => Promise<string | null>
@@ -49,7 +55,12 @@ export function installDesktopFileHost({
   const desktopFiles = createDesktopFileAccess({ auth: readAuth, accountProcessDevice, tempRoot: remoteFileTempRoot, downloads,
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
-    deviceStore: homePath(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
+    // @@@kept-files-account-home - A window publishes what the person sends as the account's device, and the account's
+    // process is what answers other devices for it, from its own home: the kept copies and their records go there.
+    accountEnv: accountProcessDevice
+      ? accountId => windowHeldFiles(accountHomeEnv(sessionDataDirFor(app.getPath('userData'), accountId)))
+      : () => process.env,
+    home: resolveGuguHome(process.env),
     settings: accessToken => makeIdentityClient(accessToken) as unknown as SettingsTableClient,
   })
   // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
@@ -82,6 +93,7 @@ export function installDesktopFileHost({
   subscribeBackendRecovered(resumeDeclaredUploads)
   // Main carries the desktop's file reads: its backend answering again is the windows' cue to read what the line failed.
   subscribeBackendRecovered(() => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('files:back') })
+  const icons = new Map<string, string>()
   const fileActions = chatFileActions({
     labels: () => hostCopy().fileActions,
     metadata: context => desktopFiles.providers.metadata(context),
@@ -100,7 +112,18 @@ export function installDesktopFileHost({
     programs: async (path, name) => {
       try {
         const handlers = await loadFileHandlers()
-        return await (path ? handlers.fileHandlers(path) : handlers.handlersForDownload(name))
+        const programs = await (path ? handlers.fileHandlers(path) : handlers.handlersForDownload(name))
+        const helper = process.platform === 'darwin' ? macHelper() : null
+        if (!helper) return programs
+        const missing = programs.map(program => program.id).filter(id => !icons.has(id))
+        if (missing.length) {
+          try {
+            for (const [id, icon] of await macFileIcons(helper, missing, 40)) icons.set(id, icon)
+          } catch (error) {
+            createLogger('files').warn({ error }, 'Cannot load application icons')
+          }
+        }
+        return programs.map(program => ({ ...program, icon: icons.get(program.id) }))
       }
       catch (error) { createLogger('files').warn({ error }, 'Cannot list file handlers'); return [] }
     },

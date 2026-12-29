@@ -12,7 +12,6 @@ import {
   type JournalSegment,
   type ReadBounds,
   type TimelineTurnStore,
-  type RecordLineageNode,
   type SessionRecordLocator,
   type SessionRecordSource,
   type TurnFoldDeps,
@@ -29,7 +28,6 @@ export type FoldRequest = {
   place?: RecordPlace;
   /** Gugu's journal of the session (`session-journal.ts`), folded with the record. */
   journal: SessionRecordLocator | null;
-  parentLineage?: readonly RecordLineageNode[];
   sessionId: string;
   answerableQuestions?: boolean;
   /** An ACP session: its journal is its turns, its record (written later, or never) fills them in. */
@@ -67,7 +65,7 @@ function foldSources(request: FoldRequest, live: boolean, readBounds?: ReadBound
     // What a source reports (`RecordSourceWarn`: a line it skipped, a folder watch that failed) reaches the host's log.
     ...(warn ? { warn: (message: string, detail?: Record<string, unknown>) => warn(detail ? `${message} ${JSON.stringify(detail)}` : message) } : {}) };
   return () => ({
-    source: request.locator ? createSessionRecordSource(request.locator, { parentLineage: request.parentLineage, ...reading }) : emptyRecordSource(own),
+    source: request.locator ? createSessionRecordSource(request.locator, reading) : emptyRecordSource(own),
     // The host that writes the journal says when it did (`onJournalWritten`): the fold reads it on when asked to catch up.
     journal: request.journal ? createSessionRecordSource(request.journal, { tailDriver: 'external', ...(request.journalBase ? { journalBase: request.journalBase } : {}),
       ...(request.journalSegment ? { journalSegment: request.journalSegment } : {}), ...(readBounds ? { readBounds } : {}) }) : null,

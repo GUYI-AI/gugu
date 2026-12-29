@@ -26,7 +26,8 @@ function mount(phone: boolean) {
   root = createRoot(host)
   flushSync(() => root.render(<LoginPage />))
 }
-const button = (label: string) => [...host.querySelectorAll('button')].find(node => node.textContent === label)
+// A button by its accessible name: side by side the ways in show a short name and keep the sentence as theirs.
+const button = (label: string) => [...host.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') ?? node.textContent) === label)
 
 it('offers no phone way where the server declares none', () => {
   mount(false)
@@ -40,6 +41,12 @@ for (const width of [1080, 390]) it(`signs in with a number and its code, ${widt
   state.verify.mockResolvedValue({ success: true, session: { user: { id: 'u' } } })
   state.accept.mockResolvedValue(undefined)
   mount(true)
+  // The field and its button come first; Google and the phone stand side by side under them.
+  const ways = [button('用 Google 登录')!, button('用手机号登录')!]
+  expect(ways.map(node => node.textContent)).toEqual(['Google', '手机号'])
+  const [google, number] = ways.map(node => node.getBoundingClientRect())
+  expect(google.top).toBe(number.top)
+  expect(google.top).toBeGreaterThan(button('继续')!.getBoundingClientRect().bottom)
   await userEvent.click(button('用手机号登录')!)
   expect(host.querySelector('input[type=email]')).toBeNull()
   expect(host.textContent).toContain('已有邮箱账号？')

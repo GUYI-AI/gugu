@@ -71,4 +71,4 @@ export const zhCNDeviceActionGroups = {
 
 export const enUSWidgetUnavailable = { "missing": "App is not installed.", "disabled": "App is switched off.", "view": "This App view is unavailable.", "platform": "This App cannot run here." } as const
 
-export const zhCNWidgetUnavailable = { "missing": "尚未安装应用。", "disabled": "应用已关闭。", "view": "此应用视图不可用。", "platform": "此设备无法运行此应用。" } as const
+export const zhCNWidgetUnavailable = { "missing": "尚未安装应用。", "disabled": "应用已关闭。", "view": "此应用视图不可用。", "platform": "这台设备无法运行此应用。" } as const

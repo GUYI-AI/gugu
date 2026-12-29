@@ -1,7 +1,8 @@
 import { Dialog as DrawerPrimitive } from '@base-ui/react/dialog';
 import type { ComponentProps, CSSProperties } from 'react';
 import { UiPortalContainerProvider, useUiPopupZIndex, useUiPortalContainer, useKeyboardInsetRef } from '@gugu/session-ui/react/primitives';
-import { useOverlayScrimRef, useProbedRef } from '@/lib/overlayOcclusion';
+import { useProbedRef } from '@/lib/overlayOcclusion';
+import { Dialog } from '@/components/ui/Dialog';
 import { ModalSurfaceProvider } from '@renderer/lib/modal/modal-surface';
 import { cn } from '@renderer/utils/utils';
 
@@ -22,15 +23,13 @@ export function DrawerContent({
   const zIndex = useUiPopupZIndex();
   const container = useUiPortalContainer();
   const popupRef = useProbedRef('session-drawer', useKeyboardInsetRef(ref));
-  const scrimRef = useOverlayScrimRef<HTMLDivElement>();
 
   return (
     <DrawerPrimitive.Portal data-slot="sheet-portal" container={container}>
-      <DrawerPrimitive.Backdrop
-        ref={scrimRef}
+      <Dialog.Backdrop
         data-slot="sheet-overlay"
         style={{ zIndex }}
-        className="fixed inset-0 z-[var(--z-modal)] bg-[var(--bg-overlay-modal)] transition-opacity duration-[var(--dur-med)] data-ending-style:opacity-0 data-starting-style:opacity-0"
+        className="z-[var(--z-modal)] bg-[var(--bg-overlay-modal)] transition-opacity duration-[var(--dur-med)] data-ending-style:opacity-0 data-starting-style:opacity-0"
       />
       <DrawerPrimitive.Popup
         ref={popupRef}
@@ -45,7 +44,7 @@ export function DrawerContent({
         }}
         className={cn(
           'fixed z-[var(--z-modal)] flex flex-col gap-[var(--spacing-lg)] bg-[var(--card)] bg-clip-padding text-sm shadow-[var(--shadow-modal)]',
-          'transition duration-[var(--dur-slow)] ease-in-out [-webkit-app-region:no-drag] data-ending-style:opacity-0 data-starting-style:opacity-0',
+          'transition duration-[var(--dur-slow)] ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0',
           // Only the corners that face the app use the dialog radius. The docked edge sits flush.
           'data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-[var(--phone-keyboard-inset,0px)] data-[side=bottom]:h-auto data-[side=bottom]:rounded-t-[var(--radius-dialog)] data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem]',
           'data-[side=left]:top-0 data-[side=left]:bottom-[var(--phone-keyboard-inset,0px)] data-[side=left]:left-0 data-[side=left]:w-3/4 data-[side=left]:rounded-r-[var(--radius-dialog)] data-[side=left]:sm:max-w-md data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem]',

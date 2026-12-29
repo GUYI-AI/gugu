@@ -697,7 +697,7 @@ const chatFolders = (ctx = state.ctx) => ctx?.chat?.folders ?? []
 function copyOf(ctx = state.ctx) {
   if (ctx?.workspace) return ctx.workspace
   const folders = chatFolders(ctx)
-  const picked = folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
+  const picked = !state.pickedFolder && folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
   return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, liveChanges: picked.thisMachine === true || picked.liveChanges !== false, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
 }
 const choosesFolder = (ctx = state.ctx) => !ctx?.workspace && chatFolders(ctx).length > 1
@@ -784,6 +784,14 @@ async function applyContext(ctx) {
   hearTerminalOffers()
   const revealChanged = previous?.viewState?.reveal !== ctx.viewState?.reveal || previous?.viewState?.revealRequest !== ctx.viewState?.revealRequest
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || revealChanged ? ctx.viewState : undefined
+  // An explicit folder request selects a mount once. Layout reports must leave subsequent navigation alone.
+  if (previous?.chat?.id !== ctx.chat?.id) state.pickedFolder = null
+  const targetMount = restored?.root === 'workspace' && typeof restored.workspace === 'string'
+  if (targetMount) {
+    state.pickedFolder = restored.workspace
+    state.listError = null
+    hideBanner()
+  }
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
     // The top is null. A tab kept from before `openFolderInTab` said so names it ''.
@@ -811,7 +819,7 @@ async function applyContext(ctx) {
   document.body.classList.toggle('no-list', !inGroup || !canRead() || !!ctx.file)
   // Its machine updated to tell this one its changes (or no longer does): heard anew, the folders listed read again.
   const liveTurned = copyOf(previous)?.liveChanges !== copyOf(ctx)?.liveChanges
-  if (previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file || liveTurned) {
+  if (targetMount || previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file || liveTurned) {
     // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's
     // folders listed here (the file panel's own pushes) — every call names its place.
     watchHere(ctx, roots)
@@ -824,7 +832,7 @@ async function applyContext(ctx) {
       : shown !== null && shownPlace(previous) === shownPlace(ctx) && roots.includes(shown) ? shown
         : remembered(rootChoiceKey(ctx), roots, roots[0] ?? null)
     // The root on screen is the same place still (its conversation arrived, say): the person stays where they are.
-    const stays = !!previous && state.root === shown && shown !== null && shownPlace(previous) === shownPlace(ctx) && !!previous.file === !!ctx.file
+    const stays = !targetMount && !!previous && state.root === shown && shown !== null && shownPlace(previous) === shownPlace(ctx) && !!previous.file === !!ctx.file
     if (!stays) {
       if (!restored) state.folder = null
       forgetListed()
@@ -1678,7 +1686,7 @@ function renderCrumbs() {
   }
   // Several folders: 电脑文件 is the way back to picking one, and the only crumb until one is picked.
   const choosing = inWorkspace() && choosesFolder()
-  if (choosing && !copyOf()) {
+  if (inWorkspace() && !copyOf()) {
     nav.replaceChildren(Object.assign(crumb(t.workingCopy, null, true), { onclick: null }))
     nav.hidden = false
     return
@@ -2828,6 +2836,7 @@ async function openInHost(entry, ask = false, intent = 'navigate') {
   for (const li of $('file-list').querySelectorAll('li[data-id]')) markOpened(li)
   try {
     const viewState = { root: state.root, folder: state.folder, filter: state.filter, kind: state.kind, sort: state.sort, filters: state.filters, picked: [...state.picked], selecting: state.selecting, pickFrom: state.pickFrom, scrollTop: $('file-list').scrollTop }
+    if (inWorkspace() && !state.ctx.workspace) viewState.workspace = copyOf().id
     await gugu.files.openWith(entry, { intent, viewState, ...(ask ? { ask: true } : {}), ...(ask ? {} : viewedWith(entry)) })
   } catch (error) {
     if (!attempt || state.openingImage === attempt) showBanner(failureText(error), 'error', false, error)

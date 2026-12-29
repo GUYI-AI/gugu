@@ -92,6 +92,7 @@ export async function planSandbox(
     tmp: tmp!,
     handed: handed!,
     tmpEnv: [...(declared.tmpEnv ?? [])],
+    quiet: { env: [...(declared.quiet.env ?? [])], args: [...(declared.quiet.args ?? [])] },
     failed: { ...sessionHostCopy().sandbox.start },
   };
   return { sandbox, configRootEnv: Object.fromEntries(Object.keys(runContext.configRootEnv).map((name) => [name, config])) };

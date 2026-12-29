@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatMessage, stringifyLogValue } from './format';
+import { stringifyLogValue } from './format';
 
 describe('stringifyLogValue', () => {
   it('writes an object in full under every key it appears', () => {
@@ -9,7 +9,6 @@ describe('stringifyLogValue', () => {
       second: shared,
       list: [shared, shared],
     });
-    expect(formatMessage(['pair', [shared, shared]])).toBe(`pair ${JSON.stringify([shared, shared])}`);
   });
 
   it('still marks an object that contains itself, at any depth', () => {

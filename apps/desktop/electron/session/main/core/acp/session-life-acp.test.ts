@@ -89,7 +89,7 @@ import { connectionLaunches } from '../agents/connection-launches';
 import { setEmdashPlatformRelease } from './emdash-platform-injector';
 import { sessionLaunchSandboxed } from '../../../../foundation/session-sandbox';
 
-const gen = { auth: 1, attempt: 1 } as unknown as Gen;
+const gen = { attempt: 1 } as unknown as Gen;
 const ctx = (steer = false) => ({ gen, signal: new AbortController().signal, steer });
 const row = { seq: 1, sessionId: 's', kind: 'ordinary', state: 'dispatching', message: { id: 'm', text: 'hi' }, sources: [], turn: { kind: 'prompt' } } as never;
 const processLease = async () => (await acpWorkerLease('s')) as unknown as ProcessLease;

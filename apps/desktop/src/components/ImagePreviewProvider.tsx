@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom'
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys'
 import { useTranslation } from 'react-i18next'
 import type { FileProgress } from '@gugu/core/shared/fileResolver'
+import { holdOpenLayer } from '@gugu/session-shared/open-layer'
 import type PhotoSwipe from 'photoswipe'
 import type { Bounds, PhotoSwipeOptions, SlideData } from 'photoswipe'
 import 'photoswipe/style.css'
@@ -388,7 +389,6 @@ function wireViewer(pswp: PhotoSwipe, view: ViewerWindow, mobile: boolean, dialo
     root.setAttribute('data-testid', AUTOMATION_TEST_IDS.imagePreviewOverlay)
     root.setAttribute('aria-modal', 'true')
     root.setAttribute('aria-label', dialogLabel)
-    root.classList.add('window-no-drag-region')
     markCurrentImage()
   })
 }
@@ -727,6 +727,7 @@ export function ImagePreviewProvider({ children }: { children: ReactNode }) {
           // In its own window the viewer is the window: its top bar is where the window is dragged (imagePreview.css).
           pswp.element.style.setProperty('--gg-image-viewer-bar-height', `${VIEWER_BAR_HEIGHT}px`)
           if (handle) pswp.element.dataset.ownWindow = ''
+          else pswp.on('destroy', holdOpenLayer(pswp.element.ownerDocument, 'scrim'))
           if (isMobile && !handle) pswp.element.dataset.phoneImageViewer = ''
           releaseSystemChrome = holdIOSImageViewerChrome()
           bindMenu()

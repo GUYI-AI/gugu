@@ -60,7 +60,6 @@ export const permissionDecisionSchema = z.object({
   requestId: z.string(),
   optionId: z.string(),
 });
-export type PermissionDecision = z.infer<typeof permissionDecisionSchema>;
 
 /** Runtime-advertised mode ids that mean the agent may act without asking. */
 const DESTRUCTIVE_PERMISSION_MODE_PATTERN =
@@ -89,7 +88,11 @@ export function isDestructivePermissionMode(modeId: string): boolean {
  * 没有 plan 的 harness(codex 只有 :read-only/:workspace/:danger-full-access)不声明这一档,
  * 界面上就不摆 —— 见 @@@permission-three-modes 的「不摆不存在的档」。
  */
-export const GUGU_PERMISSION_MODES = ['plan', 'read-only', 'edit', 'ai-review', 'full-access', 'own'] as const;
+export const PERMISSION_TIERS = ['plan', 'read-only', 'edit', 'ai-review', 'full-access'] as const;
+/** A tier a person can pick. */
+export type PermissionTier = (typeof PERMISSION_TIERS)[number];
+/** What a session records: a tier, or `own`, kept by older sessions of agents with no Ask tier (Gugu sets nothing). */
+export const GUGU_PERMISSION_MODES = [...PERMISSION_TIERS, 'own'] as const;
 export type GuguPermissionMode = (typeof GUGU_PERMISSION_MODES)[number];
 
 export function isGuguPermissionMode(value: unknown): value is GuguPermissionMode {
@@ -155,9 +158,9 @@ export function permissionModeSupportsBillingRoute(
 export function classifyProviderPermissionMode(
   modeId: string,
   map?: ProviderPermissionModeMap
-): GuguPermissionMode {
+): PermissionTier {
   if (map) {
-    for (const mode of GUGU_PERMISSION_MODES) {
+    for (const mode of PERMISSION_TIERS) {
       const entry = map[mode];
       if (!entry) continue;
       if (entry.id === modeId || entry.aliases?.includes(modeId)) return mode;
@@ -340,8 +343,8 @@ export function resolveDeclaredPermissionMode(
 /** 这一家声明过的最严一档(阶梯最低处);没声明表时 `undefined`。 */
 export function strictestDeclaredPermissionMode(
   modes: ProviderPermissionModeMap | undefined
-): GuguPermissionMode | undefined {
-  return modes ? GUGU_PERMISSION_MODES.find((mode) => mode !== 'own' && modes[mode]) : undefined;
+): PermissionTier | undefined {
+  return modes ? PERMISSION_TIERS.find((mode) => modes[mode]) : undefined;
 }
 
 const REFUSAL_OPTION_KINDS: ReadonlySet<string> = new Set(['reject_once', 'reject_always']);

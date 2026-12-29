@@ -14,6 +14,7 @@ const messages = {
   'connection-refused': 'customModels.connectionRefused',
   redirect: 'customModels.redirect',
   proxy: 'customModels.proxy',
+  unavailable: 'customModels.unavailable',
 } as const satisfies Record<UnlistedReason, SessionMessageLookupKey>;
 
 /** Why a test failed on the model it asked about, though the address answered. */

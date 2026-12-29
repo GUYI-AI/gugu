@@ -531,6 +531,8 @@ export function makeAcpHarness(options: AcpHarnessOptions = {}) {
   const promptQueueSnapshots = new Map<string, readonly QueuedPrompt[]>();
 
   const deps: AcpRuntimeDeps = {
+    boxEntry: '/fake/sandbox-box.js',
+    askSandboxHost: async () => false,
     agentHost:
       depOverrides.agentHost ??
       testPluginHost({

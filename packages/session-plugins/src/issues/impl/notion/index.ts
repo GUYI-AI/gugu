@@ -7,7 +7,7 @@ import {
 } from '../../../integrations/helpers/mcp-tool-client';
 import type { ConnectedIntegrationHostContext } from '../../../integrations/host';
 import { readNotionCredentials } from '../../../integrations/impl/notion/client';
-import { toNotionIntegrationError } from '../../../integrations/impl/notion/error';
+import { toHostedMcpError } from '../../../integrations/helpers/hosted-mcp';
 import {
   notionFetchResponseSchema,
   notionSearchResponseSchema,
@@ -67,7 +67,7 @@ export async function searchIssues(
     return ok(pages.slice(0, limit));
   } catch (error) {
     host.log.warn('Notion searchIssues failed', { error });
-    return err(toNotionIntegrationError(error, 'Unable to search Notion pages.'));
+    return err(toHostedMcpError(error, 'Notion', 'Unable to search Notion pages.'));
   }
 }
 
@@ -96,7 +96,7 @@ export async function getIssue(
     });
   } catch (error) {
     host.log.warn('Notion getIssue failed', { error });
-    return err(toNotionIntegrationError(error, 'Unable to fetch Notion page context.'));
+    return err(toHostedMcpError(error, 'Notion', 'Unable to fetch Notion page context.'));
   }
 }
 

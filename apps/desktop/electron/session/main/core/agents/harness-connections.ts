@@ -94,7 +94,7 @@ export function harnessHasConnections(providerId: string): boolean {
 }
 
 function supported(providerId: string): void {
-  if (!harnessHasConnections(providerId)) throw new Error('Connection management is unavailable for this harness');
+  if (!harnessHasConnections(providerId)) throw new Error('Connection management is unavailable for this agent type');
 }
 
 type StoredConnection = NonNullable<NonNullable<Awaited<ReturnType<typeof registry.getAccount>>>['meta']>['harnessConnection'];

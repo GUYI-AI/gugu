@@ -61,7 +61,7 @@ describe('iOS local exit through the actual SDK storage and coordinator', () => 
       loadPersistedSession: async () => mainAuthSessionStorage.storage.getItem(MAIN_AUTH_STORAGE_KEY),
       getPersistedSessionState: () => mainAuthSessionStorage.getState(),
       commitPersistedSession: (value, signal) => mainAuthSessionStorage.commit(value, signal),
-      clearPersistedSession: (value, signal) => mainAuthSessionStorage.remove(value, signal),
+      clearPersistedSession: (value, signal, keepsLogin) => mainAuthSessionStorage.remove(value, signal, keepsLogin),
       subscribeResume: () => () => {},
     })
     stop = coordinator.start()
@@ -90,9 +90,21 @@ describe('iOS local exit through the actual SDK storage and coordinator', () => 
     await expect(h.coordinator.logout()).resolves.toEqual({ success: true })
     expect(h.coordinator.getSnapshot()).toMatchObject({ status: 'anonymous', session: null, user: null })
     expect(JSON.parse(native.value!)).toEqual({ state: 'RETIRED_EMPTY' })
+    // A sign-out never says the login is kept.
+    expect(native.write.mock.calls.filter(([options]) => 'keepsLogin' in options)).toEqual([])
     expect(h.sdkLogout).not.toHaveBeenCalled()
     expect((await h.supabase.auth.getSession()).data.session).toBeNull()
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('tells the native side that a login set aside for another server is kept, and takes it back', async () => {
+    const h = await start(200)
+    native.write.mockClear()
+    const back = await h.coordinator.setAside()
+    expect(native.write).toHaveBeenCalledExactlyOnceWith({ key: 'sb-main', value: JSON.stringify({ state: 'RETIRED_EMPTY' }), keepsLogin: true })
+    await back!()
+    expect(JSON.parse(native.value!)).toMatchObject({ state: 'SESSION' })
+    expect(h.sdkLogout).not.toHaveBeenCalled()
   })
 
   it('the desktop fallback still invokes the SDK logout', async () => {

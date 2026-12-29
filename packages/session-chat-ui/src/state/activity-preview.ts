@@ -32,10 +32,6 @@ export function activityPreviewSources(turn: TranscriptTurn): Map<string, Activi
   return sources;
 }
 
-export function activityPreviewSource(turn: TranscriptTurn, reference: string): ActivityPreviewSource | null {
-  return activityPreviewSources(turn).get(reference) ?? null;
-}
-
 /** Use exactly the transcript's identity classification and semantic summary. */
 export function activityPreviewLabel(source: ActivityPreviewSource | null | undefined, ctx: Pick<SegmentCtx, 'actor' | 'chatKind' | 'chatName' | 'translate' | 'viewerId'>): string | null {
   if (!source) return null;

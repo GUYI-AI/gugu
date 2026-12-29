@@ -11,6 +11,10 @@ import {
 } from '../../lib/notificationDiagnostics'
 import { useAppActive } from '../../lib/onScreenChat'
 import { useReplica } from '../../lib/replica'
+import { useOwnUserSetting } from '../../lib/ownSettings'
+import { sandboxRuleOn, sandboxRuleRequired, writeSandboxRule } from '../../lib/groups/sandboxRule'
+import { messageForUser } from '../../lib/userFacingError'
+import { useAuth } from '../../store/auth'
 import { changeSystemPermission, useSystemPermissionStates } from '../../lib/systemPermissions'
 import { platform } from '../../platform'
 import type { SystemPermission, SystemPermissionState } from '../../platform/types'
@@ -125,12 +129,14 @@ export function GeneralSection() {
             onChange={groupDetailsEntryHint => writeDevicePreferences({ groupDetailsEntryHint })} />} />
       </SettingsGroup>
 
+      <SandboxRuleGroup />
+
       {/* @@@5301 通知。这一节**只管咕咕主界面这条链**(聊天新消息 + IM 侧 agent 会话的运行事件);
           会话页 agent 的通知是另一条独立的链、归任务设置面板。两个面板是既定结构,❌ 不要合并。 */}
       {/* 手机上这一组是单独的「通知」页(NotificationsSection)。 */}
       {platform.kind !== 'capacitor' && <NotificationSettingsGroup devicePreferences={devicePreferences} />}
 
-      {/* 本机终端可见性与会话页共用设置，打开恢复终端入口和编程模式。agent 自己的 pty 独立。 */}
+      {/* 本机终端开关与会话页共用设置:打开恢复终端入口和编程模式;关着谁也建不出新的终端会话。 */}
       {platform.capabilities.agentRuntime ? <TerminalGroup /> : null}
 
       {/* @@@5295 有托盘的宿主才有未读消息角标。角标的可见性独立于通知开关。 */}
@@ -148,6 +154,36 @@ export function GeneralSection() {
 
       <HelpImproveSettingGroup />
     </SettingsPage>
+  )
+}
+
+/**
+ * The sandbox rule (@@@invite-confirm) is the account's own: unlike the rows above it, it holds on every device.
+ * An organization that turned it on decides: the switch then shows on and is not the person's to change.
+ */
+function SandboxRuleGroup() {
+  const { t } = useTranslation('main')
+  const userId = useAuth().user?.id ?? null
+  const own = useOwnUserSetting(userId, sandboxRuleOn)
+  const required = useReplica(sandboxRuleRequired, userId ? [] : null)
+  const forced = required.state === 'value' && required.value
+  const on = forced || required.state !== 'value' ? required : own
+  const [failed, setFailed] = useState('')
+  const change = (next: boolean) => {
+    if (!userId) return
+    setFailed('')
+    writeSandboxRule(userId, next).catch((error: unknown) => setFailed(messageForUser(error)))
+  }
+  const failure = failed || (on.state === 'error' ? messageForUser(on.error) : '')
+  const title = t('settings.general.sandboxRule')
+  return (
+    <SettingsGroup>
+      <SettingsRow data-testid="settings-general-sandbox-rule" className="gg-phone-general-switch-row" title={title} description={forced ? t('settings.general.sandboxRuleRequired') : undefined}
+        control={on.state === 'value' ? <Toggle ariaLabel={title} checked={on.value} disabled={forced} onChange={change} />
+          : <Unknown className="h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />}>
+        {failure ? <SettingsNote tone="danger">{failure}</SettingsNote> : null}
+      </SettingsRow>
+    </SettingsGroup>
   )
 }
 
@@ -341,7 +377,7 @@ function TerminalGroup() {
             onChange={(next) => update({ enabled: next })}
             ariaLabel={t('settings.general.terminal')}
           />
-        ) : <Unknown className="h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />}
+        ) : <Unknown className="gg-settings-compact-placeholder h-5 w-8 flex-none rounded-[var(--radius-capsule)]" />}
       />
     </SettingsGroup>
   )

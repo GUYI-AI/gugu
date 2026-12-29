@@ -129,6 +129,19 @@ describe('Codex account preparation through the ACP bridge', () => {
     } finally { await h.close(); h.dispose() }
   })
 
+  it('ends the start with the native timeout when every read times out, opening no thread', async () => {
+    const h = start('', 100)
+    try {
+      await h.request('initialize', { protocolVersion: 2 })
+      expect(await h.request('session/new', { cwd: tmpdir(), mcpServers: [] }))
+        .toMatchObject({ error: { code: -32603, message: 'workspace routing discovery timed out' } })
+      const rows = h.records()
+      expect(rows.filter(row => row.method === 'account/read')).toHaveLength(3)
+      expect(rows.some(row => /^thread\/(start|resume|fork)$/.test(row.method))).toBe(false)
+      expect(h.progress.at(-1)).toBeNull()
+    } finally { await h.close(); h.dispose() }
+  })
+
   it.each(['other', 'auth'])('keeps a %s refusal terminal without retrying or opening a thread', async failure => {
     const h = start(failure)
     try {

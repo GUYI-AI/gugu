@@ -114,8 +114,6 @@ it('shows an expired personal login at the F69 viewport', async () => {
   const form = host.querySelector<HTMLElement>('.gugu-auth-login')!
   const illustration = form.querySelector('img.gugu-auth-phone-illustration')!
   const title = form.querySelector('h1')!
-  const subtitle = form.querySelector('.gugu-auth-heading p')!
-  const label = form.querySelector('label')!
   const submit = form.querySelector('button[type="submit"]')!
   const typography = (el: Element) => {
     const { fontSize, lineHeight } = getComputedStyle(el)
@@ -123,22 +121,23 @@ it('shows an expired personal login at the F69 viewport', async () => {
   }
   expect([illustration.getBoundingClientRect().width, illustration.getBoundingClientRect().height]).toEqual([48, 48])
   expect(getComputedStyle(illustration).objectFit).toBe('contain')
-  for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
+  for (const link of host.querySelectorAll('.gugu-auth-legal a')) {
     expect(getComputedStyle(link).textUnderlineOffset).toBe('4px')
   }
   expect(form.getBoundingClientRect().left).toBe(24)
   expect(form.getBoundingClientRect().top).toBe(32)
   expect(typography(title)).toEqual(['24px', '32px'])
-  expect(typography(subtitle)).toEqual(['14px', '20px'])
-  expect(typography(label)).toEqual(['15px', '20px'])
-  expect(getComputedStyle(label).fontWeight).toBe('500')
+  // The title stands alone over the field, which its placeholder names.
+  expect(form.querySelector('.gugu-auth-heading p')).toBeNull()
+  expect(form.querySelector('label')).toBeNull()
+  expect(form.querySelector('input[type="email"]')!.getAttribute('aria-label')).toBe(i18n.t('auth.emailLabel', { ns: 'main' }))
   expect(getComputedStyle(form.querySelector('input[type="email"]')!).fontSize).toBe('16px')
   expect(getComputedStyle(submit).opacity).toBe('0.58')
   expect(getComputedStyle(submit).justifyContent).toBe('center')
-  expect(getComputedStyle(form.querySelector('.gugu-auth-legal')!).lineHeight).toBe('16px')
+  expect(getComputedStyle(host.querySelector('.gugu-auth-legal')!).lineHeight).toBe('16px')
   expect(typography(submit)).toEqual(['16px', '24px'])
   const ink = getComputedStyle(title).color
-  for (const link of form.querySelectorAll('.gugu-auth-legal a')) {
+  for (const link of host.querySelectorAll('.gugu-auth-legal a')) {
     const { color, fontWeight, textDecorationLine } = getComputedStyle(link)
     expect([color, fontWeight, textDecorationLine]).toEqual([ink, '500', 'underline'])
   }

@@ -15,9 +15,8 @@ import { Field } from '@/components/ui/Field'
 import { useToast } from '@/components/toastContext'
 import { responderName } from './responder'
 import { appInstallAskOf } from '@/session/shared/extensions/host-actions'
-import { deviceCapabilityAskOf } from '@/session/shared/device-capability-ask'
-import { answerAppInstall, appInstallWords } from '@/session/renderer/features/apps/app-install-approval'
-import { deviceCapabilityWords } from '@/session/renderer/features/apps/device-capability-approval'
+import { answerAppInstall } from '@/session/renderer/features/apps/app-install-approval'
+import { hostAskWords } from '@/session/renderer/features/apps/host-ask-words'
 import { translateSessionMessage } from '@/session/renderer/localization/locale-store'
 
 /** Settlement controls shared by the conversation adapters and Needs you. The host owns every answer. */
@@ -52,9 +51,7 @@ export function SettlementCard({
   const multi = (questions?.length ?? 0) > 1
   // D-31 An App install the host asks for this agent: who asks for what; 「查看并安装」 opens this phone's own sheet first.
   const install = appInstallAskOf(settlement.origin)
-  const capability = deviceCapabilityAskOf(settlement.origin)
-  const words = install ? appInstallWords(install, translateSessionMessage, machine)
-    : capability ? deviceCapabilityWords(capability, translateSessionMessage, machine) : null
+  const words = hostAskWords(settlement.origin, translateSessionMessage, machine)
   function answer(optionId: string) {
     if (!install) {
       onRespond({ itemId: settlement.itemId, optionId, kind })

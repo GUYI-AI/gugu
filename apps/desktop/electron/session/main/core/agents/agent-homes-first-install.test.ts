@@ -171,6 +171,15 @@ it('does not offer a home the person has already imported', async () => {
   expect(state.importHome).not.toHaveBeenCalled();
 });
 
+it('leaves out imported homes when an offer asks an old installation for the never-imported ones', async () => {
+  state.oldSessions = true;
+  state.markers.set('codex', { importedAt: 'fixture' });
+  const api = await import('./agent-homes');
+  api.initializeAgentHomeUpgrade(false);
+  expect((await api.scanAgentHomes(['codex', 'claude'], false, false, true)).map(({ providerId }) => providerId)).toEqual(['claude']);
+  expect((await api.scanAgentHomes(['codex', 'claude'])).map(({ providerId }) => providerId)).toEqual(['codex', 'claude']);
+});
+
 it('probes only an unfiltered scan and still shows an explicitly selected missing CLI', async () => {
   state.missingProviders.add('claude');
   const api = await import('./agent-homes');

@@ -310,7 +310,7 @@ describe('session start with a first message', () => {
     for (const failure of ['first attempt', 'second attempt']) {
       state.session.setTurnStarting('starting:engine')
       state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'receiving' } })])
-      await until('the host delivery names the recipient', () => !!header(host)?.textContent?.includes('Sending to Ada · starting engine'))
+      await until('the host delivery names the recipient', () => !!header(host)?.textContent?.includes('Sending to Ada · starting agent'))
       expect(header(host)?.textContent).not.toMatch(/\d+s/)
       expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
       state.transcript.history.seed([insertTurn({ ...input, delivery: { state: 'failed', failure, resendable: true } })])
@@ -436,6 +436,30 @@ describe('session start with a first message', () => {
     row.querySelector<HTMLButtonElement>('button')!.click();
     expect(retry).toHaveBeenCalledOnce();
   });
+
+  it('详情 opens in the conversation it was clicked in: the same failure elsewhere stays closed', async () => {
+    const failure = { code: 'start-failed', label: 'Codex could not start.', detail: 'x', raw: 'first line\nsecond line\nthird line', actions: [{ label: 'Retry' }] } as const;
+    const [one, other] = [mount('double'), mount('double')];
+    const row = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-slot="session-condition"]')!;
+    const details = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('[data-slot="session-condition-details"]')!;
+    const raw = (host: HTMLElement) => host.querySelector<HTMLElement>('[data-slot="session-condition-raw"]');
+    for (const { state } of [one, other]) state.session.setCondition(failure);
+    await until('both rows mount', () => !!row(one.host) && !!row(other.host));
+
+    details(one.host).click();
+    await until('the raised text opens', () => !!raw(one.host));
+    expect(raw(one.host)!.textContent).toContain('third line');
+    expect(details(one.host).getAttribute('aria-expanded')).toBe('true');
+    expect(raw(other.host)).toBeNull();
+    expect(details(other.host).getAttribute('aria-expanded')).toBe('false');
+
+    one.state.session.setCondition({ ...failure, raw: 'another failure' });
+    await until('another failure starts closed', () => !raw(one.host));
+    one.state.session.setCondition(failure);
+    await until('the one already read is still open', () => !!raw(one.host));
+    details(one.host).click();
+    await until('it closes', () => !raw(one.host));
+  })
 
   it('an action whose call is in flight is disabled: a second click does not repeat it', async () => {
     const { state, host, view } = mount('double')

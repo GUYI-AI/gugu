@@ -1,4 +1,5 @@
 import { CUSTOM_MODEL_PROBE_DEADLINE_MS, chatModel, type ModelProtocol } from '@gugu/session-core/models/custom-model';
+import { leavesProtocolUnconfirmed } from '@gugu/session-core/workspace-server/agent-config';
 import { requestEndpoint } from './connection-endpoint-request';
 import type { ConnectionModelList, CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
 
@@ -111,10 +112,14 @@ async function sendMinimal(fetchImpl: Fetch | undefined, input: Endpoint, modelI
   const result = await requestEndpoint<ModelAnswer>(fetchImpl, root + probe.path, { method: 'POST', headers, body: JSON.stringify(probe.payload) }, input.env, async (response) => {
     if (response.ok) return 'connected';
     if (response.status === 401 || response.status === 403) return 'unauthorized';
+    if (UNAVAILABLE_STATUS.has(response.status)) return 'unavailable';
     return await saysModelNotServed(response) ? 'model-not-found' : 'refused';
   }, { protocol: input.protocol, deadline: input.deadline });
   return result.ok ? result.value : result.reason;
 }
+
+/** Rate limits and gateway failures say nothing about whether the address speaks the protocol. */
+const UNAVAILABLE_STATUS = new Set([429, 502, 503, 504]);
 
 const MODEL_NOT_SERVED = /model_not_found|"(?:UnsupportedModel|ModelNotOpen)"|not_found_error[^}]{0,200}\bmodel\b|\bmodels?\b[^"\n]{0,160}\b(?:not found|does not exist|not supported)\b/i;
 
@@ -141,7 +146,9 @@ export async function askEndpointsForModel(
   const deadline = AbortSignal.timeout(CUSTOM_MODEL_PROBE_DEADLINE_MS);
   const answers = await Promise.all(endpoints.map(({ protocol, baseUrl }) =>
     sendMinimal(fetchImpl, { endpoint: baseUrl, protocol, apiKey: input.apiKey, env: input.env, deadline }, input.modelId)));
-  return (['connected', 'model-not-found', 'unauthorized'] as const).find((answer) => answers.includes(answer)) ?? answers[0] ?? 'unreachable';
+  return (['connected', 'model-not-found', 'unauthorized'] as const).find((answer) => answers.includes(answer))
+    // One endpoint that gave no verdict keeps another's refusal from being the answer.
+    ?? answers.find((answer) => answer !== 'connected' && leavesProtocolUnconfirmed(answer)) ?? answers[0] ?? 'unreachable';
 }
 
 /**
@@ -205,14 +212,15 @@ async function probeProtocol(
   fetchImpl: Fetch | undefined,
   request: { apiKey: string; env: NodeJS.ProcessEnv | undefined; deadline: AbortSignal },
 ) {
-  let last: ProbeReason = 'unreachable';
+  let last: ProbeReason | undefined;
   let refusedAt: string | undefined;
   for (const endpoint of basesFor(protocol)) {
     const result = await sendMinimal(fetchImpl, { endpoint, protocol, ...request }, modelId);
     if (result === 'connected') return { protocol, connected: endpoint, refusedAt };
     // 401/403: this path exists and only the key was refused. A later base's 404 for the same protocol does not take that back.
     if (result === 'unauthorized') refusedAt ??= endpoint;
-    if (last !== 'unauthorized') last = result;
+    // Nor does it settle a base that gave no verdict: the protocol stays unconfirmed.
+    if (last !== 'unauthorized' && !(result === 'refused' && last && leavesProtocolUnconfirmed(last))) last = result;
     if (result === 'model-not-found') return { protocol, unserved: endpoint, refusedAt, last };
     // The deadline has passed: there is no time left for this protocol's other base.
     if (result === 'timeout') break;

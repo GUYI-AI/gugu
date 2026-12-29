@@ -41,7 +41,6 @@ export type {
   CommandBehavior,
   ContextMentionProvider,
   PromptEditorRef,
-  RenderMentionIcon,
 } from '../prompt-editor/types';
 export type { ContextUsage } from './context-usage-indicator';
 export type { ComposerQueuedPrompt } from './queued-prompts-band';
@@ -60,7 +59,6 @@ export type {
   ComposerNoticeVariant,
   ComposerPermissionModeOption,
 } from './composer-options';
-export { stopReasonNotice } from './composer-notice';
 export {
   PASTED_TEXT_AS_FILE_MIN_CHARS,
   formatAttachmentSize,
@@ -201,6 +199,8 @@ export interface ChatComposerProps {
   // Read-only label while a detached session's known tier cannot yet be matched to a native option.
   detachedPermissionLabel?: Pick<ComposerPermissionModeOption, 'name' | 'destructive'>;
   onPermissionModeChange?: (modeId: string) => void;
+  /** A setting the host keeps below the permission modes, in their menu; not one of the modes. */
+  permissionMenuFooter?: React.ReactNode;
   /** Extra control(s) appended to the toolbar-left row, after the permission selector. */
   toolbarExtra?: React.ReactNode;
   /** The host combines conversation and draft actions in a single row below the phone editor. */
@@ -1037,7 +1037,7 @@ function renderComposerAttachmentButton(props: ChatComposerProps, state: Compose
 function renderComposerPermission(props: ChatComposerProps, disabled: boolean, translate: Translate) {
   const {
     permissionModeOptions, selectedPermissionMode, detachedPermissionLabel, onPermissionModeChange,
-    permissionMenuOpenRequest, onAttach,
+    permissionMenuOpenRequest, permissionMenuFooter, onAttach,
   } = props;
   const permissionModeItems: ComposerPermissionModeItem[] = optionItems(permissionModeOptions);
   // 只在权限档是底排最左那一个时收紧内边距,让它和卡片左沿对齐。
@@ -1098,6 +1098,7 @@ function renderComposerPermission(props: ChatComposerProps, disabled: boolean, t
         </span>
       )}
       renderItemDetail={renderComposerPermissionDetail}
+      renderFooter={permissionMenuFooter ? () => permissionMenuFooter : undefined}
       renderItem={(item) => (
         <span className={menu.menuRowLabel} data-permission-mode-id={item.id}>{item.name}</span>
       )}

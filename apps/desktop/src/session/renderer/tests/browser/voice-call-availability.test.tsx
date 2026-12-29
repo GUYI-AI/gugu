@@ -257,7 +257,7 @@ it.each([
 it('says to call from the session\'s own computer', async () => {
   await desktop({ reachable: false })
   await press()
-  expect(await refusal()).toEqual(['打不了电话', '请到会话所在的那台电脑上打。', undefined])
+  expect(await refusal()).toEqual(['打不了电话', '请到对话所在的那台电脑上打。', undefined])
   expect(mocks.started).not.toHaveBeenCalled()
 })
 

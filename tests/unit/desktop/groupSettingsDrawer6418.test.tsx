@@ -10,7 +10,7 @@
 //   ⑥ 退出群聊走抽屉内确认,❌ window.confirm。
 import { act } from 'react'
 import { installRemoteHostsBridge } from '@shared/remote-hosts'
-import { APP_SHOW_SESSION_EVENT } from '@/session/shared/extensions/app-runtime-protocol'
+import { APP_SHOW_SESSION_EVENT, folderWorkspace } from '@/session/shared/extensions/app-runtime-protocol'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 // Destructive actions ask first (lib/confirmDanger); here the person confirms.
 const confirmDangerMock = vi.hoisted(() => vi.fn(async (_args: unknown) => true))
@@ -564,6 +564,19 @@ it('shows a saved description to a mobile group member without a write action', 
 
 
 describe('Devices and folders in group settings', () => {
+  it('opens the mounted computer folder on desktop, keeping the menu separate', async () => {
+    here.deviceId = 'box'
+    folders.path = '/srv/work/repo'
+    await renderDrawer('owner-1')
+    await click(q('[data-testid="group-settings-devices-folders"]'))
+    await click(q('button[data-testid="group-folder-open"]'))
+    await click(q('[data-testid="group-folder-more"]'))
+    expect(panels.openPanelItem).toHaveBeenCalledExactlyOnceWith('chat-1', expect.objectContaining({ kind: 'workspace.main' }), {
+      viewState: { root: 'workspace', workspace: folderWorkspace('box', folders.path), folder: null, revealRequest: expect.any(String) },
+    })
+    expect(folders.unmount).not.toHaveBeenCalled()
+  })
+
   it('puts a summary below rules and opens the grouped desktop page, including removal of its last folder', async () => {
     folders.path = '/srv/work/repo'
     await renderDrawer('owner-1')
@@ -576,6 +589,9 @@ describe('Devices and folders in group settings', () => {
     expect(page()).toBe('folders')
     expect(q('[data-testid="group-folder-row"]')?.textContent).toContain('repo')
     expect(q('[title="/srv/work/repo"]')?.textContent).toBe('/srv/work/repo')
+    expect(q('[data-testid="group-folder-open"]')).toBeNull()
+    await click(q('[title="/srv/work/repo"]'))
+    expect(panels.openPanelItem).not.toHaveBeenCalled()
     await click(q('[data-testid="group-folder-more"]'))
     await click(q('[role="menuitem"]'))
     expect(folders.unmount).toHaveBeenCalledExactlyOnceWith({ chatId: 'chat-1', deviceId: 'box', path: '/srv/work/repo' })
@@ -671,6 +687,7 @@ describe('Devices and folders in group settings', () => {
   it('opens the phone folders page from an online folder row', async () => {
     here.deviceId = 'box'
     expect(await tapPhoneFolderRow()).toEqual([{ deviceId: 'box', folder: '/srv/work/repo' }])
+    expect(panels.openPanelItem).not.toHaveBeenCalled()
   })
 
   it('leaves a greyed folder row of a machine not online still on the phone', async () => {

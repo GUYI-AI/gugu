@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/renderer'
 import { useRosterCells } from '@/lib/rosterChanges'
 import { PersonSafetyMenu } from '../safety/PersonSafetyMenu'
 import { useIpRegion } from '../safety/useIpRegion'
@@ -83,6 +84,16 @@ function CommonGroups({
   )
 }
 
+function GuguNumberRow({ contact }: { contact: ContactUser }) {
+  const number = userPublicId(contact)
+  return (
+    <FieldRow
+      label={ct('common.guguNumber')}
+      value={number ? <CopyValue value={number} message={ct('common.copiedGuguNumber')} /> : ct('common.unassigned')}
+    />
+  )
+}
+
 function HumanDetail({
   contact,
   onSwitchToChat,
@@ -95,6 +106,7 @@ function HumanDetail({
   const name = displayName(contact)
   const bio = hasProfile(contact) ? contact.bio : null
   const region = useIpRegion(contact.id)
+  const { ProfileLines } = edition.directory
 
   return (
     <>
@@ -112,20 +124,12 @@ function HumanDetail({
       </div>
 
       <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
-        <FieldRow
-          label={ct('common.guguNumber')}
-          value={
-            userPublicId(contact) ? (
-              <CopyValue value={userPublicId(contact)!} message={ct('common.copiedGuguNumber')} />
-            ) : (
-              ct('common.unassigned')
-            )
-          }
-        />
+        <GuguNumberRow contact={contact} />
         <PersonAliasField contact={contact} />
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
         {bio ? <FieldRow label={ct('profile.bio')} value={bio} /> : null}
         {region ? <FieldRow label={region.label} value={region.value} /> : null}
+        {ProfileLines ? <ProfileLines key={contact.id} id={contact.id} Line={FieldRow} /> : null}
       </FieldList>
 
       <CommonGroups
@@ -170,6 +174,7 @@ function AgentDetailPage({
   const [desiredStatusFailed, setDesiredStatusFailed] = useState(false)
   const { allowsLiveActions } = agentContactPresentation(status)
   const canOpenCommonGroup = Boolean(!isOwned && commonGroup && onOpenGroupChat)
+  const { ProfileLines } = edition.directory
   const toggleDesiredStatus = async () => {
     if (!profile || !isOwned || !allowsLiveActions || desiredStatusSaving) return
     setDesiredStatusSaving(true)
@@ -217,21 +222,13 @@ function AgentDetailPage({
       </div>}
 
       <FieldList className={cn(detailBlockClass, 'gg-directory-profile-fields')}>
-        <FieldRow
-          label={ct('common.guguNumber')}
-          value={
-            userPublicId(contact) ? (
-              <CopyValue value={userPublicId(contact)!} message={ct('common.copiedGuguNumber')} />
-            ) : (
-              ct('common.unassigned')
-            )
-          }
-        />
+        <GuguNumberRow contact={contact} />
         {allowsLiveActions && profile ? <FieldRow label={ct('profile.desiredStatus')} value={desiredStatus === 'offline' ? ct('profile.manualOffline') : ct('profile.online')} /> : null}
         <FieldRow label={ct('profile.source')} value={sourceText} />
         <FieldRow label={ct('profile.createdAt')} value={formatDateTime(contact.created_at)} />
         {profile ? <FieldRow label={ct('profile.projectPath')} value={getAgentProjectPath(profile) ?? ct('profile.unconfigured')} /> : null}
         {contact.email ? <FieldRow label={ct('profile.email')} value={contact.email} /> : null}
+        {ProfileLines ? <ProfileLines key={contact.id} id={contact.id} Line={FieldRow} /> : null}
       </FieldList>
       <CommonGroups
         own={isOwned}

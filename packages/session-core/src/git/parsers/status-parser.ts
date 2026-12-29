@@ -45,12 +45,6 @@ export class StatusParser {
     this.lastRaw = raw.slice(index);
   }
 
-  reset(): void {
-    this.lastRaw = '';
-    this.result = [];
-    this.tooManyFiles = false;
-  }
-
   private parseEntry(raw: string, index: number): number | undefined {
     if (index >= raw.length) return undefined;
 

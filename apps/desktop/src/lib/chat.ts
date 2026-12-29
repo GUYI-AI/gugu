@@ -1,3 +1,4 @@
+import { fetchInChunks } from '@gugu/core/shared/inChunks'
 import { heldMessageEv, ingestMessages, visibleMessageRows } from './messageIngest'
 import { ingestFetchedMessagePage } from './chatMessagePages'
 import { dbPayload } from '@gugu/core/cloud/supabase'
@@ -47,19 +48,33 @@ import {
 } from './chatMessageRevalidation'
 import { uploadCanonicalGroupAvatar } from './chatCanonicalStorage'
 import { writeIdempotentChatMessage } from './chatMessageWriter'
-import { addGroupAgent, type GroupAgentJoinOutcome, groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
+import { groupJoinError, listMyAgentJoinRequests } from './groupAgentJoinService'
 import { currentGroupAdmin } from './groupAdmin'
 export type {
   MessageOverlay,
 } from './chatMessageRevalidation'
 
+function visibleMessagesQuery(userId: string, columns: string = MESSAGES_VIEW_SELECT) {
+  return chatDb
+    .from('messages_view')
+    .select(columns)
+    .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
+}
+
+/** Same viewer and deletion rules for the sent rows visible together in a transcript. */
+export async function readAuthorizedReplyPreviews(ids: string[], userId: string, signal: AbortSignal) {
+  const columns = 'id, chat_id, sender_user_id, reply_to_message_id, reply_to_content, reply_to_sender_user_id, retracted_at'
+  const rows = await fetchInChunks(ids, async chunk => {
+    const { data, error } = await visibleMessagesQuery(userId, columns).in('id', chunk).abortSignal(signal)
+    if (error) throw new Error(error.message)
+    return (data ?? []) as RawMessageRow[]
+  })
+  return rows.flatMap(row => messageItemFromRow(row, userId) ?? [])
+}
+
 /** The existing invoker/RLS read, without ingesting it or observing delivery. */
 export async function readAuthorizedMessageById(messageId: string, userId: string, signal?: AbortSignal): Promise<MessageItem | null> {
-  const query = chatDb
-    .from('messages_view')
-    .select(MESSAGES_VIEW_SELECT)
-    .eq('id', messageId)
-    .is('deleted_at', null).not('deleted_for_user_ids', 'cs', JSON.stringify([userId]))
+  const query = visibleMessagesQuery(userId).eq('id', messageId)
   const { data: msg, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle()
 
   if (error) throw new Error(error.message)
@@ -425,11 +440,6 @@ export const chatService = {
     return pollDeviceCommandUntilDone(() => chatService.getDeviceCommand(commandId), { timeoutMs })
   },
 
-  /** 把自己名下的 agent 拉进群;需审批而你不是管理员时返回 pending_approval(见 groupAgentJoinService)。 */
-  async joinGroupAgent(chatId: string, agentUserId: string, role?: GroupMemberRoleInput): Promise<GroupAgentJoinOutcome> {
-    return addGroupAgent(chatId, agentUserId, normalizeGroupRole(role))
-  },
-
   listMyAgentJoinRequests,
   // 主人或群管理员调群里 Agent 的档位;数据库核实际 actor,并回执保存值。
   async setAgentListenMode(chatId: string, agentUserId: string, mode: ListenMode): Promise<void> {
@@ -444,10 +454,10 @@ export const chatService = {
   },
 
   // Related identities join directly; everyone else receives a consent invitation.
-  async inviteGroupMember(chatId: string, userId: string) {
+  async inviteGroupMember(chatId: string, userId: string, confirmed: boolean) {
     const admin = await currentGroupAdmin()
     const group = await admin.info(chatId)
-    return admin.invite(chatId, userId, groupInvitationNote(String(group.name)))
+    return admin.invite(chatId, userId, groupInvitationNote(String(group.name)), confirmed)
   },
 
   // @@@remove-member - Generic remove (manager removing a member, or an owner taking their own agent out); for agents this also cleans up group_agent_states.
@@ -461,10 +471,10 @@ export const chatService = {
    * Create a group chat and add all member IDs (creator becomes owner). Returns the new chat ID.
    * groupPrompt(章程)随建群经 SECURITY DEFINER RPC 一次性写入——chats.group_prompt 无客户端 GRANT UPDATE,建群后分开 update 会 RLS 失败(@@@preset-team)。
    */
-  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null, chatId?: string) {
+  async createGroupChat(name: string, creatorId: string, memberIds: string[], groupPrompt?: string | null, chatId?: string, confirmed = false) {
     const identities = await readDisplayIdentities([...new Set(memberIds)])
     if (identities.length !== new Set(memberIds).size) throw new Error('Selected group member was not found')
-    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt, chatId)
+    return createGroupWithInvitations(chatDb, name, creatorId, await getCurrentAuthUserId(), identities, groupPrompt, chatId, confirmed)
   },
 
   /** Archive the group globally; hiding a row is local to the device (useLocalConversationHiding). */

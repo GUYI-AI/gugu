@@ -185,12 +185,13 @@ const chatAreaProbe = vi.hoisted(() => ({ mounts: 0 }))
 const shellTabs = vi.hoisted(() => ({ store: null as null | { searchLeft(): void } }))
 vi.mock('../../../../apps/desktop/src/components/ChatAreaPanel', async () => {
   const React = await vi.importActual<typeof import('react')>('react')
-  const { useShellTab, useShellTabStore } = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/shellTab')>('../../../../apps/desktop/src/lib/shellTab')
+  const { useShellTabOf, useShellTabStore } = await vi.importActual<typeof import('../../../../apps/desktop/src/lib/shellTab')>('../../../../apps/desktop/src/lib/shellTab')
   return {
     // The panel reads the shown tab from the shell tab store, not a prop.
     ChatAreaPanel: ({ hidden = false, navigationTarget, onBack, onOpenUserChat }: { hidden?: boolean; navigationTarget?: boolean; onBack?: () => void; onOpenUserChat?: (target: object) => void }) => {
-      const activeTab = useShellTab()
-      shellTabs.store = useShellTabStore()
+      const tabStore = useShellTabStore()
+      const activeTab = useShellTabOf(tabStore)
+      shellTabs.store = tabStore
       const [bumps, setBumps] = React.useState(0)
       React.useEffect(() => { chatAreaProbe.mounts += 1 }, [])
       return React.createElement('div', { 'data-testid': 'mock-chat-area', 'data-bumps': String(bumps), 'data-active-tab': activeTab, 'data-hidden': String(hidden), 'data-navigation-target': String(navigationTarget) },
@@ -1716,7 +1717,7 @@ describe('MainLayout: an App requested from a topic uses the shared source slot'
       window.dispatchEvent(new CustomEvent(APP_OPEN_IN_CHAT_EVENT, { detail: { extensionId: 'board' } }))
     })
     expect(resourceChat).toHaveBeenLastCalledWith('layout-token', chatId, 'user-1')
-    expect(toast).toHaveBeenCalledExactlyOnceWith('无法打开会话，请检查网络后重试', 'error')
+    expect(toast).toHaveBeenCalledExactlyOnceWith('无法打开对话，请检查网络后重试', 'error')
     expect(warnings).toHaveBeenCalledWith('[chat/open-app] operation failed', { name: 'Error', code: '42501' })
     expect(sessionPageViewRequests.openChat).not.toHaveBeenCalled()
     expect(takeChatAsk(chatId)).toBeNull()

@@ -7,7 +7,7 @@ import { createAccountProcessHostBridge } from '@/lib/session/account-process-ho
 import { accountProcessHome } from '@/lib/devices/accountProcessHome'
 import { openMachineSessionHostPipe } from '@/lib/remoteSessionHost'
 import { sessionCoordinator } from '@/lib/sessionCoordinator'
-import { SESSION_HOST_BRIDGE_KEY } from '@/session/renderer/lib/electron-api'
+import { publishSessionHostBridge } from '@/session/renderer/lib/electron-api'
 
 export function installAccountProcessHostBridge(): void {
   const electron = window.electronAPI
@@ -32,6 +32,6 @@ export function installAccountProcessHostBridge(): void {
     }),
     deliverPortToPage: (channel, port) => window.postMessage({ kind: channel }, '*', [port]),
   })
-  ;(window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = bridge
+  publishSessionHostBridge(bridge)
   void client.connect().catch(() => undefined)
 }

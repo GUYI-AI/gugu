@@ -42,7 +42,7 @@ export const commandcodeSessionBundleDescriptor = {
   extension: { kind: 'none', degraded: unverifiedExtension },
   coexistence: {
     /**
-     * TUI 腿的回传通道(主干见 `session-core/.../capabilities/tui-coexistence.ts`):
+     * TUI 腿的回传通道:
      * `hooks.ts` 的 `buildCommandCodeHookConfig()` 往 `.commandcode/settings.json` 写两条
      * `Stop` hook(`makeStdinHookCommand('session'|'stop')`,由
      * `hook-config-service.ts:63 ensureHooksInstalled` 每次 spawn 前写盘),引擎在回合结束时

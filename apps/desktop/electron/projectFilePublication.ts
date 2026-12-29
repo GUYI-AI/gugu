@@ -14,6 +14,7 @@ import { readWorkspaceChunk } from './sessionpage/host-api/project-files'
 import { rememberProjectFile } from './heldFileRecords'
 import { importProjectFile } from './projectFileImport'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
+import { attachmentDownloadName, nameRoom } from '@gugu/core/shared/attachmentDownloadName.mjs'
 import { createLogger } from './lib/logger'
 import type { CommitArgs } from '@gugu/core/cloud/attachmentsApi'
 import type { FilesPlatform } from '../src/session/shared/extensions/app-files-core'
@@ -51,10 +52,10 @@ async function hashImportedCopy(root: string, path: string, file: SelectedProjec
  */
 export function createProjectFilePublisher(deps: {
   identity(): Promise<{ accountId: string; deviceId: string }>
-  /** This device's store (DEVICE_STORE), where every copy it keeps is. */
-  store(): Promise<string>
+  /** The account's store (DEVICE_STORE), where every copy this device keeps for it is, and where its records are. */
+  store(accountId: string): Promise<string>
+  accountEnv(accountId: string): NodeJS.ProcessEnv
   rpc(name: string, args: Record<string, unknown>): Promise<unknown>
-  env?: NodeJS.ProcessEnv
   /** Files sent from this device go up to the cloud (its own file storage setting, deviceUploads). */
   uploads(): Promise<boolean>
   /** Offer an image's preview for its bytes; resolves once it is offered, or after the longest a publication waits for it. */
@@ -77,7 +78,7 @@ export function createProjectFilePublisher(deps: {
   const prepareFile = async (chatId: string, file: SelectedProjectFile, folder: string | null | undefined, actor: string, { message, next }: ProjectFilePublishOptions) => {
     const identity = await deps.identity()
     // The store as its copies are named (links resolved), so a copy's path is relative to it even when the store's own path has a link.
-    const root = canonicalPath(await deps.store())
+    const root = canonicalPath(await deps.store(identity.accountId))
     if (!isAbsolute(file.path)) throw new Error('Choose an original file on this computer')
     // A device publication is typed as an upload is (`@@@upload-type`): what was declared, else what the name says.
     file = { ...file, contentType: resolveAttachmentMimeType(file.name.split('/').at(-1)!, file.contentType), path: await importProjectFile(root, file) }
@@ -103,7 +104,7 @@ export function createProjectFilePublisher(deps: {
       const revision: FileRevision = { source: 'local', item_id: row.id, chat_id: row.chat_id, file_name: row.filename,
         content_type: row.content_type, size_bytes: size, sha256, host_account_id: identity.accountId, host_device_id: identity.deviceId, host_project_id: DEVICE_STORE, relative_path: path,
         workspace: { path: row.path, parent_id: row.parent_id, created_at: row.created_at, updated_at: row.updated_at, created_by: row.created_by, source_message_ids: row.source_message_ids ?? [] } }
-      await rememberProjectFile(revision, identity.accountId, deps.env)
+      await rememberProjectFile(revision, identity.accountId, deps.accountEnv(identity.accountId))
       return { ...row, ...(sent && { message: sent }) }
     }
     // An image is read at a glance, often when this machine is off: its preview goes up with it, and is offered before
@@ -145,7 +146,7 @@ export function createProjectFilePublisher(deps: {
     const { data, ...selected } = file, bytes = new Uint8Array(data)
     const directory = await mkdtemp(join(tmpdir(), 'gugu-pasted-'))
     try {
-      const path = await requireAgentFileAccess(join(directory, sanitizeRemoteFileName(file.name)))
+      const path = await requireAgentFileAccess(join(directory, attachmentDownloadName(sanitizeRemoteFileName(file.name), nameRoom(directory))))
       await writeFile(path, bytes, { mode: 0o600 })
       return await use({ ...selected, path })
     } finally { await rm(directory, { recursive: true, force: true }).catch(() => undefined) } // the message is already committed: a stuck temp file must not turn it into an error

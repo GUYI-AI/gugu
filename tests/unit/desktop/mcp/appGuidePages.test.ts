@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { HOST_ELEMENTS } from '../../../../apps/desktop/src/session/app-runtime/ui/ui-elements'
 import { EXTENSION_TOOL_CONFINEMENT_API_VERSION } from '../../../../apps/desktop/src/session/shared/extensions/bridge-protocol'
 import { APP_TOOL_DEFS } from '../../../../apps/desktop/electron/mcp/gugu-app-tool'
-import { APP_GUIDE_PAGES, GUIDE_TOPIC_BYTE_BUDGET, GUIDE_TOPICS, MOVED_TOPICS, registerGuguGuideTools } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
+import { APP_GUIDE_PAGES, GUIDE_TOPIC_BYTE_BUDGET, GUIDE_TOPICS, MOVED_TOPICS, registerGuguGuideTools, setGuideLookPicture } from '../../../../apps/desktop/electron/mcp/gugu-guide-tool'
 import { apiMembers, pageFiles, PAGES_DIR, readPage, tablesIn, topicOfPage, withTables } from './appGuideTables'
 
 // The App guide pages against the code they teach: their interface tables are what the code says, what the code offers is on
@@ -60,6 +60,22 @@ describe('App guide pages', () => {
         expect(pageFiles(), name).toContain(path)
       }
     }
+  })
+
+  it('guide_read answers a page in words, and its picture alone when asked', async () => {
+    const server = new McpServer({ name: 'guide', version: '1.0.0' })
+    registerGuguGuideTools(server)
+    const client = new Client({ name: 'agent', version: '1.0.0' })
+    const [near, far] = InMemoryTransport.createLinkedPair()
+    await Promise.all([server.connect(far), client.connect(near)])
+    const read = async (args: Record<string, unknown>) => (await client.callTool({ name: 'guide_read', arguments: args })).content as { type: string; text?: string }[]
+    setGuideLookPicture(async () => ({ data: 'cGljdHVyZQ==', mimeType: 'image/png', label: 'the look' }) as never)
+    try {
+      expect((await read({ topic: 'apps/ui' })).map(({ type }) => type)).toEqual(['text'])
+      expect((await read({ topic: 'apps/ui', picture: true })).map(({ type, text }) => text ?? type)).toEqual(['Picture: the look', 'image'])
+    } finally { setGuideLookPicture(null) }
+    expect((await read({ topic: 'apps/ui', picture: true }))[0]!.text).toContain('could not be drawn here')
+    await client.close()
   })
 
   it('guide_read refuses a name from before the tree with the pages that say it now', async () => {

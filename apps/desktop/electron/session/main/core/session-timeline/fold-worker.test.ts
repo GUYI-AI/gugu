@@ -26,7 +26,7 @@ vi.mock('./fold', () => ({
     const fold = { dispose: () => {}, subscribe: (listener: (change: object) => void) => { tell = listener; return () => {}; },
       catchUp: async () => { lines.push('gugu:read'); tell({}); }, recordRenamed: () => { entry.renamed += 1; }, tail: () => [],
       questions: () => new Map(), journalLines: () => lines, epoch: 'e', storedCount: 0, lostCount: 0, segmentEnds: () => [],
-      recentActions: () => [], agents: [], awaiting: () => [], lineage: () => [], missingRefs: () => [], partialLines: () => [] };
+      recentActions: () => [], agents: [], awaiting: () => [], missingRefs: () => [], partialLines: () => [] };
     entry.finish = () => resolve({ fold, write: () => new Promise<void>((done) => { entry.writing = true; entry.written = done; }) });
     folds.push(entry);
   }),
@@ -225,5 +225,25 @@ describe('the fold process', () => {
     live.written();
     await vi.waitFor(() => expect(port.sent.filter((reply) => reply.id === dropping)).toEqual([{ id: dropping, result: null }]));
     expect(existsSync(dirname(checkpoint))).toBe(false);
+  });
+
+  // Read whole before `started` is said: a process that runs out of memory reading it has said only this.
+  it('says a session is read from when its turn comes, before anything is read, and not while it waits', async () => {
+    // What the cases before left running gives its place back first.
+    for (const fold of folds) { fold.finish(); await settle(); fold.written(); }
+    await settle();
+    const began = () => port.sent.filter((reply) => 'began' in reply).map((reply) => reply.id);
+    const before = began().length;
+    const ids = ['began-a', 'began-b', 'began-c'].map((session) => { ask(session, 'open'); return id; });
+    await settle();
+    expect(began().slice(before)).toEqual(ids.slice(0, 2));
+    for (let next = 0; next < 3; next += 1) {
+      const fold = folds.findLast((one) => one.session === ['began-a', 'began-b', 'began-c'][next])!;
+      fold.finish();
+      await settle();
+      fold.written();
+      await settle();
+    }
+    expect(began().slice(before)).toEqual(ids);
   });
 });

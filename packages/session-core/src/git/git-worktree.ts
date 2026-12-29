@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { err, ok, type Result, type Unsubscribe } from '@gugu/session-shared';
 import { ExecError, type BoundExec } from '../exec';
@@ -33,9 +32,7 @@ import type { GitHeadModel } from './models/head';
 import type { CommitFile, GitLogResult } from './models/log';
 import type {
   GitChange,
-  GitStatusFingerprint,
   GitStatusModel,
-  GitStatusUntrackedMode,
 } from './models/status';
 import { mapGitChangeStatus } from './parsers/diff-parser';
 import { parseNumstat } from './parsers/numstat-parser';
@@ -47,7 +44,6 @@ import type {
   GitWorktreeSnapshot,
   GitWorktreeUpdate,
   IGitWorktree,
-  SubscribedSnapshot,
 } from './types';
 import { classifyGitWatchEvents } from './watch/classifier';
 
@@ -61,10 +57,6 @@ const MAX_LFS_POINTER_BYTES = 1024;
 const MAX_IMAGE_BLOB_BYTES = 10 * 1024 * 1024;
 const WATCH_DEBOUNCE_MS = 100;
 const REVALIDATE_INTERVAL_MS = 5 * 60_000;
-const STATUS_FINGERPRINT_TIMEOUT_MS: Record<GitStatusUntrackedMode, number> = {
-  no: 5_000,
-  normal: 10_000,
-};
 const LFS_POINTER_PREFIX = Buffer.from('version https://git-lfs.github.com/spec/');
 const IMAGE_MIME_BY_EXT: Record<string, string> = {
   png: 'image/png',
@@ -76,7 +68,6 @@ const IMAGE_MIME_BY_EXT: Record<string, string> = {
   ico: 'image/x-icon',
   svg: 'image/svg+xml',
 };
-
 
 type GitWorktreeOptions = {
   worktree: string;
@@ -237,29 +228,6 @@ export class GitWorktree implements IGitWorktree {
     await this.ready();
     const [status, head] = await Promise.all([this.statusModel.get(), this.headModel.get()]);
     return { status, head };
-  }
-
-  async getStatusFingerprint(untracked: GitStatusUntrackedMode): Promise<GitStatusFingerprint> {
-    const abort = new AbortController();
-    const timeout = setTimeout(() => abort.abort(), STATUS_FINGERPRINT_TIMEOUT_MS[untracked]);
-    try {
-      const { stdout } = await this.exec.exec(
-        [
-          '--no-optional-locks',
-          'status',
-          '--porcelain=v2',
-          '-z',
-          untracked === 'normal' ? '--untracked-files=normal' : '-uno',
-        ],
-        { signal: abort.signal }
-      );
-      return {
-        hash: createHash('sha256').update(stdout).digest('hex'),
-        byteLength: Buffer.byteLength(stdout),
-      };
-    } finally {
-      clearTimeout(timeout);
-    }
   }
 
   async isFileCleanlyTracked(filePath: string): Promise<boolean> {
@@ -461,18 +429,6 @@ export class GitWorktree implements IGitWorktree {
       unsubscribeHead();
       if (!this.statusModel.subscriberCount) void this.stopWatching();
     };
-  }
-
-  async subscribeWithSnapshot(
-    cb: (update: GitWorktreeUpdate) => void
-  ): Promise<SubscribedSnapshot<GitWorktreeSnapshot>> {
-    const unsubscribe = this.subscribe(cb);
-    try {
-      return { snapshot: await this.getSnapshot(), unsubscribe };
-    } catch (error) {
-      unsubscribe();
-      throw error;
-    }
   }
 
   async refresh(): Promise<GitWorktreeSnapshot> {

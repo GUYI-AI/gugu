@@ -379,6 +379,9 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     const run: Promise<void> = next ?? serial(async () => {
       next = null
       if (anew) { anew = false; pending.clear(); held = null }
+      // A return can queue behind a store write while the channel rejoins. events_since starts here,
+      // but an open may consume a request already sent at the click.
+      if (held !== null) current = at.stands(topic) && run
       out = at.link.breaks()
       await catchUp().finally(() => { out = null })
       at.clock.done(retryKey)

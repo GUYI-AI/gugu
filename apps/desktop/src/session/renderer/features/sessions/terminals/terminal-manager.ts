@@ -2,7 +2,7 @@ import type { IDisposable } from '@gugu/session-shared';
 import { computed, makeObservable, observable, reaction, runInAction } from 'mobx';
 import { getAppSettingValueSnapshot } from '@renderer/features/settings/app-settings-client';
 import { makeFileLinkHandlers } from '@renderer/features/sessions/stores/open-file-in-file-editor';
-import { onLocalHostLinkChange } from '@renderer/lib/electron-api';
+import { onMachineReconnected } from '@renderer/lib/machine-clients';
 import { rpc } from '@renderer/lib/ipc';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { PtySession } from '@renderer/lib/pty/pty-session';
@@ -36,9 +36,9 @@ export class TerminalManagerStore implements IDisposable {
       [{ kind: 'demand' }]
     );
 
-    // This computer's account process, started again, has none of these shells and knows nothing the page subscribed.
-    this._offLink = machineRegistry.machineOf(projectId) ? () => undefined : onLocalHostLinkChange((open) => {
-      if (open) for (const session of this.sessions.values()) session.reconnect();
+    // Their machine's host is reachable again, maybe as another process that has none of these shells.
+    this._offLink = onMachineReconnected(machineRegistry.machineOf(projectId), () => {
+      for (const session of this.sessions.values()) session.reconnect();
     });
 
     makeObservable(this, {

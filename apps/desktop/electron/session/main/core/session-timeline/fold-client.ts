@@ -12,13 +12,24 @@ type Pending = {
   resolve(value: unknown): void;
   reject(error: Error): void;
   sessionId: string | null;
+  /** The process reads for it now: its turn came (`began`), or it is a call of a live fold, which waits for none. */
+  reads: string | null;
   startedAt: number | null;
   fileBytes: number | null;
 };
 
-/** The fold process itself failed (it exited, ran out of memory, or is shutting down), not the record it was reading. */
+/**
+ * The fold process itself failed (it exited, ran out of memory, or is shutting down), not the record it was reading.
+ * `reading`: the sessions it was reading a source of when it ended; none when it was not reading for a request (a live
+ * fold follows its record by itself).
+ */
 export class FoldProcessError extends Error {
   override name = 'FoldProcessError';
+  readonly reading: readonly string[];
+  constructor(message: string, options: ErrorOptions & { reading?: readonly string[] } = {}) {
+    super(message, options);
+    this.reading = options.reading ?? [];
+  }
 }
 
 /** How much of what the fold process last wrote to stderr is kept, to say why it ended (V8's out-of-memory report). */
@@ -32,7 +43,7 @@ export type FoldClient = {
   fold(request: FoldRequest, lane: FoldLane): Promise<void>;
   /**
    * The session's fold kept live in the fold process, as a timeline reads it (`FoldFeed`). `failed`: its sources failed,
-   * or the process did; the feed is stale from then on, and its reader opens the session again.
+   * or the process did (`FoldProcessError`); the feed is stale from then on, and its reader opens the session again.
    */
   open(request: FoldRequest, options: { hostEnds?: HostTurnEnds; failed(error: Error): void }): Promise<FoldFeed>;
   /** The session's archive, the folder of `checkpoint`, removed by the process between the session's folds; it alone removes it. */
@@ -66,6 +77,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     folding: [...pending.values()].flatMap(({ sessionId, fileBytes }) => sessionId ? [{ sessionId, fileBytes }] : []),
     open: [...new Set([...feeds.values()].map(({ sessionId }) => sessionId))],
   });
+  const reading = () => [...new Set([...pending.values()].flatMap(({ reads }) => reads ?? []))];
   const receive = (reply: FoldReply) => {
     if ('warning' in reply) { warn('sessionTimeline: fold process', { warning: reply.warning }); return; }
     if ('feed' in reply) {
@@ -80,6 +92,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     }
     const request = pending.get(reply.id);
     if (!request) return;
+    if ('began' in reply) { request.reads = request.sessionId; return; }
     if ('started' in reply) {
       request.fileBytes = reply.started.fileBytes;
       request.startedAt = reply.started.at;
@@ -119,7 +132,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       generation += 1;
       running = null;
       warn('sessionTimeline: fold process ended', { code: exit.code, signal: exit.signal ?? null, errors, ...held(), stderr });
-      fail(new FoldProcessError(`Session timeline fold process exited (${exit.signal ?? exit.code})`));
+      fail(new FoldProcessError(`Session timeline fold process exited (${exit.signal ?? exit.code})`, { reading: reading() }));
       void child.dispose();
     });
     return child;
@@ -130,7 +143,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     void own.then((process) => process.send(message)).catch((error: unknown) => warn('sessionTimeline: fold process unreachable', { error: String(error) }));
   };
   /** A request answered by the process; `sessionId`: a fold, logged as it starts and finishes. */
-  function ask(message: (id: number) => FoldMessage, sessionId: string | null): Promise<unknown> {
+  function ask(message: (id: number) => FoldMessage, sessionId: string | null, reads: string | null = null): Promise<unknown> {
     const own = running ??= start(generation);
     const id = ++nextId;
     return new Promise((resolve, reject) => {
@@ -138,7 +151,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
         sessionId, fileBytes: entry.fileBytes, success, durationMs: entry.startedAt === null ? 0 : Date.now() - entry.startedAt,
         started: entry.startedAt !== null, errorCode: (error as NodeJS.ErrnoException | undefined)?.code ?? error?.name,
       });
-      const entry: Pending = { sessionId, startedAt: null, fileBytes: null,
+      const entry: Pending = { sessionId, reads, startedAt: null, fileBytes: null,
         resolve: value => { finished(true); resolve(value); }, reject: error => { finished(false, error); reject(error); } };
       pending.set(id, entry);
       const refused = (what: string, error: unknown) => {
@@ -156,15 +169,25 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
       });
     });
   }
-  // A process that ended writes nothing more: its feed closes as it is (that exit failed the feed already).
-  const close = async (feed: number) => {
-    feeds.delete(feed);
-    if (!running) return;
-    await ask((id) => ({ id, feed, close: true }), null).catch((error: unknown) => {
-      if (!(error instanceof FoldProcessError)) throw error;
-    });
-  };
-  const link = { post, call: (feed: number, call: FeedCall) => ask((id) => ({ id, feed, call }), null), close };
+  /**
+   * @@@feed-of-its-process - a feed speaks only to the process that opened it: each process numbers its feeds from 1, and
+   * a feed let go of after its process ended would close, or read, another session's feed in the next one.
+   */
+  const linkTo = (own: Promise<ManagedProcess> | null, sessionId: string) => ({
+    post: (message: FoldMessage) => { if (running === own) post(message); },
+    async call(feed: number, call: FeedCall): Promise<unknown> {
+      if (running !== own) throw new FoldProcessError('Session timeline fold process of this feed ended');
+      return ask((id) => ({ id, feed, call }), null, sessionId);
+    },
+    // A process that ended writes nothing more: its feed closes as it is (that exit failed the feed already).
+    async close(feed: number): Promise<void> {
+      if (!running || running !== own) return;
+      feeds.delete(feed);
+      await ask((id) => ({ id, feed, close: true }), null).catch((error: unknown) => {
+        if (!(error instanceof FoldProcessError)) throw error;
+      });
+    },
+  });
   return {
     async fold(request, lane) {
       await ask((id) => ({ id, fold: request, lane }), request.sessionId);
@@ -174,7 +197,7 @@ export function createFoldClient(warn: (message: string, detail: Record<string, 
     },
     async open(request, options) {
       const opened = await ask((id) => ({ id, open: request }), request.sessionId) as ConstructorParameters<typeof FoldFeed>[1];
-      const feed = new FoldFeed(opened.feed, opened, link, options.hostEnds);
+      const feed = new FoldFeed(opened.feed, opened, linkTo(running, request.sessionId), options.hostEnds);
       feeds.set(feed.id, { feed, sessionId: request.sessionId, failed: options.failed });
       return feed;
     },

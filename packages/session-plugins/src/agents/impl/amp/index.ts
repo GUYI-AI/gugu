@@ -92,7 +92,7 @@ const sessionBundle = {
      */
     introspection: { kind: 'native', channel: 'config-scan' },
     /**
-     * TUI 腿的回传通道(主干见 `session-core/.../capabilities/tui-coexistence.ts`):
+     * TUI 腿的回传通道:
      * `createFileDropPlugin` 把 `plugin-file.ts` 的 `AMP_PLUGIN_CONTENT` 落到工作区的
      * `.amp/plugins/gugu-hook.ts`(下方 behavior 里注册,由
      * `hook-config-service.ts:72 ensureHooksInstalled` 在每次 spawn 前写盘);该插件挂

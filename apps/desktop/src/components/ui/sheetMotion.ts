@@ -15,8 +15,7 @@ import { cn } from '@/lib/cn'
 // 现在进退都读 token:backdrop 与桌面卡片走 `--dur-med`,移动底部抽屉走 `--dur-slow`
 // (它要走完整屏宽的位移,快了会像被弹出来),曲线统一 `--ease-spring`(tokens.css 里就是标给抽屉的那条)。
 export const sheetBackdropMotion = cn(
-  // 几何归 `.gg-window-layer`(tokens.css @@@window-layer):铺在 Windows 标题栏行下面。
-  'gg-window-layer bg-[var(--bg-overlay-modal)]',
+  'bg-[var(--bg-overlay-modal)]',
   // Base UI marks the popup as nested; its backdrop catches outside presses without dimming twice.
   '[&:has(+_.gg-sheet-viewport_>_.gg-sheet-content[data-nested])]:bg-transparent',
   'animate-[gg-sheet-overlay-in_var(--dur-med)_var(--ease-spring)]',

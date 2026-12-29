@@ -19,7 +19,7 @@ type DesktopClosureV2Service = ReturnType<typeof createDesktopClosureV2Service>
 
 interface ClosureHostContext {
   loadEmdashBridge: () => EmdashBridgeModule | null
-  state: { pushedHumanAuth: PushedRuntimeAuth; humanAuthRevision: number }
+  state: { pushedHumanAuth: PushedRuntimeAuth }
   humanAuthUserId: () => string | null
   /** The accounts' processes: null in a server process, which closes no account. */
   accounts: ClosureAccounts | null
@@ -83,7 +83,6 @@ export function getDesktopClosureHost({
       const owner = humanAuthUserId()
       if (owner !== null && owner !== ownerId) throw new ClosureFailure('wrong_local_owner')
       state.pushedHumanAuth = null
-      state.humanAuthRevision += 1
       errorSummaryConsent().identityChanged()
       await nativeFiles.ownerChanged(null)
       onHumanAuthSessionChanged()
@@ -147,14 +146,6 @@ export function createAccountClosureV2Recovery({ serverMode, state, desktopClosu
       // log request bodies, tokens, underlying transport errors or result JSON.
       createLogger('account-closure').warn('Original account closure recovery remains pending')
     }).finally(() => { recoveryRunning = false })
-  }
-}
-
-/** An account's process started while a closure holds the account runs none of its work (account-process-host.ts). */
-export function createDesktopSessionAdmission(accountHeld: boolean): NonNullable<Parameters<EmdashBridgeModule['setSessionAdmissionPreparation']>[0]> {
-  return async (_sessionId, text) => {
-    if (accountHeld) throw new ClosureFailure('closure_not_prepared')
-    return { text, accepted: async () => {} }
   }
 }
 

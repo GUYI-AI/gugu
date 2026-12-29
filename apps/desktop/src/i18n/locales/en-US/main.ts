@@ -1,6 +1,6 @@
 export default {
   "storageUnreachable": {
-    "title": "Local storage disconnected: copy anything you haven't sent, then reload (updating to iOS 26.5 or later prevents this).",
+    "title": "Storage on this device disconnected: copy anything you haven't sent, then reload (updating to iOS 26.5 or later prevents this).",
     "reload": "Reload"
   },
   "firstInstallImport": {
@@ -14,7 +14,6 @@ export default {
     "credits": "Credits left",
     "low": "Low · {{credits}}",
     "readFailedShort": "Couldn't load",
-    "fullUsage": "View full usage"
   },
   "referrals": {
     "accountCount": "{{count}} invited",
@@ -50,7 +49,6 @@ export default {
     },
     "loading": "Loading…",
     "unavailable": "Could not load invitation information. Try again.",
-    "retry": "Retry",
     "refresh": "Refresh count",
     "codeDisabled": "This code is disabled and cannot be shared.",
     "copied": "Copied",
@@ -73,7 +71,7 @@ export default {
       "self_invite": "You cannot use your own invitation code.",
       "not_eligible": "This account is not currently eligible.",
       "unavailable": "Could not confirm the invitation source. The entered source is kept. Try again.",
-      "storage_error": "The local draft could not be saved. You can still confirm or continue."
+      "storage_error": "The draft could not be saved on this device. You can still confirm or continue."
     }
   },
   "installedManager": {
@@ -341,8 +339,6 @@ export default {
       "add": "Add attachment"
     },
     "tool": {
-      "groupCount_one": "{{count}} tool call",
-      "groupCount_other": "{{count}} tool calls",
       "cancelledPrefix": "Cancelled: ",
       "cancelReason": "Cancelled because: ",
       "errorHeader": "Error: ",
@@ -401,7 +397,6 @@ export default {
       "showMore_one": "Show 1 more",
       "showMore_other": "Show {{count}} more",
       "showLess": "Collapse",
-      "renameSave": "Save"
     },
     "output": {
       "machineOnly": "Opens only on the device",
@@ -449,46 +444,42 @@ export default {
     },
     "create": {
       "pickMachine": "Choose machine",
-      "welcome": "Start a new agent on {{machine}}",
       "placeholder": "Describe the task…",
-      "project": "Folder",
-      "harness": "Harness",
+      "harness": "Agent type",
       "model": "Model",
       "permission": {
         "plan": { "name": "Plan only", "desc": "Produces a plan only; does not run tools" },
-        "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands the harness settings don't allow" },
+        "read-only": { "name": "Ask for approval", "desc": "Asks before edits and commands its own settings don't allow" },
         "edit": { "name": "Accept edits", "desc": "Approves file edits and file commands; asks for the rest" },
         "ai-review": { "name": "Approve for me", "desc": "Reviews approval requests for you. Repeated denials can require your help." },
-        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" },
-        "own": { "name": "Use the harness's own settings", "desc": "Follows the harness's own permission settings" }
+        "full-access": { "name": "Full access", "desc": "Never asks before edits or commands" }
       },
       "effort": "Reasoning effort",
       "permissionLabel": "Permission mode",
       "lastUsedDropped": "The last used {{items}} is not available on this machine. The default is used.",
       "lastUsedJoiner": ", ",
       "modelDefault": "Default",
-      "modelDefaultHint": "Not set: uses the harness default model",
       "modelLoading": "Reading the model list from the device…",
       "modelFailed": "Could not read the model list",
       "modelNone": "No options in this group",
       "modelGuguAllHidden": "All Gugu models are turned off in settings",
       "modelHarnessState": {
         "ready": "No options in this group",
-        "auth-required": "This harness is not signed in on the device. Sign in on the computer and try again",
-        "not-installed": "This harness is not installed on the device",
-        "unsupported": "This harness cannot report a model list",
+        "auth-required": "This agent type is not signed in on the device. Sign in on the computer and try again",
+        "not-installed": "This agent type is not installed on the device",
+        "unsupported": "This agent type cannot report a model list",
         "unknown": "The device has not finished checking. Try again later",
-        "unavailable": "This harness cannot start on the device"
+        "unavailable": "This agent type cannot start on the device"
       },
       "harnessStatus": {
         "not-detected": "Not installed",
         "detected-but-broken": "Fails to start",
-        "unwatchable": "This phone view cannot read this harness's records yet"
+        "unwatchable": "This phone view cannot read this agent type's records yet"
       },
       "blocked": {
         "loading": "Reading the folders on this machine…",
-        "no_usable_harness": "No usable harness on this machine.",
-        "pick_harness": "Select a usable harness first."
+        "no_usable_harness": "No usable agent type on the selected device.",
+        "pick_harness": "Select a usable agent type first."
       },
       "creating": "Creating the agent on the device",
       "loadingOptions": "Reading available options on this machine",
@@ -527,6 +518,7 @@ export default {
     "changeAddress": "{{address}}, change address",
     "connected": "Self-hosted Gugu",
     "signOut": "Sign out",
+    "leaveForOfficial": "Sign out and go to official Gugu",
     "fault": {
       "incomplete": "The address is incomplete. It looks like gugu.example.com",
       "offline": "You are offline",
@@ -538,7 +530,8 @@ export default {
       "cert": "This server's certificate is not trusted. Ask its admin to replace it",
       "broken": "This server returned an error. Ask its admin to check it",
       "old": "This server's Gugu is too old. Ask its admin to upgrade it",
-      "no-gugu": "There is no Gugu at this address. Check that it is right"
+      "no-gugu": "There is no Gugu at this address. Check that it is right",
+      "kept": "Not switched. You are still on the server you were on"
     }
   },
   "auth": {
@@ -564,7 +557,6 @@ export default {
     "emailRequired": "Enter your email address",
     "failed": "The operation failed. Try again later.",
     "welcome": "Welcome to {{brand}}",
-    "subtitle": "Sign in and start working with AI",
     "emailLabel": "Email",
     "phone": {
       "label": "Phone number",
@@ -685,13 +677,15 @@ export default {
     "agentUnavailable": "Could not load the agent catalog",
     "accountConnections": "Account connections",
     "connectionsOnAssistantHome": "In this version, connections are stored on the runtime device of Gugu Assistant",
-    "assistantRequired": "Set up Gugu Assistant to connect apps"
+    "connectOnComputer": "Connect other apps on your computer"
   },
   "settings": {
     "back": "Back",
     "backToMy": "Back to Me",
     "close": "Close settings",
     "general": {
+      "sandboxRule": "Run isolated rule: confirm before adding to a group",
+      "sandboxRuleRequired": "Turned on by your organization",
       "composerHints": "Hints",
       "groupDetailsEntryHint": "Group details entry hints",
       "groupDetailsEntryHintDescription": "Highlight where to find group announcements and members",
@@ -775,7 +769,7 @@ export default {
       "terminal": "Allow starting agents in terminal (TUI) mode",
       "terminalDescription": "When on, a new agent lets you pick General or Terminal; General stays the default. Existing agents are unchanged.",
       "helpImprove": "Help improve Gugu",
-      "helpImproveDescription": "Automatically send error summaries (error type, code location, version, system, time of the error) and usage steps (such as what was pressed on the home page, whether an agent engine installed, whether an agent was created, and how long it took). Your chats and files are never included.",
+      "helpImproveDescription": "Automatically send error summaries (error type, code location, version, system, time of the error) and usage steps (such as what was pressed on the home page, whether an agent type installed, whether an agent was created, and how long it took). Your chats and files are never included.",
       "helpImproveFailed": "Could not save. Try again.",
       "trayBadge": "Tray badge",
       "trayBadgeAria": "Show the unread count on the tray icon",
@@ -966,6 +960,7 @@ export default {
     "accountSignInEnded": "The sign-in for {{account}} has expired. Sign in to it again.",
     "spaceSignInClose": "Close",
     "spaceSwitchFailed": "Could not switch accounts",
+    "spaceOfficial": "Official",
     "spaceDisabled": "{{kind}} account disabled",
     "spaceDisabledHint": "Your account at “{{name}}” has been disabled and can’t sign in here. Ask an administrator to restore it.",
     "spaceRemove": "Remove from this device",

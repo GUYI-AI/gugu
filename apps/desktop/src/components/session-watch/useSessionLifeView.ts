@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo } from 'react'
+import type { LifeView } from '@/session/shared/core/sessions/session-life'
 import { sessionLifeViewChannel } from '@/session/shared/core/sessions/sessionEvents'
 import { onMachineEvent as onLocalMachineEvent } from '@renderer/lib/ipc'
 import { lifeReadable, readLifeVia, watchLife, type LifeRoute } from '@renderer/features/sessions/stores/session-life-views'
@@ -18,24 +19,26 @@ function phoneLifeRoute(deviceId: string, local: boolean, phoneHost: boolean): L
       }
 }
 
-/** Same host lifecycle as the desktop (session-life-views); a link that comes back is a new epoch, read when the page wants. */
+/** A read of a session's life made by one of the page's own actions: it lands where the pushes do, so the page says it. */
+export function readPhoneLife(deviceId: string, local: boolean, sessionId: string): Promise<LifeView> {
+  return readLifeVia(phoneLifeRoute(deviceId, local, false), sessionId)
+}
+
+/**
+ * Same host lifecycle as the desktop (session-life-views). Read on every opening: a start that failed before the page
+ * opened pushes nothing more. A link that comes back is a new epoch and is read again.
+ */
 export function useSessionLifeView({ deviceId, local, phoneHost = false }: { deviceId: string; local: boolean; phoneHost?: boolean },
-  sessionId: string, enabled: boolean, readInitial = true) {
+  sessionId: string, enabled: boolean) {
   const route = useMemo(() => phoneLifeRoute(deviceId, local, phoneHost), [deviceId, local, phoneHost])
   const readable = useMemo(() => lifeReadable(route, sessionId), [route, sessionId])
   const life = useSelect(readable, (value) => value)
-  const wantsRead = useRef(readInitial)
-  wantsRead.current = readInitial
-  useEffect(() => (enabled ? watchLife(route, sessionId, () => wantsRead.current) : undefined), [route, sessionId, enabled])
-  // Read once per opening when the page wants it (a normal open waits for the host's push).
-  const asked = useRef<string | null>(null)
-  const key = `${route.key}/${sessionId}`
   useEffect(() => {
-    if (!enabled || !readInitial || asked.current === key) return
-    asked.current = key
+    if (!enabled) return
+    const stop = watchLife(route, sessionId)
     void readLifeVia(route, sessionId).catch(() => undefined)
-  }, [enabled, readInitial, key, route, sessionId])
-  useEffect(() => { if (!enabled) asked.current = null }, [enabled])
+    return stop
+  }, [route, sessionId, enabled])
   const current = () => (enabled ? readable.get().view : null)
   return { view: enabled ? life.view : null, error: enabled && life.error ? messageForUser(new Error(life.error)) : null, current }
 }

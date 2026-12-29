@@ -250,7 +250,7 @@ it('Claude keeps its ACP options and receives the selected upstream model throug
     if (process.platform !== 'win32') expect((await stat(settings)).mode & 0o777).toBe(0o600);
     const document = await readFile(settings, 'utf8');
     expect(document).not.toMatch(/claude-secret|custom:/);
-    expect(JSON.parse(document).env).toMatchObject({ ANTHROPIC_MODEL: 'model-two' });
+    expect(JSON.parse(document).env).toMatchObject({ ANTHROPIC_MODEL: 'model-two', CLAUDE_CODE_EFFORT_LEVEL: '' });
     const terminal = await resolveLocalAgentRunContext('claude', { role: 'tui', sessionId: 'session-1' });
     expect(terminal.extraArgs).toEqual(['--settings', settings]);
     expect(terminal.extraArgs.join(' ')).not.toContain('sk-gugu-');

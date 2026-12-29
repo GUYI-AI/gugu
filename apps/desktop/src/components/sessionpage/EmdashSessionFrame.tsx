@@ -17,7 +17,6 @@ import { platform } from '@/platform'
 import { i18n } from '@/i18n'
 import { useTheme, type Theme } from '@/store/theme'
 import { sessionSkinClassName } from './sessionSkin'
-import { markModalFrame } from './markModalFrame'
 import { AlertCircle, RefreshCw } from '@/lib/icons'
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator'
 import { useFollowPageWait } from '@/lib/loading/pageWaitHold'
@@ -31,7 +30,7 @@ import {
 import { installSessionShellAuthHandoff } from '@/lib/session-shell-auth-handoff'
 import { createWebSessionShellAnswers } from '@/lib/session-shell-web-answers'
 import { answerSessionShellChannels, createSessionShellPort } from '@/session/shared/lib/ipc/shell-port'
-import { findSessionHostBridge, SESSION_HOST_BRIDGE_KEY } from '@/session/renderer/lib/electron-api'
+import { findSessionHostBridge, publishSessionHostBridge } from '@/session/renderer/lib/electron-api'
 import { importSessionEntry } from './importSessionEntry'
 import { sessionPageEntry, type SessionPageEntry } from '@renderer/lib/lib/session-page-entry'
 import {
@@ -253,11 +252,11 @@ function installSessionHostBridge(): SessionHostWsClient | null {
     // 为此先把登录态交给宿主(装桥时 / 登录态变化 / 宿主重连各推一次)。
     const hostApi = sessionHostClient.api
     const hostInvoke = (channel: string, ...args: unknown[]) => hostApi.invoke(channel, ...args)
-    ;(window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY] = {
+    publishSessionHostBridge({
       ...hostApi,
       connection: { state: sessionHostClient.state, onStateChange: sessionHostClient.onStateChange },
       invoke: answerSessionShellChannels(hostInvoke, createWebSessionShellAnswers(hostInvoke)),
-    }
+    })
     const client = sessionHostClient
     const publishConnection = () => hostConnection.set({ state: client.state(), endpoint: client.endpoint.url })
     publishConnection()
@@ -345,7 +344,6 @@ export function EmdashSessionFrame() {
     // gugu-skin 皮肤 + 跟随 gugu 当前主题的会话页主题类。
     mount.className = sessionSkinClassName(themeRef.current)
     mountRef.current = mount
-    const unmarkModal = markModalFrame(mount)
 
     // 会话页 React 真挂上内容(mount 出现子节点)→ 收起 loading 态。慢不算失败:等多久都只是加载态。
     const mountWatch = new MutationObserver(() => {
@@ -376,7 +374,6 @@ export function EmdashSessionFrame() {
     return () => {
       live = false
       mountWatch.disconnect()
-      unmarkModal()
       queueSessionPage(() => entry.then((page) => page.unmountSessionPage(), () => undefined))
     }
   }, [])

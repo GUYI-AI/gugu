@@ -12,9 +12,16 @@ import {
 } from './session-page-guards';
 import type { SessionPageStore } from './session-store';
 import { lookupTerminals } from './terminal-lookup';
+import { bindUnregisteredSessionLookup } from './unregistered-session-lookup';
 import { workspaceRegistry } from './workspace-registry';
 import type { WorkspaceViewModel } from './workspace-view-model';
 import { describeSessionFailure, type SessionTranslate } from './session-failure-message';
+
+bindUnregisteredSessionLookup((sessionId) => {
+  const projectId = lookupPageSessions(sessionId)?.projectId;
+  const page = projectId === undefined ? undefined : getSessionPageStore(projectId, sessionId);
+  return page !== undefined && isUnregistered(page);
+});
 
 /** Call only inside `observer` components (or other MobX reactions). */
 export function getSessionManagerStore(projectId: string): ProjectSessionsStore | undefined {

@@ -1,5 +1,5 @@
 // What runs once the session page backend has booted, split out of main.ts: the boot OK line, the server's account
-// socket and remote tunnel, the extension catalog and bridges, the library bridges, the agent status feed and the boot-owner naming facts.
+// socket and remote tunnel, the extension catalog and bridges, the library bridges, the agent status feed and the agent naming facts.
 // main.ts still writes `await emdashBoot.then(createSessionpageBootContinuation(deps), <onRejected>)` at the same
 // place; deps is built when `.then` is called, so every main.ts let is read through a getter when the body runs.
 import { app, type ipcMain } from 'electron'
@@ -64,8 +64,6 @@ interface SessionpageBootContinuationDeps {
   getAppGatewayHost: () => AppGatewayHost
   /** main.ts `const sessionpageActivityLogger`. */
   sessionpageActivityLogger: ReturnType<typeof createLogger>
-  /** The whenReady callback's `const bootOwnerWithin`. */
-  bootOwnerWithin: (ms: number) => Promise<string | null>
   /** The whenReady callback's `const getSessionpageAuth`. */
   getSessionpageAuth: ReturnType<typeof createAccountAuth>['sessionpageAuth']
   /** main.ts `localDeviceId`: this account process's device, reported to the window with its readiness. */
@@ -81,7 +79,7 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     resumeAccountMessaging, recordDeviceSleep, ensureServerTunnelEndpoint,
     GUGU_LINK_SCHEME, appCallerSessionContext, authProvider,
     getAppGatewayHost,
-    sessionpageActivityLogger, bootOwnerWithin, getSessionpageAuth,
+    sessionpageActivityLogger, getSessionpageAuth,
   } = deps
   // @@@2302 正向信号:产物启动冒烟(scripts/appimage-boot-smoke.sh)靠这一行断言「会话页
   // 后端活着」——只有失败日志的系统无法被冒烟断言。文案改动须同步冒烟脚本的 grep。
@@ -280,31 +278,12 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     )
     // The password requests the process before this one left open: their Agents are waiting for an answer that will not come.
     void emdash.tellLapsedPasswordRequests()
-    // 命名事实要账号令牌,而开机那一刻归属未定、令牌拿不到(#5025):归属定下来之后再取。令牌在归属定下与
-    // session 真正恢复之间还有一小段空窗,所以有界地等它到位;等不到就喊出来。不在任何关键路径上。
-    void bootOwnerWithin(60_000)
-      .then(async (ownerUserId) => {
-        if (!ownerUserId) return
-        const deadline = Date.now() + 60_000
-        while (Date.now() < deadline) {
-          const auth = await getSessionpageAuth()
-          if (auth) {
-            // #6396 各前缀用到几号在这里就先取回来:它是一次云往返(实测 0.40 s),
-            // 而它问的是账号级的事实,和「哪条会话」无关 ⇒ 不该挂在用户按下回车之后。
-            if (auth.accessToken && auth.userId) {
-              refreshAgentNamingFacts({ accessToken: auth.accessToken, userId: auth.userId })
-            }
-            return
-          }
-          await new Promise((resolve) => setTimeout(resolve, 500))
-        }
-        createLogger('sessionpage/naming-facts').warn(
-          { ownerUserId },
-          'owner decided but no access token within 60s — agent naming facts were not prefetched',
-        )
-      })
+    // #6396 各前缀用到几号在开机时就取回来:它是一次云往返(实测 0.40 s),而它问的是账号级的事实,和「哪条会话」
+    // 无关 ⇒ 不该挂在用户按下回车之后。账号进程起来时手里已有登录态,取令牌自己会等续期。不在任何关键路径上。
+    void getSessionpageAuth()
+      .then((auth) => { if (auth) refreshAgentNamingFacts(auth) })
       .catch((err) =>
-        createLogger('sessionpage/naming-facts').warn({ err: (err as Error).message }, '#4277 boot-owner naming facts skipped'),
+        createLogger('sessionpage/naming-facts').warn({ err: (err as Error).message }, '#6396 agent naming facts were not prefetched'),
       )
   }
 }

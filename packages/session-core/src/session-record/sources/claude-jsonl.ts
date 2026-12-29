@@ -11,7 +11,6 @@ import { claudeCompactAnchor, claudeCompactCommand, claudeCompactSummary, readCl
 
 import {
   type RecordEntry,
-  type RecordLineageNode,
   type SessionRecordLocator,
   type SessionRecordResume,
   type SessionRecordSource,
@@ -21,7 +20,6 @@ import { findUnder, isFile } from './find-file';
 import { locateImages } from './record-images';
 import {
   SessionRecordNotFoundError,
-  SessionRecordForkDivergedError,
   asRecord,
   boundaryEntry,
   emitJsonLines,
@@ -120,14 +118,14 @@ class ClaudeJsonlSource implements SessionRecordSource {
   /** Continuations copy from the first message or a compact boundary, whose UUID anchors the new file. */
   private anchors = new Set<string>();
   private stopped = false;
-  private lineage: RecordLineageNode[] = [];
+  private consumedFiles = new Map<string, number>();
+  // Read by nothing since the archive budget and the fork cut went; they stay while `fullRead` (a frozen legacy whole
+  // read, see scripts/checks/native-history-reads.cjs) resets them, and go with that read.
+  private consumedBytes = 0;
+  private lineage: unknown[] = [];
   private lineageValid = true;
   private inherited = 0;
   private ownIncrement = false;
-  private consumedFiles = new Map<string, number>();
-  // Read by nothing since the archive budget went; it stays while `fullRead` (a frozen legacy whole read, see
-  // scripts/checks/native-history-reads.cjs) resets it, and goes with that read.
-  private consumedBytes = 0;
 
   private rememberConsumed(path: string, bytes: number): void {
     this.consumedBytes += bytes - (this.consumedFiles.get(path) ?? 0);
@@ -164,9 +162,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       this.reading = false;
     }
     if (this.stopped) return;
-    if (this.options?.readMode === 'snapshot') {
-      if (!this.nativeChild && this.options.parentLineage && this.inherited === 0) throw new SessionRecordForkDivergedError();
-    } else this.reader!.start();
+    if (this.options?.readMode !== 'snapshot') this.reader!.start();
   }
 
   /**
@@ -324,8 +320,6 @@ class ClaudeJsonlSource implements SessionRecordSource {
     return `${path}:${info.ino}:${info.size}:${info.mtimeMs}${children}`;
   }
 
-  getLineage(): readonly RecordLineageNode[] | null { return this.lineageValid ? this.lineage : null; }
-
   stop(): void {
     this.stopped = true;
     this.reader?.stop();
@@ -358,8 +352,8 @@ class ClaudeJsonlSource implements SessionRecordSource {
   }
 
   /** `offsets` 只有尾读器读的行才有(串进来的续接文件的行没有):有它才给工具图记原文位置。 */
-  private emitLines(lines: string[], offsets?: number[]): void {
-    if (this.stopped || !this.events) return;
+  private emitLines(lines: string[], offsets?: number[]): Promise<void> | undefined {
+    if (this.stopped || !this.events) return undefined;
     if (offsets && this.reader) this.rememberConsumed(this.reader.currentPath,
       Math.max(this.consumedFiles.get(this.reader.currentPath) ?? 0, this.reader.consumedBytes));
     const events = this.events;
@@ -370,6 +364,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       this.again = this.readAgain(events).catch((error: unknown) => this.warn('重读失败', { path, error: (error as Error).message }))
         .finally(() => { this.again = null; });
     }
+    return events.room?.();
   }
 
   private decodeLine(record: Record<string, unknown>): RecordEntry[] {
@@ -443,33 +438,12 @@ class ClaudeJsonlSource implements SessionRecordSource {
     this.seenUuids.add(uuid);
     this.lastUuid = uuid;
     if (!this.nativeChild && record.isSidechain === true) return [];
-    if (!this.recordSnapshotLineage(record, uuid)) return [];
     const content = asRecord(record.message)?.content;
     const blocks = Array.isArray(content) ? content.map(asRecord) : [];
     this.rememberToolLaunches(blocks);
     // Pair each launch with the result that supplies its native identity.
     const decoded = this.withCompaction(record, uuid, decodeClaudeRecord(this.nativeChild ? { ...record, isSidechain: false } : record, uuid));
     return [...decoded.flatMap((entry) => this.decodeToolLaunch(entry, record)), ...this.backgroundTaskEntries(record, content, blocks, uuid)];
-  }
-
-  private recordSnapshotLineage(record: Record<string, unknown>, uuid: string): boolean {
-    if (this.options?.readMode !== 'snapshot' || this.nativeChild || this.reader?.currentPath !== this.primaryPath) return true;
-    const parentUuid = record.parentUuid;
-    const valid = parentUuid === null || typeof parentUuid === 'string';
-    if (valid) this.lineage.push({ uuid, parentUuid });
-    else this.lineageValid = false;
-    const parent = this.options.parentLineage;
-    if (!parent) return true;
-    if (!valid) throw new SessionRecordForkDivergedError();
-    if (this.ownIncrement) return true;
-    const node = parent[this.inherited];
-    if (node?.uuid === uuid && node.parentUuid === parentUuid) {
-      this.inherited++;
-      return false;
-    }
-    if (this.inherited === 0 || parentUuid !== parent[this.inherited - 1].uuid) throw new SessionRecordForkDivergedError();
-    this.ownIncrement = true;
-    return true;
   }
 
   private rememberToolLaunches(blocks: Array<Record<string, unknown> | null>): void {
@@ -592,7 +566,7 @@ class ClaudeJsonlSource implements SessionRecordSource {
       lines.push(line);
       chars += line.length;
       if (chars < CONTINUATION_BATCH_CHARS) continue;
-      this.emitLines(lines);
+      await this.emitLines(lines);
       lines = [];
       chars = 0;
     }

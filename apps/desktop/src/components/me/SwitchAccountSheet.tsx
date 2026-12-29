@@ -31,8 +31,8 @@ export function SwitchAccountSheet({ shownId, onClose }: { shownId: string; onCl
   return <Sheet mobileFitContent onClose={onClose} ariaLabel={t('shell.spaceSwitch')} zIndex="var(--z-settings-modal)">
     <PhoneBottomSheetHeader title={t('shell.spaceSwitch')} onClose={onClose} />
     <div className="px-2 pb-6">
-      {rows.map(({ space, title }) => row(space.accountId, <SpaceMark space={space} />,
-        <span className="gg-me-two-lines"><span>{title}</span><span className="gg-me-hint">{ended(space) ?? space.email}</span></span>,
+      {rows.map(({ space, title, subtitle, elsewhere }) => row(space.accountId, <SpaceMark space={space} />,
+        <span className="gg-me-two-lines"><span>{title}</span><span className="gg-me-hint">{elsewhere ? subtitle : ended(space) ?? space.email}</span></span>,
         () => { if (space.accountId === shownId) onClose(); else switchTo(space) }, space.accountId === shownId))}
       {row('another', <Plus size={22} />, t('shell.spaceSignInAnother'), () => setDialog({ kind: 'another' }))}
     </div>

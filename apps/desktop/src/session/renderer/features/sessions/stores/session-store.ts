@@ -138,11 +138,6 @@ export class SessionPageStore {
     }
   }
 
-  /** 侧栏的引擎图标:这条会话跑的那一家。 */
-  get sessionStats(): Record<string, number> {
-    return { [this.data.providerId]: 1 };
-  }
-
   async rename(name: string): Promise<void> {
     await rpc.sessions.renameSession(this.id, name);
   }

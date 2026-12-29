@@ -85,11 +85,14 @@ export const sessionStartupFailures = {
     publish();
   },
   /** 重试已开始:条目留着(读者据此显示「重试中」),结果由后续的 clear / report 决定。 */
-  markRetrying(sessionId: string): void {
+  markRetrying(sessionId: string): (() => boolean) | undefined {
     const entry = entries.get(sessionId);
     if (!entry || entry.retrying) return;
-    entries.set(sessionId, { ...entry, retrying: true });
+    const pending = { ...entry, retrying: true };
+    entries.set(sessionId, pending);
     publish();
+    // The terminal can exit again before the start RPC answers. Its new failure belongs to that next run.
+    return () => entries.get(sessionId) === pending;
   },
   clear(sessionId: string): void {
     if (entries.delete(sessionId)) publish();

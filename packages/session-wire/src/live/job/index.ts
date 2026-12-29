@@ -3,6 +3,5 @@ export {
   LiveJob,
   type LiveJobContext,
   type LiveJobHandler,
-  type LiveJobListEntry,
   type LiveJobOptions,
 } from './server';

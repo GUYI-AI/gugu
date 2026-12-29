@@ -20,7 +20,7 @@ import { bestKeywordMatches } from '../../src/session/shared/extensions/query-sc
 import { firstSentence } from './first-sentence'
 import { listWindowShape, windowList } from './list-window.mjs'
 import { assertMcpToolDescriptionWithinBudget } from './mcp-tool-description-budget.mjs'
-import { toolFamilyWords } from './register-gugu-tool.mjs'
+import { toolFamilyWords, toolKeywords } from './register-gugu-tool.mjs'
 
 /**
  * 原生列出的工具。投递信封、平台提示词、会话自述块、身份块里点名的必须在这里;其余按真实用量挑
@@ -281,7 +281,10 @@ export function registerGuguCatalogTools(server: McpServer, source: CatalogSourc
       }
       // …and so do 咕咕's own listed tools (#7317).
       const own = ownListedTools(server, lists).map(tool => ({ ...tool, listed: false as const }))
-      const toolEntries = [...ownTools, ...appTools, ...own].map((tool) => ({ row: toolRow(tool), text: `${tool.name} ${tool.description}` }))
+      const toolEntries = [...ownTools, ...appTools, ...own].map((tool) => {
+        const keywords = toolKeywords(server, tool.name)
+        return { row: toolRow(tool), name: `${tool.name} ${keywords}`, text: `${tool.name} ${tool.description} ${keywords}` }
+      })
       type Row = (typeof skillEntries)[number]['row'] | (typeof toolEntries)[number]['row']
       const rows = bestKeywordMatches<Row>([...skillEntries, ...toolEntries], args.name)
       return text(windowList(rows, { ...args, name: undefined }, { namesOf: () => [], catalog: true }))

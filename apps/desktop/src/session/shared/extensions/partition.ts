@@ -1,4 +1,5 @@
 import { isValidExtensionId } from './manifest';
+import { shortId, shortName } from '../short-id';
 import { APP_PARTITION_PREFIX, APP_SCHEME } from './scheme';
 
 /**
@@ -7,18 +8,30 @@ import { APP_PARTITION_PREFIX, APP_SCHEME } from './scheme';
  * process enforces both; one vocabulary, no second copy to drift. Refs #2374.
  */
 
-export { APP_PARTITION_PREFIX, APP_SCHEME };
+export { APP_SCHEME };
 
 /** An App's session on this device: one per account and App. `accountId` null: the computer's, while the accounts' sessions run in the window. */
 export function appPartition(appId: string, accountId: string | null): string {
-  return `${APP_PARTITION_PREFIX}${accountId === null ? '' : `${accountId}.`}${appId}`;
+  return `${appPartitionPrefix(accountId)}${shortName(appId)}`;
 }
 
-/** Extension id owning a partition, or null when it is not an extension partition. */
-export function appIdFromPartition(partition: string): string | null {
-  if (!partition.startsWith(APP_PARTITION_PREFIX)) return null;
-  const appId = partition.slice(APP_PARTITION_PREFIX.length).split('.').at(-1)!;
-  return isValidExtensionId(appId) ? appId : null;
+/** Every App partition of an account (null: the computer's) starts with this. */
+export function appPartitionPrefix(accountId: string | null): string {
+  return `${APP_PARTITION_PREFIX}${accountId === null ? '0' : shortId(accountId)}-`;
+}
+
+/** Whether a partition is some App's. Which one is not read off the name: compare with `appPartition` of those there are. */
+export function isAppPartition(partition: string): boolean {
+  return partition.startsWith(APP_PARTITION_PREFIX);
+}
+
+// An earlier name: `gugu-extension-<app>`, with `<account>.` ahead of the App for an account's.
+const OLD_APP_DIR = /^gugu-extension-(?:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.)?([a-z0-9][a-z0-9-]{1,63})$/;
+
+/** The folder name an App's partition of the earlier naming has now; null for any other. */
+export function renamedAppPartitionDir(name: string): string | null {
+  const [, accountId, appId] = OLD_APP_DIR.exec(name) ?? [];
+  return appId ? appPartition(appId, accountId ?? null).slice('persist:'.length) : null;
 }
 
 /** The extension's origin: one per extension, so nothing is shared between them. */
@@ -46,5 +59,3 @@ export function appIdFromUrl(url: string): string | null {
   if (parsed.protocol !== `${APP_SCHEME}:`) return null;
   return isValidExtensionId(parsed.hostname) ? parsed.hostname : null;
 }
-
-export { networkHostMatches, networkHostAllowed } from './network-host';

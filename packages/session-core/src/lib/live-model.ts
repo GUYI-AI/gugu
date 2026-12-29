@@ -71,10 +71,6 @@ export class LiveModel<T, E = unknown> implements IDisposable {
     return this.emitter.size;
   }
 
-  getCached(): LiveValue<T> | undefined {
-    return this.cached;
-  }
-
   async get(): Promise<LiveValue<T>> {
     this.assertNotDisposed();
     if (this.cached && !this.dirty) return this.cached;

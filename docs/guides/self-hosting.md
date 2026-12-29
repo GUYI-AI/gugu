@@ -34,7 +34,7 @@ After signing in, use your local CLI login, or sign in to a plan or add a model 
 
 The address must be reachable from each device:
 
-- Phones connect over HTTPS only; the desktop app also accepts `http://`. An Android phone also needs a certificate from a publicly trusted authority: with a self-signed certificate or a private (internal) authority it will most likely fail to connect, and the app only says “This server does not answer. Check that it is running”.
+- Phones connect over HTTPS only; the desktop app also accepts `http://`. An Android phone also needs a certificate from a publicly trusted authority.
 - A Docker backend without HTTPS listens on `127.0.0.1` of the server only. For a trial, forward the same port over SSH and leave the command running: `ssh -N -L 8000:127.0.0.1:8000 -L 8025:127.0.0.1:8025 <user>@<server>`, then connect to `http://127.0.0.1:8000`. Port 8025 is the test inbox with everyone's sign-in codes, so forward it only for yourself.
 - With a certificate from a private authority, install its root certificate in the system store and also start the desktop app with `NODE_EXTRA_CA_CERTS=/path/to/root.crt`. Without the second step, text messages can work while files fail to send. Certificates from a public authority need neither.
 
@@ -122,7 +122,7 @@ Attachments use your own Supabase Storage. If the server does not offer `collab_
 
 The client connects to the backend's `/files` endpoint by default. To use a separate document service, set `VITE_GUGU_FILES_URL` to its public HTTPS endpoint in the selected backend's `.envs/local.env` before building. The desktop main process and the mobile host use the same build setting. Set `GUGU_FILES_URL` at desktop launch to override it for that process.
 
-A community backend runs none of the official services (cloud hosting, official models, billing, team organization, mobile push). The client asks the backend which services it runs when it starts and shows only those; see [optional official services](optional-cloud-services.md). Community setup also leaves the remote-tunnel relay unset. Local Agents use your own credentials. The servers for official hosting, the model gateway, payments and the tunnel relay are outside the two public repositories below.
+The client asks the backend which services it offers when it starts and shows only those; see [optional official services](optional-cloud-services.md). [Open source and self-hosting](../../README.md#open-source-and-self-hosting) lists the maintainers' hosted services and what to use instead on your own server. Community setup leaves the remote-tunnel relay unset. Local Agents use your own credentials.
 
 ## Source repositories
 

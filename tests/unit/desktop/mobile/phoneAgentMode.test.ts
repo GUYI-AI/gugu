@@ -51,7 +51,7 @@ vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost', (
 
 import { startPhoneDevice, stopPhoneAgentHost, restartPhoneAgentHost, refreshPhoneDevice, quiescePhoneForAccountClosure, quiesceClosedPhoneOwner, PHONE_HEARTBEAT_MS, phoneOsState, usePhoneDevice as readSnapshot } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRuntime'
 import { phoneHostFailed } from '../../../../apps/desktop/src/mobile/local-agent/phoneHostFailed'
-import { phoneDeviceId, phoneInstallId, readPhoneDeviceSettings, setPhoneAgentHostEnabled, setPhoneDeviceEnabled } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
+import { phoneDeviceId, phoneInstallId, readPhoneDeviceSettings, setPhoneAgentHostEnabled, connectPhoneActionGroupChoice, setPhoneActionGroup } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
 import { getLocaleSnapshot } from '../../../../apps/desktop/src/i18n/runtime'
 
 /** The OS state as the one holder (the phoneOsState replica) has it. */
@@ -106,6 +106,12 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
+/** Consent on, no category: choosing one is the product's only way to turn consent on. */
+function enablePhoneData(owner: string): void {
+  connectPhoneActionGroupChoice(owner, 'alarm')
+  setPhoneActionGroup(owner, 'alarm', false)
+}
+
 describe('one phone endpoint owns registration and RPC', () => {
   it('drains original renderer work after native retired Auth without another ordinary native stop', async () => {
     const owner = test.ownerId
@@ -145,7 +151,7 @@ describe('one phone endpoint owns registration and RPC', () => {
     { data: { device_id: 'historical-phone-id', created: false }, error: null },
   ])('does not subscribe or adopt a different binding after an invalid registration receipt: %j', async receipt => {
     test.register.mockResolvedValue(receipt)
-    setPhoneDeviceEnabled(test.ownerId, true)
+    enablePhoneData(test.ownerId)
     stop = start(false)
     await vi.waitFor(() => expect(readSnapshot().link.state).toBe('error'))
     expect(readSnapshot().deviceId).toBe(phoneDeviceId('owned-registration', test.ownerId))
@@ -383,7 +389,7 @@ describe('one phone endpoint owns registration and RPC', () => {
   it('does not register or subscribe the action-only endpoint until the native process actually exited', async () => {
     const exiting = deferred()
     test.stopHost.mockReturnValueOnce(exiting.promise)
-    setPhoneDeviceEnabled(test.ownerId, true)
+    enablePhoneData(test.ownerId)
     stop = start(false)
     try {
       await vi.waitFor(() => expect(test.stopHost).toHaveBeenCalledOnce())
@@ -398,7 +404,7 @@ describe('one phone endpoint owns registration and RPC', () => {
   })
 
   it('keeps a same-owner host through a root remount, then drains it before switching to action-only mode', async () => {
-    setPhoneDeviceEnabled(test.ownerId, true)
+    enablePhoneData(test.ownerId)
     setPhoneAgentHostEnabled(test.ownerId, true)
     stop = start(true)
     await vi.waitFor(() => expect(test.configure).toHaveBeenCalledOnce())
@@ -446,7 +452,7 @@ describe('one phone endpoint owns registration and RPC', () => {
   })
 
   it('registers the full row again when the WebView endpoint resumes after the embedded host', async () => {
-    setPhoneDeviceEnabled(test.ownerId, true)
+    enablePhoneData(test.ownerId)
     stop = start(false)
     await vi.waitFor(() => expect(test.register).toHaveBeenCalledOnce())
     stop(); stop = null
@@ -465,7 +471,7 @@ describe('one phone endpoint owns registration and RPC', () => {
 
   it('keeps a newer revoked permission reading when an older heartbeat finishes later', async () => {
     vi.useFakeTimers()
-    setPhoneDeviceEnabled(test.ownerId, true)
+    enablePhoneData(test.ownerId)
     stop = start(false)
     await vi.waitFor(() => expect(test.register).toHaveBeenCalledOnce())
     const old = deferred<{ calendar: string }>()
@@ -498,7 +504,7 @@ describe('one phone endpoint owns registration and RPC', () => {
     const old = deferred<{ calendar: string }>()
     test.checkPermissions.mockReturnValueOnce(old.promise).mockResolvedValue({ calendar: 'denied' })
     const offRead = refreshPhoneDevice()
-    setPhoneDeviceEnabled(test.ownerId, true)
+    enablePhoneData(test.ownerId)
     stop = start(false)
     try {
       await vi.waitFor(() => expect(test.register).toHaveBeenCalledOnce())
@@ -513,7 +519,7 @@ describe('one phone endpoint owns registration and RPC', () => {
   it('does not let a stopped boot publish OS or device identity after a new settings read', async () => {
     const old = deferred<{ calendar: string }>()
     test.checkPermissions.mockReturnValueOnce(old.promise).mockResolvedValue({ calendar: 'denied' })
-    setPhoneDeviceEnabled(test.ownerId, true)
+    enablePhoneData(test.ownerId)
     stop = start(false)
     try {
       await vi.waitFor(() => expect(test.checkPermissions).toHaveBeenCalledOnce())
@@ -531,7 +537,7 @@ describe('one phone endpoint owns registration and RPC', () => {
   it('stops before using a late deviceInfo response to bind or create the old endpoint', async () => {
     const old = deferred<Record<string, unknown>>()
     test.deviceInfo.mockReturnValueOnce(old.promise)
-    setPhoneDeviceEnabled(test.ownerId, true)
+    enablePhoneData(test.ownerId)
     stop = start(false)
     try {
       await vi.waitFor(() => expect(test.deviceInfo).toHaveBeenCalledOnce())
@@ -567,7 +573,7 @@ describe('one phone endpoint owns registration and RPC', () => {
   it('lets a foreground refresh wait for boot without superseding or blocking initial registration', async () => {
     const boot = deferred<{ calendar: string }>()
     test.checkPermissions.mockReturnValueOnce(boot.promise)
-    setPhoneDeviceEnabled(test.ownerId, true)
+    enablePhoneData(test.ownerId)
     stop = start(false)
     let refreshed: Promise<void> | undefined
     try {

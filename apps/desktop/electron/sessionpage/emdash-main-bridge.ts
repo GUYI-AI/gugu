@@ -58,7 +58,6 @@ export {
   bootEmdashModule,
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
-  setSessionAdmissionPreparation,
   connectionLocal,
   readCurrentActivityInput,
   readCurrentOwnerPanelInput,
@@ -113,6 +112,8 @@ export {
   // 同 runEmdashExtensionAction 那条教训:漏在这张清单外只会在真有人跨机器时才炸。
   runRemoteSessionAction,
   sessionCallerFacts,
+  // A spawn for another computer asks this one's terminal switch before it leaves (local-session-actions.ts).
+  assertTerminalModeAllowed,
   localSessionIds,
   // 宿主的唤醒入口要读它:引擎进程在不在跑、归宿主还是 tmux(漏在这里只会在唤醒时才发现)。
   sessionProcess,
@@ -131,6 +132,7 @@ export {
   answerAppMessage,
   spawnAgentForApp,
   answerAppCall,
+  answerAppHistory,
   // @@@2374 —— `gugu_session` 的 app_* 动作分派。宿主(main.ts)按 `EmdashBridgeModule`
   // 调它,而那只是个 TS 类型:漏在这张清单外**不会**有任何编译期或加载期报错,直到 agent 真
   // 去建/装扩展,才在回合中间收到一句被压缩过的 `Jt.runEmdashExtensionAction is not a

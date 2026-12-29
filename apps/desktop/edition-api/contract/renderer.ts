@@ -55,6 +55,9 @@ export interface DirectoryMembers {
   notice: ReactNode
 }
 
+/** One line of a profile: the profile passes its own way of drawing it. */
+export type ProfileLine = ComponentType<{ label: string; value: ReactNode }>
+
 /** A request the edition has waiting for this account: a line of 「新的请求」 and of the bell, with one button. */
 export interface EditionRequest {
   /** Stable while the request waits. */
@@ -113,6 +116,11 @@ export interface RendererEdition {
      * once the person has chosen to connect to it. A refusal or a failure never holds the switch.
      */
     serverLook?: (server: OwnServer) => Promise<StoredLook | null>
+    /**
+     * A link pasted into the server address box that says which server it is for (an invitation): that server, and the
+     * app's own form of the link, which goes along with the connect. null: the text is an address.
+     */
+    serverLink?: (text: string) => { server: string; link?: string } | null
   }
   account: {
     /** Whether an organization manages this account (sign-in, billing, peers), as the account itself says. */
@@ -155,6 +163,11 @@ export interface RendererEdition {
   }
   directory: {
     useMembers: () => DirectoryMembers
+    /**
+     * What an organization says of a person or an Agent, on its profile card and contact page: lines drawn with `Line`,
+     * none when there is nothing to say. Absent: no profile has any.
+     */
+    ProfileLines?: ComponentType<{ id: string; Line: ProfileLine }>
   }
   requests: {
     /** The same object until something in it changes. */

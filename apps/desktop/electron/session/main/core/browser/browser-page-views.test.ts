@@ -216,7 +216,7 @@ import { acquireBrowserPage } from './browser-page-runtime';
 import { windowLayerResponse } from '../../../../foundation/window-layers';
 import { agentBadgeOfFrame, agentBadgeWindowName, buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
 
-const PARTITION = 'persist:gugu-browser-profile';
+const PARTITION = 'persist:b-p';
 const RECT = { x: 804, y: 81, width: 476, height: 819 };
 
 function mount(browserId: string, url = 'https://example.com', windowName = '') {

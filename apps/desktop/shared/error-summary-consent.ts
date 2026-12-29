@@ -24,7 +24,7 @@ interface ErrorSummaryConsentRecord {
 
 const SCOPE = /^(?:anonymous|[a-f0-9]{64})$/
 
-function decodeErrorSummaryConsent(value: unknown): ErrorSummaryConsentRecord | null {
+export function decodeErrorSummaryConsent(value: unknown): ErrorSummaryConsentRecord | null {
   if (value === null) return { version: 1, denied: {} }
   if (!value || typeof value !== 'object') return null
   const record = value as Partial<ErrorSummaryConsentRecord>

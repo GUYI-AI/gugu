@@ -19,27 +19,6 @@ export type RecordedFileChange = {
   patches: readonly SessionPatch[];
 };
 
-export type ChatViewCommandId = 'chat.scrollToTop' | 'chat.scrollToBottom';
-
-export type ChatViewCommand = {
-  id: ChatViewCommandId;
-  label: string;
-  defaultKeybinding?: string;
-};
-
-export const CHAT_VIEW_COMMANDS = [
-  {
-    id: 'chat.scrollToTop',
-    label: 'Scroll to top',
-    defaultKeybinding: 'Mod+ArrowUp',
-  },
-  {
-    id: 'chat.scrollToBottom',
-    label: 'Scroll to bottom',
-    defaultKeybinding: 'Mod+ArrowDown',
-  },
-] as const satisfies readonly ChatViewCommand[];
-
 /**
  * Typed callbacks that host apps inject to respond to user actions inside the
  * chat transcript. Pass via `createChatView({ commands })` or update later
@@ -78,7 +57,7 @@ export type ChatCommands = {
    * Paint the host's one-line quote into the slot at the top of a reply's bubble; `mine` is a person's bubble (the right side).
    * `messageId`: a quoted message this transcript does not hold; the host reads it and hands it to `ChatState.session.setQuotedMessage`.
    */
-  onQuoteLineMount?: (target: { root: HTMLElement; sender: string | null; text: string; mine: boolean; label: string; messageId?: string; onOpen?: () => void }) => void | (() => void);
+  onQuoteLineMount?: (target: { root: HTMLElement; sentReply?: { chatId: string; messageId: string }; sender: string | null; text: string; mine: boolean; label: string; messageId?: string; onOpen?: () => void }) => void | (() => void);
   /** Mount the host's existing failed-message menu in the measured status line. */
   onInputSendFailureMount?: (target: { root: HTMLElement; itemId: string; error?: string; reason?: string; retryable: boolean; discardable?: boolean }) => void | (() => void);
   canDiscardSend?: (itemId: string) => boolean;

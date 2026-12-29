@@ -86,7 +86,7 @@ describe('conversation process display', () => {
     expect(button.textContent).toBe(words);
     expect(words).not.toMatch(/\d+s/);
     expect(words).not.toContain('Thinking and working');
-    expect(words).toBe('Sending · starting engine');
+    expect(words).toBe('Sending · starting agent');
     expect(button.getAttribute('aria-label')).toBe(words);
     expect(button.hasAttribute('title')).toBe(false);
   });

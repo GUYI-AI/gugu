@@ -37,7 +37,7 @@ it('two opens failing with the loss error in a row show one notice whose button 
   const notice = notify.mock.calls[0][0]
   expect(notice).toMatchObject({ key: install.STORAGE_UNREACHABLE_NOTICE, ongoing: true, tier: 'error' })
   await i18n.changeLanguage('zh-CN')
-  expect(notice.title()).toBe('本机存储断开了：请先复制保存还没发出的内容，再重新加载；升级到 iOS 26.5 或以上可避免。')
+  expect(notice.title()).toBe('这台设备的存储断开了：请先复制保存还没发出的内容，再重新加载；升级到 iOS 26.5 或以上可避免。')
   expect(notice.action.label()).toBe('重新加载')
   notice.action.onClick()
   expect(reload).toHaveBeenCalledTimes(1)

@@ -39,7 +39,7 @@ it('says the file is not on this computer when it is not', async () => {
   openIn.mockResolvedValue({ success: false, error: 'ENOENT', missing: true })
   expect(followMessageLink('file:///Users/Shared/gone.txt')).toBe(true)
   await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1))
-  expect(notify.mock.calls[0]![0]).toMatchObject({ tier: 'error', title: expect.stringMatching(/isn't on this computer|这台电脑上没有这个文件/) })
+  expect(notify.mock.calls[0]![0]).toMatchObject({ tier: 'error', title: expect.stringMatching(/isn't on this device|这台设备上没有这个文件/) })
 })
 
 it('leaves a file: link that names no absolute path here to the other link openers', () => {

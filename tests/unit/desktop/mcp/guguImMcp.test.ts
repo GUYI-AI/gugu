@@ -1216,6 +1216,71 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
       expect(row.to_user_ids).toEqual([CHILD_USER_ID])
       await client.close()
     })
+    test.each([
+      { numbers: [1004, 1001, 1003, 1002], expected: [[1004, 1001, 1003, 1002]] },
+      { numbers: [1004, 1001, 1003, 1002, 1003, 1005, 1006], expected: [[1004, 1001, 1003, 1002], [1005, 1006]] },
+    ])('message_send looks up distinct numbers four at a time and keeps recipient order across reversed replies ($numbers)', async ({ numbers, expected }) => {
+      const id = (number: number) => `00000000-0000-4000-8000-00000000${number}`
+      const h = harness(['agent-1', ...new Set(numbers.map(id))])
+      const rounds: number[][] = []
+      const pending: Array<{ number: number; reply: () => void }> = []
+      const rpc = h.deps.restRpc
+      h.deps.restRpc = async (name, body, profile) => {
+        if (name !== 'search_users') return rpc(name, body, profile)
+        const number = Number(body.p_query)
+        // One round is every request that starts before the directory answers any of them.
+        return new Promise((resolve) => {
+          pending.push({ number, reply: () => resolve([{ id: id(number), gugu_number: number }]) })
+          if (pending.length === 1) queueMicrotask(() => {
+            const round = pending.splice(0)
+            rounds.push(round.map(request => request.number))
+            for (const request of round.reverse()) request.reply()
+          })
+        })
+      }
+      await callTool('message_send', {
+        chat_id: '00000000-0000-4000-8000-000000000001', text: 'Ready', to_user_ids: numbers.map(number => `gugu:${number}`),
+      }, h.deps)
+      expect(rounds).toEqual(expected)
+      expect(h.calls.inserts).toHaveLength(1)
+      expect(h.calls.inserts[0][1]).toMatchObject({ to_user_ids: numbers.map(id) })
+    })
+    test('message_send stops on a failed lookup, reports the first failure in recipient order and never writes', async () => {
+      const h = peersHarness()
+      const started: string[] = []
+      const first = new Error('first recipient refused')
+      const send = callTool('message_send', {
+        chat_id: '00000000-0000-4000-8000-000000000001', text: 'Ready', to_user_ids: [1, 2, 3, 4, 5].map(n => `gugu:${n}`),
+      }, {
+        ...h.deps,
+        restRpc: async (name: string, body: Record<string, unknown>) => {
+          if (name !== 'search_users') throw new Error(`unexpected RPC: ${name}`)
+          started.push(String(body.p_query))
+          if (body.p_query === '1') {
+            await new Promise<void>(resolve => setImmediate(resolve))
+            throw first
+          }
+          throw new Error('later recipient refused')
+        },
+      })
+      await expect(send).rejects.toBe(first)
+      expect(started).toEqual(['1', '2', '3', '4'])
+      expect(h.calls.inserts).toHaveLength(0)
+    })
+    test('message_send does not send when the grant is cancelled as directory replies arrive', async () => {
+      const h = peersHarness()
+      const grant = new AbortController()
+      const rpc = h.deps.restRpc
+      h.deps.restRpc = async (name, body, profile) => {
+        if (name !== 'search_users') return rpc(name, body, profile)
+        if (body.p_query === '1004') grant.abort()
+        return [{ id: CHILD_USER_ID, gugu_number: Number(body.p_query) }]
+      }
+      await expect(callTool('message_send', {
+        chat_id: '00000000-0000-4000-8000-000000000001', text: 'Ready', to_user_ids: ['gugu:1003', 'gugu:1004'],
+      }, { ...h.deps, signal: grant.signal })).rejects.toMatchObject({ name: 'AbortError' })
+      expect(h.calls.inserts).toHaveLength(0)
+    })
     test('an unknown 咕咕号 fails loud before any insert, naming the number', async () => {
       const h = numberHarness()
       const client = await connect(h.deps)
@@ -1768,13 +1833,13 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     const target = '11111111-1111-4111-8111-111111111111'
     const h = harness(['agent-1'])
     const baseRpc = h.deps.restRpc
-    const rpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => name === 'request_group_invitation_as'
+    const rpc = vi.fn(async (name: string, body: Record<string, unknown>, profile?: string) => name === 'request_group_invitation_as_v2'
       ? { status: 'pending', chat_id: '00000000-0000-4000-8000-000000000001', invitation_id: 'invite-1', invitee_user_id: target }
       : baseRpc(name, body, profile))
     h.deps.restRpc = rpc
     const result = JSON.parse(await callTool('message_invite', { chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: [`user:${target}`], text: '请协助评审' }, h.deps))
-    expect(rpc).toHaveBeenCalledWith('request_group_invitation_as', {
-      p_chat_id: '00000000-0000-4000-8000-000000000001', p_as_user_id: 'agent-1', p_invitee_user_id: target, p_message: '请协助评审',
+    expect(rpc).toHaveBeenCalledWith('request_group_invitation_as_v2', {
+      p_chat_id: '00000000-0000-4000-8000-000000000001', p_as_user_id: 'agent-1', p_invitee_user_id: target, p_message: '请协助评审', p_confirmed: false,
     })
     expect(result).toMatchObject({ status: 'pending', invitee_user_id: `user:${target}` })
     expect(h.calls.inserts).toHaveLength(0)
@@ -1784,7 +1849,7 @@ describe('gugu 原子工具 MCP server（#1060 SDK 迁移 → #4191 原子化）
     await expect(callTool('message_invite', { chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: [], text: '请加入' }, h.deps)).rejects.toThrow(/exactly one/)
     const rpc = h.deps.restRpc
     h.deps.restRpc = async (name: string, body: Record<string, unknown>, profile?: string) => {
-      if (name === 'request_group_invitation_as') throw new Error('Group does not allow this member to invite')
+      if (name === 'request_group_invitation_as_v2') throw new Error('Group does not allow this member to invite')
       return rpc(name, body, profile)
     }
     await expect(callTool('message_invite', { chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:someone'], text: '请加入' }, h.deps)).rejects.toThrow(/does not allow/)
@@ -4829,7 +4894,7 @@ describe('write tools refuse unknown keys (#6840)', () => {
     const r = await client.callTool({ name: 'message_invite', arguments: { chat_id: '00000000-0000-4000-8000-000000000001', to_user_ids: ['user:alice'], text: 'join us', force: true } })
     expect(r.isError).toBe(true)
     expect(text(r)).toMatch(/不认识的参数 force;合法参数:chat_id、to_user_ids、text/)
-    expect(h.calls.rpcs.map(([name]) => name)).not.toContain('request_group_invitation_as')
+    expect(h.calls.rpcs.map(([name]) => name)).not.toContain('request_group_invitation_as_v2')
   })
 
   test('a read tool still ignores a key it does not know', async () => {

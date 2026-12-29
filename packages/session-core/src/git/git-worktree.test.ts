@@ -250,7 +250,8 @@ describe('GitWorktree', () => {
     try {
       await lease.value.getSnapshot();
       expect(subscribed).toHaveLength(0);
-      const { unsubscribe } = await lease.value.subscribeWithSnapshot(() => {});
+      const unsubscribe = lease.value.subscribe(() => {});
+      await lease.value.getSnapshot();
       const worktreeSubscription = subscribed.find((entry) => entry.root === repo);
       expect(worktreeSubscription).toBeDefined();
       expect(worktreeSubscription?.ignore).toEqual(
@@ -307,10 +308,6 @@ describe('GitWorktree', () => {
             oid: expect.stringMatching(/^[0-9a-f]{40}$/),
           }),
         },
-      });
-      await expect(worktree.getStatusFingerprint('normal')).resolves.toMatchObject({
-        byteLength: expect.any(Number),
-        hash: expect.stringMatching(/^[0-9a-f]{64}$/),
       });
       await expect(worktree.isFileCleanlyTracked('tracked.txt')).resolves.toBe(true);
       await change(repo, () => writeFile(path.join(repo, 'tracked.txt'), 'after\n', 'utf8'));
