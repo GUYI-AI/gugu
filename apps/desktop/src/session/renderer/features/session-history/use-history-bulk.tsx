@@ -15,7 +15,7 @@ import { restoreArchivedSession } from '@renderer/features/sessions/restore-sess
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { rpcOn } from '@renderer/lib/ipc';
-import { showModal } from '@renderer/lib/modal/modal-provider';
+import type { UserArgs } from '@renderer/lib/modal/modal-provider';
 import type { SessionMessageLookupKey } from '@renderer/localization/messages';
 import type { SessionMessageValues } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
@@ -132,6 +132,13 @@ export function useHistoryBulk(deps: {
   /** 这一节在当前筛选下能勾的活跃会话一共几条(归档框标题「归档 gugu 项目里的…」)。 */
   sectionActive: (sectionKey: string) => number;
   timeLabel: string | null;
+  /** 批量导入:进度与结果画在面板上,由面板跑。 */
+  onImport: (rows: readonly SelectedSession[]) => void;
+  /** 确认框开在面板所在的那一层里(弹窗里就叠在弹窗上)。 */
+  confirm: (args: UserArgs<'confirmActionModal'>) => void;
+  confirmDelete: (args: UserArgs<'permanentDeleteSessionsModal'>) => void;
+  /** 恢复成功的每一条:侧栏把它排上来亮一下。 */
+  onRestored: (row: SelectedSession) => void;
   /** 刚收起了这几行:展开着的节由调用方补上同样多的下一批(第 2 稿删掉一条,下面的顶上来)。 */
   onHidden: (rows: readonly SelectedSession[]) => void;
 }) {
@@ -436,6 +443,8 @@ export function useHistoryBulk(deps: {
       },
       ({ done, failed, notAttempted }) => {
         const restored = done.map(({ item }) => ({ ...item, status: 'active' as const }));
+        // 撤销归档的那一次不算人来恢复:它们本来就没离开过侧栏的那一页。
+        if (!onUndone) done.forEach(({ item }) => depsRef.current.onRestored(item));
         if (failed.length > 0) {
           const text = failureText('restore', failed.map((failure) => ({ row: failure.item, code: 'action_failed' as const })), done.length);
           toast({
@@ -481,6 +490,7 @@ export function useHistoryBulk(deps: {
       title,
       confirmLabel: scope.kind === 'one' ? undefined : t('sessionHistory.archiveCountTitle', { count: rows.length }),
       proceed: (_withChildren, removeSocialIdentity) => archiveRows(rows, removeSocialIdentity, true),
+      open: depsRef.current.confirm,
     });
   };
 
@@ -491,7 +501,7 @@ export function useHistoryBulk(deps: {
       runDelete(rows, 'first');
       return;
     }
-    showModal('permanentDeleteSessionsModal', {
+    depsRef.current.confirmDelete({
       count: rows.length,
       onSuccess: () => runDelete(rows, 'first'),
     });
@@ -503,7 +513,11 @@ export function useHistoryBulk(deps: {
     if (rows.length === 0) return;
     if (action === 'archive') requestArchive(rows);
     else if (action === 'restore') restoreRows(rows, true);
-    else requestDelete(rows);
+    else if (action === 'delete') requestDelete(rows);
+    else {
+      setSelection((current) => removeRows(current, rows.map((row) => row.key)));
+      depsRef.current.onImport(rows);
+    }
   };
 
   const stopJob = (id: number) => jobControls.current.get(id)?.stop();

@@ -96,9 +96,9 @@ function GuguDetail({ row }: { row: SessionHistoryRowData }) {
  * 状态不另贴标签 —— 动作钮本身就说了(打开 / 恢复 / 导入);session id、agent、父子范围都在详情里,
  * 行上不放(模板行上只有标题与时间)。
  *
- * 批量(owner 2026-11-27 设计稿第 2 稿):勾选框在行**外**左侧那一格(悬停才露;进了多选常显),勾一条就进多选。
+ * 批量(owner 2026-11-27 设计稿第 2 稿):勾选框在行首那一格(悬停才露;进了多选常显),勾一条就进多选。
  * 进了多选,行右侧的动作钮与垃圾桶都藏起来(位置留着,行不跳)。已归档的行悬停时动作钮左边露一个垃圾桶:
- * 永久删除这一条,不弹框,8 秒内可撤销。未导入的行没有勾选框(要先导入)。
+ * 永久删除这一条,不弹框,8 秒内可撤销。未导入的行也能勾,批量导入。
  *
  * 一页几百行,整页重画(勾一条、进度走一格、收起一批)只该重画变了的那几行:memo,动作都带着行回调
  * (调用方给的是不随重画变的同一个函数),行对象没变就是同一个(entryOf)。
@@ -144,7 +144,7 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
   machineStatus?: string;
   /** 离线机器上点不开的那几行(rowOpens 为假)。 */
   actionDisabled: boolean;
-  /** 能不能勾(咕咕的活跃 / 已归档行、在问得到的机器上);不能勾就不长勾选框。 */
+  /** 能不能勾(问得到的机器上的行);不能勾就不长勾选框。 */
   selectable?: boolean;
   picked?: boolean;
   /** 正在批量里跑:勾选框摆着但点不了。 */
@@ -171,13 +171,13 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
         data-picked={picked || undefined}
         onClick={(event) => onSelect(row, sectionKey, event)}
         className={cn(
-          'group/row relative -mx-4 flex min-h-15 cursor-default items-center gap-3 px-4 py-2 group-first/item:rounded-t-sm group-last/item:rounded-b-sm hover:bg-row-hover active:bg-row-press',
+          'group/row flex min-h-15 cursor-default items-center gap-3 rounded-[inherit] px-3 py-2 hover:bg-row-hover active:bg-row-press',
           (picked || (isHighlighted && !selecting)) && 'bg-row-selected'
         )}
       >
-        {selectable && onToggle ? (
-          // 行外那一格(第 2 稿 .gut):左移 44px,勾选框左对齐 12px;悬停露、多选时常显。
-          <div className="absolute top-0 bottom-0 -left-11 flex w-11 items-center pl-3">
+        {/* 行首勾选格(第 2 稿 .gut):悬停露、多选时常显;不能勾的行也占着,标题对齐。 */}
+        <span className="flex w-4 shrink-0 items-center">
+          {selectable && onToggle ? (
             <HistoryCheckbox
               state={picked ? 'on' : 'off'}
               label={translate('sessionHistory.selectRow', { title })}
@@ -186,8 +186,8 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
               testId="session-history-checkbox"
               className={cn('transition-opacity duration-100', selecting || picked ? 'opacity-100' : 'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100')}
             />
-          </div>
-        ) : null}
+          ) : null}
+        </span>
         <div className="min-w-0 flex-1">
           <div className={cn('truncate text-sm leading-5', row.title ? 'text-foreground' : 'text-foreground-muted')} title={title}>
             {title}
@@ -243,7 +243,7 @@ export const SessionHistoryRow = memo(function SessionHistoryRow({
         </div>
       </div>
       {isExpanded && !selecting ? (
-        <div data-testid="session-history-detail" className="-mx-4 bg-foreground/[0.025]">
+        <div data-testid="session-history-detail" className="bg-foreground/[0.025]">
           <div className="max-h-72 overflow-y-auto">
             {row.local ? (
               previewSource ? (

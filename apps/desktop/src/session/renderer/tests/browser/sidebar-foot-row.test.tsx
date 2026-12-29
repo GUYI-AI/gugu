@@ -1,5 +1,5 @@
 /**
- * The foot's row at its fullest — my avatar, the organization's entry, the update button, 已安排, 会话历史 and the bell —
+ * The foot's row at its fullest — my avatar, the organization's entry, the update button, 已安排 and the bell —
  * fits the narrowest sidebar (SIDEBAR_MIN_WIDTH_PX): no control is drawn over another, at that width or at one saved
  * narrower than it.
  */
@@ -65,7 +65,7 @@ it.each([
   await act(async () => {
     window.dispatchEvent(new CustomEvent(UI_EVENTS.updateStatus, { detail: { status: 'downloaded', updateInfo: { version: '99.0.0' }, revision: 1 } }));
   });
-  await vi.waitFor(() => expect(foot.querySelectorAll('button')).toHaveLength(6));
+  await vi.waitFor(() => expect(foot.querySelectorAll('button')).toHaveLength(5));
 
   const row = foot.getBoundingClientRect();
   expect(Math.round(row.width)).toBe(SIDEBAR_MIN_WIDTH_PX);

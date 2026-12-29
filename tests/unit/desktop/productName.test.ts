@@ -29,14 +29,14 @@ describe('the product name in a sentence', () => {
   it('keeps the original spelling of each English label without changing custom names', async () => {
     await i18n.changeLanguage('en-US')
     const labels = () => [
-      translateSessionMessage('sessionHistory.filterDefault'),
+      translateSessionMessage('palette.application'),
       translateSessionMessage('apps.needsNewerApp', { version: '1.2' }),
       translateSessionMessage('test.named'),
     ]
-    const originals = ['gugu agents', 'Needs gugu 1.2 or newer', 'Gugu is working']
+    const originals = ['gugu', 'Needs gugu 1.2 or newer', 'Gugu is working']
     expect(labels()).toEqual(originals)
     setBrand({ ...own, name: 'NorthStar' })
-    expect(labels()).toEqual(['NorthStar agents', 'Needs NorthStar 1.2 or newer', 'NorthStar is working'])
+    expect(labels()).toEqual(['NorthStar', 'Needs NorthStar 1.2 or newer', 'NorthStar is working'])
     setBrand({ ...own, name: '' })
     expect(labels()).toEqual(originals)
     setBrand(null)

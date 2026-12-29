@@ -6,7 +6,7 @@ import {
   stopAsking,
 } from '@renderer/features/settings/interface-confirm-preference';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { showModal } from '@renderer/lib/modal/modal-provider';
+import { showModal, type UserArgs } from '@renderer/lib/modal/modal-provider';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { log } from '@renderer/utils/logger';
 import type { ArchivedSessionRef } from '@shared/core/sessions/sessions';
@@ -129,14 +129,17 @@ export function confirmArchive(args: {
   identity?: 'choice' | 'only' | 'keep';
   proceed: (withChildren: boolean, removeSocialIdentity: boolean) => void;
   onCancel?: () => void;
+  /** 问在哪一层;缺省是全局弹窗位。在弹窗里问的给那一层的 useConfirm(),❌ 把外面那个弹窗换掉。 */
+  open?: (args: UserArgs<'confirmActionModal'>) => void;
 }): void {
-  const { childCount, title, confirmLabel, description, identity = 'choice', proceed, onCancel } = args;
+  const { childCount, title, confirmLabel, description, identity = 'choice', proceed, onCancel,
+    open = (question) => showModal('confirmActionModal', question) } = args;
   if (identity !== 'only' && !shouldConfirm()) {
     proceed(false, identity !== 'keep');
     return;
   }
 
-  showModal('confirmActionModal', {
+  open({
     title: title ?? translateSessionMessage('session.archiveTaskTitle'),
     description: description ?? translateSessionMessage('session.archiveSessionDescription'),
     confirmLabel: confirmLabel ?? translateSessionMessage('session.archiveTaskConfirm'),

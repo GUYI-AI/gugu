@@ -1,8 +1,8 @@
 import { showModal } from '@renderer/lib/modal/modal-provider';
 import { OwnServerButton } from '@/pages/login/OwnServer';
-import { Archive, Clock, Import, Plus, SquarePen, UserRound, Users } from '@/lib/icons';
+import { Clock, Import, Plus, SquarePen, UserRound, Users } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useConversationVisibility } from '@/components/chat/useConversationVisibility';
 import { NotificationSlot } from '@/components/needsYou/NotificationSlot';
 import { Button } from '@/components/ui/Button';
@@ -19,8 +19,7 @@ import { isCurrentView, useWorkspaceSlots } from '@renderer/lib/layout/navigatio
 import { useHotkeyText, useShortcutTitle } from '@renderer/lib/ui/shortcut';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
-import { LOCAL_SESSION_ENGINE_LABEL } from '@shared/core/session-import/session-import';
-import { endSidebarTip, sidebarTipOwed, sidebarTipShown, type SidebarTip } from './sidebar-intro';
+import { sidebarTipOwed, sidebarTipShown } from './sidebar-intro';
 import { SidebarSearchTrigger } from './sidebar-search-trigger';
 import { SidebarSpace } from './sidebar-space';
 
@@ -124,18 +123,14 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
   );
 }
 
-const AgentImportDialog = lazy(() => import('../session-import/agent-import-dialog'));
-
 function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; onCreateAgent: () => void }) {
   const { translate } = useSessionMessages();
   const hotkeyText = useHotkeyText();
-  const [importOpen, setImportOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // Picking an action may open a dialog that takes focus. Escape still returns focus to the trigger.
   const picked = useRef(false);
-  const menuLabel = [...(collapsed ? [translate('sidebar.createAgent')] : []), ...ONE_LIST_CREATE_MENU.map((action) => translate(CREATE_MENU_LABEL[action])), translate('sessionImport.agents')].join(' / ');
+  const menuLabel = [...(collapsed ? [translate('sidebar.createAgent')] : []), ...ONE_LIST_CREATE_MENU.map((action) => translate(CREATE_MENU_LABEL[action])), translate('sessionImport.restoreOrImport')].join(' / ');
   return (
-    <>
     <DropdownMenu.Root open={menuOpen} modal={false} onOpenChange={(open) => { if (open) picked.current = false; setMenuOpen(open); }}>
       {/* Keep the trigger mounted when the tooltip closes so Escape can restore focus. */}
       <Hint label={menuLabel} side={collapsed ? 'right' : 'bottom'}>
@@ -164,77 +159,55 @@ function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; o
             </MenuItem>
           );
         })}
-        <MenuItem icon={<Import size={15} />} data-testid="sidebar-import-agents" onClick={() => setImportOpen(true)}>
-          {translate('sessionImport.agents')}
+        <MenuItem icon={<Import size={15} />} data-testid="sidebar-restore-import" onClick={() => showModal('restoreImportModal', {})}>
+          {translate('sessionImport.restoreOrImport')}
         </MenuItem>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
-    {importOpen && <Suspense fallback={null}><AgentImportDialog onClose={() => setImportOpen(false)} /></Suspense>}
-    </>
   );
 }
 
 export const ONE_LIST_ROW_SIZE_PX = 52;
 
 /**
- * C9, the two tips (sidebar-intro). Whether each is still owed is stored in the app settings (`interface`, the store the
+ * C9, the collapse tip (sidebar-intro). Whether it is still owed is stored in the app settings (`interface`, the store the
  * switch itself lives in) and read from there, written only over a read (the main side parses the whole `interface` group
  * on update); coming up (`up`) is this run's. The first-run hint system holds one line and one button and cannot say this.
  */
-function useSidebarTips(expanded: boolean, historyShown: boolean) {
+function useSidebarTip(expanded: boolean) {
   const { settings: interfaceSettingsReading, update } = useAppSettingsKey('interface');
   const stored = interfaceSettingsReading.state === 'value' ? interfaceSettingsReading.value.value : undefined;
-  const [up, setUp] = useState<ReadonlySet<SidebarTip>>(new Set());
-  const comeUp = useCallback((tip: SidebarTip) => {
-    if (stored && sidebarTipOwed(tip, stored)) setUp((current) => (current.has(tip) ? current : new Set([...current, tip])));
+  const [up, setUp] = useState(false);
+  const comeUp = useCallback(() => {
+    if (stored && sidebarTipOwed(stored)) setUp(true);
   }, [stored]);
-  const end = (tip: SidebarTip) => { if (stored) update(endSidebarTip(tip, stored)); };
+  const end = () => { if (stored) update({ sidebarIntro: 'ended' }); };
   // Collapsed by any route: every one of them ends in the layout's open state going false. (One before the settings are
   // read is not counted; nothing can be written over an unread group.)
   const wasExpanded = useRef(expanded);
   useEffect(() => {
-    if (wasExpanded.current && !expanded) comeUp('collapse');
+    if (wasExpanded.current && !expanded) comeUp();
     wasExpanded.current = expanded;
   }, [expanded, comeUp]);
-  useEffect(() => {
-    if (historyShown) comeUp('history');
-  }, [historyShown, comeUp]);
 
   // The head can be on a hidden retained surface (another place of the shell, a page without the task list): the bubble is
   // portalled, so it asks whether the head is on screen (@@@hint-visibility, an IntersectionObserver).
-  const { ref: headRef, shown: onScreen } = useConversationVisibility(up.size > 0);
+  const { ref: headRef, shown: onScreen } = useConversationVisibility(up);
   const notificationsOpen = useSidebarNotificationsOpen();
   const touring = useTourOnScreen();
-  const tip = sidebarTipShown(stored, up, { expanded, historyShown, onScreen, notificationsOpen, touring });
-  return { headRef, tip, end };
-}
-
-/** 会话历史's importable tools, named as the import list names them (❌ another copy of the list). */
-function importableTools(locale: string): string {
-  const labels = Object.values(LOCAL_SESSION_ENGINE_LABEL);
-  return locale.startsWith('zh') ? labels.join('、') : new Intl.ListFormat(locale, { type: 'disjunction' }).format(labels);
+  const shown = sidebarTipShown(stored, up, { onScreen, notificationsOpen, touring });
+  return { headRef, shown, end };
 }
 
 /**
  * Reserves the same space above the action row in both sidebar layouts.
  */
 export const SidebarOneListHead = observer(function SidebarOneListHead() {
-  const { translate, locale } = useSessionMessages();
-  const { pageView: currentView } = useWorkspaceSlots();
+  const { translate } = useSessionMessages();
   const { isLeftOpen } = useWorkspaceLayoutContext();
   const railLayout = useLeftRailLayout();
   const shortcut = useHotkeyText()('app.toggleLeftSidebar');
-  const historyShown = isCurrentView(currentView, 'session-history');
-  const { headRef, tip, end } = useSidebarTips(isLeftOpen, historyShown);
-  const card =
-    tip === 'collapse'
-      ? {
-          title: translate('sidebar.introCollapseTitle'),
-          body: shortcut ? translate('sidebar.introCollapseBody', { shortcut }) : translate('sidebar.introCollapseBodyNoShortcut'),
-        }
-      : tip === 'history'
-        ? { title: translate('sidebar.introHistoryTitle'), body: translate('sidebar.introHistoryBody', { tools: importableTools(locale) }) }
-        : null;
+  const { headRef, shown, end } = useSidebarTip(isLeftOpen);
   return (
     <>
       <SidebarSpace
@@ -245,15 +218,13 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
       >
         {!railLayout && <div className="gg-own-lane"><OwnServerButton /></div>}
       </SidebarSpace>
-      {/* C9 beside the tip's button, in the feature tour's card without its shade: it is contextual and blocks nothing,
-          so it takes no focus. The collapse tip points to the draggable edge and the history tip opens above its button. */}
-      {tip && card && (
+      {/* C9 beside the draggable edge, in the feature tour's card without its shade: it is contextual and blocks nothing,
+          so it takes no focus. */}
+      {shown && (
         <TourBubble
-          key={`${tip}:${railLayout}`}
-          anchor={() => tip === 'collapse'
-            ? headRef.current?.closest('[data-workspace-shell]')?.querySelector('[data-sidebar-resize-handle]') ?? null
-            : document.querySelector('[data-region="left-sidebar"] [data-testid="sidebar-session-history"]')}
-          side={tip === 'history' ? 'top' : 'right'}
+          key={String(railLayout)}
+          anchor={() => headRef.current?.closest('[data-workspace-shell]')?.querySelector('[data-sidebar-resize-handle]') ?? null}
+          side="right"
           align="start"
           sideOffset={10}
           collisionPadding={8}
@@ -261,17 +232,18 @@ export const SidebarOneListHead = observer(function SidebarOneListHead() {
           finalFocus={false}
           onOpenChange={(open, details) => {
             if (open) return;
-            if (details.reason === 'escape-key') end(tip);
+            if (details.reason === 'escape-key') end();
             details.cancel();
             details.allowPropagation();
           }}
-          testId={`sidebar-intro-${tip}`}
+          testId="sidebar-intro-collapse"
           buttonTestIdPrefix="sidebar-intro"
           current={1}
           total={1}
-          onSkip={() => end(tip)}
-          onNext={() => end(tip)}
-          {...card}
+          onSkip={end}
+          onNext={end}
+          title={translate('sidebar.introCollapseTitle')}
+          body={shortcut ? translate('sidebar.introCollapseBody', { shortcut }) : translate('sidebar.introCollapseBodyNoShortcut')}
         />
       )}
     </>
@@ -295,14 +267,13 @@ const FOOT_BUTTON_PX = 28;
 const FOOT_BELL_OUTSET_PX = 6;
 /** Where my name starts: past the foot's padding and, in my avatar's button, its padding, my face and the gap (MeMenu.css). */
 const ME_NAME_LEFT_PX = FOOT_SIDE_PX + 2 + 40 + 10;
-/** 已安排 and 会话历史 together. */
-const FOOT_PAGES_PX = 2 * FOOT_BUTTON_PX + FOOT_ROW_GAP_PX;
+/** 已安排. */
+const FOOT_PAGES_PX = FOOT_BUTTON_PX;
 
 /**
  * Every control the rail keeps above my avatar rides from its place in the foot row to its place in that column, on the
  * avatars' axis (@@@onto-rail): what the shell draws into MeSlot and marks data-sidebar-foot-rider (the organization's
- * entry, the update button), then the bell, bottom to top. A rider cuts what it passes as that fades: the bell 已安排 and
- * 会话历史, the leftmost of MeSlot's my name, from where it has come to. ❌ A control the
+ * entry, the update button), then the bell, bottom to top. A rider cuts what it passes as that fades: the bell 已安排, the leftmost of MeSlot's my name, from where it has come to. ❌ A control the
  * rail keeps left out of this: it stands in the row for the whole fold and jumps when the rows take the other layout.
  * My name fades with the names (followNames, on its own element): the shell draws it into MeSlot from its own tree, so it
  * is found here, ❌ left opaque until the flip drops it, and ❌ a custom property on the foot (inherited by everything
@@ -318,7 +289,7 @@ function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
   const column = riders.reduce((sum, { size }) => sum + size + FOOT_RAIL_GAP_PX, 0);
   foot.style.paddingTop = `${FOOT_TOP_PX + (railLayout ? 0 : column * (1 - progress))}px`;
 
-  // The row's places, from its right end: the bell, 已安排 and 会话历史, then MeSlot's controls behind my avatar's button.
+  // The row's places, from its right end: the bell, 已安排, then MeSlot's controls behind my avatar's button.
   const bellRight = () => foot.clientWidth - FOOT_SIDE_PX + FOOT_BELL_OUTSET_PX;
   const slotRight = () => bellRight() - FOOT_BELL_PX - FOOT_ROW_GAP_PX - FOOT_PAGES_PX - FOOT_ROW_GAP_PX;
   // Where the next rail row starts, above the foot's bottom.
@@ -362,8 +333,8 @@ function PageToggle({ viewId, label, testId, children }: { viewId: 'automations'
 
 /**
  * The foot (界面减法 #46 #51): expanded, one row — my own avatar and name (the shell draws it, with its menu, into
- * MeSlot, along with the organization's entry and the update button), then 已安排, 会话历史 and the bell; on the rail all
- * but 已安排 and 会话历史 stack above my avatar, on the avatars' axis. The layout changes where the rows take the rail's (@@@panel-track).
+ * MeSlot, along with the organization's entry and the update button), then 已安排 and the bell; on the rail all
+ * but 已安排 stack above my avatar, on the avatars' axis. The layout changes where the rows take the rail's (@@@panel-track).
  */
 export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
   const { translate } = useSessionMessages();
@@ -383,12 +354,6 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
       {!railLayout && (
         <div ref={controlsRef} className="flex shrink-0 items-center gap-1">
           <PageToggle viewId="automations" label={translate('sidebar.scheduled')} testId="sidebar-scheduled"><Clock /></PageToggle>
-          <Hint label={translate('sidebar.sessionHistory')} side="top">
-            <IconButton size="md" tone="strong" className="!size-7" aria-label={translate('sidebar.sessionHistory')}
-              aria-haspopup="dialog" onClick={() => showModal('archivedAgentsModal', {})} data-testid="sidebar-session-history">
-              <Archive />
-            </IconButton>
-          </Hint>
         </div>
       )}
       <NotificationSlot part="toggle" tone="strong" />

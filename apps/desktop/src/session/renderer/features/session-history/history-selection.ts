@@ -1,3 +1,4 @@
+import type { LocalSessionRow } from '@shared/core/session-import/session-import';
 import type { HistoryEntry } from './history-sections';
 
 /**
@@ -8,11 +9,11 @@ import type { HistoryEntry } from './history-sections';
  * 当前筛选出的全部(底部条「选中筛选出的全部 N 条」)。几种范围叠在一起就是一个行的集合 —— 选中的永远是具体的行,
  * 节头与「全部」只是一次多加几条。
  *
- * 行为按选中行的状态给,两边都做得了的操作一个也没有(归档 / 移到项目只对活跃,恢复 / 永久删除只对已归档):
+ * 行为按选中行的状态给,两边都做得了的操作一个也没有(归档 / 移到项目只对活跃,恢复 / 永久删除只对已归档,导入只对未导入):
  * 混着选时什么都不给,只给两个收窄按钮。要加一个行为(移到项目),在 `BULK_ACTIONS` 里加一项、在调用方加一个处理。
  */
 
-export type BulkStatus = 'active' | 'archived';
+export type BulkStatus = 'active' | 'archived' | 'not-imported';
 
 /** 选中的一行:动作需要的全在这里(它在哪台机器、哪一节、是哪条会话),不必回头找列表里的那一行。 */
 export type SelectedSession = {
@@ -22,9 +23,13 @@ export type SelectedSession = {
   status: BulkStatus;
   sectionKey: string;
   title: string;
+  /** 咕咕会话(活跃 / 已归档)的 id;未导入的行还没有,两项为空串。 */
   projectId: string;
   sessionId: string;
   updatedAt: number;
+  agentUserId?: string;
+  /** 未导入的行:要导的那个原件。 */
+  local?: LocalSessionRow;
 };
 
 export type HistorySelection = {
@@ -38,24 +43,27 @@ export type HistorySelection = {
 export const EMPTY_SELECTION: HistorySelection = { rows: new Map(), anchor: null, across: false };
 
 /**
- * 能勾的行:咕咕自己的、活跃或已归档的、在问得到的机器上的。未导入的原件要先导入;离线机器上的行(心跳摘要)
- * 此刻够不着那台机器,勾上了也做不了任何事。
+ * 能勾的行:问得到的机器上的咕咕会话(活跃 / 已归档)与还没导入的原件。离线机器上的行(心跳摘要)此刻够不着那台机器,
+ * 勾上了也做不了任何事。
  */
 export function selectableEntry(entry: HistoryEntry): boolean {
-  return !!entry.gugu && !entry.offline && (entry.status === 'active' || entry.status === 'archived');
+  if (entry.offline) return false;
+  return entry.status === 'not-imported' ? !!entry.local : !!entry.gugu;
 }
 
 export function toSelected(entry: HistoryEntry, sectionKey: string): SelectedSession | null {
-  if (!selectableEntry(entry) || !entry.gugu) return null;
+  if (!selectableEntry(entry)) return null;
   return {
     key: entry.key,
     machine: entry.machine,
-    status: entry.status as BulkStatus,
+    status: entry.status,
     sectionKey,
     title: entry.title,
-    projectId: entry.gugu.projectId,
-    sessionId: entry.gugu.sessionId,
+    projectId: entry.gugu?.projectId ?? '',
+    sessionId: entry.gugu?.sessionId ?? '',
+    agentUserId: entry.gugu?.agentUserId,
     updatedAt: entry.updatedAt,
+    local: entry.local,
   };
 }
 
@@ -103,16 +111,12 @@ export function keepOnly(selection: HistorySelection, status: BulkStatus): Histo
   return { rows, anchor: selection.anchor && rows.has(selection.anchor) ? selection.anchor : null, across: false };
 }
 
-type SelectionCounts = { active: number; archived: number; total: number };
+type SelectionCounts = { active: number; archived: number; notImported: number; total: number };
 
 export function countSelection(selection: HistorySelection): SelectionCounts {
-  let active = 0;
-  let archived = 0;
-  for (const row of selection.rows.values()) {
-    if (row.status === 'active') active += 1;
-    else archived += 1;
-  }
-  return { active, archived, total: active + archived };
+  const counts = { active: 0, archived: 0, 'not-imported': 0 };
+  for (const row of selection.rows.values()) counts[row.status] += 1;
+  return { active: counts.active, archived: counts.archived, notImported: counts['not-imported'], total: selection.rows.size };
 }
 
 export function selectedInSection(selection: HistorySelection, sectionKey: string): number {
@@ -129,12 +133,20 @@ export function sectionCheck(selected: number, selectable: number): CheckState {
   return selected >= selectable ? 'on' : 'mixed';
 }
 
-export type BulkActionId = 'archive' | 'restore' | 'delete';
+export type BulkActionId = 'archive' | 'restore' | 'delete' | 'import';
 
 /** 每种状态能做的批量动作,按底部条上的先后。混着选 = 两个列表的交集 = 空。 */
 export const BULK_ACTIONS: Readonly<Record<BulkStatus, readonly BulkActionId[]>> = {
   active: ['archive'],
   archived: ['restore', 'delete'],
+  'not-imported': ['import'],
+};
+
+const ACTION_STATUS: Readonly<Record<BulkActionId, BulkStatus>> = {
+  archive: 'active',
+  restore: 'archived',
+  delete: 'archived',
+  import: 'not-imported',
 };
 
 type BulkMode =
@@ -145,14 +157,13 @@ type BulkMode =
 export function bulkModeOf(counts: SelectionCounts): BulkMode {
   if (counts.total === 0) return { kind: 'none' };
   if (counts.active > 0 && counts.archived > 0) return { kind: 'mixed', active: counts.active, archived: counts.archived };
-  const status: BulkStatus = counts.active > 0 ? 'active' : 'archived';
+  const status: BulkStatus = counts.notImported > 0 ? 'not-imported' : counts.active > 0 ? 'active' : 'archived';
   return { kind: 'single', status, actions: BULK_ACTIONS[status] };
 }
 
 /** 选中的行里,某个动作作用得上的那几条(动作只出现在全是同一状态时,这里再按状态收一遍,❌ 信任调用方)。 */
 export function targetsOf(selection: HistorySelection, action: BulkActionId): SelectedSession[] {
-  const status: BulkStatus = action === 'archive' ? 'active' : 'archived';
-  return [...selection.rows.values()].filter((row) => row.status === status);
+  return [...selection.rows.values()].filter((row) => row.status === ACTION_STATUS[action]);
 }
 
 /**

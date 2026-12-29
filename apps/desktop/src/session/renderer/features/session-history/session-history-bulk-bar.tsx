@@ -14,6 +14,7 @@ const ACTION_LABEL: Record<BulkActionId, SessionMessageLookupKey> = {
   archive: 'sessionHistory.bulkArchive',
   restore: 'sessionHistory.bulkRestore',
   delete: 'sessionHistory.bulkDelete',
+  import: 'sessionHistory.import',
 };
 
 const JOB_LABEL: Record<HistoryJob['kind'], SessionMessageLookupKey> = {
@@ -59,7 +60,7 @@ export function SessionHistoryBulkBar({
   const visible = job !== null || mode.kind !== 'none';
   const label = selectionLabel(selection, total);
   return (
-    <div className="pointer-events-none sticky bottom-6 z-10 mt-6 flex justify-center">
+    <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-4">
       <div
         role="toolbar"
         aria-label={translate('sessionHistory.bulkToolbar')}
@@ -67,7 +68,8 @@ export function SessionHistoryBulkBar({
         data-mode={job ? 'job' : mode.kind}
         aria-hidden={!visible}
         className={cn(
-          'flex h-11 items-center gap-1 rounded-xl bg-background-quaternary pr-1 pl-2 text-sm whitespace-nowrap shadow-lift transition-[opacity,transform] duration-150',
+          // 弹窗宽度里「选中全部」那句长了就换行,❌ 撑出弹窗。
+          'flex min-h-11 flex-wrap items-center justify-center gap-1 rounded-xl bg-background-quaternary py-1 pr-1 pl-2 text-sm whitespace-nowrap shadow-lift transition-[opacity,transform] duration-150',
           visible ? 'pointer-events-auto translate-y-0 opacity-100' : 'translate-y-4 opacity-0',
           job && 'gap-2 pr-2 pl-3'
         )}

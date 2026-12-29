@@ -205,7 +205,8 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
 
   const titles = new Map(guguJoined.map(({ session }) => [session.id, sessionName(session)]));
   const descendants = countDescendants(guguJoined);
-  const bindings = params.status === 'archived' && guguJoined.some(({ session }) => session.archivedAt)
+  // 已归档的行带上它的智能体身份:恢复后侧栏按它把私聊排上来。
+  const bindings = params.status !== 'active' && params.status !== 'not-imported' && guguJoined.some(({ session }) => session.archivedAt)
     ? await agentIdsBySession(process.env) : null;
   const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants,
     bindings?.get(joined.session.id)?.replace(/^user:/, '')));

@@ -13,9 +13,9 @@ export function ArchivedToastHint() {
         type="button"
         className="cursor-pointer underline underline-offset-2 hover:text-foreground"
         data-archived-toast-history=""
-        onClick={() => showModal('archivedAgentsModal', {})}
+        onClick={() => showModal('restoreImportModal', {})}
       >
-        {translateSessionMessage('sidebar.sessionHistory')}
+        {translateSessionMessage('sessionImport.restoreOrImport')}
       </button>
       {parts[1]}
     </>

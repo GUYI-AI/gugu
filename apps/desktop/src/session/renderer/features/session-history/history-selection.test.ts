@@ -40,9 +40,10 @@ function entry(overrides: Partial<HistoryEntry>): HistoryEntry {
 }
 
 describe('which rows can be ticked', () => {
-  it('only gugu rows that are active or archived, on a machine that answers', () => {
+  it('gugu rows and originals not yet imported, on a machine that answers', () => {
     expect(selectableEntry(entry({}))).toBe(true);
     expect(selectableEntry(entry({ status: 'active' }))).toBe(true);
+    expect(selectableEntry(entry({ status: 'not-imported', gugu: undefined, local: {} as HistoryEntry['local'] }))).toBe(true);
     expect(selectableEntry(entry({ status: 'not-imported', gugu: undefined }))).toBe(false);
     expect(selectableEntry(entry({ offline: true }))).toBe(false);
     expect(toSelected(entry({ offline: true }), 's')).toBeNull();
@@ -119,6 +120,13 @@ describe('which actions the bottom bar offers', () => {
     expect(bulkModeOf(countSelection(mixed))).toEqual({ kind: 'mixed', active: 1, archived: 2 });
     expect([...keepOnly(mixed, 'archived').rows.keys()]).toEqual(['b', 'c']);
     expect([...keepOnly(mixed, 'active').rows.keys()]).toEqual(['a']);
+  });
+
+  it('rows not imported yet are offered the import, and only they are its targets', () => {
+    const picked = addRows(EMPTY_SELECTION, [row('n', 'not-imported')]);
+    expect(bulkModeOf(countSelection(picked))).toEqual({ kind: 'single', status: 'not-imported', actions: ['import'] });
+    expect(targetsOf(picked, 'import').map((r) => r.key)).toEqual(['n']);
+    expect(targetsOf(picked, 'restore')).toEqual([]);
   });
 
   it('no action exists on both sides (move-to-project is not offered yet)', () => {

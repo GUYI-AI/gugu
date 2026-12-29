@@ -156,7 +156,7 @@ const selectableTotals = replica({
       sessionsPerDirectory: 0,
       mode: 'cached' as const,
     });
-    return page.rows.reduce((sum, row) => sum + row.countsByStatus.active + row.countsByStatus.archived, 0);
+    return page.rows.reduce((sum, row) => sum + row.countsByStatus.active + row.countsByStatus.archived + row.countsByStatus['not-imported'], 0);
   },
 });
 

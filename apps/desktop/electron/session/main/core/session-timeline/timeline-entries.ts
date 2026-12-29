@@ -138,26 +138,6 @@ function recordMoved(cached: TimelineEntry, row: SessionRow): boolean {
 export async function acquire(conversationId: string, { cachedOnly = false, once = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
-  return acquireRow(conversationId, row, cachedOnly, once);
-}
-
-export async function archivedPreview(conversationId: string) {
-  const row = readSessionRow(conversationId, { includeArchived: true });
-  if (!row?.archivedAt) throw new Error('session_not_archived');
-  const result = await acquireRow(conversationId, row, false, true);
-  if (!result.ok) throw new Error(result.error.code);
-  try {
-    const snapshot = await result.value.timeline.getSnapshot({ limit: 8 });
-    const messages = snapshot.turns.flatMap(turn => turn.items.flatMap(item =>
-      item.kind === 'message' && (item.role === 'user' || item.role === 'assistant') && item.text.trim()
-        ? [{ id: item.id, mine: item.role === 'user', text: item.text.length > 2000 ? item.text.slice(0, 2000) + '…' : item.text }] : []));
-    return messages.slice(-16);
-  } finally {
-    release(result.value);
-  }
-}
-
-async function acquireRow(conversationId: string, row: SessionRow, cachedOnly: boolean, once: boolean): Promise<SessionTimelineResult<TimelineEntry>> {
   let cached = entries.get(conversationId);
   // @@@record-moved - a model switch across billing routes forks the agent session onto a new record
   // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
@@ -271,7 +251,7 @@ function registerOpenedTimeline(
   entries.set(conversationId, entry);
   opened.entry = entry;
   try {
-    if (!row.archivedAt) attachInteractive(entry, row);
+    attachInteractive(entry, row);
     if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, foldedIndexSources(row, location));
   }
   catch (error) { entries.delete(conversationId); disposeEntry(entry); throw error; }

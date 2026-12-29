@@ -69,7 +69,7 @@ export function HistoryTimeFilterButton({ value, onChange }: { value: HistoryTim
         render={
           <Button
             variant="outline"
-            className={cn('w-[132px] justify-start font-normal text-foreground', value.kind !== 'any' && 'border-foreground')}
+            className={cn('max-w-40 justify-start font-normal text-foreground', value.kind !== 'any' && 'border-foreground')}
             data-testid="session-history-time"
           />
         }

@@ -1,4 +1,5 @@
 import { waitForEntranceSettled } from '../../../../../../../tests/support/awaitCondition'
+import { GROW_CAP } from '@gugu/session-ui/react/growing-list';
 import { act, useRef, type ReactNode } from 'react';
 import { KeyboardDispatcher } from '@renderer/lib/commands/keyboard-dispatcher';
 import { useFindBar } from '@renderer/lib/ui/use-find-bar';
@@ -38,8 +39,6 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   dismissNotice: vi.fn(),
 }));
-/** 这次进会话历史带的那一部分(useParams('session-history'));默认什么都不带。 */
-const entry = vi.hoisted(() => ({ params: {} as Record<string, unknown> }));
 // #6956 推到渲染层的事件:按机器分(与真 onMachineEvent 同一个判据,null = 本机),用例自己当主进程往里发。
 // 离线机器的心跳摘要(remoteHostsStore.sessionsOf)与本地项目表:用例自己摆。
 const world = vi.hoisted(() => ({
@@ -56,7 +55,7 @@ function emitFrom(machine: string | null, event: string, data: unknown): void {
 
 vi.mock('@renderer/lib/ipc', () => {
   const rpc = {
-    sessionHistory: { archivedPreview: async () => [{ id: '1', mine: true, text: '会话预览正文' }], list: mocks.list, listDirectories: mocks.listDirectories },
+    sessionHistory: { list: mocks.list, listDirectories: mocks.listDirectories },
     sessionImport: {
       previewLocalSession: mocks.previewLocalSession,
       importLocalSession: mocks.importLocalSession,
@@ -129,7 +128,11 @@ vi.mock('@renderer/features/remote-hosts/remote-hosts-store', async () => {
 vi.mock('@/lib/guguLinks', () => ({ openLink: mocks.openLink }));
 vi.mock('@renderer/lib/layout/navigation-provider', () => ({
   useNavigate: () => ({ navigate: mocks.navigate }),
-  useParams: () => ({ params: entry.params, setParams: () => {} }),
+}));
+// 面板在弹窗里经 modal-surface 开确认框:用例直接读递过去的东西。
+vi.mock('@renderer/lib/modal/modal-surface', () => ({
+  useConfirm: () => (args: unknown) => mocks.showModal('confirmActionModal', args),
+  useSurfaceModal: (id: string) => (args: unknown) => mocks.showModal(id, args),
 }));
 vi.mock('@renderer/features/sessions/open-session-in-session', () => ({
   openSessionInSessionWhenReady: mocks.openSession,
@@ -167,13 +170,9 @@ vi.mock('@renderer/lib/components/agent-icon', () => ({
 import { setLocalePreference } from '@/i18n';
 import { setPortalContainer } from '@renderer/lib/portal-container';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
-import { ArchivedAgentsDialog } from '@renderer/features/session-history/archived-agents-dialog';
-import { Dialog, DialogContent } from '@renderer/lib/ui/dialog';
-import AgentImportDialog from '@renderer/features/session-import/agent-import-dialog';
-import { SessionHistoryMainPanel } from '@renderer/features/session-history/session-history-view';
+import RestoreImportPanel from '@renderer/features/session-history/restore-import-panel';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { runInAction } from 'mobx';
-import { SESSION_HISTORY_IMPORT_PART } from '@renderer/features/session-history/session-history-import-part';
 import { followRendererSession, queryClient } from '@/lib/replica';
 import { thisDeviceId } from '@/store/thisDevice';
 
@@ -312,18 +311,22 @@ function directoryPageOf(
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
+const onLeave = vi.fn();
 
-function render(extra?: ReactNode): void {
+/** `height`:列表只画看得见的那一段,要数齐很长一节的用例给高一点。 */
+function render(extra?: ReactNode, height = 800): void {
   container = document.createElement('div');
   container.className = 'emlight gugu-skin bg-background';
-  container.style.height = '800px';
+  container.style.height = `${height}px`;
+  container.style.display = 'flex';
+  container.style.flexDirection = 'column';
   document.body.appendChild(container);
   setPortalContainer(container);
   root = createRoot(container);
   root.render(
     <SessionLocalizationProvider>
       <QueryClientProvider client={new QueryClient()}>
-        <SessionHistoryMainPanel />
+        <RestoreImportPanel onLeave={onLeave} />
         {extra}
       </QueryClientProvider>
     </SessionLocalizationProvider>
@@ -336,6 +339,7 @@ const directoryParams = () =>
 const click = (testId: string) => (screen.getByTestId(testId).element() as HTMLElement).click();
 /** 下拉 / 菜单是 Base UI:先点触发器,选项才渲染到 portal 里。 */
 async function pick(triggerId: string, optionId: string): Promise<void> {
+  await expect.element(screen.getByTestId(triggerId)).toBeVisible();
   click(triggerId);
   await expect.element(screen.getByTestId(optionId)).toBeVisible();
   click(optionId);
@@ -364,7 +368,7 @@ function TranscriptFindControl() {
   return <div ref={rootRef} className="relative"><button data-testid="transcript-find-focus">Loaded transcript</button><FindBar {...find} /></div>;
 }
 
-describe('会话历史(按目录分节)核心合同', () => {
+describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
   afterEach(() => {
     setPortalContainer(null);
     root?.unmount();
@@ -380,7 +384,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     followRendererSession('SIGNED_IN', 'reader');
     await page.viewport(1280, 860);
     setLocalePreference('zh-CN');
-    entry.params = {};
+    onLeave.mockClear();
     for (const fn of Object.values(mocks)) fn.mockReset();
     mocks.list.mockResolvedValue(pageOf(ROWS));
     mocks.listDirectories.mockResolvedValue(directoryPageOf(DIRS));
@@ -406,65 +410,62 @@ describe('会话历史(按目录分节)核心合同', () => {
     });
   });
 
-  function archiveDialog() {
-    mocks.remoteList.mockResolvedValue(pageOf([]));
-    mocks.list.mockResolvedValue(pageOf([
-      gugu({ key: 'gugu:first', title: '先归档', status: 'archived', archivedAt: NOW - 5000 }),
-      gugu({ key: 'gugu:last', title: '后归档', status: 'archived', archivedAt: NOW }),
-      gugu({ key: 'gugu:active', title: '活跃智能体' }),
+  const tab = async (name: 'restore' | 'import') => {
+    await expect.element(screen.getByTestId(`restore-import-tab-${name}`)).toBeVisible();
+    click(`restore-import-tab-${name}`);
+  };
+
+  it('两个分段:恢复默认只看咕咕已归档,导入看全部来源里未导入的', async () => {
+    render();
+    await vi.waitFor(() => expect(directoryParams().length).toBeGreaterThan(0));
+    expect(directoryParams()[0]).toMatchObject({ source: 'gugu', status: 'archived', limit: 50, sessionsPerDirectory: 20 });
+    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('已归档');
+    await tab('import');
+    await vi.waitFor(() => expect(directoryParams().at(-1)).toMatchObject({ status: 'not-imported' }));
+    expect(directoryParams().at(-1)?.source).toBeUndefined();
+    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('全部来源');
+  });
+
+  it('恢复页按已归档请求、主进程不读本机原件时,不说「读不了」;导入页读不了才说', async () => {
+    mocks.listDirectories.mockResolvedValue(directoryPageOf(DIRS, { local: null }));
+    render();
+    await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all().length).toBeGreaterThan(0));
+    const unavailable = () => screen.getByText('无法读取这台电脑上各类智能体的会话');
+    await expect.element(unavailable()).not.toBeInTheDocument();
+    await tab('import');
+    await expect.element(unavailable()).toBeInTheDocument();
+  });
+
+  it('只画看得见的那一段行', async () => {
+    const many = Array.from({ length: 1000 }, (_, i) => gugu({ key: `gugu:m${i}`, title: `m${i}`, status: 'archived', archivedAt: NOW - i }));
+    mocks.listDirectories.mockResolvedValue(directoryPageOf([
+      dir({ key: WEBAPP_SECTION, sessionCount: 1000, countsByStatus: { active: 0, archived: 1000, 'not-imported': 0 }, sessions: many }),
     ]));
-    render(<Dialog open><DialogContent><ArchivedAgentsDialog onClose={() => {}} onSuccess={() => {}} /></DialogContent></Dialog>);
-    return screen.getByTestId('archived-agents-dialog');
-  }
-
-  it('归档弹窗按归档时间排列，只查询归档项，可以搜索、预览和恢复', async () => {
-    const dialog = archiveDialog();
-    await expect.element(dialog.getByText('后归档')).toBeVisible();
-    expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ source: 'gugu', status: 'archived' }));
-    expect(dialog.getByTestId('archived-agent-row').all().map(row => row.element().textContent?.slice(0, 3))).toEqual(['后归档', '先归档']);
-    await dialog.getByPlaceholder('搜索智能体').fill('先');
-    await dialog.getByText('先归档').click();
-    await expect.element(dialog.getByText('会话预览正文')).toBeVisible();
-    await dialog.getByRole('button', { name: '返回' }).click();
-    await dialog.getByRole('button', { name: '恢复' }).click();
-    expect(mocks.restore).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 'first' });
-    await expect.element(dialog).toBeVisible();
-    await dialog.getByPlaceholder('搜索智能体').fill('后');
-    await dialog.getByRole('button', { name: '恢复' }).click();
-    expect(mocks.restore).toHaveBeenLastCalledWith({ projectId: 'p1', sessionId: 'last' });
-    await expect.element(dialog).toBeVisible();
+    render();
+    await expandUntil(() => expect(rowKeys()).toContain('gugu:m0'));
+    expect(screen.getByTestId('session-history-row').all().length).toBeLessThanOrEqual(GROW_CAP);
   });
 
-  it('永久删除必须先确认，取消时保留归档', async () => {
-    const dialog = archiveDialog();
-    await dialog.getByPlaceholder('搜索智能体').fill('后');
-    await dialog.getByRole('button', { name: '更多' }).click();
-    await screen.getByRole('menuitem', { name: '永久删除' }).click();
-    await expect.element(screen.getByTestId('permanent-delete-title')).toHaveTextContent('后归档');
-    await screen.getByTestId('permanent-delete-cancel').click();
-    await expect.element(dialog.getByText('后归档')).toBeVisible();
-    expect(mocks.permanentlyDeleteSessions).not.toHaveBeenCalled();
-  });
-
-  it('导入切换设备后展示对应主机的会话', async () => {
-    mocks.list.mockResolvedValue(pageOf([]));
-    mocks.remoteList.mockResolvedValue(pageOf([local({ key: 'local:remote', title: '远程会话示例' })]));
-    render(<AgentImportDialog onClose={() => {}} />);
-    const dialog = screen.getByTestId('agent-import-dialog');
-    await dialog.getByRole('combobox').click();
-    await screen.getByRole('option', { name: 'd22' }).click();
-    await expect.element(dialog.getByText('远程会话示例')).toBeVisible();
-  });
-
-  it('导入默认不勾选，选择后才能导入', async () => {
-    mocks.list.mockResolvedValue(pageOf([local({ key: 'local:test', title: '原会话名' })]));
-    render(<AgentImportDialog onClose={() => {}} />);
-    const dialog = screen.getByTestId('agent-import-dialog');
-    const item = dialog.getByRole('checkbox', { name: '原会话名' });
-    await expect.element(item).not.toBeChecked();
-    await expect.element(dialog.getByRole('button', { name: /导入.*0/ })).toBeDisabled();
-    await item.click();
-    await expect.element(dialog.getByRole('button', { name: /导入.*1/ })).toBeEnabled();
+  it('导入默认不勾选;勾几条一起导入,批量留在面板里报账', async () => {
+    mocks.listDirectories.mockResolvedValue(directoryPageOf([DIRS[1]]));
+    mocks.importLocalSession.mockResolvedValue({ projectId: 'p1', sessionId: 'c1', workingDirectory: '/w', alreadyImported: false });
+    render();
+    await tab('import');
+    await expandUntil(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(2));
+    for (const box of screen.getByTestId('session-history-checkbox').all()) {
+      expect(box.element().getAttribute('data-state')).toBe('off');
+    }
+    mocks.list.mockResolvedValue(pageOf(BILLING_ROWS));
+    (screen.getByTestId('session-history-section-check').element() as HTMLElement).click();
+    await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent('已选 2 条');
+    click('session-history-bulk-import');
+    await expect.element(screen.getByTestId('import-session-summary')).toBeVisible();
+    expect(mocks.importLocalSession).toHaveBeenCalledTimes(2);
+    expect(mocks.openLink).not.toHaveBeenCalled();
+    expect(onLeave).not.toHaveBeenCalled();
+    // 导入的报账只属于「导入」页。
+    await tab('restore');
+    await expect.element(screen.getByTestId('import-session-summary')).not.toBeInTheDocument();
   });
 
   it('aggregates offline and failed directory reads, and keeps the offline machine selectable', async () => {
@@ -498,7 +499,7 @@ describe('会话历史(按目录分节)核心合同', () => {
       mocks.listDirectories.mockResolvedValue(directoryPageOf([], { directories: [] }));
       render();
       const empty = screen.getByTestId('session-history-empty');
-      await expect.element(empty).toHaveTextContent('No agents yet');
+      await expect.element(empty).toHaveTextContent('Nothing archived');
       await expect.element(screen.getByTestId('machine-connection-notice')).not.toBeInTheDocument();
 
       runInAction(() => remoteHostsStore.hosts.set('dev-off', offline));
@@ -552,8 +553,6 @@ describe('会话历史(按目录分节)核心合同', () => {
     ]);
     // 节头的 agent 图标:webapp 那节两个 provider。
     expect(sections[0].getByTestId('session-history-section-agents').getByTestId('agent-icon').all().map((el) => el.element().getAttribute('data-agent-id'))).toEqual(['claude', 'codex']);
-    // 一次 RPC 把每节的头一页(20 条)一起带回,❌ 每节各拉一次;默认只看咕咕会话。
-    expect(directoryParams()[0]).toMatchObject({ limit: 50, sessionsPerDirectory: 20, source: 'gugu' });
     expect(mocks.list).not.toHaveBeenCalled();
 
     // 点开:节内的行顺序照主进程给的,两行 = 标题 / 时间(模板),动作按状态;session id、父子范围只在详情里。
@@ -566,10 +565,10 @@ describe('会话历史(按目录分节)核心合同', () => {
     expect(screen.getByTestId('session-history-row').first().element().querySelector('time')?.textContent).toMatch(
       /^\d{4}年\d{1,2}月\d{1,2}日 \d{2}:\d{2}$/
     );
-    // 状态不另贴标签(动作钮就是状态)。勾选框在行外那一格:只有咕咕的活跃 / 已归档行有(未导入的要先导入),平时透明。
+    // 状态不另贴标签(动作钮就是状态)。勾选框在行首那一格,平时透明。
     expect(list.getByText('已归档', { exact: true }).all()).toHaveLength(0);
     const boxes = screen.getByTestId('session-history-checkbox').all();
-    expect(boxes).toHaveLength(2);
+    expect(boxes).toHaveLength(4);
     expect(boxes.every((box) => box.element().className.includes('opacity-0'))).toBe(true);
     const actions = list.getByTestId('session-history-action').all();
     expect(actions.map((action) => action.element().textContent)).toEqual(['恢复', '打开', '导入', '导入']);
@@ -591,17 +590,16 @@ describe('会话历史(按目录分节)核心合同', () => {
     expect(name.element().getAttribute('title')).toBeNull();
   });
 
-  it('筛选菜单(来源 / 状态 / 排序)与搜索都传给主进程,渲染层自己不排;触发钮写着生效的筛选', async () => {
+  it('筛选菜单(状态或来源 / 排序)与搜索都传给主进程,渲染层自己不排;触发钮写着生效的筛选', async () => {
     render();
     await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(2));
     // 点开的节换筛选也照旧开着(第 2 稿)。
     await expandUntil(() => expect(rowKeys()).toHaveLength(4));
-    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('咕咕智能体');
+    await pick('session-history-filter', 'session-history-filter-status-all');
+    await vi.waitFor(() => expect(directoryParams().at(-1)?.status).toBeUndefined());
+    await tab('import');
     await pick('session-history-filter', 'session-history-filter-source-codex');
     await vi.waitFor(() => expect(directoryParams().some((p) => p.source === 'codex')).toBe(true));
-    await pick('session-history-filter', 'session-history-filter-status-archived');
-    await vi.waitFor(() => expect(directoryParams().some((p) => p.status === 'archived')).toBe(true));
-    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('Codex 会话，尚未导入，已归档');
     await pick('session-history-filter', 'session-history-filter-source-all');
     await vi.waitFor(() => expect(directoryParams().at(-1)?.source).toBeUndefined());
     await pick('session-history-filter', 'session-history-filter-sort-title');
@@ -615,10 +613,11 @@ describe('会话历史(按目录分节)核心合同', () => {
   it.each(['zh-CN', 'en-US'] as const)('history source labels fit on one line inside the fixed 240px menu (%s)', async locale => {
     setLocalePreference(locale);
     render();
+    await tab('import');
     await screen.getByTestId('session-history-filter').click();
     const source = screen.getByTestId('session-history-filter-source-claude-code');
     await expect.element(source).toBeVisible();
-    if (locale === 'en-US') await expect.element(source).toHaveTextContent('Claude Code · Not imported');
+    await expect.element(source).toHaveTextContent('Claude Code');
     const popup = source.element().closest<HTMLElement>('[role="menu"]')!;
     await waitForEntranceSettled(popup);
     expect(popup.getBoundingClientRect().width).toBe(240);
@@ -633,21 +632,13 @@ describe('会话历史(按目录分节)核心合同', () => {
     }
   });
 
-  it('#2548 带着导入那一部分进来(侧栏「导入以前的会话」):第一次就问全部来源里未导入的,触发钮照实写着', async () => {
-    entry.params = { ...SESSION_HISTORY_IMPORT_PART };
-    render();
-    await vi.waitFor(() => expect(directoryParams().length).toBeGreaterThan(0));
-    expect(directoryParams().every((p) => p.source === undefined && p.status === 'not-imported')).toBe(true);
-    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('全部来源，未导入');
-  });
-
   const scrollToListEnd = () => (screen.getByTestId('session-history-total').element().parentElement as HTMLElement).scrollIntoView();
 
   it('滚动加载:目录多于已带回的,滚到底把 limit 放大交给主进程(❌ 翻页、❌ offset)', async () => {
     const many = Array.from({ length: 50 }, (_, i) => dir({ key: `/d/${i}`, sessionCount: 1, sessions: [gugu({ key: `gugu:c${i}`, title: `c${i}`, directory: `/d/${i}`, gugu: { projectId: `p-${i}`, sessionId: `c${i}`, runtime: 'acp' } })] }));
     mocks.listDirectories.mockResolvedValue(directoryPageOf(many, { matched: 250 }));
     render();
-    await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(50));
+    await expect.element(screen.getByTestId('session-history-total')).toHaveTextContent('共 50 个目录');
     expect(directoryParams().every((p) => p.limit === 50 && p.offset === undefined)).toBe(true);
     // Scroll on every check: once rendered, the list puts its cursor row (the first one) into view, and when that lands
     // after our scroll it takes the list back to the top before the end-of-list marker is seen (#2578).
@@ -668,7 +659,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     try {
       render();
       // The first draw waits a bounded moment for every machine (FIRST_DRAW_WAIT_MS), then draws what is there.
-      await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(50), { timeout: 10_000 });
+      await vi.waitFor(() => expect(screen.getByTestId('session-history-total').element().textContent).toContain('50'), { timeout: 10_000 });
       // Another machine was asked and has not answered.
       expect(held.length).toBeGreaterThan(0);
       await vi.waitFor(() => {
@@ -758,6 +749,7 @@ describe('会话历史(按目录分节)核心合同', () => {
       });
       render();
       await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all()).toHaveLength(1));
+      await tab('import');
       await pick('session-history-filter', 'session-history-filter-source-codex');
       await expect.element(screen.getByTestId('session-history-verifying')).toHaveTextContent('Verifying 320 Codex sessions');
       expect(screen.getByTestId('session-history-empty').all()).toHaveLength(0);
@@ -1047,7 +1039,8 @@ describe('会话历史(按目录分节)核心合同', () => {
 
   it('节头勾选:收起着也能勾,连没展开的一起选(按当前筛选);底部条按状态给动作,混着选只给两个收窄按钮', async () => {
     seedBigSection();
-    render();
+    render(undefined, 2400);
+    await pick('session-history-filter', 'session-history-filter-status-all');
     await vi.waitFor(() => expect(screen.getByTestId('session-history-section-count').first().element().textContent).toBe('活跃 2 条，已归档 30 条'));
     // 只看已归档 ⇒ 节头勾选 = 这一节已归档的 30 条(目录页只带回了 20 条,剩下的按这一节去要)。
     await pick('session-history-filter', 'session-history-filter-status-archived');
@@ -1100,7 +1093,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     mocks.permanentlyDeleteSessions.mockImplementation(async (_machine: string | null, targets: Array<{ projectId: string; sessionId: string }>) => ({
       deleted: targets, failed: [], unreached: [],
     }));
-    render();
+    render(undefined, 2400);
     await expandUntil(() => expect(rowKeys()).toContain('gugu:a0'));
     const trashOf = (key: string) =>
       screen.getByTestId('session-history-row').all().find((row) => row.element().getAttribute('data-row-key') === key)!
@@ -1221,7 +1214,7 @@ describe('会话历史(按目录分节)核心合同', () => {
     await vi.waitFor(() => expect(directoryParams().some((p) => p.before !== undefined)).toBe(true));
     const cutoff = directoryParams().find((p) => p.before !== undefined)!.before!;
     expect(Math.abs(cutoff - (before - 30 * 24 * 60 * 60 * 1000))).toBeLessThan(2 * 60_000);
-    expect(directoryParams().at(-1)).toMatchObject({ source: 'gugu' });
+    expect(directoryParams().at(-1)).toMatchObject({ source: 'gugu', status: 'archived' });
     await expect.element(screen.getByTestId('session-history-time')).toHaveTextContent('一个月前');
     await pick('session-history-time', 'session-history-time-any');
     await vi.waitFor(() => expect(directoryParams().at(-1)?.before).toBeUndefined());
@@ -1231,6 +1224,8 @@ describe('会话历史(按目录分节)核心合同', () => {
     mocks.listDirectories.mockResolvedValue(directoryPageOf([], { directories: [] }));
     world.digests = { 'dev-off': [{ conversationId: 'gone', title: 'Weekly release notes', projectId: 'away', harness: 'codex', runtime: 'acp', cwd: '/home/me/notes', lastInteractedAt: '2026-01-02T00:00:00Z', agent: { userId: 'removed' } }] };
     render();
+    // 恢复页默认只看已归档;这条没归档过,切到「全部」才看得到。
+    await pick('session-history-filter', 'session-history-filter-status-all');
     await expandUntil(() => expect(rowKeys()).toEqual(['dev-off/gugu:gone']));
     await expect.element(screen.getByText('Weekly release notes')).toBeVisible();
   });

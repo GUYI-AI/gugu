@@ -3,12 +3,11 @@
 import { act, useSyncExternalStore, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOCAL_SESSION_ENGINE_LABEL } from '@shared/core/session-import/session-import';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const openArchive = vi.hoisted(() => vi.fn());
-vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: openArchive }));
+const openModal = vi.hoisted(() => vi.fn());
+vi.mock('@renderer/lib/modal/modal-provider', () => ({ showModal: openModal }));
 
 const state = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -26,9 +25,7 @@ const state = vi.hoisted(() => {
     request: (() => {}) as (action: string) => void,
     /** `interface.sidebarIntro` as read (undefined = settings not read yet). */
     intro: 'collapse' as string | undefined,
-    /** `interface.sidebarHistoryTipSeen`. */
-    historySeen: false,
-    update: (() => {}) as (partial: { sidebarIntro?: string; sidebarHistoryTipSeen?: boolean }) => void,
+    update: (() => {}) as (partial: { sidebarIntro?: string }) => void,
     notificationsOpen: false,
     touring: false,
     /** What the bubble's Root was handed (the popover itself is replaced below). */
@@ -51,9 +48,8 @@ state.toggle = vi.fn();
 state.dispatch = vi.fn(() => true);
 state.request = vi.fn();
 // The stored value moves with the write, as the settings cache does (optimistically).
-state.update = vi.fn((partial: { sidebarIntro?: string; sidebarHistoryTipSeen?: boolean }) => {
+state.update = vi.fn((partial: { sidebarIntro?: string }) => {
   if (partial.sidebarIntro) state.intro = partial.sidebarIntro;
-  if (partial.sidebarHistoryTipSeen !== undefined) state.historySeen = partial.sidebarHistoryTipSeen;
   state.emit();
 });
 vi.mock('@renderer/localization/use-session-messages', () => ({
@@ -67,7 +63,7 @@ vi.mock('@renderer/features/settings/use-app-settings-key', () => ({
     useSyncExternalStore(state.subscribe, state.version);
     const read = (value: unknown) => value === undefined ? { state: 'unknown' as const } : { state: 'value' as const, value: { value, defaults: value, overrides: {} }, stale: false, error: null };
     return key === 'interface'
-      ? { settings: read(state.intro === undefined ? undefined : { sidebarIntro: state.intro, sidebarHistoryTipSeen: state.historySeen }), update: state.update }
+      ? { settings: read(state.intro === undefined ? undefined : { sidebarIntro: state.intro }), update: state.update }
       : { settings: read(undefined) };
   },
 }));
@@ -176,7 +172,6 @@ beforeEach(() => {
   state.view = 'home';
   state.locale = 'zh-CN';
   state.intro = 'collapse';
-  state.historySeen = false;
   state.notificationsOpen = false;
   state.touring = false;
   state.onOpenChange = undefined;
@@ -206,11 +201,11 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it('the 「+」 menu holds 新建群聊, 添加联系人, 导入智能体, in that order, each the existing action', async () => {
+  it('the 「+」 menu holds 新建群聊, 添加联系人, 恢复 / 导入智能体, in that order, each the existing action', async () => {
     await render(<SidebarOneListTop collapsed={false} onCreateAgent={vi.fn()} />);
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual(['sidebar.newGroupChat', 'sidebar.addContact', 'sessionImport.agents']);
+    expect(items.map((item) => item.textContent)).toEqual(['sidebar.newGroupChat', 'sidebar.addContact', 'sessionImport.restoreOrImport']);
 
     await click(q('sidebar-create-create-group')!);
     expect(state.request).toHaveBeenLastCalledWith('create-group');
@@ -271,7 +266,7 @@ describe('the top: 创建智能体 and the 「+」 menu', () => {
     await render(<SidebarOneListTop collapsed onCreateAgent={create} />);
     await click(q('sidebar-create-menu')!);
     const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'sidebar.addContact', 'sessionImport.agents']);
+    expect(items.map((item) => item.textContent)).toEqual(['sidebar.createAgent', 'sidebar.newGroupChat', 'sidebar.addContact', 'sessionImport.restoreOrImport']);
     await click(q('sidebar-create-create-agent')!);
     expect(create).toHaveBeenCalledTimes(1);
   });
@@ -295,32 +290,33 @@ describe('the sidebar head', () => {
     expect(create.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(search.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
-    const order = [foot.querySelector('[data-me-slot]')!, q('sidebar-scheduled')!, q('sidebar-session-history')!, foot.querySelector('[data-notification-slot="toggle"]')!];
+    const order = [foot.querySelector('[data-me-slot]')!, q('sidebar-scheduled')!, foot.querySelector('[data-notification-slot="toggle"]')!];
     const all = [...foot.querySelectorAll('*')];
     const positions = order.map((control) => all.indexOf(control));
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     expect(foot.querySelector<HTMLElement>('[data-me-slot]')!.dataset.meSlot).toBe('open');
-    expect(q('sidebar-session-history')!.closest<HTMLElement>('[data-hint]')!.dataset.hintSide).toBe('top');
+    expect(q('sidebar-scheduled')!.closest<HTMLElement>('[data-hint]')!.dataset.hintSide).toBe('top');
   });
 
-  it('on the rail: no fold button, search, 已安排 or 会话历史; the foot is the bell above my avatar', async () => {
+  it('on the rail: no fold button, search or 已安排; the foot is the bell above my avatar', async () => {
     state.open = false;
     state.progress = 0;
     await render(<Chrome />);
     expect(q('sidebar-fold')).toBeNull();
     expect(q('sidebar-search-trigger')!.closest('[inert]')).not.toBeNull();
-    for (const testId of ['sidebar-scheduled', 'sidebar-session-history']) expect(q(testId)).toBeNull();
+    expect(q('sidebar-scheduled')).toBeNull();
     const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
     expect(foot.className).toMatch(/\bflex-col-reverse\b/);
     expect(foot.querySelector<HTMLElement>('[data-me-slot]')!.dataset.meSlot).toBe('rail');
     expect(foot.querySelector('[data-notification-slot="toggle"]')).not.toBeNull();
   });
 
-  it('opens archived agents without navigating away from the chat', async () => {
+  it('the 「+」 menu opens 恢复 / 导入智能体 without navigating away from the chat', async () => {
     await render(<Chrome />);
-    await click(q('sidebar-session-history')!);
-    expect(openArchive).toHaveBeenCalledWith('archivedAgentsModal', {});
+    await click(q('sidebar-create-menu')!);
+    await click(q('sidebar-restore-import')!);
+    expect(openModal).toHaveBeenCalledWith('restoreImportModal', {});
     expect(state.toggle).not.toHaveBeenCalled();
   });
 
@@ -346,22 +342,18 @@ describe('the sidebar head', () => {
   });
 });
 
-describe('C9: two tips, each the first time it is used, in the feature tour\'s card', () => {
+describe('C9: the collapse tip, the first time it is used, in the feature tour\'s card', () => {
   const bubble = () => document.querySelector<HTMLElement>('[data-testid^="sidebar-intro-"][role="dialog"]');
   const anchorOf = (card: HTMLElement) => card.closest<HTMLElement>('[data-anchor]')!.dataset.anchor;
   const placementOf = (card: HTMLElement) => {
     const { side, align } = card.closest<HTMLElement>('[data-anchor]')!.dataset;
     return { side, align };
   };
-  const tools = (locale: string) =>
-    locale === 'zh-CN'
-      ? Object.values(LOCAL_SESSION_ENGINE_LABEL).join('、')
-      : new Intl.ListFormat(locale, { type: 'disjunction' }).format(Object.values(LOCAL_SESSION_ENGINE_LABEL));
   const details = (reason: string) => ({ reason, cancel: vi.fn(), allowPropagation: vi.fn() });
   const collapse = () => change(() => { state.open = false; state.progress = 0; });
   const expand = () => change(() => { state.open = true; state.progress = 1; });
 
-  it('nothing shows before either is used', async () => {
+  it('nothing shows before the sidebar is collapsed', async () => {
     await render(<Chrome />);
     expect(bubble()).toBeNull();
   });
@@ -385,7 +377,7 @@ describe('C9: two tips, each the first time it is used, in the feature tour\'s c
     await render(<Chrome />);
     await collapse();
     await click(q('sidebar-intro-next')!);
-    expect(state.update).toHaveBeenLastCalledWith({ sidebarIntro: 'history' });
+    expect(state.update).toHaveBeenLastCalledWith({ sidebarIntro: 'ended' });
     expect(bubble()).toBeNull();
     await expand();
     await collapse();
@@ -393,64 +385,14 @@ describe('C9: two tips, each the first time it is used, in the feature tour\'s c
     expect(state.toggleLeft).not.toHaveBeenCalled();
   });
 
-  it('the first time 会话历史 is opened brings up 智能体历史 above its button, the tools named', async () => {
-    await render(<Chrome />);
-    await change(() => (state.view = 'session-history'));
-    const card = bubble()!;
-    expect(card.dataset.testid).toBe('sidebar-intro-history');
-    expect(anchorOf(card)).toBe('sidebar-session-history');
-    expect(placementOf(card)).toEqual({ side: 'top', align: 'start' });
-    expect(card.querySelector('h2')!.textContent).toBe('sidebar.introHistoryTitle');
-    expect(card.querySelector('p')!.textContent).toBe(`sidebar.introHistoryBody ${JSON.stringify({ tools: tools('zh-CN') })}`);
-    await click(q('sidebar-intro-next')!);
-    // 侧栏可以收起 is still owed: only this tip is stored as seen.
-    expect(state.update).toHaveBeenLastCalledWith({ sidebarHistoryTipSeen: true });
-    expect(bubble()).toBeNull();
-    await collapse();
-    expect(bubble()!.dataset.testid).toBe('sidebar-intro-collapse');
-    await click(q('sidebar-intro-next')!);
-    expect(state.update).toHaveBeenLastCalledWith({ sidebarIntro: 'ended' });
-  });
-
-  it('leaving 会话历史 takes 智能体历史 away without storing it as seen; going back brings it up again', async () => {
-    await render(<Chrome />);
-    await change(() => (state.view = 'session-history'));
-    expect(bubble()!.dataset.testid).toBe('sidebar-intro-history');
-    await change(() => (state.view = 'home'));
-    expect(bubble()).toBeNull();
-    expect(state.update).not.toHaveBeenCalled();
-    await change(() => (state.view = 'session-history'));
-    expect(bubble()!.dataset.testid).toBe('sidebar-intro-history');
-  });
-
-  it('the tools are the import list\'s engines, as an English list in English', async () => {
-    state.locale = 'en-US';
-    state.view = 'session-history';
-    await render(<Chrome />);
-    expect(bubble()!.querySelector('p')!.textContent).toBe(`sidebar.introHistoryBody ${JSON.stringify({ tools: tools('en-US') })}`);
-    expect(bubble()!.querySelector('p')!.textContent).not.toContain('、');
-  });
-
-  it('会话历史 opened on the rail waits for the sidebar to expand (its button is not on the rail)', async () => {
-    state.open = false;
-    state.progress = 0;
-    state.intro = 'history';
-    state.view = 'session-history';
-    await render(<Chrome />);
-    expect(bubble()).toBeNull();
-    await expand();
-    expect(bubble()!.dataset.testid).toBe('sidebar-intro-history');
-  });
-
-  it('the old intro\'s place carries over: past its first step = 侧栏可以收起 seen; ended = both seen', async () => {
-    state.intro = 'history';
-    await render(<Chrome />);
-    await collapse();
-    expect(bubble()).toBeNull();
-    state.intro = 'ended';
-    await expand();
-    await change(() => (state.view = 'session-history'));
-    expect(bubble()).toBeNull();
+  it('seen before (`history`, stored while a second tip followed) or ended: not brought up', async () => {
+    for (const intro of ['history', 'ended']) {
+      state.intro = intro;
+      await render(<Chrome key={intro} />);
+      await collapse();
+      expect(bubble()).toBeNull();
+      await expand();
+    }
   });
 
   it('Escape ends it, and still reaches what it was meant for', async () => {
@@ -458,7 +400,7 @@ describe('C9: two tips, each the first time it is used, in the feature tour\'s c
     await collapse();
     const escape = details('escape-key');
     await act(async () => state.onOpenChange!(false, escape));
-    expect(state.update).toHaveBeenLastCalledWith({ sidebarIntro: 'history' });
+    expect(state.update).toHaveBeenLastCalledWith({ sidebarIntro: 'ended' });
     expect(escape.allowPropagation).toHaveBeenCalled();
     expect(bubble()).toBeNull();
   });

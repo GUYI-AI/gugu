@@ -55,7 +55,8 @@ export function countHiddenBySection(bulk: Pick<HistoryBulk, 'hidden'>): Map<str
   const hiddenBySection = new Map<string, { active: number; archived: number }>();
   for (const row of bulk.hidden.values()) {
     const counts = hiddenBySection.get(row.sectionKey) ?? { active: 0, archived: 0 };
-    counts[row.status] += 1;
+    // 导入不藏行,只有删除类动作藏。
+    if (row.status !== 'not-imported') counts[row.status] += 1;
     hiddenBySection.set(row.sectionKey, counts);
   }
   return hiddenBySection;

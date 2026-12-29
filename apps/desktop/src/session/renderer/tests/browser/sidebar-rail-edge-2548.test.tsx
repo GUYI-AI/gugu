@@ -135,7 +135,6 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   }
   const expandedEdge = surfaceEdge(surface);
   const scheduled = document.querySelector<HTMLElement>('[data-testid="sidebar-scheduled"]')!;
-  const history = document.querySelector<HTMLElement>('[data-testid="sidebar-session-history"]')!;
   const search = document.querySelector<HTMLElement>('[data-testid="sidebar-search-trigger"]')!;
   const lights = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--titlebar-traffic-lights-width'));
   expect(lights, 'the mac tokens must be present').toBeGreaterThan(0);
@@ -150,9 +149,8 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   expect(searchBox.top + searchBox.height / 2).toBeCloseTo(plusBox.top + plusBox.height / 2);
   expect(document.querySelector('[data-testid="sidebar-fold"]')).toBeNull();
   expect(document.querySelector('[data-sidebar-resize-handle]')!.getBoundingClientRect().width).toBe(8);
-  expect(history.getBoundingClientRect().left - scheduled.getBoundingClientRect().right).toBe(4);
   const foot = document.querySelector<HTMLElement>('[data-sidebar-foot]')!;
-  expect(foot.contains(history)).toBe(true);
+  expect(foot.contains(scheduled)).toBe(true);
   expect(document.querySelector('[data-region="sidebar-scroll"]')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(foot.getBoundingClientRect().top);
 
   const filters = aside.querySelector<HTMLElement>('[data-sidebar-filters]')!;
@@ -170,7 +168,7 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   await expect.poll(() => aside.getBoundingClientRect().width, { timeout: 3000 }).toBe(SIDEBAR_RAIL_PX);
   expect(search.closest('[inert]')).not.toBeNull();
   expect(search.parentElement!.style.opacity).toBe('0');
-  for (const testId of ['sidebar-scheduled', 'sidebar-session-history']) expect(document.querySelector(`[data-testid="${testId}"]`)).toBeNull();
+  expect(document.querySelector('[data-testid="sidebar-scheduled"]')).toBeNull();
 
   const rail = aside.getBoundingClientRect();
   expect(rail.width).toBeGreaterThan(lights);
