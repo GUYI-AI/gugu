@@ -1,5 +1,4 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { app } from 'electron';
 import { inArray, sql } from 'drizzle-orm';
 import { db } from './client';
