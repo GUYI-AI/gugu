@@ -56,7 +56,7 @@ function emitFrom(machine: string | null, event: string, data: unknown): void {
 
 vi.mock('@renderer/lib/ipc', () => {
   const rpc = {
-    sessionHistory: { list: mocks.list, listDirectories: mocks.listDirectories },
+    sessionHistory: { archivedPreview: async () => [{ id: '1', mine: true, text: '会话预览正文' }], list: mocks.list, listDirectories: mocks.listDirectories },
     sessionImport: {
       previewLocalSession: mocks.previewLocalSession,
       importLocalSession: mocks.importLocalSession,
@@ -165,6 +165,9 @@ vi.mock('@renderer/lib/components/agent-icon', () => ({
 import { setLocalePreference } from '@/i18n';
 import { setPortalContainer } from '@renderer/lib/portal-container';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
+import { ArchivedAgentsDialog } from '@renderer/features/session-history/archived-agents-dialog';
+import { Dialog, DialogContent } from '@renderer/lib/ui/dialog';
+import AgentImportDialog from '@renderer/features/session-import/agent-import-dialog';
 import { SessionHistoryMainPanel } from '@renderer/features/session-history/session-history-view';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { runInAction } from 'mobx';
@@ -399,6 +402,57 @@ describe('会话历史(按目录分节)核心合同', () => {
       head: [],
       tail: [],
     });
+  });
+
+  function archiveDialog() {
+    mocks.remoteList.mockResolvedValue(pageOf([]));
+    mocks.list.mockResolvedValue(pageOf([
+      gugu({ key: 'gugu:first', title: '先归档', status: 'archived', archivedAt: NOW - 5000 }),
+      gugu({ key: 'gugu:last', title: '后归档', status: 'archived', archivedAt: NOW }),
+      gugu({ key: 'gugu:active', title: '活跃智能体' }),
+    ]));
+    render(<Dialog open><DialogContent><ArchivedAgentsDialog onClose={() => {}} onSuccess={() => {}} /></DialogContent></Dialog>);
+    return screen.getByTestId('archived-agents-dialog');
+  }
+
+  it('归档弹窗按归档时间排列，只查询归档项，可以搜索、预览和恢复', async () => {
+    const dialog = archiveDialog();
+    await expect.element(dialog.getByText('后归档')).toBeVisible();
+    expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ source: 'gugu', status: 'archived' }));
+    expect(dialog.getByTestId('archived-agent-row').all().map(row => row.element().textContent?.slice(0, 3))).toEqual(['后归档', '先归档']);
+    await dialog.getByPlaceholder('搜索智能体').fill('先');
+    await dialog.getByText('先归档').click();
+    await expect.element(dialog.getByText('会话预览正文')).toBeVisible();
+    await dialog.getByRole('button', { name: '返回' }).click();
+    await dialog.getByRole('button', { name: '恢复' }).click();
+    expect(mocks.restore).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 'first' });
+    await expect.element(dialog).toBeVisible();
+    await dialog.getByPlaceholder('搜索智能体').fill('后');
+    await dialog.getByRole('button', { name: '恢复' }).click();
+    expect(mocks.restore).toHaveBeenLastCalledWith({ projectId: 'p1', sessionId: 'last' });
+    await expect.element(dialog).toBeVisible();
+  });
+
+  it('永久删除必须先确认，取消时保留归档', async () => {
+    const dialog = archiveDialog();
+    await dialog.getByPlaceholder('搜索智能体').fill('后');
+    await dialog.getByRole('button', { name: '更多' }).click();
+    await screen.getByRole('menuitem', { name: '永久删除' }).click();
+    await expect.element(screen.getByTestId('permanent-delete-title')).toHaveTextContent('后归档');
+    await screen.getByTestId('permanent-delete-cancel').click();
+    await expect.element(dialog.getByText('后归档')).toBeVisible();
+    expect(mocks.permanentlyDeleteSessions).not.toHaveBeenCalled();
+  });
+
+  it('导入默认不勾选，选择后才能导入', async () => {
+    mocks.list.mockResolvedValue(pageOf([local({ key: 'local:test', title: '原会话名' })]));
+    render(<AgentImportDialog onClose={() => {}} />);
+    const dialog = screen.getByTestId('agent-import-dialog');
+    const item = dialog.getByRole('checkbox', { name: '原会话名' });
+    await expect.element(item).not.toBeChecked();
+    await expect.element(dialog.getByRole('button', { name: /导入.*0/ })).toBeDisabled();
+    await item.click();
+    await expect.element(dialog.getByRole('button', { name: /导入.*1/ })).toBeEnabled();
   });
 
   it('aggregates offline and failed directory reads, and keeps the offline machine selectable', async () => {

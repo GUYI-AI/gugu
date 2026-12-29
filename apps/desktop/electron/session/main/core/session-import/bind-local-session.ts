@@ -141,7 +141,7 @@ async function reuseCodexBinding({ row, files, signal, automatic }: PreparedCode
 /** Host-only binding after a source reader has validated the native metadata. Never accepts an RPC preview. */
 export async function bindLocalSession(
   params: ImportLocalSessionParams,
-  preview: Pick<LocalSessionPreview, 'providerSessionId' | 'title' | 'cwd'>,
+  preview: Pick<LocalSessionPreview, 'providerSessionId' | 'title' | 'cwd' | 'titleFromMessage'>,
   prepared?: PreparedCodexImport,
 ): Promise<ImportLocalSessionResult> {
   const providerSessionId = preview.providerSessionId.trim();
@@ -184,11 +184,12 @@ export async function bindLocalSession(
           id: sessionId,
           provider,
           // The engine's own title is the name the person knows this session by.
-          title,
+          title: preview.titleFromMessage ? undefined : title,
           // 导入保留原 ID，第一次启动就 resume。
           // Claude's record is found by its id under a config root; the imported file names the root it is in. (A Codex
           // record's place is stored when Codex reports it, `session-record-location.ts`.)
-          origin: { kind: 'import', providerSessionId: providerSessionId, ...(params.engine === 'claude-code' ? { recordPath: params.filePath } : {}) },
+          origin: { kind: 'import', providerSessionId,
+            ...(preview.titleFromMessage && { importNamingExcerpt: title }), ...(params.engine === 'claude-code' ? { recordPath: params.filePath } : {}) },
           type: runtime,
           // 档位显式写进记录:缺席时终端腿会退回「不加旗标」= harness 自己挑档(#7366)。与新建缺省同一个答案。
           permissionMode: NEW_SESSION_PERMISSION_MODE,
