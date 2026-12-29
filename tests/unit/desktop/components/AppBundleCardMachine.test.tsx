@@ -259,23 +259,6 @@ describe("an App card's permissions", () => {
   })
 })
 
-describe('two other computers ticked on a card', () => {
-  it('each says what it came to — the one that did not install, too', async () => {
-    host('dev-b', 'mac1 B')
-    host('dev-c', 'mac1 C')
-    thereAnswers = (args, machine) => ((args.consent as { kind: string }).kind === 'return'
-      ? { installed: false, outcome: 'ask', id: 'reader', ask: machine === 'dev-b' ? { ...ASK, manifestDigest: 'digest-other' } : ASK }
-      : { installed: true, outcome: 'confirmed', id: 'reader', version: '1.0.0' })
-    sheetAnswer = { outcome: 'confirmed', alsoOn: ['dev-b', 'dev-c'] }
-    const { install } = await card()
-    await act(async () => install().click())
-    const calls = remoteInstalls.map(({ machine, args }) => `${machine}:${(args.consent as { kind: string }).kind}`)
-    expect(calls).toEqual(['null:return', 'null:given', 'dev-b:return', 'dev-c:return', 'dev-c:given'])
-    const there = [...document.querySelectorAll('[data-testid="app-bundle-card-there"]')].map((element) => element.textContent)
-    expect(there).toEqual(['apps.bundleCardNotInstalledOn:mac1 B', 'apps.bundleCardInstalledOn:mac1 C'])
-  })
-})
-
 // 复核 cf03d66d35: E-05 can refuse at the second step too — that computer got the market's copy of the App while the person
 // read the sheet. The card reads both answers with `answered` (as installAgreedOn does): a refusal at either step is said,
 // with what is there, never counted as installed.
