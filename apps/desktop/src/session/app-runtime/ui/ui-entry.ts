@@ -397,6 +397,7 @@ button:focus-visible { outline: 2px solid var(--em-accent-9); outline-offset: 1p
 .face > svg { width: 62%; height: 62%; }
 .name { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .where { flex: 0 2 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--em-foreground-muted); }
+.where.kind { flex: none; }
 .chevron { flex: none; width: 14px; height: 14px; color: var(--em-foreground-passive); }
 .offline .face { opacity: 0.45; }
 `);
@@ -562,7 +563,7 @@ class GuguMemberPicker extends HTMLElement {
     button.disabled = !this.chatId;
     button.innerHTML = `<span part="face" class="face">${found?.avatar ? `<img src="${esc(found.avatar)}" alt="">` : svgOf('user')}</span>` +
       `<span part="name" class="name">${esc(name)}</span>` +
-      (where ? `<span part="where" class="where">${esc(where)}</span>` : '') +
+      (where ? `<span part="where" class="where kind">${esc(where)}</span>` : '') +
       svgOf('chevron-down').replace('<svg', '<svg class="chevron"');
     button.title = [name, where].filter(Boolean).join(' · ');
   }
