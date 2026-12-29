@@ -100,6 +100,19 @@ function reconcileSnapshot(known: CachedFile | undefined, next: CachedFile): Cac
   return { ...known, parsed: { ...known.parsed, state: { ...known.parsed.state, pendingShrink: stamp } } };
 }
 
+async function locateLogs(reader: TokenLogReader, sessions: readonly TokenSession[], roots: readonly string[]): Promise<LocatedLog[]> {
+  const files: LocatedLog[] = [];
+  const shared = sessions.filter(s => !s.root).map(s => s.providerSessionId);
+  const located = shared.length ? [...await reader.locate(roots, new Set(shared))] : [];
+  for (const { root, providerSessionId } of sessions) {
+    if (root) located.push(...await reader.locate([root], new Set([providerSessionId])));
+  }
+  for (const [providerSessionId, paths] of located) {
+    for (const path of paths) files.push({ path, providerSessionId });
+  }
+  return files;
+}
+
 async function locateSnapshots(reader: SnapshotReader, sessions: TokenSession[], roots: readonly string[],
   memory: ParsedFileMemory, stats: TokenScanStats): Promise<LocatedLog[]> {
   const files: LocatedLog[] = [];
@@ -213,19 +226,9 @@ export async function collectTokenEntries(options: {
     const sessions = options.providerSessions.filter(s => s.provider === reader.provider);
     if (!sessions.length) continue;
     const roots = options.rootsByProvider[reader.provider] ?? [];
-    const files: LocatedLog[] = [];
-    if ('readSnapshot' in reader) {
-      files.push(...await locateSnapshots(reader, sessions, roots, memory, stats));
-    } else {
-      const shared = sessions.filter(s => !s.root).map(s => s.providerSessionId);
-      const located = [...await reader.locate(roots, new Set(shared))];
-      for (const { root, providerSessionId } of sessions) {
-        if (root) located.push(...await reader.locate([root], new Set([providerSessionId])));
-      }
-      for (const [providerSessionId, paths] of located) {
-        for (const path of paths) files.push({ path, providerSessionId });
-      }
-    }
+    const files = 'readSnapshot' in reader
+      ? await locateSnapshots(reader, sessions, roots, memory, stats)
+      : await locateLogs(reader, sessions, roots);
     stats.files += files.length;
     const parsedFiles = new Map<string, ParsedLogFile>();
     const changedSnapshots = new Set<string>();

@@ -84,6 +84,13 @@ describe('token-scan-client(进程内 worker)', () => {
       expect(rows).toMatchObject([{ input: 2, output: 4 }]);
       expect(cache.rows.has(join(project, 's2.jsonl'))).toBe(true);
       expect(cache.rows.has(join(shared, 'projects', '-repo', 's2.jsonl'))).toBe(false);
+      const isolated = await client.scan({
+        providerSessions: [{ provider: 'claude', providerSessionId: 's2', root: sandbox }],
+        rootsByProvider: { claude: [shared] },
+        sourcesByProviderSession: {},
+      });
+      expect(isolated.stats).toMatchObject({ files: 1, cacheHits: 1 });
+      expect(isolated.rows).toMatchObject([{ input: 1, output: 2 }]);
     } finally {
       await client.dispose();
     }
