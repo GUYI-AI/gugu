@@ -1,5 +1,7 @@
 import { currentAuthSessionSignal } from '../authSessionLoss'
-import { chatSendTimings, startSendAttempt, type ChatSendTiming } from '../chatSendTiming'
+import {
+  sendTiming, startSendAttempt, noteSendHeaders, noteSendBody, noteSendRenewal, type ChatSendTiming,
+} from '../chatSendTiming'
 import { anySignal } from '@gugu/core/shared/anySignal'
 import { egress } from '@gugu/core/shared/egress'
 import { observeLoginOtpFetch } from '../loginOtpTransport'
@@ -42,18 +44,6 @@ function reportToLink(input: RequestInfo | URL, signals: ReadonlyArray<AbortSign
   }
 }
 
-function sendTiming(path: string, init?: RequestInit): ChatSendTiming | undefined {
-  if (path !== '/rest/v1/rpc/send_message_with_overlays' || typeof init?.body !== 'string') return
-  try { return chatSendTimings.get(JSON.parse(init.body).p_message_id) }
-  catch { return undefined } // Diagnostics must not change request validation.
-}
-
-// Missing or CORS-hidden fields stay unknown. Do not retain headers or log their raw values.
-function latency(response: Response, key: string): number | undefined {
-  const raw = response.headers.get(key)
-  return raw && /^[0-9]{1,6}$/.test(raw) ? Number(raw) : undefined
-}
-
 async function fetchWithSignals(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
@@ -61,19 +51,15 @@ async function fetchWithSignals(
   next: typeof globalThis.fetch,
   timing?: ChatSendTiming,
 ): Promise<Response> {
-  const attempt = timing && startSendAttempt(timing)
+  const attempt = startSendAttempt(timing)
   // PostgREST reads the finite body after fetch resolves; keep that read inside the same deadline and signal cleanup.
   const toLink = reportToLink(input, signals)
   return next(input, { ...init, signal: anySignal(signals) }).then((response) => {
-    if (attempt) {
-      attempt.headers = performance.now()
-      attempt.upstreamMs = latency(response, 'x-kong-upstream-latency')
-      attempt.proxyMs = latency(response, 'x-kong-proxy-latency')
-    }
+    noteSendHeaders(attempt, response)
     toLink.answered(response)
     if (!requestPath(input).startsWith('/rest/v1/') || !response.body) return response
     return response.clone().arrayBuffer().then(() => {
-      if (attempt) attempt.drained = performance.now()
+      noteSendBody(attempt)
       return response
     })
   }, (error: unknown) => {
@@ -178,7 +164,6 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   // 读重试(1/2/4s 退避 3 次)再叠三个 30s,见 restDeadlineError。storage 上传下载可以合法地很久,不在此列。
   const deadline = path.startsWith('/rest/v1/') ? AbortSignal.timeout(REST_NETWORK_TIMEOUT_MS) : null
   const timing = sendTiming(path, init)
-  if (timing) timing.entered ??= performance.now()
   const send = (requestInit: RequestInit | undefined, sessionBoundary: AbortSignal) =>
     fetchWithSignals(input, requestInit, [callerSignal, sessionBoundary, deadline], transport, timing)
       // 按「哪个 signal 触发了」认超时,不按 fetch 抛出的错误对象认:WebView <116 的 fetch 不管 signal.reason,
@@ -210,9 +195,9 @@ export async function authBoundedFetch(input: RequestInfo | URL, init?: RequestI
   // A command acknowledgement can be lost after commit. This opt-in path may
   // renew credentials for later reads, but it never dispatches that body again.
   if (dispatch === 'once') return renewingLater(owner, sent, boundary, response)
-  const renewing = timing && performance.now()
+  const renewing = performance.now()
   const next = await waitFor(gaveUp => owner.rejected(sent, gaveUp))
-  if (timing && renewing !== undefined) timing.renewedMs = Math.round(performance.now() - renewing)
+  noteSendRenewal(timing, renewing)
   // 重发绑此刻的边界(同一个人换证不重建边界,#7408,这里就是原来那个;换了人的证上面已经拒了)。
   return !next || next === sent ? response : send(withBearer(init, next), currentAuthSessionSignal())
 }

@@ -1,6 +1,6 @@
 import { rendererLogger } from '../log'
 
-export interface SendAttempt {
+interface SendAttempt {
   dispatch: number
   headers?: number
   drained?: number
@@ -31,12 +31,44 @@ export function startChatSendTiming(clientId: string, submit = performance.now()
 
 const ms = (a?: number, b?: number) => a === undefined || b === undefined || b < a ? null : Math.round(b - a)
 
+export function sendTiming(path: string, init?: RequestInit): ChatSendTiming | undefined {
+  if (path !== '/rest/v1/rpc/send_message_with_overlays' || typeof init?.body !== 'string') return
+  try {
+    const t = chatSendTimings.get(JSON.parse(init.body).p_message_id)
+    if (t) t.entered ??= performance.now()
+    return t
+  } catch { return undefined } // Diagnostics must not change request validation.
+}
+
+// Missing or CORS-hidden fields stay unknown. Do not retain headers or log their raw values.
+function latency(response: Response, key: string): number | undefined {
+  const raw = response.headers.get(key)
+  return raw && /^[0-9]{1,6}$/.test(raw) ? Number(raw) : undefined
+}
+
 // One request can be sent twice after a refusal. A later outbox attempt can also start before
 // an abandoned transport settles. Each callback writes only to the attempt it started.
-export function startSendAttempt(t: ChatSendTiming): SendAttempt {
+export function startSendAttempt(t?: ChatSendTiming): SendAttempt | undefined {
+  if (!t) return
   const dispatch = performance.now()
   t.http ??= dispatch
-  return t.last = { dispatch }
+  t.last = { dispatch }
+  return t.last
+}
+
+export function noteSendHeaders(attempt: SendAttempt | undefined, response: Response): void {
+  if (!attempt) return
+  attempt.headers = performance.now()
+  attempt.upstreamMs = latency(response, 'x-kong-upstream-latency')
+  attempt.proxyMs = latency(response, 'x-kong-proxy-latency')
+}
+
+export function noteSendBody(attempt?: SendAttempt): void {
+  if (attempt) attempt.drained = performance.now()
+}
+
+export function noteSendRenewal(t: ChatSendTiming | undefined, start: number): void {
+  if (t) t.renewedMs = Math.round(performance.now() - start)
 }
 
 export function finishChatSendTiming(clientId: string, acked = false): void {
