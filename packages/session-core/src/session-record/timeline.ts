@@ -1261,8 +1261,12 @@ class RecordTimeline implements SessionTimeline {
     }
     const delivering = (subscriber.delivering ?? Promise.resolve()).then(async () => {
       if (this.disposed || !this.subscribers.has(subscriber)) return;
-      this.send(subscriber, await this.getAfter(subscriber.cursor, subscriber.options));
-    }).catch((error: unknown) => this.deps.onError?.(error)).finally(() => {
+      const result = await this.getAfter(subscriber.cursor, subscriber.options);
+      // A reader can move to another record during the read. Neither the old page nor its error belongs there.
+      if (this.subscribers.has(subscriber)) this.send(subscriber, result);
+    }).catch((error: unknown) => {
+      if (this.subscribers.has(subscriber)) this.deps.onError?.(error);
+    }).finally(() => {
       if (subscriber.delivering === delivering) subscriber.delivering = null;
     });
     subscriber.delivering = delivering;
