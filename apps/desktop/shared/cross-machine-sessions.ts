@@ -23,6 +23,8 @@ import {
   type AppHistoryAction,
   type AppSpawnAction,
   type AppCallAction,
+  type AppBundleAction,
+  type AppBundlePart,
   appCallWaitMs,
   type AppMessageReceipt,
   type RemoteAppCaller,
@@ -58,7 +60,7 @@ type Action = { action: string } & Record<string, unknown>
 
 /** 等对端多久:message 可能要先唤醒一条停着的会话;spawn / list_models 可能要探一次模型目录。 */
 /** What an App's page asks of another machine: its answer is the page's to read, with no agent tool to check by. */
-const APP_ACTIONS = new Set(['app_call', 'app_history'])
+const APP_ACTIONS = new Set(['app_call', 'app_history', 'app_bundle'])
 /** 同一台机器的会话列表多久内复用(一次操作里几处都要它:App 刷新、按 Agent ID 投递、改父子)。 */
 const SESSIONS_LIST_REUSE_MS = 5_000
 
@@ -135,6 +137,8 @@ export type AgentSessionHost = {
   appHistory(caller: RemoteAppCaller, action: AppHistoryAction): Promise<unknown>
   /** 另一台机器上的 App 页面让这台机器做一个跟着会话机器的动词(它的数据目录、它的程序;页面在这台机器的一条会话里)。 */
   appCall(caller: RemoteAppCaller, action: AppCallAction): Promise<unknown>
+  /** A computer of the same person asks for an App installed here that it lacks (account sync). */
+  appBundle(caller: RemoteAppCaller, action: AppBundleAction): Promise<AppBundlePart>
 }
 
 
@@ -571,6 +575,12 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     return await call(deviceId, { kind: 'app', deviceId: here.deviceId, deviceLabel: here.label, ...app } satisfies RemoteAppCaller, action)
   }
 
+  /** A chunk of an App's package from the computer that has it. */
+  const appBundle: OtherMachines['appBundle'] = async (app, deviceId, action) => {
+    const here = await thisDevice()
+    return await call(deviceId, { kind: 'app', deviceId: here.deviceId, deviceLabel: here.label, ...app } satisfies RemoteAppCaller, action) as AppBundlePart
+  }
+
   const appSpawn: OtherMachines['appSpawn'] = async (app, deviceId, action) => {
     const here = await thisDevice()
     return await call(deviceId, { kind: 'app', deviceId: here.deviceId, deviceLabel: here.label, ...app } satisfies RemoteAppCaller, action) as { agentId: string }
@@ -584,6 +594,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
       if ('kind' in parsed.caller) {
         if (parsed.action.action === 'spawn') return await host.appSpawn(parsed.caller, parsed.action as AppSpawnAction)
         if (parsed.action.action === 'app_call') return await host.appCall(parsed.caller, parsed.action as AppCallAction)
+        if (parsed.action.action === 'app_bundle') return await host.appBundle(parsed.caller, parsed.action as AppBundleAction)
         if (parsed.action.action === 'app_history') return await host.appHistory(parsed.caller, parsed.action as AppHistoryAction)
         return await host.app(parsed.caller, parsed.action as AppMessageAction)
       }
@@ -694,6 +705,7 @@ export function createCrossMachineSessions(deps: CrossMachineDeps) {
     appMessage,
     appHistory,
     appCall,
+    appBundle,
     appSpawn,
     messageDeps,
     sessionOfAgent,
@@ -715,7 +727,7 @@ export function parseAgentSessionRequest(
   const deviceId = text('deviceId')
   if (!deviceId) return { error: 'caller.deviceId is required' }
   if (caller.kind === 'app') {
-    if (name !== 'message' && name !== 'spawn' && name !== 'app_call' && name !== 'app_history') {
+    if (name !== 'message' && name !== 'spawn' && name !== 'app_call' && name !== 'app_history' && name !== 'app_bundle') {
       return { error: `an App may only send a message, start an agent, read a conversation, or have a page's call done on another machine, not ${name}` }
     }
     const appId = text('extensionId')
@@ -731,6 +743,16 @@ export function parseAgentSessionRequest(
         }
       } catch (error) {
         return { error: error instanceof Error ? error.message : String(error) }
+      }
+    }
+    if (name === 'app_bundle') {
+      const { digest, offset } = action
+      if (typeof digest !== 'string' || !digest || !Number.isSafeInteger(offset) || (offset as number) < 0) {
+        return { error: 'app_bundle names the manifest digest and the offset of the chunk' }
+      }
+      return {
+        caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },
+        action: { action: 'app_bundle', digest, offset: offset as number },
       }
     }
     if (name === 'app_call') {
@@ -782,7 +804,7 @@ export function parseAgentSessionRequest(
       },
     }
   }
-  if (name === 'app_call') return { error: `${name} is for an App on another machine; an agent works on its own machine` }
+  if (name === 'app_call' || name === 'app_bundle') return { error: `${name} is for an App on another machine; an agent works on its own machine` }
   const sessionId = text('sessionId')
   if (!sessionId) return { error: 'caller.sessionId is required' }
   if (caller.transport !== 'acp' && caller.transport !== 'pty') return { error: 'caller.transport must be acp or pty' }

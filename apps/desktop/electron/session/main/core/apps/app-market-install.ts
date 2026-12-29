@@ -118,6 +118,8 @@ export async function installAppFromMarket(
         if (!prepared.release) throw new Error(`${manifest.id}@${manifest.version} is not a signed release; it does not go over the copy here`);
       }
       const installed = service.installFromDirectory(prepared.sourceDir, manifestDigest, 'market', undefined, variant, marketInstallRecord(prepared));
+      // Put in by gugu, not chosen: it does not bring back an App the person removed from their account.
+      if (!plan.displaced) service.markInstalledByDefault(manifest.id, true);
       const refreshed = (await (dependencies.afterInstall ?? applyInstalledApp)(installed)) !== false;
       const announced = await announceInstalledChanged(dependencies.notifyInstalledChanged, refreshed);
       return { installed: true, outcome: 'confirmed', ...summary, manifest: installed.manifest, rootDir: installed.rootDir, asked: false, announced };

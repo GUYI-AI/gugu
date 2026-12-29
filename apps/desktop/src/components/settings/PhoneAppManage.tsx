@@ -8,11 +8,9 @@ import { messageForUser } from '@/lib/userFacingError'
 import { useTheme } from '@/store/theme'
 import { sessionSkinClassName } from '../sessionpage/sessionSkin'
 import { SessionUiTheme } from '../sessionpage/SessionUiTheme'
-import { fetchInstalledApps, installedApps, PHONE_HOST, setAutoUpdate, useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
+import { installedApps, PHONE_HOST, setAutoUpdate, useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import type { AppsHost } from '@renderer/features/apps/apps-host'
-import { installedElsewhere } from '@renderer/features/apps/installed-elsewhere'
 import { setAppEnabled } from '@renderer/features/apps/set-app-enabled'
-import { marketDeviceHost } from '@/mobile/market/marketDeviceHost'
 import { AppManagePage } from '@/session/renderer/features/apps/panel/app-manage-page'
 import { appLifecycle } from '@/session/renderer/features/apps/panel/app-lifecycle'
 import type { InstalledRowNotice } from '@/session/renderer/features/apps/panel/installed-app-row'
@@ -113,20 +111,7 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
 
   const uninstall = () => run(translate('apps.uninstallFailed'), async () => {
     if (!remote) return phoneApps.uninstall(appId)
-    const lastAnywhere = !await installedElsewhere(appId, remote.device.device_id, {
-      devices: () => remote.devices.map(device => ({ id: device.device_id, isOnline: device.is_online })),
-      installed: async deviceId => {
-        if (!deviceId) {
-          const phone = await fetchInstalledApps(PHONE_HOST)
-          if (phone.unreadable) throw new Error('Unreadable phone App inventory')
-          return phone.manifests.map(app => app.id)
-        }
-        // That computer's installed list, read again now (its host routes the phone's pipe to it).
-        const device = remote.devices.find(one => one.device_id === deviceId)!
-        return (await installedApps.reread(marketDeviceHost(device).extensions.key)).extensions.map(app => app.id)
-      },
-    })
-    const result = await remote.host.api.uninstall({ extensionId: appId, lastAnywhere })
+    const result = await remote.host.api.uninstall({ extensionId: appId })
     if (result.success) await installedApps.refresh(hostKey)
     return result
   })

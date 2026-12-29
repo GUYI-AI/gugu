@@ -753,7 +753,7 @@ export interface SessionTimeline {
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
-  'app_history',
+  'app_history', 'app_bundle',
 ] as const;
 
 /** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
@@ -823,6 +823,10 @@ export type AppHistoryAction = { action: 'app_history'; session_ids: [string]; b
  * `call_id` 是发起方给这一次调用的编号:同一次请求被设备 RPC 重发时编号相同,那台机器接回第一次的结果,❌ 再做一遍。
  * `version` 是发起方装的那一版:两台不同版就拒。
  */
+/** One chunk of the package of an App installed there, for a computer of the same person that lacks it (account sync). */
+export type AppBundleAction = { action: 'app_bundle'; digest: string; offset: number };
+export type AppBundlePart = { total: number; data: string };
+
 export type AppCallAction = {
   action: 'app_call';
   call_id: string;

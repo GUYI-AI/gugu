@@ -52,7 +52,6 @@ import { ConsentBody } from '@/components/appBundle/ConsentDetails';
 import { askInShell, installConsentPrompt, type InstallConsentAsk } from '@renderer/features/apps/install-consent';
 import { alsoOnMachines, INSTALL_CONSENT_HUMAN_WINDOW_MS, type InstallGrant, type InstallAlsoOnMachine } from '@shared/extensions/host-actions';
 import { findRemoteHostsBridge } from '@shared/remote-hosts';
-import { installedElsewhere } from '@renderer/features/apps/installed-elsewhere';
 import { appAgentStatus, appDataBytes, marketChanged, marketEntry, marketSearch, marketShelf, MarketUnreachable, useMarketInstallRanking } from '@renderer/features/apps/market-replicas';
 import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/apps/panel/agent-market-content';
@@ -702,9 +701,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     beginPending(app.id, 'uninstalling');
     try {
       // A machine picked in the device picker that cannot be reached rejects instead of answering: the same failure.
-      // I10 Off the last of the person's computers: its grants in chats go with it.
-      const lastAnywhere = !(await installedElsewhere(app.id, remoteRef.current?.deviceId ?? null));
-      const result = await host.api.uninstall({ extensionId: app.id, lastAnywhere });
+      const result = await host.api.uninstall({ extensionId: app.id });
       if (!result.success) throw new Error(result.error ?? '');
       await refresh();
       // 它的设置页随它一起没了:回到进来的地方(市场页还在,按钮回到「安装」);从别处直接进来的回「已安装」。

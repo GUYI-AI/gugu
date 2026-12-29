@@ -1,0 +1,177 @@
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
+import { HERE_ALL } from '@shared/extensions/host-actions';
+import type { AccountAppsMachine } from './account-apps-sync';
+
+vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', getPath: () => '/nowhere' } }));
+vi.mock('@main/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() } }));
+
+const { AppsService } = await import('./apps-service');
+const { syncAccountApps } = await import('./account-apps-sync');
+
+/** Two computers of one person, each with its own Apps folder, sharing the account's rows. */
+
+const KEY = 'user-1/notes';
+let base: string;
+let rows: Record<string, unknown>;
+let offline: Set<string>;
+let computers: Record<string, AccountAppsMachine>;
+let warnings: string[];
+
+function bundle(version: string): string {
+  const dir = path.join(base, 'source', version);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+    id: 'notes', name: 'Notes', author: 'someone', version, apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en',
+    platforms: ['desktop'], entry: 'index.html', permissions: { capabilities: ['files:read', 'files:write'], network: ['example.com'] },
+    settings: [{ key: 'folder', title: 'Folder', type: 'string', default: 'notes' }],
+    contributes: { tabs: [{ name: 'main', title: 'Notes' }] },
+  }));
+  writeFileSync(path.join(dir, 'index.html'), `<p>${version}</p>`);
+  return dir;
+}
+
+function install(name: string, version: string): void {
+  const { service } = computers[name]!;
+  const dir = bundle(version);
+  service.installFromDirectory(dir, service.inspectDirectory(dir).manifestDigest, 'folder', { id: 'user-1' });
+}
+
+function computer(name: string): AccountAppsMachine {
+  const service = new AppsService(path.join(base, name, 'apps'));
+  return {
+    service,
+    account: async () => ({
+      userId: 'user-1',
+      read: async () => structuredClone(rows),
+      write: async (edit) => { rows = structuredClone(edit(structuredClone(rows))); },
+    }),
+    deviceId: async () => name,
+    install: async (appId, code) => {
+      if (!code.device || offline.has(code.device)) throw new Error('that computer is offline');
+      const dir = path.join(base, 'sent', appId);
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(computers[code.device]!.service.get(appId).rootDir, dir, { recursive: true });
+      service.installFromDirectory(dir, code.digest, code.origin, code.publisher);
+    },
+    uninstall: async (appId) => service.uninstall(appId),
+    setEnabled: async (appId, enabled) => service.setEnabled(appId, enabled),
+    setPermissionGranted: async (appId, permission, granted) => service.setPermissionGranted(appId, permission, granted),
+    setSettings: async (appId, settings) => { service.setSettings(appId, settings); },
+    changed: () => {},
+    warn: (message, detail) => warnings.push(`${message}: ${String(detail.error)}`),
+  };
+}
+
+const sync = (...names: string[]) => names.reduce((previous, name) => previous.then(() => syncAccountApps(computers[name]!)), Promise.resolve());
+const state = (name: string) => computers[name]!.service.accountState('notes');
+const has = (name: string) => computers[name]!.service.isInstalled('notes');
+
+beforeEach(() => {
+  base = mkdtempSync(path.join(tmpdir(), 'gugu-account-apps-'));
+  rows = {};
+  offline = new Set();
+  warnings = [];
+  computers = { desk: computer('desk'), server: computer('server') };
+});
+
+describe('one person, two computers', () => {
+  it('installs on the other computer what one installed, with the same settings and permissions', async () => {
+    install('desk', '1.0.0');
+    const { service } = computers.desk!;
+    service.setSettings('notes', { folder: 'work' });
+    service.setPermissionGranted('notes', 'files:write', false);
+    service.setGivenHere(service.identityOf('notes')!, [HERE_ALL]);
+
+    await sync('desk', 'server');
+
+    expect(warnings).toEqual([]);
+    expect(state('server')).toEqual(state('desk'));
+    expect(computers.server!.service.hasCapability('notes', 'files:write')).toBe(false);
+  });
+
+  it('carries each later change both ways', async () => {
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+
+    computers.server!.service.setPermissionGranted('notes', 'example.com', false);
+    computers.server!.service.setSettings('notes', { folder: 'travel' });
+    await sync('server', 'desk');
+    expect(computers.desk!.service.grantedHosts('notes')).toEqual([]);
+    expect(computers.desk!.service.settings('notes')).toEqual({ folder: 'travel' });
+
+    computers.desk!.service.setPermissionGranted('notes', 'example.com', true);
+    computers.desk!.service.setEnabled('notes', false);
+    await sync('desk', 'server');
+    expect(computers.server!.service.grantedHosts('notes')).toEqual(['example.com']);
+    expect(computers.server!.service.isEnabled('notes')).toBe(false);
+  });
+
+  it('keeps both withdrawals made on two computers before either heard of the other', async () => {
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+
+    computers.desk!.service.setPermissionGranted('notes', 'files:write', false);
+    computers.server!.service.setPermissionGranted('notes', 'example.com', false);
+    await sync('desk', 'server', 'desk');
+
+    for (const name of ['desk', 'server']) expect(state(name)!.revoked).toEqual(expect.arrayContaining(['files:write', 'example.com']));
+  });
+
+  it('removes it everywhere, keeps it removed, and brings it back when installed again', async () => {
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+
+    computers.server!.service.uninstall('notes');
+    await sync('server', 'desk', 'server', 'desk');
+    expect(has('desk')).toBe(false);
+    expect(has('server')).toBe(false);
+    expect(rows[KEY]).toEqual({ removed: true });
+
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+    expect(has('desk')).toBe(true);
+    expect(has('server')).toBe(true);
+  });
+
+  it('upgrades the other computer, and one that cannot fetch keeps trying without pushing its old version', async () => {
+    install('desk', '1.0.0');
+    await sync('desk', 'server');
+    install('desk', '1.1.0');
+    offline.add('desk');
+    await sync('desk', 'server', 'server');
+
+    expect(state('server')!.code.version).toBe('1.0.0');
+    expect((rows[KEY] as { code: { version: string } }).code.version).toBe('1.1.0');
+
+    offline.clear();
+    await sync('server', 'desk');
+    expect(state('server')!.code.version).toBe('1.1.0');
+    expect(state('desk')!.code.version).toBe('1.1.0');
+  });
+
+  it('takes a removal over what gugu put in by itself, and not over what the person installed', async () => {
+    install('desk', '1.0.0');
+    await sync('desk');
+    computers.desk!.service.uninstall('notes');
+    await sync('desk');
+
+    install('server', '1.0.0');
+    computers.server!.service.markInstalledByDefault('notes', true);
+    await sync('server');
+
+    expect(has('server')).toBe(false);
+    expect(rows[KEY]).toEqual({ removed: true });
+  });
+
+  it('leaves alone a record a newer gugu wrote', async () => {
+    rows = { [KEY]: { shape: 'of a later version' } };
+    install('desk', '1.0.0');
+    await sync('desk');
+    expect(rows[KEY]).toEqual({ shape: 'of a later version' });
+    expect(has('desk')).toBe(true);
+  });
+});
