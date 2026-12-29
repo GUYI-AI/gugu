@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BrowserPageFeedback } from '@shared/browser-page-feedback';
-import { SessionAppPageCapture, type ScreencastFrame } from '../../../../apps/desktop/electron/session/main/core/browser/server-session-app-page-capture';
+import { PageScreencast, type ScreencastFrame } from '../../../../apps/desktop/electron/session/main/core/browser/page-screencast';
 import type { SessionAppPageScreenFrame } from '../../../../apps/desktop/electron/session/main/core/browser/server-session-browser';
 
 function fixture() {
@@ -13,7 +13,7 @@ function fixture() {
     throw new Error(`Unexpected command ${method}`);
   });
   const failed = vi.fn();
-  const capture = new SessionAppPageCapture(send, model, () => state.live, failed);
+  const capture = new PageScreencast(send, model, () => state.live, failed);
   let session = 0;
   const paint = (scale = 1): ScreencastFrame => {
     const frame = { data: '/9g=', sessionId: ++session, metadata: { deviceWidth: 800, deviceHeight: 600, pageScaleFactor: scale } };

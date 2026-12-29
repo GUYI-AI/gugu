@@ -12,7 +12,7 @@ import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginOutcome } fro
 import { browserPageFeedback } from '@shared/browser-page-feedback';
 import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import { randomUUID } from 'node:crypto';
-import { SessionAppPageCapture, type ScreencastFrame } from './server-session-app-page-capture';
+import { PageScreencast, type ScreencastFrame } from './page-screencast';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
 import { FOCUSED_ELEMENT } from '@shared/browser-page-copy';
 import { isExternalHttpUrl } from './browser-window-open';
@@ -196,7 +196,7 @@ export class PageTarget extends EventEmitter implements LeasablePage {
   private history: { entries: { url: string }[]; ids: number[]; index: number } = { entries: [], ids: [], index: -1 };
   title = '';
   url = 'about:blank';
-  private readonly capture = new SessionAppPageCapture(
+  private readonly capture = new PageScreencast(
     (method, params) => this.captureCommand(method, params), this.feedback,
     () => !this.destroyed && !!this.watchSession, error => this.emit('screen-error', error),
   );

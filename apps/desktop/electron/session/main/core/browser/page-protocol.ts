@@ -156,6 +156,8 @@ export function createPageProtocol(contents: LeasablePage, options: PageProtocol
       };
       remove(params.sessionId);
     }
+    // The pictures of a viewer on another computer (@@@page-frames): no driver starts a screencast or wants its frames.
+    if (method === 'Page.screencastFrame' || method === 'Page.screencastVisibilityChanged') return;
     const visible = pageNetworkEvent(method, params);
     for (const listener of messages) listener(method, visible, sessionId);
   }

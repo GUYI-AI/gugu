@@ -7,37 +7,45 @@ vi.mock('./browser-page-runtime', () => ({ acquireBrowserPage: mocks.acquire }))
 import { nativeSessionAppPageForScreen } from './native-session-app-page-screen';
 import { leavingAgain } from './page-leaving';
 
-afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
+afterEach(() => { vi.clearAllMocks(); });
 
 const fakeDebugger = (sendCommand: (method: string, params?: unknown) => Promise<unknown> = async () => ({})) => {
   let attached = false;
-  return Object.assign(new EventEmitter(), { isAttached: () => attached, attach: () => { attached = true; },
-    detach: () => { attached = false; }, sendCommand: vi.fn(sendCommand) });
+  const api = Object.assign(new EventEmitter(), { isAttached: () => attached, attach: () => { attached = true; },
+    detach: () => { attached = false; api.emit('detach'); }, sendCommand: vi.fn(sendCommand) });
+  return api;
 };
-
-it('watches only an existing owned tab, preserves its layout, and releases only its own rendering lease', async () => {
-  vi.useFakeTimers();
-  const image = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), toJPEG: () => Buffer.from('page'), toPNG: () => Buffer.from('page') };
-  const page = Object.assign(new EventEmitter(), {
-    capturePage: vi.fn(async () => image), executeJavaScript: vi.fn(async () => ({ width: 800, height: 600 })),
-    isDestroyed: () => false, getURL: () => 'https://example.org/', getTitle: () => 'Example', isLoading: () => false,
-    navigationHistory: { canGoBack: () => false, canGoForward: () => false }, debugger: fakeDebugger(), getZoomFactor: () => 0.5,
-  });
-  const lease = { ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn(), snapshot: vi.fn(async () => image) };
+const sent = (api: ReturnType<typeof fakeDebugger>, method: string) => api.sendCommand.mock.calls.filter(([name]) => name === method);
+const painted = (api: ReturnType<typeof fakeDebugger>, data: string) => api.emit('message', {}, 'Page.screencastFrame',
+  { data, sessionId: 1, metadata: { deviceWidth: 400, deviceHeight: 300, pageScaleFactor: 1 } });
+const turn = () => new Promise(resolve => setImmediate(resolve));
+function watched(zoom = 1) {
+  const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, getURL: () => 'https://example.org/', getTitle: () => 'Example',
+    isLoading: () => false, navigationHistory: { canGoBack: () => false, canGoForward: () => false }, debugger: fakeDebugger(),
+    getZoomFactor: () => zoom, executeJavaScript: vi.fn(async () => ({})) });
+  const lease = { ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn() };
   mocks.pages.mockImplementation((session: string) => session === 'owned' ? [{ browserId: 'page', webContents: page }] : []);
   mocks.acquire.mockReturnValue(lease);
+  return { page, lease, screen: nativeSessionAppPageForScreen('owned')! };
+}
+
+it('watches only an existing owned tab by its screencast, preserves its layout, and releases only its own rendering lease', async () => {
+  // Shown at half size, the view's 400 pixels are 800 of the page's.
+  const { page, lease, screen } = watched(0.5);
   expect(nativeSessionAppPageForScreen('other')).toBeNull();
-  const screen = nativeSessionAppPageForScreen('owned')!;
   // Every viewer gets a new wrapper; the tab it shows is what they share.
   expect(nativeSessionAppPageForScreen('owned')!.surface).toBe(screen.surface);
   expect(screen.surface).toBe(page);
   const publish = vi.fn();
   await screen.startScreen(publish);
-  expect(publish).toHaveBeenCalledWith(expect.objectContaining({ data: Buffer.from('page').toString('base64'), width: 800, height: 600,
-    feedback: expect.objectContaining({ target: expect.objectContaining({ revision: 1 }) }) }));
   expect(lease.setActive).toHaveBeenCalledWith(true);
+  expect(sent(page.debugger, 'Page.startScreencast')).toHaveLength(1);
+  painted(page.debugger, 'cGFnZQ==');
+  expect(publish).toHaveBeenCalledWith(expect.objectContaining({ data: 'cGFnZQ==', width: 800, height: 600,
+    feedback: expect.objectContaining({ target: expect.objectContaining({ revision: 1 }) }) }));
+  expect(sent(page.debugger, 'Page.screencastFrameAck')).toHaveLength(1);
   await screen.control({ action: 'resize', width: 390, height: 700, scale: 2 });
-  expect(page.executeJavaScript).toHaveBeenCalledTimes(1);
+  expect(page.executeJavaScript).not.toHaveBeenCalled();
   // In the page's own CSS pixels, whatever its zoom.
   await screen.input('Input.dispatchMouseEvent', { type: 'mousePressed', x: 100, y: 150, button: 'left' });
   expect(page.debugger.sendCommand).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', { type: 'mousePressed', x: 100, y: 150, button: 'left' });
@@ -45,50 +53,53 @@ it('watches only an existing owned tab, preserves its layout, and releases only 
   await screen.input('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 150, deltaX: 0, deltaY: 200 });
   expect(page.debugger.sendCommand).toHaveBeenLastCalledWith('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 100, y: 150, deltaX: 0, deltaY: 100 });
   await screen.stopScreen();
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(lease.snapshot).toHaveBeenCalledTimes(1);
-  expect(page.capturePage).not.toHaveBeenCalled();
+  expect(sent(page.debugger, 'Page.stopScreencast')).toHaveLength(1);
   expect(lease.dispose).toHaveBeenCalledTimes(1);
   expect(page.listenerCount('did-navigate')).toBe(0);
+  expect(page.debugger.listenerCount('message')).toBe(0);
 });
 
-it('stopped in the moment it starts, it leaves no capture loop, listener or lease behind', async () => {
-  vi.useFakeTimers();
-  const image = { isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }), toJPEG: () => Buffer.from('page') };
-  const page = Object.assign(new EventEmitter(), {
-    executeJavaScript: vi.fn(async () => ({ width: 800, height: 600 })), isDestroyed: () => false, getTitle: () => 'Example',
-  });
-  const lease = { ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn(), snapshot: vi.fn(async () => image) };
-  mocks.pages.mockReturnValue([{ browserId: 'page', webContents: page }]); mocks.acquire.mockReturnValue(lease);
-  const screen = nativeSessionAppPageForScreen('owned')!, publish = vi.fn();
+it('keeps the picture coming when a driver takes the debugger over and when it lets go', async () => {
+  const { page, screen } = watched();
+  const publish = vi.fn();
+  await screen.startScreen(publish);
+  // The driver: the borrowed attachment ends and its own begins in the same moment.
+  page.debugger.detach();
+  page.debugger.attach();
+  await turn();
+  expect(sent(page.debugger, 'Page.startScreencast')).toHaveLength(2);
+  page.debugger.detach();
+  await turn();
+  expect(sent(page.debugger, 'Page.startScreencast')).toHaveLength(3);
+  expect(page.debugger.isAttached()).toBe(true);
+  painted(page.debugger, 'bmV3');
+  expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ data: 'bmV3' }));
+  await screen.stopScreen();
+  page.debugger.detach();
+  await turn();
+  expect(sent(page.debugger, 'Page.startScreencast')).toHaveLength(3);
+  expect(page.debugger.isAttached()).toBe(false);
+});
+
+it('stopped as a driver\'s attachment ends, it does not start the screencast again', async () => {
+  const { page, screen } = watched();
+  await screen.startScreen(vi.fn());
+  page.debugger.detach();
+  // What the viewers held is let go and the screen stops before the queued restart runs.
+  await screen.stopScreen();
+  await turn();
+  expect(sent(page.debugger, 'Page.startScreencast')).toHaveLength(1);
+});
+
+it('stopped in the moment it starts, it leaves no screencast, listener or lease behind', async () => {
+  const { page, lease, screen } = watched();
+  const publish = vi.fn();
   const starting = screen.startScreen(publish);
   await screen.stopScreen();
   await starting;
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(publish).not.toHaveBeenCalled(); expect(lease.snapshot).not.toHaveBeenCalled();
+  expect(sent(page.debugger, 'Page.startScreencast')).toEqual([]);
+  expect(page.debugger.isAttached()).toBe(false);
   expect(lease.dispose).toHaveBeenCalled(); expect(page.listenerCount('did-navigate')).toBe(0);
-});
-
-it('recovers a live tab after its first native capture rejects and stops retrying when its viewer closes', async () => {
-  vi.useFakeTimers();
-  const image = { isEmpty: () => false, getSize: () => ({ width: 1280, height: 900 }), toJPEG: () => Buffer.from('real frame') };
-  const page = Object.assign(new EventEmitter(), {
-    executeJavaScript: vi.fn(async () => ({ width: 1280, height: 900 })), isDestroyed: () => false, getTitle: () => 'Example',
-  });
-  const lease = { ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn(),
-    snapshot: vi.fn().mockRejectedValueOnce(new Error('UnknownVizError')).mockResolvedValue(image) };
-  mocks.pages.mockReturnValue([{ browserId: 'page', webContents: page }]); mocks.acquire.mockReturnValue(lease);
-  const screen = nativeSessionAppPageForScreen('owned')!, publish = vi.fn(), destroyed = vi.fn();
-  screen.once('destroyed', destroyed);
-  await screen.startScreen(publish);
-  expect(publish).not.toHaveBeenCalled(); expect(destroyed).not.toHaveBeenCalled();
-  expect(mocks.warn).toHaveBeenCalledExactlyOnceWith('Could not watch the task browser tab', { error: 'Error: UnknownVizError' });
-  await vi.advanceTimersByTimeAsync(250);
-  expect(publish).toHaveBeenCalledWith(expect.objectContaining({ data: Buffer.from('real frame').toString('base64'), width: 1280, height: 900,
-    feedback: expect.objectContaining({ target: expect.objectContaining({ revision: 1 }) }) }));
-  await screen.stopScreen();
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(lease.snapshot).toHaveBeenCalledTimes(2); expect(lease.dispose).toHaveBeenCalledTimes(1);
 });
 
 it('sends each input as it arrives, waiting for no answer: a press that opened a dialog answers only after it', async () => {

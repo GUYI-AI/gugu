@@ -11,22 +11,39 @@ import { heldTaskPage } from './held-task-page';
 import { isExternalHttpUrl } from './browser-window-open';
 import { holdRemoteHand } from './page-remote-hand';
 import { borrowDebugger } from './page-debugger';
+import { PageScreencast, type ScreencastFrame } from './page-screencast';
 import { leavePage } from './page-leaving';
 import type { ProjectionAsk } from '@shared/extensions/projection-ask';
-import { browserPageFeedback, browserFrameFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
+import { browserPageFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 
 /** A person's existing desktop tab watched from their phone; its native layout and owner stay in place. */
 class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageScreenTarget {
   readonly feedback: BrowserPageFeedback;
   private lease: BrowserPageLease | undefined;
-  private timer: ReturnType<typeof setTimeout> | undefined;
   private generation = 0;
   private hand: ReturnType<typeof holdRemoteHand> | undefined;
   private sending: Promise<void> = Promise.resolve();
+  private screencast: PageScreencast;
+  private publish: ((frame: SessionAppPageScreenFrame) => void) | undefined;
   private readonly changed = () => this.emit('state');
   private readonly destroyed = () => this.emit('destroyed');
+  private readonly painted = (_event: unknown, method: string, params: unknown, frameSession?: string) => {
+    if (method === 'Page.screencastFrame' && !frameSession) this.screencast.frame(params as ScreencastFrame);
+  };
+  // A driver taking the debugger over, or letting it go, ends the screencast that ran on it: it starts again on the one
+  // there is by then (@@@borrowed-debugger), after whoever is taking it over has attached.
+  private readonly detached = () => setImmediate(() => { if (this.publish) void this.screencast.start(this.publish); });
 
-  constructor(private readonly page: WebContents) { super(); this.feedback = browserPageFeedback(page); }
+  constructor(private readonly page: WebContents) {
+    super();
+    this.feedback = browserPageFeedback(page);
+    this.screencast = new PageScreencast(async (method, params) => {
+      // Nothing needs attaching to stop a screencast that went with its attachment.
+      if (method !== 'Page.stopScreencast') borrowDebugger(page.debugger);
+      return page.debugger.isAttached() ? page.debugger.sendCommand(method, params) : undefined;
+    }, this.feedback, () => !page.isDestroyed(),
+    error => log.warn('Could not watch the task browser tab', { error: String(error) }), () => page.getZoomFactor());
+  }
 
   get surface(): WebContents { return this.page; }
 
@@ -39,43 +56,26 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
     if (!lease) throw new Error('The task browser tab is unavailable');
     await lease.ready;
     if (generation !== this.generation) { lease.dispose(); return; }
+    // Behind other tabs or a minimised window, the page keeps painting for its viewer (@@@hidden-frames).
     lease.setActive(true);
+    this.publish = publish;
     this.page.once('destroyed', this.destroyed);
     this.page.on('did-start-loading', this.changed).on('did-stop-loading', this.changed).on('did-navigate', this.changed)
       .on('did-navigate-in-page', this.changed).on('page-title-updated', this.changed);
-    let captureFailed = false;
-    const capture = async () => {
-      if (generation !== this.generation || this.page.isDestroyed()) return;
-      try {
-        const before = this.feedback.snapshot();
-        const image = await lease.snapshot();
-        const viewport = await this.page.executeJavaScript('({width:innerWidth,height:innerHeight})') as { width: number; height: number };
-        const dimensions = image.getSize();
-        const scale = Math.min(1, 1600 / Math.max(dimensions.width, dimensions.height));
-        const frame = scale < 1 ? image.resize({ width: Math.round(dimensions.width * scale), height: Math.round(dimensions.height * scale) }) : image;
-        if (generation === this.generation && !frame.isEmpty()) publish({ data: frame.toJPEG(75).toString('base64'), ...viewport,
-          feedback: browserFrameFeedback(before, this.feedback.snapshot(), viewport.width, viewport.height) });
-        captureFailed = false;
-      } catch (error) {
-        if (generation !== this.generation || this.page.isDestroyed()) return;
-        // A live tab can briefly reject capture during native frame initialization/navigation.
-        // Keep its existing screen loop alive; only the actual destroyed event ends the source.
-        if (!captureFailed) log.warn('Could not watch the task browser tab', { error: String(error) });
-        captureFailed = true;
-      }
-      if (generation === this.generation) { this.timer = setTimeout(() => { void capture(); }, 250); this.timer.unref(); }
-    };
-    await capture();
+    this.page.debugger.on('message', this.painted).on('detach', this.detached);
+    await this.screencast.start(publish);
   }
 
   async stopScreen(): Promise<void> {
     this.generation++;
-    clearTimeout(this.timer);
+    this.publish = undefined;
+    this.screencast.stop();
     this.lease?.dispose(); this.lease = undefined;
     if (!this.page.isDestroyed()) {
       this.page.removeListener('destroyed', this.destroyed);
       this.page.removeListener('did-start-loading', this.changed).removeListener('did-stop-loading', this.changed).removeListener('did-navigate', this.changed)
         .removeListener('did-navigate-in-page', this.changed).removeListener('page-title-updated', this.changed);
+      this.page.debugger.removeListener('message', this.painted).removeListener('detach', this.detached);
     }
   }
 
