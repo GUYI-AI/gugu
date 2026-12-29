@@ -83,7 +83,6 @@ export default {
     "lastSeen": "Last online {{time}}",
     "retry": "Reconnect"
   },
-  "aiContentMark": "AI生成",
   "agentStatus": {
     "running": "Running",
     "parked": "Running in background",
