@@ -164,9 +164,12 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
   )
 
   // 与聊天列表侧栏那一份点话题同一条路:话题和群一样是一条主会话,请会话页摆出它自己那一块(#62)。
+  const prepareUnread = useChatStoreSelect(store => store.conversations.prepareUnread)
   const open = useStableHandler((topic: Pick<ChatItem, 'id'>, beside: boolean) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
+    // Only the selected topic starts a read. The mounting conversation consumes the same answer as a group row.
+    prepareUnread?.(topic.id)?.()
     if (windowId) {
       if (!sessionPage.openChatWithinWindow) throw new Error('sessionpage view request bridge cannot open a topic inside a window')
       sessionPage.openChatWithinWindow(windowId, topic.id)
