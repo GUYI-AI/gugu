@@ -8,14 +8,20 @@
       # Advance only when which installation to update is certain and the other one survives. The app says where it
       # runs from; released apps do not, so for them only a single registered installation is certain. An "all users"
       # install removes the "only me" one (install-transaction.ps1), so with both registered it is the user's choice.
+      # A scope is occupied if install-transaction.ps1 could find a copy in it: by InstallLocation, else by the
+      # uninstall entry.
+      ReadRegStr $R2 HKCU "${UNINSTALL_REGISTRY_KEY}" "UninstallString"
+      StrCpy $R2 "$perUserInstallationFolder$R2"
+      ReadRegStr $R3 HKLM "${UNINSTALL_REGISTRY_KEY}" "UninstallString"
+      StrCpy $R3 "$perMachineInstallationFolder$R3"
       ReadEnvStr $R0 "GUGU_UPDATE_FROM"
       StrCpy $R1 ""
       ${If} $R0 == ""
-        ${If} $hasPerUserInstallation == "1"
-        ${AndIf} $hasPerMachineInstallation != "1"
+        ${If} $perUserInstallationFolder != ""
+        ${AndIf} $R3 == ""
           StrCpy $R1 "next"
-        ${ElseIf} $hasPerUserInstallation != "1"
-        ${AndIf} $hasPerMachineInstallation == "1"
+        ${ElseIf} $perMachineInstallationFolder != ""
+        ${AndIf} $R2 == ""
           StrCpy $R1 "next"
         ${EndIf}
       ${ElseIf} $R0 == $perUserInstallationFolder
@@ -23,7 +29,7 @@
         StrCpy $installMode "CurrentUser"
         StrCpy $R1 "next"
       ${ElseIf} $R0 == $perMachineInstallationFolder
-      ${AndIf} $hasPerUserInstallation != "1"
+      ${AndIf} $R2 == ""
         StrCpy $installMode "all"
         StrCpy $R1 "next"
       ${EndIf}
