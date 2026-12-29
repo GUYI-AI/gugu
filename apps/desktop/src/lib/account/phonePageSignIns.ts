@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import { builtInSupabaseUrl } from '@gugu/core/cloud/config'
 import { ownServer } from '@gugu/core/cloud/ownServer'
 import type { Session } from '@supabase/supabase-js'
+import { readPageSpace } from '../../../shared/page-space'
 import type { ListedPageSignIn, PageSpace } from '../../../shared/account-process-mode'
 import { androidPushReleaseEntry, iosPushReleaseEntry, phoneSignInsEntry } from '@/platform/mobileRuntimeRegistry'
 import { phoneSignInSecrets } from '../supabase'
@@ -64,7 +65,7 @@ async function keep(session: Session): Promise<void> {
   const id = session.user.id
   await phoneSignInSecrets.write(id, JSON.stringify({ access_token: session.access_token, refresh_token: session.refresh_token }))
   const next = rows()
-  next[id] = { space: next[id]?.space, email: accountEmail(session.user.email) || null, server: here(), shownAt: Date.now() }
+  next[id] = { space: next[id]?.server === here() ? next[id].space : undefined, email: accountEmail(session.user.email) || null, server: here(), shownAt: Date.now() }
   save(next)
 }
 
@@ -108,7 +109,8 @@ export const phonePageSignIns = {
   },
   async describe(accountId: string, space: PageSpace): Promise<void> {
     const next = rows()
-    next[accountId] = { ...next[accountId], space, server: here() }
+    const row = next[accountId]
+    next[accountId] = { ...(row?.server === here() ? row : {}), space: readPageSpace(space), server: here() }
     save(next)
   },
   /** The sign-in of a kept account not shown was renewed (sessionCoordinator.enterThrough). */

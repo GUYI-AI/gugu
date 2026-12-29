@@ -10,7 +10,7 @@ import { createLogger } from './lib/logger'
 import { collectSessionFeedback } from './lib/feedback-bundle'
 import { loadCustomModels } from './sessionpage/host-api/platform-models'
 import { SESSION_FEEDBACK_CHANNEL, type FeedbackContext } from '../shared/feedback-attachments'
-import { createPageSignIns, readPageSpace, type PageSignIns } from './account-process/page-sign-ins'
+import { createPageSignIns, type PageSignIns } from './account-process/page-sign-ins'
 import { moveToServer, otherServers, takeArrivingAccount } from './own-server-host'
 import { ownServer } from '@gugu/core/cloud/ownServer'
 import type { ListedPageSignIn } from '../shared/account-process-mode'
@@ -125,7 +125,7 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   ipcMain.handle('page-sign-ins:describe', async (event, accountId: unknown, space: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     if (typeof accountId !== 'string') throw new Error('Which account to describe is not given')
-    deps.pageSignIns?.describe(accountId, readPageSpace(space))
+    deps.pageSignIns?.describe(accountId, space)
   })
   // The page renewed the sign-in of an account it does not show.
   ipcMain.handle('page-sign-ins:renewed', async (event, accountId: unknown, tokens: unknown) => {

@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices'
 import { UI_EVENTS } from '../../../../apps/desktop/src/lib/uiEvents'
-import { MeHost } from '../../../../apps/desktop/src/components/me/MeMenu'
+import { MeHost, SpaceMark } from '../../../../apps/desktop/src/components/me/MeMenu'
 import { ME_SLOT_PREFIX } from '../../../../apps/desktop/src/components/me/MeSlot'
 import { AUTOMATION_TEST_IDS } from '../../../../apps/desktop/src/lib/automationDom'
 import { installShellSlots, readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
@@ -42,6 +42,36 @@ async function renderMe(props: { pendingContactsCount?: number; rail?: boolean }
 
 afterEach(async () => {
   await act(async () => readShellSlots()!.setSlot(`${ME_SLOT_PREFIX}test`, null))
+})
+
+it('draws each account from its own picture and follows the theme without borrowing the shown account’s brand', async () => {
+  const harness = createReactHarness()
+  const previous = document.documentElement.dataset.theme
+  const account = { accountId: 'other', email: null, signedOut: false }
+  const person = { ...account, kind: 'personal', name: null }
+  const organization = { ...account, kind: 'organization', name: 'Design Studio' }
+  const render = (space: object) => harness.render(createNode(SpaceMark, { space }))
+  const image = () => harness.container.querySelector('img')
+  try {
+    document.documentElement.dataset.theme = 'light'
+    await render({ ...person, avatarUrl: 'https://example.test/portrait.png' })
+    expect(image()?.src).toBe('https://example.test/portrait.png')
+    await render(person)
+    expect(image()?.dataset.face).toBe('human')
+    await render({ ...organization, logo: 'light.png', logoDark: 'dark.png' })
+    expect(image()?.getAttribute('src')).toBe('light.png')
+    await act(async () => { document.documentElement.dataset.theme = 'dark' })
+    expect(image()?.getAttribute('src')).toBe('dark.png')
+    await render({ ...organization, logo: 'only.png' })
+    expect(image()?.getAttribute('src')).toBe('only.png')
+    await render(organization)
+    expect(image()).toBeNull()
+    expect(harness.container.textContent).toBe('D')
+  } finally {
+    harness.cleanup()
+    if (previous === undefined) delete document.documentElement.dataset.theme
+    else document.documentElement.dataset.theme = previous
+  }
 })
 
 describe('my menu at the foot of the sidebar', () => {

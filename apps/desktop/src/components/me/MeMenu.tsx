@@ -15,13 +15,14 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { Buildings, ChevronLeft, ChevronRight, HomeAngle2, Link, LogIn, MessageSquare, Plus, Settings, UserRound, WalletCards } from '@/lib/icons'
+import { Buildings, ChevronLeft, ChevronRight, Link, LogIn, MessageSquare, Plus, Settings, UserRound, WalletCards } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuRowName, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowStateClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName, searchableMenuClassName } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
 import { Popover } from '../ui/Popover'
 import { Unknown } from '../ui/Unknown'
 import { Avatar } from '../Avatar'
+import { OrganizationMark } from '../OrganizationMark'
 import { NameOrNotConnected, NotConnectedDot } from '@/components/connection/LinkDown'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
 import { followLink } from '../../lib/guguLinks'
@@ -216,18 +217,18 @@ function MeRow({ icon, label, state, badge, trailing, ...button }: MeRowProps) {
   )
 }
 
-/** A space's mark in its row: an organization's face (its name's colour, as a group's), a neutral house for a personal account. */
+/** Every row draws only what that account's page supplied, even while a different account is shown. */
 export function SpaceMark({ space }: { space: Space }) {
-  if (space.kind === 'organization') return <Avatar name={space.name ?? space.email ?? ''} seed={space.accountId} variant="group" size={28} />
-  return <span className="gg-me-space-personal" aria-hidden="true"><HomeAngle2 size={16} /></span>
+  if (space.kind === 'organization') return <OrganizationMark name={space.name ?? ''} logo={space.logo} logoDark={space.logoDark} />
+  return <span aria-hidden="true"><Avatar name="" seed={space.accountId} avatarUrl={space.avatarUrl} isAgent={false} size={28} /></span>
 }
 
 /**
  * @@@me-spaces - the other accounts signed in on this computer, in my menu (accounts in their own processes; shuxue
  * msg:7735419f, the plain switcher): the ones a click switches to, as the menu's last group, next to my avatar
  * (msg:1dd21c22); one row each, personal first. ❌ A row for the account shown (msg:a8284c0e): 「个人」 is there only
- * while an organization is shown, to go back. ❌ 「团队」 beside an organization's name: its drawn face says it, a personal
- * account has the house. One this computer can no longer sign in is faded and says so — a click signs it in again. Create
+ * while an organization is shown, to go back. ❌ 「团队」 beside an organization's name: its mark says it. A personal
+ * account shows its own picture. One this computer can no longer sign in is faded and says so — a click signs it in again. Create
  * or join a team is the group's 「+」; with no other account its row stands alone in the group's place (shuxue 12-28).
  */
 export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
