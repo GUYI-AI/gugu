@@ -34,7 +34,7 @@ vi.mock('@renderer/lib/machine-clients', () => {
     },
   };
 });
-const { syncingCachedTimeline } = await import('@/components/session-watch/session-stream');
+const { syncingCachedTimeline, timelineLabelCommitted } = await import('@/components/session-watch/session-stream');
 const { sessionStreams, writeCachedTimeline } = await import('@/components/session-watch/timeline-cache');
 const { emptyAgentWatchTimeline } = await import('@/components/session-watch/agent-watch-store');
 const { sessionpageSessionTimelineChannel } = await import('@/session/shared/core/session-timeline/sessionTimelineEvents');
@@ -80,6 +80,28 @@ describe('the history of a session on another machine', () => {
     expect(feed.state.cursor?.epoch).toBe('new');
     expect(syncing()).toBe(false);
     feed.close();
+  });
+
+  it('logs one matching label removal after application, none on disconnect or after close', async () => {
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      for (const sessionId of ['disconnected', 'applied']) {
+        const key = { deviceId: 'machine', sessionId };
+        const { feed, reset } = cached(sessionId, false);
+        await feed.open();
+        timelineLabelCommitted(key, true);
+        if (sessionId === 'disconnected') setLink('closed'); else reset();
+        timelineLabelCommitted(key, false);
+        feed.close();
+        timelineLabelCommitted(key, false);
+        setLink('open');
+      }
+      const samples = log.mock.calls.filter(([name]) => String(name).includes('cached timeline')).map(([, fields]) => fields);
+      expect(samples).toHaveLength(2);
+      expect(samples[0]).toMatchObject({ source: 'reset', hostMs: null, piecesMs: null });
+      expect(samples[1]).toEqual({ round: samples[0].round, shownMs: expect.any(Number), applyToHideMs: expect.any(Number) });
+      expect(JSON.stringify(samples)).not.toMatch(/machine|sessionId|subscriptionId|disconnected/);
+    } finally { log.mockRestore(); }
   });
 
   it('stops syncing on confirmation without a push and on disconnect without an answer', async () => {

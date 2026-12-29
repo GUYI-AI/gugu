@@ -1,6 +1,6 @@
 import { useSelect } from '@/lib/selectStore';
 import { sessionStreams } from '@/components/session-watch/timeline-cache';
-import { syncingCachedTimeline } from '@/components/session-watch/session-stream';
+import { syncingCachedTimeline, timelineLabelCommitted } from '@/components/session-watch/session-stream';
 import { useCapability } from '@/lib/installationCapabilities';
 import { valueOf } from '@/lib/replica';
 import { hostNow } from '@/lib/devices/hostClocks';
@@ -327,6 +327,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // open, that is what holds the page (「正在连接 X…」, offline, sign-in, too old), not the session.
   const machineLinkLabel = store ? machineUnavailableLabel(store.projectId) : null;
   const machineOffline = !!machine && remoteHostsStore.connectionState(machine) === 'offline';
+  const onHistorySyncCommit = useCallback((visible: boolean) => {
+    if (machine && activeSessionId && tabKind === 'acp-chat') timelineLabelCommitted({ deviceId: machine, sessionId: activeSessionId }, visible);
+  }, [machine, activeSessionId, tabKind]);
   const syncing = useSelect(sessionStreams, streams => !!machine && !!activeSessionId && !machineLinkLabel
     && tabKind === 'acp-chat' && syncingCachedTimeline({ deviceId: machine, sessionId: activeSessionId }, streams));
   useEffect(() => {
@@ -857,6 +860,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             context={store.chatContext}
             state={store.chatState}
             composer="slot"
+            onHistorySyncCommit={onHistorySyncCommit}
             historySyncLabel={syncing ? translate('session.syncingHistory') : undefined}
             composerPlacement={store.isEmpty ? 'center' : 'bottom'}
             stickToBottom

@@ -1,5 +1,6 @@
 // #6264 会话页宿主协议走「设备连接」(设备 RPC:SSH link / 咕咕云频道)时的信封:动词名、分片、按序交付。
 // 宿主一侧见 electron/session/main/host-ws/device-session-host.ts,桌面一侧见 src/lib/remoteSessionHost.ts。
+import type { FrameReceipt } from './timeline-sync-timing'
 import { carrierToFrame, frameToCarrier, type HostFrameCarrier } from './host-ws-protocol'
 
 export const SESSION_HOST_RPC = {
@@ -101,9 +102,10 @@ export function toPieces(frames: readonly (string | Uint8Array)[], pack?: (frame
  * reader that never asked for one; the frame is lost, and the window it came on is the caller's to close.
  */
 export function createPieceJoiner(
-  onFrame: (frame: string | Uint8Array) => void,
+  onFrame: (frame: string | Uint8Array, receipt?: FrameReceipt) => void,
   unpack?: { read: (packed: string) => Promise<string>; failed: (error: unknown) => void },
-): (pieces: readonly SessionHostPiece[]) => void {
+): (pieces: readonly SessionHostPiece[], received?: number) => void {
+  let first = Infinity;
   let parts: string[] = [];
   let kind: 'f' | 'b' | 'z' = 'f';
   let waiting: Promise<void> | null = null;
@@ -114,18 +116,29 @@ export function createPieceJoiner(
     waiting = job;
   };
   const hand = (carrier: HostFrameCarrier | PackedFrameCarrier): void => {
+    const arrived = first;
+    first = Infinity;
+    const joined = arrived === Infinity ? 0 : performance.now();
+    const deliver = (frame: string | Uint8Array, unpackStart: number) => {
+      if (arrived === Infinity) onFrame(frame);
+      else onFrame(frame, { first: arrived, joined, unpackStart, ready: performance.now(), packed: 'z' in carrier });
+    };
     if ('z' in carrier) {
       if (!unpack) throw new Error('a packed frame came to a reader that did not ask for one');
-      after(async () => onFrame(await unpack.read(carrier.z)));
+      after(async () => {
+        const started = arrived === Infinity ? 0 : performance.now();
+        deliver(await unpack.read(carrier.z), started);
+      });
       return;
     }
     const frame = carrierToFrame(carrier);
     if (frame === null) return;
-    if (waiting) after(() => onFrame(frame));
-    else onFrame(frame);
+    if (waiting) after(() => deliver(frame, arrived === Infinity ? 0 : performance.now()));
+    else deliver(frame, joined);
   };
-  return (pieces) => {
+  return (pieces, received) => {
     for (const piece of pieces) {
+      if (received !== undefined) first = Math.min(first, received);
       if (piece.n === undefined) {
         hand(piece);
         continue;

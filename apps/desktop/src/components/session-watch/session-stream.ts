@@ -1,5 +1,6 @@
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import type { Settlement } from '@gugu/session-core/session-record/contract'
+import { TimelineSyncTiming } from '@/session/shared/lib/ipc/timeline-sync-timing'
 import { link } from '@/lib/connection/link'
 import { rendererLogger } from '@/lib/log'
 import { messageForUser } from '@/lib/userFacingError'
@@ -58,6 +59,7 @@ const failureOf = (err: unknown): Failure => ({ message: messageForUser(err), co
 type SessionFollow = {
   params: FollowParams
   followers: number
+  timing?: TimelineSyncTiming
   copies: Copies
   /** Hear a held turn's whole read fail: every page showing the stream. */
   readFailed: Set<(error: unknown) => void>
@@ -91,10 +93,21 @@ function createFollow(first: FollowParams): SessionFollow {
     params: first, followers: 0, copies, readFailed: new Set(),
     state: () => state,
     dispatch: (event) => {
+      const timing = !state.synced ? follow.timing : undefined
+      const entered = timing ? performance.now() : 0
       const next = step(state, event)
       const shown = state.stream
       state = next.state
+      // The reducer decides which event actually caught up. A transport receipt alone cannot end this span.
+      let applied
+      if (timing && state.synced) {
+        if (event.kind === 'pushed') applied = timing.finish(event.result.ok ? 'delta' : 'reset', entered)
+        if (event.kind === 'subscribed') applied = timing.finish('current', entered)
+        if (event.kind === 'after') applied = timing.finish('after', entered)
+      }
       if (state.stream !== shown) updateSessionStream(key, state.stream)
+      if (applied) timelineLog.info(applied, 'cached timeline applied')
+      if (timing && (state.dropped || state.closed || state.stream.link === 'lost')) timing.stop()
       for (const effect of next.effects) carryOut(effect)
       if (!state.reading) for (const done of caughtUp.splice(0)) done()
     },
@@ -163,9 +176,14 @@ function createFollow(first: FollowParams): SessionFollow {
           held.release.push(client.subscribeSessionEvents(deviceId, subscriptionId, (result) => follow.dispatch({ kind: 'pushed', run, result })))
           held.release.push(client.subscribeSessionErrors(deviceId, subscriptionId, (err) => follow.dispatch({ kind: 'hostEnded', run, failure: failureOf(err) })))
         }
+        if (!state.synced && state.stream.timeline.turns.length && client.keeps && !client.reconcileOnSubscribe) {
+          follow.timing = new TimelineSyncTiming(subscriptionId)
+        }
         return answer(run, client.subscribeSession(deviceId, sessionId, subscriptionId, cursor, lean), (reply) => ({ kind: 'subscribed', run, current: reply?.current === true }), 'loadFailed')
       }
       case 'unsubscribe': {
+        follow.timing?.stop()
+        follow.timing = undefined
         const held = runs.get(effect.run)
         runs.delete(effect.run)
         held?.abort.abort()
@@ -255,6 +273,23 @@ export function followSessionStream(params: FollowParams, readFailed: (error: un
 export function syncingCachedTimeline(key: StreamKey, streams: ReturnType<typeof sessionStreams.get>): boolean {
   const stream = streams[sessionStreamKey(key)]
   return stream?.phase === 'ready' && stream.timeline.turns.length > 0 && stream.link !== 'lost' && !stream.error && !sessionStreamSynced(key)
+}
+
+/** Only the mounted status counts. A disconnect, tab close or error is not a successful dismissal. */
+export function timelineLabelCommitted(key: StreamKey, shown: boolean): void {
+  const follow = follows.get(sessionStreamKey(key))
+  const timing = follow?.timing
+  if (!follow || !timing) return
+  const now = performance.now()
+  if (shown) {
+    timing.shown ??= now
+    return
+  }
+  const { stream } = follow.state()
+  if (timing.shown !== undefined && timing.applied !== undefined && stream.link !== 'lost' && !stream.error) {
+    timelineLog.info({ round: timing.round, shownMs: now - timing.shown, applyToHideMs: now - timing.applied }, 'cached timeline label removed')
+  }
+  timing.shown = undefined
 }
 
 /** The copy held of this session was reconciled with its machine: only then is a row not in it known to be new. */

@@ -1526,6 +1526,8 @@ export type SessionpageSessionRespondResult = {
 /** 一条时间线订阅的推送(事件 `session-timeline:push`,topic = subscriptionId)。 */
 export type SessionpageSessionEvent = {
   subscriptionId: string;
+  /** Host-local duration to the first remote update, in milliseconds. */
+  syncHostMs?: number;
   result: TimelineAfterResult;
 };
 
