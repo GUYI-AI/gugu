@@ -15,6 +15,7 @@ import { AppManagePage } from '@/session/renderer/features/apps/panel/app-manage
 import { appLifecycle } from '@/session/renderer/features/apps/panel/app-lifecycle'
 import type { InstalledRowNotice } from '@/session/renderer/features/apps/panel/installed-app-row'
 import { useSessionMessages } from '@/session/renderer/localization/use-session-messages'
+import { computerNamed } from '@/session/renderer/features/apps/app-consent'
 import { grantableBy } from '@/session/shared/extensions/attachment-install'
 import { localizedManifestText } from '@/session/shared/extensions/catalog'
 import { PHONE_CAPABILITIES, phoneApps } from '../appSlot/phoneApps'
@@ -134,7 +135,9 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
         if (done) onClose()
       })}>{translate('apps.uninstallAction')}</Button>
     </>}>
-    <AskText>{translate('apps.uninstallConfirmDescription', { name })}</AskText>
+    <AskText>{remote
+      ? translate('apps.uninstallConfirmComputers', { name, computer: computerNamed(translate, remote.device.label || remote.device.hostname) })
+      : translate('apps.uninstallConfirmDescription', { name })}</AskText>
   </AskSheet>
 
   const phoneAppPagePresentation = () => <AppManagePage

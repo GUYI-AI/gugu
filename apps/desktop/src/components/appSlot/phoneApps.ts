@@ -573,7 +573,7 @@ async function readPackage(bytes: Uint8Array): Promise<ReadPackage> {
 
 /** Asked in the shell's sheet, as every install here is asked. */
 async function askHere(request: InstallConsentAsk, manifest: ExtensionManifest) {
-  const sheet = askInShell(installConsentPrompt(request, manifest), `${request.manifestDigest}:${Date.now()}`, INSTALL_CONSENT_HUMAN_WINDOW_MS)
+  const sheet = askInShell(installConsentPrompt(request, manifest, true), `${request.manifestDigest}:${Date.now()}`, INSTALL_CONSENT_HUMAN_WINDOW_MS)
   if (!sheet) throw new Error('No consent sheet in this window to ask the person with')
   return sheet
 }
