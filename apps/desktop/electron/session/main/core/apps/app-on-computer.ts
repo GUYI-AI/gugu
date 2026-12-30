@@ -46,7 +46,8 @@ const putting = new Map<string, { request: string; done: Promise<{ installed: bo
 /** Another of the person's computers puts its App here (`installOn` there). */
 export function answerAppPut(caller: RemoteAppCaller, action: AppPutAction): Promise<{ installed: boolean }> {
   const appId = caller.extensionId;
-  const request = JSON.stringify(action);
+  // Everything the install reads: the computer too, whose package is pulled and may not answer.
+  const request = JSON.stringify([caller.deviceId, action]);
   const last = putting.get(appId);
   if (last?.request === request) return last.done;
   const run = () => install(appId, caller.deviceId, action);

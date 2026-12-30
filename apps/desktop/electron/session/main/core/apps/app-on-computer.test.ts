@@ -7,7 +7,7 @@ import { EXTENSION_API_VERSION } from '@shared/extensions/manifest';
 
 /** Two computers of one person, each with its own Apps folder: `desk` puts its App on `server`. */
 
-const here = vi.hoisted(() => ({ name: 'desk', services: {} as Record<string, unknown>, base: '' }));
+const here = vi.hoisted(() => ({ name: 'desk', services: {} as Record<string, unknown>, base: '', silent: '' }));
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '/nowhere', getPath: () => here.base } }));
 vi.mock('@main/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), debug: vi.fn(), info: vi.fn() } }));
 vi.mock('./apps-root', () => ({ appsService: () => here.services[here.name] }));
@@ -34,6 +34,7 @@ vi.mock('../session-extension-services', () => ({
     // The asked computer reads its Apps as the call starts, so the switch is over before anything else here runs.
     appBundle: async (app: { extensionId: string }, device: string, action: AppBundleAction) => {
       const { answerAppBundle } = await import('./app-on-computer');
+      if (device === here.silent) throw new Error(`${device} did not answer`);
       const was = here.name;
       here.name = device;
       const part = answerAppBundle(app.extensionId, action);
@@ -72,6 +73,7 @@ function install(name: string, version: string, publisher = 'user-1'): void {
 
 beforeEach(() => {
   here.name = 'desk';
+  here.silent = '';
   fromMarket.mockReset();
   here.base = mkdtempSync(path.join(tmpdir(), 'gugu-app-on-computer-'));
   here.services = Object.fromEntries(['desk', 'laptop', 'server'].map((name) => [name, new AppsService(path.join(here.base, name))]));
@@ -138,6 +140,18 @@ describe('gugu.installOn', () => {
     const both = await on('server', () => Promise.all([putFrom('desk'), putFrom('desk')]));
     expect(both).toEqual([{ installed: true }, { installed: true }]);
     expect(installs).toHaveBeenCalledTimes(1);
+  });
+
+  it('pulls from the second computer asking for the same version when the first does not answer', async () => {
+    install('desk', '1.0.0');
+    install('laptop', '1.0.0');
+    here.silent = 'desk';
+    const both = await on('server', () => Promise.allSettled([putFrom('desk'), putFrom('laptop')]));
+    expect(both).toEqual([
+      { status: 'rejected', reason: expect.objectContaining({ message: 'desk did not answer' }) },
+      { status: 'fulfilled', value: { installed: true } },
+    ]);
+    expect(service('server').get('notes').manifest.version).toBe('1.0.0');
   });
 
   it('does not replace another publisher\'s App, and does nothing for this computer', async () => {
