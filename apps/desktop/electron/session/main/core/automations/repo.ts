@@ -1,3 +1,4 @@
+import { activityCaptureAllowed } from '../activity/capture';
 import { activitySignal } from '../activity/signals';
 import { randomUUID } from 'node:crypto';
 import { Cron } from 'croner';
@@ -55,6 +56,7 @@ import { sessionName } from '@main/core/sessions/session-name';
  */
 function writeRuns(at: number, write: () => AutomationRunRow[]): AutomationRun[] {
   const runs = write().map((row) => mapAutomationRunRow(row));
+  if (!activityCaptureAllowed()) return runs;
   for (const run of runs) {
     activitySignal({ event_id: `automation.run:${run.id}:${run.status}`, kind: 'automation.run',
       object_id: run.id, status: run.status, occurred_at: at });

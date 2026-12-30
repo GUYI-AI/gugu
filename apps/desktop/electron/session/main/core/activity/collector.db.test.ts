@@ -15,7 +15,7 @@ vi.mock('@main/core/agent-status/agent-status-writer', () => ({ agentStatusWrite
     return () => { mocks.status = undefined; };
   },
 } }));
-import { installActivityCollector, activityJournal } from './collector';
+import { installActivityCollector, activityJournal, setActivityCaptureUntil } from './collector';
 import { sessionEvents } from '../sessions/session-events';
 import { rememberAgentQuestion, settleAgentQuestionRecord } from '../sessions/agent-question-store';
 import type { PendingRequest } from '@gugu/session-core/session-record';
@@ -41,6 +41,22 @@ afterEach(() => { stop?.(); fixture?.close(); vi.unstubAllEnvs(); rmSync(home, {
 const query = () => activityJournal().list({ since: '2020-01-01T00:00:00Z', until: '2100-01-01T00:00:00Z' });
 
 describe('boot-installed collector and real committed producers', () => {
+  it('stops activity at the grant boundary without losing local notifications or backfilling them', async () => {
+    setActivityCaptureUntil(0);
+    try {
+      sessionEvents._emit('session:renamed', 's1', 'p1', 'title');
+      const change = { sessionId: 's1', projectId: 'p1', activityAt: Date.now(), unseen: true, reviewGate: null,
+        providerBlocker: null, statusSourceFault: null };
+      for (const status of ['working', 'needs_user', 'error'] as const) {
+        await mocks.status?.({ ...change, reading: { status, detail: null, running: false, background: null } });
+      }
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(query().coverage.collector_running).toBe(false);
+      expect(activityJournal().attention(null, 0).events.map(e => e.status)).toEqual(['needs_user', 'error']);
+      await expect(runActivityAction({ action: 'activity_context', event_id: 'anything' })).rejects.toThrow('unavailable');
+    } finally { setActivityCaptureUntil(Infinity); }
+    expect(query().events).toEqual([]);
+  });
   it('records project identities without copying their name or directory', async () => {
     projectEvents._emit('project:created', { type: 'local', id: 'p1', name: 'PRIVATE PROJECT', path: '/PRIVATE/DIRECTORY' as CanonicalPath,
       createdAt: '2026-10-21 00:00:00', updatedAt: '2026-10-21 00:00:00', baseRef: null, repositoryWorkspaceId: null });
