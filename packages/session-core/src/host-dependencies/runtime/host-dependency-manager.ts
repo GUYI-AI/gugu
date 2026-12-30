@@ -220,7 +220,8 @@ function extractVersion(probe: ProbeResult, versionLine?: RegExp): string | null
   if (text === null) return null;
   const line = versionLine ? text : text.split('\n')[0]?.trim() ?? '';
   // 那一行里没有版本号就是没读到:❌ 拿原文冒充版本(界面曾画出「v同步配置…」)。
-  return VERSION_RE.exec(line)?.[1] ?? null;
+  // A bare prerelease is the installed version. The numeric match for banners would drop its suffix.
+  return semver.valid(line) ?? VERSION_RE.exec(line)?.[1] ?? null;
 }
 
 function dependencyStateFromProbeResult(
