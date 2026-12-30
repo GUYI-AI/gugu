@@ -93,7 +93,7 @@ const ComposerMachineRows = observer(function ComposerMachineRows({ ids, unavail
   );
 });
 
-export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastUsedLabel, available, onPick, onBrowse, onAddMachine, canBrowse, disabled, open, onOpenChange, needsFolder, unread, finalFocus }: {
+export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastUsedLabel, available, onPick, onRemove, onBrowse, onAddMachine, canBrowse, disabled, open, onOpenChange, needsFolder, unread, finalFocus }: {
   /** The folders offered, on any of my computers. */
   folders: readonly ComposerFolderPlace[];
   choice: ComposerFolderPlace | null | undefined;
@@ -105,6 +105,7 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
   available: (folder: ComposerFolderPlace) => boolean;
   lastUsedLabel?: string;
   onPick: (folder: ComposerFolderPlace) => void;
+  onRemove?: (folder: ComposerFolderPlace, computer: string) => void;
   /** 「选其他文件夹…」 on that computer (null = this one). */
   onBrowse: (machine: string | null) => void;
   /** 「添加新设备…」 was pressed here. */
@@ -155,9 +156,10 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
           {visible.map((folder) => {
             const offline = !available(folder);
             const lastUsedHere = sameFolder(lastUsed, folder) ? lastUsedLabel : undefined;
-            return (
+            const key = JSON.stringify([folder.deviceId, folder.path]);
+            const option = (
               <MenuItem
-                key={JSON.stringify([folder.deviceId, folder.path])}
+                key={key}
                 className="items-start [&>svg]:h-5"
                 icon={<Folder size={14} />}
                 data-testid="group-agent-folder-option"
@@ -180,6 +182,17 @@ export function ComposerFolderPicker({ folders, choice, machine, lastUsed, lastU
                   </span>
                 )}
               </MenuItem>
+            );
+            if (!offline || !onRemove) return option;
+            return (
+              <div key={key} role="presentation" className="flex items-center">
+                <div className="min-w-0 flex-1">{option}</div>
+                <MenuItem danger className="w-auto shrink-0" data-testid="remove-group-folder"
+                  onClick={() => onRemove(folder, labelOf(folder.deviceId))}>
+                  {translate('groupAgent.removeFolder')}
+                  <span className="sr-only"> {labelOf(folder.deviceId)} · {folder.path}</span>
+                </MenuItem>
+              </div>
             );
           })}
         </div>

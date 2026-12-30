@@ -19,7 +19,7 @@ import { ComposerTray } from './composer-tray';
 import { ComposerFolderPicker, composerDeviceIds, useComposerFolderBrowse, type ComposerFolderPlace } from './composer-device-folder-pickers';
 import { machineComposerProps, useMachineCreateContext } from './use-machine-create-target';
 import { agentHasFolder, sameFolder, usableFirst } from './agent-folder-default';
-import { MemoryReadFailed, useAgentPlaces } from './agent-place';
+import { MemoryReadFailed, useAgentPlaces, useGroupFolderRemoval } from './agent-place';
 import { openFolderProject } from './open-folder-project';
 import { noteGroupAgentFolder, rememberGroupFolder } from './group-agent-folder';
 import { isInstalled } from '@/lib/experts';
@@ -149,6 +149,9 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     onAskFolder?.();
   });
 
+  const removal = useGroupFolderRemoval(required ? chatId : null, mounts, folder => {
+    if (sameFolder(draft.folderSelection?.folder, folder)) draft.setFolderSelection(undefined);
+  });
   const pickFolder = (folder: ComposerFolderPlace) => { answer(browse.pick(folder)); };
   const addingMachine = useAddedComputerPick(ownedIds, (id) => hostAcceptsWork(remoteHostsStore.device(id)), (id) => {
     draft.setFolderSelection({ deviceId: id, folder: null });
@@ -163,25 +166,29 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
     readFailed,
     retryReads,
     folderPicker: (lastUsedLabel?: string) => (
-      <ComposerFolderPicker
-        folders={usableFirst(places, available)}
-        choice={named}
-        machine={selection && !selection.folder ? selection.deviceId : null}
-        lastUsed={remembered?.path ? { deviceId: remembered.deviceId, path: remembered.path } : undefined}
-        available={available}
-        lastUsedLabel={lastUsedLabel}
-        onPick={pickFolder}
-        onBrowse={(machine) => answer(browse.browse(machine))}
-        onAddMachine={addingMachine}
-        open={menuOpen}
-        needsFolder={!choice && !pending && !menuOpen && composerDrafts.hasInput(draftKey)}
-        unread={waiting}
-        // Runs after the closing animation, when the next menu may already be open and own the focus.
-        finalFocus={() => { if (composerRef.current && document.activeElement === document.body) focusSessionComposer(composerRef.current); return false; }}
-        onOpenChange={(open) => { setMenuOpen(open); if (!open) answer(false); }}
-        canBrowse={browse.canBrowse}
-        disabled={browse.browsing}
-      />
+      <>
+        <ComposerFolderPicker
+          onRemove={remoteHostsStore.hasReadDevices ? removal.request : undefined}
+          folders={usableFirst(places, available)}
+          choice={named}
+          machine={selection && !selection.folder ? selection.deviceId : null}
+          lastUsed={remembered?.path ? { deviceId: remembered.deviceId, path: remembered.path } : undefined}
+          available={available}
+          lastUsedLabel={lastUsedLabel}
+          onPick={pickFolder}
+          onBrowse={(machine) => answer(browse.browse(machine))}
+          onAddMachine={addingMachine}
+          open={menuOpen}
+          needsFolder={!choice && !pending && !menuOpen && composerDrafts.hasInput(draftKey)}
+          unread={waiting}
+          // Runs after the closing animation, when the next menu may already be open and own the focus.
+          finalFocus={() => { if (composerRef.current && document.activeElement === document.body) focusSessionComposer(composerRef.current); return false; }}
+          onOpenChange={(open) => { setMenuOpen(open); if (!open) answer(false); }}
+          canBrowse={browse.canBrowse}
+          disabled={browse.browsing}
+        />
+        {removal.dialog}
+      </>
     ),
     composerProps: {
       composerRef,
