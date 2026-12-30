@@ -14,7 +14,7 @@ export function installAgentPolicy(provider: () => RuntimeAuthProvider | null, l
 export const currentAgentPolicy = () => read?.()
 export async function requiresIsolation() {
   const rule = await currentAgentPolicy()
-  return !!(rule?.sandbox || rule?.deniedPrograms.length)
+  return !!(rule?.sandbox || rule?.deniedPrograms.length || rule?.deniedFolders?.length)
 }
 export async function allowedIntegrations<T extends { integrationId: string }>(entries: readonly T[], owner: string) {
   const policy = await currentAgentPolicy()

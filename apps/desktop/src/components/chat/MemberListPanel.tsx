@@ -365,8 +365,6 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
         })}
 
         {memberListSearch(snapshot, mobile, chatKind, query, setQuery, t)}
-        {chatKind === 'group' && policy && policy.accountId === user?.id && (myRole === 'owner' || myRole === 'admin') &&
-          <Button size="sm" variant="ghost" onClick={() => policy.exportGroup(chatId)}>{policy.exportRoster}</Button>}
 
         {settingsError ? <div role="alert" style={MEMBER_LIST_ERROR_STYLE}>{settingsError}</div> : null}
         {group.errorLine}
@@ -385,6 +383,8 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
             {memberListAgents({ myAgents, otherAgents, shownAgents, myAgentsOpen, toggleMyAgents, needle, scroller, renderAgentRow, t })}
           </>}
         </div>
+        {chatKind === 'group' && policy && policy.accountId === user?.id && (myRole === 'owner' || myRole === 'admin') &&
+          <Button size="sm" variant="ghost" onClick={() => policy.exportGroup(chatId)}>{policy.exportRoster}</Button>}
       </div>
       {group.overlays}
     </>

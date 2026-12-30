@@ -79,6 +79,16 @@ export async function planSandbox(
   if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
     throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
+  const policy = await currentAgentPolicy();
+  const restricted = new Set<string>();
+  for (const path of policy?.deniedFolders ?? []) {
+    if (!isAbsolute(path) || path === sep || path.split(sep).some(segment => segment === '..' || segment === '.')) throw new Error('Invalid restricted folder');
+    restricted.add(path);
+    if (existsSync(path)) restricted.add(await realpath(path));
+  }
+  for (const folder of restricted) {
+    if (project === folder || project.startsWith(folder + sep)) throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
+  }
   const shared = Object.values(runContext.configRootEnv).filter((path) => isAbsolute(path));
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
   const config = await sessionConfigRoot(input, bring);
@@ -88,8 +98,8 @@ export async function planSandbox(
     // The person's skills and instructions, and what Gugu wrote for this start.
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
     denyWrite: [sandboxConfigPin(config)],
-    hide: shared,
-    deniedPrograms: (await currentAgentPolicy())?.deniedPrograms,
+    hide: [...shared, ...restricted],
+    deniedPrograms: policy?.deniedPrograms,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,

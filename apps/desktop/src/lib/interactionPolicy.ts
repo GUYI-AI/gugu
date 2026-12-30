@@ -9,6 +9,9 @@ export type InteractionPolicy = {
   exportGroup: (id: string) => void
   messageActions: (message: { id: string; chat_id: string; content: string | null; content_type: string; edited_at?: string | null; created_at: string }) =>
     { change?: MessageOperation; recall?: MessageOperation }
+  refuseCopy?: () => string
+  refuseDownload?: () => boolean
+  checkDownload?: (filename:string) => Promise<boolean>
   checkSend?: (chat: string, text: string, file: boolean) => Promise<boolean>
   checkLink?: (hostname: string, external: boolean) => Promise<boolean>
 }
@@ -27,7 +30,7 @@ function subscribe(refresh: () => void) {
   return () => { listeners.delete(refresh) }
 }
 export const currentInteractionPolicy = () => active
-export const useInteractionPolicy = () => useSyncExternalStore(subscribe, currentInteractionPolicy)
+export const useInteractionPolicy = () => useSyncExternalStore(subscribe, currentInteractionPolicy, () => undefined)
 
 /** Allow a policy to delay an opener. Its answer leaves with the account that asked. */
 export function checkedLink(url: string, external: boolean, open: () => void) {

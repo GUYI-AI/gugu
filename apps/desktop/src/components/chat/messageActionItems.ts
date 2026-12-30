@@ -128,7 +128,7 @@ const ABOUT_ROWS: Record<Exclude<MessageMenuAbout, 'message'>, readonly string[]
   selection: ['copy', 'quoteSelection', 'quoteToComposer', 'comment'],
   link: ['openLinkSystem', 'openLinkWithApp', 'revealLink', 'copyLink'],
   // A file's rows are the same in a chat and a task; Reply or Quote is the conversation's own way to answer it.
-  file: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'download'],
-  image: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker'],
-  'image-only': ['reply', 'quoteToComposer', 'forward', 'copy', 'download', 'saveSticker', 'star', 'openTopic', 'select', 'report', 'delete'],
+  file: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'change', 'download'],
+  image: ['showInFolder', 'reply', 'quoteToComposer', 'forward', 'change', 'copy', 'download', 'saveSticker'],
+  'image-only': ['reply', 'quoteToComposer', 'forward', 'change', 'copy', 'download', 'saveSticker', 'star', 'openTopic', 'select', 'report', 'delete'],
 }
