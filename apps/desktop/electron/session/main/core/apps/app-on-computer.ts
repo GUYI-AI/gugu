@@ -40,17 +40,21 @@ export async function installOn(appId: string, target: { agent?: unknown; device
 
 const refused = (code: 'invalid' | 'not-found' | 'denied', message: string) => Object.assign(new Error(message), { code });
 
-/** Installs under way here, so that two picks in a row make one. */
-const putting = new Map<string, Promise<{ installed: boolean }>>();
+/** The last install asked of each App here: the same request again shares it, any other waits and is judged after it. */
+const putting = new Map<string, { request: string; done: Promise<{ installed: boolean }> }>();
 
 /** Another of the person's computers puts its App here (`installOn` there). */
 export function answerAppPut(caller: RemoteAppCaller, action: AppPutAction): Promise<{ installed: boolean }> {
   const appId = caller.extensionId;
-  const running = putting.get(appId);
-  if (running) return running;
-  const put = install(appId, caller.deviceId, action).finally(() => putting.delete(appId));
-  putting.set(appId, put);
-  return put;
+  const request = JSON.stringify(action);
+  const last = putting.get(appId);
+  if (last?.request === request) return last.done;
+  const run = () => install(appId, caller.deviceId, action);
+  const done: Promise<{ installed: boolean }> = (last ? last.done.then(run, run) : run()).finally(() => {
+    if (putting.get(appId)?.done === done) putting.delete(appId);
+  });
+  putting.set(appId, { request, done });
+  return done;
 }
 
 async function install(appId: string, from: string, action: AppPutAction): Promise<{ installed: boolean }> {

@@ -31,13 +31,30 @@ vi.mock('../session-extension-services', () => ({
       const from = here.name;
       return on(device, async () => (await import('./app-on-computer')).answerAppPut({ kind: 'app', deviceId: from, deviceLabel: from, ...app }, action));
     },
-    appBundle: (app: { extensionId: string }, device: string, action: AppBundleAction) =>
-      on(device, async () => (await import('./app-on-computer')).answerAppBundle(app.extensionId, action)),
+    // The asked computer reads its Apps as the call starts, so the switch is over before anything else here runs.
+    appBundle: async (app: { extensionId: string }, device: string, action: AppBundleAction) => {
+      const { answerAppBundle } = await import('./app-on-computer');
+      const was = here.name;
+      here.name = device;
+      const part = answerAppBundle(app.extensionId, action);
+      here.name = was;
+      return part;
+    },
   }),
 }));
 
 const { AppsService } = await import('./apps-service');
-const { installOn } = await import('./app-on-computer');
+const { installOn, answerAppPut } = await import('./app-on-computer');
+const { appKey } = await import('@shared/extensions/app-identity');
+
+/** What computer `name` sends when it puts its copy on another, and that request arriving. */
+function putFrom(name: string) {
+  const apps = service(name);
+  const { manifest, manifestDigest } = apps.get('notes');
+  return answerAppPut({ kind: 'app', deviceId: name, deviceLabel: name, extensionId: 'notes', extensionName: manifest.name }, {
+    action: 'app_put', origin: 'folder', version: manifest.version, digest: manifestDigest, key: appKey(apps.identityOf('notes')!), publisher: apps.publishers().notes,
+  });
+}
 
 const service = (name: string) => here.services[name] as InstanceType<typeof AppsService>;
 
@@ -57,7 +74,7 @@ beforeEach(() => {
   here.name = 'desk';
   fromMarket.mockReset();
   here.base = mkdtempSync(path.join(tmpdir(), 'gugu-app-on-computer-'));
-  here.services = { desk: new AppsService(path.join(here.base, 'desk')), server: new AppsService(path.join(here.base, 'server')) };
+  here.services = Object.fromEntries(['desk', 'laptop', 'server'].map((name) => [name, new AppsService(path.join(here.base, name))]));
 });
 
 describe('gugu.installOn', () => {
@@ -97,6 +114,30 @@ describe('gugu.installOn', () => {
     service('desk').installFromDirectory(dir, manifestDigest, 'market');
     await expect(installOn('notes', { device: 'device:server' })).resolves.toEqual({ installed: true });
     expect(fromMarket).toHaveBeenCalledExactlyOnceWith({ ref: { extensionId: 'notes', version: '1.0.0' }, consent: { kind: 'given', digest: manifestDigest } });
+  });
+
+  it('judges a different version asked at the same time after the first, never answering it with the first', async () => {
+    install('desk', '1.0.0');
+    install('laptop', '1.1.0');
+    const both = await on('server', () => Promise.all([putFrom('desk'), putFrom('laptop')]));
+    expect(both).toEqual([{ installed: true }, { installed: true }]);
+    expect(service('server').get('notes').manifest.version).toBe('1.1.0');
+  });
+
+  it('leaves the newer version when the older one is asked right behind it', async () => {
+    install('desk', '1.0.0');
+    install('laptop', '1.1.0');
+    const both = await on('server', () => Promise.all([putFrom('laptop'), putFrom('desk')]));
+    expect(both).toEqual([{ installed: true }, { installed: false }]);
+    expect(service('server').get('notes').manifest.version).toBe('1.1.0');
+  });
+
+  it('installs once when the same request arrives twice at once', async () => {
+    install('desk', '1.0.0');
+    const installs = vi.spyOn(service('server'), 'installFromDirectory');
+    const both = await on('server', () => Promise.all([putFrom('desk'), putFrom('desk')]));
+    expect(both).toEqual([{ installed: true }, { installed: true }]);
+    expect(installs).toHaveBeenCalledTimes(1);
   });
 
   it('does not replace another publisher\'s App, and does nothing for this computer', async () => {
