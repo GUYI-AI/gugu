@@ -149,15 +149,12 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
     timeoutMs: (item) => item.payload.operation?.kind === 'nativeAttachment' ? NATIVE_PUBLICATION_MS : OUTBOX_TIMEOUT_MS,
     prepare: deps.prepare && (async (item) => {
       const record = recordOf(item)
-      const timing = chatSendTimings.get(item.id); if (timing) timing.prepare ??= performance.now()
       const prepared = await deps.prepare!(record)
       return prepared === record ? item : { ...item, payload: sendOf(prepared, false) }
     }),
     async send(item, signal) {
-      const timing = chatSendTimings.get(item.id)
-      if (timing) timing.deliver ??= performance.now()
       const delivered = await deps.deliver(recordOf(item), signal)
-      if (timing) timing.response = performance.now()
+      const timing = chatSendTimings.get(item.id); if (timing) timing.response = performance.now()
       return delivered
     },
     complete: deps.ack && ((item, delivered) => deps.ack!(recordOf(item), delivered)),
