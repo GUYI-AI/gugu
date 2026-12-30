@@ -19,7 +19,7 @@ const authority = z.object({
 /** The account running this process is authoritative. Neither a renderer nor a remote caller names it. */
 export async function personalSources(readAuth: ReadAuth, deviceFor: DeviceFor) {
   const schema = edition.managedHost?.schema
-  if (!schema || !await capabilityOffered('managed_host')) throw new Error('Unavailable')
+  if (!schema || !await capabilityOffered('team_org') || !await capabilityOffered('managed_host')) throw new Error('Unavailable')
   const auth = await readAuth()
   if (!auth?.userId || !auth.accessToken) throw new Error('Signed out')
   const accountId = auth.userId

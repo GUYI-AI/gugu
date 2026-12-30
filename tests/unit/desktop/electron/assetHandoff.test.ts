@@ -7,7 +7,8 @@ import { workRecords } from '../../../../apps/desktop/electron/asset-handoff/rec
 import { personalSources } from '../../../../apps/desktop/electron/asset-handoff/authority'
 
 vi.mock('@gugu/edition/main', () => ({ edition: { managedHost: { schema: 'test' } } }))
-vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: async () => true }))
+const offered = vi.hoisted(() => vi.fn(async (_name: string) => true))
+vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: offered }))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({ makeChatClient: vi.fn() }))
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: () => ({ rpc }) }))
@@ -22,6 +23,17 @@ const file = {
 const turn = (text: string): TranscriptTurn => ({
   id: 'a', seq: 0, initiator: 'user', trigger: { kind: 'owner' },
   items: [{ kind: 'message', role: 'user', text, id: 'm', seq: 0, _meta: { personal: 'never' } }],
+})
+
+it.each(['team_org', 'managed_host'])('does not read the account or send a request without %s', async missing => {
+  const auth = vi.fn(async () => ({ userId: 'owner', accessToken: 'test' }))
+  rpc.mockClear()
+  offered.mockImplementation(async name => name !== missing)
+  try {
+    await expect(personalSources(auth, async () => 'this')).rejects.toThrow('Unavailable')
+    expect(auth).not.toHaveBeenCalled()
+    expect(rpc).not.toHaveBeenCalled()
+  } finally { offered.mockImplementation(async () => true) }
 })
 
 it('rejects an account or device mismatch and checks identity again for each service request', async () => {
