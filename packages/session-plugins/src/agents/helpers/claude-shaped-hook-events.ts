@@ -6,7 +6,7 @@ import { buildNestedJsonHookConfig, defaultHookEventParser, makeStdinHookCommand
  * 这里只放逐字相同的那几段;各家自己的分支(等人、Stop 的后台任务、登录失效……)仍在各家 hooks.ts。
  */
 
-export const claudeShapedManagedHookEvents = {
+const claudeShapedManagedHookEvents = {
   SessionStart: 'session',
   UserPromptSubmit: 'start',
   PreToolUse: 'start',
@@ -38,7 +38,7 @@ export function stopFailureEvent(error: string, body: Record<string, unknown>): 
  * `PermissionRequest` 以 `notification` 事件到达 = 等批准;其余一律走默认解析。
  * `productName` 只进 payload 没带 `message` 时兜底的那句话。
  */
-export function parsePermissionRequestHookEvent(
+function parsePermissionRequestHookEvent(
   productName: string,
   eventType: string,
   body: Record<string, unknown>

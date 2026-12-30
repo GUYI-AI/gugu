@@ -78,11 +78,9 @@ function transcriptProvider(engine: LocalSessionEngine): ImportProvider {
     async scan(deviceId) {
       const page = await scanTranscripts(deviceId)
       if (!page.local) return null
-      const checking = page.local.codexPending ?? 0
       return {
         count: page.countsBySource[engine],
-        pending: page.local.pending > (engine === 'codex' ? 0 : checking),
-        ...(engine === 'codex' && checking > 0 && { verifying: checking }),
+        pending: page.local.pending > 0,
       }
     },
     async importAll(deviceId, onProgress, signal, group) {
