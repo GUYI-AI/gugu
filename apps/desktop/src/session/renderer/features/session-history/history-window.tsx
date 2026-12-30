@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useGrowingList } from '@gugu/session-ui/react/growing-list';
+import { useRetainedHiddenStyle } from '@/lib/retainedSurface';
+
+// Keep the virtual list measured at its last visible size. Hiding it with display:none reports
+// zero-height rows, and letting it grow into the header's space clamps the scroll offset at the end.
+export function HistoryPicker({ previewing, children }: { previewing: boolean; children: ReactNode }) {
+  const area = useRef<HTMLDivElement>(null);
+  const hidden = useRetainedHiddenStyle(area, !previewing);
+  return <div ref={area} className="flex min-h-0 flex-1 flex-col" style={previewing ? hidden : undefined}>{children}</div>;
+}
 
 /** Only the visible range is mounted initially. Fetch the next page near the end of this scrollport. */
 export function HistoryWindow<T>({ rows, rowKey, renderRow, more, loadMore, estimatedRowHeight = 60 }: {

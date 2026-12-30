@@ -8,7 +8,7 @@ import { messageForUser } from '@/lib/userFacingError';
 import { rpcOn } from '@renderer/lib/ipc';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { useDebounce } from '@renderer/lib/hooks/useDebounce';
-import { HistoryWindow } from './history-window';
+import { HistoryPicker, HistoryWindow } from './history-window';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
 import { Button } from '@renderer/lib/ui/button';
 import { SearchGlyph } from '@renderer/lib/ui/search-glyph';
@@ -124,12 +124,12 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
   };
   const restoreButton = (agent: ArchivedAgent) => <Button variant="outline" size="sm" disabled={!!busy || agent.offline}
     onClick={() => void restore(agent)}>{translate('sessionHistory.restore')}</Button>;
-  return <div className="flex min-h-0 flex-col" style={{ height: 'min(680px, 85dvh)' }} data-testid="archived-agents-dialog">
+  return <div className="relative flex min-h-0 flex-col" style={{ height: 'min(680px, 85dvh)' }} data-testid="archived-agents-dialog">
     {current ? <DialogHeader className="pb-4">
       <button className="gg-icon-btn gg-ghost" aria-label={translate('common.back')} onClick={() => select(null)}><ArrowLeft size={18} /></button>
       <DialogTitle className="flex-1 text-lg">{translate('archive.preview')}</DialogTitle>
     </DialogHeader> : children}
-    <div className={current ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
+    <HistoryPicker previewing={!!current}>
       <div className="px-5 pt-1"><SearchInput icon={<SearchGlyph />} containerClassName="bg-[var(--input-bg)]" value={query} onChange={event => setQuery(event.target.value)}
         placeholder={translate('archive.search')} aria-label={translate('archive.search')} /></div>
       <div inert={search !== query.trim()} className="flex min-h-0 flex-1 flex-col px-3 pb-4">
@@ -141,7 +141,7 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
           <Archive size={32} />{translate(model.loading ? 'sessionImport.loading' : query.trim() ? 'sessionImport.emptyNoMatch' : 'archive.empty')}
         </div>}
       </div>
-    </div>
+    </HistoryPicker>
     {current && <><Preview agent={current} /><div className="flex justify-end border-t border-border px-6 py-4">{restoreButton(current)}</div></>}
     {removing && <Dialog open onOpenChange={open => { if (!open) remove(null); }}>
       <DialogContent className="sm:max-w-[400px]">
