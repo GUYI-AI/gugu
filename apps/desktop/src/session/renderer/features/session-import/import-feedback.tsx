@@ -12,7 +12,7 @@ export type ImportState =
   | { phase: 'finished'; results: ImportOutcome[] };
 
 const stage = 'import-stage flex min-h-0 flex-1 flex-col items-center overflow-y-auto p-6 text-center';
-const subtitle = 'mt-1.5 max-w-full truncate text-sm text-[var(--text-secondary)]';
+const subtitle = 'mt-2 max-w-full truncate text-sm text-[var(--text-secondary)]';
 
 function Progress({ rows, done, retry }: Extract<ImportState, { phase: 'working' }>) {
   const { translate } = useSessionMessages();
@@ -62,7 +62,7 @@ export function ImportFeedback({ state, onClose, onRetry }: {
     <div className="my-4 min-h-16 w-full divide-y divide-border overflow-y-auto rounded-xl border border-border text-left">
       {failures.map(({ row, message }) => <div key={row.filePath} className="px-4 py-3">
         <div className="truncate text-sm font-medium" title={row.cwd ?? undefined}>{row.title}</div>
-        <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]">{message}</p>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]">{message}</p>
       </div>)}
     </div>
     <div className="flex shrink-0 items-center gap-3">

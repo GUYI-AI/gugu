@@ -30,7 +30,7 @@ function Conversation({ turns }: { turns: LocalSessionTurn[] }) {
       {!grouped && <span className="px-1 text-xs text-foreground-muted">
         {translate(mine ? 'sessionImport.roleUser' : 'sessionImport.roleAgent')}
       </span>}
-      <p className={'max-w-full select-text rounded-xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere] ' +
+      <p className={'max-w-full select-text rounded-xl px-4 py-2 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere] ' +
         (mine ? 'bg-primary/10' : 'bg-muted')}>
         {previewText(turn)}
       </p>

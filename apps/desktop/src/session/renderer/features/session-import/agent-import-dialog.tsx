@@ -188,7 +188,7 @@ function ImportPicker({ machine, label, onImport, onClose, children }: {
         <Button autoFocus size="icon" variant="ghost" aria-label={translate('common.back')} onClick={() => setPreview(null)}>
           <ArrowLeft aria-hidden />
         </Button>
-        <div className="grid min-w-0 flex-1 gap-0.5">
+        <div className="grid min-w-0 flex-1 gap-1">
           <DialogTitle className="truncate text-left text-nowrap" title={preview.title}>{preview.title}</DialogTitle>
           <span className="truncate text-xs text-foreground-muted" title={preview.cwd ?? undefined}>
             {[LOCAL_SESSION_ENGINE_LABEL[preview.engine], label, folder].filter(Boolean).join(' · ')}
