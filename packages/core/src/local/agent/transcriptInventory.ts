@@ -208,7 +208,7 @@ export async function describeTranscript(
   source: TranscriptSource,
   path: string,
   options: { signal?: AbortSignal } = {}
-): Promise<LocalTranscriptSession | null> {
+): Promise<(LocalTranscriptSession & { guguOrigin?: boolean }) | null> {
   const spec = requireTranscriptSourceSpec(source)
   // 单个文件被删/EACCES/EIO → 跳过该文件，不让一个坏文件毁掉整份清单（840 个文件里
   // 一个权限坏的备份不该让导入功能全机不可用）。
@@ -228,10 +228,12 @@ export async function describeTranscript(
     return null
   }
   const digest = newDigest()
+  let guguOrigin = false
   for (const line of lines) {
     const entry = parseJsonLine(line)
     const frame = entry && readFrame(spec, entry)
     if (!frame) continue
+    if (frame.guguOrigin) guguOrigin = true
     if (frame.sidechain) return null // 子 agent 旁支 transcript，整份都不是用户会话
     absorbFrame(digest, frame)
   }
@@ -257,6 +259,7 @@ export async function describeTranscript(
   if (!digest.sawConversation && !digest.title) return null
   return {
     source,
+    ...(guguOrigin ? { guguOrigin: true } : {}),
     providerSessionId: digest.providerSessionId ?? basename(path, spec.fileExtension),
     title: digest.title ?? '（无标题会话）',
     cwd: digest.cwd,

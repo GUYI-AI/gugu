@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, or, sql } from 'drizzle-orm';
 import { KeyedMutex } from '@gugu/session-core/lib';
 import { NEW_SESSION_PERMISSION_MODE } from '@gugu/session-core/acp';
 import { createLocalProject } from '@main/core/projects/operations/create-local-project';
@@ -162,11 +162,15 @@ export async function bindLocalSession(
       if (!prepared || prepared.row.id !== providerSessionId) throw importError('codex-import-source-changed');
       const existing = await reuseCodexBinding(prepared);
       if (existing) return { ...existing, workingDirectory, alreadyImported: true };
-    } else {
-      const [existing] = await db.select({ id: sessions.id, projectId: sessions.projectId }).from(sessions)
-        .where(and(eq(sessions.provider, provider), eq(sessions.providerSessionId, providerSessionId))).limit(1);
-      if (existing) return { projectId: existing.projectId, sessionId: existing.id, workingDirectory, alreadyImported: true };
     }
+    // A stale batch can still refer to an archived session or a previous native id.
+    const [owner] = await db.select({ sessionId: sessions.id, projectId: sessions.projectId }).from(sessions)
+      .where(and(eq(sessions.provider, provider), or(
+        eq(sessions.providerSessionId, providerSessionId),
+        eq(sessions.id, providerSessionId),
+        eq(sql`json_extract(${sessions.config}, '$.nativeRecord.providerSessionId')`, providerSessionId),
+      ))).limit(1);
+    if (owner) return { ...owner, workingDirectory, alreadyImported: true };
 
     const project = await resolveImportProject(workingDirectory);
 

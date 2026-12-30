@@ -1,0 +1,53 @@
+.agent-import[data-import-state] {
+  width: min(36rem, 100vw - 2rem);
+  height: min(680px, 85dvh);
+  transition: width 240ms cubic-bezier(.22,.78,.24,1), height 240ms cubic-bezier(.22,.78,.24,1);
+}
+.agent-import[data-import-state]:not([data-import-state="picker"]) {
+  width: min(364px, 100vw - 2rem);
+  height: min(274px, 85dvh);
+}
+.agent-import[data-import-state="finished"]:has(.import-failures) {
+  width: min(414px, 100vw - 2rem);
+  height: min(380px, 85dvh);
+}
+.agent-import .import-picker[inert] {
+  opacity: 0;
+  transition: opacity 90ms ease-out;
+}
+.agent-import .import-stage {
+  justify-content: safe center;
+  animation: import-stage-in 200ms ease-out 50ms both;
+}
+.agent-import .import-spinner {
+  width: 44px;
+  height: 44px;
+  border: 3px solid var(--border);
+  border-top-color: var(--fg);
+  border-right-color: var(--text-secondary);
+  border-radius: 50%;
+  animation: import-spin .85s linear infinite;
+}
+.agent-import .import-success {
+  animation: import-pop 300ms ease-out both;
+}
+.agent-import .import-check path {
+  stroke-dasharray: 26;
+  animation: import-draw 280ms ease-out 80ms both;
+}
+@keyframes import-stage-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+@keyframes import-spin { to { transform: rotate(360deg); } }
+@keyframes import-pop {
+  from { opacity: .3; transform: scale(.84); }
+  70% { transform: scale(1.045); }
+}
+@keyframes import-draw { from { stroke-dashoffset: 26; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .agent-import[data-import-state], .agent-import .import-stage, .agent-import .import-spinner,
+  .agent-import .import-success, .agent-import .import-check path {
+    animation: none;
+    transition: none;
+  }
+}

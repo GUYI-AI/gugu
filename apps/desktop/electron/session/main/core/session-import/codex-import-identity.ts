@@ -44,6 +44,15 @@ export function commitCodexImport(row: CodexTaskSourceRow, sessionId: string, fi
   });
 }
 
+/** A model switch can give the owner a different current thread id. */
+export async function boundCodexOriginals(owners: ReadonlySet<string>) {
+  const journal = await ledger.getAll();
+  return Object.keys(journal).filter(id => {
+    const entry = journal[id];
+    return entry?.state === 'bound' && !!entry.sessionId && owners.has(entry.sessionId);
+  });
+}
+
 type Source = CodexTaskSourceRow | CodexTaskScan['blocked'][number] | LocalSessionRow;
 type Identity = {
   sessionId: string;

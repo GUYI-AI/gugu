@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { ArrowLeft } from '@/lib/icons';
+import { useEffect, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { replica, refreshFailure, retryOf, useReplica } from '@/lib/replica';
 import { rpcOn } from '@renderer/lib/ipc';
@@ -15,9 +16,12 @@ import type { SessionHistoryPage } from '@shared/core/session-history/session-hi
 import { LOCAL_SESSION_ENGINE_LABEL, type LocalSessionRow, type LocalSessionEngine } from '@shared/core/session-import/session-import';
 import { describeImportFailure, importDeviceChoices, importDeviceState } from './import-device';
 import { LOCAL_IMPORT_DEVICE, resolveImportSource } from './import-source';
-import { runImport, type ImportOutcome } from './import-runner';
+import { runImport } from './import-runner';
 import { SessionPreviewPane } from './session-preview-pane';
-import { ImportSummary } from './import-summary';
+import { ImportFeedback, type ImportState } from './import-feedback';
+import { openLink } from '@/lib/guguLinks';
+import { messageForUser } from '@/lib/userFacingError';
+import { toast } from '@renderer/lib/hooks/use-toast';
 
 const engines = ['all', 'claude-code', 'codex'] as const;
 type Filter = LocalSessionEngine | 'all';
@@ -85,31 +89,77 @@ export default observer(function AgentImportDialog({ onClose }: { onClose: () =>
   const { translate } = useSessionMessages();
   useEffect(() => remoteHostsStore.start(), []);
   const [machine, setMachine] = useState<string>(LOCAL_IMPORT_DEVICE);
-  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<ImportState | null>(null);
+  const [open, setOpen] = useState(true);
+  const [leavingPicker, setLeavingPicker] = useState(false);
+  useEffect(() => {
+    if (!leavingPicker) return;
+    const timer = setTimeout(() => setLeavingPicker(false), 90);
+    return () => clearTimeout(timer);
+  }, [leavingPicker]);
+  const busy = leavingPicker || state?.phase === 'working';
+  const results = state?.phase === 'finished' ? state.results : null;
+  const single = results?.length === 1 && results[0]?.kind === 'imported' ? results[0] : null;
+  useEffect(() => {
+    if (!single) return;
+    const timer = setTimeout(() => setOpen(false), 1150);
+    return () => clearTimeout(timer);
+  }, [single]);
   const choices = importDeviceChoices(translate('session.deviceLocal'), [...remoteHostsStore.hosts.values()].map(host => host.device));
   const { device, blocked } = importDeviceState(machine, choices);
   useWakeCloudOnce(machine, device?.cloudComputer === 'asleep' ? 'asleep' : 'other');
-  return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent className="flex h-[min(680px,85vh)] flex-col gap-3 overflow-hidden p-5 sm:max-w-xl" data-testid="agent-import-dialog">
-      <DialogHeader><DialogTitle>{translate('sessionImport.agents')}</DialogTitle></DialogHeader>
-      {(choices.length > 1 || !device) && <Select value={machine} disabled={busy}
-        onValueChange={value => { if (value) setMachine(value); }}>
-        <SelectTrigger className="max-w-full self-start" aria-label={translate('sessionHistory.machineFilter')}>
-          <SelectValue>{device?.label ?? translate('sessionHistory.localUnavailable')}</SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          {choices.map(choice => <SelectItem value={choice.id} key={choice.id}>{choice.label}</SelectItem>)}
-        </SelectContent>
-      </Select>}
-      {blocked && !busy ? <><p role="alert">{translate('sessionImport.remoteUnreachable', { device: device?.label ?? machine })}</p>
-          <Button onClick={onClose}>{translate('common.close')}</Button></>
-        : <ImportPicker key={machine} machine={machine} label={device?.label ?? machine} busy={busy} setBusy={setBusy} onClose={onClose} />}
+  const label = device?.label ?? machine;
+  const submit = async (rows: LocalSessionRow[]) => {
+    if (busy || !rows.length) return;
+    const source = resolveImportSource(machine, remoteHostsStore.device(machine)?.directTerminal === true);
+    // Retry only the failed rows. A one-row retry of a batch must still finish as a batch.
+    const kept = results?.filter(item => item.kind !== 'failed') ?? [];
+    const progress = (done: number) => setState({ phase: 'working', rows, done, retry: !!results });
+    // Start work immediately, while the picker fades out.
+    const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!results && motion) setLeavingPicker(true);
+    progress(0);
+    const outcomes = await runImport(source, rows, progress, error => describeImportFailure(error, source, label, 'import', translate));
+    // Let the bar reach its final value before replacing it with the batch result.
+    if (rows.length > 1 && motion) await new Promise(resolve => setTimeout(resolve, 200));
+    setState({ phase: 'finished', results: [...kept, ...outcomes] });
+  };
+  const finish = () => {
+    onClose();
+    if (!single) return;
+    const deviceId = machineArg(machine);
+    void openLink({ kind: 'session', sessionId: single.sessionId, projectId: single.projectId, ...(deviceId ? { deviceId } : {}) })
+      ?.catch(error => toast({ title: messageForUser(error) }));
+  };
+  const header = <>
+    <DialogHeader><DialogTitle>{translate('sessionImport.agents')}</DialogTitle></DialogHeader>
+    {(choices.length > 1 || !device) && <Select value={machine}
+      onValueChange={value => { if (value) setMachine(value); }}>
+      <SelectTrigger className="max-w-full self-start" aria-label={translate('sessionHistory.machineFilter')}>
+        <SelectValue>{device?.label ?? translate('sessionHistory.localUnavailable')}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {choices.map(choice => <SelectItem value={choice.id} key={choice.id}>{choice.label}</SelectItem>)}
+      </SelectContent>
+    </Select>}
+  </>;
+  return <Dialog open={open} onOpenChange={next => { if (!next && !busy) setOpen(false); }}
+    onOpenChangeComplete={visible => { if (!visible) finish(); }}>
+    <DialogContent className="agent-import flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+      data-testid="agent-import-dialog" data-import-state={leavingPicker ? 'picker' : state?.phase ?? 'picker'}>
+      {state && !leavingPicker ? <ImportFeedback state={state} onClose={() => setOpen(false)} onRetry={submit} />
+        : blocked && !busy ? <div className="flex flex-col gap-3 p-5">{header}<p role="alert">{translate('sessionImport.remoteUnreachable', { device: device?.label ?? machine })}</p>
+          <Button onClick={() => setOpen(false)}>{translate('common.close')}</Button></div>
+        : <div inert={leavingPicker} className="import-picker flex min-h-0 flex-1 flex-col">
+          <ImportPicker key={machine} machine={machine} label={label} onImport={submit} onClose={() => setOpen(false)}>{header}</ImportPicker>
+        </div>}
     </DialogContent>
   </Dialog>;
 });
 
-function ImportPicker({ machine, label, busy, setBusy, onClose }: {
-  machine: string; label: string; busy: boolean; setBusy: (busy: boolean) => void; onClose: () => void;
+function ImportPicker({ machine, label, onImport, onClose, children }: {
+  children: ReactNode;
+  machine: string; label: string; onImport: (rows: LocalSessionRow[]) => void; onClose: () => void;
 }) {
   const { translate } = useSessionMessages();
   const [filter, setFilter] = useState<Filter>('all');
@@ -118,14 +168,12 @@ function ImportPicker({ machine, label, busy, setBusy, onClose }: {
   const [limit, setLimit] = useState(batch);
   const [preview, setPreview] = useState<LocalSessionRow | null>(null);
   const [selected, setSelected] = useState(new Map<string, LocalSessionRow>());
-  const [done, setDone] = useState(0);
-  const [results, setResults] = useState<ImportOutcome[] | null>(null);
-  const reading = useReplica(available, results || busy ? null : [machine, filter, query, limit]);
+  const reading = useReplica(available, [machine, filter, query, limit]);
   const page = reading.state === 'value' ? reading.value : null;
   const failure = refreshFailure(reading);
   const rows = page?.rows.flatMap(row => row.local && row.status === 'not-imported' ? [row.local] : []);
   const source = resolveImportSource(machine, remoteHostsStore.device(machine)?.directTerminal === true);
-  const describe = (error: unknown, kind: 'list' | 'preview' | 'import') => describeImportFailure(error, source, label, kind, translate);
+  const describe = (error: unknown, kind: 'list' | 'preview') => describeImportFailure(error, source, label, kind, translate);
   const togglePreview = () => {
     if (!preview) return;
     const next = new Map(selected);
@@ -133,24 +181,32 @@ function ImportPicker({ machine, label, busy, setBusy, onClose }: {
     setSelected(next);
     setPreview(null);
   };
-  const submit = async () => {
-    if (busy || !selected.size) return;
-    setBusy(true);
-    try {
-      setResults(await runImport(source, [...selected.values()], setDone, error => describe(error, 'import')));
-    } finally {
-      setBusy(false);
-    }
-  };
-  if (results) return <><ImportSummary outcomes={results} /><DialogFooter>
-    <Button onClick={onClose}>{translate('common.close')}</Button>
-  </DialogFooter></>;
-  if (busy) return <p role="status">{translate('sessionImport.progress', { count: done, total: selected.size })}</p>;
+  const folder = preview?.cwd?.split(/[\\/]/).filter(Boolean).at(-1);
   return <>
-    {preview ? <>
-      <Button className="self-start" variant="ghost" onClick={() => setPreview(null)}>{translate('common.back')}</Button>
-      <div className="min-h-0 flex-1"><SessionPreviewPane session={preview} source={source} describeError={error => describe(error, 'preview')} /></div>
-    </> : <>
+    {preview && <>
+      <DialogHeader className="pb-4">
+        <Button autoFocus size="icon" variant="ghost" aria-label={translate('common.back')} onClick={() => setPreview(null)}>
+          <ArrowLeft aria-hidden />
+        </Button>
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <DialogTitle className="truncate text-left text-nowrap" title={preview.title}>{preview.title}</DialogTitle>
+          <span className="truncate text-xs text-foreground-muted" title={preview.cwd ?? undefined}>
+            {[LOCAL_SESSION_ENGINE_LABEL[preview.engine], label, folder].filter(Boolean).join(' · ')}
+          </span>
+        </div>
+      </DialogHeader>
+      <div className="min-h-0 flex-1 border-y border-border">
+        <SessionPreviewPane session={preview} source={source} compactHeader describeError={error => describe(error, 'preview')} />
+      </div>
+      <DialogFooter>
+        <Button onClick={togglePreview}>
+          {translate(selected.has(preview.filePath) ? 'sessionImport.unpick' : 'sessionImport.pick')}
+        </Button>
+      </DialogFooter>
+    </>}
+    {/* Keep the list mounted so Back returns to the same scroll position. */}
+    <div className={preview ? 'hidden' : 'flex min-h-0 flex-1 flex-col gap-3 p-5'}>
+      {!preview && children}
       <SearchInput containerClassName="bg-[var(--input-bg)]" autoFocus value={search} placeholder={translate('sessionImport.find')} aria-label={translate('sessionImport.find')}
         onChange={event => { setSearch(event.target.value); setLimit(batch); }} />
       <div className="flex gap-1">{engines.map(engine =>
@@ -167,15 +223,11 @@ function ImportPicker({ machine, label, busy, setBusy, onClose }: {
         {page && page.matched > limit && <Button variant="ghost" onClick={() => setLimit(limit + batch)}>{translate('sessionImport.more')}</Button>}
         <ListStatus page={page} searching={!!query || filter !== 'all'} failed={!!failure} />
       </div>
-    </>}
-    <DialogFooter>
-      {preview ? <Button onClick={togglePreview}>
-        {translate(selected.has(preview.filePath) ? 'sessionImport.unpick' : 'sessionImport.pick')}
-      </Button> : <>
+      <DialogFooter>
         <Button variant="ghost" onClick={onClose}>{translate('common.cancel')}</Button>
-        <Button disabled={!selected.size} onClick={submit}>{translate('sessionHistory.import')} ({selected.size})</Button>
-      </>}
-    </DialogFooter>
+        <Button disabled={!selected.size} onClick={() => onImport([...selected.values()])}>{translate('sessionHistory.import')} ({selected.size})</Button>
+      </DialogFooter>
+    </div>
   </>;
 }
 

@@ -160,6 +160,25 @@ describe('claude 的两档标题', () => {
     expect((await index.readPage()).rows[0]?.title).toBe(customTitleRecord.customTitle)
   })
 
+  it('filters platform metadata and current bindings before counting and paging cached or fresh results', async () => {
+    const folder = join(dir, 'sessions', '2026', '12', '29')
+    await mkdir(folder, { recursive: true })
+    for (const id of ['platform', 'bound', 'outside']) {
+      const items = [
+        { type: 'session_meta', payload: { id, cwd: dir, model_provider: id === 'platform' ? 'gugu_platform' : 'openai' } },
+        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'gugu_platform' }] } },
+      ]
+      await writeFile(join(folder, 'rollout-' + id + '.jsonl'), items.map(item => JSON.stringify(item)).join('\n'))
+    }
+    const index = createLocalSessionIndex({ nativeHomes: { codex: [dir], 'claude-code': [] } })
+    const query = { include: (_source: string, id: string) => id !== 'bound', query: 'gugu_platform', limit: 1 }
+    for (const page of [await index.readPage(query), await index.readCachedPage(query)]) {
+      expect(page).toMatchObject({ matched: 1, countsBySource: { codex: 1 }, rows: [{ providerSessionId: 'outside' }] })
+    }
+    expect((await index.readCachedPage()).matched).toBe(2)
+    expect((await index.readCachedPage({ managed: new Map([['platform', null]]) })).matched).toBe(3)
+  })
+
   it('Codex 跳过分支提示，原件不变时仍按新名称搜索', async () => {
     const folder = join(dir, 'sessions', '2026', '12', '29')
     await mkdir(folder, { recursive: true })

@@ -153,6 +153,7 @@ it('copies the file from the public single-import entry before it binds and clea
 it('repairs the original after a fork without replacing the current thread or creating a second agent', async () => {
   const session = await fork();
   await rm(file(a));
+  expect((await listSessionHistory({ status: 'not-imported', source: 'codex' })).rows).toEqual([]);
   const row = (await scanCodexTaskImport()).rows[0]!;
   expect(row.id).toBe(a);
   const result = await importCodexTasks([row]);

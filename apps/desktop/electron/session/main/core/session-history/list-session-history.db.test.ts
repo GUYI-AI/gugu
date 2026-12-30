@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
   /** 这台机器上的项目群绑定:本地项目 id → 项目群 chat id(没写的 = 不在任何项目群里)。 */
 }));
 
-vi.mock('@main/core/session-import/codex-import-identity', () => ({ codexImportIdentities: mocks.codexImportIdentities }));
+vi.mock('@main/core/session-import/codex-import-identity', () => ({ codexImportIdentities: mocks.codexImportIdentities, boundCodexOriginals: async () => [] }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -110,7 +110,7 @@ describe('listSessionHistory', () => {
     sql.prepare(`INSERT INTO projects (id, name, path) VALUES ('p2', 'Other', '/other')`).run();
     const insert = sql.prepare(
       `INSERT INTO sessions (id, project_id, config, runtime, provider, provider_session_id, created_at, updated_at, last_interacted_at, archived_at, parent_session_id)
-       VALUES (@id, @project, json_object('version', '1', 'type', 'acp', 'agentDisplayName', @title), 'acp', 'acp-prov', @providerSessionId, @createdAt, @updatedAt, @lastInteractedAt, @archivedAt, @parent)`
+       VALUES (@id, @project, json_object('version', '1', 'type', 'acp', 'agentDisplayName', @title), 'acp', CASE WHEN @id = 'c' THEN 'claude' ELSE 'acp-prov' END, @providerSessionId, @createdAt, @updatedAt, @lastInteractedAt, @archivedAt, @parent)`
     );
     // 时间故意与插入顺序、字母顺序都不一致:三种排序若有一种退化成「按插入顺序」就会红。
     insert.run({ id: 'a', project: 'p1', title: 'Mango', providerSessionId: null, createdAt: '2026-09-01 00:00:00', updatedAt: '2026-09-05 00:00:00', lastInteractedAt: '2026-09-12T00:00:00.000Z', archivedAt: null, parent: null });
@@ -129,6 +129,30 @@ describe('listSessionHistory', () => {
   afterEach(() => {
     fixture.close();
     mocks.db = undefined;
+  });
+
+  it('filters owned threads before search, counts, directory grouping and pagination, scoped to the engine', async () => {
+    fixture.sqlite.exec(`
+      UPDATE sessions SET provider = 'codex', provider_session_id = 'L2' WHERE id = 'b';
+      UPDATE sessions SET provider = 'claude' WHERE id = 'a';
+    `);
+    mocks.codexImportIdentities.mockClear();
+    mocks.localRows = [
+      local({ engine: 'codex', providerSessionId: 'L2' }),
+      local({ providerSessionId: 'a' }),
+      local({ providerSessionId: 'sess-imported' }),
+      local({ providerSessionId: 'L2', updatedAt: 2 }),
+      local({ engine: 'codex', providerSessionId: 'sess-imported', updatedAt: 1 }),
+    ].map(row => ({ ...row, title: 'Same title', filePath: row.engine + row.filePath }));
+    const params = { status: 'not-imported' as const, query: 'Same', limit: 1 };
+    const page = await listSessionHistory(params);
+    expect(page.matched).toBe(2);
+    expect(page.countsByStatus['not-imported']).toBe(2);
+    expect(page.directories).toMatchObject([{ count: 2 }]);
+    expect(page.rows[0].local).toMatchObject({ engine: 'claude-code', providerSessionId: 'L2' });
+    expect((await listSessionHistory({ ...params, offset: 1 })).rows[0].local)
+      .toMatchObject({ engine: 'codex', providerSessionId: 'sess-imported' });
+    expect(mocks.codexImportIdentities).not.toHaveBeenCalled();
   });
 
   it('keeps the original Codex file selectable until the bound session has a managed rollout', async () => {
@@ -234,7 +258,7 @@ describe('listSessionHistory', () => {
     expect(keys((await listSessionHistory({ query: 'b' })).rows)).toContain('gugu:b');
     const c = (await listSessionHistory()).rows.find((row) => row.key === 'gugu:c')!;
     expect(c.providerSessionId).toBe('sess-imported');
-    expect(c.providerId).toBe('acp-prov');
+    expect(c.providerId).toBe('claude');
     const l2 = (await listSessionHistory()).rows.find((row) => row.key === 'local:/home/me/.claude/projects/x/L2.jsonl')!;
     expect(l2.providerId).toBe('codex');
   });

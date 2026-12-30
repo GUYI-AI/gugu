@@ -306,7 +306,8 @@ export const codexTranscriptSource: JsonlTranscriptSourceSpec = {
     const context = view === 'context' ? { context: codexContext(entry, record) } : {}
     if (record.meta) {
       const { providerSessionId, cwd, sidechain } = record.meta
-      return { providerSessionId, cwd, ...context, ...(sidechain ? { sidechain: true } : {}) }
+      const platform = asRecord(entry.payload)?.model_provider === 'gugu_platform'
+      return { providerSessionId, cwd, ...context, ...(platform ? { guguOrigin: true } : {}), ...(sidechain ? { sidechain: true } : {}) }
     }
     // 摘录只要对话正文：工具调用/结果/思考一律不算。
     if (record.item?.kind !== 'text') return view === 'context' ? context : null

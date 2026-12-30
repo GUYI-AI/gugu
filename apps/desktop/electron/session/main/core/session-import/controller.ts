@@ -4,12 +4,12 @@ import type { ImportCodexTaskParams } from '@shared/core/session-import/codex-ta
 import { scanCodexTaskImport, importCodexTasks, cancelCodexTaskImport, codexTaskImportProgress } from './codex-tasks';
 import type {
   ImportLocalSessionParams,
-  ListLocalSessionsParams,
   PreviewLocalSessionParams,
 } from '@shared/core/session-import/session-import';
 import type { BirthGroup } from '@shared/core/sessions/create-session';
 import { createRPCController } from '@shared/lib/ipc/rpc';
 import { getLocalSessionSource } from './host-source';
+import { listExternalSessions } from './external-sessions';
 import { importLocalSession } from './import-local-session';
 import { logTranscriptFailure } from './transcript-failure-log';
 
@@ -21,7 +21,7 @@ export const sessionImportController = createRPCController({
   importCodexTasks: (params: ImportCodexTaskParams[], birthGroup?: BirthGroup) => importCodexTasks(params, birthGroup),
   cancelCodexTaskImport: async () => { cancelCodexTaskImport(); },
   codexTaskImportProgress: async () => codexTaskImportProgress(),
-  listLocalSessions: (params: ListLocalSessionsParams) => getLocalSessionSource().list(params),
+  listLocalSessions: listExternalSessions,
   previewLocalSession: (params: PreviewLocalSessionParams) =>
     logTranscriptFailure('preview', params.filePath, () => getLocalSessionSource().preview(params)),
   importLocalSession: (params: ImportLocalSessionParams) =>

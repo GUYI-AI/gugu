@@ -156,6 +156,8 @@ vi.mock('@renderer/lib/hooks/use-toast', async (importOriginal) => ({
   toast: mocks.toast,
   dismissNotice: mocks.dismissNotice,
 }));
+vi.mock('@renderer/features/sessions/stores/session-registry', () => ({ sessionRegistry: { get: () => undefined } }));
+vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => undefined } }));
 vi.mock('@renderer/lib/machine-routing', () => ({
   machineRegistry: { machineOf: (id: string) => world.projectMachine[id] ?? null },
 }));
@@ -454,6 +456,104 @@ describe('会话历史(按目录分节)核心合同', () => {
     await dialog.getByRole('combobox').click();
     await screen.getByRole('option', { name: 'd22' }).click();
     await expect.element(dialog.getByText('远程会话示例')).toBeVisible();
+  });
+
+  it('预览保留用户原文、整理智能体标记，返回保留列表位置，选中不直接导入', async () => {
+    await page.viewport(390, 700);
+    const rows = Array.from({ length: 30 }, (_, i) => local({ key: 'local:preview-' + i, title: '对话记录 ' + i }));
+    mocks.list.mockResolvedValue(pageOf(rows));
+    mocks.previewLocalSession.mockResolvedValue({
+      turnCount: null, head: [{ role: 'user', content: '[STATUS] 能帮我整理这份清单吗？' }],
+      tail: [
+        { role: 'assistant', content: '[STATUS] 已按日期分好类，正在检查重复项目。' },
+        { role: 'assistant', content: '::browser-complete{title="已完成检查"}' },
+        { role: 'assistant', content: '[COMPLETE] 清单已整理好。需要我把下周要办的事项单独列出来吗？' + 'X'.repeat(250) },
+      ],
+    });
+    render(<AgentImportDialog onClose={() => {}} />);
+    const dialog = screen.getByTestId('agent-import-dialog');
+    const item = dialog.getByRole('button', { name: /对话记录 29/ });
+    await item.click();
+    await expect.element(dialog.getByText('已完成检查')).toBeVisible();
+    await expect.element(dialog.getByText('[STATUS] 能帮我整理这份清单吗？')).toBeVisible();
+    await expect.element(dialog.getByText('智能体', { exact: true })).toBeVisible();
+    await expect.element(dialog).not.toHaveTextContent('[COMPLETE]');
+    const surface = dialog.element();
+    expect(surface.scrollWidth).toBeLessThanOrEqual(surface.clientWidth);
+    const message = dialog.getByText(/清单已整理好/).element();
+    expect(message.scrollWidth).toBeLessThanOrEqual(message.clientWidth);
+    await dialog.getByRole('button', { name: '返回' }).click();
+    await expect.element(item).toBeInViewport();
+    await item.click();
+    await dialog.getByRole('button', { name: '选中此会话' }).click();
+    await expect.element(dialog.getByRole('checkbox', { name: '对话记录 29' })).toBeChecked();
+    expect(mocks.importLocalSession).not.toHaveBeenCalled();
+  });
+
+  it('单条导入收起选择器，成功后只打开一次新会话', async () => {
+    const pending = Promise.withResolvers<{ sessionId: string; projectId: string; alreadyImported: boolean }>();
+    mocks.list.mockResolvedValue(pageOf([BILLING_ROWS[0]]));
+    mocks.importLocalSession.mockReturnValue(pending.promise);
+    const close = vi.fn();
+    render(<AgentImportDialog onClose={close} />);
+    const dialog = screen.getByTestId('agent-import-dialog');
+    await dialog.getByRole('checkbox', { name: BILLING_ROWS[0].title }).click();
+    await dialog.getByRole('button', { name: /导入.*1/ }).click();
+    await expect.element(dialog).toHaveTextContent('正在导入智能体');
+    await expect.element(dialog.getByRole('combobox')).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(close).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(dialog.element().getBoundingClientRect().height).toBeLessThan(300));
+    pending.resolve({ sessionId: 'new-session', projectId: 'p1', alreadyImported: false });
+    await expect.element(dialog).toHaveTextContent('已成功导入');
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce(), { timeout: 3500 });
+    expect(mocks.openLink).toHaveBeenCalledExactlyOnceWith({ kind: 'session', sessionId: 'new-session', projectId: 'p1' });
+  });
+
+  it('批量进度按真实结果推进，只重试失败项，已有会话不重复计入成功数', async () => {
+    await page.viewport(390, 710);
+    const pending = Promise.withResolvers<void>();
+    const imported = { sessionId: 'new-id', projectId: 'p1', alreadyImported: false };
+    mocks.list.mockResolvedValue(pageOf(BILLING_ROWS.slice(0, 2)));
+    mocks.importLocalSession.mockResolvedValueOnce(imported).mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce({ ...imported, alreadyImported: true });
+    const close = vi.fn();
+    render(<AgentImportDialog onClose={close} />);
+    const dialog = screen.getByTestId('agent-import-dialog');
+    await dialog.getByRole('checkbox', { name: '全选当前列表' }).click();
+    await dialog.getByRole('button', { name: /导入.*2/ }).click();
+    await expect.element(dialog.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+    await expect.element(dialog).toHaveTextContent(BILLING_ROWS[1].title);
+    pending.reject(new Error('transcript-unreadable:record.jsonl'));
+    await expect.element(dialog).toHaveTextContent('部分导入成功');
+    await expect.element(dialog).toHaveTextContent('record.jsonl');
+    await dialog.getByRole('button', { name: '重试失败项' }).click();
+    await expect.element(dialog).toHaveTextContent('已成功导入 1 个智能体，已存在 1 条');
+    expect(mocks.importLocalSession).toHaveBeenCalledTimes(3);
+    expect(mocks.importLocalSession.mock.calls[2]).toEqual(mocks.importLocalSession.mock.calls[1]);
+    await dialog.getByRole('button', { name: '完成' }).click();
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(mocks.openLink).not.toHaveBeenCalled();
+  });
+
+  it('远端批量导入使用原设备，全部成功等待确认', async () => {
+    mocks.list.mockResolvedValue(pageOf(BILLING_ROWS));
+    mocks.remoteList.mockResolvedValue(pageOf(BILLING_ROWS));
+    const close = vi.fn();
+    render(<AgentImportDialog onClose={close} />);
+    const dialog = screen.getByTestId('agent-import-dialog');
+    await dialog.getByRole('combobox').click();
+    await screen.getByRole('option', { name: 'd22' }).click();
+    await dialog.getByRole('checkbox', { name: '全选当前列表' }).click();
+    await dialog.getByRole('button', { name: /导入.*2/ }).click();
+    await expect.element(dialog).toHaveTextContent('已成功导入 2 个智能体');
+    expect(mocks.remoteImport).toHaveBeenCalledTimes(2);
+    expect(mocks.remoteImport.mock.calls.every(([device]) => device === 'dev-d22')).toBe(true);
+    expect(mocks.importLocalSession).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    await dialog.getByRole('button', { name: '完成' }).click();
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    expect(mocks.openLink).not.toHaveBeenCalled();
   });
 
   it('导入默认不勾选，选择后才能导入', async () => {

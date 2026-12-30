@@ -5,6 +5,7 @@ import { appShutdownSignal } from '@main/app/app-shutdown';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent';
+import { externalSessionFilter } from '../session-import/external-sessions';
 import { codexImportIdentities } from '@main/core/session-import/codex-import-identity';
 import { log } from '@main/lib/logger';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
@@ -217,15 +218,19 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
     if (session.provider !== 'codex' && session.providerSessionId) imported.add(session.providerSessionId);
   }
   const originals = localPage?.rows ?? [];
+  const external = params.status === 'not-imported'
+    ? await externalSessionFilter(guguJoined.map(({ session }) => session))
+    : null;
   const codex = originals.filter(row => row.engine === 'codex');
   let codexUnavailable = false;
-  const importedCodex = await codexImportIdentities(codex, appShutdownSignal).catch((error: unknown) => {
+  const importedCodex = external ? null : await codexImportIdentities(codex, appShutdownSignal).catch((error: unknown) => {
     log.warn('[session-history] Could not check Codex imports', { error });
     codexUnavailable = true;
     return null;
   });
   let codexPending = 0;
   const localRows = originals.filter(row => {
+    if (external) return external(row.engine, row.providerSessionId);
     if (row.engine !== 'codex') return !imported.has(row.providerSessionId);
     if (!importedCodex) return false;
     const state = importedCodex.get(row)?.verification;
