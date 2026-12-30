@@ -1,3 +1,4 @@
+import { atCapacity, useFriendLimit } from '@/lib/usage/useLimitItems'
 import { useRef, useState } from 'react'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 import type { RequestAction, RequestItem } from '../../lib/requests/requestItems'
@@ -9,6 +10,8 @@ const requestLog = rendererLogger('contacts/requests')
 
 /** One request on the page: its row, the sheet the row opens, and the refusal of an answer under it. */
 export function RequestItemRow({ item, phone, onOpenGroupChat }: { item: RequestItem; phone: boolean; onOpenGroupChat?: (group: ContactGroupChat) => void }) {
+  const quota = useFriendLimit(item.pending && !!item.addsFriend, false)
+  const full = atCapacity(quota)
   const busyRef = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -32,7 +35,7 @@ export function RequestItemRow({ item, phone, onOpenGroupChat }: { item: Request
   const actions = {
     status: item.status,
     loading: busy,
-    onAccept: answer(item.accept),
+    onAccept: full ? undefined : answer(item.accept),
     acceptLabel: item.accept.label,
     onReject: item.reject && answer(item.reject),
     rejectLabel: item.reject?.label,
@@ -52,6 +55,7 @@ export function RequestItemRow({ item, phone, onOpenGroupChat }: { item: Request
         rejectData={item.reject?.data}
         rowData={item.data.row}
       />
+      {!error && full && quota?.message && <div role="status" className="!px-3 !pb-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{quota.message}</div>}
       {error ? <div role="alert" className="!px-2 !pb-2 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</div> : null}
       {open && item.detail ? (
         <RequestDetailSheet

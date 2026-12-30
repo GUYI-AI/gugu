@@ -694,7 +694,6 @@ export default {
       "count": "{{count}}",
       "add": "New",
       "ownedBy": "{{name}}'s",
-      "full": "This group has {{count}}",
       "emptyTitle": "No bots yet",
       "emptyBody": "Bring an agent that runs elsewhere into the group, such as Muse. It can be @-mentioned and replies under its own name.",
       "createTitle": "New bot",

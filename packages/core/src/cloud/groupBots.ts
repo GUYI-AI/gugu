@@ -4,7 +4,6 @@ import { rpcData, type GroupAdminRpcClient } from './groupAdmin'
 // 谁能做什么由数据库判:群里的人都能建;资料、密钥、来自哪里、停用、删除只有创建者;收到什么由群主和管理员改。
 // 读:chat.group_bots 给群里的人看本群的机器人(不在群里的人直接报错);identity.my_bots 是自己建的。
 
-export const GROUP_BOT_LIMIT = 10
 export const GROUP_BOT_NAME_MAX = 64
 export const GROUP_BOT_ORIGIN_MAX = 20
 

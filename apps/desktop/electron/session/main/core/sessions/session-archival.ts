@@ -45,32 +45,40 @@ function archivalStateOf(sessionId: string, archivedAt: string | null, journal: 
   return { ...value, archivedAt }
 }
 
+/** Plan the exact interval to submit while the session still refuses delivery. */
+export function restoredArchivalState(prior: SessionArchivalState, at = new Date().toISOString()): SessionArchivalState {
+  if (!prior.archivedAt) throw new Error('Cannot restore a session that is not archived')
+  const intervals = prior.intervals.map((interval) => ({ ...interval }))
+  const open = intervals.findLast((interval) => interval.restoredAt === null)
+  const start = open?.archivedAt ?? prior.archivedAt
+  if (archiveTimestamp(at) < archiveTimestamp(start)) throw new Error('Session archival clock moved backwards')
+  if (open) open.restoredAt = at
+  else intervals.push({ id: randomUUID(), archivedAt: start, restoredAt: at })
+  return { sessionId: prior.sessionId, archivedAt: null, revision: prior.revision + 1, intervals, removedIdentity: null }
+}
+
+/** Called inside the same transaction as the lifecycle transition. */
+export function writeSessionArchival(state: SessionArchivalState): string | null {
+  const { sessionId, archivedAt } = state
+  db.insert(kv).values({ key: keyFor(sessionId), value: JSON.stringify(state), updatedAt: Date.now() })
+    .onConflictDoUpdate({ target: kv.key, set: { value: JSON.stringify(state), updatedAt: Date.now() } }).run()
+  db.update(sessions).set({ archivedAt, updatedAt: sql`CURRENT_TIMESTAMP` }).where(eq(sessions.id, sessionId)).run()
+  return archivedAt
+}
+
 /** The row and its refusal interval commit together, before runtime teardown. */
 export function setSessionArchival(sessionId: string, archived: boolean, at = new Date().toISOString(), removedIdentity?: RemovedSessionIdentity | null, intervalId?: string): string | null {
   archiveTimestamp(at)
-  return db.transaction((tx) => {
-    const row = tx.select({ archivedAt: sessions.archivedAt }).from(sessions).where(eq(sessions.id, sessionId)).get()
-    if (!row) throw new Error(`Session not found: ${sessionId}`)
-    const prior = sessionArchivalState(sessionId)!
-    if (Boolean(row.archivedAt) === archived && removedIdentity === undefined) return row.archivedAt
+  return db.transaction(() => {
+    const prior = sessionArchivalState(sessionId)
+    if (!prior) throw new Error(`Session not found: ${sessionId}`)
+    if (Boolean(prior.archivedAt) === archived && removedIdentity === undefined) return prior.archivedAt
+    if (!archived) return writeSessionArchival(restoredArchivalState(prior, at))
     const intervals = prior.intervals.map((interval) => ({ ...interval }))
-    if (archived && !row.archivedAt) intervals.push({ id: intervalId ?? randomUUID(), archivedAt: at, restoredAt: null })
-    else if (!archived && row.archivedAt) {
-      // Pre-upgrade archives have no journal yet. Preserve their original start.
-      const open = intervals.findLast((interval) => interval.restoredAt === null)
-      const start = open?.archivedAt ?? row.archivedAt!
-      if (archiveTimestamp(at) < archiveTimestamp(start)) throw new Error('Session archival clock moved backwards')
-      if (open) open.restoredAt = at
-      else intervals.push({ id: randomUUID(), archivedAt: start, restoredAt: at })
-    }
-    const archivedAt = archived ? row.archivedAt ?? at : null
-    const state: SessionArchivalState = { sessionId, archivedAt, revision: prior.revision + 1, intervals,
+    if (!prior.archivedAt) intervals.push({ id: intervalId ?? randomUUID(), archivedAt: at, restoredAt: null })
+    return writeSessionArchival({ sessionId, archivedAt: prior.archivedAt ?? at, revision: prior.revision + 1, intervals,
       ...(intervalId && { detached: true }),
-      removedIdentity: archived ? removedIdentity ?? prior.removedIdentity : null }
-    tx.insert(kv).values({ key: keyFor(sessionId), value: JSON.stringify(state), updatedAt: Date.now() })
-      .onConflictDoUpdate({ target: kv.key, set: { value: JSON.stringify(state), updatedAt: Date.now() } }).run()
-    tx.update(sessions).set({ archivedAt, updatedAt: sql`CURRENT_TIMESTAMP` }).where(eq(sessions.id, sessionId)).run()
-    return archivedAt
+      removedIdentity: removedIdentity ?? prior.removedIdentity })
   })
 }
 

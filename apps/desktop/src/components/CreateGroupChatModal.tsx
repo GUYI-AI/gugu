@@ -1,4 +1,8 @@
 import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { resourceUsage } from '@/lib/usage/resources'
+import { atCapacity, useLimitUsage } from '@/lib/usage/useLimitItems'
+import { GroupCreationLimit } from './usage/GroupCreationLimit'
 import { useState } from 'react'
 import { TOUR_GROUP_CREATED } from '@/lib/productTourTask'
 import { useTranslation } from 'react-i18next'
@@ -19,6 +23,7 @@ import { IconButton } from './ui/IconButton'
 import { Sheet } from './ui/Sheet'
 
 const NAME_SHEET = { desktopWidth: 'min(476px, 100%)', mobileFitContent: true } as const
+const GROUP_CREATION = ['groups_per_user']
 
 type Draft = { step: 'name' | 'members'; name: string; chatId: string; picked: readonly string[] | null }
 const freshDraft = (): Draft => ({ step: 'name', name: '', chatId: crypto.randomUUID(), picked: null })
@@ -39,13 +44,19 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
   const { toast } = useToast()
   const mobile = useMobileShell()
   const [draft, setDraft] = useState(freshDraft)
+  const [refusal, setRefusal] = useState<string | null>(null)
   // While the person is still being asked nothing has started, so the button keeps its own words (greyed).
   const [busy, setBusy] = useState<'asking' | 'creating' | null>(null)
+  const usage = useLimitUsage(open && busy !== 'creating' ? GROUP_CREATION : null)
+  const limit = usage?.items.find(row => row.key === 'groups_per_user')
+  const full = atCapacity(limit)
   const name = draft.name.trim()
   // The brand is only the blank phone preview, never a name in the editable draft.
   const avatarName = mobile && !name ? inLanguage(brand().name, i18n.language) : name
 
   const create = async (ids: string[]) => {
+    if (full || busy) return
+    setRefusal(null)
     setBusy('asking')
     try {
       const go = await confirmInvite({ newGroup: name }, ids, 'create')
@@ -55,30 +66,37 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
       onCreated(chatId)
       window.dispatchEvent(new CustomEvent(TOUR_GROUP_CREATED, { detail: { chatId } }))
     } catch (e) {
-      toast(t('createGroup.failed'), 'error', messageForUser(e))
+      const denied = resourceLimitMessage(e)
+      if (denied) {
+        setRefusal(denied)
+        void resourceUsage.refresh(null)
+      } else toast(t('createGroup.failed'), 'error', messageForUser(e))
     } finally {
       setBusy(null)
     }
   }
-  const next = () => { if (name) setDraft((d) => ({ ...d, step: 'members' })) }
+  const next = () => { if (name && !full) setDraft((d) => ({ ...d, step: 'members' })) }
 
   const members = draft.step === 'members'
+  const advice = full || limit?.warning || refusal
+    ? <GroupCreationLimit item={limit} upgrade={usage?.upgrade} onClose={onClose} refusal={refusal} /> : null
   const groupNameInput = <Field.Input value={draft.name} onChange={(event) => setDraft((d) => ({ ...d, name: event.target.value }))} autoFocus={!mobile}
     onKeyDown={(event) => { if (event.key === 'Enter' && !isImeComposing(event)) { event.preventDefault(); next() } }}
     className="min-h-[var(--control-h-xl)] flex-1" data-testid="create-group-name" />
   return (
-    <Sheet open={open} onClose={onClose} focusFrame={mobile} onClosed={() => { setDraft(freshDraft()); onClosed?.() }}
+    <Sheet open={open} onClose={onClose} focusFrame={mobile} onClosed={() => { setDraft(freshDraft()); setRefusal(null); onClosed?.() }}
       {...(members ? MEMBER_PICKER_SHEET : NAME_SHEET)} testId="create-group-modal" ariaLabel={t('createGroup.title')}>
       {members ? (
         <MemberPicker
           title={t('group.picker.title', { ns: 'messaging' })}
           confirmLabel={() => t('createGroup.create')}
-          busy={busy !== null}
+          busy={busy !== null || full}
+          footer={advice && <div className="px-5 py-2">{advice}</div>}
           busyLabel={busy === 'creating' ? t('createGroup.creating') : undefined}
           initialSelectedIds={draft.picked ?? initialSelectedIds}
           underlineMobileSources
           phoneCreateGroup={mobile}
-          onBack={(picked) => setDraft((d) => ({ ...d, step: 'name', picked }))}
+          onBack={(picked) => { setRefusal(null); setDraft((d) => ({ ...d, step: 'name', picked })) }}
           allowEmptySelection
           onConfirm={create}
           onClose={onClose}
@@ -96,10 +114,11 @@ export function CreateGroupChatSheet({ open, onClose, onClosed, onCreated, initi
               {mobile ? <Field.Label>{t('createGroup.nameLabel')}</Field.Label> : groupNameInput}
             </div>
             {mobile ? groupNameInput : null}
+            {advice}
           </Field.Root>
           <div className={cn("gg-group-name-actions flex justify-end !px-5", !mobile && "gap-2 border-t border-[var(--border-subtle)] bg-[var(--page)] !pt-3 !pb-4")}>
             <Button variant="secondary" size={mobile ? 'lg' : 'md'} onClick={onClose}>{t('common.cancel')}</Button>
-            <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!name} onClick={next} className="gg-group-name-next" data-testid="create-group-next">{t('createGroup.next')}</Button>
+            <Button variant="primary" size={mobile ? 'lg' : 'md'} disabled={!name || full} onClick={next} className="gg-group-name-next" data-testid="create-group-next">{t('createGroup.next')}</Button>
           </div>
         </div>
       )}

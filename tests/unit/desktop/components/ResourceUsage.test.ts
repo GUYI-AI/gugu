@@ -1,0 +1,163 @@
+// @vitest-environment jsdom
+import { act, createElement, type ComponentProps } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { GroupChatSettings } from '@gugu/core/shared/types/chat'
+import { createReactHarness, typeInto } from '../../../support/testHarness'
+import { ResourceUsage } from '@/components/usage/ResourceUsage'
+import { GroupSettingsManagePage } from '@/components/chat/GroupSettingsManagePage'
+import { followRendererSession } from '@/lib/replica'
+import { link } from '@/lib/connection/link'
+import { announceRoomChange } from '@/lib/roomChanges'
+import { UI_EVENTS } from '@/lib/uiEvents'
+import type { ResourceItem } from '@/lib/usage/resources'
+
+const rpc = vi.hoisted(() => vi.fn())
+const shell = vi.hoisted(() => ({ mobile: false }))
+vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => shell.mobile, readMobileShell: () => shell.mobile }))
+vi.mock('@/lib/appLinks', async (original) => ({ ...await original<object>(), billingLinksAvailable: () => true }))
+vi.mock('@/lib/supabase', async (original) => ({ ...await original<object>(), chatDb: { rpc } }))
+vi.mock('@/components/chat/GroupAgentFloodSettings', () => ({ GroupAgentFloodSettings: () => null }))
+
+const row = (overrides: Partial<ResourceItem> = {}): ResourceItem => ({
+  key: 'agent_total', label: 'Agents', unit: 'count', used: 12, reserved: 0, limit: 15,
+  shared: false, observe_only: false, overage: 0, resets_at: null, warning: false, message: null, ...overrides,
+})
+const answer = (items: ResourceItem[], group: string | null = null, expires: string | null = null) => ({
+  data: { items, group_id: group, evaluated_at: '2032-07-08T12:00:00Z', expires_at: expires }, error: null,
+})
+let view: ReturnType<typeof createReactHarness>
+const text = () => view.container.textContent
+const render = (props: ComponentProps<typeof ResourceUsage> = {}) => view.render(createElement(ResourceUsage, props))
+
+beforeEach(() => {
+  rpc.mockReset()
+  shell.mobile = false
+  view = createReactHarness()
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+  followRendererSession('SIGNED_IN', 'first')
+})
+afterEach(() => {
+  view.cleanup()
+  followRendererSession('SIGNED_OUT', null)
+  vi.useRealTimers()
+})
+
+describe('resource usage', () => {
+  it('claims the server warning on the full view, and keeps a full-limit message on refresh', async () => {
+    const full = row({ key: 'friends', used: 17, limit: 17, message: 'At capacity' })
+    rpc.mockResolvedValueOnce(answer([row({ warning: true, message: 'Almost there' }), full]))
+      .mockResolvedValueOnce(answer([row(), full]))
+    await render()
+    expect(rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: null })
+    expect(text()).toContain('Almost there')
+    expect(text()).toContain('12 / 15')
+    expect(view.container.querySelector('[role="dialog"]')).toBeNull()
+    await act(async () => link.appReturned())
+    expect(text()).not.toContain('Almost there')
+    expect(text()).toContain('At capacity')
+  })
+
+  it('claims only the visible subset and separates overages, reservations and unlimited usage', async () => {
+    const file = row({ key: 'file_bytes', unit: 'bytes', used: 413, limit: null })
+    const download = row({ key: 'download_bytes', unit: 'bytes', used: 71, reserved: 7, limit: 68, observe_only: true,
+      shared: true, overage: 3, resets_at: '2032-08-01T00:00:00Z' })
+    rpc.mockResolvedValueOnce(answer([file, row()])).mockResolvedValueOnce(answer([download]))
+    await render({ keys: ['file_bytes'], scope: 'personal' })
+    expect(rpc).toHaveBeenLastCalledWith('resource_usage', { p_group: null, p_scope: 'personal', p_claim: true, p_keys: ['file_bytes'] })
+    expect(text()).toContain('已存最大文件413 B / 不限')
+    expect(text()).not.toContain('数字员工')
+    await render({ scope: 'shared' })
+    expect(rpc).toHaveBeenLastCalledWith('resource_usage', { p_group: null, p_scope: 'shared', p_claim: true, p_keys: null })
+    expect(text()).toContain('全队用量')
+    expect(text()).toContain('78 B / 68 B')
+    expect(text()).toContain('预留的 7 B')
+    expect(text()).toContain('已超出 3 B，仅记录')
+    expect(text()).toContain('重置')
+  })
+
+  it.each([false, true])('uses server limits and links to storage without offering upgrades on a phone (%s)', async (mobile) => {
+    shell.mobile = mobile
+    const sample = answer([
+      row({ used: 19 }),
+      row({ key: 'storage_bytes', unit: 'bytes', used: 870, limit: 960 }),
+      row({ key: 'groups_per_user', used: 0 }),
+      row({ key: 'file_bytes', unit: 'bytes', used: 71, limit: 111 }),
+      row({ key: 'cloud_computers', used: 0, limit: 0 }),
+    ])
+    rpc.mockResolvedValue({ ...sample, data: { ...sample.data, plan_label: 'Example',
+      group_limits: { group_members: 27, group_agents: 13, group_bots: 6 },
+      upgrade: { label: 'Custom', groups_per_user: 37, cloud_computers: 9 } } })
+    await render({ overview: true })
+    expect(text()).toContain('已用和上限')
+    expect(text()).toContain('Example')
+    expect(text()).toContain('超出 4 个，已有的照常用')
+    expect(text()).toContain('单个群最多 27 人，其中智能体 13 个、机器人 6 个。')
+    expect(text()).toContain('单个文件最大 111 B。已存最大文件为 71 B。')
+    expect(text()).toContain('未包含')
+    expect(text()?.includes('Custom')).toBe(!mobile)
+    expect(!!view.container.querySelector('a')).toBe(!mobile)
+    const open = vi.fn()
+    window.addEventListener(UI_EVENTS.openSettings, open)
+    try {
+      await act(async () => view.container.querySelector<HTMLButtonElement>('[data-resource="storage_bytes"] button')!.click())
+      expect(open.mock.calls[0][0].detail.section).toBe('files')
+    } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
+  })
+
+  it('does not expose the previous account after switching during a read', async () => {
+    const pending = Promise.withResolvers<ReturnType<typeof answer>>()
+    rpc.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(answer([row({ used: 2 })]))
+    await render()
+    expect(view.container.querySelector('[data-unknown]')).toBeTruthy()
+    await act(async () => followRendererSession('SIGNED_IN', 'second'))
+    await act(async () => pending.resolve(answer([row()])))
+    expect(text()).toContain('2 / 15')
+    expect(text()).not.toContain('12 / 15')
+  })
+
+  it('rejects missing limits and access failures, then retries the same scope', async () => {
+    rpc.mockResolvedValueOnce(answer([row({ limit: undefined })]))
+      .mockResolvedValueOnce({ error: { code: '42501', message: 'denied' } })
+      .mockResolvedValueOnce(answer([row()]))
+    await render()
+    for (let i = 0; i < 2; i++) {
+      expect(text()).toContain('无法加载用量')
+      expect(text()).not.toContain('不限')
+      await act(async () => view.container.querySelector('button')!.click())
+    }
+    expect(text()).toContain('12 / 15')
+  })
+
+  it('refreshes at the server expiry and reset without relying on the device clock', async () => {
+    vi.useFakeTimers()
+    rpc.mockResolvedValueOnce(answer([row()], null, '2032-07-08T12:00:04Z'))
+      .mockResolvedValueOnce(answer([row({ resets_at: '2032-07-08T12:00:03Z' })]))
+      .mockResolvedValueOnce(answer([row({ used: 0 })]))
+    await render()
+    await act(async () => vi.advanceTimersByTimeAsync(4_000))
+    expect(rpc).toHaveBeenCalledTimes(2)
+    await act(async () => vi.advanceTimersByTimeAsync(3_000))
+    expect(text()).toContain('0 / 15')
+  })
+
+  it('reads this group on roster changes and after editing its initially unset member limit', async () => {
+    const settings = { max_members: 2_147_483_647, join_mode: 'open' } as GroupChatSettings
+    const onUpdate = vi.fn(async () => true)
+    const members = row({ key: 'group_members', limit: null })
+    rpc.mockResolvedValueOnce(answer([members], 'room')).mockResolvedValueOnce(answer([row({ ...members, used: 13 })], 'room'))
+      .mockResolvedValueOnce(answer([row({ ...members, used: 13, limit: 19 })], 'room'))
+    await view.render(createElement(GroupSettingsManagePage, { chatId: 'room', settings, totalMembers: 12, onUpdate,
+      webhookCount: null, onOpenWebhooks: vi.fn() }))
+    expect(rpc).toHaveBeenCalledWith('resource_usage', { p_group: 'room', p_scope: 'all', p_claim: true, p_keys: null })
+    const input = view.container.querySelector<HTMLInputElement>('input[type="number"]')!
+    expect(input.value).toBe('')
+    expect(input.placeholder).toBe('不限')
+    await act(async () => announceRoomChange('first', 'room', 'roster', 2))
+    expect(text()).toContain('13 / 不限')
+    input.focus()
+    await typeInto(input, '19')
+    await act(async () => input.blur())
+    expect(onUpdate).toHaveBeenCalledWith({ max_members: 19 })
+    expect(text()).toContain('13 / 19')
+  })
+})

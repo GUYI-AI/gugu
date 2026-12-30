@@ -11,6 +11,12 @@ import '@/styles/tokens.css';
 import '@renderer/index.css';
 
 const longName = 'a-file-name-long-enough-to-be-wider-than-any-phone-screen-without-a-single-space.png';
+vi.mock('@/lib/usage/resources', async () => {
+  const { replica } = await import('@/lib/replica');
+  return { resourceUsage: replica({ name: 'resourceUsage', scope: 'account', read: async () => ({
+    items: [{ key: 'storage_bytes', used: 2_000_000_000, reserved: 0, limit: 3_100_000_000 }],
+  }) }) };
+});
 vi.mock('@/lib/fileStorage', () => ({
   markFileStorage: async () => 0,
   readFileStorageOverview: async () => ({

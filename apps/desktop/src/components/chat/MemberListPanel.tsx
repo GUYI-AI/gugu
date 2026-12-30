@@ -38,6 +38,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useWorkspace } from '../../lib/workspace/workspace'
 import type { ReactNode } from 'react'
 import type { TFunction } from 'i18next'
+import { GroupCapacity } from './GroupCapacity'
 import { useTranslation } from 'react-i18next'
 import { agentLocationText, resolveAgentLocation } from '../../lib/agentRunningStatusModels'
 import type {
@@ -362,6 +363,7 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
         })}
 
         {memberListSearch(snapshot, mobile, chatKind, query, setQuery, t)}
+        {chatKind === 'group' && snapshot && <GroupCapacity chatId={chatId} />}
 
         {settingsError ? <div role="alert" style={MEMBER_LIST_ERROR_STYLE}>{settingsError}</div> : null}
         {group.errorLine}

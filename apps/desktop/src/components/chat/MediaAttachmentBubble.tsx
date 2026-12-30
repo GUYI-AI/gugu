@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, type RefObject, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { uploadFailureReason } from './uploadFailureReason'
 import { revisionSha, type FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -238,7 +239,11 @@ function InlineImage({ meta: sent, messageId, chatId, isMine, sticker, onOpened 
     notifyExpired: () => toast(t('attachmentView.originalExpired'), 'info'),
   })
   if (fallback) return fallback
-  if (view.status === 'ready') return picture(view.objectUrl, !!view.arrived, (image) => { onOpened(); openImageFromThumb(image) }, isMine && <AttachmentUploadOverlay messageId={messageId} />)
+  if (view.status === 'ready') {
+    const reason = isMine && upload?.failed && resourceLimitMessage(upload.reason)
+    return <>{picture(view.objectUrl, !!view.arrived, (image) => { onOpened(); openImageFromThumb(image) }, isMine && <AttachmentUploadOverlay messageId={messageId} />)}
+      {reason && <div role="alert" className="max-w-72 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{reason}</div>}</>
+  }
   if (view.status === 'pending') return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} data-attachment-pending
     className="chat-inline-image chat-inline-image--pending chat-inline-image--awaiting" style={imageStyle}><span>{failedReason(upload, t) ?? t(pendingLabel(isMine, upload))}</span></div>
   return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} className="chat-inline-image chat-inline-image--pending" style={imageStyle} />

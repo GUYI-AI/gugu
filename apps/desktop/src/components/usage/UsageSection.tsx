@@ -8,12 +8,13 @@ import { RANGE_PRESETS, rangeFor, type RangePreset } from '../../lib/usage/deriv
 import { useCreditData } from './useUsageData'
 import { UsageCredits } from './UsageCredits'
 import { ActivitySection } from './ActivitySection'
+import { ResourceUsage } from './ResourceUsage'
 import { edition } from '@gugu/edition/renderer'
 import './usage.css'
 
 /**
  * #986:用量共用一套时间段。积分按账户算,设备筛选只属于下面的活跃区块。
- * 受管账号只换积分那块,由 edition 画;手机上这里不画,edition 在自己的页签里画。
+ * 资源看当前值，不受时间段影响。受管账号的资源和积分由 edition 一起画。
  */
 export function UsageSection() {
   const { t } = useTranslation('settings')
@@ -23,13 +24,16 @@ export function UsageSection() {
   const [preset, setPreset] = useState<RangePreset>('30d')
   return (
     <div className="gg-usage" data-testid="usage-section">
-      <div className="gg-usage-toolbar">
-        <SegmentedTabs
-          ariaLabel={t('usage.range')}
-          value={preset}
-          onChange={setPreset}
-          items={RANGE_PRESETS.map((p) => ({ value: p, label: t(`usage.ranges.${p}`), testId: `usage-range-${p}` }))}
-        />
+      <div className="gg-usage">
+        {!managed && <ResourceUsage overview />}
+        <div className="gg-usage-toolbar">
+          <SegmentedTabs
+            ariaLabel={t('usage.range')}
+            value={preset}
+            onChange={setPreset}
+            items={RANGE_PRESETS.map((p) => ({ value: p, label: t(`usage.ranges.${p}`), testId: `usage-range-${p}` }))}
+          />
+        </div>
       </div>
       <ActivitySection preset={preset} />
       {billing && (managed ? !mobile && <edition.usage.Credits /> : <ConfiguredCreditUsage preset={preset} />)}

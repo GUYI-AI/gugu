@@ -691,7 +691,6 @@ export default {
       "count": "{{count}} 个",
       "add": "新建",
       "ownedBy": "{{name}}的",
-      "full": "本群已有 {{count}} 个",
       "emptyTitle": "还没有机器人",
       "emptyBody": "把别处运行的智能体接进群，比如 Muse。它能被 @，用自己的名字回复。",
       "createTitle": "新建机器人",

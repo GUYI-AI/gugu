@@ -10,6 +10,8 @@ vi.mock('@/lib/fileStorage', () => ({
 }))
 
 const readOverview = vi.mocked(readFileStorageOverview)
+const rpc = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/supabase', async (original) => ({ ...await original<object>(), chatDb: { rpc } }))
 const overview: FileStorageOverview = {
   total_bytes: 2600,
   count: 6,
@@ -32,12 +34,24 @@ let ui: ReturnType<typeof createReactHarness>
 beforeEach(() => {
   ui = createReactHarness()
   readOverview.mockReset()
+  rpc.mockReset().mockResolvedValue({ data: { group_id: null, evaluated_at: '2032-07-08T12:00:00Z', expires_at: null,
+    items: [{ key: 'storage_bytes', label: 'Storage', unit: 'bytes', used: overview.total_bytes, reserved: 0,
+      limit: 5200, resets_at: null, shared: false, warning: false, observe_only: false, overage: 0, message: null }] }, error: null })
 })
 afterEach(() => ui.cleanup())
 
 const render = () => renderWithAppProviders(ui, createNode(FileStorageDashboard))
 const element = <T extends HTMLElement>(testId: string) => ui.container.querySelector<T>(`[data-testid="${testId}"]`)
 const names = () => [...ui.container.querySelectorAll('[data-testid="file-storage-file"] [data-field="name"]')].map((cell) => cell.textContent)
+
+it('claims only file storage and leaves the unused part of the bar empty', async () => {
+  readOverview.mockResolvedValue(overview)
+  await render()
+  await waitForCondition(() => element('file-storage-total')?.textContent?.includes(' / ') === true, 'the storage limit')
+  expect(rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'personal', p_claim: true, p_keys: ['storage_bytes'] })
+  const last = element('file-storage-bar-kept')!
+  expect(Number(last.getAttribute('x')) + Number(last.getAttribute('width'))).toBeCloseTo(500)
+})
 
 it('sorts expiring files before applying the five-row limit and preserves that order when expanded', async () => {
   readOverview.mockResolvedValue(overview)

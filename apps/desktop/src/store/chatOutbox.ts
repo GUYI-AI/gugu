@@ -12,7 +12,7 @@ import { OUTBOX_TIMEOUT_MS, OutboxRejected, OutboxTimeout, failureOf, type Outbo
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { folderRuleSendRefusal } from '../lib/files/folderRuleRefusal'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
-import { transferRefusalCode } from '@gugu/core/cloud/transferBudget'
+import { transferRefusalReason } from '@gugu/core/cloud/transferBudget'
 
 const CHAT_MESSAGE = 'chatMessage'
 /** The failure code of a file a folder rule refused. */
@@ -166,7 +166,7 @@ function registerChatMessageKind(outbox: Outbox, deps: ChatOutboxDeps): () => vo
       // A folder file forwarded after it was deleted: said in words, as a forwarded message whose file is gone is.
       if (error instanceof AttachmentsError && error.code === 'workspace_item_not_found') return { ...failureOf(error), message: i18n.t('forward.fileGone', { ns: 'messaging' }) }
       // Retrying a missing configuration or an exhausted allowance cannot make the transfer succeed.
-      const refusal = transferRefusalCode(error)
+      const refusal = transferRefusalReason(error)
       if (refusal) return { reason: 'rejected', message: refusal }
       return failureOf(error)
     },

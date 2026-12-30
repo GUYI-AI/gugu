@@ -6,6 +6,8 @@ import { GroupAgentFloodSettings } from './GroupAgentFloodSettings'
 import { joinModeDescription } from './chatPresentation'
 import { SettingsNavRow, SettingsSelectRow, SettingsToggleRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
+import { ResourceUsage } from '../usage/ResourceUsage'
+import { resourceUsage } from '../../lib/usage/resources'
 import {
   settingsCenteredRowStyle,
   settingsInputStyle,
@@ -34,18 +36,24 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
   onOpenWebhooks: () => void
 }) {
   const { t } = useTranslation('messaging')
+  const { t: settingsText } = useTranslation('settings')
   const mobile = useMobileShell()
-  const [maxMembersDraft, setMaxMembersDraft] = useState(String(settings.max_members))
+  // The non-null group settings column represents an unset cap with int4 max.
+  const memberLimit = settings.max_members === 2_147_483_647 ? '' : String(settings.max_members)
+  const [maxMembersDraft, setMaxMembersDraft] = useState(memberLimit)
   const [limitInvalid, setLimitInvalid] = useState(false)
-  useEffect(() => { setMaxMembersDraft(String(settings.max_members)) }, [settings.max_members])
+  useEffect(() => { setMaxMembersDraft(memberLimit); setLimitInvalid(false) }, [chatId, memberLimit])
 
   const commitMaxMembers = () => {
     const next = Number(maxMembersDraft.trim())
-    if (next === settings.max_members) { setLimitInvalid(false); return }
+    if (maxMembersDraft === memberLimit || next === settings.max_members) { setLimitInvalid(false); return }
     // 空 / 小数 / <1:不发请求、不把非法值乐观写进本地(否则输入框会闪出 NaN),留着草稿并说明原因。
     if (!maxMembersDraft.trim() || !Number.isInteger(next) || next < 1) { setLimitInvalid(true); return }
     setLimitInvalid(false)
-    void onUpdate({ max_members: next }).then((ok) => { if (!ok) setMaxMembersDraft(String(settings.max_members)) })
+    void onUpdate({ max_members: next }).then((ok) => {
+      if (ok) void resourceUsage.refresh(chatId)
+      else setMaxMembersDraft(memberLimit)
+    })
   }
 
   const joinModes = [
@@ -100,6 +108,7 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
             type="number"
             min={1}
             aria-label={t('group.settings.memberLimit')}
+            placeholder={memberLimit ? undefined : settingsText('usage.resources.unlimited')}
             value={maxMembersDraft}
             onChange={(event) => setMaxMembersDraft(event.target.value)}
             className="gg-room-number"
@@ -111,6 +120,7 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         </div>
       </div>
       {limitInvalid ? <div role="alert" style={limitErrorStyle}>{t('group.settings.memberLimitError')}</div> : null}
+      <ResourceUsage groupId={chatId} />
     </>
   )
   return mobile ? <div className="gg-room-manage">{content}</div> : content

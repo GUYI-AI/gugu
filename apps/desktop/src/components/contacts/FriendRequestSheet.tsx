@@ -1,3 +1,4 @@
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AskSheet } from '../ui/Ask'
@@ -68,7 +69,7 @@ export function FriendRequestSheet({ peer, onSend, onClose }: {
         />
       </Field.Root>
       <div role="alert" data-testid="friend-request-failed" className="gg-askbox-held text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--danger-fg)]">
-        {error ? <span className="line-clamp-2">{t('friendSearch.sendFailed', { detail: error })}</span> : null}
+        {resourceLimitMessage(error) ?? (error ? <span className="line-clamp-2">{t('friendSearch.sendFailed', { detail: error })}</span> : null)}
       </div>
     </AskSheet>
   )

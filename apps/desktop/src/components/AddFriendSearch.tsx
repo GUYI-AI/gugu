@@ -10,6 +10,8 @@ import { openLinkTarget, OpenSuperseded } from '../lib/guguLinks'
 import { chatService } from '../lib/chat'
 import { edition } from '@gugu/edition/renderer'
 import { notify } from '../lib/notices'
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { atCapacity, useFriendLimit } from '@/lib/usage/useLimitItems'
 import { messageForUser } from '../lib/userFacingError'
 import type { ContactUser } from '@gugu/core/shared/types/contacts'
 import { useDebounce } from '@renderer/lib/hooks/useDebounce'
@@ -102,12 +104,13 @@ type Status = 'colleague' | 'friend' | 'sent' | 'unread' | null
 // 同事本来就免好友:标「同事」,按钮是「发消息」,不走申请。
 
 function ResultRow({
-  user, text, status, active, open, note, sending, error,
+  user, text, status, active, open, note, sending, error, full,
   onPick, onOpen, onMessage, onNote, onCancel, onSend, onAgain,
 }: {
   user: ContactUser
   text: string
   status: Status
+  full: boolean
   active: boolean
   open: boolean
   note: string
@@ -129,7 +132,7 @@ function ResultRow({
     : status === 'sent'
       ? <span data-testid="friend-search-sent" className="inline-flex items-center gap-1 whitespace-nowrap text-[length:var(--font-body)] text-[var(--text-secondary)]"><Check size={14} aria-hidden />{t('friendSearch.requestSent')}</span>
       : open || status === 'unread' ? null
-        : <Button variant={active ? 'primary' : 'secondary'} size="sm" data-testid="friend-search-add" onClick={onOpen}>{t('friendSearch.add')}</Button>
+        : <Button variant={active ? 'primary' : 'secondary'} size="sm" data-testid="friend-search-add" disabled={full} onClick={onOpen}>{t('friendSearch.add')}</Button>
   return (
     <div data-testid="friend-search-result" data-user-id={user.id} className={cn('rounded-[var(--radius-surface)]', open && 'shadow-[inset_0_0_0_1px_var(--border-color)] pb-3')}>
       <div className="gg-list-row gg-row" data-static="" data-selected={active && !open ? '' : undefined} onMouseEnter={onPick}>
@@ -158,12 +161,12 @@ function ResultRow({
               else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSend() }
             }}
           />
-          {error ? <div role="alert" data-testid="friend-request-failed" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('friendSearch.sendFailed', { detail: error })}</div> : null}
+          {error ? <div role="alert" data-testid="friend-request-failed" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{resourceLimitMessage(error) ?? t('friendSearch.sendFailed', { detail: error })}</div> : null}
           <div className="flex items-center justify-between gap-3">
             <span className={captionClass}>{t('friendSearch.noteHint')}</span>
             <span className="flex gap-2">
               <Button variant="ghost" size="sm" disabled={sending} onClick={onCancel}>{t('common.cancel')}</Button>
-              <Button variant="primary" size="sm" disabled={sending} data-testid="friend-request-send" onClick={onSend}>
+              <Button variant="primary" size="sm" disabled={sending || full} data-testid="friend-request-send" onClick={onSend}>
                 {sending ? t('friendSearch.sending') : error ? t('common.retry') : t('friendSearch.send')}
               </Button>
             </span>
@@ -257,6 +260,8 @@ export function AddFriendSearch({
     : mine?.has(u.id) ? 'friend' : sentIds.has(u.id) ? 'sent' : directoryUnread ? 'unread' : null
   const visible = useContactVisibility()
   const results = (answer ?? previous ?? []).filter(person => visible(person.id))
+  const quota = useFriendLimit(mode === 'contact' && results.some(u => u.type === 'human' && !statusOf(u)), true)
+  const full = atCapacity(quota)
   const current = Math.min(active, Math.max(0, results.length - 1))
   // 框里的字和画着的结果对得上,Enter 才是「加这一行」;否则 Enter 是「现在就搜」。
   const showingTyped = !!answer && !fetching && submitted!.text === query.trim()
@@ -301,7 +306,7 @@ export function AddFriendSearch({
   }
   const openNote = (u: ContactUser) => {
     if (statusOf(u) === 'colleague') { void openMessage(u); return }
-    if (statusOf(u)) return
+    if (statusOf(u) || (full && u.type === 'human')) return
     setOpenId(u.id); setNote(''); setSendError(null)
   }
   const closeNote = () => {
@@ -310,7 +315,7 @@ export function AddFriendSearch({
     input.current?.focus()
   }
   async function submitRequest(target: ContactUser) {
-    if (sending) return
+    if (sending || (full && target.type === 'human')) return
     setSending(true)
     setSendError(null)
     try {
@@ -346,6 +351,7 @@ export function AddFriendSearch({
       user={u}
       text={submitted?.text ?? ''}
       status={statusOf(u)}
+      full={full && u.type === 'human'}
       active={results[current]?.id === u.id}
       open={openId === u.id}
       note={note}
@@ -423,6 +429,8 @@ export function AddFriendSearch({
   } else {
     body = (
       <div className={cn('flex flex-col transition-opacity duration-[var(--dur-fast)]', phoneDirectory && 'gg-phone-add-contact-rows', (!answer || fetching) && 'opacity-60')}>
+        {quota?.message && (full || quota.warning) && !sendError &&
+          <p role="status" className="!px-1.5 !pt-2.5 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{quota.message}</p>}
         {results.length > 0 ? <><SectionLabel className="!mt-3">{t('sectionPane.counted', { label: t('panel.contactSectionTitle'), count: results.length })}</SectionLabel>{results.map(rowFor)}</> : null}
         {directory.notice}
       </div>

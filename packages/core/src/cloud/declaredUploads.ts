@@ -1,6 +1,6 @@
 // The server lists the upload duties and their original keys; this device keeps the bytes and caches the live plan.
 import { AttachmentsError, declaredUploadState, finishDeclaredAttachment, pendingAttachmentUploads, retryableAttachmentError, type AttachmentsEndpoint, type AttachmentUploadPlan, type DeclaredUploadState } from './attachmentsApi'
-import { transferRefusalCode } from './transferBudget'
+import { transferRefusalReason } from './transferBudget'
 
 export type AttachmentUploadTask = { messageId: string; chatId: string; as: string; pendingKey: string; sha256: string; name: string; contentType: string; size: number }
 export type DeclaredUploadProgress = { sha256: string; chatId?: string; loaded: number; total: number; attempt: number; failed?: boolean; final?: boolean; reason?: string }
@@ -152,7 +152,7 @@ export function createDeclaredUploads(host: DeclaredUploadHost) {
       const final = changed || error instanceof AttachmentsError && !missing && !signIn && !retryableAttachmentError(error)
       const retryable = !final && !signIn
       // Preserve the refusal through the host boundary for the reader's language.
-      const reason = changed ? ORIGINAL_CHANGED : transferRefusalCode(error) ?? undefined
+      const reason = changed ? ORIGINAL_CHANGED : transferRefusalReason(error) ?? undefined
       if (signIn) authWaiting.add(session.messageId)
       if (final) { permits.delete(session.messageId); terminal.add(session.messageId); retrying.delete(session.messageId); settleRetry() }
       else if (retryable) { retrying.add(session.messageId); tryAgain() }

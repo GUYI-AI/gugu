@@ -1,6 +1,9 @@
 import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
-import { useId, useState, type ReactNode } from 'react'
-import { replica, useReplica } from '../../lib/replica'
+import { useContext, useId, useState, type ReactNode } from 'react'
+import { replica, retryOf, useReplica } from '../../lib/replica'
+import { SurfaceShownContext } from '../../lib/retainedSurface'
+import { resourceUsage } from '../../lib/usage/resources'
+import { usageBytes } from '../usage/format'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
 import { formatBytes } from '@gugu/core/cloud/serverMachineHealth'
@@ -50,6 +53,10 @@ export function FileStorageDashboard() {
   const rulesTitleId = useId()
   const reading = useReplica(fileStorageOverview, [])
   const overview = reading.state === 'value' ? reading.value : null
+  // This dashboard breaks down one account's files. Never compare its bytes to a shared pool.
+  const shown = useContext(SurfaceShownContext)
+  const quota = useReplica(resourceUsage, shown && overview ? [null, 'personal', true, ['storage_bytes']] : null)
+  const storage = quota.state === 'value' && !quota.error ? quota.value.items.find((row) => row.key === 'storage_bytes') : undefined
   const [actionFailed, setFailed] = useState('')
   const failed = actionFailed || (reading.state === 'error' ? messageForUser(reading.error) : '')
   const [cleaning, setCleaning] = useState(false)
@@ -61,7 +68,7 @@ export function FileStorageDashboard() {
   // The portaled popup uses .gg-usage itself for the file class colors.
   const { theme } = useTheme()
 
-  const load = () => { setFailed(''); void fileStorageOverview.refresh() }
+  const load = () => { setFailed(''); void fileStorageOverview.refresh(); void resourceUsage.refresh(null) }
   if (!overview) return failed
     ? <SettingsGroup title={t('fileStorage.dashboard.title')}>
         <SettingsRow description={<ReadFailed kind="block" message={failed} onRetry={load} />} />
@@ -97,7 +104,12 @@ export function FileStorageDashboard() {
   const rules = overview.expiry ? t('fileStorage.dashboard.keptRule', { size: size(overview.expiry.large_file_bytes), days: Math.round(overview.expiry.idle_seconds / 86400) })
     : t('fileStorage.dashboard.keptRuleNoExpiry')
   const closeRules = () => setRulesOpen(false)
-  const segments = storageBarSegments(overview)
+  const total = storage ? storage.used + storage.reserved : Number(overview.total_bytes)
+  const limit = storage?.limit
+  const segments = storageBarSegments(overview, storage?.used, limit)
+  const note = storage && limit != null && !storage.observe_only && total >= limit
+    ? total > limit ? t('usage.resources.storageOver', { amount: usageBytes(total - limit) }) : t('usage.resources.storageReached')
+    : storage?.warning ? t('usage.resources.storageNear') : null
   // A machine that keeps no file has nothing to say here.
   const machines = overview.machines.filter((machine) => Number(machine.files) > 0)
   return (
@@ -108,7 +120,10 @@ export function FileStorageDashboard() {
         <div className="gg-phone-file-summary flex flex-wrap items-end justify-between gap-4">
           <div className="gg-phone-file-totals min-w-0">
             <span className="gg-phone-file-label">{t('fileStorage.dashboard.title')}</span>
-            <span className="text-[length:var(--font-heading)] leading-7 font-semibold text-[var(--fg)]" data-testid="file-storage-total">{size(overview.total_bytes)}</span>
+            <span className="text-[length:var(--font-heading)] leading-7 font-semibold text-[var(--fg)]" data-testid="file-storage-total">
+              {usageBytes(total)}
+              {limit !== undefined && <span className={mobile ? undefined : 'text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]'}> / {limit === null ? t('usage.resources.unlimited') : usageBytes(limit)}</span>}
+            </span>
             <span className="gg-phone-file-count ml-[6px] text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.total', { count: overview.count })}</span>
           </div>
           <Popover.Root open={cleaning} onOpenChange={(open) => { setCleaning(open); if (open) setPicked(true) }}>
@@ -137,7 +152,7 @@ export function FileStorageDashboard() {
             </Popover.Positioner></Popover.Portal>
           </Popover.Root>
         </div>
-        {/* One bar split by class, widths in proportion to bytes; a 2-unit gap between segments. */}
+        {/* The two file classes share the occupied part, leaving unused capacity visible. */}
         <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden className="gg-phone-file-bar mt-[10px] block h-[10px] w-full overflow-hidden rounded-full bg-[var(--muted)]">
           {segments.map(({ name, x, width }) => (
             <rect key={name} data-testid={`file-storage-bar-${name}`} x={x} y={0} width={width} height={10} className={FILL[name]} />
@@ -158,6 +173,9 @@ export function FileStorageDashboard() {
             </span>
           ))}
         </div>
+        {quota.state !== 'unknown' && quota.error && <ReadFailed kind="block" message={t('usage.unread')} onRetry={retryOf(quota)} />}
+        {storage && storage.reserved > 0 && <SettingsNote className="col-span-full">{t('usage.resources.reserved', { amount: usageBytes(storage.reserved) })}</SettingsNote>}
+        {note && <SettingsNote role="status" className="col-span-full">{note}</SettingsNote>}
       </section>
 
       {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
@@ -246,13 +264,14 @@ export function FileStorageDashboard() {
   }
 }
 
-function storageBarSegments(overview: FileStorageOverview) {
+function storageBarSegments(overview: FileStorageOverview, stored: number | undefined, limit: number | null | undefined) {
   const used = CLASSES.filter((name) => Number(overview.classes[name].bytes) > 0)
   const bytesOf = (name: FileStorageClass) => Number(overview.classes[name].bytes)
   const usedBytes = used.reduce((sum, name) => sum + bytesOf(name), 0)
+  const width = limit && stored !== undefined ? 1000 * Math.min(1, stored / limit) : 1000
   return used.map((name, index) => {
     const before = used.slice(0, index).reduce((sum, other) => sum + bytesOf(other), 0)
-    return { name, x: (before / usedBytes) * 1000 + (index ? 1 : 0), width: Math.max(0, (bytesOf(name) / usedBytes) * 1000 - (index ? 1 : 0) - (index < used.length - 1 ? 1 : 0)) }
+    return { name, x: (before / usedBytes) * width + (index ? 1 : 0), width: Math.max(0, (bytesOf(name) / usedBytes) * width - (index ? 1 : 0) - (index < used.length - 1 ? 1 : 0)) }
   })
 }
 

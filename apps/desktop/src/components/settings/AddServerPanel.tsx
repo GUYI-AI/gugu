@@ -23,6 +23,8 @@ import { Popover } from '../ui/Popover'
 import { Unknown } from '../ui/Unknown'
 import { cn } from '../../lib/cn'
 import { InstallProgress, type InstallLanding } from './addServer/InstallProgress'
+import { MachineLimitNotice } from './addServer/MachineLimitNotice'
+import { machineLimitCheck } from './addServer/machineLimitReplicas'
 import { OneLineInstall } from './addServer/OneLineInstall'
 import { filterSshConfigHosts, landedDevice } from './addServer/addServerFormat'
 import { desktopIpc } from '../../platform/desktopIpc'
@@ -70,6 +72,7 @@ export function AddServerPanel({
   onClose,
   onAdded,
   onUpgrade,
+  checkCapacity,
   relogin,
 }: {
   method: AddServerMethod
@@ -78,6 +81,7 @@ export function AddServerPanel({
   onAdded: (added: AddedServer) => void
   /** 机器数到上限(#6264)时的「升级会员」;「移除一台机器」= 收起这块,回到下面的设备列表。 */
   onUpgrade?: () => void
+  checkCapacity?: boolean
   /**
    * #6264 设备行上的「重新登录」:这台桌面记着怎么 SSH 过去的那台机器,展开就直接开始。
    * 已经装好的机器上,同一套流程跳过下载与注册、只做登录(behavior:SSH 机器可一键重登)。
@@ -137,6 +141,11 @@ export function AddServerPanel({
   // 远程隧道那一行命令没有安装状态,那台机器出现了由它自己来说。
   const [tunnelAppeared, setTunnelAppeared] = useState(false)
   const added = method === 'tunnel' ? tunnelAppeared : Boolean(result)
+  // Check a prospective new identity with the same read-only RPC as enrollment. Never interrupt
+  // an installation or re-login, and never infer the occupants of a shared allowance from this device.
+  const [candidate] = useState(() => crypto.randomUUID())
+  const check = useReplica(machineLimitCheck, checkCapacity && !relogin && !runId && !added ? [candidate, method] : null)
+  const refusal = check.state === 'value' && !check.error ? check.value : null
   const landing: InstallLanding | null = !result ? null : landed ? 'online' : landingSlow ? 'slow' : 'waiting'
 
   // 收起时还在装 ⇒ 当作取消,❌ 让它在看不见的地方继续问密码。
@@ -241,7 +250,9 @@ export function AddServerPanel({
           <Button size="sm" variant="ghost" className="-mr-[9px] px-2" onClick={(event) => { if (state && !state.finished) cancel(); else if (event.detail < 2) onClose() }} data-testid="add-server-close">{t('devices.cancel')}</Button>
         )}
       </div>
-      {method === 'tunnel' ? (
+      {refusal ? (
+        <MachineLimitNotice refusal={refusal} onUpgrade={onUpgrade} onRemoveMachine={onClose} />
+      ) : method === 'tunnel' ? (
         <OneLineInstall
           onAdded={(deviceId) => onAdded({ deviceId, name: null })}
           onAppeared={setTunnelAppeared}

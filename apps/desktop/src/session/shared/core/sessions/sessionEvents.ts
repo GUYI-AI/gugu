@@ -26,6 +26,8 @@ export const sessionChangedChannel = defineEvent<{
   sessionId: string;
   projectId: string;
   changes: {
+    /** An offline restore was refused when this host reconnected. */
+    restoreRefusal?: string;
     /** The native thread reported its persisted record location; readers reopen that source. */
     nativeRecordPath?: true;
     /** The host read journal changed; list subscribers reread the unseen reply keys. */
