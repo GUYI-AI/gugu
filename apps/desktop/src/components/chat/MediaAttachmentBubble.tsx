@@ -21,6 +21,7 @@ import { useToast } from '../toastContext'
 import { FileAttachmentCard } from './FileAttachmentCard'
 import { isStickerImage, stickerImageBox } from './messageStickerPresentation'
 import { AttachmentUploadOverlay } from './AttachmentUploadOverlay'
+import { useVideoCover } from './useVideoCover'
 import { VideoAttachment } from './VideoAttachment'
 import { classifyDocumentPreview } from './documentPreview'
 import { useAttachmentUploadProgress, type AttachmentUploadProgress } from '../../lib/attachmentUploadProgress'
@@ -68,8 +69,9 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
   const upload = useAttachmentUploadProgress(messageId)
   const sticker = isStickerImage(message, sent)
   const caption = meta.caption ? <div className="contents" data-message-words><Markdown trust="chat" content={mention?.content ?? meta.caption} message={message} onAccent={isMine && !sticker} mentionMarker={mention?.mentionMarker} /></div> : null
-  if (showsAsVideo(meta, messageId, metadata)) return <div ref={box} className={FIT_BUBBLE}>
-    <VideoAttachment meta={meta} metadata={metadata.data ?? meta.fileMetadata} messageId={messageId} isMine={isMine} near={near} onOpen={() => { noteDeliveryOpened(message); onOpenFile?.(meta) }} />{caption}</div>
+  const cover = useVideoCover(videoSourceShown(meta, messageId, metadata), metadata.data ?? meta.fileMetadata, near)
+  if (cover) return <div ref={box} className={FIT_BUBBLE}>
+    <VideoAttachment meta={meta} cover={cover} messageId={messageId} isMine={isMine} onOpen={() => { noteDeliveryOpened(message); onOpenFile?.(meta) }} />{caption}</div>
   const fromMetadata = attachmentCardFromMetadata({ meta, messageId, isMine, box, caption, metadata, upload, t })
   if (fromMetadata) return fromMetadata
   const renderable = isRenderableImage(meta.fileName, meta.mimeType)
@@ -121,12 +123,17 @@ function readsOnceNear(meta: ParsedAttachment) {
 
 /**
  * A video the app can play is shown by its picture: once its file stands, and on the device sending it from the start. Every
- * other state (someone else still uploading, expired, gone) is the file card's to say.
+ * other state (someone else still uploading, expired, gone) is the file card's to say. Null: not shown that way.
  */
+function videoSourceShown(meta: ParsedAttachment, messageId: string, metadata: { data: FileMetadata | undefined; isError: boolean }) {
+  return showsAsVideo(meta, messageId, metadata) ? meta.source : null
+}
+
 function showsAsVideo(meta: ParsedAttachment, messageId: string, metadata: { data: FileMetadata | undefined; isError: boolean }) {
   if (meta.source.kind === 'gone' || classifyDocumentPreview(meta) !== 'video') return false
   const sending = () => !!sentFilePreview(meta.source, messageId, revisionSha(meta.fileMetadata))
-  if (meta.source.kind === 'url' && meta.source.url.startsWith('blob:')) return !!sentFileCopy(meta.source)
+  // A web address is not read here: only what this device itself holds under a blob: address.
+  if (meta.source.kind === 'url') return meta.source.url.startsWith('blob:') && !!sentFileCopy(meta.source)
   const status = metadata.data?.status
   if (status === 'pending' || status === 'failed') return sending()
   return !metadata.isError && (status === undefined || status === 'ready')

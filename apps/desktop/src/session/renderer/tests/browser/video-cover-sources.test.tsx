@@ -1,0 +1,104 @@
+/**
+ * A video in a message is shown by its picture only where a cover can be read. A session's file is read a part at a time
+ * over that session's own read; a web address is not read at all. Never an empty frame: otherwise it is the file card.
+ * The read layer is real; only the session machine's chunk read is stood in for, over a real recording.
+ */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { BufferTarget, CanvasSource, Output, WebMOutputFormat } from 'mediabunny'
+import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { MediaAttachmentBubble } from '@/components/chat/MediaAttachmentBubble'
+import { lendSessionFileReader } from '@/lib/sessionFileReaders'
+import { LocalizationProvider } from '@/i18n'
+import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
+import { until } from '../../../../../../../tests/support/awaitCondition'
+import '@/styles/tokens.css'
+import '@renderer/index.css'
+import '@/i18n/registerMessagingCatalog'
+
+let view: ReturnType<typeof createReactHarness>
+let returnReader = () => {}
+beforeEach(() => { view = createReactHarness() })
+afterEach(() => { returnReader(); view.cleanup() })
+
+/** A red opening frame, then sixteen seconds of noise: a few MB, of which the cover needs the start and the index. */
+async function recording(): Promise<Uint8Array> {
+  const canvas = new OffscreenCanvas(640, 360), paint = canvas.getContext('2d')!
+  const pixels = paint.createImageData(640, 360)
+  const target = new BufferTarget()
+  const output = new Output({ format: new WebMOutputFormat(), target })
+  const picture = new CanvasSource(canvas, { codec: 'vp8', bitrate: 6_000_000, keyFrameInterval: 1 })
+  output.addVideoTrack(picture)
+  await output.start()
+  for (let frame = 0; frame < 160; frame++) {
+    for (let at = 0; at < pixels.data.length; at += 65_536) crypto.getRandomValues(pixels.data.subarray(at, Math.min(at + 65_536, pixels.data.length)))
+    paint.putImageData(pixels, 0, 0)
+    if (frame === 0) { paint.fillStyle = '#f00'; paint.fillRect(0, 0, 640, 360) }
+    await picture.add(frame / 10, 1 / 10)
+  }
+  await output.finalize()
+  return new Uint8Array(target.buffer!)
+}
+
+function sessionKeeps(bytes: Uint8Array) {
+  const asked = { bytes: 0, whole: 0 }
+  returnReader = lendSessionFileReader('session', {
+    whole: async () => { asked.whole++; return new Blob([bytes as BlobPart], { type: 'video/webm' }) },
+    chunk: async (_path, offset, length) => {
+      const part = bytes.subarray(offset, offset + Math.min(length, 512 * 1024))
+      asked.bytes += part.length
+      let binary = ''
+      for (let at = 0; at < part.length; at += 32_768) binary += String.fromCharCode(...part.subarray(at, at + 32_768))
+      return { size: bytes.length, etag: '1', data: btoa(binary) }
+    },
+  })
+  return asked
+}
+
+const video = (source: ParsedAttachment['source']): ParsedAttachment =>
+  ({ kind: 'file', fileName: 'clip.webm', mimeType: 'video/webm', sizeBytes: 5, source })
+const inSession = video({ kind: 'session-file', sessionId: 'session', path: 'clip.webm', sha256: 'a'.repeat(64) })
+
+const show = (meta: ParsedAttachment) => renderWithAppProviders(view,
+  <LocalizationProvider><MediaAttachmentBubble meta={meta} message={{ id: 'video', chat_id: 'chat' } as MessageItem} isMine={false} /></LocalizationProvider>)
+const frame = () => view.container.querySelector('[data-testid="message-attachment-video"]')
+const picture = () => view.container.querySelector<HTMLImageElement>('[data-testid="message-attachment-video"] img')
+
+it("draws a session video's cover from a part of it", async () => {
+  const bytes = await recording()
+  expect(bytes.length).toBeGreaterThan(4 * 1024 * 1024)
+  const asked = sessionKeeps(bytes)
+  await show(inSession)
+  await until('the cover is drawn', () => !!picture()?.naturalWidth)
+  expect(picture()!.naturalWidth).toBe(560)
+  // The opening frame: the one that costs least to read.
+  const seen = new OffscreenCanvas(1, 1).getContext('2d')!
+  seen.drawImage(picture()!, 0, 0, 1, 1)
+  const [red, green, blue] = seen.getImageData(0, 0, 1, 1).data
+  expect([red! > 200, green! < 60, blue! < 60]).toEqual([true, true, true])
+  expect(asked.whole).toBe(0)
+  expect(asked.bytes).toBeLessThanOrEqual(bytes.length / 2)
+})
+
+it('is the file card when the session file gives no cover', async () => {
+  const asked = sessionKeeps(new Uint8Array(3 * 1024 * 1024))
+  await show(inSession)
+  await until('the frame gives way to the card', () => !frame())
+  expect(view.container.textContent).toContain('clip.webm')
+  expect(asked.whole).toBe(0)
+})
+
+it('is the file card where nothing lends the session read', async () => {
+  await show(inSession)
+  await until('the frame gives way to the card', () => !frame())
+  expect(view.container.textContent).toContain('clip.webm')
+})
+
+it('is the file card for a web address, which is not fetched', async () => {
+  const fetched = vi.spyOn(window, 'fetch')
+  await show(video({ kind: 'url', url: 'https://files.invalid/clip.webm' }))
+  expect(frame()).toBeNull()
+  expect(view.container.textContent).toContain('clip.webm')
+  expect(fetched.mock.calls.filter(([input]) => String(input instanceof Request ? input.url : input).includes('files.invalid'))).toEqual([])
+  fetched.mockRestore()
+})

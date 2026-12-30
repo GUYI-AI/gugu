@@ -17,9 +17,15 @@ const POSTER_AT_SECONDS = 1
 
 const even = (value: number) => Math.max(2, Math.round(value / 2) * 2)
 
-async function openVideo(file: Blob) {
+/** A video read a part at a time (`end` excluded): only what is asked of it leaves where it is kept. */
+export type RangedVideo = { size: number; read: (start: number, end: number) => Promise<Uint8Array> }
+
+async function openVideo(file: Blob | RangedVideo) {
   const media = await import('mediabunny')
-  const input = new media.Input({ source: new media.BlobSource(file), formats: media.ALL_FORMATS })
+  const source = file instanceof Blob ? new media.BlobSource(file)
+    // Reads ahead as from a disk, in small steps: nothing streams on past what was asked.
+    : new media.CustomSource({ getSize: () => file.size, read: file.read, prefetchProfile: 'fileSystem' })
+  const input = new media.Input({ source, formats: media.ALL_FORMATS })
   const track = await input.getPrimaryVideoTrack()
   if (!track) { input.dispose(); throw new Error('The file has no video track') }
   return { media, input, track }
@@ -78,13 +84,18 @@ export async function videoSize(file: Blob): Promise<VideoSize | undefined> {
   } catch { return undefined }
 }
 
-/** The frame a video is shown by, as a canvas no wider than `maxWidth`. */
-export async function videoFrame(file: Blob, maxWidth: number): Promise<HTMLCanvasElement | OffscreenCanvas> {
+/**
+ * The frame a video is shown by, as a canvas no wider than `maxWidth`: from about a second in, past the black frames many
+ * recordings open with. A video read a part at a time is shown by its opening frame instead, the one that costs least to
+ * read (a second of a phone's recording is megabytes, and some files tell their length only at their end).
+ */
+export async function videoFrame(file: Blob | RangedVideo, maxWidth: number): Promise<HTMLCanvasElement | OffscreenCanvas> {
   const { media, input, track } = await openVideo(file)
   try {
-    const [width, start, duration] = await Promise.all([track.getDisplayWidth(), track.getFirstTimestamp(), track.computeDuration()])
+    const [width, start] = await Promise.all([track.getDisplayWidth(), track.getFirstTimestamp()])
+    const after = file instanceof Blob ? Math.min(POSTER_AT_SECONDS, (await track.computeDuration() - start) / 2) : 0
     const sink = new media.CanvasSink(track, { width: Math.min(maxWidth, width) })
-    const frame = await sink.getCanvas(start + Math.min(POSTER_AT_SECONDS, (duration - start) / 2))
+    const frame = await sink.getCanvas(start + after)
     if (!frame) throw new Error('The video has no frame to show')
     return frame.canvas
   } finally { input.dispose() }

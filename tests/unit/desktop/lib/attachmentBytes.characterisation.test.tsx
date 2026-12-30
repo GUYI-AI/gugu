@@ -85,7 +85,7 @@ afterEach(() => vi.unstubAllGlobals())
 
 it('reads a session file through its lent reader even when asked for a thumbnail', async () => {
   const read = vi.fn(async () => blob)
-  const release = lendSessionFileReader('session', read)
+  const release = lendSessionFileReader('session', { whole: read, chunk: vi.fn() })
   try {
     await expect(attachmentBytes({ kind: 'session-file', sessionId: 'session', path: 'notes/photo.png', sha256: revision.sha256! }, 'thumb'))
       .resolves.toMatchObject({ status: 'ready', blob, link: { file_name: 'photo.png', content_type: 'image/png', size_bytes: blob.size } })

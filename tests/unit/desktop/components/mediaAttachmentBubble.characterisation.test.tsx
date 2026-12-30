@@ -230,11 +230,9 @@ it('follows a caption link from its message, so it opens in the chat the message
   expect(state.follow).toHaveBeenCalledExactlyOnceWith('gugu-file://plan-id', { message })
 })
 
-// A video's cover is read once it is near the screen, whatever its source: not only a file the app reads metadata of.
+// A video's cover is read once it is near the screen: not only for a file the app reads metadata of.
 it.each<[string, ParsedAttachment['source']]>([
   ['still sending', { kind: 'url', url: 'blob:sending' }],
-  ['in a session', { kind: 'session-file', sessionId: 'session', path: 'clip.mp4', sha256: 'a'.repeat(64) }],
-  ['at a web address', { kind: 'url', url: 'https://files.invalid/clip.mp4' }],
   ['in the chat folder', { kind: 'item', itemId: 'clip' }],
 ])('reads the cover of a video %s once it is near the screen', async (_case, source) => {
   vi.stubGlobal('IntersectionObserver', class {

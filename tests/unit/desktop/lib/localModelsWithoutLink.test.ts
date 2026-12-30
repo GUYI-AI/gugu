@@ -53,7 +53,7 @@ const noTurns: never[] = []
 const ofThisComputer: Record<string, () => Promise<unknown>> = {
   'an attachment thumbnail': async () => {
     const { lendSessionFileReader } = await import(`${D}/lib/session/sessionFileReaders`)
-    lendSessionFileReader('s1', async () => new Blob(['here']))
+    lendSessionFileReader('s1', { whole: async () => new Blob(['here']), chunk: async () => ({ size: 4, etag: '1', data: btoa('here') }) })
     const { sessionThumb } = await import(`${D}/lib/files/attachmentBytes`)
     return sessionThumb({ kind: 'session-file', sessionId: 's1', path: '/a.png', sha256: null } as never)
   },

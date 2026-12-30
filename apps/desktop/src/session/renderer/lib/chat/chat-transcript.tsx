@@ -195,8 +195,10 @@ export function ChatTranscript(props: ChatTranscriptProps): React.ReactElement {
     const commands = props.commands;
     const sessionId = commands?.conversationAgentSession?.(), read = commands?.readConversationFile;
     if (!sessionId || !read) return;
-    return lendSessionFileReader(sessionId, async path =>
-      new Blob([await readWholeOpenedFile({ read, conversationId: sessionId, path })], { type: mimeTypeFromName(path) ?? '' }));
+    return lendSessionFileReader(sessionId, {
+      whole: async path => new Blob([await readWholeOpenedFile({ read, conversationId: sessionId, path })], { type: mimeTypeFromName(path) ?? '' }),
+      chunk: (path, offset, length) => read({ conversationId: sessionId, path, offset, length }),
+    });
   }, [props.commands]);
 
   // A warm module mounts before first paint. A lazy import reads the latest session after it resolves.
