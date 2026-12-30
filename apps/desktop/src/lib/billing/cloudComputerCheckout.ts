@@ -35,6 +35,13 @@ export function checkComputerOrder(order: ComputerOrder, current: MyCloudCompute
 
 type Outcome = { ok: true; endsAt: string | null } | { ok: false; reason: ComputerRefusal | 'unknown' | 'busy' }
 
+function checkoutRefusal(error: { message: string; code: string }): ComputerRefusal | undefined {
+  const reason = computerRefusal(error.message)
+  if (reason) return reason
+  if (error.code === '42501') return 'forbidden'
+  if (error.code === 'PGRST202') return 'not_on_sale'
+}
+
 /** One confirmed charge at a time, even across remounts. An unknown answer keeps the exact RPC for a safe retry. */
 export async function submitComputerOrder(order: ComputerOrder): Promise<Outcome> {
   const last = pending.get()
@@ -42,11 +49,12 @@ export async function submitComputerOrder(order: ComputerOrder): Promise<Outcome
   const owner = () => getRendererSession()?.user.id === order.actor
   if (!owner()) return { ok: false, reason: 'forbidden' }
   const entry = { order, busy: true }
+  const stillCurrent = () => owner() && pending.get() === entry
   pending.set(entry)
   let unresolved = !!last
   try {
     const schema = await billingSchema(dataClient)
-    if (!owner() || pending.get() !== entry) return { ok: false, reason: 'forbidden' }
+    if (!stillCurrent()) return { ok: false, reason: 'forbidden' }
     if (!last) {
       const current = myCloudComputer.peek()
       if (current.state !== 'value' || current.error) return { ok: false, reason: 'price_changed' }
@@ -57,9 +65,9 @@ export async function submitComputerOrder(order: ComputerOrder): Promise<Outcome
     const { data, error } = await schema.rpc('buy_cloud_computer', {
       p_request_id: order.requestId, p_offer: order.offer.quote, p_member_id: order.memberId, p_machine_id: order.machineId,
     }).abortSignal(AbortSignal.timeout(30_000))
-    if (!owner() || pending.get() !== entry) return { ok: false, reason: 'forbidden' }
+    if (!stillCurrent()) return { ok: false, reason: 'forbidden' }
     if (error) {
-      const refusal = computerRefusal(error.message) ?? (error.code === '42501' ? 'forbidden' : error.code === 'PGRST202' ? 'not_on_sale' : undefined)
+      const refusal = checkoutRefusal(error)
       if (!refusal) return { ok: false, reason: 'unknown' }
       unresolved = false
       await myCloudComputer.refresh()
@@ -70,6 +78,7 @@ export async function submitComputerOrder(order: ComputerOrder): Promise<Outcome
     // A failed refresh cannot turn a confirmed charge into a second attempt.
     await Promise.allSettled([myCloudComputer.refresh(), cloudComputer.refresh(), cloudComputerUsage.refresh(),
       order.payerId ? refreshTag('shared-billing') : refreshSpendingPower()])
+    if (receipt.closed) return { ok: false, reason: 'order_closed' }
     return { ok: true, endsAt: receipt.endsAt }
   } catch {
     return { ok: false, reason: 'unknown' }

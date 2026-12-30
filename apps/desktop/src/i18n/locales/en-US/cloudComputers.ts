@@ -177,6 +177,7 @@ export default {
     "errors": {
       "cloud_only": "This deployment does not offer cloud computers.",
       "membership_required": "An active membership is required to buy or renew.",
+      "order_closed": "This order has ended. Refresh to see the current period and credit history.",
       "shared_plan_required": "An active shared plan is required to buy or renew.",
       "forbidden": "You cannot buy for this member. Contact an administrator with top-up access.",
       "account_banned": "This account cannot buy cloud computers.",

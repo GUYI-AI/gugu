@@ -177,6 +177,7 @@ export default {
     "errors": {
       "cloud_only": "此部署不提供云电脑购买。",
       "membership_required": "购买或续费云电脑需要有效会员。",
+      "order_closed": "这笔订单已结束，请刷新查看当前周期和积分记录。",
       "shared_plan_required": "购买或续费需要有效的共享套餐。",
       "forbidden": "没有为该成员购买的权限，请联系有充值权限的管理员。",
       "account_banned": "此账号无法购买云电脑。",

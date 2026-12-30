@@ -68,7 +68,7 @@ export function parseMyCloudComputer(value: unknown): MyCloudComputer {
 
 export const computerRefusals = ['cloud_only', 'membership_required', 'shared_plan_required', 'forbidden', 'account_banned',
   'not_on_sale', 'price_changed', 'credits_exhausted', 'shared_balance_low', 'member_limit_reached',
-  'has_other', 'being_delivered', 'being_deleted', 'can_reopen', 'machine_changed', 'idempotency_conflict', 'credit_unit_not_ready'] as const
+  'has_other', 'being_delivered', 'being_deleted', 'can_reopen', 'machine_changed', 'idempotency_conflict', 'credit_unit_not_ready', 'order_closed'] as const
 export type ComputerRefusal = (typeof computerRefusals)[number]
 export function computerRefusal(value: unknown) { return computerRefusals.find(code => code === value) }
 
@@ -96,14 +96,23 @@ export function prepareComputerOrder(actor: string, billing: MyCloudComputer, me
     memberName: target.member?.name ?? null, offer, previousEnd: target.machineId ? target.mine?.endsAt ?? null : null }
 }
 
+function receiptStatus(row: Row, order: ComputerOrder) {
+  if (row.state === 'being_delivered') {
+    if (order.machineId || row.machine_id !== null || row.ends_at !== null || row.starts_at !== null) return invalid()
+    return { closed: false, endsAt: null }
+  }
+  if (row.state === 'not_delivered' || row.state === 'refunded' || row.state === 'expired') {
+    return { closed: true, endsAt: date(row.ends_at) }
+  }
+  if (row.state !== 'active' || !string(row.machine_id) || !date(row.starts_at) || !date(row.ends_at)) return invalid()
+  return { closed: false, endsAt: date(row.ends_at) }
+}
+
 export function computerReceipt(value: unknown, order: ComputerOrder) {
   const row = object(value)
   // A retried delivery may have become active while its first answer was in flight.
   if (row.request_id !== order.requestId || row.member_id !== order.memberId || row.payer_id !== order.payerId
     || row.owner_kind !== (order.payerId ? 'shared' : 'personal') || row.price_credits !== order.offer.priceCredits
-    || row.plan_id !== order.offer.planId || (order.machineId && row.machine_id !== order.machineId)
-    || (row.state !== 'active' && row.state !== 'being_delivered')
-    || (row.state === 'being_delivered' && (order.machineId || row.machine_id !== null || row.ends_at !== null))
-    || (row.state === 'active' && (!string(row.machine_id) || !date(row.starts_at) || !date(row.ends_at)))) return invalid()
-  return { periodId: string(row.period_id), endsAt: date(row.ends_at) }
+    || row.plan_id !== order.offer.planId || (order.machineId && row.machine_id !== order.machineId)) return invalid()
+  return { periodId: string(row.period_id), ...receiptStatus(row, order) }
 }

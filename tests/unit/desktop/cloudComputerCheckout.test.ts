@@ -104,6 +104,15 @@ describe('cloud computer credit checkout', () => {
     },
   )
 
+  it('clears a pending checkout when delivery failed and the service already returned the credits', async () => {
+    const order = draft(personal, null)
+    mock.signal.mockRejectedValueOnce(new Error('lost response'))
+    await expect(submitComputerOrder(order)).resolves.toEqual({ ok: false, reason: 'unknown' })
+    mock.signal.mockResolvedValueOnce({ data: { ...received(order), state: 'not_delivered' }, error: null })
+    await expect(submitComputerOrder(order)).resolves.toEqual({ ok: false, reason: 'order_closed' })
+    expect(mock.rpc.mock.calls[1]).toEqual(mock.rpc.mock.calls[0])
+  })
+
   it('blocks concurrent charges, keeps the same intent after a lost reply and resends its key', async () => {
     const order = draft(personal, null)
     const first = Promise.withResolvers<never>()

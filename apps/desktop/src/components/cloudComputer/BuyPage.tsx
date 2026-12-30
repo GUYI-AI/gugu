@@ -96,13 +96,13 @@ export function BuyPage({ billing, renewOwn, onBack, onPurchased }: Props) {
     return <Review order={review} billing={billing} onPurchased={onPurchased} back={pending ? onBack : () => setOrder(undefined)} />
   }
   const target = computerTarget(billing, memberId)
-  const shared = billing.ownerKind === 'shared'
-  const selector = shared && !billing.purchaseBlocked && <Members billing={billing} selected={memberId} choose={id => { setMemberId(id); setChosen(null) }} />
+  const canChooseMember = billing.ownerKind === 'shared' && !billing.purchaseBlocked
+  const selector = canChooseMember && <Members billing={billing} selected={memberId} choose={id => { setMemberId(id); setChosen(null) }} />
   const offer = target.offers.find(one => one.planId === chosen) ?? target.offers[0]
   const title = t(target.machineId ? 'checkout.renew' : 'buyPage.title')
   if (!offer) return <Page back={onBack} title={title}>
     {selector}
-    {shared && !billing.purchaseBlocked && !memberId && billing.members.length > 0 ? <p>{t('checkout.chooseFirst')}</p>
+    {canChooseMember && !memberId && billing.members.length > 0 ? <p>{t('checkout.chooseFirst')}</p>
       : <p role="status">{t(`checkout.errors.${computerRefusal(target.refusal) ?? 'unknown'}`)}</p>}
   </Page>
 

@@ -7,13 +7,17 @@ import { wakeCloudComputer } from '@/lib/devices/cloudComputer'
 import type { CloudComputerData } from './data'
 import { day } from './words'
 
+function isCurrentMachine({ view, snapshot, billing }: CloudComputerData) {
+  return view.kind === 'computer' && snapshot.plan && snapshot.deviceId && billing.mine?.machineId && snapshot.state !== 'none'
+    && (!snapshot.deleteTarget || snapshot.deleteTarget.machineId === billing.mine.machineId)
+}
+
 /** An accepted wake only grants temporary access. It says nothing about files reaching this device. */
 export function MoveOut({ data }: { data: CloudComputerData }) {
   const { t } = useTranslation('cloudComputers')
   const [state, setState] = useState<'idle' | 'pending' | 'retrieve' | 'exhausted' | 'failed'>('idle')
   const { view, snapshot, billing } = data
-  if (view.kind !== 'computer' || !snapshot.plan || !snapshot.deviceId || !billing.mine?.machineId || snapshot.state === 'none'
-    || (snapshot.deleteTarget && snapshot.deleteTarget.machineId !== billing.mine.machineId)) return null
+  if (!isCurrentMachine(data) || view.kind !== 'computer' || !billing.mine) return null
   const stopped = view.trouble === 'gone' || view.trouble === 'out'
   // The controller exposes both paused and archived machines as asleep.
   const available = stopped && snapshot.state === 'asleep'
