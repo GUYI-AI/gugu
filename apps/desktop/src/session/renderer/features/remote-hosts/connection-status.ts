@@ -245,6 +245,16 @@ export function cloudWakeFailureText(
       return translate('remoteHost.wake.gone', { device });
     case 'computer_lost':
       return translate('remoteHost.wake.computerLost', { device });
+    case 'expired':
+      return translate('remoteHost.wake.expired', { device });
+    case 'refund_due':
+      return translate('remoteHost.wake.refundDue', { device });
+    case 'refund_pending':
+      return translate('remoteHost.wake.refundPending', { device });
+    case 'account_banned':
+      return translate('remoteHost.wake.accountBanned', { device });
+    case 'account_unsupported':
+      return translate('remoteHost.wake.accountUnsupported', { device });
     default:
       return translate('remoteHost.wake.failed', { device });
   }

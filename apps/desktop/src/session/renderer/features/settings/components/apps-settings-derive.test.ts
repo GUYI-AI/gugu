@@ -13,7 +13,7 @@ vi.mock('@/store/devicesCache', () => ({
 }));
 
 const {
-  MARKET_REOPEN_MIN_MS, takenBack, marketStaleTime, appDetailId, installedPlaceOf, marketSearchArgs, shelfStateOf, subjectIn,
+  MARKET_REOPEN_MIN_MS, takenBack, marketStaleTime, appDetailId, installedPlaceOf, visibleMarketLocation, marketScopeLocation, marketSearchArgs, shelfStateOf, subjectIn,
   appDetailOf, canLoadMoreOf, detailIdOf, isOnRail, noticeOf, lifecycleFor, appResourceOf, installedRowsOf, appShelfOf,
   marketRowsOf, searchPlaceholderOf, pendingPermissionsIn, productSubjectOf, isInMarket,
 } = await import('./apps-settings-derive');
@@ -67,6 +67,26 @@ describe('top-level helpers', () => {
 });
 
 describe('where the page is', () => {
+  it('leaves the agent market usable when a saved cloud tab loses its last offer', () => {
+    const place = { tab: 'computer' as const, deviceId: 'studio', installed: { deviceId: 'studio' }, scroll: 80 };
+    expect(visibleMarketLocation(place, true)).toBe(place);
+    const market = visibleMarketLocation(place, false);
+    expect(market).toEqual({ tab: 'agents', deviceId: 'studio' });
+    expect(installedPlaceOf(market)).toBeUndefined();
+    const other = { ...place, tab: 'agents' as const };
+    expect(visibleMarketLocation(other, false)).toBe(other);
+  });
+
+  it('opens Installed from the visible market after delisting, then goes back to that market', () => {
+    const saved = { tab: 'computer' as const, deviceId: 'studio', scroll: 80, installed: { deviceId: 'old' } };
+    const list = marketScopeLocation(saved, false, { deviceId: 'studio' });
+    expect(list.tab).toBe('agents');
+    expect(installedPlaceOf(visibleMarketLocation(list, false))).toEqual({ deviceId: 'studio' });
+    const market = marketScopeLocation(list, false, undefined);
+    expect(market).toEqual({ tab: 'agents', deviceId: 'studio' });
+    expect(visibleMarketLocation(market, true)).toBe(market);
+  });
+
   it('installedPlaceOf: the Installed page itself, else the device list behind a settings page', () => {
     const installed = { deviceId: 'studio', query: 'no' };
     expect(installedPlaceOf({ tab: 'market', installed, detail: { page: 'manage', extensionId: 'a' } })).toBe(installed);

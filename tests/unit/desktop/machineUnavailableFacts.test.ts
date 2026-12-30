@@ -60,8 +60,8 @@ describe('live machine notice', () => {
 
 describe('reclaimed cloud computer', () => {
   it.each([
-    { locale: 'en-US', text: 'Cloud PC was reclaimed by the cloud provider, and its data cannot be recovered.' },
-    { locale: 'zh-CN', text: 'Cloud PC 已被云服务商回收，原有数据无法恢复。' },
+    { locale: 'en-US', text: 'Cloud PC was taken back by the cloud provider and can no longer be used.' },
+    { locale: 'zh-CN', text: 'Cloud PC 被云服务商收回了，原来那台不能用了。' },
   ])('says the provider reclaimed it, not a retryable error, in $locale', ({ locale, text }) => {
     registerSessionLocaleResources()
     const translate = (key: string, values?: SessionMessageValues) => i18n.t(key, {

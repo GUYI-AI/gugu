@@ -204,10 +204,11 @@ export function withCloudComputerPresence(
   let changed = false
   const next = devices.map((device) => {
     const presence = device.device_id === refusedDeviceId ? null : cloudComputerPresence(device, snapshot, now)
-    if ((device.cloud_computer ?? null) === presence) return device
+    const bought = !!snapshot.plan && device.device_id === snapshot.deviceId
+    if ((device.cloud_computer ?? null) === presence && !!device.cloud_computer_bought === bought) return device
     changed = true
-    const { cloud_computer: _drop, ...rest } = device
-    return presence ? { ...rest, cloud_computer: presence } : rest
+    const { cloud_computer: _presence, cloud_computer_bought: _bought, ...rest } = device
+    return { ...rest, ...(presence ? { cloud_computer: presence } : {}), ...(bought ? { cloud_computer_bought: true as const } : {}) }
   })
   return changed ? next : devices
 }

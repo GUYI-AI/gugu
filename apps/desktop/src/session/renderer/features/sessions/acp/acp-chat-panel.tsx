@@ -70,6 +70,8 @@ type PanelCondition = Omit<ChatSessionCondition, 'actions'> & {
 import { rpc } from '@renderer/lib/ipc';
 import { machineLabel } from '@renderer/lib/machine-clients';
 import { machineUnavailableLabel } from '../machine-unavailable-label';
+import { useCloudComputerTalk } from '@/components/cloudComputer/talk';
+import { openAppsLocation } from '@renderer/features/apps/apps-location';
 import { machineRegistry } from '@renderer/lib/machine-routing';
 import { readConversationFile } from '@/components/session-watch/sessionTimelineClient';
 import { readOpenedImageThumbnail } from '@/components/session-watch/opened-output-open';
@@ -332,6 +334,12 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   }, [machine, activeSessionId, tabKind]);
   const syncing = useSelect(sessionStreams, streams => !!machine && !!activeSessionId && !machineLinkLabel
     && tabKind === 'acp-chat' && syncingCachedTimeline({ deviceId: machine, sessionId: activeSessionId }, streams));
+  const wakeMachine = useCallback(() => { if (machine) void remoteHostsStore.wakeCloudComputer(machine); }, [machine]);
+  const cloudTrouble = useCloudComputerTalk(machine, {
+    wakeFailed: machine ? remoteHostsStore.wakeFailure(machine) : null,
+    wake: wakeMachine,
+    manage: () => openAppsLocation({ tab: 'computer' }),
+  });
   useEffect(() => {
     if (store?.loadError) log.error('Session condition failure', { sessionId: store.sessionId, error: store.loadError });
   }, [store, store?.loadError]);
@@ -346,6 +354,8 @@ export const AcpChatPanel = observer(function AcpChatPanel({
     const error = store.loadError;
     // A turn left to reconcile says the same and more (below); a session failure other than the lost line is its own.
     if (machineLinkLabel && !store.reconcileAwaitingLink && (!error || error.kind === 'connection_lost')) {
+      // 买来的那台干不了活的原因,比「连不上」说得清,也带着能办的那一件。
+      if (cloudTrouble) return { code: 'machine-unreachable', label: cloudTrouble.text, detail: 'bought-computer', actions: cloudTrouble.action ? [cloudTrouble.action] : [] };
       return {
         code: 'machine-unreachable',
         label: machineLinkLabel,
@@ -566,7 +576,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
       }
     })();
     return condition;
-  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline]);
+  }, [store, store?.loadError, store?.reconcileAwaitingLink, store?.historyLost, providerId, cliAuthMethod, openAgentAccount, translate, machine, navigate, signInExpired, signInMissing, lastTurnSignIn, signInAgain, agent, connections.signIn, membershipLock, interruptedBy, restarting, birthGroup.join, birthGroup.retrying, birthGroup.retry, machineLinkLabel, machineOffline, cloudTrouble?.text, cloudTrouble?.action?.label]);
   useEffect(() => {
     if (!store) return;
     conditionRuns.current = condition?.actions?.map((action) => action.run) ?? [];

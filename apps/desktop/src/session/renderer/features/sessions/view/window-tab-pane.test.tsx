@@ -32,6 +32,8 @@ vi.mock('../view/session-main-column', () => ({ SessionMainColumn: () => null })
 vi.mock('../../live-window/DesktopLiveWindowHeader', () => ({ DesktopLiveWindowHeader: () => null }));
 vi.mock('../session-tab-registry', () => ({ sessionTabView: { TabLayoutProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> } }));
 vi.mock('../use-cloud-computer-gate', () => ({ useCloudComputerGate: () => null }));
+// 主面板问「这台买来的机器停了没有」要读账单库,那一层在没有 window 的环境里装不起来。
+vi.mock('@/components/cloudComputer/talk', () => ({ useCloudComputerTalk: () => null }));
 vi.mock('../session-details-tab-view', () => ({ SessionDetails: () => null }));
 vi.mock('../stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => undefined } }));
 vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: {} }));
