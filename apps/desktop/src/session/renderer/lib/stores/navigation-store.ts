@@ -1,4 +1,5 @@
 import { makeAutoObservable, toJS } from 'mobx';
+import { revealWorkspace } from '@/lib/uiEvents';
 import type { GuardResult, ViewId, WrapParams } from '@renderer/app/view-registry';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import type { NavigationSnapshot } from '@shared/view-state';
@@ -173,6 +174,9 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     }
     this._history.follow();
     modalStore.closeModal();
+    // A committed page visit reveals the main area, including a repeat visit and Back/Forward.
+    // A modal keeps the page beneath it. Changes to view params alone aren't navigation either.
+    if (!this._modalViewIds.has(viewId)) revealWorkspace();
   }
 
   updateViewParams<TId extends ViewId>(

@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { act, useState } from 'react'
 import { page, userEvent } from 'vitest/browser'
 import { Sheet, PAGE_MODAL_FRAME } from '@/components/ui/Sheet'
-import { enterFromSidebar } from '@/lib/sidebarChatsBridge'
+import { NavigationHistoryStore } from '@renderer/lib/stores/navigation-history-store'
+import { NavigationStore } from '@renderer/lib/stores/navigation-store'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
@@ -34,7 +35,8 @@ it('moves the same panel between documents, keeps inputs, and releases the child
     const input = surface.querySelector('input')!
     input.value = 'unfinished'
     await act(async () => surface.querySelector('button')!.click())
-    enterFromSidebar()
+    const nav = new NavigationStore(new NavigationHistoryStore())
+    nav.navigate('new-session')
     expect(onClose).not.toHaveBeenCalled()
     expect(child.document.querySelector('input')).toBe(input)
     expect(child.document.querySelector('button')!.textContent).toBe('Return')
@@ -45,8 +47,14 @@ it('moves the same panel between documents, keeps inputs, and releases the child
     expect(onClose).not.toHaveBeenCalled()
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(onClose).toHaveBeenCalledOnce()
-    enterFromSidebar()
-    expect(onClose).toHaveBeenCalledTimes(2)
+    nav.registerView('apps', { modal: true })
+    nav.navigate('apps')
+    nav.updateViewParams('new-session', {})
+    expect(onClose).toHaveBeenCalledOnce()
+    nav.navigate('automations')
+    nav.navigate('new-session')
+    nav.navigateTransient('chat', { chatId: 'topic' })
+    expect(onClose).toHaveBeenCalledTimes(4)
   } finally {
     await act(async () => root.unmount())
     surface.remove()

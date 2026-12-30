@@ -4,7 +4,7 @@ import { ChatListPanel } from '@/components/ChatListPanel'
 import { ChatMessageComposer } from '@/components/chat/ChatMessageComposer'
 import { LocalizationProvider } from '@/i18n'
 import { requestComposerEntryFocus } from '@/lib/composerEntryFocus'
-import { publishSidebarChatView, subscribeSidebarEntry } from '@/lib/sidebarChatsBridge'
+import { publishSidebarChatView } from '@/lib/sidebarChatsBridge'
 import { installSessionViewRequestBridge, SESSION_VIEW_REQUEST_BRIDGE_KEY } from '@renderer/features/sessions/stores/session-view-requests'
 import { openChatOnScreen, returnToChatOnScreen } from '@renderer/features/chats/open-chat'
 import { navigateToGroupRoot, showOnScreen, showBesideOnScreen } from '@renderer/app/screen-layout-actions'
@@ -121,19 +121,4 @@ it('preserves an uncommitted Chinese search composition while messages arrive an
   expect(composition).toEqual(['start', 'end'])
   expect(document.activeElement).toBe(search())
   expect(search().value).toBe('中文')
-})
-
-it('publishes sidebar entry only on activation, including Enter on the current row', async () => {
-  await render()
-  const reveal = vi.fn(), stop = subscribeSidebarEntry(reveal)
-  try {
-    row().focus()
-    expect(reveal).not.toHaveBeenCalled()
-    await userEvent.keyboard('{Enter}')
-    expect(reveal).toHaveBeenCalledOnce()
-    await page.getByRole('option').nth(1).click()
-    expect(reveal).toHaveBeenCalledTimes(2)
-  } finally {
-    stop()
-  }
 })

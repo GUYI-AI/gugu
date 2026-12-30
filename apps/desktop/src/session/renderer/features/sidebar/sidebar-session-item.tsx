@@ -4,7 +4,6 @@ import { commandRegistry } from '@renderer/lib/commands/registry';
 import { isScreenView, leaveSplit, navigateToGroupRoot, openInWindow, raiseWindowOf, showInWindow, showSessionBeside, stayInEntry } from '@renderer/app/screen-layout-actions';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { blockKey } from '@/lib/sidebarJoinedGroups';
-import { enterFromSidebar } from '@/lib/sidebarChatsBridge';
 import { AlertTriangle, Archive, ArrowUpRight, LayoutGrid, LogOut, PanelLeft, Sparkles } from '@/lib/icons'
 import { GitFork } from '@/lib/icons'
 import { LOCAL_HOST, useInstalledApps } from '@renderer/features/apps/installed-apps';
@@ -104,7 +103,6 @@ export function openSidebarSession(projectId: string, sessionId: string, beside 
     openSessionInSessionWhenReady({ projectId, sessionId, onReady: () => showInWindow(windowId, content) });
     return;
   }
-  enterFromSidebar();
   // behavior session-page「键盘导航」: the highlight is the cursor, so a click moves the cursor too —
   // pressing ↓ right after clicking must continue from the row you just clicked.
   sessionKeyboardNav.syncCursorFromPointer({ kind: 'conversation', projectId, sessionId });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { autorun } from 'mobx';
+import { UI_EVENTS } from '@/lib/uiEvents';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '@/lib/chatRemovalBridge';
 import { navigateBack, navigateForward } from '@renderer/lib/components/nav-buttons';
@@ -32,6 +33,25 @@ describe('each chat is a step of the back stack', () => {
     ensureScreenLayoutSync();
   });
   afterAll(clearChatRemovalFacts);
+
+  it('reveals each committed page and the same conversation on re-entry', () => {
+    const reveal = vi.fn();
+    window.addEventListener(UI_EVENTS.revealWorkspace, reveal);
+    try {
+      open('group');
+      open('topic');
+      open('topic');
+      expect(reveal).toHaveBeenCalledTimes(3);
+      navigation.updateViewParams('chat', { chatId: 'topic' });
+      expect(reveal).toHaveBeenCalledTimes(3);
+      navigation.navigate('new-session');
+      navigation.navigate('automations');
+      back();
+      expect(reveal).toHaveBeenCalledTimes(6);
+    } finally {
+      window.removeEventListener(UI_EVENTS.revealWorkspace, reveal);
+    }
+  });
 
   it('one group, another, the new-agent page: Back goes to the second, then the first', () => {
     open('a');

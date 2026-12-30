@@ -15,6 +15,7 @@ import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@re
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
 import { isBlockWindow, auxWindows, type AuxImageContent, type AuxWindowContent, type AuxWindowBounds, type TabWindowHome } from './aux-windows';
 import { readChatSummaries } from '@/lib/chatSummariesBridge';
+import { revealWorkspace } from '@/lib/uiEvents';
 import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge';
 import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
 import { isScreenView } from './screen-views';
@@ -427,6 +428,7 @@ function followFocusedLocation(navigation: typeof appState.navigation, focusedBl
   if (focusedBlock?.kind === 'chat') {
     const current = navigation.viewParamsStore.chat as { chatId?: string } | undefined;
     if (navigation.currentViewId !== 'chat' || current?.chatId !== focusedBlock.chatId) navigation.navigateTransient('chat', { chatId: focusedBlock.chatId });
+    else revealWorkspace(); // Re-entering the focused conversation bypasses the navigation store.
     return true;
   }
   return false;
@@ -452,7 +454,7 @@ function followFocus(): void {
     if ((focusedBlock?.kind === 'app' || focusedBlock?.kind === 'chat-app') && !onScreen && navigation.currentViewId !== 'screen') navigation.navigateTransient('screen');
     return;
   }
-  if (navigation.currentViewId === 'session' && current?.sessionId === session.sessionId) return;
+  if (navigation.currentViewId === 'session' && current?.sessionId === session.sessionId) return revealWorkspace();
   navigation.navigateTransient('session', session);
   restoreBlockFocus(focusedId);
 }

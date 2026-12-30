@@ -8,7 +8,7 @@ import { PopOutWindow, ReturnToWindow } from '@/lib/icons'
 import { readShellSlots } from '@/lib/shellSlots'
 import { desktopIpc } from '@/platform/desktopIpc'
 import { rendererLogger } from '@/lib/log'
-import { subscribeSidebarEntry } from '@/lib/sidebarChatsBridge'
+import { subscribeWindowSignal } from '@/lib/windowSignal'
 import { UI_EVENTS } from '@/lib/uiEvents'
 import { PAGE_MODAL_FRAME, Sheet } from './ui/Sheet'
 import { SheetPopup } from './ui/sheetStack'
@@ -49,7 +49,7 @@ export function WorkspacePanel({ title, onClose, onEscape, children }: Workspace
       else if (!modal && overDialog()) setModal(true)
     }
     window.addEventListener(UI_EVENTS.openOrganization, reveal)
-    const stop = !child && !modal ? subscribeSidebarEntry(() => close.current()) : undefined
+    const stop = !child && !modal ? subscribeWindowSignal(UI_EVENTS.revealWorkspace, () => close.current()) : undefined
     return () => {
       stop?.()
       window.removeEventListener(UI_EVENTS.openOrganization, reveal)
