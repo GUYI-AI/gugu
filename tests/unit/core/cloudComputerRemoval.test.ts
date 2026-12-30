@@ -16,8 +16,10 @@ describe('cloud computer deletion', () => {
       return Response.json({ state: 'awake', deviceId: 'same-device', ...(requests.length === 1 ? target : replacement) })
     })
     let displayed: CloudComputerDeleteTarget | undefined
-    const client = createCloudComputerClient({ baseUrl, accessToken, fetch, onTargetChanged: async () => {
-      displayed = (await client.state()).deleteTarget
+    const client = createCloudComputerClient({ baseUrl, accessToken, fetch, rereadState: async () => {
+      const snapshot = await client.state()
+      displayed = snapshot.deleteTarget
+      return snapshot
     } })
     const confirmed = (await client.state()).deleteTarget!
     expect(confirmed).toEqual(target)
@@ -28,6 +30,42 @@ describe('cloud computer deletion', () => {
     ])
     expect(await requests[1]!.json()).toEqual(target)
     expect(displayed).toEqual(replacement)
+  })
+
+  it('gives only removal the Edge deadline and confirms a lost response with one fresh read', async () => {
+    const deadline = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(deadline.signal)
+    const methods: string[] = []
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      methods.push(init!.method!)
+      if (init!.method === 'DELETE') {
+        deadline.abort(new DOMException('Timed out', 'TimeoutError'))
+        throw init!.signal!.reason
+      }
+      return Response.json({ state: 'none' })
+    })
+    try {
+      const client = createCloudComputerClient({ baseUrl, accessToken, fetch })
+      await expect(client.remove(target)).resolves.toBeUndefined()
+      expect(methods).toEqual(['DELETE', 'GET'])
+      expect(timeout.mock.calls).toEqual([[60_000], [20_000]])
+    } finally { timeout.mockRestore() }
+  })
+
+  it.each([502, 504])('rereads the displayed machine after HTTP %i without deleting again', async status => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ error: 'unavailable' }, { status }))
+    const rereadState = vi.fn(async () => ({ state: 'asleep' as const, deviceId: 'd', error: null, since: null, deleteTarget: target }))
+    const client = createCloudComputerClient({ baseUrl, accessToken, fetch, rereadState })
+    await expect(client.remove(target)).rejects.toMatchObject({ code: 'delete_unconfirmed' })
+    expect(rereadState).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('does not infer deletion if the fresh read also fails', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => { throw Error('connection lost') })
+    const client = createCloudComputerClient({ baseUrl, accessToken, fetch })
+    await expect(client.remove(target)).rejects.toMatchObject({ code: 'delete_unconfirmed' })
+    expect(fetch.mock.calls.map(([, init]) => init!.method)).toEqual(['DELETE', 'GET'])
   })
 
   it('never sends an unconfirmed or partial target, including from a cached older snapshot', async () => {
@@ -42,10 +80,10 @@ describe('cloud computer deletion', () => {
 
   it('does not retry or refresh on an unrelated busy response', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ error: 'busy' }, { status: 409 }))
-    const onTargetChanged = vi.fn(async () => {})
-    const client = createCloudComputerClient({ baseUrl, accessToken, fetch, onTargetChanged })
+    const rereadState = vi.fn(async () => null)
+    const client = createCloudComputerClient({ baseUrl, accessToken, fetch, rereadState })
     await expect(client.remove(target)).rejects.toMatchObject({ code: 'busy' })
-    expect(onTargetChanged).not.toHaveBeenCalled()
+    expect(rereadState).not.toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 })
