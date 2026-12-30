@@ -40,6 +40,13 @@ import { afterEach } from 'vitest';
 
 export type ContractCtx = MeasureCtx;
 
+/** Size an unbroken token by the loaded code face, independently of the row's wrap algorithm. */
+export function codeTokenAtLeast(widthPx: number): string {
+  const context = document.createElement('canvas').getContext('2d')!;
+  context.font = DEFAULT_THEME.fonts.code.font;
+  return 'a'.repeat(Math.ceil(widthPx / context.measureText('a').width));
+}
+
 export type HeightContractReading = {
   computed: number;
   dom: number;
