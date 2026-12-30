@@ -31,6 +31,13 @@ export async function restartSession(
   const row = await sessionRowInProject(projectId, sessionId);
   if (!row.config) throw new Error(`Session has no config: ${sessionId}`);
 
+  // A first message still waiting has reached no engine, and the queue would send it to the new one. Words alone go back
+  // to the draft instead, before the history is kept (it would hold on to their bubble). One the queue cannot give back
+  // stays there, so it is not handed back as well.
+  const firstId = creationMessageId({ id: sessionId, initialMessageId: row.config.initialMessageId }, 0);
+  const waiting = sessionLife().read(sessionId).pending.items.find(item => item.messageId === firstId);
+  if (waiting?.returnable) await sessionLife().discardRow(sessionId, firstId);
+
   // Finish preserving the old record before changing the only row that locates it.
   let historyKept = false;
   if (row.providerSessionId) {
@@ -47,11 +54,6 @@ export async function restartSession(
     }
   }
   // providerSessionState 整键去掉,而不是置 undefined。首轮的投递载荷与欠条一起去掉,留着会被下一次首启投出去。
-  // A first message still waiting has reached no engine, and the queue would send it to the new one. Words alone go back
-  // to the draft instead; one the queue cannot give back stays there, so it is not handed back as well.
-  const firstId = creationMessageId({ id: sessionId, initialMessageId: row.config.initialMessageId }, 0);
-  const waiting = sessionLife().read(sessionId).pending.items.find(item => item.messageId === firstId);
-  if (waiting?.returnable) await sessionLife().discardRow(sessionId, firstId);
   const { providerSessionState: _cleared, ...kept } = row.config;
   const rest = withoutFirstLine(kept);
   let nextConfig: SessionConfig = rest;

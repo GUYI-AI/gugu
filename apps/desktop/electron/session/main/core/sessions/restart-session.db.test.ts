@@ -30,6 +30,7 @@ vi.mock('../session-timeline/timeline-entries', () => ({
 }));
 vi.mock('./session-journal', () => ({ keepHistoryAcrossRestart: vi.fn(async (sessionId: string, _providerId: string, pages: AsyncIterable<unknown[]>) => {
   const row = (mocks.sqlite as import('better-sqlite3').Database).prepare('SELECT provider_session_id AS p FROM sessions WHERE id = ?').get(sessionId) as { p: unknown };
+  mocks.calls.push('keep-history');
   let any = false;
   for await (const turns of pages) {
     if (!turns.length) continue;
@@ -113,7 +114,8 @@ describe('restartSession on a session-life session', () => {
     mocks.history = [{ id: 'codex:t1', seq: 0, initiator: 'user', startedAt: 1, items: [] }];
     await expect(restartSession('p', 's')).resolves.toBe('把测试跑一遍');
     expect(mocks.calls.filter((call) => call.startsWith('discard:'))).toEqual(['discard:s:s:creation:0']);
-    expect(mocks.calls.indexOf('discard:s:s:creation:0')).toBeLessThan(mocks.calls.indexOf('reconfigure:s'));
+    // Before the history on screen is copied, or the copy keeps a bubble still marked as waiting.
+    expect(mocks.calls.indexOf('discard:s:s:creation:0')).toBeLessThan(mocks.calls.indexOf('keep-history'));
   });
 
   // A message with files, or one that is not the person's to take back, cannot come out of the queue as words.
@@ -136,7 +138,7 @@ describe('restartSession on a session-life session', () => {
     mocks.history = turns;
     await expect(restartSession('p', 's')).resolves.toBeUndefined();
     expect(mocks.kept).toEqual([{ sessionId: 's', turns, providerSessionId: 'native-gone' }]);
-    expect(mocks.calls).toEqual(['timeline-closed:s', 'drop-archive:s', 'reconfigure:s', 'forget:s', 'start-retry:s']);
+    expect(mocks.calls).toEqual(['keep-history', 'timeline-closed:s', 'drop-archive:s', 'reconfigure:s', 'forget:s', 'start-retry:s']);
   });
 
   it('writes nothing when there was no history to keep', async () => {
