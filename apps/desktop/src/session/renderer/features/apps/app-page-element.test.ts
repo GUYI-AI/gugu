@@ -59,3 +59,15 @@ it('takes the page’s focus as a press on it only when the host lost the keyboa
   holds.mockRestore();
   page.close();
 });
+
+it('tells the view the pane’s colour with where to lie, and again when the theme changes under a page at rest', async () => {
+  const told = (ground: string) => vi.waitFor(() => expect(h.layoutPage).toHaveBeenLastCalledWith(expect.objectContaining({ ground })));
+  box.style.backgroundColor = 'rgb(1, 2, 3)';
+  const page = open();
+  await told('rgb(1, 2, 3)');
+  box.style.backgroundColor = 'rgb(4, 5, 6)';
+  document.documentElement.dataset.theme = 'dark';
+  await told('rgb(4, 5, 6)');
+  page.close();
+  delete document.documentElement.dataset.theme;
+});
