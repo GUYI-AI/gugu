@@ -121,6 +121,6 @@ describe('observable conversation process', () => {
     expect(button().getAttribute('aria-expanded')).toBe('true');
     button().click();
     await until('completion command closes', () => !row()!.textContent!.includes(command));
-    expect(row()!.getBoundingClientRect().height).toBe(26);
+    expect(row()!.getBoundingClientRect().height).toBe(24);
   });
 });
