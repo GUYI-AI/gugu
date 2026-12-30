@@ -1182,6 +1182,8 @@ export default {
       "friendsHint": "Only people count",
       "friendsFull": "Limit reached. Remove inactive contacts to add more.",
       "friendsOver": "{{amount}} over the limit. Existing contacts are unaffected.",
+      "sharedStorageHint": "Shared by the team. Multiple references to one file count once.",
+      "uploadHint": "The limit applies to each upload.",
       "storageHint": "Uploads by you and your agents",
       "storageFull": "Uploads paused. You can still view your files. ",
       "manageFiles": "Manage files",

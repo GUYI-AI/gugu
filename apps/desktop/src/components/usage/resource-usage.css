@@ -50,6 +50,7 @@
 }
 .gg-resource-cell { min-width: 0; padding: 11px 0 10px; border-bottom: 1px solid var(--border); }
 .gg-resource-pair { display: flex; align-items: baseline; justify-content: space-between; gap: var(--spacing-md); }
+.gg-resource-pair .subscription-figure { min-width: 0; text-align: end; white-space: normal; }
 .gg-resource-pair > .gg-section-label { padding-inline: 0; }
 .gg-resource-meter {
   display: block;

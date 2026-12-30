@@ -1,3 +1,4 @@
+import { useMobileShell } from '@/hooks/useMobileShell'
 import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatAttachmentSize } from '@gugu/core/shared/ui/attachmentModels'
@@ -24,6 +25,7 @@ const SHARED_ORDER = ['agent_total', 'storage_bytes', 'download_bytes', 'devices
 
 export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props) {
   const { t } = useTranslation('settings')
+  const phone = useMobileShell()
   const shown = useContext(SurfaceShownContext)
   const reading = useReplica(resourceUsage, shown ? [groupId ?? null, groupId ? 'all' : scope, true, keys] : null)
   const title = overview ? t('usage.resources.title') : groupId ? t('usage.resources.group')
@@ -38,7 +40,8 @@ export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props)
     const rows = reading.value.items.filter((row) => !keys || keys.includes(row.key))
     if (!rows.length) return null
     if (scope === 'shared') rows.sort((a, b) => SHARED_ORDER.indexOf(a.key) - SHARED_ORDER.indexOf(b.key))
-    body = rows.map((row) => <ResourceRow key={row.key} row={row} showShared={scope === 'all'} />)
+    const meters = rows.map((row) => <ResourceRow key={row.key} row={row} group={!!groupId} showShared={scope === 'all'} />)
+    body = groupId ? meters : <div className="gg-resource-grid" data-phone={phone || undefined}>{meters}</div>
   }
   return (
     <section className="gg-resource-usage" aria-label={title} data-group={groupId ? '' : undefined} data-testid="resource-usage">
@@ -48,11 +51,13 @@ export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props)
   )
 }
 
-function ResourceRow({ row, showShared }: { row: ResourceItem; showShared: boolean }) {
+function ResourceRow({ row, group, showShared }: { row: ResourceItem; group: boolean; showShared: boolean }) {
   const { t } = useTranslation('settings')
   const amount = row.unit === 'bytes' ? formatAttachmentSize : formatNumber
   const used = row.used + row.reserved
   const full = row.limit !== null && used >= row.limit
+  const near = row.limit !== null && row.limit > 0 && used * 5 >= row.limit * 4
+  const message = (row.warning || full) && row.message
   const label = t(`usage.resources.labels.${row.key}`, { defaultValue: row.label })
   const details = [
     row.shared && showShared && t('usage.resources.pooled'),
@@ -62,6 +67,30 @@ function ResourceRow({ row, showShared }: { row: ResourceItem; showShared: boole
       time: formatDate(row.resets_at, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
     }),
   ].filter(Boolean).join(metadataSeparator())
+  if (!group) {
+    const hints: Record<string, string> = {
+      agent_total: t('usage.resources.agentsHint'),
+      groups_per_user: t('usage.resources.groupsHint'),
+      friends: t('usage.resources.friendsHint'),
+      devices: t('usage.resources.devicesHint'),
+      tunnels: t('usage.resources.tunnelsHint'),
+      storage_bytes: t(row.shared ? 'usage.resources.sharedStorageHint' : 'usage.resources.storageHint'),
+      file_bytes: t('usage.resources.uploadHint'),
+    }
+    const guidance = near && row.action ? row.action : hints[row.key]
+    return <div className="gg-resource-cell" data-resource={row.key} data-level={full ? 'full' : near ? 'near' : undefined}>
+      <div className="gg-resource-pair">
+        <span>{label}</span>
+        <span className="subscription-figure">
+          {amount(used)} <small>/ {row.limit === null ? t('usage.resources.unlimited') : amount(row.limit)}</small>
+        </span>
+      </div>
+      {row.limit !== null && row.limit > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, row.limit)} max={row.limit} />}
+      <div className="gg-resource-note" role={message ? 'status' : undefined}>
+        {[message || guidance, details].filter(Boolean).join(' ')}
+      </div>
+    </div>
+  }
   return (
     <div className="gg-resource-row" data-resource={row.key} data-full={full && !row.observe_only || undefined}>
       <div className="gg-resource-line">
@@ -72,7 +101,7 @@ function ResourceRow({ row, showShared }: { row: ResourceItem; showShared: boole
         </span>
       </div>
       {details && <div className="gg-resource-note">{details}</div>}
-      {(row.warning || full) && row.message && <div role="status" className="gg-resource-message">{row.message}</div>}
+      {message && <div role="status" className="gg-resource-message">{message}</div>}
     </div>
   )
 }
