@@ -22,6 +22,8 @@ export function useSessionPhoneTray({ mobile, enabled, shown, session, editor, f
   const input = useRef<HTMLElement | null>(null)
   const inputRef = useCallback((element: HTMLElement | null) => { input.current = element }, [])
   const tray = usePhoneComposerTray({ mobile, enabled, animated: shown, scope: JSON.stringify([accountId, session]), input, fileInput,
+    // Files go to the draft as they were picked, so no video: a recording would leave with its place and other tags.
+    videos: false,
     onPhotos: (files, recentPhotoId) => {
       addFiles(files)
       if (recentPhotoId && files[0]) rememberRecentPhoto(files[0], recentPhotoId)

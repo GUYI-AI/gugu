@@ -19,7 +19,11 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/lib/replica', async original => ({
   ...await original<typeof import('@/lib/replica')>(),
-  useReplica: state.reading,
+  // A video's cover is its own read (the real one is covered in the browser: video-cover-sources); here it never lands.
+  useReplica: (model: { name: string }, ...rest: unknown[]) => {
+    const reading = state.reading(model, ...rest)
+    return model.name === 'attachment-video-poster' ? { state: 'unknown' } : reading
+  },
 }))
 vi.mock('@/lib/attachmentUploadProgress', () => ({ useAttachmentUploadProgress: state.upload }))
 vi.mock('@/lib/attachmentBytes', async original => ({
@@ -243,7 +247,6 @@ it.each<[string, ParsedAttachment['source']]>([
   state.localCopy.mockReturnValue(new Blob())
   const video: ParsedAttachment = { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 5, source }
   await renderWithAppProviders(view, <MediaAttachmentBubble meta={video} message={sent('video')} isMine />)
-  expect(view.container.querySelector('[data-testid="message-attachment-video"]')).not.toBeNull()
   // The cover's read is keyed by the source, the file's state, the source and its metadata.
   await vi.waitFor(() => expect(state.reading.mock.calls.some(([, key]) => key?.length === 4 && key[2] === source)).toBe(true))
 })

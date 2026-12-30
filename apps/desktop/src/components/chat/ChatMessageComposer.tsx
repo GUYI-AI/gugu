@@ -111,7 +111,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const expressionsEnabled = !disabled && !hidden && !takenOver && !sending
   // The dock stays in the column until the tray has fallen, so the transcript comes down with it.
   const tray = usePhoneComposerTray({ mobile, enabled: expressionsEnabled, animated: !hidden && !takenOver, scope, input: inputRef, fileInput: fileInputRef,
-    onPhotos: (files, recentPhotoId) => enqueueImages(files, 'photo', recentPhotoId), onOpenChange: props.onPhonePanelOpenChange })
+    videos: true, onPhotos: (files, recentPhotoId) => enqueueImages(files, 'photo', recentPhotoId), onOpenChange: props.onPhonePanelOpenChange })
   const { expressionsOpen, close: closePicker } = tray
   const liveScope = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { liveScope.current = expressionsOpen ? scope : undefined; return () => { liveScope.current = undefined } }, [scope, expressionsOpen])
