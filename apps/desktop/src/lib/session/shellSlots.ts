@@ -103,7 +103,7 @@ export const chatPartSlotKey = (part: ChatPart, chatId: string) => `chat-${part}
 
 /**
  * 对话块里一枚页签此刻在屏上的那一格(群文件夹、App、文件、话题):会话页的页签引擎留格子,壳把这一枚的内容画进来
- * (components/chat/ChatTabPortals.tsx)。只有在屏上的页签有格子。
+ * (components/appSlot/ChatTabHosts.tsx)。只有在屏上的页签有格子。
  */
 const CHAT_TAB_SLOT_PREFIX = 'chat-tab:'
 export const chatTabSlotKey = (chatId: string, tabId: string) => `${CHAT_TAB_SLOT_PREFIX}${chatId}/${tabId}`

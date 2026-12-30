@@ -162,7 +162,7 @@ const PanelTabDragPreview = observer(function PanelTabDragPreview({ tab }: { tab
 
 /**
  * One stable slot per recently viewed tab (either half of a pair): the shell draws what the tab shows into it
- * (components/chat/ChatTabPortals.tsx), in its own tree and contexts — the chat's state, the App's offer and update bar.
+ * (components/appSlot/ChatTabHosts.tsx), in its own tree and contexts — the chat's state, the App's offer and update bar.
  * The task pane's bounded retention keeps its React tree and state when another tab is shown.
  */
 const ShellTabSlots = observer(function ShellTabSlots({ host, ctx, kind }: TabContentProps & { kind: string }) {

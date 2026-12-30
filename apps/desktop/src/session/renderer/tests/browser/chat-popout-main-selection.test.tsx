@@ -17,9 +17,13 @@ import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-prov
 import { ScreenFrame } from '@renderer/app/screen-frame';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { auxWindows } from '@renderer/app/aux-windows';
-import { openInWindow, windowFocused } from '@renderer/app/screen-layout-actions';
+import { openChatTabInWindow, openInWindow, windowClosed, windowFocused } from '@renderer/app/screen-layout-actions';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
+import { HtmlPreviewFrame, type HtmlPreviewRegistration } from '@/components/preview/HtmlPreviewFrame';
+import { previewDocumentHtml } from '@shared/preview/preview-link-script';
 import { ChatSlotHost } from '@/components/ChatSlotHost';
+import { chatLayoutOf, openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts';
+import { readShellSlots, chatTabSlotKey } from '@/lib/shellSlots';
 import { ChatListSlotHost } from '@/components/ChatListSlotHost';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
@@ -79,4 +83,98 @@ it('detaches the selected sidebar conversation without selecting or displaying a
   expect(harness.container.querySelector('main')!.textContent).toContain('选择一个对话开始聊天');
   await open(previous.id);
   await until('another group opens normally', () => !!slot(previous.id));
+});
+
+// Only the file source is local. Mount the product's sandboxed HTML frame in the other document.
+const scroll = { x: 0, y: 0 };
+const register = async (content: string): Promise<HtmlPreviewRegistration> => {
+  const url = URL.createObjectURL(new Blob([previewDocumentHtml(content)], { type: 'text/html' }));
+  return { ok: true, url, update: async () => url, release: () => URL.revokeObjectURL(url) };
+};
+vi.mock('@/components/chat/MessageFilePreview', async original => ({
+  ...await original<object>(),
+  MessageFilePreview: ({ file }: { file: { fileName: string } }) => (
+    <HtmlPreviewFrame fileName={file.fileName} rawContent={`<body style="height:3800px">A window of its own
+      <script>addEventListener('message', e => { if (e.data?.type === 'sample-scroll') scrollTo(0, e.data.y) })</script></body>`}
+      register={register} onLink={() => true} scrollPosition={scroll} />
+  ),
+}));
+
+it('keeps a detached file mounted when switching away from its topic and back', async () => {
+  const a = chat({ id: 'topic-a', kind: 'topic', name: 'Design', source_chat_id: 'group' });
+  const b = chat({ id: 'topic-b', kind: 'topic', name: 'Release', source_chat_id: 'group' });
+  const chats = [chat({ id: 'group', kind: 'group', name: 'Notes' }), a, b];
+  setupNavigationGuards();
+  installSessionTabViews();
+  publishChatSummaries(chats.map(row => ({ ...row, first_unread: null, calls: 0 })));
+  harness = createReactHarness();
+  harness.container.className = 'gugu-skin';
+  harness.container.style.cssText = 'width:960px;height:700px;display:flex';
+  await renderWithAppProviders(harness, <LocalizationProvider><WorkspaceLayoutContextProvider>
+    <ScreenFrame /><ChatSlotHost />
+  </WorkspaceLayoutContextProvider></LocalizationProvider>, { contacts: {}, chat: { chats } });
+  const open = async (id: string) => {
+    await act(async () => openChatOnScreen(id, false));
+    await until('the chosen topic has a slot', () => !!harness.container.querySelector(`[data-chat-slot="${id}"]`));
+  };
+  await open(a.id);
+  const home = chatLayoutOf(a.id);
+  const file = { kind: 'file' as const, fileName: 'diagram.html', mimeType: 'text/html', sizeBytes: 40, source: { kind: 'item' as const, itemId: 'notes' } };
+  let tab = '';
+  await act(async () => { tab = openPanelItem(a.id, { kind: null, title: file.fileName, preview: file, itemId: 'notes' }, { intent: 'newTab' })!; });
+  await until('the inline preview loads', () => !!harness.container.querySelector('iframe[title="diagram.html"]'));
+  const frame = document.body.appendChild(document.createElement('iframe'));
+  const child = frame.contentDocument!;
+  const slot = child.body.appendChild(child.createElement('div'));
+  const key = chatTabSlotKey(a.id, tab);
+  let id = '';
+  try {
+    await act(async () => {
+      openChatTabInWindow(a.id, home, tab);
+      id = [...auxWindows.windows.keys()][0]!;
+    });
+    // Register the window slot after React has detached the inline slot.
+    await act(async () => { readShellSlots()!.setSlot(key, slot); });
+    const fileNode = () => slot.querySelector('iframe');
+    await until('detached body is visible', () => !!fileNode());
+    const preview = fileNode()!;
+    const source = preview.contentWindow!;
+    const moveTo = (y: number) => vi.waitFor(() => {
+      // The sample scrolls itself. The sandbox only accepts restore commands from its own parent.
+      source.postMessage({ type: 'sample-scroll', y }, '*');
+      expect(scroll.y).toBe(y);
+    });
+    await moveTo(130);
+    await open(b.id);
+    expect(harness.container.querySelector('[data-chat-slot="topic-a"]')).toBeNull();
+    expect(fileNode()).toBe(preview);
+    expect(fileNode()?.contentWindow).toBe(source);
+    expect(scroll.y).toBe(130);
+    await moveTo(180);
+    await open(a.id);
+    expect(fileNode()).toBe(preview);
+    expect(fileNode()?.contentWindow).toBe(source);
+    await moveTo(230);
+    expect(slot.querySelectorAll('iframe')).toHaveLength(1);
+    await act(async () => { readShellSlots()!.setSlot(key, null); windowClosed(id); });
+    expect(fileNode()).toBeNull();
+    expect(home.windowPanes.size).toBe(0);
+    expect(home.groups.some(group => group.pane.entries.has(tab))).toBe(true);
+    await act(async () => {
+      openChatTabInWindow(a.id, home, tab);
+      id = [...auxWindows.windows.keys()][0]!;
+    });
+    await act(async () => { readShellSlots()!.setSlot(key, slot); });
+    await until('reopening the returned tab mounts a new frame', () => !!fileNode());
+    expect(fileNode()).not.toBe(preview);
+    await open(b.id);
+    await act(async () => { readShellSlots()!.setSlot(key, null); windowClosed(id); });
+    expect(home.windowPanes.size).toBe(0);
+    expect(slot.childElementCount).toBe(0);
+    expect(harness.container.querySelector('[data-chat-slot="topic-b"]')).not.toBeNull();
+  } finally {
+    readShellSlots()!.setSlot(key, null);
+    if (id) windowClosed(id);
+    frame.remove();
+  }
 });
