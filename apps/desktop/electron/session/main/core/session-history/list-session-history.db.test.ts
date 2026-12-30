@@ -169,6 +169,14 @@ describe('listSessionHistory', () => {
     expect(mocks.list.mock.calls[0][0]).toMatchObject({ limit: Number.MAX_SAFE_INTEGER });
   });
 
+  it('pages the restore list by archive date before slicing, even for old sessions', async () => {
+    fixture.sqlite.exec("UPDATE sessions SET archived_at = '2026-12-30 04:00:00' WHERE id = 'c'");
+    const first = await listSessionHistory({ source: 'gugu', status: 'archived', limit: 1 });
+    expect(keys(first.rows)).toEqual(['gugu:c']);
+    expect(first.matched).toBe(3);
+    expect(mocks.list).not.toHaveBeenCalled();
+  });
+
   it('排序跨来源生效,且在切 limit 之前', async () => {
     const byTitle = await listSessionHistory({ sort: 'title' });
     expect(byTitle.rows.map((row) => row.title)).toEqual(['Apple', 'Banana', 'Cherry', 'Kiwi', 'Mango', 'Zeta']);

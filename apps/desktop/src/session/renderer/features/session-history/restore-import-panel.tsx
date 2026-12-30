@@ -168,7 +168,9 @@ type ListItem = { key: string; section: HistorySection } & (
 const ITEM_HEIGHT: Record<ListItem['kind'], number> = { head: 48, row: 60, loading: 60, more: 40 };
 
 // observer:名下机器上线 / 离线 / 改名、项目行变了时列表跟着变。
-export default observer(function RestoreImportPanel({ onLeave }: {
+export default observer(function RestoreImportPanel({ onLeave, initialTab = 'restore', onTabChange }: {
+  initialTab?: RestoreImportTab;
+  onTabChange?: (tab: RestoreImportTab) => void;
   /** 要进某条会话了:弹窗在这一刻关掉。 */
   onLeave: () => void;
 }) {
@@ -194,11 +196,12 @@ export default observer(function RestoreImportPanel({ onLeave }: {
   const { reachable, unreachable } = reachableMachines(inView, choices);
   const describe = (error: unknown, kind: 'list' | 'preview' | 'import', machine: string) =>
     describeImportFailure(error, { isLocal: machine === LOCAL_IMPORT_DEVICE }, labelOf(machine), kind, translate);
-  const [tab, setTab] = useState<RestoreImportTab>('restore');
-  const [source, setSource] = useState<SourceFilter>(TAB_FILTERS.restore.source);
-  const [status, setStatus] = useState<StatusFilter>(TAB_FILTERS.restore.status);
+  const [tab, setTab] = useState<RestoreImportTab>(initialTab);
+  const [source, setSource] = useState<SourceFilter>(TAB_FILTERS[initialTab].source);
+  const [status, setStatus] = useState<StatusFilter>(TAB_FILTERS[initialTab].status);
   const changeTab = (next: RestoreImportTab) => {
     setTab(next);
+    onTabChange?.(next);
     setSource(TAB_FILTERS[next].source);
     setStatus(TAB_FILTERS[next].status);
   };

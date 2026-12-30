@@ -1,0 +1,38 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useGrowingList } from '@gugu/session-ui/react/growing-list';
+
+/** Only the visible range is mounted initially. Fetch the next page near the end of this scrollport. */
+export function HistoryWindow<T>({ rows, rowKey, renderRow, more, loadMore }: {
+  rows: readonly T[];
+  rowKey: (row: T) => string;
+  renderRow: (row: T, index: number) => ReactNode;
+  more: boolean;
+  loadMore: () => void;
+}) {
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const end = useRef<HTMLDivElement>(null);
+  const list = useGrowingList({
+    scroller, count: rows.length, getKey: index => rowKey(rows[index]!),
+    estimateSize: () => 60, overscan: 6,
+  });
+  const next = useRef(loadMore);
+  next.current = loadMore;
+  useEffect(() => {
+    if (!scroller || !more || !end.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) next.current();
+    }, { root: scroller, rootMargin: '160px' });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+  }, [scroller, more, rows.length]);
+  return <div ref={setScroller} data-growing-list className="min-h-0 flex-1 overflow-y-auto">
+    <div className="relative" style={{ height: list.getTotalSize() }}>
+      {list.getVirtualItems().map(item =>
+        <div key={item.key} ref={list.measureElement} data-index={item.index}
+          className="absolute top-0 left-0 w-full" style={{ transform: `translateY(${item.start}px)` }}>
+          {renderRow(rows[item.index]!, item.index)}
+        </div>)}
+    </div>
+    {more && <div ref={end} className="h-px" />}
+  </div>;
+}

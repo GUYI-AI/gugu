@@ -349,7 +349,10 @@ export async function listSessionHistory(params: SessionHistoryParams = {}): Pro
   const limit = params.limit ?? DEFAULT_LIMIT;
   const offset = params.offset ?? 0;
   const { matching, countsBySource, countsByStatus, directories, local } = await collect(params);
-  const sorted = matching.sort(compareSessionHistoryRows(sort));
+  const compare = compareSessionHistoryRows(sort);
+  const sorted = matching.sort(params.status === 'archived' && !params.sort
+    ? (a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0) || compare(a, b)
+    : compare);
   return {
     // 切页在排序**之后**:第 n 页就是全集里排好序的那一截,❌ 先切再排。
     rows: sorted.slice(offset, offset + limit),

@@ -55,7 +55,7 @@ function emitFrom(machine: string | null, event: string, data: unknown): void {
 
 vi.mock('@renderer/lib/ipc', () => {
   const rpc = {
-    sessionHistory: { list: mocks.list, listDirectories: mocks.listDirectories },
+    sessionHistory: { archivedPreview: async () => [{ id: '1', mine: true, text: '会话预览正文' }], list: mocks.list, listDirectories: mocks.listDirectories },
     sessionImport: {
       previewLocalSession: mocks.previewLocalSession,
       importLocalSession: mocks.importLocalSession,
@@ -159,6 +159,8 @@ vi.mock('@renderer/lib/hooks/use-toast', async (importOriginal) => ({
   toast: mocks.toast,
   dismissNotice: mocks.dismissNotice,
 }));
+vi.mock('@renderer/features/sessions/stores/session-registry', () => ({ sessionRegistry: { get: () => undefined } }));
+vi.mock('@renderer/features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => undefined } }));
 vi.mock('@renderer/lib/machine-routing', () => ({
   machineRegistry: { machineOf: (id: string) => world.projectMachine[id] ?? null },
 }));
@@ -170,6 +172,8 @@ vi.mock('@renderer/lib/components/agent-icon', () => ({
 import { setLocalePreference } from '@/i18n';
 import { setPortalContainer } from '@renderer/lib/portal-container';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
+import { Dialog, DialogContent } from '@renderer/lib/ui/dialog';
+import { RestoreImportDialog } from '@renderer/features/session-history/restore-import-dialog';
 import RestoreImportPanel from '@renderer/features/session-history/restore-import-panel';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { runInAction } from 'mobx';
@@ -314,7 +318,7 @@ let container: HTMLDivElement | null = null;
 const onLeave = vi.fn();
 
 /** `height`:列表只画看得见的那一段,要数齐很长一节的用例给高一点。 */
-function render(extra?: ReactNode, height = 800): void {
+function render(extra?: ReactNode, height = 800, compact = false, close: () => void = () => {}): void {
   container = document.createElement('div');
   container.className = 'emlight gugu-skin bg-background';
   container.style.height = `${height}px`;
@@ -326,7 +330,8 @@ function render(extra?: ReactNode, height = 800): void {
   root.render(
     <SessionLocalizationProvider>
       <QueryClientProvider client={new QueryClient()}>
-        <RestoreImportPanel onLeave={onLeave} />
+        {compact ? <Dialog open><DialogContent><RestoreImportDialog onClose={close} /></DialogContent></Dialog>
+          : <RestoreImportPanel onLeave={onLeave} />}
         {extra}
       </QueryClientProvider>
     </SessionLocalizationProvider>
@@ -392,6 +397,7 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     mocks.restore.mockResolvedValue(undefined);
     mocks.syncProjects.mockResolvedValue(undefined);
     // 别的机器默认什么都没有(它们一直和本机一起被问);要它们有行的用例自己摆。
+    mocks.remoteList.mockResolvedValue(pageOf([]));
     mocks.remoteListDirectories.mockResolvedValue(directoryPageOf([], { directories: [] }));
     world.digests = {};
     seedThisDevice();
@@ -414,6 +420,122 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     await expect.element(screen.getByTestId(`restore-import-tab-${name}`)).toBeVisible();
     click(`restore-import-tab-${name}`);
   };
+
+  function archiveDialog() {
+    mocks.remoteList.mockResolvedValue(pageOf([]));
+    mocks.list.mockResolvedValue(pageOf([
+      gugu({ key: 'gugu:first', title: '先归档', status: 'archived', archivedAt: NOW - 5000 }),
+      gugu({ key: 'gugu:last', title: '后归档', status: 'archived', archivedAt: NOW }),
+      gugu({ key: 'gugu:active', title: '活跃智能体' }),
+    ]));
+    render(undefined, 800, true);
+    return screen.getByTestId('archived-agents-dialog');
+  }
+
+  it('归档弹窗按归档时间排列，只查询归档项，可以搜索、预览和恢复', async () => {
+    const dialog = archiveDialog();
+    await expect.element(dialog.getByText('后归档')).toBeVisible();
+    expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ source: 'gugu', status: 'archived' }));
+    expect(dialog.getByTestId('archived-agent-row').all().map(row => row.element().textContent?.slice(0, 3))).toEqual(['后归档', '先归档']);
+    await dialog.getByPlaceholder('搜索智能体').fill('先');
+    await dialog.getByText('先归档').click();
+    await expect.element(dialog.getByText('会话预览正文')).toBeVisible();
+    await dialog.getByRole('button', { name: '返回' }).click();
+    await dialog.getByRole('button', { name: '恢复' }).click();
+    expect(mocks.restore).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 'first' });
+    await expect.element(dialog).toBeVisible();
+    await dialog.getByPlaceholder('搜索智能体').fill('后');
+    await dialog.getByRole('button', { name: '恢复' }).click();
+    expect(mocks.restore).toHaveBeenLastCalledWith({ projectId: 'p1', sessionId: 'last' });
+    await expect.element(dialog).toBeVisible();
+  });
+
+  it('永久删除必须先确认，取消时保留归档', async () => {
+    const dialog = archiveDialog();
+    await dialog.getByPlaceholder('搜索智能体').fill('后');
+    await dialog.getByRole('button', { name: '更多' }).click();
+    await screen.getByRole('menuitem', { name: '永久删除' }).click();
+    await expect.element(screen.getByTestId('permanent-delete-title')).toHaveTextContent('后归档');
+    await screen.getByTestId('permanent-delete-cancel').click();
+    await expect.element(dialog.getByText('后归档')).toBeVisible();
+    expect(mocks.permanentlyDeleteSessions).not.toHaveBeenCalled();
+  });
+
+  it('导入切换设备后展示对应主机的会话', async () => {
+    mocks.list.mockResolvedValue(pageOf([]));
+    mocks.remoteList.mockResolvedValue(pageOf([local({ key: 'local:remote', title: '远程会话示例' })]));
+    render(undefined, 800, true, () => {});
+    await tab('import');
+    const dialog = screen.getByTestId('agent-import-dialog');
+    await dialog.getByRole('combobox').click();
+    await screen.getByRole('option', { name: 'd22' }).click();
+    await expect.element(dialog.getByText('远程会话示例')).toBeVisible();
+  });
+
+  it('按目录查看沿用当前页签，返回时不带入另一页的勾选', async () => {
+    mocks.list.mockResolvedValue(pageOf(BILLING_ROWS));
+    render(undefined, 800, true);
+    await tab('import');
+    await screen.getByRole('checkbox', { name: '全选当前列表' }).click();
+    await screen.getByRole('button', { name: '按目录筛选和批量操作' }).click();
+    await vi.waitFor(() => expect(directoryParams().at(-1)?.status).toBe('not-imported'));
+    await expect.element(screen.getByTestId('session-history-bulk-count')).not.toBeInTheDocument();
+    await tab('restore');
+    await screen.getByRole('button', { name: '返回', exact: true }).click();
+    await expect.element(screen.getByTestId('archived-agents-dialog')).toBeVisible();
+    await tab('import');
+    await expect.element(screen.getByRole('checkbox', { name: '全选当前列表' })).not.toBeChecked();
+    expect(mocks.importLocalSession).not.toHaveBeenCalled();
+  });
+
+  it('简洁列表首屏读缓存，滚到底才加载下一批，设备与搜索框同行', async () => {
+    const rows = Array.from({ length: 180 }, (_, i) => local({ key: 'local:r' + i, title: '外部会话 ' + i }));
+    mocks.remoteList.mockResolvedValue(pageOf([]));
+    mocks.list.mockImplementation(async ({ limit, status }) => status === 'archived' ? pageOf([]) : pageOf(rows.slice(0, limit), { matched: rows.length }));
+    render(undefined, 800, true);
+    await tab('import');
+    const dialog = screen.getByTestId('agent-import-dialog');
+    await expect.element(dialog.getByText('外部会话 0', { exact: true })).toBeVisible();
+    const search = dialog.getByPlaceholder('搜索会话名称或文件夹').element().getBoundingClientRect();
+    const device = dialog.getByRole('combobox').element().getBoundingClientRect();
+    expect(device.left).toBeGreaterThanOrEqual(search.right);
+    expect(Math.abs(device.top - search.top)).toBeLessThan(5);
+    expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ mode: 'cached', limit: 80 }));
+    expect(mocks.list).not.toHaveBeenCalledWith(expect.objectContaining({ limit: 160 }));
+    const scroll = dialog.element().querySelector('[data-growing-list]')!;
+    scroll.scrollTop = scroll.scrollHeight;
+    await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 160 })));
+    expect(scroll.scrollTop).toBeGreaterThan(0);
+  });
+
+  it('远程设备离线后保留已缓存归档，禁止恢复和删除', async () => {
+    mocks.list.mockResolvedValue(pageOf([]));
+    mocks.remoteList.mockImplementation(async machine => pageOf(machine === 'dev-d22' ? [gugu({ key: 'gugu:away', title: '离线归档样例', status: 'archived', archivedAt: NOW })] : []));
+    render(undefined, 800, true);
+    const dialog = screen.getByTestId('archived-agents-dialog');
+    await expect.element(dialog.getByText('离线归档样例')).toBeVisible();
+    const host = remoteHostsStore.hosts.get('dev-d22')!;
+    try {
+      runInAction(() => remoteHostsStore.hosts.set('dev-d22', { ...host, device: { ...host.device, isOnline: false } }));
+      await expect.element(dialog.getByTestId('archived-agent-row')).toHaveTextContent('离线');
+      await expect.element(dialog.getByRole('button', { name: '恢复' })).toBeDisabled();
+      await expect.element(dialog.getByRole('button', { name: '更多' })).toBeDisabled();
+    } finally {
+      runInAction(() => remoteHostsStore.hosts.set('dev-d22', host));
+    }
+  });
+
+  it('导入默认不勾选，选择后才能导入', async () => {
+    mocks.list.mockResolvedValue(pageOf([local({ key: 'local:test', title: '原会话名' })]));
+    render(undefined, 800, true, () => {});
+    await tab('import');
+    const dialog = screen.getByTestId('agent-import-dialog');
+    const item = dialog.getByRole('checkbox', { name: '原会话名' });
+    await expect.element(item).not.toBeChecked();
+    await expect.element(dialog.getByRole('button', { name: /导入.*0/ })).toBeDisabled();
+    await item.click();
+    await expect.element(dialog.getByRole('button', { name: /导入.*1/ })).toBeEnabled();
+  });
 
   it('两个分段:恢复默认只看咕咕已归档,导入看全部来源里未导入的', async () => {
     render();
