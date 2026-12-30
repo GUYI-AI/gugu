@@ -48,7 +48,7 @@ function mount(message: ChatMessage, commands: ChatCommands) {
   return { host, dispose: () => { dispose(); host.remove(); } };
 }
 
-it('opens the current agent session in preference to the agent contact', () => {
+it('omits the redundant current agent name and its link', () => {
   const onOpenSender = vi.fn();
   const { host, dispose } = mount({ kind: 'message', id: 'agent', role: 'assistant', text: 'Reply' }, {
     conversationAgentName: () => 'Working agent',
@@ -57,10 +57,9 @@ it('opens the current agent session in preference to the agent contact', () => {
     onOpenSender,
   });
   try {
-    const label = host.querySelector<HTMLButtonElement>('[data-slot="sender-name-link"]')!;
-    expect(label.textContent).toBe('Working agent');
-    label.click();
-    expect(onOpenSender).toHaveBeenCalledExactlyOnceWith({ kind: 'session', sessionId: 'agent-session' });
+    expect(host.textContent).not.toContain('Working agent');
+    expect(host.querySelector('[data-slot="sender-name-link"]')).toBeNull();
+    expect(onOpenSender).not.toHaveBeenCalled();
   } finally { dispose(); }
 });
 

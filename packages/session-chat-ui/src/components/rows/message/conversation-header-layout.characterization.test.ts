@@ -25,23 +25,19 @@ function measureCtx(width: number, phone = false): MeasureCtx {
 
 const reply = { itemId: 'quoted', text: 'Previous message' };
 
-it.each([
-  { width: 200, wrap: false, processContextWidth: 112, nameWidth: 80, height: 28, gap: 8 },
-  { width: 100, wrap: true, processContextWidth: 100, nameWidth: 80, height: 46, gap: 8 },
-  { width: 60, wrap: true, processContextWidth: 60, nameWidth: 60, height: 46, gap: 8 },
-])('places the process beside or below the sender, keeping no room for a quote, at $width px', ({ width, wrap, processContextWidth, nameWidth, height, gap }) => {
+it.each([200, 100, 60])('gives the process the full width without reserving a sender or quote at %i px', width => {
   const message: ChatMessage = {
     kind: 'message', id: 'answer', role: 'assistant', text: 'Reply',
     sentChat: 'chat', conversationReply: reply, conversationProcess: { id: 'process' },
   };
 
   expect(conversationHeaderLayout(message, measureCtx(width), 'Long Agent')).toMatchObject({
-    name: { text: 'Long Agent', width: 80 }, nameWidth, wrap, gap,
-    processCtx: { width: processContextWidth }, processWidth: 40, height,
+    name: null, nameWidth: 0, wrap: false, gap: 8,
+    processCtx: { width }, processWidth: 22, height: 28,
   });
 });
 
-it('a phone leaves no gap under the sender line', () => {
+it('a phone leaves no gap under the process line', () => {
   const message: ChatMessage = { kind: 'message', id: 'answer', role: 'assistant', text: 'Reply', sentChat: 'chat', conversationReply: reply, conversationProcess: { id: 'process' } };
   expect(conversationHeaderLayout(message, measureCtx(200, true), 'Long Agent')).toMatchObject({ height: 22, gapBelow: 0 });
 });
