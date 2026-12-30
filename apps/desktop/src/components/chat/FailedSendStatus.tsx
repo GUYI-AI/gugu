@@ -9,10 +9,11 @@ export function FailedSendStatus({ reason, label, onRetry, onDiscard, phone }: {
 }) {
   const { t } = useTranslation('messaging')
   const [open, setOpen] = useState(false)
+  const syncLabel = reason === 'native_conversation_publication_denied' ? label : undefined
   const failureReason = reason ? failureWords(reason) : ''
   const run = (action: () => void) => { setOpen(false); action() }
   return <DropdownMenu.Root open={open} onOpenChange={setOpen} modal={false}>
-    <DropdownMenu.Trigger type="button" data-testid="message-send-failed" aria-label={t('message.sendStatus.failedHint')}
+    <DropdownMenu.Trigger type="button" data-testid="message-send-failed" aria-label={syncLabel ?? t('message.sendStatus.failedHint')}
       title={failureReason || undefined} data-phone-failed-send={phone || undefined} className="gg-pressable gg-failed-send"
       style={{ display: 'inline-flex', alignItems: 'center',
         gap: 'var(--failed-send-gap, 4px)', border: 'none', cursor: 'pointer',
@@ -29,7 +30,7 @@ export function FailedSendStatus({ reason, label, onRetry, onDiscard, phone }: {
       </svg>
       <span className="overflow-hidden text-ellipsis">{label ?? t('message.sendStatus.failed')}</span>
     </DropdownMenu.Trigger>
-    <DropdownMenu.Content data-testid="message-send-failed-menu" aria-label={t('message.sendStatus.failedActions')}
+    <DropdownMenu.Content data-testid="message-send-failed-menu" aria-label={syncLabel ?? t('message.sendStatus.failedActions')}
       data-phone-failed-menu={phone || undefined} side="top" align={phone ? "center" : "end"} sideOffset={4}>
       {failureReason && <div className="gg-failed-send-reason max-w-72 break-words px-3 py-2 text-[length:var(--font-body)] text-[var(--text-secondary)]">{failureReason}</div>}
       {onRetry && <MenuItem render={<button type="button" />} nativeButton data-testid="message-send-retry"

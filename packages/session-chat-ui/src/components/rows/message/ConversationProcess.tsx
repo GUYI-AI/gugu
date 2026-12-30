@@ -32,7 +32,7 @@ export function ConversationProcess(props: {
     const timer = setInterval(() => setNow(clock()), 1000);
     onCleanup(() => clearInterval(timer));
   });
-  const summary = () => processSummary(props.process, translate, now(), commands().conversationAgentName?.());
+  const summary = () => processSummary(props.process, translate, now(), commands().conversationAgentName?.(), !props.measureCtx().theme.layout.phone);
   const notice = () => commands().conversationProcessNotice?.(props.process.id);
   const label = () => notice()?.text ?? (summary() || translate('transcript.thinkingAndExecution'));
   const collapsible = () => props.collapsible !== false && !props.process.empty;
@@ -42,7 +42,7 @@ export function ConversationProcess(props: {
     data-folded-read-ids={!props.expanded && props.process.foldedMessageIds ? JSON.stringify(props.process.foldedMessageIds) : undefined}
     disabled={!collapsible()} data-collapse-id={collapsible() ? props.process.toggleId ?? props.process.id : undefined} data-collapse-anchor={props.anchorId}
     aria-expanded={collapsible() ? props.expanded : undefined} aria-label={label()} title={props.process.sending ? undefined : label()}>
-    <Show when={!props.process.live} fallback={<RunningGlyph class={processGlyphSlot} />}>
+    <Show when={!props.measureCtx().theme.layout.phone || !props.process.live} fallback={<RunningGlyph class={processGlyphSlot} />}>
       <svg width="17" height="17" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="1.4"
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M11.5 4.5C10 2 6 2 5 5c-3-.2-4 3-2.5 5-2 2 .1 5 2.5 4.5-.2 3 4.5 4.5 6.5 2M11.5 4.5C13 2 17 2 18 5c3-.2 4 3 2.5 5 2 2-.1 5-2.5 4.5.2 3-4.5 4.5-6.5 2V4.5Z" />
@@ -52,6 +52,6 @@ export function ConversationProcess(props: {
     <span class={props.process.live ? runningText : undefined}
       style={{ 'white-space': 'pre-wrap', 'overflow-wrap': 'anywhere', 'min-width': 0, 'line-height': '22px' }}>{summary()}</span>
     <Show when={notice()}>{value => <span data-agent-conversation-message={value().id}>{value().text}</span>}</Show>
-    <Show when={collapsible()}><span class={conversationProcessChevron} aria-hidden="true">›</span></Show>
+    <Show when={collapsible() && props.measureCtx().theme.layout.phone}><span class={conversationProcessChevron} aria-hidden="true">›</span></Show>
   </button>;
 }

@@ -1,9 +1,9 @@
 import { buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx } from '@session-chat/core/define';
 
-/** Second level of the run log: its rows start where the tally's words start (chevron 12 + gap 8 past the bubble's text inset). */
-export const PROCESS_TEXT_X = { desktop: 16, phone: 12 } as const;
-export const PROCESS_CHILD_X = { desktop: 36, phone: 32 } as const;
+/** Desktop run log: inset the group, then indent its children another 24px. */
+export const PROCESS_TEXT_X = { desktop: 20, phone: 12 } as const;
+export const PROCESS_CHILD_X = { desktop: 44, phone: 32 } as const;
 export const surfaceOf = (ctx: Pick<MeasureCtx, 'theme'>) => ctx.theme.layout?.phone ? 'phone' as const : 'desktop' as const;
 export const PROCESS_CHILD_ROW_H = { desktop: 26, phone: 32 } as const;
 export const PROCESS_CHILD_GAP = { desktop: 0, phone: 4 } as const;

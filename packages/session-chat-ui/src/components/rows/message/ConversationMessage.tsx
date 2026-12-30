@@ -163,7 +163,7 @@ function SingleConversationMessage(props: { data: ChatMessage; ctx: RenderCtx; v
     return facts ? messageSenderTarget(facts) : conversationAgentTarget({ userId: self()?.userId });
   };
   const bodyCtx: RenderCtx = { ...props.ctx, measureCtx: () => ({ ...conversationContext(props.ctx.measureCtx!(), props.data), quoteLine: conversationQuoteLine(props.data, measuredCtx()) }) };
-  return <div class={conversationRoot} data-agent-conversation-message={props.data.id} data-side={subject() ? 'left' : 'right'}
+  return <div class={conversationRoot} data-agent-conversation-message={props.data.id} data-surface={measuredCtx().theme.layout.phone ? 'phone' : 'desktop'} data-side={subject() ? 'left' : 'right'}
     data-conversation-part={props.data.conversationPart} {...rvAttributes(saidMarker(props.data))}>
     <Show when={props.data.conversationPart !== 'body' && head().height > 0}>
     <div class={conversationHeader} style={{ height: `${head().height}px`, 'column-gap': `${head().gap}px`, 'padding-bottom': `${head().gapBelow}px` }}>
@@ -201,7 +201,7 @@ export function ProcessBackgroundPill(props: { ownerId: string; ctx: RenderCtx }
       <button type="button" class={conversationProcessButton} data-slot="background-tasks-pill"
         data-collapse-id={BACKGROUND_TASKS_TOGGLE} data-collapse-anchor={props.ownerId} aria-expanded={sessions().expanded}>
         <span class={runningText}>{backgroundTasksLabel(translate, sessions().commands.length, sessions().subagents.length)}</span>
-        <span class={conversationProcessChevron} aria-hidden="true">›</span>
+        <Show when={props.ctx.measureCtx?.().theme.layout.phone}><span class={conversationProcessChevron} aria-hidden="true">›</span></Show>
       </button>
     </span>
   }</Show>;

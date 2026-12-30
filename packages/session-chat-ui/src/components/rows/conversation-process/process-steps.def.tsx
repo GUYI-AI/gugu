@@ -125,7 +125,7 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
       });
       onCleanup(() => { disposed = true; });
       return <div class={styles.root} style={{ width: `${widthRatio(ctx()) * 100}%` }}>
-        <div ref={viewport} class={styles.viewport} data-slot="conversation-process-steps" data-process-id={props.data.id} data-live={props.data.live}
+        <div ref={viewport} class={styles.viewport} data-surface={surfaceOf(ctx())} data-slot="conversation-process-steps" data-process-id={props.data.id} data-live={props.data.live}
           style={{ height: `${total()}px` }} onScroll={remember} on:wheel={{ passive: true, handleEvent: resume }} on:touchmove={{ passive: true, handleEvent: resume }} on:click={{ capture: true, handleEvent: noteOpened }}>
           <div ref={el => { const seen = new ResizeObserver(() => { revealOpened(); remember(); }); seen.observe(el); onCleanup(() => seen.disconnect()); }}>
           <For each={props.data.units}>{unit => {

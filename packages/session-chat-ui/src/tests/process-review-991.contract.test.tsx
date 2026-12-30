@@ -37,6 +37,11 @@ describe('process review boundaries', () => {
       v.host.style.width = `${width}px`;
       await v.settle();
       const action = v.host.querySelector<HTMLElement>('[data-conversation-step="work"] > button > span:nth-of-type(2)')!;
+      const group = v.host.querySelector<HTMLElement>('[data-slot="tool-run"] [data-collapse-id]')!;
+      const detail = v.host.querySelector<HTMLElement>('[data-conversation-step="work"] > button')!;
+      expect(group.innerText).not.toContain('›');
+      expect(detail.innerText).not.toContain('›');
+      expect(detail.getBoundingClientRect().left - group.getBoundingClientRect().left).toBeCloseTo(24, 0);
       expect(action.textContent).toBe('Ran');
       expect(action.scrollWidth).toBeLessThanOrEqual(action.clientWidth + 1);
     }

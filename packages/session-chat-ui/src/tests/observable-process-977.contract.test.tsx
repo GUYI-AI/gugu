@@ -46,7 +46,7 @@ describe('observable conversation process', () => {
     expect(label()).not.toContain('Working');
     retrying = null;
     change();
-    await until('the turn is working again', () => label().includes('Working for 21s'));
+    await until('the turn is working again', () => label().startsWith('21s'));
     retrying = { since: 20000 };
     change();
     await until('the new outage has its own clock', () => label().includes('Retrying for 2s'));
@@ -56,7 +56,7 @@ describe('observable conversation process', () => {
     const v = mount([pending], { kind, ...(kind === 'delivery' ? { chatIds: ['977'] } : {}) });
     await until('live process appears', () => !!v.host.querySelector('[data-conversation-process]'));
     const header = v.host.querySelector('[data-conversation-process]')!;
-    expect(header.textContent).toBe('Working for 21s, 1 step›');
+    expect(header.textContent).toBe('21s · 1 step');
   });
 
   it('groups an unfinished MCP send with other process steps', async () => {

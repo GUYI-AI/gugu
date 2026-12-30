@@ -30,6 +30,9 @@ globalStyle(`${own} ${summaryChip}`, { fontFamily: vars.typeCodeFontFamily, font
 globalStyle(`${own} ${thinkingSummaryText}`, { opacity: 1 });
 globalStyle(`${own} ${toolPayloadLine}`, { color: vars.fgMuted });
 
+// Keep disclosure buttons and their keyboard/ARIA behavior; hierarchy is spatial on desktop.
+globalStyle(`${viewport}[data-surface="desktop"] :is(${chevron}, ${toolChevronSlot})`, { display: 'none' });
+
 const hovered = (row: string) => globalStyle(row, { '@media': { '(hover: hover)': { color: vars.fg } } });
 hovered(`${own} ${toolRowCollapsible}:hover`);
 hovered(`${own} ${toolRowCollapsible}:hover ${summaryChip}`);

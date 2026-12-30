@@ -24,6 +24,15 @@ const MINE_FG = 'var(--conversation-bubble-mine-fg, var(--chat-bubble-user-fg))'
 const MINE_SCHEME = 'var(--conversation-bubble-mine-color-scheme, var(--chat-bubble-user-color-scheme))';
 globalStyle(`${conversationRoot} [data-user-card]`, { background: MINE_BG, color: vars.fgBody, borderColor: 'transparent' });
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card]`, { colorScheme: MINE_SCHEME, vars: { [vars.fgBody]: MINE_FG, [vars.link]: MINE_FG, [vars.mentionChipBg]: `color-mix(in srgb, ${MINE_FG} 16%, transparent)`, [vars.mentionChipFg]: MINE_FG } });
+// Desktop conversation colors follow the side, including messages delivered from groups and topics.
+const desktopRight = `${conversationRoot}[data-surface="desktop"][data-side="right"]`;
+globalStyle(desktopRight, {
+  vars: {
+    '--conversation-bubble-mine': 'light-dark(#E5EDF9, #29394F)',
+    '--conversation-bubble-mine-fg': vars.fg,
+  },
+});
+globalStyle(`${desktopRight} [data-user-card]`, { colorScheme: 'inherit' });
 // A cite in my own bubble is tinted from the bubble's text colour, not a light chip pasted on a dark bubble.
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] .gg-md-mention`, { boxShadow: 'none' });
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] ${citationFrame}[data-mine="true"]`, {

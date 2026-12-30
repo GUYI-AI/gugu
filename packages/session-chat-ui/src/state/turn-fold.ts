@@ -98,6 +98,7 @@ export function turnProcessLabel(
   now: number,
   translate: (key: string, vars?: Record<string, string>) => string,
   agent?: string | null,
+  compact = false,
 ): string {
   const { live, startedAt, endedAt, outcome } = process;
   if (process.sending) {
@@ -113,6 +114,7 @@ export function turnProcessLabel(
     return translate(process.placeholder ? 'transcript.turnPlaceholder' : 'transcript.working');
   }
   const elapsed = formatElapsed(end - startedAt - (process.idleMs ?? 0));
+  if (compact && (live || (outcome !== 'cancelled' && outcome !== 'error'))) return elapsed;
   const key = live ? 'transcript.turnElapsed' : outcome === 'cancelled' ? 'transcript.turnInterruptedAfter'
     : outcome === 'error' ? 'transcript.turnFailedAfter' : 'transcript.turnTook';
   return translate(key, { elapsed });
