@@ -25,7 +25,7 @@ jobs:
   # e2e specs. Two test jobs have their own switch, always on when `full` is: the session database tests
   # (`db`: a database test, the schema or migrations, or a file importing the main database) and the
   # community database contracts (`contract`: the community client, its pinned backend, the contract tests,
-  # or a file calling the backend). The classifier selects the unit runner before either unit job can start.
+  # or a file calling the backend). Ubuntu always runs the full unit projects when tests are due.
   # Browser checks are due only on workflow_dispatch. ci-spec-coverage verifies the exact classifier guards.
   # `native` (the Swift mac helper or the script that builds it changed; always a full run) also compiles
   # the helper in the Mac build job.
@@ -38,7 +38,6 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
     outputs:
       build: ${{ steps.classify.outputs.build }}
       desktop-mac: ${{ steps.classify.outputs.desktop-mac }}
@@ -63,7 +62,6 @@ jobs:
           sparse-checkout: .github
       - id: classify
         env:
-          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
@@ -184,62 +182,16 @@ jobs:
               contract=true
             fi
           fi
-          # Route any due unit tests; the pinned Mac callee verifies admission. Source checks always run hosted.
+          # Trusted PRs also exercise native Mac behavior. The pinned callee checks the original event.
           unit_hosted=$tests
           unit_mac=false
           ios=false
-          runner=GitHub-hosted
-          reason='Only same-repository PRs targeting dev or main can use mac1'
-          mac_prs='not checked'
-          queue_seconds='not checked'
           if [ "$EVENT_NAME" = pull_request ] &&
              [ "$GITHUB_REPOSITORY" = GUYI-AI/gugu ] && [ "$PR_HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ] &&
              { [ "$PR_BASE_REF" = dev ] || [ "$PR_BASE_REF" = main ]; }; then
-            # No hosted alternative: these wait for mac1 however busy it is.
             ios=$ios_changed
-            if load=$(
-              set -o pipefail
-              api="repos/$GITHUB_REPOSITORY/actions"
-              # A run whose only unfinished jobs wait for mac1 reports status queued, so both statuses count.
-              runs=$(for status in queued in_progress; do
-                gh api --paginate "$api/workflows/ci.yml/runs?event=pull_request&status=$status&per_page=100" \
-                  --jq '.workflow_runs[] | [.id, (if (.pull_requests | length) == 1 then .pull_requests[0].number else "-" end)] | @tsv' || exit 1
-              done) || exit 1
-              while IFS=$'\t' read -r run pr; do
-                [ -n "$run" ] && [ "$run" != "$GITHUB_RUN_ID" ] || continue
-                # The hosted Route reserves the slot before the Mac jobs are created.
-                # Queued jobs can carry a placeholder started_at equal to created_at.
-                ages=$(gh api --paginate "$api/runs/$run/jobs?per_page=100" --jq '
-                  def mac: .labels | index("gugu-ci");
-                  def route: .name == "macOS unit tests / Route";
-                  .jobs as $jobs | .jobs[]
-                  | select(((.status == "queued" or .status == "in_progress") and (mac or route))
-                    or (route and .conclusion == "success" and all($jobs[]; mac | not)))
-                  | if mac and .status == "queued" and (.started_at == null or .started_at == .created_at)
-                    then (now | floor) - (.created_at | fromdateiso8601) else 0 end') || exit 1
-                [ -n "$ages" ] || continue
-                [ "$pr" != - ] || exit 1
-                while IFS= read -r age; do printf '%s %s\n' "$pr" "$age"; done <<< "$ages"
-              done <<< "$runs" | awk '!seen[$1]++ { prs++ } $2 > oldest { oldest=$2 } END { print prs+0, oldest+0 }'
-            ); then
-              read -r mac_prs queue_seconds <<< "$load"
-              if [ "$mac_prs" -ge 2 ]; then
-                reason='At least 2 PRs are already using or waiting for mac1'
-              elif [ "$queue_seconds" -gt 60 ]; then
-                reason='A mac1 job has been queued for more than 60 seconds'
-              else
-                runner=mac1
-                reason='mac1 has capacity'
-                unit_hosted=false; unit_mac=$tests
-              fi
-            else
-              reason='Could not read mac1 pool load from the GitHub API'
-              mac_prs=unavailable
-              queue_seconds=unavailable
-            fi
+            unit_mac=$tests
           fi
-          printf 'CI runner: %s. %s. Active mac1 PRs: %s. Longest mac1 wait (seconds): %s.\n' \
-            "$runner" "$reason" "$mac_prs" "$queue_seconds" | tee -a "$GITHUB_STEP_SUMMARY"
           {
             echo "build=$build"
             echo "desktop-mac=$desktop_mac"
@@ -314,8 +266,7 @@ jobs:
         run: |
           # Read exact callee objects without moving the original PR base.
           git fetch --no-tags --no-write-fetch-head --depth=1 origin 5aa32f9132b75f7631a863b3ebcf743f49890433
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 7b23963e61fc58ce7b7ce19b6308a1fc632e962b
-          git fetch --no-tags --no-write-fetch-head --depth=1 origin 82b23b3217d347ae80a150b883739bb91da1de27
+          git fetch --no-tags --no-write-fetch-head --depth=1 origin 98ec194b70808909f409f95f0aefd4b0b400372a
           args=()
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             # The frozen source check already fetched the merge commit's first parent.
@@ -350,8 +301,7 @@ jobs:
           key: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-${{ steps.setup.outputs.source-tree }}
           restore-keys: vitest-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml', 'vitest.config.ts', 'tsconfig*.json', 'scripts/vitest-*.ts', 'apps/desktop/electron/sessionpage/emdash-aliases.mjs') }}-shards-3-${{ matrix.shard }}-
       - run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui --shard=${{ matrix.shard }}/3
-  # The CI governance tests (tests/unit/scripts: the gates, the classifier, the verdict) on every source PR, beside the
-  # unit shards: neither unit runner includes the tooling project, and session-db runs it only when db is due.
+  # All source PRs run the tooling tests here. Database changes and full runs also run SQLite and migrations.
   tooling:
     name: Tooling tests
     needs: changes
@@ -361,16 +311,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # The CI tests read earlier and pinned workflow versions with git show, as in session-db.
+          # The CI tests read earlier and pinned workflow versions with git show.
           fetch-depth: 0
       - uses: ./.github/actions/setup-community
         with:
           electron: 'false'
       - run: pnpm exec vitest run --project tooling
+      - name: Bind isolated application paths for database tests
+        if: needs.changes.outputs.db == 'true'
+        run: |
+          mkdir -m 700 "$RUNNER_TEMP/session-home" "$RUNNER_TEMP/session-data"
+          printf '%s\n' "GUGU_HOME=$RUNNER_TEMP/session-home" "GUGU_USER_DATA_DIR=$RUNNER_TEMP/session-data" >> "$GITHUB_ENV"
+      - name: Session SQLite and migrations
+        if: needs.changes.outputs.db == 'true'
+        run: pnpm exec vitest run --project session-main-db --project session-migrations
   unit-mac:
     name: macOS unit tests
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@98ec194b70808909f409f95f0aefd4b0b400372a
     with:
       tests-required: ${{ needs.changes.outputs.unit-mac }}
   renderer-build:
@@ -468,7 +426,7 @@ jobs:
   session-db:
     name: Session database, chat UI browser and tooling
     needs: changes
-    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@82b23b3217d347ae80a150b883739bb91da1de27
+    uses: GUYI-AI/gugu/.github/workflows/ci-mac-session.yml@98ec194b70808909f409f95f0aefd4b0b400372a
     with:
       tests-required: ${{ needs.changes.outputs.db }}
   ios-tests:
@@ -500,6 +458,9 @@ jobs:
         with:
           container-image: ${{ env.PLAYWRIGHT_IMAGE }}
       - run: node scripts/test-infra/vitest-browser-shards.mjs --project session-browser --shard-group=${{ matrix.shard }}/4 --shards-per-group=4
+        shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
+      - name: Session chat UI contracts in Chromium
+        run: pnpm exec vitest run --project session-chat-ui-browser --shard=${{ matrix.shard }}/4
         shell: bash .github/actions/setup-playwright/run-in-container.sh {0}
       # The real-Chrome check of agent screenshots (session-main) skips without GUGU_TEST_CHROMIUM, so no other job runs
       # it. Here it runs against the Chromium this Playwright image pins: Vitest's shard split gives the file to one of
@@ -640,8 +601,8 @@ jobs:
               test "${{ needs.unit.result }}" = success
               not_due "${{ needs.unit-mac.result }}"
               ;;
-            true:false:true)
-              not_due "${{ needs.unit.result }}"
+            true:true:true)
+              test "${{ needs.unit.result }}" = success
               test "${{ needs.unit-mac.result }}" = success
               ;;
             false:false:false)
