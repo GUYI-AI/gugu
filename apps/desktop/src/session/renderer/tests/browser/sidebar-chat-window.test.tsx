@@ -10,6 +10,7 @@ import { chat, contactWithProfile, createNode, createReactHarness, renderWithApp
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 import { publishSidebarChatView, publishSidebarGroupAgents, setSidebarBirthGroup, toggleSidebarFilter } from '@/lib/sidebarChatsBridge';
+import { useRecordRestore } from '@/lib/messages/restoredAgents';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerMainCatalog';
@@ -57,7 +58,7 @@ it('opens an existing group session without creating a DM and narrows namesakes 
     agentId: 'agent-' + i, sessionId: 's-' + i, title: 'Writer', time: 10 - i,
     home: { chatId: 'g-' + i, name }, lit: false, unread: false, open: (beside?: boolean) => open(i, beside),
   })));
-  toggleSidebarFilter('groupAgent');
+  toggleSidebarFilter('agent');
   try {
     const agent = contactWithProfile({ type: 'agent', id: 'agent-1', display_name: 'Writer', device_id: 'host' });
     await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
@@ -79,7 +80,7 @@ it('opens an existing group session without creating a DM and narrows namesakes 
     await act(async () => select()!.click());
     await until('existing multi-select bar', () => !!document.querySelector('[data-conversation-selection-bar]'));
     const button = (action: string) => document.querySelector<HTMLButtonElement>(`[data-testid="conversation-batch-${action}"]`)!;
-    expect(button('pin').disabled).toBe(true);
+    expect(button('pin')).toBeNull();
     expect(button('model').disabled).toBe(false);
     await act(async () => button('model').click());
     await until('the agent model menu', () => !!document.querySelector('[data-testid="conversation-batch-model-menu"]'));
@@ -93,7 +94,7 @@ it('opens an existing group session without creating a DM and narrows namesakes 
   } finally {
     await act(async () => {
       removeEntry();
-      toggleSidebarFilter('groupAgent');
+      toggleSidebarFilter('agent');
       publishSidebarGroupAgents([]);
       publishSidebarChatView({ focusedChatId: null, groups: [] });
     });
@@ -108,7 +109,7 @@ it('uses the group session activity and unread mark even when the agent has a qu
     agentId: id, sessionId: 's-' + id, title: id, time: base - i * 1000,
     home: { chatId: 'g-0', name: 'Planning' }, lit: false, unread: i < 2, open: vi.fn(),
   })));
-  toggleSidebarFilter('groupAgent');
+  toggleSidebarFilter('agent');
   toggleSidebarFilter('unread');
   try {
     const dm = chat({ id: 'writer-dm', peer_user_id: 'writer', created_at: new Date(base - 5000).toISOString() });
@@ -120,7 +121,7 @@ it('uses the group session activity and unread mark even when the agent has a qu
   } finally {
     await act(async () => {
       toggleSidebarFilter('unread');
-      toggleSidebarFilter('groupAgent');
+      toggleSidebarFilter('agent');
       publishSidebarGroupAgents([]);
       publishSidebarChatView({ focusedChatId: null, groups: [] });
     });
@@ -138,7 +139,7 @@ it('follows unmounted group agents and includes them and their other groups in S
     agentId: 'bulk-' + i, sessionId: 's-' + i, title: 'Writer ' + i, time: 100 - i,
     home: { chatId: 'g-0', name: 'Planning' }, lit: false, unread: false, open: vi.fn(),
   })));
-  toggleSidebarFilter('groupAgent');
+  toggleSidebarFilter('agent');
   try {
     await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
       { chat: { chats: groups.slice(0, 2), activeChatId: null }, contacts: { contacts } });
@@ -155,7 +156,7 @@ it('follows unmounted group agents and includes them and their other groups in S
   } finally {
     await act(async () => {
       removeEntry();
-      toggleSidebarFilter('groupAgent');
+      toggleSidebarFilter('agent');
       publishSidebarGroupAgents([]);
       publishSidebarChatView({ focusedChatId: null, groups: [] });
     });
@@ -226,4 +227,55 @@ it('one tray spans the pinned rows even when its last row is outside the mounted
   expect(getComputedStyle(tray()!).pointerEvents).toBe('none');
   await pin(0);
   expect(tray()).toBeNull();
+});
+
+it('reveals the restored batch below pins and unread rows without altering activity times', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width:320px;height:600px;overflow-y:auto';
+  const dm = (id: string) => chat({ id, kind: 'dm', peer_user_id: id, last_message_at: new Date(base - 10000000).toISOString(), last_message_preview: id });
+  const chats = [{ ...groups[0], is_pinned: true }, ...groups.slice(1, 8), { ...groups[8], marked_unread: true }, dm('first'), dm('second')];
+  publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  try {
+    await render(chats);
+    await until('initial chat rows', () => mounted().includes('first'));
+    const dialog = createReactHarness();
+    let restore!: ReturnType<typeof useRecordRestore>;
+    const ArchiveDialog = () => {
+      restore = useRecordRestore();
+      return null;
+    };
+    try {
+      await dialog.render(createNode(ArchiveDialog));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      await act(async () => { restore({ sessionId: 's1', agentUserId: 'first' }); });
+      await until('first row rises with dialog still open', () => mounted()[2] === 'first');
+      const flash = harness.container.querySelector('[data-chat-row="first"]')?.closest('[data-restored-agent]');
+      expect(flash?.classList.contains('msg-src-flash')).toBe(true);
+      expect(getComputedStyle(flash!).animationDuration).toBe('1.5s');
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+        restore({ sessionId: 's2', agentUserId: 'second' });
+      });
+      await until('second row rises before closing', () => mounted()[2] === 'second');
+      expect(mounted().slice(0, 5)).toEqual(['g-0', 'g-8', 'second', 'first', 'g-1']);
+      expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(2);
+    } finally {
+      dialog.cleanup({ keepReads: true });
+    }
+    expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(2);
+    expect(mounted().slice(0, 5)).toEqual(['g-0', 'g-8', 'second', 'first', 'g-1']);
+    await act(async () => { vi.advanceTimersByTime(999); });
+    expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(2);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(1);
+    await act(async () => { vi.advanceTimersByTime(500); });
+    expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(0);
+    vi.useRealTimers();
+    await render(chats.map(row => row.id === 'g-4' ? { ...row, last_message_at: new Date(Date.now() + 1000).toISOString() } : row));
+    await until('new activity above restored', () => mounted()[2] === 'g-4');
+    expect(mounted().slice(3, 5)).toEqual(['second', 'first']);
+  } finally {
+    vi.useRealTimers();
+    await act(async () => { publishSidebarChatView({ focusedChatId: null, groups: [] }); });
+  }
 });

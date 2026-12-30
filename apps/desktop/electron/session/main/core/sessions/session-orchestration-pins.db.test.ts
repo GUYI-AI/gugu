@@ -117,7 +117,7 @@ beforeEach(async () => {
   setTabAppManifestReader(() => undefined);
   setSessionNamer({ defaultName: async (provider, taken) => `${provider} ${taken.length + 1}`, renameBound: async () => { throw new Error('no identities in this test'); } });
   fixture = await openFixture('empty');
-  setSessionIdentityHost({ archive: async () => null, release: async () => {}, restore: async () => {} });
+  setSessionIdentityHost({ detachmentTarget: async () => null, archive: async () => null, release: async () => {}, restore: async () => {} });
   mocks.db = fixture.db;
   mocks.listener = undefined;
   mocks.nextResult = { success: true };

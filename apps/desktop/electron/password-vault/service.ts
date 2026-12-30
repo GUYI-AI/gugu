@@ -207,6 +207,17 @@ export class LocalPasswordVault {
       catch (error) { if (safe(error).code !== 'DATA_MISSING') throw error; await this.create(this.#epoch) }
     })
   }
+  /** Its files do not open with the key that this computer has, or are gone: what there is of them goes to `folder`, and the
+   * next use begins a new vault. Nothing where they open. */
+  setAside(context: object, folder: string): Promise<void> {
+    this.person(context)
+    return this.run(async () => {
+      await this.gates()
+      try { await this.open(undefined, true); return }
+      catch (error) { if (!['CANNOT_UNLOCK', 'DATA_MISSING'].includes(safe(error).code)) throw error }
+      await this.#file.setAside(folder); this.#failure = undefined
+    })
+  }
   private check(reference: CredentialReference, payload: VaultPayload, managing = false) {
     const value = payload.credentials.find(item => item.id === reference.id)
     if ((!managing && this.#revocations.has(reference.id)) || reference.epoch !== this.#epoch || !value || value.version !== reference.version) throw new VaultError('STALE_REFERENCE')

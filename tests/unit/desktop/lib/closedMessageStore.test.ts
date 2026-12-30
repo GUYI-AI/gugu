@@ -394,6 +394,65 @@ it.each(['departure', 'new view'])('rejects an older open after a concurrent %s,
   expect((await f.open().windows(f.a, [chatId], 10)).map(row => row.id)).toEqual(['fresh'])
 })
 
+it('keeps accepted puts and coverage while writing only changed stored messages', async () => {
+  const f = fixture()
+  const put = batch(f.a, 'reply').writes.find(write => write.type === 'put')!
+  if (put.type !== 'put') throw new Error('Missing message fixture')
+  const reply = { ...put.message, ev: 1, reply_to_message_id: 'old', reply_to_content: 'earlier', to_user_ids: ['reader'] }
+  const first = f.open()
+  await first.ingest(f.a, { writes: [{ type: 'put', message: reply }], ranges: [{ chatId: 'room', fromSeq: 1, toSeq: 1, ev: 1 }] })
+  const ids: string[] = []
+  const original = FakeStore.prototype.put
+  vi.spyOn(FakeStore.prototype, 'put').mockImplementation(function (this: InstanceType<typeof FakeStore>, ...args: Parameters<typeof original>) {
+    if (f.own(this.transaction.db) && this.name === 'messages') ids.push((args[0] as { id: string }).id)
+    return original.apply(this, args)
+  })
+  const store = f.open()
+  const newest = { ...reply, id: 'new', seq: 2, ev: 2 }
+  const applied = await store.ingest(f.a, {
+    writes: [{ type: 'put', message: reply }, { type: 'put', message: newest }],
+    verified: [{ chatId: 'room', fromSeq: 1, toSeq: 1, ev: 2 }],
+  })
+  expect(ids).toEqual(['new'])
+  expect(applied).toMatchObject([
+    { type: 'put', message: { id: 'reply', ev: 1, reply_to_content: 'earlier' } },
+    { type: 'put', message: { id: 'new', ev: 2 } },
+  ])
+  expect((await f.open().coverage(f.a, 'room')).ranges).toMatchObject([{ ev: 2 }])
+
+  // A new projection at the same event can still change a quote. An event-only advance must also survive a restart.
+  const changed = { ...reply, reply_to_content: 'edited' }
+  for (const message of [changed, { ...changed, ev: 3 }, reply, { ...changed, ev: 3, to_user_ids: ['other'] }]) {
+    await store.ingest(f.a, { writes: [{ type: 'put', message }] })
+  }
+  expect(ids).toEqual(['new', 'reply', 'reply', 'reply'])
+  expect((await f.open().windows(f.a, ['room'], 10))[0]).toMatchObject({ ev: 3, reply_to_content: 'edited', to_user_ids: ['other'] })
+})
+
+it('keeps an equal replay write-free but invalidates a cached reader on a range or reaction change', async () => {
+  const f = fixture(), reader = f.open(), writer = f.open()
+  const put = batch(f.a, 'held').writes.find(write => write.type === 'put')!
+  const message = { ...put.message, ev: 1, reactions: [{ emoji: 'ok', count: 1, my_reaction: false }] }
+  const span = { chatId: 'room', fromSeq: 1, toSeq: 1, ev: 1 }
+  await reader.ingest(f.a, { writes: [{ type: 'put', message }], ranges: [span] })
+  const original = FakeStore.prototype.put
+  const tables: string[] = []
+  vi.spyOn(FakeStore.prototype, 'put').mockImplementation(function (this: InstanceType<typeof FakeStore>, ...args: Parameters<typeof original>) {
+    if (f.own(this.transaction.db)) tables.push(this.name)
+    return original.apply(this, args)
+  })
+  const replay = { ...message, reactions: [{ count: 1, my_reaction: false, emoji: 'ok' }] }
+  const writes = [{ type: 'put' as const, message: replay }]
+  await writer.ingest(f.a, { writes })
+  expect(tables).toEqual([])
+  await writer.ingest(f.a, { writes, verified: [{ ...span, ev: 2 }] })
+  expect(tables.splice(0).sort()).toEqual(['ranges', 'read_revisions'])
+  expect((await reader.coverage(f.a, 'room')).ranges).toMatchObject([{ ev: 2 }])
+  await writer.ingest(f.a, { writes: [{ type: 'put', message: { ...replay, reactions: [{ ...replay.reactions[0]!, count: 2 }] } }] })
+  expect(tables.sort()).toEqual(['messages', 'read_revisions'])
+  expect(await reader.windows(f.a, ['room'], 10)).toMatchObject([{ ev: 1, reactions: [{ count: 2 }] }])
+})
+
 it('starts all four cold chat reads before the first cursor answers', async () => {
   const f = fixture()
   const opened: string[] = []
@@ -559,5 +618,80 @@ it('rebuilds cold writer state when another writer commits between hydration and
     expect(intervened).toBeDefined()
     await intervened
     expect(applied).toMatchObject([{ type: 'put', message: { content: 'the newer body', delivery_status: 'read' } }])
+  } finally { db.close() }
+})
+
+it('checks retirement and revision once for cached windows and coverage, twice for disk reads', async () => {
+  const f = fixture(), writer = f.open(), cold = f.open()
+  await writer.ingest(f.a, batch(f.a, 'sent'))
+  const reads: string[] = []
+  const get = FakeStore.prototype.get
+  vi.spyOn(FakeStore.prototype, 'get').mockImplementation(function (this: InstanceType<typeof FakeStore>, ...args) {
+    if (f.own(this.transaction.db) && this.transaction.mode === 'readonly' && args[0] === f.a) reads.push(this.name)
+    return get.apply(this, args)
+  })
+  const guards = ['read_revisions', 'retired_accounts']
+  expect(await cold.windows(f.a, ['room'], 10)).toMatchObject([{ id: 'sent' }])
+  expect(reads.splice(0)).toEqual([...guards, ...guards])
+  expect(await writer.windows(f.a, ['room'], 10)).toMatchObject([{ id: 'sent' }])
+  expect(reads.splice(0)).toEqual(guards)
+  const coverage = await cold.coverage(f.a, 'room')
+  expect(reads.splice(0)).toEqual([...guards, ...guards])
+  expect(await writer.coverage(f.a, 'room')).toEqual(coverage)
+  expect(reads).toEqual(guards)
+})
+
+it('rejects stale warm windows after a separate writer deletes, clears or retires an account', async () => {
+  const f = fixture(), writer = f.open(), other = f.open()
+  await writer.ingest(f.a, batch(f.a, 'remove'))
+  await writer.ingest(f.b, batch(f.b, 'separate'))
+  await other.ingest(f.a, { writes: [{ type: 'delete', chatId: 'room', id: 'remove' }] })
+  expect(await writer.windows(f.a, ['room'], 10)).toEqual([])
+  await writer.ingest(f.a, batch(f.a, 'before-clear'))
+  await other.clearAccount(f.a)
+  expect(await writer.windows(f.a, ['room'], 10)).toEqual([])
+  await writer.ingest(f.a, batch(f.a, 'before-retirement'))
+  await other.retireAccount(f.a)
+  await expect(writer.windows(f.a, ['room'], 10)).rejects.toThrow('im_account_retired')
+  expect(await writer.windows(f.b, ['room'], 10)).toMatchObject([{ id: 'separate' }])
+})
+
+it('does not expose the tentative window of an aborted write', async () => {
+  const f = fixture(), store = f.open()
+  await store.ingest(f.a, batch(f.a, 'committed'))
+  const put = FakeStore.prototype.put
+  let during: ReturnType<typeof store.windows> | undefined
+  vi.spyOn(FakeStore.prototype, 'put').mockImplementation(function (this: InstanceType<typeof FakeStore>, ...args) {
+    if (f.own(this.transaction.db) && this.name === 'messages' && !during) {
+      during = store.windows(f.a, ['room'], 10)
+      throw new Error('abort after updating the in-memory window')
+    }
+    return put.apply(this, args)
+  })
+  await expect(store.ingest(f.a, batch(f.a, 'tentative'))).rejects.toThrow('abort after updating')
+  expect(await during).toMatchObject([{ id: 'committed' }])
+  expect(await store.windows(f.a, ['room'], 10)).toMatchObject([{ id: 'committed' }])
+})
+
+it('discards a detached window if a delete is ahead of its revision check', async () => {
+  const f = fixture(), store = f.open(), id = crypto.randomUUID()
+  await store.ingest(f.a, batch(f.a, id))
+  const db = await requestResult(f.factory.open('gugu.messages.v1'))
+  const clone = globalThis.structuredClone
+  let intervened: Promise<void> | undefined
+  vi.spyOn(globalThis, 'structuredClone').mockImplementation((value, options) => {
+    const copy = clone(value, options)
+    if (!intervened && Array.isArray(copy) && copy[0]?.id === id) {
+      const tx = db.transaction(['messages', 'read_revisions'], 'readwrite')
+      intervened = transactionDone(tx)
+      tx.objectStore('messages').delete([f.a, id])
+      tx.objectStore('read_revisions').put('deleted-after-copy', f.a)
+    }
+    return copy
+  })
+  try {
+    expect(await store.windows(f.a, ['room'], 10)).toEqual([])
+    expect(intervened).toBeDefined()
+    await intervened
   } finally { db.close() }
 })

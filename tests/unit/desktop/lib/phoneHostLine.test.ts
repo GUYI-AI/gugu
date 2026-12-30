@@ -19,6 +19,12 @@ it('reads a phone host answer whether other hosts wrap that method or not', asyn
   ])
 })
 
+it('maps default archive to the safe retained option even on older phone hosts', async () => {
+  phone.mockResolvedValue({ archived: [], unreached: [] })
+  await machineRpc('phone-1', false, true).sessions.archiveRetainingIdentity('p', 's')
+  expect(phone).toHaveBeenCalledExactlyOnceWith('phone-1', 'sessions.archiveSession', ['p', 's', { withChildren: false, removeSocialIdentity: false }])
+})
+
 it('asks a phone host to create under the request id of the creation', async () => {
   phone.mockResolvedValue({ conversationId: 'made' })
   const request = { harness: 'pi', prompt: 'go', projectId: 'p', clientRequestId: 'request-1' }

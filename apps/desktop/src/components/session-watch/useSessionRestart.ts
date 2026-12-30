@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { lifeIsStarting, startPhase, type LifeView } from '@/session/shared/core/sessions/session-life'
 import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery'
 import { hostHeadRow } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
+import { lifeNewer, lifeReadable, readLifeVia, watchLife } from '@renderer/features/sessions/stores/session-life-views'
 import { machineRpc } from './sessionpage-rpc'
-import { recoverTimelineRead } from './timeline-read-recovery'
-import { readPhoneLife } from './useSessionLifeView'
+import { phoneLifeRoute } from './phoneLifeRoute'
 
-type RestartAttempt = { key: string; afterVersion: number }
+/** `after`: the view this attempt started after; only a newer one answers it (`lifeNewer`: a restarted host counts from 1). */
+type RestartAttempt = { key: string; after: LifeView | null }
 
 /** Restart is the desktop's existing host action; only its lifecycle, never a local timer, says Starting. */
 export function useSessionRestart({ deviceId, projectId, sessionId, missing, online, local, onReady }: {
@@ -23,7 +24,12 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
   const inFlight = useRef<RestartAttempt | null>(null)
   const observed = useRef<RestartAttempt | null>(null)
   const restarted = useRef<RestartAttempt | null>(null)
-  const baseline = useRef<{ key: string; version: number } | null>(null)
+  const recheck = useRef(() => {})
+  const baseline = useRef<{ key: string; view: LifeView } | null>(null)
+  const route = useMemo(() => phoneLifeRoute(deviceId, local, false), [deviceId, local])
+  // Held while the hook lives: the baseline and an attempt's answers are views of one mirror entry, so their versions
+  // compare (`lifeNewer`) unless the link came back between them.
+  useEffect(() => watchLife(route, sessionId), [route, sessionId])
   const [eligible, setEligible] = useState<string | null>(null)
   const [attempt, setAttempt] = useState<RestartAttempt | null>(null)
   const [view, setView] = useState<{ key: string; value: LifeView } | null>(null)
@@ -34,56 +40,54 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     if (!missing || !online) { setEligible(null); return }
     let active = true
     const host = machineRpc(deviceId, local)
-    void Promise.all([host.sessions.getUnarchivedSession(projectId, sessionId), host.sessions.lifeView(sessionId)]).then(([rows, life]) => {
-      if (active) baseline.current = { key, version: life.version }
+    void Promise.all([host.sessions.getUnarchivedSession(projectId, sessionId), readLifeVia(route, sessionId)]).then(([rows, life]) => {
+      if (active) baseline.current = { key, view: life }
       // A terminal resume of a lost thread only exits, so the host holds it as a failed start, not as 'missing'.
       const absent = rows[0]?.providerSessionState === 'missing' || life.kind === 'dormant' || life.kind === 'failed'
       if (active) setEligible(absent && !lifeIsStarting(life) && life.kind !== 'ready'
         && canStartFreshSession('provider_session_missing', rows[0]?.firstUtterance) ? key : null)
     }, () => { if (active) setEligible(null) })
     return () => { active = false }
-  }, [deviceId, projectId, sessionId, missing, online, local, key])
+  }, [deviceId, projectId, sessionId, missing, online, local, key, route])
 
   useEffect(() => {
     if (attempt?.key !== key || !online) return
     let active = true
-    const recoveryAbort = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const poll = async () => {
-      try {
-        const next = await recoverTimelineRead(() => readPhoneLife(deviceId, local, sessionId), recoveryAbort.signal)
-        if (!active) return
-        if (next.version > attempt.afterVersion) {
-          observed.current = attempt
-          setView({ key, value: next })
-          setError(null)
-          if (next.kind === 'ready') {
-            try { await ready.current() } catch (cause) { if (active) setError({ key, message: messageForUser(cause) }) }
-            if (active) setAttempt(null)
-            return
-          }
-          if (next.kind === 'dormant' && next.hold !== null) { setAttempt(null); return }
-          // A session whose first turn ran restarts with nothing to run: resting with nothing pending settles it.
-          if (next.kind === 'dormant' && !next.pending.count && restarted.current === attempt) {
-            try { await ready.current() } catch (cause) { if (active) setError({ key, message: messageForUser(cause) }) }
-            if (active) setAttempt(null)
-            return
-          }
-        }
-      } catch (cause) {
-        if (!active) return
-        setError({ key, message: messageForUser(cause) })
-      }
-      if (active) timer = setTimeout(() => { void poll() }, 500)
+    let settling = false
+    // The hook's watch above brings the host's pushes and, when the link comes back (a new epoch: a restarted host counts
+    // from 1), a fresh read.
+    const life = lifeReadable(route, sessionId)
+    const settle = async () => {
+      settling = true
+      try { await ready.current() } catch (cause) { if (active) setError({ key, message: messageForUser(cause) }) }
+      if (active) setAttempt(null)
     }
-    void poll()
-    return () => { active = false; recoveryAbort.abort(); clearTimeout(timer) }
-  }, [attempt, key, deviceId, sessionId, online, local])
+    const look = () => {
+      if (!active || settling) return
+      const { view: next, error: failure } = life.get()
+      // Nothing else may ever answer after a failed read, so it ends the attempt and the page can try again.
+      if (failure !== null) { setError({ key, message: messageForUser(new Error(failure)) }); setAttempt(null); return }
+      if (!next || !lifeNewer(next, attempt.after)) return
+      observed.current = attempt
+      setView({ key, value: next })
+      setError(null)
+      if (next.kind === 'ready') { void settle(); return }
+      if (next.kind === 'dormant' && next.hold !== null) { setAttempt(null); return }
+      // A session whose first turn ran restarts with nothing to run: resting with nothing pending settles it.
+      if (next.kind === 'dormant' && !next.pending.count && restarted.current === attempt) void settle()
+    }
+    recheck.current = look
+    // Read first: it clears the failure an earlier attempt ended on.
+    void readLifeVia(route, sessionId).then(look, look)
+    const stop = life.subscribe(look)
+    look()
+    return () => { active = false; stop() }
+  }, [attempt, key, route, sessionId, online])
 
   const start = async () => {
     if (inFlight.current?.key === key || !online || eligible !== key) return
-    const afterVersion = view?.key === key ? view.value.version : baseline.current?.key === key ? baseline.current.version : 0
-    const request = { key, afterVersion }
+    const after = view?.key === key ? view.value : baseline.current?.key === key ? baseline.current.view : null
+    const request = { key, after }
     inFlight.current = request
     setAttempt(request)
     setBusy(key); setError(null); setView(null)
@@ -91,6 +95,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
       const host = machineRpc(deviceId, local)
       await host.sessions.restartSession(projectId, sessionId)
       restarted.current = request
+      // The host may have pushed its final resting view before this acknowledgement; no other push need follow.
+      recheck.current()
     } catch (cause) {
       // Once the host has progressed, its lifecycle settles this attempt even if the RPC acknowledgement is lost.
       if (current.current === key && inFlight.current === request && observed.current !== request) {
@@ -104,7 +110,8 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
     }
   }
   const life = view?.key === key ? view.value : null
-  const starting = startPhase(life)
+  // Only a live attempt is starting: one a failed read ended leaves its last view, which nothing will update.
+  const starting = attempt?.key === key ? startPhase(life) : undefined
   const head = life && starting ? hostHeadRow(life) : undefined
   const pendingPrompt: PendingPrompt | null = head?.going
     ? { id: head.messageId, text: head.body, starting, held: true, ...(head.sentAt !== undefined ? { sentAt: head.sentAt } : {}) }

@@ -430,6 +430,8 @@
 :where(gugu-device-picker):not(:defined) { min-height: 28px; }
 :where(gugu-agent-picker:not([hidden])) { display: inline-flex; max-width: 100%; vertical-align: middle; }
 :where(gugu-agent-picker):not(:defined) { min-height: 32px; }
+:where(gugu-member-picker:not([hidden])) { display: inline-flex; max-width: 100%; vertical-align: middle; }
+:where(gugu-member-picker):not(:defined) { min-height: 32px; }
 :where(gugu-time) { white-space: nowrap; font-variant-numeric: tabular-nums; }
 :where(gugu-empty) {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--em-spacing-sm);

@@ -15,15 +15,20 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, ses
   const opened = new Set()
   const subscriptions = new Set()
   const peers = new Map()
-  const availability = { shared: false, commands: false }
+  const availability = { shared: false, commands: false, announced: false }
   let connected = null
   const setAvailability = (endpoint, available) => {
     availability[endpoint] = available
-    const next = availability.shared && availability.commands
-    if (!next && available) return // The other endpoint's initial subscription is still pending.
+    const next = availability.announced && availability.shared && availability.commands
+    if (!next && available) return // Another subscription or the initial ready acknowledgement is pending.
     if (next !== connected) { connected = next; onConnectivity?.(next) }
   }
-  const reconcile = () => { void Promise.resolve().then(() => { if (alive) return onCommand() }).catch((error) => warn(error.message)) }
+  // Command events invalidate the pending list. During startup one read covers all of them.
+  let pendingReconcile = false
+  const reconcile = () => {
+    if (!availability.announced) { pendingReconcile = true; return }
+    void Promise.resolve().then(() => { if (alive) return onCommand() }).catch((error) => warn(error.message))
+  }
   const send = async (topic, payload) => {
     const result = await topic.send({ type: 'broadcast', event: 'broadcast', payload })
     if (result !== 'ok' && result !== undefined) throw new Error(`phone RPC send failed: ${result}`)
@@ -182,7 +187,7 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, ses
     return closingHost
   }
   try {
-    shared = await join(deviceRpcChannelName(deviceId), {
+    const announce = join(deviceRpcChannelName(deviceId), {
       onMessage: (raw) => {
         const request = parseDeviceRpcRequest(raw)
         if (!alive || !request || request.user_id !== ownerId || request.type.endsWith(':reply')) return
@@ -201,13 +206,18 @@ export async function startPhoneAgentRpc({ cloud, ownerId, deviceId, invoke, ses
       },
       onRejoined: () => { reconcile(); void send(shared, { type: 'taskhost.ready' }).catch((error) => warn(error.message)) },
       onClosed: (error) => warn(error.message),
-    }, 'broadcast', { persistent: true, onAvailability: (available) => setAvailability('shared', available) })
-    await send(shared, { type: 'taskhost.ready' })
-    await join(`gugu:${deviceId}:commands`, {
+    }, 'broadcast', { persistent: true, onAvailability: (available) => setAvailability('shared', available) }).then(topic => {
+      shared = topic
+      return send(shared, { type: 'taskhost.ready' })
+    })
+    const commands = join(`gugu:${deviceId}:commands`, {
       onMessage: reconcile,
       onRejoined: reconcile,
       onClosed: (error) => warn(error.message),
     }, 'command_created', { persistent: true, onAvailability: (available) => setAvailability('commands', available) })
+    await Promise.all([announce, commands])
+    setAvailability('announced', true)
+    if (pendingReconcile) reconcile()
     timer = setInterval(() => {
       void send(shared, { type: DEVICE_RPC_ALIVE }).catch((error) => warn(error.message))
       for (const [id, peer] of peers) {

@@ -1,6 +1,7 @@
 import { AUX_WINDOW_NAME_PREFIX } from '@shared/aux-window';
 import { afterPaint } from '@/lib/platform/afterPaint';
 import { installGuestPress } from '@/lib/guest-press';
+import { installScrolledDragRegions } from '@/lib/platform/scrolledDragRegions';
 import { desktopIpc } from '@/platform/desktopIpc';
 import { mirrorDocument, bridgeHotkeys } from '@renderer/lib/aux-document';
 import { log } from '@renderer/utils/logger';
@@ -60,6 +61,7 @@ function open(): PreparedWindow | null {
   doc.body.append(root, pages, layer);
   const stopHotkeys = bridgeHotkeys(doc);
   const stopGuestPress = installGuestPress(win);
+  const stopDragRegions = installScrolledDragRegions(doc);
   const stopLayer = setAuxLayer(doc, layer, pages);
   return {
     win,
@@ -69,6 +71,7 @@ function open(): PreparedWindow | null {
     dispose: () => {
       stopHotkeys();
       stopGuestPress();
+      stopDragRegions();
       stopLayer();
       skinObserver.disconnect();
       stopMirror();

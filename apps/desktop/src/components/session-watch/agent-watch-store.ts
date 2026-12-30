@@ -19,12 +19,12 @@ import { compareTurns, type TranscriptItem, type TranscriptTurn } from '@gugu/se
  *
  * 为什么单独一份、且是纯函数:断线补缺口这件事只有在**能被反复喂同一批**的地方才验得动。
  * 组件里做的话,判据只能是「屏幕上看着没重复」;放在这里,判据是
- * `f(f(s, b), b)` 与 `f(s, b)` 相等 —— 一条会红的等式(见 agent-watch-store.test.ts)。
+ * `f(f(s, b), b)` 与 `f(s, b)` 相等 —— 一条会红的等式(见 agent-watch-history.test.ts)。
  *
  * 契约见 packages/session-core/src/session-record/contract.ts:
  *   ok:true  → 按**条目**替换(TurnPatch:变过的条目 + 完整的条目 id 顺序)+ 删除 removedTurnIds
  *              + 合并 settlements
- *   ok:false → 整份重载(拿它带来的快照替换全部)
+ *   ok:false → 用快照重载。同一游标的重复尾页保留已翻到的历史。
  */
 export type AgentWatchTimeline = {
   /** 手里这份读到哪了。null = 还没收到过任何快照。 */
@@ -197,6 +197,51 @@ export function batchDiscontinuity(cursor: RecordCursor | null, batch: TimelineB
   return batch.from > cursor.seq ? 'gap' : null
 }
 
+/** Incomplete patches may only precede the retained window, at its positions after the batch. */
+function keepContiguousWindow(
+  held: readonly TranscriptTurn[],
+  byId: Map<string, TranscriptTurn>,
+  missing: TurnPatch | undefined,
+): boolean {
+  let first: TranscriptTurn | undefined
+  for (const turn of held) {
+    const next = byId.get(turn.id)
+    if (next && (!first || compareTurns(next, first) < 0)) first = next
+  }
+  if (!first) return !missing
+  if (missing && compareTurns(first, missing) <= 0) return false
+
+  // Older pages start before the first held turn. A journal turn across a missing input belongs
+  // to that page, even when a later batch revises it in full without moving the inputs again.
+  const start = compareTurns(first, held[0]!) < 0 ? first : held[0]!
+  for (const [id, turn] of byId) {
+    if (compareTurns(turn, start) < 0 || (missing && compareTurns(turn, missing) <= 0)) byId.delete(id)
+  }
+  return true
+}
+
+function mergeBatchTurns(state: AgentWatchTimeline, batch: TimelineBatch): TranscriptTurn[] | null {
+  const byId = new Map<string, TranscriptTurn>()
+  for (const turn of state.turns) byId.set(turn.id, turn)
+  for (const id of batch.removedTurnIds) byId.delete(id)
+  const oldest = state.hasOlder ? state.turns[0] : undefined
+  let missing: TurnPatch | undefined
+  let earlier = false
+  for (const patch of batch.turns) {
+    const held = byId.get(patch.id)
+    const merged = mergeTurnPatch(held, patch)
+    if (merged) {
+      if (!held && oldest && compareTurns(merged, oldest) < 0) earlier = true
+      byId.set(patch.id, merged)
+      continue
+    }
+    if (!oldest || held) return null
+    if (!missing || compareTurns(patch, missing) > 0) missing = patch
+  }
+  if ((earlier || missing) && !keepContiguousWindow(state.turns, byId, missing)) return null
+  return sortTurns([...byId.values()])
+}
+
 /**
  * 应用一批增量。
  *
@@ -209,26 +254,11 @@ export function applyBatch(state: AgentWatchTimeline, batch: TimelineBatch): Age
   if (broken) return { ...state, needsSnapshot: broken }
   if (state.cursor && batch.cursor.seq < state.cursor.seq) return state
 
-  const byId = new Map<string, TranscriptTurn>()
-  for (const turn of state.turns) byId.set(turn.id, turn)
-  for (const removedId of batch.removedTurnIds) byId.delete(removedId)
-  const oldest = state.turns.at(0)
-  for (const patch of batch.turns) {
-    const merged = mergeTurnPatch(byId.get(patch.id), patch)
-    if (merged) {
-      byId.set(patch.id, merged)
-      continue
-    }
-    // 这一轮在快照窗口之前(更早的还没翻出来):它的变化与手里这份无关,跳过。
-    if (!byId.has(patch.id) && state.hasOlder && oldest && compareTurns(patch, oldest) < 0) continue
-    // 手里既没有这一轮、这批又不完整 ⇒ 中间丢过一批。
-    return { ...state, needsSnapshot: 'gap' }
-  }
-
+  const turns = mergeBatchTurns(state, batch)
+  if (!turns) return { ...state, needsSnapshot: 'gap' }
   const terminals = terminalsOf(state.terminals, batch)
   // A terminal the batch names but neither carries nor finds held: a batch in between was lost, as with turns.
   if (terminals === null) return { ...state, needsSnapshot: 'gap' }
-  const turns = sortTurns([...byId.values()])
 
   return {
     cursor: batch.cursor,
@@ -254,8 +284,8 @@ function liveBatchState(state: AgentWatchTimeline, batch: TimelineBatch) {
     queuedPrompts: batch.queuedPrompts ?? state.queuedPrompts,
     liveReply: batch.liveReply !== undefined ? batch.liveReply : state.liveReply,
     subagents: batch.subagents !== undefined ? mergeSubagents(state.subagents, batch.subagents) : state.subagents,
-    // Every batch of a host that knows it carries it whole; absent = nothing reports on the session now.
-    runtime: batch.runtime ?? null,
+    // Publication notices keep the cursor and omit runtime. Losing the runtime advances the record.
+    runtime: batch.runtime ?? (batch.from === batch.cursor.seq ? state.runtime : null),
   }
 }
 
@@ -285,7 +315,22 @@ export function applyTimelineResult(
   if (result.ok) return applyBatch(state, result.batch)
   const { cursor } = result.snapshot
   if (state.cursor && state.cursor.epoch === cursor.epoch && cursor.seq < state.cursor.seq) return state
-  return applySnapshot(state, result.snapshot, result.reset)
+  const next = applySnapshot(state, result.snapshot, result.reset)
+  // Subscribe and catch-up can return the same reset. Paging between them extends the window without
+  // advancing the cursor. Keep only the prefix before an exact tail match, taking live fields from the host.
+  const prefix = state.turns.length - next.turns.length
+  if (state.cursor?.epoch !== cursor.epoch || state.cursor.seq !== cursor.seq ||
+      !next.hasOlder || next.olderLost || !next.turns.length || prefix <= 0) return next
+  if (!next.turns.every((turn, i) => {
+    const held = state.turns[prefix + i]
+    return held.id === turn.id && compareTurns(held, turn) === 0
+  })) return next
+  return {
+    ...next,
+    turns: [...state.turns.slice(0, prefix), ...next.turns],
+    hasOlder: state.hasOlder,
+    ...(state.olderLost ? { olderLost: true as const } : {}),
+  }
 }
 
 /** 把宿主答复里那条权威结算并进来(respond 返回 already_resolved 时也走这条)。 */

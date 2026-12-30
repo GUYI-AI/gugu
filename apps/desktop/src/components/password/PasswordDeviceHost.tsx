@@ -41,17 +41,18 @@ export function PasswordDeviceHost() {
   const requestKey = `password-join:${account}`
   const refusalKey = `password-join-refused:${account}`
   const card: NoticeSpec | undefined = joining && {
-    title: t(joining.state === 'refused' ? 'passwords.joinRefused' : 'passwords.joinAsk'), ongoing: true, icon: <KeyRound size={16} />,
-    action: joining.state === 'refused' ? { label: t('passwords.askAgain'), busy, onCard: true, testId: 'password-join-again', onClick: () => { void run({ type: 'sync-ask-again' }) } } : undefined,
+    title: t(joining.way ? 'passwords.locked' : joining.state === 'refused' ? 'passwords.joinRefused' : 'passwords.joinAsk'), ongoing: true, icon: <KeyRound size={16} />,
+    action: joining.state === 'refused' && !joining.way ? { label: t('passwords.askAgain'), busy, onCard: true, testId: 'password-join-again', onClick: () => { void run({ type: 'sync-ask-again' }) } } : undefined,
     description: <div data-testid="password-join-card" className="flex flex-col items-start gap-2">
-      {joining.state === 'refused'
+      {joining.way ? <div>{t(joining.way === 'recover' ? 'passwords.wayOut.waitingRecover' : 'passwords.wayOut.noticeReset')}</div>
+        : joining.state === 'refused'
         ? <><div>{t('passwords.refusedHint')}</div>
           {error && <SettingsNote tone="danger" role="alert">{error}</SettingsNote>}</>
         : joining.state === 'joining' && joining.code
           ? <><Code value={joining.code} /><div>{t('passwords.joinCompare')}</div></>
           : <div>{t('passwords.joinOpenOther')}</div>}
       {stale}
-      {joining.recovery && <Button variant="ghost" size="sm" className="gugu-notice-text-button" onClick={() => { clear(); setRecovering(true) }}>{t('passwords.useRecoveryInstead')}</Button>}
+      {joining.recovery && <Button variant="ghost" size="sm" className="gugu-notice-text-button" onClick={() => { clear(); setRecovering(true) }}>{t(joining.way ? 'passwords.unlockWithRecovery' : 'passwords.useRecoveryInstead')}</Button>}
     </div>,
   }
   // A request can be answered while this host is not here to see it, so what the vault says now ends the earlier card.

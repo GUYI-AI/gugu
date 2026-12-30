@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 // @ts-expect-error The script has no type declarations.
-import { versionSettings, exportOptions, deviceSigningConfig, deviceSigningArguments } from '../../../scripts/build/ios-signing/pipeline.mjs'
+import { versionSettings, exportOptions, deviceSigningConfig, deviceSigningArguments, runUploadSteps } from '../../../scripts/build/ios-signing/pipeline.mjs'
 test('Apple build-number limits reject timestamp and prerelease versions', () => {
   for (const build of ['202611150001', '0', '1.100', '1.1.100', '1.2.3.4', '01']) assert.throws(() => versionSettings('1.2.3', build))
   assert.throws(() => versionSettings('1.2.3-beta', '1'))
@@ -30,4 +30,42 @@ test('device archive scopes the profile to App instead of Swift package targets'
 test('profile configuration rejects line and variable injection', () => {
   for (const value of ['', 'profile\nCODE_SIGNING_ALLOWED=NO', 'profile\rOTHER=1', '$(OTHER)', 'a//comment', 'a"b', 'a\\b', 'a\0b']) assert.throws(() => deviceSigningConfig(value))
   assert.match(deviceSigningConfig('12345678-1234-1234-1234-123456789ABC'), /GUGU_PROFILE_App = 12345678-/)
+})
+
+test('Beta upload timing separates validation from transfer and omits private arguments', () => {
+  const events: string[] = []
+  const times: number[] = []
+  const log = vi.spyOn(console, 'error').mockImplementation((line: string) => {
+    assert.match(line, /^ios-timing /)
+    const row = JSON.parse(line.slice('ios-timing '.length))
+    assert.deepEqual(Object.keys(row).sort(), ['at', 'elapsedMs', 'event', 'mode'])
+    assert.equal(row.mode, 'upload')
+    assert.equal(new Date(row.at).toISOString(), row.at)
+    assert.ok(Number.isSafeInteger(row.elapsedMs) && row.elapsedMs >= 0)
+    times.push(row.elapsedMs)
+    events.push(row.event)
+  })
+  try {
+    const run = (stage: string, command: string, args: string[]) => {
+      assert.equal(command, '/usr/bin/xcrun')
+      const flag = stage === 'validate' ? '--validate-app' : '--upload-package'
+      assert.deepEqual(args, ['altool', flag, 'private.ipa', 'private-argument'])
+      events.push(stage)
+    }
+    runUploadSteps(run, 'private.ipa', ['private-argument'], 'beta')
+    assert.deepEqual(events, ['validate-start', 'validate', 'validated', 'upload', 'uploaded'])
+    assert.deepEqual(times, [...times].sort((a, b) => a - b))
+    events.length = 0
+    runUploadSteps(run, 'private.ipa', ['private-argument'], 'stable')
+    assert.deepEqual(events, ['validate', 'upload'])
+    for (const failure of ['validate', 'upload']) {
+      events.length = 0
+      assert.throws(() => runUploadSteps((stage: string) => {
+        if (stage === failure) throw new Error('tool failed')
+      }, 'private.ipa', [], 'beta'), /tool failed/)
+      assert.deepEqual(events, failure === 'validate' ? ['validate-start'] : ['validate-start', 'validated'])
+    }
+  } finally {
+    log.mockRestore()
+  }
 })

@@ -1222,16 +1222,9 @@ export class TurnFold {
     const kept = this.merged;
     if (kept && kept.history === history && kept.active === active && kept.journal === this.journalRevision && kept.sent === this.sent.revision
       && kept.hostEnds === this.hostEnds) return kept;
-    const all = this.recordTurns(active ? [...history, active] : [...history]);
-    // `rows` name the record's turns by their place in the parser's history, each of those a turn joined from several
-    // stands for (`HostPrompts.partsOf`: a message sent into a turn, written as a turn of its own); one a stored journal
-    // turn covers is left out.
+    const all = this.sent.restoreRows(this.withHostEnds(active ? [...history, active] : [...history]));
     const parked = this.parkedRows();
-    let place = 0;
-    const shown = all.flatMap((turn) => {
-      const rows = Array.from({ length: this.sent.partsOf(turn) }, () => place++);
-      return this.coveredByStored(turn) || parked.has(turn.id) ? [] : [{ turn, rows }];
-    });
+    const shown = all.filter(({ turn }) => !this.coveredByStored(turn) && !parked.has(turn.id));
     // While the record is first read, only the journal turns it has gone past (or that ran with no time) can be merged.
     const frontier = this.frontier(all);
     // A message held while its session was lost, copied by a restart as a turn of its own, steps aside where the turn it
@@ -1247,9 +1240,9 @@ export class TurnFold {
   }
 
   /** While the record is first read: when its newest turn began; a turn after it may still be covered by one not read yet. */
-  private frontier(rows: readonly TranscriptTurn[]): number | null {
+  private frontier(rows: readonly { turn: TranscriptTurn }[]): number | null {
     if (!this.reading) return null;
-    for (let row = rows.length - 1; row >= 0; row -= 1) { const from = ranFrom(rows[row]!); if (from !== undefined) return from; }
+    for (let row = rows.length - 1; row >= 0; row -= 1) { const from = ranFrom(rows[row]!.turn); if (from !== undefined) return from; }
     return -Infinity;
   }
 
@@ -1263,14 +1256,17 @@ export class TurnFold {
 
   /** The record's turns with what only the host knows of them: how a turn ended, and what its person sent. */
   private recordTurns(turns: TranscriptTurn[]): TranscriptTurn[] {
-    const ended = this.hostEnds.length ? turns.map((turn) => {
+    return this.sent.restore(this.withHostEnds(turns));
+  }
+
+  private withHostEnds(turns: TranscriptTurn[]): TranscriptTurn[] {
+    return this.hostEnds.length ? turns.map((turn) => {
       const cached = this.hostEnded.get(turn);
       if (cached) return cached;
       const next = applyHostTurnEnd(turn, this.hostEnds);
       this.hostEnded.set(turn, next);
       return next;
     }) : turns;
-    return this.sent.restore(ended);
   }
 
   /** A record turn a journal turn already in the store covers: its copy came late, and that turn was drawn without it. */

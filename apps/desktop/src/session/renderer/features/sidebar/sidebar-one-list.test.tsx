@@ -80,7 +80,7 @@ describe('rows that are not a conversation yet', () => {
     publishChats([{ id: 'room', kind: 'group', at: '2026-12-05T10:00:00.000Z' }]);
     await render();
     expect(readSidebarGroupAgents()).toEqual([]);
-    await act(async () => toggleSidebarFilter('groupAgent'));
+    await act(async () => toggleSidebarFilter('agent'));
     try {
       expect(readSidebarGroupAgents().map(row => row.agentId)).toEqual(['writer']);
       const writer = readSidebarGroupAgents()[0]!;
@@ -90,7 +90,7 @@ describe('rows that are not a conversation yet', () => {
       writer.openWindow?.();
       expect(walked.opened).toEqual(['task:writer', 'window:writer']);
     } finally {
-      await act(async () => toggleSidebarFilter('groupAgent'));
+      await act(async () => toggleSidebarFilter('agent'));
     }
     expect(readSidebarGroupAgents()).toEqual([]);
   });

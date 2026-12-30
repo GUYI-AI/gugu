@@ -185,6 +185,7 @@ const fallbackMessages = {
   'transcript.processSteps': '{count} steps',
   'transcript.processEarlierParts': '{count} earlier parts',
   'transcript.turnElapsed': 'Working for {elapsed}',
+  'transcript.turnRetrying': 'Retrying for {elapsed}',
   'transcript.turnTook': 'Worked for {elapsed}',
   'transcript.turnInterruptedAfter': 'Interrupted after {elapsed}',
   'transcript.turnFailedAfter': 'Failed after {elapsed}',

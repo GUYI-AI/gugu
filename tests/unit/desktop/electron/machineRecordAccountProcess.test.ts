@@ -48,3 +48,11 @@ it('adopts nothing once the shared database is split, nor from an account\'s dat
   const adoption = await adopt()
   expect(adoption.found).toEqual({})
 })
+
+it('does not adopt preferences from a database recreated by an older desktop after the split', async () => {
+  mkdirSync(path.join(userData, 'legacy-session-data'))
+  const older = new Database(path.join(userData, 'gugu4.db'))
+  older.exec("CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO app_settings VALUES ('devicePreferences', 'true')")
+  older.close()
+  expect((await adopt()).found).toEqual({})
+})

@@ -12,9 +12,13 @@ const mocks = vi.hoisted(() => ({
   sweep: vi.fn(async () => undefined),
   clearBackoff: vi.fn<(sessionId: string) => void>(),
   unsubscribe: () => {},
+  retry: vi.fn(async () => {}),
+  startSync: vi.fn(() => ({ stop: () => {} })),
 }))
 
 // The registration itself and platform IPC contracts are real. Cloud, provider, and inbox work stay inside the fixture.
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/archiveSession', () => ({ retryDetachedArchives: mocks.retry }))
+vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-agent-archival', () => ({ startSessionpageAgentArchivalSync: mocks.startSync }))
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessions/native-conversation-inbox', () => ({
   startNativeConversationInboxHost: () => ({ dispose: () => {} }),
 }))
@@ -25,7 +29,7 @@ vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-birth-group-j
   onSessionpageBirthGroupJoin: () => mocks.unsubscribe,
 }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-identity-host', () => ({
-  createSessionpageIdentityHost: () => ({ nativePublication: {}, provisionDeps: {} }),
+  createSessionpageIdentityHost: () => ({ nativePublication: {}, provisionDeps: {}, publishPendingNames: async () => {}, adoptCloudNames: async () => {} }),
 }))
 vi.mock('@gugu/core/cloud/deviceRuntime', () => ({ createLocalDeviceIdResolver: () => async () => null }))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({}))
@@ -34,7 +38,7 @@ vi.mock('../../../../apps/desktop/electron/session/main/core/dependencies/depend
   offeredAgentsInventoried: new Promise(() => {}),
 }))
 vi.mock('../../../../apps/desktop/electron/model-access', () => ({}))
-vi.mock('../../../../apps/desktop/electron/session/main/embedded-boot', () => ({ setSessionNamer: () => {} }))
+vi.mock('../../../../apps/desktop/electron/session/main/embedded-boot', () => ({ setSessionNamer: () => {}, setSessionNameOwner: async () => {}, adoptLegacySessionNames: async () => {} }))
 vi.mock('../../../../apps/desktop/electron/sessionpage/sessionpage-platform-hooks', () => ({
   createSessionpagePlatformHooks: () => ({ catalog: mocks.catalog }),
 }))
@@ -80,6 +84,11 @@ describe('headless platform model IPC', () => {
     wiring.dispose()
     handlers.clear()
     vi.unstubAllEnvs()
+  })
+
+  it('wires the durable detach retry on headless sign-in', async () => {
+    await invoke('sessionpageIdentity.setAuth', { userId: 'owner', accessToken: 'fixture' })
+    expect(mocks.startSync).toHaveBeenCalledWith(expect.objectContaining({ retryDetachedArchives: mocks.retry }))
   })
 
   it('only sweeps the terminal settings scope at startup', () => {

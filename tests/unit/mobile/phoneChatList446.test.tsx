@@ -244,11 +244,11 @@ it.each([false, true])('lists a resolved empty human DM in place before the firs
   expect(friendRow()?.textContent).toContain('第一句')
 })
 
-it('presents search, notifications, new agent and the add menu once in that order in the phone header', async () => {
+it('keeps only search, notifications and the add menu in the phone header', async () => {
   await renderWithAppProviders(h, createNode(ChatListPanel, { mobile: true, onOpenSessionCreate: vi.fn() }), { chat: { chats: [source] }, contacts: {} })
   const actions = h.container.querySelector('[data-phone-root-list="chats"] .gg-pane-actions')!
   expect([...actions.children].map(el => el.getAttribute('data-testid') ?? el.getAttribute('data-notification-slot'))).toEqual([
-    'phone-list-search', 'toggle', 'mobile-session-create-action', 'chat-list-plus-button',
+    'phone-list-search', 'toggle', 'chat-list-plus-button',
   ])
   expect(h.container.querySelectorAll('[data-testid="phone-list-search"]')).toHaveLength(1)
   expect(h.container.querySelector('[data-testid="phone-inbox-filters"]')).toBeTruthy()

@@ -358,6 +358,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
 
   function startSessionDatabaseReaders(emdash: EmdashBridgeModule, sessionpageIdentityHost: ReturnType<typeof installDesktopSessionIdentity>) {
     const sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
+      retryDetachedArchives: emdash.retryDetachedArchives,
       liveState: id => emdash.emdashSessionArchivalState(id),
       inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageArchivalTrigger(listener) })
     state.sessionpageArchival = sessionpageArchival

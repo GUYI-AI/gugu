@@ -107,9 +107,50 @@ it('keeps window commands and merges programs into the named submenu only', asyn
   const player = { id: 'file:open0', label: 'Player' }
   const programs = { id: 'file:programs', label: 'Programs', items: [player] }
   const download = { id: 'app:download', label: 'Download' }
+  const saveAs = { id: 'file:saveAs3', label: 'Save As…' }
   expect(addFolderFileActions([another, open, download], [])).toEqual([another, open, download])
+  // A chat file: the host saves it, so the App's Download goes.
+  expect(addFolderFileActions([another, open, download], [reveal, programs, saveAs])).toEqual([
+    another, reveal, { ...open, items: [beside, { type: 'separator' }, player] }, saveAs,
+  ])
+  // A working copy's file: the host shows and opens it; the App's Download stays.
   expect(addFolderFileActions([another, open, download], [reveal, programs])).toEqual([
-    another, reveal, { ...open, items: [beside, { type: 'separator' }, player] },
+    another, reveal, { ...open, items: [beside, { type: 'separator' }, player] }, download,
   ])
   expect(addFolderFileActions([another], [reveal, programs])).toEqual([another])
+})
+
+it("offers a working copy's file the system's programs for it, run on its path", async () => {
+  const { localFileActions } = await import('../../../../apps/desktop/electron/chatFileActions')
+  const open = vi.fn(async () => {}), reveal = vi.fn(async () => {})
+  const programs = vi.fn(async () => [{ id: 'player', label: 'Player', icon: 'data:image/png;base64,YQ==' }])
+  const rows = await localFileActions({ labels: () => hostCatalog('en-US').fileActions, programs, reveal, open })('/work/clip.mp4')
+  expect(programs).toHaveBeenCalledWith('/work/clip.mp4', 'clip.mp4')
+  expect(rows.map(row => row.label)).toEqual([expect.stringMatching(/^Show in /), 'Open With'])
+  const apps = rows[1]!
+  if (!('choices' in apps)) throw new Error('No program choices')
+  expect(apps.choices[0]).toMatchObject({ label: 'Player', icon: 'data:image/png;base64,YQ==' })
+  await apps.choices[0]!.run()
+  expect(open).toHaveBeenCalledWith('/work/clip.mp4', 'player')
+  const first = rows[0]!
+  if ('choices' in first) throw new Error('Reveal is a row')
+  await first.run()
+  expect(reveal).toHaveBeenCalledWith('/work/clip.mp4')
+})
+
+it("runs the program picked for a working copy's file, not the row beside it", async () => {
+  const { setFolderFileActions, folderFileActions } = await import('../../../../apps/desktop/electron/session/main/core/apps/folder-file-actions')
+  const reveal = vi.fn(async (_path: string) => {}), open = vi.fn(async (_path: string) => {})
+  setFolderFileActions(vi.fn(), async (path) => [{ label: 'Show', run: () => reveal(path) }, { label: 'Open With', choices: [{ label: 'Player', run: () => open(path) }] }])
+  const rows = await folderFileActions({ local: '/work/clip.mp4' }, 1)
+  const ids = rows.flatMap(row => row.type === 'separator' ? [] : [row.id, ...(row.items ?? []).flatMap(item => item.type === 'separator' ? [] : [item.id])])
+  expect(new Set(ids).size).toBe(ids.length)
+  const { findContentMenuItem } = await import('../../../../apps/desktop/src/session/shared/content-context-menu')
+  const programs = rows[1]!
+  if (programs.type === 'separator' || !programs.items) throw new Error('No programs submenu')
+  const player = programs.items[0]!
+  if (player.type === 'separator') throw new Error('No program row')
+  await findContentMenuItem(rows, player.id)?.click?.()
+  expect(open).toHaveBeenCalledWith('/work/clip.mp4')
+  expect(reveal).not.toHaveBeenCalled()
 })

@@ -803,7 +803,7 @@ export type RemoteAppCaller = {
 export type RemoteCaller = RemoteSessionCaller | RemoteAppCaller;
 
 /** App 发消息的送法(`messageAgent` 的 queue / defer / key):本机这台和别的机器上同一份。 */
-export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
+export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string; arrival?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
 /**
  * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
@@ -1526,6 +1526,8 @@ export type SessionpageSessionRespondResult = {
 /** 一条时间线订阅的推送(事件 `session-timeline:push`,topic = subscriptionId)。 */
 export type SessionpageSessionEvent = {
   subscriptionId: string;
+  /** Host-local duration to the first remote update, in milliseconds. */
+  syncHostMs?: number;
   result: TimelineAfterResult;
 };
 

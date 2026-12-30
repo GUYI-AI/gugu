@@ -13,6 +13,8 @@ import type { JoinedGroup } from '../sidebarJoinedGroups'
 
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
 export const CHAT_LIST_SLOT_KEY = 'chat-list'
+export const CHAT_SELECTION_HEAD = 'chat-selection-head'
+export const CHAT_SELECTION_FOOT = 'chat-selection-foot'
 
 type SidebarChatSignals = {
   /** #2569 the group chats the chat list has; null = the list has not loaded yet. */
@@ -102,7 +104,7 @@ function latestGroupOf(chats: readonly ChatItem[]): string | null {
 const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
 
 const subscribeTo = (event: string) => (listener: () => void) => subscribeWindowSignal(event, listener)
-export const SIDEBAR_CONVERSATION_TYPES = ['group', 'agent', 'groupAgent', 'human'] as const
+export const SIDEBAR_CONVERSATION_TYPES = ['group', 'agent', 'human'] as const
 export const SIDEBAR_MESSAGE_FILTERS = ['mentions', 'unread'] as const
 export type SidebarFilter = (typeof SIDEBAR_CONVERSATION_TYPES)[number] | (typeof SIDEBAR_MESSAGE_FILTERS)[number]
 const NO_FILTERS: readonly SidebarFilter[] = []
@@ -115,7 +117,7 @@ export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, re
 export function toggleSidebarFilter(filter: SidebarFilter) {
   const current = readFilters()
   const selected = current.includes(filter) ? current.filter(value => value !== filter) : [...current, filter]
-  if (filter === 'groupAgent') setSidebarBirthGroup(null)
+  if (filter === 'agent') setSidebarBirthGroup(null)
   write(FILTERS_KEY, FILTERS_EVENT, selected)
 }
 

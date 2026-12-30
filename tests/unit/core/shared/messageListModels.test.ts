@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FileRevision } from '../../../../packages/core/src/shared/fileRevision'
 import type { MessageItem } from '../../../../packages/core/src/shared/types/chat'
-import { shallowEqualMessage } from '../../../../packages/core/src/shared/ui/messageListModels'
+import { mergeMessagesById, shallowEqualMessage, upsertMessageById } from '../../../../packages/core/src/shared/ui/messageListModels'
 
 const revision: FileRevision = {
   source: 'local',
@@ -60,5 +60,29 @@ describe('attachment equality in message lists', () => {
       ...revision, workspace: { ...workspace, source_message_ids: [...workspace.source_message_ids].reverse() },
     }))).toBe(false)
     expect(shallowEqualMessage(original, attachment(revision))).toBe(false)
+  })
+})
+
+describe('replaying a confirmed message', () => {
+  it('keeps the stored row when merging clears an absent local send state', () => {
+    const stored = attachment(revision)
+    const cleared = { ...stored, local_send_state: null }
+    expect(mergeMessagesById([stored], [{ ...stored }], stored.chat_id)[0]).toBe(stored)
+    expect(upsertMessageById([stored], cleared)[0]).toBe(stored)
+    expect(shallowEqualMessage(cleared, { ...stored, local_send_state: undefined })).toBe(true)
+  })
+
+  it('still replaces the row on failure, retry, confirmation and a changed quote', () => {
+    const row = attachment(revision)
+    const pending: MessageItem = { ...row, seq: -1, delivered: false, is_mine: true, local_send_state: 'sending' }
+    const failed = upsertMessageById([pending], { ...pending, local_send_state: 'failed' })[0]!
+    expect(failed.local_send_state).toBe('failed')
+    const retry = upsertMessageById([failed], pending)[0]!
+    expect(retry.local_send_state).toBe('sending')
+    const confirmed = upsertMessageById([retry], { ...row, is_mine: true })[0]!
+    expect(confirmed).toMatchObject({ seq: row.seq, local_send_state: null })
+    const reply = { ...confirmed, reply_to_message_id: 'original', reply_to_content: 'before' }
+    const edited = { ...reply, local_send_state: undefined, reply_to_content: 'after' }
+    expect(mergeMessagesById([reply], [edited], row.chat_id)[0]?.reply_to_content).toBe('after')
   })
 })

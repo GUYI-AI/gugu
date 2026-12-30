@@ -82,7 +82,8 @@ export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null 
   // App 没有收件箱,所以回程就是当面打印。这句要对任何会话形态为真。
   // 集体记忆对账第 12 条:原先还有「附带」一档(mode 'context'),两个产出方(extension-agents / extension-send)早就只传
   // 一种语义,F16 定了没有 mode:'context' ⇒ 那一档和它的类型、投递卡上那一支一起删了。
-  if (route === 'extension') return "Sent through Gugu by an App on this computer, on the person's behalf; the person reads what you print here."
+  // An App that says how to answer (`dispatch`'s `arrival`) takes this line's place: its person may not be reading here.
+  if (route === 'extension') return appArrival ?? "Sent through Gugu by an App on this computer, on the person's behalf; the person reads what you print here."
   // App 的事:回程是它自己的工具,只有它知道怎么调。
   if (route === 'app') return appArrival ?? 'Sent to you through Gugu by an App; what you print here does not reach it.'
   // #6562 系统通知没有发信人可回:它告诉你一件事(比如有人给你的消息点了 reaction),不是请你做什么。
@@ -950,15 +951,22 @@ export function buildExtensionEnvelope(input: {
   messageId: string
   content: string
   at: string
+  /** The App's line to the agent about this message (`dispatch`'s `arrival`): told as that App's words, never as Gugu's. */
+  arrival?: string
 }): string {
-  const name = input.extensionName.trim()
+  const name = [...input.extensionName.trim()].slice(0, SENDER_LABEL_MAX).join('')
+  const fromId = encodeTypedId('extension', input.extensionId)
   return renderDeliveryEnvelope({
     route: 'extension',
-    from: name ? [...name].slice(0, SENDER_LABEL_MAX).join('') : null,
-    fromId: encodeTypedId('extension', input.extensionId),
+    from: name || null,
+    fromId,
     messageId: encodeTypedId('msg', input.messageId),
     at: input.at,
     content: input.content,
+    // JSON quoting: neither the name nor the App's line can close its quotes and go on as Gugu's sentence.
+    arrival: input.arrival
+      ? `Sent through Gugu by the App ${JSON.stringify(name)} (${fromId}), on the person's behalf. The App says: ${JSON.stringify(input.arrival)}`
+      : undefined,
   })
 }
 

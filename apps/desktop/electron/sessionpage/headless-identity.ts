@@ -29,6 +29,10 @@ import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@g
 import { makeIdentityClient } from '../supabase'
 import { deviceKind } from '../../shared/device-kind'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
+import { startSessionpageAgentArchivalSync } from './sessionpage-agent-archival'
+import { emdashSessionpageInventory, onEmdashSessionpageArchivalTrigger } from '../session/main/core/sessions/host-inventory'
+import { retryDetachedArchives } from '../session/main/core/sessions/archiveSession'
+import { sessionArchivalState } from '../session/main/core/sessions/session-archival'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 import {
   setAccountToolModelsResolver, setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate,
@@ -100,21 +104,21 @@ function registerHeadlessPlatformIpc(hostIpc: HostIpc, platform: Pick<Sessionpag
 export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): void } {
   void sweepStalePlatformSettingsFiles('terminal').catch(error => log.error('Terminal settings sweep failed', error))
   const auth = createSessionpageIdentityAuthStore()
-  const identity = createSessionpageIdentityHost({
+  // 与桌面主进程同一个解析(按 owner 记一次、首次登记心跳);这里没有设备运行时可等。
+  const resolveDeviceId = createLocalDeviceIdResolver({
     getAuth: auth.get,
-    // 与桌面主进程同一个解析(按 owner 记一次、首次登记心跳);这里没有设备运行时可等。
-    resolveDeviceId: createLocalDeviceIdResolver({
-      getAuth: auth.get,
-      deviceKind: deviceKind(),
-      heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-      capabilities: () => {
-        const runtimes = installedOfferedAgents()
-        return runtimes ? { runtimes } : {}
-      },
-      // This host registers once and sends no heartbeats: the agents found after that are written as soon as they are.
-      runtimesKnown: offeredAgentsInventoried,
-      warn: (message) => log.warn(`[session-host] session-page ${message}`),
-    }),
+    deviceKind: deviceKind(),
+    heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
+    capabilities: () => {
+      const runtimes = installedOfferedAgents()
+      return runtimes ? { runtimes } : {}
+    },
+    // This host registers once and sends no heartbeats: the agents found after that are written as soon as they are.
+    runtimesKnown: offeredAgentsInventoried,
+    warn: (message) => log.warn(`[session-host] session-page ${message}`),
+  })
+  const identity = createSessionpageIdentityHost({
+    getAuth: auth.get, resolveDeviceId,
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
     birthExpertOf: (sessionId) => emdashBirthExpert(sessionId),
     privateFolderOf: (sessionId) => emdashPrivateFolder(sessionId),
@@ -185,9 +189,15 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     broadcast(sessionpageBirthGroupJoinEvent, { conversationId: sessionId, join })
   })
 
+  let archival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
   const controller = createRPCController<SessionpageIdentityRpc>({
     setAuth: async (next) => {
       auth.set(next)
+      archival?.stop()
+      archival = next ? startSessionpageAgentArchivalSync({
+        getAuth: auth.get, resolveDeviceId, inventory: emdashSessionpageInventory,
+        liveState: sessionArchivalState, retryDetachedArchives, subscribe: onEmdashSessionpageArchivalTrigger,
+      }) : undefined
       await setSessionNameOwner(next?.userId ?? null)
       // The browser pushes auth when it reconnects: names renamed meanwhile are published now.
       if (next) await identity.publishPendingNames()
@@ -215,6 +225,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
 
   return {
     dispose() {
+      archival?.stop()
       nativeInbox.dispose()
       setSessionNamer(null)
       unsubscribeProvisioned()

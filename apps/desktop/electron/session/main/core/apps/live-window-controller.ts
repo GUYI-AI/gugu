@@ -63,7 +63,7 @@ export const liveWindowController = {
       if (inWindow) return inWindow;
       const connect = await nativeSessionScreen();
       lease.signal.throwIfAborted();
-      return connect(args.sessionId, () => sessionAppPageForScreen(args.sessionId), packet, state, true);
+      return connect(args.sessionId, shown => sessionAppPageForScreen(args.sessionId, shown), packet, state, true);
     })();
     try { await entry.pending; }
     catch (error) { if (watches.get(args.watchId) === entry) unwatch(args.watchId); throw error; }

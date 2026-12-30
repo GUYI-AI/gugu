@@ -20,6 +20,7 @@ import { blockPlainText } from './plain-text';
 import type { MentionProvider } from './mention-provider';
 import { parseMarkdownToBlocks } from './parse';
 import { documentToHtml } from './to-html';
+import { sourcePreview } from '../../lib/source-preview';
 
 // Stub provider that resolves any token it receives as a 'file' mention so
 // every matched token becomes a pill without needing a registry of known paths.
@@ -412,4 +413,100 @@ describe('documentToHtml: a whole document\'s code blocks', () => {
     expect(bound.lastElementChild!.getAttribute('data-file-source-start')).toBe('1');
     expect(bound.nextElementSibling!.textContent).toBe('下一句');
   });
+});
+
+describe('standalone chat details', () => {
+  const compact = '<details><summary>Title</summary>**Body**</details>';
+  it('enables disclosures only in the transcript, keeping ordinary chat and previews literal', () => {
+    const text = 'Before\n' + compact + '\nAfter';
+    const root = rendered(text);
+    expect(root.querySelector('details:not([open]) > summary:first-child')?.textContent).toBe('Title');
+    expect(root.querySelector('details strong')?.textContent).toBe('Body');
+    expect(root.querySelector('details + p')?.textContent).toBe('After');
+    for (const options of [{}, { hardBreaks: true }, { keepImageNodes: true, frontmatter: true }]) {
+      const other = document.createElement('div');
+      other.innerHTML = documentToHtml(text, { trust: 'chat', ...options });
+      expect(other.querySelector('details,summary')).toBeNull();
+      expect(other.textContent).toContain(compact);
+    }
+    const preview = document.createElement('div');
+    preview.innerHTML = sourcePreview(text).html;
+    expect(preview.querySelector('summary')).toBeNull();
+    expect(preview.textContent).toContain(compact);
+    expect(documentToHtml(compact, { trust: 'document' })).toContain('<details>');
+  });
+
+  it('resolves reference links across disclosures, including inside the body', () => {
+    const root = rendered('[Source][ref]\n\n<details><summary>Notes</summary>[Inside][ref]</details>\n\n[ref]: https://example.com');
+    expect(root.querySelector(':scope > p > a')?.getAttribute('href')).toBe('https://example.com');
+    expect(root.querySelector('details a')?.getAttribute('href')).toBe('https://example.com');
+  });
+
+  it('shares footnotes and definitions between the body and the surrounding paragraphs', () => {
+    const root = rendered([
+      'Before[^a]', '', '<details><summary>Notes</summary>', 'Inside[^a]', '',
+      '[ref]: https://example.com', '</details>', '', '[After][ref]', '', '[^a]: Footnote text',
+    ].join('\n'));
+    expect(root.querySelectorAll('sup a')).toHaveLength(2);
+    expect(root.querySelector('details sup a')).not.toBeNull();
+    expect(root.querySelector('li')?.textContent).toContain('Footnote text');
+    expect(root.querySelector('details + p a')?.getAttribute('href')).toBe('https://example.com');
+  });
+
+  it('keeps authored thematic breaks and nested references at their original depth', () => {
+    const root = rendered([
+      '***', '<details><summary>Outer</summary>', '***', '<details><summary>Inner</summary>[Link][ref]</details>',
+      '</details>', '***', '', '[ref]: https://example.com',
+    ].join('\r\n'));
+    expect(root.querySelectorAll(':scope > hr')).toHaveLength(2);
+    expect(root.querySelectorAll('details > hr')).toHaveLength(1);
+    expect(root.querySelector('details details a')?.getAttribute('href')).toBe('https://example.com');
+  });
+
+  it.each([
+    '<details><summary>Unclosed nested</summary>\nInner',
+    '<details open><summary>Attributed</summary>\nInner\n</details>',
+    '<details>\nInner\n</details>',
+    '<details><summary>Nested</summary>\nInner\n</summary>',
+  ])('leaves malformed nesting readable: %s', inner => {
+    const root = rendered('<details><summary>Outer</summary>\n' + inner + '\n</details>\n\nFollowing text');
+    expect(root.querySelector('details')).toBeNull();
+    expect(root.textContent).toContain('Inner');
+    expect(root.textContent).toContain('Following text');
+  });
+
+  it.each([
+    'Example: ' + compact, compact + ' after', '\x60' + compact + '\x60', '    ' + compact,
+    '~~~html\n' + compact + '\n~~~', '<details open><summary>Title</summary>Body</details>',
+    '<details><summary class="foo">Title</summary>Body</details>',
+    '<details>first<summary>Title</summary>Body</details>',
+    '<details><summary> </summary>Body</details>',
+    '<details><summary>Title</summary>\n\nBody\n\nAfter',
+  ])('leaves examples and malformed disclosures alone: %s', text => {
+    const root = rendered(text);
+    expect(root.querySelector('details,summary')).toBeNull();
+    expect(root.textContent).toContain('Body');
+  });
+
+  it('keeps fenced closing examples, inert HTML and restricted links inside the fold', () => {
+    const root = rendered('<details>\n<summary>Read</summary>\n\n~~~html\n</details>\n~~~\n\n<b>literal</b> [unsafe](javascript:alert)\n\n</details>\nTail');
+    expect(root.querySelector('details code')?.textContent).toContain('</details>');
+    expect(root.querySelector('details')?.textContent).toContain('<b>literal</b>');
+    expect(root.querySelector('b,a[href^="javascript:"]')).toBeNull();
+    expect(root.querySelector('details + p')?.textContent).toBe('Tail');
+  });
+});
+
+it('applies file access readings inside a fold and keeps a nested page fence as copyable code', () => {
+  const link = 'gugu-file://11111111-1111-4111-8111-111111111111';
+  const text = '<details><summary>Sources</summary>\n[notes](' + link + ')\n\n~~~html-render\n<p>Example</p>\n~~~\n</details>';
+  const files = { readings: new Map([[link, { name: null, reason: 'No access' }]]), unreadable: 'File unavailable' };
+  const blocks = htmlBlocks(parseMarkdownToBlocks('reply', text, undefined, 0, undefined, files));
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]?.fileLinks).toEqual([link]);
+  const root = document.createElement('div');
+  root.innerHTML = blocks[0]!.html;
+  expect(root.querySelector('details [data-unavailable=true]')?.getAttribute('title')).toBe('No access');
+  expect(root.querySelector('details pre')?.textContent).toContain('<p>Example</p>');
+  expect(root.querySelector('iframe,[data-gg-figure]')).toBeNull();
 });

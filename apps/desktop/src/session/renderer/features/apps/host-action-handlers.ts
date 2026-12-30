@@ -296,7 +296,7 @@ export const appHostActionHandlers: RendererRpcHandlers = {
     const guest = pageElement(ask.webContentsId);
     if (!guest) return;
     const { chooseAppDevice } = await import('./app-device-picker');
-    await chooseAppDevice(guest, auxWindows.layerOf(guest.ownerDocument), ask);
+    return chooseAppDevice(guest, auxWindows.layerOf(guest.ownerDocument), ask);
   },
   /** API 82 `gugu.approveScripts`: the shell's consent sheet, each script's text under its details; answers the person's yes. */
   [APP_APPROVE_SCRIPTS_METHOD]: async (params: unknown) => {

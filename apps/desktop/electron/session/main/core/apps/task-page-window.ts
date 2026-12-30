@@ -36,9 +36,12 @@ export async function taskPageTitle(sessionId: string): Promise<string | null> {
   return page && !page.isDestroyed() ? page.state().title : null;
 }
 
-/** The viewer of a page the window holds; null for a page this process holds itself. */
+/**
+ * The viewer of a task's pages, which the window holds; null where this process holds them itself. It is asked whether or
+ * not the task works a page now: the watch follows the task from one to the next (@@@follows-the-task).
+ */
 export async function watchTaskPageInWindow(watchId: string, sessionId: string, elsewhere?: Elsewhere) {
-  const window = windowHolding(sessionId);
+  const window = windowAsker('taskPage');
   if (!window) return null;
   let closed = false, generation: string | undefined;
   const watch = await openInWindow(window, { sessionId, ...(elsewhere ? { elsewhere: { presentation: elsewhere.presentation } } : {}) }, {
@@ -47,8 +50,6 @@ export async function watchTaskPageInWindow(watchId: string, sessionId: string, 
       if (closed || !elsewhere) return;
       if ('state' in sent) return elsewhere.state(sent.state);
       generation = sent.packet.generation; elsewhere.send(sent.packet);
-      // The page went away. The viewer is not asked to close a picture that ended, so the window is told here.
-      if (sent.packet.type === 'state' && sent.packet.state === 'closed') unwatch();
     },
   });
   const unwatch = () => {
@@ -78,7 +79,7 @@ export async function watchTaskPageInWindow(watchId: string, sessionId: string, 
 }
 
 const pictures = windowResources<Watch, Sent>('This live picture is not watched', async ({ sessionId, elsewhere }, { id: watchId, signal, say }) => {
-  const viewer = await (await nativeSessionScreen())(sessionId, () => sessionAppPageForScreen(sessionId),
+  const viewer = await (await nativeSessionScreen())(sessionId, shown => sessionAppPageForScreen(sessionId, shown),
     packet => { if (signal.aborted) return; if (elsewhere) say({ packet }); else events.emit(liveWindowPacketChannel, { watchId, packet }); },
     state => { if (signal.aborted) return; if (elsewhere) say({ state }); else events.emit(liveWindowPageStateChannel, { watchId, state }); },
     elsewhere?.presentation ?? true);

@@ -54,10 +54,17 @@ export const HOST_ELEMENTS = {
     },
   },
   'gugu-device-picker': {
-    says: 'a button that opens gugu\'s list of the person\'s computers and keeps the pick for your App until it restarts; hidden on a phone; needs no permission. What the pick is for: `apps/computer`',
+    says: 'a button that opens gugu\'s list of the person\'s computers and keeps the pick for your App until it restarts; with `own`, for that element alone; hidden on a phone; needs no permission. What the pick is for: `apps/computer`',
     since: 81,
-    attributes: {},
-    members: { value: '`device:<id>` of the picked computer; `undefined`: this one', 'the `change` event': 'another computer was picked' },
+    attributes: {
+      own: { says: 'present: it holds its own pick, one a row of a list; save its `value` with the row', since: 89 },
+      value: { says: 'with `own`: `device:<id>`, the computer it shows; absent: this one', since: 89 },
+    },
+    members: {
+      value: '`device:<id>` of the picked computer; `undefined`: this one. With `own`, settable',
+      device: 'with `own`: `{ id, name, online, thisComputer }` of what it shows (this one\'s `id` too), or `null`',
+      'the `change` event': 'another computer was picked',
+    },
   },
   'gugu-agent-picker': {
     says: 'a button showing one of the person\'s agents (face, name, computer, offline); a press opens gugu\'s sheet of all their agents by computer. The way to let them pick an agent: ❌ a list or `<select>` of your own. Drawing `value` needs `agents:read:all-machines`',
@@ -67,6 +74,19 @@ export const HOST_ELEMENTS = {
       value: 'the same, readable and settable',
       agent: '`{ agentId, name, computer, thisComputer, online }` of what it shows, or `null`',
       'the `change` event': 'the person picked another agent',
+    },
+  },
+  'gugu-member-picker': {
+    says: 'a button showing one person or agent of a chat (face, name); a press opens gugu\'s sheet of its members. The way to let them pick a member: ❌ a list or `<select>` of your own. Needs `chat:read`',
+    since: 89,
+    attributes: {
+      value: { says: '`user:<uuid>`: the member it shows; absent: none yet' },
+      chat: { says: 'the chat whose members, by id (`chats.list`); absent: the page\'s own' },
+    },
+    members: {
+      value: 'the same, readable and settable',
+      member: '`{ id, name, kind }` of what it shows, or `null`',
+      'the `change` event': 'the person picked another member',
     },
   },
 } as const satisfies Record<string, HostElement>;

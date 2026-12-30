@@ -326,7 +326,7 @@ export const enUSCapabilityMessages = {
   'browserSettings.isolatedPerTask': 'Isolated per agent',
   'browserSettings.relaxCors': 'Disable CORS for localhost',
   'browserSettings.relaxCorsDescription':
-    'Allows pages opened from localhost in {appName} browser tabs to call APIs that do not send matching CORS headers.',
+    'Pages opened from localhost in {appName} browser tabs can call APIs that do not send matching CORS headers. This applies to every website: such a page can read any site’s responses with the logins in that browser profile. Turn it on only if you trust every localhost page you open.',
   'browserSettings.profiles': 'Browser profiles',
   'browserSettings.profilesDescription':
     'Each profile keeps its own cookies and logins, shared across agents.',
@@ -1286,7 +1286,7 @@ export const zhCNCapabilityMessages: Record<CapabilityMessageKey, string> = {
   'browserSettings.isolatedPerTask': '每个智能体独立',
   'browserSettings.relaxCors': '对 localhost 关闭 CORS 限制',
   'browserSettings.relaxCorsDescription':
-    '允许在 {appName} 浏览器标签页中从 localhost 打开的页面调用未返回匹配 CORS 头的接口。',
+    '允许在 {appName} 浏览器标签页中从 localhost 打开的页面调用未返回匹配 CORS 头的接口。对所有网站都生效：这样的页面能带着该浏览器配置里的登录状态读取任何网站的返回内容。只在你信任打开的每个 localhost 页面时开启。',
   'browserSettings.profiles': '浏览器配置',
   'browserSettings.profilesDescription':
     '每个配置保留各自的 cookie 和登录状态，并在智能体之间共享。',

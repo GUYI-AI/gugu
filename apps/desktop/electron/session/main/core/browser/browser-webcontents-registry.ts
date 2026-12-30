@@ -7,15 +7,17 @@ import type { ContentMenuEntry } from '@shared/content-context-menu';
 import { linkMenuEntries } from '@shared/link-menu';
 import { sessionHostCopy } from '@main/core/host-copy';
 import {
+  BrowserWindow,
   clipboard,
   ClipboardItem,
   session,
   shell,
-  type BrowserWindow,
   type BrowserWindowConstructorOptions,
   type ClearDataOptions,
   type WebContents,
+  type WebPreferences,
 } from 'electron';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { PREVIEW_SCHEME } from '@shared/preview/preview-url';
@@ -41,6 +43,8 @@ import { userAgentForBrowserUrl } from './browser-user-agent';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
 import { decideWindowOpen, isExternalHttpUrl } from './browser-window-open';
 import { browserMenuTarget, copyTextThenNotify } from './browser-context-menu';
+import { askRemotePerson, remoteInputNow } from './page-remote-hand';
+import type { ProjectionMenuItem } from '@shared/extensions/projection-ask';
 
 type BrowserPlacement = {
   window: () => BrowserWindow | null;
@@ -57,21 +61,43 @@ type RegisteredBrowserSession = {
   conversation?: AnnotationConversation;
 };
 
-// OAuth popups become real child windows sharing the browser partition; they
-// must stay as locked down as the webview that opened them.
-const BROWSER_POPUP_WINDOW_OPTIONS: BrowserWindowConstructorOptions = {
-  autoHideMenuBar: true,
-  webPreferences: {
-    nodeIntegration: false,
-    nodeIntegrationInSubFrames: false,
-    nodeIntegrationInWorker: false,
-    contextIsolation: true,
-    sandbox: true,
-    webviewTag: false,
-    webSecurity: true,
-    allowRunningInsecureContent: false,
+// @@@popup-window - a sign-in popup is a real child window in the same partition (window.opener / postMessage keep
+// working), as locked down as the page that opened it, and a window of Gugu's making: of what `window.open` asked for
+// only the size is kept, and the title bar, with no address bar here, names the site the window is on.
+const BROWSER_POPUP_PREFERENCES: WebPreferences = {
+  nodeIntegration: false,
+  nodeIntegrationInSubFrames: false,
+  nodeIntegrationInWorker: false,
+  contextIsolation: true,
+  sandbox: true,
+  webviewTag: false,
+  webSecurity: true,
+  allowRunningInsecureContent: false,
+};
+
+const BROWSER_POPUP: Electron.WindowOpenHandlerResponse = {
+  action: 'allow',
+  overrideBrowserWindowOptions: { webPreferences: BROWSER_POPUP_PREFERENCES },
+  createWindow: (options) => {
+    // Electron hands the new WebContents in `options`: this window shows it, never another.
+    const { webContents, width = 0, height = 0 } = options as BrowserWindowConstructorOptions & { webContents: WebContents };
+    const window = new BrowserWindow({
+      webContents,
+      width: Math.max(width, 480),
+      height: Math.max(height, 360),
+      autoHideMenuBar: true,
+      title: 'about:blank',
+    } as BrowserWindowConstructorOptions);
+    hardenBrowserPopupWindow(window);
+    return window.webContents;
   },
 };
+
+/** The committed address only, never a pending one. */
+function popupSite(url: string): string {
+  const parsed = new URL(url);
+  return parsed.origin === 'null' ? parsed.href : parsed.origin;
+}
 
 // Electron's type union lags Chromium's supported `clearData` values.
 const SITE_DATA_CLEAR_DATA_TYPES = [
@@ -105,6 +131,13 @@ export class BrowserWebContentsRegistry {
     const conversation = input.conversation ?? (input.sessionId ? { kind: 'session' as const, sessionId: input.sessionId } : undefined);
     const sessionId = conversation?.kind === 'session' ? conversation.sessionId : undefined;
     this.sessionsByBrowserId.set(input.browserId, Object.freeze({ ...input, sessionId, conversation }));
+    this.tabsChanged(input.browserId);
+  }
+
+  /** Whoever watches that session's pages looks again: a tab of it is new, or has a new page. */
+  private tabsChanged(browserId: string): void {
+    const sessionId = this.sessionsByBrowserId.get(browserId)?.sessionId;
+    if (sessionId && this.webContentsByBrowserId.has(browserId)) liveWindowSourcesChanged(sessionId);
   }
 
   browserForConversation(browserId: string, conversation: AnnotationConversation): WebContents | undefined {
@@ -189,7 +222,8 @@ export class BrowserWebContentsRegistry {
 
     // 用户在这一页里按下了鼠标 = 点进了这一页(两个网页并排时页签焦点跟过来;不据此暂停 agent)。
     webContents.on('before-mouse-event', (_event, mouse) => {
-      if (mouse.type !== 'mouseDown') return;
+      // A viewer's press on another computer moves nothing on this one.
+      if (mouse.type !== 'mouseDown' || remoteInputNow(webContents)) return;
       const boundBrowserId = this.browserIdByWebContentsId.get(webContentsId);
       if (!boundBrowserId) return;
       // macOS drops a keyUp in a native view that never received its keyDown.
@@ -216,6 +250,7 @@ export class BrowserWebContentsRegistry {
     const previous = this.webContentsByBrowserId.get(browserId);
     if (previous && previous.id !== webContentsId) this.browserIdByWebContentsId.delete(previous.id);
     this.webContentsByBrowserId.set(browserId, webContents);
+    this.tabsChanged(browserId);
     this.browserIdByWebContentsId.set(webContentsId, browserId);
     // Creating/restoring a background page is not the person selecting it.
   }
@@ -324,9 +359,7 @@ export class BrowserWebContentsRegistry {
     webContents.setWindowOpenHandler((details) => {
       const decision = webContents.isDestroyed() ? 'deny' : decideWindowOpen(details);
       if (decision === 'window') {
-        // window.open popups (OAuth sign-in flows) need a real child window in
-        // the same partition so window.opener/postMessage keep working.
-        return { action: 'allow', overrideBrowserWindowOptions: BROWSER_POPUP_WINDOW_OPTIONS };
+        return BROWSER_POPUP;
       }
       const sourceBrowserId = this.browserIdByWebContentsId.get(webContents.id);
       const keepOpened = this.keepOpenedPage;
@@ -357,11 +390,9 @@ export class BrowserWebContentsRegistry {
 
     webContents.on('context-menu', (event, params) => {
       event.preventDefault();
+      // Pressed on another computer: the menu is that viewer's, and nothing opens on this screen.
+      if (this.offerContextMenuAway(webContents, params)) return;
       this.showBrowserContextMenu(webContents, params, placement);
-    });
-
-    webContents.on('did-create-window', (window) => {
-      hardenBrowserPopupWindow(window);
     });
 
     webContents.on('will-navigate', (event, url) => {
@@ -387,6 +418,22 @@ export class BrowserWebContentsRegistry {
     if (!normalized.ok || !isExternalHttpUrl(normalized.url)) return false;
     copyTextThenNotify(normalized.url, () => events.emit(browserLinkCopiedChannel, { kind: 'url', url: normalized.url }));
     return true;
+  }
+
+  /** The page's right-click menu for a viewer on another computer (@@@remote-hand); false when nobody there pressed. */
+  private offerContextMenuAway(webContents: WebContents, params: Electron.ContextMenuParams): boolean {
+    const selection = (params.selectionText ?? '').trim(), target = browserMenuTarget(params);
+    const items: ProjectionMenuItem[] = [
+      ...(selection ? [{ id: 'copy' as const, text: selection }] : []),
+      ...(target?.kind === 'link' ? [{ id: 'copy-link' as const, text: target.url }, { id: 'open-link' as const }] : []),
+      ...(target?.kind === 'image' ? [{ id: 'copy-image-url' as const, text: target.url }, { id: 'open-image' as const }] : []),
+      { id: 'reload' },
+    ];
+    return !!askRemotePerson(webContents, { kind: 'menu', items }, (choice) => {
+      if (webContents.isDestroyed()) return;
+      if (choice === 'reload') void leavePage(webContents, () => webContents.reload());
+      else if (target && (choice === 'open-link' || choice === 'open-image')) void leavePage(webContents, () => webContents.loadURL(target.url));
+    });
   }
 
   private showBrowserContextMenu(webContents: WebContents, params: Electron.ContextMenuParams, placement: BrowserPlacement): void {
@@ -467,14 +514,11 @@ async function clearPartitionBrowsingData(
 function hardenBrowserPopupWindow(window: BrowserWindow): void {
   const webContents = window.webContents;
 
-  webContents.setWindowOpenHandler(({ url, disposition }) =>
-    decideWindowOpen({ url, disposition, fromPopup: true }) === 'window'
-      ? { action: 'allow', overrideBrowserWindowOptions: BROWSER_POPUP_WINDOW_OPTIONS }
-      : { action: 'deny' });
+  window.on('page-title-updated', (event) => event.preventDefault());
+  webContents.on('did-navigate', (_event, url) => window.setTitle(popupSite(url)));
 
-  webContents.on('did-create-window', (child) => {
-    hardenBrowserPopupWindow(child);
-  });
+  webContents.setWindowOpenHandler(({ url, disposition }) =>
+    decideWindowOpen({ url, disposition, fromPopup: true }) === 'window' ? BROWSER_POPUP : { action: 'deny' });
 
   webContents.on('will-navigate', (event, url) => {
     if (!isSupportedBrowserNavigationUrl(url)) {

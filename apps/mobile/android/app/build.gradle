@@ -175,6 +175,34 @@ android {
     }
 }
 
+// Each variant gets its own manifest overlay and mipmaps, including a stock-only build.
+abstract class GenerateApplicationIcons extends Exec {
+    @OutputFile abstract RegularFileProperty getLauncherManifest()
+    @OutputDirectory abstract DirectoryProperty getLauncherResources()
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def generate = tasks.register("generate${variant.name.capitalize()}ApplicationIcons", GenerateApplicationIcons) {
+            def script = new File(guguRepoRoot, "scripts/build/prepare-android-application-icons.mts")
+            workingDir guguRepoRoot
+            inputs.file(script)
+            inputs.file(new File(guguRepoRoot, "scripts/build/application-icons.mts"))
+            inputs.file(new File(guguRepoRoot, "apps/desktop/shared/application-icons.json"))
+            inputs.file(new File(guguRepoRoot, "scripts/build/application-icons.mts"))
+            inputs.file(new File(guguRepoRoot, "scripts/build/application-icon-catalog.mts"))
+            inputs.property("applicationIconDigest", providers.environmentVariable("GUGU_APPLICATION_ICONS_SHA256").orElse("local"))
+            inputs.files(fileTree(new File(guguRepoRoot, ".local/application-icons")) { include "*.png" })
+            commandLine guguNode, script
+            doFirst {
+                args launcherManifest.get().asFile, launcherResources.get().asFile
+            }
+        }
+        variant.sources.manifests.addGeneratedManifestFile(generate) { it.launcherManifest }
+        variant.sources.res.addGeneratedSourceDirectory(generate) { it.launcherResources }
+    }
+}
+
 // A combined build must never let a release consume debug-only HTTP settings.
 ["debug", "release"].each { variant ->
     def assets = layout.buildDirectory.dir("generated/account-closure-backend/" + (variant == "debug" ? "assets" : "release/assets"))

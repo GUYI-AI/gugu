@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { transferBudgetText } from './transferBudgetText'
-import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
+import { resolveFile, fileReader, fileReadSignal, attachmentCache, attachmentCacheOrigin, matchAttachment, putAttachment, knownFileRecord, forgetFileRecord, nativeDownload, fileMetadata, mainKeepsFiles } from '../fileAccess'
 import { fullKey, hasLocalAttachmentCopy, keptAttachmentCopy, localAttachmentCopy, localAttachmentUrl } from '../attachmentLocalCopies'
 import { onAccountChange, replica } from '../replica'
 import { unreadableHolder, type UnreadableHolder } from '../fileHost'
@@ -95,7 +95,7 @@ async function knownFile(source: AttachmentSource): Promise<FileRevision | null>
   const key = recordKey(fileReader().accountId, sourceKeyOf(source))
   const remembered = records.get(key)
   if (remembered) return remembered
-  const hit = await (await attachmentCache()).match(key)
+  const hit = await matchAttachment(key)
   if (!hit) return null
   try {
     const revision = JSON.parse(await (await hit.blob()).text()) as FileRevision
@@ -309,9 +309,27 @@ type ShownRead = { blob: Blob; acknowledged: Promise<void> }
 type ShownProgress = { signal: AbortSignal; listeners: Set<FileProgress>; latest?: Parameters<FileProgress> }
 type ShownEntry = { read: Promise<ShownRead>; reports?: ShownProgress; size?: number }
 const shownReads = new Map<string, ShownEntry>()
+
+// An already authorized viewer may get the very same immutable Blob and acknowledgement again.
+// Keep just the latest decoding, weakly tied to those bytes. Allow at most two UTF-16 bytes per input byte.
+let lastText = new WeakMap<Blob, { acknowledged: Promise<void>; text: Promise<string> }>()
+export function previewText(blob: Blob, acknowledged?: Promise<void>): Promise<string> {
+  if (!acknowledged || blob.size * 2 > SHOWN_KEEP_BYTES) return blob.text()
+  const prior = lastText.get(blob)
+  if (prior?.acknowledged === acknowledged) return prior.text
+  const text = blob.text()
+  const current = new WeakMap([[blob, { acknowledged, text }]])
+  lastText = current
+  const forget = () => { if (lastText === current) lastText = new WeakMap() }
+  void text.catch(forget)
+  void acknowledged.catch(forget)
+  return text
+}
+
 onAccountChange(() => {
   for (const entry of shownReads.values()) entry.reports?.listeners.clear()
   shownReads.clear()
+  lastText = new WeakMap()
 })
 function holdShown(key: string, read: Promise<ShownRead>, reports: ShownProgress) {
   const entry: ShownEntry = { read, reports }

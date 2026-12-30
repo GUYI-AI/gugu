@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import { releaseIconInputs } from './scripts/build/application-icon-catalog.mts'
 import react from '@vitejs/plugin-react'
 import electron, { type ElectronOptions } from 'vite-plugin-electron'
 import { fileURLToPath } from 'node:url'
@@ -99,6 +100,7 @@ const viteOwnsElectronProcess =
   process.env.GUGU_VITE_NO_ELECTRON !== '1'
 // @@@gugu-tier - build-time deployment tier; `pnpm build:beta` sets GUGU_TIER=beta. Inlined into the
 // main and renderer bundles as __GUGU_TIER__: the home and external link scheme share this tier.
+const releaseIcons = releaseIconInputs(fileURLToPath(new URL('.', import.meta.url)))
 const guguTier = process.env.GUGU_TIER ?? 'production'
 const guguBuildDistribution = process.env.GUGU_BUILD_DISTRIBUTION ?? 'local'
 if (guguBuildDistribution !== 'local' && guguBuildDistribution !== 'published') {
@@ -164,6 +166,7 @@ const sessionMainVite: ElectronOptions['vite'] = {
   },
   define: {
     ...bakedSupabaseDefine,
+    ...(releaseIcons ? { __GUGU_APPLICATION_ICON_CATALOG__: JSON.stringify(releaseIcons.catalog) } : {}),
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __GUGU_BUILD_DISTRIBUTION__: JSON.stringify(guguBuildDistribution),
@@ -706,6 +709,7 @@ export default defineConfig(({ command }) => ({
   cacheDir: `node_modules/.vite-${guguTarget}`,
   define: {
     ...bakedSupabaseDefine,
+    ...(releaseIcons ? { __GUGU_APPLICATION_ICON_CATALOG__: JSON.stringify(releaseIcons.catalog) } : {}),
     __GUGU_TIER__: JSON.stringify(guguTier),
     __APP_VERSION__: JSON.stringify(appVersion),
     __GUGU_CHANGELOG_URLS__: JSON.stringify(changelogUrls),

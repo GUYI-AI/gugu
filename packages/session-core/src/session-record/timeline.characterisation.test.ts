@@ -4,6 +4,7 @@ import type { TranscriptTurn } from '../acp/models/turns/turn';
 import type { PendingRequest, SessionRecordSource, SessionTimeline, TimelineBatch } from './contract';
 import type { SessionLiveReply } from './live-reply';
 import { createSessionTimeline } from './timeline';
+import { TurnFold } from './turn-fold';
 
 const opened: SessionTimeline[] = [];
 
@@ -134,6 +135,43 @@ it('coalesces text for the same live reply and publishes a phase change immediat
 
   timeline.syncLiveReply(null);
   expect(output[3]!.liveReply).toBeNull();
+});
+
+function draft(text: string): SessionLiveReply {
+  return { sourceMessageId: 'incoming', activity: { phase: 'draft', id: 'reply', text } };
+}
+
+it('leaves a coalesced reply pending when the request list has not changed', async () => {
+  vi.useFakeTimers();
+  const timeline = await open();
+  const output = updates(timeline);
+  timeline.syncLiveReply(draft('one'));
+  timeline.syncLiveReply(draft('two'));
+  timeline.syncPendingRequests([]);
+  expect(output).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(output.map(batch => batch.liveReply)).toEqual([draft('one'), draft('two')]);
+});
+
+it('skips the tail read when another update already carried the coalesced reply', async () => {
+  vi.useFakeTimers();
+  const timeline = await open();
+  const output = updates(timeline);
+  timeline.syncLiveReply(draft('one'));
+  timeline.syncLiveReply(draft('two'));
+  timeline.syncRuntime({ lifecycle: 'working', generating: true, backgroundAgentCount: 0 });
+  expect(output.map(batch => batch.liveReply)).toEqual([draft('one'), draft('two')]);
+
+  const tail = vi.spyOn(TurnFold.prototype, 'tail');
+  try {
+    await vi.advanceTimersByTimeAsync(100);
+    expect(tail).not.toHaveBeenCalled();
+  } finally {
+    tail.mockRestore();
+  }
+  timeline.syncLiveReply(draft('three'));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(output.map(batch => batch.liveReply)).toEqual([draft('one'), draft('two'), draft('three')]);
 });
 
 it('keeps terminal order and sends only terminal rows with changed presentation', async () => {

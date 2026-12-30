@@ -29,7 +29,7 @@ export function projectGroupAgents(
       const row = { ...agent, otherGroups: [] as string[] }
       byAgent.set(row.agentId, row)
       if (chat) direct.set(chat.id, row)
-      else if (matchesSidebarFilters(filters, 'groupAgent', false, row.unread)) sessions.set(groupAgentKey(row), row)
+      else if (matchesSidebarFilters(filters, 'agent', false, row.unread)) sessions.set(groupAgentKey(row), row)
     }
     const names = new Map(chats.filter(chat => chat.kind === 'group' && !archived.has(chat.id)).map(chat => [chat.id, groupDisplayName(chat)]))
     for (const [room, members] of Object.entries(rosters)) {
@@ -48,8 +48,9 @@ export function projectGroupAgents(
 export function useGroupAgentRows(chats: readonly ChatItem[], filters: readonly SidebarFilter[], oneList: boolean) {
   const published = useSidebarGroupAgents()
   const groupId = useSidebarBirthGroup()
-  const agents = oneList && filters.includes('groupAgent') ? published : NO_AGENTS
+  const agents = oneList && filters.includes('agent') ? published : NO_AGENTS
   const archived = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups)
   const rooms = useRosters(agents.length ? chats.filter(chat => chat.kind === 'group' && !archived.has(chat.id)).map(chat => chat.id) : [])
-  return useMemo(() => projectGroupAgents(agents, chats, groupId, filters, rooms, archived), [agents, chats, groupId, filters, rooms, archived])
+  const rows = useMemo(() => projectGroupAgents(agents, chats, groupId, filters, rooms, archived), [agents, chats, groupId, filters, rooms, archived])
+  return { ...rows, scoped: oneList && filters.includes('agent') && groupId !== null }
 }

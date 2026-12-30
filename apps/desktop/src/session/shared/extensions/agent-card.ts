@@ -1,7 +1,8 @@
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import { machineKeyOf } from '@gugu/core/shared/deviceMachines'
 import type { Device } from '@gugu/core/shared/types/chat'
-import type { ExtensionAgentCard } from './bridge-protocol'
+import { encodeTypedId } from '@gugu/core/shared/typedId.mjs'
+import type { ExtensionAgentCard, ExtensionDeviceCard } from './bridge-protocol'
 
 /** An agent's identity row, as much as its card reads. */
 export interface AgentCardIdentity {
@@ -32,5 +33,21 @@ export function agentCardOf(identity: AgentCardIdentity | null | undefined, owne
     thisComputer: rows.some((row) => row.is_current_device === true),
     // A computer not known (no device on the profile, the list not read yet) is not called off, as the sheet does not.
     online: cloud || !device || rows.some((row) => deviceAcceptsWork(row)),
+  }
+}
+
+/**
+ * `<gugu-device-picker own>`'s button for one computer; no id: this one. null: not among the account's computers.
+ * `devices` are the account's device rows, this computer's marked `is_current_device`.
+ */
+export function deviceCardOf(devices: readonly Device[], deviceId: string | undefined): ExtensionDeviceCard | null {
+  const device = devices.find((row) => (deviceId ? row.device_id === deviceId : row.is_current_device === true))
+  if (!device) return null
+  const rows = devices.filter((row) => machineKeyOf(row) === machineKeyOf(device))
+  return {
+    id: encodeTypedId('device', device.device_id),
+    name: device.label.trim(),
+    online: rows.some((row) => deviceAcceptsWork(row)),
+    thisComputer: rows.some((row) => row.is_current_device === true),
   }
 }

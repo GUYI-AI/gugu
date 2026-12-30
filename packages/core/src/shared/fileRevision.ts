@@ -54,8 +54,8 @@ export class FileIntegrityError extends Error {
   constructor(what = 'File') { super(`integrity_failed: ${what} SHA-256 mismatch`) }
 }
 export interface FileBytes {
-  /** When this snapshot already has a verified browser Blob, the original can use it directly. */
-  verifiedBlob?(): Blob
+  /** An already verified snapshot can provide a whole Blob, including a single streamed response from desktop main. */
+  verifiedBlob?(): Blob | Promise<Blob>
   /** An authorized immutable snapshot with exact length; stored digests are verified when present. */
   readonly size: number
   read(offset: number, length: number): Promise<Uint8Array>

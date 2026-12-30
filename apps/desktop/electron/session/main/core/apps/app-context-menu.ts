@@ -11,6 +11,8 @@ interface AppFileMenuTarget {
   conversation: AnnotationConversation | null;
   file: FileReference | null;
   embedderId: number | null;
+  /** A working copy's file on this computer: its path, resolved and read-checked for the page (`appFileHerePath`). */
+  local?: string | null;
 }
 
 /**
@@ -32,7 +34,8 @@ export async function showAppContextMenu(pageId: number, menu: ReturnType<typeof
   if (!offset) throw new Error('App menu page is no longer attached');
   // The page's focused editor, read before the menu takes the focus, when the menu is on it (a reading beside it keeps the
   // editor's focus): its Undo, Cut and Paste are the host's to do.
-  const desktop = file?.row && target?.file ? await folderFileActions(target.file.target, host.id).catch((error: unknown) => {
+  const desktopTarget = !file?.row ? null : target?.local ? { local: target.local } : target?.file ? { link: target.file.target } : null;
+  const desktop = desktopTarget ? await folderFileActions(desktopTarget, host.id).catch((error: unknown) => {
     log.warn({ error }, 'Could not look up system file actions');
     return [];
   }) : [];

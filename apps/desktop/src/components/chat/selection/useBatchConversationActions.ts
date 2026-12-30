@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import type { ModelChange } from './ModelChangeReview'
 import { useTranslation } from 'react-i18next'
 import { chatDisplayName } from '@gugu/core/shared/ui/chatModels'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -75,12 +77,13 @@ export function useBatchConversationActions(selectedIds: readonly string[], grou
     }
   }
   const actions = batchActions(rows)
-  const modelIds = new Set(actions.models.map(agent => agent.id))
-  const otherGroups = new Set<string>()
+  const [change, setChange] = useState<ModelChange | null>(null)
+  const scope = new Map<string, GroupAgentRow>()
   for (const id of selectedIds) {
     const row = groupAgents?.get(id)
-    if (row && modelIds.has(row.agentId)) for (const name of row.otherGroups) otherGroups.add(name)
+    if (row) scope.set(row.agentId, row)
   }
+  const agentOnly = rows.length > 0 && rows.every(row => !!groupAgents?.has(row.id))
 
   /** Each row is written on its own, so one refusal leaves the others done; what failed is said once. */
   const writeEach = (ids: readonly string[], write: (id: string) => Promise<void>) => {
@@ -108,7 +111,7 @@ export function useBatchConversationActions(selectedIds: readonly string[], grou
   return {
     actions,
     selected: rows.length,
-    otherGroups: [...otherGroups],
+    agentOnly, scope, change, setChange,
     toggleRead: () => {
       if (actions.read.mark === 'read') markRead(actions.read.ids)
       else for (const id of actions.read.ids) markChatUnread(id)

@@ -3,15 +3,19 @@
  * WebSocket)也要到**那台机器**,❌ 打到这台电脑自己的端口上。照 VS Code:它把用到的端口都转过来且尽量同号
  * (autoForwardPorts + 集成浏览器的 remote proxy),页面里写死的 `http://localhost:8000` 于是照样通。
  *
- * 做法:复用浏览器分区的单一 onBeforeRequest 链,转发部分只看回环地址。请求来自一个绑定了机器的页签时:
+ * 做法:复用浏览器分区的单一 onBeforeRequest 链,转发部分只看回环地址。请求来自一个绑定了机器的页签时,
+ * 先看是谁要的:整页打开(地址栏里看得见)照办;页面自己发的请求只认那些本身就来自回环地址或咕咕预览的文档,
+ * 别处来的页面接不到那台机器,也 ❌ 落到这台电脑上 ⇒ 拦掉。认下的请求:
  *  · 端口已经是这台机器某条转发的本机那一头 ⇒ 放行;
  *  · 否则当它是那台机器上的端口 ⇒ 先转过来(优先同号),同号就原样放行,不同号就改写到本机那个端口;
- *  · 转不过来 ⇒ 拦掉(❌ 放它打到这台电脑上同号的某个别的服务)。
+ *  · 转不过来 ⇒ 拦掉(❌ 放它打到这台电脑上同号的某个别的服务)。WebSocket 改不了端口,
+ *    本机端口不同号时同样拦掉。
  * 不是远端页签发的请求(本机浏览器页签)一概不碰。代价:只有回环地址的请求进这个回调,一次 Map 查找;
  * 第一次用到某个端口时起一条 SSH 转发(之后复用)。
  */
-import type { Session } from 'electron';
+import type { OnBeforeRequestListenerDetails, Session } from 'electron';
 import { claimBeforeRequest } from '@main/core/shared/before-request';
+import { PREVIEW_SCHEME } from '@shared/preview/preview-url';
 
 export type RemoteBrowserBinding = { deviceId: string; sessionId: string };
 
@@ -46,7 +50,30 @@ export function loopbackPortOf(url: string): number | null {
   return null;
 }
 
+/** 这个来源的文档本身就在回环地址上(含 `*.localhost`),或者是咕咕自己的网页预览。 */
+function isLocalDocument(origin: string | undefined): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin ?? '');
+  } catch {
+    return false;
+  }
+  if (parsed.protocol === `${PREVIEW_SCHEME}:`) return true;
+  return (
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+    (LOOPBACK.has(parsed.hostname) || parsed.hostname.endsWith('.localhost'))
+  );
+}
+
 type LoopbackDecision = { pass: true } | { redirect: string } | { cancel: true };
+
+type LoopbackRequest = {
+  url: string;
+  webContentsId?: number;
+  resourceType: OnBeforeRequestListenerDetails['resourceType'];
+  /** 发请求的那个框架里文档的来源;问不到就没有。 */
+  requester?: string;
+};
 
 export type LoopbackDeps = {
   binding: (browserId: string) => RemoteBrowserBinding | null;
@@ -59,7 +86,7 @@ export type LoopbackDeps = {
 };
 
 export async function decideLoopbackRequest(
-  details: { url: string; webContentsId?: number },
+  details: LoopbackRequest,
   deps: LoopbackDeps
 ): Promise<LoopbackDecision> {
   const port = loopbackPortOf(details.url);
@@ -67,6 +94,7 @@ export async function decideLoopbackRequest(
   const browserId = deps.browserIdFor(details.webContentsId);
   const binding = browserId ? deps.binding(browserId) : null;
   if (!browserId || !binding) return { pass: true };
+  if (details.resourceType !== 'mainFrame' && !isLocalDocument(details.requester)) return { cancel: true };
   // 只有 `127.0.0.1:<转发的本机端口>` 才是那台机器:ssh 只绑在 127.0.0.1 上。`localhost` / `[::1]` / `0.0.0.0`
   // 可能被解析到 ::1、落到这台电脑上只听 IPv6 的别的服务(2026-09-24 实撞),所以一律改写成 127.0.0.1。
   const exact = new URL(details.url).hostname === '127.0.0.1';
@@ -85,6 +113,7 @@ export async function decideLoopbackRequest(
     return { cancel: true };
   }
   if (exact && localPort === port) return { pass: true };
+  if (details.resourceType === 'webSocket' && localPort !== port) return { cancel: true };
   return { redirect: rewrite(details.url, localPort) };
 }
 
@@ -115,15 +144,22 @@ export function installRemoteLoopbackRequests(
       return;
     }
     const deps: LoopbackDeps = { ...forwarding, binding: remoteBrowserBinding, browserIdFor };
-    void decideLoopbackRequest(details, deps).then(
-      (decision) => {
-        if ('redirect' in decision) callback({ redirectURL: decision.redirect });
-        else if ('cancel' in decision) {
-          warn('remote browser: port could not be forwarded, request blocked', { url: details.url });
-          callback({ cancel: true });
-        } else callback({});
-      },
-      () => callback({})
-    );
+    const block = (error?: unknown) => {
+      warn('remote browser: localhost request blocked', { url: details.url, ...(error ? { error: String(error) } : {}) });
+      callback({ cancel: true });
+    };
+    // `frame` throws or is gone once its document is: then nobody can be named as asking.
+    let requester: string | undefined;
+    try {
+      requester = details.frame?.origin;
+    } catch {
+      requester = undefined;
+    }
+    const { url, webContentsId, resourceType } = details;
+    void decideLoopbackRequest({ url, webContentsId, resourceType, requester }, deps).then((decision) => {
+      if ('redirect' in decision) callback({ redirectURL: decision.redirect });
+      else if ('cancel' in decision) block();
+      else callback({});
+    }, block);
   });
 }

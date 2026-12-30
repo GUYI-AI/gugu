@@ -18,6 +18,7 @@ import { useLocale } from '@/i18n';
 type AgentConversationViewProps = ChatTranscriptProps & {
   composerContent?: ReactNode;
   historySyncLabel?: string;
+  onHistorySyncCommit?: (shown: boolean) => void;
   shown?: boolean;
   onVisibleItems?: (ids: readonly string[]) => void;
   /**
@@ -163,7 +164,7 @@ function watchReadableRows(host: HTMLDivElement, slot: HTMLElement | null, requi
   };
 }
 
-export function AgentConversationView({ layout, composerContent, historySyncLabel, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
+export function AgentConversationView({ layout, composerContent, historySyncLabel, onHistorySyncCommit, shown = true, onVisibleItems, style, className, onReady, onReturnToLatest, ...props }: AgentConversationViewProps) {
   useLocale(); // Keep the recovery control in the current UI language.
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<ChatView | null>(null);
@@ -171,6 +172,9 @@ export function AgentConversationView({ layout, composerContent, historySyncLabe
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   // The composer's slot gives its own bottom room to the keyboard (phone-conversation.css).
   useLayoutEffect(() => readsKeyboardInset(slot), [slot]);
+  useLayoutEffect(() => {
+    if (shown && slot?.isConnected) onHistorySyncCommit?.(!!historySyncLabel);
+  }, [historySyncLabel, onHistorySyncCommit, shown, slot]);
   const hostCommands = props.commands;
   // Composer-only renders must not republish commands and remeasure history.
   const commands = useMemo(() => conversationCommands(hostCommands), [hostCommands]);

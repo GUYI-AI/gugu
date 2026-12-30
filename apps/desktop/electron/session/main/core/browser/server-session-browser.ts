@@ -1,5 +1,6 @@
 import { browserAnnotationScript, type BrowserAnnotationTarget } from '@shared/browser-annotation';
 import type { LeasablePage } from './page-protocol';
+import { liveWindowSourcesChanged } from '../app-pages/live-window-source-changes';
 import { type ChildProcess } from 'node:child_process';
 import { spawn, execFile } from '@gugu/core/local/childProcess';
 import { EventEmitter } from 'node:events';
@@ -10,8 +11,11 @@ import { promisify } from 'node:util';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import { runPrivateLogin, type PrivateLoginInput, type PrivateLoginOutcome } from './server-private-login';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
-import { SessionAppPageCapture, type ScreencastFrame } from './server-session-app-page-capture';
+import type { ProjectionAsk } from '@shared/extensions/projection-ask';
+import { randomUUID } from 'node:crypto';
+import { PageScreencast, type ScreencastFrame } from './page-screencast';
 import { cssPixelScreenshot } from './css-pixel-screenshot';
+import { FOCUSED_ELEMENT } from '@shared/browser-page-copy';
 import { isExternalHttpUrl } from './browser-window-open';
 
 /**
@@ -165,10 +169,15 @@ export class PipeConnection extends EventEmitter {
   }
 }
 
+/** The frame element the keyboard is in, when a script of this document cannot enter it; otherwise null. */
+const FOCUSED_CLOSED_FRAME = `(() => {
+  const element = ${FOCUSED_ELEMENT};
+  return element && /^(IFRAME|FRAME)$/.test(element.tagName) && !element.contentDocument ? element : null;
+})()`;
+
 /** One task's page as a WebContents-shaped object; each `attach` is one flattened CDP session on its target. */
 /** @internal exported for tests */
 export class PageTarget extends EventEmitter implements LeasablePage {
-  readonly ordered = true;
   private captureCommand(method: string, params: Record<string, unknown> | undefined): Promise<unknown> {
     if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
     return this.connection.send(method, params, this.watchSession);
@@ -180,12 +189,17 @@ export class PageTarget extends EventEmitter implements LeasablePage {
   private destroyed = false;
   /** The host's own session: navigation and loading state for the shared navigation guard, never lent. */
   private watchSession: string | null = null;
+  /** The size a viewer gave the page, held by the watch session. */
+  private size: Record<string, unknown> | null = null;
+  /** Who a dialog goes to while the page is watched (@@@remote-hand), and the one they have not answered. */
+  private asker: ((value: ProjectionAsk | null) => boolean) | null = null;
+  private asked: string | null = null;
   private mainFrame: string | null = null;
   private loading = false;
   private history: { entries: { url: string }[]; ids: number[]; index: number } = { entries: [], ids: [], index: -1 };
   title = '';
   url = 'about:blank';
-  private readonly capture = new SessionAppPageCapture(
+  private readonly capture = new PageScreencast(
     (method, params) => this.captureCommand(method, params), this.feedback,
     () => !this.destroyed && !!this.watchSession, error => this.emit('screen-error', error),
   );
@@ -254,7 +268,10 @@ export class PageTarget extends EventEmitter implements LeasablePage {
       await this.attaching;
       if (!this.session || this.session === 'attaching') throw new Error('the task page debugger is not attached');
       if (sessionId && !this.children.has(sessionId)) throw new Error('unknown session');
-      return this.connection.send(method, params, sessionId || this.session);
+      // @@@capture-keeps-the-size - A clipped capture puts the page's metrics back to those of the session that took it: by
+      // the agent's, which set none, a viewer's screen density was gone. The session that holds the size takes it.
+      const holds = this.size && !sessionId && method === 'Page.captureScreenshot' ? this.watchSession : null;
+      return this.connection.send(method, params, holds || sessionId || this.session);
     },
     on: (event: string, listener: Parameters<EventEmitter['on']>[1]) => this.native.on(event, listener),
     removeListener: (event: string, listener: Parameters<EventEmitter['on']>[1]) => this.native.removeListener(event, listener),
@@ -268,7 +285,15 @@ export class PageTarget extends EventEmitter implements LeasablePage {
   private onWatch(message: CdpMessage) {
     const params = message.params ?? {};
     if (message.method === 'Page.screencastFrame') { this.capture.frame(params as ScreencastFrame); return; }
+    if (message.method === 'Page.javascriptDialogOpening') { this.onDialog(params); return; }
+    if (message.method === 'Page.javascriptDialogClosed') { if (this.asked) this.asker?.(null); this.asked = null; return; }
     if (message.method === 'Page.frameNavigated') { this.onDocument(params.frame); return; }
+    // @@@new-document-keeps-the-size - A new document is laid out at the viewer's size but filmed at the window's until
+    // the size is set again: once it is parsed, and for one that back or forward brings back whole, once it has stopped.
+    if (this.size && (message.method === 'Page.domContentEventFired'
+      || message.method === 'Page.frameStoppedLoading' && params.frameId === this.mainFrame)) {
+      void this.connection.send('Emulation.setDeviceMetricsOverride', this.size, this.watchSession!).catch(() => {});
+    }
     this.onFrameEvent(message.method, params);
   }
 
@@ -313,6 +338,58 @@ export class PageTarget extends EventEmitter implements LeasablePage {
     void this.readHistory();
   }
 
+  /** The agent is told of the same dialog, and whichever answers first answers it. */
+  private onDialog(params: Record<string, unknown>) {
+    const { type, message, url } = params as { type?: string; message?: string; url?: string };
+    if (type !== 'alert' && type !== 'confirm' && type !== 'beforeunload') return;
+    const id = randomUUID(), address = URL.canParse(url ?? '') ? new URL(url!) : null;
+    const site = address?.protocol === 'http:' || address?.protocol === 'https:' ? address.host : '';
+    if (this.asker?.({ id, kind: type === 'beforeunload' ? 'leave' : type, message: String(message ?? ''), site })) this.asked = id;
+  }
+
+  /**
+   * Run where the keyboard is. A script enters the frames of its own origin; one it cannot enter is followed from
+   * outside, into a world of its own there, or into its own target when it runs in another process (another site).
+   */
+  async inFocus(code: string): Promise<unknown> {
+    if (!this.watchSession || this.destroyed) throw new Error('The task browser page closed');
+    let session = this.watchSession, contextId: number | undefined;
+    const attached: string[] = [];
+    const evaluate = async (expression: string, returnByValue: boolean) => await this.connection.send('Runtime.evaluate',
+      { expression, returnByValue, userGesture: true, ...(contextId === undefined ? {} : { contextId }) }, session) as { result?: { value?: unknown; objectId?: string } };
+    try {
+      for (;;) {
+        const frame = (await evaluate(FOCUSED_CLOSED_FRAME, false)).result?.objectId;
+        if (!frame) return (await evaluate(code, true)).result?.value;
+        const { node } = await this.connection.send('DOM.describeNode', { objectId: frame }, session) as { node: { frameId?: string } };
+        if (!node.frameId) throw new Error('The focused frame cannot be reached');
+        // A frame of another process is not one of this target's: it has no world to make here.
+        const world = await this.connection.send('Page.createIsolatedWorld', { frameId: node.frameId }, session)
+          .then(value => (value as { executionContextId: number }).executionContextId, () => undefined);
+        if (world === undefined) {
+          ({ sessionId: session } = await this.connection.send('Target.attachToTarget', { targetId: node.frameId, flatten: true }) as { sessionId: string });
+          attached.push(session);
+        }
+        contextId = world;
+      }
+    } finally {
+      for (const sessionId of attached) void this.connection.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+    }
+  }
+
+  prompts(ask: (value: ProjectionAsk | null) => boolean) {
+    this.asker = ask;
+    return {
+      answer: (id: string, choice: string | null) => {
+        // With nobody to answer, it waits for the agent, as it does unwatched.
+        if (this.asked !== id || choice === null || !this.watchSession || this.destroyed) return;
+        this.asked = null;
+        void this.connection.send('Page.handleJavaScriptDialog', { accept: choice === 'ok' }, this.watchSession).catch(() => {});
+      },
+      end: () => { this.asker = null; this.asked = null; },
+    };
+  }
+
   /**
    * The page as the person sees it on another computer (#1607 node 5): JPEG frames whenever Chrome paints it,
    * in its CSS pixel space (@@@page-frames). On the host's own session.
@@ -324,6 +401,9 @@ export class PageTarget extends EventEmitter implements LeasablePage {
 
   async stopScreen(): Promise<void> {
     this.capture.stop();
+    this.size = null;
+    // The size a viewer gave the page goes with the last of them. Not waited for: a busy page answers late.
+    if (this.watchSession && !this.destroyed) void this.connection.send('Emulation.clearDeviceMetricsOverride', {}, this.watchSession).catch(() => {});
   }
 
   /** The person's own input on this page: they act on it directly, as on a page in their own window. */
@@ -407,10 +487,12 @@ export class PageTarget extends EventEmitter implements LeasablePage {
       }
       case 'reload': await this.connection.send('Page.reload', {}, session); return;
       case 'stop': await this.connection.send('Page.stopLoading', {}, session); return;
-      case 'resize':
-        await this.connection.send('Emulation.setDeviceMetricsOverride',
-          { width: control.width, height: control.height, deviceScaleFactor: control.scale, mobile: false }, session);
+      case 'resize': {
+        const size = { width: control.width, height: control.height, deviceScaleFactor: control.scale, mobile: false };
+        await this.connection.send('Emulation.setDeviceMetricsOverride', size, session);
+        this.size = size;
         return;
+      }
     }
   }
 
@@ -473,13 +555,19 @@ export interface SessionAppPageScreenTarget {
   feedback?: import('@shared/browser-page-feedback').BrowserPageFeedback;
   /** The page shown, when that is not this object itself: targets of one surface share one screen. */
   readonly surface?: object;
-  /** `input` has handed its command to the page, in call order, before it first waits (Chrome's pipe). */
-  readonly ordered?: boolean;
   startScreen(onFrame: (frame: SessionAppPageScreenFrame) => void): Promise<void>;
   stopScreen(): Promise<void>;
+  /** Commands reach the page in the order of these calls, though one may be answered after the next is made. */
   input(method: 'Input.dispatchMouseEvent' | 'Input.dispatchKeyEvent' | 'Input.insertText', params: Record<string, unknown>): Promise<unknown>;
+  /** What `code` comes to in the frame that has the keyboard. */
+  inFocus(code: string): Promise<unknown>;
   state(): SessionAppPageState;
   control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>;
+  /**
+   * While the page is watched, what it asks of its person goes to the viewer acting on it (@@@remote-hand): `ask` is
+   * false when there is none. `answer` with `null`: that viewer will not answer, the page deals with it where it is.
+   */
+  prompts?(ask: (value: ProjectionAsk | null) => boolean): { answer(id: string, choice: string | null): void; end(): void };
   isDestroyed(): boolean;
   once(event: 'destroyed', listener: () => void): unknown;
   on(event: 'state', listener: () => void): unknown;
@@ -575,6 +663,8 @@ export function createServerSessionBrowser(options: {
       throw error;
     }
     target.once('destroyed', () => { if (current()) pages.delete(sessionId); });
+    // Whoever watches this task while it had no page hears of this one.
+    liveWindowSourcesChanged(sessionId);
     return target;
   }
 

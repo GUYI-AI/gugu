@@ -1,12 +1,15 @@
+import { RESTORE_FLASH_MS, useRestoredAgents } from '@/lib/messages/restoredAgents'
+import { directoryRows, useDirectoryDevices, useLiveDeviceSessions } from '@/session/renderer/lib/remote-sessions/session-directory'
 import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { isImeComposing } from '@/lib/ime'
 import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { createChatMembershipProjection } from '@/lib/chatRowDerivations'
 import { memoizeByReference } from '@/lib/memoizeByReference'
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useStableHandler } from '@/hooks/useStableHandler'
 import { useTranslation } from 'react-i18next'
-import { MessageCircle, Plus, SquarePen } from '@/lib/icons'
+import { MessageCircle, Plus } from '@/lib/icons'
 import { Sheet } from './ui/Sheet'
 import { scrollingAncestor, useGrowingList, useOffsetInScroller } from '@gugu/session-ui/react/growing-list'
 import { DropdownMenu } from './ui/Menu'
@@ -14,7 +17,6 @@ import { PaneEmptyState } from './ui/PaneEmptyState'
 import { ContactsSectionState } from './contacts/ContactsSectionState'
 import { SearchField } from './ui/SearchField'
 import { Pane, PaneHeader } from './ui/Pane'
-import { IconButton } from './ui/IconButton'
 import { useBackLayer } from './ui/sheetStack'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useChatStore } from '../store/chatContext'
@@ -62,7 +64,7 @@ import { chatIsAgent } from './chat/chatList/chatListRowModel'
 import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { useConversationSelection } from './chat/selection/useConversationSelection'
-import { ConversationSelectionBar, PhoneConversationSelectionActions } from './chat/selection/ConversationSelectionBar'
+import { ConversationSelectionBar, ConversationSelectionHeader, PhoneConversationSelectionActions } from './chat/selection/ConversationSelectionBar'
 import { PhoneSelectionHeader } from './chat/selection/PhoneSelectionHeader'
 
 
@@ -96,6 +98,9 @@ interface ChatListPanelProps {
    * 点一行在会话页这屏打开对话块(⌘ 点并排),高亮的是正看着的那块对话;新建群聊、添加联系人由侧栏那两行入口叫开。
    */
   placement?: 'page' | 'sidebar'
+  /** The shell's selection controls stay outside the session sidebar's single scroller. */
+  selectionHead?: HTMLElement
+  selectionFoot?: HTMLElement
   /** 手机「消息」置顶的第一行(咕咕,owner 10-26 #446):排在置顶会话之前,搜索时不出。 */
   lead?: ReactNode
   /** 第一行代表的那条对话(和咕咕的私聊):❌ 再按普通会话列一行。 */
@@ -159,6 +164,8 @@ export function ChatListPanel({
   onScan,
   onOpenSessionCreate,
   placement = 'page',
+  selectionHead,
+  selectionFoot,
   lead,
   leadChatId = null,
 }: ChatListPanelProps) {
@@ -187,8 +194,20 @@ export function ChatListPanel({
   const freshAgents = useSidebarFreshAgents()
   const { head, tail } = useOneListEnds()
   const oneList = inSidebar && !mobile && sidebarView.oneList === true
-  const chosenFilters = useSidebarFilters()
-  const filters = oneList ? chosenFilters : chosenFilters.filter(key => key !== 'groupAgent')
+  const { bySession, highlight, reveal } = useRestoredAgents(oneList)
+  const devices = useDirectoryDevices()
+  const sessions = useLiveDeviceSessions()
+  const restoredPeers = useMemo(() => {
+    const peers = new Map<string, string>()
+    if (bySession.size) {
+      for (const row of bySession.values()) if (row.agentUserId) peers.set(row.agentUserId, row.sessionId)
+      for (const { session } of directoryRows(devices, sessions)) {
+        if (session.agent && bySession.has(session.conversationId)) peers.set(session.agent.userId, session.conversationId)
+      }
+    }
+    return peers
+  }, [bySession, devices, sessions])
+  const filters = useSidebarFilters()
   const grouped = useGroupAgentRows(chats, filters, oneList)
   const [runningOnly, setRunningOnly] = useState(false)
   const compactInbox = useCompactPhoneInbox(mobile)
@@ -199,7 +218,8 @@ export function ChatListPanel({
     if (!filtering) return true
     const identity = identitiesById[chat.peer_user_id ?? '']
     const agent = grouped.direct.get(chat.id)
-    const type = agent ? 'groupAgent' : chat.kind === 'group' ? 'group' : identity?.type
+    const type = chat.kind === 'group' ? 'group' : agent ? 'agent' : identity?.type
+    if (grouped.scoped && chat.kind === 'dm' && !agent && identity?.type !== 'human') return false
     return matchesSidebarFilters(filters, type, explicitCalls.has(chat.id), !!agent?.unread || chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0))
   }
   // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
@@ -288,12 +308,22 @@ export function ChatListPanel({
   const running = mobile ? phoneRunningRows(pinnedMatches.concat(normalMatches), agentStatuses, groupSeats) : null
   const runningRows = (rows: ChatItem[]) => runningOnly && running ? rows.filter(row => running.rows.has(row.id)) : rows
   const pinnedRows = joinRows(runningRows(pinnedMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
+  const restoredId = (chat: ChatItem) => chat.kind === 'dm' && chat.peer_user_id ? restoredPeers.get(chat.peer_user_id) : undefined
+  const restoreTime = (chat: ChatItem) => bySession.get(restoredId(chat) ?? '')?.time ?? 0
+  const restoring = bySession.size > 0 && (normalMatches.some(chat => restoreTime(chat) > activityOf(chat))
+    || freshAgents.some(agent => bySession.has(agent.sessionId)))
+  const rank = (chat: ChatItem) => {
+    if (!restoring) return activityOf(chat)
+    if (chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0)) return Number.POSITIVE_INFINITY
+    return Math.max(activityOf(chat), restoreTime(chat))
+  }
+  if (restoring) normalMatches.sort((a, b) => rank(b) - rank(a))
   const normalLines = joinRows(runningRows(normalMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   // gugu-dev#2304 a task the task page just created, whose agent has no conversation here yet: its row is drawn among
   // these by time, where that conversation will land, so it stays put when the conversation takes its place.
   const taskRows = !oneList ? [] : grouped.sessions.size ? [...freshAgents, ...grouped.sessions.values()] : freshAgents
   const normalAndFresh: SidebarLine[] = taskRows.length > 0
-    ? sidebarFreshLines(taskRows, normalLines, ({ row }) => activityOf(row)).map((line) => line.fresh ? { fresh: line.fresh } : line.chat)
+    ? sidebarFreshLines(taskRows, normalLines, ({ row }) => rank(row)).map((line) => line.fresh ? { fresh: line.fresh } : line.chat)
     : normalLines
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
@@ -371,6 +401,8 @@ export function ChatListPanel({
   // their full lists.
   const sidebarLines: SidebarLine[] = inSidebar && !loadingChats ? [...pinnedRows, ...normalAndFresh] : []
   const hasSidebarLines = sidebarLines.length > 0
+  const sessionOf = (line: SidebarLine) => line.fresh ? line.fresh.sessionId : restoredId(line.row)
+  const restoredIndex = reveal ? sidebarLines.findIndex(line => sessionOf(line) === reveal.sessionId) : -1
   const showWindow = hasSidebarLines || (inSidebar && head.length > 0)
   const [sidebarScroller, setSidebarScroller] = useState<HTMLElement | null>(null)
   const windowRef = useRef<HTMLDivElement>(null)
@@ -388,6 +420,12 @@ export function ChatListPanel({
     scrollMargin: windowMargin,
     enabled: inSidebar,
   })
+  const revealed = useRef<typeof reveal>(undefined)
+  useLayoutEffect(() => {
+    if (!sidebarScroller || restoredIndex < 0 || !reveal || revealed.current === reveal) return
+    revealed.current = reveal
+    lineWindow.scrollToIndex(restoredIndex, { align: 'auto' })
+  }, [restoredIndex, reveal, sidebarScroller, lineWindow])
   // Reduced-motion CSS supplies a duration even to elements with no declared transition. Keep the spacer height
   // and row offsets in the same paint so a newly inserted row cannot overlap an old row or the sidebar tail.
   const windowStyle: React.CSSProperties = { height: lineWindow.getTotalSize(), position: 'relative', transitionProperty: 'none' }
@@ -611,7 +649,12 @@ export function ChatListPanel({
     </div>
   )
   const list = (
-    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} aria-multiselectable={selection.active || undefined} data-selecting={mobile && selection.active ? '' : undefined} onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave} data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined} style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
+    <div ref={listboxRef} role="listbox" aria-label={t('chatList.listLabel')} aria-multiselectable={selection.active || undefined}
+      {...(!mobile && selection.active ? selection.menuHandlers : {})}
+      data-selecting={mobile && selection.active ? '' : undefined}
+      onPointerMove={pointer.onPointerMove} onPointerLeave={pointer.onPointerLeave}
+      data-phone-nav-clearance={mobile && !inSidebar ? '' : undefined}
+      style={inSidebar ? SIDEBAR_LIST_STYLE : mobile ? MOBILE_LIST_SCROLL_STYLE : LIST_SCROLL_STYLE}>
       {/* #6158 列表行不再按 tab 卸载:聊天面在别的 tab 上由 MainLayout 隐藏而非卸载,行留着滚动位置才在。 */}
       {reading && (
         <div style={LOADING_STATE_STYLE}>
@@ -639,8 +682,12 @@ export function ChatListPanel({
           {!!trayEnd && <div data-pinned-tray="" style={trayStyle} />}
           {lineWindow.getVirtualItems().map((item) => {
             const line = sidebarLines[item.index]!
+            const flash = highlight?.has(sessionOf(line) ?? '')
+            const style = lineStyle(item.start - windowMargin)
+            if (flash) style.animationDuration = RESTORE_FLASH_MS + 'ms'
             return (
-              <div key={item.key} data-index={item.index} data-tray-line={item.index === lastPin ? 'last' : undefined} ref={lineWindow.measureElement} style={lineStyle(item.start - windowMargin)}>
+              <div key={item.key} data-index={item.index} data-restored-agent={flash || undefined} className={flash ? 'msg-src-flash' : undefined}
+                data-tray-line={item.index === lastPin ? 'last' : undefined} ref={lineWindow.measureElement} style={style}>
                 {line.row ? renderChatRow(line.row, line.join) : 'agentId' in line.fresh
                   ? <GroupSessionRow agent={line.fresh} selection={selection}
                     status={shownAgent.status(line.fresh.agentId, agentStatuses[line.fresh.agentId] ?? 'pending')}
@@ -666,12 +713,15 @@ export function ChatListPanel({
 
     </div>
   )
+  const selectionTitle = !selection.active ? null : mobile
+    ? <PhoneSelectionHeader count={selection.selected.length} onCancel={selection.exit} onSelectAll={selection.selectAll} />
+    : <ConversationSelectionHeader selection={selection} />
   const selectionActions = !selection.active || listAway ? null : mobile
     ? <PhoneConversationSelectionActions selectedIds={selection.selected} />
-    : <ConversationSelectionBar selectedIds={selection.selected} groupAgents={grouped.selected} listRef={listboxRef} onSelectAll={selection.selectAll} onExit={selection.exit} />
+    : <ConversationSelectionBar selection={selection} groupAgents={grouped.selected} />
   const dialogs = (
     <>
-      {selectionActions}
+      {selectionFoot ? createPortal(selectionActions, selectionFoot) : selectionActions}
       <Sheet open={showAddFriendModal} onClose={() => setShowAddFriendModal(false)} desktopWidth="360px" desktopMaxHeight="480px" ariaLabel={t('chatList.addContact')}>
         {showAddFriendModal ? <AddFriendContent onClose={() => setShowAddFriendModal(false)} /> : null}
       </Sheet>
@@ -680,12 +730,12 @@ export function ChatListPanel({
         onClosed={() => { if (typeof showGroupModal === 'string') { openCreatedGroup(showGroupModal); setShowGroupModal(false) } }} />
     </>
   )
-  if (inSidebar) return <>{list}{dialogs}</>
+  if (inSidebar) return <>{selectionHead ? createPortal(selectionTitle, selectionHead) : selectionTitle}{list}{dialogs}</>
 
   const runningFilter = mobile ? <PhoneRunningFilter count={running?.count ?? 0} pressed={runningOnly} onToggle={() => setRunningOnly(value => !value)} /> : null
   return (
     <Pane paneRole="nav" mobile={mobile} data-phone-root-list={mobile ? 'chats' : undefined} style={NAV_PANE_STYLE}>
-      {mobile && selection.active ? <PhoneSelectionHeader count={selection.selected.length} onCancel={selection.exit} onSelectAll={selection.selectAll} /> : <PaneHeader
+      {selectionTitle ?? <PaneHeader
         title={mobile ? <PhoneInboxTitle runningFilter={compactInbox ? null : runningFilter} /> : tMain('shell.chats')}
         mobile={mobile}
         titleLevel={mobile ? 'page' : undefined}
@@ -694,8 +744,6 @@ export function ChatListPanel({
           <>
             {mobile && <PhoneSearchButton />}
             <NotificationSlot part="toggle" />
-            {mobile && onOpenSessionCreate && <IconButton size="md" data-testid={AUTOMATION_TEST_IDS.mobileSessionCreateAction}
-              aria-label={t('chatList.createAgent')} title={t('chatList.createAgent')} onClick={onOpenSessionCreate}><SquarePen /></IconButton>}
 
             <DropdownMenu.Root
               open={showPlusMenu}

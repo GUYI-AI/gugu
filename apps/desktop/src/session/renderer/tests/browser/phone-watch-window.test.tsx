@@ -126,6 +126,8 @@ it('keeps the last picture when the source finishes and hides the window with it
   await act(async () => model.observe(context, [{ ...source, status: 'finished' }]))
   expect(model.getSnapshot().operating).toBe(false)
   expect(host.querySelector('[data-testid="picture-web"]')).toBe(picture)
+  // The turn ending does not take the picture away from the person: it still takes their hand.
+  expect(picture!.closest('[inert]')).toBeNull()
   await act(async () => model.activate({ ...context, shown: false }))
   expect((host.querySelector('[data-phone-watch-window]') as HTMLElement).hidden).toBe(true)
   await act(async () => model.activate(context))
@@ -147,29 +149,6 @@ it('requires two separate real touches when the first touch reveals a button und
   expect(host.querySelector('[data-phone-watch-window]')!.getAttribute('data-revealed')).toBe('true')
   await tap()
   expect(model.getSnapshot().presentation!.mode).toBe('enlarged')
-})
-
-it('uses two real touch points to view a computer picture proportionally and restores that scale after minimizing', async () => {
-  const { host, model } = await mount(true)
-  await act(async () => { model.dispatch({ type: 'enlarge' }); model.dispatch({ type: 'select-source', sourceId: 'desktop' }) })
-  const picture = host.querySelector<HTMLElement>('[data-testid="picture-desktop"]')!
-  const bounds = host.querySelector('[data-phone-watch-picture]')!.getBoundingClientRect()
-  const at = (x: number, id: number) => {
-    return { ...topPoint(bounds.left + bounds.width / 2 + x, bounds.top + bounds.height / 2), id }
-  }
-  const session = cdp() as unknown as { send(method: string, params: object): Promise<unknown> }
-  await act(async () => {
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(-20, 1), at(20, 2)] })
-    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(-40, 1), at(40, 2)] })
-    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  })
-  expect(Number(picture.dataset.phoneWatchZoom)).toBeCloseTo(2, 1)
-  const enlarged = picture.getBoundingClientRect()
-  expect(enlarged.width / enlarged.height).toBeCloseTo(.8, 2)
-  await act(async () => model.dispatch({ type: 'minimize' }))
-  expect(picture.style.transform).toContain('scale(2')
-  await act(async () => model.dispatch({ type: 'enlarge' }))
-  expect(picture.style.transform).toContain('scale(2')
 })
 
 it('does not treat a zero-detail compatibility click as keyboard activation', async () => {

@@ -48,7 +48,7 @@ export function GroupSessionRow({ agent, selection, status, focused, focus, navi
       tabIndex={focused ? 0 : -1} onFocus={() => focus(id)} onClick={event => activate(event.ctrlKey || event.metaKey)}
       data-popup-open={menu.menuPos ? '' : undefined}
       onDoubleClick={selection.active ? undefined : agent.openWindow}
-      onKeyDown={event => navigate(event, id, activate)} onContextMenu={selection.active ? event => event.preventDefault() : menu.onContextMenu}
+      onKeyDown={event => navigate(event, id, activate)} onContextMenu={selection.active ? undefined : menu.onContextMenu}
       leading={selection.active ? <span className="gg-batch-row-leading"><SelectionCheckbox checked={picked} />{face}</span> : face}
       title={agent.title} emphasis={agent.unread} accessory={<OtherGroups agent={agent} />} subtitle={<GroupAgentDetail agent={agent} />} />
     {menu.menuPos && <Menu {...menu.menuPos} onClose={menu.closeMenu}>

@@ -222,7 +222,7 @@ void app.whenReady().then(async () => {
     service.setPermissionGranted(a.caller.extensionId, 'agents:tools', false);
     await assert.rejects(publisher.publish({ width: 1, height: 1, mime: 'image/png', data: 'YQ==' }), /revoked/);
     revokeAppProgramAccess(a.caller.extensionId);
-    await until(() => viewer.webContents.executeJavaScript('document.querySelector("textarea").disabled'));
+    await until(() => viewer.webContents.executeJavaScript('window.projectionState === "closed"'));
     await until(async () => stopped);
     await assert.rejects(publisher.publish({ width: 1, height: 1, mime: 'image/png', data: 'YQ==' }), /closed|revoked/i);
     assert.equal(await value(source), snapshot);

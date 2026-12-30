@@ -9,7 +9,6 @@ import { fitLiveWindow } from '@/session/renderer/features/live-window/geometry'
 import type { LiveWindowAction, LiveWindowPresentation, LiveWindowSource } from '@/session/renderer/features/live-window/types'
 import { movePhoneWatch, phoneWatchCorner, type PhoneWatchBox } from './phone-watch-drag'
 import { LiveWindowDisconnected } from '@/session/renderer/features/live-window/LiveWindowHeaderIcon'
-import { usePhoneWatchZoom } from './phone-watch-zoom'
 import { usePhoneWatchSmallAction } from './phone-watch-small-action'
 import './phone-watch-window.css'
 
@@ -45,8 +44,6 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
   const large = active && presentation.mode === 'enlarged'
   const both = sources.length > 1
   const source = sources.find(item => item.id === selectedId)
-  const ended = source?.status === 'finished'
-  const zoom = usePhoneWatchZoom(picture, selectedId, large, source?.kind === 'computer', !ended)
   const smallAction = usePhoneWatchSmallAction()
   const lastError = useRef(onError)
   lastError.current = onError
@@ -177,9 +174,9 @@ export function PhoneWatchWindow({ children, sources, selectedId, presentation, 
           {t(source.kind === 'browser' ? 'controlWatch.web' : 'controlWatch.computer')}
         </ButtonPrimitive>)}
       </div>}
-      <div ref={picture} data-phone-watch-picture data-live-window-stale={!connected || undefined} {...zoom}>
+      <div ref={picture} data-phone-watch-picture data-live-window-stale={!connected || undefined}>
         {sources.map(source => <div key={source.id} data-phone-watch-source hidden={source.id !== selectedId}
-          inert={source.id !== selectedId || source.status === 'finished' || !connected}>{source.picture}</div>)}
+          inert={source.id !== selectedId}>{source.picture}</div>)}
         <LiveWindowDisconnected connected={connected} />
       </div>
       {!large && <div data-phone-watch-gesture onPointerDown={begin} onPointerMove={move} onPointerUp={end}

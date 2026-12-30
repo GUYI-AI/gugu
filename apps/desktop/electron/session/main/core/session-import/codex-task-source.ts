@@ -24,7 +24,7 @@ function stamp(stat: Stats) {
   return [stat.dev, stat.ino, stat.size, stat.mtimeMs].join(':');
 }
 
-type IndexedTask = { id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
+type IndexedTask = { name?: string; id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -160,11 +160,14 @@ async function readSessionIndex(path: string, managedIds?: string[]): Promise<In
     database = new Database(readable, { readonly: true, fileMustExist: true });
     database.pragma('query_only = ON');
     // A provider fork can be a live thread with a null thread_source. The user-task filter only applies to discovery.
+    const columns = database.pragma('table_info(threads)') as { name: string }[];
+    const title = columns.some(column => column.name === 'name') ? 'title, name' : 'title';
+    const select = `SELECT id, ${title}, cwd, rollout_path, updated_at FROM threads`;
     if (managedIds) {
-      const query = database.prepare('SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE id = ?');
+      const query = database.prepare(`${select} WHERE id = ?`);
       return plain(managedIds.flatMap(id => query.all(id) as IndexedTask[]));
     }
-    return plain(database.prepare("SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id").all() as IndexedTask[]);
+    return plain(database.prepare(`${select} WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id`).all() as IndexedTask[]);
   } finally {
     database?.close();
     if (temporary) await rm(temporary, { recursive: true, force: true });
@@ -238,7 +241,8 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
       const revision = createHash('sha256').update(JSON.stringify([metadata, revisions])).digest('hex');
       // Keep the released revision byte-for-byte stable.
       files.forEach((file, i) => { file.stamp = stamps[i]; });
-      return { ...metadata, revision };
+      const name = row.name?.trim();
+      return { ...metadata, revision, ...(name && { title: name, named: true }) };
     } catch (error) {
       if (missing(error)) return { id: row.id, title, reason: 'missing-original' };
       const dependency = (error as NodeJS.ErrnoException).code === 'HISTORY_DEPENDENCY';

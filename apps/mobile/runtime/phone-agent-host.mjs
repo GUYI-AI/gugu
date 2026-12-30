@@ -1,6 +1,5 @@
 import { fetchInChunks } from '../../../packages/core/src/shared/inChunks.ts'
 import { agentReceiptNote } from '../../../packages/core/src/shared/agentReceiptNote.ts'
-import { archiveIdentity } from '../../../packages/core/src/cloud/agentIdentityRemoval.ts'
 import { SessionInputAdmissionError, sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { archiveAgentRecord, agentsForOwner } from '../../../packages/core/src/local/state/agentOwner.ts'
 import { randomUUID } from 'node:crypto'
@@ -25,7 +24,7 @@ import { createPhoneConversationPublisher, isPhoneOwnerInput, recordPhonePersona
 import { stopPhoneSession } from './phone-session-stop.mjs'
 import { startPhoneAgentRpc } from './phone-agent-rpc.mjs'
 import { createPhoneSessionHost } from './phone-session-host.mjs'
-import { phoneCommunicationTools, deliverPhoneOutbox } from './phone-agent-tools.mjs'
+import { phoneCommunicationTools, deliverPendingPhoneOutbox } from './phone-agent-tools.mjs'
 import { phoneActionByName, phoneConfirmation } from '../../desktop/src/mobile/phone-device/phoneActionCatalog.ts'
 import { phoneCalendarEventView } from '../../desktop/src/mobile/phone-device/phoneCalendarView.ts'
 import { phoneChatReadTools } from './phone-agent-chat.mjs'
@@ -339,7 +338,7 @@ async function connectPhoneHostRpc(host, rpcFactory, provider, tick, reconcileIn
 async function recoverPhoneHostAdmissions(host) {
   const { store } = host
   await scanPhoneRoster(host, host.agents())
-  for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply).catch((error) => host.warn(error.message))
+  await deliverPendingPhoneOutbox(host.cloud, store, host.authorizeReply, host.warn)
 }
 
 function startPhoneHostTimers(host, tick, reconcileInboxes) {
@@ -351,7 +350,7 @@ function startPhoneHostTimers(host, tick, reconcileInboxes) {
     void tick().then(async () => {
       void host.flushAskerNotices().catch(() => host.warn('给发起方的交代恢复失败'))
       await reconcileInboxes()
-      for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(host.cloud, store, message.id, host.authorizeReply)
+      await deliverPendingPhoneOutbox(host.cloud, store, host.authorizeReply, host.warn)
     }).catch((error) => host.warn(error.message))
   }, 30_000)
 }
@@ -405,9 +404,13 @@ async function startPhoneHost(host, { actionFactory, rpcFactory, provider, tick,
     await host.heartbeat()
     await host.models.recover()
     await restorePhoneHostAgents(host)
-    await connectPhoneHostRpc(host, rpcFactory, provider, tick, reconcileInboxes)
+    // A wake could otherwise claim a newer command while its predecessor is still marked running.
+    // The unconditional first tick covers earlier wakes. Wakes during that read must request a rerun.
+    let recovered = false
+    await connectPhoneHostRpc(host, rpcFactory, provider, () => recovered ? tick() : undefined, reconcileInboxes)
     await host.heartbeat(); host.publish()
     await recoverOrphanedDeviceCommands(host.cloud.identity, deviceId)
+    recovered = true
     await tick()
     await recoverPhoneHostAdmissions(host)
     host.startupComplete = true
@@ -613,10 +616,19 @@ async function scanPhoneInbox(host, agentUserId, registrations = host.agents()) 
   if (!agent || host.stopped || host.signingOut) return { pulled: 0, injected: 0 }
   const scanGap = host.inboxGap
   await host.verifyAgent(agentUserId)
+  // The reader can reuse these callbacks after a failed read or receipt. Only the first
+  // pull is covered by the check above. A later attempt may belong to a different phone.
+  let firstPull = true
+  const registered = () => !host.stopped && !host.signingOut && host.authenticated && host.agents().includes(agent)
   const rowsById = new Map()
   const deps = {
     accessToken: await host.cloud.token(), ownerUserId: ownerId, env,
-    recipientIsRegistered: (id) => host.agents().some((row) => row.agentUserId === id),
+    recipientIsRegistered: async id => {
+      if (!registered()) return false
+      if (firstPull) { firstPull = false; return true }
+      await host.verifyAgent(id)
+      return registered()
+    },
     onScanComplete: () => completePhoneScan(host, agent, scanGap, performance.now()),
     fetchUnread: fetchPhoneUnreadRows.bind(null, host, agentUserId, rowsById),
     markRead: ({ chatId, messageId }) => host.cloud.rpc('identity', 'mark_read_on_deliver', { p_chat_id: chatId, p_message_id: messageId, p_user_id: agentUserId }),
@@ -717,7 +729,7 @@ async function createPhoneAgentFromCommand(host, command, signal) {
         // Readers may overlap the first admitted job. Establish its context before either
         // sees the session, so first initialization cannot look like a permission rotation.
         const agent = existing ?? { agentUserId: input.agentUserId, ownerId, deviceId, sessionId: randomUUID(), contextEpoch: randomUUID(), displayName: identity.display_name ?? input.displayName, guguNumber: identity.gugu_number ?? null, chatId: uuid(input.chatId, 'chatId'), modelId: await host.models.resolve(input.model), status: 'idle', createdAt: new Date().toISOString(), specialFocus: input.specialFocus ?? null }
-        if (existing?.status === 'archived') existing.status = 'idle'
+        if (existing?.status === 'archived') { existing.status = 'idle'; delete existing.archivedByOwner }
         await mkdir(join(root, agent.sessionId), { recursive: true, mode: 0o700 })
         store.state.agents[agent.agentUserId] = agent
         await store.save()
@@ -756,19 +768,13 @@ async function cancelPhoneAgent(host, agent, options = {}) {
   return { cancelled }
 }
 
-async function archivePhoneAgent(host, agent, removeSocialIdentity = true) {
+async function archivePhoneAgent(host, agent, reversible) {
   const { store, inboxScans } = host
-  if (typeof removeSocialIdentity !== 'boolean') throw new Error('removeSocialIdentity must be a boolean')
-  if (agent.status === 'archived' && (!removeSocialIdentity || agent.removedIdentity)) return false
-  const settle = removeSocialIdentity && !agent.removedIdentity ? await host.report.beginRemoval(agent.agentUserId) : null
-  let removed = Boolean(agent.removedIdentity)
-  try {
-    const receipt = agent.removedIdentity ?? (removeSocialIdentity ? await archiveIdentity(host.cloud.identity, agent.agentUserId) : null)
-    if (receipt) { removed = true; agent.removedIdentity = receipt; await store.save() }
-  } finally { settle?.(removed) }
+  if (agent.status === 'archived') return false
   await host.cancel(agent)
   await host.draining
   archiveAgentRecord(agent)
+  if (reversible && !agent.removedIdentity) agent.archivedByOwner = true
   inboxScans.delete(agent.agentUserId)
   await store.save(); host.publish()
   return true
@@ -1169,12 +1175,36 @@ async function deliverPhoneSessionMessages(host, caller, action, requestId, sour
   return { recipients }
 }
 
+async function restorePhoneSession(host, projectId, sessionId) {
+  const agent = host.findSession(sessionId, true)
+  if (projectId !== host.projectId || agent.removedIdentity || agent.ownerId !== host.ownerId || agent.deviceId !== host.deviceId) {
+    throw new Error('Cannot restore this phone session')
+  }
+  await host.verifyAgent(agent.agentUserId)
+  if (agent.status === 'archived') {
+    // A retired or transferred identity must never be revived by a session restore.
+    if (!agent.archivedByOwner || agent.removedIdentity) throw new Error('Not an owner-archived phone session')
+    agent.status = 'idle'
+    delete agent.archivedByOwner
+    try { await host.store.save() } catch (error) {
+      agent.status = 'archived'
+      agent.archivedByOwner = true
+      throw error
+    }
+    host.publish()
+    await host.report(agent)
+  }
+  return { projectId, id: agent.sessionId, title: agent.displayName, providerId: 'pi', runtime: 'acp',
+    agentUserId: agent.agentUserId, lastInteractedAt: agent.lastActiveAt ?? null }
+}
+
 async function invokePhoneTimeline(host, channel, args, requestId) {
   const { project, projectId, store, ownerId } = host
-  // Phone archive is supported here; sessions.restoreSession is not yet implemented.
-  if (channel === 'sessions.archiveSession') {
+  if (channel === 'sessions.restoreSession') return restorePhoneSession(host, args[0], args[1])
+  if (channel === 'sessions.archiveSession' || channel === 'sessions.archiveRetainingIdentity') {
     const agent = host.findSession(args[1], true)
-    const changed = await host.archive(agent, args[2]?.removeSocialIdentity)
+    // A phone keeps memberships, including when an older client sends its default removal flag.
+    const changed = await host.archive(agent, true)
     return { archived: changed ? [{ projectId, sessionId: agent.sessionId }] : [], unreached: [] }
   }
   if (channel === 'sessionTimeline.sessionsList') return { projects: [project], sessions: await Promise.all(host.retainedAgents().map(host.summary)) }

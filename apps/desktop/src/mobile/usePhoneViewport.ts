@@ -113,7 +113,9 @@ function onKeyboard(event: Event) {
   if (typeof inset === 'number' && Number.isFinite(inset) && inset >= 0 && !arrived) {
     keyboard.native = { inset, motion: {
       duration: typeof duration === 'number' && duration > 0 ? duration : 0,
-      easing: typeof easing === 'string' ? easing : 'linear',
+      // Older WebKit throws in Element.animate when iOS sends its sampled spring as linear(...).
+      easing: typeof easing === 'string' && (!easing.startsWith('linear(') || window.CSS?.supports?.('animation-timing-function', easing))
+        ? easing : 'linear',
       interrupted,
     } }
   }

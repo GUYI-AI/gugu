@@ -36,7 +36,7 @@ export { bindHostPasswordVault }
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
-export { archiveSession } from '../session/main/core/sessions/archiveSession'
+export { archiveSession, retryDetachedArchives } from '../session/main/core/sessions/archiveSession'
 // The agents this computer publishes it has (gugu-dev#2902): what the dependency manager found, and when it first had.
 export { installedOfferedAgents, offeredAgentsInventoried } from '../session/main/core/dependencies/dependency-managers'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
@@ -246,7 +246,7 @@ export { onAnotherAccountShown } from '@main/core/view-state/controller'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
 export { callerSessionContext as emdashAgentSessionContext } from '@main/core/apps/app-programs'
 // @@@touchid-passkey 网页要选通行密钥时,对话框挂在那张网页此刻所在、看得见的咕咕窗口上(停放着 / 窗口收起 ⇒ 无)。
-export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser/browser-page-views'
+export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser/placed-page'
 // #6264「别的机器上的编程只给用 SSH 装上的机器」:
 //  · server 模式:账号进程开本机套接字,设备连接(`gugu-server link`)与 open-url 经它到账号进程;
 //  · 桌面:宿主注入「这台机器怎么直连」(SSH 一步装好时记下的映射),会话页据此开直连终端。

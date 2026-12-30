@@ -37,6 +37,21 @@ const stored = async () => JSON.parse(await readFile(join(home, 'taskpage-agent-
 const restore = () => { local = { ...local, revision: 2, archivedAt: null,
   intervals: local.intervals.map((interval) => ({ ...interval, restoredAt: '2026-10-28T09:01:00Z' })) } }
 
+it('retries a durable detach before taking the inventory snapshot, only when signed in', async () => {
+  const order: string[] = []
+  const sync = new SessionpageAgentArchivalSync({
+    ...deps,
+    retryDetachedArchives: async () => { order.push('detach') },
+    inventory: async () => { order.push('snapshot'); return { archival: [local] } },
+  })
+  await sync.flush()
+  expect(order).toEqual(['detach', 'snapshot'])
+  await new SessionpageAgentArchivalSync({
+    ...deps, getAuth: async () => null, retryDetachedArchives: async () => { order.push('signed-out') },
+  }).flush()
+  expect(order).not.toContain('signed-out')
+})
+
 describe('roster projection of session archival', () => {
   const row = (id: string, cache: Record<string, unknown>, status = 'idle') => ({ name: id, agent_type: 'claude-code', path: home, gugu_user_id: id, prompt: '', status, cache })
   const statuses = async () => Object.fromEntries((await listAgents({ GUGU_HOME: home })).map((agent) => [agent.gugu_user_id, agent.status]))

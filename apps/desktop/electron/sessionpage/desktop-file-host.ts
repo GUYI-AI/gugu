@@ -25,7 +25,7 @@ import { openedCopy, savedCopy } from '../openedFile'
 import { hostCopy } from '../host-locale-store'
 import type { MacHelperClient } from '../device-actions/native/mac-helper-client'
 import { macFileIcons } from '../device-actions/native/mac-file-icons'
-import { chatFileActions } from '../chatFileActions'
+import { chatFileActions, localFileActions } from '../chatFileActions'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
 import { platformAudioTranscription } from './sessionpage-platform-transcription'
@@ -94,21 +94,9 @@ export function installDesktopFileHost({
   // Main carries the desktop's file reads: its backend answering again is the windows' cue to read what the line failed.
   subscribeBackendRecovered(() => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('files:back') })
   const icons = new Map<string, string>()
-  const fileActions = chatFileActions({
+  // What the system offers for a file on this computer, the same for a chat file's copy and a working copy's file.
+  const system: Parameters<typeof localFileActions>[0] = {
     labels: () => hostCopy().fileActions,
-    metadata: context => desktopFiles.providers.metadata(context),
-    local: async (context, sha) => {
-      const home = resolveGuguHome(process.env)
-      return await savedCopy(home, context, sha) ?? openedCopy(home, downloads, sha)
-    },
-    download: async ({ ref, actor }, name, sha, scope) => {
-      const saved = await desktopFiles.download(ref, actor, async revision => {
-        const owner = webContents.fromId(scope)
-        if (!owner || owner.isDestroyed() || sha !== revision) throw new Error(hostCopy().fileActions.changed)
-        return askSaveTarget(owner, sanitizeRemoteFileName(name))
-      }, null)
-      if ('status' in saved) throw new Error(hostCopy().fileActions.unavailable)
-    },
     programs: async (path, name) => {
       try {
         const handlers = await loadFileHandlers()
@@ -127,15 +115,31 @@ export function installDesktopFileHost({
       }
       catch (error) { createLogger('files').warn({ error }, 'Cannot list file handlers'); return [] }
     },
+    reveal: async path => (await loadFileHandlers()).revealFile(path),
+    open: async (path, handler) => (await loadFileHandlers()).openFileWith({ path, handler }),
+  }
+  const fileActions = chatFileActions({
+    metadata: context => desktopFiles.providers.metadata(context),
+    local: async (context, sha) => {
+      const home = resolveGuguHome(process.env)
+      return await savedCopy(home, context, sha) ?? openedCopy(home, downloads, sha)
+    },
+    download: async ({ ref, actor }, name, sha, scope) => {
+      const saved = await desktopFiles.download(ref, actor, async revision => {
+        const owner = webContents.fromId(scope)
+        if (!owner || owner.isDestroyed() || sha !== revision) throw new Error(hostCopy().fileActions.changed)
+        return askSaveTarget(owner, sanitizeRemoteFileName(name))
+      }, null)
+      if ('status' in saved) throw new Error(hostCopy().fileActions.unavailable)
+    },
     withFile: async ({ ref, actor }, name, sha, run) => {
       const opened = await desktopFiles.openWith(ref, actor, name, null, undefined, undefined, run, sha)
       if ('status' in opened) throw new Error(hostCopy().fileActions.unavailable)
     },
-    reveal: async path => (await loadFileHandlers()).revealFile(path),
     copy: path => clipboard.writeText(path),
-    open: async (path, handler) => (await loadFileHandlers()).openFileWith({ path, handler }),
+    ...system,
   })
-  setFolderFileActions(fileActions)
+  setFolderFileActions(fileActions, localFileActions(system))
   const nativeFiles = createNativeFileHost({ attachments: attachmentUploads, fileActions,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),

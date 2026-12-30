@@ -2,20 +2,26 @@ import { randomUUID } from 'node:crypto';
 import { ProjectionInputFailure } from './projection-input';
 import { liveWindowSourcesChanged } from './live-window-source-changes';
 import {
-  projectionFrame, projectionViewerPacket, isProjectionRelease,
+  projectionFrame, projectionViewerPacket, isProjectionRelease, PROJECTION_NOT_SENT,
   type ProjectionFrame, type ProjectionInput, type ProjectionInputOutcome,
 } from '@shared/extensions/projection-protocol';
 import { openAppProgramAccess } from '../sessions/app-session-calls';
 import { ProjectionViewer, type ProjectionConnection } from './projection-viewer';
 import { anySignal } from '@gugu/core/shared/anySignal';
+import { projectionAsk, type ProjectionAsk } from '@shared/extensions/projection-ask';
+import { log } from '@main/lib/logger';
 import { projectionPresentation, sameProjectionPicture, type ProjectionPresentation } from '@shared/extensions/projection-presentation';
 
 /** Supplied by the invoking tool/page's host binding, never by an App's parameters. */
 interface ProjectionPrincipal { extensionId: string; sessionId: string; projectId?: string }
 export interface ProjectionSource {
-  input(input: ProjectionInput, context: { frame: ProjectionFrame; signal: AbortSignal; viewer: string }): Promise<ProjectionInputOutcome | void>;
+  input(input: ProjectionInput, context: { frame: ProjectionFrame; signal: AbortSignal; viewer: string;
+    /** Tells the viewer whose input this is, whoever acts by then; nothing waits on it. */
+    tell(value: unknown): void }): Promise<ProjectionInputOutcome | void>;
   /** Release this viewer's held keys/buttons before another viewer's next input. */
   disconnect(viewer: string): Promise<void>;
+  /** What the person chose to what `ask` asked them; `null`: nobody there will, and the source deals with it here. */
+  answer?(id: string, choice: string | null): void | Promise<void>;
   /**
    * Capture again: a viewer has just connected, or has shown its last picture and is waiting for the next. Never resend a
    * retained old picture. Viewers acknowledge one picture at a time, so this pace is theirs; the source may defer, not drop.
@@ -44,9 +50,17 @@ type Resource = {
   queue: Promise<void>;
   queued: number;
   disconnected: Set<string>;
+  /** The viewer that last acted on the source; what it holds down is still down. */
   driver: string | null;
+  /** Whose person last acted on the source, still connected: what the page asks goes to them, after they looked away too. */
+  actor: ProjectionViewer | null;
+  /** The dialog or menu that person has not answered. */
+  asked: ProjectionAsk | null;
   closing?: Promise<void>;
 };
+/** Something a person does to a source, as against passing over it or letting go. */
+const acts = (input: ProjectionInput) => input.kind === 'text' || input.kind === 'wheel'
+  || (input.kind === 'pointer' || input.kind === 'key') && input.action === 'down';
 const same = (a: ProjectionPrincipal, b: ProjectionPrincipal) => a.extensionId === b.extensionId && a.sessionId === b.sessionId;
 
 /** Generic picture/input resources. This registry neither finds native windows nor implements a driver. */
@@ -57,6 +71,8 @@ export class AppProjections {
 
   open(principal: ProjectionPrincipal, source: ProjectionSource, parent?: AbortSignal): {
     id: string; publish(frame: unknown): void; present(value: unknown): void; close(): Promise<void>; isClosing(): boolean;
+    /** Ask the person acting on this source; false when there is none to ask. `null` takes the question back. */
+    ask(value: unknown): boolean;
   } {
     if (!principal.extensionId || !principal.sessionId) throw new Error('Projection needs an App and a session');
     this.authorize(principal);
@@ -66,7 +82,7 @@ export class AppProjections {
     const id = randomUUID();
     const resource: Resource = {
       principal: { ...principal }, source, controller, release: access.release, off: () => {},
-      driver: null, sequence: 0, picture: null, presentationRevision: 0,
+      driver: null, actor: null, asked: null, sequence: 0, picture: null, presentationRevision: 0,
       geometry: null, viewers: new Set(), queue: Promise.resolve(), queued: 0, disconnected: new Set(),
     };
     const abort = () => { void this.close(id, resource).catch(() => undefined); };
@@ -104,6 +120,21 @@ export class AppProjections {
         if (!presentation) resource.picture = null;
         const revision = ++resource.presentationRevision;
         for (const viewer of resource.viewers) viewer.present(id, revision, presentation);
+      },
+      ask: (raw) => {
+        if (raw === null) {
+          if (resource.asked) resource.actor?.ask(null);
+          resource.asked = null;
+          return false;
+        }
+        this.authorize(resource.principal);
+        resource.controller.signal.throwIfAborted();
+        const ask = projectionAsk(raw), to = resource.actor;
+        if (!to?.connection.presentation) return false;
+        // The rest are only told, and nothing waits on them.
+        if (ask.kind === 'alert' || ask.kind === 'confirm' || ask.kind === 'leave' || ask.kind === 'menu') resource.asked = ask;
+        to.ask(ask);
+        return true;
       },
       close: () => this.close(id, resource),
     };
@@ -143,8 +174,40 @@ export class AppProjections {
       resource.queue = released.catch(() => { void this.close(id, resource).catch(() => undefined); });
       return released;
     };
+    /**
+     * @@@control-follows-the-last-act - No viewer is ever refused because another one has the source: a person who walked
+     * away, or whose connection died without a word, cannot be told apart from one who is still there. Whoever acts takes
+     * it, after whatever the last one still holds is let go. Runs in the queue, behind what was already admitted.
+     */
+    const take = async (driver: string) => {
+      if (resource.actor !== viewer) {
+        const asked = resource.asked;
+        if (asked) resource.actor?.ask(null);
+        resource.actor = viewer;
+        // A menu belongs to the press that opened it; a dialog the page still waits on moves with the control.
+        if (asked?.kind === 'menu') answer(asked.id, null);
+        else if (asked) viewer.ask(asked);
+      }
+      if (resource.driver && resource.driver !== driver) {
+        resource.disconnected.add(resource.driver);
+        // An ordered source has the release in hand before the next input, and a busy page answering late holds nothing.
+        const released = drain();
+        if (resource.source.ordered) void released.catch(() => undefined);
+        else await released;
+      }
+      resource.driver = driver;
+    };
+    const answer = (id: string, choice: string | null) => {
+      resource.asked = null;
+      void Promise.resolve(resource.source.answer?.(id, choice))
+        .catch((error: unknown) => log.warn('A page question was not answered', { error: String(error) }));
+    };
     const viewer = new ProjectionViewer(randomUUID(), resource.sequence, { ...connection, sourceId: id }, (gone) => {
       resource.viewers.delete(gone);
+      if (resource.actor === gone) {
+        resource.actor = null;
+        if (resource.asked) answer(resource.asked.id, null);
+      }
       void release(gone.driver);
     });
     if (!viewer.abort.signal.aborted) {
@@ -164,6 +227,19 @@ export class AppProjections {
           return;
         }
         if (packet.type === 'release') return release(viewer.letGo(packet.generation));
+        if (packet.type === 'answer') {
+          viewer.named(packet.generation);
+          // Answered elsewhere, or moved to who acts now, while this answer was on its way: nothing is left to do.
+          if (resource.actor !== viewer || resource.asked?.id !== packet.id) return;
+          viewer.ask(null);
+          return answer(packet.id, packet.choice);
+        }
+        if (packet.type === 'compose') {
+          const driver = viewer.named(packet.generation);
+          const taken = resource.queue.then(() => take(driver));
+          resource.queue = taken.catch(() => undefined);
+          return taken;
+        }
         const releasesThisViewer = () => isProjectionRelease(packet.input)
           && packet.generation === viewer.generation && !viewer.abort.signal.aborted;
         const releaseBarrier = async (): Promise<never> => {
@@ -199,10 +275,18 @@ export class AppProjections {
             && (frame.width !== resource.geometry?.width || frame.height !== resource.geometry.height)) {
             throw new Error('Projection geometry changed');
           }
-          if (resource.driver && resource.driver !== driver) throw new Error('Projection is controlled by another viewer');
-          resource.driver = driver;
+          if (resource.driver !== driver) {
+            // Composed text goes where its composition began. Another viewer has acted since: it must not land there.
+            if (packet.input.kind === 'text' && packet.input.source === 'ime') {
+              throw new ProjectionInputFailure(PROJECTION_NOT_SENT, false, { status: 'rejected', reason: PROJECTION_NOT_SENT });
+            }
+            // Passing over, or letting go of what this viewer does not hold, takes nothing from another.
+            if (resource.driver && !acts(packet.input)) return { outcome: undefined };
+          }
+          await take(driver);
+          signal.throwIfAborted();
           started = true;
-          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: driver }) };
+          return { outcome: resource.source.input(packet.input, { frame, signal, viewer: driver, tell: value => viewer.ask(projectionAsk(value)) }) };
         });
         const session = dispatched.then(async ({ outcome }) => {
           const result = await outcome;

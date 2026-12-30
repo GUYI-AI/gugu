@@ -1,3 +1,4 @@
+import { createLocalSessionIndex } from '@gugu/core/local/agent/sessionIndex'
 // Vitest project: gugu.
 //
 // 「导入外部历史」这一维的**接缝对账**。
@@ -150,6 +151,27 @@ describe('claude 的两档标题', () => {
     customTitle: 'ali1 机器新装',
     sessionId: '0d063bf6-2f2d-4fe3-a836-d8738f020a3b',
   }
+
+  it('长会话尾部的手动名称优先于自动标题', async () => {
+    await mkdir(join(dir, 'projects', 'example'), { recursive: true })
+    const items = [aiTitleRecord, ...Array(100).fill({}), customTitleRecord, aiTitleRecord]
+    await writeFile(join(dir, 'projects', 'example', 'test.jsonl'), items.map(item => JSON.stringify(item)).join('\n'))
+    const index = createLocalSessionIndex({ nativeHomes: { codex: [], 'claude-code': [dir] } })
+    expect((await index.readPage()).rows[0]?.title).toBe(customTitleRecord.customTitle)
+  })
+
+  it('Codex 跳过分支提示，原件不变时仍按新名称搜索', async () => {
+    const folder = join(dir, 'sessions', '2026', '12', '29')
+    await mkdir(folder, { recursive: true })
+    const turn = (text: string) => ({ type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } })
+    const items = [{ type: 'session_meta', payload: { id: 'test', cwd: dir } },
+      turn('Side conversation boundary. Everything before this boundary is inherited from the parent session.'), turn('真实问题')]
+    await writeFile(join(folder, 'rollout-test.jsonl'), items.map(item => JSON.stringify(item)).join('\n'))
+    const index = createLocalSessionIndex({ nativeHomes: { codex: [dir], 'claude-code': [] } })
+    expect((await index.readPage()).rows[0]?.title).toBe('真实问题')
+    await writeFile(join(dir, 'session_index.jsonl'), ['原名称', '新名称'].map(thread_name => JSON.stringify({ id: 'test', thread_name })).join('\n') + '\n{')
+    expect((await index.readCachedPage({ query: '新名称' })).rows[0]?.title).toBe('新名称')
+  })
 
   it('ai-title 也算显式标题（曾被整类漏读）', () => {
     // 曾经只认 custom-title。d15 上 600 份真实会话实测：287 份带标题记录，其中 **274 份只有

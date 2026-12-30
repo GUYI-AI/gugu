@@ -205,24 +205,24 @@ it('selects the creation group and forgets it when the agent filter is removed',
     const messages = page.getByRole('button', { name: /^(Messages|消息)$/ });
     const choose = async () => {
       await messages.getByText(/^(Messages|消息)$/).click();
-      await page.getByRole('menuitemcheckbox', { name: /^(Agents in groups|群中智能体)$/ }).click();
+      await page.getByRole('menuitemcheckbox', { name: /^(Agents|智能体)$/ }).click();
       await userEvent.keyboard('{Escape}');
     };
-    const group = page.getByRole('button', { name: /^(Created in|创建群)$/ });
-    const remove = page.getByRole('button', { name: /(?:Remove|取消).*(?:Agents in groups|群中智能体)/ });
+    const group = page.getByRole('button', { name: /^(Created in|创建于)$/ });
+    const remove = page.getByRole('button', { name: /(?:Remove|取消).*(?:Agents|智能体)/ });
     await choose();
     await group.click();
     await page.getByRole('menuitemcheckbox', { name: 'Planning' }).click();
     await expect.element(group).toHaveTextContent('Planning');
     await remove.click();
     await choose();
-    await expect.element(group).toHaveTextContent(/All groups|全部群/);
+    await expect.element(group).toHaveTextContent(/Anywhere|不限/);
     await group.click();
     await page.getByRole('menuitemcheckbox', { name: 'Planning' }).click();
     publishSidebarGroupAgents([]);
-    await expect.element(group).toHaveTextContent(/All groups|全部群/);
+    await expect.element(group).toHaveTextContent(/Anywhere|不限/);
     await group.click();
-    await expect.element(page.getByRole('menuitemcheckbox', { name: /All groups|全部群/ })).toHaveAttribute('aria-checked', 'true');
+    await expect.element(page.getByRole('menuitemcheckbox', { name: /Anywhere|不限/ })).toHaveAttribute('aria-checked', 'true');
     await userEvent.keyboard('{Escape}');
     await remove.click();
   } finally {

@@ -12,7 +12,7 @@ const c = agent('c', 'lab')
 const dm = { kind: 'dm', id: 'dm-a', peer_user_id: 'a' } as const
 
 it('prefers a real DM and groups namesakes by creation, not by current memberships', () => {
-  const rows = projectGroupAgents([a, b, c], [dm, { kind: 'group', id: 'lab', name: 'lab', peer_user_id: null }], 'project', ['groupAgent'], { project: ['a', 'b', 'c'], lab: ['a', 'b'] })
+  const rows = projectGroupAgents([a, b, c], [dm, { kind: 'group', id: 'lab', name: 'lab', peer_user_id: null }], 'project', ['agent'], { project: ['a', 'b', 'c'], lab: ['a', 'b'] })
   expect([...rows.direct.keys()]).toEqual(['dm-a'])
   expect([...rows.sessions.keys()]).toEqual([groupAgentKey(b)])
   expect([...rows.selected.values()].map(row => [row.agentId, row.otherGroups])).toEqual([['a', ['lab']], ['b', ['lab']]])
@@ -23,18 +23,18 @@ it('prefers a real DM and groups namesakes by creation, not by current membershi
 
 it('ignores dissolved groups and stale roster entries in the cross-group count', () => {
   const rooms = ['active', 'closed'].map(id => ({ kind: 'group' as const, id, name: id, peer_user_id: null }))
-  const rows = projectGroupAgents([a], rooms, null, ['groupAgent'],
+  const rows = projectGroupAgents([a], rooms, null, ['agent'],
     { active: ['a'], closed: ['a'], absent: ['a'] }, new Set(['closed']))
   expect(rows.sessions.get(groupAgentKey(a))?.otherGroups).toEqual(['active'])
 })
 
 it('never brings back a hidden DM as either a conversation or a standalone session', () => {
-  const rows = projectGroupAgents([a], [{ ...dm, hidden: true }], null, ['groupAgent'], {})
+  const rows = projectGroupAgents([a], [{ ...dm, hidden: true }], null, ['agent'], {})
   expect(rows.selected.size).toBe(0)
 })
 
 it('intersects native unread with the agent filter and never invents a mention', () => {
-  const rows = projectGroupAgents([b, c], [], null, ['groupAgent', 'unread'], {})
+  const rows = projectGroupAgents([b, c], [], null, ['agent', 'unread'], {})
   expect([...rows.sessions.keys()]).toEqual([groupAgentKey(b)])
-  expect(projectGroupAgents([b, c], [], null, ['groupAgent', 'mentions'], {}).sessions.size).toBe(0)
+  expect(projectGroupAgents([b, c], [], null, ['agent', 'mentions'], {}).sessions.size).toBe(0)
 })

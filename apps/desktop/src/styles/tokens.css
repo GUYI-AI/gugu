@@ -116,6 +116,27 @@
   -webkit-app-region: no-drag;
 }
 
+/* @@@scrolled-drag-regions (lib/platform/scrolledDragRegions.ts) - nothing inside a scrolled box counts for dragging the
+   window: what has left the box would still cut its hole in the title strip. A pinned drag strip inside one never leaves
+   its place and keeps its region. Above @@@open-layer-no-drag, which wins while a layer is open. */
+[data-window-scrolled] *:not(:is(.gugu-auth-window-drag, .sticky.\[-webkit-app-region\:drag\]), :is(.gugu-auth-window-drag, .sticky.\[-webkit-app-region\:drag\]) *) {
+  -webkit-app-region: initial !important;
+}
+
+[data-window-scrolled='under-drag'] {
+  -webkit-app-region: no-drag !important;
+}
+
+/* The Mac window's margin above its cards is window frame too: without this its topmost pixels do not drag. */
+:root[data-platform='mac']:not([data-layer-open], [data-scrim-open]) body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: 8px;
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+
 /* @@@open-layer-no-drag - Electron consumes a drag region's pointer events before the DOM can dismiss a layer.
    OpenLayer and closeOnOutsidePress mark the layer's own document until its last visible layer closes.
    An outside press can land anywhere for a menu, but a scrim ends below the separate window title bar.
@@ -1286,31 +1307,6 @@ input {
 /* The solid marks (needs you, error, offline) are opaque shapes of their own: no backing. */
 .av-status--solid {
   background: none;
-}
-
-/* The AI-generated content mark on an agent's face (Avatar.tsx, AiContentMark): the bottom-left corner, clear of the
-   status mark, on an opaque ground so it reads over any picture. It hangs 8px past the face: on a 32px face the words
-   are that much wider than the room left of the status mark. */
-.av-ai {
-  position: absolute;
-  left: -8px;
-  bottom: -3px;
-  padding: 0 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--fg);
-  font-size: 8px;
-  font-weight: 600;
-  line-height: 10px;
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-}
-
-/* A topic face has its # badge in the bottom-right corner, wider than the status mark. */
-[data-topic-face] .av-ai {
-  left: -12px;
 }
 
 @keyframes gg-thread-up {

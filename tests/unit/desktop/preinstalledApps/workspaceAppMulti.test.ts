@@ -63,6 +63,11 @@ const select = async (id: string) => {
 const picked = () => ids().filter((id) => row(id!).classList.contains('picked'))
 const bar = () => $('pick-bar')
 const barButton = (text: string) => [...bar().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === text)!
+const more = () => bar().querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
+const pickMore = async (label: string) => {
+  more().click()
+  await menu.pick(label)
+}
 const banner = () => [$('banner'), $('list-banner')].filter((node) => !node.hidden).map((node) => node.textContent).join('')
 const pressEscape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
 
@@ -265,6 +270,49 @@ describe('picking', () => {
     expect($('select-files').getAttribute('aria-pressed')).toBe('false')
   })
 
+  test('the desktop bar and its More menu split the same actions as a right-click', async () => {
+    await select('a')
+    open('c')
+    const labels = [...bar().querySelectorAll('button')].map((button) => button.textContent || button.getAttribute('aria-label'))
+    expect(labels).toEqual(['转发', '下载', '更多', '取消选择'])
+    more().click()
+    expect(more().getAttribute('aria-expanded')).toBe('true')
+    const extra = menu.labels()
+    expect(extra).toEqual(['设为临时', '设为持续保存', '在聊天中定位'])
+    await menu.dismiss()
+    expect(more().getAttribute('aria-expanded')).toBe('false')
+    expect(picked()).toEqual(['a', 'c'])
+    row('a').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    expect(menu.labels()).toEqual([...labels.slice(0, 2), ...extra, '取消选择'])
+    await menu.dismiss()
+    bar().querySelector<HTMLButtonElement>('.pick-close')!.click()
+    expect(picked()).toEqual([])
+  })
+
+  test('More leaves out both retention commands without write access', async () => {
+    const capabilities = context.capabilities
+    context.capabilities = ['files:read']
+    try {
+      await select('a')
+      more().click()
+      expect(menu.labels()).toEqual(['在聊天中定位'])
+      await menu.dismiss()
+    } finally {
+      context.capabilities = capabilities
+    }
+  })
+
+  test('the phone keeps the actions on its bottom bar and the chat navigation replaces Show in chat', async () => {
+    touch = true
+    await select('a')
+    expect(more()).toBeNull()
+    expect(barButton('设为临时')).toBeDefined()
+    expect(barButton('设为持续保存')).toBeDefined()
+    barButton('在聊天中定位').click()
+    expect(barButton('在聊天中定位')).toBeUndefined()
+    expect(bar().querySelector('.pick-at')!.textContent).toBe('1/1')
+  })
+
   test('right-click during selection acts on the selected files, including when another row is under the pointer', async () => {
     await select('a')
     open('c')
@@ -355,7 +403,11 @@ describe('转发 (API 23)', () => {
       pressEscape()
       await menu.dismiss()
       await select('a')
-      expect([...bar().querySelectorAll('button')].map((item) => item.textContent)).not.toContain('转发')
+      expect(barButton('转发')).toBeUndefined()
+      expect(barButton('下载')).toBeDefined()
+      more().click()
+      expect(menu.labels()).toEqual(['设为临时', '设为持续保存', '在聊天中定位'])
+      await menu.dismiss()
     } finally {
       gugu.files.forward = forward
     }
@@ -374,7 +426,7 @@ describe('what is picked, at once', () => {
   test('made temporary: only my own cloud copies asked for; someone else\'s and one without a copy said apart', async () => {
     for (const id of ['a', 'b', 'c', 'd']) await select(id)
     const reads = gugu.files.list.mock.calls.length
-    barButton('设为临时').click()
+    await pickMore('设为临时')
     await until('the list read again', () => gugu.files.list.mock.calls.length > reads)
     expect(gugu.files.keep).toHaveBeenLastCalledWith([expect.objectContaining({ id: 'a' }), expect.objectContaining({ id: 'c' })], 'temporary')
     await until('said', () => banner(), (text) => text === '已改 2 个。 1 个不是你上传的，没改。 1 个没有云端副本，没改。')
@@ -382,7 +434,7 @@ describe('what is picked, at once', () => {
 
   test('found in the chat one message after another, oldest first: 1/3 ‹ ›', async () => {
     for (const id of ['a', 'b', 'c', 'd']) await select(id)
-    barButton('在聊天中定位').click()
+    await pickMore('在聊天中定位')
     expect(gugu.showMessage).toHaveBeenLastCalledWith('m-d')
     expect(bar().querySelector('.pick-at')!.textContent).toBe('1/3')
     expect(barButton('‹').disabled).toBe(true)
@@ -399,18 +451,20 @@ describe('what is picked, at once', () => {
   test('none from the chat: said so, nothing shown', async () => {
     gugu.showMessage.mockClear()
     await select('c')
-    barButton('在聊天中定位').click()
+    await pickMore('在聊天中定位')
     expect(gugu.showMessage).not.toHaveBeenCalled()
     expect(banner()).toBe('选中的文件都不是从聊天里来的。')
   })
 
   test('Ctrl+A clears the previous selection’s chat location', async () => {
     await select('a')
-    barButton('在聊天中定位').click()
+    await pickMore('在聊天中定位')
     expect(bar().querySelector('.pick-at')!.textContent).toBe('1/1')
     row('a').querySelector('.file-open')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true, cancelable: true }))
     expect(picked()).toEqual(['a', 'b', 'c', 'd'])
     expect(bar().querySelector('.pick-at')).toBe(null)
-    expect(barButton('在聊天中定位')).toBeDefined()
+    more().click()
+    expect(menu.labels()).toContain('在聊天中定位')
+    await menu.dismiss()
   })
 })

@@ -1,3 +1,4 @@
+import { codexNames } from './transcriptSources/codex-names'
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, sep } from 'node:path'
 import type { TranscriptScanOptions } from './transcriptSource'
@@ -37,11 +38,11 @@ interface CacheEntry {
 }
 
 interface CacheFile {
-  version: 3
+  version: 4
   entries: Record<string, CacheEntry>
 }
 
-const CACHE_VERSION = 3
+const CACHE_VERSION = 4
 const DEFAULT_HYDRATE_BUDGET_MS = 1200
 const DEFAULT_CONCURRENCY = 64
 const DEFAULT_RESCAN_INTERVAL_MS = 10_000
@@ -202,6 +203,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
   const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY
   const rescanIntervalMs = options.rescanIntervalMs ?? DEFAULT_RESCAN_INTERVAL_MS
 
+  const applyNames = codexNames(options.nativeHomes.codex ?? [], options.signal)
   const managedRoots = Object.values(options.managedHomes ?? {}).flat()
   const nativeRoots = Object.values(options.nativeHomes).flat()
   const under = (roots: readonly string[], path: string): boolean => roots.some((root) => path.startsWith(root + sep))
@@ -347,6 +349,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
         )
         countsBySource[entry.source] += 1
       }
+      await applyNames(rows)
       const selected = selectPage(rows, query, splitQuery(query.query))
       return {
         ...selected,
@@ -425,6 +428,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
       options.signal?.throwIfAborted()
       indexed += hydratedCount
       schedulePersist()
+      await applyNames(rows)
 
       return {
         ...selectPage(rows, { ...query, limit }, terms),

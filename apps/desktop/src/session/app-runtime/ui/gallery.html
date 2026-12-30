@@ -11,8 +11,8 @@
 <script>
   // The picture is taken in one theme or the other: ?theme=light|dark (an App page gets it from context.themeMode).
   document.documentElement.dataset.guguTheme = new URLSearchParams(location.search).get('theme') === 'dark' ? 'dark' : 'light';
-  // No host here: gugu-device-picker and gugu-agent-picker are drawn only where one can open their lists.
-  window.gugu = { chooseDevice: async () => {}, chooseAgent: async () => null };
+  // No host here: the pickers are drawn only where one can open their lists.
+  window.gugu = { chooseDevice: async () => {}, chooseAgent: async () => null, chooseMember: async () => null };
 </script>
 </head>
 <body>
@@ -88,6 +88,7 @@
 
 <div class="row"><gugu-device-picker></gugu-device-picker><small>gugu-device-picker</small></div>
 <div class="row"><gugu-agent-picker></gugu-agent-picker><small>gugu-agent-picker</small></div>
+<div class="row"><gugu-member-picker chat="gallery"></gugu-member-picker><small>gugu-member-picker</small></div>
 </main>
 <script>
   // gugu-time above: 3 minutes ago, whenever the picture is taken.

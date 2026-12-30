@@ -1,12 +1,13 @@
 import { activityMs, groupDisplayName } from '@gugu/core/shared/ui/chatModels';
 import { openInWindow } from '@renderer/app/screen-layout-actions';
+import { useRestoredAgents } from '@/lib/messages/restoredAgents';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroupsRead';
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { isArchivedOwnedAgent, isOwnedAgent } from '@/lib/ownedAgentConversation';
 import { useShellIdentity } from '@/lib/shellIdentity';
-import { publishOneListEnds, publishSidebarFreshAgents, publishSidebarGroupAgents, useSidebarFilters, type OneListEndRow, type SidebarFreshAgent } from '@/lib/sidebarChatsBridge';
+import { publishOneListEnds, publishSidebarFreshAgents, publishSidebarGroupAgents, useSidebarFilters, useSidebarBirthGroup, type OneListEndRow, type SidebarFreshAgent } from '@/lib/sidebarChatsBridge';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
 import { freshBeforeChatList, matchesSidebarFilters, oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
@@ -43,9 +44,10 @@ export const SidebarOneList = observer(function SidebarOneList() {
   };
   const filters = useSidebarFilters();
   const pins = useSidebarPinnedAgents();
-  const grouped = filters.includes('groupAgent') ? groupAgentSessions(sidebarFamilies.get(), chats, archived) : [];
+  const birthGroup = useSidebarBirthGroup();
+  const grouped = filters.includes('agent') ? groupAgentSessions(sidebarFamilies.get(), chats, archived) : [];
   const groupedIds = new Set(grouped.map(({ agentUserId }) => agentUserId));
-  const showAgents = matchesSidebarFilters(filters, 'agent', false, false);
+  const showAgents = !birthGroup && matchesSidebarFilters(filters, 'agent', false, false);
   // An archived or removed agent of mine leaves at once, as its conversation does: its session is archived by the computer
   // that holds it, which may be off.
   const gone = (id: string | null) => !!id && isArchivedOwnedAgent(identities?.[id], profiles?.[id], owner);
@@ -85,8 +87,10 @@ export const SidebarOneList = observer(function SidebarOneList() {
     publishSidebarGroupAgents(groupRows);
   }, [groupOrder]);
   useEffect(() => () => publishSidebarGroupAgents([]), []);
+  const { bySession } = useRestoredAgents();
   const { fresh, rest } = freshBeforeChatList(withoutChat, chats.values());
-  const tail = oneListTail(rest);
+  const tail = oneListTail(rest.filter(row => !bySession.has(row.sessionId)));
+  for (const row of rest) if (bySession.has(row.sessionId)) fresh.push(row);
   // The rows above and after the chat list's, for the one order ⌘↑/⌘↓ walk (the chat list walks; sidebarChatsBridge).
   const sessionRow = (projectId: string, sessionId: string): OneListEndRow =>
     ({ id: `task:${sessionId}`, lit: () => oneListSessionLit(sessionId), open: () => openSidebarSession(projectId, sessionId) });
@@ -97,7 +101,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
     sessionId: session.sessionId,
     agentUserId: session.agentUserId,
     title: session.title,
-    time: session.time,
+    time: Math.max(session.time, bySession.get(session.sessionId)?.time ?? 0),
     lit: oneListSessionLit(session.sessionId),
     open: (beside) => openSidebarSession(session.projectId, session.sessionId, beside),
     menu: (at, onClose) => <OneListSessionMenu projectId={session.projectId} sessionId={session.sessionId} at={at} onClose={onClose} />,

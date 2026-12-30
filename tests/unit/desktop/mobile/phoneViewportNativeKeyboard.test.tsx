@@ -13,7 +13,7 @@ readsKeyboardInset(box)
 const boxInset = () => box.style.getPropertyValue('--phone-keyboard-inset')
 
 let h: ReturnType<typeof createReactHarness>
-afterEach(() => { h?.cleanup() })
+afterEach(() => { h?.cleanup(); vi.unstubAllGlobals() })
 
 let seen: ReturnType<typeof usePhoneViewport> | null = null
 function Reader() {
@@ -45,6 +45,18 @@ it('ends the page where the native shell says the keyboard covers it, ignoring t
 
   await act(async () => { keyboard({ visible: false, inset: 0, duration: 0, easing: 'linear' }) })
   expect(seen).toMatchObject({ viewportHeight: 778, keyboardVisible: false, keyboardMotion: { duration: 0, easing: 'linear' } })
+})
+
+it.each([false, true])('keeps the keyboard duration and only uses a supported spring (support: %s)', async (supported) => {
+  const easing = 'linear(0, 0.55, 0.85, 0.97, 1)'
+  const supports = vi.fn((property: string, value: string) =>
+    property === 'animation-timing-function' && value === easing && supported)
+  vi.stubGlobal('CSS', { ...window.CSS, supports })
+  h = createReactHarness()
+  await h.render(createNode(Reader, {}))
+  await act(async () => { keyboard({ inset: 300, duration: 0, easing: 'linear', phase: 'target' }) })
+  await act(async () => { keyboard({ inset: 0, duration: 280, easing, phase: 'target' }) })
+  expect(seen).toMatchObject({ viewportHeight: innerHeight, keyboardMotion: { duration: 280, easing: supported ? easing : 'linear' } })
 })
 
 // The native shell tells where the keyboard is going, then where it came to rest. Resting where it was going changes

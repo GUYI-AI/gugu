@@ -32,7 +32,7 @@ async function fixture(publish: (change: SyncChange) => Promise<void>, root?: st
 async function syncFixture(rpc: SyncRpc) {
   const { vault, keys, root } = await fixture(async () => {})
   return new VaultSync({ root: syncDirectory(root, owner), ownerId: owner, deviceId: 'fixture-device', keys, changed() {},
-    rpc, vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person) } })
+    rpc, vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person), setAside: folder => vault.setAside(person, folder) } })
 }
 const input = (password: string) => ({ origin: 'https://github.com', account: 'me@example.com', password })
 
@@ -77,7 +77,7 @@ describe('local vault ↔ sync engine', () => {
     const { vault, keys } = await fixture(async () => {}, directory)
     // The engine writes its device key first (the cloud is unreachable here), before the vault exists.
     const sync = new VaultSync({ root: syncDirectory(directory, owner), ownerId: owner, deviceId: randomUUID(), keys, changed() {},
-      rpc: async () => { throw new Error('offline') }, vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person) } })
+      rpc: async () => { throw new Error('offline') }, vault: { syncExport: () => vault.syncExport(person), syncApply: changes => vault.syncApply(person, changes), startEmpty: () => vault.startEmpty(person), setAside: folder => vault.setAside(person, folder) } })
     await expect(sync.refresh()).rejects.toMatchObject({ code: 'OFFLINE' })
     await vault.save(person, randomUUID(), input('first'))
     expect(await vault.list(person)).toHaveLength(1)
@@ -104,7 +104,7 @@ describe('local vault ↔ sync engine', () => {
     const start = async (open = vault) => {
       await open.lock()
       const sync = port.sync = new VaultSync({ root: syncDirectory(root, owner), ownerId: owner, deviceId, keys, changed() {}, rpc,
-        vault: { syncExport: () => open.syncExport(person), syncApply: changes => open.syncApply(person, changes), startEmpty: () => open.startEmpty(person) } })
+        vault: { syncExport: () => open.syncExport(person), syncApply: changes => open.syncApply(person, changes), startEmpty: () => open.startEmpty(person), setAside: folder => open.setAside(person, folder) } })
       since.length = 0
       expect((await sync.refresh()).state).toBe('ready'); await sync.refresh(); await sync.close()
       return [...since]
@@ -133,7 +133,7 @@ describe('local vault ↔ sync engine', () => {
     const rpc = vi.fn<SyncRpc>().mockResolvedValueOnce({ ...remote, devices: [] }).mockResolvedValueOnce(null)
     const sync = await syncFixture(rpc)
     try {
-      await expect(sync.refresh()).resolves.toEqual({ state: 'joining', recovery: true })
+      await expect(sync.refresh()).resolves.toEqual({ state: 'joining', recovery: true, way: 'recover', kept: false })
       expect(rpc.mock.calls.map(([name]) => name)).toEqual(['password_vault_state', 'password_vault_request'])
       const device = {
         deviceId: 'fixture-device', publicKey: rpc.mock.calls[1][1].p_public_key, label: null, platform: null,
@@ -143,8 +143,8 @@ describe('local vault ↔ sync engine', () => {
       rpc.mockResolvedValueOnce({ ...remote, devices: [{ ...device, status: 'pending' }] })
       rpc.mockResolvedValueOnce({ ...remote, devices: [{ ...device, status: 'refused' }] })
 
-      await expect(sync.refresh()).resolves.toEqual({ state: 'joining', recovery: true })
-      await expect(sync.refresh()).resolves.toEqual({ state: 'refused', recovery: true })
+      await expect(sync.refresh()).resolves.toEqual({ state: 'joining', recovery: true, way: 'recover', kept: false })
+      await expect(sync.refresh()).resolves.toEqual({ state: 'refused', recovery: true, way: 'recover', kept: false })
       expect(rpc.mock.calls.map(([name]) => name)).toEqual(['password_vault_state', 'password_vault_state'])
     } finally {
       await sync.close()

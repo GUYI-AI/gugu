@@ -1677,6 +1677,68 @@ const seedInboxAgents = async ({ root, users }, ids = [agentId, inboxAgentB]) =>
   await store.save()
 }
 
+for (const hint of ['at connect', 'during recovery']) test(`a command wake ${hint} cannot overtake an older orphan on this phone`, async () => {
+  const older = { id: randomUUID(), type: 'agent.stop', status: 'running', claimed_by: null, created_at: '2026-01-01T00:00:00Z', payload: { agent_user_id: agentId } }
+  const newer = { id: randomUUID(), type: 'agent.retire', status: 'pending', created_at: '2026-01-01T00:00:01Z', payload: { agent_user_id: agentId } }
+  let wake
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [agentId])
+      context.commands.push(older, newer)
+      const { identity } = context.cloud
+      const rpc = identity.rpc
+      identity.rpc = async (name, args) => {
+        if (name === 'recover_orphaned_device_commands') {
+          if (hint === 'during recovery') await wake()
+          older.status = 'pending'
+          return { data: 1, error: null }
+        }
+        const result = await rpc(name, args)
+        // The server returns the oldest pending command for this agent.
+        if (name === 'fetch_fair_pending_device_commands') result.data = result.data.slice(0, 1)
+        return result
+      }
+    },
+    onRpcStart: async ({ onCommand }) => {
+      wake = onCommand
+      if (hint === 'at connect') await wake()
+    },
+  })
+  try {
+    assert.equal(older.status, 'done')
+    assert.deepEqual(older.result, { stopped: true })
+    assert.equal(newer.status, 'done')
+    assert.deepEqual(newer.result, { retired: true })
+    assert.equal(fx.host.state().ready, true)
+  } finally { await fx.close() }
+})
+
+test('a wake during the first post-recovery read still requests a second pass', async () => {
+  const command = { id: randomUUID(), type: 'agent.stop', status: 'pending', created_at: new Date().toISOString(), payload: { agent_user_id: agentId } }
+  let wake, inserted = false
+  const fx = await fixture(async () => assert.fail('no turn expected'), {
+    prepare: async context => {
+      await seedInboxAgents(context, [agentId])
+      const { identity } = context.cloud
+      const rpc = identity.rpc
+      identity.rpc = async (name, args) => {
+        const result = await rpc(name, args)
+        if (name === 'fetch_fair_pending_device_commands' && !inserted) {
+          inserted = true
+          context.commands.push(command)
+          void wake()
+        }
+        return result
+      }
+    },
+    onRpcStart: ({ onCommand }) => { wake = onCommand },
+  })
+  try {
+    assert.equal(command.status, 'done')
+    assert.deepEqual(command.result, { stopped: true })
+  } finally { await fx.close() }
+})
+
 for (const size of [0, 2, IN_FILTER_CHUNK + 1]) test(`phone startup verifies ${size} retained identities in bounded batches before RPC opens`, async () => {
   const ids = Array.from({ length: size }, () => randomUUID())
   const batches = []
@@ -1994,6 +2056,39 @@ for (const [kind, failure] of [
   } finally { await fx.close() }
 })
 
+
+for (const state of ['available', 'moved', 'closed', 'signed out']) test(`a delayed inbox retry checks the phone again when ${state}`, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const id = randomUUID()
+  let checks = 0
+  const fx = await fixture(async () => assert.fail('no model turn expected'), {
+    readAgents: data => { checks++; return { data, error: null } },
+    prepare: async context => {
+      await seedInboxAgents(context, [id])
+      const rpc = context.cloud.rpc
+      let fail = true
+      context.cloud.rpc = async (schema, name, args) => {
+        if (name === 'pull_agent_inbox_v2' && fail) {
+          context.calls.push([name, args])
+          fail = false
+          throw new Error('first page unavailable')
+        }
+        return rpc(schema, name, args)
+      }
+    },
+  })
+  try {
+    assert.deepEqual(inboxCalls(fx), [id])
+    assert.equal(checks, 2)
+    if (state === 'moved') fx.users.find(user => user.id === id).device_id = 'other-phone'
+    if (state === 'closed') await fx.host.close()
+    if (state === 'signed out') await fx.authChanged(null, Object.assign(new Error('signed out'), { permanent: true }))
+    await advanceInbox(t, 1_000)
+    if (state === 'moved') assert.equal(fx.host.state().sessions[0].status, 'error')
+    assert.equal(checks, state === 'available' || state === 'moved' ? 3 : 2)
+    assert.deepEqual(inboxCalls(fx), state === 'available' ? [id, id] : [id])
+  } finally { await fx.close() }
+})
 
 for (const failFirst of [false, true]) test(`startup scans each agent once before any retry (first scan fails: ${failFirst})`, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
@@ -2476,6 +2571,25 @@ test('session get exposes native running and terminal proof for the exact latest
  }finally{finish();await fx.close()}
 })
 
+for (const channel of ['sessions.archiveRetainingIdentity', 'sessions.archiveSession']) {
+  test(channel + ' keeps phone membership and restores the same local session', async () => {
+    const fx = await fixture(async () => ({ status: 'done', text: 'ok' }))
+    try {
+      const created = await fx.host.invoke('sessionTimeline.sessionCreate', [{ harness: 'pi', prompt: 'keep' }], 'phone-archive')
+      await until(() => fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
+      const args = [created.projectId, created.conversationId]
+      const result = await fx.host.invoke(channel, [...args, { removeSocialIdentity: true }])
+      assert.equal(result.archived[0].sessionId, created.conversationId)
+      assert.equal((await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions.length, 0)
+      assert.deepEqual(fx.calls.filter(([name]) => name === 'archive_user'), [])
+      const restored = await fx.host.invoke('sessions.restoreSession', args)
+      assert.equal(restored.id, created.conversationId)
+      assert.equal(restored.agentUserId, agentId)
+      assert.equal((await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions[0].agent.userId, agentId)
+    } finally { await fx.close() }
+  })
+}
+
 test('retire keeps phone history but the shared view excludes it from inbox and live inventory', async () => {
   let nudge
   const fx = await fixture(async (command, hooks) => {
@@ -2489,6 +2603,7 @@ test('retire keeps phone history but the shared view excludes it from inbox and 
     await nudge()
     const journal = JSON.parse(await readFile(join(fx.root, 'hosts', ownerId, 'host.json'), 'utf8'))
     assert.equal(journal.agents[agentId].status, 'archived')
+    await assert.rejects(fx.host.invoke('sessions.restoreSession', [created.projectId, created.conversationId]), /Not an owner-archived/)
     assert.equal(journal.agents[agentId].sessionId, created.conversationId)
     assert.equal(Object.values(journal.jobs)[0].text, 'kept history')
     assert.equal((await fx.host.invoke('sessionTimeline.sessionsList', [])).sessions.length, 0)

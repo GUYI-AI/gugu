@@ -9,7 +9,7 @@ const native = vi.hoisted(() => {
   const host = { isDestroyed: () => false, webContents: contents, getContentSize: () => [800, 600] };
   return { frame, contents, host };
 });
-vi.mock('./browser-page-views', () => ({ resolveBrowserHostWindow: () => native.host }));
+vi.mock('./placed-page', () => ({ resolveBrowserHostWindow: () => native.host }));
 
 const request: HtmlPreviewAnnotationRequest = {
   windowName: '', frameName: 'preview-id', url: 'gugu-preview://a/index.html',
