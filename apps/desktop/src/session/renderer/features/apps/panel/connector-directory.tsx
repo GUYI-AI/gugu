@@ -143,7 +143,7 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
     return translate(adding || installing ? 'apps.directory.connecting' : idle);
   };
   const facts = [
-    { label: translate('apps.directory.stars'), value: new Intl.NumberFormat(locale, { notation: 'compact' }).format(entry.stars) },
+    ...(entry.repo ? [{ label: translate('apps.directory.stars'), value: new Intl.NumberFormat(locale, { notation: 'compact' }).format(entry.stars) }] : []),
     { label: translate('apps.directory.runsOn'), value: translate(entry.url ? 'apps.directory.theirServer' : 'apps.directory.thisComputer') },
     ...(entry.pushed ? [{ label: translate('apps.directory.updated'), value: new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(entry.pushed)) }] : []),
     ...(entry.license && SHORT_LICENSE[entry.license] ? [{ label: translate('apps.directory.license'), value: SHORT_LICENSE[entry.license]! }] : []),
@@ -153,7 +153,7 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
     <MarketDetailCard
       titleId={titleId}
       name={entry.name}
-      publisher={entry.repo}
+      publisher={entry.repo ?? new URL(entry.homepage!).hostname}
       icon={<DirectoryIcon entry={entry} />}
       subtitle={locale.startsWith('zh') ? entry.zh : entry.en}
       facts={facts}
@@ -193,8 +193,8 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
         </div>
       )}
       <button type="button" className="inline-flex items-center gap-1 text-sm text-[var(--text-link)] hover:underline"
-        onClick={() => openWebLink(`https://github.com/${entry.repo}`, 'app')}>
-        {translate('apps.directory.viewOnGitHub')}<ExternalLink className="size-3" aria-hidden />
+        onClick={() => openWebLink(entry.repo ? `https://github.com/${entry.repo}` : entry.homepage!, 'app')}>
+        {translate(entry.repo ? 'apps.directory.viewOnGitHub' : 'apps.directory.viewWebsite')}<ExternalLink className="size-3" aria-hidden />
       </button>
     </MarketDetailCard>
   );

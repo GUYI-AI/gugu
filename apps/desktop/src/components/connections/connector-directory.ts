@@ -19,13 +19,16 @@ export type DirectoryEntry = {
   stars: number
   license?: string
   pushed?: string
-  repo: string
+  /** Its GitHub repository; a vendor's server with none has `homepage` instead, and no star count. */
+  repo?: string
+  homepage?: string
   icon?: string
   /** Wants a sign-in on a web page. */
   login?: boolean
-  /** A server run by its owner: the address, and the `Authorization` header it wants (`format` says where the value goes). */
+  /** A server run by its owner: the address, and the key header it wants (`Authorization` unless `header` names another;
+   *  `format` says where the value goes). */
   url?: string
-  authorization?: { format?: string }
+  authorization?: { header?: string; format?: string }
   /** A server this computer runs: its launch command, and the variables it asks for. */
   command?: string[]
   env?: { name: string; secret?: boolean; required?: boolean }[]
@@ -78,7 +81,9 @@ export function directoryServer(entry: DirectoryEntry, values: Record<string, st
       ...base,
       transport: 'http',
       url: fill(entry.url, values),
-      ...(entry.authorization ? { headers: { Authorization: authorization(entry.authorization.format, values) } } : {})
+      ...(entry.authorization
+        ? { headers: { [entry.authorization.header ?? 'Authorization']: authorization(entry.authorization.format, values) } }
+        : {})
     }
   }
   const [command, ...args] = entry.command!.map((part) => fill(part, values))
