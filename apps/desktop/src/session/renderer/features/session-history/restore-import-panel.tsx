@@ -168,7 +168,8 @@ type ListItem = { key: string; section: HistorySection } & (
 const ITEM_HEIGHT: Record<ListItem['kind'], number> = { head: 48, row: 60, loading: 60, more: 40 };
 
 // observer:名下机器上线 / 离线 / 改名、项目行变了时列表跟着变。
-export default observer(function RestoreImportPanel({ onLeave, initialTab = 'restore', onTabChange }: {
+export default observer(function RestoreImportPanel({ onLeave, initialTab = 'restore', onTabChange, onBusyChange }: {
+  onBusyChange?: (busy: boolean) => void;
   initialTab?: RestoreImportTab;
   onTabChange?: (tab: RestoreImportTab) => void;
   /** 要进某条会话了:弹窗在这一刻关掉。 */
@@ -851,7 +852,11 @@ export default observer(function RestoreImportPanel({ onLeave, initialTab = 'res
     refresh: refreshAll,
   };
   // 同一时间只跑一个批量删除(第 2 稿「删除中再操作」):在删的时候行上不长垃圾桶。只订种类:进度每批变,面板不跟着重画。
-  const deleteAllowed = useHistoryJobKind(bulk.jobs) !== 'delete';
+  const jobKind = useHistoryJobKind(bulk.jobs);
+  useLayoutEffect(() => {
+    onBusyChange?.(jobKind !== null);
+  }, [jobKind, onBusyChange]);
+  const deleteAllowed = jobKind !== 'delete';
   // 行上的动作:每行给同一个函数(行带着自己回来),行组件 memo 才挡得住整页重画。
   const onRowSelect = useStableHandler((row: HistoryEntry, sectionKey: string, event: React.MouseEvent<HTMLElement>) =>
     selectRow(row, sectionKey, event)

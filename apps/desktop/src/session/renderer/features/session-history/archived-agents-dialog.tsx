@@ -105,13 +105,13 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
   const [selected, select] = useState<string | null>(null);
   const [removing, remove] = useState<ArchivedAgent | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const model = useArchivedAgents(translate('session.deviceLocal'), useDebounce(query.trim(), 180));
+  const search = useDebounce(query.trim(), 180);
+  const model = useArchivedAgents(translate('session.deviceLocal'), search);
   const bulk = useHistoryBulk({ translate, labelOf: model.labelOf, isOnline: model.isOnline, refresh: model.refresh,
     sectionLabel: model.labelOf, sectionActive: () => 0, timeLabel: null, confirm: useConfirm(),
     confirmDelete: useSurfaceModal('permanentDeleteSessionsModal'), onImport: () => {}, onRestored: recordRestore, onHidden: () => {} });
-  const agents = model.agents.filter(agent => !bulk.hidden.has(agent.key));
-  const shown = agents.filter(agent => query.toLowerCase().split(/\s+/).every(term => [agent.title, agent.sessionId].some(value => value.toLowerCase().includes(term))));
-  const current = agents.find(agent => agent.key === selected);
+  const shown = model.agents.filter(agent => !bulk.hidden.has(agent.key));
+  const current = shown.find(agent => agent.key === selected);
   const restore = async (agent: ArchivedAgent) => {
     setBusy(agent.key);
     try {
@@ -138,7 +138,7 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
     <div className={current ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
       <div className="px-5 pt-1"><SearchInput containerClassName="bg-[var(--input-bg)]" value={query} onChange={event => setQuery(event.target.value)}
         placeholder={translate('archive.search')} aria-label={translate('archive.search')} /></div>
-      <div className="flex min-h-0 flex-1 flex-col px-3 pb-4">
+      <div inert={search !== query.trim()} className="flex min-h-0 flex-1 flex-col px-3 pb-4">
         {!!shown.length && <ArchiveList more={model.more} loadMore={model.loadMore} agents={shown} onView={select} onRemove={remove} restoreButton={restoreButton} />}
         {model.failed && <div className="p-3 text-center text-xs text-foreground-muted" role="alert">
           {translate('archive.unavailable')} <Button variant="ghost" onClick={() => void model.refresh()}>{translate('common.retry')}</Button>

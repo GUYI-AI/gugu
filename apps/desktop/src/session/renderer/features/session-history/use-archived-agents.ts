@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { replica, useReplicas } from '@/lib/replica';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
-import type { SessionHistoryGuguRef } from '@shared/core/session-history/session-history';
+import { matchesSessionHistoryFilters, type SessionHistoryGuguRef, type SessionHistoryRow } from '@shared/core/session-history/session-history';
 import { remoteHostsStore } from '../remote-hosts/remote-hosts-store';
 import { importDeviceChoices } from '../session-import/import-device';
 import { reachableMachines } from './session-history-derive';
@@ -18,17 +18,43 @@ export type ArchivedAgent = SessionHistoryGuguRef & {
   updatedAt: number;
 };
 
+const batch = 80;
+const readPage = (machine: string, query: string, limit: number) =>
+  rpcOn(machineArg(machine)).sessionHistory.list({ source: 'gugu', status: 'archived', mode: 'cached', query, limit });
+
+// One deduplicated, account-scoped snapshot per machine, independent of short-lived search/page keys.
+const knownArchives = replica({
+  name: 'knownArchivedAgents',
+  scope: 'account',
+  networkMode: 'always',
+  read: async (_owner, machine: string) => (await readPage(machine, '', batch)).rows,
+});
+
+function mergeKnown(previous: SessionHistoryRow[] | undefined, page: Awaited<ReturnType<typeof readPage>>, query: string) {
+  const known = new Map(previous?.map(row => [row.key, row]));
+  if (page.rows.length >= page.matched) {
+    for (const [key, row] of known) {
+      if (matchesSessionHistoryFilters(row, { query })) known.delete(key);
+    }
+  }
+  for (const row of page.rows) known.set(row.key, row);
+  return [...known.values()];
+}
+
 const archives = replica({
   name: 'archivedAgents',
   scope: 'account',
   networkMode: 'always',
   fresh: 0,
-  keep: (_machine: string, query: string, limit: number) => !query && limit === batch ? Infinity : 30_000,
-  read: (_owner, machine: string, query: string, limit: number) =>
-    rpcOn(machineArg(machine)).sessionHistory.list({ source: 'gugu', status: 'archived', mode: 'cached', query, limit }),
+  keep: () => 30_000,
+  read: async (_owner, machine: string, query: string, limit: number) => {
+    const snapshot = knownArchives.at(machine);
+    const page = await readPage(machine, query, limit);
+    snapshot.set(previous => mergeKnown(previous, page, query));
+    return page;
+  },
 });
 
-const batch = 80;
 export function useArchivedAgents(localLabel: string, query: string) {
   const [limit, setLimit] = useState(batch);
   useEffect(() => setLimit(batch), [query]);
@@ -38,8 +64,10 @@ export function useArchivedAgents(localLabel: string, query: string) {
   const machines = reachable.join('\n');
   useEffect(() => {
     const offs = machines.split('\n').filter(Boolean).map(machine =>
-      onMachineEvent(machineArg(machine), sessionChangedChannel, ({ changes }) => {
-        if ('archivedAt' in changes) void archives.reread(machine, query, limit);
+      onMachineEvent(machineArg(machine), sessionChangedChannel, ({ sessionId, changes }) => {
+        if (!('archivedAt' in changes)) return;
+        if (!changes.archivedAt) knownArchives.set([machine], old => old?.filter(row => row.gugu?.sessionId !== sessionId));
+        void archives.reread(machine, query, limit);
       }));
     return () => offs.forEach(off => off());
   }, [machines, query, limit]);
@@ -48,15 +76,16 @@ export function useArchivedAgents(localLabel: string, query: string) {
   const rows = new Map<string, ArchivedAgent>();
   for (const { id, label } of choices) {
     const live = byDevice.get(id);
-    const cached = live ?? archives.peek(id, query, limit);
-    const previous = limit > batch ? archives.peek(id, query, limit - batch) : archives.peek(id, '', batch);
-    const reading = cached.state === 'value' ? cached : previous;
-    if (reading.state !== 'value') continue;
-    for (const row of reading.value.rows) {
+    const offline = live?.state !== 'value' || !!live.error;
+    const available = live?.state === 'value' && !live.error
+      ? live.value.rows
+      : knownArchives.peekValue(id)?.filter(row => matchesSessionHistoryFilters(row, { query }));
+    if (!available) continue;
+    for (const row of available) {
       if (!row.gugu || row.status !== 'archived' || row.archivedAt === null) continue;
       const key = id + '/' + row.key;
       rows.set(key, { ...row.gugu, key, title: row.title, machine: id, device: label,
-        offline: live?.state !== 'value' || !!reading.error, archivedAt: row.archivedAt, updatedAt: row.updatedAt });
+        offline, archivedAt: row.archivedAt, updatedAt: row.updatedAt });
     }
   }
   return {

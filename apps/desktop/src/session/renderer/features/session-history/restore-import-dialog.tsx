@@ -15,6 +15,7 @@ export function RestoreImportDialog({ onClose }: Pick<BaseModalProps, 'onClose'>
   const { translate } = useSessionMessages();
   const [tab, setTab] = useState<RestoreImportTab>('restore');
   const [folders, setFolders] = useState(false);
+  const [jobRunning, setJobRunning] = useState(false);
   const header = <>
     <DialogHeader>
       <DialogTitle>{translate('sessionImport.restoreOrImport')}</DialogTitle>
@@ -33,10 +34,10 @@ export function RestoreImportDialog({ onClose }: Pick<BaseModalProps, 'onClose'>
     <Suspense fallback={<div className="flex h-48 items-center justify-center"><LoadingIndicator size="inline" /></div>}>
       {folders ? <div className="flex flex-col overflow-hidden" style={{ height: 'min(680px, 85dvh)' }}>
         <DialogHeader>
-          <button className="gg-icon-btn gg-ghost" aria-label={translate('common.back')} onClick={() => setFolders(false)}><ArrowLeft size={16} /></button>
+          <button className="gg-icon-btn gg-ghost" aria-label={translate('common.back')} disabled={jobRunning} onClick={() => setFolders(false)}><ArrowLeft size={16} /></button>
           <DialogTitle>{translate('sessionHistory.byFolder')}</DialogTitle>
         </DialogHeader>
-        <RestoreImportPanel onLeave={onClose} initialTab={tab} onTabChange={setTab} />
+        <RestoreImportPanel onLeave={onClose} initialTab={tab} onTabChange={setTab} onBusyChange={setJobRunning} />
       </div> : tab === 'restore' ? <Restore>{header}</Restore> : <Import onClose={onClose}>{header}</Import>}
     </Suspense>
   </div>;

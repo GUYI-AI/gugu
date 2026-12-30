@@ -423,11 +423,11 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
 
   function archiveDialog() {
     mocks.remoteList.mockResolvedValue(pageOf([]));
-    mocks.list.mockResolvedValue(pageOf([
+    mocks.list.mockImplementation(async ({ query }) => pageOf([
       gugu({ key: 'gugu:first', title: '先归档', status: 'archived', archivedAt: NOW - 5000 }),
       gugu({ key: 'gugu:last', title: '后归档', status: 'archived', archivedAt: NOW }),
       gugu({ key: 'gugu:active', title: '活跃智能体' }),
-    ]));
+    ].filter(row => !query || row.title.includes(query))));
     render(undefined, 800, true);
     return screen.getByTestId('archived-agents-dialog');
   }
@@ -445,6 +445,8 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     expect(mocks.restore).toHaveBeenCalledWith({ projectId: 'p1', sessionId: 'first' });
     await expect.element(dialog).toBeVisible();
     await dialog.getByPlaceholder('搜索智能体').fill('后');
+    await vi.waitFor(() => expect(dialog.getByTestId('archived-agent-row').all()).toHaveLength(1));
+    await expect.element(dialog.getByText('后归档')).toBeVisible();
     await dialog.getByRole('button', { name: '恢复' }).click();
     expect(mocks.restore).toHaveBeenLastCalledWith({ projectId: 'p1', sessionId: 'last' });
     await expect.element(dialog).toBeVisible();
@@ -453,6 +455,8 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
   it('永久删除必须先确认，取消时保留归档', async () => {
     const dialog = archiveDialog();
     await dialog.getByPlaceholder('搜索智能体').fill('后');
+    await vi.waitFor(() => expect(dialog.getByTestId('archived-agent-row').all()).toHaveLength(1));
+    await expect.element(dialog.getByText('后归档')).toBeVisible();
     await dialog.getByRole('button', { name: '更多' }).click();
     await screen.getByRole('menuitem', { name: '永久删除' }).click();
     await expect.element(screen.getByTestId('permanent-delete-title')).toHaveTextContent('后归档');
@@ -506,6 +510,42 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     scroll.scrollTop = scroll.scrollHeight;
     await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 160 })));
     expect(scroll.scrollTop).toBeGreaterThan(0);
+  });
+
+  it('keeps folder-only matches pageable, then finds deep and searched rows offline', async () => {
+    const rows = Array.from({ length: 170 }, (_, i) => gugu({
+      key: 'gugu:r' + i, title: '任务' + i, directory: '/work/atlas', status: 'archived', archivedAt: NOW - i,
+    }));
+    mocks.list.mockResolvedValue(pageOf([]));
+    mocks.remoteList.mockImplementation(async (machine, { query, limit }) => {
+      if (machine !== 'dev-d22') return pageOf([]);
+      const matched = rows.filter(row => !query || row.directory?.includes(query) || row.title.includes(query));
+      return pageOf(matched.slice(0, limit), { matched: matched.length });
+    });
+    render(undefined, 800, true);
+    const dialog = screen.getByTestId('archived-agents-dialog');
+    const search = dialog.getByPlaceholder('搜索智能体');
+    await expect.element(dialog.getByText('任务0', { exact: true })).toBeVisible();
+    await search.fill('atlas');
+    await vi.waitFor(() => expect(mocks.remoteList).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ query: 'atlas', limit: 80 })));
+    await expect.element(dialog.getByText('任务0', { exact: true })).toBeVisible();
+    const scroller = dialog.element().querySelector('[data-growing-list]')!;
+    scroller.scrollTop = scroller.scrollHeight;
+    await vi.waitFor(() => expect(mocks.remoteList).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ query: 'atlas', limit: 160 })));
+    await expect.element(dialog.getByText('任务81', { exact: true })).toBeInTheDocument();
+    await search.fill('任务169');
+    await expect.element(dialog.getByText('任务169', { exact: true })).toBeVisible();
+    const host = remoteHostsStore.hosts.get('dev-d22')!;
+    try {
+      runInAction(() => remoteHostsStore.hosts.set('dev-d22', { ...host, device: { ...host.device, isOnline: false } }));
+      await search.fill('任务81');
+      await expect.element(dialog.getByText('任务81', { exact: true })).toBeVisible();
+      await search.fill('atlas 任务169');
+      await expect.element(dialog.getByText('任务169', { exact: true })).toBeVisible();
+      await expect.element(dialog.getByRole('button', { name: '恢复' })).toBeDisabled();
+    } finally {
+      runInAction(() => remoteHostsStore.hosts.set('dev-d22', host));
+    }
   });
 
   it('远程设备离线后保留已缓存归档，禁止恢复和删除', async () => {
@@ -1237,11 +1277,11 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
 
   // ── 批量(设计稿第 2 稿「范围 × 行为」,owner 2026-11-27 01:16 认可) ──
   /** webapp 一节:30 条已归档 + 2 条活跃;目录页只带回头 20 条(节头勾选要连没展开的一起拿)。 */
-  function seedBigSection() {
+  function seedBigSection(activeCount = 2) {
     const archived = Array.from({ length: 30 }, (_, i) =>
       gugu({ key: `gugu:a${i}`, title: `归档的 ${i}`, status: 'archived', archivedAt: NOW - i, updatedAt: NOW - (i + 1) * 60_000 })
     );
-    const active = [gugu({ key: 'gugu:live-1', title: '活跃的 1' }), gugu({ key: 'gugu:live-2', title: '活跃的 2' })];
+    const active = Array.from({ length: activeCount }, (_, i) => gugu({ key: 'gugu:live-' + (i + 1), title: '活跃的 ' + (i + 1) }));
     const all = [...active, ...archived];
     mocks.listDirectories.mockImplementation((params: SessionHistoryDirectoryParams) => {
       const pick = all.filter((row) => !params.status || row.status === params.status);
@@ -1378,6 +1418,34 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
       title: '已归档 2 个智能体',
       action: expect.objectContaining({ onClick: expect.any(Function) }),
     })));
+  });
+
+  it('keeps batch progress and Stop reachable instead of unmounting on Back', async () => {
+    seedBigSection(51);
+    const gate = Promise.withResolvers<void>();
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true));
+    mocks.archiveSession.mockImplementation(async (_device, projectId, sessionId) => {
+      await gate.promise;
+      return { archived: [{ projectId, sessionId }], unreached: [] };
+    });
+    render(undefined, 800, true);
+    await screen.getByRole('button', { name: '按目录筛选和批量操作' }).click();
+    await pick('session-history-filter', 'session-history-filter-status-active');
+    await expect.element(screen.getByTestId('session-history-section-count').first()).toHaveTextContent('活跃 51 条');
+    (sectionCheck().element() as HTMLElement).click();
+    await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent('已选 51 条');
+    click('session-history-bulk-archive');
+    const back = screen.getByRole('button', { name: '返回', exact: true });
+    try {
+      await expect.element(screen.getByTestId('session-history-job-progress')).toBeVisible();
+      await expect.element(back).toBeDisabled();
+      (back.element() as HTMLButtonElement).click();
+      await screen.getByTestId('session-history-job-stop').click();
+    } finally {
+      gate.resolve();
+    }
+    await expect.element(back).toBeEnabled();
+    expect(mocks.archiveSession.mock.calls.length).toBeLessThan(51);
   });
 
   it('keeps one batch archive toast and uses only host-confirmed receipts when Undo is clicked twice', async () => {

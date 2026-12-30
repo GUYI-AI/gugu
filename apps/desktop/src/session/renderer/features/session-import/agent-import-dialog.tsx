@@ -32,9 +32,9 @@ const available = replica({
   networkMode: 'always',
   keep: () => 30_000,
   read: async (_owner, machine: string, filter: Filter, query: string, limit: number): Promise<{ page: SessionHistoryPage; round: number }> => {
-    const previous = available.peek(machine, filter, query, limit);
-    const round = previous.state !== 'value' ? 0
-      : previous.value.round < 40 && previous.value.page.local?.pending ? previous.value.round + 1 : 1;
+    const previous = available.peekValue(machine, filter, query, limit);
+    const round = !previous ? 0
+      : previous.round < 40 && previous.page.local?.pending ? previous.round + 1 : 1;
     const page = await rpcOn(machineArg(machine)).sessionHistory.list({
       source: filter === 'all' ? undefined : filter, status: 'not-imported',
       ...(round ? { mode: 'fresh' as const, hydrateBudgetMs: round === 1 ? 400 : 1200 } : { mode: 'cached' as const }),
