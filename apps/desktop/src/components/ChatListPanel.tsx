@@ -364,7 +364,7 @@ export function ChatListPanel({
   const setLevel = useStableHandler((chatId: string, level: NotificationLevel) => setChatNotificationLevel(chatId, level))
   const remove = useStableHandler((chatId: string) => hideConversation(chatId))
   const keyDown = useStableHandler((event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => handleChatKeyDown(event, chat))
-  // Windows exist in the desktop sidebar only (the row's double-click; its first click already opened the row as usual).
+  // Windows exist in the desktop sidebar only (the row menu's 在新窗口打开).
   const windows = inSidebar && !mobile
   const rowActions = useMemo<ChatRowActions>(() => ({ activate, openInWindow: windows ? openRowInWindow : undefined, pin, unpinFromSidebar, setNotificationLevel: setLevel, remove, select: selection.enter, toggle: selection.toggle, focus: setFocusedChatId, keyDown }),
     [activate, windows, openRowInWindow, pin, unpinFromSidebar, setLevel, remove, selection.enter, selection.toggle, keyDown])

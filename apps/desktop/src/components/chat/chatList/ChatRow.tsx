@@ -47,8 +47,8 @@ export interface ChatRowActions {
   /** `beside`: a Ctrl/Cmd-click: opens beside what the screen view shows, as a sidebar or topic row's does (desktop sidebar only). */
   activate: (chat: ChatItem, beside?: boolean) => void
   /**
-   * A double-click: the conversation opens in a window of its own — an agent of mine as its task's 在新窗口打开. Only in
-   * the desktop sidebar (absent elsewhere, where there are no windows).
+   * The row menu's 在新窗口打开 — an agent of mine opens as its task's. Only in the desktop sidebar (absent elsewhere,
+   * where there are no windows). ❌ A double-click: people set it off by accident (owner 12-30).
    */
   openInWindow?: (chat: ChatItem) => void
   pin: (chat: ChatItem) => void
@@ -142,7 +142,6 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
         data-popup-open={menu.menuPos ? '' : undefined}
         tabIndex={tabIndex}
         onClick={(event) => picking ? actions.toggle(chat.id) : actions.activate(chat, event.metaKey || event.ctrlKey)}
-        onDoubleClick={actions.openInWindow && !picking ? () => actions.openInWindow!(chat) : undefined}
         onFocus={() => actions.focus(chat.id)}
         onKeyDown={(event) => { if (event.target === event.currentTarget) actions.keyDown(event, chat) }}
         onContextMenu={picking ? (mobile ? preventMenu : undefined) : menu.onContextMenu} onPointerEnter={chat.kind === 'group' ? () => warmRowAuthority(chat.id) : undefined}
@@ -208,6 +207,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           onSetNotificationLevel={(level) => actions.setNotificationLevel(chat.id, level)}
           onHide={() => actions.remove(chat.id)}
           onSelect={() => actions.select(chat.id)}
+          onOpenInWindow={actions.openInWindow ? () => actions.openInWindow!(chat) : undefined}
         />
       )}
     </>

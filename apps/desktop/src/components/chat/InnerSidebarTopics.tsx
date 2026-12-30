@@ -177,7 +177,7 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
     }
     sessionPage.openChat(topic.id, beside)
   })
-  // A double-click and the row menu open the same topic window; single-click keeps its normal destination.
+  // Only the row menu opens a topic in a window (❌ a double-click: set off by accident, owner 12-30).
   const openInWindow = useStableHandler((topic: Pick<ChatItem, 'id'>) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage?.openChatInWindow) throw new Error('sessionpage view request bridge cannot open a conversation in a window')
@@ -205,7 +205,7 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
     if (heading && index === rows.length) return <div role="presentation" data-other-topics=""><MicroLabel className="text-foreground-muted">{t('history.otherTopics')}</MicroLabel></div>
     const other = unjoined[index - rows.length - heading]!
     return (
-      <SidebarMenuRow role="listitem" data-topic-line="" className="gap-1 pr-1" onClick={(event) => open({ id: other.chat_id }, event.metaKey || event.ctrlKey)} onDoubleClick={() => openInWindow({ id: other.chat_id })}>
+      <SidebarMenuRow role="listitem" data-topic-line="" className="gap-1 pr-1" onClick={(event) => open({ id: other.chat_id }, event.metaKey || event.ctrlKey)}>
         <SidebarMenuAction data-topic-row={other.chat_id} data-pane-opener="" aria-label={other.name} className={sidebarRowContentInsetX}>
           <TopicRowName name={other.name} />
         </SidebarMenuAction>
@@ -254,10 +254,6 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
         onDragStart={(event) => startChatDrag(event, topic, topic.name)}
         onDragEnd={clearDraggedScreenContent}
         onClick={(event) => onOpen(topic, event.metaKey || event.ctrlKey)}
-        onDoubleClick={(event) => {
-          if ((event.target as HTMLElement).closest('[data-row-hover-actions]')) return
-          onOpenInWindow(topic)
-        }}
         {...preview.hover}
         onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}
       >
