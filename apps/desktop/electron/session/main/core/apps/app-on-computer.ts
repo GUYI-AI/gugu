@@ -70,11 +70,11 @@ async function install(appId: string, from: string, action: AppPutAction): Promi
     // The same, or newer: left as it is, with what was allowed here.
     if (manifestDigest === action.digest || compareExtensionVersions(manifest.version, action.version) > 0) return { installed: false };
   }
-  await applyInstalledApp(await land(appId, from, action));
+  await land(appId, from, action);
   return { installed: true };
 }
 
-/** The bytes the person agreed to, from the market or from the computer that has them. */
+/** Installs the bytes the person agreed to, from the market or from the computer that has them. */
 async function land(appId: string, from: string, { origin, version, digest, publisher, revoked, every_agent }: AppPutAction) {
   const service = appsService();
   const carried = { revoked, everyAgent: every_agent };
@@ -82,16 +82,25 @@ async function land(appId: string, from: string, { origin, version, digest, publ
     const market = cloudAppMarket();
     const prepared = await market.materialize(appId, version, () => {});
     try {
-      return service.installFromDirectory(prepared.sourceDir, digest, 'market', undefined, undefined, marketInstallRecord(prepared), carried);
+      await installAndActivate(appId, () => service.installFromDirectory(prepared.sourceDir, digest, 'market', undefined, undefined, marketInstallRecord(prepared), carried));
     } finally {
       market.discard(prepared);
     }
   }
   const { dir } = await unpackAppArchive(service, await fetchPackage(from, appId, digest), dataPath(app.getPath('userData'), 'extension-attachments'));
   try {
-    return service.installFromDirectory(dir, digest, origin, publisher, undefined, undefined, carried);
+    await installAndActivate(appId, () => service.installFromDirectory(dir, digest, origin, publisher, undefined, undefined, carried));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Activates what is on disk however far the install got, so nothing already open keeps what was just taken back. */
+async function installAndActivate(appId: string, install: () => unknown): Promise<void> {
+  try {
+    install();
+  } finally {
+    if (appsService().isInstalled(appId)) await applyInstalledApp({ manifest: { id: appId } });
   }
 }
 

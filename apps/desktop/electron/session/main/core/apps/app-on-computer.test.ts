@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +13,23 @@ vi.mock('@main/lib/logger', () => ({ log: { error: vi.fn(), warn: vi.fn(), debug
 vi.mock('./apps-root', () => ({ appsService: () => here.services[here.name] }));
 /** What the App could do on the computer it landed on at the moment it was activated there: open pages reconfigure then. */
 const activated = vi.hoisted(() => [] as { capabilities: string[]; hosts: string[]; given: string[] | null }[]);
+/** A disk that fails at one step of the swap: a rename to or from a path, or deleting a folder. */
+const broken = vi.hoisted(() => ({ rename: null as null | ((from: string, to: string) => boolean), remove: null as null | ((target: string) => boolean) }));
+vi.mock('node:fs', async (original) => {
+  const actual = await original<typeof import('node:fs')>();
+  const renameSync = (from: string, to: string) => {
+    if (broken.rename?.(String(from), String(to))) throw new Error('rename failed');
+    actual.renameSync(from, to);
+  };
+  return { ...actual, renameSync, default: { ...actual, renameSync } };
+});
+vi.mock('@main/core/utils/remove-tree', async (original) => {
+  const actual = await original<typeof import('@main/core/utils/remove-tree')>();
+  return { removeTreeSync: (target: string) => {
+    if (broken.remove?.(target)) throw new Error('remove failed');
+    actual.removeTreeSync(target);
+  } };
+});
 vi.mock('./app-after-install', () => ({
   applyInstalledApp: vi.fn(async () => {
     const apps = here.services[here.name] as import('./apps-service').AppsService;
@@ -62,6 +79,7 @@ function install(name: string, version: string, publisher = 'user-1', permission
 beforeEach(() => {
   here.name = 'desk';
   activated.length = 0;
+  broken.rename = broken.remove = null;
   here.base = mkdtempSync(path.join(tmpdir(), 'gugu-app-on-computer-'));
   here.services = { desk: new AppsService(path.join(here.base, 'desk')), server: new AppsService(path.join(here.base, 'server')) };
 });
@@ -110,6 +128,60 @@ describe('gugu.installOn', () => {
     service('desk').setGivenHere(service('desk').identityOf('notes')!, []);
     await installOn('notes', { device: 'device:server' });
     expect(activated).toEqual([expect.objectContaining({ given: [] })]);
+  });
+
+  describe('an install that stops partway', () => {
+    const failing = (step: string) => vi.spyOn(service('server') as unknown as Record<string, () => void>, step).mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    const onDisk = () => readdirSync(path.join(here.base, 'server')).filter((name) => name.startsWith('.previous-'));
+    const put = () => installOn('notes', { device: 'device:server' });
+
+    beforeEach(() => {
+      install('desk', '1.1.0');
+      service('desk').setPermissionGranted('notes', 'files:write', false);
+      service('desk').setGivenHere(service('desk').identityOf('notes')!, []);
+    });
+
+    it.each(['replaceInstalledBundle', 'recordInstallGrants'])('upgrading, at %s: what was taken back stays taken back and is activated', async (step) => {
+      install('server', '1.0.0');
+      failing(step);
+      await expect(put()).rejects.toThrow('disk full');
+      expect(service('server').get('notes').manifest.version).toBe(step === 'replaceInstalledBundle' ? '1.0.0' : '1.1.0');
+      expect(activated).toEqual([expect.objectContaining({ capabilities: ['files:read'] })]);
+    });
+
+    it.each(['setGivenHere', 'replaceInstalledBundle'])('first install, at %s: nothing lands, and the next call installs it', async (step) => {
+      failing(step);
+      await expect(put()).rejects.toThrow('disk full');
+      expect(service('server').isInstalled('notes')).toBe(false);
+      await expect(put()).resolves.toEqual({ installed: true });
+      expect(activated).toEqual([{ capabilities: ['files:read'], hosts: PERMISSIONS.network, given: [] }]);
+    });
+
+    it('first install, after the files are in: it is not given to every agent, and the next call finds it there', async () => {
+      failing('recordInstallGrants');
+      await expect(put()).rejects.toThrow('disk full');
+      expect(activated).toEqual([{ capabilities: ['files:read'], hosts: PERMISSIONS.network, given: [] }]);
+      await expect(put()).resolves.toEqual({ installed: false });
+    });
+
+    it('deleting the replaced version fails: the upgrade stands', async () => {
+      install('server', '1.0.0');
+      broken.remove = (target) => target.includes('.trash-');
+      await expect(put()).resolves.toEqual({ installed: true });
+      expect(service('server').revokedPermissions('notes')).toEqual(['files:write']);
+    });
+
+    it('neither the new files nor the old ones can be moved in: the old version is kept', async () => {
+      install('server', '1.0.0');
+      broken.rename = (_from, to) => to === path.join(here.base, 'server', 'notes');
+      await expect(put()).rejects.toThrow('rename failed');
+      expect(onDisk()).toHaveLength(1);
+      broken.rename = null;
+      await expect(put()).resolves.toEqual({ installed: true });
+      expect(onDisk()).toHaveLength(1);
+    });
   });
 
   it('does not replace another publisher\'s App, and does nothing for this computer', async () => {
