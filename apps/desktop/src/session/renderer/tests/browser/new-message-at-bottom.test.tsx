@@ -1,3 +1,6 @@
+import { act } from 'react'
+import { useChatStoreHandle, type ChatStoreHandle } from '@/store/chatContext'
+import { useChatAreaRosters } from '@/components/chat/useChatAreaRosters'
 import { afterEach, expect, it, vi } from 'vitest'
 import { page } from 'vitest/browser'
 import { ChatAreaPanel } from '@/components/ChatAreaPanel'
@@ -6,6 +9,7 @@ import { chat, createReactHarness, message, renderWithAppProviders } from '../..
 import '@/i18n/registerMessagingCatalog'
 import '@/styles/tokens.css'
 
+vi.mock('@/components/chat/useChatAreaRosters', { spy: true })
 vi.mock('@/platform', () => import('../../../../../../../tests/support/capacitorPlatformTestDouble'))
 vi.mock('@/lib/chat', async original => ({ ...await original<object>(), ...await import('../../../../../../../tests/support/contactsChatServiceTestDouble') }))
 vi.mock('@/lib/topics', async original => ({ ...await original<object>(), topicService: { listTopicsOfChat: vi.fn(async () => []) } }))
@@ -48,6 +52,31 @@ function conversations() {
     counted: () => windows.group.getSnapshot().newMessageCount,
   }
 }
+
+it('mounts the first group message without running the panel roster again for the viewport', async () => {
+  await page.viewport(480, 870)
+  harness = createReactHarness()
+  const room = chat({ id: 'first-arrival', kind: 'group', name: 'Group' })
+  const history = new ChatHistoryWindow()
+  history.reset(room.id)
+  let store!: ChatStoreHandle['store']
+  function Panel() {
+    store = useChatStoreHandle().store
+    return <ChatAreaPanel />
+  }
+  await renderWithAppProviders(harness, <div style={{ height: 600, display: 'flex', flexDirection: 'column' }}><Panel /></div>, {
+    chat: { chats: [room], activeChat: room, activeChatId: room.id, messages: [], messageWindow: history.getSnapshot() },
+  })
+  await frames(4)
+  // A real sibling hook counts panel executions, including a discarded render before commit.
+  vi.mocked(useChatAreaRosters).mockClear()
+  history.update([message({ id: 'first', chat_id: room.id, seq: 1, sender_user_id: 'peer', content: 'First arrival' })])
+  const snapshot = history.getSnapshot()
+  await act(async () => store.set({ ...store.get(), messages: snapshot.messages, messageWindow: snapshot }))
+  await frames(4)
+  await expect.element(page.getByText('First arrival')).toBeVisible()
+  expect(useChatAreaRosters).toHaveBeenCalledTimes(1)
+})
 
 it('reads arrivals at the bottom without counting them', async () => {
   await page.viewport(1100, 700)

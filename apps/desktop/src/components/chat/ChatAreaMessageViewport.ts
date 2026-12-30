@@ -1,16 +1,24 @@
-import { useRef, useState, type MouseEvent } from 'react'
+import { useImperativeHandle, useRef, type MouseEvent, type ReactNode, type Ref, type RefObject } from 'react'
 import { isDom } from '@shared/dom-realm'
 import { useMentionJump, type MentionJumpScope } from './useMentionJump'
 import { useMessageListViewport } from './useMessageListViewport'
 
-export function useChatAreaMessageViewport(options: Omit<Parameters<typeof useMessageListViewport>[0], 'presented'>, mentionScope: MentionJumpScope) {
+type Viewport = ReturnType<typeof useMessageListViewport> & ReturnType<typeof useMentionJump> & { emptyMessageViewport: RefObject<HTMLDivElement | null> }
+export type ChatViewportHandle = Pick<Viewport, 'pinToBottom' | 'revealMessage'> & { onMessageAreaTap: (event: MouseEvent<HTMLDivElement>) => void }
+
+// Keep scroller replacement and position reports local to the transcript.
+export function ChatAreaMessageViewport({ options, mentionScope, dismissMobileComposer, handle, children }: {
+  options: Omit<Parameters<typeof useMessageListViewport>[0], 'presented'>
+  mentionScope: MentionJumpScope
+  dismissMobileComposer: RefObject<(() => void) | null>
+  handle: Ref<ChatViewportHandle>
+  children: (viewport: Viewport) => ReactNode
+}) {
   const viewport = useMessageListViewport({ ...options, presented: mentionScope.presented })
   const { mentions, dismissUnread } = useMentionJump({ ...mentionScope, chatId: options.chatId,
     entry: options.line.unreadEntry, conversationOpening: options.line.unreadOpening, messages: options.line.messages, scrollerRef: viewport.scrollerRef,
     landed: !viewport.unreadNavigationPending && viewport.openLocation() !== null, onError: options.onError })
   const emptyMessageViewport = useRef<HTMLDivElement>(null)
-  const dismissMobileComposer = useRef<(() => void) | null>(null)
-  const [phonePickerOpen, setPhonePickerOpen] = useState(false)
 
   const onMessageAreaTap = (event: MouseEvent<HTMLDivElement>) => {
     const element = viewport.scrollerRef.current ?? emptyMessageViewport.current
@@ -22,5 +30,6 @@ export function useChatAreaMessageViewport(options: Omit<Parameters<typeof useMe
     dismissMobileComposer.current?.()
   }
 
-  return { ...viewport, mentions, dismissUnread, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap }
+  useImperativeHandle(handle, () => ({ pinToBottom: viewport.pinToBottom, revealMessage: viewport.revealMessage, onMessageAreaTap }))
+  return children({ ...viewport, mentions, dismissUnread, emptyMessageViewport })
 }
