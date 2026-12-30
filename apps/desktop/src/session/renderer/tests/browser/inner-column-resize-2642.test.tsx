@@ -308,3 +308,27 @@ it('folds on release and keeps a manually opened wide column across small window
     expect(ui.handle()).not.toBeNull();
   }
 });
+
+it('discards an unfinished resize when a shortcut switches to a DM before release', async () => {
+  const saved = 240;
+  writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, saved);
+  const ui = await renderBlock({ width: 750 });
+  await settled(ui, saved);
+  const handle = ui.handle()!;
+  const x = centreX(handle);
+  pointer('pointerdown', handle, x);
+  pointer('pointermove', handle, x + 60);
+  await settled(ui, 300);
+  const switchTo = (chatId: string) => act(async () => {
+    screenLayout.restore({ layout: { pane: 'b' }, blocks: { b: { kind: 'chat', chatId } }, focused: 'b', entry: `chat:${chatId}` });
+  });
+  await switchTo('dm');
+  expect(ui.handle()).toBeNull();
+  pointer('pointerup', document.body, x + 60);
+  await switchTo('group');
+  await settled(ui, saved);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(saved);
+  blockBox.style.width = '700px';
+  await settled(ui, 0);
+  expect(ui.expand()).not.toBeNull();
+});
