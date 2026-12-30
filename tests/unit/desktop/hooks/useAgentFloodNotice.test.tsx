@@ -50,6 +50,16 @@ describe('the agent-flood ledger is read only for a row it can act on', () => {
     expect(refresh).toHaveBeenCalledWith('c')
   })
 
+  it('leaves the first read of a line to the subscription when its first notice lands', () => {
+    for (const before of [[], [system('j', 'member-joined:j:u1')]]) {
+      const render = mount()
+      render(before)
+      render([...before, system('f', 'agent-flood:f')])
+      expect(keys.at(-1)).toEqual(['c'])
+    }
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
   it('does not ask when system rows of other kinds keep landing', () => {
     const render = mount()
     render([system('j', 'member-joined:j:u1')])

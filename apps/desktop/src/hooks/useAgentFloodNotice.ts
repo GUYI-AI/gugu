@@ -28,17 +28,18 @@ export function useAgentFloodNotice(
   // 取最后一条系统消息的 id:它变了就说明这条线上刚落了一条系统消息,台账值得再查一次(上次没读成的也靠这次补上)。
   // ❌ 不按 messages 整体做依赖 —— 那会让每一条普通消息都触发一次往返。
   let latestSystemMessageId: string | null = null
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
+  for (let index = messages.length - 1; hasNoticeRow && index >= 0; index -= 1) {
     if (messages[index]!.content_type === 'system') { latestSystemMessageId = messages[index]!.id; break }
   }
   const seen = latestSystemMessageId
-  // Only a system message landing on this chat since asks again (❌ a second ledger read per open).
+  // Only a system message landing on this chat since asks again (❌ a second ledger read per open): the first one that
+  // makes the line readable is read by the subscription above.
   const shown = useRef<{ chatId: string | null; seen: string | null } | null>(null)
   useEffect(() => {
     const before = shown.current
     shown.current = { chatId, seen }
-    if (chatId && hasNoticeRow && seen && before?.chatId === chatId && before.seen !== seen) void agentFloodNotice.refresh(chatId)
-  }, [chatId, seen, hasNoticeRow])
+    if (chatId && seen && before?.chatId === chatId && before.seen && before.seen !== seen) void agentFloodNotice.refresh(chatId)
+  }, [chatId, seen])
 
   return {
     noticeMessageId: reading.state === 'value' ? reading.value : null,
