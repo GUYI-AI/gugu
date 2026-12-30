@@ -1,15 +1,7 @@
 /**
- * The status marks that are a shape rather than the running glyph (owner 11-24 design sheet): one family of solid
- * shapes with a sign knocked out of them, no backing behind them.
- *   warn    = triangle with "!" — an agent needs you; the same triangle says a host is too old (AgentHostStaleBadge).
- *   error   = circle with "×".
- *   offline = circle with "−".
- *   starting = ring with a quarter filled — the session is starting a new engine session (a ring, not a disc: at 10px
- *              a disc with dots reads as offline).
- *   resuming = circle with "↻" — the session is starting by continuing its engine session.
- *   Both are still on purpose: a mark that moves recomposites the window (running-glyph.css), and a start can be slow.
- * Colours come from `--agent-mark-<kind>` / `--agent-mark-<kind>-ink` (tokens.css), one pair per theme.
- * Every surface that draws one of these states draws it through this component.
+ * Static marks shared by all agent status surfaces. Warning, error and offline use solid shapes
+ * with a contrasting sign. Starting and resuming use a quarter and half arc on the same faint ring.
+ * Both stay still during long starts to avoid recompositing the window (running-glyph.css).
  */
 type AgentMarkKind = 'warn' | 'error' | 'offline' | 'starting' | 'resuming'
 
@@ -24,17 +16,11 @@ export function AgentMarkGlyph({ kind, size = 10, className }: { kind: AgentMark
           <path d="M8 5.6v4.2" stroke={ink} strokeWidth="1.9" strokeLinecap="round" />
           <circle cx="8" cy="12.4" r="1.05" fill={ink} />
         </>
-      ) : kind === 'starting' ? (
-        <>
-          <circle cx="8" cy="8" r="6.4" fill="none" stroke={fill} strokeWidth="2.2" />
-          <path d="M8 8V3.6A4.4 4.4 0 0 1 12.4 8z" fill={fill} />
-        </>
-      ) : kind === 'resuming' ? (
-        <>
-          <circle cx="8" cy="8" r="7.5" fill={fill} />
-          <path d="M11.3 6.2A3.6 3.6 0 1 0 11.6 9" fill="none" stroke={ink} strokeWidth="1.7" strokeLinecap="round" />
-          <path d="M11.9 3.6v2.9H9" fill="none" stroke={ink} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-        </>
+      ) : kind === 'starting' || kind === 'resuming' ? (
+        <g fill="none" stroke={fill} strokeWidth="1.4">
+          <circle cx="8" cy="8" r="6.6" opacity="0.36" />
+          <path d={kind === 'starting' ? 'M8 1.4A6.6 6.6 0 0 1 14.6 8' : 'M8 1.4A6.6 6.6 0 0 1 8 14.6'} strokeLinecap="round" />
+        </g>
       ) : (
         <>
           <circle cx="8" cy="8" r="7.5" fill={fill} />
