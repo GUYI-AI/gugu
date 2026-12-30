@@ -27,8 +27,8 @@ function fixture() {
   const local = join(root, 'apps/desktop/shared')
   mkdirSync(source)
   mkdirSync(local, { recursive: true })
-  writeFileSync(join(local, 'application-icons.json'), '{"icons":[],"servers":{}}')
-  const catalog = { icons: [{ id: 'sample' }], servers: { 'https://one.example.invalid': 'sample' } }
+  writeFileSync(join(local, 'application-icons.json'), '{"icons":[]}')
+  const catalog = { icons: [{ id: 'sample' }] }
   writeFileSync(file, JSON.stringify(catalog))
   return { root, catalog, source, file, picture: join(source, 'sample.png') }
 }
@@ -54,7 +54,7 @@ it('does not require or use staged inputs without a release fingerprint', async 
   expect(readdirSync(join(root, '.local/application-icons'))).toEqual([])
 })
 
-it('binds both the origin map and the artwork to the digest and rechecks them at packaging', async () => {
+it('binds the inventory and the artwork to the digest and rechecks them at packaging', async () => {
   const { root, catalog, source, file, picture: path } = fixture()
   writeFileSync(path, await picture('red'))
   const first = stageApplicationIcons(root, source)
@@ -63,7 +63,7 @@ it('binds both the origin map and the artwork to the digest and rechecks them at
   const next = stageApplicationIcons(root, source)
   expect(next).not.toBe(first)
   writeFileSync(file, JSON.stringify({ ...catalog, servers: { 'https://two.example.invalid': 'sample' } }))
-  expect(stageApplicationIcons(root, source)).not.toBe(next)
+  expect(() => stageApplicationIcons(root, source)).toThrow(/only an application icon list/)
   vi.stubEnv('GUGU_APPLICATION_ICONS_SHA256', first)
   const staged = releaseIconInputs(root)!
   writeFileSync(join(staged.images, 'sample.png'), readFileSync(path))
@@ -78,7 +78,7 @@ it('rejects missing, invalid and malformed inputs when staging is explicitly req
   expect(() => stageApplicationIcons(root, source)).toThrow()
   writeFileSync(path, (await picture('red')).subarray(0, -3))
   expect(() => stageApplicationIcons(root, source)).toThrow()
-  for (const invalid of ['', '[]', '{}', '{"icons":[]}']) {
+  for (const invalid of ['', '[]', '{}', '{"icons":null}']) {
     writeFileSync(file, invalid)
     expect(() => stageApplicationIcons(root, source)).toThrow()
   }
@@ -168,14 +168,14 @@ it('pins an explicitly empty catalog and clears the previous artwork while rejec
   vi.stubEnv('GUGU_APPLICATION_ICONS_SHA256', undefined)
   rmSync(file)
   expect(() => stageApplicationIcons(root, source)).toThrow()
-  writeFileSync(file, '{"icons":[],"servers":{}}')
+  writeFileSync(file, '{"icons":[]}')
   expect(() => stageApplicationIcons(root, source, first)).toThrow(/mismatch/)
   const empty = stageApplicationIcons(root, source)
   expect(empty).toMatch(/^[a-f0-9]{64}$/)
   expect(empty).not.toBe(first)
   expect(stageApplicationIcons(root, source, empty)).toBe(empty)
   vi.stubEnv('GUGU_APPLICATION_ICONS_SHA256', empty)
-  expect(releaseIconInputs(root)?.catalog).toEqual({ icons: [], servers: {} })
+  expect(releaseIconInputs(root)?.catalog).toEqual({ icons: [] })
   expect(await prepareApplicationIcons(root)).toEqual([])
   expect(readdirSync(join(root, '.local/application-icons'))).toEqual([])
   expect(readdirSync(join(root, '.local/application-icon-input', empty))).toEqual(['application-icons.json'])
@@ -196,7 +196,13 @@ it('reports the staging failure without the source path or server contents', () 
   writeFileSync(file, 'private.example.invalid')
   expect(failure()).toContain('syntax')
   writeFileSync(file, 'null')
-  expect(failure()).toContain('Expected an application icon list and server map')
+  expect(failure()).toContain('Expected only an application icon list')
   writeFileSync(file, '{"icons":[],"servers":{"https://private.example.invalid":"a"}}')
-  expect(failure()).toContain('Unknown application icon')
+  expect(failure()).toContain('Expected only an application icon list')
+})
+
+it('rejects an image larger than 200 KiB before staging', () => {
+  const { root, source, picture: file } = fixture()
+  writeFileSync(file, Buffer.alloc(204801))
+  expect(() => stageApplicationIcons(root, source)).toThrow(/200 KiB/)
 })

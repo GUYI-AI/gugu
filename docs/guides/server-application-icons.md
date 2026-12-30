@@ -1,24 +1,19 @@
-# Server-specific application icons
+# Packaged application icons
 
-One release can include multiple application icons. A server change already
-relaunches the desktop or reloads the native phone page. On that boundary
-the client reads its saved server, selects an icon by exact HTTPS origin,
-and applies it through the OS. A restart or an application update resolves
-the same mapping again. Returning to the built-in service, connecting to an
-unlisted origin, or removing a mapping restores the installation default.
-
-This is an installation-wide preference derived from the current backend.
-It has no picker. Signing out, switching teams on that server, or editing
-a team logo does not select a different launcher icon. The application name,
-publisher, account directories, update feed, and signing identity stay the same.
+A signed-in account can select a packaged icon by an opaque identifier.
+The installation uses the default when signed out or when the identifier
+is missing or absent from this build. The backend address has no bearing
+on the selection. A user-editable picture cannot supply launcher artwork.
+The application name, publisher, account directories, update feed and
+signing identity stay the same.
 
 ## Build inputs
 
 The repository ships an empty catalog. Use an isolated packaging checkout
 and supply the same approved inputs before building the renderer, native
 resources, or desktop bundle. Keep release-specific inputs out of the public
-source tree. Everyone receiving the build can inspect all packaged icons
-and mapped origins. Include only assets and addresses cleared for distribution.
+source tree. Everyone receiving the build can inspect all packaged icons.
+Include only assets cleared for distribution.
 Do not put credentials, tokens, or private URLs in this catalog.
 
 For example, the file `apps/desktop/shared/application-icons.json` in the
@@ -26,29 +21,24 @@ packaging checkout could contain the following synthetic entries.
 
 ```json
 {
-  "icons": [{ "id": "north" }, { "id": "south" }],
-  "servers": {
-    "https://north.example.invalid": "north",
-    "https://south.example.invalid:8443": "south"
-  }
+  "icons": [{ "id": "north" }, { "id": "south" }]
 }
 ```
 
 Supply `assets/application-icons/north.png` and
 `assets/application-icons/south.png` in the same checkout. Each input is
-one opaque 1024 × 1024 PNG without an alpha channel. Keep important artwork
+one opaque 1024 × 1024 PNG of at most 200 KiB (204,800 bytes). Keep important artwork
 centered so the OS can apply its own mask. Use stable identifiers across
 upgrades. Identifiers start with a lowercase ASCII letter and contain up to
 32 lowercase letters and digits. The names `default`, `auto`, and Windows
-device names are reserved. Multiple origins can share one identifier.
-Use canonical origins, including non-default ports and excluding paths,
-credentials, trailing slashes, and wildcard hostnames.
+device names are reserved. Identical artwork can share one identifier.
+No server map, team names or other identifying fields belong in the catalog.
 
 The normal desktop packaging hooks generate the platform images before
 signing. Mobile builds use `pnpm cap:sync` for Android or
 `pnpm cap:sync:ios` for iOS. Run the appropriate sync before opening a
 native project after changing the catalog. Keep generated images out of Git.
-When retiring an icon, remove its mapping and its list entry together,
+When retiring an icon, remove its list entry and artwork together,
 including on all release branches. Keep the next release on the same
 application identity and upgrade channel.
 
@@ -65,7 +55,7 @@ application identity and upgrade channel.
   again. The Dock extension reads the last applied identifier and uses
   artwork from the installed bundle. Finder keeps the signed app's original
   icon. Check the app and plug-in signatures after packaging. Adding the
-  extension can trigger a system notice even for users of unlisted servers.
+  extension can trigger a system notice even for users of the default icon.
   Check the tile before the first launch and after the first quit on update.
 - On Android, upgrade from a version with the original launcher activity,
   check that one launcher entry remains, and test app links, notifications,
@@ -75,20 +65,19 @@ application identity and upgrade channel.
   applied identifier if still present. The default can appear briefly during
   this handoff. Check both retained and removed identifiers.
 - On iPhone and iPad, check the system icon change prompt, relaunch on the
-  same server, and switch back to the primary icon. OS support for changes
+  same account, and switch back to the primary icon. OS support for changes
   and launcher refresh timing can vary.
 
-For each platform use two mapped origins, an unmapped origin, a failed
-connection, a cold restart and an in-place update. Check both existing and
-fresh installations. An unchanged server should keep its icon without
-requesting the same change twice.
+Use two accounts on the same backend with different packaged identifiers.
+Check switching in both directions, signing out, an unknown identifier,
+a delayed reply from a previous account, a cold restart and an upgrade.
 
 ## Pinned distribution inputs
 
 For an automated release, keep a separate versioned input directory with
 `application-icons.json` and one `<id>.png` per entry at its top level.
 Require the directory and catalog for every official build, even when shipping
-only the stock icon. In that case use `{"icons":[],"servers":{}}` and freeze its
+only the stock icon. In that case use `{"icons":[]}` and freeze its
 digest like any other input. Missing files, an empty file or missing fields
 are errors. The target client revision must support staging this form before
 enabling the release workflow. Use non-interlaced, 8-bit RGB images. Stage it in each isolated checkout,

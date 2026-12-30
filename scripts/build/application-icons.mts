@@ -1,7 +1,7 @@
 import { lstat, mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { applicationIconInputs, isApplicationIconCommand } from './application-icon-catalog.mts'
+import { applicationIconInputs, isApplicationIconCommand, MAX_APPLICATION_ICON_BYTES } from './application-icon-catalog.mts'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 
@@ -58,7 +58,9 @@ async function windowsIcon(png: Buffer): Promise<Buffer> {
 async function iconPng(input: string, checked: Buffer | undefined): Promise<Buffer> {
   if (!checked && !(await lstat(input)).isFile()) throw new Error('A packaged icon must be a regular file')
   const { default: sharp } = await import('sharp')
-  const image = sharp(checked ?? await readFile(input), { limitInputPixels: 1024 * 1024 })
+  const bytes = checked ?? await readFile(input)
+  if (bytes.length > MAX_APPLICATION_ICON_BYTES) throw new Error('Application icon exceeds 200 KiB')
+  const image = sharp(bytes, { limitInputPixels: 1024 * 1024 })
   const meta = await image.metadata()
   if (meta.format !== 'png' || meta.width !== 1024 || meta.height !== 1024 || meta.hasAlpha || (meta.pages ?? 1) !== 1) {
     throw new Error('Expected a single opaque 1024 × 1024 PNG without an alpha channel')

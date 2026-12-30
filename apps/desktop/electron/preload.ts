@@ -1,5 +1,6 @@
 import type { AttachmentUploadIpc } from './attachmentUploadHost'
 import { OWN_SERVER_BUSY_CHANNEL, OWN_SERVER_CONNECT_CHANNEL, OWN_SERVER_CURRENT_CHANNEL, OWN_SERVER_LEAVE_CHANNEL, OWN_SERVER_LOOK_CHANNEL, OWN_SERVER_PROBE_CHANNEL, type BroughtAlong, type OwnServerHost } from '../shared/own-server'
+import { APPLICATION_ICON_CHANNEL } from '../shared/application-icon'
 import { storeLook } from '../shared/brand-storage'
 import { keepServerAnswer } from '@gugu/core/cloud/serverAnswer'
 import type { PasswordUiCommand } from '@gugu/core/shared/passwordBetaProtocol'
@@ -191,6 +192,7 @@ function readHostSystemLanguages(): readonly string[] {
 }
 
 // @@@own-server - read synchronously: the renderer creates its backend clients while its modules load.
+contextBridge.exposeInMainWorld('guguApplicationIcon', (id: string) => ipcRenderer.invoke(APPLICATION_ICON_CHANNEL, id))
 contextBridge.exposeInMainWorld('guguOwnServer', ipcRenderer.sendSync(OWN_SERVER_CURRENT_CHANNEL))
 // What the server just joined wears, and what it offers, go into this page's storage before anything there reads it.
 const lookStorage = documentStorage(globalThis)

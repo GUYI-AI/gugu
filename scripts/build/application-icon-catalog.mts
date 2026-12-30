@@ -21,29 +21,20 @@ function validId(id: unknown): id is string {
     && !/^(?:default|auto|aux|con|prn|nul|com[1-9]|lpt[1-9])$/.test(id)
 }
 
-function isOrigin(key: string): boolean {
-  const url = URL.parse(key)
-  return url?.protocol === 'https:' && url.origin === key && !url.hostname.includes('*')
-}
+export const MAX_APPLICATION_ICON_BYTES = 200 * 1024
 
-/** The only accepted mapping is a complete canonical origin to one packaged identifier. */
+/** A release contains only the list of bundled assets, with no account or server information. */
 export function validateApplicationIcons(catalog: ApplicationIconCatalog): string[] {
-  const { icons, servers } = catalog ?? {}
-  if (!Array.isArray(icons) || !servers || typeof servers !== 'object' || Array.isArray(servers)) {
-    throw new ApplicationIconInputError('Expected an application icon list and server map')
+  const { icons } = catalog ?? {}
+  if (!Array.isArray(icons) || Object.keys(catalog).length !== 1) {
+    throw new ApplicationIconInputError('Expected only an application icon list')
   }
   const ids = new Set<string>()
   for (const icon of icons) {
     const id = icon?.id
-    if (!validId(id) || ids.has(id)) throw new ApplicationIconInputError('Invalid or duplicate application icon id')
+    if (!validId(id) || ids.has(id) || Object.keys(icon).length !== 1) throw new ApplicationIconInputError('Invalid or duplicate application icon id')
     ids.add(id)
   }
-  const used = new Set<string>()
-  for (const [origin, id] of Object.entries(servers)) {
-    if (!isOrigin(origin) || !ids.has(id)) throw new ApplicationIconInputError('Unknown application icon or invalid HTTPS origin')
-    used.add(id)
-  }
-  if (ids.size !== used.size) throw new ApplicationIconInputError('Unreferenced application icon')
   return [...ids]
 }
 
@@ -110,17 +101,14 @@ export function readIconRelease(source: string) {
   if (!lstatSync(file).isFile()) throw new ApplicationIconInputError('Expected an icon catalog')
   const config: ApplicationIconCatalog = JSON.parse(readFileSync(file, 'utf8'))
   const ids = validateApplicationIcons(config)
-  // Project only recognized fields. Neither file paths nor incidental fields from
-  // the release source should be shipped in the application.
-  const catalog = {
-    icons: ids.map(id => ({ id })),
-    servers: Object.fromEntries(Object.keys(config.servers).sort().map(key => [key, config.servers[key]!])),
-  }
+  const catalog = { icons: ids.map(id => ({ id })) }
   const digest = createHash('sha256').update(JSON.stringify(catalog))
   const artwork = new Map<string, Buffer>()
   for (const id of ids) {
     const filename = join(source, id + '.png')
-    if (!lstatSync(filename).isFile()) throw new ApplicationIconInputError('Expected regular PNG files')
+    const stat = lstatSync(filename)
+    if (stat.size > MAX_APPLICATION_ICON_BYTES) throw new ApplicationIconInputError('Application icon exceeds 200 KiB')
+    if (!stat.isFile()) throw new ApplicationIconInputError('Expected regular PNG files')
     const bytes = readFileSync(filename)
     checkedPng(bytes)
     digest.update(createHash('sha256').update(bytes).digest())

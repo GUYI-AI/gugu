@@ -7,9 +7,7 @@ import sharp from 'sharp'
 import { prepareApplicationIcons, validateApplicationIcons } from '../../../scripts/build/application-icons.mts'
 import type { ApplicationIconCatalog } from '../../../apps/desktop/shared/application-icon'
 
-const alpha = 'https://alpha.example.invalid'
-const beta = 'https://beta.example.invalid:8443'
-const catalog = { icons: [{ id: 'first' }, { id: 'second' }], servers: { [alpha]: 'first', [beta]: 'second' } }
+const catalog = { icons: [{ id: 'first' }, { id: 'second' }] }
 const dirs: string[] = []
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
@@ -25,30 +23,26 @@ async function fixture(config: ApplicationIconCatalog) {
   return { dir, source, out: join(dir, '.local/application-icons') }
 }
 
-describe('packaged server icon catalog', () => {
-  it('supports aliases of one origin and multiple server identities', () => {
-    expect(validateApplicationIcons({ ...catalog, servers: { ...catalog.servers, 'https://c.example.invalid': 'first' } }))
-      .toEqual(['first', 'second'])
+describe('packaged application icon catalog', () => {
+  it('accepts an inventory without a mapping', () => {
+    expect(validateApplicationIcons(catalog)).toEqual(['first', 'second'])
   })
 
   it.each(['../outside', 'Default', 'default', 'auto', 'con', 'com9', 'aux', 'lpt3', 'nul', 'prn', 'a'.repeat(33)])(
     'refuses unsafe or reserved file identifiers (%s)', id => {
-      expect(() => validateApplicationIcons({ icons: [{ id }], servers: { [alpha]: id } })).toThrow()
+      expect(() => validateApplicationIcons({ icons: [{ id }] })).toThrow()
     })
 
-  it.each(['http://alpha.example.invalid', alpha + '/', alpha + '?x=1', alpha + '/nested', alpha + ':443',
-    'https://user@alpha.example.invalid', '*.example.invalid', 'https://*.example.invalid'])('rejects noncanonical origin %s', origin => {
-    expect(() => validateApplicationIcons({ icons: [{ id: 'first' }], servers: { [origin]: 'first' } })).toThrow()
+  it('rejects extra fields, old mappings and duplicates', () => {
+    const mapped = { ...catalog, servers: { 'https://example.invalid': 'first' } }
+    const extra = { icons: [{ id: 'first', label: 'example' }] }
+    expect(() => validateApplicationIcons(mapped)).toThrow()
+    expect(() => validateApplicationIcons(extra)).toThrow()
+    expect(() => validateApplicationIcons({ icons: [{ id: 'a' }, { id: 'a' }] })).toThrow()
   })
 
-  it('rejects duplicates, unreferenced files and missing identifiers', () => {
-    expect(() => validateApplicationIcons({ ...catalog, icons: [...catalog.icons, { id: 'first' }] })).toThrow()
-    expect(() => validateApplicationIcons({ ...catalog, servers: { [alpha]: 'first' } })).toThrow()
-    expect(() => validateApplicationIcons({ ...catalog, servers: { [alpha]: 'third' } })).toThrow()
-  })
-
-  it('ships no extra assets with an empty community catalog', async () => {
-    const { dir, out } = await fixture({ icons: [], servers: {} })
+  it('keeps stock artwork with an empty inventory', async () => {
+    const { dir, out } = await fixture({ icons: [] })
     await expect(prepareApplicationIcons(dir)).resolves.toEqual([])
     await expect(readdir(out)).rejects.toMatchObject({ code: 'ENOENT' })
   })
@@ -84,7 +78,7 @@ describe('packaged server icon catalog', () => {
     }
     const config = join(dir, 'apps/desktop/shared/application-icons.json')
     await writeFile(join(out, 'keep.txt'), 'unrelated')
-    await writeFile(config, JSON.stringify({ icons: [], servers: {} }))
+    await writeFile(config, JSON.stringify({ icons: [] }))
     await prepareApplicationIcons(dir)
     expect(await readdir(out)).toEqual(['keep.txt'])
   })
