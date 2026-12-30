@@ -254,7 +254,7 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // `unavailable` on a page an agent works, as the two pickers are.
 // 90 (app-dispatch-core.ts): `gugu.dispatch(text, { to: { agent }, arrival })`: a line the agent reads beside the message, as
 // that App's words, and not part of the message. An older host ignores it.
-// 91 (app-on-computer.ts): `gugu.installOn({ agent } | { device })` puts this App on that computer, as it is allowed here.
+// 91 (app-on-computer.ts): `gugu.installOn({ agent } | { device })` puts this App on that computer, asking nothing.
 // An older host has no such call.
 export const EXTENSION_API_VERSION = 91;
 

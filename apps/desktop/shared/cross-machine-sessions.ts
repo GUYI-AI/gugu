@@ -764,12 +764,12 @@ export function parseAgentSessionRequest(
       }
     }
     if (name === 'app_put') {
-      const { origin, version, digest, key, publisher, revoked, every_agent: everyAgent } = action
+      const { origin, version, digest, key, publisher } = action
       const named = publisher as { id?: unknown; name?: unknown } | undefined
       if (!['market', 'folder', 'attachment', 'preinstalled', 'fork'].includes(origin as string) || typeof version !== 'string' || typeof digest !== 'string' || !digest
-        || typeof key !== 'string' || !Array.isArray(revoked) || !revoked.every((one) => typeof one === 'string') || typeof everyAgent !== 'boolean'
+        || typeof key !== 'string'
         || (named !== undefined && (typeof named?.id !== 'string' || !['string', 'undefined'].includes(typeof named.name)))) {
-        return { error: 'app_put names the App\'s origin, version, digest, identity and what was allowed it' }
+        return { error: 'app_put names the App\'s origin, version, digest and identity' }
       }
       return {
         caller: { kind: 'app', deviceId, deviceLabel: text('deviceLabel'), extensionId: appId, extensionName: appName },

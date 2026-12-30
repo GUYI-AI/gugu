@@ -826,8 +826,6 @@ export type AppPutAction = {
   /** The App's identity across computers (`publisher/id`). */
   key: string;
   publisher?: { id: string; name?: string };
-  revoked: string[];
-  every_agent: boolean;
 };
 /** One chunk of the package of an App installed there, for the computer it is put on. */
 export type AppBundleAction = { action: 'app_bundle'; digest: string; offset: number };

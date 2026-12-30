@@ -25,8 +25,6 @@ import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type C
 import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/market';
 import { appVariantsSchema, type AppVariants, type AppVariant } from '@shared/extensions/variants';
 import { removeTreeSync } from '@main/core/utils/remove-tree';
-import { log } from '@main/lib/logger';
-import { HERE_ALL } from '@shared/extensions/host-actions';
 
 /**
  * Inventory of installed task extensions. The extensions root holds one
@@ -43,8 +41,6 @@ export const APP_MANIFEST_FILENAME = 'manifest.json';
 /** Dot-prefixed so an interrupted install can never be mistaken for inventory. */
 const STAGING_PREFIX = '.staging-';
 const TRASH_PREFIX = '.trash-';
-/** The version a new one is replacing: not swept, so it survives a swap that could neither finish nor put it back. */
-const PREVIOUS_PREFIX = '.previous-';
 
 /**
  * Where withdrawn permissions are recorded, as `{ [extensionId]: host[] }`.
@@ -167,12 +163,6 @@ const OPEN_WITH_KEY = /^(session|chat):(\.[a-z0-9][a-z0-9.+-]*|[a-z0-9_*+-][a-z0
  * reads together: without it, a manifest edited while the confirm dialog is up
  * installs permissions that were never shown to anyone.
  */
-/** What the person had taken back and given on the computer an App is put from. */
-export interface CarriedGrants {
-  revoked: readonly string[];
-  everyAgent: boolean;
-}
-
 export interface InspectedApp {
   manifest: ExtensionManifest;
   manifestDigest: string;
@@ -493,7 +483,7 @@ export class AppsService {
    * permission list the user agreed to. It is required rather than optional: the
    * check is only worth anything if no caller can install without it.
    */
-  installFromDirectory(sourceDir: string, consentedDigest: string, origin: AppOrigin, publisher?: AppPublisher, variant?: AppVariant, marketSource?: MarketInstallRecord, carried?: CarriedGrants): InstalledApp {
+  installFromDirectory(sourceDir: string, consentedDigest: string, origin: AppOrigin, publisher?: AppPublisher, variant?: AppVariant, marketSource?: MarketInstallRecord): InstalledApp {
     const { source, manifest, manifestDigest } = this.validateSource(sourceDir);
     requireAppPlatform(manifest, 'desktop');
     // Read the withdrawal record up front. It is written after the bundle lands,
@@ -520,7 +510,6 @@ export class AppsService {
     // @@@same-bundle - The files already here, byte for byte (an App installed from its card in a chat, then from the
     // market it was packed from): nothing to copy. What the install records — its origin, where the market keeps its
     // code, its publisher, its grants — is written below either way.
-    if (carried) this.carryGrants(manifest.id, firstInstall && approval.identity, carried, { origin, publisher, origins, publishers, revocations });
     if (!sameBundle(source, target, origin)) this.replaceInstalledBundle(source, staging, target, manifest, consentedDigest, origin, variantState);
     this.retainInstallRevocations(manifest, approval.approved, revocations);
     origins[manifest.id] = origin;
@@ -538,30 +527,10 @@ export class AppsService {
     this.applyFirstInstallDefaults(manifest, firstInstall);
     const installed = this.get(manifest.id);
     this.forgetAuthorities(manifest.id);
-    if (approval.resetUnreadBinding || carried?.revoked.includes('chat:unread')) this.forgetConversationUnreadBindings(manifest.id);
+    if (approval.resetUnreadBinding) this.forgetConversationUnreadBindings(manifest.id);
     if (origin !== 'preinstalled') activitySignal({ event_id: randomUUID(), kind: firstInstall ? 'app.installed' : 'app.replaced',
       object_id: manifest.id, app_version: manifest.version, occurred_at: Date.now() });
     return installed;
-  }
-
-  /**
-   * What the person had taken back and given where an App comes from (`gugu.installOn`). Written before its files land and
-   * never undone: wherever the install stops after this, the App is allowed no more here than it was there.
-   */
-  private carryGrants(id: string, firstOf: AppIdentity | null, carried: CarriedGrants, { origin, publisher, origins, publishers, revocations }: {
-    origin: AppOrigin; publisher?: AppPublisher; origins: Record<string, AppOrigin>; publishers: Record<string, AppPublisher>; revocations: Record<string, string[]>;
-  }): void {
-    // Added to what is taken back here; once the files are in, `retainInstallRevocations` drops what nothing declares.
-    revocations[id] = [...new Set([...(revocations[id] ?? []), ...carried.revoked])];
-    this.revocationsFile.write(revocations);
-    // Where it is given is the person's from the first install on: an upgrade changes nothing.
-    if (!firstOf) return;
-    // An App with no origin or publisher on record counts as given to every agent: name it before its files are there.
-    origins[id] = origin;
-    this.originsFile.write(origins);
-    if (publisher) publishers[id] = { ...publisher };
-    this.publishersFile.write(publishers);
-    this.setGivenHere(firstOf, carried.everyAgent ? [HERE_ALL] : []);
   }
 
   private installApproval(manifest: ExtensionManifest, origin: AppOrigin, publisher?: AppPublisher) {
@@ -618,29 +587,21 @@ export class AppsService {
 
       if (fs.existsSync(target)) {
         if (variantState) this.cacheVariant(manifest.id, variantState.active, target);
-        displaced = path.join(this.rootDir, `${PREVIOUS_PREFIX}${manifest.id}-${randomHex()}`);
+        displaced = path.join(this.rootDir, `${TRASH_PREFIX}${manifest.id}-${randomHex()}`);
         fs.renameSync(target, displaced);
       }
       fs.renameSync(staging, target);
     } catch (error) {
       // Put the working install back. Losing the extension the user already had
       // is a worse outcome than the upgrade they attempted not happening.
-      if (displaced && !fs.existsSync(target)) fs.renameSync(displaced, target);
+      if (displaced && !fs.existsSync(target)) {
+        fs.renameSync(displaced, target);
+        displaced = null;
+      }
       throw error;
     } finally {
       removeTreeSync(staging);
-    }
-    if (displaced) this.discardPrevious(manifest.id, displaced);
-  }
-
-  /** The new version is in: failing to delete the old one does not fail the install. */
-  private discardPrevious(id: string, previous: string): void {
-    try {
-      const trash = path.join(this.rootDir, `${TRASH_PREFIX}${id}-${randomHex()}`);
-      fs.renameSync(previous, trash);
-      removeTreeSync(trash);
-    } catch (error) {
-      log.warn('The replaced App version was not deleted', { extensionId: id, error });
+      if (displaced) removeTreeSync(displaced);
     }
   }
 
