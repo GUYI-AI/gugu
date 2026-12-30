@@ -101,6 +101,8 @@ interface SheetProps {
   testId?: string
   /** Accessible label for the dialog. */
   ariaLabel?: string
+  /** `false`: opening it leaves the keyboard where it is. */
+  initialFocus?: DialogPrimitive.Popup.Props['initialFocus']
   /** Explicit focus target for a nested sheet to restore when it closes. */
   finalFocus?: DialogPrimitive.Popup.Props['finalFocus']
   /**
@@ -159,7 +161,7 @@ export function Sheet({
   desktopMaxHeight = 'min(560px, calc(100dvh - 32px))',
   desktopHeight,
   mobileHeight = '85dvh', fullScreenMobile = false, mobileFitContent = false, mobileViewportRoot = false,
-  testId, ariaLabel, finalFocus, focusFrame = false, titleId,
+  testId, ariaLabel, initialFocus, finalFocus, focusFrame = false, titleId,
   closeOnBackdrop = true, backgroundInteractive = false, dimNested = false, zIndex: zIndexProp,
 }: SheetProps) {
   const { t } = useTranslation()
@@ -247,7 +249,7 @@ export function Sheet({
             ref={setPopup}
             className={cn('gg-sheet-content', sheetContentMotion)}
             aria-modal={interaction.ariaModal}
-            initialFocus={focusFrame ? { current: popup } : undefined}
+            initialFocus={focusFrame ? { current: popup } : initialFocus}
             finalFocus={finalFocus}
             {...(titleId ? { 'aria-labelledby': titleId } : {})}
             data-testid={testId}

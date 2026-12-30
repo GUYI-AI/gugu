@@ -1,4 +1,5 @@
 import { app, webContents, type WebContents } from 'electron';
+import { watchPersonInput } from '../../../foundation/person-input';
 import {
   isBrowserPartition,
   type WebviewAttachParams,
@@ -146,6 +147,7 @@ function handleDidAttachWebview(attached: WebContents): void {
 
 /** The host's shortcuts that work from inside an App page. */
 export function bindAppPageShortcuts(attached: WebContents): void {
+  watchPersonInput(attached);
   browserWebContentsRegistry.bindAppShortcuts(attached, (command) => {
     const exit = PAGE_EXIT_COMMANDS.find((id) => id === command);
     if (exit) {

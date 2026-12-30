@@ -13,6 +13,7 @@ import { BrowserWindow, clipboard, ipcMain, session, shell, webContents, type Ip
 import { endPictures, pictureOf } from './app-look-picture';
 import { hardenAppDocumentPreferences, resolveAppBridgePreload } from '../app-pages/webview';
 import { embedderOf } from '../../../../foundation/view-page-host';
+import { personJustPressed } from '../../../../foundation/person-input';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
@@ -1263,6 +1264,12 @@ function chatPeerOf(value: unknown): string | null {
 }
 
 /** The page a page's own verb is about (`VerbFacts.hosts`): `answerCall` let no other caller through. */
+/** A dialog takes the keyboard only from a page the person has just pressed in (@@@person-input). */
+function openerJustPressed(pageId: number): boolean {
+  const page = webContents.fromId(pageId);
+  return !!page && personJustPressed(page);
+}
+
 function thePage(caller: BridgeCaller): SurfaceBinding {
   if (!caller.binding) throw new Error('Only a page has this');
   return caller.binding;
@@ -1376,6 +1383,7 @@ const pageDispatchHandlers = {
         id: modal.id, extensionId: appId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
         title: modal.options.title, size: modal.options.size,
         partition: appPartition(appId, pageStorageAccount()), entryUrl: appResourceUrl(appId, modal.options.entry),
+        takesKeyboard: openerJustPressed(caller.pageId),
       } });
     } catch (error) {
       await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));

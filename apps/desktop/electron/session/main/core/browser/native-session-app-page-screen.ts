@@ -1,3 +1,4 @@
+import { injectInput } from '../../../../foundation/person-input';
 import { log } from '@main/lib/logger';
 import { EventEmitter } from 'node:events';
 import type { WebContents } from 'electron';
@@ -108,8 +109,8 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
       const zoom = wheel ? this.page.getZoomFactor() : 1;
       const send = () => {
         borrowDebugger(this.page.debugger);
-        return this.page.debugger.sendCommand(method, wheel
-          ? { ...params, deltaX: Number(params.deltaX) * zoom, deltaY: Number(params.deltaY) * zoom } : params);
+        return injectInput(() => this.page.debugger.sendCommand(method, wheel
+          ? { ...params, deltaX: Number(params.deltaX) * zoom, deltaY: Number(params.deltaY) * zoom } : params));
       };
       answered = this.hand ? this.hand.inject(send, wheel) : send();
       answered.catch(() => {});

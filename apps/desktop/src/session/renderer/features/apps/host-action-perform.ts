@@ -138,7 +138,7 @@ export function performOpenAppModal(action: ActionOf<'openAppModal'>, pageId: nu
   };
   showAppModal({
     id: action.page.id, title: action.page.title, appName: action.page.appName, size: action.page.size,
-    url: action.page.entryUrl, partition: action.page.partition,
+    url: action.page.entryUrl, partition: action.page.partition, takesKeyboard: action.page.takesKeyboard,
     opener: previous instanceof at.defaultView!.HTMLElement ? previous as HTMLElement : at.body,
     container: auxWindows.layerOf(at),
     focus, dismiss,
@@ -154,7 +154,7 @@ export function performOpenAppModal(action: ActionOf<'openAppModal'>, pageId: nu
         const webContentsId = (element as BrowserWebviewElement).getWebContentsId();
         void control({ type: 'bind', id: action.page.id, webContentsId }).then(() => {
           if (guest !== element) return;
-          boundId = webContentsId; report(); return focus('first');
+          boundId = webContentsId; report(); return action.page.takesKeyboard ? focus('first') : undefined;
         }).catch((error: unknown) => { if (guest === element) void fail(error); });
       };
       const gone = () => void fail(new Error('The App modal content process exited'));
