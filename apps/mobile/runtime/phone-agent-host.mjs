@@ -97,7 +97,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     actions: null,
     lastHeartbeatAt: null,
     heartbeatConfig: null,
-    configRevision: 0,
+    pendingConfig: null,
     authenticated: false,
     rpcConnected: false,
     heartbeatHealthy: false,
@@ -347,7 +347,11 @@ async function recoverPhoneHostAdmissions(host) {
 
 function startPhoneHostTimers(host, tick, reconcileInboxes) {
   const { store } = host
-  host.heartbeatTimer = setInterval(() => { void host.heartbeat().catch((error) => host.warn(error.message)) }, HEARTBEAT_MS)
+  host.heartbeatTimer = setInterval(() => {
+    // Do not advertise the old grants while a failed logout's handoff is being verified.
+    if (!host.ready && host.pendingConfig) return
+    void host.heartbeat().catch((error) => host.warn(error.message))
+  }, HEARTBEAT_MS)
   host.reconciliationTimer = setInterval(() => {
     // Broadcasts are an optimization; the DB queue and unread cursor remain authoritative.
     void host.drain().catch((error) => host.warn(error.message)) // Also settles expired waits while offline.
@@ -1282,6 +1286,7 @@ async function withdrawPhoneHostCapability(host) {
 function closePhoneHost(host) {
   const { abort, inboxScans, cancelTurn, store } = host
   if (host.closing) return host.closing
+  host.pendingConfig = null
   host.stopped = true; host.ready = false; abort.abort(new Error(phoneText().stopped))
   inboxScans.clear()
   clearInterval(host.heartbeatTimer); clearInterval(host.reconciliationTimer)
@@ -1318,23 +1323,28 @@ async function configurePhoneHost(host, command) {
     throw new Error('不能在当前手机宿主上切换账号或设备')
   }
   if (next.recordingSyncEnabled === false) setRecordingStream(host, false)
-  // A slower identity check must not undo a later revocation, in either the session or the manifest.
-  const revision = ++host.configRevision
-  const current = () => revision === host.configRevision && !host.stopped && !host.signingOut
+  if (host.stopped) return
+  // The latest handoff is also its identity. A pending logout pauses it; only a failed logout revalidates it.
+  const config = { ...next }
+  host.pendingConfig = config
+  if (host.signingOut) return
+  const current = () => host.pendingConfig === config && !host.signingOut
   try {
-    await host.cloud.configure(next, current)
+    await host.cloud.configure(config, current)
+    if (!current()) return
+    setPhoneLocale(config.locale)
+    host.config = config
+    // The earlier write owns its failure. Recheck the latest handoff after either outcome.
+    if (host.heartbeating) await Promise.allSettled([host.heartbeating])
+    if (!current()) return
+    if (command.type === 'host_start' || !heartbeatCoversConfig(host)) await host.heartbeat()
+    else await reportPhoneAgents(host) // A recent device renewal says nothing about pending agent writes.
+    host.publish()
   } catch (error) {
     if (current()) throw error
-    return
+  } finally {
+    if (current()) host.pendingConfig = null
   }
-  if (!current()) return
-  setPhoneLocale(next.locale)
-  host.config = { ...next }
-  // The earlier write owns its failure. Once it settles, only the latest handoff can renew the row.
-  if (host.heartbeating) await Promise.allSettled([host.heartbeating])
-  if (!current()) return
-  if (command.type === 'host_start' || !heartbeatCoversConfig(host)) await host.heartbeat()
-  host.publish()
 }
 
 async function handlePhoneHostCommand(host, command) {
@@ -1382,10 +1392,17 @@ async function completePhoneAuthRequest(host, command) {
       setRecordingStream(host, false)
       host.updateReadiness()
       const session = await host.cloud.signOut()
+      host.pendingConfig = null
       emit({ type: 'auth_result', ownerId, id: command.id, session, signedOut: true })
       setImmediate(() => { void host.close() }); return
     }
     const session = await host.cloud.session(command.action === 'refresh' ? command.refreshToken : undefined)
     emit({ type: 'auth_result', ownerId, id: command.id, session })
-  } catch (error) { host.signingOut = false; emit({ type: 'auth_result', ownerId, id: command.id, error: { code: error.code ?? 'auth_failed', status: error.status ?? null, permanent: error.permanent === true, message: error.message } }); host.updateReadiness() }
+  } catch (error) {
+    const retry = host.signingOut && host.pendingConfig
+    host.signingOut = false
+    emit({ type: 'auth_result', ownerId, id: command.id, error: { code: error.code ?? 'auth_failed', status: error.status ?? null, permanent: error.permanent === true, message: error.message } })
+    if (retry) return configurePhoneHost(host, { type: 'configure', config: retry })
+    host.updateReadiness()
+  }
 }

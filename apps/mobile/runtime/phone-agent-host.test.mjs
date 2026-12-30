@@ -362,7 +362,7 @@ test('phone presence budget closing an already idle host withdraws capability wi
   } finally { await fx.close() }
 })
 
-for (const fails of [false, true]) test(`phone presence budget joins an in-flight idle write and retries only after failure (fails=${fails})`, async t => {
+for (const fails of [false, true]) test(`phone presence budget joins an in-flight idle write and retries only after failure (fails=${fails})`, async () => {
   let turns = 0, armed = false, held = false
   let beginTurn, finishTurn, beginIdle, finishIdle
   const running = new Promise(resolve => { beginTurn = resolve })
@@ -396,16 +396,13 @@ for (const fails of [false, true]) test(`phone presence budget joins an in-fligh
     await idleStarted
     const deviceWrites = () => fx.calls.filter(([name]) => name === 'upsert_device' || name === 'update_device').length
     const beforeHeartbeat = deviceWrites()
-    // Exercise a due heartbeat while the idle publication is still in flight.
-    const now = Date.now
-    let elapsed = 30_000
-    t.mock.method(Date, 'now', () => now() + elapsed)
-    heartbeat = fx.host.handle({ type: 'configure', config: fx.config })
-    await until(() => deviceWrites() > beforeHeartbeat, fx.events)
+    let complete = false
+    heartbeat = fx.host.handle({ type: 'configure', config: fx.config }).then(() => { complete = true })
     await new Promise(resolve => setImmediate(resolve))
+    assert.equal(deviceWrites(), beforeHeartbeat)
+    assert.equal(complete, false, 'the existing idle write is still pending')
     assert.equal(idleWrites() - beforeIdle, 1)
     finishIdle(); await heartbeat
-    elapsed += 30_000
     await fx.host.handle({ type: 'configure', config: fx.config })
     assert.equal(idleWrites() - beforeIdle, fails ? 2 : 1)
   } finally { finishTurn(); finishIdle(); await heartbeat?.catch(() => undefined); await fx.close() }
@@ -431,7 +428,6 @@ test('phone presence budget coalesces a tool burst and publishes its final actio
     await until(() => fx.host.state().execution === null && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
     await fx.host.handle({ type: 'configure', config: fx.config })
     const before = reports().length
-    at = Date.now()
     t.mock.method(Date, 'now', () => at)
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'presence burst', clientRequestId: randomUUID() }], randomUUID())
     await running
@@ -2472,6 +2468,66 @@ test('a failed timer heartbeat does not discard a waiting configure or restore r
     assert.equal(fx.devices[0].label, 'updated')
     assert.equal(fx.host.state().ready, true)
   } finally { retry.resolve(); old.resolve({ data: {}, error: null }); await fx.close() }
+})
+
+for (const outcome of ['failed', 'superseded', 'signed out', 'stopped']) test(`configure during logout revalidates the latest handoff only after failure (${outcome})`, async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  const started = Promise.withResolvers(), checked = Promise.withResolvers(), logout = Promise.withResolvers()
+  const recheck = Promise.withResolvers()
+  let checks = 0, actions
+  const fx = await fixture(async () => {}, {
+    prepare: ({ cloud }) => {
+      cloud.signOut = () => logout.promise
+      cloud.configure = async () => {
+        if (++checks === 2) { started.resolve(); await checked.promise }
+        if (checks === 3) await recheck.promise
+      }
+    },
+    actionFactory: async ({ getManifest }) => {
+      actions = getManifest
+      return { tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }
+    },
+  })
+  const configure = enabled => {
+    const config = structuredClone(fx.config)
+    config.grants.calendar = enabled
+    config.deviceRow.capabilities.actions.actions = [{ name: 'calendar.read', available: enabled }]
+    return fx.host.handle({ type: 'configure', config })
+  }
+  try {
+    await configure(true)
+    const before = pulses(fx)
+    const change = configure(false)
+    await started.promise
+    const pending = fx.host.handle({ type: 'auth_request', action: 'sign_out', id: randomUUID() })
+    await flushInbox()
+    assert.equal(fx.host.state().ready, false)
+    checked.resolve()
+    await change
+    assert.equal(pulses(fx), before)
+    if (outcome === 'superseded') await configure(true)
+    if (outcome === 'stopped') await fx.host.close()
+    if (outcome === 'signed out') logout.resolve({})
+    else logout.reject(new Error('could not sign out'))
+    await advanceInbox(t, 30_000)
+    assert.equal(pulses(fx), before)
+    recheck.resolve()
+    await pending
+    await flushInbox()
+    if (outcome === 'failed' || outcome === 'superseded') {
+      const expected = outcome === 'superseded'
+      assert.equal(checks, 3)
+      assert.equal(pulses(fx), before + 1)
+      assert.equal(actions()[0].available, expected)
+      assert.equal(fx.devices[0].capabilities.actions.actions[0].available, expected)
+      await advanceInbox(t, 30_000)
+      assert.equal(fx.devices[0].capabilities.actions.actions[0].available, expected)
+    } else {
+      assert.equal(checks, 2)
+      assert.equal(pulses(fx), before)
+      assert.equal(fx.host.state().ready, false)
+    }
+  } finally { recheck.resolve(); checked.resolve(); logout.resolve({}); await fx.close() }
 })
 
 test('an unchanged phone heartbeat renews presence without registering the device row again', async t => {
