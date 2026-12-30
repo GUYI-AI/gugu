@@ -268,9 +268,15 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
       // A pin can land on the current pixel. Require the next real measurement even if no scroll event fires.
       if (confirmPosition) reportedRef.current = null
       const range = rangeRef.current
+      // The append layout may already have pinned the list. Check both the last measurement and
+      // the live position: a pending scroll report can leave a stale gap for the next resize.
+      const scroller = scrollerRef.current, last = lastFrameRef.current
+      if (reportedRef.current && !pending.current && paintedRef.current === range.key && slice.toId === undefined &&
+          last.gap === 0 && scroller && scroller.scrollTop === last.top && scroller.clientHeight > 0 &&
+          scroller.scrollHeight - scroller.clientHeight === last.top) return
       pending.current = { key: range.key, align: 'end', offset: 0 }
       setSlice(s => ({ ...s, toId: undefined }))
     },
-  }), [])
+  }), [scrollerRef, slice.toId])
   return { start, end }
 }
