@@ -96,7 +96,13 @@ function makeChannelProxy(
 ): unknown {
   return new Proxy(
     function (...args: unknown[]) {
-      return invoke(parts.join('.'), ...args);
+      // A host can disappear before dispatch (e.g. an account switch during effect cleanup).
+      // Reject like any other RPC failure, keeping a successful invocation's original promise.
+      try {
+        return invoke(parts.join('.'), ...args);
+      } catch (error) {
+        return Promise.reject(error);
+      }
     },
     {
       get(target, key) {
