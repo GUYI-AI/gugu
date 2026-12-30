@@ -1737,13 +1737,12 @@ export class AcpChatStore {
     // A spawned child has a durable first utterance. Once its ACP cell is ready and idle,
     // an empty history is a record-integrity failure, not a valid empty conversation. Surface it
     // instead of rendering a silent blank panel (the old Claude rendezvous bypass shape, #4949).
-    const childSession = session?.spawnedBySessionId;
+    // Only a page with a timeline is judged: a side chat starts empty, and the record it reads is its source's.
     const stateAfterLoad = clientSession.sessionState.current();
-    const turnCount = history ? history.data.turns.length : this._history!.state.turns.length;
     if (
-      childSession
-      && session?.firstUtterance
-      && turnCount === 0
+      session?.spawnedBySessionId
+      && session.firstUtterance
+      && this._history?.state.turns.length === 0
       && stateAfterLoad.lifecycle === 'ready'
       && !stateAfterLoad.isGenerating
       && stateAfterLoad.queuedPrompts.length === 0
