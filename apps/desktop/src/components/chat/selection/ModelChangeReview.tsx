@@ -38,7 +38,7 @@ function ReviewRow({ agent, row, otherGroups }: {
         <span className="truncate font-medium text-[var(--fg)]" title={name}>{name}</span>
         {row && <span className="ms-auto max-w-[48%] truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{row.home.name}</span>}
       </div>
-      {otherGroups.length > 0 && <div className="mt-0.5 text-[length:var(--font-caption)] leading-relaxed break-words text-[var(--text-secondary)]">
+      {otherGroups.length > 0 && <div className="mt-1 text-[length:var(--font-caption)] leading-relaxed break-words text-[var(--text-secondary)]">
         {t('chatList.modelOtherGroups', { groups: otherGroups.join(t('chatList.nameSeparator')) })}
       </div>}
     </div>

@@ -120,8 +120,12 @@ export function createRosters(at: {
     table.write(ids.map(id => { const room = answered.get(id) ?? null; return { kind: 'fact', key: rosterKey(id), value: room, ...(room ? { v: String(room.v) } : {}), sent } }))
     const moved = ids.flatMap(id => { const was = before.get(id), now = get(id); return was && now && now !== was ? seatsMoved(id, was.seats, now.seats) : [] })
     const drawn = ids.filter(id => looked.has(id))
-    for (const id of drawn) looked.get(id)!.failed = false
-    if (drawn.length) at.changed(drawn)
+    // Even an HTTP success can still owe the announced version. Keep a manual retry available.
+    for (const id of drawn) looked.get(id)!.failed = !isCurrent(id)
+    if (drawn.length) {
+      at.changed(drawn)
+      reviewChanged()
+    }
     if (moved.length) at.moved(moved)
   }
 
@@ -276,7 +280,8 @@ export function createRosters(at: {
       snapshot(viewerId: string, ids: readonly string[]) {
         if (whole === 'failed') return 'list-error'
         if (ids.some(id => !isCurrent(id) && looked.get(id)?.failed)) return 'roster-error'
-        if (whole === 'reading' || !table.hasWholeList() || table.unsettled().length) return 'pending'
+        if (whole === 'reading' || !table.hasWholeList()) return 'pending'
+        if (table.unsettled().length) return 'list-error'
         const groups = new Set(table.listed()
           .filter(c => c.chat?.value.kind === 'group' && c.chat.value.status === 'active').map(c => c.id))
         if (groups.size !== ids.length || ids.some(id => !groups.has(id) || !isCurrent(id))) return 'pending'

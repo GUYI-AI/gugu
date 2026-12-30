@@ -231,6 +231,7 @@ it('waits for other groups, retries failed rosters together and requires an expl
   const retry = Promise.withResolvers<unknown>();
   const read = vi.fn<(ids: readonly string[]) => Promise<unknown>>().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
   const table = createCellTable('user-1');
+  table.write([{ kind: 'stood', channel: 'user:user-1' }]);
   listGroups(table, 3);
   const source = rosterSource(table, read);
   const ui = reviewGroupModel();
@@ -274,6 +275,7 @@ it('requires a whole list after disk restore and rechecks a held roster at click
   const table = createCellTable('user-1');
   table.restore(old.all(), new Map(['g-0', 'g-1'].map(id =>
     [rosterKey(id), restoredRoster({ chat_id: id, v: 1, seats: [] })])));
+  table.write([{ kind: 'stood', channel: 'user:user-1' }]);
   const answer = (ids: readonly string[], v: number) => ({ complete: true, people: [],
     rooms: ids.map(chat_id => ({ complete: true, chat_id, roster_v: v,
       seats: v === 1 ? [] : [['writer', null, 'agent', null, null, 0, 0]] })) });
@@ -302,6 +304,11 @@ it('requires a whole list after disk restore and rechecks a held roster at click
     await until('cached B offers retry', () => !!ui.retry());
     expect(source.rosters.get('g-1')?.v).toBe(1);
     expect(ui.confirm().disabled).toBe(true);
+    // A reply older than the announced version is still incomplete.
+    const attempts = read.mock.calls.length;
+    await act(async () => ui.retry().click());
+    await until('stale successful read still offers retry', () => read.mock.calls.length > attempts && !!ui.retry());
+    expect(ui.confirm().disabled).toBe(true);
     read.mockResolvedValueOnce(answer(['g-1'], 2));
     await act(async () => ui.retry().click());
     await until('new B visible', () => !!ui.review().textContent?.includes('Also in Group 1'));
@@ -321,6 +328,34 @@ it('requires a whole list after disk restore and rechecks a held roster at click
     expect(ui.apply).not.toHaveBeenCalled();
     await act(async () => ui.confirm().click());
     expect(ui.apply).toHaveBeenCalledTimes(1);
+  } finally { await source.dispose(); }
+});
+
+it('rejects HTTP-only coverage while the user channel is down, then waits for a new whole read', async () => {
+  harness = createReactHarness();
+  const table = createCellTable('user-1');
+  const channel = 'user:user-1';
+  table.write([{ kind: 'stood', channel }]);
+  listGroups(table, 3);
+  const source = rosterSource(table, async () => ({ complete: true, rooms: [], people: [] }));
+  const ui = reviewGroupModel();
+  try {
+    await ui.draw('ready');
+    await until('ready before user channel falls', () => !ui.confirm().disabled);
+    const click = ui.confirm();
+    await act(async () => {
+      table.write([{ kind: 'dropped', channel }]);
+      click.click();
+    });
+    expect(ui.apply).not.toHaveBeenCalled();
+    expect(ui.confirm().disabled).toBe(true);
+    await act(async () => listGroups(table, 3));
+    expect(ui.confirm().disabled).toBe(true);
+    await act(async () => { table.write([{ kind: 'stood', channel }]); });
+    expect(ui.confirm().disabled).toBe(true);
+    await act(async () => listGroups(table, 3));
+    await until('whole read after reconnect', () => !ui.confirm().disabled);
+    expect(ui.apply).not.toHaveBeenCalled();
   } finally { await source.dispose(); }
 });
 
