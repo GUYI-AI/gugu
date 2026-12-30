@@ -567,6 +567,7 @@ export default {
     },
     "memberJoined": {
       "joined": " 加入了群聊",
+      "joinedTopic": " 加入了话题",
       "mentionHint": "在输入框里 @{{name}}",
       "separator": "、"
     },

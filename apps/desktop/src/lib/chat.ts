@@ -460,6 +460,12 @@ export const chatService = {
     return admin.invite(chatId, userId, groupInvitationNote(String(group.name)), confirmed)
   },
 
+  // Seats people of the source group in a topic, with its join line (chat.add_topic_members).
+  async addTopicMembers(topicId: string, userIds: readonly string[]): Promise<void> {
+    const { error } = await chatDb.rpc('add_topic_members', { p_chat_id: topicId, p_user_ids: userIds })
+    if (error) throw new Error(error.message)
+  },
+
   // @@@remove-member - Generic remove (manager removing a member, or an owner taking their own agent out); for agents this also cleans up group_agent_states.
   // The removed seat's list version (@@@list-v); none when the seat is not a human's (another's agent).
   async removeGroupMember(chatId: string, userId: string): Promise<string | null> {

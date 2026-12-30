@@ -371,7 +371,7 @@ const MessageListRow = memo(function MessageListRow({ id, view, shared, seenRows
       {view.agentFloodNotice ? (
         <div inert={selectMode || undefined}><AgentFloodSystemNotice messageId={msg.id} content={msg.content ?? ''} onUndone={handlers.onAgentFloodUndone} /></div>
       ) : notice?.kind === 'member-joined' ? (
-        <div inert={selectMode || undefined}><MemberJoinNotice userIds={notice.userIds} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} /></div>
+        <div inert={selectMode || undefined}><MemberJoinNotice userIds={notice.userIds} topic={notice.topic} content={msg.content ?? ''} memberProfiles={bubbleMemberProfiles} onMention={handlers.onMentionMember} /></div>
       ) : (
         <div
           data-message-select-row={selectMode ? msg.id : undefined} data-mine={selectMode && msg.is_mine ? '' : undefined}

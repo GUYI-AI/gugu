@@ -570,6 +570,7 @@ export default {
     },
     "memberJoined": {
       "joined": " joined the group",
+      "joinedTopic": " joined the topic",
       "mentionHint": "Mention {{name}} in the message box",
       "separator": ", "
     },

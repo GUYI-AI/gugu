@@ -24,8 +24,8 @@ const reasonOf = (error: unknown) => String((error as Error)?.message ?? error)
 
 // 群里「添加成员」= 与新建群聊同一个选择器;已在群里的勾着、不能取消。人与 Agent 走同一个 inviteGroupMember:
 // 关系内的直接加入,其余发邀请,需审批的群里 Agent 落一条待审请求。成功的从候选里变成「已在群里」,失败的留在已选里重试。
-// 邀请进话题(topic)是同一个选择器:默认在「本群」;选了群外的,先走上面那一步进群,再和群里的一起被一条 @ 拉进话题
-// (话题只收来源群里的人,服务端 join_topic_participants);还在等同意 / 审批的,进群后再邀请。
+// 邀请进话题(topic)是同一个选择器:默认在「本群」;选了群外的,先走上面那一步进群,再和群里的一起拉进话题
+// (话题只收来源群里的人;时间线上各记一行「加入了话题」),随后一条 @ 叫到他们;还在等同意 / 审批的,进群后再邀请。
 export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHumans, humanDeniedHint, initialSelectedIds, onClose, onReload }: {
   chatId: string
   /** Inviting into this topic of the group: its id and who already sits in it. */
@@ -65,9 +65,10 @@ export function AddGroupMembers({ chatId, topic, snapshot, settings, canInviteHu
         pendingApproval > 0 ? t('group.picker.pendingApproval', { count: pendingApproval }) : '',
         invited > 0 ? t('group.picker.invitationSent', { count: invited }) : '',
       ].filter(Boolean).join(' ') || null
-  // The topic seats only its group's members: whoever is in the group now goes in by one addressed message.
+  // The topic seats only its group's members: whoever is in the group now is seated, then called by one addressed message.
   const intoTopic = async (seated: string[]) => {
     if (!topic || !seated.length) return
+    await chatService.addTopicMembers(topic.id, seated)
     if (!await sendMessageToChat(topic.id, t('topic.invitationText'), { toUserIds: seated })) throw new Error(t('outbox.sendFailed'))
   }
   // gugu-dev#2745 A bot removed from this group can only come back here (外部接入); one waiting for approval is not removed.

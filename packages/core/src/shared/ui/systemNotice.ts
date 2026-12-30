@@ -3,13 +3,14 @@ import type { MessageItem } from '../types/chat'
 
 // @@@system-notice 系统行用 client_message_id = `<种类>:<本条消息 id>:<载荷>`，核对中段来拒绝伪造。
 // `content` 给旧客户端和 agent，也是未知种类的默认显示；实时与历史消息共用同一列。
-// `member-joined` (#6386) 由 chat_members 触发器无发送者写入，带逗号分隔的入群者 id。
+// `member-joined` (#6386) 由 chat_members 触发器无发送者写入，带逗号分隔的入群者 id；话题里拉进人的那一行是
+// `topic-member-joined`（另起一种：不认得它的旧客户端照原文显示，❌ 说成加入群聊）。
 // `member-managed` 带操作者与对象，`webhook-changed` 带操作者。
 // `group-rules` 带 `set`（原文在 content 中）或 `cleared`，`agent-flood` 只有本条消息 id。
 // `turn-failure` 是宿主以失败 agent 的身份写入的 `AgentFailureReason`；`topic-opened` 二段式只带话题 chat id。
 
 export type SystemNotice =
-  | { kind: 'member-joined'; userIds: string[] }
+  | { kind: 'member-joined'; userIds: string[]; topic?: true }
   | { kind: 'turn-failure'; reason: AgentFailureReason }
   | { kind: 'topic-opened'; topicChatId: string }
   | { kind: 'agent-flood' }
@@ -31,8 +32,11 @@ export function parseSystemNotice(msg: NoticeRow): SystemNotice | null {
     return msg.client_message_id?.startsWith(head) ? msg.client_message_id.slice(head.length) : null
   }
   if (msg.sender_user_id === null) {
-    const userIds = payload('member-joined')?.split(',').filter((id) => id.length > 0) ?? []
+    const ids = (kind: string) => payload(kind)?.split(',').filter((id) => id.length > 0) ?? []
+    const userIds = ids('member-joined')
     if (userIds.length > 0) return { kind: 'member-joined', userIds }
+    const topicIds = ids('topic-member-joined')
+    if (topicIds.length > 0) return { kind: 'member-joined', userIds: topicIds, topic: true }
     if (msg.client_message_id === `agent-flood:${msg.id}`) return { kind: 'agent-flood' }
     if (payload('member-managed')) return { kind: 'member-managed' }
     const rules = payload('group-rules')
