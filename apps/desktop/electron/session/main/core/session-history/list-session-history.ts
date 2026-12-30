@@ -1,12 +1,11 @@
 import { isAbsolute } from 'node:path';
 import { canonicalPathAsync, placeUnder } from '@gugu/session-core/files';
 import { eq } from 'drizzle-orm';
-import { appShutdownSignal } from '@main/app/app-shutdown';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { externalSessionFilter } from '../session-import/external-sessions';
-import { codexImportIdentities } from '@main/core/session-import/codex-import-identity';
+import { boundCodexOriginals } from '@main/core/session-import/codex-import-identity';
 import { log } from '@main/lib/logger';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
@@ -211,32 +210,23 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants,
     bindings?.get(joined.session.id)?.replace(/^user:/, '')));
 
-  // Codex resumes in its managed home. A binding alone must not hide the original needed to repair it.
-  const imported = new Set<string>();
-  for (const { session } of guguJoined) {
-    imported.add(session.id);
-    if (session.provider !== 'codex' && session.providerSessionId) imported.add(session.providerSessionId);
-  }
   const originals = localPage?.rows ?? [];
-  const external = params.status === 'not-imported'
-    ? await externalSessionFilter(guguJoined.map(({ session }) => session))
-    : null;
-  const codex = originals.filter(row => row.engine === 'codex');
+  const sessions = guguJoined.map(({ session }) => session);
+  const owners = new Set(sessions.filter(session => session.provider === 'codex').map(session => session.id));
   let codexUnavailable = false;
-  const importedCodex = external ? null : await codexImportIdentities(codex, appShutdownSignal).catch((error: unknown) => {
-    log.warn('[session-history] Could not check Codex imports', { error });
-    codexUnavailable = true;
-    return null;
-  });
-  let codexPending = 0;
-  const localRows = originals.filter(row => {
-    if (external) return external(row.engine, row.providerSessionId);
-    if (row.engine !== 'codex') return !imported.has(row.providerSessionId);
-    if (!importedCodex) return false;
-    const state = importedCodex.get(row)?.verification;
-    if (state === 'pending') { codexPending++; return false; }
-    return state !== 'verified';
-  }).map(toLocalRow);
+  let bound: string[] = [];
+  if (owners.size && originals.some(row => row.engine === 'codex')) {
+    try {
+      bound = await boundCodexOriginals(owners);
+    } catch (error) {
+      log.warn('[session-history] Could not check Codex imports', { error });
+      codexUnavailable = true;
+    }
+  }
+  const external = externalSessionFilter(sessions, bound);
+  const localRows = originals.filter(row =>
+    !(codexUnavailable && row.engine === 'codex') && external(row.engine, row.providerSessionId)
+  ).map(toLocalRow);
 
   const all = [...guguRows, ...localRows];
 
@@ -300,8 +290,7 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
       ? {
           discovered: localPage.discovered,
           indexed: localPage.indexed,
-          pending: (localPage.pending ?? 0) + codexPending,
-          ...(codexPending && { codexPending }),
+          pending: localPage.pending ?? 0,
           stale: localPage.stale,
           ...(codexUnavailable ? { codexUnavailable: true } : {}),
         }

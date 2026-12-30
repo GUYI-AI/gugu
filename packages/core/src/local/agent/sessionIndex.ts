@@ -76,8 +76,6 @@ export interface LocalSessionQuery {
    * 经包装器起的引擎写在哪一组根里都不在的地方：只加报过的那个文件，❌ 去猜包装器的目录。
    */
   managed?: ManagedSessions
-  /** Host-only ownership check, before engine counts and pagination. */
-  include?: (source: TranscriptSource, id: string) => boolean
   offset?: number
   /** 只要某个引擎的会话；不传 = 全部。 */
   source?: TranscriptSource
@@ -285,10 +283,10 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
     }
   }
 
-  function visible(query: LocalSessionQuery, source: TranscriptSource, description: CachedDescription | null): description is CachedDescription {
+  function visible(query: LocalSessionQuery, description: CachedDescription | null): description is CachedDescription {
     if (!description) return false
     if (description.guguOrigin && !query.managed?.has(description.providerSessionId)) return false
-    return query.include?.(source, description.providerSessionId) ?? true
+    return true
   }
 
   function toRow(file: DiscoveredFile, description: CachedDescription): LocalTranscriptSession {
@@ -344,7 +342,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
       const countsBySource = emptyCountsBySource()
       const rows: LocalTranscriptSession[] = []
       for (const [path, entry] of entries) {
-        if (!visible(query, entry.source, entry.description)) continue
+        if (!visible(query, entry.description)) continue
         rows.push(
           toRow(
             {
@@ -387,7 +385,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
         const cached = entries.get(file.path)
         if (cached && cached.mtimeMs === file.mtimeMs && cached.sizeBytes === file.sizeBytes) {
           indexed += 1
-          if (visible(query, file.source, cached.description)) {
+          if (visible(query, cached.description)) {
             rows.push(toRow(file, cached.description))
             countsBySource[file.source] += 1
           }
@@ -427,7 +425,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
           })
           cacheDirty = true
           hydratedCount += 1
-          if (visible(query, file.source, description)) {
+          if (visible(query, description)) {
             rows.push(toRow(file, description))
             countsBySource[file.source] += 1
           }

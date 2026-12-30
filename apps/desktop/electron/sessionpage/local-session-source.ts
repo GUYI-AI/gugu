@@ -23,7 +23,6 @@ import { dataPath } from '@gugu/core/local/state/localData'
 type LocalSessionEngine = TranscriptSource
 
 type ListParams = {
-  include?: (engine: LocalSessionEngine, id: string) => boolean
   cwd?: string
   filePath?: string
   offset?: number
@@ -139,7 +138,6 @@ export function createHostLocalSessionSource(userDataPath: string, scanOptions: 
           cwd: params.cwd,
           filePath: params.filePath,
           managed: params.managed,
-          include: params.include,
           offset: params.offset,
           source: params.engine,
           query: params.query,
