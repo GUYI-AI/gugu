@@ -121,6 +121,7 @@ import {
 import { createDeviceSelfHost } from './device-self-host'
 import { edition as windowEdition } from '@gugu/edition/window'
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
+import { registerApplicationIcon } from './application-icon'
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
 import './phone-device-file' // load order only: used by ./local-session-actions
@@ -975,6 +976,7 @@ registerAccountSessionIpcHandlers({
 })
 
 registerDialogIpcHandlers({ mainWindow: () => state.mainWindow })
+if (!SERVER_MODE) registerApplicationIcon(() => state.mainWindow)
 
 // ── Auto-updater ──────────────────────────────────────────────────────────────
 // Switches, feed and start-up housekeeping: ./update-host (configureAutoUpdater).

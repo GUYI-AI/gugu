@@ -21,7 +21,6 @@ function fixture(cleanup: (dispose: () => void) => void) {
   const prepare = (...ids: unknown[]) => {
     writeFileSync(path.join(shared, 'application-icons.json'), JSON.stringify({
       icons: ids.map(id => ({ id })),
-      servers: Object.fromEntries(ids.map((id, i) => ['https://server' + i + '.example.invalid', id])),
     }))
     return prepareIOSApplicationIcons(root)
   }

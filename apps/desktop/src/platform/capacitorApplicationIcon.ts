@@ -1,12 +1,22 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import { currentApplicationIcon } from '../../shared/application-icon'
+import { applicationIconId, hasApplicationIcons } from '../../shared/application-icon'
 import { rendererLogger } from '../lib/log'
 
 const native = registerPlugin<{ apply(options: { id: string }): Promise<void> }>('GuguApplicationIcon')
 
-export function startPhoneApplicationIcon(): void {
-  if (!Capacitor.isNativePlatform()) return
-  void native.apply({ id: currentApplicationIcon() }).catch((error: unknown) => {
-    rendererLogger('mobile/application-icon').error({ error: String(error) }, 'Could not apply the server application icon')
+type IconHost = { guguApplicationIcon?: (id: string) => Promise<void> }
+
+export function applyAccountIcon(requested?: string): void {
+  const id = applicationIconId(requested)
+  const desktop = (globalThis as IconHost).guguApplicationIcon
+  const change = Capacitor.isNativePlatform() ? native.apply({ id }) : desktop?.(id)
+  void change?.catch((error: unknown) => {
+    rendererLogger('application-icon').error({ error: String(error) }, 'Could not apply the application icon')
   })
+}
+
+// A stock-only update can retire the last alternate. On a branded installation let
+// account resolution make the first choice so iOS does not switch twice at startup.
+export function startPhoneApplicationIcon(): void {
+  if (Capacitor.isNativePlatform() && !hasApplicationIcons) applyAccountIcon()
 }
