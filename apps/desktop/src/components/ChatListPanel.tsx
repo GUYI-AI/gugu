@@ -57,6 +57,8 @@ import { isDom } from '@shared/dom-realm'
 import { deepActiveElement } from '@renderer/features/sidebar/session-navigation-focus'
 import { AddFriendContent, PlusMenuItems } from './chat/chatList/PlusMenu'
 import { ChatRow, type ChatRowActions } from './chat/chatList/ChatRow'
+import { GroupSessionRow } from './chat/chatList/GroupAgentRow'
+import { groupAgentKey, useGroupAgentRows, type GroupAgentRow } from './chat/chatList/groupAgentRows'
 import { FreshAgentRow } from './chat/chatList/FreshAgentRow'
 import { chatIsAgent } from './chat/chatList/chatListRowModel'
 import { supportNoticeTitle, useSupport } from '@/features/support/supportContext'
@@ -130,9 +132,10 @@ const NO_JOINED_GROUPS: readonly JoinedGroup[] = []
 /** A line of the desktop sidebar's list: a conversation, or a task just created whose conversation is not here yet (#2304). */
 type SidebarLine =
   | { readonly row: ChatItem; readonly join?: SidebarJoin; readonly fresh?: undefined }
-  | { readonly fresh: SidebarFreshAgent; readonly row?: undefined; readonly join?: undefined }
+  | { readonly fresh: SidebarFreshAgent | GroupAgentRow; readonly row?: undefined; readonly join?: undefined }
 
-const sidebarLineKey = (line: SidebarLine) => line.fresh ? `task:${line.fresh.sessionId}` : line.row.id
+const sidebarLineKey = (line: SidebarLine) => !line.fresh ? line.row.id
+  : 'agentId' in line.fresh ? groupAgentKey(line.fresh) : `task:${line.fresh.sessionId}`
 
 const LOADING_STATE_STYLE: React.CSSProperties = { padding: '24px', textAlign: 'center', color: COLOR_PLACEHOLDER, fontSize: 'var(--font-body)' }
 const EMPTY_STATE_WRAP_STYLE: React.CSSProperties = { padding: '40px 16px', display: 'flex', justifyContent: 'center' }
@@ -205,6 +208,7 @@ export function ChatListPanel({
     return peers
   }, [bySession, devices, sessions])
   const filters = useSidebarFilters()
+  const grouped = useGroupAgentRows(chats, filters, oneList)
   const [runningOnly, setRunningOnly] = useState(false)
   const compactInbox = useCompactPhoneInbox(mobile)
   const filtering = (oneList || mobile) && filters.length > 0
@@ -213,8 +217,10 @@ export function ChatListPanel({
   const matchesFilters = (chat: ChatItem) => {
     if (!filtering) return true
     const identity = identitiesById[chat.peer_user_id ?? '']
-    const type = chat.kind === 'group' ? 'group' : identity?.type
-    return matchesSidebarFilters(filters, type, explicitCalls.has(chat.id), chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0))
+    const agent = grouped.direct.get(chat.id)
+    const type = chat.kind === 'group' ? 'group' : agent ? 'agent' : identity?.type
+    if (grouped.scoped && chat.kind === 'dm' && !agent && identity?.type !== 'human') return false
+    return matchesSidebarFilters(filters, type, explicitCalls.has(chat.id), !!agent?.unread || chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0))
   }
   // One rule for which conversations are rows, on every list (desktop sidebar, phone Messages, web): oneListShows.
   const agentHomes = useAgentHomes(chats, sidebarPins)
@@ -253,12 +259,13 @@ export function ChatListPanel({
   // A row's time is also that of what lives under it (its topics, my agents living in it): a message there moves the row.
   const roomAgentActivity = useSidebarRoomAgentActivity()
   const living = useMemo(() => livingActivity(chats, roomAgentActivity), [chats, roomAgentActivity])
-  const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY)
+  const activityOf = (chat: ChatItem) => Math.max(activityAt(chat, undefined), living.get(chat.id) ?? Number.NEGATIVE_INFINITY, grouped.direct.get(chat.id)?.time ?? 0)
   const byTime = (left: ChatItem, right: ChatItem) => activityOf(right) - activityOf(left)
   // @@@chat-list-agent-status (#437) - one batched presence subscription for the agents the list draws a status for:
-  // the peers of the private chats. A group row draws none; only the phone's running count follows group members.
+  // private peers plus the filtered group agents, even outside the virtual window. Only phones count running group members.
   const groupSeats = useGroupAgentSeats(mobile ? chats : [], activityOf)
-  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat()), [groupSeats, membership.agentIds])
+  const followed = useMemo(() => membership.agentIds.concat(Object.values(groupSeats).flat(),
+    Array.from(grouped.sessions.values(), agent => agent.agentId)), [groupSeats, membership.agentIds, grouped.sessions])
   const agentStatuses = useAgentDisplayStatuses(followed)
   const shownAgent = useShownAgentStatus() // #7199 宿主闲时收回着的自己的 agent:不画睡团 / 「不在线」
   // 侧栏那一份不搜:搜索是 ⌘K 那一个面板(gugu-dev#181 ⑯);这里只有对话页自己那个搜索框。
@@ -282,7 +289,7 @@ export function ChatListPanel({
   const isListed = (chat: ChatItem) =>
     (hasSearchQuery || visibleIds.has(chat.id))
       && chat.id !== shownAsLead
-      && oneListShows(chat, listedByActivity(chat), agentHomes)
+      && (grouped.direct.has(chat.id) || oneListShows(chat, listedByActivity(chat), agentHomes))
   // A topic is never a row of this list: the desktop one list leaves it to the inner column (oneListShows), the phone to
   // the conversation's own picker (#446); its calls are counted on its source row (chatLineCalls).
   // #2548 one list: the pinned agents' DM rows sit at the very top, newest interaction first, above the pinned conversations.
@@ -314,13 +321,15 @@ export function ChatListPanel({
   const normalLines = joinRows(runningRows(normalMatches), (chat) => blockKey.chat(chat.id), joinedGroups)
   // gugu-dev#2304 a task the task page just created, whose agent has no conversation here yet: its row is drawn among
   // these by time, where that conversation will land, so it stays put when the conversation takes its place.
-  const normalAndFresh: SidebarLine[] = oneList && freshAgents.length > 0
-    ? sidebarFreshLines(freshAgents, normalLines, ({ row }) => rank(row)).map((line) => line.fresh ? { fresh: line.fresh } : line.chat)
+  const taskRows = !oneList ? [] : grouped.sessions.size ? [...freshAgents, ...grouped.sessions.values()] : freshAgents
+  const normalAndFresh: SidebarLine[] = taskRows.length > 0
+    ? sidebarFreshLines(taskRows, normalLines, ({ row }) => rank(row)).map((line) => line.fresh ? { fresh: line.fresh } : line.chat)
     : normalLines
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   const visibleChats = shownChats
-  const visibleChatIds = useMemo(() => visibleChats.map((chat) => chat.id), [visibleChats])
+  const visibleChatIds = [...pinnedRows, ...normalAndFresh].flatMap((line): string[] =>
+    line.row ? [line.row.id] : 'agentId' in line.fresh ? [groupAgentKey(line.fresh)] : [])
   const selection = useConversationSelection(visibleChatIds)
   const exitSelection = selection.exit
   // A conversation or another tab brought over the phone's list (a notification) ends the selection: its grid ❌ stays over it.
@@ -338,6 +347,8 @@ export function ChatListPanel({
   const activate = useStableHandler((chat: ChatItem, beside?: boolean) => activateChatRow(chat, beside))
   // A conversation in a window of its own; an agent of mine opens its task's window (only offered where windows exist).
   const openRowInWindow = useStableHandler((chat: ChatItem) => {
+    const groupedWindow = grouped.direct.get(chat.id)?.openWindow
+    if (groupedWindow) return groupedWindow()
     if (chat.kind === 'dm' && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, undefined, undefined, undefined, 'window')) return
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage?.openChatInWindow) throw new Error('sessionpage view request bridge cannot open a conversation in a window')
@@ -368,7 +379,8 @@ export function ChatListPanel({
         joinPos={join?.pos}
         joinOnScreen={join?.onScreen}
         agentStatus={rowAgentStatus(chat, identitiesById, agentStatuses, shownAgent, inSidebar ? sidebarView.explainedErrors : undefined)}
-        isActive={chat.id === selectedRowId}
+        groupAgent={grouped.direct.get(chat.id)}
+        isActive={grouped.direct.get(chat.id)?.lit ?? (chat.id === selectedRowId)}
         mobile={mobile}
         draft={drafts[chat.id]}
         tabIndex={focusedChatId === chat.id ? 0 : -1}
@@ -427,7 +439,7 @@ export function ChatListPanel({
     // An off-screen line has no node in the sidebar window: bring its line in by index first (a topic rides its source line).
     if (inSidebar) {
       const target = visibleChats.find((chat) => chat.id === chatId)
-      const line = sidebarLines.findIndex(({ row }) => row?.id === (target?.kind === 'topic' ? target.source_chat_id : chatId))
+      const line = sidebarLines.findIndex(line => sidebarLineKey(line) === (target?.kind === 'topic' ? target.source_chat_id : chatId))
       if (line >= 0) lineWindow.scrollToIndex(line, { align: 'auto' })
     }
   }
@@ -442,6 +454,8 @@ export function ChatListPanel({
   const selectChat = useCallback((chat: ChatItem, beside = false) => {
     // Beside exists only on the desktop screen the sidebar list opens into; elsewhere (the phone) a modified tap is a tap.
     const aside = beside && inSidebar
+    const agent = grouped.direct.get(chat.id)
+    if (agent) return agent.open(aside)
     if (chat.kind === 'dm' && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, drafts[chat.id], undefined, undefined, aside ? 'beside' : undefined)) return
     // gugu-dev#181 侧栏那一份:对话是会话页这屏的一块,请会话页摆出来(话题和群一样是一条主会话,#62)。
     if (inSidebar) {
@@ -463,12 +477,13 @@ export function ChatListPanel({
       setActiveChatId(chat.id)
     }
     onChatSelected?.()
-  }, [drafts, inSidebar, mobile, onChatSelected, openUnreadChat, setActiveChatId, selectedChatId])
+  }, [drafts, inSidebar, mobile, onChatSelected, openUnreadChat, setActiveChatId, selectedChatId, grouped.direct])
 
   const activateChatRow = (chat: ChatItem, beside = false) => {
     // A pinned agent or a group can open a different conversation from the row the person chose.
     if (chat.marked_unread) clearUnreadReminder(chat.id)
     // #2548 a pinned agent's row opens the group it lives in, the agent selected in its column (task page).
+    if (grouped.direct.has(chat.id)) return selectChat(chat, beside)
     const pin = pinOf.get(chat.id)
     if (pin?.home) {
       const sessionPage = readSessionpageViewRequestBridge()
@@ -489,7 +504,7 @@ export function ChatListPanel({
   // skips the rest and, with one of them open, starts over from an end.
   type WalkRow = { id: string; chat?: ChatItem; lit: () => boolean; open: () => void }
   const walkRows = (): WalkRow[] => {
-    const chatRow = (chat: ChatItem): WalkRow => ({ id: chat.id, chat, lit: () => chat.id === selectedRowId, open: () => {
+    const chatRow = (chat: ChatItem): WalkRow => ({ id: chat.id, chat, lit: () => grouped.direct.get(chat.id)?.lit ?? (chat.id === selectedRowId), open: () => {
       // The opened conversation takes the keyboard; the list only brings its row into view.
       selectChat(chat)
       showChatRow(chat.id)
@@ -499,7 +514,10 @@ export function ChatListPanel({
     // #2304 a just-created agent's row is walked where it is drawn, among the conversations — ❌ at an end, which is
     // neither where the eye finds it nor where its conversation will be.
     const body: WalkRow[] = sidebarLines.map((line) => line.fresh
-      ? { id: `task:${line.fresh.sessionId}`, lit: () => Boolean(line.fresh?.lit), open: () => line.fresh?.open() }
+      ? { id: sidebarLineKey(line), lit: () => Boolean(line.fresh?.lit), open: () => {
+        line.fresh?.open()
+        showChatRow(sidebarLineKey(line))
+      } }
       : chatRow(line.row))
     return [...head.map(end), ...body, ...tail.map(end)]
   }
@@ -512,6 +530,8 @@ export function ChatListPanel({
   const poppedRowOf = (content: AuxWindowContent): string | null => {
     if (content.kind === 'chat') return rowIdOf(content.chatId)
     if (content.kind !== 'session') return null
+    // An agent without a DM is keyed by its agent ID in the filtered list, even when the binding is not loaded.
+    for (const [id, row] of grouped.sessions) if (row.sessionId === content.sessionId) return id
     const agentUserId = sessionAgentBindings.bindingFor(content.sessionId)?.agentUserId
     return (agentUserId ? agentChatOf(agentUserId)?.chatId : undefined) ?? `task:${content.sessionId}`
   }
@@ -521,7 +541,11 @@ export function ChatListPanel({
     for (let i = start + direction; i >= 0 && i < rows.length; i += direction) if (accepts(rows[i]!)) return rows[i]
     return undefined
   }
-  const unreadIds = useMemo(() => new Set(visibleChats.filter(chat => chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0)).map(chat => chat.id)), [visibleChats, lineCalls])
+  const unreadIds = useMemo(() => {
+    const ids = new Set(visibleChats.filter(chat => chatLineIsUnread(chat, lineCalls.get(chat.id) ?? 0)).map(chat => chat.id))
+    for (const [id, agent] of grouped.selected) if (agent.unread) ids.add(id)
+    return ids
+  }, [visibleChats, lineCalls, grouped.selected])
   useCommandProvider({
     scopeId: 'session',
     surface: 'shell',
@@ -543,7 +567,7 @@ export function ChatListPanel({
       if (listbox && listbox !== listboxRef.current) return []
       const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined) => {
         const rows = walkRows()
-        // A pop-out whose row is not in the list (a tab, an App, an agent of a group) walks from the lit row, as the main window.
+        // A tab, an App or a filtered-out session has no row. Walk from the lit row in that case.
         const poppedRow = popOut ? poppedRowOf(popOut.content) : null
         const popped = poppedRow === null ? -1 : rows.findIndex((row) => row.id === poppedRow)
         const from = popped >= 0 ? popped : litAt(rows)
@@ -581,11 +605,13 @@ export function ChatListPanel({
   })
   useEffect(() => (oneList ? installOneListNeighbour(openNeighbour) : undefined), [oneList, openNeighbour])
 
-  const handleChatKeyDown = (event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) => {
+  const handleChatKeyDown = (event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], chat: ChatItem) =>
+    navigateRow(event, chat.id, () => selection.active ? selection.toggle(chat.id) : activateChatRow(chat))
+  const navigateRow = (event: Parameters<KeyboardEventHandler<HTMLDivElement>>[0], id: string, activate: () => void) => {
     if (isImeComposing(event) || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
-      focusChatRow(nextChatId(visibleChatIds, chat.id, event.key === 'ArrowDown' ? 1 : -1))
+      focusChatRow(nextChatId(visibleChatIds, id, event.key === 'ArrowDown' ? 1 : -1))
       return
     }
     if (event.key === 'Home' || event.key === 'End') {
@@ -599,8 +625,7 @@ export function ChatListPanel({
     }
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault()
-      if (selection.active) return selection.toggle(chat.id)
-      activateChatRow(chat)
+      activate()
       return
     }
   }
@@ -665,7 +690,11 @@ export function ChatListPanel({
             return (
               <div key={item.key} data-index={item.index} data-restored-agent={flash || undefined} className={flash ? 'msg-src-flash' : undefined}
                 data-tray-line={item.index === lastPin ? 'last' : undefined} ref={lineWindow.measureElement} style={style}>
-                {line.fresh ? <FreshAgentRow agent={line.fresh} /> : renderChatRow(line.row, line.join)}
+                {line.row ? renderChatRow(line.row, line.join) : 'agentId' in line.fresh
+                  ? <GroupSessionRow agent={line.fresh} selection={selection}
+                    status={shownAgent.status(line.fresh.agentId, agentStatuses[line.fresh.agentId] ?? 'pending')}
+                    focused={focusedChatId === item.key} focus={setFocusedChatId} navigate={navigateRow} />
+                  : <FreshAgentRow agent={line.fresh} />}
               </div>
             )
           })}
@@ -691,7 +720,7 @@ export function ChatListPanel({
     : <ConversationSelectionHeader selection={selection} />
   const selectionActions = !selection.active || listAway ? null : mobile
     ? <PhoneConversationSelectionActions selectedIds={selection.selected} />
-    : <ConversationSelectionBar selection={selection} />
+    : <ConversationSelectionBar selection={selection} groupAgents={grouped.selected} />
   const dialogs = (
     <>
       {selectionFoot ? createPortal(selectionActions, selectionFoot) : selectionActions}

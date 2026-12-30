@@ -41,3 +41,38 @@ it('asks each agent’s machine the way it answers: this computer, another one, 
   expect((read.mock.calls[0]![0] as { via: string }[]).map((one) => one.via)).toEqual(['local', 'machine', 'phone'])
   await act(async () => root.unmount())
 })
+
+it('reviews just the selected model family before changing group agents', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const { setBatchModel } = await import('@/components/chat/selection/batchAgentModels')
+  const apply = vi.mocked(setBatchModel).mockReset().mockResolvedValue([])
+  const [ada, bo, cy] = [agent('Ada'), agent('Bo'), agent('Cy')]
+  directory.profilesById = { Ada: { device_id: 'd' }, Bo: { device_id: 'd' }, Cy: { device_id: 'd' } }
+  const choice = { id: 'picked', name: 'Review this model', selection: { source: 'byok', modelId: 'picked' } }
+  read.mockReset().mockResolvedValue({ unread: [cy], groups: [
+    { agentType: 'codex', agents: [ada], choices: [choice], signedOut: [] },
+    { agentType: 'claude-code', agents: [bo], choices: [], signedOut: [] },
+  ] })
+  const setChange = vi.fn()
+  const scope = new Map([['Ada', { agentId: 'Ada', title: 'Ada', time: 1, sessionId: 's-ada', lit: false, unread: false,
+    home: { chatId: 'design', name: 'Design' }, open: vi.fn(), otherGroups: ['Research'] }]])
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  try {
+    await act(async () => root.render(<BatchModelMenu agents={[ada, bo, cy]} disabled={false}
+      review={{ scope, agentOnly: true, setChange }} trigger={<button type="button">Choose</button>} />))
+    await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Choose')!.click())
+    const list = document.querySelector('[data-testid="conversation-batch-model-menu"]')!
+    expect(list.textContent).toContain('Research')
+    await act(async () => Array.from(list.querySelectorAll<HTMLElement>('[role="menuitem"]'))
+      .find(item => item.textContent?.includes(choice.name))!.click())
+    expect(setChange).toHaveBeenCalledTimes(1)
+    expect(apply).not.toHaveBeenCalled()
+    const proposal = setChange.mock.calls[0]![0]
+    expect(proposal.targets).toEqual([ada])
+    await act(async () => { await proposal.apply() })
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply).toHaveBeenCalledWith([ada], choice.selection)
+  } finally {
+    await act(async () => root.unmount())
+  }
+})

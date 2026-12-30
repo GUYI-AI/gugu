@@ -117,8 +117,39 @@ export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, re
 export function toggleSidebarFilter(filter: SidebarFilter) {
   const current = readFilters()
   const selected = current.includes(filter) ? current.filter(value => value !== filter) : [...current, filter]
+  if (filter === 'agent') setSidebarBirthGroup(null)
   write(FILTERS_KEY, FILTERS_EVENT, selected)
 }
+
+/** Filtered desktop sessions, published by the same tree as sidebar pins. Never a synthetic ChatItem. */
+export type SidebarGroupAgent = {
+  readonly agentId: string
+  readonly sessionId: string
+  readonly home: { chatId: string; name: string }
+  readonly time: number
+  readonly title: string
+  readonly lit: boolean
+  readonly unread: boolean
+  readonly open: (beside?: boolean) => void
+  readonly openWindow?: () => void
+}
+
+const GROUP_AGENTS_KEY = '__GUGU_SIDEBAR_GROUP_AGENTS__'
+const GROUP_AGENTS_EVENT = 'gugu:sidebar-group-agents'
+const subscribeGroupAgents = subscribeTo(GROUP_AGENTS_EVENT)
+const NO_GROUP_AGENTS: readonly SidebarGroupAgent[] = []
+export const readSidebarGroupAgents = () => read<readonly SidebarGroupAgent[]>(GROUP_AGENTS_KEY) ?? NO_GROUP_AGENTS
+export function publishSidebarGroupAgents(agents: readonly SidebarGroupAgent[]) {
+  write(GROUP_AGENTS_KEY, GROUP_AGENTS_EVENT, agents)
+}
+export const useSidebarGroupAgents = () => useSyncExternalStore(subscribeGroupAgents, readSidebarGroupAgents, () => NO_GROUP_AGENTS)
+
+const BIRTH_GROUP_KEY = '__GUGU_SIDEBAR_BIRTH_GROUP__'
+const BIRTH_GROUP_EVENT = 'gugu:sidebar-birth-group'
+const subscribeBirthGroup = subscribeTo(BIRTH_GROUP_EVENT)
+const readBirthGroup = () => read<string>(BIRTH_GROUP_KEY) ?? null
+export const useSidebarBirthGroup = () => useSyncExternalStore(subscribeBirthGroup, readBirthGroup, () => null)
+export const setSidebarBirthGroup = (id: string | null) => write(BIRTH_GROUP_KEY, BIRTH_GROUP_EVENT, id)
 
 const subscribeSignals = subscribeTo(SIGNALS_EVENT)
 const subscribeView = subscribeTo(VIEW_EVENT)

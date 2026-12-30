@@ -15,7 +15,8 @@ import '@renderer/index.css';
 import '@/styles/tokens.css';
 import { afterEach, expect, it, vi } from 'vitest';
 import { isMacHost } from '@shared/host-os';
-import { auxWindows } from '@renderer/app/aux-windows';
+import { auxWindows, type AuxWindowContent } from '@renderer/app/aux-windows';
+import { publishSidebarChatView, publishSidebarGroupAgents, setSidebarBirthGroup, toggleSidebarFilter } from '@/lib/sidebarChatsBridge';
 import { bridgeHotkeys } from '@renderer/lib/aux-document';
 import { useTabShortcuts } from '@renderer/features/tabs/hooks/useTabShortcuts';
 import { commandRegistry } from '@renderer/lib/commands/registry';
@@ -76,16 +77,20 @@ it.each([
   expect(raise.raiseWindow).not.toHaveBeenCalled();
 });
 
-it('walks on from the row a pop-out holds and brings the main window back', async () => {
-  const setActiveChatId = await renderList('first');
-
+function attachPopOut(content: AuxWindowContent) {
   const frame = document.body.appendChild(document.createElement('iframe'));
   cleanups.push(() => frame.remove());
   const popOut = frame.contentWindow!;
-  const id = auxWindows.add({ kind: 'chat', chatId: 'middle' });
+  const id = auxWindows.add(content);
   auxWindows.setHandle(id, popOut);
   cleanups.push(() => { auxWindows.remove(id); auxWindows.closed(id); });
   cleanups.push(bridgeHotkeys(popOut.document));
+  return popOut;
+}
+
+it('walks on from the row a pop-out holds and brings the main window back', async () => {
+  const setActiveChatId = await renderList('first');
+  const popOut = attachPopOut({ kind: 'chat', chatId: 'middle' });
 
   press(popOut.document, 'ArrowDown');
   expect(setActiveChatId).toHaveBeenLastCalledWith('last');
@@ -97,6 +102,46 @@ it('walks on from the row a pop-out holds and brings the main window back', asyn
   press(popOut.document, 'ArrowUp');
   expect(raise.raiseWindow).toHaveBeenCalledExactlyOnceWith(window);
   expect(setActiveChatId).not.toHaveBeenCalled();
+});
+
+it('walks from a filtered group session without a DM even when the main window lights another row', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 520px; overflow-y: auto;';
+  const open = vi.fn();
+  const agents = ['lit', 'above', 'popped', 'below', 'end'];
+  publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  publishSidebarGroupAgents(agents.map((id, index) => ({
+    agentId: id, sessionId: 'session-' + id, title: id, time: 100 - index,
+    home: { chatId: 'first', name: 'First' }, lit: id === 'lit', unread: id === 'above' || id === 'end',
+    open: () => open(id),
+  })));
+  toggleSidebarFilter('agent');
+  setSidebarBirthGroup('first');
+  cleanups.push(() => {
+    toggleSidebarFilter('agent');
+    publishSidebarGroupAgents([]);
+    publishSidebarChatView({ focusedChatId: null, groups: [] });
+  });
+  await renderWithAppProviders(harness, <>
+    <KeyboardDispatcher /><ChatListPanel placement="sidebar" />
+  </>, { shellTab: 'tasks', chat: { chats: rows, activeChatId: null }, contacts: {} });
+  const drawn = () => [...harness.container.querySelectorAll<HTMLElement>('[data-chat-row]')].map(row => row.dataset.chatRow);
+  await until('group agents on the sidebar', () => drawn().length === agents.length);
+  expect(drawn()).toEqual(agents.map(id => 'group-agent:' + id));
+  const popOut = attachPopOut({ kind: 'session', projectId: 'first', sessionId: 'session-popped' });
+  for (const [key, shift, expected] of [
+    ['ArrowDown', false, 'below'], ['ArrowUp', false, 'above'],
+    ['ArrowDown', true, 'end'], ['ArrowUp', true, 'above'],
+  ] as const) {
+    open.mockClear();
+    raise.raiseWindow.mockClear();
+    expect(press(popOut.document, key, shift).defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(raise.raiseWindow).toHaveBeenCalledExactlyOnceWith(window);
+  }
+  open.mockClear();
+  press(document, 'ArrowDown');
+  expect(open).toHaveBeenCalledExactlyOnceWith('above');
 });
 
 it('resolves palette picks after exit in the invoking document, including from a search field', async () => {

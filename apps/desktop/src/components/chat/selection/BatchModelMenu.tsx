@@ -7,6 +7,7 @@ import { useToast } from '../../toastContext'
 import { engineLabel } from '../../../lib/usage/engineLabel'
 import { rendererLogger } from '../../../lib/log'
 import { messageForUser } from '../../../lib/userFacingError'
+import type { BatchConversationActions } from './useBatchConversationActions'
 import { shortNameList } from '../../../lib/archiveOwnedAgent'
 import { DropdownMenu, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, MenuSearch, searchableMenuClassName, useMenuSearch } from '../../ui/Menu'
 import { readBatchModelMenu, setBatchModel, type BatchModelAgent, type BatchModelChoice, type BatchModelMenuData } from './batchAgentModels'
@@ -17,14 +18,16 @@ const log = rendererLogger('chat/batch-model')
  * 换模型 on the batch bar: one menu, a group per harness naming the agents it changes, each listing the models all of
  * them can take. The lists are read when the menu opens.
  */
-export function BatchModelMenu({ agents, trigger, disabled, submenu }: {
+export function BatchModelMenu({ agents, review, trigger, disabled, submenu }: {
   agents: readonly { id: string; name: string }[]
+  review?: Pick<BatchConversationActions, 'scope' | 'setChange' | 'agentOnly'>
   trigger: ReactElement
   disabled: boolean
   submenu?: boolean
 }) {
   const { t } = useTranslation('messaging')
   const { toast } = useToast()
+  const otherGroups = [...new Set(agents.flatMap(a => review?.scope.get(a.id)?.otherGroups ?? []))]
   const { profilesById } = useChatStore('profilesById')
   const { devices } = useDevicesStore()
   const [menu, setMenu] = useState<BatchModelMenuData | null>(null)
@@ -61,8 +64,17 @@ export function BatchModelMenu({ agents, trigger, disabled, submenu }: {
       shortNameList(failed.map(({ agent, error }) => `· ${agent.name}: ${messageForUser(error)}`)).join('\n'))
   }
 
-  const content = menu === null ? <DropdownMenuItem disabled>{t('common.loading')}</DropdownMenuItem>
-    : <BatchModelList menu={menu} onPick={(targets, choice) => void pick(targets, choice)} />
+  const choose = (targets: readonly BatchModelAgent[], choice: BatchModelChoice) => {
+    if (!review || !targets.some(a => review.scope.has(a.id))) return void pick(targets, choice)
+    // A submenu unmounts on pick. Keep the review on the selection bar, with just this engine's targets.
+    review.setChange({ targets, choice, apply: () => pick(targets, choice) })
+  }
+  const content = menu === null ? <DropdownMenuItem disabled>{t('common.loading')}</DropdownMenuItem> : <>
+    <BatchModelList menu={menu} scope={review?.scope} onPick={choose} />
+    {otherGroups.length > 0 && <div className="mt-1 max-w-72 border-t border-[var(--border)] px-3 py-2 text-xs leading-relaxed whitespace-normal text-[var(--muted-fg)]">
+      {t('chatList.modelGroupScope', { names: shortNameList(otherGroups).join(t('chatList.nameSeparator')) })}
+    </div>}
+  </>
   const onOpenChange = (open: boolean) => { if (open) read() }
   if (submenu) return (
     <DropdownMenuSub onOpenChange={onOpenChange}>
@@ -73,13 +85,13 @@ export function BatchModelMenu({ agents, trigger, disabled, submenu }: {
   return (
     <DropdownMenu.Root onOpenChange={onOpenChange}>
       <DropdownMenu.Trigger disabled={disabled} render={trigger} />
-      <DropdownMenu.Content side="top" align="center" className={searchableMenuClassName} data-testid="conversation-batch-model-menu">{content}</DropdownMenu.Content>
+      <DropdownMenu.Content side="top" align={review?.agentOnly ? 'start' : 'center'} className={searchableMenuClassName} data-testid="conversation-batch-model-menu">{content}</DropdownMenu.Content>
     </DropdownMenu.Root>
   )
 }
 
 /** The models by group, under a search field once the list is long. It mounts with the menu, so a search starts empty. */
-function BatchModelList({ menu, onPick }: { menu: BatchModelMenuData; onPick: (targets: readonly BatchModelAgent[], choice: BatchModelChoice) => void }) {
+function BatchModelList({ menu, scope, onPick }: { menu: BatchModelMenuData; scope?: BatchConversationActions['scope']; onPick: (targets: readonly BatchModelAgent[], choice: BatchModelChoice) => void }) {
   const { t } = useTranslation('messaging')
   // Going back to the configuration an agent was set up with needs no model list, so it covers every agent picked.
   const everyone = [...menu.groups.flatMap((group) => group.agents), ...menu.unread]
@@ -89,7 +101,7 @@ function BatchModelList({ menu, onPick }: { menu: BatchModelMenuData; onPick: (t
     ...menu.groups.flatMap((group) => group.choices.map((choice) => ({ group, choice }))),
   ]
   const { search, shown } = useMenuSearch(rows, (row) => row.choice.name)
-  const names = (agents: readonly BatchModelAgent[]) => shortNameList(agents.map((agent) => agent.name)).join(t('chatList.nameSeparator'))
+  const names = (agents: readonly BatchModelAgent[]) => shortNameList(agents.map((agent) => scope?.get(agent.id)?.title ?? agent.name)).join(t('chatList.nameSeparator'))
 
   return <>
     {search ? <MenuSearch {...search} /> : null}
