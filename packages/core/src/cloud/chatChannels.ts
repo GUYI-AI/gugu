@@ -33,29 +33,10 @@ export interface ChatChannel {
 
 export interface ChatChannelList {
   channels: ChatChannel[]
-  /** 连上时默认对接谁(他的「个人助理」);没有 = null。 */
-  suggestedAgentId: string | null
-  /** 这个环境能连的种类。 */
-  kinds: ChatChannelKind[]
 }
-
-/** expired 且 everScanned=false:也可能是扫了被微信风控拦下(服务端分不出来)。save_failed = 连上了但管家没存下。 */
-type ChatChannelLoginFailure = 'expired' | 'verify_blocked' | 'network' | 'already_bound' | 'protocol' | 'save_failed'
-
-export type ChatChannelLogin =
-  | { phase: 'loading' }
-  | { phase: 'qr'; qrcodeUrl: string }
-  | { phase: 'scanned' }
-  | { phase: 'verify'; wrongCode: boolean }
-  | { phase: 'connected' }
-  | { phase: 'failed'; reason: ChatChannelLoginFailure; everScanned: boolean }
 
 export type ChatChannelsClient = {
   list(signal?: AbortSignal): Promise<ChatChannelList>
-  startLogin(kind: ChatChannelKind): Promise<ChatChannelLogin>
-  loginView(kind: ChatChannelKind, signal?: AbortSignal): Promise<ChatChannelLogin | null>
-  submitVerifyCode(kind: ChatChannelKind, code: string): Promise<ChatChannelLogin>
-  cancelLogin(kind: ChatChannelKind): Promise<void>
   setAgent(kind: ChatChannelKind, agentId: string | null): Promise<ChatChannelList>
   setDefault(kind: ChatChannelKind | null): Promise<ChatChannelList>
   disconnect(kind: ChatChannelKind): Promise<ChatChannelList>
@@ -81,12 +62,6 @@ export function createChatChannelsClient(options: {
   }
   return {
     list: (signal) => request<ChatChannelList>('GET', '', undefined, signal),
-    startLogin: async (kind) => (await request<{ login: ChatChannelLogin }>('POST', `/${kind}/login`, {})).login,
-    loginView: async (kind, signal) => (await request<{ login: ChatChannelLogin | null }>('GET', `/${kind}/login`, undefined, signal)).login,
-    submitVerifyCode: async (kind, code) => (await request<{ login: ChatChannelLogin }>('POST', `/${kind}/login/verify`, { code })).login,
-    cancelLogin: async (kind) => {
-      await request('DELETE', `/${kind}/login`)
-    },
     setAgent: (kind, agentId) => request<ChatChannelList>('POST', `/${kind}/settings`, { agentId }),
     setDefault: (kind) => request<ChatChannelList>('POST', '/default', { kind }),
     disconnect: (kind) => request<ChatChannelList>('DELETE', `/${kind}`),

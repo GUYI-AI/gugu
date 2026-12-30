@@ -210,45 +210,15 @@ export default {
       "running": "Working",
       "lastMessage": "Working. Last message at {{time}}.",
       "starting": "Connecting",
-      "broken": "This connection is no longer valid; disconnect and scan again",
+      "broken": "This connection is no longer valid; disconnect it",
       "retrying": "Gugu's server cannot reach WeChat. Retrying",
-      "paused": "WeChat paused this connection (credentials expired); retrying at {{time}}, or disconnect and scan again",
+      "paused": "WeChat paused this connection (credentials expired); retrying at {{time}}",
     },
     "disconnectConfirm": {
       "title": "Disconnect WeChat?",
-      "body": "Messages sent to ClawBot will no longer reach the agent, and the agent's messages will no longer go to WeChat. You can scan to connect again later.",
+      "body": "Messages sent to ClawBot will no longer reach the agent, and the agent's messages will no longer go to WeChat.",
       "cancel": "Cancel",
       "confirm": "Disconnect"
-    },
-    "dialog": {
-      "title": "Connect WeChat",
-      "connectedTitle": "WeChat connected",
-      "loading": "Getting a QR code…",
-      "scan": "Scan with WeChat, then tap \"Connect\" on your phone",
-      "scanNote": "The code is valid for a few minutes. Requires WeChat 8.0.70+ on the phone, 4.1.8.67+ on desktop.",
-      "scanFromAlbum": "On a phone: take a screenshot of this code, then pick it from the album in WeChat's Scan.",
-      "scanned": "Scanned. Tap \"Connect\" on your phone",
-      "verifyTitle": "Enter the number shown on your phone",
-      "verifyWrong": "Incorrect number. Try again",
-      "verifyPlaceholder": "Number on your phone",
-      "verifySubmit": "OK",
-      "qrAlt": "WeChat connect QR code",
-      "retry": "New QR code",
-      "close": "Close",
-      "done": "Done",
-      "connectedBody": "From now on, messages you send in WeChat ClawBot go to the agent below.",
-      "failed": {
-        "expired": "The QR code expired",
-        "expiredScanned": "The QR code expired before \"Connect\" was tapped on the phone.",
-        "expiredHintNotScanned": "Not scanned yet: get a new code and scan it.",
-        "expiredHintRisk": "Scanned, but WeChat reported a risky environment and blocked Gugu's server. Try again in a few minutes. If this persists, report a problem.",
-        "expiredHintVersion": "Scanned, but no connect page appeared: the phone needs WeChat 8.0.70 or later.",
-        "verify_blocked": "Too many incorrect numbers. Get a new QR code and try again.",
-        "network": "Gugu's server cannot reach WeChat. Try again later.",
-        "already_bound": "WeChat reports this account is already connected. Try a new code. If it still fails, first disconnect it under Me → Settings → Plugins → WeChat ClawBot on your phone.",
-        "protocol": "Could not read the response from WeChat, so the connection failed. Try again. If it still fails, report a problem.",
-        "save_failed": "Connected, but the connection could not be saved. Try again."
-      }
     }
   },
   "credits": {

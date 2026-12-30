@@ -16,8 +16,8 @@ export function connectionAccountDisplayName(value: unknown): string | null {
 
 /**
  * Normalize each provider's real connection state before displaying, counting or sorting apps. The chat channels are the
- * `chatChannels` reading: not read yet and unreadable (or a read again failing) are not "not connected". WeChat is left out
- * only when the installation answered that it has none (no cloud computer, or no such kind); ❌ for a read that failed.
+ * `chatChannels` reading. WeChat cannot be newly connected: it is listed only for an account a reading showed connected,
+ * and a read again failing keeps it listed as unchecked.
  */
 export function connectedApps(items: readonly IntegrationMetadata[], services: Reading<ChatChannelsValue>,
   applicationName: (id: ChatChannelKind) => string, wechatDescription: string,
@@ -26,15 +26,14 @@ export function connectedApps(items: readonly IntegrationMetadata[], services: R
     description: integration.description ?? '', catalog: integration.catalog,
     integration, state: stateFor(integration.id), saved: !!configured[integration.id] } as ConnectedApp]))
   const list = services.state === 'value' && !('absent' in services.value) ? services.value : null
-  if (services.state === 'value' && !list?.kinds.includes('wechat')) return [...apps.values()]
   const connection = list?.channels.find(item => item.kind === 'wechat')
-  const health = connection?.health.state
+  if (!connection) return [...apps.values()]
+  const health = connection.health.state
   // Unreadable, or read before and its read again failing: the health read before is not known now (❌ drawn as current).
   const failed = refreshFailure(services) !== null
   apps.set('wechat', { id: 'wechat', name: applicationName('wechat'), description: wechatDescription,
     catalog: { categoryId: 'mail', aliases: ['WeChat', '微信', 'weixin'] },
-    saved: !!connection, state: failed ? 'checkFailed' : health === 'running' ? 'connected' : health === 'starting' ? 'checking'
-      : health === 'paused' ? 'paused' : health === 'retrying' ? 'retrying' : connection ? 'checkFailed'
-      : services.state === 'unknown' ? 'checking' : 'notConnected' })
+    saved: true, state: failed ? 'checkFailed' : health === 'running' ? 'connected' : health === 'starting' ? 'checking'
+      : health === 'paused' ? 'paused' : health === 'retrying' ? 'retrying' : 'checkFailed' })
   return [...apps.values()]
 }

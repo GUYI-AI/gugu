@@ -63,7 +63,7 @@ export function OwnerConnectorDetail({ host,app,deviceId,panelNavigation,market 
     {app.integration ? <AppConnectionHero icon={<IntegrationIcon provider={app.id} icon={app.integration.icon} size={56} />}
       description={app.description} label={t(connected ? 'connectors.connected' : app.saved ? 'connectors.reconnect' : 'connectors.connect')}
       onConnect={connect} disabled={!allowed || connected} /> : null}
-    {app.id === 'wechat' ? <fieldset className="contents" disabled={!allowed}><WechatAppConnection connectOnly={connectOnly} /></fieldset> : null}
+    {app.id === 'wechat' ? <fieldset className="contents" disabled={!allowed}><WechatAppConnection /></fieldset> : null}
     {app.connectionStatus ? <p role="status">{app.name} : {app.connectionStatus}</p> : null}
     {!connectOnly && snapshot.state === 'error' ? <p role="alert">{copy('readUnavailable')} <Button size="sm" variant="ghost" onClick={retryOf(snapshot)}>{t('machine.retry')}</Button></p> : null}
     {!connectOnly && !accounts && snapshot.state !== 'error' ? <AppConnectionListPlaceholder /> : null}

@@ -49,7 +49,6 @@ export default {
     "unverified": "Not yet verified",
     "title": "Connected apps",
     "connectedGroup": "Connected",
-    "manage": "Manage connection",
     "connect": "Connect",
     "reconnect": "Reconnect",
     "connected": "Connected",
