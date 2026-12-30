@@ -239,6 +239,19 @@ it('asks every generating probe for at least the 16 output tokens OpenAI Respons
   expect(limits.every(([, limit]) => limit === PROBE_OUTPUT_TOKENS)).toBe(true);
 });
 
+// Google's two lists name a model as the resource `models/<id>`; only `<id>` is a model ID that a harness accepts.
+it('names a Google model the same from the OpenAI-shaped list as from the Gemini list', async () => {
+  const google: typeof fetch = vi.fn(async (input: string | URL | Request) => new Response(JSON.stringify(
+    new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).pathname.endsWith('/openai/models')
+      ? { object: 'list', data: [{ id: 'models/gemini-4-neon', object: 'model', owned_by: 'google' }] }
+      : { models: [{ name: 'models/gemini-4-neon', inputTokenLimit: 1000, supportedGenerationMethods: ['generateContent'] }] }), { status: 200 }));
+  const openai = { ...target, endpoint: 'https://google.test/v1beta/openai' };
+  await expect(listEndpointModels(openai, google)).resolves.toEqual({ kind: 'listed', models: ['gemini-4-neon'] });
+  // A typed address reads both lists: one name, and the window the Gemini list states belongs to it.
+  const probed = await probeEndpointProtocols({ baseUrl: openai.endpoint, apiKey: 'dummy-key', env: {}, listOnly: true }, google);
+  expect(probed).toMatchObject({ models: ['gemini-4-neon'], windows: { 'gemini-4-neon': 1000 } });
+});
+
 // owner 2026-11-27: api.777358.xyz listed gemini-4-neon, then answered every protocol 404 model_not_found; the save reported
 // "cannot reach this address" after about ten seconds of probing. The relay's own word is kept, and the other protocols not asked.
 it.each([

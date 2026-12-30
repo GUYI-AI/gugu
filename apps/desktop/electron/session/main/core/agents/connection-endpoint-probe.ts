@@ -75,7 +75,8 @@ export async function listEndpointModels(
       .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
         entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
       .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry));
-    const name = (id: string) => gemini ? id.trim().replace(/^models\//, '') : id.trim();
+    // Google names a model as the resource `models/<id>` in both of its lists, the OpenAI-shaped one too.
+    const name = (id: string) => id.trim().replace(/^models\//, '');
     const models = [...new Set(offered.map(({ id }) => name(id)))].sort((a, b) => a.localeCompare(b));
     return models.length > 0 ? { kind: 'listed', models, ...listedWindows(offered, name) } : { kind: 'unlisted', reason: 'no-list' };
   }, trace);
