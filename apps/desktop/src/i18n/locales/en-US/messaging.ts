@@ -231,6 +231,8 @@ export default {
     "clearSelection": "Clear",
     "modelReview": "Change model",
     "applyModelCount": "Apply to {{count}}",
+    "modelCheckingGroups": "Checking which other groups will be affected…",
+    "modelGroupsIncomplete": "Some groups could not be checked. The list is incomplete.",
     "modelSelectionChanged": "Selection changed. Choose a model again.",
     "modelReviewText": "Use {{model}} for the agents below",
     "modelOtherGroups": "Also in {{groups}}",

@@ -5,6 +5,12 @@
  * conversation far down the list inserts only the line that arrives on screen.
  */
 import { act } from 'react';
+import { ModelChangeReview } from '@/components/chat/selection/ModelChangeReview';
+import { contactGroupChatsOf } from '@/lib/groups/contactGroupChats';
+import { announceRosterCells, bindRosters } from '@/lib/rosterChanges';
+import { createClock } from '@/lib/connection/clock';
+import { createCellTable } from '@/lib/sync/cells';
+import { createRosters } from '@/lib/sync/rosters';
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { chat, contactWithProfile, createNode, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
@@ -161,6 +167,91 @@ it('follows unmounted group agents and includes them and their other groups in S
       publishSidebarChatView({ focusedChatId: null, groups: [] });
     });
   }
+});
+
+function reviewGroupModel() {
+  const apply = vi.fn(async () => {});
+  const onClose = vi.fn();
+  const refreshChats = vi.fn(async () => {});
+  const target = { id: 'writer', name: 'Writer', deviceId: 'host', via: 'machine' as const };
+  const scope = new Map([['writer', {
+    agentId: 'writer', title: 'Writer', sessionId: 'session', time: 1, lit: false, unread: false,
+    home: { chatId: 'g-0', name: 'Group 0' }, otherGroups: [], open: vi.fn(),
+  }]]);
+  const choice = { id: 'original', name: 'Original', selection: { source: 'default' as const } };
+  const draw = (groupChatsStatus: 'ready' | 'loading' | 'error', selected = true) =>
+    renderWithAppProviders(harness, <ModelChangeReview change={{ targets: [target], choice, apply }}
+      available={selected ? [target] : []} scope={scope} onClose={onClose} />, {
+      chat: { refreshChats }, contacts: { groupChats: contactGroupChatsOf(groups.slice(0, 3)), groupChatsStatus },
+    });
+  const review = () => document.querySelector<HTMLElement>('[data-testid="group-model-review"]')!;
+  const confirm = () => [...review().querySelectorAll('button')].find(button => button.textContent === 'Apply to 1')!;
+  const retry = () => review().querySelector<HTMLButtonElement>('[data-read-failed] button')!;
+  return { draw, review, confirm, retry, apply, onClose, refreshChats };
+}
+
+it('waits for other groups, retries failed rosters together and requires an explicit confirmation after recovery', async () => {
+  harness = createReactHarness();
+  const first = Promise.withResolvers<unknown>();
+  const retry = Promise.withResolvers<unknown>();
+  const read = vi.fn<(ids: readonly string[]) => Promise<unknown>>().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+  const clock = createClock(() => true, [60_000]);
+  const off = () => () => {};
+  const rosters = createRosters({
+    table: createCellTable('user-1'), clock, read, lined: () => true,
+    connection: { onAnswered: off, settled: () => true, answering: () => false },
+    link: { onLook: off, onReturn: off }, changed: ids => announceRosterCells('user-1', ids),
+    people: async () => {}, heard: async () => {}, store: async () => {}, moved: vi.fn(), unnamed: vi.fn(),
+  });
+  const unbind = bindRosters('user-1', rosters);
+  const ui = reviewGroupModel();
+  try {
+    await ui.draw('ready');
+    expect(ui.confirm().disabled).toBe(true);
+    expect(ui.review().textContent).toContain('Checking which other groups');
+    await until('first batch of group rosters', () => read.mock.calls.length === 1);
+    await act(async () => first.reject(new Error('unavailable rosters')));
+    await until('review shows roster retry', () => !!ui.retry());
+    expect(ui.review().textContent).toContain('incomplete');
+    await act(async () => ui.confirm().click());
+    expect(ui.apply).not.toHaveBeenCalled();
+    expect(ui.onClose).not.toHaveBeenCalled();
+    await act(async () => ui.retry().click());
+    await until('one new batch after retry', () => read.mock.calls.length === 2);
+    expect(read.mock.calls[1]![0]).toEqual(['g-0', 'g-1', 'g-2']);
+    expect(ui.refreshChats).not.toHaveBeenCalled();
+    expect(ui.confirm().disabled).toBe(true);
+    expect(ui.review().textContent).toContain('Checking which other groups');
+    // The third room is answered without a seat. It is not a pending read.
+    const rooms = ['g-0', 'g-1'].map(chat_id => ({ chat_id, roster_v: 1, seats: [['writer', null, 'agent', null, null, 0, 0]] }));
+    await act(async () => retry.resolve({ complete: true, rooms, people: [] }));
+    await until('recovered membership drawn', () => !!ui.review().textContent?.includes('Also in Group 1'));
+    expect(ui.review().textContent).not.toContain('Group 2');
+    expect(ui.confirm().disabled).toBe(false);
+    expect(ui.apply).not.toHaveBeenCalled();
+    await ui.draw('ready', false);
+    expect(ui.confirm().disabled).toBe(true);
+    await ui.draw('ready');
+    await act(async () => ui.confirm().click());
+    expect(ui.apply).toHaveBeenCalledTimes(1);
+    expect(ui.onClose).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => unbind());
+    rosters.stop();
+    clock.clear();
+  }
+});
+
+it('also blocks on the group list itself and retries that list when it failed', async () => {
+  harness = createReactHarness();
+  const ui = reviewGroupModel();
+  await ui.draw('loading');
+  expect(ui.confirm().disabled).toBe(true);
+  await ui.draw('error');
+  expect(ui.confirm().disabled).toBe(true);
+  await act(async () => ui.retry().click());
+  expect(ui.refreshChats).toHaveBeenCalledTimes(1);
+  expect(ui.apply).not.toHaveBeenCalled();
 });
 
 it('mounts a window of the sidebar lines and moves only the arriving line to the top', async () => {

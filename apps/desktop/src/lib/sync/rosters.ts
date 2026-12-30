@@ -255,6 +255,21 @@ export function createRosters(at: {
     /** Who sits in it as held, old or not; `null`: I have no seat in it; undefined: never read. */
     get,
     failed: (id: string) => looked.get(id)?.failed === true,
+    /** A manual retry rejoins the existing batch. Keep answered and in-flight rooms out of it. */
+    retryFailed(ids: readonly string[]): void {
+      if (stopped) return
+      const notify = new Set<() => void>()
+      for (const id of ids) {
+        const look = looked.get(id)
+        if (!look?.failed || reading.has(id) || get(id) !== undefined) continue
+        look.failed = false
+        look.listeners?.forEach(listener => notify.add(listener))
+        const key = rosterKey(id)
+        clock.done(key)
+        clock.when(key, later)
+      }
+      for (const listener of notify) listener()
+    },
     /** These rooms' seats are drawn from now on, until the answer is called. */
     look(ids: readonly string[], onFailure?: () => void): () => void {
       const mine = [...new Set(ids)]
