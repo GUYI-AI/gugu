@@ -13,7 +13,7 @@ import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-
 import { cancelComposerVerb, sessionDispatchDraftKey } from '@renderer/features/sessions/composer-verb-tag';
 import { MIN_PANE_HEIGHT_PX, MIN_PANE_WIDTH_PX, type PaneLayoutStore } from '@renderer/features/tabs/pane-layout-store';
 import { minExtent, paneExtent, removePane } from '@renderer/features/tabs/pane-layout-tree';
-import { isBlockWindow, auxWindows, type AuxImageContent, type AuxWindowBounds, type TabWindowHome } from './aux-windows';
+import { isBlockWindow, auxWindows, type AuxImageContent, type AuxWindowContent, type AuxWindowBounds, type TabWindowHome } from './aux-windows';
 import { readChatSummaries } from '@/lib/chatSummariesBridge';
 import { readComposerVerb, setComposerVerb } from '@/lib/composerVerbBridge';
 import { subscribeChatRemovals } from '@/lib/chatRemovalBridge';
@@ -159,10 +159,15 @@ function pruneGoneApps(): void {
   );
 }
 
-/** 这屏上、收起来的组里、单独开在窗里的对话。 */
+// A detached file may be the last visible part of a chat after leaving its topic.
+function owningChat(content: ScreenBlockContent | AuxWindowContent): string | undefined {
+  return content.kind === 'chat' || content.kind === 'chat-tab' ? content.chatId : undefined;
+}
+
 function chatsInLayout(): string[] {
   const windowed = [...auxWindows.windows.values()].map((window) => window.content);
-  return [...screenLayout.blocks.values(), ...screenLayout.parkedContents, ...windowed].flatMap((block) => (block.kind === 'chat' ? [block.chatId] : []));
+  const contents = [...screenLayout.blocks.values(), ...screenLayout.parkedContents, ...windowed];
+  return [...new Set(contents.flatMap(content => owningChat(content) ?? []))];
 }
 
 /**
@@ -185,11 +190,14 @@ function pruneGoneChats(): void {
  */
 function forgetChatOnScreen(chatId: string): void {
   const chat = { kind: 'chat', chatId } as const;
-  // Its own window goes with it (as an archived session's).
-  const windowed = auxWindows.windowOf(chat);
-  if (windowed) auxWindows.remove(windowed.id);
   const onScreen = screenLayout.blockOf(chat) !== undefined;
-  screenLayout.forgetContent(chat);
+  // Return detached tabs through normal window closure without remounting them in a departing chat.
+  runInAction(() => {
+    screenLayout.forgetContent(chat);
+    for (const { id, content } of [...auxWindows.windows.values()]) {
+      if (owningChat(content) === chatId) windowClosed(id);
+    }
+  });
   if (!onScreen) return;
   refillScreen();
   const navigation = appState.navigation;

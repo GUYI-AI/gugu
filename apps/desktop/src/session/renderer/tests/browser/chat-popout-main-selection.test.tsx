@@ -17,16 +17,18 @@ import { WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-prov
 import { ScreenFrame } from '@renderer/app/screen-frame';
 import { screenLayout } from '@renderer/app/screen-layout';
 import { auxWindows } from '@renderer/app/aux-windows';
-import { openChatTabInWindow, openInWindow, windowClosed, windowFocused } from '@renderer/app/screen-layout-actions';
+import { ensureScreenLayoutSync, openChatTabInWindow, openInWindow, windowClosed, windowFocused } from '@renderer/app/screen-layout-actions';
+import { clearChatRemovalFacts, publishChatRemovalFacts } from '@/lib/chatRemovalBridge';
 import { publishChatSummaries } from '@/lib/chatSummariesBridge';
 import { HtmlPreviewFrame, type HtmlPreviewRegistration } from '@/components/preview/HtmlPreviewFrame';
 import { previewDocumentHtml } from '@shared/preview/preview-link-script';
 import { ChatSlotHost } from '@/components/ChatSlotHost';
-import { chatLayoutOf, openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts';
+import { chatLayoutOf, forgetChatLayouts, openPanelItem } from '@renderer/features/chats/chat-tabs/chat-layouts';
 import { readShellSlots, chatTabSlotKey } from '@/lib/shellSlots';
 import { ChatListSlotHost } from '@/components/ChatListSlotHost';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
+vi.mock('@/lib/replica', async (original) => ({ ...(await original<object>()), replicaAccount: () => ({ id: 'me', live: true }) }));
 vi.mock('@/store/devicesContext', async (original) => ({ ...(await original<object>()), useDevicesStore: () => ({ devices: [] }) }));
 vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await original<object>()), useAgentDisplayStatuses: () => ({}) }));
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
@@ -34,6 +36,8 @@ vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }))
 let harness: ReturnType<typeof createReactHarness>;
 afterEach(() => {
   harness?.cleanup();
+  clearChatRemovalFacts();
+  forgetChatLayouts();
   for (const id of [...auxWindows.windows.keys()]) auxWindows.remove(id);
   screenLayout.replaceWith(null);
   publishChatSummaries([]);
@@ -87,26 +91,39 @@ it('detaches the selected sidebar conversation without selecting or displaying a
 
 // Only the file source is local. Mount the product's sandboxed HTML frame in the other document.
 const scroll = { x: 0, y: 0 };
+const registered = new Set<string>();
+const subscriptions = new Set<() => void>();
+const subscribeChanges = (changed: () => void) => {
+  subscriptions.add(changed);
+  return () => { subscriptions.delete(changed); };
+};
 const register = async (content: string): Promise<HtmlPreviewRegistration> => {
   const url = URL.createObjectURL(new Blob([previewDocumentHtml(content)], { type: 'text/html' }));
-  return { ok: true, url, update: async () => url, release: () => URL.revokeObjectURL(url) };
+  registered.add(url);
+  return { ok: true, url, update: async () => url, assetsChanged: async () => false, release: () => {
+    URL.revokeObjectURL(url);
+    registered.delete(url);
+  } };
 };
 vi.mock('@/components/chat/MessageFilePreview', async original => ({
   ...await original<object>(),
   MessageFilePreview: ({ file }: { file: { fileName: string } }) => (
     <HtmlPreviewFrame fileName={file.fileName} rawContent={`<body style="height:3800px">A window of its own
       <script>addEventListener('message', e => { if (e.data?.type === 'sample-scroll') scrollTo(0, e.data.y) })</script></body>`}
-      register={register} onLink={() => true} scrollPosition={scroll} />
+      register={register} subscribeChanges={subscribeChanges} onLink={() => true} scrollPosition={scroll} />
   ),
 }));
 
-it('keeps a detached file mounted when switching away from its topic and back', async () => {
+it.each(['close away', 'remove away', 'remove here'])('keeps a detached file on navigation and releases it on %s', async mode => {
+  scroll.y = 0;
   const a = chat({ id: 'topic-a', kind: 'topic', name: 'Design', source_chat_id: 'group' });
   const b = chat({ id: 'topic-b', kind: 'topic', name: 'Release', source_chat_id: 'group' });
   const chats = [chat({ id: 'group', kind: 'group', name: 'Notes' }), a, b];
   setupNavigationGuards();
   installSessionTabViews();
-  publishChatSummaries(chats.map(row => ({ ...row, first_unread: null, calls: 0 })));
+  ensureScreenLayoutSync();
+  const summaries = chats.map(row => ({ ...row, first_unread: null, calls: 0 }));
+  publishChatSummaries(summaries);
   harness = createReactHarness();
   harness.container.className = 'gugu-skin';
   harness.container.style.cssText = 'width:960px;height:700px;display:flex';
@@ -167,14 +184,55 @@ it('keeps a detached file mounted when switching away from its topic and back', 
     await act(async () => { readShellSlots()!.setSlot(key, slot); });
     await until('reopening the returned tab mounts a new frame', () => !!fileNode());
     expect(fileNode()).not.toBe(preview);
-    await open(b.id);
-    await act(async () => { readShellSlots()!.setSlot(key, null); windowClosed(id); });
+    if (mode !== 'remove here') await open(b.id);
+    const detached = fileNode()!;
+    await act(async () => {
+      publishChatSummaries(summaries.filter(row => row.id !== a.id));
+      publishChatRemovalFacts('me', () => false);
+    });
+    expect(fileNode()).toBe(detached);
+    expect(registered.has(detached.src)).toBe(true);
+    expect(subscriptions.size).toBe(1);
+    if (mode === 'close away') {
+      await act(async () => { readShellSlots()!.setSlot(key, null); windowClosed(id); });
+    } else {
+      await act(async () => publishChatRemovalFacts('me', chatId => chatId === a.id));
+    }
+    expect(auxWindows.windows.has(id)).toBe(false);
     expect(home.windowPanes.size).toBe(0);
     expect(slot.childElementCount).toBe(0);
-    expect(harness.container.querySelector('[data-chat-slot="topic-b"]')).not.toBeNull();
+    expect(subscriptions.size).toBe(0);
+    expect(registered.size).toBe(0);
+    if (mode !== 'remove here') expect(harness.container.querySelector('[data-chat-slot="topic-b"]')).not.toBeNull();
   } finally {
     readShellSlots()!.setSlot(key, null);
     if (id) windowClosed(id);
     frame.remove();
   }
 });
+
+it('removes every detached file of a departed topic even when only its windows remain', () => {
+    setupNavigationGuards();
+    installSessionTabViews();
+    ensureScreenLayoutSync();
+    const detach = (chatId: string, itemId: string) => {
+      const tab = openPanelItem(chatId, { kind: null, title: itemId, itemId }, { intent: 'newTab' })!;
+      openChatTabInWindow(chatId, chatLayoutOf(chatId), tab);
+    };
+    const owners = () => [...auxWindows.windows.values()].flatMap(({ content }) => content.kind === 'chat-tab' ? [content.chatId] : []);
+    try {
+      detach('departed', 'first.html');
+      detach('departed', 'second.html');
+      detach('kept', 'other.html');
+      publishChatRemovalFacts('another-account', () => true);
+      publishChatRemovalFacts('me', () => false);
+      expect(owners()).toEqual(['departed', 'departed', 'kept']);
+      publishChatRemovalFacts('me', chatId => chatId === 'departed');
+      expect(owners()).toEqual(['kept']);
+      expect(chatLayoutOf('departed').windowPanes.size).toBe(0);
+      expect(chatLayoutOf('kept').windowPanes.size).toBe(1);
+    } finally {
+      for (const { id, content } of [...auxWindows.windows.values()]) if (content.kind === 'chat-tab') windowClosed(id);
+      clearChatRemovalFacts();
+    }
+  });
