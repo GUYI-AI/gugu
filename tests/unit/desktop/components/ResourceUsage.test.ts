@@ -111,10 +111,12 @@ describe('resource usage', () => {
   })
 
   it('keeps personal storage guidance independent of organization administration', async () => {
-    rpc.mockResolvedValueOnce(answer([row({ key: 'storage_bytes', unit: 'bytes', used: 71, limit: 71, message: '联系管理员' })]))
+    rpc.mockResolvedValueOnce(answer([row({ key: 'storage_bytes', unit: 'bytes', used: 71, limit: 71, message: '联系管理员' }),
+      row({ key: 'download_bytes', unit: 'bytes', resets_at: '2032-08-01T00:00:00Z' })]))
     await render({ scope: 'personal' })
     expect(text()).toContain('存储已满，新文件传不上去。删掉一些文件后再传。')
     expect(text()).not.toContain('联系管理员')
+    expect(text()).toContain('重置。')
   })
 
   it('does not expose the previous account after switching during a read', async () => {

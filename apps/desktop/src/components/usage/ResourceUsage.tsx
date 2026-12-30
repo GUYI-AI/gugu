@@ -59,7 +59,7 @@ function useResourceNote(row: ResourceItem, showShared: boolean, full: boolean) 
   const amount = row.unit === 'bytes' ? usageBytes : formatNumber
   const pooled = row.shared && showShared && t('usage.resources.pooled')
   const reserved = row.reserved > 0 && t('usage.resources.reserved', { amount: amount(row.reserved) })
-  const reset = row.resets_at && t('usage.resources.reset', {
+  const reset = row.resets_at && t('usage.resources.resetSentence', {
     time: formatDate(row.resets_at, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
   })
   const details = [pooled, reserved, reset].filter(Boolean).join(metadataSeparator())
