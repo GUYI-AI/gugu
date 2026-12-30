@@ -151,6 +151,11 @@ export function annotationPlace(item: AnnotationSelection): string {
 }
 
 /** The chat folder file a comment is on (a computer's path is none). */
+/** The chat message a comment is on: whom a send that names no one goes to (its author). */
+export function annotationMessageSource(item: AnnotationSelection): MessageQuoteSource | undefined {
+  return item.kind === 'message' && item.source?.kind === 'chat' ? item.source : undefined;
+}
+
 export function annotationFileItemId(item: AnnotationSelection): string | undefined {
   return item.kind === 'file' ? parseGroupFileLink(item.file.target)?.itemId : undefined;
 }
