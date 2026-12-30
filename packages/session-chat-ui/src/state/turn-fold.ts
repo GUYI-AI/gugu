@@ -98,8 +98,9 @@ export function turnProcessLabel(
   now: number,
   translate: (key: string, vars?: Record<string, string>) => string,
   agent?: string | null,
+  compact = false,
 ): string {
-  const { live, startedAt, endedAt, outcome } = process;
+  const { live, startedAt, endedAt } = process;
   if (process.sending) {
     const phase = agent ? translate('transcript.sendingToAgent', { agent }) : translate('transcript.sendingPrompt');
     return process.starting ? translate('transcript.startingStep', { phase, step: startPhaseLabel(process.starting, translate) }) : `${phase}…`;
@@ -113,7 +114,13 @@ export function turnProcessLabel(
     return translate(process.placeholder ? 'transcript.turnPlaceholder' : 'transcript.working');
   }
   const elapsed = formatElapsed(end - startedAt - (process.idleMs ?? 0));
-  const key = live ? 'transcript.turnElapsed' : outcome === 'cancelled' ? 'transcript.turnInterruptedAfter'
-    : outcome === 'error' ? 'transcript.turnFailedAfter' : 'transcript.turnTook';
-  return translate(key, { elapsed });
+  const key = processTimeKey(process, compact);
+  return key ? translate(key, { elapsed }) : elapsed;
+}
+
+function processTimeKey({ live, outcome }: ProcessHead, compact: boolean) {
+  if (!live && outcome === 'cancelled') return 'transcript.turnInterruptedAfter';
+  if (!live && outcome === 'error') return 'transcript.turnFailedAfter';
+  if (compact) return null;
+  return live ? 'transcript.turnElapsed' : 'transcript.turnTook';
 }

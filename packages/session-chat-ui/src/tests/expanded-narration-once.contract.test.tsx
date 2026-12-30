@@ -177,6 +177,6 @@ it('keeps a now-unclipped tool detail visible with a saved expanded flag', async
       expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBeNull();
       return {};
     });
-  expect(reading.dom).toBe(26);
-  expect(reading.computed).toBe(26);
+  expect(reading.dom).toBe(24);
+  expect(reading.computed).toBe(24);
 });

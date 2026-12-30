@@ -5,6 +5,7 @@ import { useCommands } from '@session-chat/components/contexts/CommandsContext';
 import { CONVERSATION_PREVIEW_MAX_H, ROW_INSET_X } from '@session-chat/components/engine/row-metrics';
 import type { MeasureCtx } from '@session-chat/core/define';
 import { defineUnit, type RenderUnit, type UnitDef } from '@session-chat/core/units';
+import { ProcessIcon } from './ProcessIcon';
 import * as styles from './process-steps.css';
 import { paragraphAttributes } from '@session-chat/state/rv-marker';
 import { ThemeContext } from '@session-chat/components/contexts/ThemeContext';
@@ -139,6 +140,9 @@ export function createProcessStepsUnitDef(registry: () => Registry) {
                 : { 'padding-top': `${unit.gapBefore}px`, 'padding-inline': `${inset()}px`, 'margin-left': inset() ? `${PROCESS_TEXT_X[surfaceOf(ctx())] - inset()}px` : undefined }}>
               <Show when={isChild(unit)} fallback={<Dynamic component={def().Render} data={unit.data} vars={def().vars ?? {}}
                 ctx={{ viewState: props.ctx.viewState, measureCtx: () => childContext(unit, ctx()) }} />}>
+                <Show when={unit.processCategory}>{category =>
+                  <ProcessIcon category={category()} height={PROCESS_CHILD_ROW_H[surfaceOf(ctx())]} />
+                }</Show>
                 <ThemeContext.Provider value={() => processChildTheme(ctx())}>
                   <Dynamic component={def().Render} data={unit.data} vars={varsOf(unit, def(), ctx())}
                     ctx={{ viewState: props.ctx.viewState, measureCtx: () => childContext(unit, ctx()) }} />

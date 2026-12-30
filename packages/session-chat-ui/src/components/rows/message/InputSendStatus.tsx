@@ -73,7 +73,7 @@ export function InputSendStatus(props: { item: ChatMessage; right: number; top: 
     <Show when={ended()}>
       <div data-send-state={status()?.state} role="alert" title={props.item.publicationFailed ? undefined : status()?.error}
         style={{ height: `${INPUT_SEND_FAILURE_HEIGHT}px`, display: 'flex', 'align-items': 'center', 'justify-content': props.item.publicationFailed && props.item.role === 'assistant' ? 'flex-start' : 'flex-end', gap: '8px', 'font-size': '12px', color: vars.fgError }}>
-        <Show when={manual()} fallback={<span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{t('transcript.sendFailed')}{status()?.reason ? `: ${status()?.reason}` : ''}</span>}>
+        <Show when={manual()} fallback={<span style={{ overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{props.item.publicationFailed ? t('transcript.syncFailed') : t('transcript.sendFailed')}{status()?.reason ? `: ${status()?.reason}` : ''}</span>}>
           <span ref={setFailureRoot} style={{ 'max-width': '100%' }} />
         </Show>
         <Show when={!manual() && canRetry()}>

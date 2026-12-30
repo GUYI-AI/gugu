@@ -1,5 +1,6 @@
 import { readCommittedGroup, type CachePass } from './committed-groups';
 import { decorateConversationDensity, lastConversationMessage } from './conversation-density';
+import { toolRunCategory } from './tool-run';
 import { conversationOutput } from './conversation-process';
 import { sentMessagesOf } from './sent-replies';
 import { turnOutputs } from './turn-outputs';
@@ -270,9 +271,14 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const expanded = ctx.revealAllFolds || ctx.isTurnProcessExpanded?.(runId);
       processItem(toolRunRow(op.rows, runId, turnId, ctx), folds);
       if (expanded) {
-        const start = out.length;
-        for (const row of op.rows) processItem(row, [...folds, { id: runId, stored: true }]);
-        for (const unit of out.slice(start)) unit.toolRun = runId;
+        for (const row of op.rows) {
+          const start = out.length;
+          processItem(row, [...folds, { id: runId, stored: true }]);
+          for (let i = start; i < out.length; i++) {
+            out[i].toolRun = runId;
+            if (ctx.agentConversation && i === start) out[i].processCategory = toolRunCategory(row, true) ?? 'tool';
+          }
+        }
       }
     }
   };

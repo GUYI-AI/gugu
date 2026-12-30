@@ -323,7 +323,7 @@ describe('session start with a first message', () => {
     state.transcript.history.seed([])
     state.transcript.activeTurn.set({ id: 'run', seq: 0, initiator: 'user', startedAt: input.sentAt, openedAt: Date.now(),
       items: [{ kind: 'message', role: 'user', id: input.id, seq: 0, text: input.text }] })
-    await until('only work is timed', () => !!header(host)?.textContent?.includes('Working for 0s'))
+    await until('only work is timed', () => !!header(host)?.textContent?.includes(agentConversation ? '0s' : 'Working for 0s'))
     expect(host.querySelectorAll('[data-user-card]')).toHaveLength(1)
     expect(host.querySelectorAll('[data-slot="turn-process"]')).toHaveLength(1)
   })
@@ -347,9 +347,9 @@ describe('session start with a first message', () => {
     state.session.setTurnStarting('starting')
     state.transcript.activeTurn.set({ id: 'native', seq: 0, initiator: 'user', startedAt: sentAt,
       items: [{ kind: 'message', id: 'echo', seq: 0, role: 'user', text: FIRST }] })
-    await until('the live turn is timed', () => !!host.querySelector('[data-user-card="echo"]') && (header(host)?.textContent ?? '').includes('Working for'))
+    await until('the live turn is timed', () => !!host.querySelector('[data-user-card="echo"]') && /^\d+s/.test(header(host)?.textContent ?? ''))
     state.session.setTurnStarting(null)
-    await until('the live turn keeps its label', () => !!header(host)?.textContent?.includes('Working for'))
+    await until('the live turn keeps its label', () => /^\d+s/.test(header(host)?.textContent ?? ''))
   })
 
   it('a first message the host has taken stays through a seed that does not hold it, and leaves with the one that does', async () => {

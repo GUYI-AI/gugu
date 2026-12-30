@@ -29,7 +29,7 @@ import { ConversationNarration, conversationNarrationHeight } from './Conversati
 import { measureUserMessage } from './user-message-metrics';
 import { conversationGaps } from '@session-chat/core/spacing';
 import { actionGap, conversationGutter, userMessageActionsHeight, type MessageVars } from './metrics';
-import { conversationRoot, conversationHeader, conversationHeadBreak, conversationName, conversationTime, conversationProcessButton, conversationProcessChevron, conversationTimeSeparator, conversationProcessLine, conversationBackground } from './conversation-message.css';
+import { conversationRoot, conversationHeader, conversationHeadBreak, conversationName, conversationTime, conversationProcessButton, conversationTimeSeparator, conversationProcessLine, conversationBackground } from './conversation-message.css';
 
 import { CONVERSATION_PREVIEW_MAX_H, USER_PREVIEW_MAX_H } from '@session-chat/components/engine/row-metrics';
 
@@ -201,7 +201,6 @@ export function ProcessBackgroundPill(props: { ownerId: string; ctx: RenderCtx }
       <button type="button" class={conversationProcessButton} data-slot="background-tasks-pill"
         data-collapse-id={BACKGROUND_TASKS_TOGGLE} data-collapse-anchor={props.ownerId} aria-expanded={sessions().expanded}>
         <span class={runningText}>{backgroundTasksLabel(translate, sessions().commands.length, sessions().subagents.length)}</span>
-        <span class={conversationProcessChevron} aria-hidden="true">›</span>
       </button>
     </span>
   }</Show>;

@@ -75,6 +75,7 @@ export const vars = createGlobalThemeContract(
     // 「等你批准」:不是错误(走 fgError)也不是 live(是在等人)。原来没这格,tool/diff/file-op/collapse-header 各抄一份 #eab308。
     fgPermission: 'chat-fg-permission',
     link: 'chat-link',
+    conversationRight: 'chat-conversation-right',
     bubbleUser: 'chat-bubble-user',
     bubbleUserFg: 'chat-bubble-user-fg',
     bubbleUserColorScheme: 'chat-bubble-user-color-scheme',
@@ -232,6 +233,7 @@ createGlobalTheme(':where(:root), :where(.emlight)', vars, {
   live: 'oklch(0.623 0.188 260)',
   fgPermission: '#a16207',
   link: '#2263a4',
+  conversationRight: '#E5EDF9',
   bubbleUser: '#dadada',
   bubbleUserFg: '#21201f',
   bubbleUserColorScheme: 'light',
@@ -281,6 +283,7 @@ createGlobalTheme(':where(.emdark)', vars, {
   live: 'oklch(0.714 0.143 255)',
   fgPermission: '#dead52',
   link: '#7cbcff',
+  conversationRight: '#29394F',
   bubbleUser: '#282727',
   bubbleUserFg: '#e9e8e9',
   bubbleUserColorScheme: 'dark',

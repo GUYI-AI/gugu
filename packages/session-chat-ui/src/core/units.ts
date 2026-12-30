@@ -93,6 +93,8 @@ export type RenderUnit<D = unknown> = {
   rvParagraph?: { id: string; open: boolean };
   /** The tally this row is revealed by; absent on the tally's own level. */
   toolRun?: string;
+  /** Action represented by a revealed process row, before different tool calls share a renderer. */
+  processCategory?: import('../state/tool-run').ToolRunCategory;
   /** Nested measured rows owned by a bounded native viewport. */
   children?: readonly RenderUnit[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */

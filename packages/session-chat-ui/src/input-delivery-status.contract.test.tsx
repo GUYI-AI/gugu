@@ -45,6 +45,12 @@ it('does not expose an unsupported resend on an older host or with no command', 
   expect(old.textContent).toContain('Failed to send'); expect(detached.textContent).toContain('Failed to send');
 });
 
+it('labels an accepted input that failed to sync without offering a resend', () => {
+  const host = status('failed', true, { onRetrySend: vi.fn() }, false, true);
+  expect(host.textContent).toBe('Sync failed');
+  expect(host.querySelector('button')).toBeNull();
+});
+
 it('mounts a reason-only disclosure for a publication failure without retrying or discarding engine input', () => {
   const mount = vi.fn();
   status('failed', true, { onRetrySend: vi.fn(), canDiscardSend: () => true, onInputSendFailureMount: mount }, false, true);

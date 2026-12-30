@@ -207,12 +207,14 @@ const MANY_KEYS: Record<ToolRunCategory, string> = {
  * 每类一个短语（单数 / 复数各一个键 —— 英文 `1 command` / `7 commands` 不能靠一个模板），
  * 用词表里的连接词串起来（zh「，」、en `, `），首字母大写 —— 以数字开头或中文时这一步是空操作。
  */
-export function toolRunLabel(tally: ToolRunTally, translate: ChatTranslator): string {
+export function toolRunLabel(tally: ToolRunTally, translate: ChatTranslator, conversation = false): string {
   const parts: string[] = [];
   for (const category of CATEGORY_ORDER) {
     const count = tally[category];
     if (!count) continue;
-    const key = count === 1 ? ONE_KEYS[category] : MANY_KEYS[category];
+    const key = conversation && ['execute', 'read', 'edit', 'search', 'fetch'].includes(category)
+      ? `transcript.processGroup.${category}${count === 1 ? 'One' : ''}`
+      : count === 1 ? ONE_KEYS[category] : MANY_KEYS[category];
     parts.push(translate(key, { count }));
   }
   const joined = parts.join(translate('transcript.toolRun.join'));

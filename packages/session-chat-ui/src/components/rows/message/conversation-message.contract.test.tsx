@@ -22,7 +22,7 @@ import { cardFadeOverlay } from './user-message.css';
 async function mount(raw: ChatMessage, width = 600, commands: ChatCommands = {}, sibling?: ChatMessage, extraCtx: Partial<MeasureCtx> = {}) {
   const item = normalizeMessage(raw);
   const [data, setData] = createSignal(item);
-  const theme = buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 72, agentConversation: true });
+  const theme = extraCtx.theme ?? buildChatTheme(DEFAULT_CONFIG, { preset: 'double', userGutter: 72, agentConversation: true });
   const caches = createChatCaches();
   const ctx: MeasureCtx = { theme, caches, width, commands: { conversationAgentName: () => 'Codex 11', ...commands }, selfIdentity: { userId: 'owner', displayName: '刘威', guguNumber: 111179 }, isCollapsed: () => false, expanded: () => false, ...extraCtx };
   const renderCtx: RenderCtx = { measureCtx: () => ctx, viewState: { isCollapsed: () => false } };
@@ -148,6 +148,25 @@ it('draws the reader\'s own delivered message with a file and words once each, a
 });
 
 describe('agent-centered conversation bubbles', () => {
+  it('keeps the same static brain from the first desktop frame through completion', () => {
+    const host = document.createElement('div');
+    const caches = createChatCaches();
+    const ctx: MeasureCtx = { theme: buildChatTheme(DEFAULT_CONFIG), caches, width: 320, isCollapsed: () => false, expanded: () => false };
+    const [phase, setPhase] = createSignal<'sending' | 'working' | 'done'>('sending');
+    const dispose = render(() => <ConversationProcess measureCtx={() => ctx} anchorId="p" expanded={false}
+      process={{ id: 'p', live: phase() !== 'done', sending: phase() === 'sending', startedAt: 0, endedAt: 3000 }} />, host);
+    try {
+      const brain = host.querySelector('svg');
+      expect(brain).not.toBeNull();
+      for (const next of ['working', 'done'] as const) {
+        setPhase(next);
+        expect(host.querySelector('svg')).toBe(brain);
+        expect(host.querySelector('[data-slot="running-glyph"]')).toBeNull();
+      }
+      expect(host.textContent).toBe('3s');
+    } finally { dispose(); caches.clearAll(); }
+  });
+
   it('stops the running process clock while its view is hidden and reads the time once when shown again', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const host = document.createElement('div');
@@ -213,14 +232,14 @@ describe('agent-centered conversation bubbles', () => {
         expect(actions.getBoundingClientRect().top).toBeGreaterThanOrEqual(bubble.getBoundingClientRect().bottom - 1);
         if (role === 'assistant') {
           expect(Math.abs(bubble.getBoundingClientRect().left - row.getBoundingClientRect().left)).toBeLessThanOrEqual(1);
-          expect(bubble.contains(name)).toBe(false);
-          expect(name!.textContent).toBe('Codex 11');
+          expect(name).toBeNull();
           // 时间、复制那一行在气泡下面占着位置,鼠标停上去才显出来(设计稿 `.acts{opacity:0}`,owner 10-28)。
           // At rest: no pointer is over the page when a test starts (tests/support/browser-pointer-reset.ts).
           const copy = actions.querySelector('button')!;
           expect(getComputedStyle(copy).opacity).toBe('0');
         } else {
           expect(Math.abs(bubble.getBoundingClientRect().right - row.getBoundingClientRect().right)).toBeLessThanOrEqual(1);
+          expect(getComputedStyle(bubble).backgroundColor).toBe('rgb(229, 237, 249)');
           // What the reader typed here carries no name row (owner 2026-11-07).
           expect(name).toBeNull();
           expect(actions.querySelector(QUOTE_LINE)).toBeNull();
@@ -259,11 +278,11 @@ describe('agent-centered conversation bubbles', () => {
       expect(Math.abs(view.host.getBoundingClientRect().height - messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { view.dispose(); }
   });
-  it('splits a reply into a name + process head and bubble-only bodies with matching measured heights', async () => {
+  it('splits a reply into a process-only head and bubble-only bodies with matching measured heights', async () => {
     const process = { id: 'split:process', startedAt: 1000, endedAt: 9000 };
     const head = await mount({ kind: 'message', id: 'split:head', role: 'assistant', text: '两条都发了', at: 1000, conversationProcess: process, conversationPart: 'head' });
     try {
-      expect(head.host.querySelector('span[title]')?.textContent).toBe('Codex 11');
+      expect(head.host.querySelector('span[title]')).toBeNull();
       expect(head.host.querySelector('[data-conversation-process]')).not.toBeNull();
       expect(head.host.querySelector('[data-user-card]')).toBeNull();
       expect(head.host.querySelector('[data-user-message-actions]')).toBeNull();
@@ -284,22 +303,18 @@ describe('agent-centered conversation bubbles', () => {
       expect(Math.abs(body.host.getBoundingClientRect().height - messageUnitDef.measure(body.item, body.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { body.dispose(); }
   });
-  // A long agent name and a live process both want the head line. They lay out like flex items with flex-wrap: one line
-  // when both fit (600px); otherwise the name keeps its line whole and the process row moves below it (phone widths).
-  // Before, the process took its whole unwrapped width first and the name kept two or three characters.
-  it.each([[320, true], [390, true], [600, false]] as const)('keeps a long name whole at %spx next to a live process (process below: %s), at the measured height', async (width, below) => {
+  it.each([320, 390, 600])('phone shows a static process row without the agent name at %spx', async width => {
     const name = 'Apps 详情页去掉右栏（审核卡片与评论入口）';
     const head = await mount({ kind: 'message', id: 'share:head', role: 'assistant', text: '', at: 1000,
       conversationProcess: { id: 'share:process', steps: 15, live: true, startedAt: Date.now() - 204_000 }, conversationPart: 'head' },
-    width, { conversationAgentName: () => name });
+    width, { conversationAgentName: () => name }, undefined, { theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', agentConversation: true, phone: true, userGutter: 72 }) });
     try {
-      const label = head.host.querySelector<HTMLElement>('span[title]')!;
-      expect(label.title).toBe(name);
-      expect(label.scrollWidth, 'the whole name is shown').toBeLessThanOrEqual(label.clientWidth);
-      const process = head.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
-      const nameBox = label.getBoundingClientRect();
-      if (below) expect(process.top).toBeGreaterThanOrEqual(nameBox.bottom - 0.5);
-      else expect(Math.abs((process.top + process.height / 2) - (nameBox.top + nameBox.height / 2))).toBeLessThanOrEqual(1);
+      expect(head.host.textContent).not.toContain(name);
+      const button = head.host.querySelector<HTMLElement>('[data-conversation-process]')!;
+      expect(button.querySelector('svg')).not.toBeNull();
+      expect(button.innerText).toContain(' · 15 steps');
+      expect(button.innerText).not.toContain('›');
+      const process = button.getBoundingClientRect();
       expect(process.right).toBeLessThanOrEqual(head.host.getBoundingClientRect().right + 0.5);
       expect(head.host.offsetHeight).toBe(messageUnitDef.measure(head.item, head.ctx, messageUnitDef.vars!));
     } finally { head.dispose(); }
@@ -309,6 +324,10 @@ describe('agent-centered conversation bubbles', () => {
     try {
       const row = view.host.querySelector<HTMLElement>('[data-agent-conversation-message]')!;
       expect(row.textContent).toContain('天天');
+      const incoming = row.querySelector<HTMLElement>('[data-user-card]')!;
+      expect(getComputedStyle(incoming).backgroundColor).toBe('rgb(229, 237, 249)');
+      row.classList.add('emdark');
+      expect(getComputedStyle(incoming).backgroundColor).toBe('rgb(41, 57, 79)');
       expect(row.textContent).not.toContain('天天，你好。');
       expect(row.querySelectorAll('img')).toHaveLength(0);
       expect(row.textContent).not.toContain('来自');
@@ -379,12 +398,12 @@ describe('agent-centered conversation bubbles', () => {
       const button = view.host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
       expect(button.parentElement!.querySelector('time')).toBeNull();
       const bubble = view.host.querySelector('[data-user-card]')!;
-      expect(button.textContent).toBe('Worked for 24s›');
+      expect(button.textContent).toBe('24s');
       expect(button.querySelector('svg')).not.toBeNull();
       expect(button.dataset.collapseId).toBe('turn:process');
       expect(button.dataset.collapseAnchor).toBe('reply');
       expect(button.getAttribute('aria-expanded')).toBe('false');
-      expect(button.getAttribute('aria-label')).toBe('Worked for 24s');
+      expect(button.getAttribute('aria-label')).toBe('24s');
       expect(bubble.contains(button)).toBe(false);
       // owner 2026-10-27 原型:过程行在气泡上方 —— 正文在流式长高时,这一行不跟着往下挪。
       expect(button.parentElement!.getBoundingClientRect().bottom).toBeLessThanOrEqual(bubble.getBoundingClientRect().top);
@@ -394,7 +413,7 @@ describe('agent-centered conversation bubbles', () => {
   it('writes the step count after the duration on the process line', async () => {
     const view = await mount({ kind: 'message', id: 'counted', role: 'assistant', text: '好了', conversationProcess: { id: 'counted:process', startedAt: 1000, endedAt: 75000, steps: 10 } });
     try {
-      expect(view.host.querySelector('[data-conversation-process]')?.textContent).toBe('Worked for 1m14s, 10 steps›');
+      expect(view.host.querySelector('[data-conversation-process]')?.textContent).toBe('1m14s · 10 steps');
     } finally { view.dispose(); }
   });
   it('keeps a zero-body process clock without a disclosure arrow or action', async () => {
@@ -402,7 +421,7 @@ describe('agent-centered conversation bubbles', () => {
       conversationProcess: { id: 'woken:process', startedAt: 1000, endedAt: 3500, steps: 0, empty: true } });
     try {
       const process = view.host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
-      expect(process.textContent).toBe('Worked for 2s');
+      expect(process.textContent).toBe('2s');
       expect(process.disabled).toBe(true);
       expect(process.hasAttribute('data-collapse-id')).toBe(false);
       expect(process.hasAttribute('aria-expanded')).toBe(false);
@@ -414,19 +433,19 @@ describe('agent-centered conversation bubbles', () => {
     const view = await mount({ kind: 'message', id: 'historical', role: 'assistant', text: '你好', conversationProcess: { id: 'old:process' } });
     try {
       const button = view.host.querySelector<HTMLButtonElement>('[data-conversation-process]')!;
-      expect(button.textContent).toBe('›');
+      expect(button.textContent).toBe('');
       expect(button.querySelector('svg')).not.toBeNull();
     } finally { view.dispose(); }
   });
 
-  it('updates the existing bubble in place while keeping its name and brain control', async () => {
+  it('updates the existing bubble in place while keeping its brain control without a name', async () => {
     const initial: ChatMessage = { kind: 'message', id: 'stable-reply', role: 'assistant', text: '我现在去查一查。', streaming: true,
       conversationProcess: { id: 'weather:process', live: true, startedAt: Date.now() - 5000 } };
     const view = await mount(initial);
     try {
       const bubble = view.host.querySelector('[data-user-card]')!;
       const brain = view.host.querySelector('[data-conversation-process]')!;
-      const name = view.host.querySelector('span[title="Codex 11"]')!;
+      expect(view.host.querySelector('span[title="Codex 11"]')).toBeNull();
       view.update({ ...initial, text: '北京今天晴，气温适宜。' });
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       expect(view.host.querySelectorAll('[data-user-card]')).toHaveLength(1);
@@ -434,7 +453,7 @@ describe('agent-centered conversation bubbles', () => {
       expect(view.host.querySelector('[data-conversation-process]')).toBe(brain);
       expect(bubble.textContent).toContain('北京今天晴');
       expect(bubble.textContent).not.toContain('我现在去查一查');
-      expect(name.getBoundingClientRect().bottom).toBeLessThanOrEqual(bubble.getBoundingClientRect().top);
+      expect(view.host.querySelector('span[title="Codex 11"]')).toBeNull();
       expect(brain.getBoundingClientRect().bottom).toBeLessThanOrEqual(bubble.getBoundingClientRect().top);
     } finally { view.dispose(); }
   });
@@ -793,21 +812,14 @@ function assertVisiblePrefix(element: HTMLElement, container: HTMLElement) {
   expect(glyph.bottom, 'first glyph is not clipped at the bottom').toBeLessThanOrEqual(bottom + 1);
   return { prefix: node!.textContent!.slice(0, 6), glyph: { left: glyph.left, right: glyph.right }, visible: { left, right } };
 }
-it.each(['Codex 1', 'Astra-3 · 交互设计', 'D20 · Computer Use'])('shows the full sender %s when there is space beside the process', async sender => {
-  const view = await mount({ kind: 'message', id: 'sender', role: 'assistant', text: '', conversationPart: 'head',
-    conversationProcess: { id: 'sender:work', startedAt: 0, endedAt: 6000, steps: 1 } }, 348 - 32,
-    { conversationAgentName: () => sender, conversationAgentSession: () => 'session', onOpenSender: vi.fn() });
+it.each([true, false])('phone right bubble uses blue-gray for local and delivered input (local %s)', async local => {
+  const text = local ? 'hello' : '<gugu_delivery route="chat" from="Cleo" from_id="user:other" chat="group" msg="msg:incoming"><![CDATA[hello]]></gugu_delivery>';
+  const view = await mount({ kind: 'message', id: 'sender', role: 'user', text }, 320, {}, undefined,
+    { theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', agentConversation: true, phone: true, userGutter: 0 }) });
   try {
-    const name = view.host.querySelector<HTMLElement>('[data-slot="sender-name-link"]')!;
-    // Reproduce the small difference between text measured on canvas and text painted in a WebView.
-    name.style.letterSpacing = '0.5px';
-    const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
-    const box = name.getBoundingClientRect();
-    expect(name.textContent).toBe(sender);
-    expect(name.scrollWidth).toBe(name.clientWidth);
-    expect(box.right).toBeLessThanOrEqual(process.left);
-    expect(box.bottom).toBeGreaterThan(process.top);
-    expect(process.right).toBeLessThanOrEqual(view.host.getBoundingClientRect().right);
+    const bubble = view.host.querySelector<HTMLElement>('[data-user-card]')!;
+    expect(getComputedStyle(bubble).backgroundColor).toBe('rgb(229, 237, 249)');
+    expect(view.host.textContent?.includes('Cleo')).toBe(!local);
   } finally { view.dispose(); }
 });
 
@@ -946,7 +958,7 @@ it('names a quoted message this transcript does not hold by what the host read o
     expect(targets.at(-1)).toMatchObject({ sender: 'Y视界', text: 'gone' });
   } finally { view.dispose(); }
 });
-it.each([188, 220, 320])('keeps a completed duration and step count on one line below a sender that does not fit beside it, at width %s', async width => {
+it.each([188, 220, 320])('keeps a completed duration and step count on one line without reserving a sender row, at width %s', async width => {
   const view = await mount({ kind: 'message', id: 'compact-process', role: 'assistant', text: '', conversationPart: 'head',
     conversationProcess: { id: 'compact-process:work', startedAt: 0, endedAt: 6000, steps: 1 },
     sentReplyTo: 'source', conversationReply: { itemId: 'source', text: 'Original' } }, width, { conversationAgentName: () => 'Claude 1 with a deliberately long sender name' });
@@ -955,14 +967,14 @@ it.each([188, 220, 320])('keeps a completed duration and step count on one line 
     const process = header.querySelector<HTMLElement>('[data-conversation-process]')!;
     expect(process.getBoundingClientRect().height, 'time and steps are an atomic line').toBe(22);
     expect(view.host.offsetHeight).toBe(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!));
-    expect(process.getBoundingClientRect().top, 'the process line wraps below the name').toBeGreaterThanOrEqual(header.querySelector<HTMLElement>('[title]')!.getBoundingClientRect().bottom - 0.5);
-    expect(process.textContent).toContain('6s, 1 step');
+    expect(view.host.querySelector('span[title]')).toBeNull();
+    expect(process.textContent).toContain('6s · 1 step');
     expect(process.getBoundingClientRect().right).toBeLessThanOrEqual(row.getBoundingClientRect().right + 1);
-    assertVisiblePrefix(header.querySelector<HTMLElement>('[title]')!, header);
+    assertVisiblePrefix(process, header);
   } finally { view.dispose(); }
 });
 
-it.each([390, 600])('keeps background controls beside the duration, on the line below a name too long to share it, at width %s', async width => {
+it.each([390, 600])('keeps background controls beside the duration, without the agent name, at width %s', async width => {
   const view = await mount({ kind: 'message', id: 'review-background', role: 'assistant', text: '', conversationPart: 'head',
     conversationProcess: { id: 'review-background:work', startedAt: 0, endedAt: 6000, steps: 1 }, sentReplyTo: 'source', conversationReply: { itemId: 'source', text: 'Original' } },
     width, { conversationAgentName: () => 'Claude 1 with a deliberately long sender name '.repeat(3) }, undefined,
@@ -971,7 +983,7 @@ it.each([390, 600])('keeps background controls beside the duration, on the line 
     const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
     const bg = view.host.querySelector<HTMLElement>('[data-slot="background-tasks-pill"]')!.getBoundingClientRect();
     expect(Math.abs((process.top + process.bottom) / 2 - (bg.top + bg.bottom) / 2), 'background metadata keeps the process line').toBeLessThanOrEqual(1);
-    expect(process.top, 'the process line wraps below the name').toBeGreaterThanOrEqual(view.host.querySelector<HTMLElement>('[title]')!.getBoundingClientRect().bottom - 0.5);
+    expect(view.host.querySelector('span[title]')).toBeNull();
     expect(bg.right).toBeLessThanOrEqual(view.host.getBoundingClientRect().right + 1);
     expect(view.host.offsetHeight).toBe(messageUnitDef.measure(view.item, view.ctx, messageUnitDef.vars!));
   } finally { view.dispose(); }

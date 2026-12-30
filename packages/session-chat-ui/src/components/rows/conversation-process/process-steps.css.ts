@@ -16,7 +16,9 @@ export const fadeBottom = style({ position: 'absolute', bottom: 0, left: 0, righ
   background: 'linear-gradient(to top, var(--chat-bg), transparent)', transition: 'opacity 120ms ease' });
 
 /** Second level: one left edge, one type size, the disclosure mark after the words, the failure mark beside its command. */
-export const child = style({ color: vars.fgMuted, vars: { [vars.typeCodeFontSize]: '12px', [vars.typeBodyFontSize]: '13px', [vars.fgPassive]: vars.fgMuted } });
+export const processIcon = style({ position: 'absolute', marginLeft: -20, display: 'grid', alignItems: 'center', color: vars.fgMuted, pointerEvents: 'none' });
+globalStyle(`${processIcon} svg`, { width: 14, height: 14 });
+export const child = style({ position: 'relative', color: vars.fgMuted, vars: { [vars.typeCodeFontSize]: '12px', [vars.typeBodyFontSize]: '13px', [vars.fgPassive]: vars.fgMuted } });
 const own = `[data-chat-root][data-agent-conversation="true"] ${child}`;
 for (const label of [collapseHeader, toolName]) globalStyle(`${own} ${label}`, { fontSize: vars.typeBodyFontSize, lineHeight: '20px' });
 globalStyle(`${own} ${toolRow}`, { gap: 8 });
@@ -29,6 +31,9 @@ globalStyle(`${own} ${toolErrorIcon}`, { order: 1, marginLeft: 0 });
 globalStyle(`${own} ${summaryChip}`, { fontFamily: vars.typeCodeFontFamily, fontSize: 12, lineHeight: '20px', padding: 0, background: 'none', opacity: 1 });
 globalStyle(`${own} ${thinkingSummaryText}`, { opacity: 1 });
 globalStyle(`${own} ${toolPayloadLine}`, { color: vars.fgMuted });
+
+// Keep disclosure buttons and their keyboard/ARIA behavior; hierarchy is spatial.
+globalStyle(`${viewport} :is(${chevron}, ${toolChevronSlot})`, { display: 'none' });
 
 const hovered = (row: string) => globalStyle(row, { '@media': { '(hover: hover)': { color: vars.fg } } });
 hovered(`${own} ${toolRowCollapsible}:hover`);
