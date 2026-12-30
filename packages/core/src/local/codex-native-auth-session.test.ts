@@ -33,8 +33,21 @@ it('installs access-only ephemeral auth and a callback before the login RPC', as
     expect(JSON.stringify(params)).not.toContain('never-leave-native-file');
   });
   await initializeNativeCodexSession(a.env, rpc, { setRefresh: value => { callback = value; } });
-  expect(nativeCodexSessionArgs(a.env)).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"']);
+  expect(nativeCodexSessionArgs(a.env)).toContain('cli_auth_credentials_store="ephemeral"');
   expect(a.requests).toEqual([{ useToken: true }]);
+});
+
+it('selects the built-in OpenAI provider for ChatGPT even when the managed home defaults to a relay', () => {
+  const env = { [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
+  expect(nativeCodexSessionArgs(env)).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"', '-c', 'model_provider="openai"']);
+});
+
+it('keeps explicit API and platform routes and leaves standalone Codex alone', () => {
+  const env = { [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
+  for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY']) {
+    expect(nativeCodexSessionArgs({ ...env, [key]: 'fixture' })).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"']);
+  }
+  expect(nativeCodexSessionArgs({})).toEqual([]);
 });
 
 it('rereads on actual message delivery; an external update replaces access auth without an OAuth HTTP request', async () => {

@@ -135,7 +135,14 @@ export async function requestNativeCodexAccess(env, options = {}, timeoutMs = op
 
 /** The managed conversation root must not load any saved OAuth before external auth is installed. */
 export function nativeCodexSessionArgs(env) {
-  return env[CODEX_NATIVE_AUTH_ROOT] ? ['-c', 'cli_auth_credentials_store="ephemeral"'] : []
+  if (!env[CODEX_NATIVE_AUTH_ROOT]) return []
+  const args = ['-c', 'cli_auth_credentials_store="ephemeral"']
+  // External ChatGPT auth changes the account, but Codex still reads model_provider from the managed home.
+  // Use its built-in provider for subscriptions. Explicit platform and API routes supply their own provider.
+  if (env[CODEX_NATIVE_AUTH_ENDPOINT] && !env.OPENAI_API_KEY && !env.CODEX_API_KEY) {
+    args.push('-c', 'model_provider="openai"')
+  }
+  return args
 }
 
 /** The sign-in this conversation ran on is no longer there: ACP's `auth_required`, which the page words by `signIn`. */
