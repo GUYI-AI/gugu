@@ -82,7 +82,7 @@ export function hostProtocol(base: string, anonKey: string, schema: string, netw
   const device = (record: Binding) => ({ device_id: record.device_id, secret: record.secret, epoch: record.epoch })
   const claim = (record: Binding, task: Command) => ({ ...device(record), id: task.id, claim_id: task.claim_id })
   return {
-    async pair(input: { secret: string; code: string; machine_id: string; via: z.infer<typeof via>; label: string }, signal: AbortSignal) {
+    async pair(input: { secret: string; code: string; machine_id: string; hostname?: string; platform?: string; via: z.infer<typeof via>; label: string }, signal: AbortSignal) {
       return read(pairResult, await post('pair', { ...input, isolated: true }, signal))
     },
     async sync(record: Binding, signal: AbortSignal) {

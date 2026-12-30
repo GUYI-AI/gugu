@@ -70,7 +70,7 @@ it('pairs over loopback and uses only the leased command identity for inference 
     const pairingKey = await state.prepare('b'.repeat(32))
     const secret = pairingKey.secret
     expect(secret).toMatch(/^[0-9a-f]{64}$/)
-    const args = { machine_id: 'm', code: 'b'.repeat(32), label: 'office', via: 'ssh', secret } as const
+    const args = { machine_id: 'm', hostname: 'office-mac', platform: 'darwin', code: 'b'.repeat(32), label: 'office', via: 'ssh', secret } as const
     pairingKey.finish(await api.pair(args, controller.signal))
     const host = await state.open()
     await expect(workOnce(api, host, controller.signal)).resolves.toBe('done')

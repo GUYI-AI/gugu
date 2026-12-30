@@ -1,3 +1,4 @@
+import { hostname } from 'node:os'
 import { createInterface } from 'node:readline'
 import { Writable } from 'node:stream'
 import { parseArgs } from 'node:util'
@@ -13,7 +14,7 @@ import { hostState, privateDirectory, systemVault } from './state'
 
 function readCode(signal: AbortSignal): Promise<string> {
   // A pipe for an installer or a terminal for the operator. Never an argument, env var or echoed prompt.
-  if (process.stdin.isTTY) process.stderr.write('Enter the one-time code to confirm pairing this host (input hidden): ')
+  if (process.stdin.isTTY) process.stderr.write('Pairing shares this computer’s name and platform. Enter the one-time code to confirm (input hidden): ')
   const reader = createInterface({
     input: process.stdin, terminal: Boolean(process.stdin.isTTY),
     output: new Writable({ write(_value, _encoding, done) { done() } }),
@@ -75,6 +76,7 @@ export async function runManagedHost(args: string[], home: string): Promise<numb
       const code = await readCode(controller.signal)
       const pending = await state.prepare(code)
       const binding = await api.pair({
+        hostname: hostname().trim().slice(0, 80) || undefined, platform: process.platform,
         label: command.label, via: command.via, machine_id: machine, secret: pending.secret, code,
       }, controller.signal)
       pending.finish(binding)
