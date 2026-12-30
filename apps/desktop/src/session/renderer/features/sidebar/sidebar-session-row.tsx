@@ -1,3 +1,4 @@
+import { IdentityDetailSlot } from '@/components/IdentityDetailSlot';
 import { ChevronRight, Pin, PinOff } from '@/lib/icons'
 import React from 'react';
 import { Avatar } from '@/components/Avatar';
@@ -182,7 +183,7 @@ export function SessionRowShell({
             allowNativeDrag
           >
             {badges}
-            <SidebarSessionTitle title={title} className={titleClass} />
+            <RowTitle agent={agent} title={title} className={titleClass} />
           </SidebarMenuAction>
           {/* @@@5642: action buttons appear on hover or on their own keyboard focus. Keep their separate hit targets. */}
           <span data-row-hover-actions className={sidebarRowActionsSlotClass}>
@@ -219,6 +220,15 @@ export function SessionRowShell({
 }
 
 type SessionRowTranslate = ReturnType<typeof useSessionMessages>['translate'];
+
+function RowTitle({ agent, title, className }: Pick<SessionRowShellProps, 'agent' | 'title'> & { className: string }) {
+  const label = <SidebarSessionTitle title={title} className={className} />;
+  if (!agent) return label;
+  return <span className="min-w-0 flex-1 text-left">
+    {label}
+    <IdentityDetailSlot id={agent.userId} placement="tree" />
+  </span>;
+}
 
 /** The leading cell: the face (or the harness glyph), and for a row with sub-agents the chevron in the same 18px cell. */
 function LeadingCell({ agent, harness, disabled, expanded, onToggle, label }: {

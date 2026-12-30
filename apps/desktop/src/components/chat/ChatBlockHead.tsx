@@ -1,3 +1,4 @@
+import { IdentityDetail } from '@/components/IdentityDetail'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
@@ -50,6 +51,7 @@ export function ChatBlockHead({ host, chat, name, avatar, isAgent }: {
       <Popover.Trigger ref={trigger} nativeButton={false} data-testid="conversation-capsule"
         render={<span className="relative flex h-full min-w-0 items-center" data-chat-block-title="" />}>
         <span className="min-w-0 truncate">{name}</span>
+        {!room && <IdentityDetail id={chat.peer_user_id} placement="heading" />}
         {showDetailsHint && <span aria-hidden="true" data-testid="group-details-entry-dot" className="group-details-entry-dot" />}
       </Popover.Trigger>
       {/* Under the capsule, centred; under the conversation's tab (one shared strip), from the tab's left edge like any tab's

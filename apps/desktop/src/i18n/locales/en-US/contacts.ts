@@ -272,7 +272,7 @@ export default {
     "jumpToLetter": "Jump to letter",
     "contactDetail": "Contact details",
     "contactSectionTitle": "People",
-    "createAgent": "Create agent",
+    "createAgent": "New employee",
     "createGroup": "Create group chat",
     "groupSectionTitle": "Groups",
     "externalSectionTitle": "External",

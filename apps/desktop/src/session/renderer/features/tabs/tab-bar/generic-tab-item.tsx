@@ -25,6 +25,7 @@ interface GenericTabItemProps {
   ctx: TabViewContext;
   /** Plain visible text; used as the default tooltip base and rename commit basis. */
   label: string;
+  headingDetail?: ReactNode;
   /** Drawn instead of the label while it is not known yet (a placeholder the size of a title, ❌ a raw id). */
   unknownLabel?: ReactNode;
   /** Tooltip base when different from label (e.g. full file path). */
@@ -69,6 +70,7 @@ export const GenericTabItem = observer(function GenericTabItem({
   host,
   ctx,
   label,
+  headingDetail,
   unknownLabel,
   tooltip,
   preSlot,
@@ -209,6 +211,7 @@ export const GenericTabItem = observer(function GenericTabItem({
             className={`${CONVERSATION_CAPSULE_CLASS} pointer-events-auto`}
             onDoubleClick={renameOnDoubleClick && !isEditing && !card ? startRename : undefined}>
             {editableTitle ?? <span className="truncate">{label}</span>}
+            {!editableTitle && headingDetail}
             {card && <CapsuleHalo key={tab.tabId} />}
           </div>)}
         </div>

@@ -81,17 +81,17 @@ export const spaces = {
    * one shown now stays signed in. 'kept' when the person stays; 'needs-sign-in' when this device can no longer sign in
    * the account it would use (the row's own, or the one it is entered through), whose row then says so.
    */
-  async switchTo(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
+  async switchTo(accountId: string, ...review: [reviewed?: number | null]): Promise<'switched' | 'kept' | 'needs-sign-in'> {
     const row = snapshot.find(space => space.accountId === accountId)
     if (row && onAnotherServer(row)) {
-      await platform.moveToPageSignIn!(accountId, row.server ?? null)
+      await platform.moveToPageSignIn!(accountId, row.server ?? null, ...review)
       return 'kept'
     }
     const through = () => snapshot.find(space => space.accountId === accountId)?.through
     const enter = ({ accountId: via, key }: NonNullable<Space['through']>) =>
-      sessionCoordinator.enterThrough(via, accessToken => edition.me.enterSpace!(key, accessToken))
+      sessionCoordinator.enterThrough(via, accessToken => edition.me.enterSpace!(key, accessToken), ...review)
     const before = through()
-    let result = before ? await enter(before) : await sessionCoordinator.switchAccount(accountId)
+    let result = before ? await enter(before) : await sessionCoordinator.switchAccount(accountId, ...review)
     await spaces.refresh()
     // Its own sign-in turned out to be over on this very click, and another account kept here can enter it.
     const after = through()

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { IconButton } from '@/components/ui/IconButton';
 import { Hint } from '@/components/ui/Tooltip';
-import { PanelRightOpen } from '@/lib/icons';
+import { ReturnToWindow } from '@/lib/icons';
 import { fitLiveWindow } from './geometry';
 import type { LiveWindowAction, LiveWindowPresentation, LiveWindowSource } from './types';
 import { useLiveWindowLabels } from './desktop-labels';
@@ -96,7 +96,7 @@ export function DesktopLiveWindow({ source, sources = [source], state, connected
       <div data-live-window-picture data-live-window-stale={!connected || undefined} className="pointer-events-none relative" style={{ width, height }}>{source.picture}<LiveWindowDisconnected connected={connected} /></div>
       {/* Clear of the resize corner (14px); hidden by opacity, not visibility, so the keyboard still reaches it. */}
       {openTab && <Hint label={t('sidebar')} side="top" sideOffset={6}><IconButton size="sm" aria-label={t('sidebar')} onClick={openTab} style={{ top: sourceTabsHeight + 8 }}
-        className="gg-live-window-act absolute right-2 z-[1] opacity-0 focus-visible:opacity-100 group-hover:opacity-100"><PanelRightOpen /></IconButton></Hint>}
+        className="gg-live-window-act absolute right-2 z-[1] opacity-0 focus-visible:opacity-100 group-hover:opacity-100"><ReturnToWindow /></IconButton></Hint>}
       {CORNERS.map(corner => <div key={corner} data-live-window-resize={corner}
         className={`absolute size-3.5 ${corner.startsWith('top') ? 'top-0' : 'bottom-0'} ${corner.endsWith('left') ? 'left-0' : 'right-0'} ${corner === 'top-left' || corner === 'bottom-right' ? 'cursor-nwse-resize' : 'cursor-nesw-resize'}`}
         onPointerDown={begin(corner)} {...handlers} />)}
