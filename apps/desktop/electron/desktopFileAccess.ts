@@ -21,6 +21,7 @@ import { PROJECT_FILE_READ, createProjectFileReader, createProjectFileStreamer, 
 import { ownSshFileProvider, type HeldFileSshLinks } from './projectFileSsh'
 import { findProjectFileByName, heldRevisionBySha, type ProjectFileLookup } from './heldFileRecords'
 import { createProjectFilePublisher } from './projectFilePublication'
+import { capabilityOffered } from '@gugu/core/cloud/optionalServices'
 import { copySnapshot } from '@gugu/core/local/files/fileSnapshots'
 import { sanitizeRemoteFileName } from './remoteFileOpen'
 import { attachmentDownloadName, nameRoom } from '@gugu/core/shared/attachmentDownloadName.mjs'
@@ -384,10 +385,14 @@ export function createDesktopFileAccess(deps: DesktopFileAccessDependencies) {
     },
     // Read at each send, never cached: a change in Settings applies to the next file. A server knows how it is reached
     // (connect-via.json in its account directory); a desktop has none and uploads by default.
-    async uploads() {
+    async uploads(chatId, actor) {
       const auth = await deps.auth(); if (!auth) throw new Error('File publisher is not signed in')
       const [config, deviceId] = await Promise.all([readUserSettingsConfig(deps.settings(auth.accessToken), auth.userId, 'user'), deviceFor(auth.userId)])
-      return deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)
+      if (deviceUploads(config, deviceId, readServerConnectVia((deps.env ?? process.env).GUGU_TASK_HOST_USER_DATA)?.via)) return true
+      if (!chatId || !await capabilityOffered('managed_host')) return false
+      const required = await deps.rpc('file_storage_required', { p_chat: chatId, p_as: actor ?? auth.userId })
+      if (typeof required !== 'boolean' || (await deps.auth())?.userId !== auth.userId) throw new Error('File storage policy unavailable')
+      return required
     },
   })
   return { providers, resolve, resolveAccount, uploadKept, knownFile, recordSent, forgetFile, forgetAccount, read, stream, uploadHeld, publish, held, here, cloud: windowReads, download, openWith,
