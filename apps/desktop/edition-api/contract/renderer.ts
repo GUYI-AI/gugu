@@ -168,6 +168,11 @@ export interface RendererEdition {
      * none when there is nothing to say. Absent: no profile has any.
      */
     ProfileLines?: ComponentType<{ id: string; Line: ProfileLine }>
+    /**
+     * What an organization says of a person beside their name, on a group's member list and on the profile card opened
+     * there; an Agent asks about its owner. Draws nothing when there is nothing to say. Absent: no name has any.
+     */
+    MemberMark?: ComponentType<{ personId: string }>
   }
   requests: {
     /** The same object until something in it changes. */
