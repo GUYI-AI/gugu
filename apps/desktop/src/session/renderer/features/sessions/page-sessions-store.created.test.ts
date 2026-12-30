@@ -3,8 +3,11 @@ import type { Session } from '@shared/core/sessions/sessions';
 
 // The host's events this store listens to, delivered by hand.
 const listeners = vi.hoisted(() => new Map<string, (payload: unknown) => void>());
+const restart = vi.hoisted(() => ({ host: vi.fn(), compose: vi.fn(async () => {}) }));
+vi.mock('@renderer/features/apps/compose-in-session', () => ({ composeWhenOpen: restart.compose }));
+vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({ getSessionView: () => undefined }));
 vi.mock('@renderer/lib/ipc', () => ({
-  rpc: { sessions: { getUnarchivedSession: vi.fn(async () => []) } },
+  rpc: { sessions: { getUnarchivedSession: vi.fn(async () => []), restartSession: restart.host } },
   onMachineEvent: (_machine: unknown, event: { name: string }, cb: (payload: unknown) => void) => {
     listeners.set(event.name, cb);
     return () => listeners.delete(event.name);
@@ -41,6 +44,19 @@ describe("a session this page made optimistically, then the host's row", () => {
     listeners.get(sessionCreatedChannel.name)?.({ session: { ...optimistic(), id: 'conv-2', title: 'Claude 102' } });
     expect(store.sessions.get('conv-1')?.data.title).toBe('');
     expect(store.sessions.has('conv-2')).toBe(false);
+    store.dispose();
+  });
+});
+
+describe('starting a session again', () => {
+  it('puts the first message back into the input only when the host hands one back', async () => {
+    const store = new PageSessionsStore('proj-1', 'conv-1', [optimistic()]);
+    restart.host.mockResolvedValueOnce(undefined);
+    await store.restartSession('conv-1');
+    expect(restart.compose).not.toHaveBeenCalled();
+    restart.host.mockResolvedValueOnce('run the tests');
+    await store.restartSession('conv-1');
+    expect(restart.compose).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 'run the tests');
     store.dispose();
   });
 });

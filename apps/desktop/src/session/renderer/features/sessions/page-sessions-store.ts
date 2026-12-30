@@ -24,8 +24,6 @@ import { sessionDescendantIds } from './session-descendants';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 import { rendererLogger } from '@/lib/log';
-import { composeWhenOpen } from '@renderer/features/apps/compose-in-session';
-import { getSessionView } from './stores/session-selectors';
 
 export class PageSessionsStore implements IDisposable {
   private offAgentStatusChanged: (() => void) | null = null;
@@ -224,7 +222,12 @@ export class PageSessionsStore implements IDisposable {
    */
   async restartSession(sessionId: string): Promise<void> {
     const unsent = await rpc.sessions.restartSession(this.projectId, sessionId);
-    if (unsent) await composeWhenOpen(() => getSessionView(this.projectId, sessionId), unsent);
+    if (!unsent) return;
+    // Loaded when there is something to put back: they bring the whole workspace view with them.
+    const [{ composeWhenOpen }, { getSessionView }] = await Promise.all([
+      import('@renderer/features/apps/compose-in-session'), import('./stores/session-selectors'),
+    ]);
+    await composeWhenOpen(() => getSessionView(this.projectId, sessionId), unsent);
   }
 
   /**
