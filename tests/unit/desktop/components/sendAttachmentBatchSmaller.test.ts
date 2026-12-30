@@ -6,9 +6,11 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { parseAttachmentContent } from '@gugu/core/shared/ui/attachmentModels'
 
 const declared = vi.hoisted(() => [] as File[])
+const requests = vi.hoisted(() => ({ fetch: vi.fn(async (_url: string, _init?: RequestInit) => new Response()), after: [] as (() => Promise<Response>)[] }))
 vi.mock('../../../../apps/desktop/src/lib/attachmentsEndpoint', () => ({
-  attachmentsEndpoint: async () => ({}),
-  prepareChatAttachment: async (_endpoint: unknown, file: File) => { declared.push(file); return { staging_key: `staged-${file.name}`, sha256: 'ab'.repeat(32), size_bytes: file.size } },
+  attachmentsEndpoint: async () => ({ fetch: requests.fetch }),
+  prepareChatAttachment: async (endpoint: { fetch: typeof requests.fetch }, file: File) => {
+    declared.push(file); requests.after.push(() => endpoint.fetch('preview')); return { staging_key: `staged-${file.name}`, sha256: 'ab'.repeat(32), size_bytes: file.size } },
 }))
 const { sendAttachmentBatch } = await import('../../../../apps/desktop/src/components/chat/sendAttachmentBatch')
 const { sentFileOf } = await import('../../../../apps/desktop/src/lib/sentFileCopies')
@@ -22,7 +24,7 @@ const outbox = {
 }
 beforeEach(() => {
   if (!URL.createObjectURL) Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:test', configurable: true })
-  declared.length = 0; commits.length = 0
+  declared.length = 0; commits.length = 0; requests.after.length = 0; requests.fetch.mockClear()
 })
 const attachmentOf = (message: MessageItem) => parseAttachmentContent(message.content, message)!
 
@@ -32,7 +34,7 @@ it('draws every row at once and commits the copy of the photo that goes smaller'
   let ready = (_copy: File) => {}
   const coming = new Promise<File>(resolve => { ready = resolve })
   const drawn: MessageItem[] = []
-  await sendAttachmentBatch({ files: [whole, photo], smaller: new Map([[photo, coming]]), readOnly: new Set([photo]), caption: 'words',
+  await sendAttachmentBatch({ files: [whole, photo], smaller: new Map([[photo, () => coming]]), readOnly: new Set([photo]), caption: 'words',
     chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, outbox, appendMessage: message => { drawn.push(message) } })
   expect(drawn).toHaveLength(2)
   await vi.waitFor(() => expect(declared).toEqual([whole]))
@@ -47,4 +49,12 @@ it('draws every row at once and commits the copy of the photo that goes smaller'
   expect(said.source).toEqual(before.source)
   expect(sentFileOf(drawn[1].id)).toBe(copy)
   expect(outbox.failAttachmentUpload).not.toHaveBeenCalled()
+})
+
+// A preview is offered while a file is declared and goes up after: its requests must outlive the declaration.
+it('leaves the endpoint of a prepared file usable', async () => {
+  await sendAttachmentBatch({ files: [new File(['photo'], 'photo.png', { type: 'image/png' })], chatId: 'chat-1', senderId: 'owner-1', toUserIds: null, outbox, appendMessage: () => {} })
+  await vi.waitFor(() => expect(commits).toHaveLength(1))
+  await requests.after[0]!()
+  expect(requests.fetch.mock.calls[0]![1]?.signal?.aborted).toBeFalsy()
 })

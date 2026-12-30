@@ -35,9 +35,9 @@ export type DraftMention = { userId: string; displayName: string }
 // alongside the draft TEXT so save/restore round-trips them too. Without this the pending attachments
 // were InputArea-local state that never learned about a chat switch: they leaked into the next chat's
 // composer (composer stays mounted) or silently vanished (composer remounts) while the text — which IS
-// in the store — restored correctly. A DraftAttachment is the data (id/file/kind, a phone photo's two versions and
-// the choice between them); the store holds a file's preview for as long as it is in a draft.
-/** A picked phone photo: its own bytes, the smaller copy (`compressed`, once `compressing` is done) and which of the two is sent. */
+// in the store — restored correctly. A DraftAttachment is the data (id/file/kind, a phone photo's or video's two versions and
+// a photo's choice between them); the store holds a file's preview for as long as it is in a draft.
+/** A picked phone photo or video: its own bytes, the smaller copy (`compressed`, once `compressing` is done) and which of the two is sent (a video: always the copy). */
 export type DraftPhoto = { original: File; compressing: Promise<File>; compressed?: File; asOriginal: boolean }
 
 /** `readOnly`: sent as a file nobody can change (the chip's 「只读」 toggle; decided only when it is sent). */
@@ -89,8 +89,8 @@ export type SendAttachmentOptions = {
   isSticker?: true
   /** The files among them sent read-only: fixed when the message is sent, never changed after. */
   readOnly?: ReadonlySet<File>
-  /** The photos among them that go as a smaller copy still being made: the message does not wait for it, its upload does. */
-  smaller?: ReadonlyMap<File, Promise<File>>
+  /** The photos and videos among them that go as a smaller copy still being made: the message does not wait for it, its upload does. */
+  smaller?: ReadonlyMap<File, () => Promise<File>>
 }
 
 export interface ChatContextValue {

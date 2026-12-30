@@ -84,7 +84,7 @@ async function photo(name: string) {
 const tiles = () => [...harness.container.querySelectorAll<HTMLElement>('[data-slot="composer-attachment"]')]
 const names = () => tiles().map(tile => tile.getAttribute('title')!.match(/[\w-]+\.(?:png|jpg|heic)/)![0])
 async function pick(...files: File[]) {
-  const input = harness.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+  const input = harness.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*,video/*"][multiple]')!
   const transfer = new DataTransfer()
   for (const file of files) transfer.items.add(file)
   const before = tiles().length
@@ -166,7 +166,7 @@ it('a draft sent before its copies are ready is sent at once, and still goes com
   expect(files).toEqual([first, second])
   expect([...options!.smaller!.keys()]).toEqual([second])
   ready()
-  const copy = await options!.smaller!.get(second)!
+  const copy = await options!.smaller!.get(second)!()
   expect(copy.name).toBe('second.jpg')
   expect(copy.size).toBeLessThan(second.size)
 })

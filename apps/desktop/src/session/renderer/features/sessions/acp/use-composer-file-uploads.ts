@@ -122,11 +122,14 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
     }
   );
 
+  /** 还没放进去的才取消:放好的那份,跟着它还在上传的东西(预览)不随 chip 一起停。 */
+  const cancel = (upload: Upload | undefined) => { if (upload && upload.status !== 'done') upload.controller.abort(); };
+
   /** 输入框报来的剩下那几枚:不在里面的不再管(还在放就取消)。 */
   const keepOnly = ((ids: ReadonlySet<string>) => {
     for (const [chipId, upload] of uploads) {
       if (ids.has(chipId)) continue;
-      upload.controller.abort();
+      cancel(upload);
       uploads.delete(chipId);
     }
   });
@@ -139,7 +142,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
 
   /** 这一枚发出去了 / 不要了:不再管(还在放就取消)。 */
   const forget = ((chipId: string) => {
-    uploads.get(chipId)?.controller.abort();
+    cancel(uploads.get(chipId));
     uploads.delete(chipId);
   });
 
@@ -200,7 +203,7 @@ export function createComposerFileUploads(readArgs: () => ComposerFileUploadArgs
 
   /** 发出去了:账清空(文件留在私聊文件夹里,这一轮的话里链着它们);私聊下次再问。 */
   const clear = (() => {
-    for (const upload of uploads.values()) upload.controller.abort();
+    for (const upload of uploads.values()) cancel(upload);
     uploads.clear();
     target.current = null;
   });

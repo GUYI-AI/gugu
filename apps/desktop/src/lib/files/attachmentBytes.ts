@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { sessionFileVideo } from './sessionFileVideo'
+import { videoFrame } from './video'
+import { IMAGE_PREVIEW } from '../../../shared/image-preview'
 import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { transferBudgetText } from './transferBudgetText'
@@ -145,7 +148,7 @@ export async function videoAddress(source: AttachmentSource): Promise<{
 async function sessionFileBytes(source: Extract<AttachmentSource, { kind: 'session-file' }>): Promise<AttachmentBytes> {
   const read = sessionFileReader(source.sessionId)
   if (!read) throw new Error('This file is kept in its task on another view; open it from that task')
-  const blob = await read(source.path)
+  const blob = await read.whole(source.path)
   return { status: 'ready', blob, link: sessionFileRevision(source, blob.type, blob.size) }
 }
 function sessionFileRevision(source: Extract<AttachmentSource, { kind: 'session-file' }>, contentType: string, size: number): FileRevision {
@@ -268,6 +271,30 @@ async function readAttachmentThumbnail(source: AttachmentSource, metadata?: File
     if (!(blob instanceof Blob)) throw new Error('Expected an image preview')
     return { status: 'ready', blob, link: preview.revision }
   } finally { await preview.dispose() }
+}
+
+const jpeg = (frame: HTMLCanvasElement | OffscreenCanvas) => new Promise<Blob | null>(resolve => {
+  if ('convertToBlob' in frame) void frame.convertToBlob({ type: 'image/jpeg', quality: 0.85 }).then(resolve, () => resolve(null))
+  else frame.toBlob(resolve, 'image/jpeg', 0.85)
+})
+
+/**
+ * The picture a video is shown by: drawn from the bytes this device already has (sent from here, or played before), else
+ * from the parts of a session's file its frame needs, else the frame its sender uploaded with it. Never a download of the
+ * video. Null, or a failure: it has no picture to show here.
+ */
+export async function videoPosterBytes(source: AttachmentSource, metadata?: FileMetadata): Promise<Blob | null> {
+  const ready = metadata?.status === 'ready' ? metadata.revision : undefined
+  const local = sentFilePreview(source, undefined, revisionSha(metadata))?.file ?? (ready ? await localAttachmentCopy(ready.sha256, ready.content_type) : null)
+  if (local) return jpeg(await videoFrame(local, IMAGE_PREVIEW.max))
+  if (source.kind === 'session-file') {
+    const reader = sessionFileReader(source.sessionId)
+    return reader ? jpeg(await videoFrame(await sessionFileVideo(reader.chunk, source.path), IMAGE_PREVIEW.max)) : null
+  }
+  const preview = await attachmentPreview(source, metadata)
+  if (preview.status !== 'ready') return null
+  try { return await preview.stored() }
+  finally { await preview.dispose() }
 }
 
 /** One synchronous lookup: a miss allows the caller to publish its own read in the same turn. */

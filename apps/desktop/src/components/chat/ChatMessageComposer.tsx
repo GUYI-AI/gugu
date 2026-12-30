@@ -111,7 +111,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
   const expressionsEnabled = !disabled && !hidden && !takenOver && !sending
   // The dock stays in the column until the tray has fallen, so the transcript comes down with it.
   const tray = usePhoneComposerTray({ mobile, enabled: expressionsEnabled, animated: !hidden && !takenOver, scope, input: inputRef, fileInput: fileInputRef,
-    onPhotos: (files, recentPhotoId) => enqueueImages(files, 'photo', recentPhotoId), onOpenChange: props.onPhonePanelOpenChange })
+    videos: true, onPhotos: (files, recentPhotoId) => enqueueImages(files, 'photo', recentPhotoId), onOpenChange: props.onPhonePanelOpenChange })
   const { expressionsOpen, close: closePicker } = tray
   const liveScope = useRef<string | undefined>(undefined)
   useLayoutEffect(() => { liveScope.current = expressionsOpen ? scope : undefined; return () => { liveScope.current = undefined } }, [scope, expressionsOpen])
@@ -131,7 +131,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return picked
   }, [fileSelection, setAttachments])
   const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
-  // Album and camera photos go compressed, each unless it is set to Original; paste, drop and files keep their bytes.
+  // Album videos and album and camera photos go compressed (a photo unless set to Original); paste, drop and files keep their bytes.
   const enqueueImages = useCallback((files: File[], source: ImageSource | undefined, recentPhotoId?: string) => {
     const picked = new Set(enqueueFiles(files, recentPhotoId).map(({ id }) => id))
     if (sendsCompressed('people', source)) setAttachments(pending => pending.map(item => picked.has(item.id) ? { ...item, photo: draftPhoto(item.file) } : item))

@@ -21,7 +21,7 @@ type Kind = 'attachments' | 'expressions'
  * expressions and attachments both take the keyboard's measured place below the controls row, and switch in place with
  * the keyboard and with each other. The caller says where picked files go and what the expressions panel holds.
  */
-export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, fileInput, onPhotos, onOpenChange }: {
+export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, fileInput, videos, onPhotos, onOpenChange }: {
   mobile: boolean
   /** The keys work and an open tray stays open. */
   enabled: boolean
@@ -30,6 +30,8 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
   scope: string
   input: RefObject<HTMLElement | null>
   fileInput: RefObject<HTMLInputElement | null>
+  /** The album offers videos too. Only where what is picked from it is made smaller before it goes (draftPhotos). */
+  videos: boolean
   onPhotos: (files: File[], recentPhotoId?: string) => void
   /** The tray holds a place in the column from opening until it has fallen. */
   onOpenChange?: (open: boolean) => void
@@ -90,9 +92,9 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
       testId="chat-composer-attach-menu" data-phone-attachment="" data-phone-keyboard={attachOpen || undefined} onClick={() => toggle('attachments')} />}
   </PhoneComposerActions>
   const pick = (files: FileList | null) => onPhotos(Array.from(files ?? []))
-  // 照片 = 系统相册(只写 image/*:写多个类型时 Android 壳退回成文件选择器);拍摄 = 直接开相机。
+  // 照片 = 系统相册(`videos` 时照片和视频一起选);拍摄 = 直接开相机拍照片。
   const photoInputs = mobile && <>
-    <input ref={photoInput} type="file" accept="image/*" multiple hidden onChange={(event) => { pick(event.target.files); event.target.value = '' }} />
+    <input ref={photoInput} type="file" accept={videos ? 'image/*,video/*' : 'image/*'} multiple hidden onChange={(event) => { pick(event.target.files); event.target.value = '' }} />
     <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { pick(event.target.files); event.target.value = '' }} />
   </>
   const panel = ({ expressions, recent }: {

@@ -60,7 +60,7 @@ it('keeps the plus below the draft when Send appears without moving or remountin
 })
 it('opens the photo picker from the attachment sheet with or without a draft', async () => {
   const { composer, attach } = await mount()
-  const input = host!.querySelector<HTMLInputElement>('input[accept="image/*"][multiple]')!
+  const input = host!.querySelector<HTMLInputElement>('input[accept="image/*,video/*"][multiple]')!
   const pick = vi.spyOn(input, 'click').mockImplementation(() => {})
   await page.elementLocator(attach()!).click()
   await page.getByTestId('chat-composer-attach-photos').click()

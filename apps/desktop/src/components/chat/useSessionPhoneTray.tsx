@@ -1,4 +1,5 @@
 import { useCallback, useRef, type RefObject } from 'react'
+import { inferAttachmentKind } from '@gugu/core/shared/ui/attachmentModels'
 import type { PromptEditorRef } from '@gugu/session-ui/react/components'
 import { useSessionInputAccount } from '@/lib/outbox/kinds/sessionInput'
 import ComposerExpressionPicker from './ComposerExpressionPicker'
@@ -22,7 +23,11 @@ export function useSessionPhoneTray({ mobile, enabled, shown, session, editor, f
   const input = useRef<HTMLElement | null>(null)
   const inputRef = useCallback((element: HTMLElement | null) => { input.current = element }, [])
   const tray = usePhoneComposerTray({ mobile, enabled, animated: shown, scope: JSON.stringify([accountId, session]), input, fileInput,
-    onPhotos: (files, recentPhotoId) => {
+    // Files go to the draft as they were picked, so no video: a recording would leave with its place and other tags.
+    videos: false,
+    onPhotos: (picked, recentPhotoId) => {
+      // The picker is asked for pictures only; what it hands back is held to that too.
+      const files = picked.filter(file => inferAttachmentKind(file) === 'image')
       addFiles(files)
       if (recentPhotoId && files[0]) rememberRecentPhoto(files[0], recentPhotoId)
     } })

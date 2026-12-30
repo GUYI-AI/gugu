@@ -8,6 +8,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { SessionInputAdmissionError } from '@gugu/core/shared/sessionInputAdmission'
 import { SessionInputFailureError, hostHeadRow, withSessionInputDeadline, type HostPendingRow, type SessionInput, type SessionInputFailure } from '../../../../apps/desktop/src/lib/sessionInput'
 import { senderInputDelivery } from '../../../../apps/desktop/src/lib/pendingSessionInput'
+import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
 import { inputSendLook } from '@session-chat/state/pending-prompt'
 import type { LifeView } from '../../../../apps/desktop/src/session/shared/core/sessions/session-life'
 import { changeRejectedSessionInput, enqueueSessionInput, holdTurnFile, retrySessionInput, retrySessionInputs, state } from '../../../../apps/desktop/src/lib/outbox/kinds/sessionInput'
@@ -372,6 +373,19 @@ describe('a turn\'s files go with it, held on this device until it is sent (hold
     await retrySessionInput(input.id); await settle()
     expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: input.id }))
     expect(rows()).toEqual([])
+  })
+
+  it('a file the server refuses as too large fails the input saying the limit, ❌ tried again as unreachable', async () => {
+    const send = vi.fn(async (_input: SessionInput) => {})
+    const { outbox } = install({ send })
+    const held = await holdTurnFile(new File(['x'], 'big.mp4'), { folderChatId: 'folder' })
+    place.mockRejectedValue(new AttachmentsError('upload', 413, 'too_large', 'too large', undefined, undefined, undefined, 256 * 1024 ** 2))
+    const input = await enqueueSessionInput({ sessionId: 'agent', deviceId: null, queued: false, text: `[big.mp4](${groupFileLink(held.itemId)})` })
+    await settle()
+    expect(outbox.get(input.id)?.state).toBe('failed')
+    expect(rows()[0]).toMatchObject({ admission: 'rejected' })
+    expect(senderInputDelivery(rows()[0]!)).toMatchObject({ state: 'failed', reason: expect.stringContaining('256 MB') })
+    expect(send).not.toHaveBeenCalled()
   })
 
   it('aborts folder placement when the sender discards an in-flight input', async () => {

@@ -19,7 +19,11 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/lib/replica', async original => ({
   ...await original<typeof import('@/lib/replica')>(),
-  useReplica: state.reading,
+  // A video's cover is its own read (the real one is covered in the browser: video-cover-sources); here it never lands.
+  useReplica: (model: { name: string }, ...rest: unknown[]) => {
+    const reading = state.reading(model, ...rest)
+    return model.name === 'attachment-video-poster' ? { state: 'unknown' } : reading
+  },
 }))
 vi.mock('@/lib/attachmentUploadProgress', () => ({ useAttachmentUploadProgress: state.upload }))
 vi.mock('@/lib/attachmentBytes', async original => ({
@@ -228,4 +232,21 @@ it('follows a caption link from its message, so it opens in the chat the message
   await renderWithAppProviders(view, <MediaAttachmentBubble meta={{ ...file, caption: '[plan](gugu-file://plan-id)' }} message={message} isMine={false} />)
   view.container.querySelector<HTMLAnchorElement>('a[href="gugu-file://plan-id"]')!.click()
   expect(state.follow).toHaveBeenCalledExactlyOnceWith('gugu-file://plan-id', { message })
+})
+
+// A video's cover is read once it is near the screen: not only for a file the app reads metadata of.
+it.each<[string, ParsedAttachment['source']]>([
+  ['still sending', { kind: 'url', url: 'blob:sending' }],
+  ['in the chat folder', { kind: 'item', itemId: 'clip' }],
+])('reads the cover of a video %s once it is near the screen', async (_case, source) => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe() { this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver) }
+    disconnect() {}
+  })
+  state.localCopy.mockReturnValue(new Blob())
+  const video: ParsedAttachment = { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 5, source }
+  await renderWithAppProviders(view, <MediaAttachmentBubble meta={video} message={sent('video')} isMine />)
+  // The cover's read is keyed by the source, the file's state, the source and its metadata.
+  await vi.waitFor(() => expect(state.reading.mock.calls.some(([, key]) => key?.length === 4 && key[2] === source)).toBe(true))
 })

@@ -21,6 +21,9 @@ import { useToast } from '../toastContext'
 import { FileAttachmentCard } from './FileAttachmentCard'
 import { isStickerImage, stickerImageBox } from './messageStickerPresentation'
 import { AttachmentUploadOverlay } from './AttachmentUploadOverlay'
+import { useVideoCover } from './useVideoCover'
+import { VideoAttachment } from './VideoAttachment'
+import { classifyDocumentPreview } from './documentPreview'
 import { useAttachmentUploadProgress, type AttachmentUploadProgress } from '../../lib/attachmentUploadProgress'
 import { useAttachmentChange } from '../../lib/attachmentChanges'
 import { SentMessageSurface } from './sentMessageSurface'
@@ -54,28 +57,21 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
   const { user } = useAuth()
   const box = useRef<HTMLDivElement>(null)
   const managedFile = isManagedAttachmentFile(asItIsNow(sent))
-  const near = useNearViewport(box, managedFile)
+  const near = useNearViewport(box, readsOnceNear(asItIsNow(sent)))
   const reading = useReplica(attachmentState, user && managedFile ? [sourceKeyOf(sent.source), sent.source] : null, { read: near })
   const metadata = { data: reading.state === 'value' ? reading.value : undefined, isError: reading.state === 'error' }
   // A message is about its file as it is now: once the file is read, its name, size and type are the file's, not the ones
   // its text was sent with (the file may have been renamed or changed since). The card's own read is the latest (it is
   // read again when the file changes: refreshFolderFiles); until it lands, what the message's row says.
   const meta = asItIsNow(sent, metadata.data)
-  const sourceKey = sourceKeyOf(meta.source)
-  // Its sender's bytes arrived or were refused (pushed, never polled): its row comes again with the file's new state, or
-  // this device's own copy became readable. The file is read again.
   const messageId = message.id
-  const changed = useAttachmentChange(messageId)
-  const fileState = meta.fileMetadata?.status === 'ready' ? meta.fileMetadata.revision.sha256 : meta.fileMetadata?.status
-  const seenState = useRef(fileState)
-  useEffect(() => {
-    if (!changed && seenState.current === fileState) return
-    seenState.current = fileState
-    void attachmentState.refresh(sourceKey)
-  }, [changed, fileState, sourceKey])
+  useRereadOnArrival(messageId, meta)
   const upload = useAttachmentUploadProgress(messageId)
   const sticker = isStickerImage(message, sent)
   const caption = meta.caption ? <div className="contents" data-message-words><Markdown trust="chat" content={mention?.content ?? meta.caption} message={message} onAccent={isMine && !sticker} mentionMarker={mention?.mentionMarker} /></div> : null
+  const cover = useVideoCover(videoSourceShown(meta, messageId, metadata), metadata.data ?? meta.fileMetadata, near)
+  if (cover) return <div ref={box} className={FIT_BUBBLE}>
+    <VideoAttachment meta={meta} cover={cover} messageId={messageId} isMine={isMine} onOpen={() => { noteDeliveryOpened(message); onOpenFile?.(meta) }} />{caption}</div>
   const fromMetadata = attachmentCardFromMetadata({ meta, messageId, isMine, box, caption, metadata, upload, t })
   if (fromMetadata) return fromMetadata
   const renderable = isRenderableImage(meta.fileName, meta.mimeType)
@@ -93,6 +89,22 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
   return <div ref={box} className={FIT_BUBBLE}><FileAttachmentCard file={meta} isMine={isMine} readOnly={readOnly} onOpen={() => onOpenFile?.(meta)} onDownload={onDownload} downloadLabel={t('chatArea.filePreview.download')} />{caption}</div>
 }
 
+/**
+ * Its sender's bytes arrived or were refused (pushed, never polled): its row comes again with the file's new state, or
+ * this device's own copy became readable. The file is read again.
+ */
+function useRereadOnArrival(messageId: string, meta: ParsedAttachment) {
+  const changed = useAttachmentChange(messageId)
+  const sourceKey = sourceKeyOf(meta.source)
+  const fileState = meta.fileMetadata?.status === 'ready' ? meta.fileMetadata.revision.sha256 : meta.fileMetadata?.status
+  const seenState = useRef(fileState)
+  useEffect(() => {
+    if (!changed && seenState.current === fileState) return
+    seenState.current = fileState
+    void attachmentState.refresh(sourceKey)
+  }, [changed, fileState, sourceKey])
+}
+
 function asItIsNow(meta: ParsedAttachment, read?: FileMetadata): ParsedAttachment {
   const now = read?.status === 'ready' ? read : meta.fileMetadata
   if (meta.source.kind !== 'item' || now?.status !== 'ready') return meta
@@ -102,6 +114,29 @@ function asItIsNow(meta: ParsedAttachment, read?: FileMetadata): ParsedAttachmen
 
 function isManagedAttachmentFile(meta: ParsedAttachment) {
   return (meta.source.kind === 'item' || meta.source.kind === 'message' || meta.source.kind === 'attachment') && !isRenderableImage(meta.fileName, meta.mimeType)
+}
+
+/** What has something to read once on screen: a managed file its metadata, and a video its cover, whatever its source. */
+function readsOnceNear(meta: ParsedAttachment) {
+  return isManagedAttachmentFile(meta) || classifyDocumentPreview(meta) === 'video'
+}
+
+/**
+ * A video the app can play is shown by its picture: once its file stands, and on the device sending it from the start. Every
+ * other state (someone else still uploading, expired, gone) is the file card's to say. Null: not shown that way.
+ */
+function videoSourceShown(meta: ParsedAttachment, messageId: string, metadata: { data: FileMetadata | undefined; isError: boolean }) {
+  return showsAsVideo(meta, messageId, metadata) ? meta.source : null
+}
+
+function showsAsVideo(meta: ParsedAttachment, messageId: string, metadata: { data: FileMetadata | undefined; isError: boolean }) {
+  if (meta.source.kind === 'gone' || classifyDocumentPreview(meta) !== 'video') return false
+  const sending = () => !!sentFilePreview(meta.source, messageId, revisionSha(meta.fileMetadata))
+  // A web address is not read here: only what this device itself holds under a blob: address.
+  if (meta.source.kind === 'url') return meta.source.url.startsWith('blob:') && !!sentFileCopy(meta.source)
+  const status = metadata.data?.status
+  if (status === 'pending' || status === 'failed') return sending()
+  return !metadata.isError && (status === undefined || status === 'ready')
 }
 
 function uploadCardDetails(status: 'pending' | 'failed', isMine: boolean, upload: AttachmentUploadProgress | undefined, t: TFunction<'messaging'>) {

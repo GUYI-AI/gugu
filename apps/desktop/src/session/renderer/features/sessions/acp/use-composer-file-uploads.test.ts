@@ -105,4 +105,20 @@ describe('session composer files', () => {
     expect(signal!.aborted).toBe(true);
     expect(uploads.has('chip')).toBe(false);
   });
+
+  // The signal is the person's cancel: what still goes up beside a placed file (its preview) is not cancelled with the chip.
+  it('cancels nothing of a file already placed when its chip is let go', async () => {
+    const signals: AbortSignal[] = [];
+    placeFolderFile.mockReset().mockImplementation(async (file: File, _to: unknown, options: { signal: AbortSignal }) => {
+      signals.push(options.signal);
+      return { itemId: 'item-1', name: file.name };
+    });
+    const { uploads } = composer();
+    const file = new File(['video'], 'clip.mp4', { type: 'video/mp4' });
+    for (const let_go of [() => uploads.forget('chip'), () => uploads.keepOnly(new Set()), () => uploads.clear()]) {
+      await uploads.add({ id: 'chip', name: file.name, kind: 'file' }, file);
+      let_go();
+    }
+    expect(signals.map(signal => signal.aborted)).toEqual([false, false, false]);
+  });
 });
