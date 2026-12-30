@@ -25,6 +25,14 @@ import { setSidebarFold, sidebarFolds } from '@renderer/features/sidebar/sidebar
  */
 export const SIDEBAR_MIN_WIDTH_PX = 226;
 export const SIDEBAR_MAX_WIDTH_PX = 520;
+const SIDEBAR_MAX_SHARE = 0.4;
+
+/** A saved width from a wider window has the same bounds as a drag here. */
+export function sidebarMaxWidth(workspaceWidth: number): number {
+  if (workspaceWidth <= 0) return SIDEBAR_MAX_WIDTH_PX;
+  return Math.max(SIDEBAR_MIN_WIDTH_PX, Math.min(SIDEBAR_MAX_WIDTH_PX, workspaceWidth * SIDEBAR_MAX_SHARE));
+}
+
 // 第 16 版稿:零级栏展开 236 宽(一级侧边栏另有自己的默认宽)。
 export const SIDEBAR_DEFAULT_WIDTH_PX = 236;
 
@@ -41,7 +49,7 @@ export const INNER_SIDEBAR_MAX_WIDTH_PX = 520;
 // 第 16 版稿:一级侧边栏 220 宽(比零级栏窄)。
 export const INNER_SIDEBAR_DEFAULT_WIDTH_PX = 220;
 /** 内层栏最多占这张卡片(内层栏 + 正文)宽的这个比例 —— 与列表占会话页的比例同一个口径,正文至少留六成。 */
-export const INNER_SIDEBAR_MAX_SHARE = 0.4;
+export const INNER_SIDEBAR_MAX_SHARE = SIDEBAR_MAX_SHARE;
 export const INNER_SIDEBAR_WIDTH_STORAGE_KEY = 'gugu.taskpage.innerSidebarWidth';
 /** 整屏内层栏旁边的消息区少于这个宽时,这一列暂时收起(home-column)。 */
 export const INNER_SIDEBAR_BODY_MIN_PX = 480;
@@ -165,15 +173,17 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
   /** What the targets are derived from (read model inputs); refs, so a drag frame re-renders nothing. */
   const state = useRef({ open: isLeftOpen });
 
+  const rootWidth = useRef(0);
+  const shownLeftWidth = () => Math.min(leftWidth.get(), sidebarMaxWidth(rootWidth.current));
   const listTarget = (): SlotTarget => {
     const { open } = state.current;
-    const width = leftWidth.get();
+    const width = shownLeftWidth();
     return open ? { size: width, content: width } : { size: SIDEBAR_RAIL_PX, content: SIDEBAR_RAIL_PX };
   };
   const targets = () => ({ list: listTarget() });
 
   const [track] = useState(() => new PanelTrack([{ id: 'list', at: listTarget() }]));
-  const leftProgress = useMotionValue(listProgress(track.drawn('list'), leftWidth.get()));
+  const leftProgress = useMotionValue(listProgress(track.drawn('list'), shownLeftWidth()));
   useLayoutEffect(() => {
     if (document.documentElement.dataset.platform !== 'mac') return;
     const send = window.desktopWindow?.setSidebarProgress;
@@ -205,7 +215,7 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
   const [read] = useState(() => () => {
     // first: a follower of the progress reads it in the same frame
     leftRailLayout.set(sidebarRailLayout(track.content('list')));
-    leftProgress.set(listProgress(track.drawn('list'), leftWidth.get()));
+    leftProgress.set(listProgress(track.drawn('list'), shownLeftWidth()));
   });
   useLayoutEffect(() => {
     const places = [...(workspaceRootRef.current?.querySelectorAll<HTMLElement>(':scope > [data-panel-slot]') ?? [])];
@@ -225,7 +235,6 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
     track.jump(targets());
     read();
   }, [track, read]);
-  const rootWidth = useRef(0);
   const setWorkspaceWidth = useCallback((width: number) => {
     if (rootWidth.current === width) return;
     rootWidth.current = width;
@@ -289,7 +298,7 @@ export function useWorkspaceLayoutService(): WorkspaceLayoutContextValue {
     // Pressed and let go without moving: nothing changed, nothing to snap (❌ reverse a collapse that is still running).
     if (!drag) return;
     edgeDragRef.current = null;
-    if (sidebarEdgeSnapsOpen(listProgress(track.drawn('list'), leftWidth.get()))) {
+    if (sidebarEdgeSnapsOpen(listProgress(track.drawn('list'), shownLeftWidth()))) {
       restoreWidthRef.current = null;
       writePaneWidth(SIDEBAR_PANE, leftWidth.get());
       setCollapsed('left', false);

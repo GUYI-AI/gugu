@@ -1,15 +1,11 @@
 import { type ReactNode, useCallback, useId, useLayoutEffect, useState } from 'react';
 import { ShellSidebarToggle } from '@renderer/lib/components/titlebar/shell-titlebar';
-import { useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
-import { SIDEBAR_MIN_WIDTH_PX } from '@renderer/lib/layout/layout-provider';
+import { sidebarMaxWidth, SIDEBAR_MIN_WIDTH_PX, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { PanelSlot } from '@renderer/lib/layout/panel-slot';
 import { PanelResizeDragGuard, PanelResizeHandle } from '@renderer/lib/layout/panel-resize-handle';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { cn } from '@renderer/utils/utils';
 import './workspace-surface.css';
-
-/** 侧栏最宽不超过会话页宽度的这个比例 —— 窗口小的时候 520px 会把主区挤没。 */
-const SIDEBAR_MAX_SHARE = 0.4;
 
 interface WorkspaceLayoutProps {
   leftSidebar: ReactNode;
@@ -58,10 +54,7 @@ export function WorkspaceLayout({ leftSidebar, mainContent }: WorkspaceLayoutPro
     return () => observer.disconnect();
   }, [workspaceRootRef, setWorkspaceWidth]);
   const fillRef = useCallback((element: HTMLDivElement | null) => { track.attachFill(element); }, [track]);
-  const maxSidebarWidth = () => {
-    const rootWidth = workspaceRootRef.current?.clientWidth ?? 0;
-    return rootWidth > 0 ? rootWidth * SIDEBAR_MAX_SHARE : Number.POSITIVE_INFINITY;
-  };
+  const maxSidebarWidth = () => sidebarMaxWidth(workspaceRootRef.current?.clientWidth ?? 0);
   return (
     <div
       ref={workspaceRootRef}

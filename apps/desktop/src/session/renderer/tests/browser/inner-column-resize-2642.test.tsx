@@ -272,3 +272,33 @@ it('folding the column takes its handle and guard away and leaves the expand but
   await settled(ui, 320);
   expect(ui.handles()).toHaveLength(1);
 });
+
+// The drag and the automatic fold must agree on what fits. Otherwise the edge
+// disappears under the pointer before pointerup can commit or reverse the resize.
+it('keeps the edge under the pointer when the message area reaches its minimum', async () => {
+  const ui = await renderBlock({ width: 750 });
+  await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
+  const handle = ui.handle()!;
+  const start = centreX(handle);
+  const limit = 750 - INNER_SIDEBAR_BODY_MIN_PX;
+  pointer('pointerdown', handle, start);
+  pointer('pointermove', handle, start + 120);
+  await settled(ui, limit);
+  expect(ui.handle()).toBe(handle);
+  expect(width(ui.content())).toBe(INNER_SIDEBAR_BODY_MIN_PX);
+  pointer('pointermove', handle, start + 20);
+  await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX + 20);
+  pointer('pointerup', handle, start + 20);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX + 20);
+});
+
+it('fits a wider saved column before folding, without overwriting its preferred width', async () => {
+  writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, 400);
+  const ui = await renderBlock({ width: 750 });
+  await settled(ui, 750 - INNER_SIDEBAR_BODY_MIN_PX);
+  expect(ui.handle()).not.toBeNull();
+  expect(screenColumnFolded()).toBe(false);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(400);
+  blockBox.style.width = '1200px';
+  await settled(ui, 400);
+});

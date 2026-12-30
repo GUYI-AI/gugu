@@ -12,10 +12,10 @@ import { readPaneWidth, writePaneWidth } from '@/lib/paneWidth';
 import {
   clampInnerSidebarWidth,
   INNER_SIDEBAR_BODY_MIN_PX,
+  INNER_SIDEBAR_DEFAULT_WIDTH_PX,
   INNER_SIDEBAR_MIN_WIDTH_PX,
   INNER_SIDEBAR_PANE,
   innerSidebarMaxWidth,
-  innerSidebarShownWidth,
   useInnerColumnTrack,
 } from '@renderer/lib/layout/layout-provider';
 import { PanelSlot } from '@renderer/lib/layout/panel-slot';
@@ -80,6 +80,16 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number | null {
   return width;
 }
 
+// Reserve the reading area before letting the edge move. Folding at the dragged width
+// would unmount the handle mid-gesture. A manually reopened, crowded column still resizes.
+function screenColumnFit(preferred: number, hostWidth: number | null) {
+  const room = hostWidth === null ? Infinity : hostWidth - INNER_SIDEBAR_BODY_MIN_PX;
+  const crowded = room < Math.min(preferred, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
+  const limit = innerSidebarMaxWidth(hostWidth);
+  const maxWidth = crowded ? limit : Math.min(limit, room);
+  return { width: Math.min(preferred, maxWidth), maxWidth, crowded };
+}
+
 /** One screen: [conversation list | split message area]. Each message block keeps its own frame and surface. */
 export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }: { children: ReactNode }) {
   const content = entryContent();
@@ -91,8 +101,7 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
   const home = homeRoomOfContent(content, summaries, (id) => readableTopic.peekValue(id)?.source_chat_id ?? null);
   const hostRef = useRef<HTMLDivElement>(null);
   const hostWidth = useWidth(hostRef);
-  const width = innerSidebarShownWidth(chosenWidth(), hostWidth);
-  const crowded = hostWidth !== null && hostWidth - width < INNER_SIDEBAR_BODY_MIN_PX;
+  const { width, maxWidth, crowded } = screenColumnFit(chosenWidth(), hostWidth);
   const [openedCrowded, setOpenedCrowded] = useState(false);
   useEffect(() => { if (!crowded) setOpenedCrowded(false); }, [crowded]);
   const folded = screenColumnFolded();
@@ -188,7 +197,7 @@ export const ScreenHomeColumn = observer(function ScreenHomeColumn({ children }:
             anchor={`${edges}-inner`}
             getSize={() => width}
             minSize={INNER_SIDEBAR_MIN_WIDTH_PX}
-            maxSize={() => innerSidebarMaxWidth(hostWidth)}
+            maxSize={() => maxWidth}
             onSize={(size) => {
               if (size === width) return;
               resized.current = true;
