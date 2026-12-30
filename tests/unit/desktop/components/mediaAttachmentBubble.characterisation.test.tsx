@@ -229,3 +229,23 @@ it('follows a caption link from its message, so it opens in the chat the message
   view.container.querySelector<HTMLAnchorElement>('a[href="gugu-file://plan-id"]')!.click()
   expect(state.follow).toHaveBeenCalledExactlyOnceWith('gugu-file://plan-id', { message })
 })
+
+// A video's cover is read once it is near the screen, whatever its source: not only a file the app reads metadata of.
+it.each<[string, ParsedAttachment['source']]>([
+  ['still sending', { kind: 'url', url: 'blob:sending' }],
+  ['in a session', { kind: 'session-file', sessionId: 'session', path: 'clip.mp4', sha256: 'a'.repeat(64) }],
+  ['at a web address', { kind: 'url', url: 'https://files.invalid/clip.mp4' }],
+  ['in the chat folder', { kind: 'item', itemId: 'clip' }],
+])('reads the cover of a video %s once it is near the screen', async (_case, source) => {
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(private readonly callback: IntersectionObserverCallback) {}
+    observe() { this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver) }
+    disconnect() {}
+  })
+  state.localCopy.mockReturnValue(new Blob())
+  const video: ParsedAttachment = { kind: 'file', fileName: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 5, source }
+  await renderWithAppProviders(view, <MediaAttachmentBubble meta={video} message={sent('video')} isMine />)
+  expect(view.container.querySelector('[data-testid="message-attachment-video"]')).not.toBeNull()
+  // The cover's read is keyed by the source, the file's state, the source and its metadata.
+  await vi.waitFor(() => expect(state.reading.mock.calls.some(([, key]) => key?.length === 4 && key[2] === source)).toBe(true))
+})

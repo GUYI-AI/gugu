@@ -56,7 +56,7 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
   const { user } = useAuth()
   const box = useRef<HTMLDivElement>(null)
   const managedFile = isManagedAttachmentFile(asItIsNow(sent))
-  const near = useNearViewport(box, managedFile)
+  const near = useNearViewport(box, readsOnceNear(asItIsNow(sent)))
   const reading = useReplica(attachmentState, user && managedFile ? [sourceKeyOf(sent.source), sent.source] : null, { read: near })
   const metadata = { data: reading.state === 'value' ? reading.value : undefined, isError: reading.state === 'error' }
   // A message is about its file as it is now: once the file is read, its name, size and type are the file's, not the ones
@@ -112,6 +112,11 @@ function asItIsNow(meta: ParsedAttachment, read?: FileMetadata): ParsedAttachmen
 
 function isManagedAttachmentFile(meta: ParsedAttachment) {
   return (meta.source.kind === 'item' || meta.source.kind === 'message' || meta.source.kind === 'attachment') && !isRenderableImage(meta.fileName, meta.mimeType)
+}
+
+/** What has something to read once on screen: a managed file its metadata, and a video its cover, whatever its source. */
+function readsOnceNear(meta: ParsedAttachment) {
+  return isManagedAttachmentFile(meta) || classifyDocumentPreview(meta) === 'video'
 }
 
 /**
