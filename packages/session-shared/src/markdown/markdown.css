@@ -604,8 +604,20 @@
 [data-message-bubble] .gg-md--compact li > :is(.gg-md-code, blockquote) { margin-block: calc(2 * var(--md-step)) calc(3 * var(--md-step)); }
 .gg-md--transcript li > .gg-md-table-scroll,
 [data-message-bubble] .gg-md--compact li > .gg-md-table-scroll { margin-block: 0 var(--md-step); }
-.gg-md--transcript > :is(h1, h2, h3, h4, h5, h6):where([id]) + *,
-[data-message-bubble] .gg-md--compact > :is(h1, h2, h3, h4, h5, h6):where([id]) + * { margin-top: 0; }
+/* One selector per heading level, not `:is(h1, …)`: before an unnamed `*` Chromium does not key a sibling rule on a
+   tag list, and then any node added or removed anywhere but last restyles its whole parent (`body` = the document). */
+.gg-md--transcript > h1:where([id]) + *,
+.gg-md--transcript > h2:where([id]) + *,
+.gg-md--transcript > h3:where([id]) + *,
+.gg-md--transcript > h4:where([id]) + *,
+.gg-md--transcript > h5:where([id]) + *,
+.gg-md--transcript > h6:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h1:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h2:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h3:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h4:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h5:where([id]) + *,
+[data-message-bubble] .gg-md--compact > h6:where([id]) + * { margin-top: 0; }
 /* Its first line's own 8 is the gap a heading keeps: 8 to the eye, like a paragraph's. */
 /* `[id]`, weightless: a sibling rule keyed on tags alone re-matches on every insertion in the document. */
 .gg-md--transcript > :is(h1, h2):where([id]) + .gg-md-table-scroll,
