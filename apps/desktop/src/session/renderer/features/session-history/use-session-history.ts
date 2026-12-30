@@ -43,9 +43,12 @@ type SessionHistoryDirectoryQuery = Omit<SessionHistoryDirectoryParams, 'mode' |
 
 type Round = { page: SessionHistoryDirectoryPage; round: number };
 
-/** 还要再读一轮:第 0 轮(只读了缓存)之后总要扫一次盘;之后本机 pending 没归零就接着补。 */
+/**
+ * 还要再读一轮:页里带着本机索引时,第 0 轮(只读了缓存)之后总要扫一次盘,之后本机 pending 没归零就接着补。
+ * 页里没有本机索引(只看已归档,或宿主没接本机来源)时第 0 轮就是全部。
+ */
 const indexing = (value: Round | undefined) =>
-  !!value && value.round < MAX_ROUNDS && (value.round === 0 || (value.page.local?.pending ?? 0) > 0);
+  !!value?.page.local && value.round < MAX_ROUNDS && (value.round === 0 || value.page.local.pending > 0);
 
 /**
  * 带关键词的那一页只留 30 秒(像全局搜索):每敲一个词就是一个新键,再进页不会再问它,永远留着就只增不收(gugu-dev#2405)。

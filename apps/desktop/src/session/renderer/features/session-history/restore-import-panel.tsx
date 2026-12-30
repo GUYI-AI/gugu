@@ -382,12 +382,17 @@ export default observer(function RestoreImportPanel({ onLeave }: {
   // 眼前的会话行(所有节拼起来):键盘光标与 session id 命中都对着它们。
   // 整节的行都收起了(等着删、正在删)的节不画(第 2 稿:删掉的行当场离开列表);全收起了就是空态(「已归档里没有会话」)。
   const shownSections = sections.filter((section) => !(hiddenIn(section) > 0 && sessionCount(section) - hiddenIn(section) <= 0));
-  const rows = shownSections.flatMap(sectionSessions);
+  // 换了分段 / 筛选、这台的新页还没到:画着的是上一套的行,只展示 —— 点不了,光标、回车、⌘A 也不落在上面。
+  const staleMachines = new Set(reachable.filter((machine) => byMachine[machine]?.isPrevious));
+  const isStale = (item: ListItem) => item.kind === 'row'
+    ? staleMachines.has(item.row.machine)
+    : item.section.members.some(({ machine }) => staleMachines.has(machine));
+  const rows = shownSections.flatMap(sectionSessions).filter((row) => !staleMachines.has(row.machine));
   const selecting = bulk.selection.rows.size > 0;
   /** 眼前展开着、能勾的行(按画出来的先后):Shift 区间与 ⌘A 都对着它们。 */
   const visibleSelectable: SelectedSession[] = sections.flatMap((section) =>
     sectionSessions(section).flatMap((row) => {
-      const picked = bulk.busyKeys.has(row.key) ? null : toSelected(row, section.key);
+      const picked = bulk.busyKeys.has(row.key) || staleMachines.has(row.machine) ? null : toSelected(row, section.key);
       return picked ? [picked] : [];
     })
   );
@@ -655,24 +660,16 @@ export default observer(function RestoreImportPanel({ onLeave }: {
       return;
     }
     setExpandedKey(null);
-    fetchSectionRows(section).then(
-      (picked) => bulk.add(picked),
-      (error: unknown) => {
-        log.error('select a whole section failed', { key: section.key, error: String(error) });
-        setActionError(messageForUser(error));
-      }
-    );
+    bulk.addWhenRead(fetchSectionRows(section)).catch((error: unknown) => {
+      log.error('select a whole section failed', { key: section.key, error: String(error) });
+      setActionError(messageForUser(error));
+    });
   };
   const selectAllFiltered = () => {
-    fetchAllRows().then(
-      (picked) => {
-        bulk.add(picked, true);
-      },
-      (error: unknown) => {
-        log.error('select all matching sessions failed', { error: String(error) });
-        setActionError(messageForUser(error));
-      }
-    );
+    bulk.addWhenRead(fetchAllRows(), true).catch((error: unknown) => {
+      log.error('select all matching sessions failed', { error: String(error) });
+      setActionError(messageForUser(error));
+    });
   };
   // 「选中筛选出的全部 N 条」的 N:选了东西才数(每台一次,不带行);收起着等删的那几条不算。
   const selectableTotal = useSessionHistorySelectableTotal(listFilters, reachable, selecting);
@@ -1200,6 +1197,7 @@ export default observer(function RestoreImportPanel({ onLeave }: {
                     key={virtual.key}
                     ref={virtualizer.measureElement}
                     data-index={virtual.index}
+                    inert={isStale(items[virtual.index]!)}
                     className="absolute top-0 left-0 w-full"
                     style={{ transform: `translateY(${virtual.start - listTop}px)` }}
                   >

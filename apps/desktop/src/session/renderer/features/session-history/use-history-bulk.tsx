@@ -522,7 +522,24 @@ export function useHistoryBulk(deps: {
 
   const stopJob = (id: number) => jobControls.current.get(id)?.stop();
 
-  const clear = useCallback(() => setSelection(EMPTY_SELECTION), []);
+  /** 清空一次换一代:清空之前发起、之后才读回来的那批不再勾上(换分段、换筛选、×、Esc 都走清空)。 */
+  const generation = useRef(0);
+  const clear = useCallback(() => {
+    generation.current += 1;
+    setSelection(EMPTY_SELECTION);
+  }, []);
+  /** 要向机器问过才知道是哪些行的勾选(节头、「选中筛选出的全部」);过了代的那批连同它的失败一起作废。 */
+  const addWhenRead = (read: Promise<readonly SelectedSession[]>, across = false): Promise<void> => {
+    const asked = generation.current;
+    return read.then(
+      (rows) => {
+        if (asked === generation.current) setSelection((current) => addRows(current, rows, across));
+      },
+      (error: unknown) => {
+        if (asked === generation.current) throw error;
+      }
+    );
+  };
 
   return {
     selection,
@@ -537,6 +554,7 @@ export function useHistoryBulk(deps: {
     add: (rows: readonly SelectedSession[], across = false) => setSelection((current) => addRows(current, rows, across)),
     remove: (keys: readonly string[]) => setSelection((current) => removeRows(current, keys)),
     keepOnly: (status: BulkStatus) => setSelection((current) => keepOnly(current, status)),
+    addWhenRead,
     clear,
     runAction,
     deleteOne: (row: SelectedSession) => requestDelete([row]),

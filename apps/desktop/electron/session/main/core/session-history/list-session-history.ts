@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { canonicalPathAsync, placeUnder } from '@gugu/session-core/files';
-import { eq } from 'drizzle-orm';
+import { eq, isNotNull, isNull } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/sqlite-core';
 import { appShutdownSignal } from '@main/app/app-shutdown';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
@@ -30,7 +31,6 @@ import {
   type SessionHistoryParams,
   type SessionHistoryRow,
 } from '@shared/core/session-history/session-history';
-import { sessionParentId } from '@main/core/sessions/utils';
 import { sessionName } from '@main/core/sessions/session-name';
 import { localGroupsOf } from './local-session-group';
 import { sqliteTextToMs as toEpochMs } from '@main/core/usage/local-day';
@@ -59,9 +59,13 @@ type GuguJoinedRow = {
   projectPath: string;
   projectKind: 'project' | 'workspace';
   workspacePath: string | null;
+  parentConfig: typeof sessions.$inferSelect.config;
 };
 
-async function readGuguRows(): Promise<GuguJoinedRow[]> {
+/** The rows the list can show under this status; the other rows are not joined, and their config is not decoded. */
+async function readGuguRows(status: SessionHistoryParams['status']): Promise<GuguJoinedRow[]> {
+  if (status === 'not-imported') return [];
+  const parent = alias(sessions, 'parent_session');
   return db
     .select({
       session: sessions,
@@ -69,50 +73,73 @@ async function readGuguRows(): Promise<GuguJoinedRow[]> {
       projectPath: projects.path,
       projectKind: projects.kind,
       workspacePath: workspaces.path,
+      parentConfig: parent.config,
     })
     .from(sessions)
     .innerJoin(projects, eq(projects.id, sessions.projectId))
-    .leftJoin(workspaces, eq(workspaces.id, sessions.workspaceId));
+    .leftJoin(workspaces, eq(workspaces.id, sessions.workspaceId))
+    .leftJoin(parent, eq(parent.id, sessions.parentSessionId))
+    .where(status === undefined ? undefined : status === 'archived' ? isNotNull(sessions.archivedAt) : isNull(sessions.archivedAt));
+}
+
+/** What counting and matching need of every session, whatever the list shows. */
+function readSessionIndex() {
+  return db
+    .select({
+      id: sessions.id,
+      parentSessionId: sessions.parentSessionId,
+      provider: sessions.provider,
+      providerSessionId: sessions.providerSessionId,
+      archivedAt: sessions.archivedAt,
+    })
+    .from(sessions);
 }
 
 /**
- * 「子会话」= 挂在它下面的,按父会话这条边(`sessionParentId`)递归 —— 与渲染层 `session-descendants.ts`、
- * 归档的 `familyOf`、session_children 同一条规则,fork 不在其中。几处对「谁是子会话」必须给同一个答案。
+ * 「子会话」= 挂在它下面的,按父会话这条边递归(与归档的 `familyOf` 同一条规则,fork 不在其中)。别的机器上的父会话
+ * 不在这张表里,所以只看本机那一格。一遍从叶子往上加;剩下没加完的在环上,环上每一条够得到整个环和挂在环上的全部。
  */
-function countDescendants(rows: GuguJoinedRow[]): Map<string, number> {
-  const childrenOf = new Map<string, string[]>();
-  for (const { session } of rows) {
-    const parent = sessionParentId(session);
-    if (!parent || parent === session.id) continue;
-    childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), session.id]);
-  }
-  const counts = new Map<string, number>();
-  for (const { session } of rows) {
-    const seen = new Set<string>();
-    const queue = [session.id];
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      for (const child of childrenOf.get(current) ?? []) {
-        if (child === session.id || seen.has(child)) continue;
-        seen.add(child);
-        queue.push(child);
-      }
+function countDescendants(rows: ReadonlyArray<{ id: string; parentSessionId: string | null }>): Map<string, number> {
+  const counts = new Map(rows.map((row) => [row.id, 0]));
+  const parentOf = new Map(rows.flatMap((row) =>
+    row.parentSessionId && row.parentSessionId !== row.id && counts.has(row.parentSessionId) ? [[row.id, row.parentSessionId] as const] : []));
+  /** Children not added to their parent yet. */
+  const waiting = new Map<string, number>();
+  for (const parent of parentOf.values()) waiting.set(parent, (waiting.get(parent) ?? 0) + 1);
+  const ready = rows.filter((row) => !waiting.has(row.id)).map((row) => row.id);
+  // The loop also walks what it appends.
+  for (const id of ready) {
+    const parent = parentOf.get(id);
+    if (!parent) continue;
+    counts.set(parent, counts.get(parent)! + counts.get(id)! + 1);
+    const left = waiting.get(parent)! - 1;
+    if (left > 0) waiting.set(parent, left);
+    else {
+      waiting.delete(parent);
+      ready.push(parent);
     }
-    counts.set(session.id, seen.size);
+  }
+  for (const start of waiting.keys()) {
+    const loop = [start];
+    for (let id = parentOf.get(start)!; id !== start; id = parentOf.get(id)!) loop.push(id);
+    const size = loop.reduce((sum, id) => sum + counts.get(id)! + 1, 0);
+    for (const id of loop) {
+      counts.set(id, size - 1);
+      waiting.delete(id);
+    }
   }
   return counts;
 }
 
 function toGuguRow(
   joined: GuguJoinedRow,
-  titles: Map<string, string>,
   descendants: Map<string, number>,
   agentUserId = joined.session.config?.agentUserId
 ): SessionHistoryRow {
   const { session } = joined;
   const standalone = isImplicitSessionHomeProjectId(session.projectId);
   const archivedAt = toEpochMs(session.archivedAt);
-  const parentId = sessionParentId(session);
+  const parentId = session.parentSessionId;
   return {
     key: `gugu:${session.id}`,
     source: 'gugu',
@@ -128,7 +155,7 @@ function toGuguRow(
     addedAt: toEpochMs(session.createdAt),
     archivedAt,
     childCount: descendants.get(session.id) ?? 0,
-    parentTitle: parentId ? (titles.get(parentId) ?? null) : null,
+    parentTitle: parentId ? sessionName({ id: parentId, config: joined.parentConfig }) : null,
     gugu: {
       ...(agentUserId && { agentUserId }),
       projectId: session.projectId,
@@ -168,6 +195,19 @@ function maxOf(a: number | null, b: number | null): number | null {
   return Math.max(a, b);
 }
 
+/** 各来源 / 各状态的计数不受筛选影响:咕咕会话从全表的那份索引数,❌ 从按状态读回来的行数。 */
+function countSessions(sessionIndex: ReadonlyArray<{ archivedAt: string | null }>, localRows: readonly SessionHistoryRow[]) {
+  const countsBySource = emptyCounts(SESSION_HISTORY_SOURCES);
+  const countsByStatus = emptyCounts(SESSION_HISTORY_STATUSES);
+  countsBySource.gugu = sessionIndex.length;
+  for (const session of sessionIndex) countsByStatus[toEpochMs(session.archivedAt) === null ? 'active' : 'archived'] += 1;
+  for (const row of localRows) {
+    countsBySource[row.source] += 1;
+    countsByStatus[row.status] += 1;
+  }
+  return { countsBySource, countsByStatus };
+}
+
 type Collected = {
   /** 命中筛选的会话,尚未排序。 */
   matching: SessionHistoryRow[];
@@ -190,8 +230,9 @@ async function keysUnder(folder: string, keys: ReadonlySet<string | null>): Prom
 
 /** 两种视图共用的前半段:读库 + 读索引 → 合并去重 → 计数 → 筛选。排序 / 聚合 / 切页由调用方做。 */
 async function collect(params: SessionHistoryParams): Promise<Collected> {
-  const [guguJoined, localProjects, localPage] = await Promise.all([
-    readGuguRows(),
+  const [guguJoined, sessionIndex, localProjects, localPage] = await Promise.all([
+    readGuguRows(params.status),
+    readSessionIndex(),
     db.select({ projectId: projects.id, projectPath: projects.path, projectName: projects.name }).from(projects),
     params.status !== 'archived' && hasLocalSessionSource()
       ? getLocalSessionSource().list({
@@ -203,17 +244,16 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
       : Promise.resolve<ListLocalSessionsResult | null>(null),
   ]);
 
-  const titles = new Map(guguJoined.map(({ session }) => [session.id, sessionName(session)]));
-  const descendants = countDescendants(guguJoined);
+  const descendants = countDescendants(sessionIndex);
   // 已归档的行带上它的智能体身份:恢复后侧栏按它把私聊排上来。
   const bindings = params.status !== 'active' && params.status !== 'not-imported' && guguJoined.some(({ session }) => session.archivedAt)
     ? await agentIdsBySession(process.env) : null;
-  const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants,
+  const guguRows = guguJoined.map((joined) => toGuguRow(joined, descendants,
     bindings?.get(joined.session.id)?.replace(/^user:/, '')));
 
   // Codex resumes in its managed home. A binding alone must not hide the original needed to repair it.
   const imported = new Set<string>();
-  for (const { session } of guguJoined) {
+  for (const session of sessionIndex) {
     imported.add(session.id);
     if (session.provider !== 'codex' && session.providerSessionId) imported.add(session.providerSessionId);
   }
@@ -261,12 +301,9 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
     return { key: local.key, projectName: local.label };
   };
 
-  const countsBySource = emptyCounts(SESSION_HISTORY_SOURCES);
-  const countsByStatus = emptyCounts(SESSION_HISTORY_STATUSES);
+  const { countsBySource, countsByStatus } = countSessions(sessionIndex, localRows);
   const directoryCounts = new Map<string | null, { projectName: string | null; count: number }>();
   for (const row of all) {
-    countsBySource[row.source] += 1;
-    countsByStatus[row.status] += 1;
     // 项目下拉的候选跟着「类型 / 状态」走:默认只看咕咕会话时,❌ 把本机几千条原件的 /tmp 目录列进下拉。
     if (!pickable(row)) continue;
     const group = groupOf(row);

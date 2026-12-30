@@ -526,6 +526,33 @@ describe('listSessionHistory', () => {
     expect(b.archivedAt).toBe(toEpochMs('2026-09-09 00:00:00'));
   });
 
+  it('only archived rows are read for the archived list; counts, parent and descendants still cover every session', async () => {
+    const page = await listSessionHistory({ status: 'archived' });
+    expect(page.countsByStatus).toMatchObject({ active: 2, archived: 2 });
+    expect(page.countsBySource.gugu).toBe(4);
+    // b hangs under a, which is active and so not among the rows read.
+    expect(page.rows.find((row) => row.title === 'Apple')?.parentTitle).toBe('Mango');
+  });
+
+  it('counts descendants through a deep chain and round a loop without walking the chain once per session', async () => {
+    const insert = fixture.sqlite.prepare(
+      `INSERT INTO sessions (id, project_id, parent_session_id, archived_at) VALUES (?, 'p1', ?, '2026-09-09 00:00:00')`
+    );
+    const length = 20_000;
+    fixture.sqlite.transaction(() => {
+      for (let i = 0; i < length; i++) insert.run(`chain-${i}`, i ? `chain-${i - 1}` : null);
+      insert.run('loop-1', null);
+      insert.run('loop-2', 'loop-1');
+      insert.run('leaf', 'loop-2');
+      fixture.sqlite.prepare("UPDATE sessions SET parent_session_id = 'loop-2' WHERE id = 'loop-1'").run();
+    })();
+    const rows = (await listSessionHistory({ status: 'archived', limit: length + 10 })).rows;
+    const childCount = (id: string) => rows.find((row) => row.gugu?.sessionId === id)?.childCount;
+    expect([childCount('chain-0'), childCount(`chain-${length - 1}`)]).toEqual([length - 1, 0]);
+    expect([childCount('loop-1'), childCount('loop-2'), childCount('leaf')]).toEqual([2, 2, 0]);
+    // Walking the chain once per session takes some 35 s here; one pass, under one.
+  }, 10_000);
+
   it('宿主没接本机来源(web)时只有咕咕自己的会话,local 为 null', async () => {
     mocks.hasLocal = false;
     const page = await listSessionHistory();

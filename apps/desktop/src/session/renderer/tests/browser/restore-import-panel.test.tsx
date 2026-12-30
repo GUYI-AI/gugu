@@ -426,6 +426,42 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('全部来源');
   });
 
+  it('drops a section selection that is still being read when the tab changes', async () => {
+    let answer!: (page: SessionHistoryPage) => void;
+    mocks.list.mockImplementation(() => new Promise<SessionHistoryPage>((resolve) => { answer = resolve; }));
+    render();
+    await vi.waitFor(() => expect(screen.getByTestId('session-history-section-check').all().length).toBeGreaterThan(0));
+    (screen.getByTestId('session-history-section-check').first().element() as HTMLElement).click();
+    await vi.waitFor(() => expect(mocks.list).toHaveBeenCalled());
+    await tab('import');
+    await vi.waitFor(() => expect(directoryParams().at(-1)).toMatchObject({ status: 'not-imported' }));
+    answer(pageOf([WEBAPP_ROWS[0]]));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(screen.getByTestId('session-history-bulk').element().getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('only shows the previous tab\'s rows while the new page is on its way: no click and no Enter', async () => {
+    render();
+    await expandUntil(() => expect(rowKeys()).toEqual(ROWS.map((row) => row.key)), 10_000);
+    mocks.listDirectories.mockImplementation(() => new Promise(() => undefined));
+    await tab('import');
+    await expect.element(screen.getByTestId('session-history-filter')).toHaveTextContent('全部来源');
+    expect(screen.getByTestId('session-history-row').all()).toHaveLength(4);
+    for (const row of screen.getByTestId('session-history-row').all()) expect(row.element().closest('[inert]')).not.toBeNull();
+    keydown(screen.getByTestId('session-history-search').element() as HTMLElement, 'Enter');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(mocks.restore).not.toHaveBeenCalled();
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+
+  it('reads a page without a local index once', async () => {
+    mocks.listDirectories.mockResolvedValue(directoryPageOf(DIRS, { local: null }));
+    render();
+    await vi.waitFor(() => expect(screen.getByTestId('session-history-section').all().length).toBeGreaterThan(0));
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(directoryParams().map(({ mode }) => mode)).toEqual(['cached']);
+  });
+
   it('恢复页按已归档请求、主进程不读本机原件时,不说「读不了」;导入页读不了才说', async () => {
     mocks.listDirectories.mockResolvedValue(directoryPageOf(DIRS, { local: null }));
     render();
