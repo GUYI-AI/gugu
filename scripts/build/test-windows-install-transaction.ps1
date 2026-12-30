@@ -22,13 +22,13 @@ $plugins = Join-Path $root 'plugins'
 $oldLink = Join-Path $root 'old.lnk'
 $newLink = Join-Path $root 'new-menu\new.lnk'
 function Assert($condition, $message) { if (-not $condition) { throw $message } }
-function Invoke-Phase($phase, [int]$expected = 0) {
+function Invoke-Phase($phase, [int]$expected = 0, $mode = 'CurrentUser') {
   $prior=$ErrorActionPreference
   try {
     $ErrorActionPreference='Continue' # Expected fault cases intentionally write native stderr.
     Push-Location $plugins
     $request = Join-Path $root 'request.ini'
-    [IO.File]::WriteAllText($request, "[transaction]`r`nPhase=$phase`r`nTarget=$target`r`nAppId=$app`r`nExecutable=fixture.exe`r`nVersion=0.3.5`r`nInstallKey=$key`r`nUninstallKey=$uninstall`r`nMode=CurrentUser`r`nLinkManifest=$links`r`nPackage=$package`r`nFailureLog=$failLog`r`n", [Text.Encoding]::Unicode)
+    [IO.File]::WriteAllText($request, "[transaction]`r`nPhase=$phase`r`nTarget=$target`r`nAppId=$app`r`nExecutable=fixture.exe`r`nVersion=0.3.5`r`nInstallKey=$key`r`nUninstallKey=$uninstall`r`nMode=$mode`r`nLinkManifest=$links`r`nPackage=$package`r`nFailureLog=$failLog`r`n", [Text.Encoding]::Unicode)
     $env:GUGU_INSTALLER_ENTRY = $Entry
     $env:GUGU_INSTALLER_HELPER = $Helper
     $env:GUGU_INSTALLER_REQUEST = $request
@@ -349,12 +349,41 @@ try {
   Invoke-Phase prepare 4
   Assert ([IO.File]::ReadAllText((Join-Path $target 'keep.txt')) -eq 'unrelated bytes') 'Contradictory manifest caused deletion'
   $results += 'a surviving manifest must agree with the executable identity'
+  # Moving to all users removes the current-user copy's shortcuts. Writing the machine registration needs elevation.
+  if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole('Administrators')) {
+    Remove-Item -LiteralPath $target -Recurse -Force
+    Payload $target 'current-user'
+    Registration '0.3.4'
+    $name = "gugu-fixture-$id"
+    Set-ItemProperty -LiteralPath "HKCU:\$key" -Name ShortcutName -Value $name
+    $userLinks = @('DesktopDirectory','Programs' | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) "$name.lnk" })
+    $userLinks | ForEach-Object { [IO.File]::WriteAllText($_, 'current-user shortcut') }
+    function Machine-Registration {
+      New-Item -Path "HKLM:\$key" -Force | Out-Null
+      New-Item -Path "HKLM:\$uninstall" -Force | Out-Null
+      Set-ItemProperty -LiteralPath "HKLM:\$key" -Name InstallLocation -Value $target
+      Set-ItemProperty -LiteralPath "HKLM:\$uninstall" -Name DisplayVersion -Value '0.3.5'
+    }
+    Invoke-Phase prepare 0 all
+    Payload $stage 'all-users'
+    Invoke-Phase commit 0 all
+    Invoke-Phase finish 2 all # No machine registration: the current-user copy stays as it was.
+    Assert (@($userLinks | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 2) 'Failed all-users install lost current-user shortcuts'
+    Invoke-Phase prepare 0 all
+    Payload $stage 'all-users'
+    Invoke-Phase commit 0 all
+    Machine-Registration
+    Invoke-Phase finish 0 all
+    Assert (@($userLinks | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0) 'Superseded current-user shortcuts remain'
+    $results += 'moving to all users removes the current-user shortcuts, and only on success'
+  }
   Assert (([IO.File]::ReadAllText($data)) -eq 'preserved') 'User data changed'
   $results += 'user data remains intact'
   $results | ConvertTo-Json
 } finally {
   $env:TEMP = $priorTemp; $env:TMP = $priorTmp
   $env:GUGU_INSTALLER_ENTRY = $priorEntry; $env:GUGU_INSTALLER_HELPER = $priorHelper; $env:GUGU_INSTALLER_REQUEST = $priorRequest
-  Remove-Item -LiteralPath "HKCU:\Software\GuguInstallerFixture\$id" -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath "HKCU:\Software\GuguInstallerFixture\$id","HKLM:\Software\GuguInstallerFixture\$id" -Recurse -Force -ErrorAction SilentlyContinue
+  if ($userLinks) { Remove-Item -LiteralPath $userLinks -Force -ErrorAction SilentlyContinue }
   Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
