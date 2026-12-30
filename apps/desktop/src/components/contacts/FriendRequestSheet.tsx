@@ -1,4 +1,5 @@
 import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { atCapacity, useFriendLimit } from '@/lib/usage/useLimitItems'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AskSheet } from '../ui/Ask'
@@ -21,10 +22,13 @@ export function FriendRequestSheet({ peer, onSend, onClose }: {
   const [note, setNote] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const quota = useFriendLimit(true, false)
+  const refusal = resourceLimitMessage(error)
+  const blocked = atCapacity(quota) || !!refusal
   const inFlight = useRef(false)
   const close = () => { if (!inFlight.current) onClose() }
   const send = async () => {
-    if (inFlight.current) return
+    if (inFlight.current || blocked) return
     inFlight.current = true
     setSending(true)
     setError(null)
@@ -46,10 +50,10 @@ export function FriendRequestSheet({ peer, onSend, onClose }: {
       actions={<>
         <Button disabled={sending} onClick={close}>{t('common.cancel')}</Button>
         {/* Keeps the focus while sending: lost to the page, Escape would close the card behind, and this sheet with it. */}
-        <Button variant="primary" disabled={sending} focusableWhenDisabled data-testid="friend-request-send" onClick={() => void send()}>
+        <Button variant="primary" disabled={sending || blocked} focusableWhenDisabled={sending} data-testid="friend-request-send" onClick={() => void send()}>
           <span className="grid justify-items-center">
             <span aria-hidden className="invisible [grid-area:1/1]">{t('friendSearch.send')}</span>
-            <span className="[grid-area:1/1]">{sending ? t('friendSearch.sending') : error ? t('common.retry') : t('friendSearch.send')}</span>
+            <span className="[grid-area:1/1]">{sending ? t('friendSearch.sending') : error && !blocked ? t('common.retry') : t('friendSearch.send')}</span>
           </span>
         </Button>
       </>}
@@ -68,9 +72,11 @@ export function FriendRequestSheet({ peer, onSend, onClose }: {
           onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !isImeComposing(event)) { event.preventDefault(); void send() } }}
         />
       </Field.Root>
-      <div role="alert" data-testid="friend-request-failed" className="gg-askbox-held text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--danger-fg)]">
-        {resourceLimitMessage(error) ?? (error ? <span className="line-clamp-2">{t('friendSearch.sendFailed', { detail: error })}</span> : null)}
-      </div>
+      {blocked ? <div role="status" data-testid="friend-capacity" className="text-[length:var(--font-body)] text-[var(--fg)]">
+        {refusal ?? quota?.message}
+      </div> : <div role="alert" data-testid="friend-request-failed" className="gg-askbox-held text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--danger-fg)]">
+        {error ? <span className="line-clamp-2">{t('friendSearch.sendFailed', { detail: error })}</span> : null}
+      </div>}
     </AskSheet>
   )
 }

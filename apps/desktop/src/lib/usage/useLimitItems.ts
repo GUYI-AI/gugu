@@ -32,8 +32,8 @@ export function useFriendLimit(enabled: boolean, claim: boolean) {
 }
 
 const GROUP = ['group_members', 'group_agents', 'group_bots']
-export function useGroupLimits(groupId: string | null, claim: boolean) {
-  const rows = useLimitItems(groupId ? GROUP : null, groupId, claim)
-  const find = (key: string) => rows?.find(row => row.key === key)
-  return { members: find('group_members'), agents: find('group_agents'), bots: find('group_bots') }
+export function useGroupLimits(groupId: string | null, claim: boolean, keys: readonly string[] = GROUP) {
+  const usage = useLimitUsage(groupId ? keys : null, groupId, claim)
+  const find = (key: string) => usage?.items.find(row => row.key === key)
+  return { usage, members: find('group_members'), agents: find('group_agents'), bots: find('group_bots') }
 }

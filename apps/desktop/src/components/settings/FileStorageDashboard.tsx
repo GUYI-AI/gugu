@@ -3,6 +3,7 @@ import { useContext, useId, useState, type ReactNode } from 'react'
 import { replica, retryOf, useReplica } from '../../lib/replica'
 import { SurfaceShownContext } from '../../lib/retainedSurface'
 import { resourceUsage } from '../../lib/usage/resources'
+import { useResourcePricing } from '../../lib/usage/useResourcePricing'
 import { usageBytes } from '../usage/format'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
@@ -21,6 +22,7 @@ import { useTheme } from '@/store/theme'
 import { SessionUiTheme } from '../sessionpage/SessionUiTheme'
 import { SettingsGroup, SettingsNote, SettingsRow } from './SettingsPrimitives'
 import '../usage/usage.css'
+import '../usage/creation-capacity.css'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 
@@ -49,6 +51,7 @@ const fileStorageOverview = replica({
 export function FileStorageDashboard() {
   const { t } = useTranslation('settings')
   const mobile = useMobileShell()
+  const pricing = useResourcePricing()
   const [rulesOpen, setRulesOpen] = useState(false)
   const rulesTitleId = useId()
   const reading = useReplica(fileStorageOverview, [])
@@ -106,9 +109,12 @@ export function FileStorageDashboard() {
   const closeRules = () => setRulesOpen(false)
   const total = storage ? storage.used + storage.reserved : Number(overview.total_bytes)
   const limit = storage?.limit
-  const segments = storageBarSegments(overview, storage?.used, limit)
-  const note = storage && limit != null && !storage.observe_only && total >= limit
-    ? total > limit ? t('usage.resources.storageOver', { amount: usageBytes(total - limit) }) : t('usage.resources.storageReached')
+  const segments = storageBarSegments(overview, total, limit)
+  const full = storage && limit != null && !storage.observe_only && total >= limit
+  const note = full
+    ? <>{total > limit ? t('usage.resources.storageOver', { amount: usageBytes(total - limit) }) : t('usage.resources.storageReached')}
+      {pricing ? <>{t('usage.resources.storageOr')}<a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">
+        {t('capacity.team', { ns: 'messaging' })}</a>{t('capacity.end', { ns: 'messaging' })}</> : t('usage.resources.storageRetry')}</>
     : storage?.warning ? t('usage.resources.storageNear') : null
   // A machine that keeps no file has nothing to say here.
   const machines = overview.machines.filter((machine) => Number(machine.files) > 0)
@@ -174,8 +180,7 @@ export function FileStorageDashboard() {
           ))}
         </div>
         {quota.state !== 'unknown' && quota.error && <ReadFailed kind="block" message={t('usage.unread')} onRetry={retryOf(quota)} />}
-        {storage && storage.reserved > 0 && <SettingsNote className="col-span-full">{t('usage.resources.reserved', { amount: usageBytes(storage.reserved) })}</SettingsNote>}
-        {note && <SettingsNote role="status" className="col-span-full">{note}</SettingsNote>}
+        {note && <SettingsNote role="status" className="gg-creation-limit col-span-full" data-near={!full || undefined}>{note}</SettingsNote>}
       </section>
 
       {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>

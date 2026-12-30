@@ -250,7 +250,9 @@ vi.mock('@renderer/lib/ipc', async (original) => {
 // The creation block reads my mounts in the group (groupMounts.ts): none unless a case mounts some, or the block mounts
 // one (identity.mount_group_folder, recorded here); no cloud is here.
 const myMountRows = vi.hoisted(() => ({ rows: [] as Record<string, string>[] }));
+vi.mock('@/components/usage/AgentArchiveList', () => ({ AgentArchiveList: () => null }));
 vi.mock('@/lib/supabase', () => ({
+  getCurrentAuthUserId: () => null,
   identityDb: {
     rpc: async (fn: string, args?: { p_device_id: string; p_chat_id: string; p_path: string }) => {
       if (fn === 'mount_group_folder' && args) {

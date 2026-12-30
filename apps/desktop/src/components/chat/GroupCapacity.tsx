@@ -1,27 +1,33 @@
 import { useTranslation } from 'react-i18next'
-import { sitePage } from '@gugu/core/shared/siteOrigin'
 import { useMobileShell } from '@/hooks/useMobileShell'
-import { useAccountCanPurchase } from '@/lib/billing/purchaseFact'
-import { billingLinksAvailable } from '@/lib/appLinks'
-import { useCapability } from '@/lib/installationCapabilities'
+import { useResourcePricing } from '@/lib/usage/useResourcePricing'
 import type { ResourceItem } from '@/lib/usage/resources'
 import { atCapacity, useGroupLimits } from '@/lib/usage/useLimitItems'
+import '../usage/creation-capacity.css'
 
-export function GroupCapacity({ chatId }: { chatId: string }) {
-  const { t, i18n } = useTranslation('settings')
+const MEMBERS = ['group_members']
+
+export function GroupCapacity({ chatId, management = false }: { chatId: string; management?: boolean }) {
+  const { t } = useTranslation('messaging')
   const mobile = useMobileShell()
-  const billing = useCapability('billing')
-  const canBuy = useAccountCanPurchase()
-  const { members, agents, bots } = useGroupLimits(chatId, true)
-  const rows = [members, agents, bots].filter((row): row is ResourceItem => !!row?.message && (atCapacity(row) || row.warning))
+  const pricing = useResourcePricing()
+  const { usage, members, agents, bots } = useGroupLimits(chatId, true, management ? MEMBERS : undefined)
+  const rows = (management ? [members] : [members, agents, bots])
+    .filter((row): row is ResourceItem => !!row?.message && !row.observe_only && (atCapacity(row) || row.warning))
   if (!rows.length) return null
-  const compare = !mobile && billing && canBuy && billingLinksAvailable() && rows.some(atCapacity)
-    ? sitePage(i18n.language.startsWith('zh') ? 'zh/pricing' : 'en/pricing') : null
-  return <div role="status" data-testid="group-capacity" className="text-[length:var(--font-caption)] leading-[var(--lh-caption)] text-[var(--text-secondary)]"
-    style={{ padding: mobile ? '10px 20px 2px' : '10px 26px 2px' }}>
-    {rows.map((row, index) => <div key={row.key}>
-      {row.message}
-      {compare && index === 0 && <> <a className="underline underline-offset-2" href={compare} target="_blank" rel="noreferrer">{t('usage.resources.compare')}</a></>}
+  // The server knows who can manage this group and supplies that person's own next step.
+  // A lower custom cap can be edited in the group. A plan change is irrelevant there.
+  const cap = usage?.group_limits?.group_members
+  const higher = usage?.upgrade?.team_group_members
+  const offer = pricing && usage?.can_manage && cap != null && members?.limit === cap
+    && atCapacity(members) && higher != null && higher > cap && higher > members.used + members.reserved
+  return <div role="status" data-testid="group-capacity"
+    className="gg-group-capacity" data-management={management || undefined} data-phone={mobile || undefined}>
+    {rows.map(row => <div key={row.key} className="gg-creation-limit" data-near={!atCapacity(row) || undefined}>
+      {offer && pricing && row === members ? <>
+        {row.message?.replace(/[。.]$/, '')}{t('capacity.groupOffer', { limit: higher })}
+        <a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">{t('capacity.team')}</a>{t('capacity.end')}
+      </> : row.message}
     </div>)}
   </div>
 }

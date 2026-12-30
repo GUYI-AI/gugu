@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FileStorageDashboard } from '@/components/settings/FileStorageDashboard'
 import { readFileStorageOverview, type FileStorageOverview } from '@/lib/fileStorage'
+import { useResourcePricing } from '@/lib/usage/useResourcePricing'
 import { clickElement, createNode, createReactHarness, renderWithAppProviders, waitForCondition } from '../../../support/testHarness'
 
 vi.mock('@/lib/fileStorage', () => ({
@@ -10,6 +11,7 @@ vi.mock('@/lib/fileStorage', () => ({
 }))
 
 const readOverview = vi.mocked(readFileStorageOverview)
+vi.mock('@/lib/usage/useResourcePricing', () => ({ useResourcePricing: vi.fn() }))
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/supabase', async (original) => ({ ...await original<object>(), chatDb: { rpc } }))
 const overview: FileStorageOverview = {
@@ -31,12 +33,14 @@ const overview: FileStorageOverview = {
 }
 
 let ui: ReturnType<typeof createReactHarness>
+const quota = (reserved: number) => ({ data: { group_id: null, evaluated_at: '2032-07-08T12:00:00Z', expires_at: null,
+  items: [{ key: 'storage_bytes', label: 'Storage', unit: 'bytes', used: overview.total_bytes, reserved,
+    limit: 5200, resets_at: null, shared: false, warning: false, observe_only: false, overage: 0, message: null }] }, error: null })
 beforeEach(() => {
   ui = createReactHarness()
   readOverview.mockReset()
-  rpc.mockReset().mockResolvedValue({ data: { group_id: null, evaluated_at: '2032-07-08T12:00:00Z', expires_at: null,
-    items: [{ key: 'storage_bytes', label: 'Storage', unit: 'bytes', used: overview.total_bytes, reserved: 0,
-      limit: 5200, resets_at: null, shared: false, warning: false, observe_only: false, overage: 0, message: null }] }, error: null })
+  vi.mocked(useResourcePricing).mockReturnValue(null)
+  rpc.mockReset().mockResolvedValue(quota(0))
 })
 afterEach(() => ui.cleanup())
 
@@ -51,6 +55,22 @@ it('claims only file storage and leaves the unused part of the bar empty', async
   expect(rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'personal', p_claim: true, p_keys: ['storage_bytes'] })
   const last = element('file-storage-bar-kept')!
   expect(Number(last.getAttribute('x')) + Number(last.getAttribute('width'))).toBeCloseTo(500)
+})
+
+it.each([null, 'https://example.invalid/pricing'])('counts held space once without a second caption, with pricing %s', async pricing => {
+  vi.mocked(useResourcePricing).mockReturnValue(pricing)
+  readOverview.mockResolvedValue(overview)
+  rpc.mockResolvedValue(quota(2600))
+  await render()
+  await waitForCondition(() => !!element('file-storage-usage')?.querySelector('[role="status"]'), 'full storage')
+  const usage = element('file-storage-usage')!
+  const last = element('file-storage-bar-kept')!
+  expect(Number(last.getAttribute('x')) + Number(last.getAttribute('width'))).toBeCloseTo(1000)
+  expect(usage.textContent).not.toMatch(/预留|reserved/i)
+  expect(usage.querySelector('[role="status"] a')?.getAttribute('href') ?? null).toBe(pricing)
+  await clickElement(element<HTMLButtonElement>('file-storage-clean')!)
+  await waitForCondition(() => !!document.querySelector('[data-testid="file-storage-clean-confirm"]'), 'file cleanup confirmation')
+  expect(document.querySelector<HTMLInputElement>('[data-testid="file-storage-clean-temporary"]')?.checked).toBe(true)
 })
 
 it('sorts expiring files before applying the five-row limit and preserves that order when expanded', async () => {

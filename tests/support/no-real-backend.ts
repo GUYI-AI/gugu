@@ -64,6 +64,17 @@ if (!current[guarded]) {
     const url = new URL(typeof input === 'string' ? input : 'url' in input ? input.url : input.href)
     if (!backend().includes(url.origin)) return real(input, init)
     const request = new Request(input, init)
+    // Visible controls read only their own meters on mount. Give the empty
+    // test account no ceilings; tests of capacity supply their own results.
+    if (url.pathname === '/rest/v1/rpc/resource_usage' && request.method === 'POST') {
+      const body = await request.json() as { p_group?: string; p_keys?: string[]; p_scope?: string }
+      const keys = body.p_keys ?? (body.p_group ? ['group_members', 'group_agents', 'group_bots'] : ['agent_total'])
+      const items = keys.map(key => ({
+        key, label: key, unit: key.endsWith('_bytes') ? 'bytes' : 'count', used: 0, reserved: 0, limit: null,
+        shared: body.p_scope === 'shared', observe_only: false, overage: 0, resets_at: null, warning: false, message: null,
+      }))
+      return Response.json({ group_id: body.p_group ?? null, evaluated_at: new Date().toISOString(), expires_at: null, items })
+    }
     const answer = noRows(request, url.pathname)
     if (answer) return answer
     const before = worker.files.slice(-11, -1)

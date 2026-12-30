@@ -11,8 +11,10 @@ import { Button } from '../../ui/Button'
 import { useDeviceRemoval } from '../useDeviceRemoval'
 import { InlineAction } from './InlineAction'
 import { machineLimitCheck } from './machineLimitReplicas'
-import { accountCannotPurchase, useAccountCanPurchase } from '@/lib/billing/purchaseFact'
+import { accountCannotPurchase } from '@/lib/billing/purchaseFact'
 import { useSessionMessages } from '@renderer/localization/use-session-messages'
+import { useResourcePricing } from '@/lib/usage/useResourcePricing'
+import '../../usage/creation-capacity.css'
 
 function machineLimitText(t: (key: string, values?: Record<string, unknown>) => string, refusal: MachineLimitRefusal | null): string {
   if (!refusal) return t('devices.addServer.machineLimit.unknown')
@@ -31,8 +33,9 @@ export function MachineLimitNotice({
   onAvailable?: () => void
 }) {
   const { t } = useTranslation('settings')
+  const { t: copy } = useTranslation('messaging')
+  const pricing = useResourcePricing()
   const { translate } = useSessionMessages()
-  useAccountCanPurchase()
   const { devices, phones } = useDevicesStore()
   const machines = useMemo(() => deviceMachines([...devices, ...(phones ?? [])]), [devices, phones])
   // The attempted machine: the refusal is checked again after each removal made here.
@@ -48,12 +51,17 @@ export function MachineLimitNotice({
   // guidance whenever it supplied a specific remedy.
   const upgrade = current?.message ? undefined : onUpgrade
   const available = check.state === 'value' && check.value === null && !error
+  const offer = current?.message && current.limit === 'total' && pricing
+  const line = available ? t('devices.addServer.machineLimit.available') : machineLimitText(t, current)
 
   return (
     <div data-testid="add-server-machine-limit">
-      <div role={available ? 'status' : 'alert'}>
-        {available ? t('devices.addServer.machineLimit.available') : machineLimitText(t, current)}
-        {!available && (upgrade || onRemoveMachine) && (
+      <div className="gg-creation-limit" role={available ? 'status' : 'alert'}>
+        {offer && pricing ? <>
+          {line.replace(/[。.]$/, '')}{copy('capacity.or')}
+          <a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">{copy('capacity.team')}</a>{copy('capacity.end')}
+        </> : line}
+        {!available && !current?.message && (upgrade || onRemoveMachine) && (
           <>
             {' '}
             {upgrade && (
@@ -78,14 +86,14 @@ export function MachineLimitNotice({
           {error}{' '}<InlineAction onClick={recheck}>{t('devices.retry')}</InlineAction>
         </div>
       ) : current && current.machines.length > 0 && (
-        <ul className="m-0 mt-2 flex list-none flex-col gap-1 p-0" aria-label={t('devices.addServer.machineLimit.occupants')}>
+        <ul className="gg-archive-candidates" aria-label={t('devices.addServer.machineLimit.occupants')}>
           {current.machines.map((machine) => {
-            const local = machines.find(item => machine.device_ids.includes(item.device.device_id))?.device
-            const seen = local && !local.is_online && formatRelativeTime(local.last_seen_at, { mode: 'elapsed', dateAfterDays: 30 })
+            const local = machines.find(item => item.configurations.some(device => machine.device_ids.includes(device.device_id)))?.device
+            const seen = local && formatRelativeTime(local.last_seen_at, { mode: 'elapsed' })
             return (
-              <li key={machine.machine_id} className="flex items-center justify-between gap-3" data-machine-id={machine.machine_id}>
-                <span className="min-w-0 flex-1 truncate">{machine.label}</span>
-                {seen && <span className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('devices.lastSeen', { time: seen })}</span>}
+              <li key={machine.machine_id} data-machine-id={machine.machine_id}>
+                <span>{machine.label}</span>
+                {local?.is_online ? <small>{t('devices.online')}</small> : seen && <small>{t('devices.lastSeen', { time: seen })}</small>}
                 <Button
                   size="sm"
                   variant="ghost"
@@ -93,7 +101,7 @@ export function MachineLimitNotice({
                   onClick={() => openRemoveDevices(machine.device_ids)}
                   aria-label={t('devices.remove.label', { name: machine.label })}
                 >
-                  {t('devices.remove.confirm')}
+                  {copy('capacity.remove')}
                 </Button>
               </li>
             )

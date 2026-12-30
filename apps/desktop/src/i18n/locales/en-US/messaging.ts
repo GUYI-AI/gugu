@@ -1,6 +1,14 @@
 import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "capacity": {
+    "team": "Learn about the team plan",
+    "groupOffer": ". The team plan allows up to {{limit}} members per group. ",
+    "or": ", or ",
+    "end": ".",
+    "remove": "Remove",
+    "addDevice": "Add a device"
+  },
   "save": {
     "running": "Downloading…",
     "done": "Saved",
@@ -344,6 +352,11 @@ export default {
     "selectOriginal": "Choose the original file",
     "storageWarning": "Group file storage is almost full ({{used}} / {{limit}}).",
     "manageFiles": "Manage files",
+    "notSent": "“{{name}}” wasn’t sent. {{reason}}",
+    "notDownloaded": "“{{name}}” wasn’t downloaded. {{reason}}",
+    "myStorageNear": "Your file storage is almost full ({{amount}}).",
+    "myStorageFull": "Your file storage is full ({{amount}}). You can’t upload new files right now.",
+    "myStorageOver": "You’re over your file storage limit ({{amount}}). You can’t upload new files right now.",
     "storageUnreadable": "Couldn’t read group file storage usage",
     "storageFull": "Group file storage is full ({{used}} / {{limit}}). New uploads are paused.",
 

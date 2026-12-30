@@ -72,9 +72,11 @@ function AgentFull({ title, shared, refusal, onArchived }: { title: string; shar
       {refusal ? <div>{refusal}</div> : title}
       <Button variant="ghost" size="sm" className="gg-creation-action" aria-expanded={expanded}
         data-testid="open-agent-archive" onClick={() => setExpanded(!expanded)}>{t('creationLimit.archive')}</Button>
-      {!refusal && t('creationLimit.archiveHint')}
-      {!shared && pricing && <>{refusal ? metadataSeparator() : t('creationLimit.more')}<a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">
-        {t('creationLimit.compare')}</a>{!refusal && t('creationLimit.end')}</>}
+      {!shared && pricing ? <>
+        {refusal ? metadataSeparator() : t('creationLimit.or')}
+        <a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">{t('creationLimit.team')}</a>
+        {!refusal && t('creationLimit.end')}
+      </> : !refusal && t('creationLimit.archiveHint')}
     </div>
     {expanded && <AgentArchiveList onArchived={onArchived} />}
   </div>

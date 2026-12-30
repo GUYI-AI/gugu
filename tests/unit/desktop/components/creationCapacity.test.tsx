@@ -69,7 +69,7 @@ it('claims only the visible home warning and opens usage without replaying it', 
   expect(fixture.rpc).not.toHaveBeenCalled()
   await home(true)
   expect(fixture.rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: ['agent_total'] })
-  expect(warning()?.title).toContain('12/15')
+  expect(warning()?.title).toContain('数字员工快到上限了（12/15）')
   const open = vi.fn()
   window.addEventListener(UI_EVENTS.openSettings, open)
   try {
@@ -81,12 +81,22 @@ it('claims only the visible home warning and opens usage without replaying it', 
   } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
 })
 
+it('offers the team plan on desktop when the digital employee limit is reached', async () => {
+  fixture.rpc.mockResolvedValue(answer({ ...agent, used: 15 }))
+  await renderWithAppProviders(view, <Composer />, providers)
+  const notice = testId('agent-capacity')
+  expect(notice.textContent).toBe('数字员工已到上限（15/15）。归档不用的，或了解团队版。')
+  expect(notice.querySelector('a')?.textContent).toBe('了解团队版')
+  expect(notice.textContent).not.toContain('Sample')
+})
+
 it('archives only own agents, keeps a cancellation and waits for an actual free slot after overage', async () => {
   fixture.mobile = true
   fixture.rpc.mockResolvedValueOnce(answer({ ...agent, used: 16 })).mockResolvedValueOnce(answer({ ...agent, used: 15 }))
     .mockResolvedValue(answer({ ...agent, used: 14 }))
   fixture.confirm.mockResolvedValueOnce(null).mockResolvedValue({ archived: [{ id: 'mine' }], failed: [] })
   await renderWithAppProviders(view, <Composer />, providers)
+  expect(testId('agent-capacity').textContent).toContain('数字员工 16 个，上限 15 个。已有的照常用，暂时不能新建。')
   expect(view.container.querySelector('a')).toBeNull()
   await clickElement(testId('open-agent-archive'))
   expect(document.querySelectorAll('[data-testid="archive-one"]')).toHaveLength(1)
@@ -133,6 +143,15 @@ it.each([false, true])('blocks Next and Enter, offering only supported group act
     }
     expect(close).toHaveBeenCalledOnce()
   } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
+})
+
+it('keeps existing groups available and omits an upgrade without room for another group', async () => {
+  fixture.rpc.mockResolvedValue(answer({ ...group, used: 38 }))
+  await renderWithAppProviders(view, <CreateGroupChatSheet open onClose={vi.fn()} onCreated={vi.fn()} />, providers)
+  const notice = testId('group-creation-limit')
+  expect(notice.textContent).toContain('自己建的群 38 个，上限 17 个。已有的照常用，暂时不能新建。')
+  expect(notice.querySelector('a')?.textContent).toBe('了解团队版')
+  expect(testId('upgrade-groups')).toBeNull()
 })
 
 it('preserves the refusal if capacity changes during the group picker', async () => {

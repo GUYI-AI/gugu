@@ -18,10 +18,9 @@
 .gg-resource-line progress {
   appearance: none;
   width: 100%;
-  height: 4px;
+  height: 3px;
   overflow: hidden;
-  border: none;
-  border-radius: var(--radius-control);
+  border: 0;
 }
 .gg-resource-line progress::-webkit-progress-bar { background: var(--border); }
 .gg-resource-line progress::-webkit-progress-value { background: var(--muted-fg); }
@@ -58,8 +57,7 @@
   width: 100%;
   height: 3px;
   overflow: hidden;
-  border: none;
-  border-radius: 2px;
+  border: 0;
   margin: 6px 0 5px;
 }
 .gg-resource-meter::-webkit-progress-bar { background: var(--border); }

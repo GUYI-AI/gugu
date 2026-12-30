@@ -7,6 +7,7 @@ import { Button } from '../ui/Button'
 import { IconButton } from '../ui/IconButton'
 import type { ChatMessageComposerProps, ComposerAudience } from './chatComposerModels'
 import { FileStorageNotice } from './FileStorageNotice'
+import { PersonalFileStorageNotice } from './PersonalFileStorageNotice'
 import { OneLineQuote } from './OneLineQuote'
 import { quoteLineText } from './quoteLineText'
 import { useChatStore } from '../../store/chatContext'
@@ -14,7 +15,8 @@ import { shownMemberName } from '../../lib/memberFallbackName'
 import { shownAs } from '../../lib/contactDisplayName'
 import { useContactAliases } from '../../hooks/useContactAliases'
 
-export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & ComposerAudience & {
+export function ChatComposerContextBands({ chatId, currentUserId, messages, hasDraftFile, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & ComposerAudience & {
+  hasDraftFile?: boolean
   /** On a phone each line above the composer takes the whole width (ComposerContextRow). */
   phone?: boolean
 }) {
@@ -28,6 +30,8 @@ export function ChatComposerContextBands({ chatId, isGroupChat, hidden, quoteCon
   const quote = quoteContent && { ...quoteContent, senderName: shownMemberName(shownAs(quoteContent.senderName,
     quoted && quoted.display_name === quoteContent.senderName ? aliases[quoted.id] : null), quoted?.removed_at) }
   return <>
+    {chatId && currentUserId && !hidden && (hasDraftFile || messages?.some(row => row.content_type === 'attachment'))
+      && <PersonalFileStorageNotice key={currentUserId} userId={currentUserId} />}
     {chatId && isGroupChat && !hidden && <FileStorageNotice chatId={chatId} />}
     {(whisperTarget || quote) && <ComposerContextRow phone={phone}>
       {whisperTarget && <OneLineQuote variant="bar" testId="composer-whisper" className="gg-composer-whisper" mark={<EyeOff size={14} aria-hidden className="shrink-0 text-[var(--text-secondary)]" />}

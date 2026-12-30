@@ -37,7 +37,8 @@ function Advice({ row, upgrade, near, full }: { row: ResourceItem; upgrade: Upgr
     }
     case 'groups_per_user': {
       const over = excess ? t('usage.resources.existing', { amount: excess }) : null
-      if (upgrade?.label && upgrade.groups_per_user != null && row.limit !== null && upgrade.groups_per_user > row.limit) {
+      if (upgrade?.label && upgrade.groups_per_user != null && row.limit !== null
+        && upgrade.groups_per_user > Math.max(row.limit, row.used + row.reserved)) {
         if (!near) return t('usage.resources.groupOffer', { label: upgrade.label, amount: upgrade.groups_per_user })
         return <>{over || atLimit}<Action onClick={() => openShellSettings('subscriptions')}>
           {t('usage.resources.upgrade', { label: upgrade.label })}</Action>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
@@ -52,8 +53,8 @@ function Advice({ row, upgrade, near, full }: { row: ResourceItem; upgrade: Upgr
         : t('usage.resources.storageHint')
     case 'download_bytes': {
       if (!row.resets_at) return null
-      const time = formatDate(row.resets_at, { month: 'long', day: 'numeric' })
-      return full && !row.observe_only ? t('usage.resources.downloadFull', { time }) : t('usage.resources.recalculate', { time })
+      const time = formatDate(row.resets_at, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+      return full && !row.observe_only ? t('usage.resources.downloadFull', { time }) : t('usage.resources.reset', { time })
     }
     case 'devices':
       if (!near) return t('usage.resources.devicesHint')
@@ -94,9 +95,7 @@ function Cell({ row, upgrade }: { row: ResourceItem; upgrade: Upgrade }) {
       </div>
       {cap !== null && cap > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, cap)} max={cap} />}
       <div className="gg-resource-note" role={row.warning || full ? 'status' : undefined}>
-        {row.warning && !full && <span className="gg-resource-message">{t('usage.resources.near')}</span>}
         <Advice row={row} near={near} full={full} upgrade={upgrade} />
-        {row.reserved > 0 && <>{metadataSeparator()}{t('usage.resources.reserved', { amount: usageBytes(row.reserved) })}</>}
         {row.observe_only && <>{metadataSeparator()}{t('usage.resources.observe')}</>}
       </div>
     </div>
@@ -129,7 +128,6 @@ export function PersonalResources({ data }: { data: ResourceUsageData }) {
           t('usage.resources.groupNote', { members: group.group_members, agents: group.group_agents, bots: group.group_bots })}
         {file && <span data-resource={file.key}>
           {file.limit === null ? t('usage.resources.noFileLimit') : t('usage.resources.fileNote', { amount: usageBytes(file.limit) })}
-          {file.used > 0 && t('usage.resources.largest', { amount: usageBytes(file.used) })}
         </span>}
       </p>
     </section>

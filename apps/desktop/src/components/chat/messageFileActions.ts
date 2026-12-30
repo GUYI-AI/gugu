@@ -12,6 +12,7 @@ import type { MessageActionTarget, MessageMenuAbout } from './messageActionItems
 import { downloadSendFiles } from './messageAlbumDownload'
 import { saveWithFeedback } from '@/lib/files/saveFeedback'
 import { transferBudgetText } from '@/lib/files/transferBudgetText'
+import { notifyDownloadLimit } from '@/lib/files/fileLimitNotice'
 import type { MessageStickerSource } from './sticker-library/messageStickerAction'
 
 /** A file's own bytes, read whole: what a copy or a save takes, never the thumbnail a row draws. */
@@ -114,7 +115,8 @@ export function messageFileActions(file: MenuFile | null, { hasWords, mobile, gr
     stickerSource: file.sticker,
     onDownload: read ? () => {
       // Without a way of its own it is the file's bytes under its name, keyed by where they come from.
-      void (download ? download() : saveWithFeedback(source ? JSON.stringify(source) : file.fileName, file.fileName, async task => task.save(await read(), file.fileName))).catch(failed)
+      void (download ? download() : saveWithFeedback(source ? JSON.stringify(source) : file.fileName, file.fileName, async task => task.save(await read(), file.fileName)))
+        .catch((error: unknown) => { if (!notifyDownloadLimit(file.fileName, error)) failed(error) })
       close()
     } : undefined,
   }

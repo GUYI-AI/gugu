@@ -93,8 +93,9 @@ describe('resource usage', () => {
     expect(text()).toContain('已用和上限')
     expect(text()).toContain('Example')
     expect(text()).toContain('超出 4 个，已有的照常用')
-    expect(text()).toContain('单个群最多 27 人，其中智能体 13 个、机器人 6 个。')
-    expect(text()).toContain('单个文件最大 111 B。已存最大文件为 71 B。')
+    expect(text()).toContain('单个群最多 27 人，其中数字员工 13 个、机器人 6 个。')
+    expect(text()).toContain('单个文件最大 111 B。')
+    expect(text()).not.toContain('已存最大文件')
     expect(text()).toContain('未包含')
     expect(text()?.includes('Custom')).toBe(!mobile)
     expect(!!view.container.querySelector('a')).toBe(!mobile)
@@ -145,21 +146,26 @@ describe('resource usage', () => {
   it('reads this group on roster changes and after editing its initially unset member limit', async () => {
     const settings = { max_members: 2_147_483_647, join_mode: 'open' } as GroupChatSettings
     const onUpdate = vi.fn(async () => true)
-    const members = row({ key: 'group_members', limit: null })
-    rpc.mockResolvedValueOnce(answer([members], 'room')).mockResolvedValueOnce(answer([row({ ...members, used: 13 })], 'room'))
-      .mockResolvedValueOnce(answer([row({ ...members, used: 13, limit: 19 })], 'room'))
+    let atCap = false
+    rpc.mockImplementation(async (_name: string, { p_keys }: { p_keys: string[] }) => answer(p_keys.map(key =>
+      row({ key, used: key === 'group_members' ? 12 : 2, limit: atCap ? 12 : null,
+        message: atCap && key === 'group_members' ? '群已满（12/12）。移除成员，或调高成员上限。' : null })), 'room'))
     await view.render(createElement(GroupSettingsManagePage, { chatId: 'room', settings, totalMembers: 12, onUpdate,
       webhookCount: null, onOpenWebhooks: vi.fn() }))
-    expect(rpc).toHaveBeenCalledWith('resource_usage', { p_group: 'room', p_scope: 'all', p_claim: true, p_keys: null })
+    expect(rpc).toHaveBeenCalledWith('resource_usage', { p_group: 'room', p_scope: 'all', p_claim: true, p_keys: ['group_members'] })
     const input = view.container.querySelector<HTMLInputElement>('input[type="number"]')!
     expect(input.value).toBe('')
     expect(input.placeholder).toBe('不限')
+    atCap = true
     await act(async () => announceRoomChange('first', 'room', 'roster', 2))
-    expect(text()).toContain('13 / 不限')
+    expect(text()).toContain('群已满（12/12）')
+    expect(view.container.querySelector('[data-resource="group_members"]')).toBeNull()
+    expect(text()).toContain('2 / 12')
+    atCap = false
     input.focus()
     await typeInto(input, '19')
     await act(async () => input.blur())
     expect(onUpdate).toHaveBeenCalledWith({ max_members: 19 })
-    expect(text()).toContain('13 / 19')
+    expect(text()).not.toContain('群已满')
   })
 })

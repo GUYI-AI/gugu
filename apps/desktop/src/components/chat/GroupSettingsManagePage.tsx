@@ -7,6 +7,8 @@ import { joinModeDescription } from './chatPresentation'
 import { SettingsNavRow, SettingsSelectRow, SettingsToggleRow } from './groupSettingsUi'
 import { Unknown } from '../ui/Unknown'
 import { ResourceUsage } from '../usage/ResourceUsage'
+import { SectionLabel } from '../ui/SectionLabel'
+import { GroupCapacity } from './GroupCapacity'
 import { resourceUsage } from '../../lib/usage/resources'
 import {
   settingsCenteredRowStyle,
@@ -120,7 +122,9 @@ export function GroupSettingsManagePage({ chatId, settings, totalMembers, onUpda
         </div>
       </div>
       {limitInvalid ? <div role="alert" style={limitErrorStyle}>{t('group.settings.memberLimitError')}</div> : null}
-      <ResourceUsage groupId={chatId} />
+      <GroupCapacity chatId={chatId} management />
+      <SectionLabel trailing={settingsText('usage.resources.columns')}>{settingsText('usage.resources.group')}</SectionLabel>
+      <ResourceUsage groupId={chatId} keys={['group_agents', 'group_bots']} />
     </>
   )
   return mobile ? <div className="gg-room-manage">{content}</div> : content

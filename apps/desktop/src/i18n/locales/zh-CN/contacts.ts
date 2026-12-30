@@ -73,8 +73,8 @@ export default {
     "startChat": "发消息"
   },
   "creationLimit": {
-    "agent": "智能体",
-    "sharedAgent": "团队智能体",
+    "agent": "数字员工",
+    "sharedAgent": "团队数字员工",
     "group": "自己建的群",
     "near": "{{label}}快到上限了（{{used}}/{{limit}}）。归档不用的就能腾出来。",
     "usage": "查看用量",
@@ -82,7 +82,8 @@ export default {
     "over": "{{label}} {{used}} 个，上限 {{limit}} 个。已有的照常用，暂时不能新建。",
     "archive": "归档不用的",
     "freed": "{{label}} {{used}}/{{limit}}，可以新建了。",
-    "archiveHint": "就能腾出名额。",
+    "archiveHint": "就能再建。",
+    "or": "，或",
     "inactive": "{{amount}} 个超过 30 天没用过",
     "archiveAll": "全部归档",
     "lastUsed": "{{days}} 天没用",
@@ -93,8 +94,8 @@ export default {
     "cleanup": "解散不用的群",
     "first": "先",
     "again": "再新建。",
-    "more": "需要更多名额，可",
-    "compare": "比较版本",
+    "moreGroups": "要更多群，",
+    "team": "了解团队版",
     "end": "。"
   },
   "createGroup": {

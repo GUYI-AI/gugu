@@ -40,8 +40,8 @@ export function GroupCreationLimit({ item, upgrade, onClose, refusal }: {
       {offer}{t('creationLimit.capacity', { amount: upgradeTo })}{cleanup}{t('creationLimit.end')}
     </> : <>
       {t('creationLimit.first')}{cleanup}{t('creationLimit.again')}
-      {pricing && <>{t('creationLimit.more')}<a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">
-        {t('creationLimit.compare')}</a>{t('creationLimit.end')}</>}
+      {pricing && <>{t('creationLimit.moreGroups')}<a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">
+        {t('creationLimit.team')}</a>{t('creationLimit.end')}</>}
     </>}
   </div>
 }

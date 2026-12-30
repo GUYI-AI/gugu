@@ -1,3 +1,4 @@
+import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -57,7 +58,7 @@ function ResourceRow({ row, group, showShared }: { row: ResourceItem; group: boo
   const used = row.used + row.reserved
   const full = row.limit !== null && used >= row.limit
   const near = row.limit !== null && row.limit > 0 && used * 5 >= row.limit * 4
-  const message = (row.warning || full) && row.message
+  const message = (row.warning || full) && (resourceLimitMessage(row.message) ?? row.message)
   const label = t(`usage.resources.labels.${row.key}`, { defaultValue: row.label })
   const details = [
     row.shared && showShared && t('usage.resources.pooled'),

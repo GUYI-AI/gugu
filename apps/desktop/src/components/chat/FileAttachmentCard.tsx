@@ -38,7 +38,7 @@ export function FileAttachmentCard({ file, isMine = false, details, readOnly = f
   const card = (
     <div className="gg-file-rows gg-hfile" data-mine={isMine || undefined} style={fileRowStyle() as CSSProperties}>
       <div className="gg-file-row" data-kind="file">
-        <button type="button" data-pane-opener="" className="gg-file-row-main" onClick={onOpen} disabled={!onOpen} aria-label={file.fileName} title={file.fileName}>
+        <button type="button" data-pane-opener="" className="gg-file-row-main" onClick={onOpen} disabled={!onOpen} aria-label={file.fileName} title={limit ?? file.fileName}>
           <span className="gg-file-row-icon">
             <FileMark name={file.fileName} mime={file.mimeType} off={file.kind === 'image'} />
           </span>
@@ -61,6 +61,5 @@ export function FileAttachmentCard({ file, isMine = false, details, readOnly = f
       </div>
     </div>
   )
-  const row = resource ? <ResourceMenu resource={resource}>{card}</ResourceMenu> : card
-  return limit ? <>{row}<div role="alert" className="max-w-72 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{limit}</div></> : row
+  return resource ? <ResourceMenu resource={resource}>{card}</ResourceMenu> : card
 }

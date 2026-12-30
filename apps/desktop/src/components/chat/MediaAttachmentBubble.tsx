@@ -1,7 +1,8 @@
 import { useContext, useEffect, useRef, type RefObject, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
-import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
+import { fileLimitNotice } from '@/lib/files/fileLimitNotice'
+import { notify } from '@/lib/notices'
 import { uploadFailureReason } from './uploadFailureReason'
 import { revisionSha, type FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ParsedAttachment } from '@gugu/core/shared/ui/attachmentModels'
@@ -44,6 +45,7 @@ const failedReason = (upload: AttachmentUploadProgress | undefined, t: TFunction
 // @@@fit-bubble 气泡正文是 align-items:flex-start 的 flex 列,子项按内容宽取 fit-content;文件名不换行,卡片的最小内容宽顶到 260px,
 // 而气泡被封顶在列宽 → 窄栏下卡片从气泡右侧冒出。max-width:100% 在布局阶段按气泡内容区截回来(卡片里的文件名随之省略)。
 const FIT_BUBBLE = 'max-w-full'
+const reportedUploads = new WeakSet<AttachmentUploadProgress>()
 
 
 
@@ -68,6 +70,14 @@ export function MediaAttachmentBubble({ meta: sent, message, isMine, onOpenFile,
   const messageId = message.id
   useRereadOnArrival(messageId, meta)
   const upload = useAttachmentUploadProgress(messageId)
+  // A committed message can still have a separate byte transfer. Several views may show that same transfer.
+  useEffect(() => {
+    if (!isMine || !upload?.failed || reportedUploads.has(upload)) return
+    const notice = fileLimitNotice('send', meta.fileName, upload.reason)
+    if (!notice) return
+    reportedUploads.add(upload)
+    notify(notice)
+  }, [isMine, upload, meta.fileName])
   const sticker = isStickerImage(message, sent)
   const caption = meta.caption ? <div className="contents" data-message-words><Markdown trust="chat" content={mention?.content ?? meta.caption} message={message} onAccent={isMine && !sticker} mentionMarker={mention?.mentionMarker} /></div> : null
   const cover = useVideoCover(videoSourceShown(meta, messageId, metadata), metadata.data ?? meta.fileMetadata, near)
@@ -240,9 +250,7 @@ function InlineImage({ meta: sent, messageId, chatId, isMine, sticker, onOpened 
   })
   if (fallback) return fallback
   if (view.status === 'ready') {
-    const reason = isMine && upload?.failed && resourceLimitMessage(upload.reason)
-    return <>{picture(view.objectUrl, !!view.arrived, (image) => { onOpened(); openImageFromThumb(image) }, isMine && <AttachmentUploadOverlay messageId={messageId} />)}
-      {reason && <div role="alert" className="max-w-72 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{reason}</div>}</>
+    return picture(view.objectUrl, !!view.arrived, (image) => { onOpened(); openImageFromThumb(image) }, isMine && <AttachmentUploadOverlay messageId={messageId} />)
   }
   if (view.status === 'pending') return <div ref={box as RefObject<HTMLDivElement>} aria-label={meta.fileName} data-attachment-pending
     className="chat-inline-image chat-inline-image--pending chat-inline-image--awaiting" style={imageStyle}><span>{failedReason(upload, t) ?? t(pendingLabel(isMine, upload))}</span></div>

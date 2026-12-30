@@ -42,6 +42,7 @@ import { rendererLogger } from '@/lib/log'
 import { chatSendTimings, finishChatSendTiming } from '../lib/chatSendTiming'
 import { settleSentFileSource } from '../lib/messages/sentFileSource'
 import { addEntry } from '../lib/notification-center'
+import { fileSendFailures } from '../lib/files/fileSendFailure'
 import { adoptSentFile, dropSentFile, forgetSentFiles } from '../lib/sentFileCopies'
 import { recordSentFile } from '../lib/fileAccess'
 
@@ -256,6 +257,7 @@ function fileSendArgs(record: OutboxRecord): CommitArgs | ForwardArgs | ShareArg
 
 export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   let active = true
+  const fileFailures = fileSendFailures()
   // Bytes never enter persistence. An interrupted native publication resumes from the file's disk path; a pasted file has
   // none and requires a fresh selection.
   const attachmentTimings = new Map<string, AttachmentSendTiming>()
@@ -295,6 +297,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     const patchRow = (m: MessageItem) =>
       m.id === record.clientMessageId ? { ...m, local_timeline: record.preview?.local_timeline ?? m.local_timeline, local_send_state: state as MessageItem['local_send_state'], local_send_error: record.lastError, local_send_retryable: retryable(record) } : m
     io.setMessagesAndCache((prev) => prev.map(patchRow), record.chatId)
+    if (record.senderUserId === io.user()?.id) fileFailures.update(record)
     // fail-loud 不许失踪(#1762 评审[9]):每次送失败都进铃铛;错误原文在聊天里那条消息上。对话就在屏上时它已被看见(已读)。
     // 行仍在 outbox,回到现场即可重试/丢弃。
     if (record.state === 'failed') {
@@ -314,6 +317,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   }
 
   function removeRow(record: OutboxRecord): void {
+    fileFailures.clear(record.clientMessageId)
     beforeDeliverHooks.delete(record.clientMessageId)
     keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
@@ -332,6 +336,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
   // ❌ 这里不点亮 agent 运行态:「我发出去了」不是「它在跑」的证据(那是猜,而且猜早了 400ms);
   // 运行态只由跑这个 agent 的宿主宣布,见 spec agent-status。
   async function handleSent(record: OutboxRecord, persisted: MessageItem): Promise<void> {
+    fileFailures.clear(record.clientMessageId)
     beforeDeliverHooks.delete(record.clientMessageId)
     keptUploads.delete(record.clientMessageId)
     nativeFiles.delete(record.clientMessageId)
@@ -648,6 +653,7 @@ export function createOutboxWiring(io: OutboxWiringIo): OutboxWiring {
     },
     dispose() {
       active = false
+      fileFailures.dispose()
       beforeDeliverHooks.clear()
       keptUploads.clear()
       nativeFiles.clear()

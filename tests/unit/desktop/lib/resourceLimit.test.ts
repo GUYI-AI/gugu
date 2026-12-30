@@ -86,3 +86,20 @@ it.each([
   expect(uploadFailureReason(transferRefusalReason(wrapped) ?? undefined, t)).toBe(message)
   expect(bridgeFailure(error).message).toBe(message)
 })
+
+it('keeps the shared refusal intact and shows the monthly reset in the receiving device’s local time', () => {
+  for (const message of [
+    '数字员工已到上限（17/17）。归档不用的就能再建。',
+    '群已满（4/4）。移除成员，或调高成员上限。',
+    '文件 71 MB，单个文件最大 37 MB。请压缩或拆分后上传。',
+    '你的文件存储已满（19 GB/19 GB），暂时传不了新文件。请清理不用的文件再上传。',
+  ]) expect(resourceLimitMessage(message)).toBe(message)
+  const instant = '2032-01-01T00:00:00Z'
+  const message = '本月下载已用完（17 GB/17 GB），' + instant + ' 恢复。'
+  const date = new Date(instant)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const local = (date.getMonth() + 1) + '月' + date.getDate() + '日 ' + pad(date.getHours()) + ':' + pad(date.getMinutes())
+  expect(resourceLimitMessage(message)).toBe(message.replace(instant, local))
+  expect(resourceLimitMessage(resourceLimitMessage(message))).toBe(message.replace(instant, local))
+  expect(resourceLimitMessage(message.replace('01-01T', '13-01T'))).toBeNull()
+})

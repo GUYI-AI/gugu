@@ -90,6 +90,7 @@ export function AddServerPanel({
 }) {
   const { t } = useTranslation('settings')
   const { devices } = useDevicesStore()
+  const { t: copy } = useTranslation('messaging')
   const [target, setTarget] = useState(relogin?.address ?? '')
   const hostsReading = useReplica(sshConfigHosts, desktopIpc() ? [] : null)
   const hosts = hostsReading.state === 'value' ? hostsReading.value : null
@@ -242,7 +243,7 @@ export function AddServerPanel({
     >
       <div className="flex min-h-[var(--control-h-sm)] items-center justify-between gap-2">
         <div className="text-[length:var(--font-body)] font-semibold text-[var(--fg)]" data-testid="add-server-method-title">
-          {t(`devices.addServer.method.${method}`)}
+          {refusal ? copy('capacity.addDevice') : t(`devices.addServer.method.${method}`)}
         </div>
         {/* 「取消」从头到尾只在这一处:装着的时候它停下那台机器上的安装,其余时候收起这一块;装好了就没有可取消的了。
             双击的第二下不算收起:第一下刚停下安装,「已取消」和「重试」还没看到。 */}

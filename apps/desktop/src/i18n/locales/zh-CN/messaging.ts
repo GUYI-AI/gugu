@@ -1,6 +1,14 @@
 import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
+  "capacity": {
+    "team": "了解团队版",
+    "groupOffer": "；团队版的群最多 {{limit}} 人，",
+    "or": "，或",
+    "end": "。",
+    "remove": "移除",
+    "addDevice": "添加一台设备"
+  },
   "save": {
     "running": "正在下载…",
     "done": "已保存",
@@ -344,6 +352,11 @@ export default {
     "selectOriginal": "选择原文件",
     "storageWarning": "群文件存储空间即将用尽（{{used}} / {{limit}}）。",
     "manageFiles": "管理文件",
+    "notSent": "「{{name}}」没有发送：{{reason}}",
+    "notDownloaded": "「{{name}}」没有下载：{{reason}}",
+    "myStorageNear": "你的文件存储快满了（{{amount}}）。",
+    "myStorageFull": "你的文件存储已满（{{amount}}），暂时传不了新文件。",
+    "myStorageOver": "你的文件存储已超出（{{amount}}），暂时传不了新文件。",
     "storageUnreadable": "读不到群文件的存储用量",
     "storageFull": "群文件存储空间已满（{{used}} / {{limit}}），暂时无法上传新文件。",
 

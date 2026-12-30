@@ -60,3 +60,7 @@
 [data-phone-root] .gg-creation-limit[data-agent] { padding: 0 6px 8px; }
 [data-phone-root] .gg-archive-candidates > li { min-height: 48px; }
 [data-phone-root] .gg-archive-candidates [data-slot=button] { min-height: var(--control-h-touch); }
+
+.gg-group-capacity { padding: 10px 26px 2px; }
+.gg-group-capacity[data-phone] { padding-inline: 20px; }
+.gg-group-capacity[data-management] { padding: 0 0 var(--spacing-sm); }

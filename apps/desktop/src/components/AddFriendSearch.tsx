@@ -161,13 +161,13 @@ function ResultRow({
               else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); onSend() }
             }}
           />
-          {error ? <div role="alert" data-testid="friend-request-failed" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{resourceLimitMessage(error) ?? t('friendSearch.sendFailed', { detail: error })}</div> : null}
+          {error && !full ? <div role="alert" data-testid="friend-request-failed" className="text-[length:var(--font-caption)] text-[var(--danger-fg)]">{t('friendSearch.sendFailed', { detail: error })}</div> : null}
           <div className="flex items-center justify-between gap-3">
             <span className={captionClass}>{t('friendSearch.noteHint')}</span>
             <span className="flex gap-2">
               <Button variant="ghost" size="sm" disabled={sending} onClick={onCancel}>{t('common.cancel')}</Button>
               <Button variant="primary" size="sm" disabled={sending || full} data-testid="friend-request-send" onClick={onSend}>
-                {sending ? t('friendSearch.sending') : error ? t('common.retry') : t('friendSearch.send')}
+                {sending ? t('friendSearch.sending') : error && !full ? t('common.retry') : t('friendSearch.send')}
               </Button>
             </span>
           </div>
@@ -260,8 +260,13 @@ export function AddFriendSearch({
     : mine?.has(u.id) ? 'friend' : sentIds.has(u.id) ? 'sent' : directoryUnread ? 'unread' : null
   const visible = useContactVisibility()
   const results = (answer ?? previous ?? []).filter(person => visible(person.id))
-  const quota = useFriendLimit(mode === 'contact' && results.some(u => u.type === 'human' && !statusOf(u)), true)
+  const quota = useFriendLimit(mode === 'contact', true)
   const full = atCapacity(quota)
+  // A peer's refusal only applies to that peer. A full account blocks new human friendships,
+  // never an existing friend, a colleague conversation or an agent invitation.
+  const refusal = openId && results.some(u => u.id === openId) ? resourceLimitMessage(sendError) : null
+  const blocked = (u: ContactUser) => (full && u.type === 'human') || (!!refusal && openId === u.id)
+  const capacityLine = refusal ?? (full || quota?.warning ? quota?.message : null)
   const current = Math.min(active, Math.max(0, results.length - 1))
   // 框里的字和画着的结果对得上,Enter 才是「加这一行」;否则 Enter 是「现在就搜」。
   const showingTyped = !!answer && !fetching && submitted!.text === query.trim()
@@ -306,7 +311,7 @@ export function AddFriendSearch({
   }
   const openNote = (u: ContactUser) => {
     if (statusOf(u) === 'colleague') { void openMessage(u); return }
-    if (statusOf(u) || (full && u.type === 'human')) return
+    if (statusOf(u) || blocked(u)) return
     setOpenId(u.id); setNote(''); setSendError(null)
   }
   const closeNote = () => {
@@ -315,7 +320,7 @@ export function AddFriendSearch({
     input.current?.focus()
   }
   async function submitRequest(target: ContactUser) {
-    if (sending || (full && target.type === 'human')) return
+    if (sending || blocked(target)) return
     setSending(true)
     setSendError(null)
     try {
@@ -324,7 +329,7 @@ export function AddFriendSearch({
       setNote('')
     } catch (err) {
       // @@@1505 反 fake success：发送失败（网络 / 重复申请约束等）就地说清，附言保留，按钮变「重试」。
-      setSendError(messageOf(err))
+      setSendError(resourceLimitMessage(err) ?? messageOf(err))
     } finally {
       setSending(false)
     }
@@ -351,7 +356,7 @@ export function AddFriendSearch({
       user={u}
       text={submitted?.text ?? ''}
       status={statusOf(u)}
-      full={full && u.type === 'human'}
+      full={blocked(u)}
       active={results[current]?.id === u.id}
       open={openId === u.id}
       note={note}
@@ -429,8 +434,6 @@ export function AddFriendSearch({
   } else {
     body = (
       <div className={cn('flex flex-col transition-opacity duration-[var(--dur-fast)]', phoneDirectory && 'gg-phone-add-contact-rows', (!answer || fetching) && 'opacity-60')}>
-        {quota?.message && (full || quota.warning) && !sendError &&
-          <p role="status" className="!px-1.5 !pt-2.5 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{quota.message}</p>}
         {results.length > 0 ? <><SectionLabel className="!mt-3">{t('sectionPane.counted', { label: t('panel.contactSectionTitle'), count: results.length })}</SectionLabel>{results.map(rowFor)}</> : null}
         {directory.notice}
       </div>
@@ -456,6 +459,9 @@ export function AddFriendSearch({
             clearLabel={t('friendSearch.clearSearch')}
             onClear={clearSearch}
           />
+          {capacityLine && <div role="status" data-testid="friend-capacity"
+            className={cn('px-2 pt-2 leading-[var(--lh-body)]', full || refusal
+              ? 'text-[length:var(--font-body)] text-[var(--fg)]' : captionClass)}>{capacityLine}</div>}
           {body}
         </div>
       </div>
