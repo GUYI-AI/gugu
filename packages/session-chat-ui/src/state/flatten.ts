@@ -4,7 +4,7 @@ import { toolRunCategory } from './tool-run';
 import { conversationOutput } from './conversation-process';
 import { sentMessagesOf } from './sent-replies';
 import { turnOutputs } from './turn-outputs';
-import { planConversationSegments } from './conversation-segments';
+import { inLatestTurn, planConversationSegments } from './conversation-segments';
 import { isSubagentChild, planEmitOps, prepareTierTurns, toolRunRow, type EmitOp, type TierPlanCache } from './flatten-tier-parts';
 import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomingActivity, outgoingActivity, pendingActivity,
   type AgentActivityEvent, type AgentActivityGroup } from './agent-activity';
@@ -173,7 +173,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
   let conversationOwner: string | undefined;
   /** The paragraph being emitted (a conversation segment): every row it draws says so (render-verify). */
   let paragraph: { id: string; open: boolean } | undefined;
-  const liveProcess = () => paragraph?.open ?? group?.live ?? false;
+  const liveProcess = (id: string) => group && (paragraph?.open ?? group.live) && inLatestTurn(group.turn, id);
   let activityEvent: AgentActivityEvent | undefined;
   // Incremental flattening carries the last utterance through the committed/live seam.
   let lastUtterance = seam.utterance;
@@ -196,8 +196,8 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       if (paragraph) unit.rvParagraph = paragraph;
       // The provider may still report the result after this process ends. Stop its clock
       // at the same boundary as the header, without settling or mutating the transcript.
-      if (item.kind === 'compaction' && item.status === 'in_progress' && !liveProcess()) {
-        unit.data = { ...item, status: 'unconfirmed' };
+      if (item.kind === 'compaction' && item.status === 'in_progress' && !liveProcess(item.id)) {
+        unit.data = { ...item, status: 'historical' };
       }
       if (activity) unit.activityEvent = activity;
       if (ctx.revealAllFolds && folds) unit.folds = folds;

@@ -63,6 +63,17 @@ function continuesPreviousTurn(turn: TranscriptTurn, previous: TranscriptTurn | 
       item.kind === 'subagent-done-tool-call' || item.kind === 'background-command-done-tool-call');
 }
 
+// A continuation reopens the process line, but only its own steps can still be running.
+export function inLatestTurn(turn: ContinuedTurn, id: string): boolean {
+  if (!turn.resumedAfterIdle?.size) return true;
+  for (let i = turn.items.length - 1; i >= 0; i--) {
+    const item = turn.items[i]!;
+    if (item.id === id) return true;
+    if (turn.resumedAfterIdle.has(item.id)) return false;
+  }
+  return false;
+}
+
 /** Only a cleanly finished turn is continued: a stopped or failed one keeps its own ending. */
 function canBeContinued(turn: TranscriptTurn): boolean {
   return turn.outcome === undefined || turn.outcome.kind === 'done';
@@ -139,8 +150,11 @@ function leaves(items: readonly ChatItem[]): ChatItem[] {
  * its recorded completion time shows; a finished record without one stays where it was. A step that makes a picture or
  * a file keeps its place, where its tile is.
  */
-function outlives(item: ChatItem, at: number, turnId: string, active: boolean): boolean {
-  if (!('toolCallId' in item) || turnOutputs([item], [], null, turnId, turnId, true)) return false;
+function outlives(item: ChatItem, at: number, turn: TranscriptTurn, active: boolean): boolean {
+  // An incoming message can be inserted before the harness takes it. The ongoing
+  // compaction is the live step below that message, not a second run of work.
+  if (item.kind === 'compaction') return active && item.status === 'in_progress' && inLatestTurn(turn, item.id);
+  if (!('toolCallId' in item) || turnOutputs([item], [], null, turn.id, turn.id, true)) return false;
   const completedAt = 'completedAt' in item ? item.completedAt : undefined;
   return completedAt !== undefined ? completedAt > at : active && 'status' in item && item.status === 'running';
 }
@@ -160,7 +174,7 @@ function followSteers(blocks: ConversationBlock[], turn: TranscriptTurn, active:
     const below = steers.filter(steer => blocks.indexOf(steer.block) > index);
     const had = block.items.length;
     block.items = block.items.filter(item => {
-      const steer = below.findLast(candidate => outlives(item, candidate.at, turn.id, active));
+      const steer = below.findLast(candidate => outlives(item, candidate.at, turn, active));
       steer?.moved.push(item);
       return !steer;
     });
@@ -200,6 +214,7 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
   let boundary: string | undefined;
   let hadSegment = false;
   let pendingInput = false;
+  let compactedAt: number | undefined;
   let previousAt: number | undefined;
   let pendingStop: { owner: ConversationSegment; items: ChatItem[] } | undefined;
   let resumedIdle = 0;
@@ -237,6 +252,9 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
   for (const item of leaves(turn.items as readonly ChatItem[])) {
     if ('parentToolCallId' in item && item.parentToolCallId) continue;
     const at = conversationEventAt(item);
+    if (item.kind === 'compaction' && item.durationMs !== undefined && item.status !== 'in_progress') {
+      compactedAt = item.startedAt + item.durationMs;
+    }
     const hook = processHookNotice(item);
     if (hook?.hookName === 'Stop') {
       // A send may have closed before an empty last message. At this Stop boundary
@@ -267,7 +285,9 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     if (item.kind === 'message' && item.role === 'user') {
       // Later completion updates to an earlier tool cannot extend the sealed process clock.
       if (segment && at !== undefined) segment.endedAt = at;
-      close(hadSegment ? at : from, item.id);
+      // Enqueue time is not work time while the provider is still compacting.
+      const accepted = at !== undefined && compactedAt !== undefined ? Math.max(at, compactedAt) : at;
+      close(hadSegment ? accepted : from, item.id);
       if (!hadSegment) boundary = undefined;
       blocks.push({ kind: 'input', item });
       pendingInput = true;

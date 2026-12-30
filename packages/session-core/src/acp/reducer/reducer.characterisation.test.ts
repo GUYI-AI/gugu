@@ -64,6 +64,24 @@ describe('ACP reducer lifecycle boundaries', () => {
     });
   });
 
+  test('a later active turn does not take a committed compaction update or summary', () => {
+    const opened = reduce(initialState(), { kind: 'user_boundary', at: 1 }, deps);
+    const state = apply(opened, { kind: 'compaction', compactionId: 'first', status: 'in_progress' }, 2);
+    const done = reduce(state, { kind: 'turn_end', outcome: { kind: 'done' }, at: 3 }, deps);
+    const next = reduce(done, { kind: 'user_boundary', at: 4 }, deps);
+    const running = apply(next, { kind: 'compaction', compactionId: 'second', status: 'in_progress' }, 5);
+    const chunk = apply(running, { kind: 'compaction_summary_chunk', compactionId: 'first', text: 'partial' }, 6);
+    expect(chunk.transcript.committed[0]!.items).toMatchObject([{ summary: 'partial' }]);
+    const late = reduce(chunk, { kind: 'tail', at: 7, event: {
+      kind: 'compaction', compactionId: 'first', status: 'completed', summary: 'final', recordId: 'record-line',
+    } }, deps);
+    const counted = apply(late, { kind: 'compaction', compactionId: 'first', postTokens: 42 }, 8);
+    expect(counted.transcript.active).toBe(running.transcript.active);
+    expect(counted.transcript.committed[0]).toMatchObject({
+      endedAt: 3, outcome: { kind: 'done' }, items: [{ compactionId: 'record-line', summary: 'final', status: 'completed', postTokens: 42 }],
+    });
+  });
+
   // gugu-dev#2927: the row stays the entity's (its later updates find it by the entity id), while what the agent's record
   // knows it by is the line the adapter names: the journal and the record match on that.
   test('keeps a compaction on its row and takes the id of the record line its update names', () => {

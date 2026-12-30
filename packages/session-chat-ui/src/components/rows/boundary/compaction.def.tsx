@@ -58,11 +58,11 @@ function formatTokens(n: number): string {
 }
 
 /** Presentation only. A missing final update is neither a success nor a retryable failure. */
-type CompactionRow = Omit<TranscriptCompaction, 'status'> & { status: TranscriptCompaction['status'] | 'unconfirmed' };
+type CompactionRow = Omit<TranscriptCompaction, 'status'> & { status: TranscriptCompaction['status'] | 'historical' };
 
 /** The step's words. `elapsed` only while it runs. */
 function compactionStepLabel(data: CompactionRow, translate: ChatTranslator, elapsed?: string | null): string {
-  if (data.status === 'unconfirmed') return translate('transcript.compactionUnconfirmed');
+  if (data.status === 'historical') return translate('transcript.compactionHistory');
   if (data.status === 'in_progress') return elapsed ? `${translate('transcript.compacting')} ${elapsed}` : translate('transcript.compacting');
   const label = translate(data.trigger === 'idle' ? 'transcript.compactedWhileIdleStep' : 'transcript.compactedStep');
   return data.preTokens !== undefined && data.postTokens !== undefined
@@ -72,8 +72,8 @@ function compactionStepLabel(data: CompactionRow, translate: ChatTranslator, ela
 
 function compactionLabel(data: CompactionRow, translate: ChatTranslator): string {
   switch (data.status) {
-    case 'unconfirmed':
-      return translate('transcript.compactionUnconfirmed');
+    case 'historical':
+      return translate('transcript.compactionHistory');
     case 'in_progress':
       return translate('transcript.compacting');
     case 'failed':

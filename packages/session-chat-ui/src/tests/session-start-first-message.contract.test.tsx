@@ -1,4 +1,5 @@
-import { insertTurn } from '@gugu/session-core/session-record/inserts'
+import { AcpTranscriptParser } from '@gugu/session-core/acp'
+import { insertTurn, placeInsert, withInserts } from '@gugu/session-core/session-record/inserts'
 import { createChatContext } from '@session-chat/chat-context'
 import { createChatView } from '@session-chat/chat-view'
 import { DEFAULT_THEME } from '@session-chat/core/theme'
@@ -498,40 +499,55 @@ describe('incoming deliveries share the transcript layout', () => {
     expect(host.querySelector('[data-user-card="provider-echo"]')!.getBoundingClientRect().top).toBe(top)
   })
 
-  it('stops an earlier compaction clock at the next input and accepts a late result', async () => {
+  it.each([false, true])('keeps compacting while an input waits in the same turn (delivery=%s)', async delivery => {
     const { state, host } = mount('double', { agentConversation: true })
     const now = Date.now()
-    const compact = { kind: 'compaction' as const, id: 'compact-a', seq: 1, compactionId: 'cmp-a',
-      status: 'in_progress' as const, startedAt: now - 169000, summary: '' }
-    const first: TranscriptTurn = { id: 'first', seq: 0, initiator: 'user', startedAt: now - 170000,
-      items: [{ kind: 'message', role: 'user', text: 'Earlier', id: 'u1', seq: 0 }, compact] }
-    const next = { kind: 'message' as const, role: 'user' as const, text: 'Later', id: 'u2', at: now - 52000, seq: 2 }
+    const parser = new AcpTranscriptParser({ sessionId: 'held-during-compact' })
+    parser.pushEvent({ kind: 'compaction', compactionId: 'current', status: 'in_progress' }, now - 169000)
+    const input = { id: 'delivery', text: delivery ? incomingText('held', 'Next instruction') : 'Next instruction', sentAt: now - 52000,
+      delivery: { state: 'receiving' as const } }
+    const position = placeInsert(input, parser.activeTurn!)
+    const show = (accepted = false) => {
+      const insert = accepted ? { ...input, delivery: { state: 'accepted' as const } } : input
+      state.transcript.activeTurn.set(withInserts(parser.activeTurn!, [{ ...position, insert }], [insert]))
+    }
     const step = () => host.querySelector('[data-slot="compaction-step"]')
     const live = () => host.querySelector('[data-slot="turn-process"][data-live="true"]')
-    state.transcript.activeTurn.set(first)
-    await until('the current compaction has a clock', () => !!step()?.textContent?.includes('Compacting context…'))
-    expect(step()?.textContent).toMatch(/Compacting context… .*s/)
-    // A new input may seal a segment before the host splits its containing turn.
-    state.transcript.activeTurn.set({ ...first, items: [...first.items, next] })
-    await until('the new input has its own running header', () => !!live() && !!step())
-    expect(step()?.textContent).toBe('Context compaction · result unknown')
-    expect(step()?.getAttribute('data-status')).toBe('unconfirmed')
-    expect(host.querySelector('[data-slot="compaction-retry"]')).toBeNull()
+    show()
+    await until('the held compression is visible', () => !!step())
+    if (!delivery) expect(host.querySelector('[data-user-card="delivery"]')).not.toBeNull()
+    expect(step()?.textContent).toMatch(/Compacting context… 2m/)
+    expect(live()).toBeNull()
+    expect(host.textContent).not.toMatch(/Working for|result unknown/)
 
-    const done: TranscriptTurn = { ...first, endedAt: now - 53000, outcome: { kind: 'done' } }
-    // A history seed also clears the active snapshot. Reattach it on each replay.
-    const replay = (previous: TranscriptTurn) => {
-      state.transcript.history.seed([previous])
-      state.transcript.activeTurn.set({ id: 'second', seq: 1, initiator: 'user', startedAt: next.at, items: [next] })
+    parser.pushEvent({ kind: 'compaction', compactionId: 'current', status: 'completed',
+      summary: 'Earlier details', durationMs: 169000 }, now)
+    show(true)
+    await until('the work clock starts after compaction', () => !!live())
+    expect(live()?.textContent).toMatch(/\b[0-9]s\b/)
+    expect(host.textContent).not.toContain('Compacting context')
+    if (!delivery) expect(host.querySelectorAll('[data-user-card="delivery"]')).toHaveLength(1)
+  })
+
+  it('only clocks the new compaction when an agent continues the previous process', async () => {
+    const { state, host } = mount('double', { agentConversation: true })
+    const now = Date.now()
+    const parser = new AcpTranscriptParser({ sessionId: 'compaction-continuation' })
+    parser.pushEvent({ kind: 'compaction', compactionId: 'earlier', status: 'in_progress' }, now - 169000)
+    parser.settleTurn({ kind: 'done' }, now - 70000)
+    parser.pushEvent({ kind: 'compaction', compactionId: 'next', status: 'in_progress' }, now - 52000)
+    const replay = () => {
+      state.transcript.history.seed(parser.history)
+      state.transcript.activeTurn.set(parser.activeTurn)
     }
-    replay(done)
-    await until('the old step remains static beside another turn', () =>
-      !!live() && step()?.getAttribute('data-status') === 'unconfirmed' && !!host.querySelector('[data-user-card="u2"]'))
-    expect(compact.status).toBe('in_progress')
-    replay({ ...done, items: [first.items[0]!, { ...compact, status: 'completed', summary: 'Earlier details' }] })
-    await until('a late result replaces the static label', () => !!live() && step()?.textContent?.includes('Context compacted') === true)
-    expect(host.querySelectorAll('[data-slot="compaction-step"]')).toHaveLength(1)
-    expect(host.querySelector('[data-slot="compaction-retry"]')).toBeNull()
+    const statuses = () => [...host.querySelectorAll('[data-slot="compaction-step"]')].map(row => row.getAttribute('data-status'))
+    replay()
+    await until('both compactions are visible', () => statuses().length === 2)
+    expect(statuses()).toEqual(['historical', 'in_progress'])
+    parser.pushTail({ kind: 'compaction', compactionId: 'earlier', status: 'completed', summary: 'First result' }, now)
+    replay()
+    await until('the older row finishes without adding a third step', () => statuses()[0] === 'completed')
+    expect(statuses()).toEqual(['completed', 'in_progress'])
   })
 
   it('shows a retry only for an explicit failure in the classic layout', async () => {
@@ -542,7 +558,7 @@ describe('incoming deliveries share the transcript layout', () => {
     ])
     replay('in_progress')
     await until('classic boundary has no false running state', () =>
-      host.querySelector('[data-slot="compaction"]')?.getAttribute('data-status') === 'unconfirmed')
+      host.querySelector('[data-slot="compaction"]')?.getAttribute('data-status') === 'historical')
     expect(host.querySelector('[data-slot="compaction-retry"]')).toBeNull()
     replay('failed')
     await until('the reported failure has a retry', () => !!host.querySelector('[data-slot="compaction-retry"]'))
@@ -563,7 +579,7 @@ describe('incoming deliveries share the transcript layout', () => {
     expect(host.querySelectorAll('[data-user-card]')).toHaveLength(3)
     expect(host.querySelectorAll('[data-send-state="unknown"] button')).toHaveLength(0)
     // turn-1 only compacts: that step is the turn, with no process header over it (option A, owner 2026-11-30), ❌ a divider.
-    expect(host.querySelector('[data-slot="compaction-step"]')?.textContent).toBe('Context compaction · result unknown')
+    expect(host.querySelector('[data-slot="compaction-step"]')?.textContent).toBe('Context compaction')
     expect(host.querySelector('[data-slot="compaction"]')).toBeNull()
     expect(host.textContent).toContain('You stopped')
     expect(host.textContent).toContain('Host status remains visible')
