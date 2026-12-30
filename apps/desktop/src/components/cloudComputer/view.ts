@@ -8,7 +8,6 @@ export type CloudComputerTrouble = 'lost' | 'gone' | 'out' | 'blocked' | 'wakefa
 
 export type CloudComputerView =
   | { kind: 'none' }
-  | { kind: 'paying'; planId: string }
   | { kind: 'refunding'; planId: string }
   | { kind: 'delivering'; planId: string; failed: boolean }
   /** 删掉了、付过的时间还没用完:可以免费重开。 */
@@ -20,14 +19,13 @@ export function wakeTrouble(code: string | null): CloudComputerTrouble | null {
   if (!code) return null
   if (code === 'computer_lost') return 'lost'
   if (code === 'expired') return 'gone'
-  if (code === 'credits_exhausted') return 'out'
+  if (code === 'credits_exhausted' || code === 'team_credits_exhausted') return 'out'
   return cloudComputerRetryHelps(cloudComputerFailureKindOf({ code })) ? null : 'blocked'
 }
 
-export function cloudComputerView(mine: CloudComputerPeriod | null, snapshot: CloudComputerSnapshot, paying: string | null): CloudComputerView {
+export function cloudComputerView(mine: CloudComputerPeriod | null, snapshot: CloudComputerSnapshot): CloudComputerView {
   // 退掉的、到期而什么都没留下的,都当没有。
   const gone = !mine || mine.state === 'refunded' || (mine.state === 'expired' && !mine.filesUntil && snapshot.state === 'none')
-  if (paying && (gone || mine.state === 'not_delivered')) return { kind: 'paying', planId: paying }
   if (gone) return { kind: 'none' }
   const { planId } = mine
   if (mine.state === 'not_delivered') return { kind: 'refunding', planId }
