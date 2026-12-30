@@ -43,6 +43,13 @@ afterEach(() => {
 })
 
 describe('resource usage', () => {
+  it('accepts an empty action check when pooled usage is hidden', async () => {
+    rpc.mockResolvedValueOnce(answer([]))
+    await render({ keys: ['agent_total'] })
+    expect(rpc).toHaveBeenCalledWith('resource_usage', { p_group: null, p_scope: 'all', p_claim: true, p_keys: ['agent_total'] })
+    expect(view.container.childElementCount).toBe(0)
+  })
+
   it('claims the server warning on the full view, and keeps a full-limit message on refresh', async () => {
     const full = row({ key: 'friends', used: 17, limit: 17, message: 'At capacity' })
     rpc.mockResolvedValueOnce(answer([row({ warning: true, message: 'Almost there' }), full]))
