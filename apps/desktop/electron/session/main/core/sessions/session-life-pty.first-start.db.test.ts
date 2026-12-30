@@ -27,7 +27,11 @@ vi.mock('./getSessions', async () => {
   const { mapSessionRowToSession } = await import('./utils');
   return { getSessions: async () => mocks.db!.select().from(sessions).all().map((row) => mapSessionRowToSession(row)) };
 });
-vi.mock('../session-timeline/recorded-turn', () => ({ sessionHasRecordedTurn: async () => mocks.hadTurn }));
+// With no turn kept and no record to read one from, the real one ends in the record not being found.
+vi.mock('../session-timeline/recorded-turn', () => ({ sessionHasRecordedTurn: async () => {
+  if (mocks.hadTurn) return true;
+  throw Object.assign(new Error('record not found'), { name: 'SessionRecordNotFoundError' });
+} }));
 vi.mock('./pty-engine-life', () => ({ claimPtyEngine: () => {}, releasePtyEngine: () => {}, onPtyEngineExit: (_id: string, cb: typeof mocks.exit) => { mocks.exit = cb; return () => {}; } }));
 vi.mock('./session-delivery-live', () => ({ clearDeliveryLive: () => {}, untilDeliveryLive: async () => {} }));
 vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => {} } }));

@@ -28,7 +28,11 @@ vi.mock('../projects/utils', () => ({
 vi.mock('../projects/resolve-session', () => ({
   resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
 }));
-vi.mock('../session-timeline/recorded-turn', () => ({ sessionHasRecordedTurn: async () => mocks.hadTurn }));
+// With no turn kept and no record to read one from, the real one ends in the record not being found.
+vi.mock('../session-timeline/recorded-turn', () => ({ sessionHasRecordedTurn: async () => {
+  if (mocks.hadTurn) return true;
+  throw Object.assign(new Error('record not found'), { name: 'SessionRecordNotFoundError' });
+} }));
 vi.mock('@main/lib/events', () => ({
   events: { emit: mocks.emit },
 }));

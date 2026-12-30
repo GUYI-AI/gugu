@@ -52,8 +52,18 @@ export async function engineHasConversation(sessionId: string): Promise<boolean>
     case 'present':
     case 'unreadable': return true;
     // No record, yet it was started and said something: the record was lost, and the resume says so.
-    case 'absent': return row.providerSessionId !== null && await sessionHasRecordedTurn(sessionId);
+    case 'absent': return row.providerSessionId !== null && await keptATurn(sessionId);
     case 'unasked': return row.providerSessionId !== null;
+  }
+}
+
+/** Asked when the record is known to be absent: with no turn kept either, asking for one ends in that record not being found. */
+async function keptATurn(sessionId: string): Promise<boolean> {
+  try {
+    return await sessionHasRecordedTurn(sessionId);
+  } catch (error) {
+    if ((error as Error).name === 'SessionRecordNotFoundError') return false;
+    throw error;
   }
 }
 
