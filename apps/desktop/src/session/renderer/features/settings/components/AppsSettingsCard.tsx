@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/renderer';
 import { AwaitingNetwork } from '@/components/connection/LinkDown';
 import { AppIcon } from '@renderer/lib/components/app-icon';
 import { openWebLink } from '@renderer/lib/open-web-link';
@@ -180,10 +181,15 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       };
     });
   };
+  const useExtraShelf = edition.shell.useMarketShelf ?? noExtraShelf;
+  const extra = useExtraShelf();
+  const [onExtra, setOnExtra] = useState(false);
+  const extraSelected = !!extra && onExtra && tab === 'market' && !installedPlace && !location.detail;
   const selectScope = (value?: string) => {
+    setOnExtra(value === 'extra');
     if (value === 'installed' && !installedPlace) {
       moveAppsLocation((here) => marketScopeLocation(here, computersTab, lastInstalled.current ?? { deviceId: here.deviceId }));
-    } else if (value === 'market' && installedPlace) {
+    } else if ((value === 'market' || value === 'extra') && installedPlace) {
       lastInstalled.current = { ...installedPlace, focusId: undefined };
       moveAppsLocation((here) => marketScopeLocation(here, computersTab, undefined));
     }
@@ -1004,9 +1010,12 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // Market and Installed are the rail's first rows.
   const scope = (
     <MarketRailList label={translate('apps.tabMarket')}>
-      <MarketRailRow selected={!installedPlace} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
+      <MarketRailRow selected={!installedPlace && !extraSelected} onSelect={() => selectScope('market')} icon={Compass} testId="apps-open-market">
         {translate('apps.tabMarket')}
       </MarketRailRow>
+      {extra && tab === 'market' && <MarketRailRow selected={extraSelected} onSelect={() => selectScope('extra')} icon={LayoutGrid} testId="apps-open-extra">
+        {extra.label}
+      </MarketRailRow>}
       <MarketRailRow selected={!!installedPlace} onSelect={() => selectScope('installed')} icon={Download} testId="apps-open-installed">
         {translate('apps.tabInstalled')}
       </MarketRailRow>
@@ -1198,7 +1207,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     <div className="mk" data-testid="apps-store" ref={rootRef}>
       {notice && <DeviceScopeNoticeLine notice={notice} onRetry={refresh} />}
       <MarketShell tabs={tabs} scope={scope} add={add}
-        scopeLabel={translate(installedPlace ? 'apps.tabInstalled' : 'apps.tabMarket')}
+        scopeLabel={extraSelected ? extra.label : translate(installedPlace ? 'apps.tabInstalled' : 'apps.tabMarket')}
         // The Installed page puts its own search here (InstalledItems); Experts search the page's list on both sides.
         search={tab === 'experts' || !installedPlace ? search : undefined}>
         <fieldset disabled={!!notice?.readOnly} className="contents">
@@ -1229,7 +1238,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
             </div>
           )}
 
-          {shownTab === 'market' && (
+          {extraSelected && <extra.Page query={query} install={(extensionId, version) => void installFromShelf({ extensionId, version }, extensionId)} />}
+          {shownTab === 'market' && !extraSelected && (
             <div className="pb-14 mk-browse" data-testid="apps-market-panel" data-browsing={browsing ? '' : undefined}>
               <div className="mk-browse-list">
                 {/* 那台机器此刻连不上:清单问不了(问了只会挂满超时),照实说,❌ 一直转骨架。 */}
@@ -1280,3 +1290,5 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     </div>
   );
 });
+
+function noExtraShelf() { return null; }

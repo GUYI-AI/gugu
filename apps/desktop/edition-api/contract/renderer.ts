@@ -116,6 +116,8 @@ export interface RendererEdition {
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   shell: {
+    /** An optional additional shelf, using the same installation and consent path as the main market. */
+    useMarketShelf?: () => { label: string; Page: ComponentType<{ install: (id: string, version: string) => void; query: string }> } | null
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
     start: () => () => void
     /** Drawn over every signed-in page. */
