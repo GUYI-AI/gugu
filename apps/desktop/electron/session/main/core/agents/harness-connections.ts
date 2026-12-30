@@ -55,7 +55,7 @@ import { nativeCodexAuthEnvironment, readNativeCodexOAuth } from './codex-native
 import { withCodexNativeAuthLease } from './codex-native-auth-lease';
 import { reconcileCodexNativeReference } from './codex-native-auth-migration';
 import { planFromAuthJson, type ReportedCodexPlan } from '@gugu/session-plugins/agents/codex-auth';
-import { CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
+import { CODEX_NATIVE_AUTH_ENDPOINT, CODEX_NATIVE_AUTH_ROOT, codexOAuthIdentity } from '@gugu/core/local/codex-native-auth.mjs';
 import { ANTIGRAVITY_ACCOUNT_ENV, antigravitySignInSaved, ensureAntigravityVault } from './antigravity-auth-slot';
 import { dataPath } from '@gugu/core/local/state/localData';
 import { readDeviceRuntimeOwner } from '@gugu/core';
@@ -798,7 +798,7 @@ async function resolveCodexConnection(
     };
   }
   // Conversations keep the managed history root; only the account-specific auth route changes.
-  const credentialEnv = await nativeCodexAuthEnvironment(stored, env);
+  const credentialEnv = await storedCodexEnvironment(stored, env, !terminal);
   if (credentialEnv || stored !== managed || id !== 'native') {
     return { connectionId: id, credentialEnv: credentialEnv ?? { [CODEX_NATIVE_AUTH_ROOT]: stored }, unsetEnv };
   }
@@ -947,4 +947,10 @@ async function migrationNotice(providerId: Provider, result: RestoredTerminal) {
   const method = auth?.kind === 'supported' ? auth.methods.find((method) => method.kind === 'cli-login') : undefined;
   return { terminalNeedsSignIn: result.terminalNeedsSignIn,
     relogin: account && method ? [{ connectionId: account.accountId, name: account.meta?.displayName ?? account.accountId, methodId: method.id }] : [] };
+}
+
+async function storedCodexEnvironment(root: string, env: Record<string, string>, managed: boolean) {
+  const credentials = await nativeCodexAuthEnvironment(root, env);
+  if (managed && credentials?.[CODEX_NATIVE_AUTH_ENDPOINT]) credentials.GUGU_CODEX_MANAGED_SUBSCRIPTION = '1';
+  return credentials;
 }

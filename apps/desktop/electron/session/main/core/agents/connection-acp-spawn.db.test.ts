@@ -210,6 +210,7 @@ it('a signed-in Codex outside the sandbox is launched word for word as before th
         "CODEX_HOME": "<home>/gugu-home/agent-homes/codex/.codex",
         "ELECTRON_RUN_AS_NODE": "1",
         "GUGU_CODEX_BIN": "<home>/codex",
+        "GUGU_CODEX_MANAGED_SUBSCRIPTION": "1",
         "GUGU_CODEX_NATIVE_AUTH_BEARER": "<bearer>",
         "GUGU_CODEX_NATIVE_AUTH_ENDPOINT": "http://<sign-in>",
         "GUGU_CODEX_NATIVE_AUTH_ROOT": "<home>/harness-connections/codex/<account>/.codex",

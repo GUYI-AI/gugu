@@ -1016,7 +1016,7 @@ async function startAppAttempt(servers) {
     '--stdio',
     ...inheritedArgs,
     ...appModelCatalog.args,
-    ...nativeCodexSessionArgs(childEnv),
+    ...nativeCodexSessionArgs(childEnv, inheritedArgs),
   ], {
     stdio: ['pipe', 'pipe', 'pipe'],
     env: childEnv,
