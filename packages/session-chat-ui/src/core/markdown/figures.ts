@@ -177,7 +177,7 @@ export const HTML_RENDER_RETAIN_ROW = 'gugu-html-render-retain-row';
  * (https://github.com/pingdotgg/t3code, MIT, Copyright (c) 2026 T3 Tools Inc.; full notice in core/html-render/page.ts).
  */
 function mountPage(parent: HTMLElement, source: string, host: FigureHost, height: number, callbacks: {
-  size(size: { width: number; height: number }): void;
+  size(height: number): void;
   focus(): void;
   escape(): void;
   openLink(url: string): void;
@@ -202,7 +202,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return;
     const reported = readHtmlRenderContentSize(event.data);
-    if (reported && reported.width === frame.clientWidth) return callbacks.size(reported);
+    if (reported) return callbacks.size(reported.height);
     if (frame === frame.ownerDocument.activeElement) {
       const control = readHtmlRenderControl(event.data);
       if (control === 'focus') return callbacks.focus();
@@ -299,12 +299,13 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
   };
   const popup = typeof wrapper.showPopover === 'function' ? pageExpansion(box, wrapper, host, restoreHeight, focus) : undefined;
   show(box, wrapper, ...(popup ? [popup.expand] : []));
-  const size = ({ width, height: reported }: { width: number; height: number }) => {
+  const size = (reported: number) => {
     if (!page) return;
     const height = clampHtmlRenderHeight(reported);
     page.frame.height = String(height);
     if (popup?.open()) return; // Wide reports must not change the bubble or the list's scroll anchor.
-    host.setPageHeight(source, width, reported);
+    // Keyed by the width it is read back by: the page's innerWidth can round a fractional frame the other way.
+    host.setPageHeight(source, box.clientWidth, reported);
     sizePage(box, height);
   };
   const observer = new IntersectionObserver((entries) => {
