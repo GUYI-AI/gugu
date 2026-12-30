@@ -1,5 +1,6 @@
 import { MoreHorizontal } from '@/lib/icons'
 import { useHotkeyText } from '@renderer/lib/ui/shortcut'
+import { getEffectiveHotkey, useShortcutOverrides } from '@renderer/lib/hooks/useKeyboardShortcuts'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { menuLayout, type MenuTableItem } from '../session/shared/menu-table'
 import { menuTableIcon, menuTableLabel } from './menuTablePresentation'
@@ -16,9 +17,11 @@ export function MenuTableItems<A extends string>({ items, onAction, testIdPrefix
   foldExtra?: ReactNode
 }) {
   const hotkeyText = useHotkeyText()
+  const keys = useShortcutOverrides()
   const row = (item: MenuTableItem<A>) => {
     const Icon = menuTableIcon(item.icon)
     return <MenuItem key={item.id} icon={<Icon size={15} />} danger={item.danger} disabled={item.disabled} closeOnClick={!item.keepsMenu} shortcut={item.command && hotkeyText(item.command)}
+      hotkey={item.command && getEffectiveHotkey(item.command, keys)}
       data-testid={`${testIdPrefix}-${item.id}`} onClick={() => onAction(item.id)}>
       {menuTableLabel(item.label)}
     </MenuItem>

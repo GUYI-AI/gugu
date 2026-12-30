@@ -16,6 +16,7 @@ const ALLOWED: Record<string, string> = {
   'apps/desktop/src/session/renderer/lib/commands/keyboard-dispatcher.tsx': 'the dispatcher itself',
   'apps/desktop/src/components/ContentContextMenuHost.tsx': 'an open context menu\'s own item accelerators',
   'apps/desktop/src/components/ImagePreviewProvider.tsx': 'the open image viewer\'s own keys',
+  'apps/desktop/src/components/ui/Menu.tsx': 'an open menu\'s own row keys',
   'apps/desktop/src/components/imageAnnotate/useAnnotateCanvas.ts': 'the open annotation canvas\'s own keys',
   'apps/desktop/src/components/contacts/ContactsPageFrame.tsx': 'Escape out of an open contacts page',
   'apps/desktop/src/components/preview/FileSelectionMenu.tsx': 'Escape out of an open selection menu',
