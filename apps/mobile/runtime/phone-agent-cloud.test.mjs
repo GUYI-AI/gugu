@@ -110,6 +110,31 @@ test('one refresh authority accepts a same-second rotation and never reuses the 
   } finally { await cloud.close() }
 })
 
+test('an older WebView verification finishing last cannot commit its session', async () => {
+  const started = Promise.withResolvers()
+  const checked = Promise.withResolvers()
+  const accepted = []
+  let reads = 0
+  const cloud = createPhoneAgentCloud(config, value => accepted.push(value.refresh_token), async url => {
+    assert.ok(String(url).endsWith('/auth/v1/user'))
+    if (++reads === 2) { started.resolve(); await checked.promise }
+    return response({ id: ownerId })
+  })
+  const next = n => ({ ...config, accessToken: jwt({ ...claims, iat: now + n }), refreshToken: 'rotation-' + n })
+  try {
+    await cloud.start()
+    let latest = 1
+    const first = cloud.configure(next(1), () => latest === 1)
+    await started.promise
+    latest = 2
+    await cloud.configure(next(2), () => latest === 2)
+    checked.resolve()
+    await first
+    assert.equal(accepted.length, 2)
+    assert.equal((await cloud.session()).refresh_token, 'rotation-2')
+  } finally { checked.resolve(); await cloud.close() }
+})
+
 test('a token belonging to another owner is refused before any network call', async () => {
   let requests = 0
   const cloud = createPhoneAgentCloud({ ...config, accessToken: jwt({ ...claims, sub: '2c2ff4bc-1a13-4418-bbdb-7320e16f758b' }) }, () => undefined, async () => { requests++; throw new Error('must not fetch') })

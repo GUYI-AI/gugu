@@ -2406,6 +2406,74 @@ test('configure arriving during a timer heartbeat publishes only the latest perm
   } finally { release(); await fx.close() }
 })
 
+test('a late configure cannot restore a revoked action locally or on the next timer heartbeat', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  const started = Promise.withResolvers()
+  const checked = Promise.withResolvers()
+  let actions
+  const fx = await fixture(async () => {}, {
+    prepare: ({ cloud }) => {
+      cloud.configure = async next => {
+        if (next.grants.calendar) { started.resolve(); await checked.promise }
+      }
+    },
+    actionFactory: async ({ getManifest }) => {
+      actions = getManifest
+      return { tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }
+    },
+  })
+  const configure = enabled => {
+    const config = structuredClone(fx.config)
+    config.grants.calendar = enabled
+    config.deviceRow.capabilities.actions.actions = [{ name: 'calendar.read', available: enabled }]
+    return fx.host.handle({ type: 'configure', config })
+  }
+  try {
+    const earlier = configure(true)
+    await started.promise
+    await configure(false)
+    checked.resolve()
+    await earlier
+    await advanceInbox(t, 30_000)
+    assert.equal(actions()[0].available, false)
+    assert.equal(fx.devices[0].capabilities.actions.actions[0].available, false)
+  } finally { checked.resolve(); await fx.close() }
+})
+
+test('a failed timer heartbeat does not discard a waiting configure or restore readiness before its write', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  const old = Promise.withResolvers()
+  const retry = Promise.withResolvers()
+  const fx = await fixture(async () => {})
+  const rpc = fx.cloud.identity.rpc
+  let calls = 0
+  fx.cloud.identity.rpc = async (name, ...args) => {
+    if (name === 'runtime_instance_heartbeat') {
+      if (++calls === 1) return old.promise
+      await retry.promise
+    }
+    return rpc(name, ...args)
+  }
+  try {
+    await advanceInbox(t, 30_000)
+    assert.equal(calls, 1)
+    const config = structuredClone(fx.config)
+    config.deviceRow.label = 'updated'
+    const pending = fx.host.handle({ type: 'configure', config }).then(() => null, error => error)
+    await flushInbox()
+    old.resolve({ data: null, error: { message: 'timer write failed' } })
+    await flushInbox()
+    try {
+      assert.equal(calls, 2)
+      assert.equal(fx.host.state().ready, false)
+      assert.match(fx.host.state().error, /timer write failed/)
+    } finally { retry.resolve() }
+    assert.equal(await pending, null)
+    assert.equal(fx.devices[0].label, 'updated')
+    assert.equal(fx.host.state().ready, true)
+  } finally { retry.resolve(); old.resolve({ data: {}, error: null }); await fx.close() }
+})
+
 test('an unchanged phone heartbeat renews presence without registering the device row again', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
   const fx = await fixture(async () => ({ status: 'done', text: '' }))

@@ -97,6 +97,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     actions: null,
     lastHeartbeatAt: null,
     heartbeatConfig: null,
+    configRevision: 0,
     authenticated: false,
     rpcConnected: false,
     heartbeatHealthy: false,
@@ -1310,29 +1311,39 @@ function heartbeatCoversConfig(host) {
   return age >= 0 && age < HEARTBEAT_MS && isDeepStrictEqual(heartbeatInputs(host.heartbeatConfig), heartbeatInputs(host.config))
 }
 
+async function configurePhoneHost(host, command) {
+  const next = command.config ?? command
+  if (next.deviceId !== host.deviceId || next.ownerId !== host.ownerId) {
+    setRecordingStream(host, false)
+    throw new Error('不能在当前手机宿主上切换账号或设备')
+  }
+  if (next.recordingSyncEnabled === false) setRecordingStream(host, false)
+  // A slower identity check must not undo a later revocation, in either the session or the manifest.
+  const revision = ++host.configRevision
+  const current = () => revision === host.configRevision && !host.stopped && !host.signingOut
+  try {
+    await host.cloud.configure(next, current)
+  } catch (error) {
+    if (current()) throw error
+    return
+  }
+  if (!current()) return
+  setPhoneLocale(next.locale)
+  host.config = { ...next }
+  // The earlier write owns its failure. Once it settles, only the latest handoff can renew the row.
+  if (host.heartbeating) await Promise.allSettled([host.heartbeating])
+  if (!current()) return
+  if (command.type === 'host_start' || !heartbeatCoversConfig(host)) await host.heartbeat()
+  host.publish()
+}
+
 async function handlePhoneHostCommand(host, command) {
-  const { ownerId, deviceId } = host
+  const { ownerId } = host
   if (command.ownerId && command.ownerId !== ownerId) throw new Error('手机宿主消息的账号不匹配')
   if (command.type === 'host_stop') { await host.close(); return }
   if (command.type === 'cancel') return cancelPhoneHostJob(host, command)
   if (command.type === 'host_call') return handlePhoneHostCall(host, command)
-  if (command.type === 'configure' || command.type === 'host_start') {
-    const next = command.config ?? command
-    if (next.deviceId !== deviceId || next.ownerId !== ownerId) {
-      setRecordingStream(host, false)
-      throw new Error('不能在当前手机宿主上切换账号或设备')
-    }
-    if (next.recordingSyncEnabled === false) setRecordingStream(host, false)
-    setPhoneLocale(next.locale)
-    await host.cloud.configure(next)
-    const config = { ...next }
-    host.config = config
-    // A timer already writing the previous row cannot confirm a new permission set.
-    if (host.heartbeating) await host.heartbeating
-    if (host.config === config && (command.type === 'host_start' || !heartbeatCoversConfig(host))) await host.heartbeat()
-    host.publish()
-    return
-  }
+  if (command.type === 'configure' || command.type === 'host_start') return configurePhoneHost(host, command)
   if (command.type === 'recording_sync_enabled') {
     setRecordingStream(host, command.enabled === true)
     return
