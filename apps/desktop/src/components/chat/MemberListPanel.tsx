@@ -1,4 +1,5 @@
 import { rankPickMatches } from '@/lib/pick/rankMatches'
+import { edition } from '@gugu/edition/renderer'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
 // @@@5856 成员面板 —— 产品预期见 product spec「成员与响应档位」。
 //
@@ -157,6 +158,12 @@ function ListenModeToggle({
   )
 }
 
+/** The organization speaks of people: an Agent asks about its owner, and one without an owner about nobody. */
+function OrganizationMark({ personId }: { personId: string | null | undefined }) {
+  const { MemberMark } = edition.directory
+  return MemberMark && personId ? <MemberMark personId={personId} /> : null
+}
+
 function MemberRow({
   memberId,
   identity,
@@ -200,6 +207,7 @@ function MemberRow({
       accessory={(
         <>
           {bot ? <Chip appearance="filled" data-member-bot-tag={memberId}>{t('message.botTag')}</Chip> : null}
+          {bot ? null : <OrganizationMark personId={isAgent ? identity?.owner_user_id : memberId} />}
           <ArchivedAgentLabel status={statusBadge} />
           {!mobileRoleBelow && role}
         </>
