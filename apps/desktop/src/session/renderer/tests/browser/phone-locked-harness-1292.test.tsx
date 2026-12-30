@@ -115,7 +115,7 @@ it.each([false, true])(
       expect(attachment.getBoundingClientRect().top).toBeGreaterThanOrEqual(editor.getBoundingClientRect().bottom)
       expect(harness.container.querySelector('button[aria-label="发送消息"]')).toBeNull()
       // The shared sheet: photos, camera and File, and File is the session's own picker.
-      const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]:not([accept="image/*"])')!, 'click').mockImplementation(() => {})
+      const chooseFile = vi.spyOn(harness.container.querySelector<HTMLInputElement>('input[type="file"]:not([accept^="image/*"])')!, 'click').mockImplementation(() => {})
       await userEvent.click(attachment)
       await userEvent.click(page.getByTestId('chat-composer-attach-file'))
       expect(chooseFile).toHaveBeenCalledOnce()

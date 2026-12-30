@@ -13,7 +13,7 @@ vi.mock('@gugu/core/cloud/attachmentsApi', () => ({
 }))
 vi.mock('@/lib/attachmentServer', () => ({ attachmentsEndpoint: io.endpoint }))
 vi.mock('@/lib/attachmentUploads', () => ({ beginAttachmentUpload: vi.fn() }))
-vi.mock('@/lib/imagePreview', () => ({ imagePreview: vi.fn(), imageSize: vi.fn(async () => ({ width: 160, height: 90 })) }))
+vi.mock('@/lib/imagePreview', () => ({ imagePreview: vi.fn(), mediaPreview: vi.fn(), imageSize: vi.fn(async () => ({ width: 160, height: 90 })) }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string) => key } }))
 
 const to = { chatId: 'agent-dm', owner: 'owner' }

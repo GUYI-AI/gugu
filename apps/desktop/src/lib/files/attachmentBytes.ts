@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { videoFrame } from './video'
+import { IMAGE_PREVIEW } from '../../../shared/image-preview'
 import { FileReadRevokedError, MissingFileObjectError, revisionSha, shownFileBlob, requireFileRevision, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
 import { transferBudgetText } from './transferBudgetText'
@@ -268,6 +270,26 @@ async function readAttachmentThumbnail(source: AttachmentSource, metadata?: File
     if (!(blob instanceof Blob)) throw new Error('Expected an image preview')
     return { status: 'ready', blob, link: preview.revision }
   } finally { await preview.dispose() }
+}
+
+/**
+ * The picture a video is shown by: drawn from the bytes this device already has (sent from here, or played before), else
+ * the frame its sender uploaded with it. Never a download of the video. Null: it has no picture to show here.
+ */
+export async function videoPosterBytes(source: AttachmentSource, metadata?: FileMetadata): Promise<Blob | null> {
+  const ready = metadata?.status === 'ready' ? metadata.revision : undefined
+  const local = sentFilePreview(source, undefined, revisionSha(metadata))?.file ?? (ready ? await localAttachmentCopy(ready.sha256, ready.content_type) : null)
+  if (local) {
+    const frame = await videoFrame(local, IMAGE_PREVIEW.max)
+    return new Promise<Blob | null>(resolve => {
+      if ('convertToBlob' in frame) void frame.convertToBlob({ type: 'image/jpeg', quality: 0.85 }).then(resolve, () => resolve(null))
+      else frame.toBlob(resolve, 'image/jpeg', 0.85)
+    })
+  }
+  const preview = await attachmentPreview(source, metadata)
+  if (preview.status !== 'ready') return null
+  try { return await preview.stored() }
+  finally { await preview.dispose() }
 }
 
 /** One synchronous lookup: a miss allows the caller to publish its own read in the same turn. */

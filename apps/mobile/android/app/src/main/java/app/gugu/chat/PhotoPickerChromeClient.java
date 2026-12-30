@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Keeps the system picker, then gives WebView a private copy of each selected photo. */
+/** Keeps the system picker, then gives WebView a private copy of each selected photo or video. */
 final class PhotoPickerChromeClient extends BridgeWebChromeClient {
     private static final String TAG = "GuguPhotoPicker";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
@@ -47,11 +47,11 @@ final class PhotoPickerChromeClient extends BridgeWebChromeClient {
     public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
         String[] types = params.getAcceptTypes();
         if (params.getMode() != FileChooserParams.MODE_OPEN_MULTIPLE || params.isCaptureEnabled()
-                || types.length != 1 || !"image/*".equals(types[0])) {
+                || !Arrays.stream(types).allMatch(type -> "image/*".equals(type) || "video/*".equals(type))) {
             return super.onShowFileChooser(view, callback, params);
         }
         return super.onShowFileChooser(view, selected -> {
-            if (selected == null || Arrays.stream(selected).noneMatch(PhotoPickerChromeClient::isPickerPhoto)) {
+            if (selected == null || Arrays.stream(selected).noneMatch(PhotoPickerChromeClient::isPickerMedia)) {
                 callback.onReceiveValue(selected);
                 return;
             }
@@ -60,7 +60,7 @@ final class PhotoPickerChromeClient extends BridgeWebChromeClient {
         }, params);
     }
 
-    private static boolean isPickerPhoto(Uri uri) {
+    private static boolean isPickerMedia(Uri uri) {
         if (uri == null || !ContentResolver.SCHEME_CONTENT.equals(uri.getScheme()) || !"media".equals(uri.getAuthority())) {
             return false;
         }
@@ -73,7 +73,7 @@ final class PhotoPickerChromeClient extends BridgeWebChromeClient {
         for (Uri uri : selected) {
             if (closed) return;
             try {
-                ready.add(isPickerPhoto(uri) ? copyPhoto(uri) : uri);
+                ready.add(isPickerMedia(uri) ? copyPhoto(uri) : uri);
             } catch (IOException | RuntimeException failure) {
                 Log.w(TAG, "Could not read a selected photo: " + failure.getClass().getSimpleName());
             }

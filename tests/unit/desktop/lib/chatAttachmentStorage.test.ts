@@ -21,7 +21,7 @@ vi.mock('@gugu/core/cloud/attachmentsApi', async (actual) => ({
 vi.mock('@/lib/attachmentServer', () => ({ attachmentsEndpoint: vi.fn() }))
 vi.mock('@/lib/attachmentUploads', () => ({ beginAttachmentUpload: io.begin }))
 vi.mock('@/lib/attachmentLocalCopies', () => ({ keepSentAttachment: io.keepSent }))
-vi.mock('@/lib/imagePreview', () => ({ imagePreview: vi.fn(), imageSize: vi.fn() }))
+vi.mock('@/lib/imagePreview', () => ({ imagePreview: vi.fn(), mediaPreview: vi.fn(), imageSize: vi.fn() }))
 vi.mock('@/i18n', () => ({ i18n: { t: (key: string) => key } }))
 
 const endpoint = { baseUrl: 'http://files.test', headers: {} } as never

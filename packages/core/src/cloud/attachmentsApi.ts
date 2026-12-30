@@ -271,7 +271,8 @@ async function retryWhileOtherUploads<T>(use: () => Promise<T>, signal?: AbortSi
 }
 
 /** This process's image decoder: an image's preview (560 px wide at most); a format it cannot decode rejects, and is warned. */
-type ImagePreviewDrawer = { draw(original: Blob, contentType: string): Promise<Blob>; warn(error: unknown): void }
+/** `videos`: this process can also draw a video's frame. */
+type ImagePreviewDrawer = { draw(original: Blob, contentType: string): Promise<Blob>; warn(error: unknown): void; videos?: true }
 let previews: ImagePreviewDrawer | null = null
 /**
  * Every image this process uploads or declares offers a preview drawn here, whichever entry sent it (composer, agent,
@@ -282,6 +283,7 @@ let previews: ImagePreviewDrawer | null = null
 export function drawImagePreviews(drawer: ImagePreviewDrawer): void { previews = drawer }
 
 function previewDrawerFor(contentType: string): ImagePreviewDrawer | null {
+  if (contentType.startsWith('video/')) return previews?.videos ? previews : null
   if (!contentType.startsWith('image/')) return null
   if (!previews) throw new Error('This process uploads an image but registered no preview drawer (drawImagePreviews)')
   return previews

@@ -57,7 +57,7 @@ async function mount(children: ReactNode) {
 
 async function pick(kind: 'file' | 'photo', names: string[]) {
   const picker = harness!.container.querySelector<HTMLInputElement>(kind === 'photo'
-    ? 'input[type="file"][accept="image/*"][multiple]'
+    ? 'input[type="file"][accept="image/*,video/*"][multiple]'
     : 'input[type="file"][multiple]:not([accept])')!
   expect(picker).not.toBeNull()
   const transfer = new DataTransfer()
@@ -165,7 +165,7 @@ async function cameraFixture() {
 it('a chip\'s remove × keeps the editor focused', async () => {
   await mount(<div data-chat-composer=""><ChatMessageComposer chatId="photo-focus" isGroupChat onSend={vi.fn(async () => {})} /></div>)
   const photo = await cameraFixture()
-  const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+  const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*,video/*"][multiple]')!
   await act(async () => {
     const transfer = new DataTransfer()
     transfer.items.add(photo)
@@ -201,7 +201,7 @@ it('a screenshot pasted into a chat joins the draft as it is', async () => {
   // A photo picked after it is compressed; by the time its JPEG is in, the paste would have been too.
   const photos = new DataTransfer()
   photos.items.add(new File([shot], 'camera.png', { type: 'image/png' }))
-  const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*"][multiple]')!
+  const picker = harness!.container.querySelector<HTMLInputElement>('input[type="file"][accept="image/*,video/*"][multiple]')!
   await act(async () => { picker.files = photos.files; picker.dispatchEvent(new Event('change', { bubbles: true })) })
   await vi.waitFor(() => expect(tiles()[1]?.getAttribute('title')).toContain('camera.jpg'), { timeout: 10000 })
   expect(tiles()[0]!.getAttribute('title')).toContain('screenshot.png')

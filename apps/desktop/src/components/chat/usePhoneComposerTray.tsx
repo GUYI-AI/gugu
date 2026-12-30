@@ -90,9 +90,9 @@ export function usePhoneComposerTray({ mobile, enabled, animated, scope, input, 
       testId="chat-composer-attach-menu" data-phone-attachment="" data-phone-keyboard={attachOpen || undefined} onClick={() => toggle('attachments')} />}
   </PhoneComposerActions>
   const pick = (files: FileList | null) => onPhotos(Array.from(files ?? []))
-  // 照片 = 系统相册(只写 image/*:写多个类型时 Android 壳退回成文件选择器);拍摄 = 直接开相机。
+  // 照片 = 系统相册(照片和视频一起选);拍摄 = 直接开相机拍照片。
   const photoInputs = mobile && <>
-    <input ref={photoInput} type="file" accept="image/*" multiple hidden onChange={(event) => { pick(event.target.files); event.target.value = '' }} />
+    <input ref={photoInput} type="file" accept="image/*,video/*" multiple hidden onChange={(event) => { pick(event.target.files); event.target.value = '' }} />
     <input ref={cameraInput} type="file" accept="image/*" capture="environment" hidden onChange={(event) => { pick(event.target.files); event.target.value = '' }} />
   </>
   const panel = ({ expressions, recent }: {

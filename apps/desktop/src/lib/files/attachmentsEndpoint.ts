@@ -5,7 +5,7 @@ import { AttachmentsError, commitAttachment, declareAttachment, drawImagePreview
 import { attachmentsEndpoint } from '../attachmentServer'
 import { xhrAttachmentUpload } from '../attachmentUploadTransport'
 import { beginAttachmentUpload } from '../attachmentUploads'
-import { imagePreview, imageSize } from '../imagePreview'
+import { imageSize, mediaPreview } from '../imagePreview'
 import { resolveFileMimeType, sniffFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { WORKSPACE_TEXT_MAX_BYTES, workspaceUploadKind } from '@gugu/core/shared/workspaceUpload.mjs'
 import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines'
@@ -15,7 +15,7 @@ import { pathOfFile } from '../fileOnDisk'
 import { ATTACHMENTS_FOLDER } from '@gugu/core/shared/attachmentFolderLine'
 
 // Every image this renderer uploads or declares (the phone's and the web's composer, a session turn's file) offers this preview.
-drawImagePreviews({ draw: imagePreview, warn: error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Image preview offer failed') })
+drawImagePreviews({ draw: mediaPreview, videos: true, warn: error => rendererLogger('chat/attachment-uploads').warn({ error: String(error) }, 'Image preview offer failed') })
 
 export { attachmentsEndpoint }
 

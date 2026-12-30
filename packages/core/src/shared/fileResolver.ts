@@ -117,6 +117,8 @@ type FilePreviewContent = Blob | { url: string; expiresAt: number }
 type ResolvedPreview = Exclude<FileMetadata, { status: 'ready' | 'expired' }> | { status: 'expired'; sha256: string | null; content?(): Promise<Blob> } | {
   status: 'ready'; purpose: 'preview'; revision: FileRevision
   content(): Promise<FilePreviewContent>; dispose(): Promise<void>
+  /** The preview its sender uploaded with it, without reading the file (a video's frame); null when it has none. */
+  stored(): Promise<Blob | null>
 }
 /**
  * How far a read has come, from the provider that carries its bytes (a slow machine's line shows it). `stalled`: no bytes
@@ -142,7 +144,7 @@ export interface FileProviders {
   /** Ask the device that keeps the file to upload it (`chat.file_upload_request`). A reader with no such request has none. */
   requestUpload?(context: FileContext): Promise<FileUploadRequest>
   preview?(revision: FileRevision, context: FileContext, full: () => Promise<FileBytes>): Promise<FilePreviewContent>
-  /** The preview of a file whose original expired, signed through the same reference. */
+  /** The preview its sender uploaded with a file, signed through the same reference: it outlives the original's cloud copy. */
   expiredPreview?(preview: FilePreview, context: FileContext): Promise<Blob>
 }
 
@@ -353,7 +355,13 @@ export function createFileResolver(providers: FileProviders) {
       }
       if (options.purpose === 'preview') {
         let image: Promise<FilePreviewContent> | undefined
-        return { status: 'ready', purpose: 'preview', revision, dispose, content() {
+        return { status: 'ready', purpose: 'preview', revision, dispose, async stored() {
+          check()
+          if (!revision.preview || !providers.expiredPreview) return null
+          const blob = await providers.expiredPreview(revision.preview, context)
+          check()
+          return blob
+        }, content() {
           check()
           if (!providers.preview) throw new Error('File preview is unavailable')
           const load = () => providers.preview!(revision, context, get).then(content => { check(); return content })

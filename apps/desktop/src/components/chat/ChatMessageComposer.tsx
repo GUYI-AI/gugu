@@ -131,7 +131,7 @@ export const ChatMessageComposer = observer(function ChatMessageComposer(props: 
     return picked
   }, [fileSelection, setAttachments])
   const { dataDropTypes, onDataDropped, onDirectoriesDropped, invitation } = useChatSessionDrop({ chatId, isGroupChat: isGroupChat && !mobile, groupMembers, provider: mentionProvider, editorApiRef, enabled: !hidden && !disabled, attachFiles: enqueueFiles })
-  // Album and camera photos go compressed, each unless it is set to Original; paste, drop and files keep their bytes.
+  // Album videos and album and camera photos go compressed (a photo unless set to Original); paste, drop and files keep their bytes.
   const enqueueImages = useCallback((files: File[], source: ImageSource | undefined, recentPhotoId?: string) => {
     const picked = new Set(enqueueFiles(files, recentPhotoId).map(({ id }) => id))
     if (sendsCompressed('people', source)) setAttachments(pending => pending.map(item => picked.has(item.id) ? { ...item, photo: draftPhoto(item.file) } : item))
