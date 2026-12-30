@@ -4,9 +4,11 @@ import { AppPage } from '@renderer/features/apps/app-view-layer'
 import { appViewStore, residentPageKey, residentPlace } from '@renderer/features/apps/app-view-store'
 import { createReactHarness } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
+import { appPageBridge } from '../../../../../../../tests/support/appPageBridge'
 
-// An App's page in a tab (not a widget) stays clear until its document's first paint, the loading mark over it, and is
-// shown at the first paint, or after three seconds from a guest that never says so — being loaded is not enough.
+// An App's page in a tab (not a widget) has the loading mark and no background of its box until its document's first
+// paint, or three seconds from a page that never says so — being loaded is not enough. The page's view itself is clear
+// until it draws (app-page-views).
 // A tab's page is zoomed by the host (zoom B): not what is measured here.
 vi.mock('@/components/preview/file-content-zoom', async original => ({ ...(await original<object>()), bindAppPageZoom: () => () => {} }))
 vi.mock('@/store/theme', async original => ({ ...(await original<object>()), useTheme: () => ({ theme: 'light' }) }))
@@ -29,13 +31,15 @@ async function mount(tabId: string) {
     if (channel === 'extensions.activate') return { success: true, data: { partition: 'pages', entryUrl: 'about:blank' } }
     if (channel === 'extensions.bindSurface') return { success: true }
     if (channel === 'extensions.reportLayout') return { success: true }
+    const page = appPageBridge(channel)
+    if (page) return page.answer
     throw new Error(`Unexpected bridge call: ${channel}`)
   } })
   act(() => { appViewStore.claim('pages.main', { chatId: 'chat', tabId, element: slot }) })
   const key = residentPageKey('pages.main', residentPlace({ chatId: 'chat', tabId }))
   await harness.render(<AppPage extensionId="pages" kind="pages.main" pageKey={key} layerRef={{ current: harness.container }} />)
-  await until('the resident guest host is mounted', () => !!harness.container.querySelector('webview'))
-  const guest = harness.container.querySelector('webview')!
+  await until('the resident guest host is mounted', () => !!harness.container.querySelector('[data-app-page]'))
+  const guest = harness.container.querySelector<HTMLElement>('[data-app-page]')!
   Object.assign(guest, { getWebContentsId: () => 321 })
   return { key, guest, box: guest.closest<HTMLElement>('[data-extension-view]')! }
 }
@@ -45,13 +49,11 @@ it('a tab\'s page is clear until its first paint, then drawn', async () => {
   // From the moment the page is asked for, before its guest is ready: the mark is there (a waiting tab's ends as this starts).
   expect(box.querySelector('[data-testid="page-loading"]')).not.toBeNull()
   act(() => guest.dispatchEvent(new Event('dom-ready')))
-  expect(guest.className).toContain('opacity-0')
   expect(box.className).not.toContain('bg-background')
   expect(box.querySelector('[data-testid="page-loading"]')).not.toBeNull()
   expect(appViewStore.paintedPages.has(key)).toBe(false)
   act(() => guest.dispatchEvent(Object.assign(new Event('ipc-message'), { channel: 'gugu-page-painted', args: [] })))
   await until('the page is painted', () => appViewStore.paintedPages.has(key))
-  expect(guest.className).not.toContain('opacity-0')
   expect(box.className).toContain('bg-background')
   expect(box.querySelector('[data-testid="page-loading"]')).toBeNull()
 })
@@ -73,7 +75,6 @@ it('loaded with nothing drawn yet (its file still being read): still clear, unti
   act(() => guest.dispatchEvent(new Event('did-finish-load')))
   await vi.advanceTimersByTimeAsync(2_000)
   expect(appViewStore.paintedPages.has(key)).toBe(false)
-  expect(guest.className).toContain('opacity-0')
   await vi.advanceTimersByTimeAsync(1_100)
   expect(appViewStore.paintedPages.has(key)).toBe(true)
 })
