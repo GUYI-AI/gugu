@@ -200,6 +200,20 @@ export async function listLocalTranscriptFiles(
   return jobs
 }
 
+function digestTranscriptHead(spec: TranscriptSourceSpec, lines: string[]) {
+  const digest = newDigest()
+  let guguOrigin = false
+  for (const line of lines) {
+    const entry = parseJsonLine(line)
+    const frame = entry && readFrame(spec, entry)
+    if (!frame) continue
+    if (frame.guguOrigin) guguOrigin = true
+    if (frame.sidechain) return null // 子 agent 旁支 transcript，整份都不是用户会话
+    absorbFrame(digest, frame)
+  }
+  return { digest, guguOrigin }
+}
+
 /**
  * 读单个 transcript 的头部，产出清单行。返回 null = 该文件不该出现在清单里
  * （旁支 transcript / 头部没有真对话）。
@@ -227,16 +241,9 @@ export async function describeTranscript(
     options.signal?.throwIfAborted()
     return null
   }
-  const digest = newDigest()
-  let guguOrigin = false
-  for (const line of lines) {
-    const entry = parseJsonLine(line)
-    const frame = entry && readFrame(spec, entry)
-    if (!frame) continue
-    if (frame.guguOrigin) guguOrigin = true
-    if (frame.sidechain) return null // 子 agent 旁支 transcript，整份都不是用户会话
-    absorbFrame(digest, frame)
-  }
+  const head = digestTranscriptHead(spec, lines)
+  if (!head) return null
+  const { digest, guguOrigin } = head
   if (spec.tailTitles && (lines.length >= HEAD_LINES || info.size >= 1024 * 1024)) {
     const start = Math.max(0, info.size - 65536)
     const handle = await open(path, 'r').catch(() => null)
