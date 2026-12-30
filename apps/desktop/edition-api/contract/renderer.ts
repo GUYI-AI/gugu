@@ -117,7 +117,17 @@ export interface RendererEdition {
   readonly id: string
   shell: {
     /** An optional additional shelf, using the same installation and consent path as the main market. */
-    useMarketShelf?: () => { label: string; Page: ComponentType<{ install: (id: string, version: string) => void; query: string }> } | null
+    useMarketShelf?: () => {
+      label: string
+      preinstall: string[]
+      read: (id: string) => Promise<{ team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean }>
+      Page: ComponentType<{
+        query: string
+        choices: { app: string; name: string; version: string; installed: boolean }[]
+        capture: (source: { app: string; version: string; installed: boolean }) => Promise<string>
+        install: (listing: string) => Promise<string>
+      }>
+    } | null
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
     start: () => () => void
     /** Drawn over every signed-in page. */

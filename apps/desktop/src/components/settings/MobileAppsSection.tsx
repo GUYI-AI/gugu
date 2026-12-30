@@ -1,3 +1,5 @@
+import { edition } from '@gugu/edition/renderer'
+import { copyPhoneOffer, installPhoneShelf } from '../appSlot/phoneApps'
 import { useEffect, useRef, useState } from 'react'
 import { observer } from 'mobx-react-lite'
 import { useTranslation } from 'react-i18next'
@@ -48,8 +50,12 @@ export const MobileAppsSection = observer(function MobileAppsSection({
 }: Props) {
   const { t } = useTranslation('main')
   const { translate, locale } = useSessionMessages()
+  const useShelf = edition.shell.useMarketShelf ?? noShelf
+  const extra = useShelf()
+  const [showShelf, setShowShelf] = useState(false)
   const platform = mode === 'installed' ? 'phone' : 'desktop'
   const catalog = useReplica(phoneMarketCatalog, [platform])
+  const phoneCatalog = useReplica(phoneMarketCatalog, extra && showShelf ? ['phone'] : null)
   const entries = catalog.state === 'value' ? catalog.value.entries : null
   const offered = useOfferedVersions()
   const installedIds = usePhoneMarketInstalledAppIds(mode === 'market' ? devices : NO_DEVICES)
@@ -107,7 +113,14 @@ export const MobileAppsSection = observer(function MobileAppsSection({
     {mode === 'installed' && (store
       ? <AppsSection installed={store} offered={offered} onManage={setManage} />
       : !unreadable ? <AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork> : null)}
-    {mode === 'market' && <div className="phone-market" data-testid="phone-app-market">
+    {mode === 'market' && extra && <Button aria-pressed={showShelf} onClick={() => setShowShelf(!showShelf)}>{extra.label}</Button>}
+    {mode === 'market' && extra && showShelf ? <extra.Page query={query}
+      choices={phoneCatalog.state === 'value' ? phoneMarketRows(phoneCatalog.value.entries, '').map(({manifest}) => ({
+        app:manifest.id, name:manifest.name, version:manifest.version, installed:false,
+      })) : []}
+      capture={copyPhoneOffer}
+      install={id => installPhoneShelf(extra.read, id, false)}
+    /> : mode === 'market' && <div className="phone-market" data-testid="phone-app-market">
       <PhoneMarketFilters<'all' | MarketCategory> search={t('phoneMarket.searchApps')} query={query} onQueryChange={setQuery}
         choices={categories} category={chip} onCategoryChange={setChip} />
       {rows ? <div>
@@ -170,3 +183,5 @@ function PhoneMarketAppDetail({ item, devices, onClose, fromSettings }: {
     {choosing && <PhoneMarketInstallSheet rows={rows} onClose={() => setChoosing(false)} />}
   </Sheet>
 }
+
+function noShelf() { return null }

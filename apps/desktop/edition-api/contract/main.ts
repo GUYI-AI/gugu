@@ -10,6 +10,10 @@ export interface MainEdition {
   readonly id: string
   readonly funding: EditionFunding
   readonly tools: EditionTools
+  /** Obtain a fixed archive as the signed-in user after checking its current audience. */
+  readonly readShelfPackage?: (token: string, listing: string) => Promise<{
+    team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean
+  }>
   /** Absent: this edition's Agents say nothing about what they are busy with. */
   readonly statusLines?: EditionStatusLines
 }

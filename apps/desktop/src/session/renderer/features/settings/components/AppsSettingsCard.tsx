@@ -47,7 +47,7 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { PageHeader } from '@renderer/lib/components/page-header';
 import { log } from '@renderer/utils/logger';
-import { rpcOn } from '@renderer/lib/ipc';
+import { rpc, rpcOn } from '@renderer/lib/ipc';
 import { installAgreedOn } from '@shared/extensions/install-agreed-on';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import type { ConsentPrompt } from '@renderer/features/apps/app-consent';
@@ -182,7 +182,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     });
   };
   const useExtraShelf = edition.shell.useMarketShelf ?? noExtraShelf;
-  const extra = useExtraShelf();
+  const accountShelf = useExtraShelf();
+  const extra = host.local ? accountShelf : null;
   const [onExtra, setOnExtra] = useState(false);
   const extraSelected = !!extra && onExtra && tab === 'market' && !installedPlace && !location.detail;
   const selectScope = (value?: string) => {
@@ -1238,7 +1239,17 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
             </div>
           )}
 
-          {extraSelected && <extra.Page query={query} install={(extensionId, version) => void installFromShelf({ extensionId, version }, extensionId)} />}
+          {extraSelected && <extra.Page query={query}
+            choices={[
+              ...(fullShelf?.items ?? []).map(({ manifest }) => ({ app: manifest.id, name: manifest.name, version: manifest.version, installed: false })),
+              ...(apps?.manifests ?? []).map(manifest => ({ app: manifest.id, name: manifest.name, version: manifest.version, installed: true })),
+            ]}
+            capture={source => rpc.extensions.copyForShelf(source)}
+            install={async listing => {
+              const answer = await rpc.extensions.installShelfApp({ listing, automatic: false });
+              if (answer === 'confirmed') await refresh();
+              return answer;
+            }} />}
           {shownTab === 'market' && !extraSelected && (
             <div className="pb-14 mk-browse" data-testid="apps-market-panel" data-browsing={browsing ? '' : undefined}>
               <div className="mk-browse-list">
