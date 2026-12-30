@@ -1,5 +1,6 @@
 import { createCloudComputerClient, type CloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { getSupabaseAnonKey } from '@gugu/core/cloud/config'
+import { refreshTag } from '../replica'
 import { authBoundedFetch } from '../authBoundedFetch'
 import { cloudComputerAccessToken, rendererCloudComputerBaseUrl } from './cloudComputerConnection'
 
@@ -15,6 +16,7 @@ export function rendererCloudComputerClient(): CloudComputerClient | null {
     accessToken: cloudComputerAccessToken,
     anonKey: getSupabaseAnonKey(),
     fetch: authBoundedFetch,
+    onTargetChanged: () => refreshTag('cloudComputer'),
   })
   cached = { baseUrl, client }
   return client

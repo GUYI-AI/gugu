@@ -43,7 +43,7 @@ async function readCloudComputer(): Promise<CloudComputerState> {
   const client = rendererCloudComputerClient()
   if (!client) return { available: false }
   try {
-    // An answer put in meanwhile (the wake loop, `destroy`) stays over this read: the replica's write-over-read rule.
+    // An answer put in meanwhile (the wake loop) stays over this read: the replica's write-over-read rule.
     const snapshot = await client.state()
     noteSnapshotError(snapshot)
     return { available: true, snapshot }
@@ -88,6 +88,7 @@ function cloudComputerRefreshMs(value: CloudComputerState | undefined): number |
 
 export const cloudComputer = replica({
   name: 'cloudComputer',
+  tags: ['cloudComputer'],
   scope: 'account',
   read: (_owner: string): Promise<CloudComputerState> => readCloudComputer(),
   toldBy: 'log',
@@ -95,7 +96,7 @@ export const cloudComputer = replica({
   // Every change reaches it: its poll while it has one (3 s on the way, 30 s otherwise), and the account's
   // device revisions (DevicesProvider asks again when a machine row changes). A surface opening is no change: an account without a cloud computer is not asked per chat.
   fresh: Infinity,
-  // `{available, snapshot}`: a fixed shape of a state, a device id, an error line and a time, ~300 B.
+  // Includes the optional identity pair for a confirmed deletion.
   persist: { maxBytes: 1024, maxEntries: 1 },
 })
 
