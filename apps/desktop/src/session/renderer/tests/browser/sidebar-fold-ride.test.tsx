@@ -12,7 +12,7 @@ import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/wo
 import { SIDEBAR_MIN_WIDTH_PX, SIDEBAR_RAIL_PX, WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { SidebarOneListFoot, SidebarOneListHead, SidebarOneListTop } from '@renderer/features/sidebar/sidebar-one-list-chrome';
 import { SidebarConversationFilters } from '@renderer/features/sidebar/sidebar-conversation-filters';
-import { publishSidebarGroupAgents, useSidebarFilters } from '@/lib/sidebarChatsBridge';
+import { publishSidebarGroupAgents, toggleSidebarFilter, useSidebarFilters } from '@/lib/sidebarChatsBridge';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import '@/styles/tokens.css';
@@ -200,6 +200,7 @@ it('selects the creation group and forgets it when the agent filter is removed',
     agentId: id, sessionId: id, title: id, time: 1, lit: false, unread: false,
     home: { chatId: 'group', name: 'Planning' }, open: vi.fn(),
   })));
+  const remove = page.getByRole('button', { name: /(?:Remove|取消).*(?:Agents|智能体)/ });
   try {
     await harness.render(<SessionLocalizationProvider><SidebarConversationFilters /></SessionLocalizationProvider>);
     const messages = page.getByRole('button', { name: /^(Messages|消息)$/ });
@@ -209,16 +210,17 @@ it('selects the creation group and forgets it when the agent filter is removed',
       await userEvent.keyboard('{Escape}');
     };
     const group = page.getByRole('button', { name: /^(Created in|创建于)$/ });
-    const remove = page.getByRole('button', { name: /(?:Remove|取消).*(?:Agents|智能体)/ });
     await choose();
     await group.click();
     await page.getByRole('menuitemcheckbox', { name: 'Planning' }).click();
+    await expect.element(group).toHaveAttribute('aria-expanded', 'false');
     await expect.element(group).toHaveTextContent('Planning');
     await remove.click();
     await choose();
     await expect.element(group).toHaveTextContent(/Anywhere|不限/);
     await group.click();
     await page.getByRole('menuitemcheckbox', { name: 'Planning' }).click();
+    await expect.element(group).toHaveAttribute('aria-expanded', 'false');
     publishSidebarGroupAgents([]);
     await expect.element(group).toHaveTextContent(/Anywhere|不限/);
     await group.click();
@@ -226,6 +228,7 @@ it('selects the creation group and forgets it when the agent filter is removed',
     await userEvent.keyboard('{Escape}');
     await remove.click();
   } finally {
+    if (remove.elements().length) toggleSidebarFilter('agent');
     publishSidebarGroupAgents([]);
   }
 });

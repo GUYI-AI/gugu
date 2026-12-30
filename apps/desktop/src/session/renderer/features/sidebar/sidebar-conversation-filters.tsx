@@ -109,9 +109,9 @@ function GroupChoices({ groups, selected, label, all }: {
   return <>
     {search && <MenuSearch {...search} />}
     <DropdownMenuGroup label={label}>
-      <DropdownMenuCheckboxItem checked={!selected} onCheckedChange={() => setSidebarBirthGroup(null)}>{all}</DropdownMenuCheckboxItem>
+      <DropdownMenuCheckboxItem closeOnClick checked={!selected} onCheckedChange={() => setSidebarBirthGroup(null)}>{all}</DropdownMenuCheckboxItem>
       {shown.map(([id, title]) => (
-        <DropdownMenuCheckboxItem key={id} checked={selected === id} onCheckedChange={() => setSidebarBirthGroup(id)}>
+        <DropdownMenuCheckboxItem key={id} closeOnClick checked={selected === id} onCheckedChange={() => setSidebarBirthGroup(id)}>
           <span className="max-w-56 truncate">{title}</span>
         </DropdownMenuCheckboxItem>
       ))}
