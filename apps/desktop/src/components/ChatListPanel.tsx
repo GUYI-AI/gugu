@@ -530,6 +530,8 @@ export function ChatListPanel({
   const poppedRowOf = (content: AuxWindowContent): string | null => {
     if (content.kind === 'chat') return rowIdOf(content.chatId)
     if (content.kind !== 'session') return null
+    // An agent without a DM is keyed by its agent ID in the filtered list, even when the binding is not loaded.
+    for (const [id, row] of grouped.sessions) if (row.sessionId === content.sessionId) return id
     const agentUserId = sessionAgentBindings.bindingFor(content.sessionId)?.agentUserId
     return (agentUserId ? agentChatOf(agentUserId)?.chatId : undefined) ?? `task:${content.sessionId}`
   }
@@ -565,7 +567,7 @@ export function ChatListPanel({
       if (listbox && listbox !== listboxRef.current) return []
       const walkTo = (pick: (rows: readonly WalkRow[], at: number) => WalkRow | undefined) => {
         const rows = walkRows()
-        // A pop-out whose row is not in the list (a tab, an App, an agent of a group) walks from the lit row, as the main window.
+        // A tab, an App or a filtered-out session has no row. Walk from the lit row in that case.
         const poppedRow = popOut ? poppedRowOf(popOut.content) : null
         const popped = poppedRow === null ? -1 : rows.findIndex((row) => row.id === poppedRow)
         const from = popped >= 0 ? popped : litAt(rows)
