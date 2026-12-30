@@ -1,4 +1,5 @@
 import { definePluginCapability } from '@gugu/session-shared/plugins';
+import semver from 'semver';
 import z from 'zod';
 
 export {
@@ -94,8 +95,8 @@ const vendorManifestPlatformsSchema = z.record(
 );
 
 const githubRepoSchema = z.templateLiteral([z.string(), '/', z.string()]);
-/** An exact published version (`2.4.3`) a dependency is pinned to; see the mise target's `version`. */
-const pinnedVersionSchema = z.string().regex(/^\d+\.\d+\.\d+$/);
+/** Exact npm version, including prereleases. The registry path and mise inventory use the same literal. */
+const pinnedVersionSchema = z.string().refine(version => semver.valid(version) === version, 'Expected an exact npm version');
 
 export const installOptionSchema = z.object({
   method: z.enum(INSTALL_METHODS),
@@ -113,9 +114,8 @@ export const installOptionSchema = z.object({
         binary: z.string().regex(/^[A-Za-z0-9_-]+$/),
         /**
          * The exact version this target installs: the one Gugu has verified. Absent = the package's `latest`.
-         * A pin is for a CLI whose new releases can damage state the person shares with their own copy
-         * (OpenCode 2.x rewrites the session database its own CLI also opens), so a release goes out only
-         * after it is verified. npm-registry backends only (`platform-archive`, `npm`).
+         * Pin when a newer release may change shared state or fails install verification.
+         * npm-registry backends only (`platform-archive`, `npm`).
          */
         version: pinnedVersionSchema.optional(),
         /**

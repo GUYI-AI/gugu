@@ -96,6 +96,8 @@ const plugin = definePlugin(
       id: 'dsh',
       backend: 'npm',
       package: '@deepseek-ai/dsh',
+      // aube rejects rc.2 as a trust downgrade. Verify the next release with a clean managed install before bumping.
+      version: '0.4.0-rc.1',
       node: MANAGED_NODE_VERSION,
       installDocs: 'https://github.com/deepseek-ai/deepseek-harness',
     }), versionLine: DSH_VERSION_LINE },
