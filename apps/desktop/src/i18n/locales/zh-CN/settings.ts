@@ -1211,6 +1211,7 @@ export default {
       "reserved": "含预留的 {{amount}}",
       "observe": "超出部分仅记录",
       "overage": "已超出 {{amount}}，可以继续下载，不扣费。",
+      "downloadAndReset": "{{notice}}{{reset}}。",
       "keepDownloading": "可以继续下载，不扣费。",
       "personalStorageFull": "存储已满，新文件传不上去。删掉一些文件后再传。",
       "reset": "{{time}} 重置",

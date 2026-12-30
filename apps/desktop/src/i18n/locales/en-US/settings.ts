@@ -1211,6 +1211,7 @@ export default {
       "reserved": "Includes {{amount}} reserved",
       "observe": "Overages are only recorded",
       "overage": "{{amount}} over the limit. You can keep downloading at no charge.",
+      "downloadAndReset": "{{notice}} {{reset}}.",
       "keepDownloading": "You can keep downloading at no charge.",
       "personalStorageFull": "Storage is full. Delete some files before uploading new ones.",
       "reset": "Resets {{time}}",

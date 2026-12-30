@@ -66,7 +66,10 @@ function useResourceNote(row: ResourceItem, showShared: boolean, full: boolean) 
   if (row.observe_only && row.key === 'download_bytes' && full) {
     const message = row.overage > 0
       ? t('usage.resources.overage', { amount: amount(row.overage) }) : t('usage.resources.keepDownloading')
-    return { message, details }
+    return {
+      message: reset ? t('usage.resources.downloadAndReset', { notice: message, reset }) : message,
+      details: [pooled, reserved].filter(Boolean).join(metadataSeparator()),
+    }
   }
   if (row.key === 'storage_bytes' && full && !row.shared && !row.observe_only) {
     return { message: t('usage.resources.personalStorageFull'), details }

@@ -77,7 +77,7 @@ describe('resource usage', () => {
     expect(text()).toContain('预留的 7 B')
     expect(text()).toContain('已超出 3 B，可以继续下载，不扣费。')
     expect(text()).not.toContain('仅记录')
-    expect(text()).toContain('重置')
+    expect(text()).toMatch(/不扣费。\d+月\d+日 \d+:\d+ 重置。/)
   })
 
   it.each([false, true])('uses server limits and links to storage without offering upgrades on a phone (%s)', async (mobile) => {
