@@ -853,9 +853,10 @@ export default observer(function RestoreImportPanel({ onLeave, initialTab = 'res
   };
   // 同一时间只跑一个批量删除(第 2 稿「删除中再操作」):在删的时候行上不长垃圾桶。只订种类:进度每批变,面板不跟着重画。
   const jobKind = useHistoryJobKind(bulk.jobs);
+  const running = bulk.busyKeys.size > 0;
   useLayoutEffect(() => {
-    onBusyChange?.(jobKind !== null);
-  }, [jobKind, onBusyChange]);
+    onBusyChange?.(running);
+  }, [running, onBusyChange]);
   const deleteAllowed = jobKind !== 'delete';
   // 行上的动作:每行给同一个函数(行带着自己回来),行组件 memo 才挡得住整页重画。
   const onRowSelect = useStableHandler((row: HistoryEntry, sectionKey: string, event: React.MouseEvent<HTMLElement>) =>

@@ -23,12 +23,25 @@ const readPage = (machine: string, query: string, limit: number) =>
   rpcOn(machineArg(machine)).sessionHistory.list({ source: 'gugu', status: 'archived', mode: 'cached', query, limit });
 
 // One deduplicated, account-scoped snapshot per machine, independent of short-lived search/page keys.
+// Compare request start order across query keys, but only within the same account and machine.
+let nextRevision = 0;
 const knownArchives = replica({
   name: 'knownArchivedAgents',
   scope: 'account',
   networkMode: 'always',
-  read: async (_owner, machine: string) => (await readPage(machine, '', batch)).rows,
+  read: async (_owner, machine: string) => ({
+    revision: ++nextRevision,
+    rows: (await readPage(machine, '', batch)).rows,
+  }),
 });
+
+function forgetRestored(machine: string, sessionId: string) {
+  // Fence outstanding reads even if there is no cached row yet.
+  knownArchives.set([machine], old => ({
+    revision: ++nextRevision,
+    rows: old?.rows.filter(row => row.gugu?.sessionId !== sessionId) ?? [],
+  }));
+}
 
 function mergeKnown(previous: SessionHistoryRow[] | undefined, page: Awaited<ReturnType<typeof readPage>>, query: string) {
   const known = new Map(previous?.map(row => [row.key, row]));
@@ -49,8 +62,11 @@ const archives = replica({
   keep: () => 30_000,
   read: async (_owner, machine: string, query: string, limit: number) => {
     const snapshot = knownArchives.at(machine);
+    const revision = ++nextRevision;
     const page = await readPage(machine, query, limit);
-    snapshot.set(previous => mergeKnown(previous, page, query));
+    snapshot.set(previous => previous && previous.revision > revision
+      ? previous
+      : { revision, rows: mergeKnown(previous?.rows, page, query) });
     return page;
   },
 });
@@ -66,7 +82,7 @@ export function useArchivedAgents(localLabel: string, query: string) {
     const offs = machines.split('\n').filter(Boolean).map(machine =>
       onMachineEvent(machineArg(machine), sessionChangedChannel, ({ sessionId, changes }) => {
         if (!('archivedAt' in changes)) return;
-        if (!changes.archivedAt) knownArchives.set([machine], old => old?.filter(row => row.gugu?.sessionId !== sessionId));
+        if (!changes.archivedAt) forgetRestored(machine, sessionId);
         void archives.reread(machine, query, limit);
       }));
     return () => offs.forEach(off => off());
@@ -79,7 +95,7 @@ export function useArchivedAgents(localLabel: string, query: string) {
     const offline = live?.state !== 'value' || !!live.error;
     const available = live?.state === 'value' && !live.error
       ? live.value.rows
-      : knownArchives.peekValue(id)?.filter(row => matchesSessionHistoryFilters(row, { query }));
+      : knownArchives.peekValue(id)?.rows.filter(row => matchesSessionHistoryFilters(row, { query }));
     if (!available) continue;
     for (const row of available) {
       if (!row.gugu || row.status !== 'archived' || row.archivedAt === null) continue;
@@ -97,6 +113,9 @@ export function useArchivedAgents(localLabel: string, query: string) {
     labelOf: (id: string) => choices.find(choice => choice.id === id)?.label ?? id,
     isOnline: (id: string) => reachable.includes(id),
     refresh: async () => { await Promise.all(reachable.map(machine => archives.reread(machine, query, limit))); },
-    refreshOne: (machine: string) => archives.reread(machine, query, limit),
+    afterRestore: ({ machine, sessionId }: ArchivedAgent) => {
+      forgetRestored(machine, sessionId);
+      return archives.reread(machine, query, limit);
+    },
   };
 }

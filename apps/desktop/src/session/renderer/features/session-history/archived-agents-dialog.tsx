@@ -121,7 +121,7 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
       recordRestore(agent);
       select(null);
       toast({ title: translate('sessionHistory.restoredToast') });
-      await model.refreshOne(agent.machine);
+      await model.afterRestore(agent);
     } catch (error) {
       toast({ title: messageForUser(error) });
     } finally {

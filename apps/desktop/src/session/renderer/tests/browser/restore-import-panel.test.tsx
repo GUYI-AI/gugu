@@ -548,6 +548,35 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     }
   });
 
+  it('ignores an old full page after a newer search and a restore', async () => {
+    const old = Promise.withResolvers<SessionHistoryPage>();
+    const found = gugu({ key: 'gugu:found', title: 'newhit', status: 'archived', archivedAt: NOW });
+    const restored = gugu({ key: 'gugu:restored', title: 'oldhit', status: 'archived', archivedAt: NOW });
+    mocks.list.mockResolvedValue(pageOf([]));
+    mocks.remoteList.mockImplementation(async (machine, { query }) => {
+      if (machine !== 'dev-d22') return pageOf([]);
+      return query ? pageOf([found]) : old.promise;
+    });
+    render(undefined, 800, true);
+    const dialog = screen.getByTestId('archived-agents-dialog');
+    const search = dialog.getByPlaceholder('搜索智能体');
+    await vi.waitFor(() => expect(mocks.remoteList).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ query: '' })));
+    await search.fill('hit');
+    await expect.element(dialog.getByText('newhit')).toBeVisible();
+    emitFrom('dev-d22', 'session:changed', { sessionId: 'restored', projectId: 'p1', changes: { archivedAt: null } });
+    old.resolve(pageOf([restored]));
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const host = remoteHostsStore.hosts.get('dev-d22')!;
+    try {
+      runInAction(() => remoteHostsStore.hosts.set('dev-d22', { ...host, device: { ...host.device, isOnline: false } }));
+      await expect.element(dialog.getByTestId('archived-agent-row').first()).toHaveTextContent('离线');
+      await expect.element(dialog.getByText('newhit')).toBeVisible();
+      expect(dialog.getByText('oldhit').all()).toHaveLength(0);
+    } finally {
+      runInAction(() => remoteHostsStore.hosts.set('dev-d22', host));
+    }
+  });
+
   it('远程设备离线后保留已缓存归档，禁止恢复和删除', async () => {
     mocks.list.mockResolvedValue(pageOf([]));
     mocks.remoteList.mockImplementation(async machine => pageOf(machine === 'dev-d22' ? [gugu({ key: 'gugu:away', title: '离线归档样例', status: 'archived', archivedAt: NOW })] : []));
@@ -1420,8 +1449,8 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     })));
   });
 
-  it('keeps batch progress and Stop reachable instead of unmounting on Back', async () => {
-    seedBigSection(51);
+  it.each([2, 50, 51])('keeps Back disabled while %i rows are running', async size => {
+    seedBigSection(size);
     const gate = Promise.withResolvers<void>();
     mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true));
     mocks.archiveSession.mockImplementation(async (_device, projectId, sessionId) => {
@@ -1431,21 +1460,24 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     render(undefined, 800, true);
     await screen.getByRole('button', { name: '按目录筛选和批量操作' }).click();
     await pick('session-history-filter', 'session-history-filter-status-active');
-    await expect.element(screen.getByTestId('session-history-section-count').first()).toHaveTextContent('活跃 51 条');
+    await expect.element(screen.getByTestId('session-history-section-count').first()).toHaveTextContent(`活跃 ${size} 条`);
     (sectionCheck().element() as HTMLElement).click();
-    await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent('已选 51 条');
+    await expect.element(screen.getByTestId('session-history-bulk-count')).toHaveTextContent(`已选 ${size} 条`);
     click('session-history-bulk-archive');
     const back = screen.getByRole('button', { name: '返回', exact: true });
     try {
-      await expect.element(screen.getByTestId('session-history-job-progress')).toBeVisible();
+      await vi.waitFor(() => expect(mocks.archiveSession).toHaveBeenCalled());
       await expect.element(back).toBeDisabled();
       (back.element() as HTMLButtonElement).click();
-      await screen.getByTestId('session-history-job-stop').click();
+      if (size > 50) {
+        await expect.element(screen.getByTestId('session-history-job-progress')).toBeVisible();
+        await screen.getByTestId('session-history-job-stop').click();
+      }
     } finally {
       gate.resolve();
     }
     await expect.element(back).toBeEnabled();
-    expect(mocks.archiveSession.mock.calls.length).toBeLessThan(51);
+    if (size > 50) expect(mocks.archiveSession.mock.calls.length).toBeLessThan(size);
   });
 
   it('keeps one batch archive toast and uses only host-confirmed receipts when Undo is clicked twice', async () => {
