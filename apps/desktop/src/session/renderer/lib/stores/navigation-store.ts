@@ -176,7 +176,12 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
     modalStore.closeModal();
     // A committed page visit reveals the main area, including a repeat visit and Back/Forward.
     // A modal keeps the page beneath it. Changes to view params alone aren't navigation either.
-    if (!this._modalViewIds.has(viewId)) revealWorkspace();
+    this.revealPage();
+  }
+
+  /** Navigation also follows focus between native windows, without a visit to the main page. */
+  revealPage(): void {
+    if (this._history.visiting && !this._modalViewIds.has(this.currentViewId)) revealWorkspace();
   }
 
   updateViewParams<TId extends ViewId>(

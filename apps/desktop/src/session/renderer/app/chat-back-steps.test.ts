@@ -224,6 +224,26 @@ describe('the window following what is on screen is no step', () => {
     expect(shown()).toEqual([{ kind: 'chat', chatId: 'elsewhere' }]);
   });
 
+  it('keeps the main panel when a native task window gains and loses focus, until an explicit visit', () => {
+    open('main');
+    openInWindow({ kind: 'session', ...session('child') });
+    const id = auxWindows.windowOfSession('child')!.id;
+    const reveal = vi.fn();
+    window.addEventListener(UI_EVENTS.revealWorkspace, reveal);
+    try {
+      windowFocused(id);
+      expect(sessionAt()).toBe('child');
+      window.dispatchEvent(new Event('focus'));
+      expect(at()).toBe('main');
+      expect(reveal).not.toHaveBeenCalled();
+      open('main');
+      expect(reveal).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener(UI_EVENTS.revealWorkspace, reveal);
+      auxWindows.remove(id);
+    }
+  });
+
   it('a session in a window of its own: going to it and back any number of times adds no step', () => {
     open('a');
     visit('s');

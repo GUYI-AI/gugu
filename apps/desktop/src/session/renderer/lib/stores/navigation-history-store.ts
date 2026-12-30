@@ -77,6 +77,11 @@ export class NavigationHistoryStore {
     this.shownTabs.clear();
   }
 
+  /** Only a deliberate visit owns a step. Following system focus and other passive updates don't. */
+  get visiting(): boolean {
+    return this.stepping || this.navigating;
+  }
+
   get canGoBack(): boolean {
     return this.index > 0;
   }

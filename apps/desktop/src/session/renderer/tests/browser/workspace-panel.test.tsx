@@ -53,7 +53,10 @@ it('moves the same panel between documents, keeps inputs, and releases the child
     expect(onClose).toHaveBeenCalledOnce()
     nav.navigate('automations')
     nav.navigate('new-session')
-    nav.navigateTransient('chat', { chatId: 'topic' })
+    nav.navigateTransient('session', { projectId: 'project', sessionId: 'child' })
+    nav.navigateTransient('chat', { chatId: 'main' })
+    expect(onClose).toHaveBeenCalledTimes(3)
+    nav.navigate('chat', { chatId: 'topic' })
     expect(onClose).toHaveBeenCalledTimes(4)
   } finally {
     await act(async () => root.unmount())
