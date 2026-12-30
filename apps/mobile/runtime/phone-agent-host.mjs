@@ -103,6 +103,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     closing: null,
     deliveringNotices: null,
     authQueue: Promise.resolve(),
+    configRevision: 0,
   }
   host.runJob = runPhoneJob.bind(null, host)
   host.flushAskerNotices = flushPhoneAskerNotices.bind(null, host)
@@ -1291,6 +1292,28 @@ function closePhoneHost(host) {
   return host.closing
 }
 
+// WebView handoffs can finish verification out of order. Only the newest one may commit, and
+// only against the same settled auth queue. A failed logout leaves that handoff eligible again.
+async function configurePhoneHost(host, next) {
+  const revision = ++host.configRevision
+  const latest = () => revision === host.configRevision && !host.stopped
+  while (latest()) {
+    const auth = host.authQueue
+    await auth
+    const current = () => latest() && auth === host.authQueue
+    if (!current()) continue
+    if (host.signingOut) return
+    try { await host.cloud.configure(next, current) }
+    catch (error) { if (current()) throw error }
+    if (!current()) continue
+    setPhoneLocale(next.locale)
+    host.config = { ...next }
+    if (host.heartbeating) await Promise.allSettled([host.heartbeating])
+    if (latest()) { await host.heartbeat(); host.publish() }
+    return
+  }
+}
+
 async function handlePhoneHostCommand(host, command) {
   const { ownerId, deviceId } = host
   if (command.ownerId && command.ownerId !== ownerId) throw new Error('手机宿主消息的账号不匹配')
@@ -1304,8 +1327,7 @@ async function handlePhoneHostCommand(host, command) {
       throw new Error('不能在当前手机宿主上切换账号或设备')
     }
     if (next.recordingSyncEnabled === false) setRecordingStream(host, false)
-    setPhoneLocale(next.locale)
-    await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
+    return configurePhoneHost(host, next)
   }
   if (command.type === 'recording_sync_enabled') {
     setRecordingStream(host, command.enabled === true)

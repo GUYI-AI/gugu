@@ -2754,3 +2754,99 @@ test('startup checks the retained phone agent before draining a pending personal
     assert.equal(saved.conversationOutbox[id].status, 'pending')
   } finally { await fx.close() }
 })
+
+async function permissionHandoff(prepare) {
+  let manifest
+  const fx = await fixture(async () => assert.fail('no task'), {
+    prepare,
+    actionFactory: async ({ getManifest }) => {
+      manifest = getManifest
+      return { tools: () => [], confirmationForMessage: () => null, cancel: async () => undefined }
+    },
+  })
+  const configure = available => {
+    const config = structuredClone(fx.config)
+    config.grants.calendar = available
+    config.deviceRow.capabilities.actions.actions = [{ name: 'calendar.events.list', available }]
+    return fx.host.handle({ type: 'configure', config })
+  }
+  const read = () => [manifest()[0].available, fx.devices[0].capabilities.actions.actions[0].available]
+  return { ...fx, configure, read }
+}
+
+test('a late WebView configure must not undo a later permission revocation', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  const started = Promise.withResolvers(), checked = Promise.withResolvers()
+  const fx = await permissionHandoff(({ cloud }) => {
+    cloud.configure = async config => {
+      if (config.grants.calendar) { started.resolve(); await checked.promise }
+    }
+  })
+  try {
+    const first = fx.configure(true)
+    await started.promise
+    await fx.configure(false)
+    assert.deepEqual(fx.read(), [false, false])
+    checked.resolve()
+    await first
+    assert.deepEqual(fx.read(), [false, false])
+    await advanceInbox(t, 30_000)
+    assert.deepEqual(fx.read(), [false, false])
+  } finally { checked.resolve(); await fx.close() }
+})
+
+for (const outcome of ['failed', 'newer handoff', 'signed out', 'stopped']) test(`permission handoff during logout: ${outcome}`, async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  const auth = Promise.withResolvers(), logout = Promise.withResolvers()
+  let checks = 0
+  const fx = await permissionHandoff(({ cloud }) => {
+    cloud.configure = async () => { if (++checks === 2) await auth.promise }
+    cloud.signOut = () => logout.promise
+  })
+  try {
+    await fx.configure(true)
+    const first = fx.configure(outcome === 'newer handoff')
+    await flushInbox()
+    assert.equal(checks, 2)
+    const pending = fx.host.handle({ type: 'auth_request', action: 'sign_out', id: randomUUID() })
+    await flushInbox()
+    auth.resolve()
+    const latest = outcome === 'newer handoff' ? fx.configure(false) : first
+    await flushInbox()
+    assert.equal(fx.host.state().ready, false)
+    assert.deepEqual(fx.read(), [true, true], 'no commit during logout')
+    if (outcome === 'stopped') await fx.host.close()
+    if (outcome === 'signed out') logout.resolve({})
+    else logout.reject(new Error('offline'))
+    await Promise.all([pending, first, latest])
+    const resumed = outcome === 'failed' || outcome === 'newer handoff'
+    assert.equal(checks, resumed ? 3 : 2)
+    assert.deepEqual(fx.read(), [!resumed, !resumed])
+    await advanceInbox(t, 30_000)
+    assert.deepEqual(fx.read(), [!resumed, !resumed])
+    assert.equal(fx.host.state().ready, resumed)
+  } finally { auth.resolve(); logout.resolve({}); await fx.close() }
+})
+
+test('a device write already in flight does not cover a subsequent revocation', async () => {
+  const writing = Promise.withResolvers(), finish = Promise.withResolvers()
+  const fx = await permissionHandoff(({ cloud }) => {
+    const rpc = cloud.identity.rpc
+    cloud.identity.rpc = async (name, args) => {
+      if (name === 'register_gugu_device' && args.p_device.capabilities.actions.actions[0]?.available) {
+        writing.resolve()
+        await finish.promise
+      }
+      return rpc(name, args)
+    }
+  })
+  try {
+    const first = fx.configure(true)
+    await writing.promise
+    const last = fx.configure(false)
+    await flushInbox()
+    finish.resolve()
+    await Promise.all([first, last])
+    assert.deepEqual(fx.read(), [false, false])
+  } finally { finish.resolve(); await fx.close() }
+})
