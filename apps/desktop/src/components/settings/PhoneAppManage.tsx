@@ -8,14 +8,15 @@ import { messageForUser } from '@/lib/userFacingError'
 import { useTheme } from '@/store/theme'
 import { sessionSkinClassName } from '../sessionpage/sessionSkin'
 import { SessionUiTheme } from '../sessionpage/SessionUiTheme'
-import { installedApps, PHONE_HOST, setAutoUpdate, useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
+import { fetchInstalledApps, installedApps, PHONE_HOST, setAutoUpdate, useInstalledApps } from '@/session/renderer/features/apps/installed-apps'
 import type { AppsHost } from '@renderer/features/apps/apps-host'
+import { installedElsewhere } from '@renderer/features/apps/installed-elsewhere'
 import { setAppEnabled } from '@renderer/features/apps/set-app-enabled'
+import { marketDeviceHost } from '@/mobile/market/marketDeviceHost'
 import { AppManagePage } from '@/session/renderer/features/apps/panel/app-manage-page'
 import { appLifecycle } from '@/session/renderer/features/apps/panel/app-lifecycle'
 import type { InstalledRowNotice } from '@/session/renderer/features/apps/panel/installed-app-row'
 import { useSessionMessages } from '@/session/renderer/localization/use-session-messages'
-import { computerNamed } from '@/session/renderer/features/apps/app-consent'
 import { grantableBy } from '@/session/shared/extensions/attachment-install'
 import { localizedManifestText } from '@/session/shared/extensions/catalog'
 import { PHONE_CAPABILITIES, phoneApps } from '../appSlot/phoneApps'
@@ -112,7 +113,20 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
 
   const uninstall = () => run(translate('apps.uninstallFailed'), async () => {
     if (!remote) return phoneApps.uninstall(appId)
-    const result = await remote.host.api.uninstall({ extensionId: appId })
+    const lastAnywhere = !await installedElsewhere(appId, remote.device.device_id, {
+      devices: () => remote.devices.map(device => ({ id: device.device_id, isOnline: device.is_online })),
+      installed: async deviceId => {
+        if (!deviceId) {
+          const phone = await fetchInstalledApps(PHONE_HOST)
+          if (phone.unreadable) throw new Error('Unreadable phone App inventory')
+          return phone.manifests.map(app => app.id)
+        }
+        // That computer's installed list, read again now (its host routes the phone's pipe to it).
+        const device = remote.devices.find(one => one.device_id === deviceId)!
+        return (await installedApps.reread(marketDeviceHost(device).extensions.key)).extensions.map(app => app.id)
+      },
+    })
+    const result = await remote.host.api.uninstall({ extensionId: appId, lastAnywhere })
     if (result.success) await installedApps.refresh(hostKey)
     return result
   })
@@ -135,9 +149,7 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
         if (done) onClose()
       })}>{translate('apps.uninstallAction')}</Button>
     </>}>
-    <AskText>{remote
-      ? translate('apps.uninstallConfirmComputers', { name, computer: computerNamed(translate, remote.device.label || remote.device.hostname) })
-      : translate('apps.uninstallConfirmDescription', { name })}</AskText>
+    <AskText>{translate('apps.uninstallConfirmDescription', { name })}</AskText>
   </AskSheet>
 
   const phoneAppPagePresentation = () => <AppManagePage
@@ -147,7 +159,6 @@ export function PhoneAppManage({ extensionId: appId, onClose, remote, gone, onVi
     readOnly={busy || remote?.device.is_online === false}
     readOnlyReason={remote?.device.is_online === false ? t('connection.computerOffline') : undefined}
     permissionsNote={remote ? undefined : translate(builtIn ? 'apps.permissionsNoteBuiltIn' : 'apps.permissionsNotePhone')}
-    uninstallNote={remote ? undefined : translate('apps.manageUninstallNotePhone')}
     iconDataUrl={store.appIcons[appId]} enabled={enabled} switching={busy}
     lifecycle={appLifecycle({ installed, enabled, preinstalled: builtIn, canOpen: Boolean(main) && !builtIn }, translate)}
     locale={locale} translate={translate} hostKey={hostKey}

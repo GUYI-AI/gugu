@@ -155,7 +155,7 @@ interface SessionAppCatalog {
   /** `agentUserId`: the calling agent's gugu id, stamped on its program calls (F16 `_meta['gugu/agent']`). */
   tools(grantKey: string, agentUserId?: string, name?: string, forJs?: boolean): Promise<CatalogTool[]>
   /** Every installed App and what this session can do with it now; with `withMarket`, the market's Apps not installed here too. */
-  apps(grantKey: string | undefined, withMarket: boolean): Promise<{ apps: AppSearchHit[]; market?: string; account?: string }>
+  apps(grantKey: string | undefined, withMarket: boolean): Promise<{ apps: AppSearchHit[]; market?: string }>
   /** The skills of the Apps this session reaches now, listed with their tools (an App given after it opened, too). */
   skills(grantKey: string): Promise<ExtensionSkill[]>
 }

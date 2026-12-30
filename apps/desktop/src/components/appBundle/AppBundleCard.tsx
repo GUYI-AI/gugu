@@ -18,8 +18,8 @@ import { deviceScopeTrayDevices, LOCAL_DEVICE_SCOPE } from '@/session/renderer/f
 import { machineChoiceFromHost, machineTakesInstall } from '@/session/renderer/features/remote-hosts/machine-choice'
 import { MachinePicker } from '@/session/renderer/features/remote-hosts/machine-picker'
 import { remoteHostsStore } from '@/session/renderer/features/remote-hosts/remote-hosts-store'
-import { INSTALL_CONSENT_HUMAN_WINDOW_MS } from '@shared/extensions/host-actions'
-import { answered, InstallRefusedError } from '@/session/shared/extensions/install-agreed-on'
+import { alsoOnMachines, INSTALL_CONSENT_HUMAN_WINDOW_MS, type InstallAlsoOnMachine } from '@shared/extensions/host-actions'
+import { answered, installAgreedOn, InstallRefusedError } from '@/session/shared/extensions/install-agreed-on'
 import { rendererLogger } from '../../lib/log'
 import { useTheme } from '../../store/theme'
 import { SessionUiTheme } from '../sessionpage/SessionUiTheme'
@@ -160,32 +160,51 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
     if (data.installed) setAwaiting(data.version)
     if (data.installed && data.updatedFrom) setUpdatedTo(data.version)
   }
-  // D-31 On another machine picked: that one fetches and checks the package and hands back what it would ask; the person
-  // is asked here, where they clicked, and it installs only the bytes they agreed to, given where they ticked.
-  // It reads the same message as the same person (#7290), or fetches the old card's URL.
-  const installThere = async (target: { id: string; label: string }, pkg: PackageCard) => {
+  // D-31 On a machine picked (another one, or this one with others to tick): that one fetches and checks the package and
+  // hands back what it would ask; the person is asked here, where they clicked, and it installs only the bytes they agreed
+  // to, given where they ticked. owner 10-16: the same sheet lists the person's other online computers, and the same yes
+  // puts it on each one ticked (`installAgreedOn`), that computer's own install of this card's package.
+  // Each computer reads the same message as the same person (#7290), or fetches the old card's URL.
+  const installVia = async (target: { id: string; label: string } | null, alsoOn: InstallAlsoOnMachine[], pkg: PackageCard) => {
     const card = { ...installPackageOf(pkg), ...(chatId ? { chatId } : {}) }
-    const at = (consent: HandedConsent) => rpcOn(target.id).extensions.installAttachment({ ...card, consent })
+    const at = (id: string | null) => (consent: HandedConsent) =>
+      rpcOn(id).extensions.installAttachment({ ...card, consent })
+    // The other computers ticked go on as installs there, not installs for this chat (architecture I3): the sheet named what
+    // this chat gets on the computer it asked for, so another computer adds no row of this chat's on its own.
+    const alsoAt = (id: string) => (consent: HandedConsent) =>
+      rpcOn(id).extensions.installAttachment({ ...installPackageOf(pkg), consent })
+    let also: string[] = []
+    let digest: string | null = null
+    /** What stopped this device's own install, thrown once the computers ticked with it have each said theirs. */
+    let hereStopped: unknown = null
     try {
       // Both answers are read by `answered`, as installAgreedOn reads them: E-05 at either step throws InstallRefusedError.
-      let data = answered(await at({ kind: 'return' }), 'no answer')
+      let data = answered(await at(target?.id ?? null)({ kind: 'return' }), 'no answer')
       if (!data) throw new Error('no answer')
       if (data.outcome === 'ask' && 'ask' in data) {
         // Nothing to agree to (`asks` false): the click was the yes.
-        const digest = data.ask.manifestDigest
+        digest = data.ask.manifestDigest
         if (data.asks !== false) {
-          const ask = { ...data.ask, machine: target.label }
-          const sheet = askInShell(installConsentPrompt(ask, ask.manifest), `${target.id}:${ask.manifestDigest}`, INSTALL_CONSENT_HUMAN_WINDOW_MS, ask.given, undefined, target.label)
+          const ask = target ? { ...data.ask, machine: target.label } : data.ask
+          const sheet = askInShell(installConsentPrompt(ask, ask.manifest), `${target?.id ?? 'here'}:${ask.manifestDigest}`, INSTALL_CONSENT_HUMAN_WINDOW_MS, ask.given, undefined, target?.label, alsoOn)
           if (!sheet) throw new Error('No consent sheet in this window to ask the person with')
-          if ((await sheet).outcome !== 'confirmed') return
+          const answer = await sheet
+          if (answer.outcome !== 'confirmed') return
+          also = answer.alsoOn ?? []
         }
-        data = answered(await at({ kind: 'given', digest }), 'no answer')
+        data = answered(await at(target?.id ?? null)({ kind: 'given', digest }), 'no answer')
         if (!data) throw new Error('no answer')
       }
-      sayThere(target.id, target.label, data.installed)
+      if (target) sayThere(target.id, target.label, data.installed)
+      else {
+        if (data.installed) setAwaiting(data.version)
+        if (data.installed && 'updatedFrom' in data && data.updatedFrom) setUpdatedTo(data.version)
+      }
     } catch (error) {
-      // The machine picked says what it came to in its own line.
-      if (error instanceof InstallRefusedError) {
+      // The machine picked says what it came to in its own line; this device's is said by installFromCard — after the
+      // computers ticked with it, which install and say theirs whatever happened here (refused, or the network).
+      if (!target) hereStopped = error
+      else if (error instanceof InstallRefusedError) {
         log.info({ package: packageKey(pkg), machine: target.id, reason: error.refusal.reason }, 'extension package from chat was refused')
         sayThere(target.id, target.label, false, refusedLine(error.refusal, target.label))
       } else {
@@ -193,13 +212,32 @@ export const AppBundleCard = observer(function AppBundleCard({ meta, card, isMin
         sayThere(target.id, target.label, false)
       }
     }
+    // The other computers ticked under the same yes: each its own install, each said — refused ones with what is there.
+    for (const id of also) {
+      const label = alsoOn.find((one) => one.id === id)?.label ?? id
+      const said = await installAgreedOn(alsoAt(id), async () => ({ digest: digest! })).then(
+        () => ({ installed: true }),
+        (error: unknown) => {
+          if (error instanceof InstallRefusedError) {
+            log.info({ package: packageKey(pkg), machine: id, reason: error.refusal.reason }, 'extension package from chat was refused on another computer')
+            return { installed: false, refused: refusedLine(error.refusal, label) }
+          }
+          log.warn({ package: packageKey(pkg), machine: id, error: error instanceof Error ? error.message : String(error) }, 'extension package from chat was not installed on another computer')
+          return { installed: false }
+        },
+      )
+      sayThere(id, label, said.installed, 'refused' in said ? said.refused : undefined)
+    }
+    if (hereStopped) throw hereStopped
   }
   const installFromCard = async (pkg: PackageCard) => {
     setInstall('installing')
     setThere([])
     setRefused(null)
     try {
-      await (machine ? installThere(machine, pkg) : installHere(pkg))
+      // The person's other online computers, each by name: ticked in the sheet, the same yes installs there too.
+      const alsoOn = alsoOnMachines([...remoteHostsStore.hosts.values()].map(({ device }) => device), machine?.id)
+      await (machine || alsoOn.length > 0 ? installVia(machine, alsoOn, pkg) : installHere(pkg))
       setInstall('idle')
     } catch (error) {
       // E-05 here: what this device has did not come from a chat — said with what it is (`refusedLine`).

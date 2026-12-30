@@ -419,6 +419,8 @@ export interface GuguApi {
   sendToBackground(message: unknown): Promise<unknown>;
   /** What the background page broadcast. */
   onBackgroundMessage(handler: (message: unknown) => void): Off;
+  /** Puts your App on another of the person's computers, the one of `agent` (`user:<uuid>`) or `device` (`device:<id>`), with what they allowed it here; nothing is asked. Resolves once it is there; `installed: false`: it had this or a newer version. @since 91 */
+  installOn(target: { agent: string } | { device: string }): Promise<{ installed: boolean }>;
   /** To all your live pages; `0` is normal. */
   broadcastToViews(message: unknown): Promise<{ delivered: number }>;
   /** A page's `sendToBackground`; `from` is its context, stamped by gugu. */
@@ -436,7 +438,7 @@ export interface GuguApi {
   /** Hands words to someone: a member, an agent, a new agent, or a composer. No `to`: the person picks in gugu's sheet; `preselect` (85), one of their agents, is ticked there when the sheet lists it. */
   dispatch(text: string, options?: {
     to?: Target; draft?: true; refs?: Ref[]; images?: Blob[]; attach?: { file: string }[]; visible?: true;
-    offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; preselect?: string;
+    offer?: ('chat' | 'agent-in-chat' | 'person-in-chat' | 'my-agent' | 'new-agent')[]; spawn?: Spawn; delivery?: 'queue' | 'defer'; key?: string; arrival?: string; preselect?: string;
   }): Promise<{ to: Target; id?: string; deferred?: boolean } | { cancelled: true }>;
   /** gugu's sheet of the person's own agents, by the computer each is on, in your words. `write`: the `cloud.write` their press does, with the agent's bare id as the argument `agent` names. `unavailable` on a page an agent works. @since 31 */
   pickAgent(ask: { title: string; subject: string; body: string; action: string; search: string; empty: string; preselect?: string; write?: { name: string; args: Json; agent: string } }): Promise<{ agent: string; written?: unknown } | { cancelled: true }>;

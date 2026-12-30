@@ -155,7 +155,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     // seat its line never took, is not drawn until this opening's line writes.
     const at = this.seedRosters.get(chatId)
     const { memberReadSeqs, memberJoinSeqs } = (entry.written || at === undefined || at >= this.account(chatId).known ? this.readSeeds.get(chatId) : undefined) ?? NO_SEED
-    // The shared tail publishes before the viewport's own history. Only the latter is drawn here.
+    // A viewport draws its own history, even when the shared tail already contains a newer message.
     const messageWindow = window.getSnapshot(), previous = viewport.snapshot
     const { loading, openSettled } = shared
     if (previous && previous.messageWindow === messageWindow && previous.loading === loading && previous.openSettled === openSettled
@@ -189,8 +189,8 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     const stop = window.subscribe(() => {
       const entry = this.histories.get(chatId)!
       entry.view = { ...entry.view, messageWindow: window.getSnapshot() }
+      // Subscribers observe their own history. Notifying here makes them read the previous viewport again.
       super.set(chatId, window.getSnapshot().messages)
-      this.publish(chatId)
     })
     this.histories.set(chatId, { window, stop, receipts: new Set(), peopleRead: new Set(), view: {
       messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {}, memberJoinSeqs: {},

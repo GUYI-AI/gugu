@@ -577,6 +577,7 @@ describe('archiveSession', () => {
         },
         appMessage,
         appCall,
+        appPut: vi.fn(),
         appBundle: vi.fn(),
         appHistory: vi.fn(),
       });
@@ -609,6 +610,7 @@ describe('archiveSession', () => {
         },
         appMessage,
         appCall,
+        appPut: vi.fn(),
         appBundle: vi.fn(),
         appHistory: vi.fn(),
       });
@@ -628,6 +630,7 @@ describe('archiveSession', () => {
         archive: vi.fn(),
         appMessage,
         appCall,
+        appPut: vi.fn(),
         appBundle: vi.fn(),
         appHistory: vi.fn(),
       });
@@ -640,7 +643,7 @@ describe('archiveSession', () => {
     it('不勾「连同子会话」就只动点名的这一条,别的机器一台都不问', async () => {
       insertSession('only');
       const sessions = vi.fn();
-      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall, appBundle: vi.fn(), appHistory: vi.fn() });
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall, appPut: vi.fn(), appBundle: vi.fn(), appHistory: vi.fn() });
       await archiveSession('p1', 'only');
       expect(sessions).not.toHaveBeenCalled();
     });

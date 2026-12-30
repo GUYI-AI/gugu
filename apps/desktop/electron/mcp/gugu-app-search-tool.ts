@@ -26,7 +26,7 @@ export interface AppSearchHit extends AppSearchRecord {
   widgetViews?: { view: string; height: number }[]
 }
 /** The Apps this session reaches, read at every call; null where Apps do not reach the session (a side chat). */
-export type AppSearchSource = () => Promise<{ apps: AppSearchHit[]; market?: string; account?: string }> | null
+export type AppSearchSource = () => Promise<{ apps: AppSearchHit[]; market?: string }> | null
 
 /**
  * One page at most this many rows, and by default. A row is up to ~1 000 bytes (a subtitle of 30 and instructions of 160
@@ -35,7 +35,7 @@ export type AppSearchSource = () => Promise<{ apps: AppSearchHit[]; market?: str
  */
 const APP_SEARCH_PAGE_ROWS = 7
 
-const DESCRIPTION = `Find Apps — installed here (on, switched off, not given to you, unusable), in your owner's account but not here, and in the market — by keywords, state, category, risk or a file they open; at most ${APP_SEARCH_PAGE_ROWS} rows per call, follow next for more. Each row says what to do next; facets count what narrowing would leave.`
+const DESCRIPTION = `Find Apps — installed here (on, switched off, not given to you, unusable) and in the market — by keywords, state, category, risk or a file they open; at most ${APP_SEARCH_PAGE_ROWS} rows per call, follow next for more. Each row says what to do next; facets count what narrowing would leave.`
 
 const schema = z.object({
   query: z.string().optional().describe('Keywords: name, id, subtitle, instructions, categories.'),
@@ -57,7 +57,7 @@ export function registerGuguAppSearchTool(server: McpServer, source: AppSearchSo
     if (window.to - window.from + 1 > APP_SEARCH_PAGE_ROWS) {
       throw new Error(`app_search gives at most ${APP_SEARCH_PAGE_ROWS} rows a call; take the next page with rows "${window.from + APP_SEARCH_PAGE_ROWS}-${window.from + 2 * APP_SEARCH_PAGE_ROWS - 1}"`)
     }
-    const { apps, market, account } = await found
+    const { apps, market } = await found
     const { items, facets } = searchApps(apps, args)
     const told = (hit: AppSearchHit) => JS_APPS[hit.manifest.id] ?? hit.manifest.contributes.instructions
     const page = (items as AppSearchHit[]).slice(window.from - 1, window.to).map((hit) => ({
@@ -77,7 +77,7 @@ export function registerGuguAppSearchTool(server: McpServer, source: AppSearchSo
       ...(hit.tabs ? { tabs: hit.tabs } : {}),
       ...(hit.widgetViews?.length ? { widgetViews: hit.widgetViews } : {}),
     }))
-    const result = { ...describeWindow(window, items.length, page.length), items: page, facets, ...(market ? { market } : {}), ...(account ? { account } : {}),
+    const result = { ...describeWindow(window, items.length, page.length), items: page, facets, ...(market ? { market } : {}),
       note: 'If none fits and the person wants one made: guide_read apps → app_create (chat: group-json) → app_install(chat_id, data) → open it and use it with js. For a missing feature in an existing App: ask to fork (guide_read apps/publish/fork).',
     }
     return { content: [{ type: 'text', text: JSON.stringify(result) }] }

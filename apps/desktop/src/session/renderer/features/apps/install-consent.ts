@@ -7,6 +7,7 @@ import {
   type AppConsentEventDetail,
   type AppInstallConsentRequest,
   type AppInstallConsentResult,
+  type InstallAlsoOnMachine,
 } from '@shared/extensions/host-actions';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
 import { getLocaleSnapshot } from '@/i18n';
@@ -27,12 +28,7 @@ export type InstallConsentAsk = Omit<AppInstallConsentRequest, 'sourceDir'>;
  * The words: what it may do (`consentPrompt`), and where it came from — for a package from a chat who sent it (and whom it
  * would replace), for one from the market that it came from there.
  */
-export function installConsentPrompt(
-  request: InstallConsentAsk,
-  manifest: ExtensionManifest,
-  /** A phone's own Apps stay on that phone; a computer's install follows the account to the person's other computers. */
-  onPhoneItself = false
-): ConsentPrompt {
+export function installConsentPrompt(request: InstallConsentAsk, manifest: ExtensionManifest): ConsentPrompt {
   const locale = getLocaleSnapshot().resolvedLocale;
   const asked = consentPrompt(request.installed, request.revokedPermissions, manifest, translateSessionMessage, locale, request.market && localizedReleaseNotes(request.market, locale), request.machine);
   if (request.removeVariant) {
@@ -41,8 +37,7 @@ export function installConsentPrompt(
       description: `${translateSessionMessage(request.removeVariant.active ? 'apps.removeActiveVariantBody' : 'apps.removeVariantBody', values)}${request.removeVariant.active ? `\n\n${asked.description}` : ''}`,
       confirmLabel: translateSessionMessage('apps.removeVariantConfirm'), ...(request.removeVariant.active && asked.details ? { details: asked.details } : {}), variant: 'default' };
   }
-  const reach = request.installed || onPhoneItself ? asked : { ...asked, description: `${translateSessionMessage('apps.consentOtherComputers')}\n\n${asked.description}` };
-  const prompt = request.market ? withMarketSource(reach, translateSessionMessage) : reach;
+  const prompt = request.market ? withMarketSource(asked, translateSessionMessage) : asked;
   if (request.attachment) {
     // Whoever sent it may be gone (an agent whose profile was rebuilt): say so, not an empty name (摩擦单 F30).
     const from = request.attachment.from.trim() || translateSessionMessage('apps.consentFromDeletedAgent');
@@ -84,7 +79,9 @@ export function askInShell(
   /** D-31: the agent that asked for it. */
   requester?: AppConsentRequester,
   /** D-31: the computer it installs on, when that is not this one. */
-  machine?: string
+  machine?: string,
+  /** owner 10-16: the person's other computers it may also go on with the same yes. */
+  alsoOn?: InstallAlsoOnMachine[]
 ): Promise<AppInstallConsentResult> | null {
   const ask: Extract<AppConsentEventDetail, { type: 'ask' }> = {
     type: 'ask',
@@ -95,6 +92,7 @@ export function askInShell(
     ...(given ? { given } : {}),
     ...(requester ? { requester } : {}),
     ...(machine ? { machine } : {}),
+    ...(alsoOn?.length ? { alsoOn } : {}),
     confirmLabel: prompt.confirmLabel,
     ...(prompt.cancelLabel ? { cancelLabel: prompt.cancelLabel } : {}),
     shown: false,
@@ -111,7 +109,7 @@ export function askInShell(
       const answer = (event as CustomEvent<AppConsentAnswerDetail>).detail;
       if (answer?.requestId !== requestId) return;
       done();
-      resolve({ outcome: answer.outcome });
+      resolve({ outcome: answer.outcome, ...(answer.alsoOn ? { alsoOn: answer.alsoOn } : {}) });
     };
     // D-31 Answered on another surface (closeInstallConsent): not answered here.
     const onClosed = (event: Event) => {

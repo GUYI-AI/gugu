@@ -1,6 +1,7 @@
 import { isDeepEqual } from '@gugu/session-shared';
 import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { drawnWith, insertTurn, placeWaiting, saidIn, withoutRanInserts, type HeldInsert } from './inserts';
+import { TRANSPORT_PAYLOAD_BUDGET } from './transport-trim';
 import { InsertEchoes } from './insert-echoes';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -494,35 +495,44 @@ class RecordTimeline implements SessionTimeline {
     await this.echoesRead;
     const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
     const epoch = this.epochValue;
-    const current = this.currentTurns();
-    const at = current.findIndex((turn) => turn.id === input.beforeTurnId);
-    const before = at >= 0 ? current[at]! : this.knownPlaces.get(input.beforeTurnId) ?? await this.storedPlaceOf(input.beforeTurnId);
-    // 基准轮已经不在这份时间线里（分叉/回滚掉了）：如实说「前面没有了」，❌ 不退回去从头给一段 —— 那一段接不到手里那份上。
-    if (before === undefined) return { epoch, turns: [], hasOlder: false };
-    const precedes = (turn: TranscriptTurn) => compareTurns(turn, before) < 0;
-    let turns = current.filter(precedes);
-    // The next segment to read: the one `before` is in when it is stored, else the last one.
-    const stored = this.feed.storedCount;
-    let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
-    if (before.seq < stored) {
-      segment = segmentOf(before.seq);
-      turns = segment >= this.firstReadable ? (await this.storedPage(segment)).filter(precedes) : [];
-      segment -= 1;
+    for (;;) {
+      const current = this.currentTurns();
+      const at = current.findIndex((turn) => turn.id === input.beforeTurnId);
+      const before = at >= 0 ? current[at]! : this.knownPlaces.get(input.beforeTurnId) ?? await this.storedPlaceOf(input.beforeTurnId);
+      // 基准轮已经不在这份时间线里（分叉/回滚掉了）：如实说「前面没有了」，❌ 不退回去从头给一段 —— 那一段接不到手里那份上。
+      if (before === undefined) return { epoch, turns: [], hasOlder: false };
+      const precedes = (turn: TranscriptTurn) => compareTurns(turn, before) < 0;
+      let turns = current.filter(precedes);
+      // The next segment to read: the one `before` is in when it is stored, else the last one.
+      const stored = this.feed.storedCount;
+      let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
+      if (before.seq < stored) {
+        segment = segmentOf(before.seq);
+        turns = segment >= this.firstReadable ? (await this.storedPage(segment)).filter(precedes) : [];
+        segment -= 1;
+      }
+      let found = until === undefined ? -1 : turns.findLastIndex(reached);
+      while (found < 0 && turns.length < limit && segment >= this.firstReadable) {
+        const read = (await this.storedPage(segment)).filter(precedes);
+        if (until !== undefined) found = read.findLastIndex(reached);
+        turns = [...read, ...turns];
+        segment -= 1;
+      }
+      if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
+      // The live tail and the last segment meet at stored. If that boundary moved during the
+      // read, a turn from the old tail can occur twice and its successor be missing from the page.
+      if (before.seq >= stored && stored !== this.feed.storedCount) continue;
+      return this.olderPage(turns, found, limit, segment);
     }
-    let found = until === undefined ? -1 : turns.findLastIndex(reached);
-    while (found < 0 && turns.length < limit && segment >= this.firstReadable) {
-      const read = (await this.storedPage(segment)).filter(precedes);
-      if (until !== undefined) found = read.findLastIndex(reached);
-      turns = [...read, ...turns];
-      segment -= 1;
-    }
-    if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
+  }
+
+  private olderPage(turns: TranscriptTurn[], found: number, limit: number, segment: number): TimelineOlderResult {
     // An earlier segment can retire a placeholder already collected further down this very page.
-    turns = turns.filter((turn) => !this.hiddenInsert(turn));
-    const page = turns.slice(placeStart(turns, found >= 0 ? found : turns.length - limit));
+    const visible = turns.filter(turn => !this.hiddenInsert(turn));
+    const page = visible.slice(placeStart(visible, found >= 0 ? found : visible.length - limit));
     for (const turn of page) if (turn.seq < this.feed.storedCount) this.knowPlace(turn.id, turn);
-    const hasOlder = turns.length > page.length || segment >= this.firstReadable;
-    return { epoch, turns: page, hasOlder, ...this.olderLost(hasOlder) };
+    const hasOlder = visible.length > page.length || segment >= this.firstReadable;
+    return { epoch: this.epochValue, turns: page, hasOlder, ...this.olderLost(hasOlder) };
   }
 
   /** The first stored segment that can be read: those before it held only turns let go unwritten (`TurnFeed.lostCount`). */
@@ -597,8 +607,7 @@ class RecordTimeline implements SessionTimeline {
     const read = left.length ? await this.storedTurns(left.map(([, { seq }]) => seq)) : [];
     if (this.epochValue !== batch.cursor.epoch) return { ok: false, reset: this.lastResetReason ?? 'epoch_changed', snapshot: await this.getSnapshot() };
     const turns = [...read.filter((turn) => left.some(([id]) => id === turn.id)).map(wholePatch), ...batch.turns].sort(compareTurns);
-    // spec「补不上（…缺口太大）就整份重载」：缺口大过一份快照时，补缺口既不更省，拼接面还更大 —— 直接给整份。
-    if (turns.length > this.defaultLimit) return { ok: false, reset: 'gap_too_large', snapshot: await this.getSnapshot() };
+    if (!this.fitsPage(turns)) return { ok: false, reset: 'gap_too_large', snapshot: await this.getSnapshot() };
     return { ok: true, batch: { ...batch, turns } };
   }
 
@@ -610,7 +619,20 @@ class RecordTimeline implements SessionTimeline {
     if (this.resetFor(cursor)) return null;
     for (const [id, { at }] of this.leftAt) if (at > cursor.seq && !this.published.has(id)) return null;
     const batch = this.batchAfter(cursor.seq, options);
-    return batch.turns.length > this.defaultLimit ? null : { ok: true, batch };
+    return this.fitsPage(batch.turns) ? { ok: true, batch } : null;
+  }
+
+  private fitsPage(turns: readonly TurnPatch[]): boolean {
+    if (turns.length <= this.defaultLimit) return true;
+    // A new turn before waiting inputs moves each input one place. A reset would send the inputs
+    // again, hiding the new turn and discarding any pages the reader loaded. Only their positions
+    // travel here. Keep full updates within a page and the expanded patch list within its byte budget.
+    let left = this.defaultLimit;
+    for (const patch of turns) {
+      if (!patch.items.length && patch.itemIds.length === 1 && this.ownInsertTurns.get(patch.itemIds[0]!)?.turn.id === patch.id) continue;
+      if (--left < 0) return false;
+    }
+    return new TextEncoder().encode(JSON.stringify(turns)).byteLength <= TRANSPORT_PAYLOAD_BUDGET;
   }
 
   /** Why a reader at `cursor` reads a snapshot again; null: it can be sent what changed since. */

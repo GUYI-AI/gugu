@@ -83,6 +83,28 @@ Never draw a list of computers yourself. An agent started there: `spawn.device` 
 - The program learns that a page called (`"gugu/caller": "app"`), the tab's session and folder, and the agent when one works the page.
 - Another computer: 1 MB each way (`too-large`); no answer in 75 s is `unavailable`, and it may have run.
 
+## Your App on another of their computers
+
+Your App is on the computers it was installed on, so `callProgram` elsewhere fails until you put it there. Do it when the person makes that computer matter, such as picking an agent of it in `<gugu-agent-picker>`:
+
+```js
+$('#helper').addEventListener('change', async () => {
+  try {
+    await gugu.installOn({ agent: $('#helper').value })
+  } catch (error) {
+    $('#note').textContent = error.message
+  }
+})
+```
+
+<!-- table: calls installOn -->
+- `gugu.installOn(target: { agent: string } | { device: string }): { installed: boolean }` (a computer's page only; API 91): Puts your App on another of the person's computers, the one of `agent` (`user:<uuid>`) or `device` (`device:<id>`), with what they allowed it here; nothing is asked. Resolves once it is there; `installed: false`: it had this or a newer version.
+<!-- /table -->
+
+- What they allowed your App here goes with it, and nothing is asked. It takes some seconds: say so while you wait.
+- A computer that does not answer is an error; call again at the next pick. Only a page the person works may call it, not on a phone.
+- Upgrades, permissions and uninstalls there do not follow this computer: a later call brings an older version up to yours.
+
 ## Scripts the person approves
 
 For a machine with neither gugu nor your App on it: a bash script, run on this computer or over SSH. It needs `scripts:run:all-machines`.

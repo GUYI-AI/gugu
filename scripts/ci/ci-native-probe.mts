@@ -81,9 +81,10 @@ export function probeNativeModules({
   //    反复调用会一层层套 bind,也会把别人先打的补丁悄悄换掉(单测里 toBe 那条抓的就是它)。
   const originalDlopen = process.dlopen
   const opened: string[] = []
-  process.dlopen = (module, filename, flags) => {
-    opened.push(filename)
-    return originalDlopen.call(process, module, filename, flags)
+  // Node uses the argument count to select its default flags. Passing an extra undefined breaks dlopen on Linux.
+  process.dlopen = (...args) => {
+    opened.push(args[1])
+    return originalDlopen.call(process, ...args)
   }
   try {
     const attempts: NativeProbeAttempt[] = []

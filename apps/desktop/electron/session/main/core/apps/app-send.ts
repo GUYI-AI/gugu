@@ -13,7 +13,6 @@ import type { AppMessageAction, AppMessageOptions, AppMessageReceipt, RemoteAppC
 import type { AppComposeDetail } from '@shared/extensions/app-runtime-protocol';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
 import type { AgentReach } from '@shared/extensions/manifest';
-import { appDeviceId } from '@shared/extensions/machine-call';
 
 /** The codes an App reads off a failed send — the same whether the agent is here or on another computer. */
 const APP_SEND_CODES = ['denied', 'invalid', 'not-found', 'rate-limited', 'failed'] as const satisfies readonly AppSendError['code'][];
@@ -136,10 +135,6 @@ export async function dispatchForApp(
   const agentsHere = () => visibleAgentsForApp({ scope: 'all', extensionId: appId });
   const sheet = args.to === undefined || args.to === null ? await agentsHere() : null;
   const here = desktopDispatchHere(page, sheet);
-  // The person hands work to an agent or starts one on a computer: that computer gets this App too.
-  const picked = async (choice: { agent: string } | { device: string }) => {
-    if (!page.as) (await import('./account-apps-machine')).appPicked(appId, choice);
-  };
   return dispatchFromApp(
     {
       account,
@@ -159,14 +154,11 @@ export async function dispatchForApp(
           // Named by the call: within the App's own reach. Picked by the person: any of theirs, here or on its computer.
           const reach = agent.named ? appsService().agentReach(appId, 'agents:control') : 'all-machines';
           const receipt = await messageAgentFromHostApp(app, reach, { agentId: agent.agent, text, ...how }, { from: effects.from });
-          await picked({ agent: agent.agent });
           return { agent: agent.agent, ...receipt };
         },
         async spawn(prompt, spawn, selectedDevice) {
           // Checked where the call is read (app-dispatch-core `spawnOf`): a wrong field is refused there, never dropped here.
-          const device = selectedDevice ? `device:${selectedDevice}` : spawn.device;
-          if (device) await picked({ device: appDeviceId(device) });
-          const { agentId } = await spawnAgentForApp({ ...app, bySession: effects.from, prompt, ...spawn, ...(device ? { device } : {}) });
+          const { agentId } = await spawnAgentForApp({ ...app, bySession: effects.from, prompt, ...spawn, ...(selectedDevice ? { device: `device:${selectedDevice}` } : {}) });
           return agentId;
         },
       },
@@ -201,7 +193,7 @@ async function tellSessionFromApp(
   const { messageSessionFrom } = await sessionActions();
   return messageSessionFrom(
     (messageId, content) =>
-      buildExtensionEnvelope({ extensionId: appId, extensionName: appName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()) }),
+      buildExtensionEnvelope({ extensionId: appId, extensionName: appName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()), arrival: options.arrival }),
     sessionId,
     said,
     delivery,
@@ -224,7 +216,7 @@ async function messageAgentFromHostApp(
   const { extensionId: appId } = app;
   const to = args.agentId;
   // Checked where the call is read (`dispatchCallOf`); a built-in App names its own.
-  const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}) };
+  const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}), ...(args.arrival ? { arrival: args.arrival } : {}) };
   const { visibleAgentsForApp, sessionsElsewhere } = await import('@main/core/apps/app-agents');
   const sessionId = (await visibleAgentsForApp({ scope: reach, extensionId: appId })).get(to);
   if (sessionId) return tellSessionFromApp(app, sessionId, args.text, { ...how, ...options, to });
@@ -257,6 +249,6 @@ export async function answerAppMessage(caller: RemoteAppCaller, action: AppMessa
   const { visibleAgentsForApp } = await import('@main/core/apps/app-agents');
   const agents = await visibleAgentsForApp({ scope: 'all', extensionId: caller.extensionId });
   if (![...agents.values()].includes(sessionId)) throw new AppSendError('not-found', `session:${sessionId} is not an agent on this machine`);
-  const { delivery, key } = action;
-  return tellSessionFromApp(caller, sessionId, action.text, { delivery, key, to: `session:${sessionId}` });
+  const { delivery, key, arrival } = action;
+  return tellSessionFromApp(caller, sessionId, action.text, { delivery, key, arrival, to: `session:${sessionId}` });
 }

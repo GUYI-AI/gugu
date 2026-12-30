@@ -1189,35 +1189,10 @@ export const appsController = createRPCController({
     }
   },
 
-  /**
-   * Removes the App from every computer of the person (account sync carries it), its grants in chats too (I10).
-   * `keepData`: the removal was made on another computer — this one's private data of it stays, and a reinstall finds it.
-   */
-  /** The account's Apps this computer does not have, for the Installed page. */
-  accountApps: async () => {
+  /** `lastAnywhere`: none of the person's other computers has it (the renderer looked) — its grants in chats go too (I10). */
+  uninstall: async (args: { extensionId: string; lastAnywhere?: boolean }) => {
     try {
-      const { accountOnlyApps } = await import('./account-apps-machine');
-      const data = (await accountOnlyApps()).map(({ appId, record }) => ({ id: appId, name: record.code.name ?? appId, version: record.code.version }));
-      return { success: true as const, data };
-    } catch (error) {
-      log.warn('The account\'s Apps were not read', { error });
-      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
-  /** The person opens one of those: put in as their account has it, nothing asked. */
-  openFromAccount: async (args: { extensionId: string }) => {
-    try {
-      const { takeFromAccount } = await import('./account-apps-machine');
-      await takeFromAccount(args.extensionId);
-      return { success: true as const };
-    } catch (error) {
-      log.warn('An App of the account\'s was not installed here', { extensionId: args.extensionId, error });
-      return { success: false as const, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
-  uninstall: async (args: { extensionId: string; keepData?: boolean }) => {
-    try {
-      const identity = args.keepData ? null : appsService().identityOf(args.extensionId);
+      const identity = args.lastAnywhere ? appsService().identityOf(args.extensionId) : null;
       appsService().uninstall(args.extensionId);
       const stopped = revokeAppPrograms(args.extensionId).catch((error: unknown) => {
         log.warn('Uninstalled App program cleanup failed', { extensionId: args.extensionId, error });
@@ -1238,7 +1213,7 @@ export const appsController = createRPCController({
           const grants = identity ? await import('@main/core/apps/app-given') : null;
           if (!appsService().isInstalled(appId)) {
             if (identity) void grants!.forgetAccountGrants(identity);
-            if (!args.keepData) await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
+            await removeUninstalledLeftovers(app.getPath('userData'), appDataRoot(appId), appId);
           }
         }
       });

@@ -133,8 +133,7 @@ export {
   spawnAgentForApp,
   answerAppCall,
   answerAppBundle,
-  accountAppsChanged,
-  accountOnlyApps,
+  answerAppPut,
   answerAppHistory,
   // @@@2374 —— `gugu_session` 的 app_* 动作分派。宿主(main.ts)按 `EmdashBridgeModule`
   // 调它,而那只是个 TS 类型:漏在这张清单外**不会**有任何编译期或加载期报错,直到 agent 真
@@ -249,7 +248,7 @@ export { onAnotherAccountShown } from '@main/core/view-state/controller'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
 export { callerSessionContext as emdashAgentSessionContext } from '@main/core/apps/app-programs'
 // @@@touchid-passkey 网页要选通行密钥时,对话框挂在那张网页此刻所在、看得见的咕咕窗口上(停放着 / 窗口收起 ⇒ 无)。
-export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser/browser-page-views'
+export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser/placed-page'
 // #6264「别的机器上的编程只给用 SSH 装上的机器」:
 //  · server 模式:账号进程开本机套接字,设备连接(`gugu-server link`)与 open-url 经它到账号进程;
 //  · 桌面:宿主注入「这台机器怎么直连」(SSH 一步装好时记下的映射),会话页据此开直连终端。

@@ -10,7 +10,6 @@ import { GuguMcpHost, type GuguMcpHostPersistence } from './gugu-mcp-host'
 import type { ExtensionSkill } from '@gugu/session-core/agents/plugins'
 import type { CatalogTool } from './mcp/gugu-catalog-tools'
 import type { AppSearchHit } from './mcp/gugu-app-search-tool'
-import type { AccountApp } from './session/main/core/apps/account-apps-sync'
 import { JS_APPS } from '@shared/extensions/js-apps'
 import type { CloudMarketEntry } from '@shared/extensions/market'
 import { claimedSuffixes, extensionTabKind, type ExtensionManifest } from '@shared/extensions/manifest'
@@ -142,21 +141,6 @@ function marketApp(entry: CloudMarketEntry & { firstPublishedAt: string }): AppS
   }
 }
 
-/** An App of the person's account that this computer does not have, as its app_search row: installing it asks nothing. */
-function accountApp({ appId, record }: AccountApp, offered: CloudMarketEntry | undefined): AppSearchHit {
-  const { code, permissions } = record
-  return {
-    // The market's manifest when it carries the App; else what the account keeps of it, enough to find and name it.
-    manifest: offered?.manifest ?? {
-      id: appId, name: code.name ?? appId, ...(code.subtitle ? { subtitle: code.subtitle } : {}), version: code.version,
-      permissions, contributes: { tabs: [] },
-    } as unknown as ExtensionManifest,
-    version: code.version,
-    state: 'account',
-    next: `In your owner's account, not installed on this computer: catalog_call app_install { app: "${appId}" } installs it here with nothing to approve.`,
-  }
-}
-
 /**
  * One call into a program, native or through the catalog: permissions read now, the caller stamped, handed files
  * checked as the caller, progress passed back.
@@ -196,29 +180,17 @@ async function skillsReached(deps: { programs: () => AppPrograms; skills?: () =>
   return found
 }
 
-/**
- * The installed Apps' rows with the market's dates, then the account's Apps and the market's not installed here; a market
- * or account not reached is said, never dropped.
- */
-async function withMarketApps(deps: {
-  market: () => Promise<readonly (CloudMarketEntry & { firstPublishedAt: string })[]>
-  account?: () => Promise<readonly AccountApp[]>
-}, installed: readonly CatalogInstalledApp[], apps: AppSearchHit[]): Promise<{ apps: AppSearchHit[]; market?: string; account?: string }> {
-  const notReached = (error: unknown) => `not reached (${error instanceof Error ? error.message : String(error)})`
-  const [market, account] = await Promise.allSettled([deps.market(), deps.account?.() ?? Promise.resolve([])])
-  const offers = market.status === 'fulfilled' ? market.value : []
-  const own = account.status === 'fulfilled' ? account.value : []
-  // An installed App the market carries sorts by the market's dates too (newest / updated).
-  const dated = new Map(offers.map((entry) => [entry.manifest.id, { publishedAt: entry.publishedAt, firstPublishedAt: entry.firstPublishedAt }]))
-  const here = new Set([...installed.map((app) => app.manifest.id), ...own.map((app) => app.appId)])
-  return {
-    apps: [
-      ...apps.map((app) => ({ ...app, ...dated.get(app.manifest.id) })),
-      ...own.map((app) => ({ ...accountApp(app, offers.find((entry) => entry.manifest.id === app.appId)), ...dated.get(app.appId) })),
-      ...offers.filter((entry) => !entry.deprecated && !here.has(entry.manifest.id)).map(marketApp),
-    ],
-    ...(market.status === 'rejected' ? { market: `${notReached(market.reason)}; the market's Apps were not searched` } : {}),
-    ...(account.status === 'rejected' ? { account: `${notReached(account.reason)}; your owner's other computers' Apps were not searched` } : {}),
+/** The installed Apps' rows with the market's dates, then the market's Apps not installed here; a market not reached is said, never dropped. */
+async function withMarketApps(deps: { market: () => Promise<readonly (CloudMarketEntry & { firstPublishedAt: string })[]> },
+  installed: readonly CatalogInstalledApp[], apps: AppSearchHit[]): Promise<{ apps: AppSearchHit[]; market?: string }> {
+  try {
+    const market = await deps.market()
+    // An installed App the market carries sorts by the market's dates too (newest / updated).
+    const dated = new Map(market.map((entry) => [entry.manifest.id, { publishedAt: entry.publishedAt, firstPublishedAt: entry.firstPublishedAt }]))
+    const offered = market.filter((entry) => !entry.deprecated && !installed.some((app) => app.manifest.id === entry.manifest.id))
+    return { apps: [...apps.map((app) => ({ ...app, ...dated.get(app.manifest.id) })), ...offered.map(marketApp)] }
+  } catch (error) {
+    return { apps, market: `not reached (${error instanceof Error ? error.message : String(error)}); only the Apps installed here were searched` }
   }
 }
 
@@ -237,8 +209,6 @@ export function createAppCatalog(deps: {
   apps: () => readonly CatalogInstalledApp[]
   /** The market's Apps, from the index in hand (main: `cloudExtensionMarket().entries()`). */
   market: () => Promise<readonly (CloudMarketEntry & { firstPublishedAt: string })[]>
-  /** The account's Apps this computer does not have. */
-  account?: () => Promise<readonly AccountApp[]>
 }) {
   const native = new Map<string, Set<string>>()
   /** #6634 问题 16 Why each program whose tools/list failed at its last listing is not in the catalog; gone once it lists. */
@@ -290,10 +260,10 @@ export function createAppCatalog(deps: {
     /**
      * Every installed App with what this session can do with it now, read like the programs: off (the person's switch),
      * refused agents (its permissions, a broken configuration), not given to this agent (D-30), a program that does not
-     * list or gives agents nothing, or on. `withMarket` adds the account's and the market's Apps not installed here; one not
-     * reached is said, never dropped. An App's programs are asked here (side by side), so its state never waits on a listing before it.
+     * list or gives agents nothing, or on. `withMarket` adds the market's Apps not installed here; a market not reached is
+     * said, never dropped. An App's programs are asked here (side by side), so its state never waits on a listing before it.
      */
-    async apps(session: string | undefined, withMarket: boolean): Promise<{ apps: AppSearchHit[]; market?: string; account?: string }> {
+    async apps(session: string | undefined, withMarket: boolean): Promise<{ apps: AppSearchHit[]; market?: string }> {
       const programs = deps.programs()
       const installed = deps.apps()
       const stateOf = async (app: CatalogInstalledApp): Promise<Pick<AppSearchHit, 'state' | 'next' | 'tabs'>> => {

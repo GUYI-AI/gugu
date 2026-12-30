@@ -27,6 +27,7 @@ import {
 } from './lib/window-chrome'
 import { LocalizationProvider } from './i18n'
 import { startShellChromeTone } from './platform/capacitorShellChrome'
+import { startPhoneApplicationIcon } from './platform/capacitorApplicationIcon'
 import { installTextScale } from './mobile/textScale'
 import { BuildTagBadge } from './components/BuildTagBadge'
 import { startFirstRunApps } from './components/appSlot/firstRunApps'
@@ -103,6 +104,7 @@ document.documentElement.style.setProperty('--titlebar-actions-lane', `${titleba
 notifyHostTheme()
 // 安卓壳的系统栏同理(@@@mobile-shell-chrome),开机一次、之后跟属性走。
 startShellChromeTone()
+startPhoneApplicationIcon()
 if (isAndroidStartupRuntime()) document.documentElement.setAttribute('data-native-android', '')
 
 // ❌ 别改回 `ReactDOM.createRoot(...)`:热更新会重新执行本模块,那样会在同一个 `#root` 上

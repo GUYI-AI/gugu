@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { locateFindRange, paintFindHighlight } from '@gugu/session-chat-ui/find-highlight'
 import { afterPaint } from '@/lib/afterPaint'
@@ -12,6 +12,16 @@ type MessageRowProps = {
   flash?: boolean
   style?: CSSProperties
   parked?: boolean
+}
+
+// The gutter ref runs once its body is in the DOM. Insert the portal host before the body so
+// the avatar precedes the message in focus order and is never clipped by content-visibility.
+function mountTrack(gutter: HTMLDivElement) {
+  const track = gutter.ownerDocument.createElement('div')
+  track.dataset.avatarTrack = ''
+  track.className = 'pointer-events-none absolute z-[1] flex select-none flex-col justify-end'
+  gutter.closest(`[${ROW_BODY_ATTR}]`)!.before(track)
+  return track
 }
 
 /** One message's row element. Its aria-posinset and aria-setsize are written by the list, which knows when they change. */
@@ -32,19 +42,12 @@ export function MessageRow({ messageId, children, flash = false, parked = false,
     paintFindHighlight(document, owner, locateFindRange(row, words, 0), 'gugu-search-hit')
     return () => paintFindHighlight(document, owner, null, 'gugu-search-hit')
   }, [flash, messageId])
-  // @@@avatar-track - the group avatar's track goes before the body, outside what content-visibility skips (StickyGroupAvatar).
-  const [wantsTrack, setWantsTrack] = useState(false)
-  const [track, setTrack] = useState<HTMLDivElement | null>(null)
-  const host = useMemo(() => ({ track, want: setWantsTrack }), [track])
   return (
     <div ref={ownRef} data-parked-message={parked || undefined} role={parked ? undefined : 'listitem'} data-msg-id={parked ? undefined : messageId} className={flash ? 'gg-msg-row msg-src-flash' : 'gg-msg-row'} style={style}>
-      {/* z-[1]: the body's containment makes it a stacking context painted as z-index 0, after the track; above it, the avatar
-          is drawn and hit beside its own bubble. */}
-      {wantsTrack && <div ref={setTrack} data-avatar-track="" className="pointer-events-none absolute z-[1] flex select-none flex-col justify-end" />}
       {/* Contain the date divider's margins so the row's box (flow-list anchoring) covers the whole
           row when an older page changes which message owns that divider. */}
       <div {...{ [ROW_BODY_ATTR]: '' }} className="flow-root">
-        <AvatarTrackContext.Provider value={host}>{children}</AvatarTrackContext.Provider>
+        <AvatarTrackContext.Provider value={mountTrack}>{children}</AvatarTrackContext.Provider>
       </div>
     </div>
   )

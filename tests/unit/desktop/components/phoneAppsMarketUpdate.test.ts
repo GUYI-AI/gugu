@@ -352,7 +352,7 @@ describe('「App」 on the phone: an App’s settings page', () => {
     await until('remote app management', () => page('[data-testid="app-manage-page"]') !== null)
     await act(async () => { page('[data-testid="app-manage-uninstall-action"]')!.click() })
     await act(async () => { page('[data-testid="settings-apps-uninstall-confirm"]')!.click() })
-    expect(uninstall).toHaveBeenCalledExactlyOnceWith({ extensionId: 'notes' })
+    expect(uninstall).toHaveBeenCalledExactlyOnceWith({ extensionId: 'notes', lastAnywhere: false })
     expect(page('[data-testid="settings-apps-failed"]')?.textContent).toContain('Remote uninstall refused')
     expect(onClose).not.toHaveBeenCalled()
   })

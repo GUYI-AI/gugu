@@ -15,8 +15,6 @@ import {
   type ExtensionCapability,
   type ExtensionManifest,
 } from '@shared/extensions/manifest';
-import type { AppState } from '@shared/extensions/account-apps';
-import { hereGives } from '@shared/extensions/app-places';
 import { APP_ORIGINS, keptRevocations, type AppOrigin, type ApprovedApp } from '@shared/extensions/upgrade';
 import { appIdentityOf, appKey, type AppIdentity } from '@shared/extensions/app-identity';
 import { resolveAppSettings, type AppSettings } from '@shared/extensions/app-settings';
@@ -258,8 +256,6 @@ export class AppsService {
   private readonly disabledFile: JsonFile<string[]>;
   private readonly fullDisclosureFile: JsonFile<string[]>;
   private readonly dockFile: JsonFile<string[]>;
-  private readonly defaultInstallsFile: JsonFile<string[]>;
-  private readonly removedFile: JsonFile<string[]>;
   private readonly hiddenTabsFile: JsonFile<Record<string, string[]>>;
   private readonly autoUpdateOffFile: JsonFile<string[]>;
   private readonly givenHereFile: JsonFile<Record<string, string[]>>;
@@ -274,11 +270,6 @@ export class AppsService {
   private readonly unreadAuthorities = new Map<string, { scope: string; value: string }>();
   private readonly readings = new Map<string, { stamps: { file: string; stamp: FileStamp | null }[]; installed: InstalledApp }>();
 
-  /** Where the Apps and what is recorded about them are on this computer. */
-  get root(): string {
-    return this.rootDir;
-  }
-
   constructor(private readonly rootDir: string) {
     this.unreadBindingsFile = jsonFile(rootDir, '.conversation-unread-bindings.json', '{}', readUnreadBindings, 0o600);
     this.bindingAuthorsFile = jsonFile(rootDir, BINDING_AUTHORS_FILENAME, '{}', mapOf<BindingAuthor>(BINDING_AUTHORS_FILENAME, 'binding authors',
@@ -292,8 +283,6 @@ export class AppsService {
     this.revocationsFile = jsonFile(rootDir, REVOCATIONS_FILENAME, '{}', readRevocationsJson);
     this.disabledFile = jsonFile(rootDir, DISABLED_FILENAME, '[]', stringList(DISABLED_FILENAME, 'extension ids'));
     this.fullDisclosureFile = jsonFile(rootDir, FULL_DISCLOSURE_FILENAME, '[]', stringList(FULL_DISCLOSURE_FILENAME, 'extension ids'));
-    this.defaultInstallsFile = jsonFile(rootDir, '.default-installs.json', '[]', stringList('.default-installs.json', 'App ids'));
-    this.removedFile = jsonFile(rootDir, '.removed-apps.json', '[]', stringList('.removed-apps.json', 'App keys'));
     this.dockFile = jsonFile(rootDir, DOCK_FILENAME, '[]', stringList(DOCK_FILENAME, 'App ids'));
     this.hiddenTabsFile = jsonFile(rootDir, HIDDEN_TABS_FILENAME, '{}', mapOf<string[]>(HIDDEN_TABS_FILENAME, 'hidden tab names', (tabs) => Array.isArray(tabs) && tabs.every((tab: unknown) => typeof tab === 'string')));
     this.approvedScriptsFile = jsonFile(rootDir, APPROVED_SCRIPTS_FILENAME, '{}', mapOf<string[]>(APPROVED_SCRIPTS_FILENAME, 'script digests',
@@ -536,11 +525,6 @@ export class AppsService {
       this.variantsFile.write(variants);
     }
     this.applyFirstInstallDefaults(manifest, firstInstall);
-    this.markInstalledByDefault(manifest.id, false);
-    const { identity, previousIdentity } = approval;
-    // Another publisher's App took the id: the one it replaced is removed, as by uninstalling it.
-    if (previousIdentity && identity && appKey(previousIdentity) !== appKey(identity)) this.recordRemoved(previousIdentity, true);
-    if (identity) this.recordRemoved(identity, false);
     const installed = this.get(manifest.id);
     this.forgetAuthorities(manifest.id);
     if (approval.resetUnreadBinding) this.forgetConversationUnreadBindings(manifest.id);
@@ -683,56 +667,6 @@ export class AppsService {
     // The installed version's binding was approved when it landed, so what is new is measured against it.
     const bindings = manifest.permissions?.bindings;
     return permissions ? { ...manifest, permissions: { ...permissions, ...(bindings ? { bindings } : {}) } } : manifest;
-  }
-
-  /**
-   * What the person's account keeps of an App installed here (account-apps.ts), less where its bytes are held; null when
-   * nothing names it across computers (`identityOf`).
-   */
-  accountState(appId: string): AppState | null {
-    const identity = this.identityOf(appId);
-    if (!identity) return null;
-    const { manifest, manifestDigest } = this.get(appId);
-    const origin = this.origins()[appId]!;
-    const publisher = this.publishers()[appId];
-    const agreed = this.approvedManifest(appId).permissions;
-    const stored = this.settingsFile.read();
-    const given = this.givenHere(identity);
-    return {
-      code: {
-        origin, version: manifest.version, digest: manifestDigest, ...(publisher ? { publisher } : {}),
-        name: manifest.name, ...(manifest.subtitle ? { subtitle: manifest.subtitle } : {}),
-      },
-      permissions: { capabilities: [...(agreed?.capabilities ?? [])], network: [...(agreed?.network ?? [])] },
-      revoked: this.revokedPermissions(appId),
-      enabled: this.isEnabled(appId),
-      autoUpdate: !this.autoUpdateOffIds().includes(appId),
-      toolsListed: this.disclosure(appId) === 'full',
-      everyAgent: hereGives(given),
-      settings: Object.hasOwn(stored, appId) ? stored[appId]! : {},
-      credentials: this.credentialChoicesFile.read()[appId] ?? {},
-      scripts: this.approvedScripts(appId),
-    };
-  }
-
-  /** Put in by gugu's first-run set and not installed by anyone since (account-apps-sync.ts). */
-  installedByDefault(appId: string): boolean {
-    return this.defaultInstallsFile.read().includes(appId);
-  }
-
-  markInstalledByDefault(appId: string, byDefault: boolean): void {
-    const ids = this.defaultInstallsFile.read();
-    if (ids.includes(appId) === byDefault) return;
-    this.defaultInstallsFile.write(byDefault ? [...ids, appId] : ids.filter((id) => id !== appId));
-  }
-
-  /** Permissions the person agreed to for this App on another of their computers. */
-  approvePermissions(appId: string, permissions: AppState['permissions']): void {
-    const identity = this.identityOf(appId);
-    if (!identity) return;
-    const grants = this.grantsFile.read();
-    grants[appKey(identity)] = mergeInstallPermissions(permissions as ExtensionManifest['permissions'], this.get(appId).manifest);
-    this.grantsFile.write(grants);
   }
 
   variants(id: string): AppVariants {
@@ -1093,7 +1027,6 @@ export class AppsService {
     // localStorage would outlive it. Nothing is destroyed until every step that
     // can fail has succeeded.
     this.forgetAuthorities(appId);
-    this.markInstalledByDefault(appId, false);
     this.forgetConversationUnreadBindings(appId);
     this.forgetBindingAuthors(appId);
     this.forgetCredentialChoices(appId);
@@ -1138,29 +1071,7 @@ export class AppsService {
 
     const trash = path.join(this.rootDir, `${TRASH_PREFIX}${appId}-${randomHex()}`);
     fs.renameSync(target, trash);
-    if (identity) this.recordRemoved(identity, true);
     removeTreeSync(trash);
-  }
-
-  /**
-   * The Apps removed here and not put back, as `appKey`. Only the person's removal is recorded: an App that is merely
-   * not found or cannot be read was not removed by anyone (account-apps-sync.ts).
-   */
-  removedApps(): string[] {
-    return this.removedFile.read();
-  }
-
-  /** The account has this removal now. */
-  forgetRemoved(key: string): void {
-    const keys = this.removedFile.read();
-    if (keys.includes(key)) this.removedFile.write(keys.filter((one) => one !== key));
-  }
-
-  private recordRemoved(app: AppIdentity, removed: boolean): void {
-    const keys = this.removedFile.read();
-    const key = appKey(app);
-    if (keys.includes(key) === removed) return;
-    this.removedFile.write(removed ? [...keys, key] : keys.filter((one) => one !== key));
   }
 
   /**

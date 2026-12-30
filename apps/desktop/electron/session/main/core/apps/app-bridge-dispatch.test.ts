@@ -76,7 +76,6 @@ const hooks = vi.hoisted(() => ({
   pick: vi.fn(),
   deviceCard: vi.fn(),
   inWindow: vi.fn(),
-  appPicked: vi.fn(),
   link: vi.fn<() => Promise<LinkOpenOutcome>>(),
   linkTo: vi.fn(),
   enabled: true,
@@ -138,7 +137,6 @@ vi.mock('../app-pages/webview', async load => ({
   ...await load<typeof import('../app-pages/webview')>(),
   resolveAppBridgePreload: () => '/synthetic-preload.js',
 }));
-vi.mock('./account-apps-machine', () => ({ appPicked: hooks.appPicked }));
 vi.mock('./app-look-picture', () => ({
   endPictures: vi.fn(),
   pictureOf: async () => ({ mimeType: 'image/png', data: 'fake-picture' }),
@@ -951,8 +949,6 @@ describe('extension host method routing', () => {
     expect(told()).toBe(before);
     setPickedDevices({ [APP]: { ...device, online: false } });
     await vi.waitFor(() => expect(told()).toBe(before + 1));
-    // Each newly picked computer is asked for the App once; going offline is no new pick.
-    await vi.waitFor(() => expect(hooks.appPicked.mock.calls).toEqual([[APP, { device: 'studio' }], ['another-app', { device: 'studio' }]]));
     setPickedDevices({});
     expect(await call(PAGE, 'getContext')).not.toHaveProperty('value.device');
   });

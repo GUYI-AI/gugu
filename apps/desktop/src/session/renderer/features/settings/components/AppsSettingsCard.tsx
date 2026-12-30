@@ -33,12 +33,9 @@ import {
   setAutoUpdate,
   setDisclosure as setDisclosureOn,
   useInstalledApps,
-  LOCAL_HOST,
   WORKSPACE_APP_ID,
   type AppDisclosureLevel,
 } from '@renderer/features/apps/installed-apps';
-import { useAccountApps } from '@renderer/features/apps/installed/use-account-apps';
-import { useTranslation } from 'react-i18next';
 import { useReplica, refreshFailure } from '@/lib/replica';
 import { writeOver } from '../../../../../lib/messages/replicaWrite';
 import { Unknown } from '@/components/ui/Unknown';
@@ -47,12 +44,15 @@ import { toast } from '@renderer/lib/hooks/use-toast';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { PageHeader } from '@renderer/lib/components/page-header';
 import { log } from '@renderer/utils/logger';
+import { rpcOn } from '@renderer/lib/ipc';
+import { installAgreedOn } from '@shared/extensions/install-agreed-on';
 import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import type { ConsentPrompt } from '@renderer/features/apps/app-consent';
 import { ConsentBody } from '@/components/appBundle/ConsentDetails';
-import { computerNamed } from '@renderer/features/apps/app-consent';
 import { askInShell, installConsentPrompt, type InstallConsentAsk } from '@renderer/features/apps/install-consent';
-import { INSTALL_CONSENT_HUMAN_WINDOW_MS, type InstallGrant } from '@shared/extensions/host-actions';
+import { alsoOnMachines, INSTALL_CONSENT_HUMAN_WINDOW_MS, type InstallGrant, type InstallAlsoOnMachine } from '@shared/extensions/host-actions';
+import { findRemoteHostsBridge } from '@shared/remote-hosts';
+import { installedElsewhere } from '@renderer/features/apps/installed-elsewhere';
 import { appAgentStatus, appDataBytes, marketChanged, marketEntry, marketSearch, marketShelf, MarketUnreachable, useMarketInstallRanking } from '@renderer/features/apps/market-replicas';
 import { revokedPermissions } from './NotificationSettingsCard';
 import { AgentMarketContent, type AgentMarketFilter } from '@renderer/features/apps/panel/agent-market-content';
@@ -121,7 +121,6 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   onOpenInstalledApp?: (appId: string) => void;
 }) {
   const { translate, locale } = useSessionMessages();
-  const { t } = useTranslation('main');
   const inventoryOnly = !!renderInstalledApps;
   // #6264 资源库看的是哪台咕咕:本机是全局那份清单与 `rpc.extensions`;另一台咕咕桌面是它自己的那份,
   // 动作经设备 RPC 转到它的主进程,它自己的窗口跟着补上 / 撤下 tab。页面长相不变。
@@ -146,9 +145,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   // #6387
   const agentStatusReading = useReplica(appAgentStatus, [host.key], { read: !machineOffline });
   const agentStatus = agentStatusReading.state === 'value' ? agentStatusReading.value : null;
-  // Only the Installed page of this computer lists what the account has and this computer does not.
-  const elsewhere = useAccountApps(inventoryOnly && host.key === LOCAL_HOST, onOpenInstalledApp);
-  const inventoryError = refreshFailure(installed) ?? refreshFailure(revokedReading) ?? refreshFailure(agentStatusReading) ?? elsewhere.failure;
+  const inventoryError = refreshFailure(installed) ?? refreshFailure(revokedReading) ?? refreshFailure(agentStatusReading);
   const notice = deviceScopeNotice(
     { remote, error: inventoryError, hasData: installed.state === 'value', cloud: remoteHostsStore.cloudScope(remote?.deviceId) },
     translate
@@ -409,8 +406,8 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
    *
    * ⚠️ 用户点头的是「这个包声明了什么」:main 读的是解开的那一份 manifest,不是清单上那张卡片写的。
    */
-  const installFromShelf = async (ref: MarketSourceRef, appId?: string, options: { waitForAnswer?: boolean } = {}) => {
-    const { waitForAnswer = false } = options;
+  const installFromShelf = async (ref: MarketSourceRef, appId?: string, options: { singleMachine?: boolean } = {}) => {
+    const { singleMachine = false } = options;
     if (appId) {
       if (operation(appId)?.phase) return;
       beginPending(appId, 'inspecting');
@@ -434,7 +431,12 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       // Installing on another machine: the sheet names it, every sentence (main there does not know it is asked from here).
       const machine = remoteRef.current?.deviceLabel;
       const prompt = installConsentPrompt(machine ? { ...ask, machine } : ask, ask.manifest);
-      await askToInstall(prompt, ask.manifestDigest, ask.given, () => completeMarketInstall(ask), machine, waitForAnswer);
+      // owner 10-16「装的时候一次选好装到哪几台」: the person's other online computers, each by name, ticked in the same sheet.
+      const alsoOn = singleMachine ? undefined : alsoOnMachines(findRemoteHostsBridge()?.listDevices() ?? [], remoteRef.current?.deviceId);
+      await askToInstall(prompt, ask.manifestDigest, ask.given, async (also) => {
+        await completeMarketInstall(ask);
+        for (const deviceId of also ?? []) await installOnAlso(deviceId, alsoOn?.find((one) => one.id === deviceId)?.label ?? deviceId, ask);
+      }, machine, alsoOn, singleMachine);
     } catch (error) {
       finishVersion(ref.extensionId, ref.version, messageForUser(error));
       log.error('extension market install failed:', error);
@@ -485,17 +487,19 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     prompt: ConsentPrompt,
     digest: string,
     given: InstallGrant | undefined,
-    agreed: () => Promise<void>,
+    agreed: (alsoOn?: string[]) => Promise<void>,
     /** Another machine's App page: the one it installs on (its agents are that machine's). */
     machine?: string,
+    /** owner 10-16: the person's other computers it may also go on, with the same yes. */
+    alsoOn?: InstallAlsoOnMachine[],
     waitForAnswer = false
   ) => {
-    const inShell = given || waitForAnswer
-      ? askInShell(prompt, `${digest}:${Date.now()}`, INSTALL_CONSENT_HUMAN_WINDOW_MS, given, undefined, machine)
+    const inShell = given || alsoOn?.length || waitForAnswer
+      ? askInShell(prompt, `${digest}:${Date.now()}`, INSTALL_CONSENT_HUMAN_WINDOW_MS, given, undefined, machine, alsoOn)
       : null;
     if (inShell) {
       const answer = await inShell;
-      if (answer.outcome === 'confirmed') await agreed();
+      if (answer.outcome === 'confirmed') await agreed(answer.alsoOn);
       return;
     }
     const description = prompt.details ? <ConsentBody description={prompt.description} details={prompt.details} /> : prompt.description;
@@ -509,6 +513,23 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
       return;
     }
     showConfirm({ ...prompt, description, onSuccess: () => void agreed() });
+  };
+
+  /** owner 10-16 The same release on another of the person's computers, with the yes given in the sheet (`installAgreedOn`). */
+  const installOnAlso = async (deviceId: string, label: string, ask: InstallConsentAsk): Promise<void> => {
+    try {
+      const ref = { extensionId: ask.manifest.id, version: ask.manifest.version };
+      await installAgreedOn((consent) => rpcOn(deviceId).extensions.installFromMarket({ ref, consent }), async () => ({ digest: ask.manifestDigest }));
+      toast({ title: translateRef.current('apps.bundleCardInstalledOn', { machine: label }), tier: 'success' });
+    } catch (error) {
+      log.error('extension market install on another computer failed:', { deviceId, error });
+      toast({
+        title: translateRef.current('apps.installFailedOn', { machine: label }),
+        description: messageForUser(error),
+        tier: 'error',
+        action: { label: translateRef.current('apps.retry'), onClick: () => void installOnAlso(deviceId, label, ask) },
+      });
+    }
   };
 
   /** A market App the person agreed to (`given`): main installs the very bytes it read for that consent. */
@@ -665,7 +686,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const confirmUninstall = (app: { id: string; name: string }) => {
     showConfirm({
       title: translate('apps.uninstallConfirmTitle', { name: app.name }),
-      description: translate('apps.uninstallConfirmComputers', { name: app.name, computer: computerNamed(translate, remoteRef.current?.deviceLabel) }),
+      description: translate('apps.uninstallConfirmDescription', { name: app.name }),
       confirmLabel: translate('apps.uninstallAction'),
       variant: 'destructive',
       onSuccess: () => void uninstall(app),
@@ -681,7 +702,9 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     beginPending(app.id, 'uninstalling');
     try {
       // A machine picked in the device picker that cannot be reached rejects instead of answering: the same failure.
-      const result = await host.api.uninstall({ extensionId: app.id });
+      // I10 Off the last of the person's computers: its grants in chats go with it.
+      const lastAnywhere = !(await installedElsewhere(app.id, remoteRef.current?.deviceId ?? null));
+      const result = await host.api.uninstall({ extensionId: app.id, lastAnywhere });
       if (!result.success) throw new Error(result.error ?? '');
       await refresh();
       // 它的设置页随它一起没了:回到进来的地方(市场页还在,按钮回到「安装」);从别处直接进来的回「已安装」。
@@ -729,7 +752,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
     if (!state) return;
     if (state.kind === 'get' && item) void installFromShelf(item.ref, appId);
     // 更新:没新增权限直接换(按「更新」本身就是同意,spec「装与卸」);新增了的照旧问那几项。
-    else if (state.kind === 'update') void installFromShelf({ extensionId: appId, version: state.version }, appId, { waitForAnswer: !item });
+    else if (state.kind === 'update') void installFromShelf({ extensionId: appId, version: state.version }, appId, { singleMachine: !item });
     else if (state.kind === 'enable' && installed) void switchApp(installed, true);
     else if (state.kind === 'open') openApp(appId);
   };
@@ -891,7 +914,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         enabled: apps!.isEnabled(manifest.id),
         setEnabled: apps!.isPreinstalled(manifest.id) ? undefined : (next) => switchApp(manifest, next),
         update: state?.kind === 'update' ? async () => {
-          await installFromShelf({ extensionId: manifest.id, version: state.version }, manifest.id, { waitForAnswer: true });
+          await installFromShelf({ extensionId: manifest.id, version: state.version }, manifest.id, { singleMachine: true });
           return peekInstalledApps(host.key)?.manifests.find((entry) => entry.id === manifest.id)?.version === state.version;
         } : undefined,
         remove: apps!.isPreinstalled(manifest.id) ? undefined : async () => {
@@ -914,18 +937,6 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
         },
       });
     }
-    // What the account has and this computer does not, once read; one that just landed is drawn above.
-    if (elsewhere.reading.state === 'value') items.push(...elsewhere.reading.value.filter((app) => !items.some((item) => item.id === app.id)).map((app): InstalledItem => ({
-      id: `account:${app.id}`,
-      name: app.name,
-      version: app.version,
-      group: t('installedManager.elsewhereGroup'),
-      icon: (size) => <AppMonogram name={app.name} appId={app.id} style={{ width: size, height: size }} />,
-      busy: elsewhere.opening === app.id,
-      busyLabel: elsewhere.opening === app.id ? t('installedManager.openingHere') : undefined,
-      open: () => { void elsewhere.open(app.id).catch((error: unknown) => toast({ title: messageForUser(error), tier: 'error' })); },
-      openHere: () => elsewhere.open(app.id),
-    })));
     return renderInstalledApps(items, { loading: installed.state === 'unknown', error: installed.state === 'error' });
   }
 

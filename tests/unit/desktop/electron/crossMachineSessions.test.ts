@@ -454,6 +454,7 @@ describe('answering another machine', () => {
       app: vi.fn(async () => ({ id: 'm-1' })),
       appSpawn: vi.fn(async () => ({ agentId: 'user:a-new' })),
       appCall: vi.fn(),
+      appPut: vi.fn(),
       appBundle: vi.fn(),
       appHistory: vi.fn(),
       ...overrides,
@@ -470,6 +471,13 @@ describe('answering another machine', () => {
     expect(h.peers).toHaveBeenLastCalledWith('s-recipient')
     await expect(xm.answer('get', CALLER, { action: 'get', session_id: 's' }, h)).resolves.toEqual({ ran: true })
     expect(h.run).toHaveBeenCalledWith(CALLER, { action: 'get', session_id: 's' })
+  })
+
+  it('carries an App message\'s arrival line to the machine it is for, and refuses one that is not a line', async () => {
+    const APP = { kind: 'app', deviceId: 'phone', deviceLabel: 'phone', extensionId: 'board', extensionName: 'Board' } as const
+    const action = { action: 'message', session_ids: ['s'], text: 'work', arrival: 'reply with board__send' }
+    expect(parseAgentSessionRequest('message', APP, action)).toEqual({ caller: APP, action })
+    expect(parseAgentSessionRequest('message', APP, { ...action, arrival: 'a\nb' })).toEqual({ error: 'arrival is one line of text, at most 200 characters' })
   })
 
   it('starts an App agent through the App spawn core, with the same checked options and no borrowed session caller', async () => {
@@ -579,12 +587,12 @@ describe('agentSession.<action> arguments', () => {
     const app = vi.fn(async () => ({ id: 'm-1' }))
     const appCall = vi.fn()
     await expect(xm.answer('message', APP, { action: 'message', session_ids: ['s'], text: 'hi' }, {
-      peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appBundle: vi.fn(), appHistory: vi.fn(),
+      peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appPut: vi.fn(), appBundle: vi.fn(), appHistory: vi.fn(),
     })).resolves.toEqual({ id: 'm-1' })
     // A page's call on that machine (its program, its data folder): its own part, the verb and args as the page gave them.
     const CALL = { action: 'app_call', call_id: 'c-1', session_id: 's', version: '0.7.0', method: 'writeData', args: { path: 'journal.json', content: '{}' } } as const
     appCall.mockResolvedValueOnce(undefined)
-    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appBundle: vi.fn(), appHistory: vi.fn() })).resolves.toBeUndefined()
+    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appPut: vi.fn(), appBundle: vi.fn(), appHistory: vi.fn() })).resolves.toBeUndefined()
     expect(appCall).toHaveBeenCalledWith(APP, CALL)
     expect(app).toHaveBeenCalledWith(APP, { action: 'message', session_ids: ['s'], text: 'hi' })
     expect(run).not.toHaveBeenCalled()
@@ -671,7 +679,7 @@ describe('the family across machines', () => {
       'dev-b', 'agentSession.app_history', [APP, { action: 'app_history', session_ids: ['s-b'], before: 4 }],
     ]])
     const appHistory = vi.fn(async () => page)
-    const host = { peers: vi.fn(), run: vi.fn(), app: vi.fn(), appSpawn: vi.fn(), appCall: vi.fn(), appBundle: vi.fn(), appHistory }
+    const host = { peers: vi.fn(), run: vi.fn(), app: vi.fn(), appSpawn: vi.fn(), appCall: vi.fn(), appPut: vi.fn(), appBundle: vi.fn(), appHistory }
     await expect(xm.answer('app_history', APP, { action: 'app_history', session_ids: ['s'] }, host)).resolves.toEqual(page)
     expect(appHistory).toHaveBeenCalledExactlyOnceWith(APP, { action: 'app_history', session_ids: ['s'] })
     await expect(xm.answer('app_history', APP, { action: 'app_history', session_ids: ['s'], before: '4' }, host)).rejects.toMatchObject({ code: 'invalid_payload' })

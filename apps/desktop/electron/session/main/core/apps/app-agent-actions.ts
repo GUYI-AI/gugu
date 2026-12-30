@@ -374,8 +374,6 @@ interface AppAgentActionDependencies extends InstallDependencies {
   callerHasApp?: (appId: string) => Promise<boolean>;
   /** `app_install { market }`: the market an agent installs from (main: `cloudExtensionMarket()`); injectable, it goes to the network. */
   market?: Pick<CloudAppMarket, 'entry' | 'list' | 'materialize' | 'hold' | 'held' | 'discard'>;
-  /** `app_install { app }` of one only the account has (main: account-apps-machine.ts `takeFromAccount`). */
-  takeFromAccount?: (appId: string) => Promise<void>;
 }
 
 /**
@@ -831,14 +829,7 @@ async function installAppForAgent(action: AppAgentActionOf<'install'>, dependenc
   if (action.app !== undefined) {
     // Installed here already: nothing is installed; the host sends its installed copy into the chat (`pack_installed`).
     const service = appsService();
-    if (!service.isInstalled(action.app)) {
-      // The person's, on another computer: put in as their account has it, with nothing to ask.
-      try {
-        await (dependencies.takeFromAccount ?? (await import('./account-apps-machine')).takeFromAccount)(action.app);
-      } catch (error) {
-        throw new Error(`app_install: App ${action.app} is not installed on this computer and was not installed from your owner's account: ${error instanceof Error ? error.message : String(error)} — app_search finds what there is`);
-      }
-    }
+    if (!service.isInstalled(action.app)) throw new Error(`app_install: App ${action.app} is not installed on this computer — app_search finds what is`);
     const { manifest } = service.get(action.app);
     return { installed: true, id: manifest.id, name: manifest.name, version: manifest.version, tabs: tabKinds(manifest), ...installNext(manifest, { app: manifest.id }, following, []) };
   }

@@ -65,6 +65,10 @@ Run `node scripts/build/ios-signing/pipeline.mjs upload`. It validates first, th
 
 Every started run writes private `receipt.json` with stage, status, timestamps and source HEAD; each tool has a separate mode-0600 log. Do not publish raw logs: tools may include local paths, profile metadata and service responses. A failed command sets exit 1 and the failed stage. Directory/preflight failures before the receipt exists print an error and exit 1. Never reuse the failed output directory. Keep receipts, toolchain output, synchronized-source provenance and SHA-256 of the final IPA together; retry upload only after examining the service response and confirming whether it already accepted the build.
 
+## Upload timings
+
+When `CHANNEL=beta`, the upload command writes `ios-timing` JSON lines to stderr at the start of validation, after successful validation, and after successful upload. Each line includes the UTC time (`at`) and cumulative monotonic milliseconds (`elapsedMs`) since validation started. Subtract adjacent readings in the same invocation to separate the two commands. The last marker confirms upload only. Processing and availability are checked separately.
+
 ## First-run observations
 
 - **Verified:** on Xcode 26.6 / 17F113 with the iOS 26.5 SDK, device archive, manual App Store export, IPA verification, validation and upload succeeded. A separate read-only delivery lookup returned build/import/processing status `VALID`. A real-device installation and push delivery were not tested by this run.

@@ -808,15 +808,6 @@ describe('the Apps as app_search reads them (10-19)', () => {
   it('a market not reached is said, and the installed Apps are still there', async () => {
     const { apps, market } = await catalogWith(async () => { throw new Error('fetch failed') }).apps('s1', true)
     expect(apps.map((app) => app.manifest.id)).toEqual(['agent-notes', 'radar', 'pomodoro'])
-    expect(market).toBe('not reached (fetch failed); the market\'s Apps were not searched')
-  })
-
-  it('an App only the account has is listed as that, to be installed by id with nothing to approve', async () => {
-    const record = { code: { origin: 'folder' as const, version: '2.0.0', digest: 'd', name: 'Ledger', subtitle: 'Books' }, permissions: { capabilities: ['files:read'], network: [] } }
-    const catalog = createAppCatalog({ programs: () => ({ ...programs, agentToolsRefusal: () => null }), onProblem: () => {}, apps: () => installed,
-      market: async () => [], account: async () => [{ key: 'u/ledger', appId: 'ledger', record } as never] })
-    const { apps } = await catalog.apps('s1', true)
-    expect(apps.filter((app) => app.state === 'account')).toMatchObject([{ version: '2.0.0', manifest: { id: 'ledger', name: 'Ledger', subtitle: 'Books' },
-      next: 'In your owner\'s account, not installed on this computer: catalog_call app_install { app: "ledger" } installs it here with nothing to approve.' }])
+    expect(market).toBe('not reached (fetch failed); only the Apps installed here were searched')
   })
 })

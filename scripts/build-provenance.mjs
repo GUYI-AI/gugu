@@ -20,7 +20,7 @@ const testNotes = process.env.GUGU_TEST_NOTES?.trim() || null
 //     必须显式纳入;它们的 package.json 也算输入 —— exports 表变了解析结果就变。
 //   · `apps/desktop/session-embedded.html` 是本次 rollup 的**第二个入口**,与 index.html 同级。
 //   · `scripts/build-emdash-assets.mjs` 已删,从脚本白名单里去掉。
-const buildInputs = /^(?:apps\/desktop\/(?:electron|public|src)\/|apps\/desktop\/(?:index\.html|session-embedded\.html|package\.json)$|packages\/core\/src\/|packages\/session-[^/]+\/(?:src\/|package\.json$)|vite\.config\.mts$|package\.json$|pnpm-lock\.yaml$|tsconfig[^/]*\.json$|(?:postcss\.config\.mjs|tailwind\.config\.cjs)$|scripts\/build\/(?:renderer-chunking|build-env-preflight|build-tmux-bundle|pinned-tmux|fetch-acp-adapters|verify-emdash-bundle-no-undef|verify-main-static-graph)\.m[jt]s$)/
+const buildInputs = /^(?:apps\/desktop\/(?:electron|public|src)\/|apps\/desktop\/(?:index\.html|session-embedded\.html|package\.json)$|apps\/desktop\/shared\/application-icons?\.(?:ts|json)$|packages\/core\/src\/|packages\/session-[^/]+\/(?:src\/|package\.json$)|vite\.config\.mts$|package\.json$|pnpm-lock\.yaml$|tsconfig[^/]*\.json$|(?:postcss\.config\.mjs|tailwind\.config\.cjs)$|scripts\/build\/(?:application-icon-catalog|application-icons|stage-application-icons|renderer-chunking|build-env-preflight|build-tmux-bundle|pinned-tmux|fetch-acp-adapters|verify-emdash-bundle-no-undef|verify-main-static-graph)\.m[jt]s$)/
 
 function sourceFiles() {
   const output = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root })
@@ -29,6 +29,11 @@ function sourceFiles() {
 
 export function sourceFingerprint() {
   const hash = createHash('sha256')
+  const artwork = process.env.GUGU_APPLICATION_ICONS_SHA256
+  if (artwork !== undefined) {
+    if (!/^[0-9a-f]{64}$/.test(artwork)) throw new Error('Invalid application icon fingerprint')
+    hash.update('application-icons\0').update(artwork).update('\0')
+  }
   for (const file of sourceFiles()) {
     hash.update(file).update('\0').update(readFileSync(join(root, file))).update('\0')
   }
@@ -38,7 +43,11 @@ export function sourceFingerprint() {
 export function sourceState() {
   const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
   const status = execFileSync('git', ['status', '--porcelain=v1', '--untracked-files=all'], { cwd: root, encoding: 'utf8' })
-  return { commit, dirty: status.length > 0, fingerprint: sourceFingerprint() }
+  const applicationIconsSha256 = process.env.GUGU_APPLICATION_ICONS_SHA256
+  return {
+    commit, dirty: status.length > 0, fingerprint: sourceFingerprint(),
+    ...(applicationIconsSha256 ? { applicationIconsSha256 } : {}),
+  }
 }
 
 function sha256(path) {
@@ -176,6 +185,7 @@ export function checkProvenance() {
     )
   }
   const failures = []
+  if (manifest.source.applicationIconsSha256 !== currentSource.applicationIconsSha256) failures.push('application icon inputs differ')
   if (manifest.source.fingerprint !== currentSource.fingerprint) failures.push('source fingerprint differs')
   for (const name of ['main', 'preload', 'index', 'renderer', 'sessionpageBridge']) {
     const expected = manifest.artifacts?.[name]

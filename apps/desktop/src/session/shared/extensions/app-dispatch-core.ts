@@ -73,6 +73,19 @@ export function dispatchNeedsGesture(args: { to?: unknown; draft?: unknown }): b
   return args.draft === true || !named(args.to);
 }
 
+export const APP_ARRIVAL_MAX = 200;
+
+/** `dispatch`'s `arrival` (90): one short line. Checked here and again where another computer receives it. */
+export function appArrivalOf(value: unknown): string | undefined {
+  if (!named(value)) return undefined;
+  const line = typeof value === 'string' ? value.trim() : '';
+  // Control characters and the Unicode line and paragraph separators all break a line.
+  if (!line || [...line].length > APP_ARRIVAL_MAX || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(line)) {
+    invalid(`arrival is one line of text, at most ${APP_ARRIVAL_MAX} characters`);
+  }
+  return line;
+}
+
 /** The options as the call gave them, checked against its target: what goes with which target, said where it does not. */
 export interface DispatchCall {
   text: string;
@@ -85,6 +98,8 @@ export interface DispatchCall {
   visible: boolean;
   delivery?: 'queue' | 'defer';
   key?: string;
+  /** 90: the App's line to the agent about this message, told beside it in the envelope (`appArrivalOf`). */
+  arrival?: string;
   spawn: DispatchSpawn;
   offers: readonly DispatchOffer[] | null;
   /** 85: the agent the sheet ticks to begin with, when it is one of the sheet's rows (`preselectOf`). */
@@ -126,8 +141,7 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
     images: args.images,
     ...(attach ? { attach } : {}),
     visible: args.visible === true,
-    ...(args.delivery === 'queue' || args.delivery === 'defer' ? { delivery: args.delivery } : {}),
-    ...(typeof args.key === 'string' ? { key: args.key } : {}),
+    ...messageOptionsOf(args, draft, to),
     spawn,
     offers,
     preselect: preselectOf(args.preselect),
@@ -159,6 +173,17 @@ function checkAgentOptions(args: Record<string, unknown>, draft: boolean, to: Di
   if ((named(args.delivery) || named(args.key)) && (draft || (to && !('agent' in to)))) invalid('delivery and key are for one of your agents: to { agent }');
   if (named(args.key) && !named(args.delivery)) invalid("key replaces your message still waiting, so it needs delivery: 'queue' or 'defer'");
   if (named(args.spawn) && (draft || (to && !('new' in to)))) invalid('spawn is for a new agent: to { new: true }');
+}
+
+/** How a message to one of the person's agents goes: what of it the call said, `checkAgentOptions` past. */
+function messageOptionsOf(args: Record<string, unknown>, draft: boolean, to: DispatchTarget | null): Pick<DispatchCall, 'delivery' | 'key' | 'arrival'> {
+  const arrival = appArrivalOf(args.arrival);
+  if (arrival && (draft || !to || !('agent' in to))) invalid('arrival is for a message to one of your agents you name: to { agent }');
+  return {
+    ...(args.delivery === 'queue' || args.delivery === 'defer' ? { delivery: args.delivery } : {}),
+    ...(typeof args.key === 'string' ? { key: args.key } : {}),
+    ...(arrival ? { arrival } : {}),
+  };
 }
 
 function offersOf({ offer }: Record<string, unknown>, to: DispatchTarget | null): DispatchOffer[] | null {

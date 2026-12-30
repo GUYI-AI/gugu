@@ -289,7 +289,24 @@ export function appInstallAskOf(origin: { source: string; payload?: unknown } | 
 
 export interface AppInstallConsentResult {
   outcome: AppInstallConsentOutcome;
+  /** owner 10-16: the person's other computers it also goes on, ticked in the same sheet (only when the sheet listed them). */
+  alsoOn?: string[];
 }
+
+/** owner 10-16 One of the person's other computers an install may also go on, as the sheet names it. */
+export interface InstallAlsoOnMachine {
+  id: string;
+  label: string;
+  /** Listed but not to be ticked, and why (owner 09-25「完整能力披露」): a folder's App goes on this computer only. */
+  disabledReason?: string;
+}
+
+/**
+ * The person's other computers, each by name: what the install sheet offers to install on too (owner 10-16). Offline ones are
+ * listed as well — the sheet greys them, as everywhere a machine is picked.
+ */
+export const alsoOnMachines = (devices: readonly { id: string; label: string; cloudComputerHost?: true }[], here: string | undefined, disabledReason?: string): InstallAlsoOnMachine[] =>
+  devices.filter((device) => device.id !== here && !device.cloudComputerHost).map((device) => ({ id: device.id, label: device.label, ...(disabledReason ? { disabledReason } : {}) }));
 
 export const APP_INSTALL_CONSENT_METHOD = 'extensions.requestInstallConsent';
 /** D-31 The ask was answered elsewhere (or ran out): this window's sheet for it goes. */
@@ -323,6 +340,8 @@ export type AppConsentEventDetail =
       requester?: AppConsentRequester;
       /** D-31: the computer it installs on, when that is not the one showing the sheet — its agents are that computer's. */
       machine?: string;
+      /** owner 10-16: the person's other computers it may also go on with this one yes, each by name. Absent: not asked. */
+      alsoOn?: InstallAlsoOnMachine[];
       confirmLabel: string;
       /** What the button that says no says, when 「取消」 would mislead (first run: 「不装」 is never asked again). */
       cancelLabel?: string;
@@ -334,6 +353,8 @@ export type AppConsentEventDetail =
 export interface AppConsentAnswerDetail {
   requestId: string;
   outcome: Exclude<AppInstallConsentOutcome, 'timeout'>;
+  /** owner 10-16: the other computers ticked, when the sheet listed them. */
+  alsoOn?: string[];
 }
 
 export type AppHostActionResult = LinkPlace | 'own' | { navigated: boolean } | void;

@@ -9,7 +9,7 @@ import { definePhoneStore, unwrap } from '../../session/renderer/features/apps/a
 import { askInShell, installConsentPrompt, type InstallConsentAsk } from '../../session/renderer/features/apps/install-consent'
 import { appContentSecurityPolicy } from '../../session/shared/extensions/app-csp'
 import { appDataTooLarge } from '../../session/shared/extensions/app-data'
-import { appIdentityOf, GUGU_PUBLISHER, publisherOf, type AppIdentity, type Publisher } from '../../session/shared/extensions/app-identity'
+import { GUGU_PUBLISHER, publisherOf, type Publisher } from '../../session/shared/extensions/app-identity'
 import { appFrameChannel, appOrigin, gateOrigin } from './appOrigin'
 import { APP_ICON_PIXELS, ICON_PIXELS, fileIconKey, iconSizeRefusal, iconTypeRefusal } from '../../session/shared/extensions/app-icon'
 import { APP_RUNTIME_FORGET_PAGE, APP_RUNTIME_GATE_PAGE, appRuntimeScriptTag, injectAppRuntime } from '../../session/shared/extensions/app-runtime-protocol'
@@ -573,7 +573,7 @@ async function readPackage(bytes: Uint8Array): Promise<ReadPackage> {
 
 /** Asked in the shell's sheet, as every install here is asked. */
 async function askHere(request: InstallConsentAsk, manifest: ExtensionManifest) {
-  const sheet = askInShell(installConsentPrompt(request, manifest, true), `${request.manifestDigest}:${Date.now()}`, INSTALL_CONSENT_HUMAN_WINDOW_MS)
+  const sheet = askInShell(installConsentPrompt(request, manifest), `${request.manifestDigest}:${Date.now()}`, INSTALL_CONSENT_HUMAN_WINDOW_MS)
   if (!sheet) throw new Error('No consent sheet in this window to ask the person with')
   return sheet
 }
@@ -1123,11 +1123,6 @@ export const phoneApps = {
       origin: record.origin ?? 'attachment', marketSource: record.marketSource ?? null, manifestDigest: record.manifestDigest,
       version: record.manifest.version, enabled: !(index.disabled ?? []).includes(id),
     } : null
-  },
-  /** Who the App installed here is (app-identity.ts); null: not installed, shipped, or without one. */
-  identityOf: (id: string): AppIdentity | null => {
-    const installed = installedHere(id)
-    return installed ? appIdentityOf(installed) : null
   },
   /** Where an App installed here came from: from the market, or from a chat (null: not installed here). */
   originOf: (id: string): 'attachment' | 'market' | null => {

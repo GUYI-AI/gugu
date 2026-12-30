@@ -232,7 +232,7 @@ export async function ownAgentCard(agentId: string): Promise<ExtensionAgentCard 
   return agentCardOf(identity, me.userId, devices, faces[id] ?? null);
 }
 
-/** The computer one of the person's agents lives on; null: not theirs, removed, or on none. */
+/** The computer one of this account's agents is on; null: not theirs, removed, or on none. */
 export async function ownAgentDevice(agentId: string): Promise<string | null> {
   const me = await signedIn();
   if (!me) throw new AppFileError('failed', 'Not signed in');

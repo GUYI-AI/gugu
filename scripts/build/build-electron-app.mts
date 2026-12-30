@@ -6,7 +6,7 @@
 // 阶段 2 只写 apps/desktop/dist-electron/,谁也不读对方的产物。串行时阶段 2 的 ~10s 整段压在墙钟上。
 // 任一阶段失败即整体非零;两边都等到落定再报,两处失败同时可见(❌ 吞错)。
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -63,6 +63,11 @@ async function mainStage() {
   assertDeclaredBeforeChunks(entry, readFileSync(join(repoRoot, 'apps/desktop/dist-electron', entry), 'utf8'))
   console.log(`[build-electron-app] main stage done at ${elapsed()}`)
 }
+
+// @@@fresh-desktop-output - the packager includes every chunk under this shared
+// directory. Clean once before any entry writes so a retired build input cannot
+// survive in an unreachable chunk. Both stages may then write concurrently.
+rmSync(join(repoRoot, 'apps/desktop/dist-electron'), { recursive: true, force: true })
 
 // Serialize the independent heaps on small hosted runners, retaining both stages and failures.
 const results = process.env.GUGU_BUILD_SERIAL === '1'

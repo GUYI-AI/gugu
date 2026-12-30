@@ -58,7 +58,7 @@ export const NAMESPACE_ROUTES = {
     unreadBindingChoices: A, setUnreadBinding: A, appGiven: A, changeAppPlaces: A, installAttachment: A,
     setPermissionGranted: A, setDock: A, setTabHidden: A, appData: A, clearAppData: A, agentSkills: A, setEnabled: A,
     setAutoUpdate: A, quit: A, setDisclosure: A, openSettings: A, settings: A, setSettings: A, agentStatus: A,
-    agentTools: A, revoked: A, uninstall: A, accountApps: A, openFromAccount: A,
+    agentTools: A, revoked: A, uninstall: A,
   },
   // Its history and settings are in the account's database and the terminals it samples run in the account's process;
   // a capture and a deep sample are recorded in the window.

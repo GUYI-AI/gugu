@@ -988,13 +988,6 @@ const scriptDigest = (script: string) => createHash('sha256').update(script).dig
 export function setPickedDevices(next: Readonly<Record<string, ExtensionDevice>>): void {
   const previous = windowApps.pickedDevices;
   windowApps.pickedDevices = next;
-  // A computer newly picked in an App gets the App too.
-  const picked = Object.entries(next).filter(([extensionId, { id }]) => previous[extensionId]?.id !== id);
-  if (picked.length) {
-    void Promise.all([import('./account-apps-machine'), import('@shared/extensions/machine-call')]).then(([{ appPicked }, { appDeviceId }]) => {
-      for (const [extensionId, { id }] of picked) appPicked(extensionId, { device: appDeviceId(id) });
-    });
-  }
   for (const [id, { extensionId }] of bindings) if (!isDeepStrictEqual(previous[extensionId], next[extensionId])) pushContext(id);
 }
 
@@ -1528,10 +1521,13 @@ const pageDispatchHandlers = {
     const { invokeInEmbedder } = await import('./app-bridge-relay');
     const picked = await invokeInEmbedder(page.embedderId, APP_CHOOSE_DEVICE_METHOD, ask);
     if (held === undefined || typeof picked !== 'string') return undefined;
-    // A computer picked in this App gets the App too.
-    if (picked !== LOCAL_DEVICE) (await import('./account-apps-machine')).appPicked(caller.extensionId, { device: picked });
     const { ownDeviceCard } = await import('@main/core/apps/app-files');
     return await ownDeviceCard(picked === LOCAL_DEVICE ? undefined : picked);
+  },
+  /** API 91 This App, on another of the person's computers (app-on-computer.ts); only for a page they work. */
+  async installOn(caller, args) {
+    if (thePage(caller).operator.kind === 'agent') throw Object.assign(new Error('An App is put on a computer only from a page the person works'), { code: 'unavailable' });
+    return (await import('./app-on-computer')).installOn(caller.extensionId, args);
   },
   async deviceCard(_caller, args) {
     const [{ ownDeviceCard }, { appDeviceId }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/machine-call')]);
@@ -1587,12 +1583,7 @@ async function dispatchPick(verb: PickVerb, caller: BridgeCaller, args: Record<s
     import('@main/core/apps/app-bridge-relay'), import('@shared/extensions/app-pick-core'), import('@main/core/apps/app-files'), import('@main/core/apps/app-send'),
   ]);
   return await pickOne(verb, args, {
-    open: async (ask) => {
-      const picked = await pickDispatchTarget(page.embedderId, ask);
-      // Their agent picked in this App: its computer gets the App too.
-      if (picked && 'agent' in picked.to) (await import('./account-apps-machine')).appPicked(caller.extensionId, { agent: picked.to.agent });
-      return picked;
-    },
+    open: (ask) => pickDispatchTarget(page.embedderId, ask),
     agentCard: files.ownAgentCard,
     members: files.chatMembersOf,
     chat: files.surfaceChatOf,

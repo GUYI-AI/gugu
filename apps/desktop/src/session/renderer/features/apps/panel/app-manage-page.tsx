@@ -25,7 +25,7 @@ import { Unknown } from '@/components/ui/Unknown';
 import { RefreshFailed } from '@/components/ui/RefreshFailed';
 import { ReadingSlot } from '@/components/ui/ReadingSlot';
 import { appAgentSkills, appAgentTools, appDataBytes, marketVersionHistory } from '../market-replicas';
-import { computerNamed, describeCapability, programDetails, type SessionTranslate } from '../app-consent';
+import { describeCapability, programDetails, type SessionTranslate } from '../app-consent';
 import type { AppsApi } from '../apps-host';
 import type { AppDisclosureLevel } from '../installed-apps';
 import { AppGivenSlot } from './app-given-slot';
@@ -105,8 +105,6 @@ interface AppManagePageProps {
   onViewInMarket?: () => void;
   onOpenExternal: (url: string) => void;
   onUninstall?: () => void;
-  /** What an uninstall here takes, when it is not every computer of the person's (a phone's own App). */
-  uninstallNote?: string;
 }
 
 type ManageSection = { id: string; label: string; note?: string; body: ReactNode };
@@ -365,7 +363,7 @@ export function AppManagePage(props: AppManagePageProps) {
     ) } : null,
     sourceSection(),
     onUninstall ? { id: 'uninstall', label: translate('apps.uninstallAction'), body: (
-      <Row title={translate('apps.manageUninstall')} note={props.uninstallNote ?? translate('apps.manageUninstallNote', { computer: computerNamed(translate, machine) })} testId="app-manage-uninstall">
+      <Row title={translate('apps.manageUninstall')} note={translate('apps.manageUninstallNote')} testId="app-manage-uninstall">
         <Button type="button" variant="destructive" size="sm" disabled={readOnly || pending !== undefined} onClick={onUninstall} data-testid="app-manage-uninstall-action">{translate('apps.uninstallAction')}</Button>
       </Row>
     ) } : null,

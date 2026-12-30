@@ -3,7 +3,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FileReadRevokedError, MissingFileObjectError, type FileHandle, type FileMetadata, type FileProgress, type FileRevision } from '@gugu/core/shared/fileResolver'
 import { attachmentEnvelope, attachmentFileRef, type AttachmentSource } from '@gugu/core/shared/ui/attachmentModels'
-import { attachmentBytes, resolveAttachment, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
+import { attachmentBytes, previewText, resolveAttachment, useAttachmentObjectUrl, videoAddress, type AttachmentVariant } from '@/lib/attachmentBytes'
 import { followRendererSession } from '@/lib/replica'
 import { fullKey } from '@/lib/attachmentLocalCopies'
 import { lendSessionFileReader } from '@/lib/sessionFileReaders'
@@ -157,6 +157,23 @@ it('rechecks the kept copy after resolve and disposes the redundant handle', asy
   expect(onLink).toHaveBeenCalledWith(revision)
   expect(file.dispose).toHaveBeenCalledOnce()
   expect(files.shown).not.toHaveBeenCalled()
+})
+
+it('shares only the same Blob and acknowledgement, and retries a failed decode', async () => {
+  const body = new Blob(['one'])
+  const decode = vi.spyOn(body, 'text').mockRejectedValueOnce(new Error('decode failed'))
+  const ack = Promise.resolve()
+  await expect(previewText(body, ack)).rejects.toThrow('decode failed')
+  const first = previewText(body, ack)
+  expect(previewText(body, ack)).toBe(first)
+  expect(await first).toBe('one')
+  expect(decode).toHaveBeenCalledTimes(2)
+  expect(previewText(body, Promise.resolve())).not.toBe(first)
+  expect(await previewText(new Blob(['two']), ack)).toBe('two')
+  await previewText(body, ack)
+  await previewText(body)
+  await previewText(body)
+  expect(decode).toHaveBeenCalledTimes(6)
 })
 
 it('joins a shown read and keeps its bytes only after acknowledgement', async () => {

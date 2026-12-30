@@ -1,4 +1,5 @@
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase';
+import type { AppMessageOptions } from '@gugu/session-core/session-record/contract';
 import { groupFileLink } from '@gugu/core/shared/ui/guguLink';
 import { prependMentions } from '@gugu/core/shared/prependMentions';
 import { stringifyMention } from '@gugu/session-shared/markdown';
@@ -297,7 +298,7 @@ export interface AppDispatchPlatform extends AppSendPlatform {
   draftInChat(detail: AppComposeDetail): Promise<void>;
   agents?: {
     draft(agent: DispatchAgent, text: string): Promise<string>;
-    tell(agent: DispatchAgent, text: string, how: { delivery?: 'queue' | 'defer'; key?: string }): Promise<{ agent: string; id: string; deferred?: true }>;
+    tell(agent: DispatchAgent, text: string, how: AppMessageOptions): Promise<{ agent: string; id: string; deferred?: true }>;
     spawn(prompt: string, spawn: DispatchSpawn, device?: string): Promise<string>;
   };
 }
@@ -360,6 +361,6 @@ export async function dispatchFromApp(
   const { content: words } = await withPills((await platform.account()).token, text, call.refs);
   if ('new' in to) return { to: { agent: await agents().spawn(words, call.spawn, to.device) } };
   if ('chat' in to) throw new AppSendError('invalid', 'A chat as such is told nothing: to { chat, member }, or { draft: true }');
-  const told = await agents().tell(agentOf(to), words, { delivery: call.delivery, key: call.key });
+  const told = await agents().tell(agentOf(to), words, { delivery: call.delivery, key: call.key, ...(call.arrival ? { arrival: call.arrival } : {}) });
   return { to: { agent: told.agent }, id: told.id, ...(told.deferred ? { deferred: true as const } : {}) };
 }

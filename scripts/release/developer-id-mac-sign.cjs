@@ -1,6 +1,7 @@
 const fs = require('node:fs')
 const { createRequire } = require('node:module')
 const os = require('node:os')
+const { dockTilePath } = require('../build/mac-dock-tile.cjs')
 const path = require('node:path')
 
 // @electron/osx-sign treats every binary resource (fonts/images/wasm/archives)
@@ -23,7 +24,7 @@ module.exports = async function sign(options) {
   const electronRequire = createRequire(require.resolve('electron-builder/package.json'))
   const builderRequire = createRequire(electronRequire.resolve('app-builder-lib/package.json'))
   const { signAsync } = builderRequire('@electron/osx-sign')
-  const previousIgnore = options.ignore
+  const signing = dockTileSigningOptions(options)
   let code = 0
   let resources = 0
   const started = Date.now()
@@ -36,9 +37,9 @@ module.exports = async function sign(options) {
   process.env.PATH = `${shimDir}${path.delimiter}${previousPath ?? ''}`
   try {
     await signAsync({
-      ...options,
+      ...signing,
       ignore(file) {
-        if (previousIgnore?.(file)) return true
+        if (signing.ignore?.(file)) return true
         if (isCode(file)) { code++; return false }
         resources++
         return true
@@ -52,3 +53,21 @@ module.exports = async function sign(options) {
 }
 
 module.exports.isCode = isCode
+
+// app-builder-lib ignores Contents/PlugIns and osx-sign only discovers .app
+// and .framework bundles. Sign this one bundle as a unit, before its parent.
+// It needs neither Electron's JIT permissions nor the app's keychain groups.
+function dockTileSigningOptions(options) {
+  const tile = dockTilePath(options.app)
+  if (!fs.existsSync(tile)) return options
+  return {
+    ...options,
+    binaries: [...(options.binaries ?? []), tile],
+    ignore: file => file !== tile && options.ignore?.(file),
+    optionsForFile: file => file === tile
+      ? { entitlements: [], hardenedRuntime: true }
+      : options.optionsForFile?.(file),
+  }
+}
+
+module.exports.dockTileSigningOptions = dockTileSigningOptions

@@ -1,5 +1,6 @@
 // @@@task-web-host / #6264 会话宿主客户端:同一套帧走 WebSocket 或设备连接,宿主见 host-ws/frame-host.ts。
 // 懒连接、失败退避;断线的请求直接拒绝。重连时重报事件订阅,session-wire 负责重开端口。
+import { noteSubscribeSend, noteSyncFrame, type FrameReceipt } from './timeline-sync-timing'
 import type { Unsubscribe } from '@gugu/session-shared'
 import type { WireMessage, WireTransport } from '@gugu/session-wire'
 import {
@@ -18,7 +19,7 @@ export type SessionHostPipe = {
 }
 
 export type SessionHostPipeOpener = ((handlers: {
-  onFrame(frame: string | Uint8Array): void
+  onFrame(frame: string | Uint8Array, receipt?: FrameReceipt): void
   /** `handoff`:计划内换线,立即重开,状态记为 switching。 */
   onClose(reason: string, options?: { handoff?: boolean }): void
 }) => Promise<SessionHostPipe>) & {
@@ -466,11 +467,14 @@ function beginHostOpening(runtime: SessionHostRuntime): Promise<void> {
     runtime.abandonOpening = () => reject(new Error('[session-host] opening replaced or closed'))
   })
   const attempt = open({
-    onFrame: (frame) => {
+    onFrame: (frame, receipt) => {
       if (gen !== runtime.generation) return
       runtime.lastSeenAt = runtime.now()
       const decoded = decodeHostWsMessage(frame)
-      if (decoded) handleHostFrame(runtime, decoded as HostWsServerMessage)
+      if (decoded) {
+        noteSyncFrame(decoded as HostWsServerMessage, receipt)
+        handleHostFrame(runtime, decoded as HostWsServerMessage)
+      }
     },
     onClose: (reason, closeOptions) => onClosed(runtime, gen, reason, closeOptions?.handoff === true),
   }).then((opened) => {
@@ -555,6 +559,7 @@ async function invoke(runtime: SessionHostRuntime, channel: string, ...args: unk
     const entry: Pending = { resolve, reject }
     runtime.pending.set(id, entry)
     try {
+      if (channel === 'sessionTimeline.sessionSubscribe') noteSubscribeSend(args[0])
       send(runtime, { t: 'invoke', id, channel, args }, undefined, () => { entry.dispatched = true })
     } catch (error) {
       runtime.pending.delete(id)

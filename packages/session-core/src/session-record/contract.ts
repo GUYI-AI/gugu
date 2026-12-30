@@ -753,7 +753,7 @@ export interface SessionTimeline {
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
-  'app_history', 'app_bundle',
+  'app_history', 'app_bundle', 'app_put',
 ] as const;
 
 /** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
@@ -803,7 +803,7 @@ export type RemoteAppCaller = {
 export type RemoteCaller = RemoteSessionCaller | RemoteAppCaller;
 
 /** App 发消息的送法(`messageAgent` 的 queue / defer / key):本机这台和别的机器上同一份。 */
-export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string };
+export type AppMessageOptions = { delivery?: 'queue' | 'defer'; key?: string; arrival?: string };
 export type AppMessageReceipt = { id: string; deferred?: true };
 /**
  * An App starts an agent (here or on another computer) through the same App spawn core. `chat`: the group it joins, or
@@ -817,16 +817,28 @@ export type AppMessageAction = { action: 'message'; session_ids: [string]; text:
 /** App 调用方读那台机器上一个 agent 的一页对话(`agents:history:all-machines`);`before` 是上一页给的游标。答一页,超过 `APP_CALL_MAX_BYTES` 就少给几轮。 */
 export type AppHistoryAction = { action: 'app_history'; session_ids: [string]; before?: number };
 
+/** One of the person's computers puts an App on another (`gugu.installOn`). */
+export type AppPutAction = {
+  action: 'app_put';
+  origin: 'market' | 'folder' | 'attachment' | 'preinstalled' | 'fork';
+  version: string;
+  digest: string;
+  /** The App's identity across computers (`publisher/id`). */
+  key: string;
+  publisher?: { id: string; name?: string };
+  revoked: string[];
+  every_agent: boolean;
+};
+/** One chunk of the package of an App installed there, for the computer it is put on. */
+export type AppBundleAction = { action: 'app_bundle'; digest: string; offset: number };
+export type AppBundlePart = { total: number; data: string };
+
 /**
  * App 调用方让那台机器替它的页面做一个「跟着会话的机器」的动词(页面在那台机器的一条会话里;owner 10-16「程序跟着数据」):
  * `method` / `args` 就是页面调的那个 bridge 动词和它的参数,哪些动词能这样走由 `BRIDGE_VERBS` 的 `machine` 定(两边读同一张表)。
  * `call_id` 是发起方给这一次调用的编号:同一次请求被设备 RPC 重发时编号相同,那台机器接回第一次的结果,❌ 再做一遍。
  * `version` 是发起方装的那一版:两台不同版就拒。
  */
-/** One chunk of the package of an App installed there, for a computer of the same person that lacks it (account sync). */
-export type AppBundleAction = { action: 'app_bundle'; digest: string; offset: number };
-export type AppBundlePart = { total: number; data: string };
-
 export type AppCallAction = {
   action: 'app_call';
   call_id: string;
@@ -1530,6 +1542,8 @@ export type SessionpageSessionRespondResult = {
 /** 一条时间线订阅的推送(事件 `session-timeline:push`,topic = subscriptionId)。 */
 export type SessionpageSessionEvent = {
   subscriptionId: string;
+  /** Host-local duration to the first remote update, in milliseconds. */
+  syncHostMs?: number;
   result: TimelineAfterResult;
 };
 

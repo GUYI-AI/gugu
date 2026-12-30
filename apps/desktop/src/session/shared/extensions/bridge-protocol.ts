@@ -252,7 +252,11 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 89: `<gugu-device-picker own>` holds its own pick, one a row of a list; `<gugu-member-picker>` picks one person or agent of a
 // chat in gugu's sheet. An older host keeps one pick an App and leaves the member picker empty. `gugu.pickAgent` is
 // `unavailable` on a page an agent works, as the two pickers are.
-export const EXTENSION_API_VERSION = 89;
+// 90 (app-dispatch-core.ts): `gugu.dispatch(text, { to: { agent }, arrival })`: a line the agent reads beside the message, as
+// that App's words, and not part of the message. An older host ignores it.
+// 91 (app-on-computer.ts): `gugu.installOn({ agent } | { device })` puts this App on that computer, as it is allowed here.
+// An older host has no such call.
+export const EXTENSION_API_VERSION = 91;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -979,6 +983,8 @@ export const BRIDGE_VERBS = {
   showContextMenu: { needs: null, hosts: ['page', 'phone'] },
   /** `<gugu-device-picker>` was pressed: the host's list opens at it. The pick arrives as `context.device`; the list never does. */
   chooseDevice: { needs: null, gesture: true, hosts: ['page'] },
+  /** API 91 (app-on-computer.ts): this App, on another of the person's computers. */
+  installOn: { needs: null, hosts: ['page'] },
   /** `<gugu-device-picker own value>`: the name of one computer the page holds by id, as picking it told the page. */
   deviceCard: { needs: null, hosts: ['page'] },
   /** `<gugu-member-picker>` was pressed: the person picks in gugu's sheet; the page hears only that member. */

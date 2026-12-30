@@ -12,18 +12,6 @@ When consent is required, the call sends your owner a whisper in that chat. Keep
 
 Use `approval_chat_id` with `market` alone. Omit it to keep the request in your session. To share an installer so people can choose their own devices, use `chat_id` instead.
 
-## Their other computers
-
-The person's account keeps which Apps they have, what they allowed each, its settings and its switches. Another computer of theirs installs one only when it is needed there, and then asks nothing:
-
-- In an App, they pick an agent or a computer that is there (`gugu.pickAgent`, the agent and computer pickers, `gugu.dispatch`). It installs at once, set up as here.
-- They open it there: Apps → Installed lists what the account has and that computer does not.
-- An agent there asks: `app_search` shows it as `account`, and `app_install { "app": "<id>" }` installs it.
-
-On the computers that have it, a change on one (a permission taken away, the App switched off, a new version) reaches the others, and uninstalling on any removes it from all. A version that declares more asks again.
-
-A folder's or a package's files come from a computer that has them, once that one is on. The data folder is not copied (`apps/data/own`). A fork switched on stays on its computer.
-
 ## Share an App with a chat
 
 A vote, with its first data, into a chat. `app_install`:
@@ -47,7 +35,7 @@ Exactly one of `source_dir`, `file`, `market` and `app`.
 - `source_dir`: The App's folder, as app_create returned it.
 - `file`: Instead: a chat's .guguext, by its file link (gugu-file://<item_id>, or a whisper's gugu-chat://<chat_id>/<message_id>).
 - `market`: Instead: an App from the market — its id, or the name its card shows; @<version> (khan@0.4.1) for that version.
-- `app`: Instead: an App by its id, installed here or in your owner's account (app_search state account); with chat_id it goes into that chat.
+- `app`: Instead, with chat_id: an App installed on this computer, by its id — it goes into that chat; nothing is installed again.
 - `chat_id`: A chat you are in; the App goes there as a card.
 - `approval_chat_id`: With market only, ask your owner privately in this group or topic to install on this host. Sends no installer.
 - `data`: The chat's data file; one already there under that name is kept.

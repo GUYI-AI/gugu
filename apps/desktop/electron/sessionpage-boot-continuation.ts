@@ -18,7 +18,6 @@ import type { createAccountResumeHandler } from './server/account-resume-wiring'
 import { createDeviceLinkHost } from './server/device-link-host'
 import { lookAgainWhenWindowConnects } from './sessionpage/owned-agents-changed'
 import { followServerAgentChanges } from './sessionpage/server-agent-changes'
-import { followAccountApps } from './sessionpage/account-apps-follow'
 import { noteTunnelActivity } from '@gugu/core/cloud/remoteTunnel'
 import { agentStatusFeed } from './sessionpage/agent-status-feed'
 import { awaitSessionpageCloudIdentity, refreshAgentNamingFacts } from './sessionpage/emdash-agent-provisioning'
@@ -115,8 +114,6 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
     const account = process.env.GUGU_SERVER_ACCOUNT
     if (deviceKind() === 'server' && account) void followServerAgentChanges({ ownerId: account, getSessionpageAuth, ownedAgentsChanged: deps.ownedAgentsChanged })
       .catch((error: unknown) => createLogger('server/agent-changes').error({ err: String(error) }, 'The account log is not followed'))
-    if (account) void followAccountApps({ ownerId: account, changed: () => emdash.accountAppsChanged() })
-      .catch((error: unknown) => createLogger('account-apps').error({ err: String(error) }, 'The account\'s Apps are not followed'))
     await emdash.startSessionPtyAttachServer(app.getPath('userData'), { link, serverUpdate: callServerUpdate,
       timeZone: context => applyOwnerTimeZoneContext(context), resume: since => {
       if (since !== undefined) recordDeviceSleep({ since, until: Date.now(), source: 'fc-confirmed' })
@@ -154,7 +151,6 @@ export function createSessionpageBootContinuation(deps: SessionpageBootContinuat
         manifest, enabled, givesAgents: givesAgentTools(manifest),
       })),
       market: () => cloudAppMarket().entries(),
-      account: () => emdash.accountOnlyApps(),
     })
     setSessionAppCatalog({
       tools: (grantKey, agentUserId, name, forJs) => appCatalog.tools(grantKey, sessionpageSessionOfGrantKey(grantKey) ?? undefined, agentUserId, name, forJs),
