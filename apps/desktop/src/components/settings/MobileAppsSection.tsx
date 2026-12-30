@@ -1,3 +1,4 @@
+import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { edition } from '@gugu/edition/renderer'
 import { copyPhoneOffer, installPhoneShelf } from '../appSlot/phoneApps'
 import { useEffect, useRef, useState } from 'react'
@@ -113,13 +114,21 @@ export const MobileAppsSection = observer(function MobileAppsSection({
     {mode === 'installed' && (store
       ? <AppsSection installed={store} offered={offered} onManage={setManage} />
       : !unreadable ? <AwaitingNetwork><ShelfSkeleton label={translate('apps.loading')} /></AwaitingNetwork> : null)}
-    {mode === 'market' && extra && <Button aria-pressed={showShelf} onClick={() => setShowShelf(!showShelf)}>{extra.label}</Button>}
-    {mode === 'market' && extra && showShelf ? <extra.Page query={query}
+    {mode === 'market' && extra && <div className="px-4 py-2">
+      <SegmentedTabs ariaLabel={translate('apps.tabMarket')} value={showShelf ? 'extra' : 'market'}
+        items={[{value:'market', label: translate('apps.tabMarket')},{value:'extra', label:extra.label}]}
+        onChange={value => { setShowShelf(value === 'extra'); setQuery('') }} />
+    </div>}
+    {mode === 'market' && extra && showShelf ? <extra.Page query={query} installed={store?.manifests.map(({ id, version }) => ({ id, version }))}
       choices={phoneCatalog.state === 'value' ? phoneMarketRows(phoneCatalog.value.entries, '').map(({manifest}) => ({
         app:manifest.id, name:manifest.name, version:manifest.version, installed:false,
       })) : []}
       capture={copyPhoneOffer}
-      install={id => installPhoneShelf(extra.read, id, false)}
+      install={async id => {
+        const outcome = await installPhoneShelf(extra.read, id, false)
+        if (outcome === 'confirmed') await installedApps.refresh(PHONE_HOST)
+        return outcome
+      }}
     /> : mode === 'market' && <div className="phone-market" data-testid="phone-app-market">
       <PhoneMarketFilters<'all' | MarketCategory> search={t('phoneMarket.searchApps')} query={query} onQueryChange={setQuery}
         choices={categories} category={chip} onCategoryChange={setChip} />

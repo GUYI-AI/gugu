@@ -120,9 +120,11 @@ export interface RendererEdition {
     useMarketShelf?: () => {
       label: string
       preinstall: string[]
+      onResult: (id: string, result: string) => void
       read: (id: string) => Promise<{ team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean }>
       Page: ComponentType<{
         query: string
+        installed?: { id: string; version: string }[]
         choices: { app: string; name: string; version: string; installed: boolean }[]
         capture: (source: { app: string; version: string; installed: boolean }) => Promise<string>
         install: (listing: string) => Promise<string>

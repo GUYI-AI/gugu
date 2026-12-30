@@ -60,7 +60,7 @@ it('leaves an app requiring permission for the person and checks access again be
   const listing = randomUUID();
   const item = await copy({ network: ['fixture.invalid'] });
   fixture.read.mockResolvedValue(item);
-  expect(await installShelfApp({ listing, automatic: true })).toBe('held');
+  expect(await installShelfApp({ listing, automatic: true })).toBe('permission');
   fixture.read.mockResolvedValueOnce({ ...item, digest: '0'.repeat(64) });
   await expect(installShelfApp({ listing, automatic: false })).rejects.toThrow('changed');
   expect(fixture.service.list().extensions).toEqual([]);

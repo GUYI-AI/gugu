@@ -1239,7 +1239,7 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
             </div>
           )}
 
-          {extraSelected && <extra.Page query={query}
+          {extraSelected && <extra.Page query={query} installed={apps?.manifests.map(({ id, version }) => ({ id, version }))}
             choices={[
               ...(fullShelf?.items ?? []).map(({ manifest }) => ({ app: manifest.id, name: manifest.name, version: manifest.version, installed: false })),
               ...(apps?.manifests ?? []).map(manifest => ({ app: manifest.id, name: manifest.name, version: manifest.version, installed: true })),

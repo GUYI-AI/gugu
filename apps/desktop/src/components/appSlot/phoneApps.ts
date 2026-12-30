@@ -644,7 +644,7 @@ async function installCheckedPackage(pkg: ReadPackage, publisher: Publisher, arg
       return { success: true, data: { installed: false, outcome: 'refused', ...summary, reason: plan.reason, from: plan.from, installedVersion: plan.installedVersion } }
     }
     if (plan.kind === 'held') return { success: true, data: { installed: false, outcome: 'held', ...summary } }
-    if (automatic && plan.kind === 'ask') return { success: true, data: { installed: false, outcome: 'held' } }
+    if (automatic && plan.kind === 'ask') return { success: true, data: { installed: false, outcome: 'declined' } }
     const request: InstallConsentAsk = {
       manifest: grantable,
       manifestDigest,
@@ -677,7 +677,7 @@ export async function installPhoneShelf(read: ShelfDownload, listing: string, au
       before?.manifest.version !== installedHere(item.app)?.manifest.version) throw Error('Shelf or installation changed')
   })
   if (!result.success || !result.data) throw Error('Installation failed')
-  return result.data.outcome
+  return automatic && result.data.outcome === 'declined' ? 'permission' : result.data.outcome
 }
 
 export async function copyPhoneOffer({app,version}:{app:string;version:string}) {

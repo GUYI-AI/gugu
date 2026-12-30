@@ -32,13 +32,18 @@ export async function copyForShelf(source: ShelfSource) {
   return bytes.toString('base64');
 }
 
-// Only the host may identify the signed-in publisher and fetch the archive. A shelf copy has no market update source.
-export async function installShelfApp({ listing, automatic }: ShelfSelection) {
+function checkShelfSelection(listing: string) {
   const read = edition.readShelfPackage;
   if (!read || !/^[0-9a-f-]{36}$/.test(listing)) throw new Error('Shelf unavailable');
+  return read;
+}
+
+// Only the host may identify the signed-in publisher and fetch the archive. A shelf copy has no market update source.
+export async function installShelfApp({ listing, automatic }: ShelfSelection) {
+  const read = checkShelfSelection(listing);
   async function load() {
     const token = await currentAccountAccessToken();
-    if (!token || !read) throw new Error('Sign in to install');
+    if (!token) throw new Error('Sign in to install');
     return read(token, listing);
   }
   const item = await load();
@@ -55,7 +60,8 @@ export async function installShelfApp({ listing, automatic }: ShelfSelection) {
     const installed = before && { manifest: before.manifest, origin: service.origins()[item.app],
       publisher: service.publishers()[item.app] ?? null, revokedPermissions: service.revokedPermissions(item.app) };
     const plan = attachmentInstallPlan({ candidate: manifest, publisher: publisher.id, installed, unasked: false });
-    if (plan.kind === 'refuse' || plan.kind === 'held' || (automatic && (before || plan.kind === 'ask'))) return 'held';
+    if (plan.kind === 'refuse' || plan.kind === 'held' || (automatic && before)) return 'held';
+    if (automatic && plan.kind === 'ask') return 'permission';
     const result = await installPrepared({
       dir, manifest, manifestDigest, origin: 'attachment', publisher, asks: plan.kind === 'ask',
       sheet: {
@@ -71,7 +77,7 @@ export async function installShelfApp({ listing, automatic }: ShelfSelection) {
             (automatic && (!now.preinstall || current()))) throw new Error('Shelf or installation changed');
       },
     }, { kind: 'here' }, automatic ? { requestInstallConsent: async () => ({ outcome: 'declined' }) } : {});
-    return result.outcome;
+    return automatic && result.outcome === 'declined' ? 'permission' : result.outcome;
   } finally {
     await fs.promises.rm(dir, { recursive: true, force: true });
   }
