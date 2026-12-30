@@ -12,8 +12,9 @@ const offered = vi.hoisted(() => vi.fn(async (_name: string) => true))
 vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: offered }))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({ makeChatClient: vi.fn() }))
 vi.mock('@gugu/core/cloud/deviceRuntime', () => ({ readCachedDeviceId: async () => 'this' }))
+const boundSessions = vi.hoisted(() => vi.fn(async () => new Map([['one', 'local']])))
 vi.mock('../../../../apps/desktop/electron/session/main/core/sessionpage/sessionpage-session-agent', () => ({
-  boundAgentSessions: async () => new Map([['one', 'local']]), sessionOwnedBy: async () => true,
+  boundAgentSessions: boundSessions, sessionOwnedBy: async () => true,
 }))
 const timeline = vi.hoisted(() => vi.fn())
 vi.mock('../../../../apps/desktop/electron/session/main/core/session-timeline/timeline-entries', () => ({ withTimeline: timeline }))
@@ -62,6 +63,21 @@ it.each(['member_access', 'managed_host', null])('checks capabilities again befo
     rpc.mockReset()
     offered.mockImplementation(async () => true)
   }
+})
+
+it('discards the prepared handoff when the agent changes session while reading', async () => {
+  const request = { ...owner, agentId: agent.id, agentRevision: agent.revision, operationId: randomUUID(), action: 'return' as const }
+  rpc.mockReset().mockResolvedValueOnce({ data: { account_id: 'owner', device_id: 'this', team_id: 'org', member_id: 'staff',
+    member_revision: 2, agents: [agent] } })
+  timeline.mockReset().mockImplementationOnce(async (_session, read) => {
+    const value = await read({ getSnapshot: async () => ({ hasOlder: false, turns: [turn('work')] }) })
+    boundSessions.mockResolvedValueOnce(new Map([['one', 'changed']]))
+    return { ok: true, value }
+  })
+  expect(await contribute(request, async () => ({ userId: 'owner', accessToken: 'test' }))).toBe('stale')
+  expect(timeline).toHaveBeenCalledTimes(1)
+  expect(rpc).toHaveBeenCalledTimes(1)
+  expect(rpc.mock.calls[0][0]).toBe('team_asset_personal')
 })
 
 it('rejects an account or device mismatch and checks identity again for each service request', async () => {
