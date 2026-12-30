@@ -74,7 +74,7 @@ export function ImportFeedback({ state, onClose, onRetry }: {
   if (single?.kind === 'imported') return <div className={stage} role="status">
     <div className="import-success relative mb-4 size-16 shrink-0">
       <SessionTabAvatar sessionId={single.sessionId} size={64} />
-      <span className="absolute -right-1 -bottom-1 grid size-7 place-items-center rounded-full border-[3px] border-[var(--card)] bg-[var(--ok)] text-white">
+      <span className="absolute -right-1 -bottom-1 grid size-7 place-items-center rounded-full border-[3px] border-[var(--card)] bg-[var(--ok)] text-[var(--color-white)]">
         <Check aria-hidden className="import-check" size={15} strokeWidth={3} />
       </span>
     </div>
