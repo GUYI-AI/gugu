@@ -56,9 +56,9 @@ it('lays out the desktop run log as design B', async () => {
   expect(narrations[0].querySelector('[aria-expanded]')).toBeNull();
   const labels = tallies.map(el => el.querySelector<HTMLElement>('[data-collapse-id] span[style]')!);
   expect(labels.map(el => [el.textContent, getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual([
-    ['思考 1 次，命令 7 条，MCP 工具 4 个', '13px', '20px'],
-    ['思考 1 次，命令 15 条，MCP 工具 9 个', '13px', '20px'],
-    ['思考 1 次，命令 20 条，MCP 工具 10 个', '13px', '20px'],
+    ['思考 1 次，运行 7 条命令，MCP 工具 4 个', '13px', '20px'],
+    ['思考 1 次，运行 15 条命令，MCP 工具 9 个', '13px', '20px'],
+    ['思考 1 次，运行 20 条命令，MCP 工具 10 个', '13px', '20px'],
   ]);
   // One rhythm: every line starts 16 px under the one above it.
   expect(tallies.map((el, i) => Math.round(box(labels[i]).top - box(narrations[i]).bottom))).toEqual([16, 16, 16]);

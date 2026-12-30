@@ -88,9 +88,9 @@ describe('a turn woken by its own finished task continues the answered segment (
     expect(heads(v.host)).toHaveLength(1);
     expect(bodies(v.host).some(text => text.includes('Started it'))).toBe(false);
     expect(v.host.querySelector('[data-conversation-step="finished"]')).toBeNull();
-    // The answered turn's own process line is the live one (its id), running again (the grid loader replaces the brain).
+    // The answered turn's own process line is the live one (its id), running again beside the brain it keeps (#7139).
     expect(v.host.querySelector('[data-conversation-process]')?.getAttribute('data-conversation-process')).toBe('answered:process');
-    expect(v.host.querySelector('[data-conversation-process] svg')).toBeNull();
+    expect(v.host.querySelector('[data-conversation-process] svg')).not.toBeNull();
     await v.settle();
     const top = heads(v.host)[0]!.getBoundingClientRect().top;
 
