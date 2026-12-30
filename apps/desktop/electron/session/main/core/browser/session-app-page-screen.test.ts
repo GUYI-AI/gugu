@@ -414,6 +414,11 @@ describe('a task page watched from another computer', () => {
     await expect(viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'late' } }))
       .rejects.toMatchObject({ code: 'not-found' });
     expect(lent.page.input).not.toHaveBeenCalled();
+    // The page goes on painting once it is let go: none of it reaches the viewer.
+    const before = packets.length;
+    lent.page.startScreen.mock.calls[0]![0]({ data: 'bGF0ZQ==', width: 1280, height: 720 });
+    await tick();
+    expect(packets).toHaveLength(before);
     // Said once, however often the task's sources change while it has no page.
     const said = packets.length;
     liveWindowSourcesChanged('task-given-back');
