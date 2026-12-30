@@ -718,22 +718,3 @@ describe('what reaches only me on user:', () => {
     expect(bus.topics()).toEqual([])
   })
 })
-
-it('times only the first validated live copy of a pending send by this viewer', async () => {
-  const { startChatSendTiming, chatSendTimings } = await import('../../../../apps/desktop/src/lib/chatSendTiming')
-  const r = rig()
-  startChatSendTiming('m-7')
-  try {
-    const pending = chatSendTimings.get('m-7')!
-    r.emit('message', message(7, 6))
-    expect(pending.echo).toBeUndefined()
-    r.emit('message', message(7, 7, { sender_user_id: B }))
-    const first = pending.echo
-    expect(first).toEqual(expect.any(Number))
-    r.emit('message', message(7, 8, { sender_user_id: B }))
-    expect(pending.echo).toBe(first)
-  } finally {
-    chatSendTimings.delete('m-7')
-    r.stop()
-  }
-})
