@@ -146,6 +146,7 @@ const HOST_CATALOG = {
      * 用设备的语言)。
      */
     sessionHost: {
+      commandNotice: { requested: '智能体请求执行 Bash 命令。', finished: 'Bash 调用已完成。', failed: 'Bash 调用失败。' },
       finderFailed: '无法在访达中显示文件，请确认访达可以正常打开。',
       /** 给 agent 的话里点到一档权限时,用界面上的叫法(和渲染层 sessionSettings.permission* 一字不差;`own` 只剩老会话记着,界面上没有这一项)。 */
       permissionTier: {
@@ -717,6 +718,7 @@ const HOST_CATALOG = {
       unsureOther: 'New messages in {count} conversations',
     },
     sessionHost: {
+      commandNotice: { requested: 'The agent requested a Bash command.', finished: 'Bash call completed.', failed: 'Bash call failed.' },
       finderFailed: 'Could not reveal the file. Check that Finder can open.',
       permissionTier: {
         plan: 'Plan', 'read-only': 'Ask for approval', edit: 'Accept edits', 'ai-review': 'Approve for me', 'full-access': 'Full access',
