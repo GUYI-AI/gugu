@@ -1,4 +1,5 @@
 import { CUSTOM_MODEL_PROBE_DEADLINE_MS, chatModel, type ModelProtocol } from '@gugu/session-core/models/custom-model';
+import { providerPresets } from '@gugu/session-core/models/provider-presets';
 import { leavesProtocolUnconfirmed } from '@gugu/session-core/workspace-server/agent-config';
 import { requestEndpoint } from './connection-endpoint-request';
 import type { ConnectionModelList, CustomModelProtocolProbe } from '@gugu/session-core/workspace-server/agent-config';
@@ -28,6 +29,10 @@ const INPUT_FIELDS = ['max_input_tokens', 'inputTokenLimit'];
 const TOTAL_FIELDS = ['context_window', 'context_length'];
 /** Left for the answer out of a window that counts it: Claude Code's `max_tokens`; at most a quarter of a small window. */
 const OUTPUT_RESERVE = 32_000;
+
+/** Google's OpenAI-shaped list, at the address its preset names, gives resource names as its Gemini list does. */
+const GOOGLE_OPENAI_BASE = providerPresets.find(({ id }) => id === 'gemini')!
+  .endpoints.find(({ protocol }) => protocol === 'openai-chat-completions')!.baseUrl;
 
 const statedTokens = (entry: object, fields: string[]) => fields.map((field) => Reflect.get(entry, field) as unknown)
   .find((value): value is number => Number.isSafeInteger(value) && (value as number) > 0);
@@ -75,7 +80,9 @@ export async function listEndpointModels(
       .map<Parameters<typeof chatModel>[0] | undefined>((entry: unknown) =>
         entry && typeof entry === 'object' ? { ...entry, id: Reflect.get(entry, gemini ? 'name' : 'id') } : undefined)
       .filter((entry): entry is { id: string } => typeof entry?.id === 'string' && entry.id.trim().length > 0 && chatModel(entry));
-    const name = (id: string) => gemini ? id.trim().replace(/^models\//, '') : id.trim();
+    // `models/<id>` is Google's resource name; at any other OpenAI-shaped address it is part of the model's ID.
+    const resourceNames = gemini || root === GOOGLE_OPENAI_BASE;
+    const name = (id: string) => resourceNames ? id.trim().replace(/^models\//, '') : id.trim();
     const models = [...new Set(offered.map(({ id }) => name(id)))].sort((a, b) => a.localeCompare(b));
     return models.length > 0 ? { kind: 'listed', models, ...listedWindows(offered, name) } : { kind: 'unlisted', reason: 'no-list' };
   }, trace);
