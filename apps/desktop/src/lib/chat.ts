@@ -385,6 +385,11 @@ export const chatService = {
       p_join_token: joinToken,
       p_message: message?.trim() || null,
     })
+    if (error?.message.includes('group_join_requires_approval')) {
+      const review = await chatDb.rpc('request_group_join_by_id', { p_public_id: publicId, p_message: message?.trim() || null })
+      if (review.error) throw new Error(review.error.message)
+      if (review.data === 'joined' || review.data === 'pending') return review.data
+    }
     if (error) throw new Error(error.message)
     return data === 'joined' ? 'joined' : 'pending'
   },

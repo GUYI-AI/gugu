@@ -990,6 +990,7 @@ export default {
       "comment": "Comment",
       "quoteToComposer": "Quote",
       "openFile": "Open",
+      "attribution": "Sent on behalf · details",
       "editMessage": "Edit and resend",
       "forkTask": "Fork this agent",
       "select": "Select",

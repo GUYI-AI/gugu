@@ -1,3 +1,4 @@
+import { useInteractionPolicy } from '@/lib/interactionPolicy'
 import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { edition } from '@gugu/edition/renderer'
 import { useShownAgentName } from '@/hooks/useShownAgentName'
@@ -276,7 +277,9 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
   const agentModels = useAgentModelNames(agentIds)
   const agentEngines = useAgentEngineTypes(agentIds)
   const shownAgent = useShownAgentStatus() // #7199 角标 / 资料画的那一格:宿主闲时收回着 ≠ 不在线
+  const policy = useInteractionPolicy()
   const unified = useUnifiedMembers(snapshot)
+  const myRole = (unified.find(row => row.id === user?.id && row.type === 'human')?.raw as GroupMemberItem | undefined)?.role
   const people = useMemo(() => unified.filter((member) => member.type === 'human'), [unified])
   const agentMembers = useMemo(() => unified.filter((member) => member.type === 'agent'), [unified])
 
@@ -362,6 +365,8 @@ export function MemberListPanel({ chatId, chatKind, topic, head, chatName, snaps
         })}
 
         {memberListSearch(snapshot, mobile, chatKind, query, setQuery, t)}
+        {chatKind === 'group' && policy && policy.accountId === user?.id && (myRole === 'owner' || myRole === 'admin') &&
+          <Button size="sm" variant="ghost" onClick={() => policy.exportGroup(chatId)}>{policy.exportRoster}</Button>}
 
         {settingsError ? <div role="alert" style={MEMBER_LIST_ERROR_STYLE}>{settingsError}</div> : null}
         {group.errorLine}

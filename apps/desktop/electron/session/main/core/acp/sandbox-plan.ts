@@ -1,3 +1,4 @@
+import { currentAgentPolicy, requiresIsolation } from '../../../../permissions/agent-policy';
 import { existsSync } from 'node:fs';
 import { mkdtemp, realpath } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ import { hostText } from '../../../../../shared/host-localization';
 export async function sessionSandboxed(...sessionIds: readonly (string | null | undefined)[]): Promise<boolean> {
   const ids = sessionIds.filter((id): id is string => !!id);
   const rows = await db.select({ config: sessions.config }).from(sessions).where(inArray(sessions.id, ids));
-  return rows.some(({ config }) => config?.sandbox === true);
+  return rows.some(({ config }) => config?.sandbox === true) || await requiresIsolation();
 }
 
 /** This harness's sandbox declaration on this computer; undefined = not tried there, so it cannot be turned on. */
@@ -88,6 +89,7 @@ export async function planSandbox(
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
     denyWrite: [sandboxConfigPin(config)],
     hide: shared,
+    deniedPrograms: (await currentAgentPolicy())?.deniedPrograms,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,

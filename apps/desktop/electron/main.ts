@@ -1,3 +1,5 @@
+import { edition } from '@gugu/edition/main'
+import { installAgentPolicy } from './permissions/agent-policy'
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createVoiceCallGateway } from './agent-voice-call/gateway'
 import { oneVoiceCall } from './agent-voice-call/one-call'
@@ -1254,6 +1256,7 @@ registerSessionpageAgentIpcHandlers({
 function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? [] : [T]): void {
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
+installAgentPolicy(desktopAuthProvider, edition.agentPolicy)
 installSessionTitleNaming(desktopAuthProvider)
 const statusLines = installSessionStatusLines(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({

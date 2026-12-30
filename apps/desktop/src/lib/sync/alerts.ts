@@ -1,3 +1,4 @@
+import { currentInteractionPolicy } from '../interactionPolicy'
 /**
  * @@@message-alerts - a message one of my list's channels announced, told on once its row is drawn: to the app packages
  * that wait for it, and as a system notification. The row says muted, read and the title. A read of the list announces
@@ -76,6 +77,12 @@ export async function notify(message: MessageArrival, chat: ChatItem, at: {
   const words = sendGroupPreview(message.send_group_size) ?? chatPreviewText({ last_message_preview: message.preview, last_message_notice: parseSystemNotice(message) })
   const payload = { ...createChatNotificationPayload({ ...chat, last_message_preview: words || i18n.t('chatList.newMessage', { ns: 'messaging' }) },
     inLanguage(brand().name, i18n.language), at.peerName), ...(message.ownerNotice ? {} : { messageId: message.id }), silent: !at.settings.chatSound, ...(at.replaces ? { replaces: at.replaces } : {}) }
+  const policy = currentInteractionPolicy()
+  if (policy?.accountId === at.accountId && policy.preview !== 'full') {
+    const generic = i18n.t('chatList.newMessage', { ns: 'messaging' })
+    await platform.showNotification({ ...payload, title: policy.preview === 'hidden' ? inLanguage(brand().name, i18n.language) : payload.title, body: generic })
+    return
+  }
   const failed = (what: string) => (error: unknown) => { log.error({ error: error instanceof Error ? error.name : 'unknown' }, what); return null }
   // #3416 A host that draws conversations is told whose message this is (the other person's / the group's face, the real
   // author); the rest of the hosts get the notification exactly as before. Identity and faces stay on this device.
@@ -200,7 +207,10 @@ export function listedSince(before: ReadonlyMap<string, number>, rows: readonly 
       ? row.latest_call && { seq: row.latest_call.seq, body: row.latest_call.preview, at: row.latest_call.created_at }
       : { seq: row.next_message_seq - 1, body: chatPreviewText(row), at: row.last_message_at ?? '' }
     if (!latest || latest.seq <= since) continue
-    found.push({ id: row.id, kind: room ? 'group' : 'dm', name: at.title(row), body: latest.body, sentAt: Date.parse(latest.at) || 0, author: room ? at.caller(row) ?? '' : '' })
+    const preview = currentInteractionPolicy()?.preview ?? 'full'
+    found.push({ id: row.id, kind: room ? 'group' : 'dm', name: preview === 'hidden' ? inLanguage(brand().name, i18n.language) : at.title(row),
+      body: preview === 'full' ? latest.body : i18n.t('chatList.newMessage', { ns: 'messaging' }), sentAt: Date.parse(latest.at) || 0,
+      author: room && preview !== 'hidden' ? at.caller(row) ?? '' : '' })
   }
   return found.sort((a, b) => a.sentAt - b.sentAt)
 }

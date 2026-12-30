@@ -1,3 +1,4 @@
+import { currentInteractionPolicy } from '@/lib/interactionPolicy'
 import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 import { buildRosterNameIndex } from '@gugu/core/shared/rosterNameMatching.mjs'
@@ -182,6 +183,11 @@ export function useChatMessageSend(props: ChatMessageComposerProps & ComposerAud
     // Clearing the box lets go of its previews: the send holds them until the outbox does.
     const held = attachments.map(withPreviewUrl)
     try {
+      const policy = currentInteractionPolicy()
+      if (chatId && policy?.checkSend && policy.accountId === currentUserId) {
+        if (!await policy.checkSend(chatId, content, attachments.length > 0) || currentInteractionPolicy() !== policy) return
+        if (draft.revisionOf(draftChatId) !== revision) return
+      }
       draft.clear(typed)
       rollback = await send(draft.revisionOf(draftChatId))
     } finally {

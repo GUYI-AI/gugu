@@ -1,3 +1,4 @@
+import { currentInteractionPolicy } from '@/lib/interactionPolicy'
 import { EyeOff } from '@/lib/icons'
 import { reportMessageAction } from '../safety/reportRequest'
 import { notifyCopied } from '@/lib/copyFeedback'
@@ -177,7 +178,12 @@ export const MessageBubble = memo(function MessageBubble({
       ? messageFileActions(chatMenuFile(album ?? [msg], target.file, streaming), { hasWords, mobile: compactMobile, group: isGroup, close, ...fileHandlers }) : {}
     const about = menuAbout(target, fileAbout, compactMobile || !hasWords)
     const words = target.kind === 'selection' ? target.text : ''
+    const policy = currentInteractionPolicy()
+    const actions = policy && policy.accountId === user?.id && msg.is_mine && msg.seq > 0 && !msg.retracted_at && about === 'message'
+      ? policy.messageActions(msg) : undefined
     return {
+      change: actions?.change && { label: actions.change.label, run: () => { close(); actions.change?.run() } },
+      recall: actions?.recall && { label: actions.recall.label, run: () => { close(); actions.recall?.run() } },
       isRetracted: !!msg.retracted_at, content: stored, hasHoverBar: !compactMobile, about, onClose: close,
       onReply: () => { onQuote(msg); close() },
       onReact: (emoji: string) => { onReaction(msg.id, emoji); close() },
