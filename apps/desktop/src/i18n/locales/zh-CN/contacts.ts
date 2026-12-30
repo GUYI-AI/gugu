@@ -85,6 +85,8 @@ export default {
     "archiveHint": "就能再建。",
     "or": "，或",
     "inactive": "{{amount}} 个超过 30 天没用过",
+    "archivePartial": "已归档 {{archived}}/{{count}} 个数字员工。请稍后重试未归档的数字员工。",
+    "archiveFailed": "数字员工未能归档，请稍后重试。",
     "archiveAll": "全部归档",
     "lastUsed": "{{days}} 天没用",
     "today": "今天用过",

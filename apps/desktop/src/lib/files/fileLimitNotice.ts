@@ -25,10 +25,10 @@ export function fileLimitNotice(operation: 'send' | 'download', name: string, er
   const line = resourceLimitMessage(error)
   if (!line || !isFileLimit(line)) return null
   const personal = /^你的文件存储/.test(line)
-  const reason = fileUsageRatio(line.replace(/请(?:压缩或拆分后上传|清理不用的文件再上传)。$/, ''))
+  const usage = fileUsageRatio(line.replace(/请(?:压缩或拆分后上传|清理不用的文件再上传)。$/, ''))
   const title = operation === 'send'
-    ? i18n.t('attachmentView.notSent', { ns: 'messaging', name, reason })
-    : i18n.t('attachmentView.notDownloaded', { ns: 'messaging', name, reason })
+    ? i18n.t('attachmentView.notSent', { ns: 'messaging', name, usage })
+    : i18n.t('attachmentView.notDownloaded', { ns: 'messaging', name, usage })
   if (personal) return { tier: 'error', title, action: manageFilesAction() }
   const pricing = /^(?:文件 |单个文件|本月下载)/.test(line) && !readMobileShell() && billingLinksAvailable()
     ? sitePage(i18n.language.startsWith('zh') ? 'zh/pricing' : 'en/pricing') : null

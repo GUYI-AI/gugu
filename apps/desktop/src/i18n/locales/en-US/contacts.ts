@@ -85,6 +85,8 @@ export default {
     "archiveHint": " to make room for new ones.",
     "or": " or ",
     "inactive": "{{amount}} unused for over 30 days",
+    "archivePartial": "Archived {{archived}} of {{count}} agents. Try the remaining agents again later.",
+    "archiveFailed": "Could not archive the agents. Try again later.",
     "archiveAll": "Archive all",
     "lastUsed": "Unused for {{days}} days",
     "today": "Used today",

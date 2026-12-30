@@ -123,7 +123,6 @@ export function FileStorageDashboard() {
     <div className="gg-usage" data-testid="file-storage-dashboard">
       <SessionUiTheme theme={theme} skin>
       <section className="gg-phone-file-meter" data-testid="file-storage-usage">
-        <span className="gg-phone-file-caption">{t('fileStorage.dashboard.title')}</span>
         <div className="gg-phone-file-summary flex flex-wrap items-end justify-between gap-4">
           <div className="gg-phone-file-totals min-w-0">
             <span className="gg-phone-file-label">{t('fileStorage.dashboard.title')}</span>
@@ -181,7 +180,7 @@ export function FileStorageDashboard() {
           ))}
         </div>
         {quota.state !== 'unknown' && quota.error && <ReadFailed kind="block" message={t('usage.unread')} onRetry={retryOf(quota)} />}
-        {note && <SettingsNote role="status" className="gg-creation-limit col-span-full" data-near={!full || undefined}>{note}</SettingsNote>}
+        {note && <SettingsNote role="status" className={mobile ? "gg-creation-limit col-span-full row-start-7" : "gg-creation-limit col-span-full"} data-near={!full || undefined}>{note}</SettingsNote>}
       </section>
 
       {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>

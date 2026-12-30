@@ -9,7 +9,7 @@ import { ownedAgents } from '@/lib/ownedAgents'
 import { useReplica } from '@/lib/replica'
 import { archiveCandidates } from '@/lib/usage/archiveCandidates'
 import { resourceUsage } from '@/lib/usage/resources'
-import { messageForUser } from '@/lib/userFacingError'
+import { rendererLogger } from '@/lib/log'
 import { useAuth } from '@/store/auth'
 import { useChatStore } from '@/store/chatContext'
 import { useContactsStore } from '@/store/contactsContext'
@@ -39,15 +39,17 @@ export function AgentArchiveList({ onArchived }: { onArchived?: () => void }) {
       const result = await confirmOwnedAgentsArchive(selected.map(({ id, name }) => ({ id, name })), removeOwnedAgent)
       if (!result) return
       if (result.failed.length) {
-        notify({ tier: 'error', title: t('toast.archiveAgentsPartial', { archived: result.archived.length, count: selected.length }),
-          description: shortNameList(result.failed.map(({ agent, error }) => `${agent.name}: ${messageForUser(error)}`)).join('\n') })
+        for (const { error } of result.failed) rendererLogger('usage/AgentArchiveList').error({ error }, 'archive failed')
+        notify({ tier: 'error', title: t('creationLimit.archivePartial', { archived: result.archived.length, count: selected.length }),
+          description: shortNameList(result.failed.map(({ agent }) => agent.name)).join('\n') })
       }
       if (result.archived.length) {
         onArchived?.()
         await resourceUsage.refresh(null)
       }
     } catch (error) {
-      notify({ tier: 'error', title: t('toast.deleteAgentFailed'), description: messageForUser(error) })
+      rendererLogger('usage/AgentArchiveList').error({ error }, 'archive selection failed')
+      notify({ tier: 'error', title: t('creationLimit.archiveFailed') })
     } finally {
       setBusy(false)
     }
