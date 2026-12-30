@@ -93,7 +93,8 @@ export function ModelChangeReview({ change, scope, available, onClose }: {
     <AskSheet onClose={onClose} testId="group-model-review" title={t('chatList.modelReview')}
       actions={<>
         <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={blocked} onClick={confirm}>
+        {/* A click begun on one version must never acknowledge a different one, even during capture. */}
+        <Button key={check.revision} variant="primary" disabled={blocked} onClick={confirm}>
           {check.changed ? t('chatList.reviewNewGroups') : t('chatList.applyModelCount', { count })}
         </Button>
       </>}>

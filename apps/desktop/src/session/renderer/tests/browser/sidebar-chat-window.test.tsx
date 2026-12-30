@@ -309,6 +309,16 @@ it('requires a whole list after disk restore and rechecks a held roster at click
     const review = [...ui.review().querySelectorAll('button')].find(button => button.textContent === 'Review changes')!;
     await act(async () => review.click());
     expect(ui.apply).not.toHaveBeenCalled();
+    const current = ui.confirm();
+    current.addEventListener('click', () => {
+      source.rosters.seated('g-1', 3, []);
+    }, { capture: true, once: true });
+    await act(async () => current.click());
+    expect(source.rosters.get('g-1')?.v).toBe(3);
+    expect(ui.apply).not.toHaveBeenCalled();
+    const updated = [...ui.review().querySelectorAll('button')].find(button => button.textContent === 'Review changes')!;
+    await act(async () => updated.click());
+    expect(ui.apply).not.toHaveBeenCalled();
     await act(async () => ui.confirm().click());
     expect(ui.apply).toHaveBeenCalledTimes(1);
   } finally { await source.dispose(); }
