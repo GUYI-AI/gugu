@@ -41,7 +41,10 @@ describe('process review boundaries', () => {
       const detail = v.host.querySelector<HTMLElement>('[data-conversation-step="work"] > button')!;
       expect(group.innerText).not.toContain('›');
       expect(detail.innerText).not.toContain('›');
-      expect(detail.getBoundingClientRect().left - group.getBoundingClientRect().left).toBeCloseTo(phone ? 20 : 24, 0);
+      expect(detail.getBoundingClientRect().left - group.getBoundingClientRect().left).toBeCloseTo(24, 0);
+      const icon = v.host.querySelector<HTMLElement>('[data-process-icon="execute"] svg')!;
+      expect(icon.getBoundingClientRect().width).toBe(14);
+      expect(detail.getBoundingClientRect().left - icon.getBoundingClientRect().right).toBeCloseTo(6, 0);
       expect(action.textContent).toBe('Ran');
       expect(action.getBoundingClientRect().width).toBeLessThanOrEqual(1);
       expect(detail.getBoundingClientRect().height).toBe(phone ? 30 : 24);
@@ -59,6 +62,7 @@ describe('process review boundaries', () => {
     await until('the summary appears', () => !!v.host.querySelector(selector));
     const row = v.host.querySelector<HTMLElement>(selector)!;
     const preview = row.querySelector<HTMLElement>('code, [data-slot="tool-call-query"]')!;
+    expect(v.host.querySelectorAll('[data-process-icon="execute"]')).toHaveLength(1);
     expect(preview.textContent).toBe('git status');
     expect(preview.getBoundingClientRect().left).toBeCloseTo(row.getBoundingClientRect().left, 0);
     row.click();

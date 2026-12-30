@@ -3,7 +3,7 @@ import type { MeasureCtx } from '@session-chat/core/define';
 
 /** Desktop run log: inset the group, then indent its children another 24px. */
 export const PROCESS_TEXT_X = { desktop: 20, phone: 20 } as const;
-export const PROCESS_CHILD_X = { desktop: 44, phone: 40 } as const;
+export const PROCESS_CHILD_X = { desktop: 44, phone: 44 } as const;
 export const surfaceOf = (ctx: Pick<MeasureCtx, 'theme'>) => ctx.theme.layout?.phone ? 'phone' as const : 'desktop' as const;
 export const PROCESS_CHILD_ROW_H = { desktop: 24, phone: 30 } as const;
 export const PROCESS_CHILD_GAP = { desktop: 0, phone: 0 } as const;
