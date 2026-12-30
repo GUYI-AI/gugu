@@ -1,4 +1,4 @@
-# Reusable only. The macOS runner group admits this workflow by its exact reviewed revision.
+# Reusable only. ci.yml calls a pinned revision. Changing this file takes effect when the caller moves its pin.
 name: Reusable macOS unit tests
 on:
   workflow_call:
@@ -89,6 +89,19 @@ jobs:
         run: |
           tmp="$(mktemp -d /private/tmp/gugu-unit-XXXXXX)"
           printf '%s\n' "HOME=$GUGU_HOME" "TMPDIR=$tmp/" >> "$GITHUB_ENV"
-      - name: Run all unit tests
+      # Ubuntu runs all four unit projects. Exercise the native macOS branches here as well.
+      - name: Exercise macOS credentials, device actions, process tools and filesystem behavior
         shell: bash
-        run: pnpm exec vitest run --project gugu --project session-packages --project session-main --project session-chat-ui
+        run: >-
+          pnpm exec vitest run --project gugu --project session-packages --project session-main
+          tests/unit/desktop/electron/deviceActions tests/unit/desktop/electron/loginShellProbe
+          tests/unit/desktop/electron/browserKeychainReader tests/unit/desktop/electron/serverSshInstall
+          tests/unit/desktop/electron/sshUninstall tests/unit/desktop/electron/serverLaunchdReplacement
+          tests/unit/desktop/lib/computerSession
+          apps/desktop/electron/session/main/core/agents/claude-credential-store
+          apps/desktop/electron/session/main/core/browser/browser-cookie-import
+          apps/desktop/electron/session/main/core/dependencies/agent-update-service
+          packages/session-core/src/services/fs-watch/
+          packages/session-plugins/src/agents/impl/antigravity/tier-probe
+          packages/session-plugins/src/agents/impl/copilot/subscription
+          packages/session-runtime/src/box/box.test.ts

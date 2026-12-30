@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { openRegistryFixture, type RegistryFixture } from '@tooling/utils/provider-accounts';
-import { CODEX_NATIVE_AUTH_ROOT, requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
+import { CODEX_NATIVE_AUTH_ROOT, nativeCodexSessionArgs, requestNativeCodexAccess } from '@gugu/core/local/codex-native-auth.mjs';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import * as schema from '@main/db/schema';
 import { openPhysicalDatabase } from '@main/db/physical-connection';
@@ -549,6 +549,20 @@ it('names a Codex plan from the latest usage answer until a newer token is saved
   await answer('ChatGPT Free', 4_000_000);
   await writeAuthAt(terminal, chatgptAuth('someone-else', 'r1', { iat: 1_000, plan: 'pro' }));
   expect((await names()).menus).toEqual([expect.stringContaining('ChatGPT Pro')]);
+});
+
+it('defaults only an app-managed Codex subscription to OpenAI when the terminal selects a relay', async () => {
+  vi.stubEnv('HOME', state.home);
+  const terminal = join(state.home, 'terminal', '.codex');
+  await writeAuthAt(terminal, chatgptAuth('local'));
+  await writeFile(join(terminal, 'config.toml'), 'model_provider = "relay"');
+  await listHarnessConnections('codex');
+  const native = await resolveHarnessConnection('codex', { connectionId: 'native', nativeEnv: { CODEX_HOME: terminal } });
+  expect(nativeCodexSessionArgs(native.credentialEnv ?? {})).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"']);
+  const work = await createHarnessConnection({ providerId: 'codex', kind: 'account', name: 'Work' });
+  await writeAuthAt(vault(work.id), chatgptAuth('work'));
+  const managed = await resolveHarnessConnection('codex', { connectionId: work.id });
+  expect(nativeCodexSessionArgs(managed.credentialEnv ?? {})).toContain('model_provider="openai"');
 });
 
 it('offers the terminal sign-in as a subscription, alone or beside a Gugu account', async () => {

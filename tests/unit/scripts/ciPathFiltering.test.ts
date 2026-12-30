@@ -24,7 +24,7 @@ const browserJobs = ['session-browser', 'web-smoke']
 const fullRunTests = ['session-db', 'supabase-contract']
 const dueTests = ['unit', 'unit-mac', ...fullRunTests, ...browserJobs]
 // `db` and `contract` follow `full` unless given: the classifier turns both on whenever full is.
-function gate(tests: string, overrides: Record<string, string> = {}, full = tests, mac = 'false', hosted = mac === 'true' ? 'false' : tests, browser = 'false',
+function gate(tests: string, overrides: Record<string, string> = {}, full = tests, mac = 'false', hosted = tests, browser = 'false',
   switches: { db?: string, contract?: string, ios?: string } = {}) {
   const outputs: Record<string, string> = { tests, full, browser, 'unit-mac': mac, 'unit-hosted': hosted,
     db: switches.db ?? full, contract: switches.contract ?? full, ios: switches.ios ?? 'false' }
@@ -37,7 +37,7 @@ function gate(tests: string, overrides: Record<string, string> = {}, full = test
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps the Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'db', 'tests-required', '82b23b3217d347ae80a150b883739bb91da1de27'],
+      ['session-db', 'db', 'tests-required', '98ec194b70808909f409f95f0aefd4b0b400372a'],
       ['desktop-build-mac', 'desktop-mac', 'build-required', '5aa32f9132b75f7631a863b3ebcf743f49890433'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
@@ -45,7 +45,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect(ci.jobs[id].with[input]).toBe(`\${{ needs.changes.outputs.${key} }}`)
     }
     expect(ci.jobs['unit-mac'].if).toBeUndefined()
-    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b')
+    expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@98ec194b70808909f409f95f0aefd4b0b400372a')
     expect(ci.jobs['unit-mac'].with).toEqual({ 'tests-required': '${{ needs.changes.outputs.unit-mac }}' })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
     expect(ci.jobs['ios-tests'].if).toBeUndefined()
@@ -74,15 +74,28 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
         .every(job => (job as { if?: string }).if === `\${{ inputs.${input} == 'true' }}`)).toBe(true)
     }
   })
-  it('keeps the session DB and tooling work on full PRs and gates its browser steps on dispatch', () => {
+  it('keeps the Mac-specific checks and sends portable session work to the existing Ubuntu jobs', () => {
     const session = YAML.parse(reusableWorkflows[ci.jobs['session-db'].uses].source).jobs.session
     const workloads = session.steps.filter((step: { run?: string }) => step.run?.startsWith('pnpm exec vitest'))
     expect(workloads.filter((step: { if?: string }) => !step.if).map((step: { run: string }) => step.run)).toEqual([
-      expect.stringContaining('--project session-main-db --project session-migrations --project tooling'),
+      expect.stringContaining('--project tooling tests/unit/scripts/macDockTile.test.ts'),
       expect.stringContaining('--project gugu --project session-main --project session-packages'),
     ])
-    expect(session.steps.slice(8).map((step: { if?: string }) => step.if))
-      .toEqual(Array(3).fill("github.event_name == 'workflow_dispatch'"))
+    expect(session.steps.at(-1)).toMatchObject({
+      if: "github.event_name == 'workflow_dispatch'",
+      env: { GUGU_BROWSER_REAL_ELECTRON: expect.stringContaining('Electron.app') },
+    })
+    expect(ci.jobs.tooling['runs-on']).toBe('ubuntu-24.04')
+    expect(ci.jobs.tooling.steps.at(-1)).toMatchObject({
+      if: "needs.changes.outputs.db == 'true'",
+      run: 'pnpm exec vitest run --project session-main-db --project session-migrations',
+    })
+    const browser = ci.jobs['session-browser']
+    expect(browser['runs-on']).toBe('ubuntu-24.04')
+    expect(browser.steps).toContainEqual(expect.objectContaining({
+      run: 'pnpm exec vitest run --project session-chat-ui-browser --shard=${{ matrix.shard }}/4',
+      shell: 'bash .github/actions/setup-playwright/run-in-container.sh {0}',
+    }))
     const browserSkipped = Object.fromEntries(browserJobs.map(id => [id, 'skipped']))
     expect(gate('true', browserSkipped)).toBe(0)
     for (const id of browserJobs) {
@@ -136,12 +149,13 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     for (const value of ['', 'unknown', 'TRUE']) expect(run('success', value)).toBe(1)
   })
   it('requires the selected Mac unit checks and rejects invalid routing flags', () => {
-    expect(gate('true', { unit: 'skipped' }, 'true', 'true')).toBe(0)
+    expect(gate('true', {}, 'true', 'true')).toBe(0)
+    expect(gate('true', { unit: 'skipped' }, 'true', 'true')).toBe(1)
     for (const result of ['failure', 'cancelled', 'skipped', '']) {
       expect(gate('true', { 'unit-mac': result }, 'true', 'true')).toBe(1)
     }
     for (const [tests, hosted, mac] of [
-      ['true', 'false', 'false'], ['true', 'true', 'true'], ['false', 'true', 'false'],
+      ['true', 'false', 'false'], ['true', 'false', 'true'], ['false', 'true', 'false'],
       ['false', 'false', 'true'], ['true', '', 'true'],
     ]) expect(gate(tests, {}, 'false', mac, hosted)).toBe(1)
   })
@@ -214,6 +228,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     ] as const) {
       const commands = collectAutomaticRunnerCommands({ workflows: entries, changedPaths: [changedPath], packageScripts: {} })
       expect(commands.some(command => command.job === 'session-db/session' && command.args.includes('tooling'))).toBe(full)
+      expect(commands.some(command => command.job === 'tooling' && command.args.includes('session-main-db'))).toBe(full)
       expect(commands.some(command => command.job === 'web-smoke' || command.args.includes('session-chat-ui-browser'))).toBe(false)
       const units = commands.filter(command => command.job === 'unit')
       expect(units.map(command => command.args.find(arg => arg.startsWith('--shard='))).sort()).toEqual(shards)
@@ -221,8 +236,11 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     // A database test turns on the session database job without a full run.
     const db = collectAutomaticRunnerCommands({ workflows: entries, packageScripts: {},
       changedPaths: ['apps/desktop/electron/session/main/core/automations/agent-schedules.db.test.ts'] })
-    expect(db.some(command => command.job === 'session-db/session' && command.args.includes('session-main-db'))).toBe(true)
+    expect(db.some(command => command.job === 'tooling' && command.args.includes('session-main-db'))).toBe(true)
     expect(db.some(command => command.job === 'web-smoke')).toBe(false)
+    const manual = collectAutomaticRunnerCommands({ workflows: entries, changedPaths: [], packageScripts: {}, event: 'workflow_dispatch' })
+    const chat = manual.filter(command => command.job === 'session-browser' && command.args.includes('session-chat-ui-browser'))
+    expect(chat.map(command => command.args.at(-1)).sort()).toEqual([1, 2, 3, 4].map(i => `--shard=${i}/4`))
   })
   it('shares the mac1 cores among its runners before any Mac vitest step', () => {
     const action = YAML.parse(readFileSync('.github/actions/share-mac1-ci-cores/action.yml', 'utf8'))
@@ -251,12 +269,15 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     // The mac1 runners share the machine's cores (.github/actions/share-mac1-ci-cores), not a per-job budget.
     expect(local[0].env.GUGU_CI_WORKER_BUDGET).toBeUndefined()
     expect(local[0].args.some(arg => arg.startsWith('--shard'))).toBe(false)
-    expect(commands.some(command => command.job === 'unit')).toBe(false)
+    expect(commands.filter(command => command.job === 'unit')).toHaveLength(3)
+    for (const target of ['deviceActions', 'claude-credential-store', 'browser-cookie-import', 'copilot/subscription', 'fs-watch']) {
+      expect(local[0].args.some(arg => arg.includes(target)), target).toBe(true)
+    }
     expect(auditChangedSpecExecution({ ...inputs, root: process.cwd(),
-      collectFiles: (_root, cmd) => cmd.job === 'unit' ? [spec] : [],
+      collectFiles: (_root, cmd) => cmd.job === 'unit-mac/unit' ? [spec] : [],
     }).gaps).toEqual([spec])
     expect(auditChangedSpecExecution({ ...inputs, root: process.cwd(),
-      collectFiles: (_root, cmd) => cmd.job === 'unit' || cmd.job === 'unit-mac/unit' ? [spec] : [],
+      collectFiles: (_root, cmd) => cmd.job === 'unit' ? [spec] : [],
     }).gaps).toEqual([])
   })
   it('rejects dynamic arguments in the macOS unit command', () => {

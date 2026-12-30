@@ -485,7 +485,6 @@ export function collectAutomaticRunnerCommands({
   // `db` and `contract` are lower bounds from the paths alone (the classifier may also set them from file content).
   const dbDue = dispatch || dbRunDue(changedPaths)
   const contractDue = dispatch || contractRunDue(changedPaths)
-  const alternateUnitRoute = unitRoute === 'unit-hosted' ? 'unit-mac' : 'unit-hosted'
   const visit = (
     entry: WorkflowEntry,
     prefix = '',
@@ -535,7 +534,8 @@ export function collectAutomaticRunnerCommands({
         if ((jobGuard === 'db' || stepGuard === 'db') && !dbDue) continue
         if ((jobGuard === 'contract' || stepGuard === 'contract') && !contractDue) continue
         if ((jobGuard === 'browser' || stepGuard === 'browser') && !dispatch) continue
-        if (jobGuard === alternateUnitRoute || stepGuard === alternateUnitRoute) continue
+        // Mac coverage is additive. Both trusted and external PRs run every hosted shard.
+        if (unitRoute === 'unit-hosted' && (jobGuard === 'unit-mac' || stepGuard === 'unit-mac')) continue
         const workingDirectory =
           step['working-directory'] ??
           job.defaults?.run?.['working-directory'] ??

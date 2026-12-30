@@ -1758,7 +1758,7 @@ export class CodexAppServerSession {
           threadStart: opts.threadStart,
         })
         : []),
-      ...nativeCodexSessionArgs(childEnv),
+      ...nativeCodexSessionArgs(childEnv, opts?.extraArgs),
     ]
     const launch = resolveCodexAppServerSpawn(
       this.codexBin,
