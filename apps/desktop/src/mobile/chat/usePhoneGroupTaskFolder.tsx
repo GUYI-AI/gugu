@@ -4,7 +4,7 @@ import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { mountFolder } from '@/lib/groups/groupMounts'
 import { composerDrafts, NEW_SESSION_DRAFT_KEY } from '@renderer/features/sessions/composer-drafts'
 import { agentHasFolder, sameFolder, usableFirst } from '@renderer/features/sessions/agent-folder-default'
-import { useAgentPlaces } from '@renderer/features/sessions/agent-place'
+import { useAgentPlaces, useGroupFolderRemoval } from '@renderer/features/sessions/agent-place'
 import { rememberGroupFolder } from '@renderer/features/sessions/group-agent-folder'
 import { rendererLogger } from '@/lib/log'
 import { usePhoneAgentSwitch } from '../local-agent/usePhoneAgentSwitch'
@@ -69,6 +69,10 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const [chosenKey, setChosenKey] = useState(() => cardPick(draftKey))
   const [picker, setPicker] = useState<{ submit: boolean } | null>(null)
   const [browsed, setBrowsed] = useState<FolderPlace | null>(null)
+  const removal = useGroupFolderRemoval(chatId, mounts, folder => {
+    setBrowsed(before => sameFolder(before, folder) ? null : before)
+    setChosenKey(before => before === placeKey({ folder }) ? null : before)
+  })
   const pending = useRef<string | null>(null)
   // The phone was said to have failed: what waited for it goes with the next press, ❌ by itself if the phone comes up later.
   const { deviceId: myPhone, failed } = thisPhone
@@ -128,13 +132,18 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
       pending.current = null
       return true
     },
-    overlay: picker ? <PhoneTaskPlaceMenu offered={offered} chosen={chosen} usable={usable} rowOf={rowOf}
+    overlay: removal.dialog ?? (picker ? <PhoneTaskPlaceMenu offered={offered} chosen={chosen} usable={usable} rowOf={rowOf}
       computers={rows.filter(row => !isPhoneDevice(row.device))} last={remembered} onPick={pick} onClose={() => setPicker(null)}
+      onRemove={devicesRead && removal.request ? (folder, computer) => {
+        pending.current = null
+        setPicker(null)
+        removal.request?.(folder, computer)
+      } : undefined}
       onBrowse={async folder => {
         if (chatId && !places.some(place => sameFolder(place, folder))) await mountFolder({ chatId, ...folder })
         setBrowsed(folder)
         pick(placeKey({ folder }))
-      }} /> : null,
+      }} /> : null),
     /** Read, and nothing to start in: no folder that can be used and no computer online. */
     unavailable: !waiting && !chosen && !anyComputer && !offered.some((place) => isPhone(place) && usable(place)),
     /** The folder this Agent started in is the next one's default, on the desktop's New Agent page too (not in a group). */

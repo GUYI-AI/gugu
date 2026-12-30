@@ -20,7 +20,7 @@ import '@/mobile/phone-look.css'
 
 // The real New agent page and folder tree at phone widths; only devices, mounts, the remembered folder and the host answer.
 type Last = { deviceId: string; path: string } | undefined
-const fixture = vi.hoisted(() => ({ owner: '', devices: [] as unknown[], mounts: [] as unknown[], last: undefined as unknown, listed: [] as string[] }))
+const fixture = vi.hoisted(() => ({ unmount: vi.fn(), owner: '', devices: [] as unknown[], mounts: [] as unknown[], last: undefined as unknown, listed: [] as string[] }))
 vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }))
 vi.mock('@/platform', async original => {
   const { platform } = await original<typeof import('@/platform')>()
@@ -37,7 +37,7 @@ vi.mock('@/components/session-watch/sessionpage-rpc', () => ({
   fetchCreateModels: async () => ({ harness: 'codex', transport: 'acp', selected: 'm', selectedEffort: null, efforts: [], harnessState: 'ready', harnessAuth: 'signed-in', selectedCredential: 'credentialed', models: [{ id: 'm', name: 'Model', source: 'harness' }] }),
   createSession: vi.fn(), ensureAgentChatOn: vi.fn(),
 }))
-vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(), mountFolder: vi.fn(),
+vi.mock('@/lib/groups/groupMounts', async original => ({ ...await original<object>(), mountFolder: vi.fn(), unmountFolder: fixture.unmount,
   useAgentCreationMounts: () => ({ state: 'value', value: fixture.mounts, stale: false, error: null }) }))
 vi.mock('@renderer/features/sessions/group-agent-folder', async original => ({ ...await original<object>(),
   useGroupFolderMemory: () => ({ userId: fixture.owner, memory: { state: 'value', value: fixture.last, stale: false, error: null } }) }))
@@ -162,6 +162,7 @@ it('folders used before come first, each with its computer; another folder is on
   expect(rows('phone-task-folder').map(row => row.textContent)).toEqual([
     'workbuild-host-east-1', 'workbuild-host-east-2', `${long}desk-left`, 'workmini · ~', 'workmini · ~/old', 'codetower · Device offline'])
   expect(rows('phone-task-folder').at(-1)!.disabled).toBe(true)
+  expect(part('remove-group-folder')).toBeNull()
   // Its end is still on the row: that is what tells two long names apart.
   const end = [...rows('phone-task-folder')[2]!.querySelectorAll('span')].find(one => one.textContent === '-300e606')!
   expect(end.getBoundingClientRect().right).toBeLessThanOrEqual(rows('phone-task-folder')[2]!.getBoundingClientRect().right)
@@ -314,4 +315,26 @@ it.each([
   await userEvent.keyboard('{Escape}')
   await page.getByRole('button', { name: parent, exact: true }).click()
   await until('the folder above', () => fixture.listed.at(-1) === `MacBook Air ${path.slice(0, path.lastIndexOf('/'))}`)
+})
+
+
+it('unlinks only the offline group mount with the same path, without browsing or picking it', async () => {
+  const desk = folder('desk', '/work/project')
+  const away = folder('tower', desk.path)
+  await open([computer('desk'), computer('tower', false)], {
+    group: { chatId: 'task', name: 'Project' }, mounts: [desk, away], last: away,
+  })
+  fixture.unmount.mockResolvedValueOnce(undefined)
+  await openMenu()
+  expect(rows('phone-task-folder').map(row => row.disabled)).toEqual([false, true])
+  await page.getByTestId('remove-group-folder').click()
+  await expect.element(page.getByTestId('group-folder-removal')).toHaveTextContent('tower · /work/project')
+  expect(fixture.unmount).not.toHaveBeenCalled()
+  await page.getByTestId('confirm-group-folder-removal').click()
+  await expect.poll(() => fixture.unmount.mock.calls).toEqual([[{ chatId: 'task', deviceId: 'tower', path: desk.path }]])
+  fixture.mounts = [desk]
+  redraw()
+  await openMenu()
+  expect(rows('phone-task-folder').map(row => row.textContent)).toEqual(['projectdesk'])
+  expect(fixture.listed).toEqual([])
 })

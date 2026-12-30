@@ -1,5 +1,7 @@
 import { HomeColumnBody } from '@renderer/features/sidebar/inner-sidebar';
 import { FoldThisColumn } from '@renderer/features/sidebar/inner-sidebar-fold';
+import { runInAction } from 'mobx';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, type ReactNode } from 'react';
@@ -34,6 +36,7 @@ const fixture = vi.hoisted(() => ({
     projectId: 'tour-fixture-project', folder: { workspaceId: 'tour-fixture-workspace', projectId: 'tour-fixture-project', path },
   })),
   chooseDirectory: vi.fn(async () => null),
+  unlink: vi.fn(), offline: false,
   paths: ['/tour-fixture/first-folder', '/tour-fixture/second-folder'],
 }));
 vi.mock('@/lib/groups/inviteConfirm', async original => ({ ...await original<object>(), confirmNewAgent: async () => ({ confirmed: false }) }));
@@ -60,8 +63,9 @@ vi.mock('@gugu/core/cloud/config', async original => ({
   ...await original<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key',
 }));
 vi.mock('@/lib/groups/groupMounts', async original => ({
-  ...await original<object>(), useAgentCreationMounts: () => ({ state: 'value',
-    value: fixture.paths.map(path => ({ chatId: TOUR_GROUP, deviceId: 'tour-local-computer', path, createdAt: '' })),
+  ...await original<object>(), unmountFolder: fixture.unlink, useAgentCreationMounts: () => ({ state: 'value',
+    value: fixture.paths.map(path => ({ chatId: TOUR_GROUP, deviceId: 'tour-local-computer', path, createdAt: '' })).concat(fixture.offline
+      ? [{ chatId: TOUR_GROUP, deviceId: 'office', path: fixture.paths[0]!, createdAt: '' }] : []),
     stale: false, error: null }),
 }));
 vi.mock('@renderer/features/sessions/hooks/useSessionSettings', () => ({
@@ -384,4 +388,47 @@ it.each(['', 'ab'])('focuses a new group agent before composition (prefix "%s")'
 it('leaves the group tour in charge of focus', async () => {
   onTestFinished(prepareProductTourTask({ chatId: TOUR_GROUP, prompt: 'tour' }));
   expect(await openFromDesktopGroupHead()).not.toHaveFocus();
+});
+
+
+it('can remove an offline folder from the group picker without selecting it or losing the draft', async () => {
+  fixture.offline = true;
+  const roster = remoteHostsStore as unknown as { rosterRead: boolean };
+  const previous = roster.rosterRead;
+  onTestFinished(() => { runInAction(() => { roster.rosterRead = previous; }); fixture.offline = false; });
+  fixture.unlink.mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(async () => { fixture.offline = false; });
+  await openGuidedGroupComposer(vi.fn(), false, false, true);
+  await userEvent.click(page.getByTestId('product-tour-skip'));
+  runInAction(() => { roster.rosterRead = true; });
+  const trigger = page.getByTestId('group-agent-folder-trigger');
+  const editor = page.getByTestId('prompt-editor');
+  await userEvent.click(editor);
+  await userEvent.keyboard('Keep this draft');
+  const ask = page.getByTestId('group-folder-removal');
+  const confirm = page.getByTestId('confirm-group-folder-removal');
+  const request = async () => {
+    await userEvent.click(trigger);
+    const action = page.getByTestId('remove-group-folder');
+    await expect.element(action).toBeVisible();
+    const list = action.element().closest('[data-slot="folder-menu-list"]')!;
+    expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
+    await userEvent.click(action);
+    await expect.element(ask).toHaveTextContent('office · /tour-fixture/first-folder');
+  };
+  await request();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(ask).not.toBeInTheDocument();
+  expect(fixture.unlink).not.toHaveBeenCalled();
+  await request();
+  await userEvent.click(confirm);
+  await expect.element(page.getByRole('alert')).toBeVisible();
+  await userEvent.click(confirm);
+  await expect.element(ask).not.toBeInTheDocument();
+  const target = { chatId: TOUR_GROUP, deviceId: 'office', path: fixture.paths[0] };
+  expect(fixture.unlink.mock.calls).toEqual([[target], [target]]);
+  await expect.element(editor).toHaveTextContent('Keep this draft');
+  await userEvent.click(trigger);
+  await expect.element(page.getByTestId('remove-group-folder')).not.toBeInTheDocument();
+  await expect.element(page.getByText('first-folder', { exact: true }).first()).toBeVisible();
+  expect(fixture.openFolder.mock.calls.some(([id]) => id === 'office')).toBe(false);
 });

@@ -20,9 +20,10 @@ const canBrowse = (row: CreateMachine) => row.device.is_online
  * The new task's folder menu, the desktop's (ComposerFolderPicker) in the phone's sheet: folders first, with each computer named on the same row, and one fixed row for a folder not listed. That row, or a list with nothing in it, goes straight to
  * the folders of the computer used last; the computer is one line over them, and the computers are behind that line.
  */
-export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onClose, computers, last, onBrowse }: {
+export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onClose, computers, last, onBrowse, onRemove }: {
   offered: readonly Place[]; chosen: Place | null; usable: (place: Place) => boolean; rowOf: (deviceId: string) => CreateMachine | undefined
   computers: readonly CreateMachine[]; last: { deviceId: string; path?: string } | null | undefined; onBrowse: (folder: FolderPlace) => Promise<void>
+  onRemove?: (folder: FolderPlace, computer: string) => void
   onPick: (key: string) => void; onClose: () => void
 }) {
   const { t } = useTranslation('mobileCreateControls')
@@ -57,8 +58,16 @@ export function PhoneTaskPlaceMenu({ offered, chosen, usable, rowOf, onPick, onC
     const props = { id: key, selected, off: !usable(place), onClick: () => onPick(key) }
     if (isPhone(place)) return <PlaceRow key={key} {...props} testId="phone-task-folder-phone" icon={<Smartphone />} name={place.phone.name} why={why(place.phone.machine?.device)} />
     const { deviceId, path } = place.folder
-    return <PlaceRow key={key} {...props} testId="phone-task-folder" icon={<Folder />} name={folderName(path)}
+    const row = <PlaceRow key={key} {...props} testId="phone-task-folder" icon={<Folder />} name={folderName(path)}
       detail={deviceName(deviceId)} where={folderCollisionParent(place.folder, offered)} why={why(rowOf(deviceId)?.device)} />
+    if (!props.off || !onRemove) return row
+    return <div className="flex items-center" key={key}>
+      <div className="min-w-0 flex-1">{row}</div>
+      <Button variant="ghost" data-testid="remove-group-folder" onClick={() => onRemove(place.folder, deviceName(deviceId))}>
+        {translateSessionMessage('groupAgent.removeFolder')}
+        <span className="sr-only"> {deviceName(deviceId)} · {path}</span>
+      </Button>
+    </div>
   }
 
   const sheet = { open: true, taskPicker: true, testId: 'phone-task-folder-card', onClose: close } as const
