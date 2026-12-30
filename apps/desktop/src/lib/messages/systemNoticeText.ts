@@ -15,6 +15,7 @@ import { sendGroupPreview } from '../sendGroupPreview'
 const say = (key: Parameters<typeof i18n.t>[0], values?: Record<string, string>) => i18n.t(key, { ns: 'messaging', ...values })
 
 const JOINED = ' 加入了群聊'
+const JOINED_TOPIC = ' 加入了话题'
 const TOPIC_OPENED = ' 开了话题:'
 const SERVER_NAME_SEPARATOR = '、'
 
@@ -49,8 +50,9 @@ export function systemNoticeText(notice: SystemNotice | null, content: string): 
     case 'agent-flood':
       return content.startsWith('这条话题') ? say('group.notice.agentFloodTopic') : say('group.notice.agentFloodGroup')
     case 'member-joined': {
-      const names = content.endsWith(JOINED) ? content.slice(0, -JOINED.length) : content
-      return names.split(SERVER_NAME_SEPARATOR).join(say('group.memberJoined.separator')) + say('group.memberJoined.joined')
+      const tail = notice.topic ? JOINED_TOPIC : JOINED
+      const names = content.endsWith(tail) ? content.slice(0, -tail.length) : content
+      return names.split(SERVER_NAME_SEPARATOR).join(say('group.memberJoined.separator')) + say(notice.topic ? 'group.memberJoined.joinedTopic' : 'group.memberJoined.joined')
     }
     case 'topic-opened': {
       const parts = topicOpenedParts(content)

@@ -33,6 +33,8 @@ export type MentionTarget = { id: string; name: string }
 
 type MemberJoinNoticeProps = {
   userIds: string[]
+  /** 进的是话题 */
+  topic?: boolean
   /** 服务端写的原文;资料不全时整行按读者语言说它(systemNoticeText) */
   content: string
   memberProfiles: Record<string, MemberProfileCardModel>
@@ -40,7 +42,7 @@ type MemberJoinNoticeProps = {
   onMention?: (target: MentionTarget) => void
 }
 
-export function MemberJoinNotice({ userIds, content, memberProfiles, onMention }: MemberJoinNoticeProps) {
+export function MemberJoinNotice({ userIds, topic, content, memberProfiles, onMention }: MemberJoinNoticeProps) {
   const { t } = useTranslation('messaging')
   const { user } = useAuth()
   const profiles = userIds.map((id) => memberProfiles[id])
@@ -76,9 +78,9 @@ export function MemberJoinNotice({ userIds, content, memberProfiles, onMention }
                 </Fragment>
               )
             })}
-            {t('group.memberJoined.joined')}
+            {t(topic ? 'group.memberJoined.joinedTopic' : 'group.memberJoined.joined')}
           </>
-        ) : systemNoticeText({ kind: 'member-joined', userIds }, content)}
+        ) : systemNoticeText({ kind: 'member-joined', userIds, ...(topic ? { topic: true as const } : {}) }, content)}
       </div>
     </div>
   )
