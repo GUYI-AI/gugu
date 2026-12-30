@@ -61,6 +61,22 @@ describe('cloud computer deletion', () => {
     expect(fetch).toHaveBeenCalledOnce()
   })
 
+  it('rereads a specifically unconfirmed provider pause without replaying DELETE', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => init!.method === 'DELETE'
+      ? Response.json({ error: 'delete_unconfirmed' }, { status: 503 })
+      : Response.json({ state: 'waking', ...target }))
+    const client = createCloudComputerClient({ baseUrl, accessToken, fetch })
+    await expect(client.remove(target)).rejects.toMatchObject({ status: 503, code: 'delete_unconfirmed' })
+    expect(fetch.mock.calls.map(([, init]) => init!.method)).toEqual(['DELETE', 'GET'])
+  })
+
+  it.each([500, 503])('leaves an unrelated HTTP %i error intact without a state read', async status => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ error: 'internal' }, { status }))
+    const client = createCloudComputerClient({ baseUrl, accessToken, fetch })
+    await expect(client.remove(target)).rejects.toMatchObject({ status, code: 'internal' })
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
   it('does not infer deletion if the fresh read also fails', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>(async () => { throw Error('connection lost') })
     const client = createCloudComputerClient({ baseUrl, accessToken, fetch })

@@ -8,7 +8,7 @@
  *  · POST   /provision  `{ machine: { plan } }` → 交付买来的那台;没交付成的 = 接着装,被云服务商收回的 = 免费换一台,删掉而还没到期的 = 免费重开
  *  · POST   /wake       → 202(可带 `{ purpose: 'move_out' }`:搬回本机那一次,有家就放行,绕过套餐 / 积分、不计费)
  *  · POST   /sleep      → 202
- *  · DELETE /           带确认时的 { machineId, generation }。目标变化或超时后重读状态，不自动重试删除。
+ *  · DELETE /           带确认时的 { machineId, generation }。目标变化、结果未确认或超时后重读状态，不自动重试删除。
  * 出错的响应体是 { error: <码>, message: <给人看的一句> };免费档 403 plan_required,积分用完 403 credits_exhausted,
  * 会员到期 403 membership_expired(管家从不因到期删 / 关机器,只拦唤醒);
  * 云端函数部署了、还没配管家 = 503 not_open(环境未配置可选云电脑服务,客户端整块不显示)。
@@ -292,7 +292,9 @@ export function createCloudComputerClient(options: {
         }
         // The Edge returns 502 when its wait ends. The manager may still be
         // finishing the original request. Only a fresh 'none' confirms removal.
-        if (error.code !== 'network' && error.status !== 502 && error.status !== 504) throw error
+        const unconfirmed = error.status === 503 && error.code === 'delete_unconfirmed'
+        const lostReply = error.status === 0 && error.code === 'network' || error.status === 502 || error.status === 504
+        if (!unconfirmed && !lostReply) throw error
         let latest: CloudComputerSnapshot | null
         try { latest = await reread() } catch {
           throw new CloudComputerError(error.status, 'delete_unconfirmed', '暂时读不到云电脑状态，请刷新确认删除结果')
