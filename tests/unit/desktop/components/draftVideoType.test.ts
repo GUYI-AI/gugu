@@ -13,3 +13,21 @@ it.each(['clip.mp4', 'CLIP.MOV'])('compresses %s as a video though the album nam
   expect(compress.video).toHaveBeenCalledWith(file)
   expect(compress.image).not.toHaveBeenCalled()
 })
+
+it('tells a video by its bytes where the name is shared, before choosing how it is made smaller', async () => {
+  compress.video.mockClear(); compress.image.mockClear()
+  const packets = new Uint8Array(376)
+  packets[0] = packets[188] = 0x47
+  const file = new File([packets], 'clip.mts')
+  await draftPhoto(file).compressing
+  expect(compress.video).toHaveBeenCalledWith(file)
+  expect(compress.image).not.toHaveBeenCalled()
+})
+
+it('lets only what is known to be a picture go as a photo', async () => {
+  compress.video.mockClear(); compress.image.mockClear()
+  const file = new File(['video'], 'clip.3gp')
+  await draftPhoto(file).compressing
+  expect(compress.video).toHaveBeenCalledWith(file)
+  expect(compress.image).not.toHaveBeenCalled()
+})
