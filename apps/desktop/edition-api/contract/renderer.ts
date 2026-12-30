@@ -13,7 +13,7 @@ export interface ManagedMenu {
   note: string | null
   openUsage: () => void
   /** The organization's own entry: an icon at the foot of the sidebar, open or collapsed to the rail. */
-  entry: { label: string; open: () => void }
+  entry: { label: string; icon?: ReactNode; open: () => void }
 }
 
 /** The organization as a tab of its own on the phone, between 伙伴 and 我的. */
@@ -45,6 +45,34 @@ export interface JoinOptions {
 }
 /** `address`: the one the person knows that account by (PageSpace.address), to fill its sign-in in with. */
 export type SpaceDialogRequest = { kind: JoinKind } | { kind: 'sign-in'; space: { kind: PageSpace['kind']; address?: string } }
+
+/** Extra text for an identity, placed by the shell. Only the card can contain controls. */
+export interface IdentityDetailProps {
+  id: string
+  placement: 'heading' | 'sender' | 'list' | 'tree' | 'card'
+  name?: string
+  /** The name in the directory may differ from the local label. */
+  directoryName?: string
+  agent?: boolean
+  phone?: boolean
+}
+
+/** The host supplies the real account actions and each surface's existing rows. */
+export interface SpaceGroupProps {
+  phone: boolean
+  label: string
+  add?: ReactNode
+  rows: { id: string; title: string; row: (select: () => void) => ReactNode; select: (reviewed?: number | null) => void }[]
+  busyCount: () => Promise<number | null>
+}
+
+/** A page above the workspace can move into its own desktop window and back. */
+export interface WorkspacePanelProps {
+  title: string
+  onClose: () => void
+  onEscape: () => boolean
+  children: (controls: { detached: boolean; toggle: () => void; icon: ReactNode }) => ReactNode
+}
 
 export interface DirectoryMembers {
   /** People the account can reach through its organization, without being in its address book. */
@@ -93,7 +121,9 @@ export interface RendererEdition {
     /** Drawn over every signed-in page. */
     Overlays: ComponentType
     /** Desktop pages drawn over the main layout. */
-    LayoutPages: ComponentType
+    LayoutPages: ComponentType<{ Panel?: ComponentType<WorkspacePanelProps> }>
+    /** Optional chrome for a managed account. */
+    chrome?: { notification?: 'filters'; compactHeading?: boolean; senderProfile?: boolean }
     /**
      * The frame around the signed-in product for an account the edition serves itself (`aside` is drawn beside the
      * product, outside whatever the frame holds back); null: the shell's own frame, with first run.
@@ -143,6 +173,7 @@ export interface RendererEdition {
     StatusLineSetting?: ComponentType<{ children: ReactNode }>
   }
   me: {
+    SpaceGroup?: ComponentType<SpaceGroupProps>
     /** Null for an account that is not managed. */
     useMenu: (open: boolean) => ManagedMenu | null
     /** What the shown account is, for its row in the account switcher; null until known. */
@@ -162,6 +193,7 @@ export interface RendererEdition {
     }> | null
   }
   directory: {
+    IdentityDetail?: ComponentType<IdentityDetailProps>
     useMembers: () => DirectoryMembers
     /**
      * What an organization says of a person or an Agent, on its profile card and contact page: lines drawn with `Line`,

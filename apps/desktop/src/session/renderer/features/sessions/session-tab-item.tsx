@@ -12,7 +12,7 @@ import { MAX_SESSION_TITLE_LENGTH } from '@shared/core/sessions/sessions';
 import type { SessionTabResource } from './session-tab-resource';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { TAB_ICON_PX } from '@/lib/session/tabIcon';
-import { LazySessionConversationCard, LazySessionTabAvatar } from './session-conversation-card-lazy';
+import { LazySessionConversationCard, LazySessionTabAvatar, LazySessionHeadingDetail } from './session-conversation-card-lazy';
 import type { SessionTabContext } from '@renderer/features/tabs/core/session-tab-context';
 import { useSessionTabCommands } from './view/session-actions';
 
@@ -34,6 +34,7 @@ export const SessionTabBarItem = observer(function SessionTabBarItem({
       host={host}
       ctx={ctx}
       label={title}
+      headingDetail={<LazySessionHeadingDetail sessionId={tab.resource.sessionId} />}
       preSlot={store ? <AgentIcon id={store.data.providerId} size={16} /> : undefined}
       statusSlot={
         store ? <AgentStatusIndicator status={store.indicatorStatus} detail={store.detail} disableTooltip /> : undefined

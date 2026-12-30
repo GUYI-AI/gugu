@@ -1,3 +1,4 @@
+import { ownServerHost } from '@/lib/account/pageSignInServer'
 import { useCapability } from '@/lib/installationCapabilities'
 import { edition } from '@gugu/edition/renderer'
 import { Button as ButtonPrimitive } from '@base-ui/react/button'
@@ -231,21 +232,32 @@ export function SpaceMark({ space }: { space: Space }) {
  * account shows its own picture. One this computer can no longer sign in is faded and says so — a click signs it in again. Create
  * or join a team is the group's 「+」; with no other account its row stands alone in the group's place (shuxue 12-28).
  */
-export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
+export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: { shownId: string | null; onSwitch: (space: Space, reviewed?: number | null) => void; onSignInAgain: (space: Space) => void; onCreateOrJoin: () => void }) {
   const joinOptions = edition.me.useJoinOptions()
   const { t } = useTranslation('main')
   const rows = useOtherSpaces(shownId)
-  return <div role="group" aria-label={t('shell.spaceList')} data-testid="me-spaces">
-    <div className="gg-me-spaces-head">
-      <span className={menuGroupLabel}>{t('shell.spaceSwitch')}</span>
-      {joinOptions && <Hint label={joinOptions.label} side="top">
-        <IconButton aria-label={joinOptions.label} onClick={onCreateOrJoin} data-testid="me-space-create-or-join"><Plus /></IconButton>
-      </Hint>}
-    </div>
-    {rows.map(({ space, title, subtitle, elsewhere }) => <MeRow key={space.accountId} data-testid="me-space"
+  const Group = edition.account.useManaged() && edition.me.SpaceGroup
+  const add = joinOptions && <Hint label={joinOptions.label} side="top">
+    <IconButton aria-label={joinOptions.label} onClick={onCreateOrJoin} data-testid="me-space-create-or-join"><Plus /></IconButton>
+  </Hint>
+  const items = rows.map(({ space, title, subtitle, elsewhere }) => ({
+    id: space.accountId, title,
+    row: (onClick: () => void) => <MeRow key={space.accountId} data-testid="me-space"
       data-account={space.accountId} data-signed-out={space.signedOut || undefined}
       icon={<SpaceMark space={space} />} title={title} label={title} state={space.signedOut || elsewhere || space.kind === 'personal' ? subtitle : null}
-      onClick={() => { if (space.signedOut && !elsewhere) onSignInAgain(space); else onSwitch(space) }} />)}
+      onClick={onClick} />,
+    select: (reviewed?: number | null) => {
+      if (space.signedOut && !elsewhere) onSignInAgain(space)
+      else if (reviewed === undefined) onSwitch(space)
+      else onSwitch(space, reviewed)
+    },
+  }))
+  return <div role="group" aria-label={t('shell.spaceList')} data-testid="me-spaces">
+    {Group ? <Group key={shownId} label={t('shell.spaceSwitch')} add={add} phone={false} rows={items}
+      busyCount={async () => ownServerHost()?.busyAgents?.() ?? null} /> : <>
+      <div className="gg-me-spaces-head"><span className={menuGroupLabel}>{t('shell.spaceSwitch')}</span>{add}</div>
+      {items.map(item => item.row(() => item.select()))}
+    </>}
   </div>
 }
 
@@ -349,7 +361,7 @@ function keepClearOfHead(head: HTMLDivElement) {
  */
 function MeMenuRows({ onTabChange, pendingContactsCount, billing, feedback, managed, balance, low, joinOptions, switcher, others, close, onCreateOrJoin, onSwitch, onSignInAgain }: MeMenuProps & {
   billing: boolean; feedback: boolean; managed: ManagedMenu | null; balance: string | null | undefined; low: boolean; joinOptions: JoinOptions | null
-  switcher: boolean; others: boolean; close: () => void; onCreateOrJoin: () => void; onSwitch: (space: Space) => void; onSignInAgain: (space: Space) => void
+  switcher: boolean; others: boolean; close: () => void; onCreateOrJoin: () => void; onSwitch: (space: Space, reviewed?: number | null) => void; onSignInAgain: (space: Space) => void
 }) {
   const { t } = useTranslation('main')
   const { user } = useAuth()
@@ -409,7 +421,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
   useDescribeShownSpace(shownId)
   const setMenuOpen = (next: boolean) => { setOpen(next); if (!next) setLevel('menu') }
   const switchSpace = useSpaceSwitch(space => setDialog({ kind: 'sign-in', space }))
-  const switchTo = (space: Space) => { setMenuOpen(false); switchSpace(space) }
+  const switchTo = (space: Space, reviewed?: number | null) => { setMenuOpen(false); switchSpace(space, reviewed) }
   return (<>
     {switcher && primary && <MeSpaceCommandsBinding open={() => setOpen(true)} switchTo={switchTo} />}
     <Popover.Root open={open} onOpenChange={setMenuOpen}>
@@ -429,7 +441,7 @@ const MeButton = observer(function MeButton({ rail, primary, onTabChange, pendin
     {/* The organization's page opens from its own icon at the foot, in the row when open and above my avatar on the rail. */}
     {managed && <Hint label={managed.entry.label} side={rail ? 'right' : 'top'}>
       <IconButton size="md" tone="strong" className="!size-7" aria-label={managed.entry.label} onClick={managed.entry.open} data-testid="sidebar-organization" data-sidebar-foot-rider="">
-        <Buildings />
+        {managed.entry.icon ?? <Buildings />}
       </IconButton>
     </Hint>}
     <UpdateBanner placement="rail" />

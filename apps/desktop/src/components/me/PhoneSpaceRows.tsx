@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next'
 import { useState, type ReactNode } from 'react'
 import { edition } from '@gugu/edition/renderer'
 import { ListRow } from '@/components/ui/ListRow'
@@ -26,6 +27,8 @@ function Row({ icon, title, subtitle, testId, account, onClick }: { icon: ReactN
  */
 export function PhoneSpaceRows() {
   const { user } = useAuth()
+  const { t } = useTranslation('main')
+  const Group = edition.account.useManaged() && edition.me.SpaceGroup
   const joinOptions = edition.me.useJoinOptions()
   const available = spaces.available()
   const others = useOtherSpaces(available ? user?.id ?? null : null)
@@ -33,9 +36,15 @@ export function PhoneSpaceRows() {
   const [dialog, setDialog] = useState<SpaceDialog | null>(null)
   const switchTo = useSpaceSwitch(space => setDialog({ kind: 'sign-in', space }))
   if (!available) return null
+  const items = others.map(({ space, title, subtitle }) => ({
+    id: space.accountId, title,
+    row: (onClick: () => void) => <Row key={space.accountId} icon={<span className="gg-settings-nav-space-mark"><SpaceMark space={space} /></span>}
+      title={title} subtitle={subtitle} testId="settings-nav-space" account={space.accountId} onClick={onClick} />,
+    select: () => switchTo(space),
+  }))
   return <>
-    {others.map(({ space, title, subtitle }) => <Row key={space.accountId} icon={<span className="gg-settings-nav-space-mark"><SpaceMark space={space} /></span>} title={title} subtitle={subtitle}
-      testId="settings-nav-space" account={space.accountId} onClick={() => switchTo(space)} />)}
+    {Group && items.length ? <Group key={user?.id} phone label={t('shell.spaceSwitch')} rows={items} busyCount={async () => null} />
+      : items.map(item => item.row(item.select))}
     {joinOptions && <Row icon={<Plus size={15} />} title={joinOptions.label} testId="settings-nav-create-or-join" onClick={() => setChoosing(true)} />}
     {choosing && joinOptions && <Sheet mobileFitContent onClose={() => setChoosing(false)} ariaLabel={joinOptions.label} zIndex="var(--z-settings-modal)">
       <PhoneSheetHandle onDismiss={() => setChoosing(false)} />

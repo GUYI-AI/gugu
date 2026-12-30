@@ -1,3 +1,6 @@
+import { IdentityDetail } from './IdentityDetail'
+import { IDENTITY_SLOT } from './IdentityDetailSlot'
+import type { IdentityDetailProps } from '@gugu/edition-api/contract/renderer'
 import { useCommandProvider } from '@renderer/lib/commands/use-command-provider'
 import { useNativeAgentChats } from '@/hooks/useNativeAgentChats'
 import { useEffect, useSyncExternalStore } from 'react'
@@ -44,6 +47,10 @@ export function ChatListSlotHost() {
     () => slots?.getSlots() ?? EMPTY,
   )
   return [...targets].map(([key, element]) => {
+    if (key.startsWith(IDENTITY_SLOT)) {
+      const placement = element.dataset.identityDetail as IdentityDetailProps['placement']
+      return createPortal(<IdentityDetail placement={placement} id={element.dataset.identity} name={slots?.getSlotLabel?.(key)} agent />, element, key)
+    }
     if (key === CHAT_LIST_SLOT_KEY) return createPortal(
       <ChatListPanel placement="sidebar" selectionHead={targets.get(CHAT_SELECTION_HEAD)} selectionFoot={targets.get(CHAT_SELECTION_FOOT)} />, element, key)
     // #2548 内层侧栏「话题」那一格:聊天列表嵌在群下面的那几行,挂到内层侧栏里。

@@ -18,6 +18,8 @@
     "Mosaic": "widget-linear",
     "AlignJustify": "hamburger-menu-linear",
     "AppWindow": "window-frame-linear",
+    "PopOutWindow": "to-pip-linear",
+    "ReturnToWindow": "quit-pip-linear",
     "Archive": "archive-linear",
     "AreaChart": "graph-new-linear",
     "ArrowDown": "arrow-down-linear",
