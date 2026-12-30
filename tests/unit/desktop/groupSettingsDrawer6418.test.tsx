@@ -398,7 +398,8 @@ describe('群成员 / 群公告是设置栈里的一页', () => {
     await click(q(`[data-testid="${testId}"]`))
     expect(page()).toBe(target)
     expect(closeButton()).toBeNull()
-    await click(backButton())
+    // 标题就在返回钮里:点标题也回去,❌ 只有小箭头可点。
+    await click(q('[aria-label="返回"] span'))
     expect(page()).toBe('main')
     expect(props.onClose).not.toHaveBeenCalled()
   })
