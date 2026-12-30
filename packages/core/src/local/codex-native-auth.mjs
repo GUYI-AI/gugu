@@ -134,12 +134,17 @@ export async function requestNativeCodexAccess(env, options = {}, timeoutMs = op
 }
 
 /** The managed conversation root must not load any saved OAuth before external auth is installed. */
-export function nativeCodexSessionArgs(env) {
+export function nativeCodexSessionArgs(env, extraArgs = []) {
   if (!env[CODEX_NATIVE_AUTH_ROOT]) return []
   const args = ['-c', 'cli_auth_credentials_store="ephemeral"']
-  // External ChatGPT auth changes the account, but Codex still reads model_provider from the managed home.
-  // Use its built-in provider for subscriptions. Explicit platform and API routes supply their own provider.
-  if (env[CODEX_NATIVE_AUTH_ENDPOINT] && !env.OPENAI_API_KEY && !env.CODEX_API_KEY) {
+  // A terminal login inherits config.toml. Only an app-managed subscription needs a default.
+  const explicitProvider = extraArgs.some((arg, index) => {
+    const separate = extraArgs[index - 1] === '-c' || extraArgs[index - 1] === '--config'
+    const config = separate ? arg : arg.match(/^(?:-c=?|--config=)(.*)$/s)?.[1]
+    return config !== undefined && /^\s*model_provider\s*=/.test(config)
+  })
+  if (env.GUGU_CODEX_MANAGED_SUBSCRIPTION === '1' && env[CODEX_NATIVE_AUTH_ENDPOINT]
+      && !env.OPENAI_API_KEY && !env.CODEX_API_KEY && !explicitProvider) {
     args.push('-c', 'model_provider="openai"')
   }
   return args

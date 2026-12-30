@@ -37,13 +37,26 @@ it('installs access-only ephemeral auth and a callback before the login RPC', as
   expect(a.requests).toEqual([{ useToken: true }]);
 });
 
-it('selects the built-in OpenAI provider for ChatGPT even when the managed home defaults to a relay', () => {
-  const env = { [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
+it('selects the built-in OpenAI provider for a Gugu subscription even when the managed home defaults to a relay', () => {
+  const env = { GUGU_CODEX_MANAGED_SUBSCRIPTION: '1', [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
   expect(nativeCodexSessionArgs(env)).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"', '-c', 'model_provider="openai"']);
 });
 
+it('leaves a terminal login on the provider in config.toml', () => {
+  const env = { [CODEX_NATIVE_AUTH_ROOT]: '/terminal', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
+  expect(nativeCodexSessionArgs(env)).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"']);
+});
+
+it('respects explicit provider arguments on a managed subscription', () => {
+  const env = { GUGU_CODEX_MANAGED_SUBSCRIPTION: '1', [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
+  for (const args of [['-c', 'model_provider="relay"'], ['--config', 'model_provider = "relay"'], ['--config=model_provider="relay"'], ['-cmodel_provider="relay"']]) {
+    expect(nativeCodexSessionArgs(env, args)).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"']);
+  }
+  expect(nativeCodexSessionArgs(env, ['-c', 'model_providers.other.name="relay"'])).toContain('model_provider="openai"');
+});
+
 it('keeps explicit API and platform routes and leaves standalone Codex alone', () => {
-  const env = { [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
+  const env = { GUGU_CODEX_MANAGED_SUBSCRIPTION: '1', [CODEX_NATIVE_AUTH_ROOT]: '/managed', [CODEX_NATIVE_AUTH_ENDPOINT]: 'http://localhost/native/fixture' };
   for (const key of ['OPENAI_API_KEY', 'CODEX_API_KEY']) {
     expect(nativeCodexSessionArgs({ ...env, [key]: 'fixture' })).toEqual(['-c', 'cli_auth_credentials_store="ephemeral"']);
   }
