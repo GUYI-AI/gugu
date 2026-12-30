@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useGrowingList } from '@gugu/session-ui/react/growing-list';
 
 /** Only the visible range is mounted initially. Fetch the next page near the end of this scrollport. */
-export function HistoryWindow<T>({ rows, rowKey, renderRow, more, loadMore }: {
+export function HistoryWindow<T>({ rows, rowKey, renderRow, more, loadMore, estimatedRowHeight = 60 }: {
+  estimatedRowHeight?: number;
   rows: readonly T[];
   rowKey: (row: T) => string;
   renderRow: (row: T, index: number) => ReactNode;
@@ -13,7 +14,7 @@ export function HistoryWindow<T>({ rows, rowKey, renderRow, more, loadMore }: {
   const end = useRef<HTMLDivElement>(null);
   const list = useGrowingList({
     scroller, count: rows.length, getKey: index => rowKey(rows[index]!),
-    estimateSize: () => 60, overscan: 6,
+    estimateSize: () => estimatedRowHeight, overscan: 6,
   });
   const next = useRef(loadMore);
   next.current = loadMore;

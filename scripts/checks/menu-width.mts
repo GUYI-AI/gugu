@@ -6,7 +6,6 @@ const pendingPanels = new Map([
   ['apps/desktop/src/components/settings/DevicesSection.tsx', 'devices.addServer.method.label'],
   ['apps/desktop/src/session/renderer/features/apps/panel/market-detail-devices.tsx', 'market-detail-device-picker'],
   ['apps/desktop/src/session/renderer/features/sessions/session-schedule-chip.tsx', 'session-schedule-list'],
-  ['apps/desktop/src/session/renderer/features/session-history/history-time-filter.tsx', 'session-history-time-menu'],
   ['apps/desktop/src/session/renderer/features/mcp/components/mcp-session-panel-adapter.tsx', 'mcp-session-popover'],
 ])
 

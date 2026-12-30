@@ -1,0 +1,7 @@
+[data-testid='restore-import-dialog'] [data-slot='dialog-header'] {
+  padding-top: 16px;
+  padding-right: 16px;
+}
+[data-testid='restore-import-dialog'] [data-slot='dialog-header'] > [data-slot='dialog-close'] {
+  margin: 0;
+}

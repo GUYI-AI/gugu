@@ -1,25 +1,24 @@
 import { useRecordRestore } from '@/lib/messages/restoredAgents';
 import { useState } from 'react';
 import { observer } from 'mobx-react-lite';
-import { Archive, ArrowLeft, MoreHorizontal, Trash2 } from '@/lib/icons';
+import { Archive, ArrowLeft, Trash2 } from '@/lib/icons';
 import { SessionAvatar } from '@/components/session-watch/StatusGlyph';
-import { DropdownMenu, MenuItem } from '@/components/ui/Menu';
 import { replica, useReplica } from '@/lib/replica';
 import { messageForUser } from '@/lib/userFacingError';
 import { rpcOn } from '@renderer/lib/ipc';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { useConfirm, useSurfaceModal } from '@renderer/lib/modal/modal-surface';
 import { useDebounce } from '@renderer/lib/hooks/useDebounce';
 import { HistoryWindow } from './history-window';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@renderer/lib/ui/dialog';
 import { Button } from '@renderer/lib/ui/button';
+import { SearchGlyph } from '@renderer/lib/ui/search-glyph';
 import { SearchInput } from '@renderer/lib/ui/search-input';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { remoteHostsStore } from '../remote-hosts/remote-hosts-store';
 import { restoreArchivedSession } from '../sessions/restore-session-flow';
 import { machineArg } from './history-machine-arg';
 import { PermanentDeleteDialog } from './permanent-delete-dialog';
-import { useHistoryBulk } from './use-history-bulk';
+import { useArchiveDelete } from './use-archive-delete';
 import { useArchivedAgents, type ArchivedAgent } from './use-archived-agents';
 
 const previews = replica({
@@ -85,14 +84,11 @@ function ArchiveList({ agents, onView, onRemove, restoreButton, more, loadMore }
           <Identity agent={agent} time={(day === -2 ? date : short).format(agent.archivedAt)} />
         </button>
         {restoreButton(agent)}
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger disabled={agent.offline} aria-label={translate('common.more')} className="gg-icon-btn gg-ghost size-8">
-            <MoreHorizontal size={17} />
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end">
-            <MenuItem icon={<Trash2 size={15} />} onClick={() => onRemove(agent)}>{translate('sessionHistory.deleteConfirm')}</MenuItem>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
+        <button type="button" disabled={agent.offline} aria-label={translate('sessionHistory.deleteConfirm')}
+          title={translate('sessionHistory.deleteConfirm')} className="gg-icon-btn gg-ghost size-8"
+          onClick={() => onRemove(agent)}>
+          <Trash2 size={16} aria-hidden />
+        </button>
       </div>
     </div>;
   }} />;
@@ -107,10 +103,8 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
   const [busy, setBusy] = useState<string | null>(null);
   const search = useDebounce(query.trim(), 180);
   const model = useArchivedAgents(translate('session.deviceLocal'), search);
-  const bulk = useHistoryBulk({ translate, labelOf: model.labelOf, isOnline: model.isOnline, refresh: model.refresh,
-    sectionLabel: model.labelOf, sectionActive: () => 0, timeLabel: null, confirm: useConfirm(),
-    confirmDelete: useSurfaceModal('permanentDeleteSessionsModal'), onImport: () => {}, onRestored: recordRestore, onHidden: () => {} });
-  const shown = model.agents.filter(agent => !bulk.hidden.has(agent.key));
+  const { hidden, deleteOne } = useArchiveDelete(model.refresh);
+  const shown = model.agents.filter(agent => !hidden.has(agent.key));
   const current = shown.find(agent => agent.key === selected);
   const restore = async (agent: ArchivedAgent) => {
     setBusy(agent.key);
@@ -136,7 +130,7 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
       <DialogTitle className="flex-1 text-lg">{translate('archive.preview')}</DialogTitle>
     </DialogHeader> : children}
     <div className={current ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
-      <div className="px-5 pt-1"><SearchInput containerClassName="bg-[var(--input-bg)]" value={query} onChange={event => setQuery(event.target.value)}
+      <div className="px-5 pt-1"><SearchInput icon={<SearchGlyph />} containerClassName="bg-[var(--input-bg)]" value={query} onChange={event => setQuery(event.target.value)}
         placeholder={translate('archive.search')} aria-label={translate('archive.search')} /></div>
       <div inert={search !== query.trim()} className="flex min-h-0 flex-1 flex-col px-3 pb-4">
         {!!shown.length && <ArchiveList more={model.more} loadMore={model.loadMore} agents={shown} onView={select} onRemove={remove} restoreButton={restoreButton} />}
@@ -151,9 +145,9 @@ export default observer(function ArchivedAgentsDialog({ children }: { children: 
     {current && <><Preview agent={current} /><div className="flex justify-end border-t border-border px-6 py-4">{restoreButton(current)}</div></>}
     {removing && <Dialog open onOpenChange={open => { if (!open) remove(null); }}>
       <DialogContent className="sm:max-w-[400px]">
-        <PermanentDeleteDialog count={1} title={translate('archive.delete', { name: removing.title })}
+        <PermanentDeleteDialog title={translate('archive.delete', { name: removing.title })}
           description={translate('archive.body')} onClose={() => remove(null)} onSuccess={() => {
-            bulk.deleteOne({ ...removing, status: 'archived', sectionKey: removing.machine });
+            deleteOne(removing);
             remove(null);
           }} />
       </DialogContent>

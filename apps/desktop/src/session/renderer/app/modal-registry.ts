@@ -10,7 +10,6 @@ import { McpServerModal } from '@renderer/features/mcp/components/mcp-server-mod
 import { RenameSessionModal } from '@renderer/features/sessions/rename-session-modal'
 import { AgentSignInModal } from '@renderer/features/settings/agents-page/AgentSignInModal'
 import { GithubConnectModal } from '@renderer/features/settings/components/github-connect-modal'
-import { PermanentDeleteDialog } from '@renderer/features/session-history/permanent-delete-dialog'
 import { HarnessLoginRequiredModal } from '@renderer/features/sessions/session-config/harness-login-required-modal'
 import { ConfirmActionDialog } from '@renderer/lib/components/confirm-action-dialog'
 import { OpenWithChooser } from '@renderer/features/apps/open-with-chooser'
@@ -36,7 +35,6 @@ export const modalRegistry = {
   // 恢复已归档的智能体、导入本机会话。
   restoreImportModal: createModal(RestoreImportDialog, { size: 'lg' }),
   // 已归档会话的永久删除(两条以上才问):只有取消 / 永久删除,没有默认按钮。
-  permanentDeleteSessionsModal: createModal(PermanentDeleteDialog, { size: 'xs' }),
   integrationSetupModal: createModal(IntegrationSetupModal, { size: 'md' }),
   githubConnectModal: createModal(GithubConnectModal, { size: 'md' }),
   directorySignInModal: createModal(DirectorySignInModal, { size: 'sm' }),

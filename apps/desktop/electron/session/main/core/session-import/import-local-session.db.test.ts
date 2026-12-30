@@ -362,6 +362,18 @@ describe('importLocalSession', () => {
   });
 
   describe('重复导入', () => {
+    it('原生绑定已变化的归档 Claude 会话仍按原 ID 去重', async () => {
+      fixture.sqlite.exec(`
+        INSERT INTO projects (id, name, path) VALUES ('project-1', 'webapp', '/work/webapp');
+        INSERT INTO sessions (id, project_id, provider, runtime, provider_session_id, archived_at)
+          VALUES ('${CLAUDE_SESSION}', 'project-1', 'claude', 'pty', 'new-id', CURRENT_TIMESTAMP);
+      `);
+      expect(await importLocalSession({ engine: 'claude-code', providerSessionId: CLAUDE_SESSION,
+        filePath: '/f.jsonl', title: '标题', cwd: '/work/webapp' }))
+        .toMatchObject({ alreadyImported: true, sessionId: CLAUDE_SESSION });
+      expect(mocks.createSession).not.toHaveBeenCalled();
+    });
+
     it('同一条会话再导入一次就回到已有的那个，不建第二个', async () => {
       fixture.sqlite.exec(`
         INSERT INTO projects (id, name, path) VALUES ('project-1', 'webapp', '/work/webapp');

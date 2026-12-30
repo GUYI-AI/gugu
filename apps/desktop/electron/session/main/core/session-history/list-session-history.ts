@@ -1,12 +1,12 @@
 import { isAbsolute } from 'node:path';
 import { canonicalPathAsync, placeUnder } from '@gugu/session-core/files';
-import { eq, isNotNull, isNull } from 'drizzle-orm';
+import { eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/sqlite-core';
-import { appShutdownSignal } from '@main/app/app-shutdown';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
 import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent';
-import { codexImportIdentities } from '@main/core/session-import/codex-import-identity';
+import { externalSessionFilter } from '../session-import/external-sessions';
+import { boundCodexOriginals } from '@main/core/session-import/codex-import-identity';
 import { log } from '@main/lib/logger';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
 import type { SessionRuntime } from '@shared/core/sessions/sessions';
@@ -39,7 +39,7 @@ import { sqliteTextToMs as toEpochMs } from '@main/core/usage/local-day';
 // 合成**一张表**,筛 / 排全在这里做完再切页;目录视图(默认)= 同一份筛选结果按节聚合 —— 按目录(独立任务
 // 另成一节)—— 每节随行带回头几条会话。筛与排的函数在 @shared,渲染层归并几台机器时用同一份。
 //
-// 为什么不在渲染层排:本机索引是分轮的(cached 首帧 → fresh 多轮,见 use-session-history),只对
+// 为什么不在渲染层排:本机索引是分轮的(cached 首帧 → fresh 多轮,见 agent-import-dialog),只对
 // 「当前已索引的那 200 条」排序,索引没走完时给出的「最早 / 最晚」是错的。这里向索引要**全量已索引行**
 // (不切页),与库表合并后再排、再切 —— 索引仍可能没走完,但那由 `local.pending` 原样透出,渲染层照旧
 // 显示进度,而不是拿半截索引冒充全集。
@@ -83,13 +83,14 @@ async function readGuguRows(status: SessionHistoryParams['status']): Promise<Gug
 }
 
 /** What counting and matching need of every session, whatever the list shows. */
-function readSessionIndex() {
+function readSessionIndex(includeLocal: boolean) {
   return db
     .select({
       id: sessions.id,
       parentSessionId: sessions.parentSessionId,
       provider: sessions.provider,
       providerSessionId: sessions.providerSessionId,
+      nativeId: includeLocal ? sql<string | null>`json_extract(${sessions.config}, '$.nativeRecord.providerSessionId')` : sql<null>`null`,
       archivedAt: sessions.archivedAt,
     })
     .from(sessions);
@@ -232,7 +233,7 @@ async function keysUnder(folder: string, keys: ReadonlySet<string | null>): Prom
 async function collect(params: SessionHistoryParams): Promise<Collected> {
   const [guguJoined, sessionIndex, localProjects, localPage] = await Promise.all([
     readGuguRows(params.status),
-    readSessionIndex(),
+    readSessionIndex(params.status !== 'archived' && hasLocalSessionSource()),
     db.select({ projectId: projects.id, projectPath: projects.path, projectName: projects.name }).from(projects),
     params.status !== 'archived' && hasLocalSessionSource()
       ? getLocalSessionSource().list({
@@ -251,28 +252,22 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
   const guguRows = guguJoined.map((joined) => toGuguRow(joined, descendants,
     bindings?.get(joined.session.id)?.replace(/^user:/, '')));
 
-  // Codex resumes in its managed home. A binding alone must not hide the original needed to repair it.
-  const imported = new Set<string>();
-  for (const session of sessionIndex) {
-    imported.add(session.id);
-    if (session.provider !== 'codex' && session.providerSessionId) imported.add(session.providerSessionId);
-  }
   const originals = localPage?.rows ?? [];
-  const codex = originals.filter(row => row.engine === 'codex');
+  const owners = new Set(sessionIndex.filter(session => session.provider === 'codex').map(session => session.id));
   let codexUnavailable = false;
-  const importedCodex = await codexImportIdentities(codex, appShutdownSignal).catch((error: unknown) => {
-    log.warn('[session-history] Could not check Codex imports', { error });
-    codexUnavailable = true;
-    return null;
-  });
-  let codexPending = 0;
-  const localRows = originals.filter(row => {
-    if (row.engine !== 'codex') return !imported.has(row.providerSessionId);
-    if (!importedCodex) return false;
-    const state = importedCodex.get(row)?.verification;
-    if (state === 'pending') { codexPending++; return false; }
-    return state !== 'verified';
-  }).map(toLocalRow);
+  let bound: string[] = [];
+  if (owners.size && originals.some(row => row.engine === 'codex')) {
+    try {
+      bound = await boundCodexOriginals(owners);
+    } catch (error) {
+      log.warn('[session-history] Could not check Codex imports', { error });
+      codexUnavailable = true;
+    }
+  }
+  const external = externalSessionFilter(sessionIndex, bound);
+  const localRows = originals.filter(row =>
+    !(codexUnavailable && row.engine === 'codex') && external(row.engine, row.providerSessionId)
+  ).map(toLocalRow);
 
   const all = [...guguRows, ...localRows];
 
@@ -333,8 +328,7 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
       ? {
           discovered: localPage.discovered,
           indexed: localPage.indexed,
-          pending: (localPage.pending ?? 0) + codexPending,
-          ...(codexPending && { codexPending }),
+          pending: localPage.pending ?? 0,
           stale: localPage.stale,
           ...(codexUnavailable ? { codexUnavailable: true } : {}),
         }

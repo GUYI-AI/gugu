@@ -976,16 +976,6 @@
   },
   {
     "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/session-history/restore-import-panel.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
-    "file": "apps/desktop/src/session/renderer/features/session-history/session-history-row.tsx",
-    "count": 1
-  },
-  {
-    "rule": "complexity",
     "file": "apps/desktop/src/session/renderer/features/sessions/acp/acp-chat-panel.tsx",
     "count": 3
   },

@@ -4,8 +4,7 @@ import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { matchesSessionHistoryFilters, type SessionHistoryGuguRef, type SessionHistoryRow } from '@shared/core/session-history/session-history';
 import { remoteHostsStore } from '../remote-hosts/remote-hosts-store';
-import { importDeviceChoices } from '../session-import/import-device';
-import { reachableMachines } from './session-history-derive';
+import { importDeviceChoices, importDeviceState } from '../session-import/import-device';
 import { machineArg } from './history-machine-arg';
 
 export type ArchivedAgent = SessionHistoryGuguRef & {
@@ -76,7 +75,7 @@ export function useArchivedAgents(localLabel: string, query: string) {
   useEffect(() => setLimit(batch), [query]);
   useEffect(() => remoteHostsStore.start(), []);
   const choices = importDeviceChoices(localLabel, [...remoteHostsStore.hosts.values()].map(host => host.device));
-  const { reachable } = reachableMachines(choices, choices);
+  const reachable = choices.filter(choice => !importDeviceState(choice.id, choices).blocked).map(choice => choice.id);
   const machines = reachable.join('\n');
   useEffect(() => {
     const offs = machines.split('\n').filter(Boolean).map(machine =>
@@ -110,8 +109,6 @@ export function useArchivedAgents(localLabel: string, query: string) {
     loadMore: () => setLimit(limit + batch),
     loading: readings.some(read => read.state === 'unknown'),
     failed: readings.some(read => read.state === 'error' || (read.state === 'value' && read.error)),
-    labelOf: (id: string) => choices.find(choice => choice.id === id)?.label ?? id,
-    isOnline: (id: string) => reachable.includes(id),
     refresh: async () => { await Promise.all(reachable.map(machine => archives.reread(machine, query, limit))); },
     afterRestore: ({ machine, sessionId }: ArchivedAgent) => {
       forgetRestored(machine, sessionId);
