@@ -415,6 +415,22 @@ describe('恢复 / 导入智能体', () => {
     expect(scroll.scrollTop).toBeGreaterThan(0);
   });
 
+  it('keeps the list its full length while the last page is still being read', async () => {
+    const rows = Array.from({ length: 170 }, (_, i) => gugu({ key: 'gugu:s' + i, title: '旧任务' + i, status: 'archived', archivedAt: NOW - i }));
+    mocks.remoteList.mockResolvedValue(pageOf([]));
+    mocks.list.mockImplementation(async ({ limit }) => limit > 80 ? new Promise(() => {}) : pageOf(rows.slice(0, limit), { matched: rows.length }));
+    render();
+    const dialog = screen.getByTestId('archived-agents-dialog');
+    await expect.element(dialog.getByText('旧任务0', { exact: true })).toBeVisible();
+    const scroller = dialog.element().querySelector('[data-growing-list]')!;
+    scroller.scrollTop = scroller.scrollHeight;
+    const end = scroller.scrollTop;
+    await vi.waitFor(() => expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ limit: 240 })));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(scroller.scrollHeight).toBeGreaterThan(170 * 40);
+    expect(scroller.scrollTop).toBeGreaterThanOrEqual(end - 200);
+  });
+
   it('keeps folder-only matches pageable, then finds deep and searched rows offline', async () => {
     const rows = Array.from({ length: 170 }, (_, i) => gugu({
       key: 'gugu:r' + i, title: '任务' + i, directory: '/work/atlas', status: 'archived', archivedAt: NOW - i,

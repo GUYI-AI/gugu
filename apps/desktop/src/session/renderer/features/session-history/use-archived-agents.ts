@@ -111,7 +111,8 @@ export function useArchivedAgents(localLabel: string, query: string) {
         offline, archivedAt: row.archivedAt, updatedAt: row.updatedAt });
     }
   }
-  const unread = counts.some(count => count > limit);
+  // Unread until the longer page is in, ❌ from the moment it is asked for: the list would shrink under the person.
+  const unread = counts.some(count => count > limit) || readings.some(read => read.state === 'unknown');
   return {
     agents: [...rows.values()].sort((a, b) => b.archivedAt - a.archivedAt),
     total: unread ? Math.max(rows.size, counts.reduce((sum, count) => sum + count, 0)) : rows.size,
