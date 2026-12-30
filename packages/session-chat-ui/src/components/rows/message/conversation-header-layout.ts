@@ -28,7 +28,7 @@ function processWithBackgroundWidth(itemId: string, process: ChatMessage['conver
 }
 
 function conversationSenderLabel(item: ChatMessage, ctx: MeasureCtx, name: string) {
-  if (item.role === 'assistant' && !ctx.theme.layout.phone) return null;
+  if (item.role === 'assistant') return null;
   return conversationShowsName(item, item.conversationPreviousSpeaker, ctx.selfIdentity?.userId) ? senderLabel(name, ctx) : null;
 }
 

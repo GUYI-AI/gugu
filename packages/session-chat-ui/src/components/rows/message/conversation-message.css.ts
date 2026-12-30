@@ -16,23 +16,11 @@ export const conversationTime = style({ display: 'flex', flexWrap: 'wrap', align
 globalStyle(`${conversationRoot}[data-side="right"] ${conversationHeader}`, { justifyContent: 'flex-end' });
 globalStyle(`${conversationRoot}[data-side="right"] ${conversationName}`, { order: 3 });
 globalStyle(`${conversationRoot}[data-side="right"] ${conversationTime}`, { justifyContent: 'flex-end' });
-// 人那一侧复用原来的用户气泡:`--chat-bubble-user` 作底、`--chat-bubble-user-fg` 作字(会话页是反色,深色模式自动反过来)。
-// owner 10-28:设计稿规则「复用之前的消息气泡」优先于示意图里的浅灰(`--bubble-own` #ebebeb)。
-// 要自己一套颜色的宿主(助理 App、手机外观)设 `--conversation-bubble-mine(-fg)`。
-const MINE_BG = 'var(--conversation-bubble-mine, var(--chat-bubble-user))';
-const MINE_FG = 'var(--conversation-bubble-mine-fg, var(--chat-bubble-user-fg))';
-const MINE_SCHEME = 'var(--conversation-bubble-mine-color-scheme, var(--chat-bubble-user-color-scheme))';
+// Incoming messages share the right-side color with the user's messages.
+const MINE_BG = vars.conversationRight;
+const MINE_FG = vars.fg;
 globalStyle(`${conversationRoot} [data-user-card]`, { background: MINE_BG, color: vars.fgBody, borderColor: 'transparent' });
-globalStyle(`${conversationRoot}[data-side="right"] [data-user-card]`, { colorScheme: MINE_SCHEME, vars: { [vars.fgBody]: MINE_FG, [vars.link]: MINE_FG, [vars.mentionChipBg]: `color-mix(in srgb, ${MINE_FG} 16%, transparent)`, [vars.mentionChipFg]: MINE_FG } });
-// Desktop conversation colors follow the side, including messages delivered from groups and topics.
-const desktopRight = `${conversationRoot}[data-surface="desktop"][data-side="right"]`;
-globalStyle(desktopRight, {
-  vars: {
-    '--conversation-bubble-mine': vars.conversationRight,
-    '--conversation-bubble-mine-fg': vars.fg,
-  },
-});
-globalStyle(`${desktopRight} [data-user-card]`, { colorScheme: 'inherit' });
+globalStyle(`${conversationRoot}[data-side="right"] [data-user-card]`, { colorScheme: 'inherit', vars: { [vars.fgBody]: MINE_FG, [vars.link]: MINE_FG, [vars.mentionChipBg]: `color-mix(in srgb, ${MINE_FG} 16%, transparent)`, [vars.mentionChipFg]: MINE_FG } });
 // A cite in my own bubble is tinted from the bubble's text colour, not a light chip pasted on a dark bubble.
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] .gg-md-mention`, { boxShadow: 'none' });
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] ${citationFrame}[data-mine="true"]`, {
@@ -57,7 +45,6 @@ globalStyle(`${conversationRoot}[data-side="left"] [data-user-card]`, { backgrou
 
 
 export const conversationProcessButton = style({ maxWidth: '100%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 5, height: 22, padding: 0, border: 0, background: 'transparent', color: vars.fgMuted, font: 'inherit', fontVariantNumeric: 'tabular-nums', cursor: 'pointer', whiteSpace: 'nowrap', selectors: { '&:hover:not(:disabled)': { color: vars.fg }, '&:disabled': { cursor: 'default' }, '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.fgMuted}`, outlineOffset: 2, borderRadius: 3 } } });
-export const conversationProcessChevron = style({ flexShrink: 0, display: 'inline-grid', placeItems: 'center', width: 12, height: 12, fontSize: 10, lineHeight: '10px', transition: 'transform 120ms ease', selectors: { [`${conversationProcessButton}[aria-expanded="true"] &`]: { transform: 'rotate(90deg)' } }, '@media': { '(prefers-reduced-motion: reduce)': { transition: 'none' } } });
 globalStyle(`${conversationProcessButton} svg`, { flexShrink: 0 });
 /** 过程行里「执行中」与「后台 · …」之间那道细竖线。 */
 export const conversationTimeSeparator = style({ width: 1, height: 10, background: vars.border, flexShrink: 0 });
@@ -110,12 +97,5 @@ globalStyle(`${conversationRoot}[data-side="left"] ${cardFadeOverlay}`, {
 });
 
 export const conversationDestination = style({ display: 'block', marginTop: 4, height: 18, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: vars.fgMuted, fontFamily: vars.fontSans, fontSize: vars.typeChromeTinyFontSize, lineHeight: '18px' });
-
-/** The running glyph in the brain icon's slot (17 wide): the process row keeps its measured width while it runs. */
-export const processGlyphSlot = style({
-  width: 17,
-  flex: 'none',
-  textAlign: 'center',
-});
 
 globalStyle(`[data-chat-root][data-agent-conversation="true"] :is([data-slot="tool-run"], [data-slot="compaction-step"]) ${collapseHeader}`, { gap: 8, color: vars.fgMuted });

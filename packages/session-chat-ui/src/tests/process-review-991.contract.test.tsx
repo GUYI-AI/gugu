@@ -10,9 +10,9 @@ const disposers: (() => void)[] = [];
 afterEach(() => disposers.splice(0).forEach(dispose => dispose()));
 const hook: TranscriptItem = { kind: 'session-notice', id: 'stop', seq: 4, code: 'provider-notice', title: 'Stop says: Check complete.', detail: 'Stop says: Check complete.', at: 4000 };
 const bash = (command: string, seq = 2): Extract<TranscriptItem, { kind: 'execute-tool-call' }> => ({ kind: 'execute-tool-call', id: 'work', seq, toolCallId: 'work', toolName: 'Bash', command, title: command, status: 'done' });
-function mount(items: TranscriptItem[], timestamped = true) {
+function mount(items: TranscriptItem[], timestamped = true, phone = false) {
   const context = createChatContext({ locale: () => 'en-US' });
-  context.setLayout({ preset: 'double', userGutter: 72, agentConversation: true });
+  context.setLayout({ preset: 'double', phone, userGutter: 72, agentConversation: true });
   const state = createChatState(context);
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;inset:0;width:900px;height:5000px';
@@ -27,8 +27,8 @@ function mount(items: TranscriptItem[], timestamped = true) {
 const reply = (text = 'Final reply.'): Extract<TranscriptItem, { kind: 'message' }> => ({ kind: 'message', id: 'answer', seq: 3, role: 'assistant', text, at: 3000 });
 
 describe('process review boundaries', () => {
-  it('keeps the full action name ahead of a long command at narrow widths', async () => {
-    const v = mount([bash('echo long-command-'.repeat(80)), reply()]);
+  it.each([false, true])('keeps the action and indentation at narrow widths (phone %s)', async phone => {
+    const v = mount([bash('echo long-command-'.repeat(80)), reply()], true, phone);
     v.state.viewState.setCollapsed('review:process', true);
     await until('the summary appears', () => v.host.querySelector('[data-slot="tool-run"]') !== null);
     v.host.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!.click();
@@ -41,7 +41,7 @@ describe('process review boundaries', () => {
       const detail = v.host.querySelector<HTMLElement>('[data-conversation-step="work"] > button')!;
       expect(group.innerText).not.toContain('›');
       expect(detail.innerText).not.toContain('›');
-      expect(detail.getBoundingClientRect().left - group.getBoundingClientRect().left).toBeCloseTo(24, 0);
+      expect(detail.getBoundingClientRect().left - group.getBoundingClientRect().left).toBeCloseTo(phone ? 20 : 24, 0);
       expect(action.textContent).toBe('Ran');
       expect(action.scrollWidth).toBeLessThanOrEqual(action.clientWidth + 1);
     }

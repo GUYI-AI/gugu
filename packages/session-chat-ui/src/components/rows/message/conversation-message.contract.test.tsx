@@ -303,22 +303,18 @@ describe('agent-centered conversation bubbles', () => {
       expect(Math.abs(body.host.getBoundingClientRect().height - messageUnitDef.measure(body.item, body.ctx, messageUnitDef.vars!))).toBeLessThanOrEqual(1);
     } finally { body.dispose(); }
   });
-  // A long agent name and a live process both want the head line. They lay out like flex items with flex-wrap: one line
-  // when both fit (600px); otherwise the name keeps its line whole and the process row moves below it (phone widths).
-  // Before, the process took its whole unwrapped width first and the name kept two or three characters.
-  it.each([[320, true], [390, true], [600, false]] as const)('phone keeps a long name whole at %spx next to a live process (process below: %s), at the measured height', async (width, below) => {
+  it.each([320, 390, 600])('phone shows a static process row without the agent name at %spx', async width => {
     const name = 'Apps 详情页去掉右栏（审核卡片与评论入口）';
     const head = await mount({ kind: 'message', id: 'share:head', role: 'assistant', text: '', at: 1000,
       conversationProcess: { id: 'share:process', steps: 15, live: true, startedAt: Date.now() - 204_000 }, conversationPart: 'head' },
     width, { conversationAgentName: () => name }, undefined, { theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', agentConversation: true, phone: true, userGutter: 72 }) });
     try {
-      const label = head.host.querySelector<HTMLElement>('span[title]')!;
-      expect(label.title).toBe(name);
-      expect(label.scrollWidth, 'the whole name is shown').toBeLessThanOrEqual(label.clientWidth);
-      const process = head.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
-      const nameBox = label.getBoundingClientRect();
-      if (below) expect(process.top).toBeGreaterThanOrEqual(nameBox.bottom - 0.5);
-      else expect(Math.abs((process.top + process.height / 2) - (nameBox.top + nameBox.height / 2))).toBeLessThanOrEqual(1);
+      expect(head.host.textContent).not.toContain(name);
+      const button = head.host.querySelector<HTMLElement>('[data-conversation-process]')!;
+      expect(button.querySelector('svg')).not.toBeNull();
+      expect(button.innerText).toContain(' · 15 steps');
+      expect(button.innerText).not.toContain('›');
+      const process = button.getBoundingClientRect();
       expect(process.right).toBeLessThanOrEqual(head.host.getBoundingClientRect().right + 0.5);
       expect(head.host.offsetHeight).toBe(messageUnitDef.measure(head.item, head.ctx, messageUnitDef.vars!));
     } finally { head.dispose(); }
@@ -816,21 +812,14 @@ function assertVisiblePrefix(element: HTMLElement, container: HTMLElement) {
   expect(glyph.bottom, 'first glyph is not clipped at the bottom').toBeLessThanOrEqual(bottom + 1);
   return { prefix: node!.textContent!.slice(0, 6), glyph: { left: glyph.left, right: glyph.right }, visible: { left, right } };
 }
-it.each(['Codex 1', 'Astra-3 · 交互设计', 'D20 · Computer Use'])('phone shows the full sender %s when there is space beside the process', async sender => {
-  const view = await mount({ kind: 'message', id: 'sender', role: 'assistant', text: '', conversationPart: 'head',
-    conversationProcess: { id: 'sender:work', startedAt: 0, endedAt: 6000, steps: 1 } }, 348 - 32,
-    { conversationAgentName: () => sender, conversationAgentSession: () => 'session', onOpenSender: vi.fn() }, undefined, { theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', agentConversation: true, phone: true, userGutter: 72 }) });
+it.each([true, false])('phone right bubble uses blue-gray for local and delivered input (local %s)', async local => {
+  const text = local ? 'hello' : '<gugu_delivery route="chat" from="Cleo" from_id="user:other" chat="group" msg="msg:incoming"><![CDATA[hello]]></gugu_delivery>';
+  const view = await mount({ kind: 'message', id: 'sender', role: 'user', text }, 320, {}, undefined,
+    { theme: buildChatTheme(DEFAULT_CONFIG, { preset: 'double', agentConversation: true, phone: true, userGutter: 0 }) });
   try {
-    const name = view.host.querySelector<HTMLElement>('[data-slot="sender-name-link"]')!;
-    // Reproduce the small difference between text measured on canvas and text painted in a WebView.
-    name.style.letterSpacing = '0.5px';
-    const process = view.host.querySelector<HTMLElement>('[data-conversation-process]')!.getBoundingClientRect();
-    const box = name.getBoundingClientRect();
-    expect(name.textContent).toBe(sender);
-    expect(name.scrollWidth).toBe(name.clientWidth);
-    expect(box.right).toBeLessThanOrEqual(process.left);
-    expect(box.bottom).toBeGreaterThan(process.top);
-    expect(process.right).toBeLessThanOrEqual(view.host.getBoundingClientRect().right);
+    const bubble = view.host.querySelector<HTMLElement>('[data-user-card]')!;
+    expect(getComputedStyle(bubble).backgroundColor).toBe('rgb(229, 237, 249)');
+    expect(view.host.textContent?.includes('Cleo')).toBe(!local);
   } finally { view.dispose(); }
 });
 

@@ -14,7 +14,7 @@ import '@renderer/lib/stores/app-state'
 
 /*
  * A phone task conversation while the agent works with one background subagent: the process header
- * 「执行中 · 4s · 1 步」, the pill 「1 个后台子智能体 ›」 and the row 「跑了 1 条命令」 under it. The pill was drawn over the
+ * 「4s · 1 步」, the pill 「1 个后台子智能体」 and the row 「跑了 1 条命令」 under it. The pill was drawn over the
  * header (same y, its last glyph wrapped onto a second line) and the row below was placed as if it had no height.
  */
 
@@ -81,7 +81,7 @@ for (const width of [340, 360, 375, 390, 412, 430]) {
   for (const [label, turns] of [['a first turn', () => [working()]], ['a continued conversation', () => [earlier(), working()]]] as const) {
     it(`draws the background pill beside the process header, not over it or under it, on ${label} at ${width}px`, async () => {
       await mount(width, turns())
-      expect(read()).toMatchObject({ text: '1 个后台子智能体›', ...sound })
+      expect(read()).toMatchObject({ text: '1 个后台子智能体', ...sound })
     })
   }
 
