@@ -44,19 +44,28 @@ vi.mock('./webview', () => ({
   validateAppWebviewAttach: () => ({ ok: true, partition: 'persist:app', url: 'about:blank' }),
 }));
 
-// The host's loading mark is under the view: the view stays clear until the App's document draws over it.
-it('keeps an App page’s view clear while its document loads, shown where its box is', () => {
+// The host's loading mark is under the view: the view stays clear until the App's document draws over it. After that the
+// pane's colour is under the page, for whatever the document leaves unpainted.
+it('keeps an App page’s view clear while its document loads, then puts the pane’s colour under it', () => {
   const rect = { x: 0, y: 0, width: 300, height: 200 };
   const clear = (at: string) => expect(h.colors.at(-1), at).toBe('#00000000');
   mountAppPage({ pageId: 'page', partition: 'persist:app', url: 'about:blank', windowName: '', rect });
   clear('mounted');
   // Its box is on screen while the document is still loading.
-  layoutAppPage({ pageId: 'page', windowName: '', rect, mode: 'shown', radius: 0 });
+  layoutAppPage({ pageId: 'page', windowName: '', rect, mode: 'shown', radius: 0, ground: 'rgb(255, 255, 255)' });
   expect(h.layout).toHaveBeenLastCalledWith(rect, true);
   clear('shown');
-  for (const [type, ...args] of [['dom-ready'], ['did-finish-load'], ['ipc-message', 'gugu-page-painted']] as const) {
+  const hear = (type: string, ...args: string[]) => {
     expect(h.heard.get(type), type).toBeDefined();
     for (const listener of h.heard.get(type)!) listener({}, ...args);
+  };
+  for (const type of ['dom-ready', 'did-finish-load']) {
+    hear(type);
     clear(type);
   }
+  hear('ipc-message', 'gugu-page-painted');
+  expect(h.colors.at(-1)).toBe('rgb(255, 255, 255)');
+  // The theme changed: the next layout brings the new colour.
+  layoutAppPage({ pageId: 'page', windowName: '', rect, mode: 'shown', radius: 0, ground: 'rgb(15, 15, 15)' });
+  expect(h.colors.at(-1)).toBe('rgb(15, 15, 15)');
 });

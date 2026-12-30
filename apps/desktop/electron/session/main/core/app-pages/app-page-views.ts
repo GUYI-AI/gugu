@@ -19,7 +19,7 @@ import { hardenAppDocumentPreferences, resolveAppBridgePreload, validateAppWebvi
  * Gugu window says (placed-page.ts), as a web tab's page is. ❌ a `<webview>`: that one is part of the window's own focus
  * tree (browser-page-views.ts).
  */
-type AppPageView = { placed: PlacedPage };
+type AppPageView = { placed: PlacedPage; painted: boolean; ground?: string };
 
 const pages = new Map<string, AppPageView>();
 
@@ -44,11 +44,20 @@ export function mountAppPage(args: { pageId: string; partition: string; url: str
   const contents = view.webContents;
   const page: AppPageView = {
     placed: new PlacedPage(view, args.windowName, { unwanted: () => destroyAppPage(args.pageId) }),
+    painted: false,
   };
-  // Clear until the document paints: the host's loading mark and background show through, as under a `<webview>`.
+  // Clear until the document paints: the host's loading mark and background show through. From then on the pane's colour
+  // is under the page (`ground`): a document need not paint all of itself (a `body` with a container query gives its
+  // background to its own box only), and a clear view showed black there.
   view.setBackgroundColor('#00000000');
   pages.set(args.pageId, page);
   bindAppPageShortcuts(contents);
+  // The host's loading mark gives way at the same message (app-view-layer.tsx).
+  contents.on('ipc-message', (_event, channel) => {
+    if (channel !== 'gugu-page-painted') return;
+    page.painted = true;
+    ground(page);
+  });
   wire(args.pageId, contents);
   page.placed.start();
   // Sized before its scripts run, where its box is.
@@ -57,6 +66,10 @@ export function mountAppPage(args: { pageId: string; partition: string; url: str
     log.warn('An App page could not be loaded', { error: String(error) });
   });
   return contents.id;
+}
+
+function ground(page: AppPageView): void {
+  if (page.painted && page.ground) page.placed.view.setBackgroundColor(page.ground);
 }
 
 function wire(pageId: string, contents: WebContents): void {
@@ -87,9 +100,11 @@ function live(pageId: string): AppPageView | null {
   return page && !page.placed.webContents.isDestroyed() ? page : null;
 }
 
-export function layoutAppPage(args: { pageId: string; windowName: string; rect: Rect | null; mode: BrowserPageMode; radius: number }): void {
+export function layoutAppPage(args: { pageId: string; windowName: string; rect: Rect | null; mode: BrowserPageMode; radius: number; ground: string }): void {
   const page = live(args.pageId);
   if (!page) return;
+  page.ground = args.ground;
+  ground(page);
   page.placed.layout(args.windowName, args.rect, args.mode);
   const host = page.placed.runtime.host;
   page.placed.view.setBorderRadius(Math.round(args.radius * (host && !host.isDestroyed() ? host.webContents.getZoomFactor() : 1)));

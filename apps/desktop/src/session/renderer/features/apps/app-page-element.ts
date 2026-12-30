@@ -35,6 +35,7 @@ export function openAppPage(element: HTMLElement, page: { partition: string; url
       windowName,
       mode,
       rect: rect ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : null,
+      ground: doc.defaultView!.getComputedStyle(element).backgroundColor,
       radius: parseFloat(doc.defaultView!.getComputedStyle(element.closest('[data-extension-view]') ?? element).borderBottomLeftRadius) || 0,
     }),
     snapshot: () => rpc.extensions.snapshotPage(pageId),

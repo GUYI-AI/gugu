@@ -59,3 +59,10 @@ it('takes the page’s focus as a press on it only when the host lost the keyboa
   holds.mockRestore();
   page.close();
 });
+
+it('tells the view the pane’s colour with where to lie', async () => {
+  box.style.backgroundColor = 'rgb(1, 2, 3)';
+  const page = open();
+  await vi.waitFor(() => expect(h.layoutPage).toHaveBeenCalledWith(expect.objectContaining({ ground: 'rgb(1, 2, 3)' })));
+  page.close();
+});
