@@ -390,7 +390,10 @@ export default observer(function RestoreImportPanel({ onLeave, initialTab = 'res
   const isStale = (item: ListItem) => item.kind === 'row'
     ? staleMachines.has(item.row.machine)
     : item.section.members.some(({ machine }) => staleMachines.has(machine));
-  const rows = shownSections.flatMap(sectionSessions).filter((row) => !staleMachines.has(row.machine));
+  // A query still being typed or a first page still behind the spinner has no keyboard targets.
+  const rows = rawQuery !== query || holdFirstDraw
+    ? []
+    : shownSections.flatMap(sectionSessions).filter((row) => !staleMachines.has(row.machine));
   const selecting = bulk.selection.rows.size > 0;
   /** 眼前展开着、能勾的行(按画出来的先后):Shift 区间与 ⌘A 都对着它们。 */
   const visibleSelectable: SelectedSession[] = sections.flatMap((section) =>

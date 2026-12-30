@@ -603,6 +603,46 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     expect(mocks.syncProjects).not.toHaveBeenCalled();
   });
 
+  it('clears the keyboard target immediately while the next search is debouncing', async () => {
+    const id = 'abcdef123456';
+    const archived = gugu({ key: 'gugu:' + id, status: 'archived', archivedAt: NOW });
+    mocks.listDirectories.mockResolvedValue(directoryPageOf([dir({ key: WEBAPP_SECTION, sessions: [archived] })]));
+    render();
+    const search = screen.getByTestId('session-history-search');
+    await search.fill(id);
+    await expect.element(search).toHaveAttribute('aria-expanded', 'true');
+    const input = search.element() as HTMLInputElement;
+    expect(input.getAttribute('aria-activedescendant')).toContain(id);
+    await search.fill('other');
+    keydown(input, 'Enter');
+    expect(directoryParams().at(-1)?.query).toBe(id);
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
+    expect(mocks.restore).not.toHaveBeenCalled();
+  });
+
+  it('waits for the first visible page before Enter can restore a local ID match', async () => {
+    const id = '123456abcdef';
+    const archived = gugu({ key: 'gugu:' + id, status: 'archived', archivedAt: NOW });
+    const remote = Promise.withResolvers<SessionHistoryDirectoryPage>();
+    mocks.remoteListDirectories.mockReturnValue(remote.promise);
+    mocks.listDirectories.mockResolvedValue(directoryPageOf([dir({ key: WEBAPP_SECTION, sessions: [archived] })]));
+    render();
+    const search = screen.getByTestId('session-history-search');
+    await search.fill(id);
+    await vi.waitFor(() => expect(directoryParams().at(-1)?.query).toBe(id));
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const input = search.element() as HTMLInputElement;
+    expect(screen.getByTestId('session-history-row').all()).toHaveLength(0);
+    expect(screen.getByText('正在查找会话…').all()).toHaveLength(1);
+    keydown(input, 'Enter');
+    expect(input.getAttribute('aria-activedescendant')).toBeNull();
+    expect(mocks.restore).not.toHaveBeenCalled();
+    remote.resolve(directoryPageOf([]));
+    await vi.waitFor(() => expect(rowKeys()).toEqual(['gugu:' + id]));
+    keydown(input, 'Enter');
+    await vi.waitFor(() => expect(mocks.restore).toHaveBeenCalledOnce());
+  });
+
   it('reads a page without a local index once', async () => {
     mocks.listDirectories.mockResolvedValue(directoryPageOf(DIRS, { local: null }));
     render();
