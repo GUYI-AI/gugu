@@ -8,11 +8,11 @@ const COVER_BYTES = 8 * 1024 * 1024
 
 /**
  * A session's video as its cover is read: the parts the decoder asks for, over the session's own chunk read. Never the
- * whole of a long one: past half the file (two chunks at least) or COVER_BYTES, the read fails and there is no cover.
+ * whole file: the parts asked for add up to less than its size, and to no more than COVER_BYTES, else there is no cover.
  */
 export async function sessionFileVideo(chunk: SessionFileReader['chunk'], path: string): Promise<RangedVideo> {
   const { size, etag } = await chunk(path, 0, 0)
-  let budget = Math.min(COVER_BYTES, Math.max(2 * REMOTE_WORKSPACE_CHUNK_BYTES, size / 2))
+  let budget = Math.min(COVER_BYTES, size - 1)
   return {
     size,
     async read(start, end) {

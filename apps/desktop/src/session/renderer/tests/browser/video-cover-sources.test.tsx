@@ -12,7 +12,7 @@ import { MediaAttachmentBubble } from '@/components/chat/MediaAttachmentBubble'
 import { lendSessionFileReader } from '@/lib/sessionFileReaders'
 import { LocalizationProvider } from '@/i18n'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
-import { until } from '../../../../../../../tests/support/awaitCondition'
+import { until, untilStable } from '../../../../../../../tests/support/awaitCondition'
 import '@/styles/tokens.css'
 import '@renderer/index.css'
 import '@/i18n/registerMessagingCatalog'
@@ -31,18 +31,18 @@ beforeEach(() => {
 afterEach(() => { watched.disconnect(); returnReader(); view.cleanup(); vi.restoreAllMocks() })
 
 /** A red opening frame, then sixteen seconds of noise: a few MB, of which the cover needs the start and the index. */
-async function recording(): Promise<Uint8Array> {
-  const canvas = new OffscreenCanvas(640, 360), paint = canvas.getContext('2d')!
-  const pixels = paint.createImageData(640, 360)
+async function recording({ width = 640, height = 360, frames = 160, bitrate = 6_000_000 } = {}): Promise<Uint8Array> {
+  const canvas = new OffscreenCanvas(width, height), paint = canvas.getContext('2d')!
+  const pixels = paint.createImageData(width, height)
   const target = new BufferTarget()
   const output = new Output({ format: new WebMOutputFormat(), target })
-  const picture = new CanvasSource(canvas, { codec: 'vp8', bitrate: 6_000_000, keyFrameInterval: 1 })
+  const picture = new CanvasSource(canvas, { codec: 'vp8', bitrate, keyFrameInterval: 1 })
   output.addVideoTrack(picture)
   await output.start()
-  for (let frame = 0; frame < 160; frame++) {
+  for (let frame = 0; frame < frames; frame++) {
     for (let at = 0; at < pixels.data.length; at += 65_536) crypto.getRandomValues(pixels.data.subarray(at, Math.min(at + 65_536, pixels.data.length)))
     paint.putImageData(pixels, 0, 0)
-    if (frame === 0) { paint.fillStyle = '#f00'; paint.fillRect(0, 0, 640, 360) }
+    if (frame === 0) { paint.fillStyle = '#f00'; paint.fillRect(0, 0, width, height) }
     await picture.add(frame / 10, 1 / 10)
   }
   await output.finalize()
@@ -68,7 +68,8 @@ function sessionKeeps(bytes: Uint8Array, line: Promise<void> = Promise.resolve()
 
 const video = (source: ParsedAttachment['source']): ParsedAttachment =>
   ({ kind: 'file', fileName: 'clip.webm', mimeType: 'video/webm', sizeBytes: 5, source })
-const inSession = video({ kind: 'session-file', sessionId: 'session', path: 'clip.webm', sha256: 'a'.repeat(64) })
+const sessionVideo = (sha256: string) => video({ kind: 'session-file', sessionId: 'session', path: 'clip.webm', sha256 })
+const inSession = sessionVideo('a'.repeat(64))
 
 const show = (meta: ParsedAttachment) => renderWithAppProviders(view,
   <LocalizationProvider><MediaAttachmentBubble meta={meta} message={{ id: 'video', chat_id: 'chat' } as MessageItem} isMine={false} /></LocalizationProvider>)
@@ -123,6 +124,30 @@ it('stays the file card when what was read draws no picture', async () => {
   await until('the cover was made and refused', () => offscreen.mock.calls.length + onscreen.mock.calls.length > 0)
   await until('a moment for it to be drawn', () => decoded.mock.calls.length > 0 || !!frame())
   await Promise.allSettled(decoded.mock.results.map(result => result.value as Promise<void>))
+  expect(card()).toBe(true)
+  expect(bare).toBe(0)
+})
+
+it("asks for less than the whole of a short video", async () => {
+  const bytes = await recording({ width: 160, height: 90, frames: 10, bitrate: 500_000 })
+  expect(bytes.length).toBeLessThan(512 * 1024)
+  const asked = sessionKeeps(bytes)
+  await show(inSession)
+  await until('the session is asked', () => asked.calls > 0)
+  await untilStable('the read has settled', () => `${asked.calls} ${!!frame()}`, 30)
+  expect(asked.bytes).toBeLessThan(bytes.length)
+  expect(asked.whole).toBe(0)
+  expect(bare).toBe(0)
+})
+
+it('goes back to the file card when the message changes to a video whose read hangs', async () => {
+  const bytes = await recording()
+  sessionKeeps(bytes)
+  await show(inSession)
+  await until('the first cover is drawn', () => !!picture()?.naturalWidth)
+  const asked = sessionKeeps(bytes, new Promise<void>(() => {}))
+  await show(sessionVideo('b'.repeat(64)))
+  await until('the session is asked for the new one', () => asked.calls > 0)
   expect(card()).toBe(true)
   expect(bare).toBe(0)
 })

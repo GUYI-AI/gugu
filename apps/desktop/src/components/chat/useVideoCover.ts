@@ -36,8 +36,6 @@ const poster = replica({
  * Until then, and for good where the read hangs, fails or gives no picture, undefined: the message stays a file card.
  */
 export function useVideoCover(source: AttachmentSource | null, metadata: FileMetadata | undefined, near: boolean): string | undefined {
-  const reading = useReplica(poster, source && near ? [sourceKeyOf(source), revisionSha(metadata) ?? metadata?.status ?? null, source, metadata ?? null] : null,
-    // The same video under its next state (sent, then stored) keeps its picture while that one is read.
-    { keepPrevious: true })
+  const reading = useReplica(poster, source && near ? [sourceKeyOf(source), revisionSha(metadata) ?? metadata?.status ?? null, source, metadata ?? null] : null)
   return (source && valueOf(reading)) || undefined
 }
