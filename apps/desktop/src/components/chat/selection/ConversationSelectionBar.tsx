@@ -3,11 +3,13 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ListChecks, MoreHorizontal, Plus, X } from '@/lib/icons'
 import { Button } from '../../ui/Button'
-import { DropdownMenu, Menu, MenuItem, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName } from '../../ui/Menu'
+import { DropdownMenu, DropdownMenuGroup, DropdownMenuSeparator, Menu, MenuItem, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName } from '../../ui/Menu'
 import type { ConversationSelection } from './useConversationSelection'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { menuTableIcon } from '../../menuTablePresentation'
+import type { GroupAgentRow } from '../chatList/groupAgentRows'
 import { BatchModelMenu } from './BatchModelMenu'
+import { ModelChangeReview } from './ModelChangeReview'
 import { partialCount } from './batchActions'
 import { useBatchConversationActions, type BatchConversationActions } from './useBatchConversationActions'
 import './conversation-selection.css'
@@ -41,12 +43,13 @@ const badge = (count: number | undefined) => count === undefined ? null : <span 
 /** The model button opens its menu; every other button runs. */
 function ActionButton({ action, batch, button }: { action: BarAction; batch: BatchConversationActions; button: ReactElement }) {
   if (action.id !== 'model') return button
-  return <BatchModelMenu agents={batch.actions.models} disabled={action.disabled} trigger={button} />
+  return <BatchModelMenu key={batch.actions.models.map(agent => agent.id).join(',')} agents={batch.actions.models} review={batch} disabled={action.disabled} trigger={button} />
 }
 
 export function ConversationSelectionHeader({ selection }: { selection: ConversationSelection }) {
   const { t } = useTranslation('messaging')
   const count = selection.selected.length
+  const toggleLabel = t(selection.allSelected ? 'chatList.clearSelection' : 'chatList.selectAll')
   const counter = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const slot = counter.current!
@@ -63,8 +66,8 @@ export function ConversationSelectionHeader({ selection }: { selection: Conversa
       <span ref={counter} className="gg-batch-selected" role="status" aria-label={t('chatList.desktopSelectedCount', { count })}>
         <span>{t('chatList.desktopSelectedCount', { count })}</span><b>{count}</b>
       </span>
-      <Button variant="ghost" size="sm" aria-label={t('chatList.selectAll')} title={t('chatList.selectAll')} onClick={selection.selectAll}>
-        <span>{t('chatList.selectAll')}</span><ListChecks size={15} aria-hidden />
+      <Button variant="ghost" size="sm" aria-label={toggleLabel} title={toggleLabel} onClick={selection.allSelected ? selection.clearSelection : selection.selectAll}>
+        <span>{toggleLabel}</span><ListChecks size={15} aria-hidden />
       </Button>
       <Button variant="ghost" size="sm" aria-label={t('common.cancel')} title={t('common.cancel')} onClick={selection.exit}>
         <span>{t('common.cancel')}</span><X size={15} aria-hidden />
@@ -74,7 +77,7 @@ export function ConversationSelectionHeader({ selection }: { selection: Conversa
 }
 
 // Keep the two shortcuts measurable when they move into More. The labels, font and counts all change their width.
-function useFittingActions() {
+function useFittingActions(primaryCount: number) {
   const bar = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(2)
   useLayoutEffect(() => {
@@ -90,13 +93,14 @@ function useFittingActions() {
     for (const item of [row, ...shortcuts, more]) observer.observe(item)
     fit()
     return () => observer.disconnect()
-  }, [])
+  }, [primaryCount])
   return { bar, visible }
 }
 
 function ActionItems({ batch, actions }: { batch: BatchConversationActions; actions: BarAction[] }) {
-  return actions.map(action => action.id === 'model'
-    ? <BatchModelMenu key={batch.actions.models.map(agent => agent.id).join(',')} agents={batch.actions.models} disabled={false} submenu
+  const { t } = useTranslation('messaging')
+  const item = (action: BarAction) => action.id === 'model'
+    ? <BatchModelMenu key={batch.actions.models.map(agent => agent.id).join(',')} agents={batch.actions.models} review={batch} disabled={false} submenu
         trigger={<>
           <span className={menuRowIconClassName}>{action.icon}</span>
           <span className={menuRowLabelClassName}>{action.label}</span>
@@ -104,17 +108,29 @@ function ActionItems({ batch, actions }: { batch: BatchConversationActions; acti
         </>} />
     : <MenuItem key={action.id} icon={action.icon} data-testid={`conversation-batch-menu-${action.id}`} mark={action.count} onClick={action.run}>
         {action.label}
-      </MenuItem>)
+      </MenuItem>
+  if (!batch.agentOnly) return actions.map(item)
+  const forAgent = (action: BarAction) => action.id === 'archive' || action.id === 'model'
+  const agents = actions.filter(forAgent)
+  const chats = actions.filter(action => !forAgent(action))
+  return <>
+    {chats.length > 0 && <DropdownMenuGroup label={t('chatList.dmActions')}>{chats.map(item)}</DropdownMenuGroup>}
+    {agents.length > 0 && chats.length > 0 && <DropdownMenuSeparator />}
+    {agents.map(item)}
+  </>
 }
 
 /** The current selection is the only target of a batch action. Right-clicking outside it offers a choice first. */
-export function ConversationSelectionBar({ selection }: { selection: ConversationSelection }) {
+export function ConversationSelectionBar({ selection, groupAgents }: {
+  selection: ConversationSelection
+  groupAgents?: ReadonlyMap<string, GroupAgentRow>
+}) {
   const { t } = useTranslation('messaging')
-  const batch = useBatchConversationActions(selection.selected)
+  const batch = useBatchConversationActions(selection.selected, groupAgents)
   const actions = useBarActions(batch, 15)
   const applicable = actions.filter(action => !action.disabled)
-  const primary = [batch.actions.models.length ? 'model' : 'read', 'pin']
-  const { bar, visible } = useFittingActions()
+  const primary = batch.agentOnly ? ['model'] : [batch.actions.models.length ? 'model' : 'read', 'pin']
+  const { bar, visible } = useFittingActions(primary.length)
   const more = applicable.filter(action => !primary.slice(0, visible).includes(action.id))
   const label = t('chatList.desktopSelectedCount', { count: batch.selected })
   const menu = selection.menu
@@ -128,6 +144,7 @@ export function ConversationSelectionBar({ selection }: { selection: Conversatio
               <div key={i} className="gg-batch-shortcut" inert={i >= visible}>
                 <ActionButton action={action} batch={batch} button={
                   <Button variant="ghost" size="sm" data-testid={`conversation-batch-${id}`} disabled={action.disabled} onClick={action.run}>
+                    {id === 'model' && batch.agentOnly && action.icon}
                     {action.label}{action.count && <span className="gg-batch-applies">({action.count})</span>}
                     {id === 'model' && <ChevronDown size={12} aria-hidden />}
                   </Button>
@@ -147,6 +164,8 @@ export function ConversationSelectionBar({ selection }: { selection: Conversatio
           </DropdownMenu.Root>
         </div>
       </div>
+      {batch.change && <ModelChangeReview change={batch.change} scope={batch.scope}
+        available={batch.actions.models} onClose={() => batch.setChange(null)} />}
       {menu && <Menu x={menu.x} y={menu.y} onClose={selection.closeMenu} ariaLabel={label}>
         {selection.has(menu.id) ? <ActionItems batch={batch} actions={applicable} /> : <>
           <MenuItem icon={<Plus size={15} />} data-testid="conversation-batch-add" onClick={() => selection.toggle(menu.id)}>{t('chatList.addToSelection')}</MenuItem>

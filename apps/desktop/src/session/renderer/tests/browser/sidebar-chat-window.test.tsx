@@ -5,11 +5,12 @@
  * conversation far down the list inserts only the line that arrives on screen.
  */
 import { act } from 'react';
-import { chat, createNode, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
+import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
+import { chat, contactWithProfile, createNode, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
+import { publishSidebarChatView, publishSidebarGroupAgents, setSidebarBirthGroup, toggleSidebarFilter } from '@/lib/sidebarChatsBridge';
 import { useRecordRestore } from '@/lib/messages/restoredAgents';
-import { publishSidebarChatView } from '@/lib/sidebarChatsBridge';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerMainCatalog';
@@ -19,8 +20,14 @@ import { until } from '../../../../../../../tests/support/awaitCondition';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
 vi.mock('@/store/devicesContext', async (original) => ({ ...(await original<object>()), useDevicesStore: () => ({ devices: [] }) }));
-vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await original<object>()), useAgentDisplayStatuses: () => ({}) }));
+const followed = vi.hoisted(() => vi.fn((_ids: readonly string[]) => ({})));
+vi.mock('@/hooks/useAgentDisplayStatus', async (original) => ({ ...(await original<object>()), useAgentDisplayStatuses: followed }));
+const rosters = vi.hoisted(() => ({ 'g-1': ['bulk-79'] }));
+vi.mock('@/lib/rosterChanges', async (original) => ({ ...(await original<object>()), useRosters: () => rosters }));
 vi.mock('@/components/AddFriendSearch', () => ({ AddFriendSearch: () => null }));
+
+const models = vi.hoisted(() => ({ read: vi.fn(async (_agents: readonly { id: string }[]) => ({ groups: [], unread: [] })) }));
+vi.mock('@/components/chat/selection/batchAgentModels', () => ({ readBatchModelMenu: models.read, setBatchModel: vi.fn() }));
 
 const { ChatListPanel } = await import('@/components/ChatListPanel');
 // app-state-ref is bound when app-state loads; this import loaded app-state only through remote-hosts-store.
@@ -40,6 +47,121 @@ async function render(chats: typeof groups) {
   await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }), { chat: { chats, activeChatId: null } });
 }
 const mounted = () => [...harness.container.querySelectorAll<HTMLElement>('[data-chat-row]')].map((row) => row.dataset.chatRow)
+
+it('opens an existing group session without creating a DM and narrows namesakes to their creation group', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
+  const open = vi.fn();
+  const removeEntry = installOwnedAgentEntry({ open: () => false, owns: (id) => id === 'agent-1' });
+  publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  publishSidebarGroupAgents(['Planning', 'Design'].map((name, i) => ({
+    agentId: 'agent-' + i, sessionId: 's-' + i, title: 'Writer', time: 10 - i,
+    home: { chatId: 'g-' + i, name }, lit: false, unread: false, open: (beside?: boolean) => open(i, beside),
+  })));
+  toggleSidebarFilter('agent');
+  try {
+    const agent = contactWithProfile({ type: 'agent', id: 'agent-1', display_name: 'Writer', device_id: 'host' });
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
+      { chat: { chats: groups.slice(0, 2), activeChatId: null }, contacts: { contacts: [agent] } });
+    await until('both sessions rendered', () => mounted().length === 2);
+    expect(harness.container.textContent).toContain('Planning');
+    await act(async () => setSidebarBirthGroup('g-1'));
+    await until('only Design remains', () => mounted().length === 1);
+    expect(harness.container.textContent).not.toContain('Planning');
+    expect(harness.container.textContent).toContain('Design');
+    const row = harness.container.querySelector<HTMLElement>('[data-chat-row]')!;
+    row.click();
+    expect(open).toHaveBeenCalledWith(1, false);
+    row.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+    expect(open).toHaveBeenCalledWith(1, true);
+    await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 70, clientY: 90 })); });
+    const select = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent === 'Select');
+    await until('select action', () => !!select());
+    await act(async () => select()!.click());
+    await until('existing multi-select bar', () => !!document.querySelector('[data-conversation-selection-bar]'));
+    const button = (action: string) => document.querySelector<HTMLButtonElement>(`[data-testid="conversation-batch-${action}"]`)!;
+    expect(button('pin')).toBeNull();
+    expect(button('model').disabled).toBe(false);
+    await act(async () => button('model').click());
+    await until('the agent model menu', () => !!document.querySelector('[data-testid="conversation-batch-model-menu"]'));
+    expect(models.read).toHaveBeenCalledWith([expect.objectContaining({ id: 'agent-1', name: 'Writer · Design', deviceId: 'host' })]);
+    expect(document.querySelector('[data-testid="conversation-batch-model-menu"]')!.textContent).toBe('');
+    const rightClick = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    row.dispatchEvent(rightClick);
+    expect(rightClick.defaultPrevented).toBe(true);
+    await act(async () => row.click());
+    expect(open).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => {
+      removeEntry();
+      toggleSidebarFilter('agent');
+      publishSidebarGroupAgents([]);
+      publishSidebarChatView({ focusedChatId: null, groups: [] });
+    });
+  }
+});
+
+it('uses the group session activity and unread mark even when the agent has a quiet DM', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 360px; overflow-y: auto;';
+  publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  publishSidebarGroupAgents(['writer', 'editor', 'reader'].map((id, i) => ({
+    agentId: id, sessionId: 's-' + id, title: id, time: base - i * 1000,
+    home: { chatId: 'g-0', name: 'Planning' }, lit: false, unread: i < 2, open: vi.fn(),
+  })));
+  toggleSidebarFilter('agent');
+  toggleSidebarFilter('unread');
+  try {
+    const dm = chat({ id: 'writer-dm', peer_user_id: 'writer', created_at: new Date(base - 5000).toISOString() });
+    const writer = contactWithProfile({ type: 'agent', id: 'writer', display_name: 'Writer' });
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
+      { chat: { chats: [groups[0]!, dm], activeChatId: null }, contacts: { contacts: [writer] } });
+    await until('the mixed unread rows', () => mounted().length === 2);
+    expect(mounted()).toEqual(['writer-dm', 'group-agent:editor']);
+  } finally {
+    await act(async () => {
+      toggleSidebarFilter('unread');
+      toggleSidebarFilter('agent');
+      publishSidebarGroupAgents([]);
+      publishSidebarChatView({ focusedChatId: null, groups: [] });
+    });
+  }
+});
+
+it('follows unmounted group agents and includes them and their other groups in Select All', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 360px; overflow-y: auto;';
+  const removeEntry = installOwnedAgentEntry({ open: () => false, owns: id => id.startsWith('bulk-') });
+  const contacts = Array.from({ length: 80 }, (_, i) =>
+    contactWithProfile({ type: 'agent', id: 'bulk-' + i, display_name: 'Writer ' + i, device_id: 'host' }));
+  publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  publishSidebarGroupAgents(contacts.map((_, i) => ({
+    agentId: 'bulk-' + i, sessionId: 's-' + i, title: 'Writer ' + i, time: 100 - i,
+    home: { chatId: 'g-0', name: 'Planning' }, lit: false, unread: false, open: vi.fn(),
+  })));
+  toggleSidebarFilter('agent');
+  try {
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
+      { chat: { chats: groups.slice(0, 2), activeChatId: null }, contacts: { contacts } });
+    await until('window ready', () => mounted()[0] === 'group-agent:bulk-0');
+    expect(mounted()).not.toContain('group-agent:bulk-79');
+    expect(followed.mock.lastCall?.[0]).toContain('bulk-79');
+    const row = harness.container.querySelector<HTMLElement>('[data-chat-row]')!;
+    await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 70, clientY: 90 })); });
+    await act(async () => page.getByRole('menuitem', { name: 'Select', exact: true }).click());
+    await act(async () => page.getByRole('button', { name: i18n.t('chatList.selectAll', { ns: 'messaging' }) }).click());
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="conversation-batch-model"]')!.click());
+    await until('model list includes the last agent', () => models.read.mock.calls.at(-1)?.[0]?.length === contacts.length);
+    expect(document.body.textContent).toContain(i18n.t('chatList.modelGroupScope', { ns: 'messaging', names: 'Group 1' }));
+  } finally {
+    await act(async () => {
+      removeEntry();
+      toggleSidebarFilter('agent');
+      publishSidebarGroupAgents([]);
+      publishSidebarChatView({ focusedChatId: null, groups: [] });
+    });
+  }
+});
 
 it('mounts a window of the sidebar lines and moves only the arriving line to the top', async () => {
   await page.viewport(1000, 800);
@@ -72,7 +194,9 @@ it('places existing rows and the list spacer immediately when a new row arrives 
     harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
     await render(groups.slice(1, 2));
     await until('the existing row is mounted', () => mounted()[0] === 'g-1');
-    await render(groups.slice(0, 2));
+    const agent = contactWithProfile({ type: 'agent', id: 'agent-1', display_name: 'Writer', device_id: 'host' });
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
+      { chat: { chats: groups.slice(0, 2), activeChatId: null }, contacts: { contacts: [agent] } });
     await until('the new row is first', () => mounted().join() === 'g-0,g-1');
 
     const first = harness.container.querySelector<HTMLElement>('[data-chat-row="g-0"]')!;

@@ -226,6 +226,15 @@ export default {
     }
   },
   "chatList": {
+    "modelGroupScope": "The same agents will also switch models in {{names}}.",
+    "dmActions": "Direct chats only",
+    "clearSelection": "Clear",
+    "modelReview": "Change model",
+    "applyModelCount": "Apply to {{count}}",
+    "modelSelectionChanged": "Selection changed. Choose a model again.",
+    "modelReviewText": "Use {{model}} for the agents below",
+    "modelOtherGroups": "Also in {{groups}}",
+    "otherGroupCount": "+{{count}} groups",
     "selectMany": "Select",
     "selectedCount": "{{count}} selected",
     "selectAll": "Select all",

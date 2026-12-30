@@ -226,6 +226,15 @@ export default {
     }
   },
   "chatList": {
+    "modelGroupScope": "这些智能体也在{{names}}中使用。",
+    "dmActions": "仅限单聊",
+    "clearSelection": "清空",
+    "modelReview": "更换模型",
+    "applyModelCount": "确认更换（{{count}}）",
+    "modelSelectionChanged": "选择已变化，请重新选择模型。",
+    "modelReviewText": "{{count}} 个智能体将使用 {{model}}",
+    "modelOtherGroups": "也会影响{{groups}}",
+    "otherGroupCount": "另 {{count}} 群",
     "selectMany": "多选",
     "selectedCount": "已选 {{count}} 个",
     "selectAll": "全选",

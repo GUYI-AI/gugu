@@ -56,6 +56,8 @@ export function useConversationSelection(listedIds: readonly string[]) {
     has: (chatId: string) => picked?.has(chatId) ?? false,
     enter,
     toggle,
+    allSelected: selected.length > 0 && selected.length === listedIds.length,
+    clearSelection: () => setPicked(new Set()),
     selectAll: () => setPicked(new Set(listedIds)),
     exit,
   }
