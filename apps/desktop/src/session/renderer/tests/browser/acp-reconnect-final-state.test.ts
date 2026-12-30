@@ -85,7 +85,10 @@ it('keeps streaming and finished replies cursor-free when a turn finishes while 
   };
   await until('both live reply paragraphs render', () => replyParagraphs().length === 2);
   expectNoCarets();
-  expect(host.querySelector('[data-conversation-process]')?.textContent).toContain('Working for');
+  // The live process line says only how long it has run (#7139); only its words' running ink (a class) tells it from a
+  // finished one.
+  const working = () => !!host.querySelector('[data-conversation-process] > span[class]');
+  expect(working()).toBe(true);
   expect(state.session.state.generating).toBe(true);
 
   // Nothing is delivered through the old port. The backend commits the turn before the replacement port is acquired.
@@ -95,7 +98,7 @@ it('keeps streaming and finished replies cursor-free when a turn finishes while 
   // Electron MessagePort emits close; standard browser ports need that platform event supplied by this bridge fixture.
   port!.dispatchEvent(new Event('close'));
   await until('completed history replaces the retained live frame', () => state.transcript.state.committedTurns.length === 1);
-  await until('the running header disappears', () => !host.querySelector('[data-conversation-process]')?.textContent?.includes('Working for'));
+  await until('the running header disappears', () => !working());
   expect(opens).toBe(2);
   expect(reconciliations).toBe(1);
   expect(state.session.state.generating).toBe(false);

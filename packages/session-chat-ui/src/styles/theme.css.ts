@@ -283,7 +283,8 @@ createGlobalTheme(':where(.emdark)', vars, {
   live: 'oklch(0.714 0.143 255)',
   fgPermission: '#dead52',
   link: '#7cbcff',
-  conversationRight: '#29394F',
+  // Code comments inside a right-side bubble need 4.5:1 on it: #29394F gave them 3.7.
+  conversationRight: '#1D293B',
   bubbleUser: '#282727',
   bubbleUserFg: '#e9e8e9',
   bubbleUserColorScheme: 'dark',

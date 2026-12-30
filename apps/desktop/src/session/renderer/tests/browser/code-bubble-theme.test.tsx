@@ -64,7 +64,8 @@ it.each(['light', 'dark'] as const)('pairs code text and tokens with both bubble
   for (const role of ['user', 'assistant'] as const) {
     const host = await mount(theme, role);
     const card = host.querySelector<HTMLElement>('[data-user-card]')!;
-    const scheme = role === 'user' ? theme === 'light' ? 'dark' : 'light' : theme;
+    // Both bubbles sit on the ambient palette: my own is a light blue-grey in light, a dark one in dark (#7139).
+    const scheme = theme;
     const background = getComputedStyle(card).backgroundColor;
     expect(background).not.toBe('rgba(0, 0, 0, 0)');
     const fences = [...card.querySelectorAll<HTMLElement>('.gg-md-code')];

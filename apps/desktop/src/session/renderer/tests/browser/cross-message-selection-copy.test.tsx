@@ -64,6 +64,6 @@ it.each(['backward', 'forward', 'single'] as const)('copies exactly the painted 
     await expect.element(page.getByRole('note', { name: /UNSELECTED-END/ })).toBeInTheDocument();
     finishRendererContentMenu(menu.requestId, 'copy'); await Promise.resolve();
     const copied = vi.mocked(platform.writeClipboardText).mock.calls.at(-1)![0];
-    expect(copied).toBe(direction === 'single' ? 'The harbor stirred' : 'Previous user message words\n\n\nAgent\n\nReply\nThe harbor stirred');
+    expect(copied).toBe(direction === 'single' ? 'The harbor stirred' : 'Previous user message words\n\n\n\nReply\nThe harbor stirred');
   } finally { window.removeEventListener(RENDERER_CONTENT_MENU_OPEN, capture); }
 });
