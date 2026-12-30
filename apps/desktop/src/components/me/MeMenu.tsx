@@ -16,7 +16,7 @@ import { appState } from '../../session/renderer/lib/stores/app-state'
 import { RailAppIcon } from '../RailAppIcon'
 import { UpdateBanner } from '../UpdateBanner'
 import { AUTOMATION_TEST_IDS } from '../../lib/automationDom'
-import { Buildings, ChevronLeft, ChevronRight, Link, LogIn, MessageSquare, Plus, Settings, UserRound, WalletCards } from '@/lib/icons'
+import { ArrowLeftRight, Buildings, ChevronDown, ChevronLeft, ChevronRight, Link, LogIn, MessageSquare, Plus, Settings, UserRound, WalletCards } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { Menu, MenuItem as DropdownMenuItem, MenuRowName, MenuSeparator, menuButtonRowClassName, menuRowIconClassName, menuRowLabelClassName, menuRowStateClassName, menuRowTrailingClassName, menuSeparatorClassName, menuSurfaceClassName, searchableMenuClassName } from '../ui/Menu'
 import { menuGroupLabel } from '@gugu/session-ui/styles/recipes/menu'
@@ -253,7 +253,9 @@ export function MeSpaces({ shownId, onSwitch, onSignInAgain, onCreateOrJoin }: {
     },
   }))
   return <div role="group" aria-label={t('shell.spaceList')} data-testid="me-spaces">
-    {Group ? <Group key={shownId} label={t('shell.spaceSwitch')} add={add} phone={false} rows={items}
+    {Group ? <Group key={shownId} add={add} phone={false} rows={items}
+      trigger={(open, toggle) => <MeRow icon={<ArrowLeftRight size={22} />} label={t('shell.spaceSwitch')} aria-expanded={open}
+        trailing={open ? <ChevronDown size={14} /> : <ChevronRight size={14} />} onClick={toggle} />}
       busyCount={async () => ownServerHost()?.busyAgents?.() ?? null} /> : <>
       <div className="gg-me-spaces-head"><span className={menuGroupLabel}>{t('shell.spaceSwitch')}</span>{add}</div>
       {items.map(item => item.row(() => item.select()))}

@@ -19,6 +19,7 @@ export const ICON_BODIES: Record<string, string> = {
   "ArrowDown": "<path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M12 4v16m-6-6l6 6l6-6\"/>",
   "ArrowDownToLine": "<g fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\"><path d=\"M3 15c0 2.828 0 4.243.879 5.121C4.757 21 6.172 21 9 21h6c2.828 0 4.243 0 5.121-.879C21 19.243 21 17.828 21 15\"/><path d=\"M12 3v13m-4-4.375L12 16l4-4.375\"/></g>",
   "ArrowLeft": "<path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M20 12H4m6 6l-6-6l6-6\"/>",
+  "ArrowLeftRight": "<path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M20 10H4l5.5-6M4 14h16l-5.5 6\"/>",
   "ArrowRight": "<path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M4 12h16m-6 6l6-6l-6-6\"/>",
   "ArrowUp": "<path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M12 20V4m-6 6l6-6l6 6\"/>",
   "ArrowUpRight": "<path fill=\"none\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\" stroke-width=\"1.5\" d=\"M6 18L18 6m0 9V6H9\"/>",

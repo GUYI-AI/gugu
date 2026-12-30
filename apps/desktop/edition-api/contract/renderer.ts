@@ -60,7 +60,7 @@ export interface IdentityDetailProps {
 /** The host supplies the real account actions and each surface's existing rows. */
 export interface SpaceGroupProps {
   phone: boolean
-  label: string
+  trigger: (open: boolean, toggle: () => void) => ReactNode
   add?: ReactNode
   rows: { id: string; title: string; row: (select: () => void) => ReactNode; select: (reviewed?: number | null) => void }[]
   busyCount: () => Promise<number | null>
