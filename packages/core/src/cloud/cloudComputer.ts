@@ -3,12 +3,12 @@
  * 在咕咕里它就是设备列表与「在哪跑」里的一台 server;开、睡、醒、删由服务端的「云电脑管家」负责,这里是它的客户端。
  *
  * 管家接口(base 见 `cloudComputerBaseUrl`;鉴权 = 用户自己的 JWT):
- *  · GET    /state      → { state, deviceId?, error?, since?, plan?, progress?, stopsAt?, archivedAt? }
+ *  · GET    /state      → { state, machineId?, generation?, deviceId?, error?, since?, plan?, progress?, stopsAt?, archivedAt? }
  *  · GET    /usage      → { hours } 这一期醒着的时长
  *  · POST   /provision  `{ machine: { plan } }` → 交付买来的那台;没交付成的 = 接着装,被云服务商收回的 = 免费换一台,删掉而还没到期的 = 免费重开
  *  · POST   /wake       → 202(可带 `{ purpose: 'move_out' }`:搬回本机那一次,有家就放行,绕过套餐 / 积分、不计费)
  *  · POST   /sleep      → 202
- *  · DELETE /           → 删掉这台(连同上面的智能体和文件)
+ *  · DELETE /           带确认时的 { machineId, generation }。目标变化、结果未确认或超时后重读状态，不自动重试删除。
  * 出错的响应体是 { error: <码>, message: <给人看的一句> };免费档 403 plan_required,积分用完 403 credits_exhausted,
  * 会员到期 403 membership_expired(管家从不因到期删 / 关机器,只拦唤醒);
  * 云端函数部署了、还没配管家 = 503 not_open(环境未配置可选云电脑服务,客户端整块不显示)。
@@ -27,7 +27,11 @@ export type CloudComputerState = 'none' | 'provisioning' | 'asleep' | 'waking' |
 
 const STATES: readonly CloudComputerState[] = ['none', 'provisioning', 'asleep', 'waking', 'awake', 'error']
 
+export type CloudComputerDeleteTarget = Readonly<{ machineId: string; generation: string }>
+
 export type CloudComputerSnapshot = {
+  /** Keep this pair from the snapshot the user confirmed. A device id alone can outlive its machine. */
+  deleteTarget?: CloudComputerDeleteTarget
   state: CloudComputerState
   /** 它在设备列表里是哪一行(开通后 server 登上账号才有)。认云电脑只靠它,❌ 按名字 / 平台猜。 */
   deviceId: string | null
@@ -100,6 +104,12 @@ export function cloudComputerBaseUrl(input: { enabled: boolean; override?: strin
   return null
 }
 
+function deleteTargetOf(record: Record<string, unknown>): CloudComputerDeleteTarget | undefined {
+  const { machineId, generation } = record
+  if (typeof machineId !== 'string' || !machineId.trim() || typeof generation !== 'string' || !generation.trim()) return undefined
+  return { machineId, generation }
+}
+
 /** GET /state 的应答 → 快照;形状不对就抛(❌ 当成「没有云电脑」)。 */
 function parseCloudComputerSnapshot(value: unknown): CloudComputerSnapshot {
   if (!value || typeof value !== 'object') throw new CloudComputerError(200, 'bad_response', 'cloud-computer /state returned a non-object')
@@ -110,6 +120,7 @@ function parseCloudComputerSnapshot(value: unknown): CloudComputerSnapshot {
   }
   return {
     state: state as CloudComputerState,
+    deleteTarget: state === 'none' ? undefined : deleteTargetOf(record),
     deviceId: text(record.deviceId),
     error: text(record.error),
     reason: text(record.reason),
@@ -174,16 +185,15 @@ export type CloudComputerClient = {
   usage(signal?: AbortSignal): Promise<CloudComputerUsage | null>
   provision(plan: string): Promise<void>
   sleep(): Promise<void>
-  remove(): Promise<void>
+  remove(target: CloudComputerDeleteTarget): Promise<void>
 }
 
 export type CloudVersionMatchState = { status: 'idle' } | { status: 'updating' | 'ready'; version: string } | { status: 'failed'; version?: string; error: string }
 
-/**
- * 一次请求最多等多久。这里用到的管家接口都是立刻回的(叫醒是 202 + 之后看 /state);挂住不回 = 当作连不上 ——
- * ❌ 让「正在唤醒」一直挂着,也 ❌ 让后面的重试被这一次挡住。
- */
+// Most operations return immediately (e.g. wake returns 202). Deletion waits
+// for pause, settlement and retirement, up to the Edge response deadline.
 const CLOUD_COMPUTER_REQUEST_TIMEOUT_MS = 20_000
+const CLOUD_COMPUTER_DELETE_TIMEOUT_MS = 60_000
 
 type CloudRequestOptions = {
   accessToken: () => Promise<string>
@@ -230,9 +240,12 @@ export function createCloudComputerClient(options: {
   anonKey?: string | null
   fetch?: typeof globalThis.fetch
   requestTimeoutMs?: number
+  /** When a view owns the state, refresh through it so the same read updates the display. */
+  rereadState?: () => Promise<CloudComputerSnapshot | null>
 }): CloudComputerClient {
   const send = createCloudRequest(options)
-  const request = async (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<string> =>
+  const sendDelete = createCloudRequest({ ...options, requestTimeoutMs: options.requestTimeoutMs ?? CLOUD_COMPUTER_DELETE_TIMEOUT_MS })
+  const request = async (method: 'GET' | 'POST', path: string, body?: unknown, signal?: AbortSignal): Promise<string> =>
     (await send(`cloud-computer ${method} ${path}`, method, `${options.baseUrl}${path}`, body, signal)).raw
   const parseResponse = (raw: string, path: '/state' | '/usage' | '/version-match'): unknown => {
     try {
@@ -241,6 +254,8 @@ export function createCloudComputerClient(options: {
       throw new CloudComputerError(200, 'bad_response', `cloud-computer ${path} returned non-JSON: ${raw.slice(0, 200)}`)
     }
   }
+  const state = async (signal?: AbortSignal) => parseCloudComputerSnapshot(parseResponse(await request('GET', '/state', undefined, signal), '/state'))
+  const reread = options.rereadState ?? state
   return {
     async matchVersion(deviceId, start, signal) {
       const raw = await request(start ? 'POST' : 'GET', start ? '/version-match' : `/version-match?${new URLSearchParams({ deviceId })}`,
@@ -251,10 +266,7 @@ export function createCloudComputerClient(options: {
         || (state.status === 'failed' && typeof state.error !== 'string')) throw new CloudComputerError(200, 'bad_response', '云端咕咕没有返回有效的升级状态')
       return state
     },
-    async state(signal) {
-      const raw = await request('GET', '/state', undefined, signal)
-      return parseCloudComputerSnapshot(parseResponse(raw, '/state'))
-    },
+    state,
     async wake(input, signal) {
       await request('POST', '/wake', input?.purpose ? { purpose: input.purpose } : {}, signal)
     },
@@ -267,8 +279,28 @@ export function createCloudComputerClient(options: {
     async sleep() {
       await request('POST', '/sleep', {})
     },
-    async remove() {
-      await request('DELETE', '/')
+    async remove(target) {
+      const confirmed = target && deleteTargetOf(target)
+      if (!confirmed) throw new CloudComputerError(0, 'bad_request', 'Cloud computer deletion requires a confirmed machine and generation')
+      try {
+        await sendDelete('cloud-computer DELETE /', 'DELETE', `${options.baseUrl}/`, confirmed)
+      } catch (error) {
+        if (!(error instanceof CloudComputerError)) throw error
+        if (error.status === 409 && error.code === 'target_changed') {
+          await reread()
+          throw error
+        }
+        // The Edge returns 502 when its wait ends. The manager may still be
+        // finishing the original request. Only a fresh 'none' confirms removal.
+        const unconfirmed = error.status === 503 && error.code === 'delete_unconfirmed'
+        const lostReply = error.status === 0 && error.code === 'network' || error.status === 502 || error.status === 504
+        if (!unconfirmed && !lostReply) throw error
+        let latest: CloudComputerSnapshot | null
+        try { latest = await reread() } catch {
+          throw new CloudComputerError(error.status, 'delete_unconfirmed', '暂时读不到云电脑状态，请刷新确认删除结果')
+        }
+        if (latest?.state !== 'none') throw new CloudComputerError(error.status, 'delete_unconfirmed', '云电脑删除结果尚未确认，请稍后刷新状态')
+      }
     },
   }
 }
