@@ -59,7 +59,7 @@ async function iconPng(input: string, checked: Buffer | undefined): Promise<Buff
   if (!checked && !(await lstat(input)).isFile()) throw new Error('A packaged icon must be a regular file')
   const { default: sharp } = await import('sharp')
   const bytes = checked ?? await readFile(input)
-  if (bytes.length > MAX_APPLICATION_ICON_BYTES) throw new Error('Application icon exceeds 200 KiB')
+  if (bytes.length > MAX_APPLICATION_ICON_BYTES) throw new Error('Application icon exceeds 50 KiB')
   const image = sharp(bytes, { limitInputPixels: 1024 * 1024 })
   const meta = await image.metadata()
   if (meta.format !== 'png' || meta.width !== 1024 || meta.height !== 1024 || meta.hasAlpha || (meta.pages ?? 1) !== 1) {

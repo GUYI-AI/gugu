@@ -201,8 +201,8 @@ it('reports the staging failure without the source path or server contents', () 
   expect(failure()).toContain('Expected only an application icon list')
 })
 
-it('rejects an image larger than 200 KiB before staging', () => {
+it('rejects an image larger than 50 KiB before staging', () => {
   const { root, source, picture: file } = fixture()
-  writeFileSync(file, Buffer.alloc(204801))
-  expect(() => stageApplicationIcons(root, source)).toThrow(/200 KiB/)
+  writeFileSync(file, Buffer.alloc(51201))
+  expect(() => stageApplicationIcons(root, source)).toThrow(/50 KiB/)
 })

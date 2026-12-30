@@ -27,7 +27,7 @@ packaging checkout could contain the following synthetic entries.
 
 Supply `assets/application-icons/north.png` and
 `assets/application-icons/south.png` in the same checkout. Each input is
-one opaque 1024 × 1024 PNG of at most 200 KiB (204,800 bytes). Keep important artwork
+one opaque 1024 × 1024 PNG of at most 50 KiB (51,200 bytes). Keep important artwork
 centered so the OS can apply its own mask. Use stable identifiers across
 upgrades. Identifiers start with a lowercase ASCII letter and contain up to
 32 lowercase letters and digits. The names `default`, `auto`, and Windows

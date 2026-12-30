@@ -21,7 +21,7 @@ function validId(id: unknown): id is string {
     && !/^(?:default|auto|aux|con|prn|nul|com[1-9]|lpt[1-9])$/.test(id)
 }
 
-export const MAX_APPLICATION_ICON_BYTES = 200 * 1024
+export const MAX_APPLICATION_ICON_BYTES = 50 * 1024
 
 /** A release contains only the list of bundled assets, with no account or server information. */
 export function validateApplicationIcons(catalog: ApplicationIconCatalog): string[] {
@@ -107,7 +107,7 @@ export function readIconRelease(source: string) {
   for (const id of ids) {
     const filename = join(source, id + '.png')
     const stat = lstatSync(filename)
-    if (stat.size > MAX_APPLICATION_ICON_BYTES) throw new ApplicationIconInputError('Application icon exceeds 200 KiB')
+    if (stat.size > MAX_APPLICATION_ICON_BYTES) throw new ApplicationIconInputError('Application icon exceeds 50 KiB')
     if (!stat.isFile()) throw new ApplicationIconInputError('Expected regular PNG files')
     const bytes = readFileSync(filename)
     checkedPng(bytes)
