@@ -25,6 +25,7 @@ import { BINDING_ACTION_CAPABILITY, readUnreadBindings, unreadBindingKey, type C
 import { BUNDLE_SKIP_NAMES, type MarketInstallRecord } from '@shared/extensions/market';
 import { appVariantsSchema, type AppVariants, type AppVariant } from '@shared/extensions/variants';
 import { removeTreeSync } from '@main/core/utils/remove-tree';
+import { HERE_ALL } from '@shared/extensions/host-actions';
 
 /**
  * Inventory of installed task extensions. The extensions root holds one
@@ -163,6 +164,12 @@ const OPEN_WITH_KEY = /^(session|chat):(\.[a-z0-9][a-z0-9.+-]*|[a-z0-9_*+-][a-z0
  * reads together: without it, a manifest edited while the confirm dialog is up
  * installs permissions that were never shown to anyone.
  */
+/** What the person had taken back and given on the computer an App is put from. */
+export interface CarriedGrants {
+  revoked: readonly string[];
+  everyAgent: boolean;
+}
+
 export interface InspectedApp {
   manifest: ExtensionManifest;
   manifestDigest: string;
@@ -483,7 +490,7 @@ export class AppsService {
    * permission list the user agreed to. It is required rather than optional: the
    * check is only worth anything if no caller can install without it.
    */
-  installFromDirectory(sourceDir: string, consentedDigest: string, origin: AppOrigin, publisher?: AppPublisher, variant?: AppVariant, marketSource?: MarketInstallRecord): InstalledApp {
+  installFromDirectory(sourceDir: string, consentedDigest: string, origin: AppOrigin, publisher?: AppPublisher, variant?: AppVariant, marketSource?: MarketInstallRecord, carried?: CarriedGrants): InstalledApp {
     const { source, manifest, manifestDigest } = this.validateSource(sourceDir);
     requireAppPlatform(manifest, 'desktop');
     // Read the withdrawal record up front. It is written after the bundle lands,
@@ -510,7 +517,13 @@ export class AppsService {
     // @@@same-bundle - The files already here, byte for byte (an App installed from its card in a chat, then from the
     // market it was packed from): nothing to copy. What the install records — its origin, where the market keeps its
     // code, its publisher, its grants — is written below either way.
-    if (!sameBundle(source, target, origin)) this.replaceInstalledBundle(source, staging, target, manifest, consentedDigest, origin, variantState);
+    const takeBack = carried && this.carryGrants(manifest, approval, revocations, carried, firstInstall !== null);
+    try {
+      if (!sameBundle(source, target, origin)) this.replaceInstalledBundle(source, staging, target, manifest, consentedDigest, origin, variantState);
+    } catch (error) {
+      takeBack?.();
+      throw error;
+    }
     this.retainInstallRevocations(manifest, approval.approved, revocations);
     origins[manifest.id] = origin;
     this.originsFile.write(origins);
@@ -527,10 +540,34 @@ export class AppsService {
     this.applyFirstInstallDefaults(manifest, firstInstall);
     const installed = this.get(manifest.id);
     this.forgetAuthorities(manifest.id);
-    if (approval.resetUnreadBinding) this.forgetConversationUnreadBindings(manifest.id);
+    if (approval.resetUnreadBinding || carried?.revoked.includes('chat:unread')) this.forgetConversationUnreadBindings(manifest.id);
     if (origin !== 'preinstalled') activitySignal({ event_id: randomUUID(), kind: firstInstall ? 'app.installed' : 'app.replaced',
       object_id: manifest.id, app_version: manifest.version, occurred_at: Date.now() });
     return installed;
+  }
+
+  /**
+   * What the person had taken back and given where an App comes from (`gugu.installOn`), written before its files land, so
+   * that nothing runs it with more. Returns what undoes it when the files do not land.
+   */
+  private carryGrants(manifest: ExtensionManifest, { identity, approved }: ReturnType<AppsService['installApproval']>,
+    revocations: Record<string, string[]>, carried: CarriedGrants, firstInstall: boolean): () => void {
+    const had = revocations[manifest.id];
+    // One they took back and this version no longer declares is left out, as any install leaves it (`keptRevocations`).
+    const kept = keptRevocations([...new Set([...(had ?? []), ...carried.revoked])], { ...manifest, permissions: approved });
+    if (kept.length > 0) revocations[manifest.id] = kept;
+    else delete revocations[manifest.id];
+    this.revocationsFile.write(revocations);
+    // Where it is given is theirs from the first install on: an upgrade changes nothing.
+    const given = firstInstall && identity ? identity : null;
+    const givenBefore = given && this.givenHere(given);
+    if (given) this.setGivenHere(given, carried.everyAgent ? [HERE_ALL] : []);
+    return () => {
+      if (had) revocations[manifest.id] = had;
+      else delete revocations[manifest.id];
+      this.revocationsFile.write(revocations);
+      if (given) this.setGivenHere(given, givenBefore);
+    };
   }
 
   private installApproval(manifest: ExtensionManifest, origin: AppOrigin, publisher?: AppPublisher) {

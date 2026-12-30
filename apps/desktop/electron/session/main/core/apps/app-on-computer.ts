@@ -4,7 +4,7 @@ import { dataPath } from '@gugu/core/local/state/localData';
 import { REMOTE_WORKSPACE_CHUNK_BYTES, type AppBundleAction, type AppBundlePart, type AppPutAction, type RemoteAppCaller } from '@gugu/session-core/session-record/contract';
 import { appKey } from '@shared/extensions/app-identity';
 import { hereGives } from '@shared/extensions/app-places';
-import { FOLDER_PACKAGE_MAX_BYTES, HERE_ALL } from '@shared/extensions/host-actions';
+import { FOLDER_PACKAGE_MAX_BYTES } from '@shared/extensions/host-actions';
 import { appDeviceId } from '@shared/extensions/machine-call';
 import { compareExtensionVersions } from '@shared/extensions/manifest';
 import { remoteMachines } from '../session-extension-services';
@@ -71,27 +71,25 @@ async function install(appId: string, from: string, action: AppPutAction): Promi
     if (manifestDigest === action.digest || compareExtensionVersions(manifest.version, action.version) > 0) return { installed: false };
   }
   await applyInstalledApp(await land(appId, from, action));
-  const identity = service.identityOf(appId)!;
-  for (const permission of action.revoked) service.setPermissionGranted(appId, permission, false);
-  if (!had) service.setGivenHere(identity, action.every_agent ? [HERE_ALL] : []);
   return { installed: true };
 }
 
 /** The bytes the person agreed to, from the market or from the computer that has them. */
-async function land(appId: string, from: string, { origin, version, digest, publisher }: AppPutAction) {
+async function land(appId: string, from: string, { origin, version, digest, publisher, revoked, every_agent }: AppPutAction) {
   const service = appsService();
+  const carried = { revoked, everyAgent: every_agent };
   if (origin === 'market') {
     const market = cloudAppMarket();
     const prepared = await market.materialize(appId, version, () => {});
     try {
-      return service.installFromDirectory(prepared.sourceDir, digest, 'market', undefined, undefined, marketInstallRecord(prepared));
+      return service.installFromDirectory(prepared.sourceDir, digest, 'market', undefined, undefined, marketInstallRecord(prepared), carried);
     } finally {
       market.discard(prepared);
     }
   }
   const { dir } = await unpackAppArchive(service, await fetchPackage(from, appId, digest), dataPath(app.getPath('userData'), 'extension-attachments'));
   try {
-    return service.installFromDirectory(dir, digest, origin, publisher);
+    return service.installFromDirectory(dir, digest, origin, publisher, undefined, undefined, carried);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
