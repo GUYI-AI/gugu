@@ -50,7 +50,7 @@ function createAppCommandProvider(): CommandProvider {
       commands.push({
         ...sessionHistoryDef,
         execute() {
-          appState.navigation.navigate('session-history');
+          showModal('restoreImportModal', {});
         },
       });
 

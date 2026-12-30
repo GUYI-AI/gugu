@@ -153,6 +153,7 @@ it('copies the file from the public single-import entry before it binds and clea
 it('repairs the original after a fork without replacing the current thread or creating a second agent', async () => {
   const session = await fork();
   await rm(file(a));
+  expect((await listSessionHistory({ status: 'not-imported', source: 'codex' })).rows).toEqual([]);
   const row = (await scanCodexTaskImport()).rows[0]!;
   expect(row.id).toBe(a);
   const result = await importCodexTasks([row]);
@@ -253,6 +254,15 @@ it('rejects matching headers with different ancestor bytes before claiming the p
   expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
 });
 
+// Bound originals can need repair, but neither history view should offer a second import.
+async function expectNoExternalCodexRows() {
+  for (const status of [undefined, 'not-imported'] as const) {
+    const page = await listSessionHistory({ source: 'codex', status });
+    expect(page.rows).toEqual([]);
+    expect(page.countsBySource.codex).toBe(0);
+  }
+}
+
 it.each(['single', 'batch', 'compressed source', 'after staging', 'after publication'])('keeps a fork repair visible after an equal-length ancestor conflict (%s)', async mode => {
   const p = '00000000-0000-4000-8000-000000000004';
   const parent = await record(host.source, p, 'first', null);
@@ -300,8 +310,7 @@ it.each(['single', 'batch', 'compressed source', 'after staging', 'after publica
   expect(await readFile(file(b))).toEqual(current);
   expect(await readFile(file(p), 'utf8')).toBe(preserved);
   expect.soft((await scanCodexTaskImport()).rows).toEqual([repair]);
-  const history = await listSessionHistory({ source: 'codex' });
-  expect.soft(history.rows.map(row => row.providerSessionId)).toEqual([a]);
+  await expectNoExternalCodexRows();
   if (mode === 'after publication') expect(await readFile(file(a))).toEqual(await readFile(original));
   else await expect(readFile(file(a))).rejects.toMatchObject({ code: 'ENOENT' });
 });
@@ -323,7 +332,7 @@ it.each(['unchanged', 'diverged'])('checks a committed claim without file identi
   if (mode === 'diverged') {
     expect(await ledger.get(a)).toEqual(old);
     expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
-    expect((await listSessionHistory({ source: 'codex' })).rows.map(row => row.providerSessionId)).toEqual([a]);
+    await expectNoExternalCodexRows();
   } else {
     await vi.waitFor(async () => expect(await ledger.get('files:' + a)).toHaveProperty('files'));
     expect((await scanCodexTaskImport()).rows).toEqual([]);
@@ -339,7 +348,7 @@ it('releases failed background checks for an explicit retry without another auto
   expect(await scanCodexTaskImport()).toMatchObject({ rows: [], pending: 1 });
   await vi.waitFor(() => expect(host.emit).toHaveBeenCalled());
   expect(await scanCodexTaskImport()).toMatchObject({ rows: [{ id: a }], pending: 0 });
-  expect((await listSessionHistory({ source: 'codex' })).rows.map(row => row.providerSessionId)).toEqual([a]);
+  await expectNoExternalCodexRows();
   expect((await importCodexTasks([selected])).items).toMatchObject([{ id: a, status: 'existing', sessionId }]);
   expect(await scanCodexTaskImport()).toMatchObject({ rows: [], pending: 0 });
 });

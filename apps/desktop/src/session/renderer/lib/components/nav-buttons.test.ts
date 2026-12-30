@@ -70,7 +70,7 @@ describe('each visit to a session is a step of the back stack', () => {
   });
 });
 
-describe('the page toggles at the foot of the sidebar (已安排, 会话历史)', () => {
+describe('the page toggles at the foot of the sidebar (已安排)', () => {
   beforeEach(() => {
     setupNavigationGuards();
     screenLayout.replaceWith(null);
@@ -78,26 +78,14 @@ describe('the page toggles at the foot of the sidebar (已安排, 会话历史)'
     history.forgetAccount();
   });
 
-  it.each(['automations', 'session-history'] as const)('%s: opens, and pressed again returns to the page before it', (page) => {
-    navigation.navigate('new-session');
-    togglePage(page);
-    expect(view()).toBe(page);
-    togglePage(page);
-    expect(view()).toBe('new-session');
-  });
-
-  it('from one to the other and out: either button returns to the page before both, however often they were pressed', () => {
+  it('opens, and pressed again returns to the page before it, however often', () => {
     navigation.navigate('new-session');
     for (let i = 0; i < 3; i += 1) {
       togglePage('automations');
-      togglePage('session-history');
+      expect(view()).toBe('automations');
+      togglePage('automations');
+      expect(view()).toBe('new-session');
     }
-    togglePage('session-history');
-    expect(view()).toBe('new-session');
-    togglePage('session-history');
-    togglePage('automations');
-    togglePage('automations');
-    expect(view()).toBe('new-session');
   });
 
   it('returns to the session that was shown last, also on a second visit to it', () => {
@@ -120,9 +108,9 @@ describe('the page toggles at the foot of the sidebar (已安排, 会话历史)'
 
     openSession('b', true);
     screenLayout.showBeside(session('c'));
-    togglePage('session-history');
+    togglePage('automations');
     leaveSessionView('b');
-    togglePage('session-history');
+    togglePage('automations');
     expect(view()).toBe('session');
     expect(navigation.viewParamsStore.session).toEqual(session('c'));
   });
@@ -130,15 +118,15 @@ describe('the page toggles at the foot of the sidebar (已安排, 会话历史)'
   it('returns to the group it was opened from', () => {
     screenLayout.show({ kind: 'chat', chatId: 'group' });
     navigation.navigate('chat', { chatId: 'group' });
-    togglePage('session-history');
-    togglePage('session-history');
+    togglePage('automations');
+    togglePage('automations');
     expect(view()).toBe('chat');
     expect(navigation.viewParamsStore.chat).toEqual({ chatId: 'group' });
   });
 
   it('launched onto one, with no step to go back to: its button still leaves it', () => {
-    navigation.restoreSnapshot({ currentViewId: 'session-history', viewParams: {} });
-    togglePage('session-history');
+    navigation.restoreSnapshot({ currentViewId: 'automations', viewParams: {} });
+    togglePage('automations');
     expect(view()).toBe('home');
   });
 

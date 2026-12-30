@@ -15,7 +15,7 @@ import { SESSION_HOME_SECTION_KEY, displaySessionTitle } from '@shared/core/sess
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
   hasLocal: true,
-  codexImportIdentities: vi.fn(),
+  boundCodexOriginals: vi.fn(),
   localRows: [] as LocalSessionRow[],
   list: vi.fn(),
   /** 假磁盘:目录 → 它所在 git 仓库的根(按前缀,worktree 可以映射到别处的主仓)。 */
@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => ({
   /** 这台机器上的项目群绑定:本地项目 id → 项目群 chat id(没写的 = 不在任何项目群里)。 */
 }));
 
-vi.mock('@main/core/session-import/codex-import-identity', () => ({ codexImportIdentities: mocks.codexImportIdentities }));
+vi.mock('@main/core/session-import/codex-import-identity', () => ({ boundCodexOriginals: mocks.boundCodexOriginals }));
 vi.mock('@main/db/client', () => ({
   get db() {
     if (!mocks.db) throw new Error('Test database not initialized');
@@ -88,7 +88,7 @@ describe('listSessionHistory', () => {
   beforeEach(async () => {
     fixture = await openFixture('empty');
     mocks.db = fixture.db;
-    mocks.codexImportIdentities.mockResolvedValue(new Map());
+    mocks.boundCodexOriginals.mockResolvedValue([]);
     mocks.hasLocal = true;
     mocks.list.mockReset();
     mocks.repoRoots = { '/repo': '/repo' };
@@ -110,7 +110,7 @@ describe('listSessionHistory', () => {
     sql.prepare(`INSERT INTO projects (id, name, path) VALUES ('p2', 'Other', '/other')`).run();
     const insert = sql.prepare(
       `INSERT INTO sessions (id, project_id, config, runtime, provider, provider_session_id, created_at, updated_at, last_interacted_at, archived_at, parent_session_id)
-       VALUES (@id, @project, json_object('version', '1', 'type', 'acp', 'agentDisplayName', @title), 'acp', 'acp-prov', @providerSessionId, @createdAt, @updatedAt, @lastInteractedAt, @archivedAt, @parent)`
+       VALUES (@id, @project, json_object('version', '1', 'type', 'acp', 'agentDisplayName', @title), 'acp', CASE WHEN @id = 'c' THEN 'claude' ELSE 'acp-prov' END, @providerSessionId, @createdAt, @updatedAt, @lastInteractedAt, @archivedAt, @parent)`
     );
     // 时间故意与插入顺序、字母顺序都不一致:三种排序若有一种退化成「按插入顺序」就会红。
     insert.run({ id: 'a', project: 'p1', title: 'Mango', providerSessionId: null, createdAt: '2026-09-01 00:00:00', updatedAt: '2026-09-05 00:00:00', lastInteractedAt: '2026-09-12T00:00:00.000Z', archivedAt: null, parent: null });
@@ -131,16 +131,45 @@ describe('listSessionHistory', () => {
     mocks.db = undefined;
   });
 
-  it('keeps the original Codex file selectable until the bound session has a managed rollout', async () => {
-    fixture.sqlite.prepare("UPDATE sessions SET provider = 'codex', provider_session_id = 'L2' WHERE id = 'a'").run();
-    mocks.codexImportIdentities.mockResolvedValueOnce(new Map());
-    expect((await listSessionHistory({ source: 'codex' })).rows.map(row => row.providerSessionId)).toEqual(['L2']);
-    mocks.codexImportIdentities.mockImplementationOnce(async rows => new Map([[rows[0], { verification: 'verified' }]]));
-    expect((await listSessionHistory({ source: 'codex' })).rows).toEqual([]);
+  it('filters owned threads before search, counts, directory grouping and pagination, scoped to the engine', async () => {
+    fixture.sqlite.exec(`
+      UPDATE sessions SET provider = 'codex', provider_session_id = 'L2' WHERE id = 'b';
+      UPDATE sessions SET provider = 'claude' WHERE id = 'a';
+    `);
+    mocks.boundCodexOriginals.mockClear();
+    mocks.localRows = [
+      local({ engine: 'codex', providerSessionId: 'L2' }),
+      local({ providerSessionId: 'a' }),
+      local({ providerSessionId: 'sess-imported' }),
+      local({ providerSessionId: 'L2', updatedAt: 2 }),
+      local({ engine: 'codex', providerSessionId: 'sess-imported', updatedAt: 1 }),
+    ].map(row => ({ ...row, title: 'Same title', filePath: row.engine + row.filePath }));
+    const params = { status: 'not-imported' as const, query: 'Same', limit: 1 };
+    const page = await listSessionHistory(params);
+    expect(page.matched).toBe(2);
+    expect(page.countsByStatus['not-imported']).toBe(2);
+    expect(page.directories).toMatchObject([{ count: 2 }]);
+    expect(page.rows[0].local).toMatchObject({ engine: 'claude-code', providerSessionId: 'L2' });
+    expect((await listSessionHistory({ ...params, offset: 1 })).rows[0].local)
+      .toMatchObject({ engine: 'codex', providerSessionId: 'sess-imported' });
+    expect(mocks.boundCodexOriginals).toHaveBeenCalledWith(new Set(['b']));
+  });
+
+  it('uses the same ownership and counts in all and not-imported even without a managed copy', async () => {
+    fixture.sqlite.exec("UPDATE sessions SET provider = 'codex', provider_session_id = 'current' WHERE id = 'b'");
+    mocks.boundCodexOriginals.mockResolvedValue(['L2']);
+    mocks.localRows.push(local({ engine: 'codex', providerSessionId: 'current' }));
+    const all = await listSessionHistory({});
+    const external = await listSessionHistory({ status: 'not-imported' });
+    expect(external.rows.map(row => row.providerSessionId)).toEqual(['L3']);
+    expect(all.rows.filter(row => row.status === 'not-imported')).toEqual(external.rows);
+    expect(all.countsByStatus['not-imported']).toBe(external.matched);
+    expect(external.countsByStatus).toEqual(all.countsByStatus);
   });
 
   it.each(['gugu', 'claude-code', undefined] as const)('keeps %s history usable and reports a Codex index failure', async source => {
-    mocks.codexImportIdentities.mockRejectedValue(new Error('codex-import-index-unreadable:'));
+    fixture.sqlite.exec("UPDATE sessions SET provider = 'codex' WHERE id = 'a'");
+    mocks.boundCodexOriginals.mockRejectedValue(new Error('codex-import-index-unreadable:'));
     for (const page of [await listSessionHistory({ source }), await listSessionHistoryDirectories({ source })]) {
       expect(page.rows.length).toBeGreaterThan(0);
       expect(page.local).toMatchObject({ codexUnavailable: true });
@@ -167,6 +196,14 @@ describe('listSessionHistory', () => {
     expect(page.local).toEqual({ discovered: 6, indexed: 3, pending: 3, stale: false });
     // 向索引要的是全量,❌ 切页:切了页,跨来源排序就只对被切到的那一截成立。
     expect(mocks.list.mock.calls[0][0]).toMatchObject({ limit: Number.MAX_SAFE_INTEGER });
+  });
+
+  it('pages the restore list by archive date before slicing, even for old sessions', async () => {
+    fixture.sqlite.exec("UPDATE sessions SET archived_at = '2026-12-30 04:00:00' WHERE id = 'c'");
+    const first = await listSessionHistory({ source: 'gugu', status: 'archived', limit: 1 });
+    expect(keys(first.rows)).toEqual(['gugu:c']);
+    expect(first.matched).toBe(3);
+    expect(mocks.list).not.toHaveBeenCalled();
   });
 
   it('排序跨来源生效,且在切 limit 之前', async () => {
@@ -234,7 +271,7 @@ describe('listSessionHistory', () => {
     expect(keys((await listSessionHistory({ query: 'b' })).rows)).toContain('gugu:b');
     const c = (await listSessionHistory()).rows.find((row) => row.key === 'gugu:c')!;
     expect(c.providerSessionId).toBe('sess-imported');
-    expect(c.providerId).toBe('acp-prov');
+    expect(c.providerId).toBe('claude');
     const l2 = (await listSessionHistory()).rows.find((row) => row.key === 'local:/home/me/.claude/projects/x/L2.jsonl')!;
     expect(l2.providerId).toBe('codex');
   });
@@ -525,6 +562,33 @@ describe('listSessionHistory', () => {
     expect(a.gugu).toEqual({ projectId: 'p1', sessionId: 'a', runtime: 'acp' });
     expect(b.archivedAt).toBe(toEpochMs('2026-09-09 00:00:00'));
   });
+
+  it('only archived rows are read for the archived list; counts, parent and descendants still cover every session', async () => {
+    const page = await listSessionHistory({ status: 'archived' });
+    expect(page.countsByStatus).toMatchObject({ active: 2, archived: 2 });
+    expect(page.countsBySource.gugu).toBe(4);
+    // b hangs under a, which is active and so not among the rows read.
+    expect(page.rows.find((row) => row.title === 'Apple')?.parentTitle).toBe('Mango');
+  });
+
+  it('counts descendants through a deep chain and round a loop without walking the chain once per session', async () => {
+    const insert = fixture.sqlite.prepare(
+      `INSERT INTO sessions (id, project_id, parent_session_id, archived_at) VALUES (?, 'p1', ?, '2026-09-09 00:00:00')`
+    );
+    const length = 20_000;
+    fixture.sqlite.transaction(() => {
+      for (let i = 0; i < length; i++) insert.run(`chain-${i}`, i ? `chain-${i - 1}` : null);
+      insert.run('loop-1', null);
+      insert.run('loop-2', 'loop-1');
+      insert.run('leaf', 'loop-2');
+      fixture.sqlite.prepare("UPDATE sessions SET parent_session_id = 'loop-2' WHERE id = 'loop-1'").run();
+    })();
+    const rows = (await listSessionHistory({ status: 'archived', limit: length + 10 })).rows;
+    const childCount = (id: string) => rows.find((row) => row.gugu?.sessionId === id)?.childCount;
+    expect([childCount('chain-0'), childCount(`chain-${length - 1}`)]).toEqual([length - 1, 0]);
+    expect([childCount('loop-1'), childCount('loop-2'), childCount('leaf')]).toEqual([2, 2, 0]);
+    // Walking the chain once per session takes some 35 s here; one pass, under one.
+  }, 10_000);
 
   it('宿主没接本机来源(web)时只有咕咕自己的会话,local 为 null', async () => {
     mocks.hasLocal = false;

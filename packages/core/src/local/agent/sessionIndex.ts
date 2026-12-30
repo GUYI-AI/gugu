@@ -24,6 +24,7 @@ import type { LocalTranscriptSession, TranscriptSource } from '../../shared/type
 
 /** 解析一个文件后缓存下来的东西；null = 解析过、但按清单口径不该出现（旁支/无对话）。 */
 interface CachedDescription {
+  guguOrigin?: boolean
   providerSessionId: string
   title: string
   cwd: string | null
@@ -38,11 +39,11 @@ interface CacheEntry {
 }
 
 interface CacheFile {
-  version: 4
+  version: 6
   entries: Record<string, CacheEntry>
 }
 
-const CACHE_VERSION = 4
+const CACHE_VERSION = 6
 const DEFAULT_HYDRATE_BUDGET_MS = 1200
 const DEFAULT_CONCURRENCY = 64
 const DEFAULT_RESCAN_INTERVAL_MS = 10_000
@@ -282,6 +283,12 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
     }
   }
 
+  function visible(query: LocalSessionQuery, description: CachedDescription | null): description is CachedDescription {
+    if (!description) return false
+    if (description.guguOrigin && !query.managed?.has(description.providerSessionId)) return false
+    return true
+  }
+
   function toRow(file: DiscoveredFile, description: CachedDescription): LocalTranscriptSession {
     return {
       source: file.source,
@@ -335,7 +342,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
       const countsBySource = emptyCountsBySource()
       const rows: LocalTranscriptSession[] = []
       for (const [path, entry] of entries) {
-        if (!entry.description) continue
+        if (!visible(query, entry.description)) continue
         rows.push(
           toRow(
             {
@@ -378,7 +385,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
         const cached = entries.get(file.path)
         if (cached && cached.mtimeMs === file.mtimeMs && cached.sizeBytes === file.sizeBytes) {
           indexed += 1
-          if (cached.description) {
+          if (visible(query, cached.description)) {
             rows.push(toRow(file, cached.description))
             countsBySource[file.source] += 1
           }
@@ -408,7 +415,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
           const described = await describeTranscript(file.source, file.path, options)
           options.signal?.throwIfAborted()
           const description: CachedDescription | null = described
-            ? { providerSessionId: described.providerSessionId, title: described.title, cwd: described.cwd }
+            ? { providerSessionId: described.providerSessionId, title: described.title, cwd: described.cwd, guguOrigin: described.guguOrigin }
             : null
           entries.set(file.path, {
             mtimeMs: file.mtimeMs,
@@ -418,7 +425,7 @@ export function createLocalSessionIndex(options: LocalSessionIndexOptions): Loca
           })
           cacheDirty = true
           hydratedCount += 1
-          if (description) {
+          if (visible(query, description)) {
             rows.push(toRow(file, description))
             countsBySource[file.source] += 1
           }

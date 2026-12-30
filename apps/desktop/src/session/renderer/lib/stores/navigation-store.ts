@@ -17,7 +17,7 @@ export class NavigationStore implements Snapshottable<NavigationSnapshot> {
    */
   pageViewId: ViewId | null = null;
   /**
-   * @@@toggle-page — the page a toggle page (view-registry `toggle`: 已安排, 会话历史) was opened from, and what its button
+   * @@@toggle-page — the page a toggle page (view-registry `toggle`: 已安排) was opened from, and what its button
    * returns to: the last page that is neither a modal nor a toggle page, so going from one toggle page to the other does
    * not change it. null after a launch onto one.
    */

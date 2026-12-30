@@ -1,6 +1,6 @@
 import { useThisDeviceId } from '@/store/thisDevice';
+import { showModal } from '@renderer/lib/modal/modal-provider';
 import { VoiceCallControl } from '../voice-call/voice-call-control';
-import { appState } from '@renderer/lib/stores/app-state-ref';
 import { registerComposerModelCommand } from '@renderer/lib/commands/composer-model-command';
 import type { SessionContextChoice } from '@shared/core/sessions/session-config';
 import { useContextThresholds } from '../session-config/use-context-thresholds';
@@ -1045,7 +1045,7 @@ export const ComposerForStore = observer(function ComposerForStore({
     switch (command) {
       case 'plan': return enterPlan();
       case 'mcp': return openMcpPanel();
-      case 'resume': appState.navigation.navigate('session-history'); return;
+      case 'resume': showModal('restoreImportModal', {}); return;
       case 'effort':
         if (!sessionEffortOptions || Object.keys(sessionEffortOptions).length === 0) {
           reportInputFailure(translate('composer.effort'), translate('composer.effortLocked'));

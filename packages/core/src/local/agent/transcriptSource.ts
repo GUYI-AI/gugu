@@ -43,6 +43,8 @@ export interface TranscriptFrame {
    *  · 摘录（`readLocalTranscript`）：**逐条**跳过（元信息与轮次都不取），文件其余部分照常导入。
    */
   sidechain?: boolean
+  /** Engine metadata identifies a Gugu-created session even outside a managed home. */
+  guguOrigin?: boolean
   /** 会话 id。**首个非空值胜出**（见下方 `absorbFrame`）。 */
   providerSessionId?: string
   /** 会话运行时所在目录。首个非空值胜出。 */

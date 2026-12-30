@@ -9,6 +9,7 @@ type SearchInputProps = Omit<React.ComponentProps<'input'>, 'value' | 'defaultVa
   value: string;
   defaultValue?: never;
   containerClassName?: string;
+  icon?: React.ReactNode;
 };
 
 // The browser's own clear button (a thick blue cross) is hidden; a filled box shows a thin grey one that empties it

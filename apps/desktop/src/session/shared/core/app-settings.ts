@@ -157,13 +157,11 @@ const interfaceSettingsSchema = z.object({
   confirmBeforeArchive: z.boolean(),
 
   /**
-   * GUYI-AI/gugu#2548 C9, the one-list sidebar's two tips (renderer `sidebar-intro.ts`). Named after the two-step intro they
-   * were: `collapse` = 侧栏可以收起 not shown yet (it comes up the first time the sidebar is collapsed); `history` = it was;
-   * `ended` = both were. Internal, no settings UI.
+   * GUYI-AI/gugu#2548 C9, the one-list sidebar's tip (renderer `sidebar-intro.ts`): `collapse` = 侧栏可以收起 not ended yet
+   * (it comes up the first time the sidebar is collapsed). `history` and `ended` = it was (`history` is stored by installs
+   * that saw it while a second tip followed). Internal, no settings UI.
    */
   sidebarIntro: z.enum(['collapse', 'history', 'ended']),
-  /** C9's 智能体历史 tip was shown (it comes up the first time 会话历史 is opened). Also done when `sidebarIntro` is `ended`. */
-  sidebarHistoryTipSeen: z.boolean(),
 });
 
 const changesViewModeSchema = z.object({
