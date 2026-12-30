@@ -101,6 +101,22 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
     pending.current = key
     if (off && !await thisPhone.turnOn()) pending.current = null
   }
+  function placeOverlay() {
+    const { dialog, request } = removal
+    if (dialog || !picker) return dialog
+    return <PhoneTaskPlaceMenu offered={offered} chosen={chosen} usable={usable} rowOf={rowOf}
+      computers={rows.filter(row => !isPhoneDevice(row.device))} last={remembered} onPick={pick} onClose={() => setPicker(null)}
+      onRemove={devicesRead && request ? (folder, computer) => {
+        pending.current = null
+        setPicker(null)
+        request(folder, computer)
+      } : undefined}
+      onBrowse={async folder => {
+        if (chatId && !places.some(place => sameFolder(place, folder))) await mountFolder({ chatId, ...folder })
+        setBrowsed(folder)
+        pick(placeKey({ folder }))
+      }} />
+  }
   return {
     machine,
     cwd,
@@ -132,18 +148,7 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
       pending.current = null
       return true
     },
-    overlay: removal.dialog ?? (picker ? <PhoneTaskPlaceMenu offered={offered} chosen={chosen} usable={usable} rowOf={rowOf}
-      computers={rows.filter(row => !isPhoneDevice(row.device))} last={remembered} onPick={pick} onClose={() => setPicker(null)}
-      onRemove={devicesRead && removal.request ? (folder, computer) => {
-        pending.current = null
-        setPicker(null)
-        removal.request?.(folder, computer)
-      } : undefined}
-      onBrowse={async folder => {
-        if (chatId && !places.some(place => sameFolder(place, folder))) await mountFolder({ chatId, ...folder })
-        setBrowsed(folder)
-        pick(placeKey({ folder }))
-      }} /> : null),
+    overlay: placeOverlay(),
     /** Read, and nothing to start in: no folder that can be used and no computer online. */
     unavailable: !waiting && !chosen && !anyComputer && !offered.some((place) => isPhone(place) && usable(place)),
     /** The folder this Agent started in is the next one's default, on the desktop's New Agent page too (not in a group). */
