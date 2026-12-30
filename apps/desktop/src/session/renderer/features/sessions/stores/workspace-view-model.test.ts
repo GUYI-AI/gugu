@@ -5,9 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browserControlsRegistry } from '@renderer/features/browser/browser-controls-registry';
 import { SessionStore } from '@renderer/features/sessions/page-sessions-store';
 import { sessionRegistry } from '@renderer/features/sessions/stores/session-registry';
-import { releaseSessionPtyManager } from '@renderer/features/sessions/stores/session-pty-manager';
 import { appState } from '@renderer/lib/stores/app-state';
-import { viewStateCache } from '@renderer/lib/stores/view-state-cache';
+import { writeWorkspace } from '@/lib/workspace/workspace';
 import type { Session } from '@shared/core/sessions/sessions';
 import type { Terminal } from '@shared/core/terminals/terminals';
 import type { SessionViewSnapshot } from '@shared/view-state';
@@ -67,6 +66,7 @@ vi.mock('@renderer/lib/ipc', () => {
     },
     sessions: {
       markSessionSeen: vi.fn().mockResolvedValue(undefined),
+      lifeView: vi.fn(() => new Promise(() => {})),
     },
     gitRepository: {
       getDefaultBranch: vi
@@ -93,7 +93,7 @@ vi.mock('@renderer/lib/ipc', () => {
   },
 };
   // 本机(null)那条线就是 events.on;测试里的项目都在本机。
-  return { ...ipc, onMachineEvent: (_machine: unknown, event: never, cb: never) => (ipc.events.on as (...args: unknown[]) => () => void)(event, cb) };
+  return { ...ipc, rpcOn: () => ipc.rpc, onMachineEvent: (_machine: unknown, event: never, cb: never) => (ipc.events.on as (...args: unknown[]) => () => void)(event, cb) };
 });
 
 type FakeTerminalManager = TerminalManagerStore & {
@@ -210,15 +210,13 @@ function terminalRegistryEntries(): {
 }
 
 afterEach(() => {
-  // Release the session manager first so the reconciler disposes cleanly.
-  releaseSessionPtyManager('conversation-1');
   sessionRegistry.release('conversation-1');
   terminalRegistry.release('conversation-1');
   terminalRegistryEntries().delete('conversation-1');
   workspaceRegistry.release('project-1', 'workspace-1');
-  // Clear cache keys written by SessionTabViewPersistor so tests don't pollute each other.
-  viewStateCache.write('session:conversation-1:tabs', undefined);
-  viewStateCache.write('session:session-persistor:tabs', undefined);
+  // Clear the session nodes SessionTabViewPersistor writes, so tests don't pollute each other.
+  writeWorkspace(['sessions', 'conversation-1'], 'tabs', undefined);
+  writeWorkspace(['sessions', 'session-persistor'], 'tabs', undefined);
 });
 
 it('suspending one session keeps a sibling diff tab in the same workspace live', async () => {
@@ -255,7 +253,7 @@ it('suspending one session keeps a sibling diff tab in the same workspace live',
   } finally {
     first.dispose();
     sibling.dispose();
-    viewStateCache.write('session:conversation-2:tabs', undefined);
+    writeWorkspace(['sessions', 'conversation-2'], 'tabs', undefined);
   }
 });
 
@@ -447,14 +445,14 @@ describe('WorkspaceViewModel default conversation tab', () => {
     viewModel.dispose();
   });
 
-  // #6799 页签布局只在专用键 session:<id>:tabs 里、聚合键 session:<id> 从没写过(新会话上常见):照样恢复,
+  // #6799 页签布局只在会话节点的 tabs 里、view 从没写过(新会话上常见):照样恢复,
   // 而且恢复出来的就是存下的那份 —— 不另开初始会话、不丢工作区那一组。
   // 存档是以前分成两格的:一条会话一条页签条(spec session-page「并排」),合成一格,两格各自屏上那页并排着回来。
-  it('restores the tab layout from session:<id>:tabs without an aggregate snapshot', async () => {
+  it('restores the tab layout from the session node tabs without an aggregate snapshot', async () => {
     sessionRegistry.acquire('conversation-1', 'project-1', [
       makeSession({ id: 'conversation-1' }),
     ]);
-    viewStateCache.write('session:conversation-1:tabs', {
+    writeWorkspace(['sessions', 'conversation-1'], 'tabs', {
       groups: [
         {
           groupId: 'chat',

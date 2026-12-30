@@ -15,9 +15,10 @@ beforeEach(async () => { root = await mkdtemp(join(tmpdir(),'connection-runtime-
 afterEach(async () => { await rm(root,{ recursive: true,force: true }) })
 function setup() {
   const applyConnection = vi.fn(async () => {})
+  const connectionInEffect = vi.fn(async () => false)
   const runtime = () => createConnectionRuntime({ guguHome: root,getAuth: async () => ({ userId: 'owner',accessToken: 'fixture' }),
-    deviceId: async () => 'device',instanceId: () => 'runtime',local: { applyConnection } })
-  return { applyConnection,runtime }
+    deviceId: async () => 'device',instanceId: () => 'runtime',local: { applyConnection,connectionInEffect } })
+  return { applyConnection,connectionInEffect,runtime }
 }
 const answer = (data: unknown) => ({ data,error: null })
 
@@ -72,10 +73,12 @@ describe('owner connection runtime', () => {
     ])
   })
   it.each([
-    { at: 'authority', outcome: 'CONNECTION_ROUTE_CHECK_FAILED', calls: 0 },
-    { at: 'effect', outcome: 'CONNECTION_OUTCOME_UNKNOWN', calls: 1 },
-  ])('classifies an interruption at $at after admission without replay', async ({ at,outcome,calls }) => {
-    const { runtime,applyConnection } = setup(),worker = runtime()
+    { at: 'authority', outcome: 'CONNECTION_ROUTE_CHECK_FAILED', calls: 0, shows: false },
+    { at: 'effect', outcome: 'CONNECTION_EFFECT_NOT_OBSERVED', calls: 1, shows: false },
+    { at: 'effect', outcome: null, calls: 1, shows: true },
+  ])('classifies an interruption at $at after admission without replay (shown: $shows)', async ({ at,outcome,calls,shows }) => {
+    const { runtime,applyConnection,connectionInEffect } = setup(),worker = runtime()
+    connectionInEffect.mockResolvedValue(shows)
     let admitted = false,readsAfterAdmission = 0
     authority.mockImplementation(async () => {
       // First read is the routed admit's return check; the second is immediately before device work.
@@ -93,38 +96,93 @@ describe('owner connection runtime', () => {
         return answer({ admitted: true,revision: '5',operationId,operationRevision: '5',requestHash,admissionId })
       }
       if (name === 'connection_admit') return answer({ admitted: true,revision: '5' })
-      if (name === 'connection_ack') return answer({ operationId,admissionId,revision: '5',status: 'failed',errorCode: args.p_error_code,terminal: true })
+      if (name === 'connection_ack') return answer({ operationId,admissionId,revision: '5',status: args.p_error_code ? 'failed' : 'applied',
+        errorCode: args.p_error_code,terminal: args.p_terminal })
       throw new Error('Unexpected connection RPC: ' + name)
     })
     try {
-      const prepared = worker.prepare()
-      if (at === 'authority') await expect(prepared).resolves.toBeUndefined()
-      else await expect(prepared).rejects.toMatchObject({ code: outcome })
+      await expect(worker.prepare()).resolves.toBeUndefined()
       expect(applyConnection).toHaveBeenCalledTimes(calls)
       expect(rpc.mock.calls.filter(([name]) => name === 'connection_ack').map(([,args]) => args)).toEqual([
-        expect.objectContaining({ p_operation_id: operationId,p_admission_id: admissionId,p_error_code: outcome,p_terminal: true }),
+        expect.objectContaining({ p_operation_id: operationId,p_admission_id: admissionId,p_error_code: outcome,p_terminal: outcome !== null }),
       ])
     } finally { worker.dispose() }
   })
-  it('reports a server-side started operation without replay when no completion exists locally', async () => {
-    const { runtime,applyConnection } = setup()
+  it.each([
+    { shows: true, errorCode: null },
+    { shows: false, errorCode: 'CONNECTION_EFFECT_NOT_OBSERVED' },
+  ])('settles a server-side started operation from what the device shows (shown: $shows), never replaying it', async ({ shows,errorCode }) => {
+    const { runtime,applyConnection,connectionInEffect } = setup()
+    connectionInEffect.mockResolvedValue(shows)
+    rpc.mockImplementation(async (name: string,args: Record<string,unknown>) => {
+      if (name === 'connection_snapshot') return answer({ version: 1,state: 'ready',revision: '5',items: [],application: [] })
+      if (name === 'connection_pending') return answer({ version: 1,revision: '5',changes: [{ ...change,status: 'started',admissionId,startedAt: '2026-11-07T00:00:00Z' }] })
+      if (name === 'connection_ack') return answer({ operationId,admissionId,revision: '6',status: args.p_error_code ? 'failed' : 'applied',
+        errorCode: args.p_error_code,terminal: args.p_terminal })
+      if (name === 'connection_admit') return answer({ admitted: true,revision: '6' })
+      throw new Error(`Unexpected ${name}`)
+    })
+    await runtime().prepare()
+    expect(applyConnection).not.toHaveBeenCalled()
+    expect(connectionInEffect).toHaveBeenCalledExactlyOnceWith({ operation: 'remove',data: change.payload.before })
+    expect(rpc).toHaveBeenCalledWith('connection_ack',expect.objectContaining({ p_operation_id: operationId,p_admission_id: admissionId,
+      p_error_code: errorCode,p_terminal: errorCode !== null }))
+  })
+  it('reports the outcome unknown, still without replay, when the device cannot tell', async () => {
+    const { runtime,applyConnection,connectionInEffect } = setup()
+    connectionInEffect.mockRejectedValue(new Error('ACCOUNTS_UNREADABLE'))
     rpc.mockImplementation(async (name: string) => {
       if (name === 'connection_snapshot') return answer({ version: 1,state: 'ready',revision: '5',items: [],application: [] })
       if (name === 'connection_pending') return answer({ version: 1,revision: '5',changes: [{ ...change,status: 'started',admissionId,startedAt: '2026-11-07T00:00:00Z' }] })
       if (name === 'connection_ack') return answer({ operationId,admissionId,revision: '6',status: 'failed',errorCode: 'CONNECTION_OUTCOME_UNKNOWN',terminal: true })
       throw new Error(`Unexpected ${name}`)
     })
-    await expect(runtime().prepare()).rejects.toMatchObject({ code: 'CONNECTION_OUTCOME_UNKNOWN' })
+    await expect(runtime().prepare()).rejects.toMatchObject({ code: 'CONNECTION_OUTCOME_UNKNOWN',cause: { message: 'ACCOUNTS_UNREADABLE' } })
     expect(applyConnection).not.toHaveBeenCalled()
-    expect(rpc).toHaveBeenLastCalledWith('connection_ack',expect.objectContaining({ p_operation_id: operationId,p_admission_id: admissionId,p_terminal: true }))
+    expect(rpc).toHaveBeenLastCalledWith('connection_ack',expect.objectContaining({ p_operation_id: operationId,p_admission_id: admissionId,
+      p_error_code: 'CONNECTION_OUTCOME_UNKNOWN',p_terminal: true }))
   })
-  it('keeps unresolved terminal outcomes out of new task admission', async () => {
-    const { runtime,applyConnection } = setup()
-    rpc.mockResolvedValue(answer({ version: 1,state: 'ready',revision: '5',items: [],application: [{ ...change,payload: undefined,
-      status: 'failed',errorCode: 'CONNECTION_OUTCOME_UNKNOWN',terminal: true,admissionId,startedAt: '2026-11-07T00:00:00Z' }] }))
-    await expect(runtime().prepare()).rejects.toMatchObject({ code: 'CONNECTION_OUTCOME_UNKNOWN' })
+  const stuck = { ...change,status: 'failed',errorCode: 'CONNECTION_OUTCOME_UNKNOWN',terminal: true,admissionId,startedAt: '2026-11-07T00:00:00Z' }
+  function stuckServer(input: { settles?: boolean; ownPending?: boolean } = {}) {
+    let settled: string | null | undefined
+    rpc.mockImplementation(async (name: string,args: Record<string,unknown>) => {
+      if (name === 'connection_snapshot') return answer({ version: 1,state: 'ready',revision: '5',items: [],
+        application: settled === undefined ? [{ ...stuck,payload: undefined }] : [] })
+      if (name === 'connection_pending') return answer({ version: 1,revision: '5',changes: input.ownPending === false || settled !== undefined ? [] : [stuck] })
+      if (name === 'connection_settle_unknown') {
+        if (input.settles === false) return { data: null,error: { code: 'PGRST202',message: 'Could not find the function identity.connection_settle_unknown' } }
+        settled = args.p_error_code as string | null
+        return answer({ operationId,admissionId,revision: '6',status: settled ? 'failed' : 'applied',errorCode: settled })
+      }
+      if (name === 'connection_admit') return answer({ admitted: true,revision: '6' })
+      throw new Error(`Unexpected ${name}`)
+    })
+  }
+  it.each([
+    { shows: false, errorCode: 'CONNECTION_EFFECT_NOT_OBSERVED' },
+    { shows: true, errorCode: null },
+  ])('settles its own operation the server already holds as unknown from what it shows (shown: $shows), never replaying it', async ({ shows,errorCode }) => {
+    const { runtime,applyConnection,connectionInEffect } = setup()
+    // The remove was cut off; since then the account was connected again (not shown) — or it is gone (shown).
+    connectionInEffect.mockResolvedValue(shows)
+    stuckServer()
+    await runtime().prepare()
     expect(applyConnection).not.toHaveBeenCalled()
-    expect(rpc).toHaveBeenCalledTimes(1)
+    expect(rpc.mock.calls.filter(([name]) => name === 'connection_settle_unknown').map(([,args]) => args)).toEqual([
+      { p_runtime_instance_id: 'runtime',p_operation_id: operationId,p_admission_id: admissionId,p_error_code: errorCode },
+    ])
+    expect(rpc).toHaveBeenCalledWith('connection_admit',expect.objectContaining({ p_operation_id: null }))
+  })
+  it('keeps unresolved terminal outcomes out of new task admission: another device\'s, or on a server that cannot settle', async () => {
+    for (const server of [{ ownPending: false },{ settles: false }]) {
+      rpc.mockReset()
+      const { runtime,applyConnection,connectionInEffect } = setup()
+      stuckServer(server)
+      await expect(runtime().prepare()).rejects.toMatchObject({ code: 'CONNECTION_OUTCOME_UNKNOWN' })
+      expect(applyConnection).not.toHaveBeenCalled()
+      expect(connectionInEffect).toHaveBeenCalledTimes(server.ownPending === false ? 0 : 1)
+      expect(rpc.mock.calls.some(([name]) => name === 'connection_admit')).toBe(false)
+    }
   })
   it('commits authorization from actual native metadata with a runtime and persists the original request across restart', async () => {
     const intent = { authorityEpoch: '1',operationId,recreationId: admissionId,scopeKey: 'device:device',resourceKey: null,expectedRevision: null,providerId: 'github',accountId: 'actual' }
@@ -133,7 +191,7 @@ describe('owner connection runtime', () => {
       publicMetadata: { version: 1,providerId: 'github',accountId: 'actual',updatedAt,connectedAt: 1,isDefault: true,
         host: undefined,login: 'person',avatarUrl: undefined,credentialSource: undefined,displayName: undefined } }])
     const runtime = () => createConnectionRuntime({ guguHome: root,getAuth: async () => ({ userId: 'owner',accessToken: 'fixture' }),
-      deviceId: async () => 'device',instanceId: () => 'actual-runtime',local: { applyConnection: async () => {},integrations } })
+      deviceId: async () => 'device',instanceId: () => 'actual-runtime',local: { applyConnection: async () => {},connectionInEffect: async () => false,integrations } })
     rpc.mockRejectedValueOnce(new Error('RESPONSE_LOST')).mockImplementation(async (_name,args) => answer({ operationId,scopeKey: 'device:device',
       resourceKey: 'server-resolved',revision: '8',status: 'applied',...args.p_data }))
     const first = runtime()
@@ -157,7 +215,7 @@ describe('owner connection runtime', () => {
       const stops: ReturnType<typeof vi.fn>[] = [],hints: (() => void)[] = []
       const subscribeChanges = vi.fn(async (_owner: string,changed: () => void) => { hints.push(changed); const stop = vi.fn(); stops.push(stop); return stop })
       const worker = createConnectionRuntime({ guguHome: root,getAuth: async () => ({ userId: 'owner',accessToken: 'fixture' }),
-        deviceId: async () => 'device',instanceId: () => 'runtime',local: { applyConnection: vi.fn(async () => {}) },subscribeChanges })
+        deviceId: async () => 'device',instanceId: () => 'runtime',local: { applyConnection: vi.fn(async () => {}),connectionInEffect: vi.fn(async () => false) },subscribeChanges })
       worker.watch(); worker.watch()
       await vi.advanceTimersByTimeAsync(60_000)
       expect(subscribeChanges).toHaveBeenCalledOnce()

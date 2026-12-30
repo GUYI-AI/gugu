@@ -17,7 +17,7 @@ vi.mock('../../../../apps/desktop/src/session/renderer/utils/logger', () => ({ l
 vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/open-with', () => ({ pickSessionOpener: async () => ({ preview: true }) }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/workspace-backend/workspace-surface', () => ({ workspaceReachLabel: () => null }))
 vi.mock('../../../../apps/desktop/src/session/renderer/features/sessions/file-view/workspace-file-view', () => ({ WorkspaceFileView: () => <div data-testid="preview" /> }))
-vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/app-tab-pane', () => ({ AppTabPane: () => null }))
+vi.mock('../../../../apps/desktop/src/session/renderer/features/apps/app-shared-slot', () => ({ AppSharedSlot: () => null }))
 const viewer = vi.hoisted(() => ({ open: vi.fn(async () => {}), readRelease: vi.fn() }))
 vi.mock('../../../../apps/desktop/src/lib/attachmentBytes', () => ({
   openAttachmentImage: vi.fn(),
@@ -27,6 +27,7 @@ vi.mock('../../../../apps/desktop/src/lib/attachmentBytes', () => ({
 
 const { PeekFolderFile } = await import('../../../../apps/desktop/src/session/renderer/features/apps/peek-folder-file')
 const { peekStore } = await import('../../../../apps/desktop/src/session/renderer/features/apps/peek-store')
+const { appViewStore } = await import('../../../../apps/desktop/src/session/renderer/features/apps/app-view-store')
 
 let h: ReturnType<typeof createReactHarness>
 beforeEach(() => {
@@ -80,4 +81,14 @@ it('a picture whose folder cannot be held is shown beside the App, which says wh
   peekStore.open(null, 'pic2', picture)
   await vi.waitFor(() => expect(peekStore.of(null, 'pic2')).toEqual(picture))
   expect(viewer.open).not.toHaveBeenCalled()
+})
+
+it('a closed peek leaves no slot behind for its page', async () => {
+  const token = appViewStore.claim('workspace.file', { tabId: 't3', workspace: 'folder:dev-b/w1', filePath: 'hello.txt', element: document.createElement('div') })
+  appViewStore.release('workspace.file', token)
+  await h.render(<PeekFolderFile target={target} tabId="t3" />)
+  await vi.waitFor(() => expect(h.container.querySelector('[data-testid="preview"]')).not.toBeNull())
+  expect(appViewStore.pageOfSlot(null, 't3')).not.toBeNull()
+  await act(async () => { await h.render(<div data-testid="closed" />) })
+  expect(appViewStore.pageOfSlot(null, 't3')).toBeNull()
 })

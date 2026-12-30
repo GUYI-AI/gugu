@@ -96,11 +96,11 @@ ipcRenderer.on(EXTENSION_BRIDGE_EVENT_CHANNEL, (_event: unknown, payload: Extens
 });
 
 /**
- * The members, from one table (`HOST_CALLS` / `HOST_EVENTS`): who has each is its `BRIDGE_VERBS` row (`only`) — the
- * background page is told so by main, and is drawn nowhere (no theme). The desktop answers every verb.
+ * The members, from one table (`HOST_CALLS` / `HOST_EVENTS`): who has each is its `BRIDGE_VERBS` row (`hosts`) — the
+ * background page is told so by main, and is drawn nowhere (no theme).
  */
 const caller = process.argv.includes(BACKGROUND_PAGE_ARG) ? 'background' : 'page';
-const members = hostMembers(caller, () => true, call, events.on);
+const members = hostMembers(caller, call, events.on);
 const host = caller === 'background'
   ? { apiVersion: EXTENSION_API_VERSION, ...members }
   : {

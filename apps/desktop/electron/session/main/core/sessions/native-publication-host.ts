@@ -38,6 +38,11 @@ export async function nativePersonalInputContext(input: {
     ? nativePublicationContext(input.sessionId) : null;
 }
 
+/** The record is frozen to a device or an agent that this session no longer has here. */
+class BindingChanged extends Error {
+  constructor() { super('Native publication binding changed'); }
+}
+
 /** Startup drains only explicit durable live admissions, never scans transcripts or activity previews. */
 export function startNativeConversationPublicationHost(deps: {
   context(sessionId: string): Promise<NativePublicationContext | null>;
@@ -73,7 +78,7 @@ export function startNativeConversationPublicationHost(deps: {
   const publishEntry = async (original: NativePublication) => {
     const context = await deps.context(original.sessionId);
     if (!context || context.ownerUserId !== original.ownerUserId) return;
-    if (context.deviceId !== original.deviceId || original.agentUserId && context.agentUserId !== original.agentUserId) throw new Error('Native publication binding changed');
+    if (context.deviceId !== original.deviceId || original.agentUserId && context.agentUserId !== original.agentUserId) throw new BindingChanged();
     const address = original.chatId && original.agentUserId
       ? { chatId: original.chatId, agentUserId: original.agentUserId } : await deps.address(original);
     if (stopped) return;
@@ -108,10 +113,11 @@ export function startNativeConversationPublicationHost(deps: {
             await publishEntry(original);
           } catch (error) {
             const refusal = (error as { cause?: { code?: string; message?: string } } | null)?.cause;
-            if (refusal?.code === '42501' && refusal.message === 'native_conversation_publication_denied') {
-              if (generation === identityGeneration) blocked.add(original.id);
-              rememberFailure(rememberNativePublicationRefusal(original.id));
-            }
+            const refused = refusal?.code === '42501' && refusal.message === 'native_conversation_publication_denied';
+            // Neither answer changes by asking again, so no timer retries it: the record is kept, and tried once more
+            // by an identity notification or a restart.
+            if ((refused || error instanceof BindingChanged) && generation === identityGeneration) blocked.add(original.id);
+            if (refused) rememberFailure(rememberNativePublicationRefusal(original.id));
             if (!reported.has(original.id)) { reported.add(original.id); deps.failed(error); }
           }
         }
@@ -125,5 +131,7 @@ export function startNativeConversationPublicationHost(deps: {
   const kick = () => { requested = true; void flush().catch(deps.failed); };
   const unlisten = onNativePublicationQueued(kick);
   kick();
-  return { flush, identityChanged() { identityGeneration++; blocked.clear(); kick(); }, dispose() { stopped = true; clearTimeout(retry); unlisten(); if (currentHost === host) currentHost = null; } };
+  // A new token for the same account retries what failed on the old one, never what is blocked (#4443): only a different
+  // account, or a sign-out and back, earns a blocked entry its next attempt.
+  return { flush, identityChanged() { identityGeneration++; blocked.clear(); kick(); }, authRefreshed: kick, dispose() { stopped = true; clearTimeout(retry); unlisten(); if (currentHost === host) currentHost = null; } };
 }

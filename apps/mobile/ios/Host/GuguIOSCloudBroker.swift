@@ -8,7 +8,7 @@ enum GuguIOSCloudOperation {
     case readDevice
     case withdrawDevice([String: Any])
     case activeAgent(String)
-    case startProvision(operationId: String, provisionId: String, displayName: String, modelId: String)
+    case startProvision(operationId: String, provisionId: String, displayName: String, modelId: String, locale: String?)
     case readProvision(String)
     case claimProvision(operationId: String, retryProvisionId: String?)
     case prepareProvision([String: Any])
@@ -26,6 +26,8 @@ enum GuguIOSCloudOperation {
     case runtimeState([String: Any])
     case modelSelection(agentId: String, modelId: String)
     case sendMessage([String: Any])
+    /// A failed turn's notice (`deliveryDisclosureMessage`'s row): a system row under a stable id; a second post is a no-op.
+    case postNotice([String: Any])
     case birthGroup(String)
     case joinBirthGroup(chatId: String, agentId: String)
     case resolveChat(String)
@@ -34,6 +36,8 @@ enum GuguIOSCloudOperation {
     case chatMembers(chatId: String, agentId: String)
     case chatList(agentId: String)
     case chatHistory(chatId: String, agentId: String, before: Int?, limit: Int)
+    /// A folder file as the agent reads it now; a text file's answer carries its text.
+    case readFile(itemId: String, agentId: String)
     /// The messages of a chat the agent can read named by `ref`: 8+ leading characters of an id, or `#<seq>` (any timeline).
     case messagesById(chatId: String, agentId: String, ref: String)
 }
@@ -82,15 +86,24 @@ final class GuguIOSCloudBroker {
         } catch { completion(.failure(error)) }
     }
 
+    /// The bytes behind the signed link of a stored file. The link is the permission: the owner's credentials are not sent along.
+    func storedBytes(_ link: String, completion: @escaping (Result<Data, Error>) -> Void) {
+        guard let url = URL(string: link), url.scheme == "https" || url.scheme == root.scheme else { completion(.failure(Self.failure("cloud_protocol_error", "The file has no usable link"))); return }
+        send(URLRequest(url: url, timeoutInterval: 30)) { bytes, response, _ in
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let bytes else { completion(.failure(Self.failure("cloud_transport_uncertain", "The file could not be downloaded"))); return }
+            completion(.success(bytes))
+        }
+    }
+
     /// Internal model-access transport; its credential-bearing result must never
     /// be returned to the generic host-call adapter or written to the journal.
     func modelAccess(binding: GuguIOSHostBinding, body: [String: Any], completion: @escaping (Result<Any, Error>) -> Void) {
         guard let action = body["action"] as? String, ["catalog", "issue", "renew", "checkpoint", "revoke"].contains(action) else {
-            completion(.failure(Self.failure("invalid_args", "Unknown model access operation"))); return
+            completion(.failure(Self.noEffect(Self.failure("invalid_args", "Unknown model access operation")))); return
         }
         platformModels { answer in
             switch answer {
-            case .failure(let error): completion(.failure(error))
+            case .failure(let error): completion(.failure(Self.noEffect(error)))
             case .success:
                 self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
             }
@@ -154,13 +167,20 @@ final class GuguIOSCloudBroker {
                     guard current.binding == binding, current.accessToken == ticket.accessToken, current.expiresAt > Date() else {
                         throw Self.failure("stale_context", "Native owner credentials changed during cloud operation")
                     }
-                    guard error == nil else { throw Self.failure("cloud_transport_uncertain", "Cloud request did not return a known result") }
+                    if let error {
+                        var failure = Self.failure("cloud_transport_uncertain", "Cloud request did not return a known result")
+                        failure.noEffect = Self.unconnected.contains((error as? URLError)?.code ?? .unknown)
+                        throw failure
+                    }
                     guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode) else {
                         if path == Self.runtimeStatePath, response is HTTPURLResponse, let bytes,
                            let body = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], body["message"] is String {
                             throw RuntimeStateRejection(body: body)
                         }
-                        throw Self.failure("cloud_http_error", "Cloud HTTP status \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+                        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                        var failure = Self.failure("cloud_http_error", "Cloud HTTP status \(status)")
+                        failure.noEffect = (400..<500).contains(status)
+                        throw failure
                     }
                     guard let bytes, !bytes.isEmpty else { completion(.success(NSNull())); return }
                     let value: Any
@@ -169,7 +189,16 @@ final class GuguIOSCloudBroker {
                     completion(.success(value))
                 } catch { completion(.failure(error)) }
             }
-        } catch { completion(.failure(error)) }
+        } catch { completion(.failure(Self.noEffect(error))) }
+    }
+
+    /// URLSession errors raised before any connection carried the request.
+    private static let unconnected: Set<URLError.Code> = [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .notConnectedToInternet,
+                                                         .secureConnectionFailed, .appTransportSecurityRequiresSecureConnection, .badURL, .unsupportedURL]
+    /// A failure raised before `send`: nothing left the phone.
+    static func noEffect(_ error: Error) -> Error {
+        guard var failure = error as? GuguHostFailure else { return error }
+        failure.noEffect = true; return failure
     }
 
     private struct Spec {
@@ -200,10 +229,12 @@ final class GuguIOSCloudBroker {
                 query: [.init(name: "device_id", value: "eq.\(b.deviceId)"), .init(name: "user_id", value: "eq.\(b.ownerId)"), .init(name: "select", value: "device_id")], prefer: "return=representation")
         case .heartbeat(let instance): return rpc("runtime_instance_heartbeat", ["p_instance_id": try id(instance), "p_device_id": b.deviceId])
         case .activeAgent(let agent): return read("active_users", "id,type,owner_user_id,device_id,display_name,gugu_number,desired_status", [("id", try id(agent)), ("owner_user_id", b.ownerId), ("device_id", b.deviceId), ("type", "agent")])
-        case .startProvision(let operation, let provision, let name, let model):
+        case .startProvision(let operation, let provision, let name, let model, let locale):
             let member: [String: Any] = ["provision_id": try id(provision), "member_key": "single", "display_name": name, "agent_type": "pi", "inherit_memory": false, "history_import_required": false]
+            var blueprint: [String: Any] = ["kind": "single", "concurrency_limit": 1, "members": [member]]
+            if let locale { blueprint["locale"] = locale }
             return rpc("start_agent_provision_operation", ["p_operation_id": try id(operation), "p_device_id": b.deviceId,
-                "p_blueprint": ["kind": "single", "concurrency_limit": 1, "members": [member]], "p_memory_content": NSNull(),
+                "p_blueprint": blueprint, "p_memory_content": NSNull(),
                 "p_initial_message": NSNull(), "p_model": "platform:\(model)", "p_effort": NSNull(), "p_permission_mode": NSNull()])
         case .readProvision(let value): return read("agent_provisions", "*", [("id", try id(value))])
         case .claimProvision(let operation, let retry): return rpc("claim_provision_slots", ["p_operation_id": try id(operation), "p_limit": 1, "p_retry_provision_ids": try retry.map { [try id($0)] } as Any? ?? NSNull()])
@@ -237,10 +268,17 @@ final class GuguIOSCloudBroker {
         case .runtimeState(let body): return Spec(path: Self.runtimeStatePath, body: body)
         case .modelSelection(let agent, let model): return rpc("report_agent_model_selection", ["p_agent_user_id": try id(agent), "p_applied": ["source": "platform", "modelId": model], "p_error": NSNull()])
         case .sendMessage(let body): return rpc("send_message_idempotent", body, schema: "chat")
+        case .postNotice(let row):
+            guard row["content_type"] as? String == "system", let notice = row["id"] as? String, let chat = row["chat_id"] as? String, let sender = row["sender_user_id"] as? String else {
+                throw Self.failure("invalid_args", "A failure notice is a system row with its id, chat and sender")
+            }
+            _ = try [notice, chat, sender].map(id)
+            return Spec(path: "rest/v1/messages", schema: "chat", body: row, query: [.init(name: "on_conflict", value: "id")], prefer: "resolution=ignore-duplicates,return=minimal")
         case .birthGroup(let target):
             let numeric = !target.isEmpty && target.allSatisfy { $0.isASCII && $0.isNumber }
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id,kind,status"), .init(name: numeric ? "public_id" : "id", value: "eq.\(numeric ? target : try id(target))")])
-        case .joinBirthGroup(let chat, let agent): return rpc("add_group_agent", ["p_chat_id": try id(chat), "p_agent_user_id": try id(agent), "p_message": NSNull(), "p_as_user_id": b.ownerId, "p_as_task": true], schema: "chat")
+        // The person creating here was asked about the sandbox rule in the app.
+        case .joinBirthGroup(let chat, let agent): return rpc("add_group_agent_v2", ["p_chat_id": try id(chat), "p_agent_user_id": try id(agent), "p_message": NSNull(), "p_as_user_id": b.ownerId, "p_as_task": true, "p_confirmed": true], schema: "chat")
         case .resolveChat(let address):
             guard !address.isEmpty, address.allSatisfy({ $0.isASCII && $0.isNumber }), Int64(address) != nil else { throw Self.failure("invalid_args", "Chat public ID must be numeric") }
             return Spec(path: "rest/v1/chats", method: "GET", schema: "chat", query: [.init(name: "select", value: "id"), .init(name: "public_id", value: "eq.\(address)")])
@@ -253,6 +291,8 @@ final class GuguIOSCloudBroker {
         case .chatHistory(let chat, let agent, let before, let limit):
             guard (1...100).contains(limit) else { throw Self.failure("invalid_args", "History limit must be between 1 and 100") }
             return rpc("message_history_as", ["p_chat_id": try id(chat), "p_as_user_id": try id(agent), "p_before_seq": before as Any? ?? NSNull(), "p_limit": limit, "p_thread_root_id": NSNull()], schema: "chat")
+        case .readFile(let item, let agent):
+            return Spec(path: "functions/v1/attachments/file-download", schema: nil, body: ["ref": ["item_id": try id(item)], "as": try id(agent), "request_id": UUID().uuidString.lowercased()])
         case .messagesById(let chat, let agent, let ref):
             let seq = ref.hasPrefix("#") && (2...16).contains(ref.count) && ref.dropFirst().allSatisfy { $0.isASCII && $0.isNumber }
             let prefix = (8...36).contains(ref.count) && ref.allSatisfy { $0.isHexDigit || $0 == "-" }

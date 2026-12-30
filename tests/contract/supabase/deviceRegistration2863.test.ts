@@ -81,7 +81,7 @@ describe('atomic device registration client/database contract #2863', () => {
       expect(cached).toEqual([oldId])
       expect(await rows(owner)).toMatchObject([{ device_id: oldId, status: 'offline', label: 'Custom label', capabilities: { runtimes: ['old'] } }])
       await syncDeviceHeartbeat(client, { userId: owner, deviceKind: 'desktop', deviceId, machineIdentifier: () => input.machine_id,
-        hostname: () => input.hostname, platform: () => input.platform, capabilities: { terminals: [], runtimes: ['codex'] } }, env)
+        hostname: () => input.hostname, platform: () => input.platform, capabilities: { runtimes: ['codex'] } }, env)
       expect(await rows(owner)).toMatchObject([{ device_id: oldId, status: 'online', label: 'Custom label', capabilities: { runtimes: ['codex'] } }])
       expect(await rows(owner)).toHaveLength(1)
     })
@@ -99,7 +99,7 @@ describe('atomic device registration client/database contract #2863', () => {
           machineIdentifier, deviceIdCacheWriter: async () => {} })
         expect(await rows(owner)).toMatchObject([{ device_id: deviceId, label: 'build-box', label_customized_at: null, status: 'offline' }])
         await syncDeviceHeartbeat(client, { userId: owner, deviceKind: 'server', deviceId, machineIdentifier,
-          label: () => 'hostname from heartbeat', capabilities: { terminals: [], runtimes: [] } }, env)
+          label: () => 'hostname from heartbeat', capabilities: { runtimes: [] } }, env)
         expect(await rows(owner)).toMatchObject([{ device_id: deviceId, label: 'build-box', label_customized_at: null, status: 'online' }])
       } finally {
         await rm(dir, { recursive: true, force: true })

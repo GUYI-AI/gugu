@@ -112,11 +112,13 @@ export function shallowEqualMessage(a: MessageItem, b: MessageItem): boolean {
     sameRecipientIds(a.readers ?? null, b.readers ?? null) &&
     // Unknown (absent) and woke none ([]) differ: the row that says which is a change to draw.
     sameRecipientIds(a.wakes ?? null, b.wakes ?? null) &&
+    sameRecipientIds(a.waiting_agents ?? null, b.waiting_agents ?? null) &&
     a.is_mine === b.is_mine &&
     a.delivered === b.delivered &&
     a.delivery_status === b.delivery_status &&
     sameDeliveryBlocks(a.delivery_blocks, b.delivery_blocks) &&
-    a.local_send_state === b.local_send_state &&
+    // Stored rows omit local send state. Merging a confirmed row clears it to null.
+    (a.local_send_state ?? null) === (b.local_send_state ?? null) &&
     a.local_timeline?.afterSeq === b.local_timeline?.afterSeq && a.local_timeline?.createdAt === b.local_timeline?.createdAt &&
     sameReactions(a.reactions, b.reactions)
   )
@@ -149,10 +151,10 @@ export function mergeMessagesById(prev: MessageItem[], fresh: MessageItem[], cha
 // 必在本地窗口内;语义镜像 chat.message_reply_preview(whisper 不出预览、正文截 280)。目标不在窗口
 // 的罕见路径只回传 id——渲染层继续 fail loud,不兜底。
 export function optimisticReplyFields(
-  window: MessageItem[],
+  readWindow: () => readonly MessageItem[],
   replyToMessageId: string | null,
 ): Pick<MessageItem, 'reply_to_message_id' | 'reply_to_sender_user_id' | 'reply_to_content'> {
-  const target = replyToMessageId ? window.find((m) => m.id === replyToMessageId) : undefined
+  const target = replyToMessageId ? readWindow().find((m) => m.id === replyToMessageId) : undefined
   if (!target || target.is_whisper || target.retracted_at) {
     return { reply_to_message_id: replyToMessageId, reply_to_sender_user_id: null, reply_to_content: null }
   }

@@ -15,19 +15,23 @@ import '@/styles/tokens.css'
 import '@/components/settings/settings.css'
 import '@renderer/index.css'
 
+const reads = vi.hoisted(() => ({ models: null as Promise<void> | null, settings: null as Promise<void> | null }))
 const state = vi.hoisted(() => ({ jobs: [] as unknown[], signIn: 'unauthenticated', stored: [] as unknown[], historyFails: false, historyCount: 1, openHistory: vi.fn(async () => {}), cancel: vi.fn() }))
 vi.mock('@gugu/core/cloud/config', async load => ({ ...await load<object>(), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'fixture' }))
 vi.mock('@/platform', async load => { const actual = await load<typeof import('@/platform')>(); return { ...actual, platform: { ...actual.platform, kind: 'electron', capabilities: { ...actual.platform.capabilities, sessionHost: true } } } })
-vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { hosts: new Map(), start: vi.fn(), canAddMachine: false, device: () => undefined, connectionState: () => 'offline', cloudScope: () => null } }))
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { hasReadDevices: true, hosts: new Map(), start: vi.fn(), canAddMachine: false, device: () => undefined, connectionState: () => 'offline', cloudScope: () => null } }))
 vi.mock('@renderer/lib/stores/live/agent-config-list', async () => {
   const { replica } = await import('@/lib/replica')
   return { agentConfigList: replica({ name: 'agentConfigList', scope: 'account', read: async () => ({ claude: { auth: { status: { kind: state.signIn }, login: null } } }) as never }) }
 })
 vi.mock('@renderer/lib/ipc', async load => {
   const api = { agents: { listIcons: async () => ({}) },
-    appSettings: { getWithMeta: async () => ({ value: { owners: { 'import-results': { automatic: false, sources: ['codex'], categoryResults: state.stored } } }, defaults: { owners: {} }, overrides: {} }) },
+    appSettings: { getWithMeta: async () => {
+      await reads.settings
+      return { value: { owners: { 'import-results': { automatic: false, sources: ['codex'], categoryResults: state.stored } } }, defaults: { owners: {} }, overrides: {} }
+    } },
     sessionHistory: { list: async () => ({ local: { pending: 0 }, countsBySource: { 'claude-code': 0, codex: 0 }, rows: [] }) },
-    sessionImport: { scanCodexTasks: async () => ({ status: 'ready', rows: [], blocked: [] }), scanEnvironmentImport: async () => ({ absent: true, items: [], count: 0 }) } }
+    sessionImport: { scanCodexTasks: async () => ({ status: 'ready', rows: reads.models ? [{}, {}] : [], blocked: [] }), scanEnvironmentImport: async () => ({ absent: true, items: [], count: 0 }) } }
   return { ...await load<typeof import('@renderer/lib/ipc')>(), rpcOn: () => api, rpc: api }
 })
 vi.mock('@/components/settings/data-import/use-external-import-providers', () => {
@@ -39,7 +43,10 @@ vi.mock('@/components/settings/data-import/use-external-import-providers', () =>
 vi.mock('@/components/settings/data-import/import-queue', async load => ({ ...await load<object>(), cancelImport: state.cancel,
   importJobs: { getSnapshot: () => state.jobs, subscribe: () => () => {} } }))
 vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRuntimeClient: async () => ({
-  listCustomModels: async () => ({ success: true, data: [] }),
+  listCustomModels: async () => {
+    await reads.models
+    return { success: true, data: reads.models ? [{ pendingImport: true, discovered: { source: 'codex-provider' } }] : [] }
+  },
   refreshAuthStatus: async () => ({ success: true, data: { kind: state.signIn } }),
   diffAgentHome: async () => ({ success: true, data: { entries: [], issues: [] } }),
   scanAgentHomes: async (input: { providerIds?: string[] }) => ({ success: true, data: (input.providerIds ?? ['claude', 'codex']).filter(id => id === 'claude' || id === 'codex').map(providerId => ({
@@ -54,6 +61,7 @@ vi.mock('@renderer/lib/agent-config/runtime-client', () => ({ getAgentConfigRunt
 let harness: ReturnType<typeof createReactHarness>
 let language: string
 beforeEach(async () => {
+  reads.models = null; reads.settings = null
   state.jobs = []; state.stored = []; state.signIn = 'unauthenticated'; state.historyFails = false; state.historyCount = 1; vi.clearAllMocks()
   language = i18n.language
   await i18n.changeLanguage('zh-CN'); await page.viewport(1280, 1000)
@@ -74,6 +82,33 @@ const button = (name: string, label: string) => [...row(name)?.querySelectorAll(
 const unfold = (name: string) => clickElement(row(name)!.querySelector<HTMLElement>('[aria-expanded="false"]')!)
 const details = (name: string) => document.getElementById(row(name)!.querySelector('[aria-controls]')!.getAttribute('aria-controls')!)!
 const failedTask = { id: 'gone', title: 'Old script', category: 'tasks', status: 'failed', reason: 'source-missing' }
+
+it('waits for pending models before publishing the available count, without blocking unrelated history', async () => {
+  const models = Promise.withResolvers<void>()
+  reads.models = models.promise
+  await open()
+  await expect.poll(() => summary('Cursor')).toBe('已导入 1 个会话')
+  const before = { summary: summary('Codex'), disabled: button('Codex', '全部导入')?.disabled }
+  await act(async () => { models.resolve() })
+  await expect.poll(() => summary('Codex')).toBe('检测到 3 项数据')
+  expect(before).toEqual({ summary: i18n.t('settings.dataImport.reading', { ns: 'main' }), disabled: true })
+  expect(button('Codex', '全部导入')?.disabled).toBe(false)
+})
+
+it('waits for stored results before adding their sessions to the upgrade count', async () => {
+  const settings = Promise.withResolvers<void>()
+  reads.settings = settings.promise
+  state.stored = [{ providerId: 'claude-code', finishedAt: 1, items: [], sessions: 3 }]
+  await open()
+  await expect.poll(() => button('Claude Code', '重新登录')).toBeTruthy()
+  await unfold('Claude Code')
+  const before = { summary: summary('Claude Code'), detail: details('Claude Code').textContent }
+  await act(async () => { settings.resolve() })
+  await expect.poll(() => summary('Claude Code')).toContain('已导入 71 个会话')
+  expect(details('Claude Code').textContent).toContain('已导入 71 个会话')
+  expect(before.summary).toContain(i18n.t('settings.dataImport.reading', { ns: 'main' }))
+  expect(before.detail).not.toContain('已导入 68 个会话')
+})
 
 it('says each app\'s result in its own row, in one list', async () => {
   state.stored = [{ providerId: 'codex', finishedAt: 1, items: [failedTask], sessions: 93 }]

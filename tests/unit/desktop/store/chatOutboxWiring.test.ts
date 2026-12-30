@@ -8,6 +8,10 @@ import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { upsertMessageById } from '@gugu/core/shared/ui/messageListModels'
 import { orderMessages } from '@gugu/core/shared/ui/messageTimeline'
 import { chatService } from '../../../../apps/desktop/src/lib/chat'
+import { ingestMessages, readMessagePage } from '../../../../apps/desktop/src/lib/messageIngest'
+import { createLocalMessageStore } from '../../../../apps/desktop/src/lib/messages/localMessageStore'
+import { bindMessageWindows } from '../../../../apps/desktop/src/store/chatDiskWindow'
+import { ChatWindowCache } from '../../../../apps/desktop/src/store/chatWindowCache'
 import { topicService } from '../../../../apps/desktop/src/lib/topics'
 import { createMemoryLocalSyncDb } from '../../../../apps/desktop/src/lib/localSyncDb'
 import { openImRepository, type AccountImRepository } from '../../../../apps/desktop/src/lib/imRepository'
@@ -42,10 +46,17 @@ vi.mock('sonner', () => ({ toast: Object.assign(notices.show, {
   success: notices.show, error: notices.show, warning: notices.show, info: notices.show, dismiss: notices.dismiss,
 }) }))
 import { notify } from '../../../../apps/desktop/src/lib/notices'
+import { readEntries, setNotificationAccount } from '../../../../apps/desktop/src/lib/notification-center'
 vi.mock('../../../../apps/desktop/src/lib/widgetLabels', () => ({ widgetReferenceTexts: async () => new Map() }))
 // A delivered send advances the read marker, whose write would go to the network: it failed late, inside a later test,
 // and the failed write's probe request counted as that test's pull (CI: called 2 times). No test here is about reads.
 vi.mock('../../../../apps/desktop/src/lib/readWriter', async (original) => ({ ...(await original<object>()), writeRead: async () => {} }))
+// A native file's send reads its message back from the server (chat.messages_view) when it is let go: not there here.
+vi.mock('../../../../apps/desktop/src/lib/chat', async (original) => {
+  const module = await original<typeof import('../../../../apps/desktop/src/lib/chat')>()
+  // A new object over the real service: the module's own instance stays as it is for the files after this one.
+  return { ...module, chatService: Object.assign(Object.create(module.chatService) as typeof module.chatService, { getMessageById: async () => null }) }
+})
 
 function persistedMessage(id: string): MessageItem {
   return {
@@ -82,8 +93,6 @@ function wiringHarness(messageId: string, overrides: Partial<OutboxWiringIo> = {
   let messages = [optimisticMessage(messageId)]
   const toast = vi.fn<OutboxWiringIo['toast']>((title, tier) => { notify({ title, tier }) })
   const sent = vi.fn<OutboxWiringIo['sent']>()
-  // @@@4439 — store 摄入 chokepoint 的替身:按 id 归并进主线(跳号重验证语义属 store 侧,
-  // 由 chatMessageWindow 的 seqJumpRepairCursor 纯函数测试钉住)。
   const appendMessage = vi.fn<OutboxWiringIo['appendMessage']>((message) => {
     messages = upsertMessageById(messages, message)
   })
@@ -146,6 +155,7 @@ afterEach(() => {
   box.dispose()
   delete (globalThis as Record<string, unknown>).__GUGU_OUTBOX__
   notices.visible.clear()
+  setNotificationAccount('outbox-test'); setNotificationAccount(null)
   setLocalePreference('zh-CN')
   logError.mockClear()
   vi.clearAllTimers()
@@ -153,8 +163,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('message-owned send failure notices', () => {
-  it.each(['direct-peer', 'group-agent'])('retires the exact offscreen failure after retry succeeds (%s)', async recipient => {
+const failuresInBell = () => readEntries().filter(entry => entry.key.startsWith('delivery:'))
+
+describe('every send that failed is in the bell, under its chat', () => {
+  it.each(['direct-peer', 'group-agent'])('an off-screen failure is unread there, and opens its chat (%s)', async recipient => {
     vi.useFakeTimers()
     const row = persistedMessage(`retry-${recipient}`)
     const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
@@ -162,43 +174,25 @@ describe('message-owned send failure notices', () => {
     await h.wiring.enqueue({ ...enqueueInput(row.id), toUserIds: [recipient] })
     await vi.advanceTimersByTimeAsync(25_000)
     expect(h.messages()[0]).toMatchObject({ id: row.id, local_send_state: 'failed' })
-    expect(notices.visible.size).toBe(1)
+    expect(notices.visible.size, 'no toast: the bell keeps it').toBe(0)
+    expect(failuresInBell()).toEqual([expect.objectContaining({ chatId: 'chat-1', tone: 'error', read: false })])
+    expect(failuresInBell()[0]).not.toHaveProperty('detail')
     send.mockResolvedValue(row)
     h.wiring.retrySend(row.id)
     await vi.advanceTimersByTimeAsync(100)
-    // The acknowledgement settles the row after its message-store write lands.
     await vi.waitFor(() => expect(h.messages()[0]).toMatchObject({ id: row.id, seq: 42, local_send_state: null }))
-    expect(notices.visible.size, 'the acknowledged message still has its old failure notice').toBe(0)
     h.wiring.dispose()
   })
 
   // #2565: a chat block on the task page shows its conversation without selecting it; the row is in front of the user.
-  it('a failure in a conversation that is shown stays on its own row, with no notice to go back there', async () => {
+  it('a failure in a conversation that is shown is in the bell as seen', async () => {
     vi.useFakeTimers()
     vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
     const h = wiringHarness('shown', { chatShown: (id) => id === 'chat-1' })
     await h.wiring.enqueue(enqueueInput('shown'))
     await vi.advanceTimersByTimeAsync(25_000)
     expect(h.messages()[0]).toMatchObject({ id: 'shown', local_send_state: 'failed' })
-    expect(notices.visible.size).toBe(0)
-    h.wiring.dispose()
-  })
-
-  it('updates a failed retry without duplicating the notice or clearing another message failure', async () => {
-    vi.useFakeTimers()
-    const send = vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('offline'))
-    const h = wiringHarness('first', { chatShown: () => false })
-    await h.wiring.enqueue(enqueueInput('first'))
-    await h.wiring.enqueue(enqueueInput('second'))
-    await vi.advanceTimersByTimeAsync(50_000)
-    expect(notices.visible.size).toBe(2)
-    h.wiring.retrySend('first')
-    await vi.advanceTimersByTimeAsync(25_000)
-    expect(notices.visible.size, 'the failed retry stacked another unowned notice').toBe(2)
-    send.mockResolvedValue(persistedMessage('first'))
-    h.wiring.retrySend('first')
-    await vi.advanceTimersByTimeAsync(100)
-    await vi.waitFor(() => expect(notices.visible.size, 'success must retire only the matching message').toBe(1))
+    expect(failuresInBell()).toEqual([expect.objectContaining({ chatId: 'chat-1', read: true })])
     h.wiring.dispose()
   })
 })
@@ -291,22 +285,65 @@ describe('committed outbound reconciliation', () => {
     expect(harness.toast).not.toHaveBeenCalled()
   })
 
-  // @@@4439 — 权威 row 必须经 store 的单行摄入 chokepoint(appendMessage)落窗,那里承载跳号重验证;
-  // 若 wiring 绕开它直接 setMessagesAndCache,交错落库的入站行会沉到增量游标下方、三路取数全部漏掉。
-  it('routes the authoritative ack row through the store ingestion chokepoint (#4439)', async () => {
+  it.each([
+    ['delete', 1], ['delete', undefined],
+    ['retract', 1], ['retract', undefined],
+    ['edit', 1], ['edit', undefined],
+  ] as const)('preserves %s when a late send reply carries event %s', async (change, ev) => {
+    const original = persistedMessage('late-' + change + '-' + String(ev))
+    const { id, chat_id: room } = original
+    const owner = 'owner-1'
+    const reply = deferred<MessageItem>()
+    const send = vi.spyOn(chatService, 'sendMessage').mockReturnValue(reply.promise)
+    const cache = new ChatWindowCache(owner)
+    const harness = wiringHarness(id, {
+      setMessagesAndCache: (update, chatId) => { cache.update(chatId, update) },
+      appendMessage: item => { cache.update(room, previous => upsertMessageById(previous, item)) },
+    })
+    const repository = await harness.repository
+    bindMessageWindows(owner, cache)
+    const viewport = {}
+    const stop = cache.subscribe(room, vi.fn(), undefined, viewport)
+    const reopened = createLocalMessageStore()
+    try {
+      cache.update(room, rows => [...rows, optimisticMessage(id)])
+      await harness.wiring.enqueue(enqueueInput(id))
+      await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+      await ingestMessages(owner, { writes: [{ type: 'put', message: { ...original, ev: 1 } }] })
+      const newer = change === 'edit'
+        ? { ...original, ev: 2, content: 'edited', edited_at: '2026-07-27T00:01:00Z' }
+        : { ...original, ev: 2, content: null, retracted_at: '2026-07-27T00:01:00Z' }
+      await ingestMessages(owner, { writes: [change === 'delete' ? { type: 'delete', chatId: room, id } : { type: 'put', message: newer }] })
+      const visible = () => cache.view(room, viewport).messageWindow.messages.filter(row => row.id === id)
+      const expected = change === 'delete' ? [] : [expect.objectContaining({ id, ev: 2, content: newer.content, retracted_at: newer.retracted_at })]
+      expect(visible()).toEqual(expected)
+      reply.resolve(ev === undefined ? original : { ...original, ev })
+      await box.settled(id)
+      expect(visible()).toEqual(expected)
+      expect((await readMessagePage(owner, { ids: [id], limit: 1 })).rows).toEqual(expected)
+      expect((await reopened.windows(owner, [room], 120)).filter(row => row.id === id)).toEqual(expected)
+      if (change === 'delete') expect(harness.sent).not.toHaveBeenCalled()
+      else expect(harness.sent).toHaveBeenCalledExactlyOnceWith(expected[0])
+      expect(send).toHaveBeenCalledTimes(1)
+    } finally {
+      stop()
+      harness.wiring.dispose()
+      repository.close()
+      reopened.close()
+    }
+  })
+
+  it('appends exactly the row accepted by the message store', async () => {
     const row = persistedMessage('message-5') // 权威 seq=42
     vi.spyOn(chatService, 'sendMessage').mockResolvedValue(row)
     const harness = wiringHarness(row.id)
 
     await harness.wiring.enqueue(enqueueInput(row.id))
-    await vi.waitFor(() => {
-      expect(harness.appendMessage).toHaveBeenCalledWith(row)
-    })
-    expect(harness.appendMessage).toHaveBeenCalledTimes(1)
-    // #1884 — 水位推进不等重验证:appendMessage(同步返回)之后同一 tick 就推进。
-    await vi.waitFor(() => {
-      expect(harness.messages().find((m) => m.id === row.id)).toMatchObject({ seq: 42 })
-    })
+    await box.settled(row.id)
+    const [stored] = (await readMessagePage('owner-1', { ids: [row.id], limit: 1 })).rows
+    expect(stored).toMatchObject({ id: row.id, seq: 42, content: row.content })
+    expect(harness.appendMessage).toHaveBeenCalledExactlyOnceWith(stored)
+    expect(harness.messages().find(m => m.id === row.id)).toMatchObject({ seq: 42 })
   })
 
   it('a taken send goes to the list as the server took it, references and all', async () => {
@@ -316,7 +353,10 @@ describe('committed outbound reconciliation', () => {
     const harness = wiringHarness(row.id)
     await harness.wiring.enqueue({ ...enqueueInput(row.id), content: row.content })
     // Its line in the list is the row the server took, words and all (@@@mine-sent in the list's own tests).
-    await vi.waitFor(() => expect(harness.sent).toHaveBeenCalledExactlyOnceWith(row))
+    await box.settled(row.id)
+    const [stored] = (await readMessagePage('owner-1', { ids: [row.id], limit: 1 })).rows
+    expect(stored).toMatchObject({ id: row.id, content: row.content })
+    expect(harness.sent).toHaveBeenCalledExactlyOnceWith(stored)
     expect(harness.messages()[0]?.content).toBe(row.content)
   })
 })
@@ -389,9 +429,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     })
     await harness.wiring.enqueue({ ...enqueueInput('offscreen'), beforeDeliver: async () => { throw new Error('private transport error') } })
     await vi.advanceTimersByTimeAsync(25_000)
-    expect([...notices.visible.values()]).toEqual([locale === 'zh-CN'
-      ? '「论文附件」中的消息未送达，回到该对话可重试或丢弃'
-      : 'A message in “论文附件” was not delivered. Return to that conversation to retry or discard it.'])
+    expect(failuresInBell().map(entry => [entry.title, entry.chatId, entry.detail])).toEqual([['论文附件', 'chat-1', undefined]])
     harness.wiring.dispose()
   })
 
@@ -399,7 +437,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     { row: chat({ id: 'chat-1', kind: 'dm', peer_user_id: 'peer', peer_alias: '小林' }), name: '小林' },
     { row: chat({ id: 'chat-1', kind: 'dm', peer_user_id: 'peer' }), name: 'Lin' },
     { row: chat({ id: 'chat-1', kind: 'topic', name: '附件讨论' }), name: '附件讨论' },
-    { row: null, name: '会话 chat-1' },
+    { row: null, name: '对话 chat-1' },
   ])('resolves the off-screen target as $name', async ({ row, name }) => {
     setLocalePreference('zh-CN')
     vi.useFakeTimers()
@@ -410,7 +448,7 @@ describe('投递前置:乐观行先上屏,就绪/对端解析在投递阶段 (C1
     })
     await harness.wiring.enqueue({ ...enqueueInput('target-name'), beforeDeliver: async () => { throw new Error('failed') } })
     await vi.advanceTimersByTimeAsync(25_000)
-    expect([...notices.visible.values()]).toEqual([`「${name}」中的消息未送达，回到该对话可重试或丢弃`])
+    expect(failuresInBell().map(entry => entry.title)).toEqual([name])
     harness.wiring.dispose()
   })
 })
@@ -637,7 +675,7 @@ it('a native publication that keeps failing is shown failed and resent from its 
   f.wiring.dispose()
 })
 
-it('keeps a refused nonfriend DM failed and puts its cause in the existing offscreen notice', async () => {
+it('keeps a refused nonfriend DM failed and puts it in the bell', async () => {
   setLocalePreference('zh-CN')
   vi.useFakeTimers()
   vi.spyOn(chatService, 'sendMessage').mockRejectedValue(new Error('dm_friendship_required'))
@@ -645,8 +683,7 @@ it('keeps a refused nonfriend DM failed and puts its cause in the existing offsc
   await h.wiring.enqueue({ ...enqueueInput('not-friends'), toUserIds: ['human-peer'] })
   await vi.advanceTimersByTimeAsync(25_000)
   expect(h.messages()[0]).toMatchObject({ id: 'not-friends', local_send_state: 'failed', local_send_error: 'dm_friendship_required', seq: -1 })
-  expect(notices.visible.size).toBe(1)
-  expect(notices.show).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ description: '请先添加对方为好友，再发送消息。' }))
+  expect(failuresInBell().map(entry => entry.chatId)).toEqual(['chat-1'])
   h.wiring.dispose()
 })
 
@@ -760,6 +797,8 @@ it('renders the server-derived marker of a normal forward without sending a clai
   await vi.waitFor(() => expect(forwarded).toHaveBeenCalledOnce())
   expect(forwarded.mock.calls[0]![1]).toBe('forward')
   expect(forwarded.mock.calls[0]![2][0]).toMatchObject({ source_message_id: 'source', chat_id: 'chat-1' })
+  // Naming no one is left out for the server (NULL, as any message with no @), not written as [] that addresses no one.
+  expect((forwarded.mock.calls[0]![2][0] as Record<string, unknown>).to_user_ids).toBeUndefined()
   expect(forwarded.mock.calls[0]![2][0]).not.toHaveProperty('is_sticker')
   await vi.waitFor(() => expect(f.appendMessage).toHaveBeenCalledWith(expect.objectContaining({ file_item_id: 'forwarded-file', is_sticker: true })))
   f.wiring.dispose()

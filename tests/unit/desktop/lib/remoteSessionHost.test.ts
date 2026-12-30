@@ -1,4 +1,5 @@
 // #6264
+import { TimelineSyncTiming } from '@shared/lib/ipc/timeline-sync-timing'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -107,8 +108,10 @@ describe('remote task host pipe over device RPC', () => {
   it('opens, batches frames into one request, and delivers pushes in seq order', async () => {
     const device = fakeDevice(() => ({ result: { ok: true, protocol: REMOTE_PROTOCOL_VERSION } }))
     const frames: unknown[] = []
+    const timing = new TimelineSyncTiming('test')
+    const arrivals: (number | undefined)[] = []
     const pipe = await openRemoteSessionHostPipe('dev', device.deps)({
-      onFrame: (f) => frames.push(f),
+      onFrame: (f, timing) => { frames.push(f); arrivals.push(timing?.first) },
       onClose: () => undefined,
     })
     pipe.send('{"t":"hb"}')
@@ -128,7 +131,10 @@ describe('remote task host pipe over device RPC', () => {
         { f: 'st', p: 1, n: 2 },
       ],
     })
+    timing.stop()
     expect(frames).toEqual(['first', 'second'])
+    expect(arrivals).toEqual([expect.any(Number), expect.any(Number)])
+    expect(arrivals[1]).toBeLessThanOrEqual(arrivals[0]!)
   })
 
   it('takes pushes still wrapped in the broadcast shell (SSH link and cloud deliver them that way)', async () => {

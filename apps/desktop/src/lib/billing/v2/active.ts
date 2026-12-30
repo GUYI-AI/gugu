@@ -1,8 +1,9 @@
 import type { QuotaWindows } from '@gugu/core/billing'
+import { BillingNotOfferedError } from '@gugu/core/cloud/billingSchema'
 import { CreditReadContractError, priceState, sameCreditMeta, type CreditRead, type CreditUnitMeta } from './contract'
 import type { createCreditV2Reader, MembershipV2, QuotaWindowsV2 } from './readers'
 
-type CreditV2State = 'not-active' | 'unknown' | 'account-changed' | 'not-installed' | 'inconsistent'
+type CreditV2State = 'not-active' | 'unknown' | 'account-changed' | 'not-installed' | 'inconsistent' | 'not-offered'
 type SettledRead<T> = { status: 'fulfilled'; value: T } | { status: 'rejected'; reason: unknown }
 
 export class CreditV2StateError extends Error {
@@ -77,6 +78,7 @@ export function createActiveCreditV2Reader(reader: ReturnType<typeof createCredi
 export function classifyCreditV2Error(error: unknown): unknown {
   if (error instanceof CreditV2StateError) return error
   if (error instanceof CreditReadContractError) return new CreditV2StateError('inconsistent', error)
+  if (error instanceof BillingNotOfferedError) return new CreditV2StateError('not-offered', error)
   if (error instanceof Error && error.cause && typeof error.cause === 'object'
     && 'code' in error.cause && error.cause.code === 'PGRST202') return new CreditV2StateError('not-installed', error)
   // Authentication, permission, CORS and transport failures retain their actual error.

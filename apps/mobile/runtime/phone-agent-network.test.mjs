@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createPhonePreparation, phoneRequestFailure, phoneRequestOperation, phonePreparationFailureText } from './phone-agent-network.mjs'
+import { phoneText } from './phone-text.mjs'
 
 test('preparation makes one attempt under its deadline; a cancelled task fails with the cancellation', async () => {
   let calls = 0
@@ -21,7 +22,7 @@ test('request labels include the operation but never identifiers, URLs or tokens
   assert.equal(phoneRequestOperation('https://private.invalid/rest/v1/users?select=private&token=bad'), 'table.users')
   assert.equal(phoneRequestOperation('https://private.invalid/rest/v1/rpc/set_agent_runtime_state'), 'rpc.set_agent_runtime_state')
   assert.equal(phoneRequestFailure(new AggregateError([Object.assign(new Error('private'), { code: 'ECONNRESET' })])).category, 'connection_reset')
-  assert.equal(phonePreparationFailureText(new TypeError('fetch failed')), 'This phone task could not finish: the network was unreachable.')
+  assert.equal(phonePreparationFailureText(new TypeError('fetch failed')), phoneText().preparationFailed.network)
 })
 
 test('nested transport codes take priority in traversal order, even with cyclic causes', () => {

@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitFact } from '../../../../../../../tests/support/awaitFact';
 import * as asks from '../asks';
+import { postHarnessQuestion } from '../sessions/agent-question';
+import { readQuestionAnswerDelivery } from '@gugu/session-core/session-record/question-answer';
 import { forkStore, openRuntimeFork } from '../sessions/session-life-forks';
 import { askInstallInSession } from '../apps/consent-in-session';
 import { answerAppInstall } from '@renderer/features/apps/app-install-approval';
@@ -121,19 +123,23 @@ vi.mock('../sessions/agent-question-store', () => ({
   },
 }));
 
-vi.mock('../sessions/session-conversation-read', () => ({ nativeConversationUnread: () => state.nativeUnread, nativeConversationAliases: () => ({}), nativeOwnerNotificationUnread: () => [] }));
+vi.mock('../sessions/session-conversation-read', () => ({ nativeConversationReadSummary: () => ({ nativeUnreadKeys: state.nativeUnread, nativeUnreadAliases: {}, nativeOwnerNotificationUnreadCount: 0, nativeOwnerNotifications: [] }) }));
 const notificationFiles = vi.hoisted(() => new Map<string, string[]>());
 vi.mock('../sessions/owner-notifications', () => ({ ownerNotificationFile: async (sessionId: string, path: string) => notificationFiles.get(sessionId)?.includes(path) ?? false }));
 vi.mock('../sessions/session-conversation-activity', () => ({ nativeConversationActivity: () => null }));
 
 
 // The session index has tests of its own (session-index.db.test.ts); here the timelines it follows are fakes.
-const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0) }));
+const index = vi.hoisted(() => ({ prepare: vi.fn(async () => {}), count: vi.fn(() => 0), fold: vi.fn(async () => {}) }));
 vi.mock('../session-index/session-index', () => ({
   followSessionIndex: () => () => {},
   prepareSessionIndex: index.prepare,
   indexedTurnCount: index.count,
+  indexFoldedRecord: index.fold,
 }));
+// The fake database below is written by replacing its arrays, which nothing can observe: as after another connection's
+// commit, every row is read again. What a real database notes is in `session-list.db.test.ts`.
+vi.mock('./session-list-changes', () => ({ takeSessionListChanges: () => 'all' }));
 vi.mock('@main/db/client', () => ({
   db: {
     select: () => ({
@@ -331,6 +337,7 @@ vi.mock('./live-permissions', () => ({
 
 const { SessionWriteError } = await import('./write-bridge');
 const service = await import('./service');
+const { archivedPreview, readNewestTurns } = await import('./timeline-entries');
 const { log } = await import('@main/lib/logger');
 const broadcast = (channel: string, data: unknown) => {
   for (const tap of [...mainTaps]) tap(channel, data);
@@ -451,6 +458,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
     syncTerminals: () => {},
     syncLiveReply: () => undefined,
     syncActiveTurn: () => undefined,
+    syncSettledTurn: () => undefined,
     syncRuntime: () => undefined,
     syncQueuedPrompts: (prompts) => {
       queuedPrompts = prompts.map(({ id, text }) => ({ id, text }));
@@ -471,7 +479,7 @@ function makeTimeline(onCatchUp: () => void = () => undefined) {
       const existing = settlements.get(itemId);
       return !!existing?.questions && !existing.resultRecorded && existing.state !== 'cancelled';
     },
-    dispose: () => {
+    dispose: async () => {
       timeline.disposed += 1;
     },
   };
@@ -537,6 +545,21 @@ describe('session timeline service', () => {
     await expect(ran).resolves.toBe(true);
   });
 
+  it('previews only archived records, without opening an active task', async () => {
+    const { timeline } = makeTimeline();
+    const base = await timeline.getSnapshot();
+    const factory = vi.fn(async () => timeline);
+    service.setSessionTimelineFactory(factory);
+    await expect(archivedPreview('conv-1')).rejects.toThrow('session_not_archived');
+    expect(factory).not.toHaveBeenCalled();
+    state.rows = [row()];
+    state.rows[0].session.archivedAt = '2026-12-29T00:00:00Z';
+    timeline.getSnapshot = async () => ({ ...base, turns: [{ id: 't', seq: 1, initiator: 'user', items: [
+      { kind: 'message', id: 'msg', seq: 0, role: 'user', text: 'preview', at: 300 },
+    ] }] });
+    await expect(archivedPreview('conv-1')).resolves.toEqual([{ id: 'msg', mine: true, text: 'preview' }]);
+  });
+
   it('uses the open record to detect an already-started session while indexing is pending', async () => {
     const { timeline } = makeTimeline();
     const base = (await timeline.getSnapshot());
@@ -546,6 +569,21 @@ describe('session timeline service', () => {
     const opened = await service.snapshot({ conversationId: 'conv-1' });
     expect(opened.ok).toBe(true);
     await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
+  });
+
+  it('an open timeline without a turn asks the record as it is now, and a record that cannot be read is not "never ran"', async () => {
+    const { timeline } = makeTimeline();
+    const base = await timeline.getSnapshot();
+    timeline.getSnapshot = async () => ({ ...base, turns: [] });
+    service.setSessionTimelineFactory(async () => timeline);
+    expect((await service.snapshot({ conversationId: 'conv-1' })).ok).toBe(true);
+
+    index.count.mockReturnValue(0);
+    index.fold.mockImplementationOnce(async () => { index.count.mockReturnValue(1); });
+    await expect(service.sessionHasRecordedTurn('conv-1')).resolves.toBe(true);
+    index.count.mockReturnValue(0);
+    index.fold.mockRejectedValueOnce(new Error('database is locked'));
+    await expect(service.sessionHasRecordedTurn('conv-1')).rejects.toThrow('database is locked');
   });
 
   it('a reader that merges terminals by id gets only the changed ones and ends up holding what the whole list says', async () => {
@@ -717,6 +755,18 @@ describe('session timeline service', () => {
     });
   });
 
+  // @@@unreachable-journal: a journal behind a disk not connected is said as such, with the link to look at: readers say
+  // where it is and offer a retry, never a generic read failure retried in silence.
+  it('a journal behind a disk not connected is journal_unreachable, its message the link', async () => {
+    const { JournalUnreachableError } = await import('@gugu/session-core/session-record');
+    service.setSessionTimelineFactory(async () => { throw new JournalUnreachableError('/data/session-journal/conv-1.jsonl', '/data/session-journal'); });
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toEqual({
+      ok: false, error: { code: 'journal_unreachable', message: '/data/session-journal' } });
+    // Through the fold process the error keeps its name and link (fold-client `errorFrom`).
+    service.setSessionTimelineFactory(async () => { throw Object.assign(new Error('unreachable'), { name: 'JournalUnreachableError', link: '/data/j' }); });
+    expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: false, error: { code: 'journal_unreachable', message: '/data/j' } });
+  });
+
   it('找不到会话报 session_not_found', async () => {
     service.setSessionTimelineFactory(async () => makeTimeline().timeline);
     expect(await service.snapshot({ conversationId: 'nope' })).toMatchObject({
@@ -807,6 +857,142 @@ describe('session timeline service', () => {
     await awaitFact('the page followed to the journal', () => (factory.mock.calls.length > 0 ? true : undefined));
     expect(factory).toHaveBeenCalledTimes(1);
     service.unsubscribe('sub-1');
+  });
+
+  describe('the fold process ended under an open session (@@@fold-process-ended)', () => {
+    const ended = (...reading: string[]) => Object.assign(new Error('Session timeline fold process exited (SIGABRT)'), { name: 'FoldProcessError', reading });
+    /** `outcomes`: what each open after the first does, in order; then every one opens. */
+    const openSession = async (outcomes: Array<Error | 'open'> = []) => {
+      const opened: Array<{ timeline: ReturnType<typeof makeTimeline>['timeline']; onError: (error: unknown) => void }> = [];
+      const factory = vi.fn(async ({ onError }: { onError?: (error: unknown) => void }) => {
+        const outcome = factory.mock.calls.length === 1 ? 'open' : outcomes.shift() ?? 'open';
+        if (outcome !== 'open') throw outcome;
+        const { timeline } = makeTimeline();
+        opened.push({ timeline, onError: onError! });
+        return timeline;
+      });
+      service.setSessionTimelineFactory(factory);
+      state.rows = [row()];
+      const statuses: unknown[] = [];
+      expect(await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: UNKNOWN }, () => {}, (status) => statuses.push(status))).toMatchObject({ ok: true });
+      return { opened, factory, statuses };
+    };
+    const reading = (one: { timeline: { listenerCount(): number } } | undefined) => one?.timeline.listenerCount() === 1 || undefined;
+
+    it('its subscription reads it again from the next process, and is told of no failure', async () => {
+      const { opened, factory, statuses } = await openSession();
+      opened[0]!.onError(ended());
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      expect(statuses).toEqual([]);
+      expect(opened[0]!.timeline.listenerCount()).toBe(0);
+      expect(opened[0]!.timeline.disposed).toBe(1);
+      expect(factory).toHaveBeenCalledTimes(2);
+      service.unsubscribe('sub-1');
+    });
+
+    it('asks again when the next process ends too before the session is open in it', async () => {
+      const { opened, factory, statuses } = await openSession([ended(), ended()]);
+      opened[0]!.onError(ended());
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      expect(statuses).toEqual([]);
+      expect(factory).toHaveBeenCalledTimes(4);
+      service.unsubscribe('sub-1');
+    });
+
+    it('stops after a few: a session that ends every process it is read in fails its reader', async () => {
+      const { opened, factory, statuses } = await openSession(Array.from({ length: 20 }, () => ended('conv-1')));
+      opened[0]!.onError(ended('conv-1'));
+      await awaitFact('the reader is told', () => statuses.length > 0 || undefined);
+      expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'Session timeline fold process exited (SIGABRT)' } }]);
+      expect(factory).toHaveBeenCalledTimes(6);
+    });
+
+    it('counts the ends that come while the next timeline still waits for the live runtime, and stops after as many', async () => {
+      const { opened, factory, statuses } = await openSession();
+      state.liveReadHeld = true;
+      for (let end = 0; end < 20 && statuses.length === 0; end += 1) {
+        const last = opened.length;
+        const read = state.readLive!;
+        state.readLive = null;
+        opened[last - 1]!.onError(ended('conv-1'));
+        read();
+        // The next one is registered, and its reader waits for the runtime's first reading.
+        await awaitFact('the next timeline opened, or the reader was told', () => (opened.length > last && state.readLive !== null) || statuses.length > 0 || undefined);
+      }
+      expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'Session timeline fold process exited (SIGABRT)' } }]);
+      expect(factory).toHaveBeenCalledTimes(6);
+    });
+
+    it('does not count the ends another session is why of: its reader goes on however many there are', async () => {
+      const { opened, factory, statuses } = await openSession(Array.from({ length: 12 }, () => ended('conv-big')));
+      opened[0]!.onError(ended('conv-big'));
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      expect(statuses).toEqual([]);
+      expect(factory).toHaveBeenCalledTimes(14);
+      service.unsubscribe('sub-1');
+    });
+
+    it('takes one end once, however many reads of the old timeline fail with it, and leaves the next timeline alone', async () => {
+      const { opened, factory, statuses } = await openSession();
+      for (let read = 0; read < 10; read += 1) opened[0]!.onError(ended());
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      for (let read = 0; read < 10; read += 1) opened[0]!.onError(ended());
+      await Promise.resolve();
+      expect(statuses).toEqual([]);
+      expect(factory).toHaveBeenCalledTimes(2);
+      expect(reading(opened[1])).toBe(true);
+      service.unsubscribe('sub-1');
+    });
+
+    it('a process that ends after the fold opened and before its timeline is registered fails that open: the reader is not left on it', async () => {
+      const { opened, factory, statuses } = await openSession();
+      const { timeline: dead } = makeTimeline();
+      service.setSessionTimelineFactory(async ({ onError }) => {
+        service.setSessionTimelineFactory(factory);
+        onError!(ended());
+        return dead;
+      });
+      opened[0]!.onError(ended());
+      await awaitFact('the reader is on a timeline, or told of a failure', () => reading(opened[1]) || dead.listenerCount() > 0 || statuses.length > 0 || undefined);
+      expect(dead.listenerCount()).toBe(0);
+      expect(dead.disposed).toBe(1);
+      expect(statuses).toEqual([]);
+      service.unsubscribe('sub-1');
+    });
+
+    // The old timeline fails with the process while its reader is on its way to the next one, which fails to open too.
+    it.each([['the process', ended()], ['the record', new Error('EACCES')]])('a move under way when the process ends does not leave its reader on the old timeline: the next open failed by %s', async (_by, failure) => {
+      const { opened, factory, statuses } = await openSession();
+      service.setSessionTimelineFactory(async () => {
+        service.setSessionTimelineFactory(factory);
+        opened[0]!.onError(ended());
+        throw failure;
+      });
+      const { closeEntry } = await import('./timeline-entries');
+      const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+      await closeEntry('conv-1');
+      broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: {} });
+      await awaitFact('the reader is on the next timeline, or told of a failure', () => reading(opened[1]) || statuses.length > 0 || undefined);
+      if (_by === 'the process') expect(statuses).toEqual([]);
+      else expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'Session timeline fold process exited (SIGABRT)' } }]);
+      expect(opened[0]!.timeline.listenerCount()).toBe(0);
+      service.unsubscribe('sub-1');
+    });
+
+    it('fails its reader when the record cannot be read again', async () => {
+      const { opened, factory, statuses } = await openSession([new Error('EACCES')]);
+      opened[0]!.onError(ended());
+      await awaitFact('the reader is told', () => statuses.length > 0 || undefined);
+      expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'EACCES' } }]);
+      expect(factory).toHaveBeenCalledTimes(2);
+    });
+
+    it('a failure of the record itself still fails its reader, without reading again', async () => {
+      const { opened, factory, statuses } = await openSession();
+      opened[0]!.onError(new Error('EIO'));
+      expect(statuses).toEqual([{ subscriptionId: 'sub-1', error: { code: 'record_watch_failed', message: 'EIO' } }]);
+      expect(factory).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('单一目录之前绑在非原生连接上的会话:用户根优先,那条连接自己的配置根排最后兜底;原生会话不带它', async () => {
@@ -1342,6 +1528,17 @@ describe('session timeline service', () => {
     }
   });
 
+  it('acknowledges a cached timeline as current only at the same epoch and sequence', async () => {
+    const { timeline } = makeTimeline();
+    service.setSessionTimelineFactory(async () => timeline);
+    const subscribe = (cursor: RecordCursor) =>
+      service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor }, vi.fn());
+    const head = timeline.getCursor();
+    expect(await subscribe(UNKNOWN)).toMatchObject({ ok: true, value: { current: false } });
+    expect(await subscribe({ ...head, seq: head.seq + 1 })).toMatchObject({ ok: true, value: { current: false } });
+    expect(await subscribe(head)).toMatchObject({ ok: true, value: { current: true } });
+  });
+
   it('同一个 subscriptionId 再订阅会顶掉前一条,不留下双份监听', async () => {
     const { timeline } = makeTimeline();
     service.setSessionTimelineFactory(async () => timeline);
@@ -1372,6 +1569,33 @@ describe('session timeline service', () => {
     expect(timeline.disposed).toBe(0);
     expect(timeline.listenerCount()).toBe(1);
     service.unsubscribe('sub-1');
+  });
+
+  it('keeps a held reader of a restarted session receiving: its timeline closed under it, it follows the next one', async () => {
+    const opened: Array<ReturnType<typeof makeTimeline>> = [];
+    service.setSessionTimelineFactory(async () => {
+      const fake = makeTimeline();
+      opened.push(fake);
+      return fake.timeline;
+    });
+    state.rows = [row({ runtime: 'acp' })];
+    const events: Array<{ result: TimelineAfterResult }> = [];
+    await service.subscribe({ conversationId: 'conv-1', subscriptionId: 'sub-1', cursor: null }, (event) => events.push(event as never));
+    const { closeEntry } = await import('./timeline-entries');
+    const { sessionChangedChannel } = await import('@shared/core/sessions/sessionEvents');
+
+    // `restartSession`: the open timeline closed while the reader holds it, then the row changed (here it names the next
+    // run already; a row naming none opens on its journal, which this file's journal never has).
+    await closeEntry('conv-1');
+    expect(opened[0]!.timeline.disposed).toBe(1);
+    state.rows = [row({ runtime: 'acp', providerSessionId: 'sess-2' })];
+    broadcast(sessionChangedChannel.name, { sessionId: 'conv-1', changes: { providerSessionState: null, providerSessionId: 'sess-2' } });
+    await awaitFact('reader on the next timeline', () => opened[1]?.timeline.listenerCount() === 1 || undefined);
+
+    opened[1]!.emit({ ok: true, batch: { from: 0, cursor: { epoch: 'e2', seq: 1 }, turns: [], removedTurnIds: [], settlements: [] } });
+    expect(events.at(-1)?.result).toMatchObject({ ok: true });
+    service.unsubscribe('sub-1');
+    expect(opened[1]!.timeline.listenerCount()).toBe(0);
   });
 
   it('follows a pty session onto the record a model switch forked it to', async () => {
@@ -1486,6 +1710,41 @@ describe('session timeline service', () => {
     expect(opens).toBe(1);
     expect(timeline.disposed).toBe(0);
     service.unsubscribe('sub-1');
+  });
+
+  // A running turn is the runtime's, not the record's: the host's one read must not be taken before the runtime says it.
+  const running = { id: 'turn-running', seq: 1, initiator: 'user', items: [] } as unknown as import('@gugu/session-core/acp/client').TranscriptTurn;
+  function liveTimeline() {
+    const made = makeTimeline();
+    let active: typeof running | null = null;
+    const base = made.timeline.getSnapshot.bind(made.timeline);
+    made.timeline.syncActiveTurn = (turn) => { active = turn; };
+    made.timeline.getSnapshot = async () => ({ ...await base(), turns: active ? [active] : [] });
+    state.rows = [row({ runtime: 'acp' })];
+    state.liveReadHeld = true;
+    service.setSessionTimelineFactory(async () => made.timeline);
+    return made.timeline;
+  }
+
+  it('the newest turns of a timeline opened just now include the running one: they wait for the live runtime\'s first reading', async () => {
+    const timeline = liveTimeline();
+    let read: unknown;
+    const reading = readNewestTurns('conv-1', { limit: 3, liveWaitMs: 60_000 }).then((result) => { read = result; });
+    await awaitFact('the live watch began', () => state.readLive ?? undefined);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(read, 'not read before the runtime answers').toBeUndefined();
+    state.emitPending!([], [], null, [], running);
+    state.readLive!();
+    await reading;
+    expect(read).toEqual({ ok: true, value: [running] });
+    expect(timeline.disposed, 'opened for this read alone').toBe(1);
+  });
+
+  it('a runtime that never answers does not hold the read of the newest turns: what the record has is read', async () => {
+    const timeline = liveTimeline();
+    expect(await readNewestTurns('conv-1', { limit: 3, liveWaitMs: 20 })).toEqual({ ok: true, value: [] });
+    expect(log.warn).toHaveBeenCalledWith('sessionTimeline: the live runtime has not answered; reading what the record holds', expect.objectContaining({ conversationId: 'conv-1' }));
+    expect(timeline.disposed).toBe(1);
   });
 
   it('a subscriber of a session not started yet gets its timeline the moment the session gets its agent session, with no record wait', async () => {
@@ -2461,7 +2720,7 @@ describe('session timeline service', () => {
         manifestDigest: 'digest-r', revokedPermissions: [], given: { first: true },
       } as never, { name: 'Agent', agentUserId: null }, {
         timeline: async () => ({ ask: asks.ask, respond: service.respond }),
-        idleSeconds: () => 999, window: null, closeWindow: async () => undefined,
+        window: null, closeWindow: async () => undefined,
       });
       try {
         await flush();
@@ -2565,6 +2824,18 @@ describe('session timeline service', () => {
       expect(state.hostWaits.at(-1)).toEqual({ sessionId: 'conv-1', id: 'host-ask:agent-question:async', open: false, waitKind: 'question' });
       expect(await service.respond({ conversationId: 'conv-1', itemId: 'agent-question:async', kind: 'question', answers: [{ selected: ['one'] }], by: 'desktop' }))
         .toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
+    });
+
+    it.each(['session:archived', 'session:deleted'] as const)('on %s, withdraws what its agent asked the person for, and no other session\'s', async event => {
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      state.rows = [row({ runtime: 'acp' }), row({ id: 'conv-2', runtime: 'acp' })];
+      const request = { itemId: 'password:1', kind: 'permission' as const, title: 'Fill?', options: [], origin: { source: 'password' as const, payload: {} } };
+      const [gone, other] = ['conv-1', 'conv-2'].map(id => asks.ask(id, request, { signal: new AbortController().signal }));
+      const { sessionEvents } = await import('../sessions/session-events');
+      sessionEvents._emit(event, 'conv-1');
+      await expect(gone).resolves.toBe('withdrawn');
+      expect(await settled(other!)).toBe('still asked');
+      asks.withdrawAll('conv-2', 'password');
     });
 
     it('leaves a host question pending when sent only an option identifier', async () => {
@@ -2811,6 +3082,66 @@ describe('session timeline service', () => {
       expect(await service.respond({ conversationId: 'conv-1', itemId: card.itemId, kind: 'question', answers: [{ selected: ['PATH'] }], by: 'desktop' })).toMatchObject({ ok: true, value: { accepted: true } });
       expect(persistedQuestions.get('conv-1')?.[0].state).toBe('resolved');
       await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
+    });
+
+    // codex `request_user_input_async`: the tool has returned, so the card's answer is the person's next input.
+    const harnessAsked = {
+      key: 'call_1', reply: { tag: 'send_user_message_question_reply', questionIds: ['["request_user_input_async","call_1",0]', '["request_user_input_async","call_1",1]'] },
+      questions: [{ question: '午饭吃什么？', options: [{ label: '面' }, { label: '饭' }] }, { question: '问 @shuxue：预算 $5 够吗？', options: [] }],
+    };
+    const harnessCard = 'agent-question:harness:call_1';
+
+    it('a question the harness did not wait for is one card, answered in the harness format as the next input', async () => {
+      state.rows = [row({ runtime: 'acp' })];
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      await postHarnessQuestion('conv-1', harnessAsked);
+      await postHarnessQuestion('conv-1', harnessAsked);
+      expect(await service.snapshot({ conversationId: 'conv-1' })).toMatchObject({ ok: true, value: { settlements: [{ itemId: harnessCard, state: 'pending' }] } });
+      await vi.dynamicImportSettled();
+      expect(state.hostWaits).toEqual([{ sessionId: 'conv-1', id: `host-ask:${harnessCard}`, open: true, waitKind: 'question' }]);
+      expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', by: 'phone',
+        answers: [{ selected: ['面'] }, { selected: [], skipped: true }] })).toMatchObject({ ok: true, value: { accepted: true } });
+      await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
+      const { text } = state.questionSend.mock.calls[0]![0] as { text: string };
+      expect(text).toBe('<send_user_message_question_reply>\n['
+        + '{"answer":"面","question":"午饭吃什么？","questionItemId":"[\\"request_user_input_async\\",\\"call_1\\",0]"},'
+        + '{"answer":"Skipped: the user gave no answer to this question.","question":"问 \\u0040shuxue：预算 \\u00245 够吗？","questionItemId":"[\\"request_user_input_async\\",\\"call_1\\",1]"}'
+        + ']\n</send_user_message_question_reply>');
+      expect(readQuestionAnswerDelivery(text)).toEqual({ state: 'answered', words: ['面', null] });
+      // Reported again after it was answered (a reconnect): still the one settled card.
+      await postHarnessQuestion('conv-1', harnessAsked);
+      expect(persistedQuestions.get('conv-1')).toMatchObject([{ itemId: harnessCard, state: 'resolved' }]);
+    });
+
+    it('speaking to the session withdraws the harness question asked before it, and no other card', async () => {
+      state.rows = [row({ runtime: 'acp' })];
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      await postHarnessQuestion('conv-1', harnessAsked);
+      void asks.ask('conv-1', { itemId: 'agent-question:own', kind: 'question', title: 'Which?',
+        questions: [{ question: 'Which?', multiSelect: false, options: [] }], options: [], origin: { source: 'agent-question', payload: { answerMessageId: '44444444-4444-4444-8444-444444444444', deliveryVersion: 1 } } }, {});
+      await service.snapshot({ conversationId: 'conv-1' });
+      asks.withdrawHarnessQuestions('conv-1', 0);
+      expect(persistedQuestions.get('conv-1')?.map(item => item.state)).toEqual(['pending', 'pending']);
+      asks.withdrawHarnessQuestions('conv-1', Date.now());
+      expect(persistedQuestions.get('conv-1')?.map(item => [item.itemId, item.state]))
+        .toEqual([[harnessCard, 'cancelled'], ['agent-question:own', 'pending']]);
+      expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', answers: [{ selected: ['面'] }, { selected: [], skipped: true }], by: 'desktop' }))
+        .toMatchObject({ ok: true, value: { accepted: false, settlement: { state: 'cancelled' } } });
+      expect(state.questionSend).not.toHaveBeenCalled();
+      asks.withdrawAll('conv-1', 'agent-question');
+    });
+
+    it('a harness question restored after a restart is still answered in the harness format', async () => {
+      state.rows = [row({ runtime: 'acp' })];
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      await postHarnessQuestion('conv-1', harnessAsked);
+      service.resetSessionTimelineService();
+      service.setSessionTimelineFactory(async () => makeTimeline().timeline);
+      await service.snapshot({ conversationId: 'conv-1' });
+      expect(await service.respond({ conversationId: 'conv-1', itemId: harnessCard, kind: 'question', discuss: true, by: 'desktop' }))
+        .toMatchObject({ ok: true, value: { accepted: true } });
+      await vi.waitFor(() => expect(state.questionSend).toHaveBeenCalledTimes(1));
+      expect(readQuestionAnswerDelivery((state.questionSend.mock.calls[0]![0] as { text: string }).text)).toEqual({ state: 'discuss' });
     });
 
     it('replays only versioned resolved cards through the same outbox id; cancelled and legacy resolved cards stay closed', async () => {

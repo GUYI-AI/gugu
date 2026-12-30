@@ -3,6 +3,15 @@ import { join } from 'path'
 import { hostCopy } from './host-locale-store'
 import { OVERLAY_BADGE_SIZE, buildOverlayBadgeBitmap, formatBadgeCount, paintBadgeOnBitmap } from './tray-badge'
 
+// One tray per desktop process. The first icon can arrive before startTray.
+let windowsTrayIcon: NativeImage | null = null
+let redrawWindowsTray: (() => void) | undefined
+
+export function setWindowsTrayIcon(icon: NativeImage | null): void {
+  windowsTrayIcon = icon?.resize({ width: 16, height: 16 }) ?? null
+  redrawWindowsTray?.()
+}
+
 export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, setTaskbarBadge }: {
   state: Readonly<{ mainWindow: BrowserWindow | null }>
   focusMainWindow: () => void
@@ -12,6 +21,7 @@ export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, se
   let tray: Tray | null = null
 
   function loadTrayIcon(): NativeImage {
+    if (process.platform === 'win32' && windowsTrayIcon) return windowsTrayIcon
     let asset = 'tray-iconTemplate.png'
     if (process.platform !== 'darwin') {
       const tone = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
@@ -30,6 +40,8 @@ export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, se
     if (!tray) return
     const labels = hostCopy().tray
     tray.setToolTip(labels.tooltip)
+    // On macOS a context menu consumes the click, including after a locale change.
+    if (process.platform === 'darwin') return
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: labels.show, click: () => focusMainWindow() },
       { type: 'separator' },
@@ -77,13 +89,20 @@ export function createDesktopTrayHost({ state, focusMainWindow, setDockBadge, se
     return nativeImage.createFromBitmap(bitmap, { width, height })
   }
 
+  function openFromTray(): void {
+    // Focusing a covered window alone leaves the other app active on macOS.
+    if (process.platform === 'darwin') app.focus({ steal: true })
+    focusMainWindow()
+  }
+
   function startTray(): void {
     tray = new Tray(loadTrayIcon())
+    if (process.platform === 'win32') redrawWindowsTray = applyUnreadBadge
     refreshTrayChrome()
     applyUnreadBadge()
-    // Owner 2026-09-05 chose the native Open / Quit menu. ❌ The two custom tray panels were removed.
-    // macOS shows the native menu on click. Windows and Linux focus the window.
-    tray.on('click', () => focusMainWindow())
+    // 2026-12-26: either button opens the window on macOS. Other platforms keep the right-click menu.
+    tray.on('click', openFromTray)
+    if (process.platform === 'darwin') tray.on('right-click', openFromTray)
     // @@@5295 Redraw the badge with the new icon color. Loading only the base image would erase the count.
     nativeTheme.on('updated', () => {
       if (process.platform !== 'darwin') applyUnreadBadge()

@@ -146,7 +146,9 @@ and `send_message_idempotent`. Model-access has typed catalog/issue/renew/settle
 helpers. An issued lease ID is handed to the required `recordLease` callback
 before parsing its token/endpoint; a malformed known grant is revoked. Callers
 must persist an issuing/uncertain phase before issue and must not issue again
-after a lost response. Only native memory receives `GuguIOSModelGrant`; durable
+after a lost response. A failure marked `noEffect` (not sent, never connected,
+or refused with a 4xx) removes that issuing row instead, except while the host
+is retiring, when the retirement plan may already hold it. Only native memory receives `GuguIOSModelGrant`; durable
 cleanup records hold the original lease ID without its token. Checkpoint failure
 still attempts revoke and propagates the original error.
 
@@ -161,6 +163,7 @@ existing string-part stable-ID namespace for project/input/initial-task IDs.
 settle/complete phases. It retains operationId/provisionId/member_key, resolves
 models against the real catalog, validates birth-group access, and admits the
 initial task using the original Android stable ID before acknowledging creation.
+A creation with `fileNames` admits none: its caller sends that turn once the files are in the agent's DM.
 Its required `executeCreate` and `admit` closures are native backend dependencies,
 not success defaults. The command executor must claim/recheck/settle the actual
 cloud command and persist a real local session; admission must persist the actual

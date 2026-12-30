@@ -4,8 +4,11 @@ import { createDeviceActionCaller, type DeviceActionCaller } from '@gugu/core/cl
 import { isCloudComputerNotOpen, wakeCloudComputerUntilOnline, type CloudComputerClient } from '@gugu/core/cloud/cloudComputer'
 import { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { listMyMounts, mountsOf, type GroupMountsRpcClient } from '@gugu/core/cloud/groupMounts'
+import { createGroupAdmin } from '@gugu/core/cloud/groupAdmin'
+import { hostText } from '../shared/host-localization'
+import { hostCopy } from './foundation/host-locale-store'
 import { createLogger } from './lib/logger'
-import { makeIdentityClient, supabase } from './supabase'
+import { makeChatClient, makeIdentityClient, supabase } from './supabase'
 import { openCloudDeviceRpcPipe, openSshDeviceRpcPipe } from './device-rpc-requester'
 import { createCrossMachineSessions, CrossMachineError, type CrossMachineSessions } from './cross-machine-sessions'
 import { appInstallFrom } from './device-action-results'
@@ -73,6 +76,7 @@ export function sharedDeviceActionCaller(deps: DeviceActionCallerDeps): DeviceAc
   const { crossMachine, desktopAuthProvider, localDeviceId, deviceActionsRuntime, state } = deps
   const machines = crossMachine()
   const caller = createDeviceActionCaller({
+    say: (text, values = {}) => hostText(hostCopy().deviceActionCaller[text], values),
     listDevices: async () => {
       const auth = await desktopAuthProvider().getAuth()
       if (!auth?.accessToken || !auth.userId) throw new Error('this machine is not signed in to 咕咕')
@@ -195,6 +199,38 @@ interface CrossMachineSessionHostDeps {
   ensureSessionpageSessionReady: (sessionId: string, trigger: string) => Promise<{ status: 'ready' } | { status: 'failed'; error: string }>
 }
 
+// App pages need to identify this computer's mounted folders even when another process hosts the sessions.
+export function installOtherMachines({ emdash, readAuth, crossMachine }: Pick<CrossMachineSessionHostDeps, 'emdash' | 'readAuth' | 'crossMachine'>): void {
+  // Owner 2026-10-01「一起收」: a person and an agent use the same cross-machine action when archiving with children.
+  emdash.setOtherMachines({
+    devices: () => crossMachine().devices(),
+    deviceRows: () => crossMachine().deviceRows(),
+    isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),
+    groupFolders: async (chatId) => {
+      const auth = await readAuth()
+      if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕, so it cannot read the group\'s folders')
+      const [mounts, here] = await Promise.all([
+        listMyMounts(makeIdentityClient(auth.accessToken) as unknown as GroupMountsRpcClient),
+        crossMachine().thisDevice(),
+      ])
+      return mountsOf(mounts, chatId).filter((mount) => mount.deviceId === here.deviceId).map((mount) => mount.path)
+    },
+    newAgentPolicy: async (chatId, startingAgentId) => {
+      const auth = await readAuth()
+      if (!auth?.accessToken || !auth.userId) throw new Error('this machine is not signed in to 咕咕, so it cannot ask the group')
+      return (await createGroupAdmin(makeChatClient(auth.accessToken), startingAgentId ?? auth.userId).checkInvitePolicy(chatId, ['agent'])).answer
+    },
+    appSpawn: (app, deviceId, action) => crossMachine().appSpawn(app, deviceId, action),
+    sessions: (since, options) => crossMachine().sessionsElsewhere(since, options),
+    sessionHome: (sessionId) => crossMachine().sessionHome(sessionId),
+    archive: (deviceId, sessionId, removeSocialIdentity) => crossMachine().archiveOn(deviceId, sessionId, removeSocialIdentity),
+    appMessage: (app, deviceId, sessionId, text, how) => crossMachine().appMessage(app, deviceId, sessionId, text, how),
+    appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
+    appHistory: (app, deviceId, sessionId, before) => crossMachine().appHistory(app, deviceId, sessionId, before),
+    runScript: async (on, script) => runScript(await scriptTarget(on, (deviceId) => crossMachine().isThisDevice(deviceId)), script),
+  })
+}
+
 export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps): void {
   const { emdash, readAuth, crossMachine, localSessionPeers, ensureSessionpageSessionReady } = deps
   emdash.setAgentSessionHost(async (name, caller, action) => {
@@ -213,29 +249,10 @@ export function installCrossMachineSessionHost(deps: CrossMachineSessionHostDeps
       app: (caller, action) => emdash.answerAppMessage(caller, action),
       appSpawn: (caller, action) => emdash.spawnAgentForApp({ extensionId: caller.extensionId, extensionName: caller.extensionName, prompt: action.prompt, ...action.spawn }),
       appCall: (caller, action) => emdash.answerAppCall(caller, action),
+      appHistory: (caller, action) => emdash.answerAppHistory(caller, action),
     })
   })
-  // Owner 2026-10-01「一起收」: a person and an agent use the same cross-machine action when archiving with children.
-  emdash.setOtherMachines({
-    devices: () => crossMachine().devices(),
-    isThisDevice: (deviceId) => crossMachine().isThisDevice(deviceId),
-    groupFolders: async (chatId) => {
-      const auth = await readAuth()
-      if (!auth?.accessToken) throw new Error('this machine is not signed in to 咕咕, so it cannot read the group\'s folders')
-      const [mounts, here] = await Promise.all([
-        listMyMounts(makeIdentityClient(auth.accessToken) as unknown as GroupMountsRpcClient),
-        crossMachine().thisDevice(),
-      ])
-      return mountsOf(mounts, chatId).filter((mount) => mount.deviceId === here.deviceId).map((mount) => mount.path)
-    },
-    appSpawn: (app, deviceId, action) => crossMachine().appSpawn(app, deviceId, action),
-    sessions: (since, options) => crossMachine().sessionsElsewhere(since, options),
-    sessionHome: (sessionId) => crossMachine().sessionHome(sessionId),
-    archive: (deviceId, sessionId, removeSocialIdentity) => crossMachine().archiveOn(deviceId, sessionId, removeSocialIdentity),
-    appMessage: (app, deviceId, sessionId, text, how) => crossMachine().appMessage(app, deviceId, sessionId, text, how),
-    appCall: (app, deviceId, action) => crossMachine().appCall(app, deviceId, action),
-    runScript: async (on, script) => runScript(await scriptTarget(on, (deviceId) => crossMachine().isThisDevice(deviceId)), script),
-  })
+  installOtherMachines({ emdash, readAuth, crossMachine })
   // Prefer a local session mapping and recover its platform credentials before opening.
   emdash.setSessionOpening({
     agentSession: async (agentId, deviceId) => {

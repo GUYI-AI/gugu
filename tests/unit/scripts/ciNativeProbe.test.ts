@@ -27,6 +27,26 @@ describe('CI 槽位的原生模块判据(#5713)', () => {
       log: () => {},
     })
     expect(attempts[0].loaded.length).toBeGreaterThan(0)
+    expect(attempts[0].failure).not.toContain('invalid mode for dlopen()')
+  })
+
+  test('forwards omitted and explicit dlopen flags without changing the argument count', () => {
+    const original = process.dlopen
+    const calls: unknown[][] = []
+    const addon = { exports: {} }
+    try {
+      process.dlopen = (...args) => { calls.push(args) }
+      probeNativeModules({
+        probes: {
+          implicit: () => process.dlopen(addon, 'implicit.node'),
+          explicit: () => process.dlopen(addon, 'explicit.node', 2),
+        },
+        log: () => {},
+      })
+    } finally {
+      process.dlopen = original
+    }
+    expect(calls).toStrictEqual([[addon, 'implicit.node'], [addon, 'explicit.node', 2]])
   })
 
   test('阴性对照:只 require、不真的用起来,必须判坏而不是判好', () => {

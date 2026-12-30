@@ -8,6 +8,7 @@ import {
 } from '@gugu/session-shared/plugins';
 import z from 'zod';
 export { PLATFORM_STANDALONE_SEARCH_ROUTE, platformStandaloneSearchGranted } from './platform-search';
+export { JS_APP_NAMES, type JsAppName } from './js-apps';
 import { hostDependencyCapability } from '../../host-dependencies/capability';
 import { acpCapability } from './capabilities/acp';
 import { authCapability } from './capabilities/auth';
@@ -89,7 +90,6 @@ export const registerPluginBehavior: (
 
 export type {
   PluginIconAsset as AgentIconAsset,
-  PluginIconVariant as AgentIconVariant,
 } from '@gugu/session-shared/plugins';
 
 // Convenience re-exports for impl packages
@@ -102,7 +102,6 @@ export {
 } from './capabilities/prompt';
 export type {
   CanonicalHookEvent,
-  HookEvent,
   HookRegistration,
   HookWaitKind,
   NotificationType,
@@ -120,6 +119,7 @@ export {
 // Capability behavior interfaces — needed for dts portability
 export type {
   IAcpBehavior,
+  AcpTextOnlyRun,
   AcpErrorExplanation,
   AcpBridgeSource,
   AcpCommandDiscoveryContext,
@@ -139,17 +139,15 @@ export type {
   LiveSettingDimension,
   LiveSettingsCapability,
 } from './capabilities/acp';
-export { UNSUPPORTED_LIVE_SETTINGS, liveSettingsCapabilitySchema, guguBridgeRevert, guguBridgeRevertSince, guguRevertPoint } from './capabilities/acp';
+export { liveSettingsCapabilitySchema, guguBridgeRevert, guguBridgeRevertSince, guguRevertPoint } from './capabilities/acp';
 export type {
   AgentAuthContext,
   AgentAuthDescriptor,
-  AgentAuthMethod,
   AgentAuthStatus,
   HarnessModelCredentialStatus,
   IAgentAuthBehavior,
 } from './capabilities/auth';
 
-export { apiKeyConnectionEndpoint } from './capabilities/api-key-connection';
 export type { HarnessPresence, HarnessPresenceFile, HarnessPresenceStatus, HooksDescriptor, IHooksBehavior } from './capabilities/hooks';
 export type {
   ISubscriptionBehavior,
@@ -180,10 +178,7 @@ export type {
   AgentMemoryScope,
 } from './capabilities/memory';
 export {
-  memoryChannelsForScope,
   memoryEntriesForScope,
-  memorySourceToProviderId,
-  PERSISTED_MEMORY_SOURCE_IDS,
   readAgentMemoryDocuments,
 } from './capabilities/memory';
 export type {
@@ -209,6 +204,7 @@ export type {
   AgentHomeImportGroup,
   NativeHome,
   HarnessSkills,
+  HarnessSandbox,
   ShellEnv,
   AgentFirstRunState,
   AgentFirstRunStateContext,
@@ -238,7 +234,6 @@ export type {
   SessionMaterialization,
   SessionMaterializationField,
   SessionCoexistence,
-  SessionCoexistenceDimension,
   SessionMaterializationContext,
   SessionRuntimeCompatibility,
   SessionBundleNativeChannel,
@@ -278,6 +273,7 @@ export {
 // 这个桶进渲染包,加一行 node import 会让浏览器里一批组件测试集体炸(见那边注释)。
 export {
   AGENT_HOMES_DIRNAME,
+  agentHomesHome,
   agentHomeSegments,
   type ResolvedAgentHome,
 } from './capabilities/config-root';
@@ -306,24 +302,14 @@ export {
 } from './capabilities/support-tier';
 export {
   BASE_SESSION_COEXISTENCE,
-  SESSION_BUNDLE_UNIT_DIMENSIONS,
-  SESSION_COEXISTENCE_DIMENSIONS,
   resolveSessionCoexistence,
 } from './capabilities/session-bundle';
 export type {
-  TuiHookReturn,
-  TuiHooksShape,
   TuiInterruptWrite,
 } from './capabilities/tui-coexistence';
 export {
-  TUI_HOOK_OBSERVABILITY,
   TUI_INTERRUPT_PAUSE,
-  TUI_TURN_BOUNDARY_HOOK_EVENT,
-  resolveTuiHookReturn,
-  tuiInterruptSurfaceRequirement,
   tuiInterruptWrites,
-  tuiObservabilityFromHooks,
-  tuiPauseFromInterrupt,
 } from './capabilities/tui-coexistence';
 export type { ISessionsBehavior, SessionStorageForkContext } from './capabilities/sessions';
 export type {
@@ -332,7 +318,6 @@ export type {
   ITrustBehavior,
   RuntimeArgvTrustBehavior,
   RuntimeEnvTrustBehavior,
-  TrustChannel,
   TrustContext,
 } from './capabilities/trust';
 export { AgentPluginHost } from './plugin-host';

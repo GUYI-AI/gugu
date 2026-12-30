@@ -9,15 +9,12 @@ import type {
   AgentActivityStatus,
   AgentDesiredStatus,
   AgentDisplayStatus,
-  AgentRuntimeStatus,
 } from '../types/chat'
 
 const AGENT_ACCOUNT_STATUSES: AgentAccountStatus[] = ['active', 'removed']
 const AGENT_ACTIVITY_STATUSES: AgentActivityStatus[] = ['idle', 'running']
 
 export const DEFAULT_AGENT_DISPLAY_STATUS: AgentDisplayStatus = 'offline'
-
-export const STARTING_AGENT_RUNTIME_STATUS: Extract<AgentRuntimeStatus, 'starting'> = 'starting'
 
 export function isAgentAccountStatus(value: unknown): value is AgentAccountStatus {
   return typeof value === 'string' && AGENT_ACCOUNT_STATUSES.includes(value as AgentAccountStatus)

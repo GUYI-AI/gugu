@@ -5,7 +5,7 @@ import { basename, join, sep } from 'node:path'
 import type { JsonlSearchResult } from './runtimeInfo'
 import { readDeliveryEnvelope } from './deliveryEnvelope'
 import { TranscriptAccessError } from './transcriptAccessError'
-import { asRecord, clipTitle, scanRootsOf, type TranscriptFrame, type TranscriptScanOptions, type TranscriptSourceSpec } from './transcriptSource'
+import { asRecord, clipTitle, isReceiptTurn, scanRootsOf, type TranscriptFrame, type TranscriptScanOptions, type TranscriptSourceSpec } from './transcriptSource'
 import { allTranscriptSourceSpecs, requireTranscriptSourceSpec } from './transcriptSources'
 import type {
   ImportedTranscript,
@@ -114,6 +114,7 @@ interface TranscriptDigest {
   cwd: string | null
   title: string | null
   /** 现有的 title 是不是用户亲手写的 —— 引擎拟的标题不许盖掉它。 */
+  titleIsExplicit?: boolean
   titleIsUserSet: boolean
   /** 见过至少一轮真对话。没有它的文件列出来也蒸不出记忆。 */
   sawConversation: boolean
@@ -137,6 +138,7 @@ export function absorbFrame(digest: TranscriptDigest, frame: TranscriptFrame): v
     // 用户亲手写的标题压过引擎拟的，**与出现顺序无关**（见 TranscriptFrame.explicitTitleIsUserSet）。
     // ❌ 别退回成无条件覆盖：claude 的 ai-title 常排在 custom-title 之后，那样用户改的会被盖掉。
     if (frame.explicitTitleIsUserSet || !digest.titleIsUserSet) {
+      digest.titleIsExplicit = true
       digest.title = frame.explicitTitle
       if (frame.explicitTitleIsUserSet) digest.titleIsUserSet = true
     }
@@ -147,9 +149,13 @@ export function absorbFrame(digest: TranscriptDigest, frame: TranscriptFrame): v
   }
 }
 
-/** 投递进来的那一轮只取正文:信封是写给 agent 的现场事实,摘句标题、预览与导入要的是这一轮说了什么。 */
+/**
+ * 投递进来的那一轮只取正文:信封是写给 agent 的现场事实,摘句标题、预览与导入要的是这一轮说了什么。
+ * 回执轮次在这里整轮不收(见 isReceiptTurn)。
+ */
 export function readFrame(spec: TranscriptSourceSpec, entry: Record<string, unknown>, view?: 'context'): TranscriptFrame | null {
   const frame = spec.readFrame(entry, view)
+  if (frame?.turn?.role === 'user' && isReceiptTurn(frame.turn.content)) return { ...frame, turn: undefined }
   const delivery = frame?.turn?.role === 'user' ? readDeliveryEnvelope(frame.turn.content) : null
   return delivery ? { ...frame, turn: { ...frame!.turn!, content: delivery.body } } : frame
 }
@@ -228,6 +234,23 @@ export async function describeTranscript(
     if (!frame) continue
     if (frame.sidechain) return null // 子 agent 旁支 transcript，整份都不是用户会话
     absorbFrame(digest, frame)
+  }
+  if (spec.tailTitles && (lines.length >= HEAD_LINES || info.size >= 1024 * 1024)) {
+    const start = Math.max(0, info.size - 65536)
+    const handle = await open(path, 'r').catch(() => null)
+    if (handle) {
+      try {
+        const bytes = Buffer.alloc(info.size - start)
+        const { bytesRead } = await handle.read(bytes, 0, bytes.length, start)
+        for (const line of bytes.toString('utf8', 0, bytesRead).split('\n').slice(start ? 1 : 0)) {
+          const entry = parseJsonLine(line)
+          const frame = entry && readFrame(spec, entry)
+          if (frame?.explicitTitle) absorbFrame(digest, { explicitTitle: frame.explicitTitle, explicitTitleIsUserSet: frame.explicitTitleIsUserSet })
+        }
+      } finally {
+        await handle.close()
+      }
+    }
   }
   // 头部完全没有真对话（纯命令记录/快照文件）→ 不进清单，免得选了也蒸不出内容、提交才失败。
   // 显式标题算数：引擎给过名字的会话，正文可能全在头部之后。

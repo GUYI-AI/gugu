@@ -222,8 +222,7 @@ the same classes and inline font, so the measured and painted boxes are one
 measurement. The natural width (widest line) feeds the user-bubble hug.
 
 What the paint adds never moves a box: mention icons fill a slot the
-measurement reserved, the streaming fade is opacity only, and nested code is
-coloured in place.
+measurement reserved, and nested code is coloured in place.
 
 ---
 

@@ -1,14 +1,12 @@
-import type { WebContents } from 'electron';
 import { anySignal } from '@gugu/core/shared/anySignal';
-import { createPageProtocol, type PageProtocol } from './page-protocol';
+import { createPageProtocol, type LeasablePage, type PageProtocol } from './page-protocol';
 import { LeasedPageInput } from './leased-page-input';
 import { browserPageFeedback } from '@shared/browser-page-feedback';
-import { appPresentation } from '../app-pages/bridge-host';
 
 /** Fence undispatched commands, release dispatched controls, then let the owner detach the protocol. */
-export function leasePageProtocol(contents: WebContents, options: { ready: Promise<void>; allows?(url: string): boolean; capture(params: Record<string, unknown>): Promise<unknown> }) {
+export function leasePageProtocol(contents: LeasablePage, options: { ready: Promise<void>; allows?(url: string): boolean; capture(params: Record<string, unknown>): Promise<unknown> }) {
   const commands = new AbortController(), input = new LeasedPageInput();
-  const feedback = browserPageFeedback(contents, () => appPresentation().locale);
+  const feedback = browserPageFeedback(contents);
   const lifetimes = new WeakMap<AbortSignal, AbortSignal>();
   const watched = new Map<AbortSignal, () => void>();
   const raw = createPageProtocol(contents, { ...options,

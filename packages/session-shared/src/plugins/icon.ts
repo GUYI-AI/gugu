@@ -57,4 +57,3 @@ export const iconAsset = definePluginAsset(
 );
 
 export type PluginIconAsset = InferPluginAssetType<typeof iconAsset>;
-export type PluginIconVariant = PluginIconAsset['variants'][number];

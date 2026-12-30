@@ -1,0 +1,22 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If someone has already [suggested this](https://github.com/GUYI-AI/gugu/discussions/categories/ideas), add your example to their thread.
+  - type: textarea
+    id: task
+    attributes:
+      label: What task would this improve?
+      description: Tell us who does the work and where it slows down.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: What would a good result look like?
+      placeholder: When an agent revises a shared quote, I want to see which totals changed before I approve it on my phone.
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you handle it today?
+      description: Include a small example if you have one.

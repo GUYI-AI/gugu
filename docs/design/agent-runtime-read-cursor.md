@@ -110,7 +110,7 @@ does not prove that the model saw the message or started a turn.
 - [The receipt writer](../../packages/core/src/local/agent/deliveredReadMarkers.ts)
   calls `identity.mark_read_on_deliver` for a specific message. An earlier gap
   can hold back the group watermark even when an individual receipt exists.
-  The RPC implementation lives in the separate gugu-supabase repository.
+  The RPC implementation lives in the separate gugu-backend repository.
 
 For ACP delivery see [deviceCommandRuntime.ts](../../packages/core/src/local/agent/deviceCommandRuntime.ts).
 For sending see [the messaging tools](../../apps/desktop/electron/mcp/gugu-im-server.mjs).

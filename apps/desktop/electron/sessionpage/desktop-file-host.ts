@@ -1,5 +1,5 @@
 import { join } from 'path'
-import { app, BrowserWindow, ipcMain, shell, webContents } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, shell, webContents } from 'electron'
 import { resolveGuguHome, type RuntimeAuth, type RuntimeAuthProvider } from '@gugu/core'
 import { accountAttachmentsEndpoint, drawImagePreviews } from '@gugu/core/cloud/attachmentsApi'
 import { subscribeBackendRecovered } from '@gugu/core/cloud/backendReachability'
@@ -10,38 +10,57 @@ import { egress } from '@gugu/core/shared/egress'
 import { setFileReadsOffline } from '@gugu/core/cloud/fileDownloadRetry'
 import { systemOnline } from '../foundation/egress/system-online'
 import type { BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
+import { accountHomeEnv } from '../account-closure/service'
 import { createAttachmentUploadHost } from '../attachmentUploadHost'
 import { createDesktopFileAccess, signedInFileRpc } from '../desktopFileAccess'
-import { rendererImagePreview } from '../imagePreview'
+import { windowHeldFiles } from '../heldFileRecords'
+import { rendererImagePreview, rendererMarkPicture } from '../imagePreview'
 import { createLogger } from '../lib/logger'
 import { createNativeFileHost, registerNativeFileIpc } from '../nativeFileHost'
 import { remoteFileStreams, type HeldFileSshLinks } from '../projectFileSsh'
 import { makeChatClient, makeIdentityClient } from '../supabase'
-import { loadAppFiles } from './host-api/app-host'
+import { askSaveTarget, loadFileHandlers, setFolderFileActions } from './host-api/app-host'
+import { sanitizeRemoteFileName } from '../remoteFileOpen'
+import { openedCopy, savedCopy } from '../openedFile'
+import { hostCopy } from '../host-locale-store'
+import type { MacHelperClient } from '../device-actions/native/mac-helper-client'
+import { macFileIcons } from '../device-actions/native/mac-file-icons'
+import { chatFileActions, localFileActions } from '../chatFileActions'
 import { loadPreviewProtocol, setMachineFileStreams } from './host-api/file-streams'
 import { sessionpageSurfaceKey } from './session-surface'
 import { platformAudioTranscription } from './sessionpage-platform-transcription'
 import { platformVideoGeneration } from './sessionpage-platform-video'
+import { nodeDrawAiMark } from './ai-image-label'
 import { platformImageGeneration } from './sessionpage-platform-image'
+import { dataPath } from '@gugu/core/local/state/localData'
+import { sessionDataDirFor } from '../../shared/session-layout'
 
 export function installDesktopFileHost({
-  readAuth, requireAuth, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
+  macHelper, readAuth, requireAuth, accountProcessDevice, links, linkReaches, hasEmdashBridge, appActionsFor, readOwnSessionExecution,
 }: {
+  macHelper: () => MacHelperClient | null
   readAuth: RuntimeAuthProvider['getAuth']
   requireAuth: () => Promise<RuntimeAuth>
+  accountProcessDevice?: (owner: string) => Promise<string | null>
   links: () => HeldFileSshLinks | null
   linkReaches: (deviceId: string) => Promise<boolean>
   hasEmdashBridge: () => boolean
   readOwnSessionExecution?: (sessionId: string) => Promise<unknown> | undefined
   appActionsFor: (sessionId: string) => NonNullable<BuildSocialBridgeDeps['runAppAction']>
 }) {
-  const remoteFileTempRoot = join(app.getPath('userData'), 'cache', 'remote-files')
+  const remoteFileTempRoot = dataPath(app.getPath('userData'), 'cache', 'remote-files')
   // @@@offline-now: main's file reads ask the system whether it is offline, and spend no retries then.
   setFileReadsOffline(() => !systemOnline())
-  const desktopFiles = createDesktopFileAccess({ auth: readAuth, tempRoot: remoteFileTempRoot, downloads: join(app.getPath('downloads'), '咕咕'),
+  const downloads = join(app.getPath('downloads'), '咕咕')
+  const desktopFiles = createDesktopFileAccess({ auth: readAuth, accountProcessDevice, tempRoot: remoteFileTempRoot, downloads,
     rpc: signedInFileRpc(readAuth, makeChatClient),
     fetch: egress.fetch, links,
-    deviceStore: join(resolveGuguHome(process.env), 'project-files'), home: resolveGuguHome(process.env),
+    // @@@kept-files-account-home - A window publishes what the person sends as the account's device, and the account's
+    // process is what answers other devices for it, from its own home: the kept copies and their records go there.
+    accountEnv: accountProcessDevice
+      ? accountId => windowHeldFiles(accountHomeEnv(sessionDataDirFor(app.getPath('userData'), accountId)))
+      : () => process.env,
+    home: resolveGuguHome(process.env),
     settings: accessToken => makeIdentityClient(accessToken) as unknown as SettingsTableClient,
   })
   // A file on another of this account's machines streams over its device link (`@@@machine-file-stream`).
@@ -74,7 +93,54 @@ export function installDesktopFileHost({
   subscribeBackendRecovered(resumeDeclaredUploads)
   // Main carries the desktop's file reads: its backend answering again is the windows' cue to read what the line failed.
   subscribeBackendRecovered(() => { for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send('files:back') })
-  const nativeFiles = createNativeFileHost({ attachments: attachmentUploads,
+  const icons = new Map<string, string>()
+  // What the system offers for a file on this computer, the same for a chat file's copy and a working copy's file.
+  const system: Parameters<typeof localFileActions>[0] = {
+    labels: () => hostCopy().fileActions,
+    programs: async (path, name) => {
+      try {
+        const handlers = await loadFileHandlers()
+        const programs = await (path ? handlers.fileHandlers(path) : handlers.handlersForDownload(name))
+        const helper = process.platform === 'darwin' ? macHelper() : null
+        if (!helper) return programs
+        const missing = programs.map(program => program.id).filter(id => !icons.has(id))
+        if (missing.length) {
+          try {
+            for (const [id, icon] of await macFileIcons(helper, missing, 40)) icons.set(id, icon)
+          } catch (error) {
+            createLogger('files').warn({ error }, 'Cannot load application icons')
+          }
+        }
+        return programs.map(program => ({ ...program, icon: icons.get(program.id) }))
+      }
+      catch (error) { createLogger('files').warn({ error }, 'Cannot list file handlers'); return [] }
+    },
+    reveal: async path => (await loadFileHandlers()).revealFile(path),
+    open: async (path, handler) => (await loadFileHandlers()).openFileWith({ path, handler }),
+  }
+  const fileActions = chatFileActions({
+    metadata: context => desktopFiles.providers.metadata(context),
+    local: async (context, sha) => {
+      const home = resolveGuguHome(process.env)
+      return await savedCopy(home, context, sha) ?? openedCopy(home, downloads, sha)
+    },
+    download: async ({ ref, actor }, name, sha, scope) => {
+      const saved = await desktopFiles.download(ref, actor, async revision => {
+        const owner = webContents.fromId(scope)
+        if (!owner || owner.isDestroyed() || sha !== revision) throw new Error(hostCopy().fileActions.changed)
+        return askSaveTarget(owner, sanitizeRemoteFileName(name))
+      }, null)
+      if ('status' in saved) throw new Error(hostCopy().fileActions.unavailable)
+    },
+    withFile: async ({ ref, actor }, name, sha, run) => {
+      const opened = await desktopFiles.openWith(ref, actor, name, null, undefined, undefined, run, sha)
+      if ('status' in opened) throw new Error(hostCopy().fileActions.unavailable)
+    },
+    copy: path => clipboard.writeText(path),
+    ...system,
+  })
+  setFolderFileActions(fileActions, localFileActions(system))
+  const nativeFiles = createNativeFileHost({ attachments: attachmentUploads, fileActions,
     owner: async () => (await readAuth())?.userId ?? null,
     alive: scope => !!webContents.fromId(scope) && !webContents.fromId(scope)!.isDestroyed(),
     local: desktopFiles.providers.local, ssh: desktopFiles.providers.ssh, publish: (chat, file, actor, message) => desktopFiles.publish(chat, file, undefined, actor, { message }),
@@ -89,7 +155,7 @@ export function installDesktopFileHost({
     },
     cloud: { ...desktopFiles.cloud,
       download: (scope, context, name, known) => desktopFiles.download(context.ref, context.actor,
-        async () => (await loadAppFiles()).askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
+        async () => askSaveTarget(webContents.fromId(scope) ?? null, name), known, context.signal),
       openWith: async (context, name, known, folder) => {
         const opened = await desktopFiles.openWith(context.ref, context.actor, name, known, folder, context.signal, async path => {
           const error = await shell.openPath(path)
@@ -113,7 +179,8 @@ export function installDesktopFileHost({
       resolveFile: desktopFiles.resolve,
       transcribeAudio: platformAudioTranscription(),
       generateVideo: platformVideoGeneration(),
-      generateImage: platformImageGeneration(),
+      // Drawn by the same split as previews: the window's canvas in Electron, sharp where there is no window.
+      generateImage: platformImageGeneration(process.versions.electron ? rendererMarkPicture : nodeDrawAiMark),
       publishFile: (chat, file, actor, message, next, folder) => desktopFiles.publish(chat, file, folder, actor, { message, next }),
       attachments: attachmentUploads,
       grantKey: sessionpageSurfaceKey(sessionId),

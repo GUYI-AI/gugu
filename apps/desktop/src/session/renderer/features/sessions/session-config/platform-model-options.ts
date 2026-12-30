@@ -6,36 +6,13 @@ import { offeredInModelPicker, type PlatformModelOption } from '@shared/core/age
 import { resolveModelProvider } from './model-provider';
 import { effortNamesLine } from './effort-options';
 import type { ModelProvider } from './model-provider';
-
-// 这几个**词表 key** 放在 `@/session/shared/platform-model-labels`(一个零 import 的模块),
-// 因为黑盒 e2e 也要引它们来定位平台模型那一段,而经本文件引就得连整张 renderer 模块图
-// 一起加载。原路径继续导出,产品侧的 import 一个字不用改。
-export {
-  PLATFORM_RATE_KEY,
-} from '@/session/shared/platform-model-labels';
-import {
-  PLATFORM_RATE_KEY,
-} from '@/session/shared/platform-model-labels';
+import { PLATFORM_RATE_KEY } from '@/session/shared/platform-model-labels';
+import { PLATFORM_OPTION_PREFIX, platformNamespaceCollisions, platformOptionId } from '@/session/shared/platform-model-id';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 
 /** 下拉用到的平台条目字段 —— 手机从宿主拿到的目录条目(那一侧不带协议)也喂得进同一份装配。 */
 export type PlatformModelRow = Pick<PlatformModelOption, 'id' | 'displayName' | 'creditMultiplier' | 'contextWindow'> &
   Partial<PlatformModelOption>;
-
-// 前缀编解码同样搬去了零 import 的 `@/session/shared/platform-model-id` —— 会话页主进程的会话发现
-// 工具(session_list_models / session_spawn)与咕咕主进程都要说同一件事,而它们各自是另一次打包,
-// 引不到本文件。原路径继续导出,产品侧的 import 一个字不用改。
-export {
-  PLATFORM_OPTION_PREFIX,
-  platformModelIdFromOption,
-  platformNamespaceCollisions,
-  platformOptionId,
-} from '@/session/shared/platform-model-id';
-import {
-  PLATFORM_OPTION_PREFIX,
-  platformNamespaceCollisions,
-  platformOptionId,
-} from '@/session/shared/platform-model-id';
 
 /**
  * 「×0.7」/「×2.5」。倍率是相对值不是绝对积分数,取不到就返回 null —— 调用方省掉数字,

@@ -68,7 +68,7 @@ export const APP_INSTALL_ARGS = {
   // never reaches the plain install.
   file: z.string().min(1).describe('Instead: a chat\'s .guguext, by its file link (gugu-file://<item_id>, or a whisper\'s gugu-chat://<chat_id>/<message_id>).').optional(),
   // App 市场方案 10-07: an App from the market, by its id or a name its card shows.
-  market: z.string().min(1).describe('Instead: an App from the market — its id, or the name its card shows; @<version> (radar@0.1.2) for that version.').optional(),
+  market: z.string().min(1).describe('Instead: an App from the market — its id, or the name its card shows; @<version> (khan@0.4.1) for that version.').optional(),
   // 5-minute game rounds 2-3 (10-29): an App installed on this computer — made in another chat, from the market or a card —
   // had no way into a new chat; with chat_id its installed copy goes there, as a market App's does.
   app: z.string().min(1).describe('Instead, with chat_id: an App installed on this computer, by its id — it goes into that chat; nothing is installed again.').optional(),

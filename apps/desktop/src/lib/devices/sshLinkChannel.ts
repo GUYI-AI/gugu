@@ -210,8 +210,8 @@ const linkProblems = createSelectStore<ReadonlyMap<string, SshLinkFailure | null
 /** For `useSelect`: each SSH machine's link problem right now. */
 export const sshLinkProblems: Readable<ReadonlyMap<string, SshLinkFailure | null>> = linkProblems
 
-/** 老到没法自动更新的那几台:deviceId → 请人在那台机器上跑的安装命令(随「没升成」一起来)。 */
-const reinstallCommands = new Map<string, string>()
+/** 升级失败后按机器保留手动重装命令或下载站配置提示。 */
+const reinstallCommands = new Map<string, NonNullable<SshUpgradeEvent['reinstall']>>()
 
 // A directory heartbeat describes the server, while a successful link open authenticates the SSH endpoint.
 const verifyingVersions = new Map<string, { lastSeen: string; pending: boolean }>()
@@ -427,7 +427,7 @@ const signedInListeners = new Set<(deviceId: string) => void>()
 const upgrades = createSelectStore<ReadonlyMap<string, number | null>>(new Map())
 
 
-export function sshReinstallCommand(deviceId: string): string | null {
+export function sshReinstallCommand(deviceId: string) {
   return reinstallCommands.get(deviceId) ?? null
 }
 const upgradeEventListeners = new Set<(event: SshUpgradeEvent) => void>()

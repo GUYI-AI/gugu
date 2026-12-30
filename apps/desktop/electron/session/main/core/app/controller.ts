@@ -1,25 +1,20 @@
 import { mkdir } from 'node:fs/promises';
 import { legacySessionHomeDir, migrateLegacySessionHome, sessionHomeDir } from '@main/core/app/session-home-dir';
 import { homedir } from 'node:os';
+import { prepareExample } from './example-folder';
+import type { ExampleId } from '@shared/core/app/first-screen';
+import type { SupportedLocale } from '@gugu/session-shared/format';
 import { log } from '@main/lib/logger';
 import { createRPCController } from '@shared/lib/ipc/rpc';
-import type { OpenInAppId } from '@shared/openInApps';
+import { isValidOpenInAppId, type OpenInAppId } from '@shared/openInApps';
 import { resolveWorkspace } from '../projects/utils';
 import { fileHandlers, openFileWith } from './file-handlers';
-import { appService } from './service';
+import { appService, PathNotOnThisComputer } from './service';
 
 export const appController = createRPCController({
   openExternal: async (url: string) => {
     try {
       await appService.openExternal(url);
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
-  openFileAccessSettings: async () => {
-    try {
-      await appService.openFileAccessSettings();
       return { success: true };
     } catch (error) {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -77,20 +72,13 @@ export const appController = createRPCController({
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   },
-  quit: () => {
-    try {
-      appService.quit();
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
-  },
   openIn: async (args: { app: OpenInAppId; path: string }) => {
     try {
       await appService.openIn(args);
-      return { success: true };
+      return { success: true as const };
     } catch (error) {
-      return { success: false, error: error instanceof Error ? error.message : String(error) };
+      // `missing`: the path is not on this computer — the renderer says that, not the system's words.
+      return { success: false as const, error: error instanceof Error ? error.message : String(error), missing: error instanceof PathNotOnThisComputer };
     }
   },
   fileHandlers: (args: { path: string }) => fileHandlers(args.path).catch((error: unknown) => {
@@ -107,12 +95,17 @@ export const appController = createRPCController({
   },
   checkInstalledApps: () => appService.checkInstalledApps(),
   openInMenu: () => appService.openInMenu(),
+  rememberOpenIn: async (app: OpenInAppId) => {
+    if (!isValidOpenInAppId(app)) throw new Error('Unknown Open in program');
+    await appService.rememberOpenIn(app);
+  },
   listInstalledFonts: async (args?: { refresh?: boolean }) => {
     const { fonts, cached, error } = await appService.listInstalledFonts(args?.refresh);
     return { success: !error, fonts, cached, ...(error ? { error } : {}) };
   },
   openSelectDirectoryDialog: (args: { title: string; message: string; defaultPath?: string }) =>
     appService.openSelectDirectoryDialog(args),
+  askSavePath: (args: { title?: string; defaultPath: string }) => appService.askSavePath(args),
   saveTextFile: async (args: { title: string; defaultPath: string; content: string }) => {
     try {
       return { success: true as const, path: await appService.saveTextFile(args) };
@@ -123,24 +116,16 @@ export const appController = createRPCController({
       };
     }
   },
-  minimizeWindow: () => {
-    appService.minimizeWindow();
-    return { success: true };
-  },
-  toggleMaximizeWindow: () => {
-    appService.toggleMaximizeWindow();
-    return { success: true };
-  },
   closeWindow: () => {
     appService.closeWindow();
     return { success: true };
   },
-  isWindowMaximized: () => appService.isWindowMaximized(),
   getAppVersion: () => appService.getCachedAppVersion(),
   /** 宿主机的家目录(应用内目录浏览器的起点;网页版本机项目用)。 */
   getHomeDirectory: (): string => homedir(),
-  getElectronVersion: () => process.versions.electron,
   getPlatform: () => process.platform,
+  /** A first-screen example's own folder under it, with its data (`example-folder.ts`). */
+  prepareExample: (id: ExampleId, locale: SupportedLocale) => prepareExample(homedir(), id, locale),
   // The task composer may be used before the user has opened a repository. Keep
   // its internal execution context in app-owned storage rather than mutating the
   // user's home directory or inventing a visible project selection.

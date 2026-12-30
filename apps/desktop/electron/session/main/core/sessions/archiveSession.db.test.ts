@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
+vi.mock('@main/core/settings/terminal-visibility', () => ({ assertTerminalModeAllowed: async () => {} }));
 vi.mock('electron', () => ({ app: { getPath: () => mocks.userData }, clipboard: {}, nativeImage: {} }));
 // Only the assistant ownership UI helper is replaced; close/delete/archive below are real.
 vi.mock('@/lib/retiredAssistant', async (original) => ({ ...(await original<object>()), retiredAssistant: { peek: () => ({ state: 'unknown' }), fetch: async () => ({ agentId: null, provisionDeviceId: null }), refresh: async () => undefined } }));
@@ -87,13 +88,16 @@ vi.mock('@main/core/pull-requests/pr-sync-engine', () => ({ prSyncEngine: { dele
 
 const { getProjects } = await import('../projects/operations/getProjects');
 const { listSessionHistory } = await import('../session-history/list-session-history');
-const { archiveSession, restoreSession } = await import('./archiveSession');
+const { archiveSession, restoreSession, retryDetachedArchives } = await import('./archiveSession');
 const { setOtherMachines } = await import('./session-family');
 const { events } = await import('@main/lib/events');
 const { sessionCreatedChannel } = await import('@shared/core/sessions/sessionEvents');
 const { sessionEvents } = await import('./session-events');
 const { setSessionIdentityHost } = await import('./session-identity-host');
+const detach = vi.fn(async (_operation: import('@gugu/core/cloud/sessionArchival').AgentSessionArchivalOperation) => {});
+const target = { userId: 'same-id', deviceId: 'local', revision: async () => 6, detach };
 const identityHost = {
+  detachmentTarget: vi.fn(async (): Promise<typeof target | null> => null),
   archive: vi.fn(async (_sessionId: string, confirmedRemoval?: RemovedSessionIdentity): Promise<RemovedSessionIdentity | null> => confirmedRemoval ?? null),
   release: vi.fn(async (_identity: RemovedSessionIdentity) => {}),
   restore: vi.fn(async (_target: { projectId: string; sessionId: string }, _identity: RemovedSessionIdentity) => {}),
@@ -106,6 +110,8 @@ beforeEach(async () => {
   mocks.life.restore.mockReset();
   mocks.life.restore.mockImplementation(async (_id, commit) => commit(() => {}));
   mocks.owner = null;
+  detach.mockReset();
+  identityHost.detachmentTarget.mockReset();
   identityHost.archive.mockReset(); identityHost.archive.mockImplementation(async (_id, receipt) => receipt ?? null);
   identityHost.release.mockReset(); identityHost.restore.mockReset();
   setSessionIdentityHost(identityHost);
@@ -171,23 +177,88 @@ describe('archiveSession', () => {
     mocks.db = undefined;
   });
 
-  it('waits for the cloud receipt before any local archival and leaves failure retryable', async () => {
+  it('persists the interval before detach and replays it without replacing the agent', async () => {
     insertSession('needs-cloud');
-    const receipt = Promise.withResolvers<RemovedSessionIdentity | null>();
-    identityHost.archive.mockReturnValueOnce(receipt.promise);
-    const pending = archiveSession('p1', 'needs-cloud');
-    await vi.waitFor(() => expect(identityHost.archive).toHaveBeenCalledWith('needs-cloud', undefined));
+    identityHost.detachmentTarget.mockResolvedValue(target);
+    detach.mockRejectedValueOnce(new Error('lost response'));
+    await expect(archiveSession('p1', 'needs-cloud')).rejects.toThrow('agent_detach_pending');
     expect(archivedAt('needs-cloud')).toBeNull();
-    expect(mocks.stopped).toEqual([]);
-    expect(fixture.sqlite.prepare("SELECT key FROM kv WHERE key='session-archival:needs-cloud'").get()).toBeUndefined();
-    receipt.reject(new Error('Identity removal needs a connection'));
-    await expect(pending).rejects.toThrow('needs a connection');
-    expect(archivedAt('needs-cloud')).toBeNull();
+    const pending = detach.mock.calls[0][0];
+    expect(pending.revision).toBe(7);
+    expect(fixture.sqlite.prepare("SELECT value FROM kv WHERE key='pending-detached-archive:needs-cloud'").get()).toBeDefined();
+    await retryDetachedArchives();
+    expect(detach.mock.calls[1][0]).toEqual(pending);
+    expect(fixture.sqlite.prepare("SELECT value FROM kv WHERE key='pending-detached-archive:needs-cloud'").get()).toBeUndefined();
+    await expect(archiveSession('p1', 'needs-cloud')).resolves.toEqual({ archived: [], unreached: [] });
+    await restoreSession('p1', 'needs-cloud');
+    const { sessionArchivalState } = await import('./session-archival');
+    const interval = sessionArchivalState('needs-cloud')?.intervals[0];
+    expect(interval?.id).toBe(pending.intervals[0].id);
+    expect(interval?.restoredAt).toBeTruthy();
+    await retryDetachedArchives();
+    expect(detach).toHaveBeenCalledTimes(2);
+    expect(identityHost.archive).not.toHaveBeenCalled();
     expect(identityHost.release).not.toHaveBeenCalled();
-    identityHost.archive.mockResolvedValueOnce({ userId: 'old-identity', removedAt: '2026-10-31T00:00:00Z' });
-    await archiveSession('p1', 'needs-cloud');
-    expect(archivedAt('needs-cloud')).not.toBeNull();
-    expect(identityHost.release).toHaveBeenCalledWith({ userId: 'old-identity', removedAt: '2026-10-31T00:00:00Z' });
+    expect(identityHost.restore).not.toHaveBeenCalled();
+  });
+
+  it.each(['57014', '55P03', 'PGRST301', '42501', 'PT409'])('keeps the original request after a lost reply and retry failure %s', async code => {
+    insertSession('lost');
+    identityHost.detachmentTarget.mockResolvedValue(target);
+    detach.mockRejectedValueOnce(new Error('lost response'))
+      .mockRejectedValueOnce(Object.assign(new Error('retry failed'), { code }));
+    await expect(archiveSession('p1', 'lost')).rejects.toThrow('agent_detach_pending');
+    await retryDetachedArchives();
+    expect(archivedAt('lost')).toBeNull();
+    await expect(archiveSession('p1', 'lost', { removeSocialIdentity: false })).rejects.toThrow('agent_detach_pending');
+    await retryDetachedArchives();
+    expect(detach).toHaveBeenCalledTimes(3);
+    expect(detach.mock.calls[2]).toEqual(detach.mock.calls[0]);
+    expect(archivedAt('lost')).toBeTruthy();
+    await retryDetachedArchives();
+    expect(detach).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not replay a definite refusal or rebind an ambiguous archive to another identity', async () => {
+    insertSession('denied');
+    identityHost.detachmentTarget.mockResolvedValue(target);
+    detach.mockRejectedValueOnce(Object.assign(new Error('denied'), { code: '42501' }));
+    await expect(archiveSession('p1', 'denied')).rejects.toThrow('denied');
+    await retryDetachedArchives();
+    expect(detach).toHaveBeenCalledTimes(1);
+    expect(archivedAt('denied')).toBeNull();
+    detach.mockRejectedValueOnce(new Error('timeout'));
+    await expect(archiveSession('p1', 'denied')).rejects.toThrow('agent_detach_pending');
+    await expect(archiveSession('p1', 'denied', { removeSocialIdentity: false })).rejects.toThrow('agent_detach_pending');
+    identityHost.detachmentTarget.mockResolvedValue({ ...target, userId: 'changed' });
+    await expect(archiveSession('p1', 'denied')).rejects.toThrow('no longer matches');
+    expect(detach).toHaveBeenCalledTimes(2);
+    expect(archivedAt('denied')).toBeNull();
+  });
+
+  it.each(['P0001', '55P03', '40P01', 'PT409', 'PGRST202'])('does not detach after denial %s when the owner chooses to keep seats', async code => {
+    insertSession('keep');
+    identityHost.detachmentTarget.mockResolvedValue(target);
+    detach.mockRejectedValueOnce(Object.assign(new Error('transaction rejected'), { code }));
+    await expect(archiveSession('p1', 'keep')).rejects.toThrow('transaction rejected');
+    await archiveSession('p1', 'keep', { removeSocialIdentity: false });
+    await retryDetachedArchives();
+    await expect(archiveSession('p1', 'keep', { removeSocialIdentity: true })).rejects.toMatchObject({ code: '55000', message: 'agent_restore_before_detach' });
+    expect(detach).toHaveBeenCalledTimes(1);
+  });
+
+  it('deleting a project skips its archived retained agent and archives the active task', async () => {
+    insertSession('retained');
+    insertSession('active');
+    await archiveSession('p1', 'retained', { removeSocialIdentity: false });
+    identityHost.detachmentTarget.mockResolvedValue(target);
+    const original = archivedAt('retained');
+    await expect(archiveSession('p1', 'retained')).resolves.toEqual({ archived: [], unreached: [] });
+    await (await import('../projects/operations/deleteProject')).deleteProject('p1');
+    expect(archivedAt('retained')).toBe(original);
+    expect(archivedAt('active')).not.toBeNull();
+    expect(detach).toHaveBeenCalledTimes(1);
+    expect(identityHost.detachmentTarget).not.toHaveBeenCalledWith('retained');
   });
 
   it('keeps the existing offline archive and restore path when removal is explicitly false', async () => {
@@ -208,8 +279,7 @@ describe('archiveSession', () => {
     fixture.sqlite.prepare('UPDATE sessions SET config=? WHERE id=?').run(config, 'same-task');
     fixture.sqlite.prepare("INSERT INTO messages (id, session_id, content, sender) VALUES ('old-message', 'same-task', 'original history', 'user')").run();
     const receipt = { userId: 'old-identity', removedAt: '2026-10-31T00:00:00Z' };
-    identityHost.archive.mockResolvedValueOnce(receipt);
-    await archiveSession('p1', 'same-task');
+    await archiveSession('p1', 'same-task', {}, receipt);
     identityHost.restore.mockRejectedValueOnce(new Error('new identity provisioning unavailable'));
     await expect(restoreSession('p1', 'same-task')).rejects.toThrow('provisioning unavailable');
     expect(archivedAt('same-task')).not.toBeNull();
@@ -482,7 +552,6 @@ describe('archiveSession', () => {
       deviceId,
       label: deviceId,
       session: { conversationId: id, projectId: `p-${deviceId}`, parentConversationId: parent } as SessionpageSessionSummary,
-      listsAgents: true,
     });
     const appMessage = vi.fn();
     const appCall = vi.fn();
@@ -501,13 +570,14 @@ describe('archiveSession', () => {
         ],
         unreached: [{ deviceId: 'dev-d', label: 'dev-d', detail: 'offline' }],
       }));
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions,
         archive: async (_deviceId, sessionId) => {
           archivedThere.push(sessionId);
         },
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
 
       const outcome = await archiveSession('p1', 'parent', { withChildren: true });
@@ -531,13 +601,14 @@ describe('archiveSession', () => {
     it('那台机器收不动的那一条说出来,别的照收;问不到别的机器也说出来', async () => {
       insertSession('parent');
       insertSession('child', { parent: 'parent' });
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions: async () => ({ sessions: [remote('b-child', 'dev-b', 'parent')], unreached: [] }),
         archive: async () => {
           throw new Error('on "dev-b" (device:dev-b): failed to stop ACP conversation');
         },
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
       expect(await archiveSession('p1', 'parent', { withChildren: true })).toEqual({
         archived: [
@@ -548,13 +619,14 @@ describe('archiveSession', () => {
       });
 
       insertSession('second');
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(),
         sessions: async () => {
           throw new Error('not signed in');
         },
         archive: vi.fn(),
         appMessage,
         appCall,
+        appHistory: vi.fn(),
       });
       expect((await archiveSession('p1', 'second', { withChildren: true })).unreached).toEqual([
         { deviceId: null, label: null, detail: 'other machines were not asked (not signed in)' },
@@ -565,7 +637,7 @@ describe('archiveSession', () => {
     it('不勾「连同子会话」就只动点名的这一条,别的机器一台都不问', async () => {
       insertSession('only');
       const sessions = vi.fn();
-      setOtherMachines({ devices: async () => [], isThisDevice: async () => false, groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall });
+      setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(), appMessage, appCall, appHistory: vi.fn() });
       await archiveSession('p1', 'only');
       expect(sessions).not.toHaveBeenCalled();
     });
@@ -609,7 +681,7 @@ describe('restoreSession(内部接口,UI 上没有入口)', () => {
     const adapter = vi.fn(() => { throw new Error('Restore must not start a provider'); });
     const owner = new SessionLife({
       sessions: () => ['restore-real'], store: () => store, adapter,
-      forks: () => [], allForks: () => [], parentOf: () => null,
+      forks: () => [], parentOf: () => null,
       ownedBy: async () => true, markRead: async () => {}, letGo: async () => {}, reportFailure: async () => {},
       publish, removed: () => {}, failed: (_id, error) => { throw error; },
       logger: { info: () => {} }, now: Date.now,

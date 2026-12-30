@@ -9,6 +9,8 @@
   --phone-chat-dock-inline-inset: 12px;
   padding-inline: var(--phone-chat-dock-inline-inset);
 }
+/* An agent's messages start on that same edge, as a group's avatars do. */
+[data-phone-shell] [data-agent-conversation] { --chat-content-gutter: 12px; }
 /* Remove the nested desktop inset. */
 [data-phone-shell] [data-chat-bottom-dock] { --phone-composer-inline-pad: 0px; }
 /* The New agent page keeps its dock's own bottom inset (agent-watch.css), the expanded editor's: Send and Expand stay put
@@ -57,7 +59,6 @@
   --font-title: 18px;
   --lh-title: normal;
   --font-weight-semibold: 700;
-  --session-header-side-width: 92px;
   --icon-md: 24px;
   --icon-lg: 24px;
   height: 48px;

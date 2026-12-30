@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useAuth } from '@/store/auth'
+import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { openPhoneAgentSetup } from '../../mobile/local-agent/PhoneAgentSetupState'
 import { platform } from '@/platform'
 import './session-flow-catalog'
@@ -9,7 +10,8 @@ import './session-flow-catalog'
 export function PhoneHostSetupEntry() {
   const { t } = useTranslation('mobileTaskFlow')
   const ownerId = useAuth().user?.id
-  if (!ownerId || !platform.capabilities.phoneAgentHost) return null
+  const phoneAgents = usePhoneAgentsOffered()
+  if (!ownerId || !phoneAgents || !platform.capabilities.phoneAgentHost) return null
   return (
     <Button variant="secondary" size="lg" data-testid="agent-watch-setup-phone" onClick={() => openPhoneAgentSetup(ownerId)}>
       {t('setupPhone')}

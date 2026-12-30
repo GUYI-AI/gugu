@@ -2,17 +2,23 @@ import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 
-function worklet(rate: number) {
-  let Processor: new () => { port: { onmessage(event: { data: string }): void }; process(input: Float32Array[][], output: Float32Array[][]): boolean }
+function worklet(rate: number, call = false) {
+  let Processor: new (options: { processorOptions: { call: boolean } }) => { port: { onmessage(event: { data: string }): void }; process(input: Float32Array[][], output: Float32Array[][]): boolean }
   const messages: { pcm?: ArrayBuffer; level?: number; stopped?: boolean }[] = []
   vm.runInNewContext(readFileSync(new URL('../../../../apps/desktop/src/lib/voice/pcm-worklet.mjs', import.meta.url), 'utf8'), {
     sampleRate: rate,
     AudioWorkletProcessor: class { port = { onmessage: null, postMessage: (data: typeof messages[number]) => messages.push(data) } },
     registerProcessor: (_name: string, implementation: typeof Processor) => { Processor = implementation },
   })
-  return { processor: new Processor!(), messages }
+  return { processor: new Processor!({ processorOptions: { call } }), messages }
 }
 describe('microphone PCM worklet', () => {
+  it.each([44100, 48000])('provides fifty 20 ms call packets per second at %i Hz', rate => {
+    const { processor, messages } = worklet(rate, true)
+    processor.process([[new Float32Array(rate).fill(.5)]], [])
+    expect(messages).toHaveLength(50)
+    expect(messages.every(message => message.pcm?.byteLength === 640)).toBe(true)
+  })
   it.each([44100, 48000])('resamples %i Hz stereo across render quanta to 24 kHz mono little-endian PCM', rate => {
     const { processor, messages } = worklet(rate)
     for (let frame = 0; frame < rate; frame += 128) {

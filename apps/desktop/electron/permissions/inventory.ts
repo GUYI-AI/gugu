@@ -20,7 +20,7 @@ export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
   ...entries('owner', 'high', `message_send_as_owner`),
   ...entries('social', 'high', `contact_friend message_invite topic_invite topic_open group_create group_add_agent group_join_decide`),
   ...entries('permission', 'high', `app_install app_manage group_remove_member group_set_role group_update
-    group_webhook
+    group_webhook group_bot
     group_folder_add group_folder_remove session_archive`),
   ...entries('send', 'medium', 'web_search'),
   // html_preview runs the agent's own page in a sandboxed, storage-less window; like a fence in chat, that page may
@@ -29,7 +29,7 @@ export const CORE_TOOL_RISKS: Readonly<Record<string, ToolRisk>> = {
   // The password tools carry no value to the agent: listing reads names only, and fill/save file a request the vault puts
   // to the person (its own card, its own grants), so no second confirmation is stacked here.
   ...entries('read', 'medium', 'password_credentials'),
-  ...entries('write', 'medium', 'password_fill password_save'),
+  ...entries('write', 'medium', 'password_fill password_save password_run'),
   // Wrappers are expanded before evaluation. Their own entries do not confer permission on the payload.
   ...entries('execute', 'high', 'catalog_call device_call'),
 }

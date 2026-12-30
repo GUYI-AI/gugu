@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { provider, BAIDU_PAN_APP_FOLDER } from './index';
+import { provider } from './index';
 import { summary } from './summary';
 
 describe('Baidu Netdisk connection metadata', () => {
@@ -9,7 +9,6 @@ describe('Baidu Netdisk connection metadata', () => {
       kind: 'mcp-oauth', serverUrl: 'https://mcp-pan.baidu.com/sse', transport: 'sse',
       registration: 'pre-registered', custody: 'platform',
     }]);
-    expect(BAIDU_PAN_APP_FOLDER).toBe('/apps/咕咕');
     expect(JSON.stringify(provider.capabilities)).not.toContain('client_secret');
   });
   it('states the folder limit in both the card and authorization copy in both languages', () => {

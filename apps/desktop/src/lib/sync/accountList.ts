@@ -5,16 +5,21 @@
  */
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
+import { isRoomChat } from '@gugu/core/shared/ui/chatModels'
+import type { MessageArrival } from '@gugu/core/shared/ui/notificationModels'
 import { desktopIpc } from '../../platform/desktopIpc'
 import { nativePersonalPublicationChannel } from '../../session/shared/core/sessions/sessionEvents'
-import { readAliasChange, readIdentityRemoval, readRevisionResourceKey, type AccountRevisionOperation } from '../account/accountEvents'
+import { headOf, PAGE, readIdentityRemoval, type AccountRevisionOperation } from '@gugu/core/shared/accountLog'
+import { readAliasChange, readRevisionResourceKey } from '../account/accountEvents'
 import { followAccountEvents } from '../account/followAccountEvents'
-import { createAccountLog, headOf, PAGE, type AccountListeners } from '../account/accountLog'
+import { createAccountLog, type AccountListeners } from '../account/accountLog'
 import { askPeople, type Identity, type PeopleAsk } from '../account/displayIdentity'
 import { isBeingRead, readPeopleInto } from '../account/readPeopleInto'
 import { noteAttachmentChanged, noteAttachmentChangesSkipped } from '../attachmentChanges'
 import { ownedAgents, placeOwnedAgents } from '../ownedAgents'
 import { clearChatRemovalFacts, publishChatRemovalFacts } from '../chatRemovalBridge'
+import { shownAs } from '../contactDisplayName'
+import { readMyAliases } from '../messages/chatNotificationFaces'
 import * as channels from '../connection'
 import { requests } from '../connection/clock'
 import { link } from '../connection/link'
@@ -24,9 +29,13 @@ import { IdentityWriteError } from '../localSyncDb'
 import { rendererLogger } from '../log'
 import { announceMessageArrivals } from '../messageArrivals'
 import { announceMessageGone } from '../messageGone'
+import { announceLiveCalls, whisperCallsOf } from '../messages/liveCalls'
 import { ingestMessages, prefetchMessages } from '../messageIngest'
 import { messagePreviewLines } from '../messagePreviews'
-import { isChatOnScreen } from '../onScreenChat'
+import { isAppActive, isChatOnScreen } from '../onScreenChat'
+import { isSessionOnScreen } from '../nativeConversationVisibility'
+import { isConversationOf } from '../ownedAgentConversation'
+import { ownerNoticeArrival, watchOwnerNotices } from './ownerNotices'
 import { cloudReadTarget, writeRead } from '../readWriter'
 import { hasLine, subscribeRoomChanges } from '../roomChanges'
 import { announceRosterCells, announceRosterChanges, bindRosters } from '../rosterChanges'
@@ -34,9 +43,9 @@ import { commitSeatSettings } from '../seatSettings'
 import { chatDb, dataClient } from '../supabase'
 import { announceTopicLineChange } from '../topicLineChanges'
 import { topicService } from '../topics'
-import { arrivalOf, createAlertClaims, createCardListing, createCardReads, notify, type AlertSettings } from './alerts'
+import { arrivalOf, arrivalOfPreview, createAlertClaims, createCardListing, createCardReads, createMissedCalls, drawsMessageCard, notify, type AlertSettings, type CardNames } from './alerts'
 import { createCellTable } from './cells'
-import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from './conversation'
+import { isListed, lineOf, type Conversation, type ListRow, type Preview, type Setting } from '@gugu/core/shared/chat-list/conversation'
 import { createInView } from './inView'
 import { forgetArchivedGroups, noteGroupArchived } from '../groups/archivedGroupsRead'
 import { aliasKey } from './listAnswers'
@@ -45,7 +54,7 @@ import { createListRead, type Announced, type ListNotice } from './listRead'
 import { createListView } from './listView'
 import { createLocalWrites } from './localWrites'
 import { createRosters, restoredRoster } from './rosters'
-import { optionalText, text } from './wire'
+import { optionalText, text } from '@gugu/core/shared/chat-list/wire'
 
 const log = rendererLogger('sync/account')
 const PEOPLE = 'people'
@@ -101,9 +110,12 @@ export function createAccountList(at: {
   const viewerId = repository.accountId
   let stopped = false
   const claim = createAlertClaims()
-  const cardReads = createCardReads(viewerId)
+  const missed = createMissedCalls()
   // @@@cold-start-card: my list as the last run stored it, read before this run stores anything over it.
   const lastRun = repository.snapshot().chat
+  // An agent's unread notices to me count as its conversation's unread ones on the card (@@@owner-notices).
+  const cardReads = createCardReads(viewerId, lastRun.map(({ id }) => id),
+    row => row.kind === 'dm' && !!row.peer_user_id && notices.unread(row.peer_user_id))
   const cardListing = createCardListing(viewerId, lastRun.length ? new Map(lastRun.map(({ id, value }) => [id, lineOf(value).latest_seq])) : null)
   const failed = (what: string) => (error: unknown): void => { if (!stopped) log.error({ error: String(error) }, what) }
   // @@@owned-agents-changed — the main process keeps its own copy of my agents' names (the tasks' names) and naming
@@ -176,6 +188,17 @@ export function createAccountList(at: {
   const load = { read: false, state: 'idle' as ListLoad['state'] }
   const say = (next: Partial<ListLoad>): void => { Object.assign(load, next); at.load({ ...load }) }
 
+  const notices = watchOwnerNotices({
+    tell: (notice) => {
+      const chat = view.rows().find(row => isConversationOf(row.kind, row.peer_user_id, notice.agentUserId))
+      if (!chat) return false
+      // Looking at that session is looking at the conversation; the conversation itself is `notify`'s to judge.
+      if (!(isAppActive() && isSessionOnScreen(notice.sessionId))) ring(ownerNoticeArrival(notice, chat), chat, chat.id)
+      return true
+    },
+    unreadChanged: replaced => { if (answered) cardReads(shown, replaced) },
+  })
+
   const view = createListView({
     table,
     quote: previews => messagePreviewLines(previews.map(preview => ({ preview: optionalText(preview, 'preview'), source: optionalText(preview, 'preview_source'), truncated: preview.preview_source_truncated === true }))),
@@ -184,6 +207,7 @@ export function createAccountList(at: {
       shown = rows
       at.publish(rows)
       if (answered) cardReads(rows)
+      notices.retry()
     },
     store: cells => void storeConversations(repository, cells).catch(failed('my list could not be stored')),
     keeps: id => list.isUndecided(id),
@@ -255,20 +279,57 @@ export function createAccountList(at: {
     view.flush()
     // An App package is read once per message; a banner's claim is the alerts' (a message said again may now be due).
     announceMessageArrivals(viewerId, messages.filter(({ first }) => first).flatMap(arrivalOf))
-    const arrivals = messages.flatMap(arrivalOf)
-    const rows = new Map(view.rows().map(row => [row.id, row])), identities = imSelectors.identitiesById(repository.snapshot())
-    for (const message of arrivals) {
+    announceLiveCalls(whisperCallsOf(messages))
+    const rows = new Map(view.rows().map(row => [row.id, row]))
+    for (const message of messages.flatMap(arrivalOf)) {
+      if (message.calls) missed.heard(message.chat_id, message.seq)
       const chat = rows.get(message.chat_id)
       if (!chat) { log.error({ chatId: message.chat_id }, 'an announced message has no row'); continue }
-      void notify(message, chat, { accountId: viewerId, settings: at.alerts(), onScreen: isChatOnScreen, isCurrent: () => !stopped, claim,
-        peerName: chat.peer_user_id ? identities[chat.peer_user_id]?.display_name ?? null : null }).catch(failed('a message could not be notified of'))
+      ring(message, chat)
     }
+  }
+
+  function ring(message: MessageArrival, chat: ChatItem, replaces?: string): void {
+    void notify(message, chat, { accountId: viewerId, settings: at.alerts(), onScreen: isChatOnScreen, isCurrent: () => !stopped, claim, replaces,
+      peerName: chat.peer_user_id ? imSelectors.identitiesById(repository.snapshot())[chat.peer_user_id]?.display_name ?? null : null,
+    }).catch(failed('a message could not be notified of'))
+  }
+
+  /** What the list holds about who wrote what (@@@cold-start-card), a caller named as I call them in `aliases`. */
+  function cardNames(aliases: Readonly<Record<string, string | null>>): CardNames {
+    const identities = imSelectors.identitiesById(repository.snapshot())
+    const name = (id: unknown): string | null => typeof id === 'string' ? identities[id]?.display_name ?? null : null
+    return {
+      peer: row => name(row.peer_user_id),
+      // The row's latest call as the list holds it says who wrote it.
+      caller: (row) => {
+        const c = table.get(row.id), id = c ? lineOf(c).latest_call?.sender_user_id : null, own = name(id)
+        return typeof id === 'string' && own ? shownAs(own, aliases[id]) : null
+      },
+      // A row without its cell is not listed: whose its newest message is cannot be told.
+      newestMine: (row) => { const c = table.get(row.id); return !c || lineOf(c).preview?.sender_user_id === viewerId },
+    }
+  }
+
+  /** @@@catch-up - one banner for all of it, the newest; and none for a person who is looking at the app already. */
+  function catchUp(): void {
+    if (stopped || !answered) return
+    view.flush()
+    const rows = view.rows()
+    // Only which conversation rings is taken from this; the banner names people itself, so no aliases are read here.
+    const newest = missed.take(rows, cardNames({})).at(-1)
+    if (!newest || isAppActive()) return
+    const chat = rows.find(row => row.id === newest.id), c = table.get(newest.id)
+    if (!chat || !c) return
+    const line = lineOf(c), message = isRoomChat(chat.kind) ? line.latest_call : line.preview
+    if (!message) return
+    ring(arrivalOfPreview(chat.id, message, optionalText(message, 'send_group_id'), true), chat)
   }
 
   // ── Reads ────────────────────────────────────────────────────────────────
 
   const list = createListRead({
-    viewerId, table, connection: channels, link, clock: requests, people, heard, unnamed, announce, told, behind,
+    viewerId, table, connection: channels, link, clock: requests, people, heard, unnamed, announce, told, behind, answered: catchUp,
     server: {
       myList: ids => ask(chatDb.rpc('my_list', ids ? { p_chat_ids: [...ids] } : {})),
       isMember: async id => await ask(chatDb.rpc('is_member', { p_chat_id: id })) === true,
@@ -280,15 +341,12 @@ export function createAccountList(at: {
       view.flush()
       if (!answered) {
         cardReads(shown)
-        const identities = imSelectors.identitiesById(repository.snapshot())
-        const name = (id: unknown): string | null => typeof id === 'string' ? identities[id]?.display_name ?? null : null
-        cardListing(shown, {
-          peer: row => name(row.peer_user_id),
-          // The row's latest call as the list holds it says who wrote it (@@@cold-start-card).
-          caller: (row) => { const c = table.get(row.id); return c ? name(lineOf(c).latest_call?.sender_user_id) : null },
-          // A row without its cell is not listed: whose its newest message is cannot be told.
-          newestMine: (row) => { const c = table.get(row.id); return !c || lineOf(c).preview?.sender_user_id === viewerId },
-        })
+        // @@@card-caller-alias - aliases are not kept across runs, so at the first answer they are still to be read. Only a
+        // host that draws the card waits for them; a failed read lists under people's own names.
+        if (drawsMessageCard()) void readMyAliases().catch((error: unknown): Record<string, string | null> => {
+          failed('my aliases could not be read for the message card')(error)
+          return {}
+        }).then((aliases) => { if (!stopped) cardListing(shown, cardNames(aliases)) })
       }
       answered = true
       say({ read: true, state: 'idle' })
@@ -390,12 +448,15 @@ export function createAccountList(at: {
     bindRosters(viewerId, rosters),
     followAccountEvents({ accountId: viewerId, listen: channels.listenAccount, onAnswered: channels.onAnswered, link }),
     desktopIpc()?.eventOn(nativePersonalPublicationChannel.name, hint) ?? (() => undefined),
+    notices.stop,
   ]
   window.addEventListener(nativePersonalPublicationChannel.name, onPhone)
   window.addEventListener('gugu:ios-push-reconcile', onPush)
   view.mark(table.all().map(c => c.id))
   view.flush()
-  if (view.rows().length) say({ read: true })
+  // None kept here: they are waited for from now on, also while there is no connection to ask on. ❌ said only once the read
+  // goes: the App's first page is drawn when the kept list was looked at (chatListRestored), and would wait for the network.
+  say(view.rows().length ? { read: true } : { state: 'loading' })
   // Their newest messages kept here, into memory: what is opened paints in its first frame, with no connection too.
   void prefetchMessages(viewerId, view.rows().map(row => row.id)).catch(failed('kept messages could not be read'))
   list.start()

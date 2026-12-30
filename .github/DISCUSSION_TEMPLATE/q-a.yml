@@ -1,0 +1,23 @@
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [previous answers](https://github.com/GUYI-AI/gugu/discussions/categories/q-a) for the same task. Use sample names and remove personal details, keys and webhook addresses.
+  - type: textarea
+    id: question
+    attributes:
+      label: What are you trying to do?
+      description: Share your question or the steps that led to the problem.
+      placeholder: I sent a task from my phone and want to find the file on my computer.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened?
+      description: For a bug, include the expected result, the actual result and the last step that worked.
+  - type: input
+    id: environment
+    attributes:
+      label: Gugu version and operating system
+      description: For a remote task, add the device running the agent and the engine you selected.

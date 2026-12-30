@@ -175,10 +175,6 @@ function ComboboxEmpty({ className, ...props }: FixedDataSlotProps<ComboboxPrimi
   return <ComboboxPrimitive.Empty data-slot="combobox-empty" className={cx(menu.menuNote, styles.comboboxEmpty, typeof className === 'string' ? className : undefined)} {...props} />;
 }
 
-export function useComboboxAnchor() {
-  return React.useRef<HTMLDivElement | null>(null);
-}
-
 export const Combobox = {
   Root: ComboboxRoot,
   Trigger: ComboboxTrigger,

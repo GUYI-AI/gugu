@@ -31,7 +31,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function mount(resolve: PromptLinkResolver, mentionProvider?: ContextMentionProvider, chatHost = false) {
+async function mount(resolve: PromptLinkResolver, mentionProvider?: ContextMentionProvider, chatHost = false, mobile = false) {
   const api: { current: PromptEditorRef | null } = { current: null }
   const submitted: string[] = []
   host = document.createElement('div')
@@ -44,7 +44,7 @@ async function mount(resolve: PromptLinkResolver, mentionProvider?: ContextMenti
   root.render(
     <SessionLocalizationProvider>
       <PromptLinkResolverContext.Provider value={resolve}>
-        <ChatComposer editorApiRef={api} mentionProvider={mentionProvider} editorOptions={{ messageChat: id }} onSubmit={(text) => { submitted.push(text) }} />
+        <ChatComposer mobile={mobile} editorApiRef={api} mentionProvider={mentionProvider} editorOptions={{ messageChat: id }} onSubmit={(text) => { submitted.push(text) }} />
       </PromptLinkResolverContext.Provider>
     </SessionLocalizationProvider>,
   )
@@ -137,7 +137,7 @@ describe('Gugu links in the real composer editor', () => {
   it('keeps the caret inside the phone composer after six pastes and their async completions', async () => {
     await page.viewport(375, 680)
     const lookup = Promise.withResolvers<DraftLinkName>()
-    const { editor, editable } = await mount(() => lookup.promise)
+    const { editor, editable } = await mount(() => lookup.promise, undefined, false, true)
     host!.style.setProperty('--text-scale', '1.25')
     // Keep an existing draft in the editor so neither the raw nor the resolved rows fit the viewport.
     editor.setText('Draft line 1\nDraft line 2\nDraft line 3\n')
@@ -181,18 +181,19 @@ describe('Gugu links in the real composer editor', () => {
   })
 
   it('does not freeze ordinary mention metadata when a draft also has a named link', async () => {
-    let pending = true
+    let annotation: string | undefined = 'outside this group'
     const provider: ContextMentionProvider = {
       search: async () => [],
-      resolve: (target, name) => ({ id: target, label: target, kind: 'file', name, pending }),
+      resolve: (target, name) => ({ id: target, label: target, kind: 'file', name, annotation }),
     }
     const { editor, editable } = await mount(resolved, provider)
     const original = '@[local.md](/workspace/local.md) ' + file
     editor.setText(original)
-    await until('both mentions draw, one pending', () => pills(editable).length === 2 && pills(editable)[0]!.hasAttribute('data-mention-pending'))
-    pending = false
+    const annotated = () => !!pills(editable)[0]!.querySelector('[data-mention-annotation]')
+    await until('both mentions draw, one annotated', () => pills(editable).length === 2 && annotated())
+    annotation = undefined
     editor.setText(original)
-    await until('ordinary mention reflects the latest metadata', () => pills(editable).length === 2 && !pills(editable)[0]!.hasAttribute('data-mention-pending'))
+    await until('ordinary mention reflects the latest metadata', () => pills(editable).length === 2 && !annotated())
     expect(editor.getText()).toBe(original)
   })
 

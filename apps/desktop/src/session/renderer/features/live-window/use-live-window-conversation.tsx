@@ -18,7 +18,7 @@ observeRendererSession(change => {
 export function liveWindowConversationKey(context: LiveWindowContext, platform: 'desktop' | 'phone' = 'desktop'): string {
   return JSON.stringify([account, platform, context.deviceId, context.sessionId, context.agentId]);
 }
-export function getLiveWindowConversation(context: LiveWindowContext, platform: 'desktop' | 'phone', transport: LiveWindowTransport) {
+function getLiveWindowConversation(context: LiveWindowContext, platform: 'desktop' | 'phone', transport: LiveWindowTransport) {
   const key = liveWindowConversationKey(context, platform);
   let conversation = conversations.get(key);
   if (!conversation) {

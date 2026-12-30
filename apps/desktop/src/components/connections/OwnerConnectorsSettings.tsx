@@ -36,17 +36,17 @@ export type PhoneConnectorPresentation = {
 }
 
 /** Both settings shells use the same controller without resolving an assistant. */
-export const OwnerConnectorsSettings = observer(function OwnerConnectorsSettings({ panelNavigation = false,deviceId,route,initialConnectorId,marketQuery,phoneCatalog,connectOnly }: { panelNavigation?: boolean; deviceId: string | null; route: ConnectionRoute; initialConnectorId?: string; marketQuery?: string; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
+export const OwnerConnectorsSettings = observer(function OwnerConnectorsSettings({ panelNavigation = false,deviceId,route,initialConnectorId,market,phoneCatalog,connectOnly }: { panelNavigation?: boolean; deviceId: string | null; route: ConnectionRoute; initialConnectorId?: string; market?: boolean; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
   const devices = useDevicesStore()
   const endpoints = [...devices.devices, ...(devices.phones ?? [])]
   const device = endpoints.find(row => row.device_id === deviceId) ?? null
   const host = useOwnerLibraryHost(device,route)
   return <LibraryHostProvider value={host} key={host.key}><IntegrationsProvider>
-    <OwnerConnectorList host={host} selectedDeviceId={device?.device_id ?? null} panelNavigation={panelNavigation} initialConnectorId={initialConnectorId} marketQuery={marketQuery} route={route} phoneCatalog={phoneCatalog} connectOnly={connectOnly} />
+    <OwnerConnectorList host={host} selectedDeviceId={device?.device_id ?? null} panelNavigation={panelNavigation} initialConnectorId={initialConnectorId} market={market} route={route} phoneCatalog={phoneCatalog} connectOnly={connectOnly} />
   </IntegrationsProvider></LibraryHostProvider>
 })
 
-function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConnectorId,marketQuery,route,phoneCatalog,connectOnly }: { host: LibraryHost; selectedDeviceId: string | null; panelNavigation: boolean; initialConnectorId?: string; marketQuery?: string; route: ConnectionRoute; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
+function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConnectorId,market,route,phoneCatalog,connectOnly }: { host: LibraryHost; selectedDeviceId: string | null; panelNavigation: boolean; initialConnectorId?: string; market?: boolean; route: ConnectionRoute; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
   const { translate } = useSessionMessages()
   const { t,i18n } = useTranslation('connections'),settings = useTranslation('settings').t
   const mobile = useMobileShell(),channels = useReplica(chatChannels,[])
@@ -63,13 +63,11 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
       const status = snapshot.state === 'value' ? connectionApplicationStatus(snapshot.value,app.id,snapshot.value.application) : null
       return status ? { ...app,state: status.confirming ? 'checking' as const : 'needsReauth' as const,connectionStatus: t(status.key) } : app
     }),[data,configured,snapshot,i18n.language,channels,settings,t])
-  const channelList = channels.state === 'value' && !('absent' in channels.value) ? channels.value : null
   const connectionKnown = configured !== null
   const icon = (app: typeof apps[number], size: number) => app.integration
     ? <IntegrationIcon provider={app.id} icon={app.integration.icon} size={size} />
     : app.id === 'wechat' ? <ChannelBrandIcon kind="wechat" size={size} /> : null
   const selected = openId ? apps.find(app => app.id === openId) : null
-  const market = marketQuery !== undefined
   const detail = selected && <OwnerConnectorDetail host={host} app={selected} deviceId={selectedDeviceId} panelNavigation={panelNavigation}
     market={market} connectOnly={connectOnly} route={route} onBack={() => setOpenId(null)} />
   if (!market && detail) return detail
@@ -89,11 +87,7 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
   if (market) {
     if (!data.hasList) return data.listError ? <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div> : <AwaitingNetwork><PageLoading /></AwaitingNetwork>
     return <>
-      <ConnectorMarketCatalog
-        apps={apps.filter(app => app.id !== 'wechat' || channelList?.kinds.includes('wechat'))}
-        query={marketQuery}
-        open={setOpenId} icon={icon}
-      />
+      <ConnectorMarketCatalog apps={apps} open={setOpenId} icon={icon} />
       {detail}
     </>
   }

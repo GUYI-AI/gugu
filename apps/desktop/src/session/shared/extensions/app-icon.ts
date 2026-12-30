@@ -1,6 +1,6 @@
 /**
  * An App tab's icon, as gugu draws it: never the App's own bytes, but the host's re-encoding of them into a small PNG —
- * by main on the desktop (extension-icon.ts), by the outer gugu page on the phone (phoneApps.ts, L9). The same types,
+ * by main on the desktop (app-icon.ts), by the outer gugu page on the phone (phoneApps.ts, L9). The same types,
  * the same limit, the same size on both.
  */
 
@@ -19,7 +19,7 @@ const ICON_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'] as const;
  * Refused above this size before decoding. A tab icon needs kilobytes; anything larger is either a mistake or an attempt
  * to make the host decode something expensive on every inventory read.
  */
-const MAX_ICON_BYTES = 512 * 1024;
+export const MAX_ICON_BYTES = 512 * 1024;
 
 /** Why this path cannot be an icon (its type), or null. Checked before anything is read. */
 export function iconTypeRefusal(relativePath: string): string | null {

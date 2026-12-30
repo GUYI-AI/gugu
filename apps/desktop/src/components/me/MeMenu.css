@@ -7,7 +7,7 @@
   gap: 10px;
   min-width: 0;
   flex: 1 1 auto;
-  padding: 4px;
+  padding: 2px;
   border: 0;
   border-radius: var(--radius-xl);
   background: transparent;
@@ -35,51 +35,32 @@
 .gg-me-trigger-down::before { content: ''; height: var(--lh-caption); }
 .gg-me-trigger-badge { inset-block-start: -1px; inset-inline-end: -1px; }
 
-.gg-me-pop {
-  width: 334px;
-  padding: 8px;
-  border-radius: 16px;
-  background: var(--muted);
-  box-shadow: var(--shadow-menu);
-  outline: none;
-}
-.gg-me-blk {
-  background: var(--card);
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 8px;
-}
-.gg-me-blk:last-child { margin-bottom: 0; }
-.gg-me-who { display: flex; align-items: center; gap: 14px; font-size: var(--font-title); }
-.gg-me-credits-label { color: var(--muted-fg); font-size: var(--font-body); }
-.gg-me-credits { font-size: 20px; font-weight: var(--font-weight-semibold); margin-top: 2px; }
-
-.gg-me-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: calc(100% + 8px);
-  height: 40px;
-  margin: 0 -4px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--fg);
-  font: inherit;
-  font-size: var(--font-title);
-  text-align: left;
-  cursor: pointer;
-  position: relative;
-  outline: none;
-}
-/* A row shows keyboard focus as a menu row does, with the highlight: ❌ the global focus ring. */
-.gg-me-row:hover,
-.gg-me-row:focus-visible:not([data-pointer-focus]) { background: var(--hover); }
-.gg-me-row-icon { display: flex; width: 20px; justify-content: center; color: var(--muted-fg); }
-.gg-me-row-icon svg { width: 19px; height: 19px; }
-.gg-me-row-label { flex: 1 1 auto; min-width: 0; }
-.gg-me-row-key { margin-left: auto; display: flex; align-items: center; gap: 4px; color: var(--muted-fg); font-size: var(--font-body); }
+/* My menu is a menu (@@@me-menu-flat): the surface, rows, icon slot and line are the menu's own (components/ui/Menu).
+   Here only what a menu has no piece for. Rows sized with the bell's (shuxue 12-19): 40px rows, 22px icons, the same text. */
+.gg-me-row { min-height: 40px; }
+.gg-me-row > :first-child { width: 22px; height: 22px; flex-basis: 22px; }
 .gg-me-row-badge { position: static; flex: none; }
-.gg-me-apps { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 6px; }
-.gg-me-sep { height: 1px; background: var(--border); margin: 6px 0; }
+/* My credits and 设置 stay while the rows under them scroll, over the surface's padding as the menu's search field does. */
+.gg-me-head { position: sticky; top: -4px; z-index: 1; margin: -4px -4px 0; padding: 4px 4px 0; background: inherit; }
+.gg-me-credits { color: var(--muted-fg); font-size: var(--font-body); font-variant-numeric: tabular-nums; }
+.gg-me-credits[data-low] { color: var(--warn-fg); font-weight: var(--font-weight-medium); }
+/* An organization's note (my month against my cap), on the text column. */
+.gg-me-note { padding: 0 12px 6px 42px; color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
+/* The Apps' icons start under the word 市场: the text column (42) less what a 32px tile leaves beside its 22px icon. */
+.gg-me-apps { display: grid; grid-template-columns: repeat(7, 32px); padding: 0 0 4px 37px; }
+.gg-me-apps .gg-sidebar-item { width: 32px; height: 32px; }
+.gg-me-apps .gg-sidebar-badge { inset-block-start: 3px; inset-inline-end: 3px; }
+.gg-me-apps .gg-sidebar-running { inset-block-end: 0; }
+
+/* @@@me-spaces - 切换账号 and its 「+」, then a row each: a 28px mark centred on the icon column, so the names keep the text's edge. */
+.gg-me-spaces-head { display: flex; align-items: center; justify-content: space-between; padding-inline-end: 6px; }
+.gg-me-row[data-signed-out] { opacity: 0.55; }
+/* The create-or-join level's rows say a second line (the phone's sheet shows them too). */
+.gg-me-two-lines { display: flex; flex-direction: column; min-width: 0; text-align: start; }
+.gg-me-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--font-weight-semibold); }
+.gg-me-hint { color: var(--muted-fg); font-size: var(--font-caption); line-height: var(--lh-caption); }
+/* Signing a personal account in again: the sign-in page over the window, the account shown stays signed in under it. */
+.gg-me-sign-in-again { z-index: var(--z-settings-modal); overflow: auto; background: var(--bg); }
+.gg-me-sign-in-again .gugu-auth-page { height: calc(100% - var(--phone-keyboard-inset, 0px)); }
+.gg-me-sign-in-again .gugu-auth-shell { min-height: 100%; }
+.gg-me-sign-in-again-close { position: absolute; inset-block-start: var(--spacing-lg); inset-inline-end: var(--spacing-lg); z-index: 11; } /* over .gugu-auth-window-drag */

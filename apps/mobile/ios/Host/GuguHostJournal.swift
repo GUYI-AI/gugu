@@ -61,6 +61,19 @@ final class GuguHostJournal {
     private let ownerId: String
     private let installationId: String
     private var state: [String: Any]
+    private var parsed: Stamp?
+
+    /// @@@parsed-journal - `state` is what the file said at `parsed`. The file is only ever replaced whole, so a file
+    /// with the same identity holds the same words, whoever wrote it: it is read and parsed again only when it changed.
+    private struct Stamp: Equatable {
+        let inode: UInt64, size: Int64, seconds: Int, nanoseconds: Int
+        init?(_ url: URL) {
+            var info = stat()
+            guard stat(url.path, &info) == 0 else { return nil }
+            inode = UInt64(info.st_ino); size = Int64(info.st_size)
+            seconds = Int(info.st_mtimespec.tv_sec); nanoseconds = Int(info.st_mtimespec.tv_nsec)
+        }
+    }
 
     init(root: URL, ownerId: String, installationId: String) throws {
         guard UUID(uuidString: ownerId) != nil, UUID(uuidString: installationId) != nil else {
@@ -163,30 +176,56 @@ final class GuguHostJournal {
     func record(_ context: GuguHostContext, event: [String: Any], messages: [[String: Any]]?) throws {
         try lock.lock(); defer { lock.unlock() }
         try checkActive(context)
-        try updateJob(context.jobId) { job in
-            var events = job["events"] as? [[String: Any]] ?? []
-            events.append(event)
-            job["events"] = events
-            if event["type"] as? String == "tool_execution_end", job["status"] as? String == "needs_user" {
-                job["status"] = "running"
-            }
-            if let messages { job["messages"] = messages }
+        let drawn = event["type"] as? String == "message_end"
+        let answered = try event["type"] as? String == "tool_execution_end" && job(context.jobId)["status"] as? String == "needs_user"
+        // Nothing else is read back.
+        guard drawn || answered || messages != nil else { return }
+        try update { next in
+            var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
+            guard var job = jobs[context.jobId] else { throw Self.failure("invalid_args", "Unknown task") }
+            if drawn { job["events"] = (job["events"] as? [[String: Any]] ?? []) + [event] }
+            if answered { job["status"] = "running" }
+            jobs[context.jobId] = job
+            if let messages { Self.hold(messages, on: context.jobId, in: &jobs) }
+            next["jobs"] = jobs
+        }
+    }
+
+    /// @@@one-transcript - A turn's transcript begins with the one it continued from, so the newest holds the earlier
+    /// ones: a copy it begins with is dropped in the same write. One it does not begin with is nowhere else, and stays.
+    private static func hold(_ messages: [[String: Any]], on id: String, in jobs: inout [String: [String: Any]]) {
+        jobs[id]?["messages"] = messages
+        guard let binding = jobs[id]?["context"] as? [String: Any], let order = jobs[id]?["admissionSequence"] as? Int else { return }
+        for (earlier, job) in jobs where earlier != id && (job["admissionSequence"] as? Int ?? .max) < order {
+            guard let other = job["context"] as? [String: Any], other["sessionId"] as? String == binding["sessionId"] as? String,
+                  other["contextEpoch"] as? String == binding["contextEpoch"] as? String,
+                  let copy = job["messages"] as? [[String: Any]], copy.count <= messages.count,
+                  (copy as NSArray).isEqual(to: Array(messages.prefix(copy.count))) else { continue }
+            jobs[earlier]?["messages"] = nil
         }
     }
 
     func finish(_ context: GuguHostContext, result: [String: Any]) throws {
         try validate(context)
-        try updateJob(context.jobId) { job in
+        try update { next in
+            var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
+            guard var job = jobs[context.jobId] else { throw Self.failure("invalid_args", "Unknown task") }
             guard let binding = job["context"] as? [String: Any], try Self.context(binding) == context else {
                 throw Self.failure("stale_context", "Cannot finish a different task turn")
             }
-            if job["status"] as? String != "cancelled" {
-                job["status"] = result["status"]
-                job["text"] = result["text"] ?? ""
-                job["error"] = result["error"]
-                job["messages"] = result["messages"] ?? job["messages"]
-            }
+            guard job["status"] as? String != "cancelled" else { return }
+            job["status"] = result["status"]
+            job["text"] = result["text"] ?? ""
+            job["error"] = result["error"]
+            jobs[context.jobId] = job
+            if let messages = result["messages"] as? [[String: Any]] { Self.hold(messages, on: context.jobId, in: &jobs) }
+            next["jobs"] = jobs
         }
+    }
+
+    /// Nothing the runtime reports after this is saved, so the stop writes its own time: how long the reply ran is read from it.
+    private static func cancel(_ job: inout [String: Any]) {
+        job["status"] = "cancelled"; job["cancelledAtMs"] = Int64(Date().timeIntervalSince1970 * 1000)
     }
 
     func cancel(_ context: GuguHostContext) throws {
@@ -195,7 +234,7 @@ final class GuguHostJournal {
         try update { next in
             var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
             var job = jobs[context.jobId]!
-            job["status"] = "cancelled"
+            Self.cancel(&job)
             jobs[context.jobId] = job
             next["jobs"] = jobs
             var calls = next["calls"] as? [String: [String: Any]] ?? [:]
@@ -212,7 +251,7 @@ final class GuguHostJournal {
     }
 
     func admitTool(_ context: GuguHostContext, toolCallId: String, action: String,
-                   arguments: [String: Any], deadlineAtMs: Int64) throws -> (GuguNativeToolRequest, [String: Any]?) {
+                   arguments: [String: Any], confirmation: [String: String]? = nil, deadlineAtMs: Int64) throws -> (GuguNativeToolRequest, [String: Any]?) {
         try lock.lock(); defer { lock.unlock() }
         try checkActive(context)
         guard ["calendar.events.list", "calendar.events.create", "calendar.events.update", "calendar.events.delete"].contains(action), !toolCallId.isEmpty else {
@@ -235,6 +274,8 @@ final class GuguHostJournal {
                 "toolCallId": toolCallId, "actionName": action, "argumentsJSON": argumentsJSON,
                 "argumentsSHA256": digest, "deadlineAtMs": deadlineAtMs,
                 "status": action == "calendar.events.list" ? "admitted" : "needs_confirmation", "mutationClaimed": false]
+            // What the card shows. Only the arguments above are approved and run.
+            calls[requestId]!["confirmation"] = confirmation
             next["calls"] = calls
             return nil
         }
@@ -326,7 +367,8 @@ final class GuguHostJournal {
 
     /// A timeline may not infer admission order from dictionary iteration, UUIDs
     /// or summaries. Pre-ordering prototype journals fail explicitly if ambiguous.
-    func jobs(in context: GuguHostContext) throws -> [[String: Any]] {
+    /// `everyEpoch`: the whole session for its owner to read, contexts that ended included. A model only ever gets one epoch.
+    func jobs(in context: GuguHostContext, everyEpoch: Bool = false) throws -> [[String: Any]] {
         try validate(context)
         try lock.lock(); defer { lock.unlock() }
         state = try readLatest()
@@ -335,7 +377,7 @@ final class GuguHostJournal {
             guard let raw = job["context"] as? [String: Any] else { throw Self.failure("invalid_journal", "Task binding is missing") }
             let saved = try Self.context(raw)
             return saved.ownerId == context.ownerId && saved.installationId == context.installationId &&
-                saved.agentUserId == context.agentUserId && saved.sessionId == context.sessionId && saved.contextEpoch == context.contextEpoch
+                saved.agentUserId == context.agentUserId && saved.sessionId == context.sessionId && (everyEpoch || saved.contextEpoch == context.contextEpoch)
         }
         if matching.count <= 1 { return Array(matching) }
         let sequence = matching.compactMap { $0["admissionSequence"] as? Int }
@@ -345,6 +387,25 @@ final class GuguHostJournal {
         return matching.sorted { ($0["admissionSequence"] as! Int) < ($1["admissionSequence"] as! Int) }
     }
 
+    /// What a session's timeline is drawn from, every context of it, and the confirmations it still asks. Never the
+    /// transcript a turn continues from: the timeline draws the finished messages among a turn's events, and the other
+    /// events only hold their places.
+    func timelineRecord(in context: GuguHostContext) throws -> (jobs: [[String: Any]], confirmations: [[String: Any]]) {
+        try lock.lock(); defer { lock.unlock() }
+        let jobs = try jobs(in: context, everyEpoch: true)
+        let calls = (state["calls"] as? [String: [String: Any]] ?? [:]).values.filter { $0["status"] as? String == "needs_confirmation" }
+        var confirmations: [[String: Any]] = []
+        let views = jobs.map { job -> [String: Any] in
+            let id = (job["context"] as? [String: Any])?["jobId"] as? String
+            confirmations += calls.filter { $0["jobId"] as? String == id }
+            var view = job
+            view["messages"] = nil
+            view["events"] = (job["events"] as? [[String: Any]])?.map { $0["type"] as? String == "message_end" ? $0 : [:] }
+            return view
+        }
+        return (views, confirmations)
+    }
+
     func invalidateCalendarContexts() throws -> [GuguHostContext] {
         try update { next in
             var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
@@ -352,7 +413,7 @@ final class GuguHostJournal {
             for (id, var job) in jobs where job["usedCalendar"] as? Bool == true {
                 job["contextInvalidated"] = true
                 if ["running", "needs_user"].contains(job["status"] as? String ?? "") {
-                    job["status"] = "cancelled"
+                    Self.cancel(&job)
                     if let raw = job["context"] as? [String: Any] { affected.append(try Self.context(raw)) }
                 }
                 jobs[id] = job
@@ -377,8 +438,11 @@ final class GuguHostJournal {
         let job = try self.job(jobId)
         let messages = job["messages"] as? [[String: Any]] ?? []
         let calls = (state["calls"] as? [String: [String: Any]] ?? [:]).values.filter { $0["jobId"] as? String == jobId }
-        var result: [[String: Any]] = []
+        // Tools run one after another, so a result that is missing belongs to a later call than every saved one: recovered
+        // results go after them, and what was saved stays the beginning of what continues.
+        var result: [[String: Any]] = [], recoveries: [[String: Any]] = []
         for (index, message) in messages.enumerated() {
+            if message["role"] as? String != "toolResult" { result += recoveries; recoveries = [] }
             result.append(message)
             guard message["role"] as? String == "assistant" else { continue }
             let toolCalls = (message["content"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "toolCall" }
@@ -390,11 +454,16 @@ final class GuguHostJournal {
                 let receipt = call?["receipt"] as? [String: Any]
                 let recovered = receipt ?? Self.failure(call?["mutationClaimed"] as? Bool == true ? "execution_unknown" : "interrupted",
                     "Previous process stopped before a confirmed result. Do not automatically repeat a device write.").envelope
-                result.append(["role": "toolResult", "toolCallId": callId, "toolName": name,
+                recoveries.append(["role": "toolResult", "toolCallId": callId, "toolName": name,
                     "content": [["type": "text", "text": try GuguJavaScriptRuntime.json(recovered)]],
                     "isError": recovered["ok"] as? Bool != true, "timestamp": Int64(Date().timeIntervalSince1970 * 1000),
                     "details": ["source": "native_journal_recovery", "requestId": call?["requestId"] ?? NSNull()]])
             }
+        }
+        result += recoveries
+        // Nothing is saved after a stop, so the reply it cut off is missing here. The runtime tells the model what this record means.
+        if job["status"] as? String == "cancelled", let last = result.last, last["role"] as? String != "assistant" {
+            result.append(["role": "assistant", "content": [[String: Any]](), "stopReason": "aborted", "timestamp": Int64(Date().timeIntervalSince1970 * 1000)])
         }
         return result
     }
@@ -422,7 +491,7 @@ final class GuguHostJournal {
         try update { next in
             var jobs = next["jobs"] as? [String: [String: Any]] ?? [:]
             for (id, var job) in jobs where ["running", "needs_user", "queued"].contains(job["status"] as? String ?? "") {
-                job["status"] = "cancelled"; jobs[id] = job
+                Self.cancel(&job); jobs[id] = job
             }
             var calls = next["calls"] as? [String: [String: Any]] ?? [:]
             for (id, var call) in calls {
@@ -483,12 +552,16 @@ final class GuguHostJournal {
     /// Called only with the shared transaction lock held. Missing/corrupt files
     /// fail closed; an existing handle must never recreate an empty journal.
     private func readLatest() throws -> [String: Any] {
+        // Taken before the read: a file replaced in between is read again next time.
+        let found = Stamp(url)
+        if let found, found == parsed { return state }
         let data = try Data(contentsOf: url)
         guard let saved = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               saved["version"] as? Int == 1, saved["ownerId"] as? String == ownerId,
               saved["installationId"] as? String == installationId else {
             throw Self.failure("stale_context", "Journal owner, installation or version mismatch")
         }
+        state = saved; parsed = found
         return saved
     }
 
@@ -503,6 +576,7 @@ final class GuguHostJournal {
         let file = try FileHandle(forWritingTo: url)
         try file.synchronize()
         try file.close()
+        state = next; parsed = Stamp(url)
     }
 
     static func object(_ context: GuguHostContext) throws -> [String: Any] {

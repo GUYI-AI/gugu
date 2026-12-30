@@ -54,10 +54,10 @@ function CheckRunItem({ check }: { check: CheckRun }) {
   const subtitle = check.appName ?? check.workflowName;
   const detailsUrl = check.detailsUrl;
   return (
-    <div className="group relative flex items-center gap-2 rounded-md px-3 py-2 hover:bg-row-hover">
+    <div className="group relative flex items-start gap-2 rounded-md px-2 py-2 hover:bg-row-hover">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex items-center gap-2">
-          <BucketIcon bucket={bucket} />
+          <span className="flex w-4 shrink-0 justify-center"><BucketIcon bucket={bucket} /></span>
           <div className="truncate text-sm">{check.name}</div>
           {check.appLogoUrl ? (
             <img
@@ -68,18 +68,18 @@ function CheckRunItem({ check }: { check: CheckRun }) {
           ) : null}
         </div>
         {subtitle && (
-          <div className="flex w-full justify-start truncate text-xs text-foreground-passive">
+          <div className="truncate pl-6 text-xs text-foreground-passive">
             {subtitle}
           </div>
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex h-5 shrink-0 items-center gap-2">
         {duration && <span className="text-xs text-foreground-passive">{duration}</span>}
         {detailsUrl && (
           <button
             type="button"
             aria-label={translate('pr.openCheckDetails', { name: check.name })}
-            className="absolute top-1/2 right-3 hidden -translate-y-1/2 items-center justify-center rounded-sm bg-background-1 px-1 py-0.5 text-foreground-muted group-hover:flex hover:text-foreground"
+            className="absolute top-2 right-2 hidden h-5 items-center justify-center rounded-sm bg-background-1 px-1 text-foreground-muted group-hover:flex hover:text-foreground"
             onClick={() => void rpc.app.openExternal(detailsUrl)}
           >
             <ExternalLink className="size-3.5" />
@@ -102,7 +102,7 @@ function ChecksList({ checks }: { checks: CheckRun[] }) {
 
   if (sorted.length === 0) {
     return (
-      <div className="px-3 py-2 text-xs text-foreground-passive">{translate('pr.noChecks')}</div>
+      <div className="px-2 py-2 text-xs text-foreground-passive">{translate('pr.noChecks')}</div>
     );
   }
 
@@ -143,15 +143,15 @@ export const PrChecksList = observer(function PrChecksList({
   }
 
   return (
-    <div className="flex flex-col gap-4 py-2">
+    <div className="flex flex-col gap-4 px-1 py-2">
       <section>
         {/* 手搓 caption → 复用共享的 MicroLabel(design.md:一次性字号是 Reject 项,
             这仓已经有 text-xs text-foreground-passive 的角色类了 —— 2026-09-22 改)。 */}
-        <MicroLabel className="px-3 pb-1">{translate('pr.checks')}</MicroLabel>
+        <MicroLabel className="px-2 pb-1">{translate('pr.checks')}</MicroLabel>
         <ChecksList checks={checks} />
       </section>
       <section>
-        <div className="flex items-center justify-between px-3 pb-1">
+        <div className="flex items-center justify-between px-2 pb-1">
           <MicroLabel>{translate('pr.comments')}</MicroLabel>
           {refreshComments && (
             <Button variant="ghost" size="icon-xs" aria-label={translate('pr.refreshComments')} onClick={refreshComments}>

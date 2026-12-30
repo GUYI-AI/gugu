@@ -1,7 +1,7 @@
 import { timelineFailure as fail } from './timeline-failure';
 import { platformModelIdFromOption } from '@shared/platform-model-id';
 import { buildSessionPermissionOptions } from '@shared/session-permission-options';
-import { customModelEfforts, customModelRefFromOption, runtimeModelId } from '@gugu/session-core/models/custom-model';
+import { customModelEffortCapability, customModelEfforts, customModelRefFromOption, customModelServedEntry, runtimeModelId } from '@gugu/session-core/models/custom-model';
 import { createFailureLogFields } from './create-failure-log-fields';
 import { catalogAllowsAutoReview } from '@gugu/session-core/acp/client';
 import { readFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines';
@@ -14,13 +14,14 @@ import { desc, eq, isNull, sql } from 'drizzle-orm';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { DEFAULT_SESSION_VIEW } from '@shared/core/sessions/new-session-defaults';
 import {
-  GUGU_PERMISSION_MODES,
   NEW_SESSION_PERMISSION_MODE,
+  PERMISSION_TIERS,
   type GuguPermissionMode,
 } from '@gugu/session-core/acp';
 import {
   type SessionpageAgentAuthState,
   type SessionpageHarnessOption,
+  type SessionpagePermissionMode,
   type SessionpageSessionCreateLastUsed,
   type SessionpageSessionCreateModels,
   type SessionpageSessionCreateModelsRequest,
@@ -78,7 +79,7 @@ import { clearStartFailure, recordStartFailure } from './start-failures';
  */
 
 type CreateSessionFailure = { code: string; message: string };
-export type CreateSessionResult<T> = { ok: true; value: T } | { ok: false; error: CreateSessionFailure };
+type CreateSessionResult<T> = { ok: true; value: T } | { ok: false; error: CreateSessionFailure };
 
 /**
  * 起这家 agent 的路上失败。原文是「模块解析不到」时(这台机器上的咕咕缺适配器,#6264),
@@ -123,10 +124,10 @@ function offeredSessionViews(agent: AgentPayload): SessionpageSessionView[] {
  * 手机这一格按 harness 列、不分展示 ⇒ 只列它给的**每一种**展示都兑现得了的档(antigravity 的只读只在聊天面板腿,
  * 两种展示都给 ⇒ 不列),选了也不会在建会话时被那一腿拒掉。
  */
-function declaredPermissionModes(agent: AgentPayload): GuguPermissionMode[] {
+function declaredPermissionModes(agent: AgentPayload): SessionpagePermissionMode[] {
   const legs = offeredSessionViews(agent).map(sessionpageLegOfView);
   // 规划由 `/plan` 进出,不在新建时的档位里。
-  return GUGU_PERMISSION_MODES.filter((mode) => mode !== 'ai-review' && (mode !== 'plan' || agent.id === 'mimocode') && (
+  return PERMISSION_TIERS.filter((mode) => mode !== 'ai-review' && (mode !== 'plan' || agent.id === 'mimocode') && (
     legs.length === 0
       ? agentSupportsPermissionMode(agent.capabilities, mode)
       : legs.every((leg) => agentSupportsPermissionMode(agent.capabilities, mode, leg))));
@@ -152,6 +153,7 @@ export async function harnessOptions(): Promise<SessionpageHarnessOption[]> {
       watchable: sessionRecordHarnessForProvider(agent.id) !== null || sessionViews.includes('general'),
       sessionViews,
       permissionModes: declaredPermissionModes(agent),
+      sandbox: agent.capabilities.sandbox === true,
     };
   });
 }
@@ -177,7 +179,7 @@ export async function createOptions(): Promise<CreateSessionResult<SessionpageSe
     projects.sort((a, b) => (lastUsed.get(b.id) ?? '').localeCompare(lastUsed.get(a.id) ?? ''));
     return {
       ok: true,
-      value: { projects, harnesses: await harnessOptions(), lastUsed: await lastUsedCreateSelection() },
+      value: { projects, harnesses: await harnessOptions(), supportsExpert: true, lastUsed: await lastUsedCreateSelection() },
     };
   } catch (error) {
     return fail('create_options_failed', (error as Error)?.message ?? String(error));
@@ -318,9 +320,10 @@ export async function createModels(
       probeHarnessCatalogState(request.harness, sessionRuntimeOfView(view.view),
         useRoutedCatalog ? requestedModel ?? undefined : !platformId && !customRef ? runtimeModelId(requestedModel) : undefined),
     ]);
-    // 默认模型在这台机器上有没有凭据(#6264):远端创建框据此决定默认挪不挪到平台模型,与桌面同一个读数。
+    // 表单上这个自家模型(点名的那个,否则这家的默认)在这台机器上跑不跑得动(#6264),与桌面同一个读数。
+    const ownModel = !platformId && !customRef && requestedModel ? requestedModel : catalog.selected;
     const [selectedCredential, harnessAuth] = await Promise.all([
-      catalog.selected ? readSelectedCredential(request.harness, catalog.selected) : Promise.resolve('unknown' as const),
+      ownModel ? readSelectedCredential(request.harness, ownModel) : Promise.resolve('unknown' as const),
       readHarnessAuth(request.harness, deps.readAuth),
     ]);
     // 推理档与桌面 composer 同一个 resolver:活目录 → 插件声明 → 按模型查静态表;平台模型再与该模型
@@ -342,11 +345,11 @@ export async function createModels(
         ...(customFacts ? { session: customFacts } : {}),
       })
       : null;
-    const customEntry = customRef && reviewConnection?.models.find(({ id }) => id === customRef.modelId);
+    const customEntry = customRef && customModelServedEntry(reviewConnection?.models.find(({ id }) => id === customRef.modelId), reviewConnection, agent);
     const customEfforts = customRef ? customModelEfforts(customEntry ?? undefined, agent.capabilities?.effort) : null;
     const resolvedEfforts = customRef && !customEfforts ? null : resolveCreateEfforts({
       state,
-      effortCapability: agent.capabilities?.effort,
+      effortCapability: customModelEffortCapability(agent.capabilities?.effort, customEfforts),
       staticModelsCapability: agent.capabilities?.models,
       model: useRoutedCatalog ? requestedModel : (runtimeModelId(requestedModel) ?? catalog.selected),
       platformModel: customEfforts ? { reasoningEfforts: customEfforts } : platformEffortFacts(
@@ -443,13 +446,22 @@ export async function resolveCreateEffort(
     options = catalog.value.efforts;
   } else {
     const { probeHarnessCatalogState } = await import('@main/core/agents/session-discovery');
-    const state = await probeHarnessCatalogState(
-      request.harness, sessionRuntimeOfView(request.sessionView ?? DEFAULT_SESSION_VIEW), request.model?.trim() || undefined,
-    );
+    const view = request.sessionView ?? DEFAULT_SESSION_VIEW;
+    const state = await probeHarnessCatalogState(request.harness, sessionRuntimeOfView(view), request.model?.trim() || undefined);
     if (state.kind !== 'ready') {
       return fail('effort_rejected', `Cannot verify ${request.harness} reasoning levels: ${state.kind}${state.kind === 'unavailable' ? `: ${state.reason}` : ''}`);
     }
-    options = state.efforts;
+    // The picker's list, not the probe's alone: a model the engine reports no levels for is offered the declared ones.
+    const capabilities = (await findAgent(request.harness))?.capabilities;
+    const resolved = resolveCreateEfforts({
+      state,
+      effortCapability: capabilities?.effort,
+      staticModelsCapability: capabilities?.models,
+      model: runtimeModelId(request.model?.trim()) ?? state.selected,
+      platformModel: null,
+      leg: sessionpageLegOfView(view),
+    });
+    options = Object.keys(resolved?.options ?? {}).map((id) => ({ id }));
   }
   if (!options.some((option) => option.id === effort)) {
     return fail('effort_rejected', `${request.harness} does not offer reasoning effort '${effort}' for ${runtimeModelId(request.model?.trim()) ?? 'its default model'}; available: ${options.map((option) => option.id).join(', ')}`);
@@ -458,6 +470,9 @@ export async function resolveCreateEffort(
 }
 
 // 这个模块顶层只有类型 import,真依赖在它里面也是用时再取 —— 静态 import 不会把 electron 拖进单测。
+/** The creation itself; the caller puts the new session's list row on it before answering. */
+type CreatedSession = Omit<SessionpageSessionCreateResult, 'session'>;
+
 const defaultCreateSessionDeps: CreateSessionDeps = { ensureAgentInstalled: async (provider, codexLeg) => {
   if (!codexLeg) return ensureAgentInstalled(provider);
   const { resolveLocalAgentRunContext } = await import('../agents/agent-run-context');
@@ -467,7 +482,7 @@ const defaultCreateSessionDeps: CreateSessionDeps = { ensureAgentInstalled: asyn
 export async function createSession(
   request: SessionpageSessionCreateRequest,
   deps: CreateSessionDeps = defaultCreateSessionDeps
-): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+): Promise<CreateSessionResult<CreatedSession>> {
   const result = await createSessionSteps(request, deps);
   if (!result.ok) logCreateFailure(result.error.code);
   return result;
@@ -526,7 +541,10 @@ function requestedFirstTurn(request: SessionpageSessionCreateRequest): CreateSes
 async function createSessionSteps(
   request: SessionpageSessionCreateRequest,
   deps: CreateSessionDeps
-): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+): Promise<CreateSessionResult<CreatedSession>> {
+  if (request.expertId !== undefined && (typeof request.expertId !== 'string' || !request.expertId.trim() || request.expertId.startsWith('market:'))) {
+    return fail('invalid_request', 'An expert must be installed on the account before creating an agent');
+  }
   const firstTurn = requestedFirstTurn(request);
   if (!firstTurn.ok) return firstTurn;
   const { prompt, words, fileNames, titleSource } = firstTurn.value;
@@ -552,7 +570,7 @@ async function createSessionSteps(
   if (!view.ok) return fail('session_view_rejected', view.message);
   return configure(agent, view.view);
 
-  async function configure(agent: AgentPayload, sessionView: SessionpageSessionView): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+  async function configure(agent: AgentPayload, sessionView: SessionpageSessionView): Promise<CreateSessionResult<CreatedSession>> {
     const runtime = sessionRuntimeOfView(sessionView);
 
     const permissionError = rejectedCreationPermission(request, agent, provider, runtime);
@@ -601,10 +619,10 @@ async function createSessionSteps(
 
     return commit();
 
-    async function commit(): Promise<CreateSessionResult<SessionpageSessionCreateResult>> {
+    async function commit(): Promise<CreateSessionResult<CreatedSession>> {
       // Keep creation dependencies lazy for the session page's option and model queries.
-      const [{ generateRandom }, createSessionOps, { sessionService }] = await Promise.all([
-        import('@main/core/sessions/name-generation/generateSessionName'),
+      const [{ randomSessionName }, createSessionOps, { sessionService }] = await Promise.all([
+        import('@shared/core/sessions/random-session-name'),
         import('@main/core/sessions/operations/createSession'),
         import('@main/core/sessions/session-service'),
       ]);
@@ -627,6 +645,7 @@ async function createSessionSteps(
           model,
           effort,
           ...(request.fastMode !== undefined ? { fastMode: request.fastMode } : {}),
+          sandbox: request.sandbox,
           ...(platformModel !== undefined ? { platformModel } : {}),
           startupOrigin: 'session-page',
         }),
@@ -635,8 +654,9 @@ async function createSessionSteps(
       };
       const params: CreateSessionParams = {
         projectId,
-        sessionConfig: { version: '1', name: generateRandom(), initialSession },
+        sessionConfig: { version: '1', name: randomSessionName(), initialSession },
         workspaceConfig: { version: '2', workspace: { kind: 'repository-instance', workspaceId } },
+        ...(request.expertId ? { birthExpert: { expertId: request.expertId } } : {}),
         // 派的任务进群坐任务座位(不发入群提示),与桌面派任务同一口径。
         ...(request.chatId ? { birthGroup: { chatId: request.chatId, asTask: Boolean(agentCardChatId) } } : {}),
       };
@@ -647,7 +667,7 @@ async function createSessionSteps(
       const convRow = db.transaction(tx => createSessionOps.commitCreateSession(prepared.data, tx));
       createSessionOps.finalizeCreateSession(prepared.data, convRow);
 
-      const value: SessionpageSessionCreateResult = {
+      const value: CreatedSession = {
         conversationId: sessionId,
         projectId,
         title: initialSession.title ?? titleSource.slice(0, 60),

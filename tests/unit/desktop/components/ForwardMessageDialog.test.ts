@@ -310,8 +310,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
 
   it('uses the member device and groups as search fields without adding recipients or duplicating a DM', async () => {
     const contacts: ContactUser[] = ['agent-a', 'agent-b'].map(id => ({
-      // Their profiles are read (agent_public): an agent whose profile is not read yet is no one to pick (hasProfile).
-      id, type: 'agent', display_name: id, avatar: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk', agent_public: false,
+      // Their profiles are read (desired_status): an agent whose profile is not read yet is no one to pick (hasProfile).
+      id, type: 'agent', display_name: id, avatar: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk', desired_status: null,
     }))
     heldRosters.set('src', ['agent-a', 'agent-b'])
     const chats = [chat({ id: 'src', kind: 'group', name: 'Launch' }),
@@ -338,8 +338,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   // From the merge review (Q871): the roster arrives while the sheet is open; the group hint follows it.
   it('Q871 late roster: uses the member device and groups as search fields without adding recipients or duplicating a DM', async () => {
     const contacts: ContactUser[] = ['agent-a', 'agent-b'].map(id => ({
-      // Their profiles are read (agent_public): an agent whose profile is not read yet is no one to pick (hasProfile).
-      id, type: 'agent', display_name: id, avatar: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk', agent_public: false,
+      // Their profiles are read (desired_status): an agent whose profile is not read yet is no one to pick (hasProfile).
+      id, type: 'agent', display_name: id, avatar: null, owner_user_id: id === 'agent-a' ? 'me' : 'someone', device_id: 'desk', desired_status: null,
     }))
     const chats = [chat({ id: 'src', kind: 'group', name: 'Launch' }),
       chat({ id: 'talk', peer_user_id: 'agent-a', peer_alias: 'Assistant', last_message_at: '2026-10-01T00:00:00Z' })]
@@ -431,8 +431,8 @@ describe('ForwardMessageDialog: whom, then the send', () => {
   })
 
   it('after a failure part-way, stays on the send with only the chats still missing it', async () => {
-    using warnings = vi.spyOn(console, 'warn')
-    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw Object.assign(new Error('outbox refused'), { code: 'ECONNRESET' }) })
+    using errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onForward = vi.fn(async (_ids: string[], _note: unknown, sent: (chatId: string) => void): Promise<void> => { sent('a'); throw Object.assign(new Error('outbox refused\n    at enqueue (/home/u/app.js:1)'), { code: 'ECONNRESET' }) })
     const onClose = vi.fn()
     await open({ onForward, onClose })
     await click($('[data-testid="forward-several"]'))
@@ -442,15 +442,24 @@ describe('ForwardMessageDialog: whom, then the send', () => {
     await click($('[data-testid="forward-send"]'))
     await flush()
     expect(onClose).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('转发失败')
-    expect(document.body.textContent).not.toContain('outbox refused')
-    expect(warnings).toHaveBeenCalledWith('[chat/forward] operation failed', { name: 'Error', code: 'ECONNRESET' })
+    expect($('[role="alert"]')!.textContent).toBe('转发失败，请重试；仍不行就重启咕咕。\noutbox refused')
+    expect(errors).toHaveBeenCalledWith('[chat/forward] forward failed', expect.objectContaining({ name: 'Error', code: 'ECONNRESET', error: expect.stringContaining('outbox refused'), stack: expect.any(String) }))
     expect(sentTo()).toEqual(['b'])
     onForward.mockImplementation(async () => {})
     await click($('[data-testid="forward-send"]'))
     await flush()
     expect(onForward).toHaveBeenLastCalledWith(['b'], { text: '', toUserIds: [] }, expect.any(Function))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('says that this device could not store the forward when its queue refuses the write', async () => {
+    using errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await open({ onForward: vi.fn(async () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError') }) })
+    await click($('[data-pick-row="a"]'))
+    await click($('[data-testid="forward-send"]'))
+    await flush()
+    expect($('[role="alert"]')!.textContent).toBe('转发失败：这台设备的存储空间不足。清理出空间后再试。')
+    expect(errors).toHaveBeenCalledWith('[chat/forward] forward failed', expect.objectContaining({ name: 'QuotaExceededError' }))
   })
 
   it('shows the last supplied preview line and expands the complete supplied preview', async () => {

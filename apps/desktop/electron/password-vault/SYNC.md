@@ -46,13 +46,13 @@ commitment later, or `N` to take whatever `nonce_A` the cloud shows after `nonce
 other half after seeing ours and make the codes agree on its own key. Anything else than the recorded round starts a new
 round with fresh nonces. Each attempt then matches with probability 10⁻⁶ and needs a visible request. Servers added through SSH skip the code: the desktop reads `pk` over SSH and seals directly.
 
-## Cloud (identity schema, gugu-supabase)
+## Cloud (identity schema, gugu-backend)
 
 `password_vault_heads` (epoch, revision) · `password_vault_devices` (device, pk, commit, nonces, scope, status) ·
 `password_vault_shares` · `password_vault_items` (id, version, epoch, wrapped key, ciphertext, tombstone, revision) ·
 `password_vault_log` (signed membership entries, numbered without gaps; each lands in the same transaction as its change).
 Tables are closed to API roles; owner-checked `SECURITY DEFINER` RPCs only. Saves carry `expected_version`; a mismatch
-is refused (`40001`) and the client pulls before the person retries. Every write (each joining step included) bumps the
+is refused (`PT409`) and the client pulls before the person retries. Every write (each joining step included) bumps the
 head revision; clients poll it every 5 s (3 s while a code is on screen) and fetch what changed since their revision.
 
 ## Local
@@ -60,7 +60,59 @@ head revision; clients poll it every 5 s (3 s while a code is on screen) and fet
 The existing local vault stays the working copy that Agents use (offline reads and logins keep working). Writes go to
 the cloud first and are applied locally only after the RPC succeeds; offline devices cannot edit. A pull applies remote
 items through the same revocation path as a local edit, so in-flight uses of a changed credential are invalidated.
-First sync on a device with an existing local vault uploads it (same origin + account merge into one item).
+**First merge.** First sync on a device with an existing local vault uploads it. Where the cloud has the same origin + account
+(no account counts as one) with the same values (password, whether the account is secret, fields by name, value and secrecy),
+the two become one: the cloud's, plus the sites and Agents only the local one has; an Agent in both keeps the cloud's level.
+Any other value, or more sites or Agents together than an entry may have: both stay. If they are called alike, the local one
+gets 「（来自 X）」 / " (from X)" at its name, X being this computer, and (2) after it if that is taken too. The cloud is written first,
+the local vault after it; cut off in between, the next merge pulls the entry by its id, so it is named once.
+What a device knows of the cloud (item versions, revision) holds for one `vault.json`, named in `synced-vault` beside the
+sync state by the digest of its ciphertext. When another one is opened (an older copy was put back, its files were removed,
+an older Gugu wrote it), everything is pulled and merged again: the cloud wins where both have an item, a deleted one stays
+deleted, one only this device has is uploaded. Until that is done edits are refused (`SYNCING`); reads and uses go on.
+Where `vault.json` is gone from a device that is a member, the pull first makes an empty vault and then fills it from the
+start. Only after the cloud answered and everything in it opened: while it cannot be reached the person reads that the
+passwords come back once it can (`DATA_MISSING_SYNCED`), and it is tried again every 15 seconds beside the change hints.
+Where it answers and they do not open (an answer this version does not know, no key for this device yet), the person reads
+just that (`DATA_MISSING_UNOPENED`) and can try again; the next hint does too. Where the system's key store does not open the
+device key of a member, the cloud cannot be asked, and the person reads that (`SYSTEM_STORAGE_UNAVAILABLE`). Nothing is given up for it, neither the
+device key nor the membership: it may be the only one that opens them. A device that was removed, or whose cloud vault is
+gone, is told what one that never synced is (`DATA_MISSING`), and may start empty.
+An answer that there is no vault is believed only for as long as it is the last one: it can be wrong. The device keeps its
+membership and goes on with it when the vault is there again; what was saved here meanwhile is merged into it. A device that
+has passwords makes a new vault then, and gives its old membership up only once the cloud took that one (it refuses a second).
+Where the answer to that was lost, the device knows the new vault by the log entry it wrote for it (`pending`).
+
+## A key that does not open any more
+
+The system's key store was reset, or the files were copied from another computer: neither the device key nor the key of
+`vault.json` opens again. A record of the sync that cannot be read (`sync-device.json`) counts the same; ❌ a new key made
+for it without a word. A key store can also fail for a while, so nothing is offered before the key failed three times, over
+ten minutes and across a restart (`key-tries.ts`; `device-key-tries.json` and `vault-key-tries.json` beside the sync state).
+A key store that is not there at all does not count.
+Then the cloud is asked who else there is (`sync-way.ts`). No answer, or one this version does not know: only 「重试」.
+
+- Another computer that has them: 「重新申请加入」, a new key and a new request.
+- Only a recovery code: the code is asked for. The old key is given up only once the cloud took the code.
+- This device's key is fine, only the files are not: 「从云端恢复」.
+- Neither: 「全部重来」. It deletes the vault in the cloud and begins a new one. The passwords here stay and are uploaded where
+  they open; else this computer starts empty. A device that waits for approval while nobody is left to give it is offered
+  the same, without the three tries: its key is fine.
+- The cloud has none: start with no passwords. A device key that opens is kept with its membership, for that answer can be wrong.
+
+Only the settings page can ask for it. The cloud is asked once more before anything is touched, and refuses a reset itself
+while a device is approved or a recovery code exists. A new key is wrapped and opened once before anything is given up for
+it. Stopped in between, the next pull finds one of the states above and offers the rest.
+
+**The files that did not open** are never deleted. They are in `sync/<account>/set-aside-<time>/` under
+`private/password-vault/v1`: `passwords/` is the former `<account>` folder, `sync-device.json` and `synced-vault` are the
+former ones of `sync/<account>/`. Closing the account erases them with the rest. To go back to them, once the key store
+opens the old key again: quit Gugu, move the present `<account>` folder and those two files somewhere else, put these in
+their places, start Gugu. What was saved in between is only in the files moved away, and in the cloud where it synced.
+After 「全部重来」 the old device is not a member of the vault that is there now: it asks to be let in, and merges.
+
+**Known limits.** A recovery code that exists but is lost, with no other computer, still leaves no way out: the cloud refuses
+the reset. The cloud knows a computer by its device id, whatever profiles of Gugu are on it.
 
 ## Recovery code
 

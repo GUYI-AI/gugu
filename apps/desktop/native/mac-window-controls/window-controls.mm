@@ -1,8 +1,9 @@
-#import <AppKit/AppKit.h>
+#import "dock-icon.h"
 #import <objc/runtime.h>
 #include <node_api.h>
 #include <sys/sysctl.h>
 #include <cerrno>
+#include <unistd.h>
 
 // The handle comes from BrowserWindow.getNativeWindowHandle() in Electron's main process.
 static napi_value SetSpacing(napi_env env, napi_callback_info info) {
@@ -145,8 +146,68 @@ static napi_value DaemonStart(napi_env env, napi_callback_info info) {
   return result;
 }
 
+static napi_value SetApplicationIcon(napi_env env, napi_callback_info info) {
+  @autoreleasepool {
+    napi_value arg, result;
+    size_t argc = 1, length = 0;
+    char data[34];
+    if (!NSThread.isMainThread || !NSApp || napi_get_cb_info(env, info, &argc, &arg, nullptr, nullptr) != napi_ok ||
+        argc != 1 || napi_get_value_string_utf8(env, arg, data, sizeof(data), &length) != napi_ok || length > 32) {
+      napi_throw_type_error(env, nullptr, "Expected a Dock icon ID on the app main thread");
+      return nullptr;
+    }
+    NSString *key = [[NSString alloc] initWithBytes:data length:length encoding:NSASCIIStringEncoding];
+    NSBundle *app = NSBundle.mainBundle;
+    NSURL *selection = GuguDockSelection(app);
+    BOOL reset = [key isEqualToString:@"default"];
+    if (!selection || !GuguDockIdentifier(key) || (!reset && ![app objectForInfoDictionaryKey:@"NSDockTilePlugIn"])) {
+      napi_throw_error(env, nullptr, "Invalid Dock icon selection or missing plug-in");
+      return nullptr;
+    }
+    static NSString *applied;
+    napi_get_undefined(env, &result);
+    if ([key isEqualToString:applied]) return result;
+    if (reset) {
+      // An upgrade may drop all icons and the plug-in. Clear only our single
+      // marker, never a directory, and create nothing on a stock installation.
+      if (applied || [NSFileManager.defaultManager fileExistsAtPath:selection.path]) {
+        // nil can expose the old plug-in tile until quit. Use the original icon
+        // that afterPack ships, without a second layer of Finder decoration.
+        NSImage *original = GuguDockImage(app, key);
+        if (!original) {
+          napi_throw_error(env, nullptr, "Cannot load the installed application icon");
+          return nullptr;
+        }
+        if (unlink(selection.fileSystemRepresentation) != 0 && errno != ENOENT) {
+          napi_throw_error(env, nullptr, strerror(errno));
+          return nullptr;
+        }
+        NSApp.applicationIconImage = original;
+      }
+    } else {
+      NSImage *image = GuguDockImage(app, key);
+      if (!image) {
+        napi_throw_error(env, nullptr, "Cannot load bundled Dock icon");
+        return nullptr;
+      }
+      NSError *error = nil;
+      if (![NSFileManager.defaultManager createDirectoryAtURL:selection.URLByDeletingLastPathComponent
+              withIntermediateDirectories:YES attributes:nil error:&error] ||
+          ![key writeToURL:selection atomically:YES encoding:NSASCIIStringEncoding error:&error]) {
+        napi_throw_error(env, nullptr, error.localizedDescription.UTF8String);
+        return nullptr;
+      }
+      NSApp.applicationIconImage = image;
+    }
+    applied = key;
+    return result;
+  }
+}
+
 static napi_value Init(napi_env env, napi_value exports) {
   napi_value setter;
+  napi_create_function(env, "setApplicationIcon", NAPI_AUTO_LENGTH, SetApplicationIcon, nullptr, &setter);
+  napi_set_named_property(env, exports, "setApplicationIcon", setter);
   napi_create_function(env, "setSpacing", NAPI_AUTO_LENGTH, SetSpacing, nullptr, &setter);
   napi_set_named_property(env, exports, "setSpacing", setter);
   napi_value observer;

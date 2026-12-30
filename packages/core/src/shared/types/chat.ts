@@ -33,6 +33,8 @@ export interface ChatItem {
   native_personal_activity_revision?: string
   /** Hidden on this device (chatModels.applyConversationHides); never from the server. */
   hidden?: boolean
+  /** Device-local reminder projected on list rows. Never a message or a server read cursor. */
+  marked_unread?: boolean
   public_id?: number | null
   kind: ChatKind
   status: ChatStatus
@@ -50,6 +52,8 @@ export interface ChatItem {
   last_message_is_sticker?: boolean
   /** The last message is a system row with a marker: the list says it in the viewer's language, not as stored. */
   last_message_notice?: SystemNotice | null
+  /** The last message is the peer's and marked as a support notice: only in my conversation with support does that count. */
+  last_message_support_notice?: 'credits' | 'expired' | 'fixed' | null
   /** The last message is several files sent at once (#2581): the list says how many, in the viewer's language. */
   last_message_send_group_size?: number | null
   /** The first unread message after my read position (delivery contract §2); null = nothing unread. */
@@ -84,7 +88,8 @@ export interface ChatItem {
 export interface TopicSummary {
   chat_id: string
   name: string
-  source_message_id: string
+  /** null: opened without a source, about no one message; it hangs under none. */
+  source_message_id: string | null
   creator_user_id: string | null
   last_message_at: string | null
   message_count: number
@@ -165,6 +170,8 @@ export interface MessageItem {
   delivery_blocks?: Array<{ agent_user_id: string; reason: MessageDeliveryRefusalReason }>
   /** The agents this message wakes (chat.message_agent_wakes), fixed when it was written. Absent: not known yet; [] wakes none. */
   wakes?: string[]
+  /** The agents it still waits on: no running instance holds them (chat.message_agent_waits, the server's own answer). Absent: not known yet. */
+  waiting_agents?: string[]
   local_send_state?: 'sending' | 'failed' | null
   local_send_error?: string | null
   local_send_retryable?: boolean
@@ -186,7 +193,7 @@ export interface MessageItem {
   edited_at?: string | null
 }
 
-/** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (shared/ui/systemNotice.ts deliveryWaits), said beside the bubble and in the read list. */
+/** The whole message's state. That no running instance holds one agent it wakes is that agent's own fact (`waiting_agents`), said beside the bubble and in the read list. */
 export type MessageSendState = 'sending' | 'sent' | 'delivered' | 'read' | 'failed'
 
 export interface ReactionGroup {
@@ -289,15 +296,6 @@ export interface UpdateGroupChatSettingsInput {
   agent_flood_threshold?: number | null
 }
 
-export interface GroupAgentAccount {
-  id: string
-  gugu_number?: number | null
-  display_name: string
-  avatar: string | null
-  email: string | null
-  created_at: string | null
-}
-
 export interface Device {
   device_id: string
   label: string
@@ -385,7 +383,7 @@ export interface DeviceCapabilities extends Partial<DeviceHostInfo> {
   actions?: DeviceActionsSummary
 }
 
-export type GuguSettingsScope = 'user' | 'prompts' | `device:${string}` | `chat:${string}`
+export type GuguSettingsScope = 'user' | 'prompts' | 'contact-groups' | `device:${string}` | `chat:${string}`
 
 export interface GuguSettingsRow {
   scope: GuguSettingsScope
@@ -400,31 +398,6 @@ export interface DeviceCommand {
   status: DeviceCommandStatus
   result: unknown | null
   error: string | null
-}
-
-export interface CreateAgentOnDeviceResult {
-  agent: GroupAgentAccount
-  commandId: string
-  chatId: string
-}
-
-type AgentRuntimeType = 'terminal' | 'powershell'
-
-export interface CreateAgentOptions {
-  /** Death-bind: every agent is created on exactly one device. */
-  deviceId: string
-  agentType?: AgentType
-  projectPath?: string
-  avatar?: string
-  runtimeType?: AgentRuntimeType
-  // @@@1390 继承记忆开关（DB 落库；runtime 真用待记忆机制，见迁移注释）。缺省 true。
-  inheritMemory?: boolean
-  // @@@1390 具体目标 Special Focus：注入 agent bootstrap 作"它是谁/做什么"指示 + DB 落库。
-  specialFocus?: string
-  // 新 agent 选继承哪份全局记忆；来源仅限 Claude Code / Codex 本机 memory。
-  memorySources?: ('claude-code' | 'codex')[]
-  // 已读出的 owner 本机 memory 内容（按来源键），随创建命令交给目标设备。
-  memoryContent?: Record<string, string>
 }
 
 export interface AgentConversationActivity {

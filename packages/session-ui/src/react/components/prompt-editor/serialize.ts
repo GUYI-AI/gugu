@@ -28,7 +28,6 @@ export interface MentionAttrs {
   role: MentionRole | null;
   engine: string | null;
   title: string | null;
-  pending: boolean;
   annotation: string | null;
   linkSource: string | null;
   linkMark: LinkPillKind | null;
@@ -59,7 +58,7 @@ export function mentionInsertContent(item: MentionItem) {
     id: item.id, label: item.label, name: item.name ?? null, kind: item.kind,
     role: item.role ?? null, engine: item.engine ?? null,
     title: item.role === 'agent' || item.kind === 'file' ? item.description ?? null : null,
-    pending: item.pending ?? false, annotation: item.annotation ?? null,
+    annotation: item.annotation ?? null,
   } }, { type: 'text', text: ' ' }];
 }
 
@@ -129,7 +128,7 @@ export function inlineImageParts(text: string): Array<{ text: string } | { image
  * @param kind  - Mention kind ('file' | 'issue' | 'symbol' | 'custom' | null).
  * @param name  - Short display name (basename); used as the bracket label.
  */
-export function serializeMentionLabel(
+function serializeMentionLabel(
   label: string,
   kind: string | null,
   name?: string | null

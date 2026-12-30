@@ -146,16 +146,19 @@ export function foldActivityUnits(units: readonly RenderUnit[], previous?: Agent
 }
 
 /** Prepending older adjacent activity must not silently close the group being read. */
-export function preserveActivityIds(previous: readonly RenderUnit[], next: RenderUnit[]): RenderUnit[] {
+function preserveActivityIds(previous: readonly RenderUnit[], next: RenderUnit[]): RenderUnit[] {
   const old = new Map<string, string>();
   for (const row of previous) if (row.kind === 'agent-activity') {
     for (const event of (row.data as AgentActivityGroup).events) old.set(event.id, row.id);
   }
   const ids = new Map<string, string>();
+  // After a split the old header can be the next group's natural key. Reserve those
+  // keys before matching, otherwise the first fragment steals a later fragment's fold.
+  const natural = new Set(next.filter(row => row.kind === 'agent-activity').map(row => row.id));
   const used = new Set<string>();
   for (const row of next) if (row.kind === 'agent-activity') {
     const group = row.data as AgentActivityGroup;
-    const stable = group.events.map(event => old.get(event.id)).find(id => id && !used.has(id));
+    const stable = group.events.map(event => old.get(event.id)).find(id => id && !used.has(id) && (id === row.id || !natural.has(id)));
     if (stable) { ids.set(group.id, stable); used.add(stable); }
   }
   const rename = (group: AgentActivityGroup): AgentActivityGroup => ids.has(group.id) ? { ...group, id: ids.get(group.id)! } : group;
@@ -198,11 +201,4 @@ export function continuedActivityHeader(prefix: readonly RenderUnit[], tail: rea
   const header = tailHeaderIndices.get(prefix);
   const index = header?.id === data.id ? header.index : -1;
   return index < 0 ? null : { index, unit: { ...prefix[index], data } };
-}
-
-export function appendActivityUnits(prefix: readonly RenderUnit[], tail: readonly RenderUnit[]): RenderUnit[] {
-  const result = [...prefix, ...tail];
-  const patch = continuedActivityHeader(prefix, tail);
-  if (patch) result[patch.index] = patch.unit;
-  return result;
 }

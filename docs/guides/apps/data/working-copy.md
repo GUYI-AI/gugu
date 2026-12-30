@@ -69,11 +69,12 @@ await read()
 
 `files.open` is live up to 1 MiB, on this computer. For a larger text, JSON that is no object, another computer, or a path outside the working copy:
 
-<!-- table: calls files.readText files.writeText files.exists files.draft -->
-- `gugu.files.readText(file: FileRef, options?: { maxBytes?: number; onProgress?: (done: number, total: number) => void }): AppFileText`: A text whole: up to 20 MiB, or `maxBytes` (at most 100 MiB). `onProgress` on a page.
-- `gugu.files.writeText(file: FileRef, text: string): { entry: Entry }`: Saves over what `readText` read.
-- `gugu.files.exists(file: FileRef): boolean`: Whether it is there now.
-- `gugu.files.draft(file: FileRef, text?: string | null): string | null`: Unsaved edits, kept on the file's machine for after a crash: no `text` reads them, `null` drops them.
+<!-- table: calls files.readText files.writeText files.exists files.draft files.draftWithBase -->
+- `gugu.files.readText(file: FileRef, options?: { maxBytes?: number; onProgress?: (done: number, total: number) => void }): AppFileText` (not on a phone): A text whole: up to 20 MiB, or `maxBytes` (at most 100 MiB). `onProgress` on a page.
+- `gugu.files.writeText(file: FileRef, text: string): { entry: Entry }` (not on a phone): Saves over what `readText` read.
+- `gugu.files.exists(file: FileRef): boolean` (not on a phone): Whether it is there now.
+- `gugu.files.draft(file: FileRef, text?: string | null, options?: { base?: string }): string | null`: Unsaved edits, kept on the file's machine for after a crash: no `text` reads them, `null` drops them. `base`: the file's text they were typed against.
+- `gugu.files.draftWithBase(file: FileRef): { text: string; base: string | null } | null` (API 86): The same edits with that text (`base: null` where the writer gave none).
 <!-- /table -->
 <!-- table: fields AppFileText -->
 - `entry`: The file's entry.
@@ -93,8 +94,8 @@ Unsaved edits: `gugu.setTabDirty` (`apps/ui/tab`). When the person answers Save 
 
 <!-- table: calls files.reveal files.openInApps files.openIn files.terminalOffer files.openTerminal -->
 - `gugu.files.reveal(file: FileRef)` (needs `files:read`; a computer's page only): Shows it in this computer's file manager.
-- `gugu.files.openInApps(): { id: string; label: string }[]` (needs `files:read`; a computer's page only): The programs of this computer it can open in.
-- `gugu.files.openIn(file: FileRef, app: string)` (needs `files:read`; in a click or key; a computer's page only): Opens it in one of them; `{ workspace, id: '.' }` the whole folder.
+- `gugu.files.openInApps(): { id: string; label: string }[]` (needs `files:read`; a computer's page only): The programs of this computer a working copy's folder can open in.
+- `gugu.files.openIn(folder: FileRef, app: string)` (needs `files:read`; in a click or key; a computer's page only): Opens a folder in one of them; `{ workspace, id: '.' }` the whole working copy. A file's programs are gugu's own rows in `showContextMenu` with that file.
 - `gugu.files.terminalOffer(place: { workspace: string }): { ok: true } | { ok: false; reason: string } | null` (needs `files:read`; a computer's page only; API 80): Whether a terminal can open in a chat's mounted folder: `{ ok: false, reason }` why not; `null`: not offered here.
 - `gugu.files.openTerminal(place: { workspace: string })` (needs `files:read`; in a click or key; a computer's page only; API 80): gugu's terminal, in that folder.
 <!-- /table -->

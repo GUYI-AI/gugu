@@ -7,8 +7,9 @@ import {
   isMissingGitExecutableError,
   missingGitExecutableError,
 } from '@main/core/utils/exec';
-import { execInProcessGroup, findWindowsCommandPaths, planDirectSpawn, spawnOwnedChild } from '@gugu/session-core/exec';
+import { findWindowsCommandPaths, isWindowsScript, spawnOwnedChild } from '@gugu/session-core/exec';
 import { NON_INTERACTIVE_GIT_ENV } from './non-interactive-git-env';
+import { runProgram } from '../../../../foundation/run-program';
 import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import { refreshUserPath } from '@main/utils/userEnv';
 import type { ExecContextOptions, ExecResult, IExecutionContext } from '@gugu/session-core/exec';
@@ -68,12 +69,10 @@ export class LocalExecutionContext implements IExecutionContext {
     // 调用方给的那份是宿主算好的**完整**环境,照单全用(#5702);没给才回到通用外部工具环境。
     const env =
       opts.env ?? (command === 'git' ? buildNonInteractiveGitEnv() : buildExternalToolEnv());
-    // `.cmd` / `.bat` 壳在 Windows 上不能裸执行 —— 见 windows-launcher.ts(#5719)。
     const resolved = this.resolveCommand(command);
-    const launch = planDirectSpawn(resolved, args, { env });
-    // execFile 的超时/中止只杀得到壳:包了壳的执行交给整树停的那条路。
-    if (opts.processGroup || launch.wrapsShell) {
-      return execInProcessGroup(resolved, args, {
+    // Windows 的 `.cmd` / `.bat` / `.ps1` 壳不能裸执行(#5719):读壳、包壳、整树停都在 runProgram 那条线程里,❌ 在这条线程上读盘。
+    if (opts.processGroup || isWindowsScript(resolved)) {
+      return runProgram(resolved, args, {
         cwd: this.root || undefined,
         env,
         timeout,
@@ -81,13 +80,12 @@ export class LocalExecutionContext implements IExecutionContext {
         signal: this._signal(opts.signal),
       });
     }
-    return execFileAsync(launch.command, launch.args, {
+    return execFileAsync(resolved, args, {
       cwd: this.root || undefined,
-      env: launch.env ?? env,
+      env,
       timeout,
       maxBuffer,
       signal: this._signal(opts.signal),
-      ...launch.spawnOverrides,
     }).catch((error: unknown) => {
       if (command === 'git' && isMissingGitExecutableError(error)) {
         throw missingGitExecutableError();

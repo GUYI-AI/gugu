@@ -1,0 +1,3 @@
+/* @@@phone-keyboard-inset (keyboard-inset.ts): not inherited, so writing it on a box restyles that box alone. No initial
+   value: unset, `var()` takes each reader's own fallback. */
+@property --phone-keyboard-inset { syntax: '*'; inherits: false; }

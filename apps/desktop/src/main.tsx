@@ -7,7 +7,10 @@ import './lib/diagnostics/errorCaptureBootstrap'
 import './lib/insecure-context-shims'
 // 没更新过的老 Android WebView(Chrome 91)没有 structuredClone,首屏渲染即抛;同样 import 即装。
 import './lib/platform/legacy-webview-shims'
+// A phone may be pointed at a self-hosted server from its sign-in screen.
+import './mobile/own-server/installPhoneOwnServer'
 import { installPasswordSaveCards } from './lib/diagnostics/passwordSaveCards'
+import { installPasswordVaultUi } from './lib/diagnostics/passwordVaultUi'
 import React from 'react'
 import { MotionConfig } from 'framer-motion'
 import App from './App'
@@ -15,6 +18,7 @@ import { notifyHostTheme } from '@renderer/lib/theme/host-theme'
 import { renderEntryRoot } from './lib/renderer-entry-root'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { installScrollbarAutoHide } from './lib/scrollbarAutoHide'
+import { installScrolledDragRegions } from './lib/platform/scrolledDragRegions'
 import {
   hasWindowTitlebarRow,
   rendererPlatformFor,
@@ -23,6 +27,7 @@ import {
 } from './lib/window-chrome'
 import { LocalizationProvider } from './i18n'
 import { startShellChromeTone } from './platform/capacitorShellChrome'
+import { startPhoneApplicationIcon } from './platform/capacitorApplicationIcon'
 import { installTextScale } from './mobile/textScale'
 import { BuildTagBadge } from './components/BuildTagBadge'
 import { startFirstRunApps } from './components/appSlot/firstRunApps'
@@ -76,6 +81,7 @@ installScrollbarAutoHide()
 followConnection()
 installStorageUnreachableNotice()
 installSelectionEnd()
+installPasswordVaultUi()
 installPasswordSaveCards()
 
 // @@@1238-platform-attr / @@@822 — surface the OS to CSS. Mac keeps native traffic lights (titleBarStyle:hiddenInset);
@@ -86,11 +92,10 @@ const rendererPlatform = rendererPlatformFor(detectHostOs(), window.desktopWindo
 document.documentElement.dataset.platform = rendererPlatform
 // Windows / Linux 的窗口按钮在独立的标题栏行里(WindowTitleBar)。CSS 只认这个属性,❌ 不再按平台名自己判一遍。
 if (hasWindowTitlebarRow(rendererPlatform)) document.documentElement.dataset.windowTitlebar = 'row'
+// Only a desktop window drags.
+if (rendererPlatform !== 'other') installScrolledDragRegions(document)
 document.documentElement.style.setProperty('--window-titlebar-height', `${windowTitlebarHeight(rendererPlatform)}px`)
 document.documentElement.style.setProperty('--titlebar-actions-lane', `${titlebarActionsLane(rendererPlatform)}px`)
-// @@@window-material (#7333) — 桌面主进程的窗口一律是不透明面;dev:web 与手机没有这座桥,不落属性。
-// 壳的样式拿这个属性认「桌面窗口」(tokens.css @@@window-material-css、desktop-shell.css)。
-if (window.desktopWindow) document.documentElement.dataset.windowMaterial = 'opaque'
 
 // @@@window-tone — 开机也同步一次。运行期改主题由 `host-theme.ts` 的 applyEffectiveTheme 负责,
 // 但**开机那一次**属性是 index.html 的引导脚本直接落的,不经过它 —— 不补这一下,
@@ -99,6 +104,7 @@ if (window.desktopWindow) document.documentElement.dataset.windowMaterial = 'opa
 notifyHostTheme()
 // 安卓壳的系统栏同理(@@@mobile-shell-chrome),开机一次、之后跟属性走。
 startShellChromeTone()
+startPhoneApplicationIcon()
 if (isAndroidStartupRuntime()) document.documentElement.setAttribute('data-native-android', '')
 
 // ❌ 别改回 `ReactDOM.createRoot(...)`:热更新会重新执行本模块,那样会在同一个 `#root` 上

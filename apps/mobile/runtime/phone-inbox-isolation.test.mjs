@@ -33,6 +33,7 @@ function fakeCloud(agentId) {
         else devices.push(structuredClone(row))
         return { data: { device_id: row.device_id, created: !existing }, error: null }
       }
+      if (name === 'agents_with_inbox') return { data: args.p_agent_user_ids.map(agent_user_id => ({ agent_user_id })), count: args.p_agent_user_ids.length, error: null }
       if (name === 'fetch_fair_pending_device_commands') return { data: commands.filter((command) => command.status === 'pending'), error: null }
       if (name === 'recheck_device_command_execution') return { data: true, error: null }
       if (name === 'recover_orphaned_device_commands') return { data: 0, error: null }
@@ -41,11 +42,13 @@ function fakeCloud(agentId) {
     from: (table) => {
       let filters = []
       let patch
+      let counted = false
       const result = () => {
         if (table === 'active_users') return { data: users.filter((entry) => filters.every(([key, value]) => Array.isArray(value) ? value.includes(entry[key]) : entry[key] === value)), error: null }
         if (table === 'gugu_devices') {
-          const matching = devices.filter((device) => filters.every(([key, value]) => device[key] === value))
+          const matching = devices.filter((device) => filters.every(([key, value]) => key === 'capabilities->>runtimes' ? device.capabilities?.runtimes != null : device[key] === value))
           if (patch) { calls.push(['update_device', { patch, filters }]); for (const device of matching) Object.assign(device, patch) }
+          if (counted) return { data: null, count: matching.length, error: null }
           return { data: matching, error: null }
         }
         if (table === 'chats') return { data: [{ id: groupId, kind: 'group', status: 'active' }], error: null }
@@ -72,9 +75,13 @@ function fakeCloud(agentId) {
           return { data: null, error: null }
         },
         select: () => query,
-        update: (value) => { patch = value; return query },
+        update: (value, options) => { patch = value; counted = options?.count === 'exact'; return query },
         eq: (key, value) => { filters.push([key, value]); return query },
         in: (key, value) => { filters.push([key, value]); return query },
+        not: (key, operator, value) => {
+          if (operator !== 'is' || value !== null) throw new Error(`unexpected not filter ${key} ${operator}`)
+          filters.push([key, 'not null']); return query
+        },
         order: () => query,
         single: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] : answer.data } },
         maybeSingle: async () => { const answer = result(); return { ...answer, data: Array.isArray(answer.data) ? answer.data[0] ?? null : answer.data } },
@@ -111,7 +118,7 @@ function fakeCloud(agentId) {
       if (name === 'mark_read_on_deliver') { inboxRows.splice(inboxRows.findIndex((row) => row.id === args.p_message_id), 1); return {} }
       if (name === 'chat_facts') return [{ kind: 'dm', group_prompt: null, source_chat_id: null }]
       if (name === 'list_member_ids') return [{ user_id: agentId }, { user_id: ownerId }]
-      if (name === 'add_group_agent') return { chat_id: args.p_chat_id, status: 'pending_approval' }
+      if (name === 'add_group_agent_v2') return { chat_id: args.p_chat_id, status: 'pending_approval' }
       if (name === 'send_message_idempotent') { if (!messages.some((message) => message.p_message_id === args.p_message_id)) messages.push(args); return [{ id: args.p_message_id }] }
       throw new Error(`unexpected ${schema} RPC ${name}`)
     },
@@ -166,7 +173,7 @@ for (const legacyStatus of [null, 'done', 'running']) for (const lostAckForA of 
   let readJournal
   let failAck = lostAckForA
   const turns = []
-  const fx = await fixture(agentId, async command => { turns.push(command.sessionId); return { status: 'done', text: '[NO_REPLY]' } }, {
+  const fx = await fixture(agentId, async command => { turns.push(command.sessionId); return { status: 'done', text: '' } }, {
     onEvent: event => { if (turnsSettled(event)) checkpoints.emit('turnsSettled') },
     prepare: async ({ root, users, cloud }) => {
       readJournal = async () => JSON.parse(await readFile(join(root, 'hosts', ownerId, 'host.json'), 'utf8'))

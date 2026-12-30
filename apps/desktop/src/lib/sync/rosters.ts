@@ -21,7 +21,7 @@ import type { Link } from '../connection/link'
 import { rendererLogger } from '../log'
 import { AccountCacheResetError } from '../localSyncDb'
 import type { CellTable } from './cells'
-import { isListed } from './conversation'
+import { isListed } from '@gugu/core/shared/chat-list/conversation'
 import { readRosters, seatsWhole, type Roster, type RosterSeat, type StoredRoster } from './listAnswers'
 import { rosterKey } from './listEvents'
 

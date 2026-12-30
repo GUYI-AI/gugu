@@ -9,6 +9,12 @@ import static org.junit.Assert.*;
 public class ChatInboxTest {
     private static int seq = 0;
 
+    @Test public void onlyConversationMessagesHaveATapTarget() {
+        assertFalse(new ChatInbox.Message(ChatInbox.NOTICE_ID_PREFIX + "a", "agent", "A", "alert", 1).hasMessageId());
+        assertFalse(new ChatInbox.Message(ChatInbox.LISTED_ID_PREFIX + "b", "agent", "A", "listed", 2).hasMessageId());
+        assertTrue(new ChatInbox.Message("c", "agent", "A", "reply", 3).hasMessageId());
+    }
+
     private static ChatConversationNotification message(String chatId, String kind, String title, String author, String body) {
         return ChatConversationNotification.parse("account-1", chatId, "m-" + (++seq), 1_767_225_600_000L + seq, kind,
             title, body, author.toLowerCase(), author, null, null, false, false);
@@ -100,7 +106,7 @@ public class ChatInboxTest {
         ChatInbox.Labels zh = ZH;
         assertEquals("27 条新消息", zh.messages(27));
         assertEquals("月魁：好", zh.said("月魁", "好"));
-        assertEquals("3 个会话有新消息", zh.unsure(3));
+        assertEquals("3 个对话有新消息", zh.unsure(3));
         assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse("new messages", "{count}", "{count}", "{count}", "{author}{body}", "{count}", "{count}"));
         assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse(null, "{count}", "{count}", "{count}", "{author}{body}", "{count}", "{count}"));
         assertThrows(IllegalArgumentException.class, () -> ChatInbox.Labels.parse("{count}", "{count}", "{count}", "{count}", "{author}", "{count}", "{count}"));
@@ -109,8 +115,8 @@ public class ChatInboxTest {
 
     private static final ChatInbox.Labels EN = ChatInbox.Labels.parse("{count} new message", "{count} new messages", "From {count} conversation",
         "From {count} conversations", "{author}: {body}", "New messages in {count} conversation", "New messages in {count} conversations");
-    private static final ChatInbox.Labels ZH = ChatInbox.Labels.parse("{count} 条新消息", "{count} 条新消息", "来自 {count} 个会话", "来自 {count} 个会话",
-        "{author}：{body}", "{count} 个会话有新消息", "{count} 个会话有新消息");
+    private static final ChatInbox.Labels ZH = ChatInbox.Labels.parse("{count} 条新消息", "{count} 条新消息", "来自 {count} 个对话", "来自 {count} 个对话",
+        "{author}：{body}", "{count} 个对话有新消息", "{count} 个对话有新消息");
 
     private static ChatInbox.Listed found(String chatId, String title, String body, long at) {
         return new ChatInbox.Listed(chatId, title, true, "gugu-chat-" + chatId, "", body, at);
@@ -134,11 +140,11 @@ public class ChatInboxTest {
         assertEquals("2 条新消息", inbox.title(ZH));
         inbox.listed(Collections.singletonList(found("g-1", "Team", "while away", 1L)));
         assertFalse(inbox.exact());
-        assertEquals("2 个会话有新消息", inbox.title(ZH));
+        assertEquals("2 个对话有新消息", inbox.title(ZH));
         for (int i = 0; i < 3; i++) inbox.add(message("g-1", "group", "Team", "Ann", "live " + i));
-        assertEquals("still unsure after more messages", "2 个会话有新消息", inbox.title(ZH));
+        assertEquals("still unsure after more messages", "2 个对话有新消息", inbox.title(ZH));
         inbox.add(message("d-2", "dm", "Cy", "Cy", "c"));
-        assertEquals("3 个会话有新消息", inbox.title(ZH));
+        assertEquals("3 个对话有新消息", inbox.title(ZH));
     }
 
     /** Rule 1: once every unsure conversation is read, the count is known again and the title says how many messages. */
@@ -147,7 +153,7 @@ public class ChatInboxTest {
         inbox.add(message("d-1", "dm", "Bob", "Bob", "a"));
         inbox.listed(Arrays.asList(found("g-1", "Team", "x", 1L), found("g-2", "Ops", "y", 2L)));
         inbox.read(Collections.singletonList("g-1"));
-        assertEquals("2 个会话有新消息", inbox.title(ZH));
+        assertEquals("2 个对话有新消息", inbox.title(ZH));
         inbox.read(Collections.singletonList("g-2"));
         assertTrue(inbox.exact());
         assertEquals("1 条新消息", inbox.title(ZH));

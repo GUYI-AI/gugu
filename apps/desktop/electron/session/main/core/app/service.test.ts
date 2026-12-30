@@ -39,6 +39,8 @@ vi.mock('node:child_process', () => ({
   exec: mocks.exec,
 }));
 
+vi.mock('./file-handlers', () => ({ revealFile: mocks.showItemInFolder }));
+
 vi.mock('electron', () => ({
   app: {
     getAppPath: vi.fn(() => ''),
@@ -56,7 +58,6 @@ vi.mock('electron', () => ({
   shell: {
     openExternal: mocks.openExternal,
     openPath: mocks.openPath,
-    showItemInFolder: mocks.showItemInFolder,
   },
 }));
 
@@ -114,7 +115,7 @@ const testHome = join(filePathsRoot, 'home');
 await mkdir(testHome);
 vi.mocked(homedir).mockReturnValue(testHome);
 
-const { appService } = await import('./service');
+const { appService, PathNotOnThisComputer } = await import('./service');
 
 const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
 
@@ -131,25 +132,23 @@ describe('AppService.saveTextFile', () => {
     const defaultPath = 'session-transcript.json';
     const filePath = join(testHome, 'cancelled.json');
     mocks.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath });
-    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeUndefined();
-    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, {
+    await expect(appService.saveTextFile({ title, defaultPath, content: '[]' })).resolves.toBeNull();
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith({
       title, defaultPath: join(testHome, 'downloads', defaultPath),
       filters: [{ name: 'JSON', extensions: ['json'] }, { name: 'All files', extensions: ['*'] }],
     });
     await expect(readFile(filePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
-  it('offers resource history in Downloads but streams to the chosen path', async () => {
-    const title = 'Export resource history';
-    const defaultPath = 'gugu-resource-history-123.json';
-    const filePath = join(testHome, 'chosen.json');
+  it('says where the person picked, in Downloads first, and leaves the writing to whoever holds the file', async () => {
+    const filePath = join(testHome, 'chosen.guguext');
     mocks.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath });
-    async function* content() { yield '[1'; yield ',2]'; }
-    await expect(appService.saveTextFile({ title, defaultPath, content: content() })).resolves.toBe(filePath);
-    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith(undefined, expect.objectContaining({
-      title, defaultPath: join(testHome, 'downloads', defaultPath),
-    }));
-    expect(await readFile(filePath, 'utf8')).toBe('[1,2]');
+    await expect(appService.askSavePath({ defaultPath: 'demo-1.0.0.guguext' })).resolves.toBe(filePath);
+    expect(mocks.showSaveDialog).toHaveBeenLastCalledWith({
+      title: undefined, defaultPath: join(testHome, 'downloads', 'demo-1.0.0.guguext'),
+      filters: [{ name: 'GUGUEXT', extensions: ['guguext'] }, { name: 'All files', extensions: ['*'] }],
+    });
+    await expect(readFile(filePath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 });
 
@@ -210,6 +209,7 @@ describe('AppService.openIn', () => {
   });
 
   it('别的程序开文件:在文件所在目录里跑,拿到的是文件', async () => {
+    setPlatform('darwin');
     const dir = await makeTempDir();
     const file = join(dir, 'notes.json');
     mocks.exec.mockImplementation((_command: string, _options: unknown, done: (error: null) => void) => done(null));
@@ -225,6 +225,7 @@ describe('AppService.openIn', () => {
   });
 
   it('终端开文件:拿到的是所在目录,❌ 文件(macOS 的 open -a Terminal <文件> 会运行它)', async () => {
+    setPlatform('darwin');
     const dir = await makeTempDir();
     const file = join(dir, 'run-me.sh');
     mocks.exec.mockImplementation((_command: string, _options: unknown, done: (error: null) => void) => done(null));
@@ -237,6 +238,23 @@ describe('AppService.openIn', () => {
       expect(command).not.toContain('run-me.sh');
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('Windows: the command starts in the home folder, and the folder is only ever a quoted argument', async () => {
+    const root = await makeTempDir();
+    const dir = join(root, "a;b & $' %OS%");
+    const quoted = (path: string) => `"${path.replaceAll('%', '"^%"')}"`;
+    try {
+      await mkdir(dir);
+      for (const app of ['terminal', 'vscode'] as const) await appService.openIn({ app, path: dir });
+      const calls = mocks.exec.mock.calls as [string, { cwd: string }][];
+      expect(calls.map(([command, options]) => [command, options.cwd])).toEqual([
+        [`wt -d ${quoted(dir.replace(';', '\\;'))} || start "" /d ${quoted(dir)} "%ComSpec%"`, testHome],
+        [`code ${quoted(dir)} || code-insiders ${quoted(dir)}`, testHome],
+      ]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 
@@ -273,6 +291,43 @@ describe('AppService.openIn', () => {
     }
   });
 
+  it('a path that is not on this computer is said to be missing, and nothing is shown', async () => {
+    const dir = await makeTempDir();
+    try {
+      const error = await appService.openIn({ app: 'finder', path: join(dir, 'gone') }).catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(PathNotOnThisComputer);
+      expect(mocks.showItemInFolder).not.toHaveBeenCalled();
+      expect(mocks.openPath).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a relative path is refused, never resolved against the app\'s own folder', async () => {
+    await expect(appService.openIn({ app: 'finder', path: 'Applications' })).rejects.toThrow(/absolute/);
+    expect(mocks.showItemInFolder).not.toHaveBeenCalled();
+    expect(mocks.openPath).not.toHaveBeenCalled();
+  });
+
+  it('a macOS app (a folder that runs) is only shown, never opened — also through a link to it', async () => {
+    const dir = await makeTempDir();
+    const bundle = join(dir, 'Tool.app');
+    const renamed = join(dir, 'Renamed');
+    const link = join(dir, 'Shortcut');
+    try {
+      await mkdir(join(bundle, 'Contents'), { recursive: true });
+      await writeFile(join(bundle, 'Contents', 'Info.plist'), '<plist/>');
+      await mkdir(join(renamed, 'Contents'), { recursive: true });
+      await writeFile(join(renamed, 'Contents', 'Info.plist'), '<plist/>');
+      await symlink(bundle, link);
+      for (const target of [bundle, renamed, link]) await appService.openIn({ app: 'finder', path: target });
+      expect(mocks.showItemInFolder.mock.calls).toEqual([[bundle], [renamed], [link]]);
+      expect(mocks.openPath).not.toHaveBeenCalled();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('目录打不开时响亮报错,不吞掉 Electron 给的原因', async () => {
     const dir = await makeTempDir();
     try {
@@ -294,7 +349,7 @@ describe('AppService.showItemInFolder', () => {
     vi.clearAllMocks();
   });
 
-  it('reveals the resolved path with Electron shell.showItemInFolder', async () => {
+  it('passes the resolved path to the system file manager', async () => {
     await appService.showItemInFolder(testHome);
 
     expect(mocks.showItemInFolder).toHaveBeenCalledWith(testHome);

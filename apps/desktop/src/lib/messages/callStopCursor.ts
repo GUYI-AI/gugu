@@ -33,7 +33,9 @@ export function withLiveCalls(cursor: CallStopCursor, calls: readonly LiveCall[]
   let live: number[] | null = null
   let albums: Set<string> | null = null
   for (const call of calls) {
-    if (call.chatId !== cursor.chatId || (live ?? cursor.live).includes(call.seq) || cursor.taken.has(call.seq)
+    // A change to an old message is said again on my own channel: what was read before the opening is no stop of it.
+    if (call.chatId !== cursor.chatId || (cursor.after !== null && call.seq <= cursor.after)
+      || (live ?? cursor.live).includes(call.seq) || cursor.taken.has(call.seq)
       || (call.album && (albums ?? cursor.albums).has(call.album))) continue
     ;(live ??= [...cursor.live]).push(call.seq)
     if (call.album) (albums ??= new Set(cursor.albums)).add(call.album)

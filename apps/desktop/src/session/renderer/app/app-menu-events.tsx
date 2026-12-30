@@ -5,11 +5,12 @@ import { commandRegistry } from '@renderer/lib/commands/registry';
 import { followMovedFiles } from '@renderer/features/sessions/file-view/follow-moved-files';
 import { receivedCanonicalPath } from '@gugu/session-shared/canonical-path';
 import { findSessionAnywhere } from '@renderer/features/sessions/stores/session-selectors';
-import { workspaceSession } from '@shared/extensions/app-runtime-protocol';
+import { workspaceFolder, workspaceSession } from '@shared/extensions/app-runtime-protocol';
 import { useEffect } from 'react';
 import { openRequestedGroupParticipant } from '@renderer/features/chats/open-group-participant-session';
 import { computerSessionTabs, readSessionPaneTabs, wakeBrowserPage } from '@renderer/features/sessions/stores/session-pane-tabs';
-import { openLink } from '@/lib/guguLinks';
+import { followOpenedLink, openLink } from '@/lib/guguLinks';
+import { platform } from '@/platform';
 import { GROUP_FILE_NOT_OPENED } from '@shared/extensions/app-runtime-protocol';
 import { openSessionInSessionWhenReady } from '@renderer/features/sessions/open-session-in-session';
 import { isScreenView, showSessionBeside } from './screen-layout-actions';
@@ -31,16 +32,16 @@ import {
 import { stageAppTab, unstageAppTab } from '@renderer/features/apps/app-agent-stage';
 import { openHostRequestedAppInSessionWhenReady } from '@renderer/features/apps/open-session-tab';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { events, rpc } from '@renderer/lib/ipc';
+import { events, rpc, rpcOn } from '@renderer/lib/ipc';
+import { machineRegistry } from '@renderer/lib/machine-routing';
+import { machineLink, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
-import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import {
   menuCloseChannel,
   menuCloseHandlerChannel,
   menuOpenSettingsChannel,
-  menuQuitRequestedChannel,
   notificationFocusSessionChannel,
   appFileHeardElsewhereChannel,
   appFileWatchElsewhereChannel,
@@ -59,31 +60,24 @@ import {
   sessionOpenAppInPaneResultChannel,
 } from '@shared/events/appEvents';
 import { browserLinkCopiedChannel } from '@shared/events/browserEvents';
+import { listenForBrowserNotices } from '@renderer/features/browser/browser-notices';
 
 export function AppMenuEvents() {
   const { navigate } = useNavigate();
-  const showConfirmQuitModal = useShowModal('confirmActionModal');
 
   // 应用菜单「设置…」(⌘,):设置是壳的弹窗,在哪个 tab 上按都开它。本页常驻挂载(切走只是藏起来),
   // 所以这条 IPC 在「消息」「通讯录」上一样收得到。
   useEffect(() => events.on(menuOpenSettingsChannel, () => openShellSettings()), []);
+
+  // Links the OS hands the desktop app, opened as a click in a message is. Taken here because this page is up only once its
+  // last view is restored, which would replace what a link opened. A phone has its own taker (ServerLoginApproveHost).
+  useEffect(() => platform.kind === 'electron'
+    ? platform.subscribeOpenedLinks?.(followOpenedLink, (error) => log.error('Links opened outside the app are unavailable', { error }))
+    : undefined, []);
   // 应用菜单「关闭」(⌘W,mac 上菜单先于页面拿到它):同一份登记里 ⌘W 的两条,窄的先答 —— 拿着焦点的那块有页签就关页签,
   // 否则关窗。和在页面里直接按 ⌘W 走的是同一个结果。
   // 认领「关闭」:主进程只在有人认领时才把 ⌘W 交过来,否则自己关窗(登录页、崩溃、重载时 ⌘W 照样能关)。
   useEffect(() => bindNativeCloseMenu(), []);
-
-  useEffect(() => {
-    return events.on(menuQuitRequestedChannel, () => {
-      showConfirmQuitModal({
-        title: 'Quit gugu?',
-        description: 'Active terminal sessions and running agents will stop when the app quits.',
-        confirmLabel: 'Quit',
-        onSuccess: () => {
-          void rpc.app.quit();
-        },
-      });
-    });
-  }, [showConfirmQuitModal]);
 
   useEffect(() => {
     return events.on(browserLinkCopiedChannel, ({ kind }) => {
@@ -96,6 +90,8 @@ export function AppMenuEvents() {
       toast({ title });
     });
   }, []);
+
+  useEffect(() => listenForBrowserNotices(), []);
 
   useEffect(() => bindSessionFocusRequests(navigate), [navigate]);
 
@@ -158,13 +154,22 @@ export function AppMenuEvents() {
     []
   );
 
-  // A page hearing one file on another machine: that machine's changes reach this window, not main.
+  // A page hearing a file or folder on another machine: that machine's changes reach this window, not main.
   useEffect(
     () =>
       answerAppFileWatches({
         onRequest: (handler) => events.on(appFileWatchElsewhereChannel, handler),
         reply: (heard) => events.emit(appFileHeardElsewhereChannel, heard),
-        locate: (sessionId) => {
+        locate: async (place) => {
+          // A project folder: its workspace there, as that machine resolves it for its reads — nothing is opened in this window.
+          const folder = workspaceFolder({ workspace: place });
+          if (folder) {
+            const { projectId, workspaceId } = await rpcOn(folder.deviceId).sessionTimeline.resolveFolderWorkspace(folder.path);
+            machineRegistry.propose(folder.deviceId, [projectId, workspaceId]);
+            return { projectId, workspaceId, root: receivedCanonicalPath(folder.path) };
+          }
+          const sessionId = workspaceSession({ workspace: place });
+          if (!sessionId) return null;
           for (const projectId of getProjectManagerStore().projects.keys()) {
             const workspaceId = getSessionPageStore(projectId, sessionId)?.workspaceId;
             const workspace = getWorkspaceForSession(projectId, sessionId);
@@ -172,7 +177,26 @@ export function AppMenuEvents() {
           }
           return null;
         },
-        watch: ({ projectId, workspaceId }, path, kind, changed) => watchWorkspacePath(projectId, workspaceId, path, changed, kind),
+        link: (place) => {
+          const folder = workspaceFolder({ workspace: place });
+          const state = folder ? machineLinkState(folder.deviceId) : 'open';
+          return state === 'open' || state === 'tooOld' ? state : 'away';
+        },
+        whenBack: (place, again) => {
+          const folder = workspaceFolder({ workspace: place });
+          return folder ? onMachineReconnected(folder.deviceId, again) : () => undefined;
+        },
+        whenLost: ({ projectId }, lost) => {
+          const machine = machineRegistry.machineOf(projectId);
+          if (!machine) return () => undefined;
+          let open = machineLinkState(machine) === 'open';
+          return machineLink(machine).onStateChange(() => {
+            const now = machineLinkState(machine) === 'open';
+            if (open && !now) lost();
+            open = now;
+          });
+        },
+        watch: ({ projectId, workspaceId }, path, kind, changed, refused) => watchWorkspacePath(projectId, workspaceId, path, changed, kind, refused),
         warn: (message, data) => log.warn(message, data),
       }),
     []

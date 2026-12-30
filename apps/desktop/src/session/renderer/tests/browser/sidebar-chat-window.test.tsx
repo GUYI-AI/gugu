@@ -4,13 +4,17 @@
  * message to the k-th conversation grew with k. This pins it: the mounted lines are a window, and a message to a
  * conversation far down the list inserts only the line that arrives on screen.
  */
+import { act } from 'react';
 import { chat, createNode, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
+import { useRecordRestore } from '@/lib/messages/restoredAgents';
+import { publishSidebarChatView } from '@/lib/sidebarChatsBridge';
 import { i18n } from '@/i18n';
 import '@/i18n/registerMessagingCatalog';
 import '@/i18n/registerMainCatalog';
 import '@/styles/tokens.css';
+import '@renderer/features/sidebar/sidebar-list-fold.css';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 
 vi.mock('@gugu/core/cloud/config', async (original) => ({ ...(await original<object>()), getSupabaseUrl: () => 'http://supabase.test.local', getSupabaseAnonKey: () => 'test-anon-key' }));
@@ -79,5 +83,75 @@ it('places existing rows and the list spacer immediately when a new row arrives 
     expect(second.getBoundingClientRect().top).toBeGreaterThanOrEqual(first.getBoundingClientRect().bottom);
   } finally {
     await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+  }
+});
+
+it('one tray spans the pinned rows even when its last row is outside the mounted window', async () => {
+  harness = createReactHarness();
+  const host = harness.container;
+  host.dataset.region = 'sidebar-scroll';
+  host.style.cssText = 'width: 320px; height: 360px; overflow-y: auto; padding-top: 5px;';
+  const tray = () => host.querySelector<HTMLElement>('[data-pinned-tray]');
+  const pin = (count: number) => render(groups.map((group, index) => ({ ...group, is_pinned: index < count })));
+  await pin(100);
+  await until('the tray extends beyond the viewport', () => (tray()?.offsetHeight ?? 0) > host.clientHeight);
+  expect(mounted().length).toBeLessThan(100);
+  await pin(1);
+  const line = () => host.querySelector<HTMLElement>('[data-tray-line="last"]');
+  await until('the tray follows the one remaining pin', () => !!line() && tray()?.getBoundingClientRect().bottom === line()?.getBoundingClientRect().bottom);
+  expect(tray()!.getBoundingClientRect().top).toBeCloseTo(host.getBoundingClientRect().top);
+  expect(getComputedStyle(tray()!).pointerEvents).toBe('none');
+  await pin(0);
+  expect(tray()).toBeNull();
+});
+
+it('reveals the restored batch below pins and unread rows without altering activity times', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width:320px;height:600px;overflow-y:auto';
+  const dm = (id: string) => chat({ id, kind: 'dm', peer_user_id: id, last_message_at: new Date(base - 10000000).toISOString(), last_message_preview: id });
+  const chats = [{ ...groups[0], is_pinned: true }, ...groups.slice(1, 8), { ...groups[8], marked_unread: true }, dm('first'), dm('second')];
+  publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
+  try {
+    await render(chats);
+    await until('initial chat rows', () => mounted().includes('first'));
+    const dialog = createReactHarness();
+    let restore!: ReturnType<typeof useRecordRestore>;
+    const ArchiveDialog = () => {
+      restore = useRecordRestore();
+      return null;
+    };
+    try {
+      await dialog.render(createNode(ArchiveDialog));
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      await act(async () => { restore({ sessionId: 's1', agentUserId: 'first' }); });
+      await until('first row rises with dialog still open', () => mounted()[2] === 'first');
+      const flash = harness.container.querySelector('[data-chat-row="first"]')?.closest('[data-restored-agent]');
+      expect(flash?.classList.contains('msg-src-flash')).toBe(true);
+      expect(getComputedStyle(flash!).animationDuration).toBe('1.5s');
+      await act(async () => {
+        vi.advanceTimersByTime(500);
+        restore({ sessionId: 's2', agentUserId: 'second' });
+      });
+      await until('second row rises before closing', () => mounted()[2] === 'second');
+      expect(mounted().slice(0, 5)).toEqual(['g-0', 'g-8', 'second', 'first', 'g-1']);
+      expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(2);
+    } finally {
+      dialog.cleanup({ keepReads: true });
+    }
+    expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(2);
+    expect(mounted().slice(0, 5)).toEqual(['g-0', 'g-8', 'second', 'first', 'g-1']);
+    await act(async () => { vi.advanceTimersByTime(999); });
+    expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(2);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(1);
+    await act(async () => { vi.advanceTimersByTime(500); });
+    expect(harness.container.querySelectorAll('[data-restored-agent]')).toHaveLength(0);
+    vi.useRealTimers();
+    await render(chats.map(row => row.id === 'g-4' ? { ...row, last_message_at: new Date(Date.now() + 1000).toISOString() } : row));
+    await until('new activity above restored', () => mounted()[2] === 'g-4');
+    expect(mounted().slice(3, 5)).toEqual(['second', 'first']);
+  } finally {
+    vi.useRealTimers();
+    await act(async () => { publishSidebarChatView({ focusedChatId: null, groups: [] }); });
   }
 });

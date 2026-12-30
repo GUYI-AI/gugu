@@ -6,18 +6,14 @@ import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/sh
 import { priorInputAdmission, sameInput, type InputAdmissionPayload } from './input-admission';
 import { resetAsks, respond as respondAsk, respondQuestion as respondAskQuestion, withdrawAll } from '../asks/ask';
 import { askSourceSpec } from '../asks/sources';
-import { nativeConversationAliases, nativeConversationUnread, nativeOwnerNotificationUnread } from '../sessions/session-conversation-read';
 import { ownerNotificationFile } from '../sessions/owner-notifications';
 import { indexFoldedRecord } from '../session-index/session-index';
-import { nativeConversationListActivity } from '../sessions/session-conversation-live';
-import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
-import { isImplicitSessionHomeProjectId } from '@shared/core/projects/session-home-project';
+import { and, eq, isNull, notInArray } from 'drizzle-orm';
 import type { OpenedOutput, TranscriptTurn } from '@gugu/session-core/acp/client';
 import {
   type RecordCursor,
   type SessionTimeline,
   type Settlement,
-  type SessionpageProjectSummary,
   type SessionpageSessionRespondRequest,
   type SessionpageSessionRespondResult,
   type SessionpageSessionCancelResult,
@@ -39,41 +35,28 @@ import {
 import { sessionListDelta } from '@gugu/session-core/session-record/session-list-delta';
 import { SessionOptionsError, readSessionOptions, setSessionOption } from './live-options';
 import { getPlugin } from '@main/core/agents/plugin-registry';
-import { sessionParentId, sessionSpawnerId, mapSessionRowToSession } from '@main/core/sessions/utils';
-import { sessionBornInChatId } from '@shared/core/sessions/sessions';
+import { mapSessionRowToSession } from '@main/core/sessions/utils';
 import { sessionName } from '@main/core/sessions/session-name';
 import { agentIdsBySession, sessionAgents } from '@main/core/sessionpage/sessionpage-session-agent';
 import { db } from '@main/db/client';
 import { sessions, type SessionRow } from '@main/db/schema';
-import { persistedWorkspacePath } from '@main/core/projects/utils';
 import { tapMainEvents } from '@main/lib/events';
 import { listSessionSchedules } from '@main/core/automations/repo';
 import {
   automationChangedChannel,
   automationRunChangedChannel,
 } from '@shared/core/automations/automationEvents';
-import {
-  schedulesBySession,
-  sessionScheduleDigest,
-  type SessionSchedule,
-} from '@shared/core/automations/session-schedule';
+import { schedulesBySession } from '@shared/core/automations/session-schedule';
 import { log } from '@main/lib/logger';
 import { makeRoomForInsert } from './conversation-queue';
-import {
-  legacyAgentStatusWord,
-  parseAgentStatus,
-  parseAgentStatusDetail,
-} from '@gugu/core/shared/agentStatus';
 import {
   sessionChangedChannel,
   sessionAgentBoundChannel,
   sessionCreatedChannel,
   type AgentStatusChange,
 } from '@shared/core/sessions/sessionEvents';
-import { locateSessionRecord } from './locate';
 import { OpenedFileError, readOpenedFileChunk } from './opened-file';
 import { sessionOpenedFile, sessionOutputs } from '../sessions/session-outputs';
-import { readStartFailure } from './start-failures';
 import { sessionLife } from '@main/core/sessions/session-life';
 import { runtimeFork } from '@main/core/sessions/session-life-forks';
 import { notStartedSessionOptions } from './not-started-options';
@@ -92,7 +75,8 @@ import {
   type SessionWriteTarget,
 } from './write-bridge';
 import { foldedIndexSources } from './record-timeline';
-import { locateRow, readLocalProjects, readSessionRow, readSessionRows } from './session-rows';
+import { sessionList, statusFieldsOf, summaryOf, withAgent } from './session-list';
+import { locateRow, readSessionRow } from './session-rows';
 import { summaryRuntime } from '../sessions/session-row-readers';
 import { unsubscribeAll } from './subscriptions';
 import { stopAllRecordWaits } from './record-arrival';
@@ -116,36 +100,7 @@ function caughtMessage(error: unknown): string {
   return (error as { message?: string } | null | undefined)?.message ?? String(error);
 }
 
-/**
- * 会话行上的读数过网:新字段 `status` 带基础态 + 附属态,老字段 `agentStatus` 写老版本手机认得的词
- * (spec agent-status-vocabulary)。与 `mapSessionRowToSession` 读的是同一对列、同一个解析。
- */
-function statusFieldsOf(row: SessionRow): Pick<SessionpageSessionSummary, 'agentStatus' | 'status'> {
-  const status = parseAgentStatus(row.agentStatus);
-  return {
-    agentStatus: legacyAgentStatusWord(status),
-    status: status === null ? null : { status, detail: parseAgentStatusDetail(row.agentStatusDetail, status) },
-  };
-}
-
 // ─── 对外动作 ──────────────────────────────────────────────────────────────
-
-/**
- * 没有记录可读的会话,摘要里多带两格:是哪一种(还没开起来 / 这一家没接),以及上次起它失败的原因码。
- * 各端据此在转录末尾说清楚、给「再试一次」—— ❌ 把 `unsupportedReason` 那句开发者原文摊给人看。
- */
-function notStartedFacts(row: SessionRow): Pick<SessionpageSessionSummary, 'recordState' | 'startFailure'> {
-  if (!locateSessionRecord({ provider: row.provider, providerSessionId: 'probe' }).supported) {
-    return { recordState: 'harness-unsupported' };
-  }
-  let failure: string | null = null;
-  try {
-    failure = readStartFailure(row.id);
-  } catch (error) {
-    log.warn('sessionTimeline: 读起会话失败原因失败(不影响列表)', { conversationId: row.id, error: String(error) });
-  }
-  return { recordState: 'not-started', ...(failure ? { startFailure: failure } : {}) };
-}
 
 /** 这台机器的会话列表:手机、别的电脑、App 读的都是这一份(会话页路由表 `sessionTimeline.sessionsList`)。 */
 export async function listSessions(): Promise<SessionpageSessionsListResult> {
@@ -163,12 +118,9 @@ export async function sessionOfAgent(agentUserId: string): Promise<{ projectId: 
   return row ?? null;
 }
 
-/**
- * 同一份列表(最近动过的在前),同步、不读名录(行上不带 agent):心跳的离线摘要只要前 `limit` 条,在库里截(#3340)。
- * `schedules: false`:行上不带定时标记 —— 心跳的摘要不报它,❌ 每一拍替它读一遍这批会话的定时与最近一次运行。
- */
-export function listSessionStates(limit?: number, { schedules = true }: { schedules?: boolean } = {}): SessionpageSessionsListResult {
-  return sessionList(null, limit, schedules);
+/** 同一份列表(最近动过的在前),同步、不读名录(行上不带 agent):心跳的离线摘要只要前 `limit` 条。 */
+export function listSessionStates(limit?: number): SessionpageSessionsListResult {
+  return sessionList(null, limit);
 }
 
 /** 可能在忙的会话(状态既不是空闲也不是出错):换版忙不忙只看这几行,每一拍不随闲着的会话数长(#3340)。 */
@@ -177,83 +129,10 @@ export function activeSessionStates(): Array<Pick<SessionpageSessionSummary, 'co
     .map((row) => ({ conversationId: row.id, runtime: summaryRuntime(row.runtime), status: statusFieldsOf(row).status }));
 }
 
-function sessionList(agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null, limit?: number, withSchedules = true): SessionpageSessionsListResult {
-  const visibleProjects = readLocalProjects();
-  const rows = readSessionRows(false, inArray(sessions.projectId, visibleProjects.map(project => project.id)), limit);
-  const projectById = new Map<string, SessionpageProjectSummary>();
-  const summaries: SessionpageSessionSummary[] = [];
-  // Only the listed rows' schedules: ❌ every automation on the machine (archived sessions' too) per list.
-  const ids = rows.map(({ session }) => session.id);
-  const schedules = withSchedules ? schedulesBySession(listSessionSchedules(ids)) : new Map<string, SessionSchedule[]>();
-
-  for (const { session, project } of rows) {
-    projectById.set(project.id, project);
-    summaries.push(summaryOf(session, agents, schedules));
-  }
-  // 还没开过会话的项目也要列:手机新建会话只能挑这里列出的项目,刚在电脑上打开的项目 ❌ 因为没会话就看不见
-  // (#6985:在手机上给一台刚加的机器开第一条会话)。只列本机项目,与侧栏同一个口径:隐式的任务工作区不算
-  // 一个项目(侧栏也不列它),它只在里面有会话时随会话出现。
-  for (const project of visibleProjects) {
-    if (isImplicitSessionHomeProjectId(project.id)) continue;
-    if (!projectById.has(project.id)) projectById.set(project.id, project);
-  }
-
-  return { projects: [...projectById.values()], sessions: summaries };
-}
-
-/** 一条会话的摘要,与 `listSessions` 同一个投影;建会话时交回发起方,它就不用自己拼一份「不知道」的。 */
+/** 一条会话的摘要,与 `listSessions` 的行同一个投影(归档的也读得到);建会话时交回发起方,它就不用自己拼一份「不知道」的。 */
 export async function sessionSummary(conversationId: string): Promise<SessionpageSessionSummary | null> {
   const [row] = db.select().from(sessions).where(eq(sessions.id, conversationId)).limit(1).all();
-  return row ? summaryOf(row, await sessionAgents(process.env), schedulesBySession(listSessionSchedules([row.id]))) : null;
-}
-
-/**
- * `agents`:本机名录里「会话 → agent」(`user:<uuid>`)与主人和它的私聊,一次读完;null = 这一份不报 agent。
- * `schedules`:整台机器给自己排的定时按会话分好(一次读完),行上那枚定时标记从这里来。
- */
-function summaryOf(
-  session: SessionRow,
-  agents: ReadonlyMap<string, { agentId: string; chatId: string | null }> | null,
-  schedules: ReadonlyMap<string, SessionSchedule[]>,
-): SessionpageSessionSummary {
-  const agent = agents?.get(session.id);
-  const location = locateRow(session);
-  const cwd = session.workspaceId ? persistedWorkspacePath(session.workspaceId) : null;
-  return {
-    ...(cwd ? { cwd } : {}),
-    conversationId: session.id,
-    projectId: session.projectId,
-    title: sessionName(session),
-    // `harness` 报的是 provider 自己的 id：三家之外也要看得见是哪一家，
-    // 而不是被折叠成一个「不支持」。
-    harness: session.provider ?? 'unknown',
-    runtime: summaryRuntime(session.runtime),
-    ...statusFieldsOf(session),
-    lastInteractedAt: session.lastInteractedAt,
-    supported: location.supported,
-    nativeInputVersion: 2,
-    ...(session.runtime === 'acp' ? { nativeInputIdentity: true as const, nativeInputSteering: true as const } : {}),
-    nativeLastMessage: nativeConversationListActivity(session.id),
-    nativeUnreadKeys: nativeConversationUnread(session.id),
-    nativeOwnerNotificationUnreadCount: nativeOwnerNotificationUnread(session.id).length,
-    nativeUnreadAliases: nativeConversationAliases(session.id),
-    ...(location.supported ? {} : { unsupportedReason: location.reason, ...notStartedFacts(session) }),
-    // 这三项库里早就有,先前没往手机端传 —— 手机上于是既没有置顶区、也认不出未读、
-    // 更画不出子 agent 的谱系,而桌面侧栏三样都有。口径与 `sessions/utils.ts`
-    // 逐字相同,❌ 不在这里另立一套(两套必然漂移)。
-    isPinned: session.isPinned === 1,
-    isPinnedToSidebar: session.isPinnedToSidebar === 1,
-    unseen: session.agentStatusSeen !== 1,
-    parentConversationId: sessionParentId(session),
-    spawnedByConversationId: sessionSpawnerId(session),
-    ...(session.config?.activitySourceLinks ? { activitySourceLinks: session.config.activitySourceLinks } : {}),
-    ...(agents ? { agent: agent ? { userId: agent.agentId.slice('user:'.length) } : null } : {}),
-    // 这条会话的对话:主人和它的 agent 的私聊 —— 别的机器、手机都从这一行拿到它(任务页里 App 的 `ctx.chat`)。
-    ...(agent?.chatId ? { chatId: agent.chatId } : {}),
-    spawnedByExtensionId: session.spawnedByExtensionId ?? null,
-    bornInChatId: sessionBornInChatId(session.config),
-    schedule: sessionScheduleDigest(schedules.get(session.id) ?? []),
-  };
+  return row ? withAgent(summaryOf(row, schedulesBySession(listSessionSchedules([row.id]))), await sessionAgents(process.env)) : null;
 }
 
 export function snapshot(input: {
@@ -404,7 +283,11 @@ async function withModelMenu(
   const modeMap = options.mode ? declared : undefined;
   const modelMenu = options.model ? await readSessionModelMenu(row.id, row.provider, includeOwnModelCatalog) : undefined;
   const permissionAgentName = options.mode ? modelMenu?.agentName ?? await readSessionPermissionAgentName(row.provider) : undefined;
-  return { ...options, ...(modelMenu ? { modelMenu } : {}), ...(modeMap ? { modeMap } : {}), ...(permissionAgentName ? { permissionAgentName } : {}) };
+  const isolated = row.config?.sandbox === true;
+  const isolation = options.mode && (isolated || (await import('@main/core/acp/sandbox-plan')).harnessSandbox(row.provider))
+    ? isolated : undefined;
+  return { ...options, ...(modelMenu ? { modelMenu } : {}), ...(modeMap ? { modeMap } : {}), ...(permissionAgentName ? { permissionAgentName } : {}),
+    ...(isolation !== undefined ? { isolation } : {}) };
 }
 
 /** 这家声明的权限档表;没声明(或不认识这家)就没有。 */
@@ -797,11 +680,6 @@ export function unsubscribeSessions(subscriptionId: string): void {
   unwatchSessionsWhenIdle();
 }
 
-export function unsubscribeAllSessions(): void {
-  sessionsSubscriptions.clear();
-  unwatchSessionsWhenIdle();
-}
-
 type InputAdmissionResult = SessionTimelineResult<{ accepted: 'started' | 'queued'; clientMessageId?: string; admission: 'accepted' }>;
 const admittingInputs = new Map<string, { input: InputAdmissionPayload; result: Promise<InputAdmissionResult> }>();
 
@@ -898,13 +776,13 @@ async function sendOnce(input: InputAdmissionPayload, admissionFence?: () => voi
 
 /** 停掉这条会话正在飞的一轮。受理即返回;停没停下来由时间线自己结算(与发送同一口径)。 */
 export async function cancel(
-  conversationId: string
+  conversationId: string, turnId?: string
 ): Promise<SessionTimelineResult<SessionpageSessionCancelResult>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
-  withdrawAll(conversationId, 'agent-question');
+  if (turnId === undefined) withdrawAll(conversationId, 'agent-question');
   try {
-    return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row)) };
+    return { ok: true, value: await deliverSessionCancel(mapSessionRowToSession(row), turnId) };
   } catch (error) {
     if (error instanceof SessionWriteError) return fail(error.code, error.message);
     return fail('cancel_failed', caughtMessage(error));
@@ -1040,7 +918,7 @@ async function respondOn(
       return { ok: true, value: { accepted: false, settlement: settled.existing } };
     }
     try {
-      await deliverPermissionDecision(target, { itemId: input.itemId, optionId: input.optionId });
+      await deliverPermissionDecision(target, { itemId: input.itemId, optionId: input.optionId, note: settled.settlement.note });
     } catch (error) {
       timeline.releaseSettlement(input.itemId);
       if (error instanceof SessionWriteError) return fail(error.code, error.message);

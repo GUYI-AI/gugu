@@ -31,8 +31,9 @@ vi.mock('@main/lib/events', () => ({ events: { emit } }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: vi.fn() } }));
 vi.mock('./renderer-metrics', () => ({ collectRendererMetrics: collect }));
 vi.mock('./context', () => ({ collectResourceContext: async () => ({ windows: [] }) }));
-vi.mock('./history', () => ({ resourceHistory: { append } }));
+vi.mock('./history', () => ({ resourceHistory: { append, recent: () => ({ windowMs: 60_000, samples: 1, longFrames: 0, slowInteractions: 0 }) } }));
 vi.mock('../acp/runtime-process/resource-roots', () => ({ collectAcpResourceRoots: () => ownershipRoots() }));
+vi.mock('../acp/runtime-process/resource-session-labels', () => ({ resourceSessionLabels: async () => new Map() }));
 vi.mock('./owned-processes', () => ({ listResourceProcesses: () => processRows(), collectLedgerResourceRoots: async () => [] }));
 vi.mock('./footprint', () => ({ footprintReader: () => null }));
 vi.mock('./page-metrics', () => ({
@@ -76,12 +77,12 @@ describe('resource sampler CPU', () => {
       expect(idle.processTreeScope).toBe('electron-and-pty-roots');
       expect(idle.processGroups).toBeUndefined();
       expect(sampleUsage).not.toHaveBeenCalled();
-      activePtys.mockReturnValue([{ ptySessionId: 'project:scope:terminal', pid: 9, metadata: { title: 'Shell' } }]);
+      activePtys.mockReturnValue([{ ptySessionId: 'project:scope:terminal', pid: 9, metadata: { terminalName: 'Shell' } }]);
       vi.mocked(sampleUsage).mockResolvedValue({ 9: { memory: 4 * 1024 * 1024, cpu: 5, ppid: 1 } } as never);
       const active = await sampleOnce();
       expect(sampleUsage).toHaveBeenCalledWith([9]);
       expect(active.appProcesses.map(p => p.pid)).toEqual([1]);
-      expect(active.entries.map(e => [e.pid, e.memory])).toEqual([[9, 4 * 1024 * 1024]]);
+      expect(active.entries.map(e => [e.pid, e.memory, e.title])).toEqual([[9, 4 * 1024 * 1024, 'Shell']]);
       expect(processRows).not.toHaveBeenCalled();
       expect(ownershipRoots).not.toHaveBeenCalled();
     } finally { Object.defineProperty(process, 'platform', platform); }
@@ -104,9 +105,9 @@ describe('resource sampler CPU', () => {
     const { sampleOnce } = await import('./resource-sampler');
     metrics.mockReturnValue([tab(4, 1), tab(2, 8)]);
     activePtys.mockReturnValue([
-      { ptySessionId: 'project:scope:local', pid: 8, metadata: { title: 'Local' } },
+      { ptySessionId: 'project:scope:local', pid: 8 },
       { ptySessionId: 'project:scope:dead', pid: 11 },
-      { ptySessionId: 'project:scope:remote', pid: undefined, metadata: { title: 'Remote' } },
+      { ptySessionId: 'project:scope:remote', pid: undefined },
     ]);
     processRows.mockResolvedValue([
       { pid: 1, ppid: 0, name: 'Electron' },
@@ -372,6 +373,27 @@ describe('page-scoped advanced diagnostics', () => {
     expect(metrics.mock.calls.length).toBeGreaterThan(calls);
     expect(append.mock.calls.length).toBeGreaterThan(calls);
     expect(vi.getTimerCount()).toBe(1);
+  });
+  it('ends a window reading after its demand expires without accessing account settings', async () => {
+    vi.stubEnv('GUGU_ACCOUNT_PROCESS_MODE', '1');
+    vi.stubEnv('GUGU_SERVER_MODE', '0');
+    try {
+      const { sampleOnDemand, resourceSamplingSince } = await import('./resource-sampler');
+      const reading = sampleOnDemand();
+      await vi.advanceTimersByTimeAsync(10);
+      const snapshot = await reading;
+      expect(snapshot.timestamp).toBe(0);
+      expect(snapshot.recordingError).toBeUndefined();
+      expect(snapshot.recent?.samples).toBe(1);
+      expect(resourceSamplingSince()).toBe(0);
+      await vi.advanceTimersByTimeAsync(15 * 60_000 - 10);
+      expect(resourceSamplingSince()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(resourceSamplingSince()).toBeNull();
+      expect(settings).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
   it('records without any page or popup, and stops only when the setting is disabled', async () => {
     const { reconcileResourceSampler } = await import('./resource-sampler');

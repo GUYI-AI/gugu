@@ -27,6 +27,16 @@ async function fixture() {
   return { root, path, db, add };
 }
 
+it('uses the native thread name without changing the rollout revision', async () => {
+  const f = await fixture();
+  await f.add(id);
+  const original = await scanCodexTasks(f.root);
+  f.db.exec("ALTER TABLE threads ADD COLUMN name TEXT; UPDATE threads SET name = '自定义名称'");
+  f.db.close();
+  const scan = await scanCodexTasks(f.root);
+  expect(scan.rows[0]).toMatchObject({ title: '自定义名称', revision: original.rows[0].revision });
+});
+
 it('counts only unarchived user tasks, verifies headers and returns metadata without conversation bodies', async () => {
   const f = await fixture();
   await f.add(id); await f.add(other, { archived: 1 });
@@ -44,6 +54,18 @@ it('reads Zstd rollouts and reports missing originals rather than promising inde
   await f.add(id, { compressed: true }); await f.add(other, { missing: true }); f.db.close();
   const scan = await scanCodexTasks(f.root);
   expect(scan).toMatchObject({ indexed: 2, missing: 1, invalid: 0, rows: [{ id, relativePath: `sessions/rollout-${id}.jsonl.zst` }] });
+  await verifyCodexTaskFiles(f.root, scan.rows);
+});
+
+// What Codex on Windows writes into its index: the folder always, the record's own path once a session was resumed.
+it.each(['\\\\?\\', ''])('reads an index that spells the folder and the record in the extended-length form (record prefix %j)', async onRecord => {
+  const f = await fixture(); const path = await f.add(id);
+  f.db.prepare('UPDATE threads SET cwd = ?, rollout_path = ?').run(`\\\\?\\${f.root}`, `${onRecord}${path}`);
+  f.db.close();
+  const scan = await scanCodexTasks(f.root);
+  expect(scan).toMatchObject({ invalid: 0, rows: [{ id, cwd: f.root, relativePath: `sessions/rollout-${id}.jsonl` }] });
+  // The one session's import names the folder as its record spells it.
+  expect((await scanCodexTasks(f.root, { id, filePath: path, cwd: f.root, title: 'Task' })).rows).toHaveLength(1);
   await verifyCodexTaskFiles(f.root, scan.rows);
 });
 

@@ -1,11 +1,8 @@
 export { GitRuntime, type GitRuntimeOptions } from './git-runtime';
-export { classifyCloneRepositoryError, gitErrorMessage, isNotRepositoryInspectionError, toGitCommandError } from './errors';
+export { gitErrorMessage, isNotRepositoryInspectionError, toGitCommandError } from './errors';
 export { computeBaseRef } from './utils';
 export type {
-  CloneRepositoryError,
   CommitError,
-  CreateBranchError,
-  DeleteBranchError,
   FetchError,
   FetchPrForReviewError,
   GitCommandError,
@@ -13,6 +10,7 @@ export type {
   PushError,
 } from './errors';
 export type { ImageBlob, ImageReadResult, ImageUnavailableReason } from './models/diff';
+export type { BranchAction, BranchActionError, BranchActionOutcome, LocalBranchState } from './local-branches';
 export type { GitHeadModel } from './models/head';
 export type { Commit, CommitFile, GitLogResult } from './models/log';
 export type { DiffMode, DiffTarget, GitObjectRef, MergeBaseRange } from './models/diff-target';
@@ -32,15 +30,13 @@ export type {
   GitChangeStatus,
   GitStatusData,
   GitStatusError,
-  GitStatusFingerprint,
   GitStatusModel,
-  GitStatusUntrackedMode,
 } from './models/status';
 export type {
-  CreateBranchOptions,
   FetchPrForReviewOptions,
   EnsureRepositoryError,
   EnsureRepositoryOptions,
+  GitBranchChanges,
   GitLogOptions,
   GitModelByKind,
   GitModelKind,
@@ -58,7 +54,6 @@ export type {
   IGitRuntime,
   IGitWorktree,
   RepoLease,
-  SubscribedSnapshot,
   WorktreeLease,
 } from './types';
 export {

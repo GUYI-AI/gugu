@@ -1,11 +1,12 @@
 import { existsSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { TranscriptTurn } from '@gugu/session-core/acp';
 import type { JournalLine } from '@gugu/session-core/session-record';
 import { log } from '@main/lib/logger';
 import { sessionRecordHarnessForProvider } from '../session-timeline/locate';
 import { appendJournalLines } from './session-journal';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 const DONE = 'session-journal-export.done';
 
@@ -20,7 +21,7 @@ const DONE = 'session-journal-export.done';
  * table is dropped.
  */
 export async function exportStoredTurnsToJournals(sqlite: Database.Database, userData = dirname(sqlite.name)): Promise<void> {
-  const done = join(userData, DONE);
+  const done = dataPath(userData, DONE);
   if (existsSync(done)) return;
   const table = sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_turns'").get();
   if (table) {

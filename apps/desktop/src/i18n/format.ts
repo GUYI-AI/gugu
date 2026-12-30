@@ -36,7 +36,7 @@ export function formatDate(value: DateValue, options?: Intl.DateTimeFormatOption
   return formatDateValue(value, options, locale(localeOverride))
 }
 
-export type FormatRelativeTimeOptions = RelativeTimeOptions & { locale?: SupportedLocale }
+type FormatRelativeTimeOptions = RelativeTimeOptions & { locale?: SupportedLocale }
 
 export function formatRelativeTimeParts(
   value: DateValue | null | undefined,

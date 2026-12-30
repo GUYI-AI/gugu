@@ -1,4 +1,3 @@
-import { isGuguSilence } from '@gugu/core/local/agent/silenceMarker';
 import type { TranscriptMessage, TranscriptTurn } from '../acp/client';
 
 /** Provider message identity survives the different live/history turn prefixes. Never match by text. */
@@ -6,13 +5,8 @@ export function nativeMessageKey(id: string): string {
   const key = id.split(':message:').at(-1)!;
   return /^(?:msg_[A-Za-z0-9_-]+|[0-9a-f]{8}-[0-9a-f-]{27,})$/i.test(key) ? key : id;
 }
-/** Extend the legacy single-marker rule only for plain agent replies, not typed input or rich messages. */
 export function hasNativeMessageText(item: TranscriptMessage): boolean {
-  const text = item.text.trim();
-  if (!text || text === '[NO_REPLY]') return false;
-  const plainReply = item.role === 'assistant' && !item.ownerNotification && !item.attachments?.length
-    && !item.annotations?.length && !item.content?.some(block => block.type !== 'text');
-  return !plainReply || !isGuguSilence(text);
+  return Boolean(item.text.trim());
 }
 
 export function nativeReplyKeys(turn: TranscriptTurn): string[] {
@@ -21,8 +15,9 @@ export function nativeReplyKeys(turn: TranscriptTurn): string[] {
 }
 
 // 🔴 严禁提出、使用「轮的归属」（谁发起的那一轮）这个概念，见 @@@no-turn-ownership（personal-conversation.ts）。
+export type NativeOwnerNotice = { id: string; at: number; text: string };
 /** `at`: when the reply's turn started (a revert drops replies from its point on); absent on entries kept from before. */
-export type NativeReadJournal = Record<string, { read: boolean; aliases: string[]; notifyOwner?: true; at?: number }>;
+export type NativeReadJournal = Record<string, { read: boolean; aliases: string[]; notifyOwner?: true; notice?: NativeOwnerNotice; at?: number }>;
 export const unreadNativeMessages = (journal: NativeReadJournal): string[] => Object.keys(journal).filter(id => !journal[id]!.read);
 export const unreadOwnerNotifications = (journal: NativeReadJournal): string[] => Object.keys(journal).filter(id => journal[id]!.notifyOwner && !journal[id]!.read);
 export function nativeReadAliases(journal: NativeReadJournal): Record<string, string> {
@@ -32,13 +27,25 @@ export function nativeReadAliases(journal: NativeReadJournal): Record<string, st
   }
   return Object.fromEntries([...values].filter((entry): entry is [string, string] => entry[1] !== null));
 }
-export function addNativeReplies(journal: NativeReadJournal, keys: readonly string[], aliases: ReadonlyMap<string, string> = new Map(), notifications: ReadonlySet<string> = new Set(), at?: number): NativeReadJournal {
+export function addNativeReplies(journal: NativeReadJournal, keys: readonly string[], aliases: ReadonlyMap<string, string> = new Map(), notifications: ReadonlyMap<string, NativeOwnerNotice | undefined> = new Map(), at?: number): NativeReadJournal {
   const next = { ...journal };
-  for (const key of keys) next[key] = { ...(next[key] ?? { read: false, aliases: [...new Set([key, nativeMessageKey(key), aliases.get(key) ?? key])], ...(at !== undefined ? { at } : {}) }), ...(notifications.has(key) ? { notifyOwner: true as const } : {}) };
+  for (const key of keys) {
+    const entry = next[key] ?? { read: false, aliases: [...new Set([key, nativeMessageKey(key), aliases.get(key) ?? key])], ...(at !== undefined ? { at } : {}) };
+    next[key] = notifications.has(key) && !entry.read
+      ? { ...entry, notifyOwner: true, notice: notifications.get(key) }
+      : entry;
+  }
   return next;
 }
 export function seeNativeReplies(journal: NativeReadJournal, visible: readonly string[]): NativeReadJournal {
   const aliases = nativeReadAliases(journal);
   const seen = new Set(visible.map(id => Object.hasOwn(journal, id) ? id : aliases[nativeMessageKey(id)]).filter(Boolean));
-  return Object.fromEntries(Object.entries(journal).map(([key, value]) => [key, { ...value, read: value.read || seen.has(key) }]));
+  const next = { ...journal };
+  for (const key of seen) {
+    if (!key) continue;
+    const entry = { ...journal[key]!, read: true };
+    delete entry.notice;
+    next[key] = entry;
+  }
+  return next;
 }

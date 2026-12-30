@@ -9,6 +9,7 @@
  */
 import { subscribeSetWithRemoval } from '@gugu/core/shared/subscribeSet';
 import { redactAll } from '@gugu/session-shared/logger'
+import { getLocaleSnapshot } from '@/i18n'
 import { mobileWorkspaceText } from '@/i18n/registerMobileWorkspaceCatalog'
 import { useSyncExternalStore } from 'react'
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
@@ -42,7 +43,7 @@ import { nativePhoneActions, type NativeHealthStatus, type PhoneDeviceInfo } fro
 import { createPhoneDeviceRpcHost } from './phoneDeviceRpcHost'
 import { readPhoneDataStatus } from './phoneDataActions'
 import { phoneDeviceRow } from './phoneDeviceRow'
-import { registerGuguDevice } from '@gugu/core/cloud/deviceRegistration'
+import { publishDeviceRow, type PublishedDeviceRows } from '@gugu/core/cloud/deviceRegistration'
 import { resumePhoneAfterAccountClosure } from './phoneAccountClosureResume'
 import { readPhoneInstallationOf } from './phoneInstallation'
 import { replica } from '@/lib/replica'
@@ -165,13 +166,13 @@ export function getPhoneDeviceActionProvider(ownerId: string): DeviceActionProvi
 
 /**
  * 开始当设备(总开关开着、登录着时由 PhoneDeviceRoot 调)。同一时刻只有一份;再调一次先停旧的。
- * `noticeLabel`:常驻通知上那句话 —— 正在被调用时说调的是什么,其余时候说「助理可以用这台手机」。
+ * `noticeAction`:正在被调用的那个动作的名字,没在调用是空串;常驻通知照它写。
  */
 export function startPhoneDevice(options: {
   userId: string
   hostEnabled?: boolean
-  noticeLabel: (running: readonly PhoneActionCall[]) => string
-  claimNotice: (label: string) => () => void
+  noticeAction: (running: readonly PhoneActionCall[]) => string
+  claimNotice: (action: string) => () => void
 }): () => void {
   session?.stop()
   const beforeBoot = previousSessionDrain
@@ -182,10 +183,11 @@ export function startPhoneDevice(options: {
   let installId: string | null = null
   let info: PhoneDeviceInfo | null = null
   let capability: DeviceActionsCapability | null = null
+  const published: PublishedDeviceRows = new Map()
   let stopListening: (() => void) | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
   let releaseNotice: (() => void) | null = null
-  let noticeText: string | null = null
+  let noticedAction: string | null = null
   let beating: Promise<void> | null = null
   let joined = false
   let collecting = false
@@ -203,11 +205,11 @@ export function startPhoneDevice(options: {
   const updateNotice = () => {
     // 停了之后(在途的调用这时才结束)❌ 再把常驻通知挂回来:stop 已经放手,再挂上就没人收了。
     if (!isAlive()) return
-    const label = options.noticeLabel(recent.filter((call) => !call.finishedAt))
-    if (label === noticeText) return
+    const action = options.noticeAction(recent.filter((call) => !call.finishedAt))
+    if (action === noticedAction) return
     const previous = releaseNotice
-    noticeText = label
-    releaseNotice = options.claimNotice(label)
+    noticedAction = action
+    releaseNotice = options.claimNotice(action)
     previous?.()
   }
 
@@ -276,7 +278,8 @@ export function startPhoneDevice(options: {
     if (!isAlive()) return
     rebuildCapability()
     if (!capability) return
-    const row = phoneDeviceRow({ deviceId, userId, installId, info, actions: capability, nowIso: new Date().toISOString() })
+    const nowIso = new Date().toISOString()
+    const row = phoneDeviceRow({ deviceId, userId, installId, info, actions: capability, nowIso })
     if (embeddedHost) {
       // Node owns registration, heartbeat and RPC while the native host is enabled. Never race its
       // runtime truth with the old WebView's action-only device row.
@@ -285,7 +288,7 @@ export function startPhoneDevice(options: {
         const currentAuth = getRendererSession()
         if (!currentAuth || currentAuth.user.id !== userId) throw new Error(mobileWorkspaceText('phoneDevice.hostAuthChanged'))
         const auth = phoneHostSessionForHandoff(currentAuth)
-        await nativeAgent.configure({ ownerId: userId, deviceId, installId, deviceInfo: info,
+        await nativeAgent.configure({ ownerId: userId, deviceId, installId, deviceInfo: info, locale: getLocaleSnapshot().resolvedLocale,
           supabaseUrl: getSupabaseUrl(), supabaseAnonKey: getSupabaseAnonKey(), accessToken: auth.access_token,
           refreshToken: auth.refresh_token, expiresAt: auth.expires_at,
           grants: effectiveGrants(readPhoneDeviceSettings(userId)), deviceRow: row })
@@ -296,7 +299,7 @@ export function startPhoneDevice(options: {
       armHostPoll()
       return
     }
-    await registerGuguDevice(identityDb, row, { expectedDeviceId: deviceId }).catch((error: unknown) => {
+    await publishDeviceRow(identityDb, published, row, { nowIso, expectedDeviceId: deviceId }).catch((error: unknown) => {
       if (isAlive()) {
         const message = errorText(error)
         log.warn({ error: message }, 'phone device heartbeat failed')
@@ -447,7 +450,7 @@ export function startPhoneDevice(options: {
       releaseNotice = null
       syncCollecting()
       if (activeProvider?.provider === provider) activeProvider = null
-      // A WebView/root remount is not a request to cancel native agents. Explicit disconnect,
+      // A WebView/root remount is not a request to cancel native agents. An explicit stop,
       // logout or an account switch revokes the host; a same-owner remount reuses it.
       const remainsEnabled = readPhoneDeviceSettings(userId).hostEnabled && getRendererSession()?.user.id === userId
       if (embeddedHost && !remainsEnabled && !closureOwnsNativeStop) {
@@ -541,34 +544,7 @@ export async function restartPhoneAgentHost(userId: string): Promise<void> {
   await enablePhoneAgentHost(userId)
 }
 
-/**
- * 断开:停掉。没有任务历史时删除设备行;已有 Agent 的手机保留离线地址,不再公布可运行能力。
- * 删不掉(没网)照样停:心跳一停,2 分钟后库会判它离线。
- */
-export async function disconnectPhoneDevice(userId: string): Promise<{ removed: boolean; retainedForHost?: true }> {
-  if (readPhoneDeviceSettings(userId).hostEnabled) {
-    // Turning off phone data access revokes all groups, while an independently enabled
-    // task host keeps its device identity and message endpoint.
-    await refreshPhoneDevice()
-    return { removed: false, retainedForHost: true }
-  }
-  const deviceId = thisPhoneDeviceId(userId)
-  const current = session
-  current?.stop()
-  if (current) await current.drain()
-  else await ensurePhoneAgentHostStopped(userId)
-  if (!deviceId) return { removed: false }
-  try {
-    if (await retainPhoneAgentDevice(userId, deviceId)) return { removed: false, retainedForHost: true }
-    await chatService.removeDevice(deviceId)
-    return { removed: true }
-  } catch (error) {
-    log.warn({ error: errorText(error) }, 'phone device row not removed')
-    return { removed: false }
-  }
-}
-
-/** Closure needs a strict, owner-scoped drain instead of disconnect's best effort. */
+/** Closure needs a strict, owner-scoped drain. */
 export async function quiescePhoneForAccountClosure(ownerId: string): Promise<void> {
   const sameOwner = () => {
     if (getRendererSession()?.user.id !== ownerId) throw Object.assign(new Error('Local phone owner changed'), { code: 'wrong_local_owner' })

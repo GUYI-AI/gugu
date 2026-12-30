@@ -54,7 +54,7 @@ it('admits inbox exactly once while a separate search-index writer holds the WAL
   const postDisclosure = vi.fn(async () => {});
   const recordFailure = vi.fn(async () => {});
   const deps: AgentInboxReaderDeps = {
-    accessToken: 'fixture', queuesInbox: () => true,
+    accessToken: 'fixture',
     fetchUnread: async () => [row], claimedSources: (_agent, ids) => claimedSessionSources('s', ids),
     inject: async input => {
       enqueuePending({ sessionId: 's', text: input.text, kind: 'inbox-batch', sources: input.sources!.map(source => ({ ...source, agentUserId: AGENT })) });

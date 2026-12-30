@@ -175,7 +175,7 @@ describe('ImagePreviewProvider', () => {
     const { pswp, thumb } = await openAt(false)
     const slide = pswp.currSlide!
     const zoom = vi.spyOn(slide, 'zoomTo')
-    const center = { x: slide.panAreaSize.x / 2, y: 41 + slide.panAreaSize.y / 2 }
+    const center = { x: 56 + slide.panAreaSize.x / 2, y: 41 + slide.panAreaSize.y / 2 }
     const button = pswp.element!.querySelector<HTMLButtonElement>('button[aria-label="放大"]')!
     await clickElement(button)
     expect(zoom.mock.lastCall?.[1]).toEqual(center)
@@ -376,6 +376,28 @@ describe('ImagePreviewProvider', () => {
     await waitForCondition(() => release.mock.calls.length === 1, 'viewer-owned URLs were not released')
   })
 
+  // Swapping the bytes of a picture already on screen flashes it, so a neighbour changes while it is still off screen.
+  it('gives a neighbour its original before it is paged to when this device has it, and never downloads one', async () => {
+    const thumbs = ['one', 'two', 'three'].map(name => {
+      const thumb = document.body.appendChild(document.createElement('img'))
+      Object.defineProperties(thumb, { complete: { value: true }, naturalWidth: { value: 300 }, naturalHeight: { value: 200 } })
+      thumb.alt = name
+      return thumb
+    })
+    const loaders = thumbs.map(thumb => vi.fn(async () => `blob:${thumb.alt}-original`))
+    // This device has the first two originals, not the third.
+    const images = thumbs.map((thumb, i) => ({
+      url: `blob:${thumb.alt}-thumbnail`, alt: thumb.alt, thumb, size: { width: 3000, height: 2000 },
+      full: loaders[i]!, kept: async () => (i < 2 ? loaders[i]!() : null),
+    }))
+    await renderWithAppProviders(harness, createNode(ImagePreviewProvider, null), {})
+    await act(async () => openImageViewer(images, 1))
+    const shown = (src: string) => document.querySelector(`img.pswp__img[src="${src}"]`) !== null
+    await waitForCondition(() => shown('blob:one-original') && shown('blob:two-original'), 'the kept neighbour kept its thumbnail')
+    expect(loaders[2]).not.toHaveBeenCalled()
+    thumbs.forEach(thumb => thumb.remove())
+  })
+
   it.each(['File preview HTTP 503', 'File has no media preview'])('still displays the original when the thumbnail fails: %s', async (failure) => {
     const full = vi.fn(async () => 'blob:original'), toast = vi.fn()
     await openViewer({ toast, images: [{ url: '', alt: 'original available', preview: async () => { throw new Error(failure) }, full }] })
@@ -463,7 +485,7 @@ describe('ImagePreviewProvider', () => {
 
   it.each([
     [{}, 'Studio Mac 离线，上线后才能打开这个文件。'],
-    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，以使用这些功能。'],
+    [{ outdated: true as const }, 'Studio Mac · 请更新该设备上的咕咕，才能使用全部功能。'],
   ])('says beside "Read again" why the machine that keeps the file cannot hand it over', async (reason, text) => {
     vi.spyOn(fileHost, 'unreadableHolder').mockResolvedValue({ machine: 'Studio Mac', deviceId: 'device', itemId: 'photo', ...reason })
     const toast = vi.fn()
@@ -485,6 +507,19 @@ describe('ImagePreviewProvider', () => {
     await waitForCondition(() => overlay.textContent?.includes('2 / 2') ?? false, 'ArrowRight did not advance')
     expect((byTestId(AUTOMATION_TEST_IDS.imagePreviewNext) as HTMLButtonElement).disabled).toBe(true)
     expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev)).not.toBeNull()
+  })
+
+  it('offers no paging for a picture on its own, and leaves room beside several for the arrows', async () => {
+    const instances = await capturePhotoSwipe()
+    await openViewer({ images: IMAGES.slice(0, 1) })
+    expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewPrev)).toBeNull()
+    expect(byTestId(AUTOMATION_TEST_IDS.imagePreviewNext)).toBeNull()
+    const sides = (padding: unknown) => { const { left, right } = padding as { left: number; right: number }; return [left, right] }
+    const padding = () => { const pswp = instances.at(-1)!; return pswp.options.paddingFn!(pswp.viewportSize, pswp.currSlide!.data, 0) }
+    expect(sides(padding())).toEqual([0, 0])
+    await act(async () => instances[0].destroy())
+    await openViewer()
+    expect(sides(padding())).toEqual([56, 56])
   })
 
   it('selects the last image from the thumbnail strip and updates both navigation controls', async () => {
@@ -879,7 +914,7 @@ describe('ImagePreviewProvider', () => {
     await openViewer({ images: [{ ...IMAGES[0]!, file }] })
     await clickElement(byTestId(AUTOMATION_TEST_IDS.imagePreviewDownload)!)
     await waitForCondition(() => saveFile.mock.calls.length > 0, 'the image was never saved')
-    expect(saveFile).toHaveBeenCalledWith(pngBlob, expected)
+    expect(saveFile).toHaveBeenCalledWith(pngBlob, expected, expect.any(AbortSignal), expect.any(Function))
     // credentials: 'include' 配 storage 的 Access-Control-Allow-Origin: * 会直接 CORS 失败
     expect(fetchMock).toHaveBeenCalledWith('https://example.test/one.png')
   })

@@ -24,8 +24,13 @@ function readAgentSessions(): ReadonlyMap<string, AgentSession> {
   return candidate as ReadonlyMap<string, AgentSession>
 }
 
+/** Every agent's session this computer knows, for a reader that asks about many agents. */
+export function useAgentSessions(): ReadonlyMap<string, AgentSession> {
+  return useSyncExternalStore(subscribe, readAgentSessions, () => NO_SESSIONS)
+}
+
 /** This agent's session on some machine; none (or the bridge not up yet) = undefined. */
 export function useAgentSession(agentUserId: string | null): AgentSession | undefined {
-  const sessions = useSyncExternalStore(subscribe, readAgentSessions, () => NO_SESSIONS)
+  const sessions = useAgentSessions()
   return agentUserId ? sessions.get(agentUserId) : undefined
 }

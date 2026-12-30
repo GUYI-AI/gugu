@@ -67,10 +67,11 @@ vi.mock('../../../../apps/desktop/src/lib/chat', () => ({
 vi.mock('../../../../apps/desktop/src/lib/topics', () => ({ topicService: { archiveTopic: vi.fn(async () => '1'), listTopicsOfChat: vi.fn(async () => []) } }))
 // open_chat stands on the same network gate and the same rows as the page reads: it answers the conversation's rows
 // (the stored tail through the latest one) and lands them in the store as the real reader does.
-vi.mock('../../../../apps/desktop/src/lib/conversationReads', async () => {
+vi.mock('../../../../apps/desktop/src/lib/conversationReads', async original => {
   const { chatService } = await import('../../../../apps/desktop/src/lib/chat')
   const { ingestMessages } = await import('../../../../apps/desktop/src/lib/messageIngest')
   return {
+    ...await original<object>(),
     conversationEventsSince: vi.fn(async () => ({ events: [], truncated: false })),
     refreshStoredRange: vi.fn(async () => {}),
     openConversation: vi.fn(async (viewerId: string, chatId: string) => {
@@ -105,6 +106,11 @@ vi.mock('../../../../apps/desktop/src/lib/imRepository', async (importOriginal) 
 })
 // 消息窗落盘会顺带补发送者身份;这里不连网。
 vi.mock('../../../../apps/desktop/src/lib/identityReadAdapter', () => ({ readDisplayIdentities: async () => [] }))
+// A conversation not in the inbox is asked whether it is a topic the reader may open (chat.chats): none is here.
+vi.mock('../../../../apps/desktop/src/lib/groups/readableTopic', async () => {
+  const { replica } = await import('../../../../apps/desktop/src/lib/replica')
+  return { readableTopic: replica({ name: 'readableTopic', scope: 'account', networkRead: async () => null }) }
+})
 vi.mock('../../../../apps/desktop/src/lib/chatUnreadLocatorMessages', () => ({
   getUnreadLocatorWindow: async () => ({ anchorRows: [msgA1], forwardRows: [], reachedTail: true, tailSeq: 1 }),
 }))
@@ -548,7 +554,8 @@ describe('打开会话的第一帧', () => {
       vi.mocked(chatService.getMessages).mockClear()
       await act(async () => { await scopedLines.get('chatA')!.sendMessage('full-window-send') })
       const pending = scopedLines.get('chatA')!.messageWindow.messages.find((row) => row.content === 'full-window-send')!
-      expect(pending).toMatchObject({ seq: -1, local_send_state: 'sending' })
+      expect(pending).toMatchObject({ seq: -1, local_send_state: 'sending',
+        reply_to_message_id: null, reply_to_sender_user_id: null, reply_to_content: null })
       expect(scopedLines.get('chatA')!.messageWindow).toMatchObject({ hasNewer: false, viewVersion: before.viewVersion,
         navigation: 'latest', navigationVersion: before.navigationVersion + 1 })
       await act(async () => { ack.resolve({ ...pending, seq: 122, local_send_state: undefined }) })

@@ -4,7 +4,7 @@ import type { IssueProviderType } from '@shared/issue-providers';
 
 const ISSUE_TARGET_RE = /\((issue:[^\s)]+)\)/g;
 
-export type IssueMentionTarget = {
+type IssueMentionTarget = {
   token: string;
   provider: IssueProviderType;
   identifier: string;
@@ -27,7 +27,7 @@ export function parseIssueMentionToken(token: string): IssueMentionTarget | null
   return { token, provider, identifier };
 }
 
-export function extractIssueMentionTargets(text: string): IssueMentionTarget[] {
+function extractIssueMentionTargets(text: string): IssueMentionTarget[] {
   const seen = new Set<string>();
   const targets: IssueMentionTarget[] = [];
   let match: RegExpExecArray | null;

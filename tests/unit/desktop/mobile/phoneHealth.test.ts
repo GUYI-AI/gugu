@@ -7,7 +7,7 @@ vi.mock('@capacitor/core', () => ({ registerPlugin: () => ({}) }))
 
 import { baselineStatus, readHealthSummary, type HealthSummary } from '@gugu/core/shared/healthSummary'
 import { buildHealthSummary, buildNights, buildWorkouts, dailyAverage, exerciseName, latestSample } from '../../../../apps/desktop/src/mobile/phone-device/phoneHealth'
-import { buildPhoneActionsCapability, missingRequirements, type PhoneGroupGrants, type PhoneOsState } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog'
+import { buildPhoneActionsCapability, type PhoneGroupGrants, type PhoneOsState } from '../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog'
 import type { NativeHealthDay, NativeHealthStatus, NativeSleepSession } from '../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions'
 
 /** 手机本地时间(测试跑在哪个时区都对:Date 的本地就是这台机器的时区)。 */
@@ -196,8 +196,6 @@ describe('健康这一组能不能用', () => {
     const none = healthActions(os({ granted_types: [] }))
     expect(none.every((a) => a.unavailable_reason === 'os_permission')).toBe(true)
     expect(none[0]!.unavailable_detail).toContain('健康 → 去授权')
-    expect(missingRequirements('health', os({ granted_types: [] }))).toEqual(['health_connect'])
-    expect(missingRequirements('health', os({}))).toEqual([])
   })
   it('没有 Health Connect / 咕咕太旧 = unsupported,不是「去授权」补得上的', () => {
     const noHc = healthActions(os({ supported: false, granted_types: [] }))
@@ -205,6 +203,5 @@ describe('健康这一组能不能用', () => {
     expect(noHc[0]!.unavailable_detail).toContain('安卓 14')
     const old = healthActions(os({ supported: false, granted_types: [], old_app: true }))
     expect(old[0]!.unavailable_detail).toContain('版本太旧')
-    expect(missingRequirements('health', os({ supported: false, granted_types: [] }))).toEqual([])
   })
 })

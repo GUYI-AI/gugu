@@ -411,11 +411,17 @@ describe('reinstalling its own folder extension (quiet upgrade)', () => {
     const v2 = { ...v1, version: '2.0.0' };
     inspectDirectory.mockReturnValue({ manifest: v2, manifestDigest: 'digest-2' });
     installFromDirectory.mockReturnValue({ manifest: v2, rootDir: '/tmp/notes' });
-    const run = (notifyInstalledChanged: () => Promise<void>) =>
-      runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-v2' }, { notifyInstalledChanged, afterInstall: vi.fn() }) as Promise<{
+    const run = (notifyInstalledChanged: () => Promise<void>, afterInstall: () => boolean | void = vi.fn()) =>
+      runAppAgentAction({ action: 'install', source_dir: '/tmp/notes-v2' }, { notifyInstalledChanged, afterInstall }) as Promise<{
         installed: boolean; next?: string;
       }>;
     const note = 'It is installed; the gugu window has not confirmed it yet (it may be busy), so the App shows there in a moment or after a reload.';
+
+    const listChanged = vi.fn(async () => {});
+    const stalePage = await run(listChanged, () => false);
+    expect(stalePage.installed).toBe(true);
+    expect(stalePage.next?.startsWith(note)).toBe(true);
+    expect(listChanged).toHaveBeenCalledTimes(1);
 
     const refused = await run(() => Promise.reject(new Error('IPC timeout: extensions:cmd/extensions.installedChanged')));
     expect(refused.installed).toBe(true);
@@ -927,6 +933,25 @@ describe('agent 给的相对文件夹按它自己的工作副本解析 (#6634 �
       'source_dir "todo-panel" is relative, and this session has no working copy to take it from; pass an absolute folder'
     );
     expect(inspectDirectory).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains that a packed fork does not switch a recipient with the same App version', async () => {
+    const id = 'github-pr';
+    const version = '0.4.1';
+    const name = 'inbox';
+    const root = path.join(workDir, 'app-sources', `${id}@${name}`);
+    const sourceDir = path.join(root, 'app');
+    await runAppAgentAction({ ...minimal, id, version, target_dir: sourceDir });
+    mkdirSync(path.join(root, '.git'), { recursive: true });
+    writeFileSync(path.join(root, '.git', 'gugu-fork.json'), JSON.stringify({
+      id, name, base: version, source: { repo: 'example/apps', path: 'app', commit: 'a'.repeat(40) },
+    }));
+    const manifest = parseExtensionManifest(JSON.parse(readFileSync(path.join(sourceDir, 'manifest.json'), 'utf8')));
+    inspectDirectory.mockReturnValue({ manifest, manifestDigest: 'fixture', rootDir: sourceDir });
+    const packed = await runAppAgentAction({ action: 'pack', source_dir: sourceDir });
+    expect(packed).toMatchObject({
+      id, version, local_fork: name, next: expect.stringMatching(/Open.*installed.*fork/i),
+    });
   });
 
   it('writes an explicitly named package while retaining the generated card filename', async () => {

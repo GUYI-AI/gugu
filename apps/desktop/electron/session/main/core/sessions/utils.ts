@@ -89,7 +89,7 @@ export function mapSessionRowToSession(
   const agentStatus = parseAgentStatus(row.agentStatus);
   return {
     id: row.id,
-    // The task's one name (session-name.ts): its identity's when bound, else its pending-bind record.
+    // The task's one name (session-name.ts).
     title: sessionName(row),
     createdAt: row.createdAt,
     projectId: row.projectId,
@@ -110,6 +110,7 @@ export function mapSessionRowToSession(
     customModel: customModelRefFromOption(config?.model) ?? undefined,
     effort: config?.effort,
     fastMode: config?.fastMode,
+    ...(config?.sandbox ? { sandbox: true as const } : {}),
     contextChoice: config?.contextChoice,
     // ACP only. [] records an explicit choice that still needs a dedicated adapter.
     // PTY has no ACP MCP switches. Preserve an explicit empty list so inheritance can distinguish it from absence.
@@ -140,7 +141,7 @@ export function mapSessionRowToSession(
     forkedFrom: config?.forkedFrom,
     forkFromProviderSessionId: acp?.forkFromProviderSessionId,
     forkOnStartProviderSessionId: config?.forkOnStartProviderSessionId,
-    // Its one name: a bound task's pending-bind record is empty (session-name.ts).
+    // Its one name (session-name.ts); none for a row that goes by its id.
     agentDisplayName: knownSessionName({ id: row.id, config }),
     // 重来靠的那句话:载荷里还留着的优先(它本来就是要投递的那句),否则用创建时记下的事实。
     // 口径与 restartSession 完全一致 —— 界面据此决定摆「重来」还是「删掉」。

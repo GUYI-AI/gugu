@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { act, type ComponentProps } from 'react'
+import { act, useLayoutEffect, type ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import type { MemberProfileCardModel } from '@/components/MemberProfileCard'
+import { HTML_RENDER_RETAIN_ROW } from '@gugu/session-chat-ui/markdown-figures'
 import { MessageList, type ChatListRowItem, type MessageListRowProps } from '@/components/chat/MessageList'
 import { createReactHarness, message, renderWithAppProviders } from '../../../support/testHarness'
 
 vi.mock('@/components/chat/MessageBubble', () => ({
-  MessageBubble: ({ msg }: { msg: MessageItem }) => <span data-message-sender-id={msg.sender_user_id ?? undefined}>{msg.content}</span>,
+  MessageBubble: ({ msg, groupedWithNext }: { msg: MessageItem; groupedWithNext: boolean }) => <span data-grouped-next={groupedWithNext} data-message-sender-id={msg.sender_user_id ?? undefined}>{msg.content}</span>,
 }))
 
 type ListProps = ComponentProps<typeof MessageList>
@@ -21,7 +22,7 @@ function row(id: string, seq: number, extra: Partial<MessageItem> = {}): ChatLis
 function rowPropsFor(rows: ChatListRowItem[]): MessageListRowProps {
   return {
     rows, messages: rows.map(({ message }) => message), mobile: false, memberReadSeqs: {},
-    deliveryWaits: new Map(), recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
+    recipientFacts: { agentIds: new Set(), wakes: new Map() }, memberProfiles: {},
     isRoomChat: false, onReaction: noop, onQuote: noop, onForward: noop, onDelete: noop, onVisible: noop,
     selectMode: false, selectedIds: new Set(), onToggleSelect: noop, onEnterSelectMode: undefined,
     flashMessageId: null, readReceiptHandle: undefined, memberProfileOpener: undefined,
@@ -72,6 +73,36 @@ beforeEach(() => {
 afterEach(() => {
   harness.cleanup()
   vi.unstubAllGlobals()
+})
+
+it('groups the previous tail with an arriving message in the first layout that includes both', async () => {
+  const first = row('one', 1)
+  const layouts: (string | null)[] = []
+  function Witness({ rows }: { rows: ChatListRowItem[] }) {
+    useLayoutEffect(() => {
+      if (scroller().querySelector('[data-msg-id="two"]')) {
+        layouts.push(scroller().querySelector('[data-msg-id="one"] [data-grouped-next]')!.getAttribute('data-grouped-next'))
+      }
+    }, [rows])
+    return <MessageList rows={rows} rowProps={rowPropsFor(rows)} readOnly />
+  }
+  await renderWithAppProviders(harness, <Witness rows={[first]} />)
+  expect(scroller().querySelector('[data-grouped-next="true"]')).toBeNull()
+  await renderWithAppProviders(harness, <Witness rows={[first, row('two', 2)]} />)
+  expect(layouts[0]).toBe('true')
+})
+
+it('keeps a retained row mounted across a window slide and drops it on authoritative removal', async () => {
+  const rows = [row('one', 1), row('two', 2), row('three', 3)]
+  await renderList(rows, {})
+  const retained = scroller().querySelector('[data-msg-id="two"]')!
+  await act(async () => { retained.dispatchEvent(new Event(HTML_RENDER_RETAIN_ROW, { bubbles: true })) })
+  await renderList([rows[2]], {})
+  expect(scroller().querySelector('[data-parked-message]')).toBe(retained)
+  await renderList(rows, {})
+  expect(scroller().querySelector('[data-msg-id="two"]')).toBe(retained)
+  await renderList([rows[0], rows[2]], {})
+  expect(retained.isConnected).toBe(false)
 })
 
 describe('MessageList first unread', () => {
@@ -155,5 +186,21 @@ describe('MessageList sender avatar mention', () => {
       expect(event.defaultPrevented).toBe(true)
     }
     expect(onMention).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('MessageList multi-select', () => {
+  it('draws a system notice as ever: no tick, nothing to press', async () => {
+    const onToggleSelect = vi.fn()
+    const rows = [
+      row('joined', 1, { content_type: 'system', sender_user_id: null, client_message_id: 'member-joined:joined:user-2' }),
+      row('words', 2),
+    ]
+    await renderList(rows, { rowProps: { ...rowPropsFor(rows), selectMode: true, onToggleSelect } })
+    expect(harness.container.querySelectorAll('[role="checkbox"]')).toHaveLength(1)
+    const notice = harness.container.querySelector<HTMLElement>('[data-testid="member-join-notice"]')!
+    expect(notice.closest('[inert]')).not.toBeNull()
+    await act(async () => { notice.click() })
+    expect(onToggleSelect).not.toHaveBeenCalled()
   })
 })

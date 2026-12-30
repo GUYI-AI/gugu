@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { collectLedgerResourceRoots } from './owned-processes';
+import { collectLedgerResourceRoots, listResourceProcesses } from './owned-processes';
 
 afterEach(() => vi.unstubAllEnvs());
 describe('resource ownership ledger', () => {
@@ -23,5 +23,12 @@ describe('resource ownership ledger', () => {
       ]);
       expect(roots.map(r => [r.pid, r.sessionId])).toEqual([[10, 'session']]);
     } finally { rmSync(home, { recursive: true, force: true }); }
+  });
+});
+describe('the shared process table', () => {
+  it.runIf(process.platform !== 'win32')('lists this process with its parent and full command line', async () => {
+    const self = (await listResourceProcesses()).find(row => row.pid === process.pid);
+    expect(self).toMatchObject({ ppid: process.ppid });
+    expect(self?.command).toContain(process.argv[1]!);
   });
 });

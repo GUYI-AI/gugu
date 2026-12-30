@@ -1,5 +1,4 @@
 import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
-import { messageForUser } from '@/lib/userFacingError'
 import { useCallback, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, MessageItem } from '@gugu/core/shared/types/chat'
@@ -22,11 +21,11 @@ import { Avatar } from '../Avatar'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
 import { cn } from '@/lib/cn'
-import { MessageSquare } from '@/lib/icons'
 import { ForwardNoteEditor } from './ForwardNoteEditor'
 import { InRequestWindow } from '../InRequestWindow'
 import type { ForwardNote } from './forwardToChats'
 import { useResolveTargets } from './useResolveTargets'
+import { forwardFailureText } from './forwardFailure'
 import { useRetiredAssistantId } from '../../lib/retiredAssistant'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
 
@@ -110,7 +109,7 @@ export function ForwardMessageDialog({ messages = [], preview: subject, topRow, 
     [contacts, source, ownerId, profilesById, retiredAssistantId])
   const phoneForward = isPhoneForward(mobile, singleTitle)
   const sections = forwardSections(singleTitle, conversations, people, here, typed, translate, forwardTargetName, contactLabel('panel.contactSectionTitle'))
-  const topicContext = { active: phoneForward, chats, name: forwardTargetName, identities: identitiesById }
+  const topicContext = { active: phoneForward, chats, name: forwardTargetName }
   const content = (() => {
     const labels = { attachment: t('forward.preview.attachment'), card: t('forward.preview.card'), empty: t('forward.preview.empty') }
     const said = (message: MessageItem) => `${identitiesById[message.sender_user_id ?? '']?.display_name ?? ''}：${forwardPreview(message, labels)}`
@@ -187,22 +186,17 @@ function forwardSections(
 
 function withPhoneTopicParents(
   sections: readonly PickSection<PickItem>[],
-  { active, chats, name, identities }: {
+  { active, chats, name }: {
     active: boolean
     chats: readonly ChatItem[]
     name: (chat: ChatItem) => string
-    identities: Parameters<typeof chatAvatar>[2]
   },
 ): readonly PickSection<PickItem>[] {
   if (!active) return sections
   const byId = new Map(chats.map((chat) => [chat.id, chat]))
   return sections.map(section => ({ ...section, items: section.items.map(item => {
     const parent = item.parentId ? byId.get(item.parentId) : undefined
-    if (!parent) return item
-    const label = name(parent)
-    const avatar = chatAvatar(parent, label, identities)
-    if (!avatar) return item
-    return { ...item, hint: label, face: size => <Avatar {...avatar} size={size === 'md' ? 36 : size} /> }
+    return parent ? { ...item, hint: name(parent) } : item
   }) }))
 }
 
@@ -231,16 +225,13 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
       await onSend(note)
       onDone()
     } catch (e) {
-      setError(messageForUser(e, { fallback: t('forward.failed'), scope: 'chat/forward' }))
+      setError(forwardFailureText(e))
     } finally {
       setSending(false)
     }
   }
   const only = targets.length === 1 ? targets.at(0) : undefined
-  const face = (chat: ChatItem) => {
-    const avatar = chatAvatar(chat, name(chat), identitiesById)
-    return avatar ? <Avatar {...avatar} size={mobile ? 32 : 'md'} /> : <MessageSquare size={20} className="shrink-0" style={{ color: 'var(--faint-fg)' }} />
-  }
+  const face = (chat: ChatItem) => <Avatar {...chatAvatar(chat, name(chat), identitiesById)} size={mobile ? 32 : 'md'} />
   return (
     <Sheet onClose={onBack} focusFrame={mobile} desktopWidth="min(420px, 100%)" mobileFitContent testId="forward-confirm" ariaLabel={t('forward.title')}>
       {mobile && <PhoneBottomSheetHeader title={t('forward.title')} closeLabel={t('common.close')} onClose={onBack} />}
@@ -270,7 +261,7 @@ function ForwardConfirm({ targets, name, line, detail, onBack, onSend, onDone, s
               </div>}
         </div>
         <ForwardNoteEditor chat={only ?? null} onChange={setNote} />
-        {error ? <p role="alert" className="!m-0 text-[length:var(--font-caption)] text-[var(--danger-fg)]">{error}</p> : null}
+        {error ? <p role="alert" className="!m-0 whitespace-pre-line text-[length:var(--font-caption)] text-[var(--danger-fg)] [overflow-wrap:anywhere]">{error}</p> : null}
         <div className={cn('flex justify-end gap-3', mobile && '[&>button]:min-h-11 [&>button]:rounded-2xl [&>button]:text-xs')}>
           <Button variant="secondary" onClick={onBack} data-testid="forward-cancel">{t('common.cancel')}</Button>
           <Button variant="primary" onClick={() => void send()} disabled={sending} data-testid="forward-send">

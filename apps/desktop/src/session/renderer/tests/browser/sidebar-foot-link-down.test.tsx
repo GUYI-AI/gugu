@@ -10,7 +10,7 @@ import { i18n } from '@/i18n';
 import { resetInstallationCapabilitiesForTest } from '@gugu/core/cloud/optionalServices';
 import { MeHost } from '@/components/me/MeMenu';
 import { link } from '@/lib/connection/link';
-import { writeInterface } from '@/lib/session/viewStateTable';
+import { writeInterface } from '@/lib/workspace/workspace';
 import { installShellSlots } from '@/lib/shellSlots';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
 import { SIDEBAR_DEFAULT_WIDTH_PX, SIDEBAR_MIN_WIDTH_PX, WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
@@ -32,7 +32,7 @@ beforeEach(async () => { await page.viewport(1200, 800); harness = createReactHa
 afterEach(async () => { await act(async () => link.os(true)); harness.cleanup(); writeInterface(WIDTH, SIDEBAR_DEFAULT_WIDTH_PX); });
 
 it.each([
-  ['zh-CN', SIDEBAR_DEFAULT_WIDTH_PX, true], ['zh-CN', SIDEBAR_MIN_WIDTH_PX, false],
+  ['zh-CN', SIDEBAR_DEFAULT_WIDTH_PX, true], ['zh-CN', SIDEBAR_MIN_WIDTH_PX, true],
   ['en-US', SIDEBAR_DEFAULT_WIDTH_PX, false], ['en-US', SIDEBAR_MIN_WIDTH_PX, false], ['en-US', 320, true],
 ])('%s, %i wide: the words drawn %s, whole; no icon covered', async (locale, width, drawn) => {
   await i18n.changeLanguage(locale);

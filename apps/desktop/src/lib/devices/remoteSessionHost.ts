@@ -8,11 +8,13 @@
 // SessionHostTooOldError,界面据此把这台机器标成「版本太旧」,❌ 退回别的界面。
 import { observeHostClock } from './hostClocks'
 import { unwrapPayload } from '@gugu/core/cloud/payload'
+import { noteHostProtocol } from '@/session/renderer/lib/protocol-20-host'
 import { helloProtocol, MIN_SERVER_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
 import { callDeviceRpc, subscribeDeviceRpcEvents } from '../deviceRpc'
 import { confirmSshServerVersion, isSshMachine, requestSshServerUpgrade, usesDeviceLink, waitForTunnel } from '../sshLinkChannel'
 import { rendererLogger } from '../log'
+import { timingActive } from '../../session/shared/lib/ipc/timeline-sync-timing'
 import type { SessionHostPipe, SessionHostPipeOpener } from '../../session/shared/lib/ipc/session-host-client'
 import { base64ToBytes } from '../../session/shared/lib/base64'
 import {
@@ -94,8 +96,8 @@ async function cachedRemoteProtocol(deviceId: string): Promise<number | null> {
     import('../sessionCoordinator'),
     import('../../store/devicesCache'),
   ])
-  const owner = await sessionCoordinator.waitForDecidedOwner(0)
-  if (!owner.userId || cachedDevicesAccount() !== owner.userId) return null
+  const owner = sessionCoordinator.ownerId()
+  if (!owner || cachedDevicesAccount() !== owner) return null
   const cached: readonly { device_id: string; capabilities?: { remote_protocol?: number | null } | null }[] = readCachedDevices()
   return cached.find((device) => device.device_id === deviceId)?.capabilities?.remote_protocol ?? null
 }
@@ -164,7 +166,7 @@ export function openRemoteSessionHostPipe(
     let abandonOpen: ((error: Error) => void) | null = null
     const abandon = (message: string, code: string) => abandonOpen?.(Object.assign(new Error(message), { code }))
     // A frame still being unpacked when the window closes is not handed over: whoever asked has already been told.
-    const joiner = createPieceJoiner((frame) => { if (!closed) onFrame(frame) }, {
+    const joiner = createPieceJoiner((frame, receipt) => { if (!closed) onFrame(frame, receipt) }, {
       read: unpackFrame,
       failed: (error) => {
         packUnreadable = true
@@ -172,7 +174,7 @@ export function openRemoteSessionHostPipe(
         shut('packed frame unreadable')
       },
     })
-    const order = createSeqOrderer<SessionHostPiece[]>(joiner)
+    const order = createSeqOrderer<{ frames: SessionHostPiece[]; received: number }>(batch => joiner(batch.frames, batch.received))
     /** 听到那台机器多少回(推来的一批、对哪一批的应答)。探活那一问没回,可期间听到过它 = 它还在,只是线上正忙。 */
     let heard = 0
     const retire = () => {
@@ -200,7 +202,7 @@ export function openRemoteSessionHostPipe(
         const batch = batchFor(payload, client)
         if (!batch) return
         heard += 1
-        order(batch.seq, batch.frames)
+        order(batch.seq, { frames: batch.frames, received: timingActive() ? performance.now() : Infinity })
       },
       {
         // 线开好之后频道又(重)接上 = 中间断过:断着的那段推送丢了,关掉重开一条(重开会重新订阅、重新取快照)。
@@ -267,6 +269,7 @@ export function openRemoteSessionHostPipe(
       requireUpgrade()
     }
 
+    noteHostProtocol(deviceId, said)
     if (deps.isSshMachine(deviceId)) confirmSshServerVersion(deviceId)
     live = true
     log.info({ deviceId, client }, 'session host window opened')

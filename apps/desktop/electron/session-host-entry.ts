@@ -10,6 +10,9 @@
 // @@@device-kind (shared/device-kind.ts) - This process is the desktop. Declared before any host module loads, which is why the
 // host boot is imported dynamically below (build-electron-app.mts checks the built task-host.js for this order).
 process.env.GUGU_DEVICE_KIND = 'desktop'
+// As in window-entry.ts: never the one of whatever started this process.
+delete process.env.GUGU_MACHINE_HOME
+delete process.env.GUGU_TOOLS_HOME
 
 // 用 stderr 不用 log:log 是在开机途中动态 import 的,挂在它上面会让整个启动窗口没有保护。
 const stderr = (line: string): void => void process.stderr.write(`${line}\n`)
@@ -37,6 +40,8 @@ process.on('unhandledRejection', (reason: unknown) => {
 void import('./sessionpage/host-api/host-boot').then(({ startHeadlessSessionHost }) => startHeadlessSessionHost({
   installEgress: async () => {
     // Before anything reaches the network (the shim is in place, so the egress module may import electron).
+    const { HostLocaleStore, environmentLanguages, installHostLocaleStore } = await import('./foundation/host-locale-store')
+    installHostLocaleStore(new HostLocaleStore(environmentLanguages))
     const { installHostEgress } = await import('./egress/install')
     installHostEgress()
   },

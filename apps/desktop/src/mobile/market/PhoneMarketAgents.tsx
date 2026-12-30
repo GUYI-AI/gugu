@@ -168,6 +168,7 @@ function AgentDetail({ id }: { id: string }) {
   return <>
     <PhoneMarketRow name={agent.name} description={marketAgentDescription(agent, locale)}
       icon={<AppIcon id={id} size={42} />} testId="phone-market-agent-detail-title" />
+    {host.remote?.online === false && <SettingsNote role="status">{t('connection.computerOffline', { ns: 'common' })}</SettingsNote>}
     <fieldset className="contents" disabled={host.remote?.online === false}>
       <InstallSection agentId={id} agentPayload={agent} installOptions={agent.installOptions} />
     </fieldset>

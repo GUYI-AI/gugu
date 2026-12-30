@@ -7,10 +7,11 @@ import { recordPhoneOwnerNotice } from './phone-conversation-publications.mjs'
 import { stableId, uuid } from './phone-agent-store.mjs'
 import { createPhoneChatAccess } from './phone-agent-chat.mjs'
 import { phoneFileSender } from './phone-agent-files.mjs'
-import { expressionBackendError } from '../../../packages/core/src/shared/ui/agentExpressionCompatibility.ts'
 import { groupFileLink } from '../../../packages/core/src/shared/ui/guguLink.ts'
 import { SEND_GROUP_MAX_FILES } from '../../../packages/core/src/cloud/attachmentsApi.ts'
-import { searchAgentStickers, assertActiveStickerOwner, readAgentSticker, stickerNameForSend } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
+import { namesNoOneRefusal, RECIPIENTS_REQUIRED_RULE } from '../../../packages/core/src/cloud/recipientsRequired.ts'
+import { isServerRefusal } from '../../../packages/core/src/shared/serverRefusal.ts'
+import { searchAgentStickers, assertActiveStickerOwner, readAgentSticker, stickerNameForSend, withoutUnsetSendOptions } from '../../../packages/core/src/shared/ui/agentStickerLibrary.ts'
 import { assertStickerReuseGroup, confirmedStickerReceipt, resolveStickerReuse, STICKER_REUSE_DESCRIPTION } from '../../../packages/core/src/shared/ui/stickerExpressions.ts'
 
 const toolResult = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], details: data })
@@ -93,7 +94,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     const recipients = Array.isArray(args.to_user_ids) ? await Promise.all(args.to_user_ids.map(userId)) : []
     await chatAccess.beforeWrite(id, recipients)
     const source = await chatAccess.message(sourceAddress, id, 'reuse source')
-    if (source.thread_root_id) throw new Error('message_send: reuse is only available on the main timeline')
+    if (source.thread_root_id || source.is_whisper) throw new Error('message_send: reuse is only available for a public image on this chat’s main timeline')
     const replyToMessageId = source.id
     const caption = typeof args.text === 'string' ? args.text.trim() : ''
     const messageId = stableId('phone-reuse-sticker', agent.agentUserId, job.id, callId)
@@ -109,7 +110,7 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     const data = rowOf(await cloud.rpc('chat', 'sticker_reshare_as', {
       p_chat_id: id, p_source_message_id: replyToMessageId, p_message_id: messageId, p_sender_user_id: agent.agentUserId,
       p_to_user_ids: recipients, p_caption: caption || null,
-    }).catch(error => { throw expressionBackendError(error, 'sticker_reshare_as') }))
+    }))
     if (data?.id !== messageId || typeof data.file_item_id !== 'string') throw new Error('message_send: the server did not confirm the reused sticker')
     const firstConfirmed = entry.status !== 'sent'
     entry.status = 'sent'
@@ -122,11 +123,11 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     await authorize(job.usedGroups ?? [])
     const id = await chatId(args.chat_id)
     const body = text(args.text, 'text')
-    const { replyToMessageId, recipients } = await chatAccess.sendTarget(args, id, userId)
+    const { replyToMessageId, recipients, isWhisper } = await chatAccess.sendTarget(args, id, userId)
     const notice = id === agent.chatId && (!recipients?.length || recipients.includes(store.state.ownerId)) && deviceId
       ? recordPhoneOwnerNotice(store, job, agent, deviceId, callId, body) : null
     const messageId = notice?.publicationId ?? stableId('phone-message', agent.agentUserId, job.id, callId)
-    const message = { id: messageId, chatId: id, agentUserId: agent.agentUserId, sessionId: agent.sessionId, usedGroups: [...(job.usedGroups ?? [])], permissionRequirements: structuredClone(job.permissionRequirements ?? []), toUserIds: recipients, content: body, replyToMessageId, isWhisper: args.whisper === true }
+    const message = { id: messageId, chatId: id, agentUserId: agent.agentUserId, sessionId: agent.sessionId, usedGroups: [...(job.usedGroups ?? [])], permissionRequirements: structuredClone(job.permissionRequirements ?? []), toUserIds: recipients, content: body, replyToMessageId, isWhisper }
     const previous = store.state.outbox[messageId]
     if (previous && ['chatId', 'content', 'toUserIds', 'replyToMessageId', 'isWhisper'].some(key => JSON.stringify(previous[key]) !== JSON.stringify(message[key]))) throw new Error('phone message admission payload changed')
     store.state.outbox[messageId] ??= { ...message, status: 'pending', createdAt: new Date().toISOString() }
@@ -138,7 +139,8 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
     emit({ type: 'message_sent', sessionId: agent.sessionId, agentUserId: agent.agentUserId, chatId: id, messageId })
     return toolResult({ ok: true, message_id: `msg:${messageId}`, chat_id: id, message: data })
   }
-  const messageSend = async (callId, args) => {
+  const messageSend = async (callId, given) => {
+    const args = withoutUnsetSendOptions(given)
     const stickerName = stickerNameForSend(args)
     if (stickerName !== undefined) {
       return sendFile.savedSticker(args, callId, async () => {
@@ -179,10 +181,10 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
       execute: async (_callId, args) => toolResult(await manageAgentStickers(stickerHost, args)),
     },
     {
-      name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
-      parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean' },
-        sticker_name: { type: 'string', minLength: 1, maxLength: 64, description: 'Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.' },
-        reuse_sticker_from: { type: 'string', minLength: 1, maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
+      name: 'message_send', label: 'Send a Gugu message', description: 'Sends a message as your own Gugu Agent identity. Take chat_id from this turn\'s delivery or message_conversations, and recipient addresses from message_members. Replying to a chat delivery requires this tool; printing a final answer sends nothing. In a group, name recipients explicitly by typed address; when replying, pass reply_to_message_id. ' + RECIPIENTS_REQUIRED_RULE + ' With file_path (a complete file a phone media read, phone_file_write or download_file returned; never content or base64) the file goes into the chat\'s folder and the text is its caption; permissions, membership and the file hash are rechecked before sending.',
+      parameters: { type: 'object', required: ['chat_id'], properties: { chat_id: { type: 'string' }, text: { type: 'string' }, to_user_ids: { type: 'array', items: { type: 'string' } }, reply_to_message_id: { type: 'string', description: 'The message this replies to, in chat_id: its msg: id, its first 8+ characters, or #<seq>.' }, whisper: { type: 'boolean', description: 'Only you and one recipient see it. Whisper replies inherit privacy; false explicitly publishes.' },
+        sticker_name: { type: 'string', maxLength: 64, description: 'Exact name from sticker_catalog. Sends one saved picture as an ordinary group image.' },
+        reuse_sticker_from: { type: 'string', maxLength: 90, description: STICKER_REUSE_DESCRIPTION },
         file_path: { type: 'string', description: 'A file on this phone, as a phone tool or download_file returned it.' },
         file_name: { type: 'string', description: 'Default: the file\'s own name.' },
         mime_type: { type: 'string', description: 'Only if the suffix does not tell.' },
@@ -248,11 +250,17 @@ export function phoneCommunicationTools({ agent, job, cloud, store, deviceId, se
   ]
 }
 
+/** Every pending reply gets its try: one that fails is warned about and does not hold back the ones after it. */
+export async function deliverPendingPhoneOutbox(cloud, store, authorize, warn) {
+  for (const message of Object.values(store.state.outbox)) if (message.status === 'pending') await deliverPhoneOutbox(cloud, store, message.id, authorize).catch((error) => warn(error.message))
+}
+
 export async function deliverPhoneOutbox(cloud, store, id, authorize = async () => undefined) {
   const message = store.state.outbox[id]
   if (!message) throw new Error('phone reply journal entry is missing')
   if (message.status === 'sent') return message.receipt
   if (message.status === 'revoked') throw new Error('Permission for this phone result was revoked; it cannot be delivered again')
+  if (message.status === 'refused') throw new Error(message.error)
   try { await authorize(message.usedGroups ?? [], message) } catch (error) {
     if (['revoked', 'not_granted', 'os_permission'].includes(error.code)) {
       message.status = 'revoked'; message.error = error.message
@@ -265,6 +273,14 @@ export async function deliverPhoneOutbox(cloud, store, id, authorize = async () 
     p_to_user_ids: message.toUserIds, p_content: message.content, p_content_type: 'text',
     p_reply_to_message_id: message.replyToMessageId, p_thread_root_id: null,
     p_is_thread_root: false, p_is_whisper: message.isWhisper,
+  }).catch(async (error) => {
+    // The server refused it: every try of this entry is refused alike, so it is settled, never tried again in the
+    // background; the agent reads the server's words and sends anew. For naming no one (@@@recipients-required) those are
+    // the database's own, without the call's name.
+    if (!isServerRefusal(error)) throw error
+    message.status = 'refused'; message.error = namesNoOneRefusal(error) ?? error.message
+    await store.save()
+    throw new Error(message.error)
   })
   const row = rowOf(data)
   if (!row || typeof row.id !== 'string') throw new Error('send_message_idempotent returned no message receipt')

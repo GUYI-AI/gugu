@@ -90,7 +90,7 @@ describe.each([390, 900])('expanded text appears once at width %s', width => {
     expect(Math.abs(next().getBoundingClientRect().top - row().getBoundingClientRect().top - collapsedDistance)).toBeLessThanOrEqual(1);
   });
 
-  it('keeps the tool action but removes only its detail preview', async () => {
+  it('keeps its line and writes the whole command in the box under it', async () => {
     const marker = 'COMMAND-ONCE';
     const text = `echo ${marker} ${'long-command-argument '.repeat(24)}`;
     const source = command('command', 1, text);
@@ -101,21 +101,22 @@ describe.each([390, 900])('expanded text appears once at width %s', width => {
     await until('tool step mounts', () => !!row());
     const toggle = row().querySelector<HTMLButtonElement>('button')!;
     const before = [...toggle.querySelectorAll('span')].map(span => span.textContent).filter(Boolean);
-    expect(toggle.querySelector('code')?.textContent).toBe(text);
+    expect(toggle.querySelector('code')?.textContent).toBe(text.trim());
     toggle.focus();
     await userEvent.keyboard('{Enter}');
     await until('tool detail opens', () => toggle.getAttribute('aria-expanded') === 'true');
     await v.settle();
-    expect(row().textContent!.split(marker)).toHaveLength(2);
-    expect(toggle.querySelector('code')).toBeNull();
+    // Once on the line, which does not move, and once whole in the box.
+    expect(row().textContent!.split(marker)).toHaveLength(3);
+    expect(toggle.querySelector('code')?.textContent).toBe(text.trim());
     for (const label of before) expect(toggle.textContent).toContain(label);
-    select(row(), marker);
+    select(row().querySelector<HTMLElement>('[data-slot="tool-call-request"]')!, marker);
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     getSelection()!.removeAllRanges();
     toggle.focus();
     await userEvent.keyboard(' ');
     await until('tool detail closes', () => toggle.getAttribute('aria-expanded') === 'false');
-    expect(toggle.querySelector('code')?.textContent).toBe(text);
+    expect(row().textContent!.split(marker)).toHaveLength(2);
   });
 
   it('keeps code literal inside the collapsed first line while removing surrounding emphasis', async () => {
@@ -159,7 +160,7 @@ it.each([390, 900])('keeps an expanded background action/status and measures its
       const button = host.querySelector('button')!;
       expect(button.textContent).toContain(data.actionLabel);
       expect(button.textContent).toContain(data.stateLabel);
-      expect(button.querySelector('code')).toBeNull();
+      expect(button.querySelector('code')?.textContent).toBe(source.command.trim());
       return {};
     });
   expect(reading.dom).toBe(reading.computed);
@@ -176,6 +177,6 @@ it('keeps a now-unclipped tool detail visible with a saved expanded flag', async
       expect(host.querySelector('button')?.getAttribute('aria-expanded')).toBeNull();
       return {};
     });
-  expect(reading.dom).toBe(32);
-  expect(reading.computed).toBe(32);
+  expect(reading.dom).toBe(26);
+  expect(reading.computed).toBe(26);
 });

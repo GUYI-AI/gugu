@@ -29,10 +29,10 @@ vi.mock('./service', () => ({
   snapshot: async () => ({ ok: true, value: { cursor: { epoch: 'e', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } }),
   // A cursor of another epoch (the host restarted): the answer is a reset with a new snapshot.
   after: async () => ({ ok: true, value: { ok: false, reset: 'epoch_changed', snapshot: { cursor: { epoch: 'e2', seq: 1 }, turns: [turnWith(HUGE)], settlements: [], hasOlder: false } } }),
-  subscribe: async (input: { subscriptionId: string }, emit: (event: unknown) => void) => {
+  subscribe: async (input: { subscriptionId: string; cursor?: { seq: number } }, emit: (event: unknown) => void) => {
     state.legacyStarts(input.subscriptionId);
     state.pushes.set(input.subscriptionId, emit);
-    return { ok: true, value: { subscriptionId: input.subscriptionId } };
+    return { ok: true, value: { subscriptionId: input.subscriptionId, current: input.cursor?.seq === 1 } };
   },
   unsubscribe: (...args: unknown[]) => state.unsubscribe(...args),
   subscribeSessions: async (id: string, emit: (event: unknown) => void) => {
@@ -94,6 +94,20 @@ describe('会话时间线路由(本机、别的电脑、手机同一张)', () =>
     await call(1_000_001, 'sessionSubscribe', { conversationId: 'c1', subscriptionId: 'sub-1', cursor: null });
     state.pushes.get('sub-1')!({ subscriptionId: 'sub-1', result: { ok: true, batch: { turns: [] } } });
     expect(state.emits).toEqual([{ name: 'session-timeline:push', topic: 'sub-1', data: expect.objectContaining({ subscriptionId: 'sub-1' }) }]);
+  });
+
+  it('times just the confirming reply or the first update of a remote subscription with a cursor', async () => {
+    for (const [name, seq, trim] of [['same', 1, true], ['behind', 0, true], ['local', 1, false]] as const) {
+      const input = { conversationId: 'c1', subscriptionId: name, cursor: { epoch: 'e', seq }, trim };
+      const reply = await call(1_000_001, 'sessionSubscribe', input) as { value: { syncHostMs?: number } };
+      const push = () => state.pushes.get(name)!({ subscriptionId: name,
+        result: { ok: true, batch: { from: seq, cursor: { epoch: 'e', seq: 2 }, removedTurnIds: [], settlements: [], turns: [] } } });
+      push();
+      push();
+      const measured = [reply.value, ...state.emits.filter(e => e.topic === name).map(e => e.data)]
+        .map(value => Object.hasOwn(value as object, 'syncHostMs'));
+      expect(measured).toEqual([name === 'same', name === 'behind', false]);
+    }
   });
 
   it('trim 只给要它的调用方:手机拿到裁过的,桌面一个字不裁(快照与推送同一条)', async () => {

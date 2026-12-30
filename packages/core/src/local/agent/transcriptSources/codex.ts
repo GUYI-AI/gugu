@@ -3,6 +3,7 @@ import {
   asRecord,
   cleanText,
   entryTimestamp,
+  isReceiptTurn,
   nonEmptyString,
   type JsonlTranscriptSourceSpec,
   type TranscriptFrame
@@ -90,7 +91,8 @@ const INJECTED_USER_PREFIXES = ['# AGENTS.md instructions']
 /** 「是不是用户说的话」的唯一判据。 */
 function isUserText(text: string): boolean {
   const trimmed = text.trim()
-  if (trimmed.startsWith('<')) return isDeliveryEnvelope(trimmed)
+  // What the host types for the person is theirs: a delivery, or what the timeline draws as a receipt.
+  if (trimmed.startsWith('<')) return isDeliveryEnvelope(trimmed) || isReceiptTurn(trimmed)
   return !INJECTED_USER_PREFIXES.some((prefix) => trimmed.startsWith(prefix))
 }
 
@@ -309,6 +311,7 @@ export const codexTranscriptSource: JsonlTranscriptSourceSpec = {
     // 摘录只要对话正文：工具调用/结果/思考一律不算。
     if (record.item?.kind !== 'text') return view === 'context' ? context : null
     const content = cleanText(record.item.text)
+    if (record.item.role === 'user' && content?.startsWith('Side conversation boundary. Everything before this boundary is inherited')) return view === 'context' ? context : null
     return content ? { ...context, turn: { role: record.item.role, content, createdAt: record.timestamp } } : view === 'context' ? context : null
   }
 }

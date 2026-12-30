@@ -13,7 +13,7 @@ function setup() {
   const globals = { killAccountTmuxServer, createLogger, process, setTimeout, stopAccountProcess }
   const source = readFileSync(new URL('../../../../apps/desktop/electron/main.ts', import.meta.url), 'utf8')
   const start = source.indexOf('const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(')
-  const end = source.indexOf('const { localCapabilitiesOnce', start)
+  const end = source.indexOf('const { localCapabilities', start)
   expect(source.slice(start, end)).toMatch(/^\s+serverDeviceRemovedHandler,$/m)
   const helper = readFileSync(new URL('../../../../apps/desktop/electron/server/desktop-server-boot.ts', import.meta.url), 'utf8')
   const { outputText } = ts.transpileModule(helper, {

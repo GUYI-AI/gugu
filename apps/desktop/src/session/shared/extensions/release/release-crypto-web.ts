@@ -16,7 +16,7 @@ const ED25519_SPKI_PREFIX = Uint8Array.of(0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x
 const PEM = /^-----BEGIN PUBLIC KEY-----\r?\n([A-Za-z0-9+/=\r\n]+?)\r?\n-----END PUBLIC KEY-----\r?\n?$/
 
 /** A public key as the contract sees it: its type (Node's `KeyObject.asymmetricKeyType`) and, for Ed25519, its 32 bytes. */
-export interface WebPublicKey {
+interface WebPublicKey {
   readonly asymmetricKeyType: string
   readonly raw: Uint8Array | null
 }

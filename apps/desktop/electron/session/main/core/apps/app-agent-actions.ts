@@ -26,13 +26,13 @@ import { appsService } from '@main/core/apps/apps-root';
 import { installPlan } from './install-plan';
 import { appDiagnostics } from './app-diagnostics';
 import { windowNoteOf, requestAppInstallConsent } from './app-bridge-relay';
-import type { AppInstallConsentRequest, AppInstallConsentResult } from '@shared/extensions/host-actions';
+import { APP_CARD_OPEN_NOTE, type AppInstallConsentRequest } from '@shared/extensions/host-actions';
 import { installAppFromAttachment } from './app-attachment-install';
 import { dropReceivedPackage, readReceivedPackage, receivePackagePart } from './received-packages';
 import { installAppFromMarket } from './app-market-install';
-import { createAppFork, prepareForkVariant } from './app-forks';
+import { createAppFork, forkOfDirectory, prepareForkVariant } from './app-forks';
 import { appVariants, removeAppVariant, prepareVariant, switchAppVariant } from './app-variants';
-import { installPrepared, notGivenNoteOf } from './install-prepared';
+import { installPrepared, notGivenNoteOf, type InstallDependencies } from './install-prepared';
 import { readAppSkills, sessionHostLocale } from '../session-extension-services';
 import { appLine, skillLine, skillUseLine } from './app-agent-lines';
 import { EXTENSION_ARCHIVE_MIME, APP_ARCHIVE_SUFFIX, packAppArchive, packBundleCopy, packInstalledApp, unpackAppArchive } from './app-archive';
@@ -356,17 +356,12 @@ function bundleThere(sourceDir: string, id: string): Json | null {
   return there as Json;
 }
 
-interface AppAgentActionDependencies {
-  requestInstallConsent?: (request: AppInstallConsentRequest) => Promise<AppInstallConsentResult>;
-  /** 与上面同因可注入:装完那声「喊」要走真宿主窗口,单测里没有窗口。 */
-  notifyInstalledChanged?: () => Promise<void>;
+interface AppAgentActionDependencies extends InstallDependencies {
   /**
    * #6264 这台机器是咕咕 server:没有窗口,扩展的 tab 在这里出现不了(behavior gugu-server-multi-device)。161 10-15 起
    * server 照样装 App(它的工具和技能给这台上的 agent 用),装完的回答当场说清 tab 在这里打不开。
    */
   headless?: boolean;
-  /** 可注入:真的那份要动 Electron session 与后台窗口。 */
-  afterInstall?: (installed: { manifest: { id: string }; rootDir: string }) => void;
   /** F81 Where an App's source goes when the agent names no folder: `<this>/<id>` (main: appSourcesRoot). */
   appSourcesRoot?: () => string;
   /** The calling session's working copy, asked only when an agent passes a relative folder; null when it has none. */
@@ -751,6 +746,7 @@ function describeAppCreation(
 
 async function packAppForAgent(action: AppAgentActionOf<'pack'>, dependencies: AppAgentActionDependencies): Promise<unknown> {
   const sourceDir = await agentFolder('source_dir', action.source_dir, dependencies.callerWorkspaceRoot);
+  const fork = await forkOfDirectory(sourceDir);
   const { bytes, sha256, manifest } = await packAppArchive(appsService(), sourceDir);
   const fileName = `${manifest.id}-${manifest.version}${APP_ARCHIVE_SUFFIX}`;
   // F12 (L6 S6) output_path is optional: by default next to the bundle folder, a short path the agent copies into
@@ -772,7 +768,10 @@ async function packAppForAgent(action: AppAgentActionOf<'pack'>, dependencies: A
     sha256,
     id: manifest.id,
     version: manifest.version,
-    next: 'Send file_path with message_send; the chat shows it as an App card the people there can install.',
+    ...(fork ? { local_fork: fork.name } : {}),
+    next: fork
+      ? `Local fork ${fork.name}. ${APP_CARD_OPEN_NOTE} To try the fork on another device, apply the edits to a fork there and install its source_dir there.`
+      : `Send file_path with message_send to share the App card. ${APP_CARD_OPEN_NOTE}`,
   };
 }
 
@@ -868,7 +867,10 @@ async function installAppFolderPackageForAgent(action: AppAgentActionOf<'install
 }
 
 async function packInstalledAppForAgent(action: AppAgentActionOf<'pack_installed'>): Promise<unknown> {
-  return cardFile(await packInstalledApp(appsService(), action.id));
+  const service = appsService();
+  const packed = await cardFile(await packInstalledApp(service, action.id));
+  const active = service.variants(action.id).active;
+  return active === 'upstream' ? packed : { ...packed, local_fork: active };
 }
 
 /**

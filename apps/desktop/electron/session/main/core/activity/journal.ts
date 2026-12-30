@@ -121,7 +121,7 @@ export class ActivityJournal {
     const events = rows.slice(0, q.limit).map(row => ({ ...activityEventSchema.parse(JSON.parse(row.data)), sequence: row.seq }));
     // Current session metadata, not input/reply text and not an event-time title.
     const sessionIds = [...new Set(events.flatMap(event => event.session_id ? [event.session_id] : []))];
-    // A session's one name (session-name.ts): its pending-bind record is the only stored copy.
+    // A session's one name (session-name.ts): the roster's while it has the identity, otherwise the row's.
     const named = sessionIds.length === 0 ? [] : this.sql.prepare(
       `SELECT id, json_extract(config, '$.agentDisplayName') AS agentDisplayName FROM sessions WHERE id IN (${sessionIds.map(() => '?').join(',')})`
     ).all(...sessionIds) as Array<{ id: string; agentDisplayName: string | null }>;

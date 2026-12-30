@@ -7,14 +7,18 @@ export function isGroupManagerRole(role: string | null | undefined): boolean {
   return role === 'owner' || role === 'admin'
 }
 
-/** Agent ownership and current source-group authority are independent listen-mode rights. */
+/**
+ * Agent ownership and current source-group authority are independent listen-mode rights. What a group bot receives is
+ * the group managers' alone, not its creator's (gugu-dev#2745; chat.set_agent_listen_mode_as holds the same rule).
+ */
 export function canEditAgentListenMode(
   profile: { type: 'human' | 'agent'; ownerUserId?: string | null },
   currentUserId: string | null,
   settings: { my_role: string | null; can_manage: boolean } | null,
+  isBot = false,
 ): boolean {
   return !!currentUserId && profile.type === 'agent' && (
-    profile.ownerUserId === currentUserId ||
+    (profile.ownerUserId === currentUserId && !isBot) ||
     (settings?.can_manage === true && isGroupManagerRole(settings.my_role))
   )
 }
@@ -30,12 +34,12 @@ export function canInviteHumansToGroup(settings: {
 }
 
 /**
- * A group member can invite owned agents; human invites use the group's current policy. A topic's 「+」 names
- * source-line members in the topic (TopicInviteSheet): anyone seated there may.
+ * A member can invite owned agents; human invites use the group's current policy. A topic's 「+」 (anyone seated in the
+ * topic) opens its group's picker, so people from outside the group follow the group's policy there too.
  */
-export function groupInviteAccess(kind: 'group' | 'topic', settings: Parameters<typeof canInviteHumansToGroup>[0]) {
+export function groupInviteAccess(settings: Parameters<typeof canInviteHumansToGroup>[0]) {
   return {
     showInvite: Boolean(settings?.my_role),
-    canInviteHumans: kind === 'group' && canInviteHumansToGroup(settings),
+    canInviteHumans: canInviteHumansToGroup(settings),
   }
 }

@@ -1,6 +1,16 @@
 import { basename } from 'node:path';
+import { egress } from '@gugu/core/shared/egress';
+import { shell } from 'electron';
 import type { McpServer } from '@gugu/session-core/mcp';
+import {
+  authorizeMcpServer,
+  McpAuthorizationCancelledError,
+  McpAuthorizationDeniedError,
+  McpAuthorizationTimeoutError,
+  McpReauthorizationRequiredError,
+} from '@main/core/integrations/mcp-oauth-flow';
 import { KV } from '@main/db/kv';
+import { log } from '@main/lib/logger';
 import { guguMcpStdioRelayEntryPath } from '@main/worker-manifest';
 import type { SessionLibraryMcpFact } from '@shared/core/sessions/session-config';
 import {
@@ -9,13 +19,24 @@ import {
   libraryMcpServersSchema,
   type LibraryMcpCheck,
   type LibraryMcpHarnessServer,
+  type LibraryMcpInstall,
+  type LibraryMcpInstallProgress,
   type LibraryMcpProjectServer,
   type LibraryMcpServer,
+  type LibraryMcpSignIn,
 } from '@shared/mcp-library';
 import { guguToolsOffFromStored, guguToolsOffSchema, type GuguToolsOff } from '@shared/gugu-tool-groups';
 import { GUGU_MCP_SERVER_NAME } from '../../../../foundation/gugu-mcp-name.mjs';
 import { mcpService } from '../mcp/services/McpService';
 import { checkLibraryMcp } from './check';
+import { dockerState, hasOwnRuntime, installRuntime, runtimeOf } from './runtime';
+import { forgetSignIn, saveSignIn, signInHeader } from './sign-in';
+import { SecureStorageUnavailableError } from '../../../../foundation/secrets/secure-storage-unavailable';
+import { SecretsAwayError } from '../../../../foundation/secrets/window-keys';
+
+/** A connector's first start fetches and unpacks its own packages before it answers: hundreds of megabytes for some,
+ * each file read by an antivirus as it lands. One that stops with a message still fails at once. */
+const FIRST_START_MS = 15 * 60_000;
 
 const libraryKV = new KV<{ servers: LibraryMcpServer[]; guguToolsOff: GuguToolsOff }>('mcp-library');
 
@@ -69,19 +90,93 @@ export class McpLibraryService {
     await this.write([...current, ...servers.map((server) => libraryMcpServerSchema.parse(server))]);
   }
 
+  /**
+   * Install a connector from the directory: put in place what its command needs, start it once, and only then list it.
+   * Whatever fails leaves the list as it was, so pressing again is the retry.
+   */
+  async install(server: LibraryMcpServer): Promise<LibraryMcpInstall> {
+    const entry = libraryMcpServerSchema.parse(server);
+    // One install per name. The same entry asked for again (the picker of another computer) hears how the first one ends;
+    // a different one, say with another key, is not what is being installed. Taken before anything awaits.
+    const asked = JSON.stringify(entry);
+    const running = this.installs.get(entry.name);
+    if (running) {
+      if (running.asked !== asked) throw new Error(`MCP is already being installed: ${entry.name}`);
+      return running.result;
+    }
+    const result = this.installUnlisted(entry).finally(() => {
+      this.installs.delete(entry.name);
+      this.installing.delete(entry.name);
+    });
+    this.installs.set(entry.name, { asked, result });
+    return result;
+  }
+
+  private readonly installs = new Map<string, { asked: string; result: Promise<LibraryMcpInstall> }>();
+
+  private async installUnlisted(entry: LibraryMcpServer): Promise<LibraryMcpInstall> {
+    // Said before anything is downloaded.
+    const current = await this.list();
+    if (current.some((item) => item.name === entry.name) || libraryMcpConflict(entry, current)) {
+      throw new Error(`MCP already in the library: ${entry.name}`);
+    }
+    return this.installNew(entry);
+  }
+
+  private readonly installing = new Map<string, LibraryMcpInstallProgress>();
+
+  /** `null` when nothing is being installed under that name. */
+  installProgress(name: string): LibraryMcpInstallProgress | null {
+    return this.installing.get(name) ?? null;
+  }
+
+  private async installNew(entry: LibraryMcpServer): Promise<LibraryMcpInstall> {
+    const step = (progress: LibraryMcpInstallProgress) => this.installing.set(entry.name, progress);
+    let ready = entry;
+    if (entry.transport === 'stdio') {
+      if (entry.command === 'docker') {
+        const docker = await dockerState();
+        if (docker !== 'running') return { status: 'needs-docker', installed: docker === 'stopped' };
+      }
+      const runtime = runtimeOf(entry.command);
+      if (runtime && !(await hasOwnRuntime(runtime))) {
+        step({ step: 'runtime' });
+        try {
+          ready = { ...entry, command: await installRuntime(runtime, step) };
+        } catch (error) {
+          const why = error instanceof Error ? error.message : String(error);
+          log.warn('connector runtime install failed', { server: entry.name, runtime, error: why });
+          return { status: 'runtime-failed', runtime, error: why };
+        }
+      }
+    }
+    step({ step: 'connect' });
+    const check = await checkLibraryMcp(ready, undefined, FIRST_START_MS);
+    if (check.status === 'needs-login') return { status: 'rejected' };
+    if (check.status === 'failed') return { status: 'failed', failure: check.failure };
+    await this.add([{ ...ready, check }]);
+    return { status: 'ok' };
+  }
+
   /** 改一台;名字不能改(任务按名字记选了哪几台)。配置改了,上次的检测结果就不算数了。 */
   async update(server: LibraryMcpServer): Promise<void> {
     const current = await this.list();
     const index = current.findIndex((item) => item.name === server.name);
     if (index === -1) throw new Error(`MCP not in the library: ${server.name}`);
-    const { check: _stale, ...rest } = libraryMcpServerSchema.parse(server);
-    await this.write(current.map((item, at) => (at === index ? rest : item)));
+    const { check: _stale, auth: _asked, ...rest } = libraryMcpServerSchema.parse(server);
+    // A web sign-in belongs to its address: edited elsewhere, the entry is an ordinary one again.
+    const signedIn = current[index]!.auth;
+    const kept = signedIn && rest.url === current[index]!.url ? { ...rest, auth: signedIn } : rest;
+    await this.write(current.map((item, at) => (at === index ? kept : item)));
+    if (signedIn && kept === rest) await forgetSignIn(server.name);
   }
 
   async remove(name: string): Promise<void> {
     const current = await this.list();
     if (!current.some((item) => item.name === name)) throw new Error(`MCP not in the library: ${name}`);
+    this.cancelSignIn(name);
     await this.write(current.filter((item) => item.name !== name));
+    if (current.some((item) => item.name === name && item.auth)) await forgetSignIn(name);
   }
 
   async setEnabledByDefault(name: string, enabledByDefault: boolean): Promise<void> {
@@ -103,7 +198,7 @@ export class McpLibraryService {
   async check(name: string): Promise<LibraryMcpCheck> {
     const server = (await this.list()).find((item) => item.name === name);
     if (!server) throw new Error(`MCP not in the library: ${name}`);
-    const result = await checkLibraryMcp(server);
+    const result = server.auth ? await this.checkSignedIn(server) : await checkLibraryMcp(server);
     // 检测跑着的时候那一台可能被改过或删了:只在它还是这一份时记回去。
     const latest = await this.list();
     const same = latest.find((item) => item.name === name);
@@ -111,6 +206,126 @@ export class McpLibraryService {
       await this.write(latest.map((item) => (item.name === name ? { ...item, check: result } : item)));
     }
     return result;
+  }
+
+  private readonly signingIn = new Map<string, AbortController>();
+
+  /**
+   * Sign in on the web and connect. Called only from the button the person pressed: this is the one place that opens
+   * an authorization page. Nothing is added unless they allow it; signing in again replaces the stored sign-in.
+   */
+  async signIn(server: LibraryMcpServer): Promise<LibraryMcpSignIn> {
+    const { check: _stale, headers: _typed, ...entry } = libraryMcpServerSchema.parse({ ...server, auth: 'oauth' });
+    if (entry.transport !== 'http' || !entry.url) throw new Error(`MCP '${entry.name}' has no address to sign in to`);
+    // Known refusals are said before the person is sent to the browser.
+    const before = await this.list();
+    const clash = libraryMcpConflict(entry, before.filter((item) => item.name !== entry.name));
+    if (clash || before.some((item) => item.name === entry.name && item.url !== entry.url)) {
+      throw new Error(`MCP already in the library: ${entry.name}`);
+    }
+    this.cancelSignIn(entry.name);
+    const controller = new AbortController();
+    this.signingIn.set(entry.name, controller);
+    try {
+      const credentials = await authorizeMcpServer({
+        serverUrl: entry.url,
+        signal: controller.signal,
+        openExternal: (url) => shell.openExternal(url),
+      });
+      if (controller.signal.aborted) return { status: 'cancelled' };
+      await saveSignIn(entry.name, credentials);
+      const current = await this.list();
+      const added = current.find((item) => item.name === entry.name);
+      await this.write(added
+        ? current.map((item) => (item === added ? { ...entry, enabledByDefault: added.enabledByDefault } : item))
+        : [...current, entry]);
+      await this.check(entry.name);
+      return { status: 'ok' };
+    } catch (error) {
+      if (error instanceof McpAuthorizationCancelledError) return { status: 'cancelled' };
+      if (error instanceof McpAuthorizationDeniedError) return { status: 'denied' };
+      if (error instanceof McpAuthorizationTimeoutError) return { status: 'timeout' };
+      log.warn('library MCP sign-in failed', { server: entry.name, error: String(error) });
+      return { status: 'failed', error: error instanceof Error ? error.message : String(error) };
+    } finally {
+      if (this.signingIn.get(entry.name) === controller) this.signingIn.delete(entry.name);
+    }
+  }
+
+  cancelSignIn(name: string): void {
+    this.signingIn.get(name)?.abort();
+    this.signingIn.delete(name);
+  }
+
+  /** The list says «sign-in expired» from here on; nothing else happens until the person signs in again. */
+  private async noteSignInExpired(name: string): Promise<void> {
+    const current = await this.list();
+    await this.write(current.map((item) => (item.name === name
+      ? { ...item, check: { status: 'needs-login', at: new Date().toISOString(), tools: [] } }
+      : item)));
+  }
+
+  private async expiring<T>(name: string, work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof McpReauthorizationRequiredError) await this.noteSignInExpired(name);
+      throw error;
+    }
+  }
+
+  /**
+   * `fetch` for a signed-in entry: each request carries the token current as it leaves. Turned away, the sign-in is
+   * renewed and the request sent once more; if that cannot be, the other side's refusal is the answer.
+   */
+  private signedInFetch(name: string, url: string): typeof globalThis.fetch {
+    return async (input, init) => {
+      const send = (authorization: string) => {
+        const headers = new Headers(init?.headers);
+        headers.set('Authorization', authorization);
+        return egress.fetch(input, { ...init, headers });
+      };
+      const used = await this.expiring(name, () => signInHeader(name, url));
+      const response = await send(used);
+      if (response.status !== 401) return response;
+      let renewed: string;
+      try {
+        renewed = await this.expiring(name, () => signInHeader(name, url, used));
+      } catch (error) {
+        if (error instanceof McpReauthorizationRequiredError) return response;
+        throw error;
+      }
+      const again = await send(renewed);
+      if (again.status === 401) await this.noteSignInExpired(name);
+      return again;
+    };
+  }
+
+  private async checkSignedIn(server: LibraryMcpServer): Promise<LibraryMcpCheck> {
+    const url = server.url ?? '';
+    const at = new Date().toISOString();
+    try {
+      const Authorization = await signInHeader(server.name, url);
+      return await checkLibraryMcp({ ...server, headers: { Authorization } }, this.signedInFetch(server.name, url));
+    } catch (error) {
+      if (error instanceof McpReauthorizationRequiredError) return { status: 'needs-login', at, tools: [] };
+      log.info('library MCP check failed', { server: server.name, error: String(error) });
+      const said = error instanceof SecretsAwayError || error instanceof SecureStorageUnavailableError ? { said: error.message } : {};
+      return { status: 'failed', at, tools: [], failure: { kind: 'unreachable', ...said } };
+    }
+  }
+
+  /**
+   * Where a call to a signed-in entry goes, asked for on every call so a session started days ago still carries a
+   * current token. An entry that was removed, or whose sign-in ran out, fails the call with that said.
+   */
+  async signedInEndpoint(name: string): Promise<{ url: string; headers: Record<string, string>; fetch: typeof globalThis.fetch }> {
+    const server = (await this.list()).find((item) => item.name === name && item.auth);
+    if (!server?.url) throw new Error(`${name} is not connected in Gugu any more; connect it again.`);
+    // Said plainly to the agent: only the person can sign in again, from the connector's page.
+    if (server.check?.status === 'needs-login') throw new McpReauthorizationRequiredError();
+    const Authorization = await this.expiring(name, () => signInHeader(name, server.url!));
+    return { url: server.url, headers: { Authorization }, fetch: this.signedInFetch(name, server.url) };
   }
 
   /**

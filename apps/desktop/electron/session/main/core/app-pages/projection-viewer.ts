@@ -1,5 +1,6 @@
 import type { ProjectionFrame, ProjectionHostPacket, ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import type { ProjectionPresentation } from '@shared/extensions/projection-presentation';
+import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 
 /** A host-owned connection. App arguments must never choose its scope or transport. */
 export interface ProjectionConnection {
@@ -13,13 +14,16 @@ export interface ProjectionConnection {
   onClose(close: () => void): () => void;
 }
 
-/** Local preview only: one outstanding picture and its newest replacement. Not a network video protocol. */
+/** What one viewer is sent: one outstanding picture and its newest replacement. */
 export class ProjectionViewer {
   readonly abort = new AbortController();
   private sent: ProjectionFrame | null = null;
   private pending: ProjectionFrame | null = null;
   private visible: ProjectionFrame | null = null;
+  /** The decoration of the picture still waiting here: it goes out after that picture, never ahead of it. */
+  private decoration: Extract<ProjectionHostPacket, { type: 'presentation' }> | null = null;
   private inputSequence = 0;
+  private turn = 0;
   private off: () => void = () => {};
 
   constructor(readonly generation: string, private readonly baseline: number, readonly connection: ProjectionConnection,
@@ -28,6 +32,23 @@ export class ProjectionViewer {
     const off = connection.onClose(() => this.close('Connection closed'));
     if (this.abort.signal.aborted) off();
     else this.off = off;
+  }
+
+  /** This viewer's name to its source while it drives: a new one each time it lets go, as after a new connection. */
+  get driver(): string { return this.turn ? `${this.generation}:${this.turn}` : this.generation; }
+
+  /** The name this viewer acts under, checked against the connection a packet was sent on. */
+  named(generation: string): string {
+    this.abort.signal.throwIfAborted();
+    if (generation !== this.generation) throw new Error('Stale projection input');
+    return this.driver;
+  }
+
+  /** Returns the name whose held input the source must release. The pictures go on. */
+  letGo(generation: string): string {
+    const was = this.named(generation);
+    this.turn += 1;
+    return was;
   }
 
   private post(packet: ProjectionHostPacket): void {
@@ -42,16 +63,33 @@ export class ProjectionViewer {
     if (this.sent) { this.pending = frame; return; }
     this.sent = frame;
     this.post({ type: 'frame', generation: this.generation, frame });
+    const held = this.decoration;
+    this.decoration = null;
+    // One for a picture that was replaced before its turn goes with it.
+    if (held?.presentation?.frame.sequence === frame.sequence) this.post(held);
   }
 
+  /**
+   * The viewer keeps a picture's decoration only until one for a later picture arrives: told of pictures it is never
+   * sent, it would show none. A cleared one (`null`) is said at once.
+   */
   present(sourceId: string, revision: number, presentation: ProjectionPresentation | null): void {
     if (!this.connection.presentation) return;
-    this.post({ type: 'presentation', sourceId, generation: this.generation, revision, presentation });
+    const packet = { type: 'presentation' as const, sourceId, generation: this.generation, revision, presentation };
+    const waits = !!presentation && presentation.frame.sequence === this.pending?.sequence;
+    this.decoration = waits ? packet : null;
+    if (!waits) this.post(packet);
+  }
+
+  ask(ask: ProjectionAsk | null): void {
+    if (this.connection.presentation) this.post({ type: 'ask', generation: this.generation, ask });
   }
 
   ack(packet: Extract<ProjectionViewerPacket, { type: 'ack' }>): void {
     this.abort.signal.throwIfAborted();
-    if (packet.generation !== this.generation || packet.frame !== this.sent?.sequence) throw new Error('Stale projection frame');
+    // Sent to the connection this one replaced under the same watch, and still on its way: nothing is left to acknowledge.
+    if (packet.generation !== this.generation) return;
+    if (packet.frame !== this.sent?.sequence) throw new Error('Stale projection frame');
     this.visible = this.sent;
     this.sent = null;
     this.post({ type: 'state', generation: this.generation, state: 'live' });
@@ -60,16 +98,16 @@ export class ProjectionViewer {
     if (pending) this.publish(pending);
   }
 
+  /**
+   * Input acts on the picture shown now: one the person saw a moment ago may already be replaced, and screencast viewers
+   * (DevTools, steel-browser) send input without waiting for a picture. Only another connection's input is refused.
+   */
   admit(packet: Extract<ProjectionViewerPacket, { type: 'input' }>): ProjectionFrame {
-    this.assertVisible(packet.generation, packet.frame);
+    this.abort.signal.throwIfAborted();
+    if (packet.generation !== this.generation || !this.visible || packet.frame > this.visible.sequence) throw new Error('Stale projection input');
     if (packet.sequence <= this.inputSequence) throw new Error('Stale projection input');
     this.inputSequence = packet.sequence;
-    return this.visible!;
-  }
-
-  assertVisible(generation: string, frame: number): void {
-    this.abort.signal.throwIfAborted();
-    if (generation !== this.generation || frame !== this.visible?.sequence) throw new Error('Stale projection input');
+    return this.visible;
   }
 
   close(reason: string): void {

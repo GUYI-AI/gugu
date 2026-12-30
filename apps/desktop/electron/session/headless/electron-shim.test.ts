@@ -137,9 +137,10 @@ const RENDERER_ONLY = new Set(['ipcRenderer', 'contextBridge', 'webUtils'])
 const WINDOW_ONLY: Record<string, string> = {
   'app.configureWebAuthn': 'Touch ID passkeys: mac-webauthn-host.ts returns first under GUGU_SERVER_MODE',
   'webContents.fromFrame': 'Touch ID passkeys: mac-webauthn-host.ts returns first under GUGU_SERVER_MODE',
+  'app.getFileIcon': 'restore the Windows executable icon: desktop-ready-stages.ts requires !SERVER_MODE and app.isPackaged',
   'app.userAgentFallback': 'browser-user-agent-bootstrap.ts sets it only outside GUGU_SERVER_MODE; only main.ts loads it',
   'nativeImage.createFromBitmap': 'the tray: desktop-ready-stages.ts starts it in launchDesktop, never on a server',
-  'nativeImage.createFromPath': 'the tray: desktop-ready-stages.ts starts it in launchDesktop, never on a server',
+  'nativeImage.createFromPath': 'desktop-ready-stages.ts only paints window icons and starts the tray outside SERVER_MODE',
   'screen.getDisplayMatching': 'the main window (not created under SERVER_MODE) and App surfaces (app-surface-host.ts throws first under GUGU_SERVER_MODE)',
   'screen.screenToDipRect': 'App surfaces: appSurfaceScreen throws first under GUGU_SERVER_MODE (app-surface-host.ts)',
   'shell.trashItem': 'device actions: a server builds no action families (device-actions/runtime.ts)',
@@ -179,6 +180,10 @@ describe('electron shims: every member main reads', () => {
     expect([...electronMembersIn(`const electron = await import('electron')\nelectron.app.quit()`)]).toEqual(['app.quit'])
     expect([...electronMembersIn(`import { app } from 'electron'\nwatch(app)\napp.quit()`)]).toEqual(['app.quit'])
     expect([...electronMembersIn(`import { app } from 'electron'\nconst f = (app: App) => app.quit()`)]).toEqual([])
+  })
+
+  it('limits file icon lookup to Windows window restoration', () => {
+    expect(used.get('app.getFileIcon')).toEqual(['application-icon-windows.ts'])
   })
 
   it('the server shim has every member main reads', async () => {
@@ -246,36 +251,23 @@ describe('headless electron shim: session hooks main installs', () => {
   })
 })
 
-// The desktop's account process: its key comes from the window and stays in memory; no key file is read or written.
-describe('headless electron shim: a host-supplied secret key', () => {
-  let userData: string
-  beforeEach(() => {
-    vi.resetModules()
-    userData = mkdtempSync(path.join(tmpdir(), 'gugu-headless-key-'))
-    process.env.GUGU_TASK_HOST_USER_DATA = userData
-  })
+describe('headless electron shim: opening on Windows', () => {
+  const platform = process.platform
   afterEach(() => {
-    delete process.env.GUGU_TASK_HOST_USER_DATA
-    rmSync(userData, { recursive: true, force: true })
-  })
-
-  it('encrypts with the given key and writes no key file', async () => {
-    const { safeStorage, useHostSecretKey } = await import('./electron-shim')
-    const key = Buffer.alloc(32, 7)
-    useHostSecretKey(key)
-    const sealed = safeStorage.encryptString('secret')
-    expect(safeStorage.decryptString(sealed)).toBe('secret')
-    expect(existsSync(path.join(userData, 'task-host-secret.key'))).toBe(false)
+    Object.defineProperty(process, 'platform', { value: platform })
+    vi.doUnmock('@gugu/core/local/childProcess')
     vi.resetModules()
-    const again = await import('./electron-shim')
-    again.useHostSecretKey(Buffer.alloc(32, 7))
-    expect(again.safeStorage.decryptString(sealed)).toBe('secret')
   })
 
-  it('refuses a key of the wrong size and a second key', async () => {
-    const { useHostSecretKey } = await import('./electron-shim')
-    expect(() => useHostSecretKey(Buffer.alloc(16))).toThrow('32 bytes')
-    useHostSecretKey(Buffer.alloc(32, 1))
-    expect(() => useHostSecretKey(Buffer.alloc(32, 2))).toThrow('already in use')
+  it('hands a sign-in address to the browser whole, not through cmd', async () => {
+    const spawn = vi.fn(() => ({ on: vi.fn(), unref: vi.fn() }))
+    vi.resetModules()
+    vi.doMock('@gugu/core/local/childProcess', async original => ({ ...await original<object>(), spawn }))
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    const { shell } = await import('./electron-shim')
+    const url = 'https://example.com/authorize?client_id=a&state=b'
+    await shell.openExternal(url)
+    expect(spawn).toHaveBeenCalledWith(
+      expect.stringMatching(/rundll32\.exe$/), ['url.dll,FileProtocolHandler', url], expect.anything())
   })
 })

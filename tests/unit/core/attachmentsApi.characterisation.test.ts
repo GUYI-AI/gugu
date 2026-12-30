@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   AttachmentsError,
   contentRequestId,
+  drawImagePreviews,
   finishDeclaredAttachment,
+  offerImagePreviewOf,
   uploadAttachmentPlan,
   withUploadedAttachment,
   type AttachmentUploadPlan,
@@ -181,6 +183,47 @@ describe('declared attachment permits', () => {
     expect(f.upload).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { outcome: 'registered', operations: ['upload', 'file-preview', 'finish'] },
+    { outcome: 'failed', operations: ['finish'] },
+    { outcome: 'given up on', operations: ['finish'] },
+  ])('makes the file readable only after its preview has been $outcome', async ({ outcome, operations }) => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const f = endpointFixture((name) => Response.json(name === 'upload' ? basicPlan : {}))
+    let settle!: () => void
+    const warn = vi.fn()
+    drawImagePreviews({ warn, draw: () => new Promise((resolve, reject) => {
+      settle = () => outcome === 'registered' ? resolve(new Blob(['small'], { type: 'image/webp' })) : reject(new Error('no decoder'))
+    }) })
+    offerImagePreviewOf(f.endpoint, bytes, 'image/png', file.sha256, scope.as)
+
+    const finished = finishDeclaredAttachment(f.endpoint, declared, file, message)
+    await vi.advanceTimersByTimeAsync(4_999)
+    expect(f.operations).toEqual([])
+
+    if (outcome === 'given up on') await vi.advanceTimersByTimeAsync(1)
+    else settle()
+    await expect(finished).resolves.toBe(true)
+    expect(f.operations.map(({ name }) => name)).toEqual(operations)
+    expect(warn).toHaveBeenCalledTimes(outcome === 'failed' ? 1 : 0)
+  })
+
+  it('places a folder file only after its preview has been registered', async () => {
+    const f = endpointFixture((name) => Response.json(name === 'upload' ? basicPlan : {}))
+    let draw!: (preview: Blob) => void
+    drawImagePreviews({ warn: vi.fn(), draw: () => new Promise(resolve => { draw = resolve }) })
+    const place = vi.fn(async () => { expect(f.operations.map(({ name }) => name)).toContain('file-preview') })
+
+    const placed = withUploadedAttachment(f.endpoint, { ...file, name: 'picture.png', contentType: 'image/png' }, scope, place)
+    await vi.waitFor(() => expect(f.upload).toHaveBeenCalledOnce())
+    expect(place).not.toHaveBeenCalled()
+
+    draw(new Blob(['small'], { type: 'image/webp' }))
+    await placed
+    expect(place).toHaveBeenCalledOnce()
+  })
+
   it('honors a stop before any signing, writing, or finishing', async () => {
     const f = endpointFixture()
 
@@ -287,4 +330,24 @@ it('uses the successor permit when ordinary registration finds different bytes',
   expect(use.mock.calls).toEqual([[stagingKey], [nextKey]])
   expect(f.operations.map(({ body }) => body.request_id)).toEqual([scope.request_id, nextId])
   expect(f.upload).toHaveBeenCalledTimes(2)
+})
+
+it.each(['not_configured', 'unavailable'])('recovers a temporary %s bucket failure while requesting an upload', async (code) => {
+  let asks = 0
+  const f = endpointFixture(() => ++asks === 1
+    ? Response.json({ error: code, message: 'Supabase attachment storage request failed' }, { status: 503 })
+    : Response.json(basicPlan))
+  await expect(withUploadedAttachment(f.endpoint, file, scope, async key => key)).resolves.toBe(stagingKey)
+  expect(asks).toBe(2)
+  expect(f.upload).toHaveBeenCalledTimes(1)
+})
+
+it('a transfer settings hint on the upload response stops retries even if the message changes', async () => {
+  const f = endpointFixture(() => Response.json({
+    error: 'not_configured', details: 'file_transfer_not_configured', message: 'Missing transfer parameter',
+  }, { status: 503 }))
+  await expect(withUploadedAttachment(f.endpoint, file, scope, async key => key))
+    .rejects.toMatchObject({ code: 'file_transfer_not_configured' })
+  expect(f.operations).toHaveLength(1)
+  expect(f.upload).not.toHaveBeenCalled()
 })

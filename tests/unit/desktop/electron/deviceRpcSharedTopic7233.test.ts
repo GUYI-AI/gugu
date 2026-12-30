@@ -3,11 +3,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/serverMachineHealth'
 
-const subs = vi.hoisted(() => ({ list: [] as { topic: string; onStatus: (status: string) => void }[] }))
+const subs = vi.hoisted(() => ({ list: [] as { topic: string; onJoined: (rejoined: boolean) => void }[] }))
 vi.mock('../../../../apps/desktop/electron/realtime-channel', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../apps/desktop/electron/realtime-channel')>()),
-  subscribeAuthenticatedElectronRealtimeChannel: async (_client: unknown, channel: { topic: string }, options: { onStatus: (status: string) => void }) => {
-    subs.list.push({ topic: channel.topic, onStatus: options.onStatus })
+  subscribeAuthenticatedElectronRealtimeChannel: async (_client: unknown, channel: { topic: string }, options: { onJoined: (rejoined: boolean) => void }) => {
+    subs.list.push({ topic: channel.topic, onJoined: options.onJoined })
     return () => undefined
   },
 }))
@@ -54,7 +54,7 @@ describe('共用 topic', () => {
     const receive = vi.fn()
     const stop = await createDesktopDeviceRpcSubscription({ supabase: supabase as never, broadcastEvents: { 'files.upload': receive } })({ deviceId: 'dev-1' } as never)
     expect([...channels.keys()]).toEqual([SHARED])
-    subs.list[0]!.onStatus('SUBSCRIBED')
+    subs.list[0]!.onJoined(false)
     emit(SHARED, 'files.upload', { item_id: 'item', sha256: 'a'.repeat(64) })
     expect(receive).toHaveBeenCalledWith('dev-1', { type: 'broadcast', event: 'files.upload', payload: { item_id: 'item', sha256: 'a'.repeat(64) } })
     expect(channels.get(SHARED)!.sent).toEqual([])
@@ -105,7 +105,7 @@ describe('共用 topic', () => {
     const { supabase, channels } = fakeSupabase()
     const subscribe = createDesktopDeviceRpcSubscription({ supabase: supabase as never, warn: () => undefined })
     const stop = await subscribe({ deviceId: 'dev-1' } as never)
-    subs.list[0]!.onStatus('SUBSCRIBED')
+    subs.list[0]!.onJoined(false)
     await vi.advanceTimersByTimeAsync(60_000)
     expect(channels.get(SHARED)!.sent).toEqual([{ type: 'taskhost.alive' }])
     stop()

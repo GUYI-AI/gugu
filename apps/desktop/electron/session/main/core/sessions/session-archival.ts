@@ -46,7 +46,7 @@ function archivalStateOf(sessionId: string, archivedAt: string | null, journal: 
 }
 
 /** The row and its refusal interval commit together, before runtime teardown. */
-export function setSessionArchival(sessionId: string, archived: boolean, at = new Date().toISOString(), removedIdentity?: RemovedSessionIdentity | null): string | null {
+export function setSessionArchival(sessionId: string, archived: boolean, at = new Date().toISOString(), removedIdentity?: RemovedSessionIdentity | null, intervalId?: string): string | null {
   archiveTimestamp(at)
   return db.transaction((tx) => {
     const row = tx.select({ archivedAt: sessions.archivedAt }).from(sessions).where(eq(sessions.id, sessionId)).get()
@@ -54,7 +54,7 @@ export function setSessionArchival(sessionId: string, archived: boolean, at = ne
     const prior = sessionArchivalState(sessionId)!
     if (Boolean(row.archivedAt) === archived && removedIdentity === undefined) return row.archivedAt
     const intervals = prior.intervals.map((interval) => ({ ...interval }))
-    if (archived && !row.archivedAt) intervals.push({ id: randomUUID(), archivedAt: at, restoredAt: null })
+    if (archived && !row.archivedAt) intervals.push({ id: intervalId ?? randomUUID(), archivedAt: at, restoredAt: null })
     else if (!archived && row.archivedAt) {
       // Pre-upgrade archives have no journal yet. Preserve their original start.
       const open = intervals.findLast((interval) => interval.restoredAt === null)
@@ -65,6 +65,7 @@ export function setSessionArchival(sessionId: string, archived: boolean, at = ne
     }
     const archivedAt = archived ? row.archivedAt ?? at : null
     const state: SessionArchivalState = { sessionId, archivedAt, revision: prior.revision + 1, intervals,
+      ...(intervalId && { detached: true }),
       removedIdentity: archived ? removedIdentity ?? prior.removedIdentity : null }
     tx.insert(kv).values({ key: keyFor(sessionId), value: JSON.stringify(state), updatedAt: Date.now() })
       .onConflictDoUpdate({ target: kv.key, set: { value: JSON.stringify(state), updatedAt: Date.now() } }).run()

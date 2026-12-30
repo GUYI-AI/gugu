@@ -38,10 +38,12 @@ vi.mock('./browser-profile-session', () => ({
   },
 }));
 
-import { importDefaultBrowserCookies } from './browser-cookie-import';
+import { cookieImportStatus, importDefaultBrowserCookies } from './browser-cookie-import';
 
 type Row = { name: string; value: string; host: string; sameSite?: number; secure?: 0 | 1 };
 
+/** Whose sign-ins the import goes into. */
+const ACCOUNT = '2d123626-8215-4fa5-93ee-30b05b666453';
 let home: string;
 const realHome = process.env.HOME;
 
@@ -82,10 +84,10 @@ describe.runIf(process.platform === 'darwin')('#7191 从默认浏览器导入登
     ]);
     store.rejectNames.add('refused');
 
-    const result = await importDefaultBrowserCookies('work');
+    const result = await importDefaultBrowserCookies('work', ACCOUNT);
 
     expect(result).toEqual({ ok: true, browser: 'Firefox', imported: 3, skipped: 1, partial: null });
-    expect(store.partitions).toEqual([browserProfilePartition('work')]);
+    expect(store.partitions).toEqual([browserProfilePartition('work', ACCOUNT)]);
     expect(store.flushed).toBe(1);
     const byName = Object.fromEntries(store.set.map((c) => [c.name, c]));
     expect(byName.sid).toMatchObject({ url: 'https://example.com/', domain: 'example.com', value: 'a' });
@@ -95,17 +97,26 @@ describe.runIf(process.platform === 'darwin')('#7191 从默认浏览器导入登
 
   it('认不出的默认浏览器:不读、不写,说清是不支持', async () => {
     electron.defaultBrowserName = 'Orion';
-    expect(await importDefaultBrowserCookies('work')).toEqual({ ok: false, browser: 'Orion', reason: 'unsupported-browser' });
+    expect(await importDefaultBrowserCookies('work', ACCOUNT)).toEqual({ ok: false, browser: 'Orion', reason: 'unsupported-browser' });
     expect(store.partitions).toEqual([]);
   });
 
   it('一条也没读到 = 失败(❌ 报成「成功导入 0 条」)', async () => {
-    const result = await importDefaultBrowserCookies('work');
+    const result = await importDefaultBrowserCookies('work', ACCOUNT);
     expect(result.ok).toBe(false);
     expect(store.partitions).toEqual([]);
   });
 
   it('「每个任务独立」不是一份能导进去的配置', async () => {
-    await expect(importDefaultBrowserCookies(BROWSER_ISOLATED_PROFILE_ID)).rejects.toThrow(/not a browser profile/);
+    await expect(importDefaultBrowserCookies(BROWSER_ISOLATED_PROFILE_ID, ACCOUNT)).rejects.toThrow(/not a browser profile/);
+  });
+
+  it('one import at a time; nothing waits at the keychain when none runs', async () => {
+    firefoxProfileWith([{ name: 'sid', value: 'a', host: '.example.com' }]);
+    const first = importDefaultBrowserCookies('work', ACCOUNT);
+    await expect(importDefaultBrowserCookies('work', ACCOUNT)).rejects.toThrow(/already running/);
+    expect((await first).ok).toBe(true);
+    expect(cookieImportStatus()).toEqual({ waitingForKeychain: false });
+    await expect(importDefaultBrowserCookies('work', ACCOUNT)).resolves.toMatchObject({ ok: true });
   });
 });

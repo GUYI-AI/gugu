@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultPermissionPolicy, decidePermission, parsePermissionPolicy, type PermissionPolicy, type PermissionRule } from '../../../../apps/desktop/electron/permissions/rules'
-import { operationDigest, permissionOperation, type PermissionCaller } from '../../../../apps/desktop/electron/permissions/operation'
+import { permissionOperation, type PermissionCaller } from '../../../../apps/desktop/electron/permissions/operation'
 
 const caller: PermissionCaller = { ownerId: 'owner', subjectId: 'agent-a', sessionId: 'task-a', toolScope: 'gugu+session' }
 const rule = (effect: PermissionRule['effect'], id = effect): PermissionRule => ({ id, tool: 'message_history', effect })
@@ -75,6 +75,14 @@ describe('Gugu service permission order', () => {
         .toMatchObject({ risk: 'high', effect: 'permission', resource: { action, webhook_id: 'hook' } })
     }
   })
+  it('keeps group bot listing read-only and binds management to the action and bot', () => {
+    expect(permissionOperation(caller, 'group_bot', { action: 'list' }))
+      .toMatchObject({ risk: 'medium', effect: 'read', resource: { action: 'list' } })
+    for (const action of ['create', 'rotate', 'disable', 'enable', 'delete']) {
+      expect(permissionOperation(caller, 'catalog_call', { tool: 'group_bot', args: { action, bot: 'user:bot' } }))
+        .toMatchObject({ risk: 'high', effect: 'permission', resource: { action, bot: 'user:bot' } })
+    }
+  })
   it('distinguishes archiving with identity removal from the explicit keep-identity variant', () => {
     const policy = defaultPermissionPolicy()
     policy.user.rules = [{ id: 'archive', tool: 'session_archive', effect: 'allow' }]
@@ -104,14 +112,6 @@ describe('Gugu service permission order', () => {
       { id: 'script', namespace: 'device', tool: 'script.shell', effect: 'deny' } ]
     expect(decide(policy, 'catalog_call', { tool: 'device_call', args: JSON.stringify({ name: 'script.shell', device: 'device:a', args: { script: 'echo test' } }) }))
       .toMatchObject({ effect: 'deny', ruleIds: ['script'] })
-  })
-  it('binds the executing identity, recipients, body and attachments, regardless of key ordering', () => {
-    const before = operationDigest(caller, 'message_send', { chat_id: 'a', text: 'hello', files: ['a.pdf'] })
-    expect(operationDigest(caller, 'message_send', { files: ['a.pdf'], text: 'hello', chat_id: 'a' })).toBe(before)
-    for (const args of [{ chat_id: 'b', text: 'hello', files: ['a.pdf'] }, { chat_id: 'a', text: 'changed', files: ['a.pdf'] }, { chat_id: 'a', text: 'hello', files: ['b.pdf'] }]) {
-      expect(operationDigest(caller, 'message_send', args)).not.toBe(before)
-    }
-    expect(operationDigest({ ...caller, subjectId: 'agent-b' }, 'message_send', {})).not.toBe(operationDigest(caller, 'message_send', {}))
   })
   it('rejects malformed policy and invalid agent locks rather than repairing them into allows', () => {
     const policy = defaultPermissionPolicy()

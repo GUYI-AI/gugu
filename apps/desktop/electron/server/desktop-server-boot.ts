@@ -1,5 +1,4 @@
 import { app } from 'electron'
-import { join } from 'path'
 import { getSupabaseAnonKey, getSupabaseUrl } from '@gugu/core/cloud/config'
 import { SERVER_LOGIN_ACTION } from '@gugu/core/cloud/remoteTunnel'
 import { createLogger } from '../lib/logger'
@@ -9,6 +8,7 @@ import { startServerUsageSync } from './usage-sync'
 import { createServerAuthProvider, type ServerAuthProvider } from './server-auth'
 import { killAccountTmuxServer } from './server-layout'
 import { stopAccountProcess } from '../account-stop'
+import { dataPath } from '@gugu/core/local/state/localData'
 
 interface DesktopServerBootDeps {
   sessionHostBoot: Promise<void> | undefined
@@ -50,7 +50,7 @@ export async function startDesktopServerRuntime(deps: DesktopServerBootDeps): Pr
   }))
   loadEmdashBridge()?.startSessionpageSearchBackfill(createLogger('search/backfill'))
   // Older status readers still use this projection. The updater reads live activity; tmux survives account restart and does not block version switches.
-  const activityFile = join(app.getPath('userData'), 'activity.json')
+  const activityFile = dataPath(app.getPath('userData'), 'activity.json')
   const { markServerReady, ownsHomeLock } = await import('./server-startup')
   const activity = createServerActivityHost({ activityFile, stopping, loadEmdashBridge, reap, markServerReady, ownsHomeLock })
   bindActivity(activity)
@@ -69,11 +69,10 @@ export function serverDeviceRemovedHandler(auth: ServerAuthProvider): (message: 
   }
 }
 
-export function createDesktopServerAuth(invalidateProjection: () => void): ServerAuthProvider {
+export function createDesktopServerAuth(): ServerAuthProvider {
   return createServerAuthProvider({
     supabaseUrl: getSupabaseUrl(), anonKey: getSupabaseAnonKey(),
     onAuthExpired: (message) => {
-      invalidateProjection()
       createLogger('server/auth').error({ message }, `登录已失效,需要重新登录:${SERVER_LOGIN_ACTION}`)
       // Once this account's auth is gone, the supervisor leaves it stopped until the user signs in again.
       setTimeout(stopAccountProcess, 1_000)

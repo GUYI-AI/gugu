@@ -169,6 +169,8 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
       const build = previous.jobs.build
       delete build.env
       build.steps[build.steps.findIndex((step: Step) => step.run === 'pnpm build:app:ci')] = { run: 'pnpm build:vendor' }
+      // The Mac app ships a pinned tmux build, so this job no longer copies one installed from Homebrew.
+      build.steps = build.steps.filter((step: Step) => step.run !== 'command -v tmux || brew install tmux')
       // Last, and only when native code changed (or on a manual run), it compiles the Swift mac helper once.
       previous.on.workflow_call.inputs['native-required'] = {
         description: 'Original changes decision for native code; never grants runner access.', required: true, type: 'string',
@@ -177,6 +179,12 @@ it('only persistent Mac checkouts preserve caches, without changing either immut
         name: 'Compile the Swift mac helper', if: "${{ inputs.native-required == 'true' }}", run: 'node scripts/build/build-mac-native.mjs',
       })
     } else {
+      // The remote screen's direct-video helper is gone: no Go toolchain, no helper build, none of its tests.
+      const gone = ['Prepare native projection factory tools', 'Native image factory through H264 and actual Chromium']
+      previous.jobs.session.steps = previous.jobs.session.steps.filter((step: Step) =>
+        !step.uses?.startsWith('actions/setup-go@') && !gone.includes(step.name ?? ''))
+      const handoff = previous.jobs.session.steps.find((step: Step) => step.name === 'Native browser handoff and page protocol in real Electron')!
+      handoff.run = handoff.run!.replace(' apps/desktop/electron/session/main/core/extensions/projection-image.real-electron.test.ts', '')
       for (const step of previous.jobs.session.steps.slice(5)) step.if = "github.event_name == 'workflow_dispatch'"
       // The pull request tests read the job's own empty home; the runner's home comes back right after them.
       const steps = current.jobs.session.steps

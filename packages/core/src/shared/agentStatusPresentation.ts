@@ -67,7 +67,7 @@ export function isNeedsYou(presentation: AgentStatusPresentation | null | undefi
   return presentation?.tone === 'needs_user' || (presentation?.tone === 'error' && unseen)
 }
 
-/** 要人来处理:需要你或出错(与 `mostUrgentAttention` 同一个词)。行尾、头像角标这类提醒标记读它。 */
+/** 要人来处理:需要你或出错。行尾、头像角标这类提醒标记读它。 */
 export function presentationAttention(presentation: AgentStatusPresentation | null | undefined): AgentAttention {
   return presentation?.tone === 'needs_user' || presentation?.tone === 'error' ? presentation.tone : null
 }

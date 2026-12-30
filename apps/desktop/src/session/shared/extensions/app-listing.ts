@@ -12,17 +12,17 @@
 export const SUBTITLE_MAX_CHARS = 30;
 /** An App's whole standing line for agents, placed in full in every session's `<gugu_apps>`. */
 export const INSTRUCTIONS_MAX_CHARS = 160;
-export const ABOUT_MAX_CHARS = 4000;
-export const WHATS_NEW_MAX_CHARS = 4000;
-export const SCREENSHOTS_MIN = 1;
-export const SCREENSHOTS_MAX = 8;
-export const SCREENSHOT_MAX_BYTES = 1024 * 1024;
-export const ICON_MAX_BYTES = 32 * 1024;
-export const ICON_MAX_PIXELS = 512;
+const ABOUT_MAX_CHARS = 4000;
+const WHATS_NEW_MAX_CHARS = 4000;
+const SCREENSHOTS_MIN = 1;
+const SCREENSHOTS_MAX = 8;
+const SCREENSHOT_MAX_BYTES = 1024 * 1024;
+const ICON_MAX_BYTES = 32 * 1024;
+const ICON_MAX_PIXELS = 512;
 /** The folder of a source directory the listing is read from. Never packed into the App's bundle. */
 export const STORE_DIR = 'store';
 
-export interface AppListingInput {
+interface AppListingInput {
   /** The manifest as JSON (not yet schema-checked: the client's install does that). */
   manifest: unknown;
   /** `store/about.md` under the manifest's `defaultLocale`, each `store/about.<tag>.md` under its tag. */

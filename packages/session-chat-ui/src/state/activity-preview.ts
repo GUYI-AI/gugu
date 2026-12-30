@@ -19,6 +19,7 @@ export function activityPreviewSources(turn: TranscriptTurn): Map<string, Activi
   for (const block of planConversationSegments(projected, false)) {
     if (block.kind === 'input') {
       const item = block.item;
+      if (item.kind === 'approval-receipt') continue;
       const delivery = item.kind === 'message' ? readDeliveryEnvelope(item.text) : null;
       input = delivery ? { kind: 'received', id: item.id, facts: delivery.segments.map(({ facts }) => facts ? { fromId: facts.fromId, from: facts.from, ...(facts.fromType !== undefined ? { fromType: facts.fromType } : {}) } : null) } : null;
       sources.set(messageReferenceId(turn, item.id) ?? item.id, input);
@@ -29,10 +30,6 @@ export function activityPreviewSources(turn: TranscriptTurn): Map<string, Activi
     }
   }
   return sources;
-}
-
-export function activityPreviewSource(turn: TranscriptTurn, reference: string): ActivityPreviewSource | null {
-  return activityPreviewSources(turn).get(reference) ?? null;
 }
 
 /** Use exactly the transcript's identity classification and semantic summary. */

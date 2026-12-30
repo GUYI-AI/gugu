@@ -29,7 +29,6 @@ function deviceDeps(): FirstRunDeps {
         manifest: entry.manifest,
         version: entry.version,
         firstRun: entry.firstRun && !RETIRED.includes(entry.manifest.id),
-        source: entry.source,
       })),
     // An App whose files landed but whose record did not (the start ended in between) is not whole: put in again.
     here: async () => {

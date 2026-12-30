@@ -167,6 +167,7 @@ describe('a session\'s tab: one folder, two roots', () => {
     (document.querySelector('[data-id="src/main.md"] .file-pick') as HTMLButtonElement).click()
     const labels = [...$('pick-bar').querySelectorAll('button')].map((button) => button.textContent)
     expect(labels).toContain('下载')
+    expect($('pick-bar').querySelector('[aria-haspopup="menu"]')).toBeNull()
     expect(labels).not.toContain('设为临时')
     expect(labels).not.toContain('设为持续保存')
     expect(labels).not.toContain('在聊天中定位')
@@ -229,6 +230,42 @@ describe('a session\'s tab: one folder, two roots', () => {
     const away = { workspace: 'folder:dev-b/w2', path: '/srv/data', machine: 'Server', online: false, thisMachine: false }
     const rows = () => [...$('file-list').querySelectorAll('.file')].map((row) => row.querySelector('.file-meta')?.textContent)
 
+    test('a group details click selects the exact mount in a reused Files page, even for identical paths', async () => {
+      const local = { ...here, workspace: 'folder:dev-a//srv/data', path: '/srv/data' }
+      const remote = { ...away, workspace: 'folder:dev-b//srv/data', online: true }
+      const chat = { ...group, id: 'details', folders: [local, remote] }
+      const show = (workspace: string, revealRequest: string) => contextChanged!({
+        ...context, workspace: undefined, chat, viewState: { root: 'workspace', workspace, folder: null, revealRequest },
+      })
+      show(remote.workspace, 'first')
+      await until('the other machine', () => names().includes('src') && crumbs()?.at(-1) === 'Server: /srv/data')
+      expect(listed().at(-1)).toEqual({ workspace: remote.workspace, folder: '' })
+      press('src')
+      await until('below the top', () => names().includes('main.md'))
+      show(remote.workspace, 'first')
+      expect(crumbs()?.at(-1)).toBe('src')
+      show(remote.workspace, 'again')
+      await until('a second click returns to the top', () => names().includes('src'))
+      show(local.workspace, 'local')
+      await until('this machine', () => names().includes('src') && crumbs()?.at(-1) === '/srv/data')
+      expect(listed().at(-1)).toEqual({ workspace: local.workspace, folder: '' })
+      expect(gugu.files.onChanged.mock.calls.at(-1)?.[0]).toEqual({ workspace: local.workspace })
+      press('src')
+      await until('the new machine lists its own subfolder', () => names().includes('main.md'))
+      expect(listed().at(-1)).toEqual({ workspace: local.workspace, folder: 'src' })
+    })
+
+    test('a missing target never selects the only other mount', async () => {
+      const before = workspaceListed().length
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'stale', folders: [here] },
+        viewState: { root: 'workspace', workspace: away.workspace, revealRequest: 'removed' } })
+      await until('choose instead', () => names().includes('app'))
+      expect(workspaceListed()).toHaveLength(before)
+      contextChanged!(context)
+      switchRoot('chat')
+      await until('back to the chat', () => names().includes('plan.md'))
+    })
+
     test('one folder: no extra level', async () => {
       contextChanged!({ ...context, workspace: undefined, chat: { ...group, folders: [here] } })
       await until('the switch drawn', () => !$('place-switch').hidden)
@@ -261,6 +298,61 @@ describe('a session\'s tab: one folder, two roots', () => {
       expect(crumbs()).toEqual(['电脑文件', 'Server: /srv/data'])
       ;($('crumbs').querySelector('.back') as HTMLButtonElement).click()
       await until('back again', () => rows().length === 2)
+      contextChanged!(context)
+      switchRoot('chat')
+      await until('back to the chat', () => names().includes('plan.md'))
+    })
+
+    test('a folder on another machine is heard as one here is, at its top and below it; out of reach, it says so', async () => {
+      const far = { ...away, workspace: 'folder:dev-b/w3', online: true }
+      const watched = () => gugu.files.onChanged.mock.calls.map(([place]) => place as { workspace?: string; folder?: string }).filter((place) => place.workspace === far.workspace)
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-far', folders: [here, far] } })
+      await until('the switch drawn', () => !$('place-switch').hidden)
+      switchRoot('workspace')
+      await until('the choice', () => rows().length === 2)
+      press('data')
+      await until('its top', () => names().includes('src'))
+      press('src')
+      await until('a folder below its top', () => names().includes('main.md'))
+      expect(watched()).toEqual([{ workspace: far.workspace }, { workspace: far.workspace, folder: 'src' }])
+      // Its machine goes out of reach: the window says read again, and the read says that machine is offline.
+      gugu.files.list.mockImplementation(() => Promise.reject(Object.assign(new Error('offline'), { code: 'unavailable' })))
+      try {
+        hear!({ kind: 'resync' })
+        await until('it says so, in place of what the folder held', () => !$('files-empty').hidden && $('files-empty-message').textContent === 'Server 现在离线，上线后才能看这个文件夹。')
+        expect(names()).toEqual([])
+        // Refused there while reachable: the read says why, as plainly.
+        gugu.files.list.mockImplementation(() => Promise.reject(Object.assign(new Error('/srv/data is already a folder of another project'), { code: 'failed' })))
+        hear!({ kind: 'resync' })
+        await until('it says why', () => !$('files-empty').hidden && ($('files-empty-message').textContent ?? '').includes('/srv/data is already a folder of another project'))
+      } finally {
+        gugu.files.list.mockReset()
+        gugu.files.list.mockImplementation(async (place: { chat?: string; workspace?: string; folder?: string }) =>
+          place.workspace ? (TREE[place.folder ?? ''] ?? []).map((e) => ({ ...e })) : 'kind' in place ? [] : [{ ...chatNote }])
+      }
+      contextChanged!(context)
+      switchRoot('chat')
+      await until('back to the chat', () => names().includes('plan.md'))
+    })
+
+    test('a folder on a machine too old to tell its changes: listed as ever, with a quiet word that its changes show once that machine is updated', async () => {
+      const old = { ...away, workspace: 'folder:dev-c/w4', path: '/srv/old', machine: 'Old', online: true, liveChanges: false }
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-old', folders: [old] } })
+      await until('the switch drawn', () => !$('place-switch').hidden)
+      switchRoot('workspace')
+      await until('its top', () => names().includes('src'))
+      // Its own line under the path, in view at any width (the path's notes give way in a narrow pane).
+      expect($('list-note').hidden).toBe(false)
+      expect($('list-note').textContent).toBe('「Old」上的咕咕版本太旧，升级后才能实时看到这里的变化。')
+      expect($('files-empty').hidden, 'the list stays in view').toBe(true)
+      press('src')
+      await until('a folder below its top', () => names().includes('main.md'))
+      const asked = () => gugu.files.onChanged.mock.calls.map(([place]) => place as { workspace?: string; folder?: string }).filter((place) => place.workspace === old.workspace)
+      const before = asked().length
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'proj-old', folders: [{ ...old, liveChanges: true }] } })
+      await until('the word goes once it is updated', () => $('list-note').hidden === true)
+      await until('and it is heard again, its top and the folders listed', () => asked().length > before)
+      expect(asked().slice(before)).toEqual(expect.arrayContaining([{ workspace: old.workspace }, { workspace: old.workspace, folder: 'src' }]))
       contextChanged!(context)
       switchRoot('chat')
       await until('back to the chat', () => names().includes('plan.md'))

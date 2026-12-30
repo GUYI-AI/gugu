@@ -197,12 +197,10 @@ describe('Agent card in a chat (gugu-dev#181)', () => {
       id: 'reply-1', is_mine: false, sender_user_id: 'agent-1', content: '我是 Codex',
       reply_to_message_id: 'card-1', reply_to_sender_user_id: 'owner', reply_to_content: serializeComposerCard(CARD),
     })))
-    await act(async () => { harness.container.querySelector<HTMLButtonElement>('.gg-chat-reply-jump')!.focus() })
-    await vi.waitFor(() => expect(document.querySelector('.gg-chat-reply-preview > [title="跳到被引用的消息"]')).not.toBeNull())
-    const quote = document.querySelector('.gg-chat-reply-preview > [title="跳到被引用的消息"]')!
-    expect(quote.textContent).toContain('新建智能体')
-    expect(quote.textContent).toContain('用一句话介绍你自己')
-    expect(quote.textContent).not.toContain('新建智能体：')
+    const quote = harness.container.querySelector('[data-testid="message-reply-quote"]')!
+    expect(quote.querySelector('.gg-one-line-quote-name')!.textContent, 'the card head stands where a sender would').toBe('新建智能体')
+    expect(quote.querySelector('.gg-one-line-quote-words')!.textContent).toContain('用一句话介绍你自己')
+    expect(quote.textContent).not.toContain('Owner')
   })
 })
 

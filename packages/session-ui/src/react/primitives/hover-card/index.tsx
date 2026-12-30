@@ -61,7 +61,7 @@ export interface HoverCardRowProps {
 }
 
 /** What the card shows: whether it is open, for which row, and the element it sits beside. */
-export interface HoverCardState {
+interface HoverCardState {
   open: boolean;
   activeKey: string | null;
   anchor: HTMLElement | null;

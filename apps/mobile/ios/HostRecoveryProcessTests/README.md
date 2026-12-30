@@ -3,15 +3,11 @@
 This synthetic process test uses the actual Pi/JavaScriptCore scheduler and APFS
 journals. It makes no real cloud, model or EventKit requests.
 
-Compile `main.swift` with the native Host sources and their owner-session type
-dependencies. The parent runner starts `prepare <private-root> <agent.js>` with
-private process data directories. `ready.json` is written only after a one-use
-approval, native `beginMutation`, and one durable synthetic external effect. The
-executor deliberately withholds its completion receipt.
-
-After checking the child PID, parent PID and exact executable/fixture arguments,
-the parent sends SIGKILL to that child only. It then starts a fresh process with
-`reopen <same-private-root> <same-agent.js>`.
+`node scripts/test/ios.mts` builds and runs it. The program starts a second copy of
+itself with `--prepare`. That child writes `ready.json` only after a one-use approval,
+native `beginMutation`, and one durable synthetic external effect; the executor
+deliberately withholds its completion receipt. The parent then sends SIGKILL to that
+child only and reopens the same private root itself, having touched none of it.
 
 The reopened process must report the original input as interrupted and the write
 as `execution_unknown`, expose its history and uncertainty to explicit

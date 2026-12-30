@@ -1,8 +1,10 @@
+import { messageForUser } from './userFacingError'
 import type { RpcRouter } from '@main/rpc'
 import { observeHostClock } from './devices/hostClocks'
 import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
 import { SessionInputAdmissionError, sessionInputAdmission } from '@gugu/core/shared/sessionInputAdmission'
 import { invokePhoneHost, localPhoneHostRoute } from '../mobile/local-agent/phoneHostRpc'
+import { phoneRpc } from '../mobile/local-agent/phoneRpc'
 import { rendererLogger } from '@/lib/log'
 import { FOLDED, type TimelinePages } from '@/components/session-watch/folded-pages'
 import { devicesModel, readCachedDevices } from '@/store/devicesCache'
@@ -19,6 +21,7 @@ import { SESSION_HOST_RPC } from '@/session/shared/lib/ipc/session-host-device-f
 import { SESSION_SHELL_CHANNELS } from '@/session/shared/lib/ipc/shell-port'
 import { createRPCClient } from '@/session/shared/lib/ipc/rpc'
 import { rpcOn } from '@/session/renderer/lib/ipc'
+import { thisDeviceId } from '@/store/thisDevice'
 import { linkChangesOf } from '@renderer/lib/remote-sessions/session-list-sync'
 import {
   createSessionHostClient,
@@ -26,6 +29,7 @@ import {
   type SessionHostClient,
 } from '@/session/shared/lib/ipc/session-host-client'
 import {
+  sessionpageRecordStatusChannel,
   sessionpageSessionListChannel,
   sessionpageSessionTimelineChannel,
 } from '@/session/shared/core/session-timeline/sessionTimelineEvents'
@@ -38,6 +42,7 @@ import type {
   SessionpageSessionOptionsRequest,
   SessionpageSessionSetOptionRequest,
   SessionpageSessionReloadModelRequest,
+  SessionpageRecordStatusEvent,
   SessionpageSessionsEvent,
   SessionpageSessionEvent,
   TimelineAfterResult,
@@ -47,6 +52,7 @@ import type {
   SessionpageSessionCreateModels,
   SessionpageSessionCreateOptions,
   SessionpageSessionView,
+  SessionpageSessionCancelResult,
   SessionpageSessionCreateRequest,
   SessionpageSessionCreateResult,
   SessionpageProjectSummary,
@@ -57,7 +63,6 @@ import type {
 import type { SessionpageSessionOptionsWithMenu } from '@main/core/session-timeline/session-model-menu'
 import { i18n } from '@/i18n/runtime'
 import { link } from '@/lib/connection/link'
-import { registerRemoteQuestionResponder } from '@/lib/questionCardRemote'
 
 /**
  * 手机 → 某台机器的会话页:与别的电脑同一条线(`taskhost.*` 窗口)、同一张有类型的路由表(`sessionTimeline.*`)。
@@ -167,8 +172,8 @@ const reopenClosed = () => {
 link.onBack(reopenClosed)
 link.onReturn(reopenClosed)
 
-function rpc(deviceId: string) {
-  return createRPCClient<RpcRouter>((channel, ...args) => host(deviceId).api.invoke(channel, ...args))
+function rpc(deviceId: string, phoneHost = false) {
+  return phoneHost ? phoneRpc(deviceId) : createRPCClient<RpcRouter>((channel, ...args) => host(deviceId).api.invoke(channel, ...args))
 }
 
 /**
@@ -176,8 +181,8 @@ function rpc(deviceId: string) {
  * ❌ 为它另开协议。
  */
 /** `local`: the session lives on this computer, so its own host answers over IPC (assistant task pane on the desktop). */
-export function machineRpc(deviceId: string, local = false) {
-  return local ? rpcOn(null) : rpc(deviceId)
+export function machineRpc(deviceId: string, local = false, phoneHost = false) {
+  return local ? rpcOn(null) : rpc(deviceId, phoneHost)
 }
 
 /** Marketplace and task screens use the same authenticated phone pipe to the selected computer. */
@@ -260,7 +265,7 @@ export function fetchOlder(deviceId: string, sessionId: string, beforeTurnId: st
   return value(rpc(deviceId).sessionTimeline.sessionOlder({ conversationId: sessionId, beforeTurnId, limit, trim: true, lean, until }))
 }
 
-export function subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage): Promise<unknown> {
+export function subscribeSession(deviceId: string, sessionId: string, subscriptionId: string, cursor: RecordCursor | null, lean?: LeanPage) {
   return value(rpc(deviceId).sessionTimeline.sessionSubscribe({ conversationId: sessionId, subscriptionId, cursor, trim: true, terminalPatch: true, lean }))
 }
 
@@ -268,13 +273,9 @@ export function unsubscribeSession(deviceId: string, subscriptionId: string): Pr
   return rpc(deviceId).sessionTimeline.sessionUnsubscribe({ subscriptionId })
 }
 
-export function sendSessionText(deviceId: string, sessionId: string, text: string) {
-  return sendSessionInput(deviceId, { conversationId: sessionId, text })
-}
-
 /** One input to a session on that machine, as its host takes it (`SessionpageSessionSendRequest`). */
-export async function sendSessionInput(deviceId: string, request: import('@gugu/session-core/session-record/contract').SessionpageSessionSendRequest) {
-  const result = await rpc(deviceId).sessionTimeline.sessionSend(request)
+export async function sendSessionInput(deviceId: string, request: import('@gugu/session-core/session-record/contract').SessionpageSessionSendRequest, phoneHost = false) {
+  const result = await rpc(deviceId, phoneHost).sessionTimeline.sessionSend(request)
   if (!result.ok) throw new SessionInputAdmissionError(result.error.message, sessionInputAdmission(result.error), result.error.code)
   const receipt = result.value
   const { clientMessageId } = request
@@ -288,8 +289,8 @@ export function readOpenedFileChunk(deviceId: string, request: SessionpageOpened
 }
 
 /** 停掉正在飞的一轮。受理即返回,停没停下来看时间线。 */
-export function cancelSessionTurn(deviceId: string, sessionId: string): Promise<{ cancelled: boolean }> {
-  return value(rpc(deviceId).sessionTimeline.sessionCancel({ conversationId: sessionId }))
+export function cancelSessionTurn(deviceId: string, sessionId: string, turnId?: string, phoneHost = false): Promise<SessionpageSessionCancelResult> {
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionCancel({ conversationId: sessionId, ...(turnId !== undefined && { turnId }) }))
 }
 
 /**
@@ -308,16 +309,33 @@ export function stopBackgroundTask(deviceId: string, sessionId: string, stopId: 
 /** 重命名 / 置顶 / 归档(桌面侧栏同三条)。 */
 export function updateSession(
   deviceId: string,
-  input: { conversationId: string; title?: string; pinned?: boolean; archived?: true },
+  input: { conversationId: string; title?: string; pinned?: boolean; archived?: true; removeSocialIdentity?: boolean },
 ): Promise<{ title: string; isPinned: boolean; archived: boolean }> {
-  return value(rpc(deviceId).sessionTimeline.sessionUpdate(input))
+  const timeline = rpc(deviceId).sessionTimeline
+  if (!input.archived || input.removeSocialIdentity === false) return value(timeline.sessionUpdate(input))
+  return value(timeline.archiveRetainingIdentity(input)).catch(error => {
+    throw new Error(messageForUser(error), { cause: error })
+  })
 }
 
-export function respondToSettlement(deviceId: string, input: SessionpageSessionRespondRequest): Promise<SessionpageSessionRespondResult> {
-  return value(rpc(deviceId).sessionTimeline.sessionRespond(input))
+/**
+ * @@@one-door - Answer a settlement (a card's question, an App install) in a session of `deviceId`, wherever that is.
+ * The caller names the machine, never the pipe: this computer is told apart here and answered over IPC (no host link
+ * reaches oneself), any other machine over its host link (`machineRpc`). On the phone the host link already routes this
+ * phone to its own host (`localPhoneHostRoute`).
+ */
+export async function respondToSettlement(deviceId: string, input: SessionpageSessionRespondRequest): Promise<SessionpageSessionRespondResult> {
+  return value(machineRpc(deviceId, await isThisComputer(deviceId)).sessionTimeline.sessionRespond(input))
 }
-// A question card asked in a session on another machine is answered through this module (lib/questionCardAnswer.ts).
-registerRemoteQuestionResponder(respondToSettlement)
+
+/** Whether `deviceId` is this desktop. Before this computer knows its own id, saying "not this one" would send the answer
+ *  to an unreachable host link and blame the machine, so that is refused in its own words. */
+async function isThisComputer(deviceId: string): Promise<boolean> {
+  if (!desktopIpc()) return false
+  const here = await thisDeviceId.fetch()
+  if (!here) throw new Error('This computer has not finished identifying itself yet, so the answer was not sent. Try again in a moment.')
+  return deviceId === here
+}
 
 /** 这条会话订阅的推送(只有这个订阅号的:事件 topic 就是它)。 */
 export function subscribeSessionEvents(deviceId: string, subscriptionId: string, onResult: (result: TimelineAfterResult) => void): () => void {
@@ -325,25 +343,29 @@ export function subscribeSessionEvents(deviceId: string, subscriptionId: string,
     onResult((event as SessionpageSessionEvent).result))
 }
 
+/** The host ended this subscription (it could not read on) and says why. */
+export function subscribeSessionErrors(deviceId: string, subscriptionId: string, onError: (error: unknown) => void): () => void {
+  return hostEventOn(deviceId, `${sessionpageRecordStatusChannel.name}.${subscriptionId}`, (event) => {
+    const { error } = event as SessionpageRecordStatusEvent
+    if (error) onError(Object.assign(new Error(error.message), { code: error.code }))
+  })
+}
+
 export function fetchSessionOptions(deviceId: string, sessionId: string, phoneHost = false, options?: Omit<SessionpageSessionOptionsRequest, 'conversationId'>): Promise<SessionpageSessionOptionsWithMenu> {
-  const input = { conversationId: sessionId, ...options }
-  if (phoneHost) return invokePhoneHost(deviceId, 'sessionTimeline.sessionOptions', [input])
-  return value(rpc(deviceId).sessionTimeline.sessionOptions(input))
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionOptions({ conversationId: sessionId, ...options }))
 }
 
 export function setSessionOption(deviceId: string, input: SessionpageSessionSetOptionRequest, phoneHost = false): Promise<SessionpageSessionOptionsWithMenu> {
-  if (phoneHost) return invokePhoneHost(deviceId, 'sessionTimeline.sessionSetOption', [input])
-  return value(rpc(deviceId).sessionTimeline.sessionSetOption(input))
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionSetOption(input))
 }
 
 export function reloadSessionModel(deviceId: string, input: SessionpageSessionReloadModelRequest, phoneHost = false): Promise<SessionpageSessionOptionsWithMenu> {
-  if (phoneHost) return invokePhoneHost(deviceId, 'sessionTimeline.sessionReloadModel', [input])
-  return value(rpc(deviceId).sessionTimeline.sessionReloadModel(input))
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionReloadModel(input))
 }
 
 /** 新建会话前先问那台机器:有哪些项目、装了哪几家 harness。 */
-export function fetchCreateOptions(deviceId: string): Promise<SessionpageSessionCreateOptions> {
-  return value(rpc(deviceId).sessionTimeline.sessionCreateOptions())
+export function fetchCreateOptions(deviceId: string, phoneHost = false): Promise<SessionpageSessionCreateOptions> {
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionCreateOptions())
 }
 
 /** 选定 harness 在那台机器上能跑哪些模型。`sessionView` 给 null = 那台电脑按自己的「终端」开关定。 */
@@ -352,8 +374,9 @@ export function fetchCreateModels(
   harness: string,
   sessionView: SessionpageSessionView | null,
   model: string | null,
+  phoneHost = false,
 ): Promise<SessionpageSessionCreateModels> {
-  return value(rpc(deviceId).sessionTimeline.sessionCreateModels({
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionCreateModels({
     harness,
     ...(sessionView ? { sessionView } : {}),
     ...(model ? { model } : {}),
@@ -361,8 +384,8 @@ export function fetchCreateModels(
 }
 
 /** **在那台机器上开一条新会话。**只在用户点了发送之后调 —— 它会在对方机器上起一个 agent 进程。 */
-export function createSession(deviceId: string, request: SessionpageSessionCreateRequest): Promise<SessionpageSessionCreateResult> {
-  return value(rpc(deviceId).sessionTimeline.sessionCreate(request))
+export function createSession(deviceId: string, request: SessionpageSessionCreateRequest, phoneHost = false): Promise<SessionpageSessionCreateResult> {
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionCreate(request))
 }
 
 /**
@@ -382,22 +405,6 @@ export function fetchSessionsList(deviceId: string) {
 
 export function fetchPhoneSessions(deviceId: string): Promise<{ projects: SessionpageProjectSummary[]; sessions: SessionpageSessionSummary[] }> {
   return invokePhoneHost(deviceId, 'sessionTimeline.sessionsList', [])
-}
-
-export function cancelPhoneSessionTurn(deviceId: string, sessionId: string): Promise<{ cancelled: boolean }> {
-  return invokePhoneHost(deviceId, 'sessionTimeline.sessionCancel', [{ conversationId: sessionId }])
-}
-
-export function fetchPhoneCreateOptions(deviceId: string): Promise<SessionpageSessionCreateOptions> {
-  return invokePhoneHost(deviceId, 'sessionTimeline.sessionCreateOptions', [])
-}
-
-export function fetchPhoneCreateModels(deviceId: string, harness: string, sessionView: SessionpageSessionView | null, model: string | null): Promise<SessionpageSessionCreateModels> {
-  return invokePhoneHost(deviceId, 'sessionTimeline.sessionCreateModels', [{ harness, ...(sessionView ? { sessionView } : {}), ...(model ? { model } : {}) }])
-}
-
-export function createPhoneSession(deviceId: string, request: SessionpageSessionCreateRequest): Promise<SessionpageSessionCreateResult> {
-  return invokePhoneHost(deviceId, 'sessionTimeline.sessionCreate', [request], request.clientRequestId)
 }
 
 export function subscribeSessionsList(deviceId: string, subscriptionId: string): Promise<unknown> {
@@ -437,6 +444,5 @@ export function onMachineEvent<T>(deviceId: string, event: { name: string; _data
 }
 
 export function changeSessionQueue(deviceId: string, conversationId: string, action: import('@gugu/session-core/session-record/contract').SessionpageQueueAction, phoneHost = false): Promise<null> {
-  if (phoneHost) return invokePhoneHost(deviceId, 'sessionTimeline.sessionQueue', [{ conversationId, action }])
-  return value(rpc(deviceId).sessionTimeline.sessionQueue({ conversationId, action }))
+  return value(rpc(deviceId, phoneHost).sessionTimeline.sessionQueue({ conversationId, action }))
 }

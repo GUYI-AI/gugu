@@ -54,10 +54,9 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
   })
 
   it.each([
-    { requestManaged: true, retry: false },
-    { requestManaged: false, retry: false },
-    { requestManaged: true, retry: true },
-  ])('admits proxy messages during rotation while explicit retry still waits ($requestManaged/$retry)', async ({ requestManaged, retry }) => {
+    { requestManaged: true },
+    { requestManaged: false },
+  ])('admits proxy messages during rotation ($requestManaged)', async ({ requestManaged }) => {
     let generation = 'generation-1'
     let release!: () => void
     let began!: () => void
@@ -76,11 +75,11 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       onStateChange: (_target, state) => { if (state.status === 'live') finished() },
     })
     let admitted = false
-    const first = (retry ? coordinator.retry(target.sessionId) : coordinator.ensureReady(target.sessionId))
+    const first = coordinator.ensureReady(target.sessionId)
       .then(result => { admitted = true; return result })
     await rotating
     await Promise.resolve()
-    expect(admitted).toBe(requestManaged && !retry)
+    expect(admitted).toBe(requestManaged)
     expect(coordinator.stateFor(target.sessionId)?.status).toBe('reopening')
     let nextAdmitted = false
     const second = coordinator.ensureReady(target.sessionId).then(result => { nextAdmitted = true; return result })
@@ -169,7 +168,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       resolveTarget: () => ({ ...target, credentialGeneration: generation }),
       currentGeneration: () => generation,
       credentialLifecycleFor: () => lifecycle,
-      refresh: async () => { generation = replaced ? 'generation-4' : 'generation-2' },
+      refresh: async () => { generation = 'generation-2' },
       waitUntilReady: async () => {
         if (!replaced) { replaced = true; generation = 'generation-3'; await gate }
       },
@@ -180,8 +179,6 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     release()
     await expect(pending).resolves.toMatchObject({ status: 'failed' })
     expect(coordinator.stateFor(target.sessionId)).toMatchObject({ status: 'failed', credentialGeneration: 'generation-3' })
-    await expect(coordinator.retry(target.sessionId)).resolves.toEqual({ status: 'ready' })
-    expect(coordinator.stateFor(target.sessionId)).toMatchObject({ status: 'live', credentialGeneration: 'generation-4' })
   })
 
   it('keeps an issue observation emitted before target registration', async () => {
@@ -343,7 +340,7 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
     expect(coordinator.stateFor(target.sessionId)).toEqual({ status: 'live' })
   })
 
-  it('returns failed without reopening again until an explicit retry', async () => {
+  it('returns failed without reopening again', async () => {
     let attempts = 0
     const coordinator = new SessionpagePlatformRecoveryCoordinator({
       isExpired: () => true,
@@ -381,34 +378,13 @@ describe('SessionpagePlatformRecoveryCoordinator', () => {
       },
     })
     const failed = { status: 'failed', error: 'replacement access refused' }
-    await expect(coordinator.retry(target.sessionId)).resolves.toEqual(failed)
+    await expect(coordinator.ensureReady(target.sessionId)).resolves.toEqual({ status: 'ready' })
+    await vi.waitFor(() => expect(reentrant).toBeDefined())
     await expect(reentrant).resolves.toEqual(failed)
     await expect(coordinator.ensureReady(target.sessionId, 'session-direct')).resolves.toEqual(failed)
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
-  it('clears failed state and returns live after an explicit retry succeeds', async () => {
-    let expired = true
-    let attempts = 0
-    const coordinator = new SessionpagePlatformRecoveryCoordinator({
-      isExpired: () => expired,
-      resolveTarget: () => target,
-      refresh: async () => {
-        attempts += 1
-        if (attempts === 1) throw new Error('replacement credential unavailable')
-        expired = false
-      },
-    })
-    coordinator.markExpired(target)
-
-    await expect(coordinator.ensureReady(target.sessionId)).resolves.toEqual({
-      status: 'failed',
-      error: 'replacement credential unavailable',
-    })
-    await expect(coordinator.retry(target.sessionId)).resolves.toEqual({ status: 'ready' })
-    expect(coordinator.stateFor(target.sessionId)).toEqual({ status: 'live' })
-    expect(attempts).toBe(2)
-  })
   it('isolates one expired-target read failure and still reconciles another target', async () => {
     const sessions = new SessionBootTasks(vi.fn())
     const resolveTarget = vi.fn(async (sessionId: string) => {

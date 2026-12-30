@@ -25,7 +25,6 @@ const call = (extra: Record<string, unknown> = {}) => ({ m: APP_FRAME_MARKER, t:
 beforeEach(() => {
   toPage = vi.fn()
   vi.spyOn(window, 'postMessage').mockImplementation(toPage as never)
-  vi.stubGlobal('name', 'gugu-session')
   frame = startGate(window, GATE)
   toApp = vi.fn()
   Object.defineProperty(frame.contentWindow!, 'postMessage', { value: toApp, configurable: true })
@@ -37,9 +36,8 @@ afterEach(() => {
 })
 
 describe('the gate frames its own App', () => {
-  it("frames the named page in the App's origin, under the gugu page's frame name", () => {
+  it("frames the named page in the App's origin", () => {
     expect(frame.src).toBe(`${APP}/more/page.html`)
-    expect(frame.name).toBe('gugu-session')
   })
 
   it("refuses to run anywhere but a gate origin, or to frame another origin's page", () => {

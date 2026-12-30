@@ -26,6 +26,7 @@ export type GitHubApiAuthError =
       type: 'token_missing';
       host: string;
       accountId: string;
+      login: string;
       message: string;
       hint?: string;
     };
@@ -79,11 +80,16 @@ export function githubApiAccountHostMismatch(
   };
 }
 
-export function githubApiTokenMissing(host: string, accountId: string): GitHubApiAuthError {
+export function githubApiTokenMissing(
+  host: string,
+  accountId: string,
+  login: string
+): GitHubApiAuthError {
   return {
     type: 'token_missing',
     host,
     accountId,
+    login,
     message: `Selected GitHub account ${accountId} is missing a saved token.`,
     hint: authHint(host),
   };

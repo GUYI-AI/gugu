@@ -56,7 +56,7 @@ export function registerRegionPane(cell: HTMLElement, makeCurrent: () => void): 
 const rootOf = (doc: Document): ParentNode => (doc === document ? (getPortalContainer()?.getRootNode() ?? doc) as ParentNode : doc);
 
 function onScreen(element: HTMLElement): boolean {
-  if (!isElementVisible(element) || element.closest('[inert]')) return false;
+  if (!isElementVisible(element) || element.closest('[inert], [data-covered-page]')) return false;
   const view = element.ownerDocument.defaultView!;
   const { clip } = clippedElementBox(element, { left: 0, top: 0, width: view.innerWidth, height: view.innerHeight });
   return clip.width > 1 && clip.height > 1;

@@ -10,7 +10,7 @@ import { WorkspaceLayout } from '@renderer/lib/layout/workspace-layout';
 import { SIDEBAR_MIN_WIDTH_PX, SIDEBAR_RAIL_PX, WorkspaceLayoutContextProvider, useWorkspaceLayoutContext } from '@renderer/lib/layout/layout-provider';
 import { sidebarFolds } from '@renderer/features/sidebar/sidebar-folds';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
-import { writeInterface } from '@/lib/viewStateTable';
+import { writeInterface } from '@/lib/workspace/workspace';
 import '@/styles/tokens.css';
 import '@/components/sessionpage/EmdashSessionFrame.css';
 import '@/components/Sidebar.css';
@@ -40,14 +40,13 @@ vi.mock('@renderer/features/sidebar/sidebar-one-list', () => ({ SidebarOneList: 
       <div className="gg-list-row-body"><span className="gg-list-row-title">A long conversation name that can be clipped</span></div>
     </div>
   : null) }));
-vi.mock('@renderer/features/sidebar/sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }));
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { observable } = await import('mobx');
   return { innerSidebarChat: observable.box(null, { deep: false }) };
 });
 vi.mock('@renderer/features/global-search/search-session', () => ({ openGlobalSearch: () => {} }));
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', () => ({ ShellSidebarToggle: () => null }));
-vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: () => {} }));
+vi.mock('@renderer/lib/components/nav-buttons', () => ({ togglePage: () => {} }));
 vi.mock('@/hooks/useNativeConversationChat', () => ({ useNativeConversationChat: () => null }));
 
 let harness: ReturnType<typeof createReactHarness>;
@@ -112,7 +111,7 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   // MainLayout's desktop shell: the workspace that paints --shell-bg (layouts/MainLayout.tsx).
   await harness.render(
     <div data-desktop-shell="" data-gugu-shell-phase="active" style={{ display: 'flex', width: '100vw', height: '100vh', background: 'var(--shell-bg)' }}>
-      <div style={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden', display: 'flex', borderRadius: 'var(--radius-page)', background: 'var(--shell-bg)' }}>
+      <div style={{ flex: 1, minWidth: 0, position: 'relative', overflow: 'hidden', display: 'flex', borderRadius: 'var(--radius-page)' }}>
         <div className="gg-session-frame">
           <div className="gg-session-frame-host">
             <div className="gugu-skin emlight" style={{ height: '100%' }}>
@@ -129,6 +128,11 @@ it('collapsed, the rail is one colour over its whole width and meets the surface
   );
   const aside = document.querySelector<HTMLElement>('[data-workspace-left-panel]')!;
   const surface = document.querySelector<HTMLElement>('[data-workspace-content-surface]')!;
+  const shell = document.querySelector('[data-desktop-shell]')!;
+  expect(getComputedStyle(shell).backgroundImage).toContain('radial-gradient');
+  for (let layer: Element | null = aside; layer && layer !== shell; layer = layer.parentElement) {
+    expect(getComputedStyle(layer).backgroundImage).toBe('none');
+  }
   const expandedEdge = surfaceEdge(surface);
   const scheduled = document.querySelector<HTMLElement>('[data-testid="sidebar-scheduled"]')!;
   const history = document.querySelector<HTMLElement>('[data-testid="sidebar-session-history"]')!;

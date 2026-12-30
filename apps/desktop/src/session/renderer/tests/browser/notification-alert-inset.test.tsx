@@ -23,7 +23,7 @@ vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSea
 const session = { conversationId: 'task-1', title: 'Sleep 600 shell command', status: { status: 'error', detail: null }, agentStatus: 'error', unseen: true, lastInteractedAt: new Date().toISOString() }
 vi.mock('@/components/needsYou/useNeedsYouSessions', () => ({
   markNeedsYouSessionSeen: vi.fn(async () => {}),
-  useNeedsYouSessions: () => ({ error: "Mac mini: No handler registered for 'sessions.attentionEvents'", hosts: [{ deviceId: 'host', machine: 'Host', local: false, sessions: [session] }],
+  useNeedsYouSessions: () => ({ error: 'Mac mini: the session list could not be read', hosts: [{ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, journal: true, sessions: [session] }],
     rows: [{ deviceId: 'host', machine: 'Host', local: false, phoneHost: false, session }] }),
 }))
 vi.mock('@/components/session-watch/sessionpage-rpc', async original => ({ ...await original<typeof import('@/components/session-watch/sessionpage-rpc')>(), machineRpc: () => ({ sessions: {

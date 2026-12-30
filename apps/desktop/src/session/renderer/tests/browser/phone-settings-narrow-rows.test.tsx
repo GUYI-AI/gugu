@@ -140,6 +140,9 @@ it.each([[360, 'en-US'], [360, 'zh-CN'], [390, 'zh-CN']] as const)('at %ipx in %
   const occupation = rowOf('#settings-account-occupation');
   expectTrailingSettingControl(occupation);
   expect(occupation.querySelector('#settings-account-occupation')!.tagName).toBe('BUTTON');
+  // A press in the empty middle of the row is a press on the choice.
+  const area = box(occupation);
+  expect(document.elementFromPoint(area.left + area.width / 2, area.top + area.height / 2)?.id).toBe('settings-account-occupation');
   const fields = ['#settings-account-name', '#settings-account-bio'].map(id => box(harness.container.querySelector(id)!));
   for (const field of fields) {
     expect(field.left).toBeCloseTo(fields[0].left, 0);
@@ -180,7 +183,7 @@ it('the phone usage page picks its device with the machine picker', async () => 
 it('the desktop usage page keeps its select', async () => {
   await mount(1100, 'zh-CN', <UsageSection />);
   await until('device filter', () => harness.container.querySelector('[data-testid="usage-device-filter"]') !== null);
-  const select = harness.container.querySelector<HTMLSelectElement>('[data-testid="usage-device-filter"]')!;
-  expect(select.tagName).toBe('SELECT');
-  expect([...select.options].map(option => option.textContent)).toEqual(['所有设备', 'Studio Workstation', 'Travel Laptop', '已移除的设备']);
+  await page.getByRole('combobox', { name: '设备', exact: true }).click();
+  await expect.element(page.getByRole('option', { name: 'Travel Laptop' })).toBeVisible();
+  expect(page.getByRole('option').elements().map(option => option.textContent)).toEqual(['所有设备', 'Studio Workstation', 'Travel Laptop', '已移除的设备']);
 });

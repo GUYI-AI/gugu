@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { customModelRefFromOption } from '@gugu/session-core/models/custom-model';
-export { events, tapMainEvents } from '../lib/events';
+export { events } from '../lib/events';
 export { log } from '../lib/logger';
 export { currentAccountAccessToken, forgetAccountFile, publishAccountFile, resolveAccountFile, uploadAccountKeptFile } from './apps/account-token';
 export { sessionHostLocale } from './host-locale';
@@ -29,7 +29,7 @@ type PromptLibrary = typeof import('./prompt-library/service').promptLibraryServ
 export const personalAppPrompts = async (): Promise<Pick<PromptLibrary, 'getPrompts' | 'editPrompts'>> =>
   (await import('./prompt-library/service')).promptLibraryService;
 type DesktopApp = typeof import('./app/service').appService;
-export const desktopOpenIn = async (): Promise<Pick<DesktopApp, 'openIn' | 'openInMenu' | 'rememberOpenIn'>> =>
+export const desktopOpenIn = async (): Promise<Pick<DesktopApp, 'openIn'>> =>
   (await import('./app/service')).appService;
 export const appAgentRoster = async (env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).agentIdsBySession(env);
 export const appLocalSessionAgent = async (sessionId: string, env: NodeJS.ProcessEnv) => (await import('./sessionpage/sessionpage-session-agent')).localAgentForSession(sessionId, env);
@@ -129,7 +129,7 @@ export async function desktopSessionPages() {
 export const appEditableContext = async () => (await import('./context-menu/editable-context-menu')).captureEditableContext;
 export const appContentMenu = async () => (await import('./context-menu/content-context-menu')).showContentContextMenu;
 export const serverBrowserFactory = async () => (await import('./browser/server-session-browser')).createServerSessionBrowser;
-export const nativeSessionPageForScreen = async (id: string) => (await import('./browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(id);
+export const nativeSessionPageForScreen = async (id: string, shown?: object) => (await import('./browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(id, shown);
 export const nativeSessionScreenModule = () => import('./browser/session-app-page-screen');
 export const nativeSessionScreen = async () => (await nativeSessionScreenModule()).connectSessionAppPageScreen;
 
@@ -156,10 +156,16 @@ export async function consentTimeline() {
 }
 
 export async function notificationPreferences() {
-  const [{ appSettingsService }, { systemNotificationsUsable }] = await Promise.all([
-    import('./settings/settings-service'), import('./agent-hooks/system-notifications'),
+  const [{ appSettingsService }, { systemNotificationsUsable }, { windowWorkspaceRequest }] = await Promise.all([
+    import('./settings/settings-service'), import('./agent-hooks/system-notifications'), import('./apps/app-workspace-account'),
   ]);
-  const notificationSettings = () => appSettingsService.get('notifications').then(({ enabled, sound }) => ({ enabled, sound }));
+  // They are the account's: a window whose accounts run in their own processes asks the one it shows.
+  const notificationSettings = async (): Promise<{ enabled: boolean; sound: boolean }> => {
+    const window = windowWorkspaceRequest();
+    if (window) return window.notifications();
+    const { enabled, sound } = await appSettingsService.get('notifications');
+    return { enabled, sound };
+  };
   return { notificationSettings, systemUsable: systemNotificationsUsable };
 }
 

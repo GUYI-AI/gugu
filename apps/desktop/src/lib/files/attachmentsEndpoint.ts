@@ -35,12 +35,12 @@ async function publishNative(args: Record<string, unknown>) {
   if (refused) throw new AttachmentsError('publish', 400, refused.code, refused.message, refused.details)
   return answer
 }
-type NativeRefusal = { route: string; status: number; code: string; message: string; details?: string }
+type NativeRefusal = { route: string; status: number; code: string; message: string; details?: string; limitBytes?: number }
 /** The main process answers a server's refusal as data (an IPC error keeps only its message): thrown here as it was there. */
 function refusedOrAnswer<T>(answer: T | { refused: NativeRefusal }): T {
   if (answer && typeof answer === 'object' && 'refused' in answer) {
-    const { route, status, code, message, details } = answer.refused
-    throw new AttachmentsError(route, status, code, message, details)
+    const { route, status, code, message, details, limitBytes } = answer.refused
+    throw new AttachmentsError(route, status, code, message, details, undefined, undefined, limitBytes)
   }
   return answer as T
 }

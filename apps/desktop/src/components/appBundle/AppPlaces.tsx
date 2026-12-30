@@ -52,7 +52,7 @@ function PlaceMarks({ place }: { place: EnablePlace }) {
 /** One place in the editor: its picture, its name with its marks, a line more, and what it does on the right. */
 function PlaceRow(props: { id: string; mobile: boolean; leading: ReactNode; title?: string; marks?: ReactNode; sub?: string; children: ReactNode }) {
   return (
-    <div className="gg-list-row cursor-default" data-mobile={props.mobile || undefined} data-place-row={props.id}>
+    <div className="gg-list-row" data-static="" data-mobile={props.mobile || undefined} data-place-row={props.id}>
       <div className="gg-list-row-leading">{props.leading}</div>
       <div className="gg-list-row-body">
         <div className="gg-list-row-line"><span className="gg-list-row-title">{props.title}</span>{props.marks}</div>
@@ -172,6 +172,8 @@ function AppPlacesPicker({ places, chosen, onDone, onClose }: {
       title={t('chatArea.appEnable.pickerTitle')}
       onClose={onClose}
       testId="app-places-picker"
+      // Opened from an App's page in 「App」, a page modal (--z-settings): on the default --z-modal it opened under it (as #3857).
+      zIndex="var(--z-settings-modal)"
       sections={pickSections([{ id: 'places', items: rows }], query)}
       selected={picked}
       onToggle={(id) =>

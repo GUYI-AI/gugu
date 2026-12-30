@@ -4,7 +4,7 @@ import { act } from 'react';
 import { getLocaleSnapshot, setLocalePreference, type LocalePreference } from '@/i18n';
 import { translateSessionMessage } from '../../localization/locale-store';
 import { SessionTimelineRail } from '../../features/sessions/view/session-timeline-rail';
-import { ConversationSourcePopover } from '../../lib/chat/conversation-source-popover';
+import { OneLineQuote } from '@/components/chat/OneLineQuote';
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import '@/styles/tokens.css';
 import '@renderer/index.css';
@@ -28,28 +28,25 @@ afterEach(async () => {
   harness?.cleanup();
   await act(async () => setLocalePreference(previousLocale));
 });
-it.each(['en-US', 'zh-CN'] as const)('keeps every source-arrow hit point outside the timeline navigation lane (%s)', async locale => {
+it.each(['en-US', 'zh-CN'] as const)('keeps every hit point of a bubble\'s quote line outside the timeline navigation lane (%s)', async locale => {
   await act(async () => setLocalePreference(locale));
   const reveal = vi.fn(), jump = vi.fn(); harness = createReactHarness();
   const prompt = 'Earlier background command';
   await renderWithAppProviders(harness, <div style={{ position: 'relative', width: 220, height: 300 }}>
     {/* The rail is drawn from the second turn. */}
     <SessionTimelineRail turns={[{ id: 'first', anchorItemId: 'first-input', itemIds: ['first-input'], prompt: 'First request', reply: 'Done' }, { id: 'turn', anchorItemId: 'input', itemIds: ['input'], prompt, reply: 'Finished' }]} currentTurnId="turn" onJump={jump} />
-    <div data-content style={{ position: 'absolute', left: 40, top: 141 }}>
-      <ConversationSourcePopover label="Show original message" text="Peer：the exact source" onOpenOriginal={reveal} />
+    <div data-content style={{ position: 'absolute', left: 40, top: 141, width: 160 }}>
+      <OneLineQuote variant="inline" sender="Peer" text="the exact source" label="Show original message" onOpen={reveal} />
     </div>
   </div>, { contacts: {} });
   const navigation = page.getByRole('button', { name: translateSessionMessage('session.jumpToTurn', { prompt }), exact: true });
   await expect.element(navigation).toBeVisible();
-  const arrow = harness.container.querySelector<HTMLButtonElement>('[data-slot="conversation-quote"]')!;
-  const box = arrow.getBoundingClientRect();
-  expect(box.width).toBe(18);
+  const line = harness.container.querySelector<HTMLButtonElement>('button.gg-one-line-quote-open')!;
+  const box = line.getBoundingClientRect();
   for (let x = box.left + .5; x < box.right; x++) {
-    expect(document.elementFromPoint(x, box.top + box.height / 2)?.closest('[data-slot="conversation-quote"]'), 'the rail never steals the source arrow').toBe(arrow);
+    expect(document.elementFromPoint(x, box.top + box.height / 2)?.closest('button.gg-one-line-quote-open'), 'the rail never steals the quote line').toBe(line);
   }
-  await act(async () => page.getByRole('button', { name: 'Show original message', exact: true }).hover());
-  await expect.element(page.getByText('Peer：the exact source', { exact: true })).toBeVisible();
-  await act(async () => page.getByRole('button', { name: 'Show original message', exact: true }).click());
+  await act(async () => line.click());
   expect(reveal).toHaveBeenCalledOnce(); expect(jump).not.toHaveBeenCalled();
   const rail = harness.container.querySelector<HTMLElement>('[data-region="session-timeline"]')!;
   const ticks = rail.querySelectorAll<HTMLButtonElement>('button');

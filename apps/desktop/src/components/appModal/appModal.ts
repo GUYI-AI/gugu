@@ -8,7 +8,6 @@ export interface AppModalPresentation {
   size: AppModalOptions['size'];
   url: string;
   partition?: string;
-  frameName?: string;
   opener: HTMLElement;
   /** The layer of the window it is drawn in, when that is not this one (a page in a window of its own). */
   container?: HTMLElement | null;

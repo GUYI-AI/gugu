@@ -76,7 +76,7 @@ function around(rect: DOMRect, pad = PAD) {
  * `reach`:点击能落到的那一块比亮着的大(群引导在弹窗里那两步:亮的是群名框 / 底部按钮,整张弹窗照常能点),遮罩只画不拦,
  * 拦点击的是 `reach` 外面那一圈透明的。起群名时照亮整张弹窗，气泡仍用原来的锚点。
  */
-export function Spotlight({ anchor, rect, reach, ringOnly }: { anchor: HTMLElement; rect: DOMRect; reach?: DOMRect; ringOnly?: boolean }) {
+function Spotlight({ anchor, rect, reach, ringOnly }: { anchor: HTMLElement; rect: DOMRect; reach?: DOMRect; ringOnly?: boolean }) {
   useLayoutEffect(() => watchPopupAboveTour(anchor), [anchor])
   const lit = around(rect)
   const swallow = (event: React.SyntheticEvent) => { event.preventDefault(); event.stopPropagation() }
@@ -109,7 +109,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   replay?: boolean
   /** The separate group guide must not update either copy of the full tour's progress. */
   standalone?: boolean
-  onDone: (status: 'skipped' | 'done', successful?: boolean) => void
+  onDone: (status: 'skipped' | 'done') => void
 }) {
   const { t } = useTranslation('productTour')
   const [position, setStep] = useState(start)
@@ -118,7 +118,6 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
   const [error, setError] = useState<string | null>(null)
   const saveTail = useRef(Promise.resolve())
   const ended = useRef(false)
-  const successful = useRef(false)
   const [closed, setClosed] = useState(false)
   const { launch, result } = useProductTourRun(firstAgent ? chatId : undefined) ?? {}
   const targetLaunch = launch ?? initialLaunch
@@ -161,8 +160,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
     if (chatId) readProductTourTask(chatId)?.clearPrefill?.()
     setClosed(true)
     persist(at, status)
-    if (firstAgent && status === 'done') onDone(status, successful.current)
-    else onDone(status)
+    onDone(status)
   }
   const recordActivePosition = useLatestTourAction(() => persist(step, 'active'))
   useEffect(() => {
@@ -248,10 +246,7 @@ export function ProductTour({ userId, steps, start, chatId: initialChatId, launc
       const at = INTERFACE_TOUR_STEPS[INTERFACE_TOUR_STEPS.findIndex(at => at === step) + 1]
       if (at) setStep(at)
       else exit('done')
-    } else {
-      successful.current = Boolean(result?.replyId && !result.failure)
-      setStep('interfaceChats')
-    }
+    } else setStep('interfaceChats')
   }
   return <TourStepCard step={step} target={target} rect={rect} reachRect={reachRect} route={route} firstAgent={firstAgent}
     afterSend={afterSend} replay={replay} result={result} error={error} creation={creation} next={next} skip={() => exit('skipped')} />

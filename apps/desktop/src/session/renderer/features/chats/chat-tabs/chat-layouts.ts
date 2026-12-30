@@ -3,6 +3,7 @@ import { UI_EVENTS } from '@/lib/uiEvents';
 import { OpenSuperseded } from '@/lib/guguLinks';
 import { action, reaction, runInAction } from 'mobx';
 import type { MessageItem } from '@gugu/core/shared/types/chat';
+import type { PreviewFile } from '@/components/chat/MessageFilePreview';
 import type { AppOpenWithDetail } from '@shared/extensions/app-runtime-protocol';
 import type { SessionClickPlace } from '@shared/extensions/host-actions';
 import { displayNameOf, fileOpenersFor } from '@shared/extensions/file-openers';
@@ -37,8 +38,8 @@ import {
  * conversation is; what opens beside it pairs with it, left or right, above or below; separated, either fills the block.
  */
 const chatTabView = createTabView([chatTabProvider, chatPanelTabProvider, chatInfoTabProvider, browserTabProvider, terminalTabProvider] as const, {
-  // Kept as a task's tabs are (`chat:<id>:tabs` in view-state).
-  makePersistor: (ctx) => new TabViewPersistor(ctx.viewId),
+  // Kept as a task's tabs are: the `tabs` of the chat's workspace node.
+  makePersistor: (ctx) => new TabViewPersistor(['chats', ctx.place?.kind === 'chat' ? ctx.place.chatId : ctx.viewId]),
 });
 
 type ChatLayout = PaneLayoutStore<typeof chatTabView.registry>;
@@ -72,6 +73,15 @@ export function chatLayoutOf(chatId: string): ChatLayout {
   });
   return layout;
 }
+
+/** The account's page went away: its strips stop saving and close their pages. The account's workspace has them for its return. */
+export const forgetChatLayouts = action(function forgetChatLayouts(): void {
+  for (const layout of layouts.values()) layout.dispose();
+  layouts.clear();
+  for (const ask of asks.values()) if ('itemId' in ask) ask.receipt?.reject(new OpenSuperseded());
+  asks.clear();
+  lastAsked.clear();
+});
 
 const paneOf = (layout: ChatLayout): PaneStore => layout.focusedPane;
 export function chatTabOf(layout: ChatLayout): string | undefined {
@@ -309,7 +319,10 @@ export type ChatFileOpenReceipt = { resolve(): void; reject(error: unknown): voi
 export type ChatOpenAsk =
   | { app: string; tab?: string; from?: string }
   | { itemId: string; at?: Record<string, string>; opener: AppOpenWithDetail; message?: MessageItem; restore?: () => void; from?: string; receipt?: ChatFileOpenReceipt; asked?: SessionClickPlace }
+  | MessageFileAsk
   | { waiting: FileWait & { waitId: string } };
+/** A file as its message holds it, for the host's preview: one with no folder item (a whisper's), or whose opener could not be asked offline. */
+type MessageFileAsk = { preview: PreviewFile; message?: MessageItem; asked?: SessionClickPlace };
 type FileWait = { itemId: string; fileName?: string; message?: MessageItem; from?: string; intent?: TabOpenIntent };
 
 const asks = new Map<string, ChatOpenAsk>();
@@ -341,6 +354,11 @@ export function askChatFile(chatId: string, what: Omit<Extract<ChatOpenAsk, { it
     window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId } }));
   });
 }
+/** The host's preview of a message's file, asked of the chat (`asked`: of the session page it was clicked on). */
+export function askMessageFile(chatId: string, what: MessageFileAsk): void {
+  askChat(chatId, what);
+  window.dispatchEvent(new CustomEvent(UI_EVENTS.chatAsked, { detail: { chatId } }));
+}
 /** A file asked for before its host answered: its waiting page asked of the chat (`waitingItem`); the open's id returned. */
 export function beginWait(chatId: string, file: FileWait): string {
   const waitId = crypto.randomUUID();
@@ -364,7 +382,7 @@ export function peekChatAsk(chatId: string | null | undefined): ChatOpenAsk | nu
 }
 /** A file asked on a session page (`SessionClickPlace`): only that page's host of the chat opens it. */
 export function askedOnSessionPage(ask: ChatOpenAsk): SessionClickPlace | undefined {
-  return 'itemId' in ask ? ask.asked : undefined;
+  return 'asked' in ask ? ask.asked : undefined;
 }
 export function takeChatAsk(chatId: string | null | undefined): ChatOpenAsk | null {
   if (!chatId) return null;

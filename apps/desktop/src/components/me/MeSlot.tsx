@@ -6,7 +6,7 @@ export const ME_SLOT_PREFIX = 'me:'
 /**
  * 界面减法 #51: my own avatar at the foot of the sidebar opens my menu (积分, 联系人, 市场, the Apps, 设置). The
  * account shell draws it (MeHost) into this slot, in its own contexts, with the update button beside it while an update
- * is available. `rail`: only the avatar fits, the update button above it; open, its name follows it.
+ * is available. `rail`: a column, my avatar with the organization's entry and the update button above it; open, its name follows it.
  */
 export function MeSlot({ rail }: { rail: boolean }) {
   const id = useId()

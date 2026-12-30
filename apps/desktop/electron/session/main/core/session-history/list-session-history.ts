@@ -1,7 +1,10 @@
+import { isAbsolute } from 'node:path';
+import { canonicalPathAsync, placeUnder } from '@gugu/session-core/files';
 import { eq } from 'drizzle-orm';
 import { appShutdownSignal } from '@main/app/app-shutdown';
 import { db } from '@main/db/client';
 import { sessions, projects, workspaces } from '@main/db/schema';
+import { agentIdsBySession } from '@main/core/sessionpage/sessionpage-session-agent';
 import { codexImportIdentities } from '@main/core/session-import/codex-import-identity';
 import { log } from '@main/lib/logger';
 import { hasLocalSessionSource, getLocalSessionSource } from '@main/core/session-import/host-source';
@@ -103,7 +106,8 @@ function countDescendants(rows: GuguJoinedRow[]): Map<string, number> {
 function toGuguRow(
   joined: GuguJoinedRow,
   titles: Map<string, string>,
-  descendants: Map<string, number>
+  descendants: Map<string, number>,
+  agentUserId = joined.session.config?.agentUserId
 ): SessionHistoryRow {
   const { session } = joined;
   const standalone = isImplicitSessionHomeProjectId(session.projectId);
@@ -126,6 +130,7 @@ function toGuguRow(
     childCount: descendants.get(session.id) ?? 0,
     parentTitle: parentId ? (titles.get(parentId) ?? null) : null,
     gugu: {
+      ...(agentUserId && { agentUserId }),
       projectId: session.projectId,
       sessionId: session.id,
       runtime: (session.runtime as SessionRuntime | null) ?? 'pty',
@@ -174,12 +179,21 @@ type Collected = {
   groupOf: (row: SessionHistoryRow) => { key: string | null; projectName: string | null };
 };
 
+/** The section keys that are `folder` or a folder inside it. The disk is asked once a section, ❌ once a session. */
+async function keysUnder(folder: string, keys: ReadonlySet<string | null>): Promise<Set<string | null>> {
+  const root = await canonicalPathAsync(folder);
+  const inside = await Promise.all(
+    [...keys].map(async (key) => key !== null && isAbsolute(key) && placeUnder(root, await canonicalPathAsync(key)) !== null)
+  );
+  return new Set([...keys].filter((_, index) => inside[index]));
+}
+
 /** 两种视图共用的前半段:读库 + 读索引 → 合并去重 → 计数 → 筛选。排序 / 聚合 / 切页由调用方做。 */
 async function collect(params: SessionHistoryParams): Promise<Collected> {
   const [guguJoined, localProjects, localPage] = await Promise.all([
     readGuguRows(),
     db.select({ projectId: projects.id, projectPath: projects.path, projectName: projects.name }).from(projects),
-    hasLocalSessionSource()
+    params.status !== 'archived' && hasLocalSessionSource()
       ? getLocalSessionSource().list({
           // 全量:排序要在合并之后做,切页之前的任何截断都会把「最早」截没。
           limit: Number.MAX_SAFE_INTEGER,
@@ -191,7 +205,10 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
 
   const titles = new Map(guguJoined.map(({ session }) => [session.id, sessionName(session)]));
   const descendants = countDescendants(guguJoined);
-  const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants));
+  const bindings = params.status === 'archived' && guguJoined.some(({ session }) => session.archivedAt)
+    ? await agentIdsBySession(process.env) : null;
+  const guguRows = guguJoined.map((joined) => toGuguRow(joined, titles, descendants,
+    bindings?.get(joined.session.id)?.replace(/^user:/, '')));
 
   // Codex resumes in its managed home. A binding alone must not hide the original needed to repair it.
   const imported = new Set<string>();
@@ -261,10 +278,12 @@ async function collect(params: SessionHistoryParams): Promise<Collected> {
     // 全部列出(项目下拉可搜索,❌ 只给条数最多的前 N 个 —— 剩下的就再也选不到)。
     .sort((a, b) => b.count - a.count || (a.directory ?? '').localeCompare(b.directory ?? ''));
 
+  const sectionsWithin = params.within === undefined ? null : await keysUnder(params.within, new Set(all.map((row) => groupOf(row).key)));
   const matching = all.filter(
     (row) =>
       matchesSessionHistoryFilters(row, params) &&
-      (params.directory === undefined ? true : groupOf(row).key === params.directory)
+      (params.directory === undefined ? true : groupOf(row).key === params.directory) &&
+      (sectionsWithin === null || sectionsWithin.has(groupOf(row).key))
   );
 
   return {

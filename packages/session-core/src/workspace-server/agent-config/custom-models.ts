@@ -36,6 +36,8 @@ export const customModelProtocolProbeSchema = z.object({
   endpoints: z.array(modelEndpointSchema),
   /** Models the address lists, when it lists any. */
   models: z.array(z.string()),
+  /** The input window from the list, by model id, for those it states a window for. */
+  windows: z.record(z.string(), z.number()).optional(),
   /** What each step that failed reported, in the order tried. */
   failures: z.array(z.object({
     step: z.union([z.literal('models'), modelProtocolSchema]),
@@ -53,3 +55,12 @@ export const customModelProtocolProbeSchema = z.object({
   unserved: z.array(modelEndpointSchema).optional(),
 });
 export type CustomModelProtocolProbe = z.infer<typeof customModelProtocolProbeSchema>;
+
+/** No verdict on a protocol: the request got no answer, or one that says nothing about it. A refusal is a verdict. */
+export function leavesProtocolUnconfirmed(reason: CustomModelProtocolProbe['failures'][number]['reason']): boolean {
+  return reason === 'timeout' || reason === 'unreachable' || reason === 'unavailable';
+}
+
+export function unconfirmedProtocolsOf({ failures }: CustomModelProtocolProbe) {
+  return failures.flatMap(({ step, reason }) => step !== 'models' && leavesProtocolUnconfirmed(reason) ? [step] : []);
+}

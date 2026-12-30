@@ -12,20 +12,7 @@ function summary(overrides: Partial<SessionSummary> = {}): SessionSummary {
   };
 }
 
-it('old host: ignores an idle adapter exit after success and reports exits with pending work', () => {
-  const ready = summary();
-  const lost = summary({ lifecycle: 'lost', failure: { kind: 'adapter-exit', exitCode: 1, message: 'Provider closed' } });
-  expect(deriveAcpAgentStatusActions(ready, lost)).toEqual([]);
-
-  const potentiallyUnfinished = summary({
-    ...lost, pendingPermissionCount: 1, pendingPermissionWaits: [{ requestId: 'waiting', waitKind: 'approval' }],
-  });
-  expect(deriveAcpAgentStatusActions(ready, potentiallyUnfinished)).toMatchObject([
-    { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
-  ]);
-});
-
-it('new host: ignores an idle adapter exit after success and reports exits with pending work', () => {
+it('ignores an idle adapter exit after success and reports exits with pending work', () => {
   const ready = summary();
   const lost = summary({
     lifecycle: 'lost',
@@ -47,6 +34,23 @@ it('reports a disconnected retry even when the previous turn had already errored
   });
   expect(deriveAcpAgentStatusActions(priorError, lost)).toMatchObject([
     { kind: 'event', event: { type: 'error', payload: { message: 'Provider closed' } } },
+  ]);
+});
+
+it('a start failing again on an automatic retry carries the same error: the engine\'s, not where and how long it waited', () => {
+  const error = { type: 'spawn_failed' as const, message: 'Auth token revoked' };
+  const lostAfter = (waited: string) => summary({ lifecycle: 'lost', queuedPromptCount: 1, failure: { kind: 'start-failed',
+    message: `Start failed while opening the agent session, after ${waited}: Auth token revoked`, error } });
+  const replaying = summary({ lifecycle: 'replaying', queuedPromptCount: 1 });
+  const first = deriveAcpAgentStatusActions(replaying, lostAfter('0.2s in this step, 0.3s since the start began'));
+  const retry = deriveAcpAgentStatusActions(replaying, lostAfter('0.1s in this step, 0.4s since the start began'));
+  expect(first).toMatchObject([{ kind: 'event', event: { type: 'error', payload: { message: 'Auth token revoked' } } }]);
+  expect(retry).toMatchObject([{ kind: 'event', event: { type: 'error', payload: { message: 'Auth token revoked' } } }]);
+  // An earlier turn's error does not stand in for the start's: a different start cause is told.
+  const afterTurnError = summary({ ...lostAfter('0.1s in this step, 0.2s since the start began'), lastTurnOutcome: 'errored',
+    lastStopReason: null, lastTurnError: 'Prompt is too long' });
+  expect(deriveAcpAgentStatusActions(replaying, afterTurnError)).toMatchObject([
+    { kind: 'event', event: { type: 'error', payload: { message: 'Auth token revoked' } } },
   ]);
 });
 
@@ -103,4 +107,15 @@ it('projects the real turn ending when the intermediate ready state was coalesce
       { event: { type: 'error', payload: { message: 'Turn failed' } } },
     ]);
   }
+});
+
+it('parks a turn that another follows, and goes idle when none does', () => {
+  const working = summary({ lifecycle: 'working' });
+  const continuing = summary({ continuing: true });
+  expect(deriveAcpAgentStatusActions(working, continuing)).toMatchObject([
+    { kind: 'event', event: { type: 'stop', payload: { backgroundTasks: 1 } } },
+  ]);
+  expect(deriveAcpAgentStatusActions(continuing, summary())).toMatchObject([
+    { kind: 'event', event: { type: 'background', payload: { backgroundTasks: 0 } } },
+  ]);
 });

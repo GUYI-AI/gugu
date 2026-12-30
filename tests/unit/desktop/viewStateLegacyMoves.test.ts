@@ -4,6 +4,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const table = () => import('../../../apps/desktop/src/lib/viewStateTable')
+const workspace = () => import('../../../apps/desktop/src/lib/workspace/workspace')
 const left = (...keys: string[]) => keys.filter((key) => localStorage.getItem(key) !== null)
 
 /** A start with these old values stored, the last signed-in account being `acc`; then `load` imports the module. */
@@ -19,21 +20,23 @@ async function start(values: Record<string, string>, load: () => Promise<unknown
 beforeEach(() => { localStorage.clear() })
 
 it('pane widths: the sidebar and the inner column', async () => {
-  const { readInterface } = await start({ 'gugu.taskpage.sidebarWidth': '300', 'gugu.taskpage.innerSidebarWidth': '333' },
+  await start({ 'gugu.taskpage.sidebarWidth': '300', 'gugu.taskpage.innerSidebarWidth': '333' },
     () => import('../../../apps/desktop/src/session/renderer/lib/layout/layout-provider'))
+  const { readInterface } = await workspace()
   expect(readInterface('gugu.taskpage.sidebarWidth')).toBe(300)
   expect(readInterface('gugu.taskpage.innerSidebarWidth')).toBe(333)
   expect(left('gugu.taskpage.sidebarWidth', 'gugu.taskpage.innerSidebarWidth')).toEqual([])
 })
 
 it('a preview\'s zoom, the automation templates fold', async () => {
-  const { readInterface } = await start({
+  await start({
     'gugu.file-content-zoom.pdf': '1.5',
     'emdash-automation-template-section-collapsed': 'true',
   }, async () => {
     await import('../../../apps/desktop/src/components/preview/file-content-zoom')
     await import('../../../apps/desktop/src/session/renderer/features/automations/components/CreateAutomationView')
   })
+  const { readInterface } = await workspace()
   expect(readInterface('gugu.file-content-zoom.pdf')).toBe(1.5)
   expect(readInterface('gugu-automation-template-section-collapsed')).toBe(true)
   expect(left('gugu.file-content-zoom.pdf', 'emdash-automation-template-section-collapsed')).toEqual([])
@@ -41,12 +44,13 @@ it('a preview\'s zoom, the automation templates fold', async () => {
 
 it('the screen layout and where Apps are placed move into the last signed-in account', async () => {
   const screen = { blocks: { b1: { kind: 'chat', chatId: 'c1' } }, layout: { block: 'b1' } }
-  const { readViewState } = await start({
+  await start({
     'gugu.screen-layout.v1': JSON.stringify(screen),
     'gugu.app-placement.v1': JSON.stringify({ 'app:notes': { projectId: 'p', sessionId: 's' } }),
   }, () => import('../../../apps/desktop/src/session/renderer/app/screen-layout-actions'))
-  expect(readViewState({ conversation: '', panel: 'screen', account: 'acc' })).toEqual({ snapshot: screen })
-  expect(readViewState({ conversation: '', panel: 'app-placement', account: 'acc' })).toEqual({ placements: { 'app:notes': { projectId: 'p', sessionId: 's' } } })
+  const { readWorkspace } = await workspace()
+  expect(readWorkspace('shell', 'screen', 'acc')).toEqual(screen)
+  expect(readWorkspace('placement', 'app', 'acc')).toEqual({ placements: { 'app:notes': { projectId: 'p', sessionId: 's' } } })
   expect(left('gugu.screen-layout.v1', 'gugu.app-placement.v1')).toEqual([])
 })
 
@@ -67,7 +71,7 @@ it('per-account memories: tab placement, participant panes, recent tasks, recent
     await import('../../../apps/desktop/src/components/referralPreview/ReferralPreview')
   })
   expect(readViewState({ conversation: '', panel: 'tab-placement', account: 'acc' })).toEqual({ placements: { 'folder:/docs': 'beside' } })
-  expect(readViewState({ conversation: '', panel: 'participant-panes', account: 'acc' })).toEqual({ rightWidth: 520, placements: {} })
+  expect((await workspace()).readWorkspace('placement', 'participants', 'acc')).toEqual({ rightWidth: 520, placements: {} })
   expect(readViewState({ conversation: '', panel: 'recent-tasks', account: 'acc' })).toEqual({ ids: ['t1', 't2'] })
   expect(readViewState({ conversation: 'c1', panel: 'search-recent', account: 'acc' })).toEqual({ words: ['alpha'] })
   expect(readViewState({ conversation: '*', panel: 'search-recent', account: 'acc' })).toEqual({ words: ['beta'] })
@@ -77,12 +81,13 @@ it('per-account memories: tab placement, participant panes, recent tasks, recent
 })
 
 it('the phone\'s folded and expanded projects', async () => {
-  const { readInterface } = await start({
+  await start({
     'gugu.agent-watch.collapsed.projects': JSON.stringify(['p1']),
     'gugu.agent-watch.more.projects': JSON.stringify(['p2', 3]),
   }, async () => {
     await import('../../../apps/desktop/src/mobile/agent-watch/ProjectsPage')
   })
+  const { readInterface } = await workspace()
   expect(readInterface('gugu.agent-watch.collapsed.projects')).toEqual(['p1'])
   expect(readInterface('gugu.agent-watch.more.projects')).toEqual(['p2'])
   expect(left('gugu.agent-watch.collapsed.projects', 'gugu.agent-watch.more.projects')).toEqual([])
@@ -98,10 +103,11 @@ it('with no account known at the start (signed out, or a version that kept no la
   await import('../../../apps/desktop/src/session/renderer/features/global-search/search-session')
   const { readViewState } = await table()
   expect(left('gugu.screen-layout.v1', 'gugu.globalSearch.recent'), 'nothing moved yet').toEqual(['gugu.screen-layout.v1', 'gugu.globalSearch.recent'])
-  expect(readViewState({ conversation: '', panel: 'screen', account: '' }), 'never under an empty account').toEqual({})
+  const { readWorkspace } = await workspace()
+  expect(readWorkspace('shell', 'screen', ''), 'never under an empty account').toBeUndefined()
   const { publishRendererSession } = await import('../../../apps/desktop/src/lib/sessionPublication')
   publishRendererSession('SIGNED_IN', { user: { id: 'first-account' } } as never)
-  expect(readViewState({ conversation: '', panel: 'screen', account: 'first-account' })).toEqual({ snapshot: screen })
+  expect(readWorkspace('shell', 'screen', 'first-account')).toEqual(screen)
   expect(readViewState({ conversation: 'c1', panel: 'search-recent', account: 'first-account' })).toEqual({ words: ['alpha'] })
   expect(left('gugu.screen-layout.v1', 'gugu.globalSearch.recent')).toEqual([])
 })

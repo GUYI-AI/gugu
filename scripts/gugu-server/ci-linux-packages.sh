@@ -89,7 +89,7 @@ for arch in x64 arm64; do
       echo "glibc ok: $f -> $got"
     done <<< "$native_files"
     # 数据目录按包的通道定(正式版 ~/.gugu-server,Beta ~/.gugu-server-beta):问它自己,❌ 写死。
-    home=$(su smoke -c "$d/bin/gugu-server status" | sed -n "s/^数据目录:\(.*\)\$/\1/p")
+    home=$(su smoke -c "$d/bin/gugu-server status --json" | sed -n "s/.*\"home\":\"\([^\"]*\)\".*/\1/p")
     [ -n "$home" ] || { echo "::error::$PKG 的 status 没报数据目录"; exit 1; }
     # Beta 包必须带 GUGU_TIER=beta 出厂,否则目录、单元名、tmux 标签都按正式版走。
     case "$PKG:$home" in *-beta.*:*.gugu-server-beta) ;; *-beta.*:*) echo "::error::$PKG 是 Beta 包,数据目录却是 $home(没带 GUGU_TIER=beta?)"; exit 1 ;; esac
@@ -105,7 +105,7 @@ for arch in x64 arm64; do
       echo beta > "$legacy/channel"
       ln -s "$legacy/current/bin/gugu-server" /home/smoke/.local/bin/gugu-server
       chown -R smoke:smoke "$legacy" /home/smoke/.local
-      got=$(su smoke -c "/home/smoke/.local/bin/gugu-server status" | sed -n "s/^数据目录:\(.*\)\$/\1/p")
+      got=$(su smoke -c "/home/smoke/.local/bin/gugu-server status --json" | sed -n "s/.*\"home\":\"\([^\"]*\)\".*/\1/p")
       [ "$got" = "$legacy" ] || { echo "::error::$PKG lost its legacy installation home: $got"; exit 1; }
     ;; esac
     # Exercise the old supervisor contract before any current CLI prepares the account home.
@@ -115,7 +115,7 @@ for arch in x64 arm64; do
     grep -q "Not signed in; waiting for login" /tmp/run.log || { cat /tmp/run.log; echo "::error::$PKG 未进入等待登录"; exit 1; }
     case "$PKG" in *-beta.*)
       [ "$(readlink "$home")" = "$legacy" ] || { echo "::error::$PKG did not preserve its channel home"; exit 1; }
-      su smoke -c "/home/smoke/.local/bin/gugu-server-beta status" | grep -q "数据目录:$legacy" || exit 1
+      su smoke -c "/home/smoke/.local/bin/gugu-server-beta status --json" | grep -qF "\"home\":\"$legacy\"" || exit 1
     ;; esac
     # 守护进程不加载主进程;原生模块(任务库 better-sqlite3、终端 node-pty)是在账号进程里加载的。
     # 造一个没登录的空账号,直接起它的进程,看任务页后端起没起来 —— 这才证明原生模块在这台机器上能加载。

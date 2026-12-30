@@ -1,3 +1,4 @@
+import { VoiceCallEntry } from '@renderer/features/sessions/voice-call/voice-call-control'
 import { useObserver } from 'mobx-react-lite'
 import { hostNow } from '@/lib/devices/hostClocks'
 import { AnnotationTray } from '@renderer/features/sessions/annotations/annotation-tray'
@@ -12,7 +13,6 @@ import { useConversationVisibility } from '@/components/chat/useConversationVisi
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
-import { PhoneSessionDraftRecovery } from '../../mobile/local-agent/PhoneSessionDraftRecovery'
 import { usePhoneInterruptedRetry } from './usePhoneInterruptedRetry'
 import { machineAppVersion, machineRpc } from './sessionpage-rpc'
 import { sessionTimelineClient, readConversationFile } from '@/components/session-watch/sessionTimelineClient'
@@ -28,9 +28,10 @@ import { useMobileSlashMenu } from './useMobileSlashMenu'
 import { matchesAdvertisedCommand, workSlashCommand } from './mobile-slash-menu'
 import { useTheme } from '@/store/theme'
 import { useSessionConversationDraft } from './use-session-conversation-draft'
+import { cancelWaitingInput } from '@/lib/agents/cancelWaitingInput'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useConversationQueue } from '@/components/chat/useConversationQueue'
-import { phoneManualHostPrompts, phoneWaitingReceipts } from './phone-input-queue'
+import { oldPhoneQueue } from '@renderer/features/sessions/old-phone-host'
 import { SessionTranscriptView } from '@/components/assistant-ui/session-transcript-view.aui'
 import { AgentConversationComposer } from '@renderer/lib/chat/agent-conversation-view'
 import { useDraftAttachmentPreview } from '../chat/useDraftAttachmentPreview'
@@ -41,13 +42,16 @@ import { translateSessionMessage } from '@renderer/localization/locale-store'
 import type { SettlementResponse, SessionpageSessionRespondResult, SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import { withFileLinkLines } from '@gugu/core/shared/ui/fileLinkLines'
 import { chatService } from '@/lib/chat'
+import { useAuth } from '@/store/auth'
 import { getRendererSession } from '@/lib/sessionPublication'
 import { agentFolderChat } from '@/lib/sessionConversation'
 import type { AgentWatchTimeline } from './agent-watch-store'
-import type { PendingSend } from './pending-sends'
+import type { FirstPrompt } from './use-timeline-session'
 import { stopBackgroundTask } from './sessionpage-rpc'
 import { ConversationSettlements } from '@/components/chat/ConversationSettlements'
 import { useSettlementApproval } from '@/components/chat/settlement-approval'
+import { PASSWORD_ASK_REJECT } from '@gugu/core/shared/passwordBetaProtocol'
+import { PasswordRequestDock } from '@/session/renderer/features/apps/session-password-request'
 import { useConversationOptions } from '@/components/chat/useConversationOptions'
 import { useOpenedOutputOpener } from './opened-output-opener'
 import { sessionWorkingCopyReader } from '@/components/appSlot/phone-working-copy-file'
@@ -59,6 +63,8 @@ import { classifyFileLink } from '@gugu/core/shared/ui/guguLink'
 import { ComposerToolbarButton, ComposerAttachButton } from '@/components/chat/ComposerAttachButton'
 import { useSessionPhoneTray } from '@/components/chat/useSessionPhoneTray'
 import { messageForUser } from '@/lib/userFacingError'
+import { opensFile, type OpenedFiles } from '@gugu/core/cloud/devices'
+import { sessionFlowText } from './session-flow-catalog'
 import { messageFailureNotice, type MessageFailureAttempt } from '@/lib/messageFailureNotice'
 import { runNativeInputAction } from '@/lib/nativeInputFailureNotice'
 import { resendNativeInputByPerson } from '@/lib/nativeInputResend'
@@ -73,9 +79,9 @@ import { projectPhonePendingInputs } from './phone-pending-inputs'
 import { waitingInQueue } from '@/lib/agents/pendingSessionDeliveries'
 import { hostRowPrompts, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { hostEmitsInserts } from '@/lib/agents/hostEmitsInserts'
-import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 import { useSessionLifeView } from './useSessionLifeView'
-import type { LifeView } from '@/session/shared/core/sessions/session-life'
+import { useHostStartFailure } from './useHostStartFailure'
+import { lifeAtRest, type LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
 import { markNeedsYouSessionSeen } from '@/components/needsYou/useNeedsYouSessions'
@@ -96,7 +102,12 @@ type SessionConversationProps = {
   sessionRuntime: SessionpageSessionSummary['runtime']; respondingItemId: string | null
   onRespond: (input: SettlementResponse) => Promise<SessionpageSessionRespondResult>; onSend: (text: string, annotations?: TurnAnnotation[]) => Promise<void>
   onBeforeSend?: () => void
-  pendingSends: readonly PendingSend[]; sending: boolean; agentWorking: boolean
+  /** Whether its agent opens files (`agentOpensFiles`): none is sent to one that does not, and a long paste stays words. */
+  opensFiles?: OpenedFiles
+  onVoiceSend?: (text: string, id: string) => Promise<void>
+  /** A new session's first prompt, while its machine has not reported it. */
+  pendingFirstPrompt?: FirstPrompt | null
+  agentWorking: boolean
   headerRunning?: boolean
   /** A failed timeline read leaves history visible with no confirmed live turn. */
   timelineUnavailable?: boolean
@@ -121,13 +132,23 @@ type SessionOutputs = ReturnType<typeof useSessionConversationOutputs>
 type ComposerQueue = ReturnType<typeof useConversationQueue>
 type ReceivedInputs = ReturnType<typeof useSessionReceivedInputs>
 
+function mobileCallState(timeline: AgentWatchTimeline, agentWorking: boolean) {
+  return {
+    idle: timeline.runtime?.generating === false && !agentWorking && !timeline.runtime.activeTurnId && !timeline.liveReply,
+    queued: timeline.queuedPrompts,
+    activeTurnId: timeline.runtime?.activeTurnId,
+    waiting: Object.values(timeline.settlements).some(item => item.state === 'pending'),
+  }
+}
+
 /** The phone supplies session data and RPC actions to the same project conversation UI. */
 export function SessionConversation({ timeline, deviceId, sessionId, projectId, agentName, agentUserId, harness, draft, onDraftApplied, startupPrompt, phoneHost = false, local = false, nativeRecord = false, hostReachable = true,
-  machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, pendingSends, sending, agentWorking,
+  machineLabel, sessionRuntime, respondingItemId, onRespond, onSend, onVoiceSend, pendingFirstPrompt = null, agentWorking, opensFiles = 'all',
   onStop, stopping, footerNotice, composerControls, permissionsInWork = false, onLoadOlder, onHeldShown, onAtBottom, emptyNote, onBeforeSend,
   unseen = false, timelineUnavailable = false,
 }: SessionConversationProps) {
   const { resolvedLocale } = useLocale()
+  const voiceOwnerId = useAuth().user?.id
   const { theme } = useTheme()
   const visibility = useConversationVisibility(true)
   const localClient = local ? sessionTimelineClient(true) : null
@@ -164,18 +185,18 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const slash = useConversationSlash(mobile, phoneHost, sessionRuntime,
     { deviceId, sessionId, local, reachable: hostReachable, harness, projectId })
   const workOwnsPermissions = composerWorkControlsPermissions(mobile, permissionsInWork, composerControls, options)
-  const { senderInputs, life, draftKey, queue } = useSessionComposerQueue(timeline,
-    { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, steers: options.steers })
+  const { senderInputs, life, draftKey, queue, deliveries } = useSessionComposerQueue(timeline,
+    { deviceId, sessionId, local, phoneHost, hostReachable, steers: options.steers })
   const quotes = usePhoneSessionQuotes({ deviceId, sessionId, timeline, draftText, setDraftText, queue: queue.props, onLoadOlder, editor, view })
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
   const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId, deviceId, sessionId,
     draftKey, shown: visibility.shown, mobile }, editor, inFlight, setAttachments)
   const { addFiles, changeAttachments } = sessionAttachmentActions(attachmentState, uploads, mobile)
-  const phoneTray = useSessionPhoneTray({ mobile, enabled: mobile && visibility.shown && !sending && !stopping && !quotes.composer.queuedPromptEdit,
+  const phoneTray = useSessionPhoneTray({ mobile, enabled: mobile && visibility.shown && !stopping && !quotes.composer.queuedPromptEdit,
     shown: visibility.shown, session: JSON.stringify([deviceId, sessionId]), editor, fileInput: input, addFiles,
     draft: { files: attachments.flatMap(item => uploads.draftFile(item.id) ?? []), remove: file => changeAttachments(attachments.filter(item => uploads.draftFile(item.id) !== file)) } })
   useConversationComposerHandoff(sessionId, visibility.shown, editor, { addFiles, setDraftText, draftText })
-  const send = sessionSubmit({ deviceId, sessionId, onSend, onBeforeSend, sending, stopping },
+  const send = sessionSubmit({ deviceId, sessionId, onSend, onBeforeSend, stopping, opensFiles },
     { inFlight, submissionFailures, sendTarget, composerDraft, attachmentState, uploads, annotationDraft, quotes, resolvedLocale, view, slash })
   const submit = async (value: string) => {
     const command = slash.query && workSlashCommand(value)
@@ -183,7 +204,6 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     if (workSlashCommand(editor.current?.getText() ?? '')) editor.current?.clear()
     workView.current(command)
   }
-  const recoveryComposer = useSessionDraftRecovery(composerDraft, attachments)
   const outputs = useSessionConversationOutputs(deviceId, sessionId, local, setDraftText)
   const { openFile, handlers: outputHandlers } = outputs
   const background = usePhoneBackgroundTasks(deviceId, sessionId, timeline.turns, dismissals, !phoneHost, timeline.subagents, local, timeline.runtime)
@@ -192,24 +212,32 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const { placeableLife, waiting, projectedInputs, pendingPrompt } = useSessionPendingPrompts(
     timeline, sessionId, senderInputs, life.view, startupPrompt, emitsInserts)
   const turns = timeline.turns
+  // One its host refused is drawn by its own row, with why and its resend, ❌ by this page's first copy as still going.
+  const goingFirstPrompt = senderInputs.some(input => input.id === pendingFirstPrompt?.id && input.admission === 'rejected') ? null : pendingFirstPrompt
   const { received, lifeView, pendingMessages } = useSessionReceivedInputs(
-    timeline, { sessionId, phoneHost }, { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs, emitsInserts })
+    timeline, { life, placeableLife, deliveries, waiting, projectedInputs, senderInputs, emitsInserts })
+  const startFailure = useHostStartFailure(life.view, { deviceId, sessionId, local, phoneHost,
+    machine: local ? null : machineLabel ?? null, onError: setBackgroundError })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
-    { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
+    { hostReachable, giveBack: composerDraft.restoreNote, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart: startFailure.retry },
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
   const composer = renderSessionComposer(
-    { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
-      phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName },
-    { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
+    { sessionId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
+      stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles },
+    { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
       workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
-      receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray },
+      receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview,
+      phoneTray },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
-    <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? pendingSends[0] ?? null} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background}
-      onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null); reading.onReady(ready) }} className="relative min-h-0 flex-1" />
-    {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>{outputs.panel}{options.confirmation}{draftPreview.panel}
+    <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? goingFirstPrompt} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background} condition={startFailure.condition}
+      onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null) }} className="relative min-h-0 flex-1" />
+    {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>
+    {onVoiceSend ? <VoiceCallEntry mobileOwnerId={voiceOwnerId} key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
+        mobileState={mobileCallState(timeline, agentWorking)}
+        eligible={visibility.shown && !timelineUnavailable} reachable={hostReachable} turns={timeline.turns} panelRef={visibility.ref} send={onVoiceSend} /> : null}{outputs.panel}{options.confirmation}{draftPreview.panel}
   </MessageProvider></SessionUiTheme>
 }
 
@@ -261,19 +289,20 @@ function composerWorkControlsPermissions(mobile: boolean, permissionsInWork: boo
 }
 
 function useSessionComposerQueue(timeline: AgentWatchTimeline,
-  { deviceId, sessionId, local, phoneHost, hostReachable, pendingSends, steers }:
-    SessionLocation & Required<Pick<SessionConversationProps, 'hostReachable' | 'pendingSends'>>
+  { deviceId, sessionId, local, phoneHost, hostReachable, steers }:
+    SessionLocation & Required<Pick<SessionConversationProps, 'hostReachable'>>
     & { steers: ConversationOptions['steers'] },
 ) {
   const senderInputs = useQueuedSessionInputs(sessionId)
   const account = useSessionInputAccount()
-  const life = useSessionLifeView(deviceId, sessionId, local, !phoneHost && hostReachable,
-    timeline.queuedPrompts.length > 0 || pendingSends.length > 0 || senderInputs.length > 0)
+  const life = useSessionLifeView({ deviceId, local, phoneHost }, sessionId, hostReachable)
   const draftKey = `${account}/${deviceId}/${sessionId}`
   // The waiting messages are their host's (queued on another surface, or held by a stop); every change goes to it.
   // This surface queues none of its own: a send while the agent works goes in now.
-  const queue = useConversationQueue({ deviceId, sessionId, local, phoneHost }, phoneManualHostPrompts(timeline.queuedPrompts), steers)
-  return { senderInputs, life, draftKey, queue }
+  const { queued, deliveries } = useMemo(() => oldPhoneQueue(sessionId, phoneHost, timeline.queuedPrompts),
+    [sessionId, phoneHost, timeline.queuedPrompts])
+  const queue = useConversationQueue({ deviceId, sessionId, local, phoneHost }, queued, steers)
+  return { senderInputs, life, draftKey, queue, deliveries }
 }
 
 function useReceiveSessionEditor(editor: EditorRef, draftText: string,
@@ -347,7 +376,7 @@ function useConversationComposerHandoff(sessionId: string, shown: boolean, edito
   }, [sessionId, shown, editor])
 }
 
-function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps, 'sending' | 'stopping'>,
+function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps, 'stopping'> & { opensFiles: OpenedFiles },
   { inFlight, submissionFailures, sendTarget, composerDraft, attachmentState, uploads, annotationDraft, quotes, resolvedLocale, view, slash }: {
     inFlight: InFlightSubmission
     submissionFailures: RefObject<Map<string, SubmissionFailure>>
@@ -362,12 +391,12 @@ function sessionSubmit(target: SessionSendTarget & Pick<SessionConversationProps
     slash: ReturnType<typeof useMobileSlashMenu>
   },
 ) {
-  const { deviceId, sessionId, sending, stopping } = target
+  const { deviceId, sessionId, stopping, opensFiles } = target
   const { attachments, attachmentsRef, setAttachments } = attachmentState
   const currentSendTarget = () => conversationSendTarget(sendTarget.current, target)
-  const checkBeforeSend = (attempt: MessageFailureAttempt) => checkSessionSend(currentSendTarget, attempt)
+  const checkBeforeSend = (attempt: MessageFailureAttempt) => checkSessionSend(currentSendTarget, attempt, opensFiles, attachmentsRef.current)
   const submit = async (value: string) => {
-    if (sending || stopping || inFlight.current) return
+    if (stopping || inFlight.current) return
     const annotated = annotationDraft.items
     const retained = currentAnnotationImages(annotated, attachmentsRef.current)
     uploads.keepOnly(new Set(retained.map(item => item.id))); setAttachments(retained)
@@ -421,8 +450,12 @@ function reportSendFailure(error: unknown, attempt: MessageFailureAttempt) {
   return attempt.failed({ title: translateSessionMessage('acpFailure.sendMessage'), description: messageForUser(error), variant: 'destructive' })
 }
 
-function checkSessionSend(currentSendTarget: () => Pick<SessionSendTarget, 'onSend' | 'onBeforeSend'>, attempt: MessageFailureAttempt) {
-  try { currentSendTarget().onBeforeSend?.(); return true }
+function checkSessionSend(currentSendTarget: () => Pick<SessionSendTarget, 'onSend' | 'onBeforeSend'>, attempt: MessageFailureAttempt, opened: OpenedFiles, attachments: readonly ComposerAttachment[]) {
+  try {
+    if (attachments.some(({ name, mimeType }) => !opensFile(opened, { name, type: mimeType }))) throw new Error(sessionFlowText(opened === 'text' ? 'errors.phoneReadsTextOnly' : 'errors.phoneReadsNoFiles'))
+    currentSendTarget().onBeforeSend?.()
+    return true
+  }
   catch (error) {
     reportSendFailure(error, attempt)
     return false
@@ -466,13 +499,6 @@ function completeSessionSubmission(
   for (const file of sentAttachments) uploads.forget(file.id)
 }
 
-function useSessionDraftRecovery(composerDraft: ConversationDraft, attachments: ComposerAttachment[]) {
-  const recoveryState = useRef({ text: composerDraft.text, attachments })
-  recoveryState.current = { text: composerDraft.text, attachments }
-  const recoveryComposer = useMemo(() => ({ getState: () => recoveryState.current, setText: composerDraft.setText }), [composerDraft.setText])
-  return recoveryComposer
-}
-
 function useSessionConversationOutputs(deviceId: string, sessionId: string, local: boolean,
   setDraftText: ConversationDraft['setText'],
 ) {
@@ -493,10 +519,10 @@ function useSessionPendingPrompts(timeline: AgentWatchTimeline, sessionId: strin
   const placeableLife = useMemo(() => withoutWaiting(lifeView, tail), [lifeView, tail])
   // Drawn in the queue from here, whatever drew it in the conversation before (a stop held it after it went).
   const waiting = useMemo(() => waitingIds(lifeView, tail), [lifeView, tail])
-  const hostInputs = useMemo(() => sessionHostInputs(placeableLife?.pending.items, timeline.queuedPrompts),
-    [placeableLife?.pending.items, timeline.queuedPrompts])
+  const hostInputs = useMemo(() => placeableLife?.pending.items ?? [], [placeableLife?.pending.items])
+  const atRest = lifeView !== null && lifeAtRest(lifeView)
   const projectedInputs = useMemo(() => projectPhonePendingInputs(pendingInput.current.sessionId === sessionId ? pendingInput.current.prompts : [],
-    senderInputs, hostInputs, nativeTurns, emitsInserts).filter(input => !waiting.has(input.id)), [sessionId, senderInputs, hostInputs, nativeTurns, waiting, emitsInserts])
+    senderInputs, hostInputs, nativeTurns, emitsInserts, atRest).filter(input => !waiting.has(input.id)), [sessionId, senderInputs, hostInputs, nativeTurns, waiting, emitsInserts, atRest])
   const projectedInput = projectedInputs[0]
   const pendingPrompt = projectedInput && startupPrompt?.id === projectedInput.id
     ? { ...projectedInput, starting: startupPrompt.starting } : projectedInput
@@ -504,19 +530,12 @@ function useSessionPendingPrompts(timeline: AgentWatchTimeline, sessionId: strin
   return { placeableLife, waiting, projectedInputs, pendingPrompt }
 }
 
-function sessionHostInputs(pending: LifeView['pending']['items'] | undefined, queued: AgentWatchTimeline['queuedPrompts']) {
-  const inputs = [...(pending ?? [])]
-  for (const receipt of phoneWaitingReceipts(queued)) if (!inputs.some(input => input.messageId === receipt.messageId)) inputs.push(receipt)
-  return inputs
-}
-
 function useSessionReceivedInputs(timeline: AgentWatchTimeline,
-  { sessionId, phoneHost }: Pick<SessionLocation, 'sessionId' | 'phoneHost'>,
-  { life, placeableLife, waiting, pendingSends, projectedInputs, senderInputs, emitsInserts }: {
+  { life, placeableLife, deliveries, waiting, projectedInputs, senderInputs, emitsInserts }: {
     life: ReturnType<typeof useSessionLifeView>
     placeableLife: LifeView | null
+    deliveries: LifeView | null
     waiting: ReadonlySet<string>
-    pendingSends: readonly PendingSend[]
     projectedInputs: ReturnType<typeof useSessionPendingPrompts>['projectedInputs']
     senderInputs: readonly SessionInput[]
     /** The host draws the messages it holds in the timeline (`hostEmitsInserts`): the page draws none of its rows. */
@@ -527,23 +546,13 @@ function useSessionReceivedInputs(timeline: AgentWatchTimeline,
   // Commands read the host view at click time; a new view must not republish them (see `commands`).
   const lifeView = useRef(life.view)
   lifeView.current = life.view
-  // Phone-host jobs expose their waiting envelope through the existing native queue snapshot.
-  const phonePending = useMemo(() => phoneHost ? phonePendingView(sessionId, timeline.queuedPrompts) : null,
-    [phoneHost, sessionId, timeline.queuedPrompts])
-  const receivedInputs = useMemo(() => emitsInserts ? [] : hostRowPrompts(phonePending ?? placeableLife, nativeTurns, undefined, timeline.hasOlder)
-    .filter(input => !waiting.has(input.id)), [emitsInserts, phonePending, placeableLife, nativeTurns, timeline.hasOlder, waiting])
+  const receivedInputs = useMemo(() => emitsInserts ? [] : hostRowPrompts(placeableLife ?? deliveries, nativeTurns, undefined, timeline.hasOlder)
+    .filter(input => !waiting.has(input.id)), [emitsInserts, placeableLife, deliveries, nativeTurns, timeline.hasOlder, waiting])
   const received = useRef<{ inputs: readonly PendingPrompt[] }>({ inputs: [] })
   received.current = { inputs: receivedInputs }
-  const pendingMessages = useMemo(() => [...receivedInputs, ...projectedInputs.slice(1), ...projectRejectedSessionInputs(senderInputs, nativeTurns), ...pendingSends.slice(1).map(send => ({
-    ...send, held: true, delivery: { state: 'sending' as const },
-  }))], [receivedInputs, projectedInputs, pendingSends, senderInputs, nativeTurns])
+  const pendingMessages = useMemo(() => [...receivedInputs, ...projectedInputs.slice(1), ...projectRejectedSessionInputs(senderInputs, nativeTurns)],
+    [receivedInputs, projectedInputs, senderInputs, nativeTurns])
   return { received, lifeView, pendingMessages }
-}
-
-function phonePendingView(sessionId: string, queued: AgentWatchTimeline['queuedPrompts']): LifeView {
-  return { sessionId, version: 0, kind: 'ready', stage: null, hold: null, failure: null, lastExit: null, nativeSession: null,
-    pending: { count: queued.length, items: queued.flatMap((input, seq) => readDeliveryEnvelope(input.text)
-      ? [{ seq, messageId: input.id, text: input.text, preview: input.text, kind: 'session-direct' as const, state: 'queued' as const, failure: null }] : []) } }
 }
 
 function useSessionUserAttachments(deviceId: string, local: boolean, openFile: SessionOutputs['openFile']) {
@@ -566,7 +575,9 @@ function useSessionUserAttachments(deviceId: string, local: boolean, openFile: S
 function useSessionTranscriptCommands(
   { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
     SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
-  { received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError }: {
+  { hostReachable, giveBack, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart }: {
+    hostReachable: boolean | undefined
+    giveBack: ConversationDraft['restoreNote']
     received: ReceivedInputs['received']
     lifeView: ReceivedInputs['lifeView']
     openFile: SessionOutputs['openFile']
@@ -575,14 +586,20 @@ function useSessionTranscriptCommands(
     localClient: ReturnType<typeof sessionTimelineClient> | null
     setDismissals: (update: (previous: number) => number) => void
     setBackgroundError: (value: string | null) => void
+    retryStart: () => void
   },
 ) {
   const rejectedInputCommands = useRejectedSessionInputCommands(sessionId)
+  const giveBackNow = useRef(giveBack)
+  giveBackNow.current = giveBack
   const phoneRetryCommands = usePhoneInterruptedRetry(phoneHost, deviceId, sessionId)
   const userAttachments = useSessionUserAttachments(deviceId, local, openFile)
   // Publishing new commands remeasures every Solid transcript row. Editing a
   // phone draft must not rebuild the history before its outbox commit can run.
-  const commands = useMemo<ChatCommands>(() => ({
+  const commands = useMemo<ChatCommands>(() => {
+    // On the desktop what is clicked here is asked on this session's page: a file opens beside it.
+    const page = phoneHost || !projectId ? null : { kind: 'session' as const, projectId, sessionId }
+    return ({
     ...rejectedInputCommands,
     ...phoneRetryCommands,
     onRetrySend: id => retrySessionConversationInput(id, { deviceId, sessionId, local },
@@ -592,12 +609,15 @@ function useSessionTranscriptCommands(
       if (rejectedInputCommands.canDiscardSend?.(id)) return rejectedInputCommands.onDiscardSend?.(id)
       void runNativeInputAction(sessionId, id, local ? null : deviceId, () => machineRpc(deviceId, local).sessions.lifeDiscard(sessionId, id))
     },
+    ...(hostReachable === false ? {} : { onCancelSend: (id: string) => {
+      const row = lifeView.current?.pending.items.find(item => item.messageId === id)
+      if (row) void cancelWaitingInput({ id, text: row.text, discard: () => machineRpc(deviceId, local).sessions.lifeDiscard(sessionId, id), giveBack: giveBackNow.current })
+    } }),
     ...(nativeRecord && !phoneHost ? userAttachments : { onViewAttachment: userAttachments.onViewAttachment }),
     classifyLink: classifyFileLink,
     onOpenWebLink: href => refuseUnopenableLink(href),
     onUnopenableLink: () => refuseLink(null),
-    // On the desktop a link here is asked on this session's page (`followConversationLink`): a folder file opens beside it.
-    onOpenLink: href => followConversationLink(href, phoneHost || !projectId ? null : { kind: 'session', projectId, sessionId }), onOpenSender: openMessageSender,
+    onOpenLink: href => followConversationLink(href, page), conversationPage: () => page, onOpenSender: openMessageSender,
     onOpenFile: ({ path, source }) => openFile(path, source),
     // The session's turns are stamped on its machine's clock: time them on that clock (`@@@host-clock`).
     readToolImage: async (itemId, index) => {
@@ -610,11 +630,13 @@ function useSessionTranscriptCommands(
     ...quotes.commands,
     onDismissBackgroundTask: ({ entryId }) => { dismissSubagent(sessionId, entryId); setDismissals(value => value + 1) },
     ...outputHandlers, conversationAgentName: () => agentName, onStop, onHeldShown,
+    // The one condition row this page draws is the failed start's, with one action.
+    onConditionAction: retryStart,
     onStopBackgroundTask: ({ stopId }) => {
       setBackgroundError(null)
       void (localClient?.stopBackgroundTask ?? stopBackgroundTask)(deviceId, sessionId, stopId).catch(error => setBackgroundError(messageForUser(error)))
     },
-  }), [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError])
+  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError, hostReachable, retryStart])
   return commands
 }
 
@@ -636,7 +658,8 @@ function renderWorkComposerHeader(modelControl: ReactNode, composerControls: Non
         onEffortChange: options.props.onEffortChange, fastMode: options.props.fastMode, onFastModeChange: options.props.onFastModeChange,
         fastModePending: options.fastModePending,
         ...(workOwnsPermissions ? { permissionModeOptions: options.props.permissionModeOptions,
-          detachedPermissionLabel: options.props.detachedPermissionLabel, selectedPermissionMode: options.props.selectedPermissionMode, onPermissionModeChange: options.props.onPermissionModeChange } : {}),
+          detachedPermissionLabel: options.props.detachedPermissionLabel, selectedPermissionMode: options.props.selectedPermissionMode, onPermissionModeChange: options.props.onPermissionModeChange,
+          permissionMenuFooter: options.props.permissionMenuFooter } : {}),
       })
 }
 
@@ -648,16 +671,17 @@ function sessionComposerPrompts(queued: ComposerQueue['props']['queuedPrompts'],
   return [...queued, ...sent.map(row => ({ id: row.messageId, text: row.text, origin: 'manual' as const, locked: true }))]
 }
 
-function canSubmitSessionComposer(sending: boolean, stopping: boolean, text: string, attachmentCount: number, annotationCount: number) {
-  return !sending && !stopping && (!!text.trim() || attachmentCount > 0 || annotationCount > 0)
+function canSubmitSessionComposer(stopping: boolean, text: string, attachments: readonly ComposerAttachment[], annotationCount: number) {
+  // A failed file holds the message back (sessionSubmit), so the button says so.
+  if (attachments.some(file => file.state === 'error')) return false
+  return !stopping && (!!text.trim() || attachments.length > 0 || annotationCount > 0)
 }
 
 function sessionComposerAnnotationTray(sessionId: string, count: number,
-  { submit, editor, composerDraft, sending, stopping, quotes, inFlight, uploads, setAttachments }: {
+  { submit, editor, composerDraft, stopping, quotes, inFlight, uploads, setAttachments }: {
     submit: ReturnType<typeof sessionSubmit>
     editor: EditorRef
     composerDraft: ConversationDraft
-    sending: boolean
     stopping: boolean
     quotes: SessionQuotes
     inFlight: InFlightSubmission
@@ -665,23 +689,22 @@ function sessionComposerAnnotationTray(sessionId: string, count: number,
     setAttachments: AttachmentState['setAttachments']
   },
 ) {
-  return count ? <AnnotationTray conversation={{ kind: 'session', sessionId }} onSend={() => { void submit(editor.current?.getText() ?? composerDraft.text) }} enabled={!sending && !stopping && !quotes.composer.queuedPromptEdit}
+  return count ? <AnnotationTray conversation={{ kind: 'session', sessionId }} onSend={() => { void submit(editor.current?.getText() ?? composerDraft.text) }} enabled={!stopping && !quotes.composer.queuedPromptEdit}
     onRemove={id => { if (!inFlight.current) { const imageId = annotationImageId(id); uploads.forget(imageId); setAttachments(current => current.filter(file => file.id !== imageId)) } }} /> : null
 }
 
 function renderSessionComposer(
-  { sessionId, deviceId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
-    phoneHost, sending, stopping, harness, composerControls, agentWorking, onStop, agentName }: Pick<SessionConversationProps,
-    'sessionId' | 'deviceId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
-    | 'sending' | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { phoneHost: boolean },
-  { approval, mobile, life, backgroundError, recoveryComposer, queue, input, addFiles, quotes, options,
+  { sessionId, timeline, sessionRuntime, machineLabel, respondingItemId, onRespond, footerNotice,
+    stopping, harness, composerControls, agentWorking, onStop, agentName, opensFiles }: Pick<SessionConversationProps,
+    'sessionId' | 'timeline' | 'sessionRuntime' | 'machineLabel' | 'respondingItemId' | 'onRespond' | 'footerNotice'
+    | 'stopping' | 'harness' | 'composerControls' | 'agentWorking' | 'onStop' | 'agentName'> & { opensFiles: OpenedFiles },
+  { approval, mobile, life, backgroundError, queue, input, addFiles, quotes, options,
     workOwnsPermissions, workView, slash, composerDraft, attachments, annotationItems,
     receiveEditor, submit, editor, inFlight, uploads, setAttachments, changeAttachments, draftPreview, phoneTray }: {
     approval: ReturnType<typeof useSettlementApproval>
     mobile: boolean
     life: ReturnType<typeof useSessionLifeView>
     backgroundError: string | null
-    recoveryComposer: ReturnType<typeof useSessionDraftRecovery>
     queue: ComposerQueue
     input: RefObject<HTMLInputElement | null>
     addFiles: ReturnType<typeof sessionAttachmentActions>['addFiles']
@@ -709,7 +732,6 @@ function renderSessionComposer(
     {footerNotice}
     {backgroundError ? <div role="alert">{backgroundError}</div> : null}
     {life.error ? <div role="alert">{life.error}</div> : null}
-    {phoneHost ? <PhoneSessionDraftRecovery deviceId={deviceId} sessionId={sessionId} composer={recoveryComposer} sending={sending} /> : null}
     {queue.error ? <div role="alert">{queue.error}</div> : null}
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
     {phoneTray.photoInputs}
@@ -718,19 +740,20 @@ function renderSessionComposer(
       // Work holds the permissions only when it can change them; then the key below the draft gives way to it (phone-chat-dock.css).
       className={workOwnsPermissions ? 'gg-work-permissions' : undefined}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, workView) : undefined}
-      queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(sending, stopping, composerDraft.text, attachments.length, annotationItems.length)}
+      queuedPrompts={sessionComposerPrompts(queue.props.queuedPrompts, life.view, timeline.turns.at(-1))} mobile phoneActions={mobile} isWorking={agentWorking} canSubmit={canSubmitSessionComposer(stopping, composerDraft.text, attachments, annotationItems.length)}
       onStop={agentWorking && approval?.stoppable !== false ? onStop : undefined} editorApiRef={receiveEditor} queryCommands={slash.query} onCommand={slash.onCommand}
       permissionRequest={approval?.request} permissionQueueCount={approval?.queueCount} onResolvePermission={approval?.resolve} agentName={agentName}
+      takeover={approval?.run ? <PasswordRequestDock key={approval.run.requestId} request={approval.run} onRefuse={() => approval.resolve(PASSWORD_ASK_REJECT)} /> : undefined}
       editorOptions={{ clearOnSubmit: false, enterBehavior: 'newline', onCommandMenuOpenChange: slash.onOpenChange, inputRef: phoneTray.inputRef }}
       queuedPromptEdit={quotes.composer.queuedPromptEdit} onChangeQueuedPromptEdit={quotes.composer.changeQueuedPromptEdit} onFinishQueuedPromptEdit={quotes.composer.finishQueuedPromptEdit} renderQueuedPromptText={quotes.composer.renderQueuedPromptText}
       onInputChange={composerDraft.setText} onSubmit={submit} onSubmitWhileWorking={submit}
       attachmentExtra={sessionComposerAnnotationTray(sessionId, annotationItems.length,
-        { submit, editor, composerDraft, sending, stopping, quotes, inFlight, uploads, setAttachments })}
+        { submit, editor, composerDraft, stopping, quotes, inFlight, uploads, setAttachments })}
       attachments={attachments.filter(item => !isAnnotationImage(item.id) || item.state === 'error')} onAttachmentsChange={changeAttachments} onViewAttachment={draftPreview.open}
-      onRetryAttachment={uploads.retry} onFilesDropped={addFiles} onImageFilesDropped={addFiles}
-      phoneChatActions={mobile ? phoneTray.actions : undefined}
+      onRetryAttachment={uploads.retry} onFilesDropped={addFiles} longPasteAsFile={opensFiles !== 'none'} onImageFilesDropped={addFiles}
+      phoneChatActions={mobile ? header => phoneTray.actions(header) : undefined}
       voiceButton={mobile ? undefined : ComposerToolbarButton}
-      toolbarExtra={mobile ? undefined : <ComposerAttachButton disabled={sending} onPickFile={() => input.current?.click()} />} />
+      toolbarExtra={mobile ? undefined : <ComposerAttachButton onPickFile={() => input.current?.click()} />} />
     {phoneTray.panel}
   </>
 }

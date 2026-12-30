@@ -1,8 +1,11 @@
 import { APP_INSTALL_DIRECTORY } from '../../migrations/app-install-directory';
-import * as path from 'node:path';
 import { app } from 'electron';
+import { resetWindowApps } from './app-window-state';
 import { AppsService } from './apps-service';
+import { accountProcessModeOn } from '../../../../../shared/account-process-mode';
+import { sessionDataDirFor } from '../../../../../shared/session-layout';
 import { appDataDir } from './app-data';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /**
  * Where installed Apps live on this machine, and the app-wide
@@ -13,9 +16,36 @@ import { appDataDir } from './app-data';
  * [APP-BOOTSTRAP] (see embedded-boot.ts), so reading it at module load would
  * capture the pre-repoint path. Refs #2374.
  */
+let windowAccount: { accountId: string } | null | undefined = accountProcessModeOn() ? null : undefined;
+let service: AppsService | null = null;
+
+/** A selection lasts until a different account is shown, even if the same person returns later. */
+export function windowAppSelection(): { accountId: string } | null {
+  return windowAccount ?? null;
+}
+
+/** Only the desktop drawing another process's Apps selects a directory. A session host already runs there. */
+export function selectWindowApps(accountId: string | null): boolean {
+  if (windowAccount !== undefined && (windowAccount?.accountId ?? null) === accountId) return false;
+  resetWindowApps();
+  service = null;
+  windowAccount = accountId === null ? null : { accountId };
+  return true;
+}
+
+/** Whose the pages' storage is, of the browser and of Apps: the account shown here, or the one this process runs for. */
+export function pageStorageAccount(): string | null {
+  return windowAccount === undefined ? process.env.GUGU_SERVER_ACCOUNT ?? null : windowAccount?.accountId ?? null;
+}
+
+function appUserData(): string {
+  const data = app.getPath('userData');
+  if (windowAccount === null) throw new Error('No account is showing Apps in this window');
+  return windowAccount === undefined ? data : sessionDataDirFor(data, windowAccount.accountId);
+}
 
 export function appsRoot(): string {
-  return path.join(app.getPath('userData'), APP_INSTALL_DIRECTORY);
+  return dataPath(appUserData(), APP_INSTALL_DIRECTORY);
 }
 
 /**
@@ -25,15 +55,13 @@ export function appsRoot(): string {
 const APP_SOURCES_DIR_NAME = 'app-sources';
 
 export function appSourcesRoot(): string {
-  return path.join(app.getPath('userData'), APP_SOURCES_DIR_NAME);
+  return dataPath(appUserData(), APP_SOURCES_DIR_NAME);
 }
 
 /** #6387 The folder an extension's pages and its MCP programs share. */
 export function appDataRoot(appId: string): string {
-  return appDataDir(app.getPath('userData'), appId);
+  return appDataDir(appUserData(), appId);
 }
-
-let service: AppsService | null = null;
 
 export function appsService(): AppsService {
   service ??= new AppsService(appsRoot());

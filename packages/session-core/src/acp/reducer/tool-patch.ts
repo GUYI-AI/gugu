@@ -22,6 +22,11 @@ function patchFields(next: ToolCallItem, event: ToolEvent, keys: readonly (keyof
   }
 }
 
+/** Only an update carries an answer, and an answer once given is never cleared. */
+function patchApproval(next: ToolCallItem, event: ToolEvent): void {
+  if (event.kind === 'tool_update' && event.approval) next.approval = event.approval;
+}
+
 /**
  * The command a shell call ran, when its input names one as text. Claude Code titles every Bash call 「Bash」 and sends
  * `{"command":"cat x"}` with it, sometimes only in a later update: the command is what the row is about, ❌ the tool name.
@@ -41,6 +46,7 @@ export function commandOfToolInput(rawInput: string | null | undefined): string 
 export function patchToolEntity(item: ToolCallItem, event: ToolEvent): ToolCallItem {
   const next = { ...item };
   patchFields(next, event, ['toolName', 'toolKind', 'rawInput', 'rawOutput', 'inputSummary', 'terminalId', 'exitStatus', 'parentToolCallId', 'backgroundTaskId', 'backgroundTaskDone']);
+  patchApproval(next, event);
   if (event.title !== undefined) next.title = event.title ?? '';
   const command = next.kind === 'execute-tool-call' ? commandOfToolInput(event.rawInput) : undefined;
   if (command && next.kind === 'execute-tool-call') next.command = command;

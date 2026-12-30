@@ -40,6 +40,7 @@ const processor = createMarkdownParser(TRANSCRIPT_DIALECT, [remarkInlineMentions
  *                          streaming parser so tail chunks continue the stable prefix's ids.
  * @param uri             - Conversation URI forwarded to provider `.resolve()`.
  * @param files           - What the host read of the chat files it links: its file pills are built with it.
+ * @param startDisclosure - Disclosures already committed before this chunk, independent of text block boundaries.
  */
 export function parseMarkdownToBlocks(
   messageId: string,
@@ -47,15 +48,16 @@ export function parseMarkdownToBlocks(
   mentionProvider?: MentionProvider,
   startN = 0,
   uri?: string,
-  files?: FileLinkReadings
+  files?: FileLinkReadings,
+  startDisclosure = 0
 ): Block[] {
   if (!markdown.trim()) return [];
   const data: ParseData = { messageId, startN, uri, mentionProvider };
   const source = normalizeMarkdownSource(markdown);
   const file = new VFile({ value: source, data: data as unknown as Record<string, unknown> });
   const tree = processor.runSync(processor.parse(file), file) as Root;
-  const counter = { n: startN };
-  return treeToBlocks(tree, () => `${messageId}#${counter.n++}`, source, files);
+  let block = startN, disclosure = startDisclosure;
+  return treeToBlocks(tree, () => `${messageId}#${block++}`, () => `${messageId}:details:${disclosure++}`, source, files);
 }
 
 const flattened = new WeakMap<Block, Block>();

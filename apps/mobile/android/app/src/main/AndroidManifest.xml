@@ -27,10 +27,8 @@
                 <action android:name="app.gugu.chat.OPEN_PUSH" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- The launcher filter is added by prepare-android-application-icons.mts.
+                 This activity stays enabled for explicit intents, sharing, notifications and links. -->
 
             <!-- product spec —— 别的 App 的「分享」选咕咕(SEND / SEND_MULTIPLE),
                  与微信对文件的「用其他应用打开」(VIEW content://)。收下之后做什么由页面决定,
@@ -49,7 +47,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-            <intent-filter android:label="@string/share_target_open_with">
+            <intent-filter android:label="${guguShareLabel}">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="content" />
@@ -103,7 +101,16 @@
 
         </activity>
 
-        <!-- product spec —— 「后台守着」的那条常驻通知就是这个服务挂出来的。
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- product spec —— 「后台守着」(下面第二个服务)与手机智能体宿主(第一个)各是一个前台服务,
+             两个共用一条常驻通知:同一个通知 id,内容只由 GuguOngoingNotification 一处决定。
              为什么非要一个前台服务:实测(安卓 16 模拟器)按 HOME 之后 5 秒起,页面里每一次网络请求
              都在 5～24 毫秒内被系统当场拒掉(不是超时),再过约 55 秒连页面里的定时器都不跳了 ——
              于是 agent 干完那一刻的推送根本到不了这台手机。前台服务是系统给的唯一交换条件:
@@ -209,6 +216,8 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- Saving a picture or video to the album on Android 9 and older (GuguSharePlugin); asked at the first save. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />

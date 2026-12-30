@@ -6,6 +6,8 @@ import { ProjectionInputFailure } from './projection-input';
 import type { SessionAppPageControl, SessionAppPageControlResult, SessionAppPageState } from '@shared/browser-session-app-page';
 import type { ProjectionRemotePacketEvent, ProjectionRemotePageStateEvent } from './projection-remote-host';
 import { PROJECTION_REMOTE_PACKET, PROJECTION_REMOTE_PAGE_STATE, PROJECTION_REMOTE_RPC } from '@shared/extensions/projection-remote-rpc';
+import { SESSION_HOST_READY_EVENT } from '@shared/lib/ipc/session-host-device-frames';
+import { log } from '@main/lib/logger';
 
 /** #1607 node 5. A page watches on its session's machine over the device link, using the local projection packet format. */
 export type ProjectionRemoteCaller = {
@@ -15,7 +17,9 @@ let caller: ProjectionRemoteCaller | null = null;
 /** Installed by the main process with its cross-machine requester; its events come back through `projectionRemoteEvent`. */
 export function setProjectionRemoteCaller(next: ProjectionRemoteCaller | null): void { caller = next; }
 
-const watches = new Map<string, { deviceId: string; deliver(packet: ProjectionHostPacket): void; state?(state: SessionAppPageState): void }>();
+const watches = new Map<string, { deviceId: string; deliver(packet: ProjectionHostPacket): void; state?(state: SessionAppPageState): void;
+  /** Asks that computer for the watch again. */
+  again?(): void }>();
 
 /**
  * A push from another machine, as the device requester hands it over: still in its broadcast envelope (`{ type: 'broadcast',
@@ -23,6 +27,11 @@ const watches = new Map<string, { deviceId: string; deliver(packet: ProjectionHo
  */
 export function projectionRemoteEvent(deviceId: string, payload: unknown): boolean {
   const event = unwrapPayload(payload) as Partial<Omit<ProjectionRemotePacketEvent, 'type'> & Omit<ProjectionRemotePageStateEvent, 'type'>> & { type?: unknown };
+  // That computer started again: it holds no watch from before. Not taken: others wait to hear this too.
+  if (event.type === SESSION_HOST_READY_EVENT) {
+    for (const watch of watches.values()) if (watch.deviceId === deviceId) watch.again?.();
+    return false;
+  }
   if ((event.type !== PROJECTION_REMOTE_PACKET && event.type !== PROJECTION_REMOTE_PAGE_STATE) || typeof event.watch !== 'string') return false;
   const watch = watches.get(event.watch);
   // Only the machine that was asked may speak for a watch.
@@ -68,6 +77,11 @@ export async function watchRemoteProjection(
     watches.delete(watch);
     throw error;
   }
+  // A task page is watched by its task, which that computer still knows; an App's projection there is gone for good.
+  if ('page' in input) watches.get(watch)!.again = () => {
+    void ask(deviceId, PROJECTION_REMOTE_RPC.watch, { watch, ...input }, 30_000)
+      .catch((error: unknown) => log.warn('A task page watch was not taken up again', { error: String(error) }));
+  };
   return {
     async receive(packet) {
       if (closed) throw new Error('Projection viewer is closed');

@@ -6,9 +6,10 @@
  * read again instead of being kept as if nothing had happened.
  */
 import type { Change } from './cells'
-import type { OutReason, SeatFacts } from './conversation'
+import { hasBlockedSenders, isBlockedSender } from '../safety/blockedSenders'
+import type { OutReason, SeatFacts } from '@gugu/core/shared/chat-list/conversation'
 import { readRosterSeats, type RosterSeat } from './rosterSeats'
-import { count, decimal, optionalText, readChatFacts, readListRow, readPreview, record, text } from './wire'
+import { count, decimal, optionalText, readChatFacts, readListRow, readPreview, record, text } from '@gugu/core/shared/chat-list/wire'
 
 /**
  * One event's writes. `people`: the direct peer a carried row draws (identity rows, as the answer's people). `roster`: a
@@ -38,6 +39,8 @@ export function readHeadEvent(groupId: string, event: string, payload: unknown, 
   const id = optionalText(raw, 'topic_id') ?? groupId
   const head: Change = { kind: 'head', group: groupId, head_seq }
   if (event === 'head') {
+    // Someone I blocked (@@@blocked-senders): the numbers move on, nothing is said.
+    if (isBlockedSender(raw.sender_user_id)) return only(head)
     const preview = readPreview(raw.preview, `${what} preview`)
     return only(head, { kind: 'message', id, message: {
       id: text(raw, 'message_id', what), seq: count(raw, 'seq', what), head_seq, mine: raw.sender_user_id === viewerId,
@@ -46,7 +49,8 @@ export function readHeadEvent(groupId: string, event: string, payload: unknown, 
   }
   if (event !== 'row') throw new Error(`unknown head channel event: ${event}`)
   // With no value: a message was deleted or recalled (`seq`), or the row was too large to send.
-  if (raw.line === undefined) return only(head, { kind: 'doubt', id, head_seq })
+  // The line is one for the whole group and may quote someone I blocked: then my own row is read, which leaves them out.
+  if (raw.line === undefined || hasBlockedSenders()) return only(head, { kind: 'doubt', id, head_seq })
   const line = record(raw.line, `${what} line`)
   if (line.id !== id) throw new Error(`${what} line names another conversation`)
   return only(head, { kind: 'chat', id, head_seq, chat: readChatFacts(line, `${what} line ${id}`) })

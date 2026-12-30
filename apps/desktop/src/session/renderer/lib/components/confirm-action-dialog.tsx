@@ -1,15 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import type { BaseModalProps } from '@renderer/lib/modal/modal-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
-import { Button } from '@renderer/lib/ui/button';
+import { Ask } from '@/components/ui/Ask';
+import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@renderer/lib/ui/checkbox';
-import { ConfirmButton } from '@renderer/lib/ui/confirm-button';
-import {
-  DialogContentArea,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@renderer/lib/ui/dialog';
+import { AskConfirmButton } from '@renderer/lib/ui/confirm-button';
+import { DialogTitle } from '@renderer/lib/ui/dialog';
 
 type ConfirmActionDialogArgs = {
   title: string;
@@ -22,7 +18,7 @@ type ConfirmActionDialogArgs = {
   /**
    * 传了才长出「不再询问」复选框,勾选状态随确认一起回给调用方(取消不回传:没确认的动作不该
    * 顺手改掉一条偏好)。只用于已有明确默认动作、任务内容可恢复的流程;归档免确认授权默认移出身份,
-   * 恢复任务时换新身份。真正丢弃不可恢复内容的动作不提供这项偏好。
+   * 恢复任务沿用原身份，不恢复已解除的群关系。真正丢弃不可恢复内容的动作不提供这项偏好。
    */
   dontAskAgainLabel?: string;
   /**
@@ -54,7 +50,7 @@ function ActionChoice({ label, ...props }: {
   disabled?: boolean;
 }) {
   return (
-    <label className="mt-3 flex items-start gap-2 text-sm text-foreground">
+    <label className="gg-askbox-check">
       <Checkbox {...props} />
       <span className="min-w-0">{label}</span>
     </label>
@@ -80,35 +76,23 @@ export function ConfirmActionDialog({
   const [scopeChecked, setScopeChecked] = useState(false);
   const [optionChecked, setOptionChecked] = useState(option?.defaultChecked ?? false);
   return (
-    <>
-      <DialogHeader showCloseButton={false}>
-        <DialogTitle>{title}</DialogTitle>
-      </DialogHeader>
-      {description || option || scopeLabel ? <DialogContentArea className="pt-0">
+    <Ask
+      title={<DialogTitle className="gg-askbox-title">{title}</DialogTitle>}
+      aside={dontAskAgainLabel ? <ActionChoice label={dontAskAgainLabel} checked={dontAskAgain} onCheckedChange={setDontAskAgain} /> : null}
+      actions={<>
+        <Button onClick={onCancel ?? onClose}>{cancelLabel ?? translate('common.cancel')}</Button>
+        <AskConfirmButton disabled={confirmDisabled} variant={variant === 'destructive' ? 'danger' : 'primary'} onClick={() => onSuccess({ dontAskAgain, scopeChecked, optionChecked })}>
+          {confirmLabel ?? translate('common.confirm')}
+        </AskConfirmButton>
+      </>}
+    >
+      {description || option || scopeLabel ? <>
         {/* 换行是内容的一部分(扩展授权框一行一项权限),❌ 让 HTML 把它们挤成一行。 */}
         {typeof description === 'string' ? <p className="whitespace-pre-line">{description}</p> : description}
         {option ? <ActionChoice label={option.label} disabled={option.disabled} checked={optionChecked} onCheckedChange={setOptionChecked} /> : null}
         {/* 正文里、紧跟着那句话:它说的是这次动作会带走什么,不是一条偏好。 */}
         {scopeLabel ? <ActionChoice label={scopeLabel} checked={scopeChecked} onCheckedChange={setScopeChecked} /> : null}
-      </DialogContentArea> : null}
-      <DialogFooter className="sm:flex-wrap">
-        {dontAskAgainLabel ? (
-          // 页脚里**自占一行**(basis-full),按钮组折到下一行靠右:它是这次确认的一部分,不是正文里的
-          // 又一句说明,但❌ 与按钮抢同一行。xs 确认框只有 320px,复选框 + 取消 + 带键帽的确认钮放不下;
-          // 页脚 justify-end,一行溢出时多出的那段挤向**左边**,再被弹窗的 overflow-hidden 裁掉 —— 裁掉的
-          // 正是复选框,剩下的字照样能点,于是用户勾上一个看不见的「不再询问」(#6544)。
-          <label className="flex basis-full items-center gap-2 text-sm text-foreground-muted">
-            <Checkbox checked={dontAskAgain} onCheckedChange={setDontAskAgain} />
-            <span className="min-w-0">{dontAskAgainLabel}</span>
-          </label>
-        ) : null}
-        <Button variant="outline" onClick={onCancel ?? onClose}>
-          {cancelLabel ?? translate('common.cancel')}
-        </Button>
-        <ConfirmButton disabled={confirmDisabled} variant={variant} onClick={() => onSuccess({ dontAskAgain, scopeChecked, optionChecked })}>
-          {confirmLabel ?? translate('common.confirm')}
-        </ConfirmButton>
-      </DialogFooter>
-    </>
+      </> : null}
+    </Ask>
   );
 }

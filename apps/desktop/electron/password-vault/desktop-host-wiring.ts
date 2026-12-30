@@ -8,7 +8,11 @@ import { subscribeDesktopOwnerBroadcast } from '../owned-agent-changes'
 import { makeIdentityClient, supabase } from '../supabase'
 import { createPasswordBetaPolicyReader } from './beta-policy-reader'
 import { bindPasswordBetaAgent } from './beta-runtime-port'
-import { PASSWORD_AGENT_RPC } from './server-delivery'
+import { callWindow } from '../foundation/server/window-calls'
+import { screenOf } from '../../shared/device-kind'
+import { PASSWORD_AGENT_RPC, PasswordAccountNotShownError } from './server-delivery'
+import { WINDOW_ACCOUNT_NOT_SHOWN } from '../foundation/server/attach-protocol'
+import { passwordVaultOfWindow } from './window-relay'
 
 type EmdashBridge = typeof import('../sessionpage/emdash-main-bridge')
 type NativeHost = Parameters<EmdashBridge['installPasswordBetaHost']>[0]
@@ -20,7 +24,6 @@ interface PasswordVaultHostDeps {
   crossMachine: () => CrossMachineSessions
   crossMachineRequester: () => ReturnType<typeof createDeviceRpcRequester> | null
   mainWindow: () => BrowserWindow | null
-  SERVER_MODE: boolean
   desktopClosureBootReady: () => boolean
   isAccountSealed: (owner: string) => Promise<boolean>
   deviceActionsRuntime: () => DeviceActionsRuntime
@@ -31,26 +34,44 @@ interface PasswordVaultHostDeps {
 export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): void {
   const {
     emdash, getSessionpageAuth, localDeviceId, crossMachine, crossMachineRequester, mainWindow,
-    SERVER_MODE, desktopClosureBootReady, isAccountSealed, deviceActionsRuntime, appPresence, notify,
+    desktopClosureBootReady, isAccountSealed, deviceActionsRuntime, appPresence, notify,
   } = deps
-  if (process.env.GUGU_SERVER_MODE === '1') {
+  const screen = screenOf()
+  if (screen !== 'here') {
     // 「本机送」: no vault on a server; each password step asks the account's desktop (password-vault/server-agent.ts).
+    const ownerId = async () => (await getSessionpageAuth())?.userId ?? null
+    const thisDevice = async () => { const id = await localDeviceId(); if (!id) throw new Error('not registered'); return id }
+    // The desktop's own account process (accounts in their own processes): the vault is the window's of this computer,
+    // asked over its own link and for this account only (`password`, server/window-capabilities.ts), never another desktop;
+    // it also fills in the Agent's tabs, which are that window's.
+    const thisWindow = screen === 'window'
+    if (thisWindow) emdash.bindHostPasswordVault(passwordVaultOfWindow)
     bindPasswordBetaAgent(emdash.createServerPasswordAgent({
-      ownerId: async () => (await getSessionpageAuth())?.userId ?? null,
-      thisDevice: async () => { const id = await localDeviceId(); if (!id) throw new Error('not registered'); return id },
-      desktops: async () => (await crossMachine().listDeviceRows())
+      ownerId,
+      thisDevice,
+      desktops: thisWindow ? async () => [await thisDevice()] : async () => (await crossMachine().listDeviceRows())
         .filter(row => row.kind === 'desktop' && !row.this_machine).sort((a, b) => Number(b.online) - Number(a.online)).map(row => row.device_id),
-      call: async (deviceId, payload, signal) => {
-        crossMachine()
-        const requester = crossMachineRequester()
-        if (!requester) throw new Error('device RPC requester is not ready')
-        return requester.call(deviceId, PASSWORD_AGENT_RPC, payload, { timeoutMs: 20_000, signal })
-      },
+      call: thisWindow
+        ? async (_deviceId, payload) => {
+          try {
+            return await callWindow('password', payload) as { result?: unknown; error?: { code?: unknown } }
+          } catch (error) {
+            if ((error as { code?: unknown })?.code === WINDOW_ACCOUNT_NOT_SHOWN) throw new PasswordAccountNotShownError()
+            throw error
+          }
+        }
+        : async (deviceId, payload, signal) => {
+          crossMachine()
+          const requester = crossMachineRequester()
+          if (!requester) throw new Error('device RPC requester is not ready')
+          return requester.call(deviceId, PASSWORD_AGENT_RPC, payload, { timeoutMs: 20_000, signal })
+        },
       describe: (ownerId, agentId, sessionId) => emdash.passwordRequestPresentation(ownerId, agentId, sessionId),
       deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
       deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
+      runs: thisWindow ? { refusal: sessionId => emdash.passwordRunRefusal(sessionId), deliver: (result, output) => emdash.deliverPasswordRunResult(result, output) } : null,
       home: () => app.getPath('userData'),
-      privateLogin: (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
+      privateLogin: thisWindow ? null : (sessionId, input) => emdash.serverSessionPrivateLogin(sessionId, input),
     }))
     return
   }
@@ -58,11 +79,14 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     window: mainWindow,
     account: async () => {
       const owner = (await getSessionpageAuth())?.userId ?? null
-      return owner && !SERVER_MODE && desktopClosureBootReady() && await isAccountSealed(owner) ? null : owner
+      return owner && desktopClosureBootReady() && await isAccountSealed(owner) ? null : owner
     },
     device: localDeviceId,
     deliver: (sessionId, requestId, status) => emdash.deliverPasswordBetaDecision(sessionId, requestId, status),
     deliverSave: (sessionId, requestId, status, credentialId) => emdash.deliverPasswordBetaSaveResult(sessionId, requestId, status, credentialId),
+    runCommand: (command, cwd, env, signal, started) => emdash.runPasswordCommand(command, cwd, env, signal, started),
+    runRefusal: sessionId => emdash.passwordRunRefusal(sessionId),
+    deliverRun: (result, output) => emdash.deliverPasswordRunResult(result, output),
     readPolicy: createPasswordBetaPolicyReader(getSessionpageAuth),
     verifyOwner: async (reason) => {
       const helper = deviceActionsRuntime().macHelper()
@@ -84,7 +108,7 @@ export function installDesktopPasswordVaultHost(deps: PasswordVaultHostDeps): vo
     notify,
     changes: (ownerId, changed) => subscribeDesktopOwnerBroadcast({ supabase,
       warn: message => createLogger('password-vault').warn({}, message),
-      topic: `gugu:user:${ownerId}:events`, event: 'vault', label: `password-vault:${ownerId}`, said: 'Password vault', onChanged: changed }),
+      topic: `gugu:user:${ownerId}:events`, event: 'vault', said: 'Password vault', onChanged: changed }),
     atMachine: (listener) => {
       const stop = appPresence.subscribe(present => { if (present) listener() })
       powerMonitor.on('unlock-screen', listener)

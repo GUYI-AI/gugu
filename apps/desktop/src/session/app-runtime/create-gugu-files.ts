@@ -1,3 +1,4 @@
+import { draftStore, type DraftStore } from '@shared/core/editor/draft';
 import type { TabOpenIntent } from '@shared/view-state';
 import { folderOf, placeKey, placeOf, type AppPlace } from '@shared/extensions/app-runtime-protocol';
 import type { ExtensionFileChangeBatch } from '@shared/extensions/bridge-protocol';
@@ -52,7 +53,7 @@ export function filesApi(
     };
   }
 
-  // The gesture halves, where the host has them: a page's (`VerbFacts.only`), never a background page's or a program's.
+  // The gesture halves, where the host has them: a page's (`VerbFacts.hosts`), never a background page's or a program's.
   const { upload, download, openWith, forward } = host.appFiles;
   /**
    * `files.replace(file, blob, { expectedUpdatedAt })` (G1): a stored file's new content; nothing to pick, so no gesture.
@@ -65,6 +66,14 @@ export function filesApi(
       const expectedUpdatedAt = options?.expectedUpdatedAt ?? null;
       return host.appFiles.replace({ ref, file: { name: '', contentType: content.type, bytes: await content.arrayBuffer() }, expectedUpdatedAt });
     });
+  /** One store a file, so what its draft was typed against is sent once (`draftStore`). */
+  const drafts = new Map<string, DraftStore>();
+  const draftOf = (ref: Parameters<typeof host.appFiles.draft>[0]['ref']) => {
+    const key = JSON.stringify(ref);
+    const store = drafts.get(key) ?? draftStore((what) => host.appFiles.draft({ ref, ...what }));
+    drafts.set(key, store);
+    return store;
+  };
   // Every call names where its file is (真源原则 13): an entry or `ctx.file` carries it, a place says it.
   const withTransfer = <T>(options: FileTransferOptions | undefined, run: (transferId?: string) => Promise<T>) => {
     if (!options?.onProgress && !options?.signal) return run();
@@ -80,6 +89,21 @@ export function filesApi(
     });
   };
 
+  /** A working copy's text whole, where the page holds it and no live document does; whether it is there; a save over it. */
+  const workingCopyText = (readText: NonNullable<GuguHost['appFiles']['readText']>, exists: NonNullable<GuguHost['appFiles']['exists']>,
+    writeText: NonNullable<GuguHost['appFiles']['writeText']>) => ({
+    readText: (file: unknown, options?: { maxBytes?: number; onProgress?: (done: number, total: number) => void }) => withRef(file, (ref) => {
+      const read = { ref, ...(options?.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }) };
+      const hearing = options?.onProgress && (raw.onDownloadProgress as ListenForProgress | undefined);
+      if (!hearing) return readText(read);
+      const transferId = crypto.randomUUID();
+      const off = hearing((id, done, total) => { if (id === transferId) options!.onProgress!(done, total); });
+      return readText({ ...read, transferId }).finally(off);
+    }),
+    exists: (file: unknown) => withRef(file, (ref) => exists({ ref })),
+    /** Saves over the version `readText` read: `content-changed` when the disk moved on since. */
+    writeText: (file: unknown, text: string) => withRef(file, (ref) => writeText({ ref, text })),
+  });
   return Object.freeze({
     /** A page's selection in a file it opened, or null when it goes: the host's selection menu, drawn here (selection-menu.ts). */
     ...(host.appFiles.selectionAction ? { showSelection: (selection: unknown) => selectionMenu.show(selection), showSelectionBar: (bar: unknown) => selectionMenu.showBar(bar) } : {}),
@@ -113,20 +137,15 @@ export function filesApi(
     /** A writable copy of a chat file (a read-only one's way to change): beside it, or `{ name, folder }`; answers its entry. */
     copy: (file: unknown, options?: { name?: string; folder?: string }) =>
       withRef(file, (ref) => host.appFiles.copy({ ref, ...(options?.name === undefined ? {} : { name: options.name }), ...(options?.folder === undefined ? {} : { folder: options.folder }) })),
-    /** A working copy's text whole, where the page holds it and no live document does; and whether it is there. */
-    readText: (file: unknown, options?: { maxBytes?: number; onProgress?: (done: number, total: number) => void }) => withRef(file, (ref) => {
-      const read = { ref, ...(options?.maxBytes === undefined ? {} : { maxBytes: options.maxBytes }) };
-      const hearing = options?.onProgress && (raw.onDownloadProgress as ListenForProgress | undefined);
-      if (!hearing) return host.appFiles.readText(read);
-      const transferId = crypto.randomUUID();
-      const off = hearing((id, done, total) => { if (id === transferId) options!.onProgress!(done, total); });
-      return host.appFiles.readText({ ...read, transferId }).finally(off);
-    }),
-    exists: (file: unknown) => withRef(file, (ref) => host.appFiles.exists({ ref })),
     /** A file's unsaved edits, kept on its machine for after a crash: read (no `text`), kept, dropped (`null`). */
-    draft: (file: unknown, text?: string | null) => withRef(file, (ref) => host.appFiles.draft({ ref, ...(text === undefined ? {} : { text }) })),
-    /** Saves over the version `readText` read: `content-changed` when the disk moved on since. */
-    writeText: (file: unknown, text: string) => withRef(file, (ref) => host.appFiles.writeText({ ref, text })),
+    draft: (file: unknown, text?: string | null, options?: { base?: string }) =>
+      withRef(file, (ref) => (typeof text === 'string' && options?.base !== undefined
+        ? draftOf(ref).put(text, options.base).then(() => null)
+        : host.appFiles.draft({ ref, ...(text === undefined ? {} : { text }) }) as Promise<string | null>)),
+    /** The same edits with the file's text they were typed against. A machine older than this answers the text alone. */
+    draftWithBase: (file: unknown) => withRef(file, (ref) => draftOf(ref).get()),
+    // A working copy's text, where the host has one (`VerbFacts.hosts`): a phone holds none, so these are not on its `gugu`.
+    ...(host.appFiles.readText && host.appFiles.exists && host.appFiles.writeText ? workingCopyText(host.appFiles.readText, host.appFiles.exists, host.appFiles.writeText) : {}),
     /** Whether whoever reads may delete each file (an entry, or a list of them), in order — ask as its menu opens. */
     canDelete: (files: unknown) => withRefs(files, (refs) => host.appFiles.canDelete({ refs })),
     // Straight to the host, not through the lazily loaded module: the picker and the save dialog

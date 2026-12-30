@@ -21,7 +21,6 @@ const reopened = { id: 't5', seq: 0, initiator: 'user', startedAt: 1_000, endedA
   { kind: 'mcp-tool-call', id: 't5:send', seq: 2, toolCallId: 'send5', server: 'gugu', tool: 'message_send', title: 'message_send', status: 'done',
     rawInput: JSON.stringify({ chat_id: 'group', to_user_ids: [`user:${me}`], text: replyText }),
     outputText: 'sent (id=msg:aaaaaaa5-aaaa-4aaa-8aaa-aaaaaaaaaaaa)' },
-  { kind: 'message', id: 't5:r', seq: 3, role: 'assistant', text: '[NO_REPLY]' },
 ] } as unknown as TranscriptTurn;
 
 const cleanup: Array<() => void> = [];

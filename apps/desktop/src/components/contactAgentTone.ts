@@ -41,8 +41,3 @@ export function useShownAgentContactStatus(agentUserId: string, status: AgentDis
   const shown = useShownAgentStatus().status(agentUserId, status)
   return { tone: shown ?? null, label: useAgentContactStatusLabel(shown, presentation) }
 }
-
-export function agentContactRowStatusClass(tone: AgentContactTone | null): string {
-  const base = 'gg-c-st-dot flex items-center gap-1'
-  return tone === 'pending' || tone === 'offline' || tone === 'archived' ? `${base} off` : base
-}

@@ -12,7 +12,7 @@ vi.mock('../../../../../apps/desktop/src/lib/supabase', async () => (await impor
 vi.mock('../../../../../apps/desktop/src/lib/readWriter', async (original) => ({
   ...await original<typeof import('../../../../../apps/desktop/src/lib/readWriter')>(), writeRead: (await import('../sync/account')).writeRead,
 }))
-vi.mock('../../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined, machineShellIpc: () => null }))
+vi.mock('../../../../../apps/desktop/src/platform/desktopIpc', () => ({ desktopIpc: () => undefined }))
 
 const { publishRendererSession } = await import('../../../../../apps/desktop/src/lib/sessionPublication')
 const { createMemoryLocalSyncDb } = await import('../../../../../apps/desktop/src/lib/localSyncDb')

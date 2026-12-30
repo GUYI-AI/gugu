@@ -3,9 +3,9 @@ import { HERE_ALL, type EnablePlace } from './host-actions';
 import type { ExtensionManifest } from './manifest';
 
 /** A chat as the chat list holds it, as much as 「给哪些 agent」 draws. */
-export type PlaceChat = Pick<ChatItem, 'id' | 'kind' | 'status' | 'name' | 'avatar' | 'last_message_at' | 'source_chat_id' | 'peer_user_id'>;
+type PlaceChat = Pick<ChatItem, 'id' | 'kind' | 'status' | 'name' | 'avatar' | 'last_message_at' | 'source_chat_id' | 'peer_user_id'>;
 /** Who a member is, as the identity cell says; `owner_user_id`: the person an agent belongs to. */
-export type PlaceIdentity = { type: 'human' | 'agent'; display_name: string; avatar?: string | null; owner_user_id?: string | null };
+type PlaceIdentity = { type: 'human' | 'agent'; display_name: string; avatar?: string | null; owner_user_id?: string | null };
 
 /**
  * D-30 (主人 10-02 方案 A, 125 10-06 the fifth): the places an App's agent tools can be given at, drawn as the chat list

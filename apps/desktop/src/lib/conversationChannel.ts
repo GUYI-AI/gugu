@@ -1,5 +1,5 @@
-import { count as requireConversationCount } from './sync/wire'
-export { count as requireConversationCount } from './sync/wire'
+import { count as requireConversationCount } from '@gugu/core/shared/chat-list/wire'
+export { count as requireConversationCount } from '@gugu/core/shared/chat-list/wire'
 import type { ImMessageWrite } from '../session/shared/core/im-messages'
 import { chatChannel, userChannel } from './chatChannelNames'
 import { messageFromChannelRow, type ChannelMessage } from './channelMessageRow'
@@ -7,6 +7,7 @@ import type { Channels } from './connection/channels'
 import type { Clock } from './connection/clock'
 import type { Link } from './connection/link'
 import { rendererLogger } from './log'
+import { isBlockedSender } from './safety/blockedSenders'
 import { readRosterSeats, type RosterSeat } from './sync/rosterSeats'
 
 /**
@@ -66,6 +67,8 @@ export function readConversationEvent(chatId: string, event: string, payload: un
       const message = messageFromChannelRow(raw.row, viewerId)
       if (message.chat_id !== chatId) throw new Error(`${what} belongs to another conversation`)
       if (message.ev !== requireConversationCount(raw, 'ev', what)) throw new Error(`${what} ev differs from its row's`)
+      // Someone I blocked: read as a whisper that is not mine to see (@@@blocked-senders).
+      if (isBlockedSender(message.message?.sender_user_id)) return { kind: 'hidden', ev: message.ev, seq: message.seq }
       return { kind: 'message', ev: message.ev, message }
     }
     case 'hidden':
@@ -122,10 +125,12 @@ export type ConversationConnection = Pick<Channels, 'listen' | 'stands' | 'onSet
 type Attached = {
   held: () => number | null; isCurrent: () => boolean; opened: Promise<void>; roster: () => number | null
   reopen: () => Promise<boolean> | undefined; refused: (error: unknown) => void; behind: (seq: number) => void
+  shown: () => void
 }
 /** Each attached conversation, by viewer and chat. */
 const attached = new Map<string, Attached>()
 const entryOf = (viewerId: string, chatId: string) => attached.get(`${viewerId}:${chatId}`)
+export const conversationAttached = (viewerId: string, chatId: string): boolean => !!entryOf(viewerId, chatId)
 /** Every event of the conversation up to this number is in the store; null when its channel is not attached and open. */
 export const heldConversationEv = (viewerId: string, chatId: string): number | null => entryOf(viewerId, chatId)?.held() ?? null
 /** The roster version its members and reads are as of (what came while an open is out waits unapplied); null: none yet. */
@@ -138,8 +143,10 @@ export const conversationOpened = (viewerId: string, chatId: string): Promise<vo
 export const reopenConversation = (viewerId: string, chatId: string): Promise<boolean> | undefined => entryOf(viewerId, chatId)?.reopen()
 /** Its list knows a message as new as `seq` (@@@behind): a current conversation that has not landed it reads what it missed. */
 export const conversationBehind = (viewerId: string, chatId: string, seq: number): void => entryOf(viewerId, chatId)?.behind(seq)
+/** A retained conversation is on screen again. Ask now if its list already told it about missing messages. */
+export const conversationShown = (viewerId: string, chatId: string): void => entryOf(viewerId, chatId)?.shown()
 /** @@@refused-event — something about this conversation was outside the contract: an open one is no longer current. */
-export const refuseConversation = (viewerId: string, chatId: string, error: unknown): void => entryOf(viewerId, chatId)?.refused(error)
+const refuseConversation = (viewerId: string, chatId: string, error: unknown): void => entryOf(viewerId, chatId)?.refused(error)
 
 /**
  * Subscribe `chat:<id>` and keep the conversation as the server has it (SPEC §2.2). It is read when it is opened and when
@@ -372,6 +379,9 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     const run: Promise<void> = next ?? serial(async () => {
       next = null
       if (anew) { anew = false; pending.clear(); held = null }
+      // A return can queue behind a store write while the channel rejoins. events_since starts here,
+      // but an open may consume a request already sent at the click.
+      if (held !== null) current = at.stands(topic) && run
       out = at.link.breaks()
       await catchUp().finally(() => { out = null })
       at.clock.done(retryKey)
@@ -385,8 +395,8 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     return run
   }
   const reopen = () => { anew = true; return read() }
-  // @@@behind - its list knows a newer message than it landed. A current line waits BEHIND_GRACE_MS for it on its own
-  // channel, then reads from the number it holds. A newer hint does not move the deadline (a silent channel is still
+  // @@@behind - its list knows a newer message than it landed. A current line waits up to BEHIND_GRACE_MS for it on its
+  // channel. Showing that line ends the wait early. A newer hint does not move the deadline (a silent channel is still
   // asked); landing the seq that started the wait retires it, and one still missing starts the next. One not current
   // keeps the newest hint and compares it once it is current. Whatever the read brings, the seq asked about counts as
   // answered: a message the list counts and this channel never carries is not asked again.
@@ -395,12 +405,20 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
     behindTimer = null
     if (stopped || current !== true || wanted <= landedSeq) return
     armedFor = wanted
-    behindTimer = setTimeout(() => {
-      behindTimer = null
-      if (stopped || current !== true || wanted <= landedSeq) return
-      const asked = wanted
-      void serial(async () => { await catchUp(); landed(asked) })
-    }, BEHIND_GRACE_MS)
+    behindTimer = setTimeout(checkBehind, BEHIND_GRACE_MS)
+  }
+  // Foreground entry and the deadline consume the same pending hint. A channel event already queued ahead
+  // of this check can still settle the hint without a read.
+  function checkBehind() {
+    if (behindTimer === null) return
+    clearTimeout(behindTimer)
+    behindTimer = null
+    const asked = wanted
+    void serial(async () => {
+      if (current !== true || asked <= landedSeq) return
+      await catchUp()
+      landed(asked)
+    })
   }
   function landed(seq: number) {
     landedSeq = Math.max(landedSeq, seq)
@@ -414,7 +432,7 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
   // @@@refused-event — what it carried is not in the store: the number held no longer says it is current. As a failed
   // read: the number is dropped and the conversation is opened again on the clock.
   const refused = (error: unknown) => { void serial(() => Promise.reject(error)) }
-  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, behind,
+  const entry: Attached = { held: () => held, isCurrent: () => current === true, opened, refused, behind, shown: checkBehind,
     roster: () => seated, reopen: () => at.stands(topic)
     ? opened.then(() => held === null ? read().then(() => true) : false) : undefined }
   attached.set(key, entry)

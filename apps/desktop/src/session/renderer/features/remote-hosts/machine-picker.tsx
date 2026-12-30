@@ -8,7 +8,7 @@ import { openDeviceRecovery } from '@/lib/deviceActionsIntent';
 //   · title:页标题右边,text-sm、muted、悬停变前景色(同项目顶栏那个名字下拉);
 //   · compact:新建框托盘里,直接用托盘触发器那一条样式(sessionComposerTrayTriggerClassName)。
 // 触发器里只放:机器种类图标 · (别的机器才有的)在线点 · 名字 · (离线时)淡色「离线」 · 箭头。
-// 系统与连法只在菜单行里:行的写法同项目选择器的行(图标 + 名字,右边一段淡色的 small)。
+// 系统与连法只在菜单行里:图标 + 名字,紧跟一段淡色的 small。
 import type { ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRightIcon, Cloud, Monitor, Plus, Server, Smartphone, User, type IconComponent } from '@/lib/icons';
 import { cn } from '@renderer/utils/utils';
@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from '@renderer/lib/ui/dropdown-menu';
 import { MenuSearch, searchableMenuClassName, menuRowCheckClassName, useMenuSearch } from '@/components/ui/Menu';
-import { menuGroupLabel, menuNote } from '@gugu/session-ui/styles/recipes/menu';
+import { menuNote } from '@gugu/session-ui/styles/recipes/menu';
 import {
   sessionComposerTrayChipClassName,
   sessionComposerTrayTriggerClassName,
@@ -59,6 +59,9 @@ function MachineDot({ machine }: { machine: MachineChoice }) {
   );
 }
 
+/** The dot's place in a row that has none, so every name of a list with dots starts at the same edge. */
+const noDot = <span aria-hidden="true" className="size-1.5 shrink-0" />;
+
 /** 机器种类图标:它说的是「这是哪一类机器」,不是装饰。 */
 function MachineKindIcon({ machine, className }: { machine: MachineChoice; className?: string }) {
   const Icon = machine.kind === 'cloudComputer' ? Cloud : machine.kind === 'server' ? Server : machine.kind === 'phone' ? Smartphone : Monitor;
@@ -66,45 +69,14 @@ function MachineKindIcon({ machine, className }: { machine: MachineChoice; class
 }
 
 /**
- * 侧栏那一格与它菜单里的机器方块(shadcn TeamSwitcher 的 logo 方块):触发器与菜单行同一种细边空心方块(owner 嫌墨色实心「太黑」),
- * 触发器上的小一号。别的机器在方块右下角挂在线点,外圈一道底色把点和方块分开(头像在线点的惯例)。
- */
-function MachineTile({ machine, solid, dot = true }: { machine: MachineChoice | null; solid: boolean; dot?: boolean }) {
-  return (
-    <span
-      className={cn(
-        'relative flex shrink-0 items-center justify-center',
-        solid ? 'size-6 rounded-md border border-border text-foreground' : 'size-7 rounded-md border border-border'
-      )}
-    >
-      {machine ? (
-        <MachineKindIcon machine={machine} className="size-3.5" />
-      ) : (
-        <Monitor aria-hidden="true" className="size-3.5 shrink-0" />
-      )}
-      {dot && machine && !machine.isLocal ? (
-        <span
-          className={cn(
-            'absolute right-[-3px] bottom-[-3px] flex rounded-[var(--radius-circle,50%)] p-[2px]',
-            solid ? 'bg-background' : 'bg-background-quaternary'
-          )}
-        >
-          <MachineDot machine={machine} />
-        </span>
-      ) : null}
-    </span>
-  );
-}
-
-/**
- * 一台机器的一行:种类图标 · (别的机器才有的)在线点 · 名字 · 右边淡色的状态(machineMeta)。选择器菜单与安装卡的设备表同一副,
+ * 一台机器的一行:种类图标 · (别的机器才有的)在线点 · 名字 · 紧跟着淡色的状态(machineMeta)。选择器菜单与安装卡的设备表同一副,
  * ❌ 各处再拼一个;`trailing` 是行尾的勾(安装卡多选)。外层的行容器由用处给(菜单项 / label)。
  * `twoLine`:手机的菜单里一行放不下名字和「离线 · X 前」(名字被挤成「Ma…」),状态排到名字下面一行。
  */
-export function MachineRow({ machine, meta, trailing, hideConnectionDot, twoLine }: { machine: MachineChoice; meta: ReactNode; trailing?: ReactNode; hideConnectionDot?: boolean; twoLine?: boolean }) {
+export function MachineRow({ machine, meta, trailing, hideConnectionDot, twoLine, amongDots }: { machine: MachineChoice; meta: ReactNode; trailing?: ReactNode; hideConnectionDot?: boolean; twoLine?: boolean; amongDots?: boolean }) {
   const lead = <>
     <MachineKindIcon machine={machine} className="size-3.5" />
-    {!machine.isLocal && !hideConnectionDot ? <MachineDot machine={machine} /> : null}
+    {!machine.isLocal && !hideConnectionDot ? <MachineDot machine={machine} /> : amongDots ? noDot : null}
   </>;
   if (twoLine) return (
     <>
@@ -116,38 +88,22 @@ export function MachineRow({ machine, meta, trailing, hideConnectionDot, twoLine
       {trailing ? <span className="flex shrink-0 pl-2">{trailing}</span> : null}
     </>
   );
+  // The name is what tells rows apart: where both do not fit, the state gives way first.
   return (
     <>
       {lead}
-      <span title={machine.label} className="min-w-0 truncate">
-        {machine.label}
+      <span className="flex min-w-0 flex-1 items-baseline gap-2">
+        <span title={machine.label} className="min-w-0 truncate">{machine.label}</span>
+        {meta ? <small title={typeof meta === 'string' ? meta : undefined} data-slot="machine-meta" className="min-w-0 shrink-[9999] truncate text-foreground-muted">{meta}</small> : null}
       </span>
-      {/* 淡色字可能是一整条文件夹路径(项目里在哪台跑):它至多占一半多一点、截断,❌ 把机器名挤没;短的淡色字照旧不截。 */}
-      {meta ? <small title={typeof meta === 'string' ? meta : undefined} className="ml-auto min-w-0 max-w-[55%] shrink-0 truncate pl-3 text-foreground-muted">{meta}</small> : null}
-      {trailing ? <span className={cn('flex shrink-0', meta ? 'pl-2' : 'ml-auto pl-3')}>{trailing}</span> : null}
+      {trailing ? <span className="flex shrink-0 pl-2">{trailing}</span> : null}
     </>
-  );
-}
-
-/** 名字在上、系统与连法(或「离线 · X 前」)在下,两行。 */
-function MachineLines({ label, meta, muted }: { label: string; meta: ReactNode; muted?: boolean }) {
-  return (
-    <span className="grid min-w-0 flex-1 text-left leading-tight">
-      <span title={label} className={cn('truncate text-sm font-medium', muted ? 'text-foreground-passive' : 'text-foreground')}>
-        {label}
-      </span>
-      {meta ? (
-        <span className="truncate text-xs text-foreground-muted" data-slot="machine-meta">
-          {meta}
-        </span>
-      ) : null}
-    </span>
   );
 }
 
 // 页标题旁那一格:就是托盘里项目选择器那条触发器样式(ghost + 叠色三件套),只把字号放到页面的 text-sm、
 // 高度对齐标题的 28px 行高、字色取页面上的 muted。❌ 另拍一套边框 / 底色。
-const titleTriggerClassName = `${sessionComposerTrayTriggerClassName} h-7 text-sm text-foreground-muted data-popup-open:text-foreground`;
+const titleTriggerClassName = `${sessionComposerTrayTriggerClassName} [--button-inset:8px] h-7 text-sm text-foreground-muted data-popup-open:text-foreground`;
 
 /** The trigger's text: the chosen row's name (the account or a machine), else why nothing is chosen. */
 function triggerLabel(chosen: { label: string } | null | undefined, machineCount: number, translate: ReturnType<typeof useSessionMessages>['translate']) {
@@ -162,11 +118,12 @@ function TriggerIcon({ account, machine, className }: { account: IconComponent |
 }
 
 /** The optional non-machine first row (the account's own connections, or every device at once), set apart from the machines. */
-function AccountRow({ account, selected, onSelect }: { account: NonMachineChoice; selected: boolean; onSelect: (id: string) => void }) {
+function AccountRow({ account, selected, onSelect, amongDots }: { account: NonMachineChoice; selected: boolean; onSelect: (id: string) => void; amongDots: boolean }) {
   const Icon = account.icon ?? User;
   return <>
     <DropdownMenuItem data-device-id={account.id} data-selected={selected ? 'true' : 'false'} onClick={() => onSelect(account.id)}>
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      {amongDots ? noDot : null}
       <span className="min-w-0 truncate">{account.label}</span>
       {selected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
     </DropdownMenuItem>
@@ -200,12 +157,6 @@ type MachinePickerProps = {
    * 资源库这类页面选它是为了看它上次的样子(只读),所以给选。
    */
   offlineSelectable?: boolean;
-  /**
-   * sidebar = 资源库左栏列头下那一格:照 shadcn 侧栏的 TeamSwitcher(Vercel / Linear / Supabase 顶上的范围切换同形)——
-   * 24px 细边方块里是机器种类图标(别的机器在角上挂在线点),右边一行名字,最右箭头(同 Linear 的工作区切换,单行)。
-   * 整格就是一行导航项:同 px-3 左缘、同悬停 / 按下底色,占满列宽;列宽固定 w-36,❌ 被它撑宽(owner:「这么大空白」)。
-   */
-  variant?: 'inline' | 'sidebar';
   testId?: string;
   /**
    * 非空 = 这里的机器由上层目标决定(项目页:所选文件夹在哪台机器上,新会话就在哪台上跑)。只显示所选那台、不开菜单,
@@ -246,7 +197,6 @@ export function MachinePicker({
   outlined = false,
   hideConnectionDot = false,
   offlineSelectable = false,
-  variant = 'inline',
   testId = 'machine-picker',
   lockedHint,
   wakeOnPick = 'always',
@@ -262,6 +212,7 @@ export function MachinePicker({
   const { search, shown } = useMenuSearch(ordered, (machine) => machine.label);
   const selected = machines.find((m) => m.id === selectedId) ?? null;
   const hasOtherMachines = machines.some((m) => !m.isLocal);
+  const amongDots = hasOtherMachines && !hideConnectionDot;
   const compact = size === 'compact';
   // 规范:已记忆设备离线或不可用时**仍显示该设备和真实状态** ⇒ 标签直接用那台的名字,
   // ❌ 离线时改写成「本机」—— 那正是「静默回落」的观感版本。
@@ -271,7 +222,6 @@ export function MachinePicker({
   const selectedOffline = selected !== null && !machineAcceptsWork(selected);
   // 与同类触发器同一个图标尺寸:托盘 12px(项目选择器),页标题旁 14px(项目顶栏的名字下拉)。
   const iconSize = compact ? 'size-3' : 'size-3.5';
-  const sidebar = variant === 'sidebar';
   if (lockedHint && selected) return (
     <Tooltip>
       <TooltipTrigger
@@ -300,36 +250,25 @@ export function MachinePicker({
   const trigger = () => (
     <button
       type="button"
-      className={cn(sidebar
-        ? 'flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-left outline-none hover:bg-row-hover active:bg-row-press focus-visible:bg-row-hover data-popup-open:bg-row-selected'
-        : compact ? sessionComposerTrayTriggerClassName : titleTriggerClassName,
+      className={cn(compact ? sessionComposerTrayTriggerClassName : titleTriggerClassName,
         outlined && 'border border-border bg-background px-3 text-foreground')}
       data-testid={testId}
-      data-size={sidebar ? 'sidebar' : size}
+      data-size={size}
       data-selected-id={selected?.id ?? ''}
       title={selected?.hint ?? undefined}
     >
-      {sidebar ? <>
-        <MachineTile machine={selected} solid dot={!stateInHeading} />
-        {/* 一行:名字。系统与连法只在菜单里 —— 两行会把这一列撑宽,和下面两个字的导航项之间空出一大片。 */}
-        <span title={label} className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-          {label}
+      <TriggerIcon account={accountSelected ? account.icon ?? User : null} machine={selected} className={iconSize} />
+      {selected && !selected.isLocal && !stateInHeading && !hideConnectionDot ? <MachineDot machine={selected} /> : null}
+      {/* 长名字截断,悬停看全名。 */}
+      <span title={label} className={cn('min-w-0 truncate', compact ? 'max-w-[160px]' : 'max-w-[14rem]')}>
+        {label}
+      </span>
+      {selectedOffline && !stateInHeading ? (
+        <span data-slot="machine-offline" className="shrink-0 text-foreground-passive">
+          {offlineLabel}
         </span>
-        <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-foreground-muted" />
-      </> : <>
-        <TriggerIcon account={accountSelected ? account.icon ?? User : null} machine={selected} className={iconSize} />
-        {selected && !selected.isLocal && !stateInHeading && !hideConnectionDot ? <MachineDot machine={selected} /> : null}
-        {/* 长名字截断,悬停看全名。 */}
-        <span title={label} className={cn('min-w-0 truncate', compact ? 'max-w-[160px]' : 'max-w-[14rem]')}>
-          {label}
-        </span>
-        {selectedOffline && !stateInHeading ? (
-          <span data-slot="machine-offline" className="shrink-0 text-foreground-passive">
-            {offlineLabel}
-          </span>
-        ) : null}
-        <ChevronDown aria-hidden="true" className={cn('shrink-0', iconSize)} />
-      </>}
+      ) : null}
+      <ChevronDown aria-hidden="true" className={cn('shrink-0', iconSize)} />
     </button>
   );
   const moreChoices = () => (
@@ -368,14 +307,9 @@ export function MachinePicker({
         <>
           {hasOtherMachines ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem onClick={onAddMachine} data-testid="machine-picker-add">
-            {sidebar ? (
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border">
-                <Plus className="size-3.5" />
-              </span>
-            ) : (
-              <Plus className="size-3.5" />
-            )}
-            <span className={cn(sidebar && 'text-foreground-muted')}>{translate('session.deviceAdd')}</span>
+            <Plus className="size-3.5" />
+            {amongDots ? noDot : null}
+            <span>{translate('session.deviceAdd')}</span>
           </DropdownMenuItem>
         </>
       ) : null}
@@ -389,12 +323,10 @@ export function MachinePicker({
         side={side ?? (compact ? 'top' : 'bottom')}
         align={align}
         className={searchableMenuClassName}
+        fitRows
       >
         {search ? <MenuSearch {...search} /> : null}
-        {sidebar ? (
-          <div className={menuGroupLabel}>{translate('machinePicker.menuLabel')}</div>
-        ) : null}
-        {account ? <AccountRow account={account} selected={accountSelected} onSelect={onSelect} /> : null}
+        {account ? <AccountRow account={account} selected={accountSelected} onSelect={onSelect} amongDots={amongDots} /> : null}
         {ordered.length === 0 ? (
           <div className={menuNote}>{translate('session.deviceEmpty')}</div>
         ) : (
@@ -423,14 +355,7 @@ export function MachinePicker({
                   onSelect(machine.id);
                 }}
               >
-                {sidebar ? (
-                  <>
-                    <MachineTile machine={machine} solid={false} />
-                    <MachineLines label={machine.label} meta={rowMeta} muted={offline} />
-                  </>
-                ) : (
-                  <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} twoLine={twoLineRows} />
-                )}
+                <MachineRow machine={machine} meta={rowMeta} hideConnectionDot={hideConnectionDot} twoLine={twoLineRows} amongDots={amongDots} />
                 {isSelected ? <Check aria-hidden="true" className={menuRowCheckClassName} /> : null}
               </DropdownMenuItem>
             );

@@ -97,15 +97,14 @@ function joinElectronTopic<TChannel>(supabase: RealtimeClient<TChannel>, subscri
       removeChannel: (removed) => supabase.removeChannel(removed as TChannel),
     }, channel, {
       label: `device-rpc-request:${topic}`,
+      onJoined: (rejoined) => {
+        if (rejoined) return handlers.onRejoined()
+        subscribed = true
+        clearTimeout(timer)
+        resolve({ send: async (message) => { await channel.send(message) }, close })
+      },
       onStatus: (status, err) => {
         const name = subscribeStatusName(status)
-        if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
-          if (subscribed) return handlers.onRejoined()
-          subscribed = true
-          clearTimeout(timer)
-          resolve({ send: async (message) => { await channel.send(message) }, close })
-          return
-        }
         if (!isSubscribeFailure(status)) return
         if (!subscribed) fail(new DeviceRpcChannelError(`device channel subscribe failed: ${name}${err ? ` ${err.message}` : ''}`, 'unreachable'))
         else handlers.onClosed(new DeviceRpcChannelError(`device channel closed: ${name}`, 'closed'))

@@ -3,7 +3,7 @@ import { screenLayout } from '@renderer/app/screen-layout';
 import { commandRegistry } from './registry';
 
 /** Only the visible control in the current split pane offers its command. */
-export function isCurrentComposerControl(control: HTMLElement, context: HTMLElement | null): boolean {
+function isCurrentComposerControl(control: HTMLElement, context: HTMLElement | null): boolean {
   if (!isElementVisible(control)) return false;
   const block = control.closest<HTMLElement>('[data-screen-block]');
   if (!block) return true;

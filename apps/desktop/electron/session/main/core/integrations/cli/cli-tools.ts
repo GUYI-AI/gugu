@@ -138,6 +138,8 @@ export function wecomQrPath(work: string): string {
 
 const RECIPES: Record<IntegrationCliTool, CliToolRecipe> = { dws, 'wecom-cli': wecom, 'lark-cli': feishuCliRecipe, tmeet: tmeetCliRecipe };
 
+export const CLI_TOOLS = Object.keys(RECIPES) as IntegrationCliTool[];
+
 // Keep existing macOS/Linux installations and managed images usable without
 // forcing a download merely to read a connection or start a session. Windows
 // needs the first published release with directory-scoped registry credentials.

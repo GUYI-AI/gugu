@@ -19,7 +19,7 @@ export { ModalSurfaceProvider } from './modal-surface-context';
  *
  * Every overlay primitive provides a surface (lib/ui/dialog.tsx DialogContent, the global ModalRenderer). Outside any
  * surface `useSurfaceModal` falls back to the global store, so a component used both on a page and inside a dialog
- * (ManagedVersionsRow: Settings › Agents and the market details) needs one call.
+ * (Settings › Agents and the market details) needs one call.
  */
 
 // The renderer imports the modal registry (the task page's dialogs): pulled only when a surface first opens one.

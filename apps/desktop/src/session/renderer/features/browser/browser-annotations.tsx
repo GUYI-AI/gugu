@@ -7,7 +7,8 @@ import { events, rpc } from '@renderer/lib/ipc';
 import { Button } from '@renderer/lib/ui/button';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
 import { rendererLogger } from '@/lib/log';
-import { AnnotationEditor, AnnotationMarker } from '../sessions/annotations/annotation-editor';
+import { cn } from '@renderer/utils/utils';
+import { annotationAboveClass, AnnotationEditor, AnnotationMarker } from '../sessions/annotations/annotation-editor';
 import { sessionAnnotations } from '../sessions/annotations/session-annotations';
 import { markedAnnotationScreenshot } from './annotation-screenshot';
 import { isImeComposing } from '@/lib/ime';
@@ -27,7 +28,7 @@ export function useBrowserAnnotations({ conversation, browserId, visible, availa
   const { translate } = useSessionMessages();
   return {
     toolbar: <Button type="button" variant="ghost" size="sm" disabled={!conversation || !available} className="h-[26px] shrink-0 gap-1 rounded-sm px-[6px] text-foreground-passive aria-pressed:bg-[color-mix(in_oklab,var(--live-light)_16%,transparent)] aria-pressed:text-[var(--live-light)]"
-      aria-pressed={active} title={active ? `${translate('annotations.hint')}: ${translate('annotations.browse')}` : translate('annotations.annotate')}
+      aria-pressed={active} title={active ? translate('annotations.hintBrowse') : translate('annotations.annotate')}
       onClick={() => setActive(!active)}><MousePointer className="size-[15px]" />{translate('annotations.mode')}</Button>,
     overlay: active && visible && available && conversation ? <BrowserAnnotationOverlay key={`${browserId}:${annotationConversationKey(conversation)}`} conversation={conversation} browserId={browserId}
       inspect={inspect} onExit={exit} filePath={filePath} subscribeSpaceRelease={subscribeSpaceRelease} /> : null,
@@ -41,6 +42,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
   const { translate } = useSessionMessages();
   const draft = sessionAnnotations.forConversation(conversation);
   const root = useRef<HTMLDivElement>(null);
+  const editor = useRef<{ cancel: () => void }>(null);
   const [browsing, setBrowsing] = useState(false);
   const [hover, setHover] = useState<BrowserAnnotationTarget | null>(null);
   const [selection, setSelection] = useState<BrowserAnnotationInspection | null>(null);
@@ -103,7 +105,7 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
           log.error({ error, browserId }, 'Could not retain annotation browsing focus');
         });
       }
-      if (event.key === 'Escape') { if (editorOpen) { setSelection(null); setEditingId(null); } else onExit(); }
+      if (event.key === 'Escape') { if (editorOpen) editor.current?.cancel(); else onExit(); }
     };
     const up = (event: KeyboardEvent) => { if (event.code === 'Space') stopBrowsing(); };
     const blur = () => stopBrowsing();
@@ -198,33 +200,36 @@ const BrowserAnnotationOverlay = observer(function BrowserAnnotationOverlay({ co
         setDrag(null);
         void select(query.width * size.width > 4 || query.height * size.height > 4 ? query : { ...from, width: 0, height: 0 });
       }} onPointerCancel={() => { start.current = null; setDrag(null); }}>
-      {!markersHidden && browserItems.filter(item => item.browserId === browserId && item.url === page?.url && item.viewport.scrollX === page.viewport.scrollX && item.viewport.scrollY === page.viewport.scrollY).map(item =>
+      {!markersHidden && browserItems.filter(item => item.browserId === browserId && item.url === page?.url && item.viewport.scrollX === page.viewport.scrollX && item.viewport.scrollY === page.viewport.scrollY && item.id !== editingId).map(item =>
         <AnnotationMarker key={item.id} number={item.number}
-          style={{ left: `clamp(0px, ${item.rect.x / item.viewport.width * 100}%, calc(100% - 24px))`, top: `clamp(0px, ${item.rect.y / item.viewport.height * 100}%, calc(100% - 24px))` }}
+          style={{ left: `clamp(0px, ${item.rect.x / item.viewport.width * 100}% - 20px, calc(100% - 24px))`, top: `clamp(0px, ${item.rect.y / item.viewport.height * 100}% - 12px, calc(100% - 24px))` }}
           onClick={() => { if (!busy) { setHover(null); setSelection(null); setEditingId(item.id); } }} />)}
       {target && <div className="pointer-events-none absolute border-2 border-[var(--live-light)] bg-[color-mix(in_oklab,var(--live-light)_10%,transparent)]" style={box(target)} />}
       {drag && <div className="pointer-events-none absolute border-2 border-[var(--live-light)] bg-[color-mix(in_oklab,var(--live-light)_10%,transparent)]" style={{ left: `${drag.x * 100}%`, top: `${drag.y * 100}%`, width: `${drag.width * 100}%`, height: `${drag.height * 100}%` }} />}
-      {editorTarget && <div data-browser-annotation-input className="absolute z-[2] w-80 max-w-[calc(100%_-_16px)]"
-        style={{ left: `clamp(8px, ${editorTarget.rect.x / editorTarget.viewport.width * 100}%, max(8px, calc(100% - 328px)))`,
-          top: `clamp(8px, ${editorTarget.rect.y / editorTarget.viewport.height * 100}% - 48px, calc(100% - 48px))` }}>
-        <AnnotationEditor key={editing?.id ?? 'new'} number={editing?.number ?? draft.nextAnnotationNumber} initialValue={editing?.annotation}
+      {editorTarget && <div data-browser-annotation-input className={cn(annotationAboveClass, 'absolute top-2 z-[2] w-[min(var(--box),calc(100%_-_16px))] [--box:320px] pointer-coarse:[--box:560px]')}
+        style={{ left: `clamp(8px, ${editorTarget.rect.x / editorTarget.viewport.width * 100}%, max(8px, calc(100% - var(--box) - 8px)))`,
+          height: `clamp(0px, ${editorTarget.rect.y / editorTarget.viewport.height * 100}% - 16px, calc(100% - 16px))` }}>
+        <AnnotationEditor ref={editor} key={editing?.id ?? 'new'} number={editing?.number ?? draft.nextAnnotationNumber} initialValue={editing?.annotation}
+          onEdit={editing ? value => draft.update(editing.id, value) : undefined}
           busy={busy} onSave={value => void save(value)} onCancel={closeEditor}
           onRemove={editing ? () => { draft.remove(editing.id); closeEditor(); } : undefined} />
       </div>}
-      {!editorTarget && !draft.items.length && <div className="pointer-events-none absolute top-2 left-4 max-w-80 rounded-xl bg-foreground px-4 py-2 text-center text-xs text-background">
-        {translate('annotations.hint')}  {translate('annotations.browse')}
+      {/* What to do, or why it did not work: one line where the controls will be once there is a comment. */}
+      {(error || !editorTarget) && !draft.items.length && <div role={error ? 'alert' : undefined}
+        className="pointer-events-none absolute bottom-4 left-1/2 w-max max-w-[calc(100%_-_32px)] -translate-x-1/2 rounded-xl bg-foreground px-4 py-2 text-center text-xs text-background shadow-lift">
+        {error ? translate('annotations.failed') : <><span className="pointer-coarse:hidden">{translate('annotations.hintBrowse')}</span>
+          <span className="hidden pointer-coarse:inline">{translate('annotations.hint')}</span></>}
       </div>}
-      {error && <p role="alert" className="absolute top-4 left-4 rounded-lg bg-background p-2 text-sm">{translate('annotations.failed')}</p>}
     </div>}
-    {!browsing && draft.items.length > 0 && <div data-browser-annotation-controls data-occludes-browser-page className="absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%_-_32px)] -translate-x-1/2 items-center gap-2 rounded-xl bg-foreground px-4 py-2 text-xs text-background shadow-lift">
-      <span className="min-w-0 truncate">{translate('annotations.active', { count: draft.items.length })}</span>
-      <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-background hover:text-background" aria-pressed={markersHidden}
+    {!browsing && draft.items.length > 0 && <div data-browser-annotation-controls data-occludes-browser-page className="absolute bottom-4 left-1/2 z-20 flex max-w-[calc(100%_-_32px)] -translate-x-1/2 items-center gap-2 rounded-xl bg-foreground px-4 py-2 text-xs text-background shadow-lift pointer-coarse:gap-1 pointer-coarse:py-1 pointer-coarse:pr-2">
+      <span role={error ? 'alert' : undefined} className="min-w-0 truncate">{error ? translate('annotations.failed') : translate('annotations.active', { count: draft.items.length })}</span>
+      <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-background hover:text-background pointer-coarse:size-10" aria-pressed={markersHidden}
         aria-label={translate(markersHidden ? 'annotations.showMarkers' : 'annotations.hideMarkers')} title={translate(markersHidden ? 'annotations.showMarkers' : 'annotations.hideMarkers')}
         onClick={() => setMarkersHidden(!markersHidden)}>{markersHidden ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</Button>
-      <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-background hover:text-background" disabled={busy}
+      <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-background hover:text-background pointer-coarse:size-10" disabled={busy}
         aria-label={translate('annotations.deleteAll')} title={translate('annotations.deleteAll')} onClick={() => { draft.clear(); closeEditor(); }}><Trash2 className="size-4" /></Button>
-      <Button type="button" size="sm" className="rounded-full bg-[var(--live-light)] text-[var(--color-white)] hover:bg-[var(--live-light)]" disabled={!draft.canSend || busy} onClick={draft.send}>{translate('annotations.send')}</Button>
-      <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-background hover:text-background" aria-label={translate('annotations.exit')} onClick={onExit}><X className="size-4" /></Button>
+      <Button type="button" size="sm" className="rounded-full bg-[var(--live-light)] text-[var(--color-white)] hover:bg-[var(--live-light)] pointer-coarse:h-9 pointer-coarse:px-4" disabled={!draft.canSend || busy} onClick={draft.send}>{translate('annotations.send')}</Button>
+      <Button type="button" variant="ghost" size="icon" className="size-7 shrink-0 text-background hover:text-background pointer-coarse:size-10" aria-label={translate('annotations.exit')} onClick={onExit}><X className="size-4" /></Button>
     </div>}
   </>;
 });

@@ -2,14 +2,14 @@ import { collapseSessionTitle as collapse } from './collapse-session-title';
 import { sliceWholeCharacters } from '@gugu/core/shared/unicodeSlice';
 
 /**
- * #7337 咕咕自己给会话起名:拿首轮找一个平台模型要一个短名。这里是纯逻辑(提示词、推理档、
+ * #7337 咕咕自己给会话起名:拿首轮找一个模型要一个短名(走哪个模型见 electron/sessionpage/utility-model.ts)。这里是纯逻辑(提示词、推理档、
  * 回答的清洗),主进程那一半(签票、发请求、落库)在 electron/session-title-namer.ts。
  *
  * 写法照 Claude Code 2.1.301 的起名提示词(名词短语、不要请求动词、首轮当数据):任务列表里每一条都是
  * 在「做 / 修」点什么,动词不带信息,只会把真正的主题挤到后面去。
  */
 
-/** 设置里的出厂值:2026-10-16 预发网关实测 18 次中位 1.72 s,几个快模型里最快、且免费档可用(#7337)。 */
+/** 安装提供平台模型时,起名的出厂设置指的就是这个:2026-10-16 预发网关实测 18 次中位 1.72 s,几个快模型里最快、且免费档可用(#7337)。 */
 export const SESSION_TITLE_DEFAULT_MODEL = 'glm-5.3-flash';
 
 /** 设置页「用模型给会话起名」的候选:这个账号此刻能在 Chat Completions 上用的平台模型(主进程问 model-access 目录)。 */
@@ -42,10 +42,24 @@ const SHORT_FIRST_UTTERANCE = 16;
 const MAX_GENERATED_TITLE_WIDTH = 40;
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff01-\uff60\uffe0-\uffe6]/u;
 
-function displayWidth(text: string): number {
+export function displayWidth(text: string): number {
   let width = 0;
   for (const character of text) width += WIDE.test(character) ? 2 : 1;
   return width;
+}
+
+/** 问不到模型时的名字:首轮的第一句,宽过生成名上限就截断加省略号。 */
+export function firstSentenceTitle(firstUtterance: string | undefined): string | null {
+  const text = (firstUtterance ?? '').split(/[\r\n。！？!?]|\.\s/).map(usableFirstUtterance).find((sentence) => sentence !== null);
+  if (!text) return null;
+  const title = text.replace(/[。.,，;；:：]+$/u, '');
+  if (displayWidth(title) <= MAX_GENERATED_TITLE_WIDTH) return title;
+  let cut = '';
+  for (const character of title) {
+    if (displayWidth(cut + character) >= MAX_GENERATED_TITLE_WIDTH) break;
+    cut += character;
+  }
+  return `${cut.trimEnd()}…`;
 }
 
 /** 首轮太长时留头留尾,中间写明省了多少(Claude Code 同样的处理):开头说要做什么,结尾常是真正的问题。 */

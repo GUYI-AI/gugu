@@ -22,9 +22,6 @@ vi.mock('../../../../apps/desktop/src/platform', async (importOriginal) => {
 // Account routes read the signed-in test user's settings row. An empty row is the fixture, not a live PostgREST read.
 vi.mock('@gugu/core/cloud/userSettings', async original => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('../../../../apps/desktop/src/lib/retiredAssistant', async (importOriginal) => ({ ...(await importOriginal<object>()), retiredAssistant: { refresh: async () => undefined } }))
-vi.mock('../../../../apps/desktop/src/components/agentsettings/AgentSettingsModal', () => ({
-  AgentSettingsModal: ({ initialTab }: { initialTab?: string }) => createElement('div', { 'data-testid': 'agent-settings-modal', 'data-tab': initialTab }),
-}))
 const invoke = vi.hoisted(() => vi.fn(async () => ({ ok: true })))
 vi.mock('../../../../apps/desktop/src/session/renderer/lib/ipc', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../../apps/desktop/src/session/renderer/lib/ipc')>()),
@@ -97,12 +94,13 @@ describe('Settings has nothing of the assistant', () => {
     if (mobile) expect(q('settings-nav-connectors')).toBeNull()
   })
 
-  it.each(['legacy', 'owner'] as const)('offers saved prompts in desktop settings in %s mode', async mode => {
+  // The person's prompts are 「我的提示词」 on the Apps page's skills Installed page (owner msg:bdfed5e1), not a Settings page.
+  it.each(['legacy', 'owner'] as const)('desktop settings has no prompts page in %s mode', async mode => {
     authority.mode = mode
-    await render(createNode(SettingsPanel, { initialSection: 'prompts', inline: true }), awake)
+    await render(createNode(SettingsPanel, { inline: true }), awake)
+    expect(q('settings-nav-sessions')).not.toBeNull()
     expect(q('settings-nav-connectors')).toBeNull()
-    expect(q('settings-nav-prompts')).not.toBeNull()
-    expect(sessionSection.props).toEqual({ section: 'prompts' })
+    expect(q('settings-nav-prompts')).toBeNull()
   })
 })
 

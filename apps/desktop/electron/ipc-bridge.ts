@@ -190,15 +190,6 @@ function makeInvoker(
   }
 }
 
-const rawInvokeRendererAuth = makeInvoker('auth')
-
-// A response timeout is already the transport's bounded failure signal. Replaying the same command
-// without a readiness transition or a rebuilt transport only hides that signal from the host; the
-// runtime loop owns any later logical retry after it has observed this failure.
-export function invokeRendererAuth(method: string, params: unknown): Promise<unknown> {
-  return rawInvokeRendererAuth(method, params)
-}
-
 /**
  * Whether the host window is in fullscreen. Read here rather than reported by
  * the renderer: it is a window fact, and a second reporter for one truth just
@@ -244,6 +235,13 @@ const focusListeners = new Set<() => void>()
 export function notifyRendererForeground(): void {
   if (!_window || _window.isDestroyed()) return
   _window.webContents.send('app:foreground')
+}
+
+/** Main holds `accessToken` and finds it spent (expired, or refused by the backend): the window's coordinator renews it. */
+export function requestRendererAuthRenewal(accessToken: string): boolean {
+  if (!_window || _window.isDestroyed()) return false
+  _window.webContents.send('human-auth-session:renew', accessToken)
+  return true
 }
 
 /** The backend answered this process: the renderer's connection owner counts it as proof that the link is up, and is told whether it was a success. */

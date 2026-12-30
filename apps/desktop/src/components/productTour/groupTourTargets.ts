@@ -3,7 +3,7 @@ import type { TourLaunch, TourResult } from '@/lib/productTourTask'
 import { SIDEBAR, visible, type Target } from './tourTargets'
 
 /** 建群那一步的目标,连同点击能落到的那张弹窗(Spotlight `reach`)。 */
-export type GroupBuildTarget = Target & { step: GroupBuildStep; reach: HTMLElement | null }
+type GroupBuildTarget = Target & { step: GroupBuildStep; reach: HTMLElement | null }
 
 const SHEET = '[data-testid="create-group-modal"]'
 

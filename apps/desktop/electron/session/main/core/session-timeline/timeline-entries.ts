@@ -21,6 +21,8 @@ import { foldedIndexSources, timelineFactory } from './record-timeline';
 import { entries, type TimelineEntry } from './timeline-entry-cache';
 import { opensOnJournal, locateRow, readSessionRow, remoteAnswerFor, timelineRecords } from './session-rows';
 import { summaryRuntime } from '../sessions/session-row-readers';
+import { withTimeout } from '../../lib/timeout';
+import type { TranscriptTurn } from '@gugu/session-core/acp/client';
 
 /**
  * 宿主侧会话时间线服务。
@@ -36,6 +38,11 @@ import { summaryRuntime } from '../sessions/session-row-readers';
 export { entries } from './timeline-entry-cache';
 export type { TimelineEntry } from './timeline-entry-cache';
 
+/**
+ * How long an entry nobody reads stays open. Its other cost: a timeline opened again is a new instance with a new
+ * `RecordCursor.epoch` (`defaultNewEpoch` in session-core `timeline.ts`), so every reader then gets a whole snapshot,
+ * not the turns after its cursor. A shorter time saves memory and costs a full resend on each reopen.
+ */
 const IDLE_DISPOSE_MS = 60_000;
 
 // A session holding a turn for what its record may lack keeps its timeline open until the fold settles it (`@@@journal-fill`).
@@ -48,7 +55,8 @@ onJournalWritten((conversationId) => {
   entry.timeline.catchUp().catch((error: unknown) => log.warn('sessionTimeline: journal catch-up failed', { conversationId, error: String(error) }));
 });
 
-export type SessionTimelineFailure = { code: string; message: string; admission?: SessionInputAdmission };
+/** `foldProcess`: not the record's failure, the fold process went while this was asked of it (`foldProcessEnd`). */
+export type SessionTimelineFailure = { code: string; message: string; admission?: SessionInputAdmission; foldProcess?: FoldProcessEnd };
 export type SessionTimelineResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: SessionTimelineFailure };
@@ -58,18 +66,19 @@ export function fail<T>(code: string, message: string): SessionTimelineResult<T>
 }
 
 const opening = new Map<string, Promise<TimelineEntry>>();
-/** 每次整体重置 +1 —— 用来认出「开到一半、代已经翻篇」的那些 timeline。 */
-export let resetGeneration = 0;
+/** 每次整体重置（`beginEntriesReset`）+1 —— 用来认出「开到一半、服务已经重置过」的那些 timeline。不是记录的 epoch，也不是 turn store 的 generation。 */
+let resetCount = 0;
 
 /** How a failed record source reaches the subscriptions reading it; `subscriptions.ts` registers it (it imports this file, not the other way). */
-let recordFailed: (conversationId: string, error: unknown) => void = () => {};
-export function onRecordSourceFailed(handler: (conversationId: string, error: unknown) => void): void {
+let recordFailed: (conversationId: string, error: unknown, entry: TimelineEntry | undefined) => void = () => {};
+export function onRecordSourceFailed(handler: typeof recordFailed): void {
   recordFailed = handler;
 }
 
 // ─── timeline 缓存 ──────────────────────────────────────────────────────────
 
-function disposeEntry(entry: TimelineEntry): void {
+/** Settles once its fold wrote all it will; a failed close is the caller's (`closeEntry`). */
+function closeTimeline(entry: TimelineEntry): Promise<void> {
   entry.disposed = true;
   try {
     entry.pendingWatch?.dispose();
@@ -81,7 +90,15 @@ function disposeEntry(entry: TimelineEntry): void {
   }
   entry.pendingWatch = null;
   entry.stopIndex?.();
-  entry.timeline.dispose();
+  entry.stopLive?.();
+  return entry.timeline.dispose();
+}
+
+/** Closed without waiting: a close that fails is said here, for every caller that lets go of it. */
+function disposeEntry(entry: TimelineEntry): void {
+  closeTimeline(entry).catch((error: unknown) => {
+    log.warn('sessionTimeline: closing a timeline failed', { conversationId: entry.conversationId, error: String(error) });
+  });
 }
 
 function scheduleIdleDispose(entry: TimelineEntry): void {
@@ -121,6 +138,26 @@ function recordMoved(cached: TimelineEntry, row: SessionRow): boolean {
 export async function acquire(conversationId: string, { cachedOnly = false, once = false } = {}): Promise<SessionTimelineResult<TimelineEntry>> {
   const row = readSessionRow(conversationId);
   if (!row) return fail('session_not_found', `这台机器上没有会话 ${conversationId}`);
+  return acquireRow(conversationId, row, cachedOnly, once);
+}
+
+export async function archivedPreview(conversationId: string) {
+  const row = readSessionRow(conversationId, { includeArchived: true });
+  if (!row?.archivedAt) throw new Error('session_not_archived');
+  const result = await acquireRow(conversationId, row, false, true);
+  if (!result.ok) throw new Error(result.error.code);
+  try {
+    const snapshot = await result.value.timeline.getSnapshot({ limit: 8 });
+    const messages = snapshot.turns.flatMap(turn => turn.items.flatMap(item =>
+      item.kind === 'message' && (item.role === 'user' || item.role === 'assistant') && item.text.trim()
+        ? [{ id: item.id, mine: item.role === 'user', text: item.text.length > 2000 ? item.text.slice(0, 2000) + '…' : item.text }] : []));
+    return messages.slice(-16);
+  } finally {
+    release(result.value);
+  }
+}
+
+async function acquireRow(conversationId: string, row: SessionRow, cachedOnly: boolean, once: boolean): Promise<SessionTimelineResult<TimelineEntry>> {
   let cached = entries.get(conversationId);
   // @@@record-moved - a model switch across billing routes forks the agent session onto a new record
   // (reloadEmdashSession); the cached timeline still reads the old one and would never show the next turn.
@@ -160,24 +197,29 @@ export async function acquire(conversationId: string, { cachedOnly = false, once
       retainCachedEntry(entry, once);
       return { ok: true, value: entry };
     } catch (error) {
-      return openFailure(error);
+      return openFailure(conversationId, error);
     }
   }
 
   const factory = timelineFactory;
   // 开到一半被 reset 掉的那一份不许再登记（否则拆完之后又冒出来一个没人拆的实例）。
-  const generation = resetGeneration;
+  const resetAt = resetCount;
   // 审批只有 ACP 腿有可结算的请求 id；TUI 腿的审批画在终端里，没有通道
   // （`write-bridge` 对它 fail loud）。所以这条订阅只对 ACP 腿开。
   // The journal made first, in the format the fold reads, and its v1 file converted (@@@convert-before-fold); one out of
   // reach fails the open as a read would.
+  const opened: Opened = {};
+  const onError = (error: unknown) => {
+    if (!opened.entry && foldProcessEnd(conversationId, error)) opened.ended ??= error;
+    else recordFailed(conversationId, error, opened.entry);
+  };
   const promise = (journal ? ensureJournal(conversationId).then(() => convertJournalOnce(conversationId)) : Promise.resolve()).then(() => factory({ ...timelineRecords(row, location), journal, journalPrimary: summaryRuntime(row.runtime) === 'acp', conversationId, answerableQuestions: remoteAnswerFor(row),
-    onError: error => recordFailed(conversationId, error) })).then((timeline) => registerOpenedTimeline(timeline, conversationId, generation, location, row, once));
+    onError })).then((timeline) => registerOpenedTimeline(timeline, conversationId, resetAt, location, row, once, opened));
   opening.set(conversationId, promise);
   try {
     return { ok: true, value: await promise };
   } catch (error) {
-    return openFailure(error);
+    return openFailure(conversationId, error);
   } finally {
     if (opening.get(conversationId) === promise) opening.delete(conversationId);
   }
@@ -192,15 +234,24 @@ function retainCachedEntry(entry: TimelineEntry, once: boolean): void {
   }
 }
 
+/** A timeline being opened: its entry once registered, or the fold process's end that came first (`onError`). */
+type Opened = { entry?: TimelineEntry; ended?: unknown };
+
 function registerOpenedTimeline(
   timeline: Awaited<ReturnType<NonNullable<typeof timelineFactory>>>,
   conversationId: string,
-  generation: number,
+  resetAt: number,
   location: ReturnType<typeof locateRow>,
   row: SessionRow,
   once: boolean,
+  opened: Opened,
 ): TimelineEntry {
-  if (generation !== resetGeneration) {
+  // Its fold is gone already: an open that failed. ❌ registered: nothing would tell its readers again.
+  if (opened.ended) {
+    void timeline.dispose();
+    throw opened.ended;
+  }
+  if (resetAt !== resetCount) {
     timeline.dispose();
     throw new Error('会话时间线服务在这份记录打开的过程中被重置了');
   }
@@ -218,11 +269,12 @@ function registerOpenedTimeline(
     ...(once ? { once: true } : {}),
   };
   entries.set(conversationId, entry);
+  opened.entry = entry;
   try {
-    attachInteractive(entry, row);
+    if (!row.archivedAt) attachInteractive(entry, row);
     if (!row.archivedAt) entry.stopIndex = followSessionIndex(conversationId, timeline, foldedIndexSources(row, location));
   }
-  catch (error) { entries.delete(conversationId); timeline.dispose(); throw error; }
+  catch (error) { entries.delete(conversationId); disposeEntry(entry); throw error; }
   return entry;
 }
 
@@ -285,7 +337,7 @@ export function beginEntriesReset(): void {
   // 存档跟着一起作废:重置意味着「这一层记的东西可能都不作数了」,
   // 留着一份自称还对得上的存档,下次开会话就会拿它去续一段不存在的历史。
   for (const id of entries.keys()) void dropTimelineArchive(id);
-  resetGeneration += 1;
+  resetCount += 1;
   opening.clear();
 }
 
@@ -302,12 +354,30 @@ export function disposeAllEntries(): void {
   }
 }
 
-function openFailure<T>(error: unknown): SessionTimelineResult<T> {
+function openFailure<T>(conversationId: string, error: unknown): SessionTimelineResult<T> {
   // 「记录不在这台机器上」与「记录在但读不动」是两件事：前者用户能自己判断（会话是在别处跑的），
   // 后者是本机故障。合成一个 code 就把这条判断从用户手里拿走了。
+  // A journal behind a link whose disk is not connected: the reader says where it is (its message is that link), and
+  // that a retry, not a wait, brings it back (it is not read again by itself).
+  if ((error as Error)?.name === 'JournalUnreachableError') {
+    log.warn('sessionTimeline: a journal cannot be reached', { error: (error as Error).message });
+    return fail('journal_unreachable', (error as { link?: string }).link ?? (error as Error).message);
+  }
   const code =
     (error as Error)?.name === 'SessionRecordNotFoundError' ? 'record_not_found' : 'record_unreadable';
-  return fail(code, (error as Error)?.message ?? String(error));
+  const ended = foldProcessEnd(conversationId, error);
+  return { ok: false, error: { code, message: (error as Error)?.message ?? String(error), ...(ended ? { foldProcess: ended } : {}) } };
+}
+
+/**
+ * The fold process ended (`FoldProcessError`), and whether this session may be why: it was read then, or nobody is known
+ * to have been. Null: another failure. By name: loading `fold-client.ts` here would load what it starts a process with.
+ */
+export type FoldProcessEnd = { mayBeWhy: boolean };
+export function foldProcessEnd(conversationId: string, error: unknown): FoldProcessEnd | null {
+  if ((error as Error)?.name !== 'FoldProcessError') return null;
+  const reading = (error as { reading?: readonly string[] }).reading ?? [];
+  return { mayBeWhy: reading.length === 0 || reading.includes(conversationId) };
 }
 
 /**
@@ -334,12 +404,27 @@ function standInFor(conversationId: string): SessionTimelineResult<TimelineEntry
 }
 
 export function evict(entry: TimelineEntry): void {
+  forget(entry);
+  if (entry.refs <= 0) disposeEntry(entry);
+}
+
+function forget(entry: TimelineEntry): void {
   // Only this entry: one opened after it (after a reset) holds the id now and stays.
   if (entries.get(entry.conversationId) === entry) entries.delete(entry.conversationId);
   entry.evicted = true;
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
   entry.idleTimer = null;
-  if (entry.refs <= 0) disposeEntry(entry);
+}
+
+/**
+ * The session's open timeline closed now, held or not, once its fold wrote all it will (`restartSession`, before the
+ * session's archive goes). Its readers follow the next one (`subscriptions.ts`); their release finds it disposed.
+ */
+export async function closeEntry(conversationId: string): Promise<void> {
+  const entry = entries.get(conversationId);
+  if (!entry) return;
+  forget(entry);
+  if (!entry.disposed) await closeTimeline(entry);
 }
 
 export function release(entry: TimelineEntry): void {
@@ -353,7 +438,7 @@ export function release(entry: TimelineEntry): void {
   if (entry.standIn) {
     if (entry.refs <= 0 && !entry.disposed) {
       entry.disposed = true;
-      entry.timeline.dispose();
+      void entry.timeline.dispose();
     }
     return;
   }
@@ -376,5 +461,25 @@ export async function withTimeline<T>(
     return fail('timeline_failed', (error as Error)?.message ?? String(error));
   } finally {
     release(acquired.value);
+  }
+}
+
+/**
+ * The newest turns for one read of the host's own, the running one among them. An ACP session's running turn is its
+ * runtime's, not its record's: a timeline opened just now has it once the first reading is in (`liveRead`). A runtime
+ * that does not answer within `liveWaitMs` is not waited for: what the record holds is read. A terminal session's running
+ * turn is in its record, so there is nothing to wait for. A timeline opened only for this closes with it.
+ */
+export async function readNewestTurns(conversationId: string, { limit, liveWaitMs }: { limit: number; liveWaitMs: number }): Promise<SessionTimelineResult<readonly TranscriptTurn[]>> {
+  const acquired = await acquire(conversationId, { once: true });
+  if (!acquired.ok) return acquired;
+  const entry = acquired.value;
+  try {
+    if (entry.liveRead) await withTimeout(entry.liveRead, liveWaitMs).catch((error: unknown) => {
+      log.warn('sessionTimeline: the live runtime has not answered; reading what the record holds', { conversationId, error: String(error) });
+    });
+    return { ok: true, value: (await entry.timeline.getSnapshot({ limit })).turns };
+  } finally {
+    release(entry);
   }
 }

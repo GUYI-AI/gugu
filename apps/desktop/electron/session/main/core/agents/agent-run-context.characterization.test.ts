@@ -41,10 +41,8 @@ vi.mock('@main/core/pty/pty-env', () => ({ buildAgentEnv: () => ({ SHELL_LAYER: 
 vi.mock('@main/core/acp/transport/local-agent-cli', () => ({ resolveLocalAgentCli: io.resolveCli }));
 vi.mock('@main/core/agents/acp-bridge', () => ({ resolveHostAcpAdapterEntry: io.resolveAdapter, resolveHostAcpCliVersion: io.probeVersion }));
 vi.mock('../dependencies/host-dependency-store', () => ({ hostDependencyStore: { getSelection: io.selection } }));
-vi.mock('../acp/transport/local-acp-process-host', async original => ({
-  ...await original<typeof import('../acp/transport/local-acp-process-host')>(), localLaunchProbeContext: {},
-}));
-vi.mock('./controller', () => ({ agentsController: { install: io.install } }));
+vi.mock('../acp/transport/local-launch-probe', () => ({ localLaunchProbeContext: {} }));
+vi.mock('./agent-installs', () => ({ installAgent: io.install }));
 vi.mock('./session-runtime-compatibility', async original => ({
   ...await original<typeof import('./session-runtime-compatibility')>(),
   resolveSessionRuntimeCompatible: io.compatibility,
@@ -197,7 +195,7 @@ it('can start ACP offline on lone 0.145, then both use the managed winner after 
     cli: { kind: 'resolved', path: managedCodex },
     connectionId: chat.connectionId, credentialEnv: chat.credentialEnv, configRootEnv: chat.configRootEnv,
   });
-  expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', 'fixture-registry', { keepSelection: true, signal: undefined });
+  expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', 'fixture-registry', { signal: undefined });
   expect((await resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: {} })).cli).toEqual(terminal.cli);
   expect(io.install).toHaveBeenCalledTimes(1);
 });
@@ -216,7 +214,7 @@ it.each([1, 127])('replaces a broken automatic Codex whose version probe exits %
   });
   const result = await resolveLocalAgentRunContext('codex', { role: 'acp', startRuntime: { preflightOnly: true } });
   expect(result.cli).toEqual({ kind: 'resolved', path: managedCodex });
-  expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined, { keepSelection: true, signal: undefined });
+  expect(io.install).toHaveBeenCalledExactlyOnceWith('codex', 'mise', undefined, { signal: undefined });
   expect(io.compatibility).toHaveBeenLastCalledWith(expect.objectContaining({ executable: managedCodex }));
 });
 

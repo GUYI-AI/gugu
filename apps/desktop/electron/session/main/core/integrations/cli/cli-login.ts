@@ -9,6 +9,7 @@ import {
   type CliLoginPrompt,
   type CliToolRecipe,
 } from './cli-tools';
+import { cliHomeEnv } from './cli-home';
 import type { InstalledCliTool } from './cli-tool-installer';
 import { parseTmeetPrompt } from './tmeet-cli';
 
@@ -41,7 +42,7 @@ const POLL_MS = 250;
 const STATUS_TIMEOUT_MS = 7_000;
 
 export function cliToolEnv(recipe: CliToolRecipe, installed: InstalledCliTool): NodeJS.ProcessEnv {
-  return { ...process.env, ...recipe.env(installed.homeDir) };
+  return { ...process.env, ...cliHomeEnv(recipe, installed) };
 }
 
 /** 进程输出的最后几行:失败时原样给人看(去掉终端颜色与二维码字符画)。 */

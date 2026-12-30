@@ -1,15 +1,18 @@
 import { rankPickMatches } from '@/lib/pick/rankMatches'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { GrowingList, scrollingAncestor, type GrowingListWindow } from '@gugu/session-ui/react/growing-list'
 import { useTranslation } from 'react-i18next'
 import type { ChatItem, NotificationLevel, TopicSummary } from '@gugu/core/shared/types/chat'
 import { chatAttention, chatHasUnread } from '@gugu/core/shared/ui/chatModels'
-import { Archive, MessageSquare, Pin, PinOff } from '@/lib/icons'
+import { TopicHash } from './TopicHash'
+import { Archive, Pin, PinOff } from '@/lib/icons'
 import { cn } from '@/session/renderer/utils/utils'
 import {
   SidebarMenuAction, SidebarMenuRow, sidebarRowActionsSlotClass, sidebarRowContentInsetX,
   sidebarRowHoverActionsClass, sidebarRowRestActionsClass,
 } from '@/session/renderer/features/sidebar/sidebar-primitives'
 import { SidebarRowQuickAction } from '@/session/renderer/features/sidebar/sidebar-row-quick-action'
+import { SidebarSessionTitle } from '@/session/renderer/features/sidebar/sidebar-session-title'
 import { clearDraggedScreenContent, startChatDrag } from '@/session/renderer/lib/drag-screen-content'
 import { useChatStore, useChatStoreSelect, useStoreValueBy } from '../../store/chatContext'
 import { useRowContextMenu } from '../../hooks/useRowContextMenu'
@@ -23,6 +26,7 @@ import { SearchField } from '../ui/SearchField'
 import { ChatRowContextMenu } from './ChatRowContextMenu'
 import { TopicAttention } from './GroupTopicsRows'
 import { PinnedMark } from '../ui/PinnedMark'
+import { MicroLabel } from '@/session/renderer/lib/ui/label'
 import { topicsOfChat } from './innerSidebarTopicsModel'
 import { useCloseTopic } from './useCloseTopic'
 import { useGroupChatSettings } from './useGroupChatSettings'
@@ -55,7 +59,7 @@ function AllTopics({ chatId, windowId }: { chatId: string; windowId?: string }) 
   const others = useTopicsOfChat(chatId).topics ?? []
   return (
     <>
-      <div className="px-1 pb-1">
+      <div className="pb-1">
         <SearchField
           variant="nav"
           value={query}
@@ -81,20 +85,42 @@ function selectTopicRows(topics: readonly ChatItem[], others: readonly TopicSumm
   return { needle, rows, unjoined, calling, active }
 }
 
-function useActiveTopicViewport(active: string | null, all: boolean) {
-  const list = useRef<HTMLDivElement>(null)
-  // Navigation may reveal an offscreen topic. List updates and manual scrolling leave the viewport alone.
+/** The # in the agents' face cell and the agents' own title: both lists of the column share one name column, and a long name
+ * runs to its end under the pointer. */
+function TopicRowName({ name }: { name: string }) {
+  return <>
+    <TopicHash />
+    <SidebarSessionTitle title={name} className="text-left text-foreground" />
+  </>
+}
+
+// One topic row (SidebarMenuRow, h-8) before the window measures it.
+const topicRowEstimate = () => 32
+
+/**
+ * @@@topic-rows-window - the rows mount only around the visible part of their scroller (@@@growing-list): the topic
+ * viewport for level one, the column's own scroller when All spreads them out. Opening a group with 1000 topics mounts
+ * as many rows as opening one with 5. Navigation may reveal an offscreen topic (by index: its row may not be mounted);
+ * list updates and manual scrolling leave the viewport alone.
+ */
+function useTopicRowsWindow(active: string | null, activeIndex: number, all: boolean) {
+  const [list, setList] = useState<HTMLDivElement | null>(null)
+  const [scroller, setScroller] = useState<HTMLElement | null>(null)
+  const lineWindow = useRef<GrowingListWindow | null>(null)
   useLayoutEffect(() => {
-    if (!active || all) return
-    const viewport = list.current?.closest<HTMLElement>('[data-topic-viewport]')
-    const row = list.current?.querySelector('[aria-current="page"]')?.closest('[role="listitem"]')
-    if (!viewport || !row) return
-    const item = row.getBoundingClientRect()
-    const frame = viewport.getBoundingClientRect()
-    if (item.top < frame.top) viewport.scrollTop += item.top - frame.top
-    else if (item.bottom > frame.bottom) viewport.scrollTop += item.bottom - frame.bottom
-  }, [active, all])
-  return list
+    if (!list) return
+    const found = scrollingAncestor(list)
+    if (!found) throw new Error('inner sidebar topic rows are not inside a scroller')
+    setScroller(found)
+  }, [list, all])
+  const activeIndexNow = useRef(activeIndex)
+  activeIndexNow.current = activeIndex
+  useLayoutEffect(() => {
+    if (!active || all || !scroller) return
+    lineWindow.current?.scrollToIndex(activeIndexNow.current, { align: 'auto' })
+  }, [active, all, scroller])
+  const windowRef = useCallback((window: GrowingListWindow) => { lineWindow.current = window }, [])
+  return { setList, scroller, windowRef }
 }
 
 function useWindowChatId(windowId: string | undefined): string | null {
@@ -125,7 +151,9 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
   const windowChatId = useWindowChatId(windowId)
   const focusedChatId = windowId ? windowChatId : screenChatId
   const { needle, rows, unjoined, calling, active } = selectTopicRows(topics, others, query, focusedChatId)
-  const list = useActiveTopicViewport(active, all)
+  // Only a shown row can be scrolled to: an active topic a search hides is left where it is.
+  const activeIndex = active ? rows.findIndex(topic => topic.id === active) : -1
+  const { setList, scroller, windowRef } = useTopicRowsWindow(activeIndex >= 0 ? active : null, activeIndex, all)
   const sourceRole = useChatStoreSelect((store) => store.chats.find((chat) => chat.id === chatId)?.my_role ?? 'unknown')
   const { settings, error } = useGroupChatSettings(rows.length ? chatId : null, sourceRole)
   // For group/project topics the server derives can_archive_topic from the source group's management authority.
@@ -136,9 +164,12 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
   )
 
   // 与聊天列表侧栏那一份点话题同一条路:话题和群一样是一条主会话,请会话页摆出它自己那一块(#62)。
+  const prepareUnread = useChatStoreSelect(store => store.conversations.prepareUnread)
   const open = useStableHandler((topic: Pick<ChatItem, 'id'>, beside: boolean) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
+    // Only the selected topic starts a read. The mounting conversation consumes the same answer as a group row.
+    prepareUnread?.(topic.id)?.()
     if (windowId) {
       if (!sessionPage.openChatWithinWindow) throw new Error('sessionpage view request bridge cannot open a topic inside a window')
       sessionPage.openChatWithinWindow(windowId, topic.id)
@@ -166,22 +197,30 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
     sessionPage.leaveSplit(blockKey.chat(topicId))
   })
 
+  // My topics first, then the group's others under their own title, as the agents below them have "From other groups".
+  const heading = unjoined.length ? 1 : 0
+  const renderLine = useCallback((index: number) => {
+    const topic = rows[index]
+    if (topic) return <InnerTopicRow topic={topic} active={topic.id === focusedChatId} onOpen={open} onOpenInWindow={openInWindow} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={!windowId && split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
+    if (heading && index === rows.length) return <div role="presentation" data-other-topics=""><MicroLabel className="text-foreground-muted">{t('history.otherTopics')}</MicroLabel></div>
+    const other = unjoined[index - rows.length - heading]!
+    return (
+      <SidebarMenuRow role="listitem" data-topic-line="" className="gap-1 pr-1" onClick={(event) => open({ id: other.chat_id }, event.metaKey || event.ctrlKey)} onDoubleClick={() => openInWindow({ id: other.chat_id })}>
+        <SidebarMenuAction data-topic-row={other.chat_id} data-pane-opener="" aria-label={other.name} className={sidebarRowContentInsetX}>
+          <TopicRowName name={other.name} />
+        </SidebarMenuAction>
+      </SidebarMenuRow>
+    )
+  }, [rows, unjoined, heading, t, focusedChatId, open, openInWindow, pin, canClose, close, setLevel, remove, windowId, split, leaveSplit])
+  const keyOf = useCallback((index: number) => rows[index]?.id ?? (heading && index === rows.length ? 'other-topics' : unjoined[index - rows.length - heading]!.chat_id), [rows, unjoined, heading])
+
   if (needle && rows.length === 0 && unjoined.length === 0) {
-    return <p className="px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('history.empty.searchTopics')}</p>
+    return <p className="py-1 ps-[34px] pe-2 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{t('history.empty.searchTopics')}</p>
   }
   return (
-    <div ref={list} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
-      {rows.map((topic) => (
-        <InnerTopicRow key={topic.id} topic={topic} active={topic.id === focusedChatId} onOpen={open} onOpenInWindow={openInWindow} onPin={pin} onClose={canClose ? close : undefined} onSetLevel={setLevel} onRemove={remove} onLeaveSplit={!windowId && split.includes(blockKey.chat(topic.id)) ? leaveSplit : undefined} />
-      ))}
-      {unjoined.map((topic) => (
-        <SidebarMenuRow key={topic.chat_id} role="listitem" className="gap-1 pr-1" onClick={(event) => open({ id: topic.chat_id }, event.metaKey || event.ctrlKey)} onDoubleClick={() => openInWindow({ id: topic.chat_id })}>
-          <SidebarMenuAction data-topic-row={topic.chat_id} data-pane-opener="" aria-label={topic.name} className={cn('gap-2', sidebarRowContentInsetX)}>
-            <MessageSquare className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
-            <span className="truncate">{topic.name}</span>
-          </SidebarMenuAction>
-        </SidebarMenuRow>
-      ))}
+    <div ref={setList} role="list" aria-label={t('history.tabs.topics')} data-inner-sidebar-topics={chatId}>
+      {/* Another search is another list: its window starts over at the visible lines instead of moving every grown one. */}
+      <GrowingList key={needle} scroller={scroller} windowRef={windowRef} count={rows.length + heading + unjoined.length} getKey={keyOf} estimateSize={topicRowEstimate} renderLine={renderLine} />
     </div>
   )
 }
@@ -202,12 +241,13 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
   const menu = useRowContextMenu()
   const preview = useChatPreviewHover(topicColumnPreviewCard, topic)
   const calls = chatAttention(topic).callsYou
-  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} latest={topic.latest_call} />
+  const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} marked={topic.marked_unread} latest={topic.latest_call} />
   // 拖进聊天区 = 开成一块(startChatDrag);行里那枚按钮因此放开原生拖拽。
   return (
     <>
       <SidebarMenuRow
         role="listitem"
+        data-topic-line=""
         isActive={active || Boolean(onLeaveSplit)}
         className="group/row gap-1 pr-1"
         draggable
@@ -222,9 +262,8 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
         onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}
       >
         <SidebarMenuAction allowNativeDrag data-topic-row={topic.id} data-pane-opener="" aria-current={active ? 'page' : undefined} aria-label={topic.name ?? ''}
-          className={cn('gap-2', sidebarRowContentInsetX)}>
-          <MessageSquare className="h-5 w-5 shrink-0 sm:h-4 sm:w-4" />
-          <span className="truncate">{topic.name}</span>
+          className={sidebarRowContentInsetX}>
+          <TopicRowName name={topic.name ?? ''} />
         </SidebarMenuAction>
         <span className={sidebarRowActionsSlotClass} data-row-hover-actions>
           <span className={sidebarRowHoverActionsClass}>
@@ -235,7 +274,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
               <Archive />
             </SidebarRowQuickAction>}
           </span>
-          <span className={cn(sidebarRowRestActionsClass, 'mr-1 gap-1')}>{topic.is_pinned ? <PinnedMark /> : null}{unread}</span>
+          <span className={cn(sidebarRowRestActionsClass, 'gap-1')}>{unread}{topic.is_pinned ? <PinnedMark /> : null}</span>
         </span>
       </SidebarMenuRow>
       {preview.card}

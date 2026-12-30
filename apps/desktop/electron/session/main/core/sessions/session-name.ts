@@ -6,10 +6,9 @@ import { sessions } from '@main/db/schema';
 import { SESSIONPAGE_SESSION_CACHE_KEY } from '../sessionpage/sessionpage-session-agent';
 
 /**
- * A task has one name: its agent identity's name. Until the session is bound to an identity that name
- * lives in the session's pending-bind record (`config.agentDisplayName`), written at creation, so every
- * session has a name from its first row and provisioning only ever binds the name the session carries.
- * Binding clears the record (renameSession.ts); unbinding writes the identity's last name back.
+ * A task has one name: its agent identity's name once bound, held on the roster (agents.json in GUGU_HOME). The session
+ * row keeps a copy with the identity's id (`config.agentDisplayName`, `config.agentUserId`), written at creation and by
+ * every change (renameSession.ts), so a row whose identity is in another Gugu home still has its name.
  */
 interface SessionNamer {
   /**
@@ -88,7 +87,7 @@ function replace(next: Map<string, BoundSessionName>): void {
   const changes: SessionNameChange[] = [];
   for (const [sessionId, entry] of next) {
     const previous = bound.get(sessionId);
-    if (previous?.name !== entry.name) changes.push({ sessionId, previous, next: entry });
+    if (previous?.name !== entry.name || previous.agentUserId !== entry.agentUserId) changes.push({ sessionId, previous, next: entry });
   }
   for (const [sessionId, previous] of bound) if (!next.has(sessionId)) changes.push({ sessionId, previous });
   bound = next;
@@ -132,14 +131,12 @@ export function hasPendingSessionNames(): boolean {
 
 type NamedRow = { id: string; config?: { agentDisplayName?: string } | null };
 
-/** The one name of a session, decided by its state: bound to an identity → that identity's name; otherwise its pending-bind record. */
+/** The one name of a session: its identity's while the roster here has it, otherwise the row's. */
 export function knownSessionName(row: NamedRow): string | undefined {
   return boundSessionName(row.id)?.name ?? (row.config?.agentDisplayName?.trim() || undefined);
 }
 
-/** {@link knownTaskName}, where a session without one is a defect at its creating entry. */
+/** {@link knownSessionName} to show: a row without one (see `agentDisplayName`, session-config.ts) goes by its id. */
 export function sessionName(row: NamedRow): string {
-  const name = knownSessionName(row);
-  if (!name) throw new Error(`Session ${row.id} has no name`);
-  return name;
+  return knownSessionName(row) ?? `Session ${row.id.slice(0, 8)}`;
 }

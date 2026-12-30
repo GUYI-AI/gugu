@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { appIdFromPartition, appIdFromUrl } from '@shared/extensions/partition';
+import { appIdFromUrl, appPartition, isAppPartition } from '@shared/extensions/partition';
 import type { WebviewAttachParams, WebviewPreferences } from '@main/core/browser/webview-security';
 import { PAGE_FULLSCREEN_PREFERENCES } from '../../../../foundation/page-fullscreen';
 
@@ -29,14 +29,14 @@ type AppAttachValidation =
  */
 export function validateAppWebviewAttach(
   params: WebviewAttachParams,
-  configuredAppIds: ReadonlySet<string>
+  configuredAppIds: ReadonlySet<string>,
+  accountId: string | null
 ): AppAttachValidation {
   const partition = typeof params.partition === 'string' ? params.partition : '';
-  const appId = appIdFromPartition(partition);
-  if (!appId) return { ok: false, reason: 'not-extension-partition' };
-  if (!configuredAppIds.has(appId)) {
-    return { ok: false, reason: 'unconfigured-extension' };
-  }
+  if (!isAppPartition(partition)) return { ok: false, reason: 'not-extension-partition' };
+  // Only the shown account's was hardened for this App.
+  const appId = [...configuredAppIds].find((id) => partition === appPartition(id, accountId));
+  if (!appId) return { ok: false, reason: 'unconfigured-extension' };
 
   const src = typeof params.src === 'string' ? params.src : '';
   const urlAppId = appIdFromUrl(src);
@@ -47,7 +47,7 @@ export function validateAppWebviewAttach(
 }
 
 /**
- * Locks an extension webview to the same footing as the embedded browser: no
+ * Locks an App document's host (webview or window) to the same footing as the embedded browser: no
  * node, isolated context, OS sandbox on, web security enforced.
  *
  * `preload` is deleted rather than trusted. A preload runs with more authority
@@ -62,7 +62,7 @@ export function validateAppWebviewAttach(
  */
 const BLOCKED_BLINK_FEATURES = 'FileSystemAccess,FileSystemAccessLocal';
 
-export function hardenAppWebviewPreferences(webPreferences: WebviewPreferences): void {
+export function hardenAppDocumentPreferences(webPreferences: WebviewPreferences): void {
   webPreferences.nodeIntegration = false;
   webPreferences.nodeIntegrationInSubFrames = false;
   webPreferences.nodeIntegrationInWorker = false;

@@ -14,7 +14,7 @@ import { categoryLabelKey, currentCategoryResults } from './environment-import-v
 const log = rendererLogger('settings/data-import')
 
 type ImportDevice = { deviceId: string | null; deviceName: string; count: number }
-export type ImportedEntry = ImportedSession & { deviceId: string | null; deviceName?: string }
+type ImportedEntry = ImportedSession & { deviceId: string | null; deviceName?: string }
 export type ImportTarget = { devices: readonly ImportDevice[]; provider: ImportProvider; automatic?: boolean; seen?: Readonly<Record<string, string>>; group?: BirthGroup }
 type JobResult = { imported: ImportedEntry[]; entities: ImportedEntity[]; details: ImportOutcome[]; attempts: Record<string, string>; existing: number; failed: number }
 export type ImportJob = ImportTarget & {

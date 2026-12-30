@@ -7,6 +7,7 @@
 import type { ChatAttachment, InputSendStatus, TranscriptTurn, TurnProcessItem } from '@session-chat/model';
 import { matchesDeliveryIdentity } from '@gugu/core/local/agent/deliveryIdentity';
 import { DELIVERY_META, type InsertDelivery } from '@gugu/session-core/session-record/contract';
+import { insertTurnId } from '@gugu/session-core/session-record/inserts';
 
 export type PendingPrompt = {
   id: string;
@@ -14,10 +15,7 @@ export type PendingPrompt = {
   attachments?: ChatAttachment[];
   /** The comments sent with it, drawn as its turn will draw them. */
   annotations?: readonly import('@gugu/session-core/acp/client').TurnAnnotation[];
-  /**
-   * 发出的时刻:这一轮唯一的计时起点。真的那一轮开出时带着同一个时刻(`PromptInput.sentAt`),交接时计时不回跳、
-   * 那句话也不跳(同一天)。
-   */
+  /** Position and date of the input, retained when the runtime takes it over. */
   sentAt?: number;
   /** A host queue row: new history (a seed while the session attaches) does not take it, only its own turn does. */
   held?: boolean;
@@ -27,6 +25,7 @@ export type PendingPrompt = {
   delivery?: InputSendStatus;
   /** Host-owned incoming delivery, with its original envelope and sender. */
   received?: boolean;
+  /** Where its host's row stands, once this page saw one. */
   hostSequence?: number;
   /** The sender's own copy (a refusal, or an input its host does not hold yet): rebuilt from the outbox, never retained as a host receipt. */
   fromSender?: boolean;
@@ -37,9 +36,30 @@ export type PendingPrompt = {
 /** Whether `turns` show the input: a person's message carrying its id (its own, its client id, or a command turn's), or,
  * for a delivery the host received (`received`), the ids of the messages its envelope carries. By ids alone, never words. */
 export function inputShown(input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>, turns: readonly TranscriptTurn[]): boolean {
+  return turns.some(turn => turn.items.some(item => showsInput(item, input)));
+}
+
+/**
+ * Whether the timeline has taken a sent input over from the page's copy (`PendingPrompt`): a turn of the agent shows it
+ * (the one running, or one that ran), or its own insert turn shows it where no run follows (failed, unknown, held for
+ * the person's choice). Shown in its insert turn on its way, it is not yet: the copy still draws the process row of the
+ * turn it starts (`activeTurnWithPending` draws only that row then), until the agent's turn takes over. Dropped on the
+ * insert alone, that row went for a frame and came back with the turn.
+ */
+export function inputTakenOver(input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>, turns: readonly TranscriptTurn[]): boolean {
+  const id = typeof input === 'string' ? input : input.id;
+  return turns.some(turn => turn.items.some(item => showsInput(item, input) && item.kind === 'message'
+    && (turn.id !== insertTurnId(id) || noRunFollows(item._meta?.[DELIVERY_META] as InsertDelivery | undefined))));
+}
+
+function noRunFollows(delivery: InsertDelivery | undefined): boolean {
+  return delivery?.state === 'failed' || delivery?.state === 'unknown' || delivery?.state === 'awaiting-choice';
+}
+
+function showsInput(item: TranscriptTurn['items'][number], input: string | Pick<PendingPrompt, 'id' | 'text' | 'received'>): boolean {
   const { id, text } = typeof input === 'string' ? { id: input, text: '' } : { id: input.id, text: input.received ? input.text : '' };
-  return turns.some(turn => turn.items.some(item => item.kind === 'message' && item.role === 'user'
-    && matchesDeliveryIdentity({ id, text }, { id: item.id, text: item.text, clientMessageId: typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null })));
+  return item.kind === 'message' && item.role === 'user'
+    && matchesDeliveryIdentity({ id, text }, { id: item.id, text: item.text, clientMessageId: typeof item._meta?.guguClientMessageId === 'string' ? item._meta.guguClientMessageId : null });
 }
 
 /**
@@ -85,27 +105,77 @@ function activeTurnWithPending(turn: TranscriptTurn | null, prompt: PendingPromp
     ? [...turn.items, ...items] : [...items, ...turn.items] };
 }
 
+/**
+ * A page opened during startup or retry may have no sender copy at all. The host already drew its
+ * insert in history. While it is being received, only the untimed header belongs in the live tier.
+ */
+export function startingInsert(turn: TranscriptTurn | undefined): TranscriptTurn | null {
+  const item = turn?.items[0];
+  if (!turn || item?.kind !== 'message' || turn.id !== insertTurnId(item.id)) return null;
+  const delivery = item._meta?.[DELIVERY_META] as InsertDelivery | undefined;
+  return delivery?.state === 'receiving' ? { ...turn, items: [], sending: true } : null;
+}
+
 /** Empty previous process headers must collapse when the pending row first becomes visible, not at native echo. */
 export function latestVisibleTurnId(active: TranscriptTurn | null, committed: readonly TranscriptTurn[],
   prompt: PendingPrompt | null, incoming: readonly PendingPrompt[] = []): string | undefined {
   if (active) return active.id;
   const pending = prompt ?? incoming.find(input => !noRunningTurn(input) && !inputShown(input, committed));
-  return pending ? `pending:${pending.id}:turn` : committed.at(-1)?.id;
+  return pending ? insertTurnId(pending.id) : committed.at(-1)?.id;
 }
 
 /**
  * The running turn with what the page itself still has to draw: the person's message on its way (`prompt`), and the rows
- * it draws itself (`incoming`: the sender's own copies, and a host row on a host that does not draw its held messages in
- * its timeline, `hostEmitsInserts`). Both go last: where a message stands is the timeline's to say (session-record
- * `inserts.ts`). One the timeline shows already (by its id) is the timeline's: never a second unit of the same id.
+ * it draws itself (`waiting`, from `withPageRows`: the rows the timeline does not show). Both go last: where a message
+ * stands is the timeline's to say (session-record `inserts.ts`).
  */
-export function activeTurnWithInputs(turn: TranscriptTurn | null, prompt: PendingPrompt | null, incoming: readonly PendingPrompt[], committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
-  const shown = turn ? [...committed, turn] : committed;
-  const waiting = incoming.filter(input => !inputShown(input, shown));
+export function activeTurnWithInputs(turn: TranscriptTurn | null, prompt: PendingPrompt | null, waiting: readonly PendingPrompt[], committed: readonly TranscriptTurn[] = []): TranscriptTurn | null {
   const active = activeTurnWithPending(turn, prompt, committed);
   if (!waiting.length) return active;
   const rows = waiting.flatMap(input => pendingPromptTurn(input).items);
   return active ? { ...active, items: [...active.items, ...rows] } : { ...pendingPromptTurn(waiting[0]), items: rows };
+}
+
+/**
+ * What `withPageRows` keeps across reads: the ids of the page's rows whose message the timeline showed, for as long as
+ * the page still has the row, and each committed turn as drawn with the rows of one read, the same object while they did not change.
+ */
+export type PageRowsMemory = { shown: Set<string>; turns: WeakMap<TranscriptTurn, { incoming: readonly PendingPrompt[]; turn: TranscriptTurn }> };
+
+export const pageRowsMemory = (): PageRowsMemory => ({ shown: new Set(), turns: new WeakMap() });
+
+/**
+ * The page's own rows (`incoming`: on a host that does not draw its held messages, `hostEmitsInserts`) against the
+ * timeline. A row whose message the timeline shows (`inputShown`) is that message from then on: the message carries the
+ * row's delivery, as an insert's echo carries the insert's (session-record `withInserts`), so an agent's delivery stays
+ * a card in its place while the host still holds it. A later history window without the message does not bring the
+ * row back (`memory.shown`). What is left is `waiting`: the rows the page still draws itself (`activeTurnWithInputs`).
+ */
+export function withPageRows({ committed, active }: { committed: readonly TranscriptTurn[]; active: TranscriptTurn | null },
+  incoming: readonly PendingPrompt[], memory: PageRowsMemory = pageRowsMemory()): {
+  committed: readonly TranscriptTurn[]; active: TranscriptTurn | null; waiting: readonly PendingPrompt[];
+} {
+  const { shown } = memory;
+  for (const id of shown) if (!incoming.some(input => input.id === id)) shown.delete(id);
+  if (!incoming.length) return { committed, active, waiting: incoming };
+  const carry = (turn: TranscriptTurn): TranscriptTurn => {
+    const kept = turn === active ? undefined : memory.turns.get(turn);
+    if (kept?.incoming === incoming) return kept.turn;
+    const items = turn.items.map(item => {
+      // One message can carry several deliveries handed over at once: each of their rows is shown by it.
+      const inputs = incoming.filter(one => showsInput(item, one));
+      for (const one of inputs) shown.add(one.id);
+      const [input] = inputs;
+      if (!input || item.kind !== 'message') return item;
+      return input.delivery && deliveryShownIn(turn, input.id, input.delivery.state) ? { ...item, sendStatus: input.delivery } : item;
+    });
+    const result = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;
+    if (turn !== active) memory.turns.set(turn, { incoming, turn: result });
+    return result;
+  };
+  const next = committed.map(carry);
+  return { committed: next.every((turn, index) => turn === committed[index]) ? committed : next, active: active && carry(active),
+    waiting: incoming.filter(input => !shown.has(input.id)) };
 }
 
 /** Each turn with its held messages' delivery (`heldSendStatus`), the same turn object while it has none or they did not change. */
@@ -126,27 +196,33 @@ export function withHeldDeliveries(committed: readonly TranscriptTurn[], active:
 function withHeldDelivery(turn: TranscriptTurn, failureText: (failure: string) => string, cache?: HeldDeliveryCache): TranscriptTurn {
   const kept = cache?.get(turn);
   if (kept) return kept;
-  // In an agent's turn the message is positive delivery evidence: unknown is said only of one standing on its own.
   const items = turn.items.map(item => {
     const delivery = item.kind === 'message' && item.role === 'user' ? item._meta?.[DELIVERY_META] as InsertDelivery | undefined : undefined;
-    return delivery && (delivery.state !== 'unknown' || turn.id === `pending:${item.id}:turn`) ? { ...item, sendStatus: heldSendStatus(delivery, failureText) } : item;
+    return delivery && deliveryShownIn(turn, item.id, delivery.state) ? { ...item, sendStatus: heldSendStatus(delivery, failureText) } : item;
   });
   const result = items.some((item, index) => item !== turn.items[index]) ? { ...turn, items } : turn;
   cache?.set(turn, result);
   return result;
 }
 
+/** Whether message `id`'s delivery is drawn in `turn`: in an agent's turn the message is positive delivery evidence, so
+ * unknown is said only of one standing on its own (its insert turn). */
+function deliveryShownIn(turn: TranscriptTurn, id: string, state: InputSendStatus['state'] | InsertDelivery['state']): boolean {
+  return state !== 'unknown' || turn.id === insertTurnId(id);
+}
+
 /** The host's word for a held message's delivery, as the page draws it; its failure as the person reads it (`failureText`). */
 export function heldSendStatus(delivery: InsertDelivery, failureText: (failure: string) => string = failure => failure): InputSendStatus {
   if (delivery.state === 'failed') return { state: 'failed', retryable: delivery.resendable, error: failureText(delivery.failure) };
   if (delivery.state === 'unknown') return { state: 'unknown', retryable: delivery.resendable, ...(delivery.failure ? { error: failureText(delivery.failure) } : {}) };
-  return { state: delivery.state };
+  return { state: delivery.state, ...(delivery.state === 'awaiting-choice' && delivery.returnable ? { returnable: true } : {}) };
 }
 
 /** 乐观行画成的那一轮:只有人说的那一句。 */
 export function pendingPromptTurn(prompt: PendingPrompt): TranscriptTurn {
   return {
-    id: `pending:${prompt.id}:turn`,
+    id: insertTurnId(prompt.id),
+    sending: true,
     seq: 0,
     initiator: prompt.received ? 'agent' : 'user',
     ...(prompt.sentAt !== undefined ? { startedAt: prompt.sentAt } : {}),

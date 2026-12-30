@@ -34,7 +34,7 @@ Exactly one of `source_dir`, `file`, `market` and `app`.
 - `variant`: With market: switch this installed App to a named variant (upstream is the original).
 - `source_dir`: The App's folder, as app_create returned it.
 - `file`: Instead: a chat's .guguext, by its file link (gugu-file://<item_id>, or a whisper's gugu-chat://<chat_id>/<message_id>).
-- `market`: Instead: an App from the market — its id, or the name its card shows; @<version> (radar@0.1.2) for that version.
+- `market`: Instead: an App from the market — its id, or the name its card shows; @<version> (khan@0.4.1) for that version.
 - `app`: Instead, with chat_id: an App installed on this computer, by its id — it goes into that chat; nothing is installed again.
 - `chat_id`: A chat you are in; the App goes there as a card.
 - `approval_chat_id`: With market only, ask your owner privately in this group or topic to install on this host. Sends no installer.
@@ -43,7 +43,7 @@ Exactly one of `source_dir`, `file`, `market` and `app`.
 
 `device` (`device:<id>`, with `source_dir` or `file`): on another of the person's computers, without a card.
 
-- Installing again from the same folder replaces the App. Raise `version` when others have it.
+- Installing again from the same folder replaces the App. For an update to your own published App, raise `version`. A local fork keeps its upstream version.
 - New permissions are the person's to agree to (`apps/publish`): `asked: true` in the answer says they did.
 - Never change the installed copy. Change the folder, and install.
 - Switching an App on or off is the person's, on its page.
@@ -62,7 +62,7 @@ Only to give an App away without installing it: `app_pack` writes a `.guguext`, 
 - `chat_id`: A chat you are in: the packed App is sent there as an App card, and the answer carries its message_id.
 <!-- /table -->
 
-Someone in the chat installs it from the card. An App that should be found by everyone: `apps/publish/market`.
+The card offers installation on a device without the App. If that device has the same ID at the same or a newer version, **Open** launches its installed copy, even when the package has different contents. A card does not transfer a fork. See `apps/publish/fork` for trying one on another computer and `apps/publish/market` for publishing.
 
 ## Common mistakes
 

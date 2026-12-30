@@ -23,7 +23,7 @@ function cached(record: LocalAgentRecord | null, key: string): string {
 export const SESSIONPAGE_BIRTH_JOIN_FAILED_CACHE_KEY = 'sessionpage_birth_group_join_failed'
 
 /** The chat a session was created in, and whether its agent holds a seat there. */
-export type BirthChatSeat = { chatId: string; membership: 'member' | 'unconfirmed'; joinFailure?: string }
+type BirthChatSeat = { chatId: string; membership: 'member' | 'unconfirmed'; joinFailure?: string }
 
 /**
  * Whether this session's agent sits in the chat it was created in — the one rule its opening context and session_get
@@ -86,6 +86,14 @@ export async function boundAppScheduleSession(ownerId: string, agentId: string, 
     .filter((id): id is string => typeof id === 'string' && id.length > 0));
   if (found.size > 1) throw Object.assign(new Error('This agent is bound to more than one session here'), { code: 'failed' });
   return [...found][0] ?? null;
+}
+
+/** The owner's agents that live on this computer, each with its session, by the roster's binding. */
+export async function boundAgentSessions(ownerId: string, env: NodeJS.ProcessEnv): Promise<Map<string, string>> {
+  return new Map(agentsForOwner(await listAgents(env, { includeGuests: true }), ownerId).flatMap((agent) => {
+    const sessionId = cached(agent, SESSIONPAGE_SESSION_CACHE_KEY)
+    return sessionId && agent.gugu_user_id ? [[agent.gugu_user_id, sessionId] as const] : []
+  }))
 }
 
 /**

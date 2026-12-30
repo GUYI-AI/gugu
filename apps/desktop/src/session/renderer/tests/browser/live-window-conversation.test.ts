@@ -76,6 +76,23 @@ describe('live conversation picture lifetime', () => {
     expect(s.current.model.getSnapshot()).toMatchObject({ headerSource: null, visible: false, sources: [] });
     expect(s.current.picture('page')).toBeNull();
   });
+  it('keeps the keyboard in the picture being typed in through a lost connection and the rejoin', async () => {
+    const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));
+    const picture = s.current.picture('page')!; document.body.append(picture); await s.paint(1);
+    s.current.setSourceTab('picture');
+    const first = picture.querySelector('textarea')!;
+    await vi.waitFor(() => expect(first.disabled).toBe(false));
+    first.focus();
+    s.current.setConnected(false);
+    expect(document.activeElement).toBe(first);
+    s.current.setConnected(true);
+    await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(2));
+    await s.paint(2);
+    await vi.waitFor(() => expect(picture.querySelectorAll('textarea')).toHaveLength(1));
+    await vi.waitFor(() => expect(picture.querySelector('textarea')).not.toBe(first));
+    expect(document.activeElement).toBe(picture.querySelector('textarea'));
+  });
   it('ends picture watches on true close and uses a fresh watch when the tool row reopens it', async () => {
     const s = setup(); s.current.setOperating(true); s.current.setVisible('chat', true);
     await vi.waitFor(() => expect(s.watched).toHaveBeenCalledTimes(1));

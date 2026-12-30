@@ -15,26 +15,20 @@
 import '@gugu/session-shared/markdown.css';
 import 'katex/dist/katex.min.css';
 import type { ResolvedTheme } from '@session-chat/core/config';
+import type { HtmlLeafLayout } from '@session-chat/core/layout/layout-types';
 import type { HtmlBlock } from '@session-chat/core/markdown/document';
 import { layFigures } from '@session-chat/core/markdown/figures';
+import { offscreenMeasureHost } from '../measure-host';
 
 type HtmlMetrics = { height: number; width: number };
 
 const MAX_CACHE_ENTRIES = 2000;
 const metricsCache = new Map<string, HtmlMetrics>();
 const proseLineCache = new Map<string, number>();
-let measureHost: HTMLElement | null = null;
+const measureHost = offscreenMeasureHost('data-chat-html-measure');
 
 export function htmlBlockClass(block: HtmlBlock): string {
-  return `gg-md gg-md--compact gg-md--transcript${block.flat ? ' gg-md--flat' : ''}${block.tailRoom ? ' gg-md-tail-room' : ''}`;
-}
-
-/** The room `tailRoom` keeps (the shared @@@tail-room rule), on the element that is measured and the one painted alike. */
-export function applyTailRoom(el: HTMLElement, block: HtmlBlock): void {
-  for (const name of ['--gg-md-tail-room', '--gg-md-tail-line']) {
-    if (block.tailRoom) el.style.setProperty(name, `${block.tailRoom}px`);
-    else el.style.removeProperty(name);
-  }
+  return `gg-md gg-md--compact gg-md--transcript${block.flat ? ' gg-md--flat' : ''}`;
 }
 
 /**
@@ -49,31 +43,32 @@ export function applyBodyType(el: HTMLElement, theme: ResolvedTheme): void {
   el.style.setProperty('--font-family-mono', theme.themeVars.fontMono);
 }
 
-/**
- * Laid out, not displayed: `visibility: hidden` keeps boxes to read (display:none has none). Kept and reused
- * so a long transcript does not thrash the document; re-created if something removed it.
- */
-function getMeasureHost(): HTMLElement {
-  if (measureHost?.isConnected) return measureHost;
-  const host = document.createElement('div');
-  host.setAttribute('data-chat-html-measure', '');
-  host.style.cssText =
-    'position:absolute;top:0;left:-99999px;visibility:hidden;pointer-events:none;contain:layout style;';
-  document.body.appendChild(host);
-  measureHost = host;
-  return host;
+/** A paragraph of pictures at the height it was last drawn at; before that, the one its stylesheet holds for it. */
+export function holdPictures(root: HTMLElement, height: number | undefined): void {
+  const row = root.querySelector<HTMLElement>('.gg-md-pictures');
+  if (row && height !== undefined) row.style.height = `${height}px`;
 }
 
-function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight: number | undefined): HtmlMetrics {
+export function applyDetails(root: HTMLElement, details: HtmlLeafLayout['details']): void {
+  if (!details) return;
+  root.querySelectorAll('details').forEach((element, i) => {
+    const state = details[i]!;
+    element.dataset.markdownDisclosure = state.id;
+    if (element.open !== state.open) element.open = state.open;
+  });
+}
+
+function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight: number | undefined, details: HtmlLeafLayout['details']): HtmlMetrics {
   const el = document.createElement('div');
   el.className = htmlBlockClass(block);
   applyBodyType(el, theme);
-  applyTailRoom(el, block);
   el.innerHTML = block.html;
-  const host = getMeasureHost();
+  applyDetails(el, details);
+  const host = measureHost.get();
   host.appendChild(el);
   // A figure's box is sized as it is painted (a diagram's by `.gg-md--transcript` alone).
   if (block.figure) layFigures(el, () => pageHeight);
+  if (block.figure?.kind === 'pictures') holdPictures(el, pageHeight);
   el.style.width = 'max-content';
   el.style.maxWidth = `${width}px`;
   const natural = el.getBoundingClientRect().width;
@@ -86,29 +81,28 @@ function measure(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeig
 }
 
 /** `pageHeight`: what a page block's page last reported (the caller's read of the caches, so it measures again on a report). */
-export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight?: number): HtmlMetrics {
+export function measureHtml(block: HtmlBlock, width: number, theme: ResolvedTheme, pageHeight?: number, details?: HtmlLeafLayout['details']): HtmlMetrics {
   // Hard breaks make line widths independent. Reuse their measurements without splitting the paragraph in the DOM.
   if (block.paragraph) {
     const { start, groups } = block.paragraph;
-    const metrics = { ...measureHtml({ ...start, flat: block.flat }, width, theme) };
-    groups.forEach((group, i) => {
+    const metrics = { ...measureHtml({ ...start, flat: block.flat }, width, theme, undefined, details) };
+    groups.forEach(group => {
       const html = '<p>' + group + '</p>';
-      const tailRoom = i === groups.length - 1 ? block.tailRoom : undefined;
-      const part = measureHtml({ ...start, html, flat: block.flat, tailRoom }, width, theme);
+      const part = measureHtml({ ...start, html, flat: block.flat }, width, theme);
       metrics.height += part.height;
       metrics.width = Math.max(metrics.width, part.width);
     });
     return metrics;
   }
   const type = `${theme.fonts.body.font}\u0000${theme.themeVars.fontMono}`;
-  const key = `${block.flat ? 'f' : 'b'}${block.tailRoom ?? ''}\u0000${pageHeight ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
+  const key = `${details?.map(box => Number(box.open)).join('') ?? ''}\u0000${block.flat ? 'f' : 'b'}\u0000${pageHeight ?? ''}\u0000${width}\u0000${type}\u0000${block.html}`;
   const hit = metricsCache.get(key);
   if (hit !== undefined) {
     metricsCache.delete(key);
     metricsCache.set(key, hit);
     return hit;
   }
-  const metrics = measure(block, width, theme, pageHeight);
+  const metrics = measure(block, width, theme, pageHeight, details);
   if (metricsCache.size >= MAX_CACHE_ENTRIES) metricsCache.delete(metricsCache.keys().next().value!);
   metricsCache.set(key, metrics);
   return metrics;
@@ -127,7 +121,7 @@ export function proseLinesHeight(lines: number, theme: ResolvedTheme): number {
     const el = document.createElement('div');
     el.className = 'gg-md gg-md--compact gg-md--transcript';
     applyBodyType(el, theme);
-    getMeasureHost().appendChild(el);
+    measureHost.get().appendChild(el);
     lineHeight = Number.parseFloat(getComputedStyle(el).lineHeight);
     el.remove();
     // Before the stylesheet applies, line-height reads `normal` (NaN): not kept, and the theme's line stands in.
@@ -141,6 +135,5 @@ export function proseLinesHeight(lines: number, theme: ResolvedTheme): number {
 export function clearHtmlMeasure(): void {
   metricsCache.clear();
   proseLineCache.clear();
-  if (measureHost?.isConnected) measureHost.remove();
-  measureHost = null;
+  measureHost.drop();
 }

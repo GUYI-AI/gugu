@@ -51,6 +51,11 @@ export type SubscribeElectronRealtimeChannelOptions = {
   label: string
   createChannel?: () => ElectronManagedRealtimeChannel
   onStatus?: (status: string, err?: Error) => void
+  /**
+   * Each time the channel is joined, the first time and after every reconnect (`rejoined`). Broadcasts sent while it was
+   * away are not kept anywhere, so whatever a caller must catch up on (re-read, re-send) starts here.
+   */
+  onJoined?: (rejoined: boolean) => void
   /** Synchronous loss of continuity, before authentication/replacement/removal can await. */
   onUnavailable?: () => void
   unsubscribeOnStatus?: (status: string, err?: Error) => boolean
@@ -70,6 +75,7 @@ type InternalElectronRealtimeChannelRegistryEntry = ElectronRealtimeChannelRegis
     attempt: number
     subscribedOnce: boolean
     onStatus: (status: string, err?: Error) => void
+    onJoined: (rejoined: boolean) => void
     onUnavailable: (() => void) | null
     reconnectOnStatus: ((status: string, err?: Error) => boolean) | null
     unsubscribeOnStatus: (status: string, err?: Error) => boolean
@@ -116,6 +122,7 @@ export async function subscribeAuthenticatedElectronRealtimeChannel(
     attempt: 0,
     subscribedOnce: false,
     onStatus: options.onStatus ?? (() => undefined),
+    onJoined: options.onJoined ?? (() => undefined),
     onUnavailable: options.onUnavailable ?? null,
     reconnectOnStatus: options.reconnectOnStatus ?? null,
     unsubscribeOnStatus: options.unsubscribeOnStatus ?? (() => false)
@@ -216,9 +223,11 @@ function registrySubscribeStatusHandler(
     latest.onStatus(status, err)
     if (joined) {
       clearReconnectTimer(id)
+      const rejoined = latest.subscribedOnce
       latest.subscribedOnce = true
       latest.reconnectAttempt = 0
       setRegistryStatus(id, 'subscribed')
+      latest.onJoined(rejoined)
       return
     }
     handleRegistryJoinFailure(id, latest, name, status, err, requestRemoval)

@@ -22,7 +22,7 @@ export function lastConversationMessage(units: readonly RenderUnit[], end = unit
 
 /** Direct model output has no reference chrome; message transport also requires an explicit anchor. */
 export function messageReplyReference(item: ChatMessage): ChatMessage['conversationReply'] | null {
-  if (item.conversationPart === 'body' || !item.conversationReply) return null;
+  if (item.conversationPart === 'head' || !item.conversationReply) return null;
   const delivered = item.guguDelivery ?? readDeliveryEnvelope(item.text);
   const quotedInput = item.role === 'user' && parseMessageQuoteLink(item.conversationReply.itemId);
   return item.sentReplyTo || item.sentTo || item.sentChat || delivered || quotedInput ? item.conversationReply : null;
@@ -31,19 +31,12 @@ export function messageReplyReference(item: ChatMessage): ChatMessage['conversat
 const speaker = (key: string | undefined, selfUserId: string | undefined) => key === '$owner' && selfUserId ? `user:${selfUserId}` : key;
 /** `decorateConversationDensity` stamps the previous speaker on each visible message. */
 export function conversationShowsName(item: ChatMessage, previousSpeaker: string | undefined, selfUserId: string | undefined): boolean {
+  // The pending delivery label already names the recipient.
+  if (item.role === 'assistant' && item.conversationProcess?.sending) return false;
   // What the reader typed here is theirs without saying so; a delivered message keeps its sender (owner 2026-11-07).
   if (conversationSpeaker(item) === '$owner') return false;
   const current = speaker(conversationSpeaker(item), selfUserId), previous = speaker(previousSpeaker, selfUserId);
   return !current || !previous || current !== previous;
-}
-
-/**
- * The quote moves into the bubble's bottom-right corner when the header has neither a name nor a process row to sit
- * beside, as a chat's reply mark does when its bubble has no sender line (owner 2026-12-01: the same place, glyph and
- * preview as a group's). Measure and paint (through `conversationHeaderLayout`) use the same rule.
- */
-export function conversationReferenceInBubble(item: ChatMessage, namePainted: boolean): boolean {
-  return Boolean(messageReplyReference(item)) && !namePainted && !(item.role === 'assistant' && item.conversationProcess);
 }
 
 export function decorateConversationDensity(units: RenderUnit[], previous?: ChatMessage): RenderUnit[] {

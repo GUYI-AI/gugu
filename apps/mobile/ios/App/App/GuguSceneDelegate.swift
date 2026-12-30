@@ -7,6 +7,9 @@ final class GuguSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         window?.overrideUserInterfaceStyle = GuguShellTheme.saved
+        // A cold launch brings its link here before the web container exists, and Capacitor's App plugin keeps only
+        // links posted after it has loaded: load the container first.
+        window?.rootViewController?.loadViewIfNeeded()
         open(connectionOptions.urlContexts)
         for activity in connectionOptions.userActivities { continueActivity(activity) }
     }

@@ -227,6 +227,8 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
   const [adapter, setAdapter] = useState<BrowserWebviewAdapter | null>(null);
   /** #7274 页签里那张网页(主进程持有的 view)在这边的代理;挂好之前是 null。 */
   const [page, setPage] = useState<BrowserPageHandle | null>(null);
+  /** 同一张网页,给异步回调读:端口转发的回调是发起时建的,那时网页往往还没挂上,闭包里的 page 会一直是 null。 */
+  const pageRef = useRef<BrowserPageHandle | null>(null);
   const [pageMount, setPageMount] = useState<{
     browserId: string;
     partition: string;
@@ -359,13 +361,13 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
         isLoading: true,
         loadError: null,
       });
-      if (page) {
-        void page.loadURL(url);
+      if (pageRef.current) {
+        void pageRef.current.loadURL(url);
         return;
       }
       pendingLoad.current = url;
     },
-    [page, sessionBrowserId]
+    [sessionBrowserId]
   );
 
   useEffect(() => {
@@ -477,6 +479,7 @@ const BrowserPaneContent = observer(function BrowserPaneContent({
 
   // 网页挂上 / 换了一张:先清掉旧的操作入口,等它就绪(dom-ready)再接上。
   const onPageHandle = useCallback((next: BrowserPageHandle | null) => {
+    pageRef.current = next;
     setPage(next);
     setAdapter(null);
   }, []);

@@ -35,7 +35,7 @@ it.each([false, true])('reports the real phone transcript tail to the shared DM 
   harness = createReactHarness();
   harness.container.style.cssText = 'height:800px;width:390px;display:flex;flex-direction:column';
   await renderWithAppProviders(harness, <><VisibilityProbe /><SessionConversation timeline={timeline} deviceId="host" sessionId="session" agentName="Agent" nativeRecord phoneHost={phoneHost}
-    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} pendingSends={[]} sending={false} agentWorking={false}
+    sessionRuntime="acp" respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
     onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} onAtBottom={tail} /></>, { contacts: {} });
   await until('the phone reports its real tail to its host pagination callback', () => tail.mock.calls.length > 0);
   await until('the phone publishes readable task rows', () => [...entries.values()].some(entry => entry.visible.includes('latest')));

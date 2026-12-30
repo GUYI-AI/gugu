@@ -46,12 +46,12 @@ import { buildMentionExtension } from './extensions/mention';
 import { buildSlashCommandExtension } from './extensions/slash-command';
 import { buildSubmitKeymap } from './extensions/submit-keymap';
 import { buildPromptHistoryKeymap } from './extensions/prompt-history-keymap';
-import { Dictation, beginDictation } from './extensions/dictation';
+import { Dictation, beginDictation, hasDictationPreview } from './extensions/dictation';
 import { buildDraftLinkPills, isDraftLinkDisplayEdit, readDraftLinks } from './extensions/link-pills';
 import { PromptLinkResolverContext } from './link-resolver';
 import { InlineImage, INLINE_IMAGE_NODE } from './extensions/inline-image';
 import { compactMentionPath } from './mention-pill-helpers';
-import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, retainDraftLinkNames, serializeDoc, serializeNode, type InlineImageAttrs, type MentionAttrs } from './serialize';
+import { isEmptyPromptDocument, mentionInsertContent, plainTextDoc, retainDraftLinkNames, serializeDoc, serializeNode, type InlineImageAttrs } from './serialize';
 import type {
   CommandItem,
   MentionItem,
@@ -74,7 +74,7 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
   if (item.disabled) return { id: item.id, label: item.name ?? item.label, disabled: true };
   const name = item.name ?? item.label;
   const isFile = item.kind === 'file';
-  const icon = item.icon ?? renderMentionIcon?.({ id: item.id, label: item.label, name, kind: item.kind, role: item.role, engine: item.engine })
+  const icon = item.icon ?? renderMentionIcon?.({ id: item.id, label: item.label, name, kind: item.kind, role: item.role, engine: item.engine, size: 20 })
     ?? (isFile ? <FileMark name={name} size={14} /> : undefined);
   const agentTitle = item.role === 'agent' ? item.description?.trim() ?? '' : '';
   const isStackedAgent = item.role === 'agent' && agentTitle.length > 0;
@@ -88,7 +88,8 @@ function mentionToPopupItem(item: MentionItem, renderMentionIcon?: RenderMention
     avatarLabel: icon || isFile ? undefined : firstInitial(name),
     icon,
     description: mentionPopupDescription(item, name, isStackedAgent, filePath),
-    stacked: isStackedAgent || isFile,
+    // A folder is a short note: at the row's end, as a member's owner is. Only a sentence takes a second line.
+    stacked: isStackedAgent,
     descriptionMono: isStackedAgent || isFile,
   };
 }
@@ -241,18 +242,6 @@ const HOST_EDIT = 'guguHostEdit';
 
 type NodeWithAttrs<A> = Omit<ProseMirrorNode, 'attrs'> & { attrs: Partial<A> };
 
-function removeMentions(editor: Editor, id: string): void {
-  const tr = editor.state.tr;
-  const ranges: Array<{ from: number; to: number }> = [];
-  editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
-    if (node.type.name === 'mention' && node.attrs.id === id) {
-      ranges.push({ from: pos, to: pos + node.nodeSize });
-    }
-  });
-  for (const range of ranges.reverse()) tr.delete(range.from, range.to);
-  if (ranges.length > 0) editor.view.dispatch(tr);
-}
-
 function inlineImageIdsOf(doc: ProseMirrorNode): string[] {
   const ids: string[] = [];
   doc.descendants((node) => { if (node.type.name === INLINE_IMAGE_NODE) ids.push((node.attrs as InlineImageAttrs).id); });
@@ -277,6 +266,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     clearOnSubmit = true,
     onMentionInsert,
     onMentionMenuOpenChange,
+    menuAnchorRef,
     mentionProvider,
     renderMentionIcon,
     queryMentions,
@@ -340,7 +330,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
   openCommand.current.onOpenChange = onCommandMenuOpenChange;
 
   // Separate suggestion state for @ and / so they don't conflict.
-  const [isEmpty, setIsEmpty] = useState(true);
+  const [placeholderShown, setPlaceholderShown] = useState(true);
   const [editorDom, setEditorDom] = useState<HTMLElement | null>(null);
   const [mentionSuggestion, setMentionSuggestion] =
     useState<SuggestionState<MentionItem>>(emptySuggestion());
@@ -461,12 +451,15 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
         orderedList: false,
         listItem: false,
         horizontalRule: false,
-        // Strike is off for a different reason than the block nodes above: nobody was using it, and
-        // nobody could — `serializeDoc` sends plain text, so every mark is dropped on the way out
-        // (#5803). Turning it off also hands ⌘⇧S back to the app, where the left-sidebar toggle now
-        // lives (#5802); keep those two off the same chord. Owner's call, 2026-09-18 —
-        // bold / italic / underline / inline code stay for now, and still carry the same send-time
-        // defect.
+        // No marks: the composer is plain markdown text and `serializeDoc` drops every mark (#5803).
+        // A mark's input/paste rule eats the markdown it matches — `` `x` `` in pasted code lost its
+        // backticks (#2960), `__init__` its underscores — and ⌘B/⌘I/⌘U/⌘E formatting vanished on send.
+        // Typed markdown stays literal and renders once sent. Strike being off also hands ⌘⇧S back to
+        // the app's left-sidebar toggle (#5802).
+        bold: false,
+        italic: false,
+        underline: false,
+        code: false,
         strike: false,
         // StarterKit ships Tiptap's Link: it autolinks URLs and emails as you type, draws them as unstyled anchors
         // and opens them on a plain click. The composer is plain text (`serializeDoc` drops marks); links become
@@ -545,9 +538,9 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     editorProps,
     onCreate({ editor: e }) { setEditorDom(e.view.dom); },
     onUnmount: onEditorUnmount,
+    onTransaction({ editor: e }) { setPlaceholderShown(isEmptyPromptDocument(e.state.doc) && !hasDictationPreview(e.state)); },
     onUpdate({ editor: e, transaction }) {
       if (isDraftLinkDisplayEdit(transaction)) return;
-      setIsEmpty(isEmptyPromptDocument(e.state.doc));
       // The person took a picture out of the words (Backspace, cut, select-all + type): the host lets go of it too.
       // The host's own edits (clear after send, restoring a draft, dropping a picture it no longer holds) are not that.
       if (!transaction.getMeta(HOST_EDIT) && onInlineImagesRemovedRef.current) {
@@ -643,14 +636,6 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       chain?.insertContent(mentionInsertContent(item)).run();
       onMentionInsertRef.current?.(item);
     },
-    prependMention(item) {
-      if (!editor || item.insertText !== undefined) return;
-      removeMentions(editor, item.id);
-      editor.commands.insertContentAt(1, mentionInsertContent(item));
-    },
-    removeMention(id) {
-      if (editor) removeMentions(editor, id);
-    },
     inlineImageIds() {
       return editor ? inlineImageIdsOf(editor.state.doc) : [];
     },
@@ -683,20 +668,10 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
       for (const range of gone.reverse()) tr.delete(range.from, range.to);
       if (tr.docChanged) editor.view.dispatch(tr.setMeta('addToHistory', false).setMeta(HOST_EDIT, true));
     },
-    setMentionPending(id, pending) {
-      if (!editor) return;
-      let changed = false;
-      const tr = editor.state.tr;
-      editor.state.doc.descendants((node: NodeWithAttrs<MentionAttrs>, pos) => {
-        if (node.type.name !== 'mention' || node.attrs.id !== id) return;
-        if (node.attrs.pending === pending) return;
-        tr.setNodeMarkup(pos, undefined, { ...node.attrs, pending });
-        changed = true;
-      });
-      if (changed) editor.view.dispatch(tr);
-    },
   }), [editor, clearDocument]);
 
+  // A docked menu is laid against its box, read when the menu draws (the composer grows as its draft does).
+  const menuAnchorOf = (caret: DOMRect | null): DOMRect | null => caret && (menuAnchorRef ? menuAnchorRef.current?.getBoundingClientRect() ?? null : caret);
   // Convert suggestion items to ComboboxPopupItem shape.
   const mentionPopupItems = mentionSuggestion.items.map((item) => mentionToPopupItem(item, renderMentionIcon));
   const commandItems = commandSuggestion.items.filter((item): item is CommandItem => !isSettledCommandEmpty(item));
@@ -776,7 +751,7 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
     <>
       <div className={cx(styles.editorWrapper, className)}>
         <EditorContent editor={editor} className={styles.editorContent} aria-disabled={disabled} />
-        {isEmpty && (
+        {placeholderShown && (
           <span aria-hidden={emptyHint ? undefined : true} data-slot="prompt-editor-placeholder" className={styles.editorPlaceholder}>
             {emptyHint ?? placeholder}
           </span>
@@ -794,7 +769,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
             items={mentionPopupItems}
             emptyLabel={mentionProvider?.emptyLabel}
             keepActiveOnChange={mentionSuggestion.refreshed}
-            anchorRect={mentionSuggestion.rect}
+            anchorRect={menuAnchorOf(mentionSuggestion.rect)}
+            docked={!!menuAnchorRef}
             onSelect={(popupItem) => {
               const original = mentionSuggestion.items.find((m) => m.id === popupItem.id);
               if (original) mentionSuggestion.onSelect(original);
@@ -814,7 +790,8 @@ export const PromptEditor = forwardRef<PromptEditorRef, PromptEditorProps>(funct
             // Where Enter is a new line (a phone), it must not pick what the person never chose.
             autoSelectFirst={enterBehavior === 'submit' && firstCommandNamed}
             keepActiveOnChange={commandSuggestion.refreshed}
-            anchorRect={commandSuggestion.rect}
+            anchorRect={menuAnchorOf(commandSuggestion.rect)}
+            docked={!!menuAnchorRef}
             stacked
             onSelect={(popupItem, key) => {
               const original = commandItems.find((c) => c.id === popupItem.id);

@@ -4,6 +4,9 @@ import { HOST_PROMPT_HASH } from '../acp/native-prompt-key';
 import type { PromptTurn } from '../acp/native-prompt';
 import { HostPrompts } from './host-prompts';
 import { InsertEchoes } from './insert-echoes';
+import type { RecordEntry, SessionRecordSource } from './contract';
+import { memoryTurnStore } from './test-support';
+import { TurnFold } from './turn-fold';
 
 // @@@turn-identity: a record's copy of a turn takes the name the runtime gave it, from the receipt of its opening prompt.
 const digest = (c: string) => c.repeat(64);
@@ -53,6 +56,39 @@ describe('a record turn takes the name the runtime gave it', () => {
       items: [{ ...prompt('S:source:h2', 'live-2', digest('h')), _meta: { [HOST_PROMPT_HASH]: digest('h'), guguNativeMessageId: 'entry-2' } }] } as TranscriptTurn);
     expect(prompts.restore(record).map(turn => turn.id)).toEqual(['S:source:h2']);
   });
+  it('keeps both parts and the intervening record when a later receipt joins nonconsecutive rows', () => {
+    const prompts = new HostPrompts(undefined, receipts({}, { a: link('S:live') }));
+    const first = recordTurn('S:first', [prompt('S:first', 'a', digest('a')), tool('S:first', 'one')]);
+    const middle = recordTurn('S:middle', [prompt('S:middle', 'x', digest('b'))]);
+    const last = recordTurn('S:last', [prompt('S:last', 'b', digest('c')), tool('S:last', 'two')]);
+    const input = [first, middle, last];
+    expect(prompts.restore(input).map(turn => turn.id)).toEqual(['S:live', 'S:middle', 'S:last']);
+
+    prompts.learn({ ...recordTurn('S:live', [prompt('S:live', 'a', digest('a')), prompt('S:live', 'b', digest('c'))]), referenceId: 'live' });
+    const restored = prompts.restore(input);
+    expect(restored.map(turn => turn.id)).toEqual(['S:live', 'S:middle']);
+    const combined = restored[0]!;
+    expect(combined.items.map(item => item.id)).toEqual(['S:live:message:a', 'S:live:tool:one', 'S:live:message:b', 'S:live:tool:two']);
+    expect(prompts.restore(input)[0]).toBe(combined);
+    const changed = { ...last, items: [...last.items, reply('S:last', 'answer')] };
+    const next = prompts.restore([first, middle, changed]);
+    expect(next[0]!.items.at(-1)?.id).toBe('S:live:message:answer');
+    expect(next[1]).toBe(restored[1]);
+  });
+
+  it('keeps a joined turn open until its last part ends', () => {
+    const prompts = new HostPrompts(undefined, receipts({}, { a: link('S:live'), b: link('S:live', false) }));
+    const first = { ...recordTurn('S:first', [prompt('S:first', 'a', digest('a'))]), startedAt: 10, endedAt: 20 };
+    const last = { ...recordTurn('S:last', [prompt('S:last', 'b', digest('b'))]), startedAt: 20 };
+    delete last.outcome;
+    const [open] = prompts.restore([first, last]);
+    expect(open!.startedAt).toBe(10);
+    expect(open!.outcome).toBeUndefined();
+    expect(open!.endedAt).toBeUndefined();
+    const [closed] = prompts.restore([first, { ...last, endedAt: 40, outcome: { kind: 'done' } }]);
+    expect(closed!.endedAt).toBe(40);
+  });
+
   it('joins a record turn opened by a prompt sent into the running turn to that turn, the same object while nothing changes', () => {
     const prompts = new HostPrompts(undefined, receipts({ [digest('f')]: [link('S:source:f')], [digest('g')]: [link('S:source:f', false)] }));
     const record = [recordTurn('S:rec-7', [prompt('S:rec-7', 'r7', digest('f')), reply('S:rec-7', 'm7')]),
@@ -144,4 +180,41 @@ describe('a record turn takes the name of the runtime turn that held an agent me
     const [kept] = prompts.restore([recordTurn('S:rec-14', [prompt('S:rec-14', 'r14', digest('8')), reply('S:rec-14', 'auto:assistant:0')])]);
     expect(kept!.id).toBe('S:rec-14');
   });
+});
+
+it('keeps the intervening record and both named parts across a store boundary', async () => {
+  const locator = { harness: 'codex' as const, providerSessionId: 'test', roots: [] };
+  const message = (key: string, at: number): RecordEntry => ({
+    key, at, event: { kind: 'message', role: 'user', messageId: key, text: key, _meta: { guguNativeMessageId: key } },
+  });
+  const end = (key: string, at: number): RecordEntry => ({ key, at, boundary: { kind: 'turn_end', stopReason: 'end_turn' } });
+  let append!: (entries: RecordEntry[]) => void;
+  const source: SessionRecordSource = {
+    locator, stop() {},
+    async start(events) {
+      append = entries => events.onEntries(entries);
+      append([message('a', 100), end('end-a', 200), message('x', 200), end('end-x', 200), message('b', 200)]);
+    },
+  };
+  const journal: SessionRecordSource = { locator, async start() {}, stop() {} };
+  const fold = new TurnFold(source, {
+    sessionId: 'S', journal, turnStore: memoryTurnStore(), reopen: () => ({ source, journal }),
+    promptTurns: receipts({}, { a: link('S:live'), b: link('S:live', false), c: link('S:next') }),
+  });
+  try {
+    await fold.begin();
+    const ids = (turn: TranscriptTurn) => turn.items.map(item => item.id);
+    const before = fold.tail();
+    expect(before.map(ids).map(items => items.length)).toEqual([2, 1]);
+    expect(fold.storedCount).toBe(0);
+
+    append([end('end-b', 300), message('c', 400)]);
+    await fold.whenWritten();
+    const stored = await fold.segment(0);
+    expect(stored.turns.map(ids)).toEqual(before.map(ids));
+    expect(stored.turns.map(turn => turn.seq)).toEqual([0, 1]);
+    expect(fold.tail().map(turn => turn.id)).toEqual(['S:next']);
+  } finally {
+    await fold.dispose();
+  }
 });

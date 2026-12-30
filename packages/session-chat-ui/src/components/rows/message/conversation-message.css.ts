@@ -12,11 +12,6 @@ export const conversationHeader = style({ display: 'flex', flexWrap: 'wrap', ali
 export const conversationHeadBreak = style({ flexBasis: '100%', height: 0 });
 export const conversationName = style({ fontWeight: 650, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%', flexShrink: 0 });
 export const senderNameLink = style({ border: 0, padding: 0, background: 'transparent', color: 'inherit', fontFamily: 'inherit', fontSize: 'inherit', lineHeight: 'inherit', textAlign: 'inherit', cursor: 'pointer', selectors: { '&:hover': { textDecoration: 'underline' }, '&:focus-visible:not([data-pointer-focus])': { textDecoration: 'underline', outlineOffset: 2 } } });
-export const conversationReference = style({ position: 'relative', display: 'inline-flex', width: 18, height: 18, flexShrink: 0, color: vars.fgMuted });
-export const conversationQuote = style({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 18, height: 18, flexShrink: 0, color: 'inherit', background: 'transparent', border: 0, padding: 0, cursor: 'pointer', selectors: { '&:hover:not(:disabled)': { color: vars.fg }, '&:focus-visible:not([data-pointer-focus])': { outline: `1px solid ${vars.fgMuted}`, outlineOffset: 2 }, '&:disabled': { cursor: 'default' } } });
-export const conversationQuotePreview = style({ position: 'absolute', top: '100%', left: 0, zIndex: 10, width: 320, maxWidth: 'calc(100vw - 16px)', overflow: 'hidden', padding: 8, borderRadius: 8, border: `1px solid ${vars.border}`, background: vars.bg, color: vars.fg, fontSize: vars.typeChromeTinyFontSize });
-export const conversationReferenceSeparator = style({ width: 4, flexShrink: 0, color: vars.fgMuted, textAlign: 'center' });
-globalStyle(`${conversationQuote} svg`, { flexShrink: 0, fill: 'none', stroke: 'currentColor', strokeWidth: 1.4 });
 export const conversationTime = style({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', alignContent: 'start', columnGap: 9, rowGap: 0, color: vars.fgMuted, fontFamily: vars.fontSans, fontSize: vars.typeChromeTinyFontSize });
 globalStyle(`${conversationRoot}[data-side="right"] ${conversationHeader}`, { justifyContent: 'flex-end' });
 globalStyle(`${conversationRoot}[data-side="right"] ${conversationName}`, { order: 3 });
@@ -34,8 +29,20 @@ globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] .gg-md-ment
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] ${citationFrame}[data-mine="true"]`, {
   borderLeftColor: 'color-mix(in srgb, currentColor 35%, transparent)',
 });
-// The reply mark in a person's bubble is the bubble's own muted ink, as a chat bubble's time and reply mark are.
-globalStyle(`${conversationRoot}[data-side="right"] [data-bubble-reply-mark] ${conversationReference}`, { color: `color-mix(in srgb, ${MINE_FG} 60%, transparent)` });
+/**
+ * The line a reply's bubble opens with (@@@conversation-quote-line). The host's quote line takes its colours from the
+ * bubble it sits in: on a person's bubble (inverted on the task page) its ink is the bubble's own, so the tokens it reads
+ * are set from the bubble's text colour here; its type is the conversation's 12/18, the size the row's measure keeps.
+ */
+export const conversationQuoteLine = style({ display: 'flex', alignItems: 'stretch', minWidth: 0, containerType: 'inline-size',
+  vars: { '--font-caption': vars.typeChromeTinyFontSize, '--lh-caption': '18px' } });
+globalStyle(`${conversationQuoteLine} > .gg-one-line-quote`, { flex: 1, marginBlockEnd: 0 });
+globalStyle(`${conversationRoot}[data-side="right"] ${conversationQuoteLine}`, { vars: {
+  '--fg': MINE_FG, '--muted-fg': `color-mix(in srgb, ${MINE_FG} 60%, transparent)`, '--text-on-bubble-muted': `color-mix(in srgb, ${MINE_FG} 60%, transparent)`,
+  '--bubble-quote-bar-mine': `color-mix(in srgb, ${MINE_FG} 35%, transparent)`,
+} });
+export const conversationQuoteLineFallback = style({ display: 'block', width: '100%', padding: 0, border: 0, background: 'transparent', textAlign: 'start', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: vars.fontSans, fontSize: vars.typeChromeTinyFontSize, lineHeight: '24px', color: vars.fgMuted });
+globalStyle(`button${conversationQuoteLineFallback}`, { cursor: 'pointer' });
 globalStyle(`${conversationRoot}[data-side="left"] [data-user-card]`, { background: 'var(--bubble-agent, var(--chat-bg-2))', colorScheme: 'inherit' });
 
 
@@ -45,6 +52,16 @@ export const conversationProcessChevron = style({ flexShrink: 0, display: 'inlin
 globalStyle(`${conversationProcessButton} svg`, { flexShrink: 0 });
 /** 过程行里「执行中」与「后台 · …」之间那道细竖线。 */
 export const conversationTimeSeparator = style({ width: 1, height: 10, background: vars.border, flexShrink: 0 });
+
+// The process and its background tasks share one line, which takes the room its row has left: the measured width only says
+// where the row breaks, and the words may paint a hair wider than it. Short of room, the blank the process button keeps for
+// a longer time goes first, then the tasks' words; the time and the steps never do.
+export const conversationProcessLine = style({ flexWrap: 'nowrap', flexGrow: 1 });
+globalStyle(`${conversationProcessLine} > ${conversationProcessButton}`, { flexShrink: 999, minWidth: 'fit-content' });
+export const conversationBackground = style({ display: 'inline-flex', alignItems: 'center', gap: 9, minWidth: 0 });
+// Flush right: with no room even for the chevron's gap, the chevron moves into it and stays on the row, where it can be pressed.
+globalStyle(`${conversationBackground} > button`, { flexShrink: 1, minWidth: 0, justifyContent: 'flex-end' });
+globalStyle(`${conversationBackground} > button > :first-child`, { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' });
 
 // 设计稿 0 号:过程里的步骤组是「› 跑了 5 条命令」,箭头在字前面。
 globalStyle(`[data-chat-root][data-agent-conversation="true"] ${collapseHeader} ${chevron}`, { order: -1 });
@@ -91,3 +108,5 @@ export const processGlyphSlot = style({
   flex: 'none',
   textAlign: 'center',
 });
+
+globalStyle(`[data-chat-root][data-agent-conversation="true"] :is([data-slot="tool-run"], [data-slot="compaction-step"]) ${collapseHeader}`, { gap: 8, color: vars.fgMuted });

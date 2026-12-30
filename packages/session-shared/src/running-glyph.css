@@ -1,6 +1,7 @@
 /* @@@running-beat - the one "running" mark of the product: a braille snake winding down a six-dot cell
    and back up (⠈ ⠉ ⠋ ⠓ ⠒ ⠐ … ⠓ ⠋ ⠉ ⠈), twenty-four states, 125 ms each. Every running indicator is this glyph
-   on this beat, and each joins the document timeline (joinSharedBeat), so however many run at once the window
+   on this beat, and each joins the document timeline (joinSharedBeat, by the name running-glyph.ts lists: rename
+   both together), so however many run at once the window
    changes at most eight times a second. Each change is a whole-window frame on macOS (WindowServer recomposites
    the window), so the cost of "running" is set by how often anything running changes, not by how small it is: a
    sweep or a linear loop that changed every vsync kept a fanless laptop hot with nothing else on screen.

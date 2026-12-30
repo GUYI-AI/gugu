@@ -89,7 +89,7 @@ export function AcpAuthenticateSignIn({
 
   const failed = startError !== null || view.phase === 'failed';
   const detail = startError ?? (view.phase === 'failed' ? view.failure : null);
-  const failure = detail ? loginFailureText(detail, translate) : null;
+  const failure = detail ? loginFailureText(detail, translate, providerName) : null;
   const link = view.phase === 'waiting' ? view.fallbackUrl : null;
   const browser = useSignInBrowserLink(link, attempt);
 
@@ -100,7 +100,7 @@ export function AcpAuthenticateSignIn({
       <DialogHeader>
         <DialogTitle>{translate('agentsPage.signInToProvider', { provider: providerName })}</DialogTitle>
       </DialogHeader>
-      <DialogContentArea className="pt-1" data-testid={failed ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
+      <DialogContentArea data-testid={failed ? 'acp-sign-in-error' : 'acp-sign-in-waiting'}>
         <SignInLinkBody
           phase={failed ? 'failed' : view.phase === 'starting' ? 'starting' : 'waiting'}
           link={link}

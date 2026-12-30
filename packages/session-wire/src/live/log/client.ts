@@ -1,6 +1,5 @@
 import { byteLength } from './utf8';
 import type { Logger } from '@gugu/session-shared/logger';
-import type { WireInstrumentation } from '../../observability';
 import { LiveFollower, type LiveFollowerApplyResult, type LiveMaterializer } from '../follower';
 import type { LiveLogDelta, LiveLogSnapshotData, LiveSnapshot, LiveUpdate } from '../protocol';
 
@@ -8,7 +7,6 @@ type LiveLogClientDeps = {
   refetchSnapshot: () => Promise<LiveSnapshot<LiveLogSnapshotData>>;
   onReset: (data: LiveLogSnapshotData) => void;
   onAppend: (chunk: string) => void;
-  instrumentation?: WireInstrumentation;
   logger?: Logger;
   topic?: string;
 };
@@ -23,14 +21,6 @@ export class LiveLogClient {
       ...deps,
       label: 'live log',
     });
-  }
-
-  get writtenOffset(): number {
-    return this.materializer.writtenOffset;
-  }
-
-  isReady(): boolean {
-    return this.follower.isReady();
   }
 
   seed(snapshot: LiveSnapshot<LiveLogSnapshotData>): void {
@@ -92,7 +82,7 @@ function isLiveLogDelta(value: unknown): value is LiveLogDelta {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export function suffixFromByteOffset(text: string, offset: number): string {
+function suffixFromByteOffset(text: string, offset: number): string {
   if (offset <= 0) return text;
   const bytes = encoder.encode(text);
   if (offset >= bytes.byteLength) return '';

@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { afterEach, expect, it } from 'vitest';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
-import { writeInterface } from '@/lib/viewStateTable';
+import { writeInterface } from '@/lib/workspace/workspace';
 import { InnerModuleStack } from '@renderer/features/sidebar/inner-sidebar-parts';
 import { TopicViewport } from '@renderer/features/sidebar/topic-viewport';
 import '@/styles/tokens.css';

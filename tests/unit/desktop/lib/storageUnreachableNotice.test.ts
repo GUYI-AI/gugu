@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
  * the page reloads. The person is told once, with one button; the page is not reloaded under them.
  */
 const notify = vi.fn()
-vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify }))
+const dismissNotice = vi.fn()
+vi.mock('../../../../apps/desktop/src/lib/notices', () => ({ notify, dismissNotice }))
 
 const lost = () => new DOMException('Connection to Indexed Database server lost. Refresh the page to try again', 'UnknownError')
 let handles: typeof import('../../../../apps/desktop/src/lib/platform/indexedDbHandle')
@@ -36,7 +37,7 @@ it('two opens failing with the loss error in a row show one notice whose button 
   const notice = notify.mock.calls[0][0]
   expect(notice).toMatchObject({ key: install.STORAGE_UNREACHABLE_NOTICE, ongoing: true, tier: 'error' })
   await i18n.changeLanguage('zh-CN')
-  expect(notice.title()).toBe('本机存储断开了：请先复制保存还没发出的内容，再重新加载；升级到 iOS 26.5 或以上可避免。')
+  expect(notice.title()).toBe('这台设备的存储断开了：请先复制保存还没发出的内容，再重新加载；升级到 iOS 26.5 或以上可避免。')
   expect(notice.action.label()).toBe('重新加载')
   notice.action.onClick()
   expect(reload).toHaveBeenCalledTimes(1)
@@ -59,4 +60,10 @@ it('opens are counted in the order they finish: lost, opened, lost in one turn s
   stop = install.installStorageUnreachableNotice(vi.fn())
   await Promise.allSettled([failing(lost).get(), handles.createIndexedDbHandle(async () => fakeDb()).get(), failing(lost).get()])
   expect(notify).not.toHaveBeenCalled()
+})
+
+it('a page that just loaded forgets a card closed before the reload', () => {
+  dismissNotice.mockClear()
+  stop = install.installStorageUnreachableNotice(vi.fn())
+  expect(dismissNotice).toHaveBeenCalledWith(install.STORAGE_UNREACHABLE_NOTICE)
 })

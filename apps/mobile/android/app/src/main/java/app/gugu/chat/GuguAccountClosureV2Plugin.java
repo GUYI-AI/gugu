@@ -16,14 +16,13 @@ import java.util.concurrent.Executors;
 @CapacitorPlugin(name = "GuguAccountClosureV2")
 public class GuguAccountClosureV2Plugin extends Plugin {
     private final ExecutorService work = Executors.newSingleThreadExecutor();
-    private AndroidAccountClosureV2Facade facade;
     private interface Action { JSObject run(AndroidAccountClosureV2Facade service) throws Exception; }
     private void perform(PluginCall call, Action action, String... allowed) {
         work.execute(() -> {
             try {
                 exactKeys(call.getData(), allowed);
-                if (facade == null) facade = new AndroidAccountClosureV2Facade(getContext());
-                JSObject reply = action.run(facade);
+                // Built for each call: the person may connect the app to another server while it runs.
+                JSObject reply = action.run(new AndroidAccountClosureV2Facade(getContext()));
                 // Capacitor's resolve(null) means an empty response, so discovery uses an explicit wrapper.
                 call.resolve(reply);
             } catch (Exception error) {

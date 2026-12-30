@@ -336,7 +336,9 @@ export async function assertLocalHarnessLaunchable(
   pluginId: string,
   transport: SessionTransport,
 ): Promise<void> {
-  const { resolveLocalAcpSpawnContext, localLaunchProbeContext } = await import('../acp/transport/local-acp-process-host')
+  const [{ resolveLocalAcpSpawnContext }, { localLaunchProbeContext }] = await Promise.all([
+    import('../acp/transport/local-acp-process-host'), import('../acp/transport/local-launch-probe'),
+  ])
   if (transport === 'acp') {
     await resolveLocalAcpSpawnContext(pluginId)
     return

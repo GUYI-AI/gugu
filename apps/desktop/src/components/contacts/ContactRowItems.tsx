@@ -48,7 +48,7 @@ export function PersonContactRow({
         leading={
           <>
             {selectionMode ? <SelectionCheckbox checked={multiSelected} /> : null}
-            <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="sm" />
+            <Avatar name={contact.display_name} avatarUrl={contact.avatar} seed={contact.id} size="sm" isAgent={false} />
           </>
         }
         title={displayName(contact)}
@@ -67,6 +67,7 @@ export function PersonContactRow({
 export function GroupSectionRow({
   group,
   selected,
+  picked,
   pinned = false,
   facts,
   onSelect,
@@ -74,6 +75,7 @@ export function GroupSectionRow({
 }: {
   group: ContactGroupChat
   selected: boolean
+  picked?: boolean
   pinned?: boolean
   facts: GroupRowFacts
   onSelect: () => void
@@ -86,10 +88,14 @@ export function GroupSectionRow({
         role="button"
         tabIndex={0}
         data-group-id={group.id}
+        aria-pressed={picked}
         selected={selected}
         pinned={pinned}
         emphasis={facts.calls > 0 || facts.news}
-        leading={<AvatarUnread calls={facts.calls} news={facts.news}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>}
+        leading={<>
+          {picked !== undefined && <SelectionCheckbox checked={picked} />}
+          <AvatarUnread calls={facts.calls} news={facts.news} marked={facts.marked}><ContactGroupAvatar group={group} size="sm" /></AvatarUnread>
+        </>}
         title={groupDisplayName(group)}
         meta={facts.activityAt ? formatCalendarDay(facts.activityAt) : undefined}
         subtitle={<GroupMembersLine facts={facts} />}
@@ -104,7 +110,7 @@ export function GroupSectionRow({
   )
 }
 
-// 群行第二行:前几位成员的头像(Agent 照常带 Agent 样式) + 「a 人 · b Agent」。
+// 群行第二行:前几位成员的头像(Agent 照常带 Agent 样式) + 「a 人，b Agent」。
 function GroupMembersLine({ facts }: { facts: GroupRowFacts }) {
   const counts = [facts.humans > 0 ? ct('groupRow.humans', { count: facts.humans }) : null, facts.agents > 0 ? ct('groupRow.agents', { count: facts.agents }) : null]
   return (
@@ -116,7 +122,7 @@ function GroupMembersLine({ facts }: { facts: GroupRowFacts }) {
           </span>
         ))}
       </span>
-      <span className="truncate">{counts.filter(Boolean).join(' · ')}</span>
+      <span className="truncate">{counts.filter(Boolean).join(ct('common.listSeparator'))}</span>
     </span>
   )
 }

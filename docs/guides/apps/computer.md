@@ -66,12 +66,13 @@ draw()
 ## The picker
 
 `<gugu-device-picker>` (`apps/ui/components`) lists the person's computers and remembers the pick for your App until gugu restarts. It needs no permission, and you learn only the one picked: `getContext().device`, `{ id, name, online }`. It is hidden on a phone.
+A list where each row has its own computer: `<gugu-device-picker own>` in each row (API 89). Save `value` with the row, set it back when you draw, and pass it as that row's `device`; `getContext().device` is untouched.
 Never draw a list of computers yourself. An agent started there: `spawn.device` (`apps/agents/see`).
 
 ## The call
 
 <!-- table: calls callProgram -->
-- `gugu.callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): { content: unknown[]; structuredContent?: Json; isError?: boolean }` (not in a program): A tool of your own program. `device`: on that computer; `server`: one of several programs.
+- `gugu.callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): { content: unknown[]; structuredContent?: Json; isError?: boolean }`: A tool of your own program. `device`: on that computer; `server`: one of several programs. A program has it from API 84; its call without `device` is its own program on this computer.
 <!-- /table -->
 
 - It needs `agents:tools`, on that computer too, with the same version of your App installed.

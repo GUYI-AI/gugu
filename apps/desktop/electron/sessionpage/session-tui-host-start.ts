@@ -5,7 +5,7 @@ import { resolveSessionTuiHostAdapter, resolveSessionTuiStartupPolicy } from '@g
 import { getPlugin } from '@main/core/agents/plugin-registry'
 import { createLogger } from '../lib/logger'
 import type { AcpEngineRuntimeContext, BuildSocialBridgeDeps, DesktopGuguMcpHost } from '../acp-engine-utils'
-import { buildAgentIdentityBootstrap } from '../acp-engine-utils'
+import { buildAgentIdentityBlock } from '@gugu/core/local/agent/deviceCommandRuntime'
 import {
   buildSessionBundle,
   buildSessionTuiSessionBundle,
@@ -58,7 +58,7 @@ import { withLoopbackNoProxy } from '@gugu/session-core/agents/agent-env'
 // the module boundary; the host returns a command override to run `codex --remote … resume <tid>`).
 // @@@2503 platformModel:composer 记在这个会话上的模型来源({modelId} = 平台;null = harness 自家模型;
 // 字段缺失 = 本决定出现之前建的存量会话 → 回退 agent 级配置)。
-export type SessionTuiStartInfo = { assertCurrentStart?: () => void; sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; sourceSessionId?: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onHarnessTitle?: (title: string) => void; onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
+export type SessionTuiStartInfo = { assertCurrentStart?: () => void; sessionId: string; start: 'fresh' | 'reattach'; providerId: string; cwd: string; projectId: string; workspaceId: string; initialPrompt?: string; forkFromProviderSessionId?: string; resumeProviderSessionId?: string; forkKeepsAgent?: boolean; isResuming?: boolean; onProviderSessionId?: (providerSessionId: string) => Promise<void>; onHarnessTitle?: (title: string) => void; onProviderModel?: (modelId: string, source: 'harness' | 'gugu') => void; baseCommand: string; baseArgs: string[]; model?: string; effort?: string; fastMode?: boolean; userSettingsProvided?: boolean; permissionMode?: GuguPermissionMode; platformModel?: { modelId: string } | null; mcpDisabledServers?: readonly string[]; tmuxSessionName?: string }
 
 export type SessionTuiHostOverride = CodexPtyOverride & { releaseTerminalFiles?: () => Promise<void>; startupGate?: ReturnType<typeof guguMcpToolsListedGate> }
 
@@ -100,7 +100,7 @@ function announced<T extends { event: Parameters<typeof emitSessionpageAgentProv
 
 function tuiAgent(ctx: SessionTuiHostContext, info: SessionTuiStartInfo) {
   return readSessionpageAgentBinding(
-    { sessionId: info.sessionId, sourceSessionId: info.sourceSessionId, providerId: info.providerId, surface: 'tui' },
+    { sessionId: info.sessionId, providerId: info.providerId, surface: 'tui' },
     ctx.provisionDeps,
     `${info.providerId} terminal host`,
   )
@@ -167,15 +167,7 @@ const startClaudeRendezvous: HostStart = async (ctx, info, platformPromise, { st
         platform: GUGU_TERMINAL_PLATFORM_BLOCK,
         ...(info.resumeProviderSessionId
           ? {}
-          : {
-              identity: await buildAgentIdentityBootstrap(
-                runtime,
-                provisioned.guguAgentUserId,
-                // #5331 与 ACP 腿同一笔:刚铸出来的身份,persona 就在手里,
-                // ❌ 别回头再读一趟 `identity.users`(实测 416 ms,挡在用户面前)。
-                provisioned.agentIdentityFacts,
-              ),
-            }),
+          : { identity: buildAgentIdentityBlock(provisioned.guguAgentUserId) }),
       },
       socialBridgeDeps,
     })
@@ -285,6 +277,12 @@ const startDroidDaemon: HostStart = async (ctx, info, platformPromise) => {
   }
 }
 
+/** 自己账号选的模型,按这一家的写法进会话配置;平台与连接的模型已经在 `platform.spawnEnv` 的配置文档里,❌ 再给一份。 */
+function ownModelInConfig(info: SessionTuiStartInfo, platform: SessionpagePlatformModel) {
+  const { configDialect } = resolveSessionTuiStartupPolicy(info.providerId)
+  return configDialect && info.model && notOnPlatform(platform) ? { dialect: configDialect, model: info.model } : null
+}
+
 // opencode 跑推理的不是用户看的 pty,而是 gugu 持有的 `opencode serve`;pty 里只跑
 // `opencode attach <url> --session <id>` 渲染。所以和 codex app-server 同一个道理:平台中转、
 // 指定模型、能力包必须落到 **serve** 那个进程的 env(OPENCODE_CONFIG_CONTENT),而不是 attach 客户端。
@@ -314,6 +312,8 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       // is the only place that interprets the exact tier into its permission rules.
       autonomy: { permissionMode: resolveSessionPermissionMode(info) },
       additionalEnv: { ...platform.env, ...platform.spawnEnv },
+      // 推理在 serve 里:选的模型从它的配置进去,投递的消息再带上配置里的这一个(见 transport 的 @@@serve-prompt-model)。
+      model: ownModelInConfig(info, platform),
       promptBlocks: {
         platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned.chatContext)}`,
       },
@@ -322,7 +322,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       agentUserId: provisioned.guguAgentUserId,
       promptBlocks: lifecycle === 'resume'
         ? {}
-        : { identity: await buildAgentIdentityBootstrap(runtime, provisioned.guguAgentUserId, provisioned.agentIdentityFacts) },
+        : { identity: buildAgentIdentityBlock(provisioned.guguAgentUserId) },
       socialBridgeDeps: ctx.socialBridge(info, mcpHost),
     },
   })
@@ -383,6 +383,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       command: info.baseCommand,
       env: serveEnv,
       sessionCreatePatch: capabilities.sessionCreatePatch,
+      promptModel: capabilities.promptModel,
       onTurnLifecycle: relayServeTurnLifecycle,
       ...(info.tmuxSessionName ? { tmuxSessionName: info.tmuxSessionName } : {}),
       onSessionTitle: info.onHarnessTitle,
@@ -404,6 +405,7 @@ const startOpencodeServeAttach: HostStart = async (ctx, info, platformPromise, {
       env: serveEnv,
       nativeSessionId: handle.providerSessionId,
       sessionCreatePatch: capabilities.sessionCreatePatch,
+      promptModel: capabilities.promptModel,
       // 同一条 relay。⚠️ 它**不是**「serve 崩了会重启」的保护 —— `ensureServe` 命中缓存时直接返回旧
       // 那台,不会改它的回调。真正会用到这里的是:这个会话先被 unregister(binding 与 serve 一起没了),
       // 之后所有权重新 promote ⇒ 只剩 binding、没有 serve ⇒ 下一次 `ensureServe` **新建**一台,
@@ -459,10 +461,6 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
   const platformForBundle = await platformPromise
   const hostSettings = platformForBundle.settingsDocumentPath
   if (hostSettings && platformForBundle.model) await noteHostInjectedModel(info.sessionId, platformForBundle.model, process.env)
-  // 自己账号选的模型;平台与连接的模型已经在 `platform.spawnEnv` 的配置文档里,❌ 再给一份。
-  const ownModelInConfig = startupPolicy.configDialect && info.model && notOnPlatform(platformForBundle)
-    ? { dialect: startupPolicy.configDialect, model: info.model }
-    : null
   const bootstrap = {
     runtime,
     sessionKey: info.sessionId,
@@ -471,7 +469,7 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
     additionalEnv: { ...platformForBundle.env, ...platformForBundle.spawnEnv },
     // 这条腿上模型走这一家自己的配置文件时,`platform.spawnEnv` 里一个模型键都没有
     // (宿主刻意不发),模型声明整份从这里下去 —— 判据与理由见 `sessionBundleModelFor`。
-    model: hostSettings ? null : sessionBundleModelFor(info.providerId, 'tui', platformForBundle) ?? ownModelInConfig,
+    model: hostSettings ? null : sessionBundleModelFor(info.providerId, 'tui', platformForBundle) ?? ownModelInConfig(info, platformForBundle),
     promptBlocks: {
       platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(provisioned?.chatContext)}`,
     },
@@ -486,7 +484,7 @@ const startProviderSessionBundle: HostStart = async (ctx, info, platformPromise)
       // (`replayPromptBlocksOnResume`)续跑也得递,否则续跑起来就没了身份。
       promptBlocks: lifecycle === 'resume' && !startupPolicy.replayPromptBlocksOnResume
         ? {}
-        : { identity: await buildAgentIdentityBootstrap(runtime, provisioned.guguAgentUserId, provisioned.agentIdentityFacts) },
+        : { identity: buildAgentIdentityBlock(provisioned.guguAgentUserId) },
       socialBridgeDeps: ctx.socialBridge(info, mcpHost),
     }
   }
@@ -548,7 +546,7 @@ const startCodexAppServer: HostStart = async (ctx, info, platformPromise, { step
     { ...info, ...(platformForCodex.model ? { model: platformForCodex.model } : {}), serviceTier },
     {
       ...ctx.provisionDeps,
-      loadCapabilities: async (agentUserId, chatId, model, autonomy, includePromptBlocks, chatContext, identityFacts) => {
+      loadCapabilities: async (agentUserId, chatId, model, autonomy, includePromptBlocks, chatContext) => {
         const runtime = ctx.runtime('[sessionpage] PTY divert')
         const mcpHost = ctx.mcpHost('[sessionpage] PTY divert')
         const bundle = await buildSessionBundle({
@@ -569,7 +567,7 @@ const startCodexAppServer: HostStart = async (ctx, info, platformPromise, { step
           promptBlocks: includePromptBlocks
             ? {
                 platform: `${GUGU_TERMINAL_PLATFORM_BLOCK}${buildSessionpageChatContextBlock(chatContext)}`,
-                identity: await buildAgentIdentityBootstrap(runtime, agentUserId, identityFacts),
+                identity: buildAgentIdentityBlock(agentUserId),
               }
             : {},
           socialBridgeDeps: ctx.socialBridge(info, mcpHost),

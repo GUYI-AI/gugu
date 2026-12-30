@@ -3,7 +3,6 @@ import { act, useState, type ReactNode } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { platform } from '../../../apps/desktop/src/platform'
 import { usePhoneImeDismiss } from '../../../apps/desktop/src/mobile/usePhoneImeDismiss'
-import { ContactSearch } from '../../../apps/desktop/src/components/contacts/ContactSearch'
 import { CreateGroupChatSheet } from '../../../apps/desktop/src/components/CreateGroupChatModal'
 import { InlineNameInput } from '../../../apps/desktop/src/components/ui/InlineNameInput'
 import { LoginPage } from '../../../apps/desktop/src/pages/LoginPage'
@@ -11,6 +10,7 @@ import { authService } from '../../../apps/desktop/src/lib/auth'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../support/testHarness'
 
 vi.mock('../../../apps/desktop/src/lib/chat', () => import('../../support/contactsChatServiceTestDouble'))
+vi.mock('../../../apps/desktop/src/lib/groups/groupAdmin', () => ({ currentGroupAdmin: async () => ({ checkInvitePolicy: async () => ({ answer: 'allow' }) }) }))
 // The contacts read files the identities in the account's IM library: none is opened in this test.
 vi.mock('../../../apps/desktop/src/hooks/useAgentDisplayStatus', () => import('../../support/agentDisplayStatusTestDouble'))
 vi.mock('../../../apps/desktop/src/lib/auth', () => ({ authService: { requestLoginOtp: vi.fn(), verifyLoginOtp: vi.fn() } }))
@@ -32,20 +32,6 @@ beforeEach(() => {
 })
 afterEach(() => { h.cleanup(); vi.unstubAllGlobals(); Object.defineProperty(platform, 'kind', kind) })
 
-it('contact search keeps its filtered results and query while dismissing an Enter with no selected result', async () => {
-  function Page() {
-    const [query, setQuery] = useState('')
-    return <ContactSearch query={query} onQuery={setQuery} mobile head={button => <header>{button}</header>}
-      people={providers.contacts.contacts} agents={[]} groups={[]} onOpenContact={vi.fn()} onOpenGroup={vi.fn()} onSearchEveryone={vi.fn()}><div>Browse</div></ContactSearch>
-  }
-  await renderWithAppProviders(h, <Owner><Page /></Owner>, { ...providers, shellTab: 'contacts' })
-  await clickElement(h.container.querySelector('[data-header-search-open]')!)
-  const input = h.container.querySelector<HTMLInputElement>('input')!
-  await typeInto(input, 'no such person'); await enter(input)
-  expect(document.activeElement).toBe(document.body)
-  expect(input.value).toBe('no such person')
-  expect(h.container.querySelector('[data-testid=contacts-search-results]')).not.toBeNull()
-})
 it('group creation still selects a searched member with Enter and creates the selected group', async () => {
   const create = vi.fn().mockResolvedValue('new-group'), created = vi.fn()
   await renderWithAppProviders(h, <Owner><CreateGroupChatSheet open onClose={vi.fn()} onCreated={created} /></Owner>, { ...providers, chat: { chats: [], createGroupChat: create } })
@@ -56,7 +42,7 @@ it('group creation still selects a searched member with Enter and creates the se
   expect(document.activeElement).toBe(document.body)
   expect(document.querySelector('[data-contact-option=alice]')?.getAttribute('aria-selected')).toBe('true')
   await clickElement([...document.querySelectorAll('button')].find(b => b.textContent?.includes('新建群聊'))!)
-  expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, expect.any(String))
+  expect(create).toHaveBeenCalledExactlyOnceWith('Trip', ['alice'], null, expect.any(String), false)
   expect(created).toHaveBeenCalledExactlyOnceWith('new-group')
 })
 it('a rename commits once when Enter and the shared blur overlap', async () => {

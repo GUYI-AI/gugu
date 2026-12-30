@@ -1,3 +1,4 @@
+import type { SessionpageSessionCancelResult } from '@gugu/session-core/session-record/contract'
 import type { AcpAnnounceSessionInput } from '@main/core/acp/controller'
 
 /** #4320 —— 唤醒超过它就把分段整份 warn 出来(沿用 #4181 报 still-running 的 30s 节拍)。 */
@@ -16,18 +17,19 @@ export function createHostSessionControls({
 }) {
   // @@@4526B 删除忙碌的 agent 时直接取消当前回合。取消失败须报给删除方。
   // ❌ Do not wait for normal release: that flow assumes the session survives. Reporting deletion after a failed cancel leaves a live orphan.
-  async function cancelEmdashTurn(sessionId: string, personStop?: true): Promise<boolean> {
+  async function cancelSessionTurn(sessionId: string, personStop?: true, turnId?: string): Promise<SessionpageSessionCancelResult> {
     const session = (await getSessions()).find((candidate) => candidate.id === sessionId)
-    if (!session) return false
+    if (!session) return { cancelled: false }
     if (session.runtime === 'acp') {
       const client = await getAcpRuntimeClient()
-      const result = await client.cancelTurn(personStop ? { sessionId, personStop } : { sessionId })
+      const result = await client.cancelTurn({ sessionId, ...(personStop && { personStop }), ...(turnId !== undefined && { turnId }) })
       if (!result.success) throw new Error(`session-page cancel turn failed for ${sessionId}: ${result.error.type}`)
-      return true
+      return result.data?.alreadyEnded ? { cancelled: false, alreadyEnded: true } : { cancelled: true }
     }
+    if (turnId !== undefined) return { cancelled: false }
     // TUI uses the provider's interrupt key; a provider without one fails loudly.
     // ❌ Do not fall back to Ctrl-C: providers can interpret it as process exit, turning pause into termination.
-    return interruptTuiTurn(session)
+    return { cancelled: await interruptTuiTurn(session) }
   }
 
   // #4320 分段记录投递唤醒，超预算或失败时仍保留分段。
@@ -72,5 +74,5 @@ export function createHostSessionControls({
     return client ? client.announceSession(input) : { delivered: false }
   }
 
-  return { cancelEmdashTurn, ensureEmdashSession, announceEmdashSession }
+  return { cancelSessionTurn, ensureEmdashSession, announceEmdashSession }
 }

@@ -108,7 +108,7 @@ it('fills before native Select All so the browser includes every loaded row with
   await render({ index: 100, align: 'start' })
   const before = y('r100'), kept = row('r100')
   view().focus()
-  await userEvent.keyboard('{Control>}a{/Control}')
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
   expect(count()).toBe(120)
   expect(ids(120).every(id => getSelection()!.containsNode(row(id)!, true))).toBe(true)
   expect(row('r100')).toBe(kept)
@@ -123,7 +123,7 @@ it('keeps Select All local to an editor inside the transcript and an input outsi
   host.append(outside)
   for (const input of [inside, outside]) {
     input.focus()
-    await userEvent.keyboard('{Control>}a{/Control}')
+    await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}')
     expect(input.selectionStart).toBe(0)
     expect(input.selectionEnd).toBe(input.value.length)
     expect(count()).toBe(6)

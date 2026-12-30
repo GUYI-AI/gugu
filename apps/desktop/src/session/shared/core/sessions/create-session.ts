@@ -52,13 +52,13 @@ export function birthGroupOfConfig(config: BirthConfig | null | undefined): Birt
   return config?.birthChatId ? { chatId: config.birthChatId, asTask: !config.birthJoinAnnounced, ...(config.birthFolder && { folder: config.birthFolder }) } : null;
 }
 
-/** An expert (identity.experts) an agent is born carrying; with `teamId`, as that team's lead or one of its members. */
-export type BirthExpert = { expertId: string; teamId?: string };
+/** An expert (identity.experts) an agent is born carrying. */
+export type BirthExpert = { expertId: string };
 
 type BirthExpertConfig = { birthExpert?: BirthExpert };
 
 export function birthExpertConfig(expert: BirthExpert | undefined): BirthExpertConfig {
-  return expert ? { birthExpert: { expertId: expert.expertId, ...(expert.teamId && { teamId: expert.teamId }) } } : {};
+  return expert ? { birthExpert: { expertId: expert.expertId } } : {};
 }
 
 export function birthExpertOfConfig(config: BirthExpertConfig | null | undefined): BirthExpert | null {

@@ -18,6 +18,7 @@ import { Check } from '@/lib/icons'
 import { cn } from '@/lib/cn'
 import { isImeComposing } from '@/lib/ime'
 import { AwaitingNetwork } from '@/components/connection/LinkDown'
+import { ReadFailed } from '@/components/ui/ReadFailed'
 
 const joinGroupLog = rendererLogger('contacts/join-group-by-id')
 
@@ -137,15 +138,12 @@ export function JoinGroupById({ headless }: { headless?: boolean }) {
   } else if (lookupId === null) {
     body = (
       <div className="mt-10">
-        <PaneEmptyState art={<Illustration name="join-group" className="w-[170px]" />} caption={t('joinGroup.emptyTitle')} hint={t('joinGroup.emptyHint')} />
+        <PaneEmptyState art={<Illustration name="join-group" />} caption={t('joinGroup.emptyTitle')} hint={t('joinGroup.emptyHint')} />
       </div>
     )
   } else if (failure) {
     body = (
-      <div role="alert" data-testid="join-group-lookup-failed" className="mt-4 flex items-center gap-3 rounded-[var(--radius-surface)] border border-[var(--border-color)] p-3 text-[length:var(--font-body)] text-[var(--text-secondary)]">
-        <span className="flex-1">{t('joinGroup.lookupFailed')} {messageForUser(failure)}</span>
-        <Button variant="secondary" size="sm" onClick={retryOf(found)}>{t('common.retry')}</Button>
-      </div>
+      <ReadFailed kind="block" data-testid="join-group-lookup-failed" className="mt-4" message={t('joinGroup.lookupFailedDetail', { message: messageForUser(failure) })} onRetry={retryOf(found)} />
     )
   } else if (found.state !== 'value') {
     body = slow ? (
@@ -157,7 +155,7 @@ export function JoinGroupById({ headless }: { headless?: boolean }) {
   } else if (!group) {
     body = (
       <div className="mt-10" data-testid="join-group-not-found">
-        <PaneEmptyState art={<Illustration name="no-match" className="w-[112px]" />} caption={t('joinGroup.notFound', { id: lookupId })} hint={t('joinGroup.notFoundHint')} />
+        <PaneEmptyState art={<Illustration name="no-match" />} caption={t('joinGroup.notFound', { id: lookupId })} hint={t('joinGroup.notFoundHint')} />
       </div>
     )
   } else {
@@ -176,7 +174,7 @@ export function JoinGroupById({ headless }: { headless?: boolean }) {
         {/* ❌ 不放头像:Avatar 的 variant='group' 在既无群头像、又无成员头像时是**刻意的空态**
             (群不是一张脸,不给它生成),渲染出来就是个像「图挂了」的空框。lookup_public_group
             两样都不返回 ⇒ 这里必然踩中那个空态。邀请链接那条路的确认卡同样不放头像,跟它一致。 */}
-        <div data-testid="join-group-result" className="gg-list-row gg-row">
+        <div data-testid="join-group-result" className="gg-list-row gg-row" data-static="">
           <ListRowContent title={groupName} subtitle={t('joinGroup.summary', { number: group.public_id, count: group.member_count })} />
           {right}
         </div>

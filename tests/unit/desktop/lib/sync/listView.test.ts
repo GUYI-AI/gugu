@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { createCellTable } from '../../../../../apps/desktop/src/lib/sync/cells'
-import type { ListRow, Preview } from '../../../../../apps/desktop/src/lib/sync/conversation'
+import type { ListRow, Preview } from '@gugu/core/shared/chat-list/conversation'
 import { createListView } from '../../../../../apps/desktop/src/lib/sync/listView'
 import { readMyList } from '../../../../../apps/desktop/src/lib/sync/listAnswers'
 import { createServer, ME } from './server'
@@ -60,6 +60,16 @@ it('no last message at all: no time, no words, and the row is still there', asyn
 it('a message my agent has not taken yet is not the last one shown', async () => {
   const { row } = await drawn((each) => { each.preview = { ...each.preview!, content_type: 'system', sender_user_id: 'agent', client_message_id: `turn-failure:${each.preview!.id}:undelivered` } as unknown as Preview })
   expect(row('d')).toMatchObject({ last_message_preview: null, last_message_notice: null })
+})
+
+it('marks a support notice only when the peer wrote it, and keeps its words', async () => {
+  const { row } = await drawn((each) => { each.preview = { ...each.preview!, preview: 'hello', content_type: 'text', client_message_id: `support-notice:${each.preview!.id}:credits:5:grant` } as unknown as Preview })
+  expect(row('g')).toMatchObject({ last_message_preview: 'hello', last_message_notice: null })
+  expect(row('g').last_message_support_notice).toBeFalsy()
+  const from = async (sender: 'peer' | 'other', retracted_at: string | null = null) => (await drawn((each) => { each.preview = { ...each.preview!, content_type: 'text', sender_user_id: sender === 'peer' ? each.peer_user_id : 'someone', retracted_at, client_message_id: `support-notice:${each.preview!.id}:credits:5:grant` } as unknown as Preview })).row('d').last_message_support_notice
+  expect(await from('peer')).toBe('credits')
+  expect(await from('other')).toBeFalsy()
+  expect(await from('peer', '2026-12-26T00:00:00Z')).toBeFalsy()
 })
 
 it.each([

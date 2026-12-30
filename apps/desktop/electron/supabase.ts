@@ -1,17 +1,40 @@
-import { egress } from '@gugu/core/shared/egress'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { pauseElectronRealtimeChannels, reconnectElectronRealtimeChannels } from './realtime-channel'
 import { createLogger } from './lib/logger'
-import { withTeamPublish } from '../shared/team-realtime'
 
 /** Observes the egress fetch of the main process's cloud clients: an answer is a transport fact. */
 const observeCloudAnswers = (next: typeof globalThis.fetch) => (async (input: RequestInfo | URL, init?: RequestInit) => {
   const response = await next(input, init)
   for (const listener of cloudResponseListeners) listener(response.status)
+  const refused = response.status === 401 && await refusedAsExpired(response) ? bearerOf(init) : null
+  if (refused) for (const listener of expiredTokenListeners) listener(refused)
   return response
 }) as typeof globalThis.fetch
 
+/** PostgREST's answer to an expired JWT (PGRST303). Read from a copy: the caller still reads the body. */
+async function refusedAsExpired(response: Response): Promise<boolean> {
+  const body = await response.clone().json().catch(() => null) as { code?: unknown } | null
+  return body?.code === 'PGRST303'
+}
+
+function bearerOf(init: RequestInit | undefined): string | null {
+  return new Headers(init?.headers).get('authorization')?.match(/^Bearer (.+)$/)?.[1] ?? null
+}
+
 const cloudResponseListeners = new Set<(status: number) => void>()
+const expiredTokenListeners = new Set<(accessToken: string) => void>()
+
+/** The backend refused a main-process cloud request because its token (`accessToken`) had expired. */
+export function onElectronAccessTokenExpired(listener: (accessToken: string) => void): () => void {
+  expiredTokenListeners.add(listener)
+  return () => { expiredTokenListeners.delete(listener) }
+}
+
+/** Which build sends: Kong logs it, so the backend's answers can be told apart by client version. */
+function clientAgent(): Record<string, string> {
+  const version = process.env.GUGU_APP_VERSION?.trim()
+  return version ? { 'User-Agent': `gugu/${version}` } : {}
+}
 
 /** The backend answered a main-process cloud request, whatever the status: the network is there. */
 export function onElectronCloudResponse(listener: (status: number) => void): () => void {
@@ -84,17 +107,15 @@ export function resumeElectronSupabaseRealtime(): Promise<void> {
 }
 
 let cachedSupabase: ElectronSupabaseClient | null = null
-// Team publish is a cloud request like the clients': the same egress fetch, the same observer.
-const cloudFetch = observeCloudAnswers((input, init) => egress.fetch(input as string | URL | Request, init))
 const currentToken = async () => {
   if (!currentAccessToken) throw new Error('Electron Supabase account provider is not bound')
   return currentAccessToken()
 }
 function resolveSupabase(): ElectronSupabaseClient {
-  return (cachedSupabase ??= withTeamPublish(createGuguSupabaseClient({
+  return (cachedSupabase ??= createGuguSupabaseClient({
     accessToken: currentToken,
     wrapFetch: observeCloudAnswers
-  }), currentToken, cloudFetch))
+  }))
 }
 
 export const supabase = new Proxy({} as ElectronSupabaseClient, {
@@ -105,17 +126,12 @@ export const supabase = new Proxy({} as ElectronSupabaseClient, {
   }
 }) as ElectronSupabaseClient
 
-/** A host-owned short-lived connection, with no stored GoTrue session or shared channel objects. */
-export function createElectronRealtimeClient(accessToken: () => Promise<string | null>) {
-  return withTeamPublish(createGuguSupabaseClient({ accessToken, wrapFetch: observeCloudAnswers }), accessToken, cloudFetch)
-}
-
 // Returns an authenticated identity-schema client using the caller's access token.
 export function makeIdentityClient(accessToken: string) {
   return createGuguSupabaseClient({
     schema: 'identity',
     wrapFetch: observeCloudAnswers,
-    headers: { Authorization: `Bearer ${accessToken}` }
+    headers: { Authorization: `Bearer ${accessToken}`, ...clientAgent() }
   })
 }
 

@@ -12,6 +12,7 @@ import { cancelIdle, scheduleIdle } from '@session-chat/components/engine/dom-ut
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { AppShowSessionDetail } from '@/session/shared/extensions/app-runtime-protocol'
 import { useDevicesStore } from '@/store/devicesContext'
+import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { navigateMobile, skipMobileTransition } from '../navigateMobile'
 import { useAgentWatchAlerts, useAgentWatchFocus } from './useAgentWatchAlerts'
@@ -79,7 +80,8 @@ export function AgentWatchPage({
   const { t: tMessaging } = useTranslation('messaging')
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones } = useDevicesStore()
-  const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()], [hosts, phones])
+  const phoneAgents = usePhoneAgentsOffered()
+  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()], [hosts, phones, phoneAgents])
   const { toast } = useToast()
   const { routes, route, navigate, setRoute, goBack } =
     useAgentWatchNavigation({ active, onExit, onRouteChange, openRequest, createRequest, createFromCurrentRoute })
@@ -107,13 +109,6 @@ export function AgentWatchPage({
     const idle = scheduleIdle(() => void createSessionPage.ensure())
     return () => cancelIdle(idle)
   }, [])
-
-  // #6730 The adjacent swipe preview must show the Projects root. A hidden timeline should no longer keep its session subscription.
-  // 隐藏时回根页，让相邻标签的滑动预览和会话订阅反映实际位置。点名定位也是一次性的：别的入口再进来不留它的痕迹（空文件夹分区）。
-  const stale = route.name !== 'projects' || Boolean(route.reveal)
-  useEffect(() => {
-    if (!active && stale) navigate([{ name: 'projects' }], 'replace')
-  }, [active, stale, navigate])
 
   const onCreated: ComponentProps<typeof CreateSessionPage>['onCreated'] = (host, session, firstPrompt, result) => {
     const group = isPhoneDevice(host) ? result?.birthGroup : undefined
@@ -192,6 +187,7 @@ function useAgentWatchNavigation({
   // 建 agent 的请求只认「变了」:重挂时带着旧计数不能自己跳进去。
   const [navigation, setNavigation] = useState(() => ({ routes: [{ name: 'projects' }] as AgentWatchRoute[], request: openRequest, create: createRequest }))
   const { routes, request: seenOpenRequest, create: seenCreateRequest } = navigation
+  const route = routes[routes.length - 1]!
   // Consume an external destination before committing the newly visible layer. A passive
   // navigation would first expose Projects and capture it as the old view-transition page.
   // A create request is such a destination too: the shell opens the layer with it in one navigation.
@@ -201,8 +197,11 @@ function useAgentWatchNavigation({
     // Keep visited pages as the return path. Reopening creation replaces its draft page.
     const parent = createFromCurrentRoute ? routes.filter((entry) => entry.name !== 'create') : []
     setNavigation({ ...navigation, create: createRequest, routes: [...parent, { name: 'create' }] })
+  } else if (!active && (route.name !== 'projects' || route.reveal)) {
+    // Unmount the editor in the commit that hides its layer. Removing it later under
+    // content-visibility: hidden crashes Android WebView 113. The next preview starts at Projects.
+    setNavigation({ ...navigation, routes: [{ name: 'projects' }] })
   }
-  const route = routes[routes.length - 1]!
   const presentedRequest = useRef(seenOpenRequest)
   useLayoutEffect(() => {
     if (presentedRequest.current === seenOpenRequest) return

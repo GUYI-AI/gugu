@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/i18n';
 import { enUSMessages, type SessionMessageLookupKey, zhCNMessages } from './messages';
 import { enUSProjectMessages } from './messages-projects';
@@ -99,9 +99,11 @@ function projectCatalogLookupKeys(): string[] {
   ].sort();
 }
 
+/** Without the product name: it is always filled in, and one language may leave it out (已填入，以后不再询问 / Gugu will not ask again). */
 function interpolationVariables(message: string): string[] {
   return [...message.matchAll(/\{([a-zA-Z][a-zA-Z0-9]*)\}/g)]
     .map((match) => match[1])
+    .filter((name) => name !== 'brand' && name !== 'brandLowercaseDefault')
     .sort();
 }
 
@@ -245,11 +247,9 @@ describe('task locale resources', () => {
     );
   });
 
-  it('keeps failed member and skill names in Chinese notices', async () => {
+  it('keeps failed skill names in Chinese notices', async () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('zh-CN');
-    expect.soft(translateSessionMessage('expert.teamCreateFailed', { names: '甲、乙' })).toBe('以下成员创建失败：甲、乙');
-    expect.soft(translateSessionMessage('expert.teamGroupFailed')).toContain('消息已保留在输入框中');
     expect.soft(translateSessionMessage('transcript.sessionNotice.skillUnmounted', { skills: 'PDF' })).toBe('以下技能未能加载：PDF（悬停查看原因）');
   });
 
@@ -257,7 +257,7 @@ describe('task locale resources', () => {
     registerSessionLocaleResources();
     await i18n.changeLanguage('zh-CN');
     expect.soft(translateSessionMessage('voice.offlinePhone')).toBe('已离线，重连后继续转写');
-    expect.soft(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在本机，恢复连接后继续转写');
+    expect.soft(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在这台设备上，恢复连接后继续转写');
   });
 
   it('translates project chrome in both supported locales', async () => {
@@ -332,5 +332,25 @@ describe('task locale resources', () => {
 
   it('fails loudly for a missing task key', () => {
     expect(() => translateSessionMessage('task.missing')).toThrow('Missing session translation');
+  });
+
+  it('resolves a message once per language: a label redrawn on every render is not looked up again', async () => {
+    await i18n.changeLanguage('en-US');
+    const t = vi.spyOn(i18n, 't');
+    const exists = vi.spyOn(i18n, 'exists');
+    try {
+      const first = translateSessionMessage('voice.offline');
+      expect(translateSessionMessage('voice.offline')).toBe(first);
+      expect([t.mock.calls.length, exists.mock.calls.length]).toEqual([1, 0]);
+      await i18n.changeLanguage('zh-CN');
+      expect(translateSessionMessage('voice.offline')).toBe('网络已断开，录音暂存在这台设备上，恢复连接后继续转写');
+      // Values make a new message each time: read every time, still once.
+      translateSessionMessage('chat.modelUnavailableTitle', { agentName: 'Codex' });
+      translateSessionMessage('chat.modelUnavailableTitle', { agentName: 'Codex' });
+      expect(t.mock.calls.length).toBe(4);
+    } finally {
+      t.mockRestore();
+      exists.mockRestore();
+    }
   });
 });

@@ -11,6 +11,7 @@ import { chatFileMetadata } from '../../lib/fileMetadataReplica'
 import { openAttachmentImage, useAttachmentObjectUrl, type AttachmentView } from '../../lib/attachmentBytes'
 import type { FileMetadata } from '@gugu/core/shared/fileResolver'
 import { openImageViewer } from '../../lib/imageViewer'
+import { noteDeliveryOpened } from '../../lib/asks'
 import { rememberPictureSize } from '../../lib/files/pictureSizes'
 import { webPicture } from '../../lib/files/webImage'
 import { useNearViewport } from '../chat/useNearViewport'
@@ -78,7 +79,7 @@ export function FilePicture({ link, alt, message }: { link: GroupFileLink; alt: 
   return (
     <span ref={here} className="gg-md-picture-slot">
       <Frame sizeKey={key} shown={shown} name={name}
-        onOpen={(image) => openAttachmentImage(source, name, message ? { chatId: message.chat_id, messageId: message.id } : undefined, { picture: image })} />
+        onOpen={(image) => { noteDeliveryOpened(message); openAttachmentImage(source, name, message ? { chatId: message.chat_id, messageId: message.id } : undefined, { picture: image }) }} />
     </span>
   )
 }

@@ -2,16 +2,15 @@ import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import type { AgentInstallProgress } from '@gugu/session-core/workspace-server';
 import { useMutation, useMutationState } from '@tanstack/react-query';
 import { messageForUser } from '@/lib/userFacingError';
+import { productEventReporter } from '@/lib/diagnostics/productEvents';
 import { refreshFailure, refreshTag, replicaAccount } from '@/lib/replica';
 import { createElement, type ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   type AgentInstallErrorPresentation,
   getAgentInstallErrorPresentation,
-  getAgentUpdateErrorPresentation,
   pickLastInstallError,
   pickLastInstallSuccessAt,
-  pickLastUpdateError,
 } from '@renderer/features/settings/agents-page/agent-install';
 import { InstallFailureDetails } from '@renderer/features/settings/agents-page/InstallFailureDetails';
 import { toast } from '@renderer/lib/hooks/use-toast';
@@ -113,7 +112,7 @@ export function agentOperationNoticeKey(id: string): string {
 
 /**
  * Each agent's last install or update failure on this host, until its next attempt — the same reading the agent's own
- * source list shows (`pickLastInstallError` / `pickLastUpdateError`), for the agents that have one.
+ * source list shows (`pickLastInstallError`), for the agents that have one.
  */
 export function useAgentOperationFailures(): ReadonlyMap<string, AgentInstallErrorPresentation> {
   const host = useLibraryHost();
@@ -128,7 +127,7 @@ export function useAgentOperationFailures(): ReadonlyMap<string, AgentInstallErr
     const lastUpdate = Math.max(0, ...updates.filter((entry) => entry.vars?.id === id).map((entry) => entry.submittedAt));
     const failure = lastInstall > lastUpdate
       ? pickLastInstallError(installs, id, busy.has(id), { translate })
-      : pickLastUpdateError(updates, id, busy.has(id), { translate });
+      : pickLastInstallError(updates, id, busy.has(id), { translate });
     if (failure) failures.set(id, failure);
   }
   return failures;
@@ -262,11 +261,19 @@ export function useAgentInstallationStatuses({ inline = false } = {}) {
   const installMutation = useMutation<
     AgentInstallResult,
     Error,
-    { id: AgentProviderId; method?: InstallMethod; registry?: string }
+    { id: AgentProviderId; method?: InstallMethod; registry?: string },
+    { startedAt: number; tell: ReturnType<typeof productEventReporter> }
   >({
     mutationKey: opKey('install', host.key),
     mutationFn: ({ id, method, registry }) =>
       agentsRpc.install(id, method, registry) as Promise<AgentInstallResult>,
+    onMutate: () => ({ startedAt: performance.now(), tell: productEventReporter() }),
+    onSettled: (result, _error, { id }, started) => {
+      if (machine !== null || !started) return;
+      const reason = result?.success ? undefined : result?.error?.type ?? 'unknown';
+      started.tell({ event: 'engine_install', engine: id, result: !reason ? 'ok' : reason === 'cancelled' ? 'cancelled' : 'failed',
+        ...(reason && { reason }), duration_ms: performance.now() - started.startedAt });
+    },
     onSuccess: (result, vars) => {
       invalidate(vars.id);
       if (inline) return;
@@ -330,7 +337,7 @@ export function useAgentInstallationStatuses({ inline = false } = {}) {
           vars.id,
           translate('agentsPage.updateFailedTitle', { name }),
           diagnosticToastDescription(
-            getAgentUpdateErrorPresentation(result.error, { translate }),
+            getAgentInstallErrorPresentation(result.error, { translate }),
           ),
         );
       }
@@ -473,7 +480,8 @@ export type HostDependencyInstallation = {
   updatingMethod: InstallMethod | undefined;
   /** The install method currently being uninstalled, if any. */
   uninstallingMethod: InstallMethod | undefined;
-  install(method: InstallMethod, registry?: string): Promise<void>;
+  /** Resolves true when the install succeeded; a failure is reported by the operation itself. */
+  install(method: InstallMethod, registry?: string): Promise<boolean>;
   update(method?: InstallMethod, registry?: string): Promise<void>;
   uninstall(method?: InstallMethod): Promise<void>;
   setUsed(selection: HostDependencySelection): Promise<void>;
@@ -495,7 +503,7 @@ export function useAgentInstallationStatus(
   const host = useLibraryHost();
   const {
     reading: statusesReading,
-    install: installMutate,
+    installAsync,
     update: updateMutate,
     uninstallAsync,
     setUsedInstallation,
@@ -569,20 +577,15 @@ export function useAgentInstallationStatus(
     filters: { mutationKey: opKey('update', host.key) },
     select: selectOpState,
   });
-  const lastUpdateError = pickLastUpdateError(settledUpdates, id, isUpdating, errorContext);
+  const lastUpdateError = pickLastInstallError(settledUpdates, id, isUpdating, errorContext);
 
   const used: SelectedSource | undefined = statusEntry?.used ?? agentPayload?.used;
   const status: DependencyStatus = statusEntry?.status ?? agentPayload?.status ?? 'missing';
 
   const install = useCallback(
     (method: InstallMethod, registry?: string) =>
-      new Promise<void>((resolve) => {
-        installMutate(
-          { id: id as AgentProviderId, method, registry },
-          { onSettled: () => resolve() },
-        );
-      }),
-    [installMutate, id],
+      installAsync({ id: id as AgentProviderId, method, registry }).then((result) => result.success, () => false),
+    [installAsync, id],
   );
 
   const update = useCallback(

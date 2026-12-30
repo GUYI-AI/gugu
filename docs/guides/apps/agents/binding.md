@@ -63,9 +63,9 @@ The red dot follows the conversation also before your page was ever opened; open
 ## Its files
 
 <!-- table: calls bindings.get bindings.list bindings.read -->
-- `gugu.bindings.get(name: string): AppUnreadBinding` (needs `chat:unread`; a page only; API 37): `bound` with an opaque `handle`, or `unbound`; `actions` are the granted ones.
-- `gugu.bindings.list(name: string, options?: { folder?: string }): AppBoundList` (needs `chat:files`; a page only; API 40): One folder of its files by path (`''` the top; none: all).
-- `gugu.bindings.read(name: string, path: string): AppBoundRead` (needs `chat:files`; a page only; API 40): One file's text by path, up to 20 MiB.
+- `gugu.bindings.get(name: string): AppUnreadBinding` (needs `chat:unread`; a computer's page only; API 37): `bound` with an opaque `handle`, or `unbound`; `actions` are the granted ones.
+- `gugu.bindings.list(name: string, options?: { folder?: string }): AppBoundList` (needs `chat:files`; a computer's page only; API 40): One folder of its files by path (`''` the top; none: all).
+- `gugu.bindings.read(name: string, path: string): AppBoundRead` (needs `chat:files`; a computer's page only; API 40): One file's text by path, up to 20 MiB.
 <!-- /table -->
 
 Read only, by path from the top (no `..`, no id). An entry: `{ name, path, type, contentType, size, createdAt, updatedAt }`. Every answer has a `state`: `ready`, or why not, as above; never an empty list instead.
@@ -77,9 +77,9 @@ A draft is `gugu.dispatch` (`apps/agents/hand-over`). `attach: [{ file: path }]`
 When it is the person's private chat with an agent of theirs, on this computer:
 
 <!-- table: calls bindings.schedules bindings.controlSchedule bindings.onSchedulesChanged -->
-- `gugu.bindings.schedules(name: string): AppBoundSchedules` (needs `chat:schedules`; a page only; API 43): That agent's schedules.
-- `gugu.bindings.controlSchedule(name: string, change: { operationId: string; op: 'register' | 'update' | 'pause' | 'resume' | 'remove'; scheduleId?: string; revision?: string; title?: string; prompt?: string; at?: string; cron?: string; tz?: string }): AppScheduleReceipt` (needs `chat:schedules:control`; a page only; API 43): Makes or changes one.
-- `gugu.bindings.onSchedulesChanged(name: string, handler: (change: { name: string }) => void): Off` (needs `chat:schedules`; a page only; API 43): They changed: list again.
+- `gugu.bindings.schedules(name: string): AppBoundSchedules` (needs `chat:schedules`; a computer's page only; API 43): That agent's schedules.
+- `gugu.bindings.controlSchedule(name: string, change: { operationId: string; op: 'register' | 'update' | 'pause' | 'resume' | 'remove'; scheduleId?: string; revision?: string; title?: string; prompt?: string; at?: string; cron?: string; tz?: string }): AppScheduleReceipt` (needs `chat:schedules:control`; a computer's page only; API 43): Makes or changes one.
+- `gugu.bindings.onSchedulesChanged(name: string, handler: (change: { name: string }) => void): Off` (needs `chat:schedules`; a computer's page only; API 43): They changed: list again.
 <!-- /table -->
 
 `schedules` answers `{ state: 'ready', schedules }`, or `unbound`, `elsewhere` (the agent lives on another computer), `unavailable`. Each:

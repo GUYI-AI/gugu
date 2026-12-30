@@ -3,6 +3,7 @@ import type {
   SessionHistoryParams,
 } from '@shared/core/session-history/session-history';
 import { createRPCController } from '@shared/lib/ipc/rpc';
+import { listResumeProjects } from './resume-projects';
 import { listSessionHistory, listSessionHistoryDirectories } from './list-session-history';
 
 /**
@@ -12,6 +13,12 @@ import { listSessionHistory, listSessionHistoryDirectories } from './list-sessio
  * —— 面板只是把三种会话摆到一张表里,不另造一套动词。
  */
 export const sessionHistoryController = createRPCController({
+  archivedPreview: async (sessionId: string) => {
+    const { archivedPreview } = await import('../session-timeline/timeline-entries');
+    return archivedPreview(sessionId);
+  },
   list: (params: SessionHistoryParams) => listSessionHistory(params),
+  /** The folders to offer a person who has just arrived: what this computer's Claude Code / Codex last worked in. Reads only. */
+  resumeProjects: (params: { limit: number; mode?: 'cached' | 'fresh' }) => listResumeProjects(params),
   listDirectories: (params: SessionHistoryDirectoryParams) => listSessionHistoryDirectories(params),
 });

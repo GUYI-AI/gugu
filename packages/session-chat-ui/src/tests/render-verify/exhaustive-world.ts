@@ -16,7 +16,7 @@
 // The timeline's reducer writes with Immer patches: session-core registers the plugin for its own tests here.
 import '../../../../session-core/vitest.setup';
 import type { TranscriptTurn } from '@session-chat/model';
-import { activeTurnWithInputs, withHeldDeliveries, type HeldDeliveryCache, type PendingPrompt } from '@session-chat/state/pending-prompt';
+import { activeTurnWithInputs, withHeldDeliveries, withPageRows, type HeldDeliveryCache, type PendingPrompt } from '@session-chat/state/pending-prompt';
 import { withContinuedActiveTurn } from '@session-chat/state/conversation-segments';
 import { flattenTier } from '@session-chat/state/flatten';
 import { saidMarker } from '@session-chat/state/rv-marker';
@@ -377,7 +377,7 @@ export class World {
   async cold(): Promise<Seen[]> {
     const turns = await this.recordTurns();
     const { settled, active } = splitActiveTurn(turns, null);
-    const projected = withContinuedActiveTurn({ ...withHeldDeliveries(settled, active), waiting: hostRowPrompts(this.hostView(), turns) });
+    const projected = withContinuedActiveTurn(withPageRows(withHeldDeliveries(settled, active), hostRowPrompts(this.hostView(), turns)));
     const tail = activeTurnWithInputs(projected.active, null, projected.waiting, settled);
     return alpha([...flattenTier(projected.committed, ctx(false), segmenters), ...(tail ? flattenTier([tail], ctx(false), segmenters) : [])]);
   }
@@ -387,7 +387,7 @@ export class World {
  * host's rows. The store world (render-verify store layer) draws the session store's state through it too. */
 export function pageOf(committed: TranscriptTurn[], active: TranscriptTurn | null, sending: PendingPrompt | null, incoming: readonly PendingPrompt[],
   cache: HeldDeliveryCache = new WeakMap(), asking = false): Seen[] {
-  const projected = withContinuedActiveTurn({ ...withHeldDeliveries(committed, active, undefined, cache), waiting: incoming });
+  const projected = withContinuedActiveTurn(withPageRows(withHeldDeliveries(committed, active, undefined, cache), incoming));
   const tail = activeTurnWithInputs(projected.active, sending, projected.waiting, committed);
   const pending = new Set(asking ? ['t2'] : []);
   return alpha([...flattenTier(projected.committed, ctx(false, pending), segmenters), ...(tail ? flattenTier([tail], ctx(true, pending), segmenters) : [])]);

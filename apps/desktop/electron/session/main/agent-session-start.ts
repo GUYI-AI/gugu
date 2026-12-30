@@ -39,7 +39,6 @@ export interface SessionpageAgentSessionStartInput {
   initialMessageId?: string
   initialChatPublicId?: number | null
   initialChatKind?: string | null
-  specialFocus?: string | null
   avatar?: string | null
   /** A `platform:` option or a harness model. An absent choice keeps the agent default. */
   model?: string | null
@@ -147,7 +146,7 @@ async function startSessionpageAgentSessionClaimed(
   const effort = input.effort?.trim() || null
   const childHarness = input.childHarness?.trim() || null
   if (childHarness && !listPlugins().some((plugin) => plugin.metadata.id === childHarness)) {
-    throw new Error(`agent.create 子 agent 默认 harness「${childHarness}」这台机器不认得`)
+    throw new Error(`agent.create 默认的子智能体类型「${childHarness}」这台机器不认得`)
   }
   assertNoDeliveryEnvelopeInPersistedText(input.initialText, 'origin.firstUtterance')
   const promptCapability = getPlugin(provider).capabilities.prompt

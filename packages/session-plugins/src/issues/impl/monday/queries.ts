@@ -53,7 +53,7 @@ const ITEMS_FIELDS = `
 `;
 
 /** The part of Monday's `ItemsQuery` input this search sends. */
-export type MondayItemsQueryParams = {
+type MondayItemsQueryParams = {
   rules: Array<{ column_id: string; compare_value: string[]; operator: 'contains_text' }>;
   order_by: Array<{ column_id: string; direction: 'asc' | 'desc' }>;
 };

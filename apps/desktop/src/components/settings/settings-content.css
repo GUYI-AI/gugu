@@ -21,29 +21,73 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   border: 0;
   border-radius: 0;
 }
-.gg-settings-detail:not([data-mobile]) .gg-settings-group > .gg-settings-card { padding-block: var(--spacing-xs); }
 .gg-settings-detail:not([data-mobile]) .gg-settings-group > .gg-section-label { font-weight: var(--font-weight-medium); }
-/* Row hover fills the group width. Dividers stay inset. */
+/* A row's words and controls stand on the page title's two edges. */
 .gg-settings-detail:not([data-mobile]) div.gg-settings-row {
   --settings-row-description-max-width: 48ch;
-  padding-inline: var(--spacing-lg);
+  padding-inline: 0;
   column-gap: var(--spacing-2xl);
 }
 .gg-settings-detail:not([data-mobile]) .gg-settings-row-description { max-width: var(--settings-row-description-max-width); }
-/* Let Chinese descriptions beside compact controls use the text column. */
-.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], select.gg-settings-select), > .gg-settings-row-main > .gg-settings-row-control :is([data-slot='switch'], select.gg-settings-select)) {
+/* Keep the same Chinese text column while a compact control is still a placeholder. */
+.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], .gg-settings-compact-placeholder), > .gg-settings-row-main > .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], .gg-settings-compact-placeholder)) {
   --settings-row-description-max-width: none;
 }
+/* @@@untitled-groups - no gap between untitled groups that follow one another, and the line their rows have. */
+.gg-settings-detail:not([data-mobile]) [data-untitled] + [data-untitled] { margin-top: calc(-1 * var(--settings-group-gap)); }
+.gg-settings-detail:not([data-mobile]) [data-untitled] + [data-untitled] > .gg-settings-card > .gg-settings-row:first-child,
 .gg-settings-detail:not([data-mobile]) .gg-settings-row + .gg-settings-row {
   border-top: 0;
   background-image: linear-gradient(var(--border-color), var(--border-color));
-  background-size: calc(100% - 2 * var(--spacing-lg)) 1px;
+  background-size: 100% 1px;
   background-position: center top;
   background-repeat: no-repeat;
 }
 
-/* Navigation rows use the shared hover and press states. */
+/* A text or icon command has no box at rest, so its words or icon stand on the edge and its hover fill reaches past
+   (--button-inset: the button's own edge and padding, set where each button sets its size). */
+.gg-settings-detail:not([data-mobile]) :is(.gg-settings-row-control, .gg-section-label, .gg-section-label > span, .gg-import-toolbar) > :is([data-slot='button'][data-variant='ghost']:not([data-size^='icon']), [data-slot='icon-button']):last-child { margin-inline-end: calc(-1 * var(--button-inset)); }
+.gg-settings-detail:not([data-mobile]) [data-testid='machine-picker'] { margin-inline-start: calc(-1 * var(--button-inset)); }
+
+/* @@@control-shell - on the desktop settings page everything that holds a value has one box: a select, a searchable select,
+   a text field, a stepper, a search box. A call site only gives the width. Unlayered, so it wins over the shared controls'
+   own utility classes; the same controls elsewhere, and on the phone, keep theirs. */
+.gg-settings-detail:not([data-mobile]) :is([data-slot='select-trigger'], [data-settings-select], [data-slot='search-field'], [data-slot='input-group'], input[data-slot='field-control'], input[data-slot='input'], input.gg-settings-input, input.na-input, textarea[data-slot='textarea']) {
+  box-sizing: border-box;
+  height: var(--control-h-md);
+  min-height: var(--control-h-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--card);
+  font-size: var(--font-body);
+  line-height: var(--lh-body);
+  box-shadow: none;
+  transition: border-color var(--dur-fast) ease-out;
+}
+.gg-settings-detail:not([data-mobile]) :is([data-slot='select-trigger'], [data-settings-select], [data-slot='search-field'], input[data-slot='field-control'], input[data-slot='input'], input.gg-settings-input, input.na-input, textarea[data-slot='textarea']) { padding-inline: 10px; }
+.gg-settings-detail:not([data-mobile]) [data-slot='select-trigger'][data-size='sm'] { height: var(--control-h-sm); min-height: var(--control-h-sm); }
+.gg-settings-detail:not([data-mobile]) textarea[data-slot='textarea'] { height: auto; min-height: 64px; padding-block: 6px; }
+.gg-settings-detail:not([data-mobile]) :is(input, textarea)::placeholder { color: var(--text-secondary); }
+.gg-settings-detail:not([data-mobile]) :is([data-slot='select-trigger'], [data-settings-select], [data-slot='search-field'], [data-slot='input-group'], input[data-slot='field-control'], input[data-slot='input'], input.gg-settings-input, input.na-input, textarea[data-slot='textarea']):hover:not(:disabled, [data-disabled]) { border-color: color-mix(in srgb, var(--primary) 45%, var(--border-strong)); }
+.gg-settings-detail:not([data-mobile]) input[data-slot='field-control']:read-only { border-color: var(--border); background: var(--muted); color: var(--faint-fg); }
+/* A field being edited has a dark edge, however it was reached; reached by keyboard it also has the ring every other
+   control has. The last two rules below are the same on a box drawn around its input. */
+.gg-settings-detail:not([data-mobile]) :is(input, textarea):is([data-slot='field-control'], [data-slot='input'], [data-slot='textarea'], .gg-settings-input, .na-input):focus { border-color: var(--primary); outline: none; }
+.gg-settings-detail:not([data-mobile]) :is(input, textarea):is([data-slot='field-control'], [data-slot='input'], [data-slot='textarea'], .gg-settings-input, .na-input):focus-visible:not([data-pointer-focus]) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.gg-settings-detail:not([data-mobile]) :is([data-slot='search-field'], [data-slot='input-group']):has(input:focus) { border-color: var(--primary); }
+.gg-settings-detail:not([data-mobile]) :is([data-slot='search-field'], [data-slot='input-group']):has(input:focus-visible:not([data-pointer-focus])) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.gg-settings-detail:not([data-mobile]) :is(input, textarea, [data-slot='select-trigger']):is([aria-invalid='true'], [data-invalid]) { border-color: var(--danger); }
+.gg-settings-detail:not([data-mobile]) .gg-segtabs-pill .gg-segtab { padding-block: 6px; }
+/* A section name that is a control truncates itself; do not clip its hover fill and focus ring. */
+.gg-settings-detail:not([data-mobile]) .gg-section-label > span:has(button) { overflow: visible; }
+
+/* Navigation rows use the shared hover and press states: the fill reaches past the text on both sides, the text stays. */
+.gg-settings-detail:not([data-mobile]) .gg-settings-group > .gg-settings-card { overflow: visible; }
 .gg-settings-detail:not([data-mobile]) div.gg-settings-row[role='button'] {
+  margin-inline: calc(-1 * var(--spacing-md));
+  padding-inline: var(--spacing-md);
+  background-size: calc(100% - 2 * var(--spacing-md)) 1px;
+  border-radius: var(--radius-control);
   padding-block: var(--spacing-md);
   column-gap: var(--spacing-md);
 }
@@ -63,7 +107,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail:not([data-mobile]) [data-settings-group='navigation'] > .gg-settings-card { display: flex; flex-direction: column; }
 
 /* Identity and status summaries inset the group contents together. */
-.gg-settings-detail:not([data-mobile]) [data-settings-group='summary'] > .gg-settings-card { padding: var(--spacing-lg); }
+.gg-settings-detail:not([data-mobile]) [data-settings-group='summary'] > .gg-settings-card { padding-block: var(--spacing-lg); }
 .gg-settings-detail:not([data-mobile]) [data-settings-group='summary'] .gg-settings-row { min-height: 0; padding: 0; }
 .gg-settings-detail:not([data-mobile]) [data-settings-group='summary'] .gg-settings-row + .gg-settings-row {
   margin-top: var(--spacing-lg);
@@ -90,7 +134,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail:not([data-mobile]) [data-settings-layout='field'] .gg-settings-row-description { grid-area: description; margin-top: var(--spacing-sm); }
 .gg-settings-detail:not([data-mobile]) [data-settings-layout='field'] .gg-settings-row-control { justify-content: flex-start; margin-top: var(--spacing-sm); }
 .gg-settings-detail:not([data-mobile]) [data-settings-layout='field'] .gg-settings-row-control > * { width: 100%; }
-.gg-settings-detail:not([data-mobile]) [data-settings-layout='field'] input.gg-settings-input[data-field='wide'] { width: 100%; }
+.gg-settings-detail:not([data-mobile]) [data-settings-layout='field'] :is(input[data-field='wide'], [data-slot='select-trigger']) { width: 100%; }
 .gg-settings-detail:not([data-mobile]) [data-settings-layout='field'] .gg-settings-row-value { white-space: normal; overflow-wrap: anywhere; }
 .gg-settings-detail:not([data-mobile]) [data-settings-group='summary'] [data-settings-layout='field'] .gg-settings-row-control { max-width: 360px; }
 .gg-settings-detail:not([data-mobile]) [data-settings-group='editor'] > .gg-settings-card {
@@ -98,7 +142,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: var(--spacing-lg);
   row-gap: var(--spacing-md);
-  padding: var(--spacing-lg);
+  padding-block: var(--spacing-lg);
 }
 .gg-settings-detail:not([data-mobile]) [data-settings-group='editor'] .gg-settings-row { padding: 0; background: none; }
 .gg-settings-detail:not([data-mobile]) [data-settings-group='editor'] [data-settings-span='full'] { grid-column: 1 / -1; }
@@ -118,19 +162,19 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 
 
 /* Phone settings keep the field surface flat. The enclosing section, not each row, supplies the divider. */
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-body {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-body {
   padding-inline: var(--spacing-xl);
 }
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-settings-card {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-settings-card {
   border-width: 0;
   border-radius: 0;
   overflow: visible;
 }
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-row {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] div.gg-settings-row {
   padding-inline: 0;
   border-top: 0;
 }
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-section-label {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group > .gg-section-label {
   font-size: var(--font-caption);
   line-height: var(--phone-settings-caption-leading);
   font-weight: var(--font-weight-semibold);
@@ -138,7 +182,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   letter-spacing: -.025em;
   color: var(--muted-fg);
 }
-:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group + .gg-settings-group {
+:is([data-settings-section='account'], [data-settings-section='general'], [data-settings-section='notifications'], [data-settings-section='model'], [data-settings-section='files']) .gg-settings-detail[data-mobile] .gg-settings-group + .gg-settings-group {
   border-top: 1px solid var(--border);
   padding-top: 16px;
 }
@@ -313,16 +357,19 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 :is(.gg-settings-detail[data-mobile] .gg-settings-row, [data-testid='feedback-modal'][data-sheet-mobile='true']) [data-slot='switch-thumb'][data-checked] { translate: 16px 0; }
 [dir='rtl'] :is(.gg-settings-detail[data-mobile] .gg-settings-row, [data-testid='feedback-modal'][data-sheet-mobile='true']) [data-slot='switch-thumb'][data-checked] { translate: -16px 0; }
 
+/* All five market tabs fit at 320px. Larger text can scroll within the strip. */
 .phone-market .phone-market-tabs [role='tablist'] {
-  justify-content: flex-start;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-xs);
   background: transparent;
   padding: 0;
 }
 .phone-market :is(.phone-market-tabs, .phone-market-categories) [role='tab'] {
-  flex: 0 0 auto;
   border-radius: var(--radius-capsule);
   min-height: 36px;
+}
+.phone-market .phone-market-tabs [role='tab'] { padding-inline: var(--spacing-xs); }
+.phone-market .phone-market-categories [role='tab'] {
+  flex: 0 0 auto;
   padding-inline: var(--spacing-md);
 }
 .phone-market .phone-market-search[data-slot='search-field'] {
@@ -347,6 +394,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   margin-block-start: calc((var(--lh-prose-phone) - var(--control-h-touch)) / 2);
   border-radius: 50%;
 }
+/* k-64 lifts Close onto the title line instead, so the title stays at the top of its short row. */
+[data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-phone-bottom-sheet-title-row > h2 { padding-block-start: 0; }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-description-label { --feedback-label-gap: 1px; }
 [data-testid='feedback-modal'][data-sheet-mobile='true'] .gg-feedback-shots-label {
   --feedback-label-gap: 0px;
@@ -567,11 +616,11 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   min-height: var(--control-h-touch);
   padding-block: var(--spacing-xs);
 }
-[data-settings-section='general'] .gg-settings-detail[data-mobile] .gg-settings-page {
+:is([data-settings-section='general'], [data-settings-section='notifications']) .gg-settings-detail[data-mobile] .gg-settings-page {
   gap: var(--spacing-xl);
   padding-block-start: 10px;
 }
-[data-settings-section='general'] .gg-settings-detail[data-mobile] div.gg-settings-row {
+:is([data-settings-section='general'], [data-settings-section='notifications']) .gg-settings-detail[data-mobile] div.gg-settings-row {
   padding-block: var(--spacing-xs);
   min-height: var(--control-h-touch);
 }
@@ -617,7 +666,7 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 .gg-settings-detail[data-mobile] div.gg-phone-settings-test-notification .gg-settings-row-title {
   font-weight: var(--font-weight-semibold);
 }
-.gg-settings-detail[data-mobile] :is([data-testid='settings-notifications-blocked'], .gg-phone-notification-battery) [data-slot='button'] {
+.gg-settings-detail[data-mobile] [data-testid='settings-notifications-blocked'] [data-slot='button'] {
   justify-content: flex-start;
   padding-inline: 0;
   border-color: transparent;
@@ -636,8 +685,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
 /* D1.5.2 F55: tighten the form action and give each linked login method its own 48px row. */
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] div.gg-phone-account-occupation .gg-settings-row-body,
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] div.gg-phone-account-occupation .gg-settings-row-control {
-  position: relative;
-  inset-block-start: 2px;
+  /* 2px lower without positioning the box: a positioned one would hold the choice's row-wide cover (@@@row-choice). */
+  margin-block: 2px -2px;
 }
 .gg-settings-detail[data-mobile] [data-testid='settings-account'] .gg-settings-actions {
   margin-block: -8px 8px;
@@ -704,10 +753,12 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   row-gap: 10px;
 }
 
-[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-model-provided-manage'] {
-  margin-block-start: 10px;
+/* The page owns the space under the header: the Gugu models row is not there on every server. The note closes up to that
+   row only when the row is above it; pulled up with nothing there, its first line went under the header. */
+[data-settings-section='model'] .gg-settings-detail[data-mobile] .gg-settings-page {
+  padding-block-start: 10px;
 }
-[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-models-desktop-only'] {
+[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-model-provided-manage'] + [data-testid='settings-models-desktop-only'] {
   margin-block-start: -22px;
 }
 [data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-auxiliary-models'] {

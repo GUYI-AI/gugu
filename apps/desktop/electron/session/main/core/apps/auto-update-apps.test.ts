@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { windowOverLink } from '../../../../../../../tests/support/windowOverLink';
 
 // One pass of App auto-update: what is put in, what waits for the person (more permissions), what waits for its page to
 // close — and that closing that page runs the pass again (owner 11-30, the market dot gone).
@@ -98,6 +99,37 @@ describe('autoUpdateAppsOnce', () => {
     pageClosed('kanban');
     await vi.waitFor(() => expect(h.installs).toEqual(['radar@0.4.0', 'kanban@2.1.0']));
     await vi.waitFor(() => expect(h.emitted.at(-1)).toEqual({ updated: [{ id: 'kanban', from: '1.0.0', version: '2.1.0' }], asks: [] }));
+  });
+
+  it.each(['window_absent', 'account_not_shown'])('updates a background account with no visible page (%s)', async (code) => {
+    windowOverLink({ appPage: async () => { throw Object.assign(new Error('not visible'), { code }); } });
+    try {
+      const pass = await autoUpdateAppsOnce();
+      expect(pass.updated.map(({ id }) => id)).toEqual(['kanban', 'radar']);
+    } finally { windowOverLink(null); }
+  });
+
+  it('waits once for the last page in the desktop window before updating from the account', async () => {
+    let open = true;
+    const lastPage = Promise.withResolvers<void>();
+    const waits: string[] = [];
+    windowOverLink({ appPage: async (request) => {
+      if (request.kind === 'isOpen') return open && request.appId === 'kanban';
+      if (request.kind !== 'untilClosed') throw new Error(request.kind);
+      waits.push(request.appId);
+      await lastPage.promise;
+    } });
+    try {
+      await autoUpdateApps();
+      await autoUpdateApps();
+      expect(h.installs).toEqual(['radar@0.4.0']);
+      expect(waits).toEqual(['kanban']);
+      open = false;
+      lastPage.resolve();
+      await vi.waitFor(() => expect(h.installs).toEqual(['radar@0.4.0', 'kanban@2.1.0']));
+    } finally {
+      windowOverLink(null);
+    }
   });
 
   it('a page closing for an App that waits for nothing runs no pass', async () => {

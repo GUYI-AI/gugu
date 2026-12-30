@@ -39,19 +39,21 @@
 | 面板标题 `--font-title` | 16/24 半粗 | PaneHeader、对话框标题 |
 | 设置导航与页头 | 桌面菜单32高、14/20常规字重,当前项中等字重与共享选中层;账号条头像32、名称14/20、号码12/18 | 保留原分组与可见性,正常760高弹窗可见完整桌面清单;短窗仍滚动。键盘可聚焦、Enter/Space切页,当前页用aria-current标明。手机保留44以上入口行 |
 | 桌面内容外框 | 上/右/下内缩 5、表面圆角 12、单层轻轮廓 | 桌面浅色模式按维护者 2026-10-21 裁决(#7610):外框从最左图标栏右侧开始,包住中间列表和右侧工作区,外层圆角随之左移;正文不再单独画第二层外框。项目、对话、联系人及无侧栏整页共用;设置弹窗及手机布局不套此框。未设栏宽时同取240,已保存的拖动栏宽优先 |
-| 设置内页标题与内容 | 20/28半粗,与640上限的阅读列共用左缘;用量/活跃图表列上限760 | 桌面标题下直接接说明与正文,关闭入口仍在弹窗边缘。普通偏好用开放分组,概览才使用表面,跳转入口有独立行形态,表单标签与控件相邻,危险操作放在编辑/保存之后。手机保留原PaneHeader、入口行与卡片边界 |
+| 设置内页标题与内容 | 20/28半粗,与640上限的阅读列共用左缘;用量/活跃图表列上限760 | 桌面标题下直接接说明与正文,关闭入口仍在弹窗边缘。行的文字与控件落在标题的左右两条缘上,悬停底色向外伸出。有标题的才是一组,组间 16;相邻的无标题组连成一列,行间同一条分隔线。普通偏好用开放分组,概览才使用表面,跳转入口有独立行形态,表单标签与控件相邻,危险操作放在编辑/保存之后。手机保留原PaneHeader、入口行与卡片边界 |
 | 页内标题 `--font-heading` | 20/28 半粗 | |
 | 页级标题 `gg-type-page-title` | 24/32 | 一页一个 |
 | 间距 | 4px 基准,常用 4/8/12/16/20/24 | |
 | 控件高 | 28 / 32 / 36 / 40,触控 44 | |
+| 放值的控件(选择框、可搜索的选择框、数字加减、文本框、搜索框) | 同一个外壳:高 32、底 `--card`、边 `--border-strong`、圆角 control、字 14/20、左右内距 10;选择框右端只用向下箭头 16。定义只有一处:`components/settings/settings-content.css` 的 `@@@control-shell` | 只管电脑上的设置页。调用处只给宽度,❌ 自己写高、底、边。设置页以外和手机保留各自的样子 |
 | 圆角 | xs 4 · document 6 · control 8 · surface 12(菜单、分组卡)· xl 12 · dialog 16(较大 Sheet/Dialog 外壳)· bubble 20(IM 气泡)· thread 24(composer)· capsule | 导航行(侧栏、设置左栏)用胶囊(`ListRow variant="nav"`),联系人/成员行不泛化 |
 | 中性色 | 亮:内容 #fff、底层 #f9f9f9、局部表面 #fff、填充 #f5f5f5、前景 #0a0a0a;暗:内容 #0f0f0f、底层 #0a0a0a、局部表面 #191919、填充 #282828、前景 #fafafa | 表面与前景都是纯灰;值以 `tokens.css` 为准 |
 | 边界 | 亮 8% / 12%,暗 10% / 15%(前景混色) | |
-| 状态 | 悬浮 4% · 按下 6% · 选中 7.5%(前景混色) | 选中是中性层;live 蓝只给运行/连接/链接这类真实语义 |
-| 投影 | `--shadow-lift` 菜单/popover/tooltip/toast;`--shadow-dialog` Sheet/Dialog 外壳;`--shadow-composer` 其他主输入入口 | 使用投影的入口不另叠 border;会话页及新建会话输入框只留一条轻边框,无外投影(维护者 2026-10-19,#7528);非浮层不给阴影 |
+| 状态 | 悬浮 4% · 按下 6% · 选中 7.5%(前景混色) | 选中是中性层(左栏的会话除外,见「桌面左栏」);live 蓝只给运行/连接/链接这类真实语义 |
+| 投影 | `--shadow-lift` 菜单/popover/tooltip/toast;`--shadow-dialog` Sheet/Dialog 外壳;`--shadow-composer` 其他主输入入口 | 使用投影的入口不另叠 border;会话页及新建会话输入框只留一条轻边框,无外投影(维护者 2026-10-19,#7528);非浮层不给阴影(例外见下「桌面左栏」) |
 | 动效 | 150 / 200 / 300ms 三档 | 用途见 product spec |
-| 焦点 | 键盘 `:focus-visible` 画 2px live 色环(外偏 2px);鼠标点击不留环;文字输入以光标为指示 | 取代 §8 条 6 的「全局 outline:none 是待偿债务」 |
-| 窗口底层 | 桌面窗口一律是不透明面(维护者 2026-11-24 裁决:去掉 mac 主窗的系统材质);`<html data-window-material="opaque">` 由 renderer 在有主进程桥时写,样式拿它认桌面窗口 | 窗口底(最左图标栏与一级列表所在的那一层)走 --shell-bg:浅色是横贯窗口的一道暖色渐变,深色是 --nav-rail(= --page)实色;桌面主窗浅色模式(Windows / Linux 同 Mac)的中间列表、右侧文件导航、页签底条和正文上下留边共用同一份接近白色的 C 档背景(维护者 2026-10-20 选色、10-21 明确整块关系,#7610),不能只给列表单独铺色。正文和文档阅读面保持白色 |
+| 焦点 | 键盘 `:focus-visible` 画 2px live 色环(外偏 2px);鼠标点击不留环。设置页里有外壳的文本框:正在编辑时边为 `--primary`,键盘走到时再加同一个环;其余文字输入以光标为指示 | 取代 §8 条 6 的「全局 outline:none 是待偿债务」 |
+| 窗口底层（2026-12-26 釉色） | 桌面窗口不透明。index.html 在首帧前标记 `data-window-material`。主窗根节点只画一次 `--shell-bg`，四处光斑相对整窗定位，底色与三个光斑色随明暗和主题包变化 | 左栏、窄栏、标题栏和正文卡片四周透出同一块底。右侧面板、文件树、页签底条及设置等弹窗导航使用 `--sidebar`，默认从内容面向底色混入 35%，保留侧栏渐进底色偏好。正文和文档阅读面保持 `--bg` |
+| 桌面左栏（2026-12-26） | 选中会话使用带细边和轻影的卡片，置顶会话共用向外延伸 4px 的托盘，创建智能体按钮使用深墨色和顶边高光 | 三处允许轻投影。其他列表与主按钮沿用原样。悬浮、按下和右键菜单对应的行用前景混色 |
 | 列表附属图形(2026-10-19,#7528) | 中性附属标签和群成员角色默认透明无边框,联系人状态文字/色点不套底板;群成员组合头像、群/联系人资料头像外壳、成员叠放头像无底板/白圈;引擎角标、联系人与导航状态点、助手角标、形象页兄弟头像不套底圈;模板角色、联系人查号与空状态图标不垫实色;任务行尾图标及操作区透明 | 上传的头像图片保持原样;状态色、计数、行的选中/悬浮层和键盘焦点环保留;输入控件、菜单浮层和二维码的背景由各自功能决定 |
 | 会话页工作区表面 | 桌面主窗浅色模式的圆角和轻轮廓归整个列表+工作区,白色阅读面在其中保留上下/右侧 5px 的共同背景 | 中间列表、右侧文件导航、页签底条与阅读面上下边缘颜色连续;固定窗口动作与局部标题消费同一内缩。侧栏保留用户宽度。原生画面对照验收与 token/契约检查分开记录 |
 
@@ -817,7 +819,7 @@ not on dividers」和「Prefer a change of density over a box」,但它们是**�
 
 **判据**:无。这条判不了 —— 「这一组行该不该有线」在源码文本层与「这是一张独立内容卡」同形
 (同 §5.3 末尾 `rounded-full` 那条的处境)。所以它是**评审时的对照条文**,不是闸。
-⚠️ 主 renderer 侧仍有两处 `border-dashed`(`components/agentsettings/agentSettingsStyles.ts` 的两个空态),
+⚠️ 主 renderer 侧仍有一处 `border-dashed`(`components/agentsettings/agentSettingsStyles.ts` 的 `tasksLoading` 空态),
 本轮未改;`components/assistant-ui/thread.aui.tsx` 那处是**拖拽态**的临时虚线,不在本条范围内
 (它表达的是「松手可以放这里」,不是「这里是空的」)。
 
@@ -872,7 +874,7 @@ not on dividers」和「Prefer a change of density over a box」,但它们是**�
 焦点强调色继续走既有口径 `--color-ring` → `--border-primary`；真 Chromium 判据读取已编译的
 `ring-1 ring-border-primary` 的 computed `box-shadow` / `--tw-ring-color`，确保删除主题死声明没有影响
 Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而非 DOM 运行时变量；它到 `--border-primary`
-的结构由 `shadcn-token-bridge-3334` 判据钉住，不能伪装成 computed-style 读数。
+的映射写在 `apps/desktop/src/session/renderer/index.css` 的 `@theme inline` 里。原先钉住这段结构的 `shadcn-token-bridge-3334` 判据已删（见 §10），现在只有上面那条 computed 判据（`design-tokens-3334.test.tsx`）。
 
 ---
 
@@ -983,26 +985,6 @@ Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而
    > 这把尺子**因为错误的理由也读 0**。⇒ **阳性对照必须选已知非零的那个**；
    > 用已知为零的对象作对照，等于没有对照。本节的取值以真 Chromium computed style 为准。
 
-   **同时记下一条尚未收敛的重复**：`code` / `mermaid` / `table` 各自**手抄了一遍**同一条面公式
-   （`1px solid var(--border)` + `radiusLg`），三份定义处。这与 §6.1 把 `popupShadowMd` 与三份
-   手抄合并成一档是同一类问题，但合并属于 token 级改写；只并其中一部分同样会造出第四种刻度，
-   所以与本缺口一起留给它自己的批次 —— ✅ **2026-09-03 收尾时并了**：那条公式
-   （`1px solid var(--border)` + 基准圆角）现在只有一份定义，在
-   `packages/session-chat-ui/src/styles/effects.css.ts` 的 `artifactSurface`，
-   三个块 spread 它。名字取自契约测试里已有的领域词「artifact surface」。
-
-   > ⚠️ **导出的是规则对象，不是 class —— 这一点是被实测逼出来的。**
-   > 先用 `style([artifactSurface, {…}])` 组合过一版，三个块全瞎了（mermaid 契约测试报
-   > `no mermaid wrapper: expected +0 to be 1`）。根因在 vanilla-extract 源码：
-   > `composeStylesIntoSet(set, ...className.trim().split(' '))` —— 组合的导出是**空格分隔
-   > 的多个类名**，而这三个文件都用 `globalStyle(\`${x} svg\`)` 拿它拼选择器，
-   > `"a b"` 一插进去就变成后代选择器 `.a .b svg`，再也匹配不到任何东西。
-   > ⇒ **谁的 class 会被拼进选择器，谁就不能用 composition。**
-   >
-   > 可达性有证：把 `artifactSurface` 的圆角临时改成 `radiusXl`，24 条契约测试红，
-   > 且 `code` / `mermaid` / `table` **三种块全部**报 `expected 14 to be 8` ——
-   > 这一份定义确实到达了三处，不是三处各自留着旧值恰好一样。
-
 5. **markdown 块的裁剪来自 `content-visibility`，而不是 `overflow`（P3 第五批实测）。**
    `packages/session-chat-ui/src/components/engine/block-frame.css.ts` 的 `pblock` 写着
    `overflow: visible`，读起来像「这个 frame 不裁剪」。真正拦住 measure-vs-render 瞬时失配的是
@@ -1034,7 +1016,7 @@ Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而
    | 位置 | 写的是什么 |
    |---|---|
    | `apps/desktop/src/styles/tokens.css:819-820` | `*:focus, *:focus-visible { outline: none; }`,注释是维护者 2026-07-24 的「焦点环全废…❌ 任何组件私自加 outline/ring」 |
-   | `session/renderer/features/apps/panel/apps-panel.css:65 / :237` | `.xp-segment-btn:focus-visible` 与 `.xp-card-hit:focus-visible` 各自 `outline: 1px solid var(--border-primary)` |
+   | `session/renderer/features/apps/panel/apps-panel.css:65 / :237` | `.xp-segment-btn:focus-visible` 与 `.xp-card-hit:focus-visible` 各自 `outline: 1px solid var(--border-primary)`(两个选择器没有元素在用,已删) |
 
    **裁决:局部恢复是对的。** 键盘用户需要知道焦点在哪 —— 2026-07-24 那条裁决的原话是
    「输入框光标即焦点指示」,那对**输入框**成立,对分段按钮、卡片热区这类**没有光标的可聚焦元素**不成立。
@@ -1220,7 +1202,7 @@ radix 边界的变异自测是**双向**的——只验一个方向会造出一�
 | 变异 | 结果 |
 |---|---|
 | 目录**外**（`acp-chat-panel.tsx`）加 `import { Slot } from 'radix-ui'` | `pnpm lint` rc=1，红 @ `12:1` |
-| 目录**内**（`tooltip-icon-button.tsx`）加同一行 | 无 radix 违规（例外成立） |
+| 目录**内**（`tooltip-icon-button.tsx`，该文件已于 #6049 删除；重做时换目录内任一现存文件）加同一行 | 无 radix 违规（例外成立） |
 | ↑ 的阳性对照：同一次 eslint run 同时报出临时塞进去的 `unusedProbe` | 证明 eslint 确实读了这个文件，那条「绿」不是因为文件被忽略 |
 | 还原 | `pnpm lint` rc=0 |
 

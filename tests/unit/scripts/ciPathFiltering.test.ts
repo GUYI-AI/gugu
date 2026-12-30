@@ -20,14 +20,14 @@ const profiles = deriveCheckProfiles([{
   changedPaths: ['README.md'], inventoryRef: 'fixture',
   workflows: [{ path: '.github/workflows/ci.yml', source, reusableWorkflows }],
 }])
-const browserJobs = ['session-browser', 'projection-media', 'web-smoke']
+const browserJobs = ['session-browser', 'web-smoke']
 const fullRunTests = ['session-db', 'supabase-contract']
 const dueTests = ['unit', 'unit-mac', ...fullRunTests, ...browserJobs]
 // `db` and `contract` follow `full` unless given: the classifier turns both on whenever full is.
 function gate(tests: string, overrides: Record<string, string> = {}, full = tests, mac = 'false', hosted = mac === 'true' ? 'false' : tests, browser = 'false',
-  switches: { db?: string, contract?: string } = {}) {
+  switches: { db?: string, contract?: string, ios?: string } = {}) {
   const outputs: Record<string, string> = { tests, full, browser, 'unit-mac': mac, 'unit-hosted': hosted,
-    db: switches.db ?? full, contract: switches.contract ?? full }
+    db: switches.db ?? full, contract: switches.contract ?? full, ios: switches.ios ?? 'false' }
   const step = ci.jobs.gate.steps[0].run.replace(/\$\{\{\s*needs\.([\w-]+)\.(result|outputs\.[\w-]+)\s*\}\}/g,
     (_: string, id: string, property: string) => property === 'result' ? (overrides[id] ?? 'success')
       : outputs[property.slice('outputs.'.length)])
@@ -37,7 +37,7 @@ function gate(tests: string, overrides: Record<string, string> = {}, full = test
 describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('keeps the Mac calls unconditional with exact pins and original changes inputs', () => {
     for (const [id, key, input, sha] of [
-      ['session-db', 'db', 'tests-required', '7b23963e61fc58ce7b7ce19b6308a1fc632e962b'],
+      ['session-db', 'db', 'tests-required', '82b23b3217d347ae80a150b883739bb91da1de27'],
       ['desktop-build-mac', 'desktop-mac', 'build-required', '5aa32f9132b75f7631a863b3ebcf743f49890433'],
     ]) {
       expect(ci.jobs[id].if).toBeUndefined()
@@ -48,6 +48,9 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(ci.jobs['unit-mac'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-unit.yml@7b23963e61fc58ce7b7ce19b6308a1fc632e962b')
     expect(ci.jobs['unit-mac'].with).toEqual({ 'tests-required': '${{ needs.changes.outputs.unit-mac }}' })
     expect(ci.jobs['desktop-build-mac'].with['native-required']).toBe('${{ needs.changes.outputs.native }}')
+    expect(ci.jobs['ios-tests'].if).toBeUndefined()
+    expect(ci.jobs['ios-tests'].uses).toBe('GUYI-AI/gugu/.github/workflows/ci-mac-ios.yml@b4d806ed6c9aa5f2260353604e2a80081d6431ac')
+    expect(ci.jobs['ios-tests'].with).toEqual({ 'tests-required': '${{ needs.changes.outputs.ios }}' })
   })
   it('routes hosted unit work after classification and leaves full-run jobs job-gated', () => {
     const unit = ci.jobs.unit
@@ -63,7 +66,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(ci.jobs['web-smoke'].strategy).toBeUndefined()
   })
   it('skips each Mac callee route with the same caller input its child requires', () => {
-    for (const [id, input] of [['desktop-build-mac', 'build-required'], ['session-db', 'tests-required']]) {
+    for (const [id, input] of [['desktop-build-mac', 'build-required'], ['session-db', 'tests-required'], ['ios-tests', 'tests-required']]) {
       const callee = reusableWorkflows[ci.jobs[id].uses]
       const jobs = YAML.parse(callee.source).jobs
       expect(jobs.route.if).toBe(`\${{ inputs.${input} == 'true' }}`)
@@ -71,7 +74,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
         .every(job => (job as { if?: string }).if === `\${{ inputs.${input} == 'true' }}`)).toBe(true)
     }
   })
-  it('keeps the session DB and tooling work on full PRs and gates all six browser steps on dispatch', () => {
+  it('keeps the session DB and tooling work on full PRs and gates its browser steps on dispatch', () => {
     const session = YAML.parse(reusableWorkflows[ci.jobs['session-db'].uses].source).jobs.session
     const workloads = session.steps.filter((step: { run?: string }) => step.run?.startsWith('pnpm exec vitest'))
     expect(workloads.filter((step: { if?: string }) => !step.if).map((step: { run: string }) => step.run)).toEqual([
@@ -79,7 +82,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       expect.stringContaining('--project gugu --project session-main --project session-packages'),
     ])
     expect(session.steps.slice(8).map((step: { if?: string }) => step.if))
-      .toEqual(Array(6).fill("github.event_name == 'workflow_dispatch'"))
+      .toEqual(Array(3).fill("github.event_name == 'workflow_dispatch'"))
     const browserSkipped = Object.fromEntries(browserJobs.map(id => [id, 'skipped']))
     expect(gate('true', browserSkipped)).toBe(0)
     for (const id of browserJobs) {
@@ -125,6 +128,13 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
       for (const value of ['', 'unknown', 'TRUE']) expect(run({}, value)).toBe(1)
     }
   })
+  it('requires the iOS tests whenever their switch is on', () => {
+    const run = (result: string, ios: string) => gate('true', { 'ios-tests': result }, 'false', undefined, undefined, undefined, { ios })
+    expect(run('success', 'true')).toBe(0)
+    for (const result of ['failure', 'cancelled', 'skipped', '']) expect(run(result, 'true')).toBe(1)
+    expect(run('skipped', 'false')).toBe(0)
+    for (const value of ['', 'unknown', 'TRUE']) expect(run('success', value)).toBe(1)
+  })
   it('requires the selected Mac unit checks and rejects invalid routing flags', () => {
     expect(gate('true', { unit: 'skipped' }, 'true', 'true')).toBe(0)
     for (const result of ['failure', 'cancelled', 'skipped', '']) {
@@ -164,7 +174,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
   it('requires every registered check, even for docs-only paths', () => {
     const runs = profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed', conclusion: 'success',
-      outputs: name === 'Detect changed areas' ? { tests: 'false', full: 'false', browser: 'false', 'unit-hosted': 'false', 'unit-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false', db: 'false', contract: 'false' } : undefined,
+      outputs: name === 'Detect changed areas' ? { ios: 'false', tests: 'false', full: 'false', browser: 'false', 'unit-hosted': 'false', 'unit-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false', db: 'false', contract: 'false' } : undefined,
     }))
     const filtered = profiles[0].pathFiltered ?? {}
     for (const run of runs) if (filtered[run.name]) run.conclusion = 'skipped'
@@ -177,7 +187,7 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(evaluateCheckSnapshots(profiles, [noMarker, noMarker]).verdict).toBe('RED')
   })
   it('is GREEN on a source PR only when the skipped jobs are exactly the ones full=false (and db/contract) left out', () => {
-    const outputs = (full: string) => ({ tests: 'true', full, browser: 'false', 'unit-hosted': 'true', 'unit-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false', db: full, contract: full })
+    const outputs = (full: string) => ({ ios: 'false', tests: 'true', full, browser: 'false', 'unit-hosted': 'true', 'unit-mac': 'false', build: 'false', 'desktop-linux': 'false', 'desktop-mac': 'false', android: 'false', db: full, contract: full })
     const filtered = profiles[0].pathFiltered ?? {}
     const runsFor = (full: string) => profiles.flatMap(profile => profile.checks).map((name, index) => ({
       id: index, event: 'pull_request', name, status: 'completed',
@@ -188,7 +198,8 @@ describe('documentation/mobile filtering with immutable Mac calls', () => {
     expect(Object.values(filtered).filter(filter => filter.output === 'full')).toHaveLength(0)
     expect(Object.values(filtered).filter(filter => filter.output === 'db')).toHaveLength(2)
     expect(Object.values(filtered).filter(filter => filter.output === 'contract')).toHaveLength(1)
-    expect(Object.values(filtered).filter(filter => filter.output === 'browser')).toHaveLength(6)
+    expect(Object.values(filtered).filter(filter => filter.output === 'browser')).toHaveLength(5)
+    expect(Object.values(filtered).filter(filter => filter.output === 'ios')).toHaveLength(2)
     expect(evaluateCheckSnapshots(profiles, [runsFor('false'), runsFor('false')]).verdict).toBe('GREEN')
     expect(evaluateCheckSnapshots(profiles, [runsFor('true'), runsFor('true')]).verdict).toBe('RED')
   })

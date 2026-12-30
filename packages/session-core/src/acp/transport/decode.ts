@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import type { SessionUpdate, SessionConfigOption, ToolCallContent, ToolCallLocation, RequestPermissionRequest } from '@agentclientprotocol/sdk';
 import { guguRevertPoint, type AcpPermissionParams } from '../../agents/plugins/capabilities/acp';
+import { harnessAskSchema } from '../harness-ask';
 import type { PermissionSubject } from '../models/permissions';
 import { normalizeToolContent } from './file-patch';
 import { sessionRetryingSchema } from '../models/session';
@@ -394,6 +395,12 @@ function compactionStatusFromTool(status: unknown): CompactionStatus | undefined
 }
 
 /**
+ * claude 适配器(gugu-acp 补丁 0024)在压缩的终报上说记录里是哪一行:`compact_boundary` 那行,失败的 `/compact` 是它报错输出那行。
+ * 实体 id 是 `compacting` 状态帧的 uuid,不在任何记录里(gugu-dev#2927)。
+ */
+const COMPACTION_RECORD_META = '_claude/transcriptUuid';
+
+/**
  * 上下文压缩的边界。**两条来源**,认哪条取决于对面适配器:
  *
  * ① `tool_call` / `tool_call_update` 上挂 `_meta.contextCompaction` —— 客户端不声明
@@ -436,6 +443,7 @@ function decodeCompactionSessionUpdate(wrapped: SessionUpdate): NormalizedEvent 
         status?: unknown;
         summary?: unknown;
         error?: unknown;
+        _meta?: Record<string, unknown> | null;
       };
       // 没有 id 就对不上号,续报会各自长一行。❌ 别编一个。
       if (!raw.compactionId) return { kind: 'ignored' };
@@ -444,9 +452,11 @@ function decodeCompactionSessionUpdate(wrapped: SessionUpdate): NormalizedEvent 
       const status = compactionUpdateStatusSchema.safeParse(raw.status);
       if (!status.success) return { kind: 'ignored' };
       const summary = compactionSummaryText(raw.summary);
+      const recordId = raw._meta?.[COMPACTION_RECORD_META];
       return {
         kind: 'compaction',
         compactionId: raw.compactionId,
+        ...(typeof recordId === 'string' && recordId ? { recordId } : {}),
         status: status.data,
         ...(summary ? { summary } : {}),
         ...(typeof raw.error === 'string' && raw.error ? { error: raw.error } : {}),
@@ -570,6 +580,9 @@ export function decodePermissionRequest(value: unknown): AcpPermissionParams {
 /** v2 notifications are decoded directly, never translated to v1 wire shapes. */
 export function decodeV2SessionUpdate(raw: unknown): NormalizedEvent {
   const update = raw as SessionUpdate;
+  // Gugu's own bridge: a question its harness asked without waiting, so there is no request to hold open.
+  const extension = raw as { sessionUpdate?: string; ask?: unknown };
+  if (extension.sessionUpdate === '_gugu_ask') return { kind: 'harness_ask', ask: harnessAskSchema.parse(extension.ask) };
   return decodeAsyncTaskUpdate(update, '_async_task_') ?? decodeStandardSessionUpdate(update);
 }
 

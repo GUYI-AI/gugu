@@ -75,7 +75,7 @@ export const enUSProjectMessages = {
   'browser.assistantOperatingIdentity': '{name} is operating',
   'browser.assistantPauseAction': 'Ask to pause',
   'browser.assistantContinueAction': 'Continue',
-  'browser.assistantNameFallback': 'This session’s Agent',
+  'browser.assistantNameFallback': 'This session’s agent',
   'browser.assistantPauseHint': 'Send a pause request to {name}',
   'browser.assistantContinueHint': 'Ask {name} to continue',
   'browser.assistantPauseMessage': 'Please pause your actions on this browser page and wait until I ask you to continue.',
@@ -98,6 +98,9 @@ export const enUSProjectMessages = {
   'browser.loadError.certDetail': "{host}'s security certificate is not trusted.",
   'browser.loadError.invalidUrl': "The web address is not valid.",
   'browser.loadError.genericDetail': '{host} could not be loaded.',
+  'browser.loadError.crashedHeading': 'This page crashed',
+  'browser.loadError.crashedDetail': '{host} stopped working. Reload to open it again.',
+  'browser.download.failedTitle': 'Download failed: {filename}',
 
   // ── projects: home, titlebar and view shell ────────────────────────────
   'projects.dirTree.homeUnavailable': 'Could not find the home directory on the host',
@@ -138,7 +141,7 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.workspaceDefaultTerminal': '默认终端',
   'browser.workspaceTerminalOptions': '终端选项',
   'browser.workspaceRecent': '最近',
-  'browser.workspaceRecentEmpty': '暂无最近打开的文件夹',
+  'browser.workspaceRecentEmpty': '暂无最近打开的内容',
   'browser.workspaceRemoveRecent': '从最近打开中移除 {label}',
   'browser.copyScreenshot': '复制网页截图',
   'browser.actions': '浏览器操作',
@@ -189,7 +192,7 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.assistantOperatingIdentity': '{name} 正在操作',
   'browser.assistantPauseAction': '请暂停',
   'browser.assistantContinueAction': '继续',
-  'browser.assistantNameFallback': '当前会话的 Agent',
+  'browser.assistantNameFallback': '当前会话的智能体',
   'browser.assistantPauseHint': '向 {name} 发送暂停请求',
   'browser.assistantContinueHint': '请 {name} 继续操作',
   'browser.assistantPauseMessage': '请暂停操作这个浏览器网页，等我说继续。',
@@ -212,6 +215,9 @@ export const zhCNProjectMessages: Record<ProjectMessageKey, string> = {
   'browser.loadError.certDetail': '{host} 的安全证书不受信任。',
   'browser.loadError.invalidUrl': '该网址无效。',
   'browser.loadError.genericDetail': '无法加载 {host}。',
+  'browser.loadError.crashedHeading': '页面已崩溃',
+  'browser.loadError.crashedDetail': '{host} 停止运行了，重新加载即可再次打开。',
+  'browser.download.failedTitle': '下载失败：{filename}',
 
   // ── projects: home, titlebar and view shell ────────────────────────────
   'projects.dirTree.homeUnavailable': '找不到宿主的家目录',

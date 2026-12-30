@@ -17,7 +17,7 @@ export async function applyConfiguredPermissionMode(
 ): Promise<StartupNotice | null> {
   const provider = deps.agentHost.get(input.providerId);
   if (input.permissionMode === 'ai-review' && !provider?.capabilities.autoApprove.modes?.['ai-review']) {
-    throw new Error('This harness does not support AI review');
+    throw new Error('This agent type does not support AI review');
   }
   if (!permissionModeSupportsBillingRoute(
     resolveSessionPermissionMode(input),

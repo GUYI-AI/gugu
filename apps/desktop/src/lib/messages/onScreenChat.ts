@@ -83,7 +83,7 @@ export function useAppActive(): boolean {
 }
 
 /** Keep the host's answer coming for isAppActive / chatOnScreen readers, without re-rendering on it. */
-export function useWatchAppActive(): void {
+function useWatchAppActive(): void {
   useEffect(() => subscribe(() => {}), [])
 }
 

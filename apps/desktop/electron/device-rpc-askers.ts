@@ -31,13 +31,13 @@ import { MIN_CLIENT_PROTOCOL, REMOTE_PROTOCOL_VERSION } from '@gugu/core/cloud/s
 import type { ElectronManagedRealtimeChannel, ElectronRealtimeSocket } from './realtime-channel'
 import { sendBroadcast, subscribeAuthenticatedElectronRealtimeChannel } from './realtime-channel'
 
-type RpcChannel = {
+export type RpcChannel = {
   on: (kind: 'broadcast', filter: { event: string }, callback: (payload: unknown) => void) => RpcChannel
   subscribe: (callback: (status: string, err?: Error) => void) => RpcChannel
   send: (message: { type: 'broadcast'; event: string; payload: unknown }) => Promise<unknown>
 }
 
-type RpcSupabaseClient<TChannel> = {
+export type RpcSupabaseClient<TChannel> = {
   realtime: ElectronRealtimeSocket
   channel: (topic: string, options: { config: { private: boolean; broadcast: { self: boolean; ack: boolean } } }) => TChannel
   removeChannel: (channel: TChannel) => unknown
@@ -226,21 +226,19 @@ export function createDeviceRpcAskers<TChannel>(input: {
     asker.subscription = subscribeAuthenticatedElectronRealtimeChannel(realtimeClient, createChannel(), {
       label: `device-rpc-asker:${id.slice(0, 8)}`,
       createChannel,
+      onJoined: () => {
+        if (asker.leaving) return
+        asker.joined = true
+        const queued = asker.queue
+        asker.queue = []
+        asker.queuedChars = 0
+        // 照原序发:同一条 socket 上先发先到,窗口帧的 seq 由发问端那边再排一次。
+        for (const payload of queued) send(asker, payload)
+      },
       onStatus: (status, err) => {
-        const name = subscribeStatusName(status)
-        if (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED')) {
-          if (asker.leaving) return
-          asker.joined = true
-          const queued = asker.queue
-          asker.queue = []
-          asker.queuedChars = 0
-          // 照原序发:同一条 socket 上先发先到,窗口帧的 seq 由发问端那边再排一次。
-          for (const payload of queued) send(asker, payload)
-          return
-        }
         if (isSubscribeFailure(status)) {
           asker.joined = false
-          if (!asker.leaving) warn(`[device-rpc] asker topic ${id.slice(0, 8)} subscribe failed: ${name}${err ? ` ${err.message}` : ''}`)
+          if (!asker.leaving) warn(`[device-rpc] asker topic ${id.slice(0, 8)} subscribe failed: ${subscribeStatusName(status)}${err ? ` ${err.message}` : ''}`)
         }
       },
       reconnectOnStatus: (status) => isSubscribeFailure(status),

@@ -8,7 +8,8 @@ import { i18n } from '@/i18n'
 import { dismissNotice } from '@/lib/notices'
 import { queryClient } from '@/lib/replica'
 import { useComposerSlashItems } from '@renderer/features/sessions/acp/use-composer-mentions'
-import { InitialSessionField, type InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section'
+import { InitialSessionField } from '@renderer/features/sessions/session-config/initial-session-field'
+import type { InitialSessionState } from '@renderer/features/sessions/session-config/initial-session-section'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider'
 import type { HarnessCatalogState } from '@main/core/agents/harness-model-catalog'
@@ -56,16 +57,16 @@ function ExistingComposer() {
 function NewComposer() {
   const state = {
     providerKnown: true, modelKnown: true, provider: null, providerError: null, setProvider: vi.fn(),
-    prompt: '', setPrompt: vi.fn(), setMentionContext: vi.fn(), issueContext: null, setIssueContext: vi.fn(),
+    prompt: '', setPrompt: vi.fn(), setMentionContext: vi.fn(),
     permissionMode: 'full-access', setPermissionMode: vi.fn(), autoApprove: true,
     model: null, setModel: vi.fn(), platformModels: [], platformModel: null, setPlatformModel: vi.fn(),
-    platformNotice: null, harnessNotice: null, harnessNoticeDetail: null, engineOutdated: false,
+    platformNotice: null, harnessNotice: null, engineOutdated: false,
     connectionPanel: null, effortOptions: null, effortOptionsForModel: () => null, effort: null,
     setEffort: vi.fn(), defaultEffort: null, sessionView: 'general', sessionViewOffered: false,
     sessionViewLock: null, machine: null, attachments: [], attachmentEditSeq: 0, setAttachments: vi.fn(),
-    retryAttachment: vi.fn(), enqueueAttachments: vi.fn(), issueMentionContexts: {}, setIssueMentionContext: vi.fn(),
+    retryAttachment: vi.fn(), enqueueAttachments: vi.fn(),
   } as unknown as InitialSessionState
-  return <InitialSessionField state={state} includeIssueContextByDefault={false} onSubmit={vi.fn()} />
+  return <InitialSessionField state={state} onSubmit={vi.fn()} />
 }
 
 const notices = () => Array.from(document.querySelectorAll('[data-sonner-toast]'), toast => toast.textContent)

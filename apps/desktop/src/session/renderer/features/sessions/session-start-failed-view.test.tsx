@@ -15,19 +15,29 @@ vi.mock('@renderer/lib/ipc', () => ({
   invokeOnMachine: (...args: unknown[]) => invoke(...args),
   rpcOn: () => ({ agents: { modelCatalog: async () => ({ state: { kind: 'unknown' }, refreshing: false, gugu: { offered: true } }) } }),
 }));
-vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => null } }));
+const machine = vi.hoisted(() => ({ id: null as string | null, connection: 'connected' }));
+vi.mock('@renderer/lib/machine-routing', () => ({ machineRegistry: { machineOf: () => machine.id } }));
+vi.mock('@renderer/lib/machine-clients', () => ({ machineLabel: () => 'Study PC' }));
+vi.mock('@renderer/features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { connectionState: () => machine.connection } }));
+const openShellSettings = vi.fn();
+vi.mock('@renderer/lib/open-shell-settings', () => ({ openShellSettings: (...args: unknown[]) => openShellSettings(...args) }));
 vi.mock('@renderer/features/library/library-host', () => ({ useLibraryHost: () => ({ remote: null }) }));
 vi.mock('@renderer/lib/stores/use-agents', () => ({ useAgents: () => ({ state: 'value', value: [], stale: false, error: null }) }));
 vi.mock('@renderer/features/settings/agents-page/AgentDetailModal', () => ({ AgentDetailModal: () => null }));
 vi.mock('@renderer/features/sessions/session-config/use-composer-model-options', () => ({
   openMembershipPage: () => openMembershipPage(),
 }));
+// The catalog is read again after it was seeded: the backend answers what was seeded.
+const catalogAnswer = vi.hoisted(() => ({ rows: [] as unknown[] }));
+vi.mock('@/lib/agentModelSelection', async (original) => ({
+  ...await original<object>(), fetchPlatformModelCatalog: async () => catalogAnswer.rows,
+}));
 
 import { SessionStartFailedView } from './session-start-failed-view';
 import type { SessionStartupFailure } from './stores/session-startup-failures';
 import { notifyManager } from '@tanstack/react-query';
 import { queryClient } from '@/lib/replica';
-import { seedPlatformCatalog } from '@renderer/tests/platform-catalog-fixture';
+import { accountCatalogRows, seedPlatformCatalog } from '@renderer/tests/platform-catalog-fixture';
 // Deliver query results in the same task they resolve in, so a test's flush sees them.
 notifyManager.setScheduler((callback) => callback());
 
@@ -37,6 +47,7 @@ const ROWS = [
   { id: 'glm-5.3', displayName: 'GLM-5.3', protocol: 'openai-responses' as const, requiresMembership: true },
 ];
 const CATALOG = { models: [], sessionSelection: { modelId: 'glm-5.3' } };
+catalogAnswer.rows = accountCatalogRows(ROWS);
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -69,6 +80,9 @@ beforeEach(() => {
   seedPlatformCatalog({ rows: ROWS, providers: ['codex'] });
   invoke.mockReset().mockResolvedValue(CATALOG);
   openMembershipPage.mockReset();
+  openShellSettings.mockReset();
+  machine.id = null;
+  machine.connection = 'connected';
 });
 
 afterEach(() => {
@@ -164,6 +178,24 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['timed out', 'Could not connect to ChatGPT. Check your network and try again.'],
+    ['failed', 'Could not start the session. Try again.'],
+  ])('keeps routing diagnostics (%s) closed under Details', async (diagnosis, summary) => {
+    const message = `workspace routing discovery ${diagnosis}\ncode=-32603`;
+    await render(
+      <SessionStartFailedView
+        failure={{ ...failure, message }}
+        onRetry={() => {}}
+        providerId="codex"
+        onSwitchModel={() => {}}
+      />
+    );
+    expect(container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent).toBe(summary);
+    expect(container!.querySelector('details')?.open).toBe(false);
+    expect(container!.querySelector('details pre')?.textContent).toBe(message);
+  });
+
   it("keeps the session id the error names", async () => {
     const message = 'session 0b8830f3-d2a0-478d-8b51-0c8e96f2a98c workspace is not ready';
     await render(
@@ -176,6 +208,39 @@ describe('SessionStartFailedView — the model needs a membership', () => {
     );
     const detail = container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent ?? '';
     expect(detail).toBe(message);
+  });
+});
+
+describe('SessionStartFailedView — the saved model key cannot be read', () => {
+  const failure: SessionStartupFailure = {
+    sessionId: 'session-1', message: 'Error: gugu-models:key-unreadable', retrying: false, runtimeUpgrade: null,
+  };
+  const detail = () => container!.querySelector('[data-testid="session-start-failure-detail"]')?.textContent;
+
+  it('speaks of this computer and opens its model settings', async () => {
+    const onRetry = vi.fn();
+    await render(<SessionStartFailedView failure={failure} onRetry={onRetry} />);
+    expect(detail()).toBe(translateSessionMessage('guguCatalog.reason.key-unreadable'));
+    act(() => button('session-start-model-settings').click());
+    expect(openShellSettings).toHaveBeenCalledWith('model', undefined, null);
+    act(() => button('session-start-retry').click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the other computer it runs on and opens the settings there', async () => {
+    machine.id = 'study-pc';
+    await render(<SessionStartFailedView failure={failure} onRetry={() => {}} />);
+    expect(detail()).toBe(translateSessionMessage('guguCatalog.reason.key-unreadable-on', { device: 'Study PC' }));
+    act(() => button('session-start-model-settings').click());
+    expect(openShellSettings).toHaveBeenCalledWith('model', undefined, 'study-pc');
+  });
+
+  it('offers nothing to press while that computer is offline', async () => {
+    machine.id = 'study-pc';
+    machine.connection = 'offline';
+    await render(<SessionStartFailedView failure={failure} onRetry={() => {}} />);
+    expect(detail()).toBe(translateSessionMessage('guguCatalog.reason.key-unreadable-offline', { device: 'Study PC' }));
+    expect(container!.querySelector('button')).toBeNull();
   });
 });
 
@@ -230,6 +295,7 @@ describe('SessionStartFailedView — the harness version is below the floor', ()
           sessionId: 'session-1', message: 'opencode tui requires harness runtime 1.18.23 or newer; found 1.17.0.', retrying: false,
           runtimeUpgrade: { providerId: 'opencode', installedVersion: '1.17.0', supportedFloor: '1.18.23', executable: '/u/bin/opencode' },
         }}
+        onStartFresh={vi.fn()}
         onRetry={() => {}}
         providerId="opencode"
       />
@@ -254,4 +320,39 @@ it('stops the previous terminal only on request, then waits for a separate retry
   expect(retry).not.toHaveBeenCalled();
   act(() => button('session-start-retry').click());
   expect(retry).toHaveBeenCalledTimes(1);
+});
+
+describe('SessionStartFailedView — the engine no longer has the record', () => {
+  const failure = {
+    sessionId: 's', retrying: false, runtimeUpgrade: null,
+    message: 'Agent session failed to resume thread t (exit code 1). Retry restoring this task; if the original thread was deleted, start a new task.',
+  } as SessionStartupFailure;
+
+  it('says so and continues in a new engine session, with the retry kept beside it', async () => {
+    const retry = vi.fn();
+    const startFresh = vi.fn().mockRejectedValueOnce(new Error('the machine refused')).mockResolvedValue(undefined);
+    await render(<SessionStartFailedView failure={failure} onRetry={retry} onStartFresh={startFresh} />);
+    expect(button('session-start-failure-detail').textContent).toBe(translateSessionMessage('transcript.condition.providerSessionMissing'));
+    expect(button('session-start-fresh').textContent).toBe(translateSessionMessage('transcript.condition.startFresh'));
+
+    await act(async () => { button('session-start-fresh').click(); });
+    expect(container!.querySelector('[role="alert"]')!.textContent).toContain('the machine refused');
+    await act(async () => { button('session-start-fresh').click(); });
+    expect(startFresh).toHaveBeenCalledTimes(2);
+    expect(container!.querySelector('[role="alert"]')).toBeNull();
+
+    button('session-start-retry').click();
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it('disables both actions while a resume is pending', async () => {
+    await render(<SessionStartFailedView failure={{ ...failure, retrying: true }} onRetry={vi.fn()} onStartFresh={vi.fn()} />);
+    expect(button('session-start-fresh').disabled).toBe(true);
+    expect(button('session-start-retry').disabled).toBe(true);
+  });
+
+  it('leaves a failure with a reason of its own as it is', async () => {
+    await render(<SessionStartFailedView failure={{ ...failure, message: 'Error: gugu-models:membership-required' }} onRetry={vi.fn()} onStartFresh={vi.fn()} />);
+    expect(container!.querySelector('[data-testid="session-start-fresh"]')).toBeNull();
+  });
 });

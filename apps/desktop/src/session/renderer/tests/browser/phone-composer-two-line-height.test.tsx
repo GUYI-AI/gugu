@@ -53,7 +53,7 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
       expect(Math.abs(input.getBoundingClientRect().height - (count * line + inset()))).toBeLessThanOrEqual(1)
       expect(input.scrollHeight).toBeLessThanOrEqual(input.clientHeight + 1)
     })
-    // F38 has an inline first line and a 48px action band below the text for multiline input.
+    // F38 has an inline first line and a 36px action band below the text for multiline input (5/9 compact draft).
     const mic = () => composer.querySelector<HTMLElement>('[data-voice-microphone]')!
     const checkKeys = async (multiline: boolean) => {
       await until('Send has finished entering', () => !composer.querySelector('[data-phone-send-motion]'))
@@ -62,7 +62,7 @@ for (const width of [320, 390]) for (const theme of ['dark', 'light'] as const) 
       const inputBox = input.getBoundingClientRect()
       const bandTop = inputBox.bottom - Number.parseFloat(getComputedStyle(input).borderBottomWidth)
       for (const [index, key] of keys.entries()) {
-        expect([key.width, key.height]).toEqual([36, 40])
+        expect([key.width, key.height]).toEqual([36, 32])
         if (multiline) expect(key.top - 2).toBeGreaterThanOrEqual(bandTop)
         else expect(key.left).toBeGreaterThanOrEqual(inputBox.right)
         expect(key.bottom).toBe(keys[0]!.bottom)

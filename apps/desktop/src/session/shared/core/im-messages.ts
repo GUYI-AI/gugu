@@ -12,7 +12,7 @@ export interface ImChatAccess {
 }
 
 export type ImMessageWrite =
-  | { type: 'put'; message: MessageItem }
+  | { type: 'put'; message: MessageItem; sendConfirmation?: true }
   /** Overlay fields (receipts, reactions, blocks) applied to the stored row inside the write queue; absent row: nothing. */
   | { type: 'patch'; chatId: string; id: string; fields: Partial<MessageItem> }
   | { type: 'delete'; chatId: string; id: string }
@@ -37,9 +37,11 @@ export interface ImMessageRange {
   ev: number
 }
 
-export interface ImMessageCoverage { viewV: number | null; ranges: ImMessageRange[] }
+export interface ImMessageCoverage { viewV: number | null; departed?: true; ranges: ImMessageRange[] }
 
 export interface ImMessageBatch {
+  /** The local visibility of the conversation when this open was requested. Checked inside the write transaction. */
+  openedFrom?: { chatId: string; viewV: number | null; departed?: true }
   writes: ImMessageWrite[]
   ranges?: ImMessageRange[]
   /**

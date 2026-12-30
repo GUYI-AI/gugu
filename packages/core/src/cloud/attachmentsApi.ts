@@ -1,4 +1,4 @@
-// The attachments function (gugu-supabase supabase/functions/attachments), one client for every host: the renderer, main,
+// The attachments function (gugu-backend supabase/functions/attachments), one client for every host: the renderer, main,
 // the agent inbox and the session MCP server all call these (#7290 gugu-3; 统筹 10-17: one copy, in core). Where the
 // server is and whose token comes in, every time: the MCP server has its own (its context), the others read this
 // build's config (`configuredEndpoint`).
@@ -9,6 +9,7 @@
 //   urls   → signed links for items or whisper messages.
 import { EgressError, egress } from '../shared/egress'
 import { FileDownloadFailure, isDownloadConnectionError, isTransientFileReadError, retryableStatus, retryFileDownload } from './fileDownloadRetry'
+import { TRANSFER_NOT_CONFIGURED } from './transferBudget'
 import { AttachmentDeadlineError, runAttachmentStage, waitForAttachmentRetry } from './attachmentDeadline'
 import { serverNow } from '../shared/serverClock'
 import type { FileKeep } from '../shared/fileStorage'
@@ -95,9 +96,14 @@ export class AttachmentsError extends Error {
    */
   /** `retryAfter`: only on upload_in_progress — when the other permit writing these bytes ends (server clock, ms). */
   /** `currentUpdatedAt`: only on version_conflict — the file's updated_at now, an opaque stamp (gugu-dev#1865). */
+  /** `limitBytes`: only on a server's too_large — the size limit it hit, as the server names it (`limit_bytes`). */
   constructor(readonly route: string, readonly status: number, readonly code: string, readonly reason: string, readonly details?: string, readonly retryAfter?: number,
-    readonly currentUpdatedAt?: string) {
+    readonly currentUpdatedAt?: string, readonly limitBytes?: number) {
     super(`attachments/${route}: ${reason}`)
+    // not_configured also covers storage failures; only the database's missing-row hint means transfer is not set up.
+    if (status === 503 && code === 'not_configured' && details === TRANSFER_NOT_CONFIGURED) {
+      this.code = TRANSFER_NOT_CONFIGURED
+    }
   }
 }
 
@@ -127,12 +133,13 @@ async function call(endpoint: AttachmentsEndpoint, route: string, body: Record<s
     let json: unknown = null
     try { json = JSON.parse(text) } catch { /* not json: said below as it is */ }
     if (!response.ok) {
-      const said = (json ?? {}) as { error?: unknown; message?: unknown; details?: unknown; retry_after?: unknown; current_updated_at?: unknown }
+      const said = (json ?? {}) as { error?: unknown; message?: unknown; details?: unknown; retry_after?: unknown; current_updated_at?: unknown; limit_bytes?: unknown }
       const retryAfter = typeof said.retry_after === 'string' ? Date.parse(said.retry_after) : NaN
       throw new AttachmentsError(route, response.status, typeof said.error === 'string' ? said.error : 'failed',
         typeof said.message === 'string' ? said.message : `HTTP ${response.status} ${text.slice(0, 200)}`,
         typeof said.details === 'string' ? said.details : undefined, Number.isFinite(retryAfter) ? retryAfter : undefined,
-        typeof said.current_updated_at === 'string' ? said.current_updated_at : undefined)
+        typeof said.current_updated_at === 'string' ? said.current_updated_at : undefined,
+        Number.isSafeInteger(said.limit_bytes) && (said.limit_bytes as number) > 0 ? said.limit_bytes as number : undefined)
     }
     return json
   }
@@ -185,8 +192,8 @@ type UploadOptions = { onPlan?: (plan: AttachmentUploadPlan) => void; retry?: bo
  * when its store signs parts and the file is more than one part; the same `request_id` then resumes it, sending only the
  * parts not yet stored. `use` looks at the object itself: `upload_missing` (the bytes are not there) sends them again
  * under the same permit, while `upload_changed` (not the declared size) and `expired` (the permit closed) ask for the
- * next permit, derived from the closed one's ID. Each happens at most once. An image then offers its preview
- * (offerImagePreviewOf) under the sha already computed.
+ * next permit, derived from the closed one's ID. Each happens at most once. An image offers its preview
+ * (offerImagePreviewOf) under the sha already computed, beside its bytes and before `use`.
  */
 export async function withUploadedAttachment<T>(
   endpoint: AttachmentsEndpoint,
@@ -198,9 +205,11 @@ export async function withUploadedAttachment<T>(
   const file = typedByName(given)
   previewDrawerFor(file.contentType)
   const sha256 = file.sha256 ?? await attachmentSha256(file.bytes)
-  const used = await uploadThen(endpoint, { ...file, sha256 }, scope, use, options)
   offerImagePreviewOf(endpoint, file.bytes, file.contentType, sha256, scope.as)
-  return used
+  return uploadThen(endpoint, { ...file, sha256 }, scope, async uploadKey => {
+    await previewOffered(sha256, options?.signal)
+    return use(uploadKey)
+  }, options)
 }
 
 /** withUploadedAttachment without the preview offer: an image's preview itself goes up through here. */
@@ -280,16 +289,28 @@ function previewDrawerFor(contentType: string): ImagePreviewDrawer | null {
 
 /**
  * An image's preview: a small image its sender uploads with no chat and offers for the original's bytes (`sha256`), so
- * any file of those bytes shows it. The upload never waits for it; a failure is warned, never thrown.
+ * any file of those bytes shows it. A failure is warned, never thrown.
+ *
+ * @@@preview-before-original - A reader who finds a file readable without its preview downloads the original, and keeps
+ * showing that copy. So the original's bytes go up beside the preview, and the call that makes them readable (finish for a
+ * declared upload, `use` for the others) first waits for the offer to settle (`previewOffered`), PREVIEW_WAIT_MS at most:
+ * a preview that never does must not keep its original unreadable.
  */
+const offeringPreviews = new Map<string, Promise<void>>()
+const PREVIEW_WAIT_MS = 5_000
+export async function previewOffered(sha256: string, signal?: AbortSignal): Promise<void> {
+  const offer = offeringPreviews.get(sha256)
+  if (offer) await Promise.race([offer, waitForAttachmentRetry(PREVIEW_WAIT_MS, signal)])
+}
 export function offerImagePreviewOf(endpoint: AttachmentsEndpoint, original: Uint8Array | Blob, contentType: string, sha256: string, as: string): void {
   const drawer = previewDrawerFor(contentType)
   if (!drawer) return
   const { draw, warn } = drawer
-  void draw(original instanceof Blob ? original : new Blob([original as Uint8Array<ArrayBuffer>], { type: contentType }), contentType).then(async preview => {
+  const offer: Promise<void> = draw(original instanceof Blob ? original : new Blob([original as Uint8Array<ArrayBuffer>], { type: contentType }), contentType).then(async preview => {
     await uploadThen(endpoint, { bytes: preview, name: 'preview', contentType: preview.type, sha256: await attachmentSha256(preview) }, { chat_id: null, as },
       staging_key => call(endpoint, 'file-preview', { staging_key, sha256 }))
-  }).catch(warn)
+  }).catch(warn).finally(() => { if (offeringPreviews.get(sha256) === offer) offeringPreviews.delete(sha256) })
+  offeringPreviews.set(sha256, offer)
 }
 
 /** The same request id for the same content from the same sender to the same place, so a later call resumes the upload. */
@@ -492,8 +513,19 @@ export type AttachmentUploadPlan = { expires_at?: string; url: string; fields: R
 /** A permit for the final object (asked with sha256), as opposed to a legacy staging copy. */
 const isDirectKey = (key: string | undefined) => !!key?.startsWith('direct/')
 
+// No limitBytes: a plan's max_bytes is the declared size (a direct permit) or a storage ceiling, not the product's limit.
 function requireUploadSize(size: number, maximum: number, name = 'file'): void {
   if (size > maximum) throw new AttachmentsError('upload', 413, 'too_large', `${name} is ${size} bytes; a file is at most ${maximum}`)
+}
+
+/**
+ * The size limit a too-large refusal hit, for people (`256 MB`, `1.5 GB`): the server's own number, never one the client
+ * assumes. Rounded down to one decimal, so the limit is never said to be larger than it is.
+ */
+export function attachmentSizeLimit(error: unknown): string | null {
+  if (!(error instanceof AttachmentsError) || error.limitBytes === undefined) return null
+  const [unit, size] = error.limitBytes >= 1024 ** 3 ? ['GB', 1024 ** 3] : error.limitBytes >= 1024 ** 2 ? ['MB', 1024 ** 2] : ['KB', 1024]
+  return `${Math.floor(error.limitBytes / size * 10) / 10} ${unit}`
 }
 
 /** One upload under a plan the server already gave; signing remains server-side. */
@@ -712,9 +744,10 @@ function confirmedUsedKey(error: unknown, key: string | undefined): key is strin
 }
 
 async function finishDeclaredStagingKey(
-  endpoint: AttachmentsEndpoint, declared: Pick<DeclaredAttachment, 'staging_key'>,
+  endpoint: AttachmentsEndpoint, declared: Pick<DeclaredAttachment, 'staging_key' | 'sha256'>,
   file: { name: string; contentType: string }, message: { id: string }, hooks: DeclaredUploadHooks, uploadKey: string,
 ): Promise<boolean> {
+  await previewOffered(declared.sha256, hooks.signal)
   const until = Date.now() + (hooks.declarationWaitMs ?? 0)
   let finishFailures = 0
   const otherUpload = { ms: 1_000 }
@@ -928,9 +961,11 @@ export async function placeAttachment(endpoint: AttachmentsEndpoint, args: Place
 }
 
 /**
- * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and is a
- * stored file from now on, the same content (its stamp and read-only unchanged). Only the account of the device that
- * keeps the file settles it, with the bytes it published; settled again, it answers the file as it is.
+ * A device that keeps a file uploaded its bytes for a reader who asked (`files.upload`): the file takes them and from now on
+ * is what any upload of them makes it, by the one upload classifier (`workspaceUpload`): text within the live-text limit a
+ * live document, anything else a stored file; the same content either way (its stamp and read-only unchanged). Only the
+ * account of the device that keeps the file settles it, with the bytes it published; settled again, it answers the file
+ * as it is.
  */
 export async function settleDeviceUpload(endpoint: AttachmentsEndpoint, args: { item_id: string; staging_key: string }): Promise<{ status: 'stored'; item_id: string; updated_at: string }> {
   const answer = await call(endpoint, 'file-upload-settle', { ...args }) as { status?: string; item_id?: string; updated_at?: string }
@@ -950,11 +985,6 @@ export interface ForwardArgs {
   /** #2581 Files forwarded together land as one send: the same group on each copy, and how many copies it holds. */
   send_group_id?: string
   send_group_size?: number
-}
-
-/** Forwards an attachment message of the new kind (its own item in the target's folder, the same bytes): the new message row. */
-export async function forwardAttachment(endpoint: AttachmentsEndpoint, args: ForwardArgs): Promise<Record<string, unknown>> {
-  return (await sendAttachments(endpoint, 'forward', [args]))[0]!
 }
 
 export interface ShareArgs {

@@ -31,7 +31,7 @@ export const DISPATCH_GONE = {
 } as const;
 
 /** The target the call names, checked; absent: the person picks. */
-export function dispatchTargetOf(to: unknown): DispatchTarget | null {
+function dispatchTargetOf(to: unknown): DispatchTarget | null {
   if (!named(to)) return null;
   const shape = 'to is { chat }, { chat, member }, { agent }, { new: true } or { binding }';
   if (typeof to !== 'object' || Array.isArray(to)) return invalid(shape);
@@ -73,6 +73,19 @@ export function dispatchNeedsGesture(args: { to?: unknown; draft?: unknown }): b
   return args.draft === true || !named(args.to);
 }
 
+export const APP_ARRIVAL_MAX = 200;
+
+/** `dispatch`'s `arrival` (90): one short line. Checked here and again where another computer receives it. */
+export function appArrivalOf(value: unknown): string | undefined {
+  if (!named(value)) return undefined;
+  const line = typeof value === 'string' ? value.trim() : '';
+  // Control characters and the Unicode line and paragraph separators all break a line.
+  if (!line || [...line].length > APP_ARRIVAL_MAX || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(line)) {
+    invalid(`arrival is one line of text, at most ${APP_ARRIVAL_MAX} characters`);
+  }
+  return line;
+}
+
 /** The options as the call gave them, checked against its target: what goes with which target, said where it does not. */
 export interface DispatchCall {
   text: string;
@@ -85,8 +98,22 @@ export interface DispatchCall {
   visible: boolean;
   delivery?: 'queue' | 'defer';
   key?: string;
+  /** 90: the App's line to the agent about this message, told beside it in the envelope (`appArrivalOf`). */
+  arrival?: string;
   spawn: DispatchSpawn;
   offers: readonly DispatchOffer[] | null;
+  /** 85: the agent the sheet ticks to begin with, when it is one of the sheet's rows (`preselectOf`). */
+  preselect: string | null;
+}
+
+/**
+ * The agent a sheet ticks to begin with (`dispatch` 85, `pickAgent` 31): one of the person's agents, `user:<uuid>` or its
+ * bare uuid. The sheet ticks it only when it lists it; otherwise nothing is ticked, as without it (DispatchSheet).
+ */
+export function preselectOf(value: unknown): string | null {
+  if (!named(value)) return null;
+  if (typeof value !== 'string' || !value) invalid('preselect is one of your agents: its user:<uuid>');
+  return personId(value.replace(/^user:/, ''));
 }
 
 export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
@@ -102,6 +129,10 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
   checkAgentOptions(args, draft, to);
   const spawn = spawnOf(args.spawn);
   const offers = offersOf(args, to);
+  // preselect ticks an agent in the sheet: refused where no sheet opens (a target named, a draft of refs), and where the
+  // sheet lists none of the person's agents (`pickInSheet`).
+  if (named(args.preselect) && to) invalid('preselect is for gugu\'s sheet: leave out to');
+  if (named(args.preselect) && draft && named(args.refs)) invalid('preselect is for gugu\'s sheet: a draft of refs goes into their chat\'s composer, with no sheet');
   return {
     text,
     draft,
@@ -110,10 +141,10 @@ export function dispatchCallOf(args: Record<string, unknown>): DispatchCall {
     images: args.images,
     ...(attach ? { attach } : {}),
     visible: args.visible === true,
-    ...(args.delivery === 'queue' || args.delivery === 'defer' ? { delivery: args.delivery } : {}),
-    ...(typeof args.key === 'string' ? { key: args.key } : {}),
+    ...messageOptionsOf(args, draft, to),
     spawn,
     offers,
+    preselect: preselectOf(args.preselect),
   };
 }
 
@@ -142,6 +173,17 @@ function checkAgentOptions(args: Record<string, unknown>, draft: boolean, to: Di
   if ((named(args.delivery) || named(args.key)) && (draft || (to && !('agent' in to)))) invalid('delivery and key are for one of your agents: to { agent }');
   if (named(args.key) && !named(args.delivery)) invalid("key replaces your message still waiting, so it needs delivery: 'queue' or 'defer'");
   if (named(args.spawn) && (draft || (to && !('new' in to)))) invalid('spawn is for a new agent: to { new: true }');
+}
+
+/** How a message to one of the person's agents goes: what of it the call said, `checkAgentOptions` past. */
+function messageOptionsOf(args: Record<string, unknown>, draft: boolean, to: DispatchTarget | null): Pick<DispatchCall, 'delivery' | 'key' | 'arrival'> {
+  const arrival = appArrivalOf(args.arrival);
+  if (arrival && (draft || !to || !('agent' in to))) invalid('arrival is for a message to one of your agents you name: to { agent }');
+  return {
+    ...(args.delivery === 'queue' || args.delivery === 'defer' ? { delivery: args.delivery } : {}),
+    ...(typeof args.key === 'string' ? { key: args.key } : {}),
+    ...(arrival ? { arrival } : {}),
+  };
 }
 
 function offersOf({ offer }: Record<string, unknown>, to: DispatchTarget | null): DispatchOffer[] | null {
@@ -215,15 +257,18 @@ export interface DispatchAsk {
   pills: string[];
   /** The chat the page is drawn for, and who is in it: the rows of `agent-in-chat` / `person-in-chat`. */
   chat: { id: string; name: string; members: { id: string; name: string; kind: 'human' | 'agent'; avatar?: string }[] } | null;
-  /** The agent ticked to begin with and listed first among the person's: the page's own session's, or the one the call names. */
+  /** The agent ticked to begin with and listed first among the person's: the one the call names, else the page's own session's. */
   preselect: string | null;
   /** For a draft: the person's agents with a session on this computer — the only composers a draft can go into. */
   local?: string[];
   visible: boolean;
   /** Phone only: the default computer for a new agent; the person can change it in the existing machine picker. */
   spawnOn?: string | null;
-  /** A `gugu.pickAgent` prompt offers the person's own agents without sending a message. */
-  pick?: AgentPickWords;
+  /**
+   * A pick of one without sending a message: `gugu.pickAgent` (the person's own agents) in the App's words; in the sheet's
+   * own, `'gugu'` one of those agents and `'member'` one of `chat`'s people and agents.
+   */
+  pick?: AgentPickWords | 'gugu' | 'member';
 }
 
 /** The chosen target and the final text from the host sheet. */
@@ -233,29 +278,3 @@ export type DispatchPicked =
 
 /** All of `gugu.pickAgent`'s sheet is the App's words: the host knows only that a person picks one of their agents. */
 export interface AgentPickWords { title: string; subject: string; body: string; action: string; search: string; empty: string }
-
-/** `gugu.pickAgent({ title, subject, body, action, search, empty, preselect?, write? })`, as the sheet is asked. */
-export function pickAgentAsk(args: Record<string, unknown>): DispatchAsk {
-  const word = (key: keyof AgentPickWords) => {
-    const value = args[key];
-    if (typeof value !== 'string' || !value.trim() || value.length > 1000) invalid(`pickAgent: ${key} is text of 1 to 1000 characters`);
-    return value;
-  };
-  const pick = { title: word('title'), subject: word('subject'), body: word('body'), action: word('action'), search: word('search'), empty: word('empty') };
-  const preselect = typeof args.preselect === 'string' ? personId(args.preselect.replace(/^user:/, '')) : null;
-  return { pick, draft: false, offers: ['my-agent'], text: '', pills: [], chat: null, preselect, visible: false };
-}
-
-/** A completed pick can also authorize the requested write with the picked agent's bare id. */
-export async function answerAgentPick(
-  args: Record<string, unknown>,
-  picked: DispatchPicked,
-  write: (name: unknown, given: Record<string, unknown>) => Promise<unknown>,
-): Promise<{ agent: string; written?: unknown } | { cancelled: true }> {
-  if (!picked || !('agent' in picked.to)) return { cancelled: true };
-  const agent = picked.to.agent;
-  const asked = args.write as { name?: unknown; args?: Record<string, unknown>; agent?: unknown } | undefined;
-  if (!asked) return { agent };
-  if (typeof asked.agent !== 'string' || !asked.agent) invalid('pickAgent: write.agent names the argument for the agent');
-  return { agent, written: await write(asked.name, { ...asked.args, [asked.agent]: agent.replace(/^user:/, '') }) };
-}

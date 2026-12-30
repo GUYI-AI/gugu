@@ -18,6 +18,7 @@ import { platformModelIdFromOption, platformOptionId } from '@/session/shared/pl
 import { composerModelOptions, type PlatformModelRow } from './platform-model-options';
 import { modelProviderIcon } from './model-provider-icon';
 import { billingLinksAvailable } from '@/lib/appLinks';
+import { useAccountCanPurchase } from '@/lib/billing/purchaseFact';
 import { openDashboard } from '@/lib/session/openDashboard';
 import type { ComposerModelUpgrade } from '@gugu/session-ui/react/components';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
@@ -173,7 +174,9 @@ export function composerModelFooter(
 /** Desktop import counts use the same read-only list as Settings; phone menus keep their existing footer. */
 export function useComposerModelFooter(platformModels: readonly PlatformModelRow[], machine: string | null) {
   const { translate } = useSessionMessages();
-  const billing = useCapability('billing');
+  const installationBills = useCapability('billing');
+  const canPurchase = useAccountCanPurchase();
+  const billing = installationBills && canPurchase;
   const reading = useReplica(customModels, platform.capabilities.modelSettings ? [machine] : null);
   if (reading.state !== 'value') return composerModelFooter(platformModels, machine, translate, billing);
   const pending = reading.value.filter(model => model.pendingImport).length;

@@ -1,7 +1,10 @@
+import { agentCardOf, deviceCardOf, type AgentCardIdentity } from '@shared/extensions/agent-card';
+import type { ExtensionAgentCard, ExtensionDeviceCard } from '@shared/extensions/bridge-protocol';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { BrowserWindow, dialog, shell, type WebContents } from 'electron';
+import { revealFile } from '../app/file-handlers';
+import { BrowserWindow, dialog, type WebContents } from 'electron';
 import { resolveGuguHome, userIdFromSupabaseAccessToken } from '@gugu/core';
 import { attachmentFileRef } from '@gugu/core/shared/ui/attachmentModels';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
@@ -18,6 +21,7 @@ import {
   type ChatFileRef,
   type FileSurface,
 } from '@shared/extensions/app-files-core';
+import type { DraftCall, DraftReply } from '@shared/core/editor/draft';
 import {
   APP_FILE_MAX_BYTES,
   workspaceAppFileChunk,
@@ -48,7 +52,7 @@ import {
 } from '@shared/extensions/app-runtime-protocol';
 import { appsService } from '@main/core/apps/apps-root';
 import { dialogWindowFor } from '@main/app/window';
-import { defaultDownloadPath } from '@main/core/download-path';
+import { askSaveTarget } from '@main/core/save-dialog';
 import { fileSync, localFileService } from '@main/core/apps/file-sync';
 import { createLocalAppFiles, workingCopyEntry, type LocalSurface } from '@main/core/apps/local-files';
 import { REMOTE_WORKSPACE_MAX_FILE_BYTES } from '@gugu/session-core/session-record/contract';
@@ -59,13 +63,15 @@ import { claimantOf, openerChoice as chatOpenerChoice, requireOwnTabChoice } fro
 import { changedOnItsMachine, currentAccountAccessToken, desktopOpenIn, events, fileRuntime, forgetAccountFile, log, machineFileStreams, openStreamVersion, publishAccountFile, remoteMachines, resolveAccountFile, sessionHostLocale, streamedRange, streamGoesOn, uploadAccountKeptFile } from '../session-extension-services';
 import { localizedManifestText } from '@shared/extensions/catalog';
 import type { PackageMessageRow, PackageReads } from '@shared/extensions/attachment-install';
-import type { ExtensionManifest } from '@shared/extensions/manifest';
+import { windowApps } from './app-window-state';
 import { workingCopyMovedChannel } from '@shared/events/appEvents';
 import type { ExtensionFileChangeBatch, PlaceVerb } from '@shared/extensions/bridge-protocol';
 import { folderElsewhereRefusal } from '@shared/extensions/machine-call';
 import { readOneVersion, uploadInParts } from '@shared/extensions/working-copy-upload';
 import type { HandedFile } from '@main/core/apps/working-copy-files';
 import { hearElsewhere, localRootOf } from './app-workspace-location';
+import { windowWorkspaceRequest } from './app-workspace-account';
+import { APP_OPEN_IN_MENU_METHOD, APP_REMEMBER_OPEN_IN_METHOD } from '@shared/extensions/host-actions';
 import { isValidOpenInAppId } from '@shared/openInApps';
 
 /**
@@ -73,21 +79,21 @@ import { isValidOpenInAppId } from '@shared/openInApps';
  * Never kept past that pass (摩擦单 F87): an App installed a moment ago names its files in the very next list — kept for
  * a second, the list the install's resync asked for could still name the old claimant, and nothing asked again.
  */
-let enabled: { manifest: ExtensionManifest; rootDir: string }[] | null = null;
 function enabledApps() {
-  if (!enabled) {
+  const owner = windowApps;
+  if (!owner.enabled) {
     const service = appsService();
-    enabled = service.list().extensions.filter((entry) => service.isEnabled(entry.manifest.id));
+    owner.enabled = service.list().extensions.filter((entry) => service.isEnabled(entry.manifest.id));
     queueMicrotask(() => {
-      enabled = null;
+      owner.enabled = null;
     });
   }
-  return enabled;
+  return owner.enabled;
 }
-const icons = new Map<string, string | null>();
 
 /** Who opens a chat file of this kind here — the same choice a click makes (摩擦单 F39). */
 async function claimant(typedName: string) {
+  const { icons } = windowApps;
   const apps = enabledApps();
   const defaults = appsService().openWithDefaults();
   const candidate = claimantOf(typedName, apps.map((app) => app.manifest), 'chat', (key) => defaults[key] ?? null);
@@ -100,7 +106,9 @@ async function claimant(typedName: string) {
   if (!icons.has(key)) {
     const rendered = app && fileIcon ? await renderAppIcon(app.rootDir, fileIcon) : null;
     if (rendered && !('dataUrl' in rendered)) log.warn(`Extension ${candidate.extensionId} fileIcons ${candidate.suffix}: ${rendered.reason}`);
-    icons.set(key, rendered && 'dataUrl' in rendered ? rendered.dataUrl : null);
+    // A detached window can decode this same file once its account is shown again.
+    if (!rendered || 'dataUrl' in rendered) icons.set(key, rendered?.dataUrl ?? null);
+    else if (!rendered.transient) icons.set(key, null);
   }
   return { suffix: candidate.suffix, state: candidate.state, app: { id: candidate.extensionId, name: localizedManifestText(candidate.app, sessionHostLocale()).name, icon: icons.get(key) ?? null } };
 }
@@ -120,6 +128,7 @@ export { AppFileError };
  * call for it, or a page it works (owner 10-14).
  */
 export interface DesktopFilePage {
+  embedderId?: number | null;
   takeOpening?: () => PreparedChatFile | undefined;
   pageId: number;
   extensionId: string;
@@ -199,6 +208,34 @@ export async function readAccount(id: string) {
   const me = await signedIn();
   if (!me) throw new AppFileError('failed', 'Not signed in');
   return (await accounts(me.token, [id]))[0] ?? null;
+}
+
+/** `<gugu-agent-picker>` (87): one of the person's agents as its button shows it; null: not theirs, removed, or unknown. */
+export async function ownAgentCard(agentId: string): Promise<ExtensionAgentCard | null> {
+  const me = await signedIn();
+  if (!me) throw new AppFileError('failed', 'Not signed in');
+  const id = agentId.replace(/^user:/, '');
+  const { data, error, status } = await createBearerSupabaseClient(me.token, 'identity')
+    .from('users').select('id, display_name, avatar, type, owner_user_id, device_id, removed_at').eq('id', id).maybeSingle();
+  if (error) throw dbFailure({ error, status });
+  const identity = data as (AgentCardIdentity & { avatar: string | null }) | null;
+  if (!identity || identity.owner_user_id !== me.userId) return null;
+  const [{ otherMachines }, { drawMemberFaces }] = await Promise.all([import('@main/core/sessions/session-family'), import('@main/core/apps/app-bridge-relay')]);
+  const [devices, faces] = await Promise.all([
+    otherMachines().deviceRows(),
+    // No window to draw it (gugu server): the card without a face.
+    drawMemberFaces([{ id, avatar: identity.avatar }]).catch((error: unknown) => {
+      log.warn('[app-files] the window drew no agent face', { error: error instanceof Error ? error.message : String(error) });
+      return {} as Record<string, string>;
+    }),
+  ]);
+  return agentCardOf(identity, me.userId, devices, faces[id] ?? null);
+}
+
+/** `<gugu-device-picker own>` (89): a computer of this account as its button shows it; no id: this one; null: not theirs. */
+export async function ownDeviceCard(deviceId: string | undefined): Promise<ExtensionDeviceCard | null> {
+  const { otherMachines } = await import('@main/core/sessions/session-family');
+  return deviceCardOf(await otherMachines().deviceRows(), deviceId);
 }
 
 /**
@@ -518,23 +555,20 @@ export async function writeAppFileText(page: DesktopFilePage, args: { ref?: unkn
 }
 
 /**
- * `files.onChanged({ workspace, id }, fn)`: one file. On its own computer from the change feed; on another, from the event
- * that machine's file changes already reach the window as (`app-file-watches-elsewhere`).
+ * `files.onChanged({ workspace, id }, fn)`: one file. On its own computer from the change feed; on another — a session's
+ * working copy or a project folder alike — from the event that machine's file changes already reach the window as
+ * (`app-file-watches-elsewhere`).
  */
 export async function watchAppFile(page: DesktopFilePage, value: unknown, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
   const ref = wholeFileRef(page, value, 'files:read', 'onChanged');
-  if (!(await elsewhereGated(page, ref))) {
-    const { watchWorkingCopyFile } = await import('./working-copy-files');
-    return watchWorkingCopyFile(ref, ref.id, hear, handedOf(page));
-  }
-  const session = workspaceSession(ref);
-  // A project folder's file elsewhere is read as it stands: no session there to hear it through.
-  return session ? hearElsewhere(session, { file: ref.id }, hear) : () => undefined;
+  if (await elsewhereGated(page, ref)) return hearElsewhere(ref.workspace, { file: ref.id }, hear);
+  const { watchWorkingCopyFile } = await import('./working-copy-files');
+  return watchWorkingCopyFile(ref, ref.id, hear, handedOf(page));
 }
 
-/** `files.onChanged({ workspace, folder }, fn)`: what changed below a folder, on a machine the page may reach. */
+/** `files.onChanged({ workspace, folder }, fn)`: what changed below a folder, on a machine the page may reach, as one file is heard. */
 export async function watchAppFolder(page: DesktopFilePage, place: WorkspacePlace, folder: string | undefined, hear: (change: ExtensionFileChangeBatch) => void): Promise<() => void> {
-  await elsewhereGated(page, place);
+  if (await elsewhereGated(page, place)) return hearElsewhere(place.workspace, { folder: folder ?? '' }, hear);
   const { watchWorkingCopy } = await import('./working-copy-files');
   return watchWorkingCopy(place, folder, hear);
 }
@@ -553,17 +587,30 @@ export async function appFileExists(page: DesktopFilePage, args: { ref?: unknown
  * `files.draft`: a file's unsaved edits, on the machine the file is on, under the key its old editor used there too: its own
  * table, project and workspace, and its path in the working copy, so what that editor left is found.
  */
-export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown; text?: unknown }): Promise<string | null | void> {
+export async function appFileDraft(page: DesktopFilePage, args: { ref?: unknown } & DraftCall): Promise<DraftReply> {
   const ref = wholeFileRef(page, args.ref, 'files:read', 'draft');
-  const there = await onItsMachine(page, ref, 'filesDraft', { ref, ...(args.text === undefined ? {} : { text: args.text }) });
-  if (there.there) return there.value as string | null;
-  return draftHere(ref, args.text);
+  const window = windowWorkspaceRequest();
+  const call = draftCall(args);
+  const there = await onItsMachine(page, ref, 'filesDraft', { ref, ...call });
+  if (there.there) return there.value as DraftReply;
+  if (window) return window.draft(ref.workspace, ref.id, call);
+  return draftHere(ref, call);
+}
+
+/** What a page or another machine sent, as a `DraftCall`. */
+export function draftCall({ text, baseId, base, withBase }: DraftCall | Record<string, unknown>): DraftCall {
+  return {
+    ...(text === undefined ? {} : { text: text === null ? null : String(text) }),
+    ...(typeof baseId === 'string' ? { baseId } : {}),
+    ...(typeof base === 'string' ? { base } : {}),
+    ...(withBase === true ? { withBase } : {}),
+  };
 }
 
 /** On this machine: the page that named the file was let through where it is. */
-export async function draftHere(ref: WorkspaceFileRef & { id: string }, text: unknown): Promise<string | null | void> {
+export async function draftHere(ref: WorkspaceFileRef & { id: string }, call: DraftCall): Promise<DraftReply> {
   const { projectId, workspaceId, workspaceRoot } = await localRootOf({ workspace: ref.workspace });
-  return (await fileRuntime()).editorDraft(workspaceRoot, projectId, workspaceId ?? ref.workspace, ref.id, text);
+  return (await fileRuntime()).editorDraft(workspaceRoot, projectId, workspaceId ?? ref.workspace, ref.id, call);
 }
 
 /**
@@ -739,7 +786,7 @@ export async function writeAppFileChunk(page: DesktopFilePage, args: Record<stri
 export async function revealAppFile(page: DesktopFilePage, args: { ref?: unknown }): Promise<void> {
   const ref = fileRefOf(args.ref);
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
-  shell.showItemInFolder(await localPathOf(page, ref, 'revealing'));
+  await revealFile(await localPathOf(page, ref, 'revealing'));
 }
 
 /** Where a working copy's file or folder is on this computer, for what hands it to another program; it passes what reading it does. */
@@ -750,25 +797,43 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
   return local.localPath(await localFolder(page, ref), { ref, follow });
 }
 
-/** The programs a working copy's file can be opened in on this computer. */
-export async function appOpenInApps(): Promise<Array<{ id: string; label: string }>> {
-  return (await desktopOpenIn()).openInMenu();
+/**
+ * Where a working copy's file is on this computer, for the host's file menu (@@@one-open-in): its programs and its folder
+ * are the host's rows, run on this path. Null for a chat's file and one on another computer, which this computer opens
+ * by its link or not at all. Read-checked as `files.openIn` was: `files:read`, and an outside file only as opened.
+ */
+export async function appFileHerePath(page: DesktopFilePage, ref: AppFileRef): Promise<string | null> {
+  if (isChat(ref) || (await sessionElsewhere(ref)) || (await folderElsewhere(ref))) return null;
+  return localPathOf(page, ref, 'opening', true);
 }
 
-/** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
+/** The programs a working copy's folder can be opened in on this computer (the project's own list). */
+export async function appOpenInApps(page: DesktopFilePage): Promise<Array<{ id: string; label: string }>> {
+  const { invokeInEmbedder } = await import('./app-bridge-relay');
+  return invokeInEmbedder(page.embedderId ?? null, APP_OPEN_IN_MENU_METHOD, {}) as Promise<Array<{ id: string; label: string }>>;
+}
+
+/**
+ * 「用 VS Code 打开」: a working copy's folder in a program of this computer, as the project's tab menu opens the project.
+ * A file is not opened here: its programs are the system's for that file, in the host's file menu (@@@one-open-in).
+ */
 export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown; app?: unknown }): Promise<void> {
   const ref = fileRefOf(args.ref);
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
+  if (!(await fs.stat(target)).isDirectory()) throw new AppFileError('invalid', "files.openIn opens a folder; a file's programs are in gugu's menu for it (showContextMenu with its file)");
   const desktop = await desktopOpenIn();
   await desktop.openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));
   });
   // The program is open: failing to remember it is not failing to open (the App would offer to open it again).
-  await desktop.rememberOpenIn(args.app).catch((error: unknown) => {
+  try {
+    const { invokeInEmbedder } = await import('./app-bridge-relay');
+    await invokeInEmbedder(page.embedderId ?? null, APP_REMEMBER_OPEN_IN_METHOD, args.app);
+  } catch (error) {
     log.warn('[app-files] could not remember the program last opened', { app: args.app, error: error instanceof Error ? error.message : String(error) });
-  });
+  }
 }
 
 /** A file's next content (G1): a chat's stored file gets new content in place; a working copy's file is written over. */
@@ -1224,14 +1289,6 @@ async function saveAsked(window: BrowserWindow | null, source: SaveSource, write
   if (!target) { if (source.kind === 'file') await source.file.dispose(); return null; }
   await write(target);
   return target;
-}
-
-/** The save dialog alone, for a file whose writer is elsewhere (a chat file's Download, `desktopFileAccess`): where, or `null`. */
-export async function askSaveTarget(owner: WebContents | null, name: string): Promise<string | null> {
-  const window = dialogWindowFor(owner ? BrowserWindow.fromWebContents(owner) : null);
-  const options = { defaultPath: defaultDownloadPath(name) };
-  const target = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options);
-  return target.canceled || !target.filePath ? null : target.filePath;
 }
 
 /**

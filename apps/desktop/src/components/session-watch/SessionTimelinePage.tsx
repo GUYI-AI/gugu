@@ -11,17 +11,19 @@ import { useShownAgentName } from '@/hooks/useShownAgentName'
 import { useAvatarIdentity } from '@/lib/avatarIdentity'
 import { useSessionRestart } from './useSessionRestart'
 import { useTimelineFailureNotice } from './useTimelineFailureNotice'
+import { unanswered } from './read-retry'
 import { useEffect, useMemo, useState } from 'react'
 import { showPhoneAppView } from '@/components/appSlot/phoneAppState'
 import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
-import { isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
-import { remoteFailureKind, type SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
+import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
+import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
 import { useBackLayer } from '@/components/ui/sheetStack'
 import { AgentWatchScreen } from './AgentWatchChrome'
+import { VoiceCallSlot } from '@renderer/features/sessions/voice-call/voice-call-slot'
 import { SessionConversation } from './SessionConversation'
 import { enqueueSessionInput, useQueuedSessionInputs } from '@/lib/outbox/kinds/sessionInput'
 import { SessionInputQueue } from '@/components/chat/SessionInputQueue'
@@ -118,30 +120,31 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   useEffect(() => { if (draft) setAppKind(null) }, [draft])
   const apps = useSessionApps()
   const browserApp = { kind: PHONE_SESSION_BROWSER, name: translateSessionMessage('workspace.browser') }
-  const native = !phoneHost && session.runtime === 'acp' && (session.nativeInputVersion === 1 || session.nativeInputVersion === 2)
+  const native = !phoneHost && session.runtime === 'acp' && !!session.nativeInputVersion
   const {
     timeline, phase, error, actionError, dismissActionError, waitingForRecord,
-    reload, loadOlder, fillHeld, pendingSends, respond, sending, respondingItemId, cancel, cancelling, link, errorCode,
+    reload, loadOlder, fillHeld, pendingFirstPrompt, respond, respondingItemId, cancel, cancelling, link, errorCode,
   } =
-    useAgentWatchSession(device.device_id, session.conversationId, online, firstPrompt, phoneHost, local)
+    useAgentWatchSession(device.device_id, session.conversationId, online, firstPrompt, local)
 
   const conversation = timeline
   const recovery = useSessionRestart({ deviceId: device.device_id, projectId: session.projectId, sessionId: session.conversationId,
     missing: errorCode === 'record_not_found', online, local,
     onReady: () => { reload() } })
-  useTimelineFailureNotice(`${device.device_id}/${session.conversationId}`, error, recovery)
+  useTimelineFailureNotice(`${device.device_id}/${session.conversationId}`, error, recovery,
+    errorCode === 'journal_unreachable' && error ? { link: error, device: local ? null : machineLabel(device), reload } : null)
   // The directory says a crashed / unplugged machine is online until its lease runs out (about two minutes): its not
   // answering is the earlier fact: the header says 「连接中」 (❌ 「设备离线」); the reads keep trying and the page comes back by itself.
-  const hostSilent = !local && online && link === 'lost'
-    && (!error || remoteFailureKind(errorCode) === 'machine-unreachable')
-  const answering = online && !hostSilent && !(error && remoteFailureKind(errorCode) === 'machine-unreachable')
+  // This phone's own host says so only once its quick tries ran out (`error`).
+  const hostSilent = online && link === 'lost' && (error ? unanswered(errorCode) : !local)
+  const answering = online && !hostSilent && !(error && unanswered(errorCode))
   // Header state (owner 11-08: 「连接中」/「设备离线」 in the header, ❌ a banner, ❌ 「未连接」). The directory saying
   // the machine is off and this page's link not answering are separate facts: only the first is 「设备离线」.
   const wakeCredit = wakeCreditPrompt(wakeIssue?.kind, answering)
   const wakeFailed = cloudAsleep && wakeIssue !== null
-  const connection = local ? 'online' as const : connectionStateOf({
+  const connection = local && !hostSilent ? 'online' as const : connectionStateOf({
     answering,
-    deviceOnline: device.is_online,
+    deviceOnline: local || device.is_online,
     networkOnline,
     cloudWaking: cloudAsleep,
     cloudWakeFailed: wakeFailed,
@@ -159,20 +162,20 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       throw new Error(t('settings:devices.notice.serverTooOldHint'))
     }
   }
-  const send = async (text: string, annotations?: TurnAnnotation[]) => {
+  const send = async (text: string, annotations?: TurnAnnotation[], id?: string) => {
     beforeSend()
-    // No queue here: sent while the agent works it goes in now, into the running turn or after stopping it (the host
-    // decides by the agent's timing).
-    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text, queued: false,
-      ...(foregroundWorking ? { steerIfBusy: true as const } : {}),
+    // Voice turns keep their caller-supplied ID and wait in the queue while the agent works.
+    await enqueueSessionInput({ deviceId: device.device_id, sessionId: session.conversationId, text,
+      queued: id ? queuedInput : false, ...(id ? { id } : {}),
+      ...(!id && foregroundWorking ? { steerIfBusy: true as const } : {}),
       ...(annotations?.length ? { annotations } : {}) })
   }
   // Identified agents share the group/avatar reading; transport only governs timeline access.
   const shownStatus = useShownAgentStatus()
   const agentUserId = session.agent?.userId
   useOwnedAgentEntries()
-  // 「智能体设置」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
-  const settingsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
+  // 「详情」 in ⋯: desktop details' rule (isOwnedAgentPeer), so someone else's agent and the retired assistant have none.
+  const detailsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
   const identity = useAvatarIdentity(agentUserId ?? '')
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
   // A machine that does not answer: its agent's presence (which outlives it as long as its lease) is not shown. Offline
@@ -244,12 +247,15 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   } : null
   const canManage = reachable && !hostSilent
   const appItems = centeredHeader && appNavigation ? <SessionAppMenuItems {...appNavigation} /> : undefined
+  // From the session's browser, Back goes to this conversation, not out of it: nothing waits "elsewhere" there.
+  const backFrom = mobile && appKind === null ? { conversationId: session.chatId ?? null } : undefined
   // The centered phone header puts App navigation in the same overflow as session actions.
   const headerActions = (
     <>
-      <CloudWakeAction credit={wakeCredit} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+      <VoiceCallSlot sessionId={session.conversationId} />
+      <CloudWakeAction credit={wakeCredit} lost={wakeIssue?.kind === 'computer_lost'} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
-      {canManage || appItems || settingsAgentId ? (
+      {canManage || appItems || detailsAgentId ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
       ) : null}
     </>
@@ -257,7 +263,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 
   if (appKind && appKind !== PHONE_SESSION_BROWSER) {
     return (
-      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow bodyFill>
+      <AgentWatchScreen {...sessionHeader} subtitle={headerSubtitle} onBack={() => setAppKind(null)} testId="agent-watch-session-app" actions={headerActions} phoneHeaderRow="session" bodyFill>
         <SessionAppFrame kind={appKind} device={device} session={{ id: session.conversationId, ...(session.projectId ? { projectId: session.projectId } : {}), ...(session.bornInChatId ? { chatId: session.bornInChatId } : {}) }} />
       </AgentWatchScreen>
     )
@@ -275,9 +281,10 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       title={<PhoneLiveWindowTitle name={shownName} />}
       subtitle={headerSubtitle}
       onBack={appKind === PHONE_SESSION_BROWSER ? () => setAppKind(null) : onBack}
+      backFrom={backFrom}
       testId="agent-watch-timeline-page"
       actions={headerActions}
-      phoneHeaderRow
+      phoneHeaderRow="session"
       bodyFill
     >
       {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
@@ -292,7 +299,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {(
         <SessionConversation
           permissionsInWork={mobile}
-          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || sending || pendingSends.length > 0 || cancelling} /> : undefined} /> : undefined}
+          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}
@@ -302,7 +309,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           projectId={session.projectId ?? null}
           draft={draft === appliedDraft ? undefined : draft}
           onDraftApplied={() => setAppliedDraft(draft)}
-          phoneHost={phoneHost} local={local} nativeRecord={native} hostReachable={answering}
+          phoneHost={phoneHost} opensFiles={agentOpensFiles(device)} local={local} nativeRecord={native} hostReachable={answering}
           unseen={session.unseen === true}
           machineLabel={machineLabel(device)}
           sessionRuntime={session.runtime}
@@ -310,9 +317,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           onRespond={respond}
           onBeforeSend={beforeSend}
           onSend={send}
-          pendingSends={pendingSends}
+          onVoiceSend={mobile && native && !local && appKind === null ? (text, id) => send(text, undefined, id) : undefined}
+          pendingFirstPrompt={pendingFirstPrompt}
           startupPrompt={recovery.pendingPrompt}
-          sending={sending}
           agentWorking={foregroundWorking}
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
@@ -335,7 +342,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
-      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} settingsAgentId={settingsAgentId} />
+      <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={detailsAgentId} />
     </AgentWatchScreen>
     )}
     </PhoneLiveWindowConversation>

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createChatContext } from '@session-chat/chat-context';
 import { createChatView } from '@session-chat/chat-view';
-import { createChatState } from '@session-chat/state/chat-state';
+import { connectSession, createChatState } from '@session-chat/state/chat-state';
 import type { TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import { until, untilStable } from '../../../../tests/support/awaitCondition';
 
@@ -28,11 +28,35 @@ function mount(items: TranscriptItem[], trigger?: TranscriptTurn['trigger']) {
 }
 
 describe('observable conversation process', () => {
+  it('switches from working to retrying on a live state update and back without another input', async () => {
+    const text = 'Reconnecting... waiting for network';
+    const v = mount([{ kind: 'session-notice', id: 'notice', seq: 1, code: 'provider-notice', title: text, detail: text, at: 5000 }], { kind: 'schedule' });
+    let retrying: { since: number } | null = { since: 5000 };
+    let change = () => {};
+    const disconnect = connectSession(v.state, {
+      sessionState: {
+        getSnapshot: () => ({ activeTurnId: 'live', pendingPermissions: [], isGenerating: true, retrying }),
+        subscribe: listener => { change = listener; return () => {}; },
+      },
+      plan: { getSnapshot: () => null, subscribe: () => () => {} },
+    }, { onTurnCommitted: () => {} });
+    disposers.push(disconnect);
+    const label = () => v.host.querySelector('[data-conversation-process]')?.textContent ?? '';
+    await until('the host retry is visible on mount', () => label().includes('Retrying for 17s'));
+    expect(label()).not.toContain('Working');
+    retrying = null;
+    change();
+    await until('the turn is working again', () => label().includes('Working for 21s'));
+    retrying = { since: 20000 };
+    change();
+    await until('the new outage has its own clock', () => label().includes('Retrying for 2s'));
+  });
+
   it.each(['delivery', 'schedule', 'agent'] as const)('keeps a %s-triggered live header factual', async kind => {
     const v = mount([pending], { kind, ...(kind === 'delivery' ? { chatIds: ['977'] } : {}) });
     await until('live process appears', () => !!v.host.querySelector('[data-conversation-process]'));
     const header = v.host.querySelector('[data-conversation-process]')!;
-    expect(header.textContent).toBe('Thinking and working 21s, 1 step›');
+    expect(header.textContent).toBe('Working for 21s, 1 step›');
   });
 
   it('groups an unfinished MCP send with other process steps', async () => {
@@ -46,7 +70,7 @@ describe('observable conversation process', () => {
     const runs = v.host.querySelectorAll('[data-slot="tool-run"]');
     expect(runs).toHaveLength(1);
     expect(runs[0].getAttribute('data-step-count')).toBe('3');
-    expect(runs[0].textContent).toContain('1 MCP tool · 1 subagent · 1 tool');
+    expect(runs[0].textContent).toContain('1 MCP tool, 1 subagent, 1 tool');
     expect(v.host.querySelector('[data-slot="tool-call-trigger"]')).toBeNull();
     runs[0].querySelector<HTMLButtonElement>('[data-collapse-id]')!.click();
     await v.settle();
@@ -97,6 +121,6 @@ describe('observable conversation process', () => {
     expect(button().getAttribute('aria-expanded')).toBe('true');
     button().click();
     await until('completion command closes', () => !row()!.textContent!.includes(command));
-    expect(row()!.getBoundingClientRect().height).toBe(32);
+    expect(row()!.getBoundingClientRect().height).toBe(26);
   });
 });

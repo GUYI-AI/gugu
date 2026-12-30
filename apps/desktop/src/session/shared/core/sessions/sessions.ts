@@ -137,6 +137,7 @@ export type SessionOrigin =
       providerSessionId: string;
       /** The record file it was imported from (host-validated): where its record is read, also by background reads. */
       recordPath?: string;
+      importNamingExcerpt?: string;
     }
   | {
       kind: 'resident';
@@ -228,6 +229,8 @@ export type Session = {
   effort?: string;
   /** Per-session Fast intent; current native eligibility still applies. */
   fastMode?: boolean;
+  /** It runs isolated (in the sandbox), as decided when it was created. */
+  sandbox?: true;
   contextChoice?: SessionContextChoice;
   /** #7342 引擎最后一次报的上下文读数,进程停了也留着(通用模式才有)。缺席 = 还没报过。 */
   contextUsage?: SessionContextUsage;
@@ -296,6 +299,7 @@ export type Session = {
    * ❌ 不摆一个点下去才发现不行的按钮。
    */
   firstUtterance?: string;
+  importNamingExcerpt?: string;
   /** Product surface that originated the first startup intent. */
   startupOrigin?: 'chat-page' | 'session-page';
 };

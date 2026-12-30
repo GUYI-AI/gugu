@@ -44,4 +44,16 @@ export function timePhrase(date: Date, now: Date, zh: boolean): string {
 }
 
 /** `<gugu-device-picker>`'s own words, as the host's picker says them (session.deviceLocal, machinePicker.offline). */
-export const deviceWords = (zh: boolean) => zh ? { here: '本机', offline: '离线' } : { here: 'This computer', offline: 'Offline' };
+export const deviceWords = (zh: boolean) => zh
+  ? { here: '本机', offline: '离线', gone: '电脑已不在' }
+  : { here: 'This computer', offline: 'Offline', gone: 'Computer no longer there' };
+
+/** `<gugu-member-picker>`'s own words. */
+export const memberPickerWords = (zh: boolean) => zh
+  ? { choose: '选择成员', gone: '已不在群里', unread: '已选的成员', noChat: '先选一个群', agent: '智能体' }
+  : { choose: 'Choose a member', gone: 'No longer in the chat', unread: 'Chosen member', noChat: 'Choose a chat first', agent: 'Agent' };
+
+/** `<gugu-agent-picker>`'s own words. */
+export const agentPickerWords = (zh: boolean) => zh
+  ? { choose: '选择智能体', gone: '智能体已不在', unread: '已选的智能体' }
+  : { choose: 'Choose an agent', gone: 'Agent no longer there', unread: 'Chosen agent' };

@@ -301,7 +301,7 @@ export const AppPage = observer(function AppPage({
       if (!claim && !inlineTarget) return;
       const target = inlineTarget ?? {
         // Where it is (`AppWhere`): a group's side panel works on no working copy, a session's tab is in its agent's chat.
-        workspace: claim?.sessionId ? sessionWorkspace(claim.sessionId) : null,
+        workspace: claim?.sessionId ? sessionWorkspace(claim.sessionId) : claim?.workspace ?? null,
         // A chat's slot is in that chat; a session's slot in the person's private chat with its agent.
         conversation: claim?.chatId ?? claim?.conversation ?? null,
         ...(claim?.resourceChat ? { resourceChat: claim.resourceChat } : {}),
@@ -309,6 +309,7 @@ export const AppPage = observer(function AppPage({
         viewState: claim?.viewState,
         navigation: claim?.navigation,
         ...(claim?.itemId ? { itemId: claim.itemId } : {}),
+        ...(claim?.filePath ? { filePath: claim.filePath, ...(claim.byHost ? { byHost: true } : {}) } : {}),
         ...(claim?.takeOpening ? { opening: claim.takeOpening() } : {}),
       };
       void guestBinding.aim(target)

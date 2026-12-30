@@ -15,7 +15,8 @@ vi.mock('@main/core/app-pages/webview', async (importOriginal) => ({
   appBridgePreloadCandidates: () => [],
   resolveAppBridgePreload: () => null,
 }));
-vi.mock('@main/core/app-pages/partitions', () => ({ appIdForSession: () => 'board', configuredAppIds: () => new Set(['board']) }));
+const appSession = vi.hoisted(() => ({}));
+vi.mock('@main/core/app-pages/partitions', () => ({ appIdForSession: (session: unknown) => (session === appSession ? 'board' : null), configuredAppIds: () => new Set(['board']) }));
 vi.mock('@main/core/app-pages/bindings', () => ({ reportBlockedNavigation: (...args: unknown[]) => void reported.push(args), forwardSurfaceNavigation: nativeNavigation }));
 vi.mock('@main/lib/logger', () => ({ log: { warn: () => undefined, error: () => undefined, info: () => undefined } }));
 vi.mock('@main/core/browser/browser-webcontents-registry', () => ({ browserWebContentsRegistry: {
@@ -32,13 +33,15 @@ function attachedAppPage() {
   const embedder = new EventEmitter();
   const page = Object.assign(new EventEmitter(), {
     id: 41,
-    session: {},
+    session: appSession,
     openHandler: null as (() => { action: string }) | null,
     setWindowOpenHandler(handler: () => { action: string }) {
       page.openHandler = handler;
     },
   });
+  // As Electron does: every new web contents is governed (`web-contents-created`), then its embedder hears of it.
   governWebContents(embedder as never);
+  governWebContents(page as never);
   embedder.emit('did-attach-webview', {}, page);
   const navigate = (url: string) => {
     const event = { preventDefault: vi.fn() };
@@ -95,5 +98,34 @@ describe('an App page stays on its own origin (S15)', () => {
   it('it opens no window', () => {
     const { page } = attachedAppPage();
     expect(page.openHandler?.()).toEqual({ action: 'deny' });
+  });
+
+  it('holds for every App document, whatever hosts it — a window as much as a webview', async () => {
+    const page = Object.assign(new EventEmitter(), {
+      id: 43,
+      session: appSession,
+      openHandler: null as (() => { action: string }) | null,
+      setWindowOpenHandler(handler: () => { action: string }) {
+        page.openHandler = handler;
+      },
+    });
+    reported.length = 0;
+    governWebContents(page as never);
+    const stopped = (name: string, ...args: unknown[]) => {
+      const event = { preventDefault: vi.fn() };
+      page.emit(name, event, ...args);
+      return event.preventDefault.mock.calls.length > 0;
+    };
+    expect(page.openHandler?.()).toEqual({ action: 'deny' });
+    expect(stopped('will-redirect', 'https://example.com/', false, false)).toBe(false);
+    expect(stopped('will-navigate', 'gugu-ext://board/next.html')).toBe(false);
+    expect(stopped('will-navigate', 'https://example.com/')).toBe(true);
+    await reportsSettle(1);
+    expect(stopped('will-redirect', 'https://example.com/moved', false, true)).toBe(true);
+    await reportsSettle(2);
+    expect(reported).toEqual([
+      [43, 'https://example.com/'],
+      [43, 'https://example.com/moved'],
+    ]);
   });
 });

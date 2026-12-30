@@ -5,7 +5,7 @@ import { publishPanelToggle } from '../../../../apps/desktop/src/lib/panelToggle
 
 it('opens the real menu’s collapsed sidebar before the guide starts', () => {
   const toggle = vi.fn()
-  const release = publishPanelToggle('list:sessions', { open: false, label: 'Expand sidebar', toggle })
+  const release = publishPanelToggle('list:sessions', { open: false, toggle })
   try {
     openTourSidebar()
     expect(toggle).toHaveBeenCalledOnce()

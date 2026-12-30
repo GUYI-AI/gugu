@@ -6,13 +6,15 @@
 // 两边都只 import 这一个文件,❌ 各写一份键名。
 import { readWindowPublication as read, writeWindowPublication as write } from '../windowPublication';
 import { subscribeWindowSignal } from '../windowSignal';
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import type { ChatItem } from '@gugu/core/shared/types/chat'
 import { chatActivityAt } from '@gugu/core/shared/ui/chatModels'
 import type { JoinedGroup } from '../sidebarJoinedGroups'
 
 /** 会话页侧栏「对话」那一格在 lib/shellSlots 里的键:会话页登记,壳的 components/ChatListSlotHost.tsx 往里画。 */
 export const CHAT_LIST_SLOT_KEY = 'chat-list'
+export const CHAT_SELECTION_HEAD = 'chat-selection-head'
+export const CHAT_SELECTION_FOOT = 'chat-selection-foot'
 
 type SidebarChatSignals = {
   /** #2569 the group chats the chat list has; null = the list has not loaded yet. */
@@ -56,14 +58,18 @@ export type SidebarPinnedAgent = {
  */
 export type SidebarFreshAgent = {
   readonly sessionId: string
-  /** null until the host has minted the agent's identity (provisioning). */
+  /** null until the host has minted the agent's identity (provisioning), and while it is not on this computer's roster. */
   readonly agentUserId: string | null
+  /** The task's name, shown until the identity directory has the agent. */
+  readonly title: string
   /** When it was created (ms): placed by it as a conversation is by its activity. */
   readonly time: number
   /** Its page is the one on screen. Data, ❌ a predicate: the chat list draws it, and its tree observes nothing here. */
   readonly lit: boolean
   /** `beside`: a Ctrl/Cmd-click, as a conversation row's (ChatRow). */
   readonly open: (beside?: boolean) => void
+  /** Its right-click menu, drawn at a point: the one every other row without a conversation has. */
+  readonly menu: (at: { x: number; y: number }, onClose: () => void) => ReactNode
 }
 
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
@@ -107,11 +113,6 @@ const FILTERS_EVENT = 'gugu:sidebar-filters'
 const readFilters = () => read<readonly SidebarFilter[]>(FILTERS_KEY) ?? NO_FILTERS
 const subscribeFilters = subscribeTo(FILTERS_EVENT)
 export const useSidebarFilters = () => useSyncExternalStore(subscribeFilters, readFilters, () => NO_FILTERS)
-
-/** The unread list: the chat list with only its unread filter on (Android's message card opens it). */
-export function showOnlyUnreadChats(): void {
-  write(FILTERS_KEY, FILTERS_EVENT, ['unread'] satisfies SidebarFilter[])
-}
 
 export function toggleSidebarFilter(filter: SidebarFilter) {
   const current = readFilters()
@@ -235,7 +236,7 @@ export function useSidebarRoomAgentActivity(): Readonly<Record<string, number>> 
 
 const subscribeFreshAgents = subscribeTo(FRESH_AGENTS_EVENT)
 const NO_FRESH_AGENTS: readonly SidebarFreshAgent[] = []
-const freshKey = (agents: readonly SidebarFreshAgent[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',')
+const freshKey = (agents: readonly SidebarFreshAgent[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}:${agent.title}`).join(',')
 
 /** 会话页:the tasks just created whose agents have no conversation yet (整份替换;没变不通知). */
 export function publishSidebarFreshAgents(next: readonly SidebarFreshAgent[]): void {

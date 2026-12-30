@@ -91,6 +91,8 @@ export type RenderUnit<D = unknown> = {
   conversationProcessOwner?: string;
   /** The paragraph (段落) this row draws part of, for render-verify (state/rv-marker.ts `ParagraphMarker`). */
   rvParagraph?: { id: string; open: boolean };
+  /** The tally this row is revealed by; absent on the tally's own level. */
+  toolRun?: string;
   /** Nested measured rows owned by a bounded native viewport. */
   children?: readonly RenderUnit[];
   /** The fold toggles this unit is emitted behind, outermost first (set only under `revealAllFolds`). */
@@ -135,8 +137,8 @@ export type SegmentItem = ChatItem | SyntheticItem;
  * state changes the number of units emitted (e.g. expanded plan emits
  * per-entry units; collapsed emits just a preview unit).
  *
- * `caches.parseBlocks` is WeakMap-memoized; re-segmenting committed items is
- * cheap even if called on every tick.
+ * `caches.parseBlocks` keeps the blocks of the rows last on screen; segmenting parses only the streaming rows, so
+ * re-segmenting committed items is cheap even if called on every tick.
  */
 export type SegmentCtx = {
   /** Live row presentation. A settled group receives separate, materialized structural inputs. */
@@ -174,6 +176,7 @@ export type SegmentCtx = {
   condition?: () => SessionCondition | null;
   /** The pending prompt's session is still starting: its live line says so. */
   pendingStarting?: () => TurnProcessItem['starting'];
+  retrySince?: (turnId: string) => number | undefined;
   /**
    * 此刻还在跑的后台任务,连同那张单子展开着没有。同样只有**最后一档**读它 —— 它贴在列表末尾,不是历史。
    * 一条都没有 ⇒ null。

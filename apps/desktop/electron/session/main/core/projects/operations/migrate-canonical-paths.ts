@@ -1,20 +1,22 @@
 import { writeProjectMigrationRecord as writeRecord } from './write-project-migration-record';
-import { copyFile, mkdir, readdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { and, eq, ne } from 'drizzle-orm';
 import { canonicalPath, type CanonicalPath } from '@gugu/session-core/files';
-import { db } from '@main/db/client';
+import { db, type AppDb, type DrizzleTx } from '@main/db/client';
 import { projects, workspaces } from '@main/db/schema';
 import { KV } from '@main/db/kv';
 import { log } from '@main/lib/logger';
+import { newPlaceOf } from './moved-paths';
 import { computeWorkspaceKey } from '@main/core/workspaces/workspace-key';
 import type { OpenedOutput } from '@gugu/session-core/acp/client';
 
 /**
  * @@@canonical-path migration: records written before a folder had one spelling — a server's task folder recorded through
  * the account link `accounts/<id>` (left by the 11-03 move to `account`), a project typed with a trailing slash — are
- * rewritten once into it, so nothing past them ever compares two spellings of one folder. The link itself stays on disk:
+ * rewritten once into it, so nothing past them ever compares two spellings of one folder. An App's source the account has a
+ * copy of now is the copy (moved-paths.ts). The link itself stays on disk:
  * paths outside these records (an old chat's file link, a tool's history) still open through it.
  *
  * Recorded before it is changed (`file`): what each row was, for a rollback. Idempotent: a row already canonical is left.
@@ -36,29 +38,52 @@ function readRecord(file: string): CanonicalPathMigrationRecord {
 const canonicalOrNull = (value: string): CanonicalPath | null => {
   try { return canonicalPath(value); } catch { return null; }
 };
+const currentPath = (value: string): CanonicalPath | null => {
+  const known = canonicalOrNull(value);
+  return known && canonicalOrNull(newPlaceOf(known));
+};
 
 type CanonicalPathMigration = {
   moved: CanonicalPathMigrationRecord['moved'];
   conflicts: { table: 'projects' | 'workspaces'; id: string; path: string }[];
 };
 
+type Move = CanonicalPathMigrationRecord['moved'][number] & { to: CanonicalPath };
+
 /** The rows: projects and workspaces of this machine. */
-export function migrateCanonicalPaths(file: string): CanonicalPathMigration {
+function allMoves(): Move[] {
   const at = new Date().toISOString();
-  const conflicts: CanonicalPathMigration['conflicts'] = [];
   const projectMoves = db.select({ id: projects.id, path: projects.path }).from(projects)
     .where(eq(projects.workspaceProvider, 'local')).all()
     .flatMap((row) => {
-      const to = canonicalOrNull(row.path);
+      const to = currentPath(row.path);
       return to && to !== row.path ? [{ table: 'projects' as const, id: row.id, from: row.path as string, to, at }] : [];
     });
   const workspaceMoves = db.select({ id: workspaces.id, path: workspaces.path, location: workspaces.location }).from(workspaces).all()
     .flatMap((row) => {
       if (!row.path || row.location === 'remote') return [];
-      const to = canonicalOrNull(row.path);
+      const to = currentPath(row.path);
       return to && to !== row.path ? [{ table: 'workspaces' as const, id: row.id, from: row.path as string, to, at }] : [];
     });
-  const moves = [...projectMoves, ...workspaceMoves];
+  return [...projectMoves, ...workspaceMoves];
+}
+
+/** A row of the table, other than `id`, holds the folder. */
+const isTaken = (on: AppDb | DrizzleTx, { table, id, to }: Pick<Move, 'table' | 'id' | 'to'>): boolean => (table === 'projects'
+  ? on.select({ id: projects.id }).from(projects).where(and(eq(projects.path, to), ne(projects.id, id))).get()
+  : on.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.key, computeWorkspaceKey(to)), ne(workspaces.id, id))).get()) !== undefined;
+
+/** What `migrateCanonicalPaths` will move: of two rows of one folder, the first. What goes by a folder's path follows
+ * first (the two below): once the rows are moved, a start that was cut short there would not come back to it.
+ * `unused`: no row names the new folder yet, so what is there by its path is an earlier start's copy, and the old one goes on. */
+export function canonicalPathMoves(): (Move & { unused: boolean })[] {
+  const moves = allMoves();
+  return moves.filter((move, at) => !isTaken(db, move) && moves.findIndex(({ table, to }) => table === move.table && to === move.to) === at)
+    .map(move => ({ ...move, unused: !(['projects', 'workspaces'] as const).some(table => isTaken(db, { table, id: '', to: move.to })) }));
+}
+
+export function migrateCanonicalPaths(file: string): CanonicalPathMigration {
+  const conflicts: CanonicalPathMigration['conflicts'] = [], moves = allMoves();
   if (moves.length === 0) return { moved: [], conflicts };
   // 先记、后改:记录写不下去就不改,回滚永远知道改过哪些行。
   const record = readRecord(file);
@@ -67,16 +92,9 @@ export function migrateCanonicalPaths(file: string): CanonicalPathMigration {
   const moved: CanonicalPathMigrationRecord['moved'] = [];
   db.transaction((tx) => {
     for (const move of moves) {
-      if (move.table === 'projects') {
-        const taken = tx.select({ id: projects.id }).from(projects).where(and(eq(projects.path, move.to), ne(projects.id, move.id))).get();
-        if (taken) { conflicts.push({ table: 'projects', id: move.id, path: move.from }); continue; }
-        tx.update(projects).set({ path: move.to }).where(eq(projects.id, move.id)).run();
-      } else {
-        const key = computeWorkspaceKey(move.to);
-        const taken = tx.select({ id: workspaces.id }).from(workspaces).where(and(eq(workspaces.key, key), ne(workspaces.id, move.id))).get();
-        if (taken) { conflicts.push({ table: 'workspaces', id: move.id, path: move.from }); continue; }
-        tx.update(workspaces).set({ path: move.to, key }).where(eq(workspaces.id, move.id)).run();
-      }
+      if (isTaken(tx, move)) { conflicts.push({ table: move.table, id: move.id, path: move.from }); continue; }
+      if (move.table === 'projects') tx.update(projects).set({ path: move.to }).where(eq(projects.id, move.id)).run();
+      else tx.update(workspaces).set({ path: move.to, key: computeWorkspaceKey(move.to) }).where(eq(workspaces.id, move.id)).run();
       moved.push(move);
     }
   });
@@ -122,15 +140,25 @@ async function countEntries(dir: string): Promise<number> {
   return (await readdir(dir).catch(() => [])).length;
 }
 
-async function copyMissing(from: string, to: string): Promise<number> {
+/** Each file whole or not at all, and on the disk before the rows say it is there. `renew`: one written to since it was
+ * copied comes again. */
+async function copyMissing(from: string, to: string, renew: boolean): Promise<number> {
   let copied = 0;
   await mkdir(to, { recursive: true });
   for (const entry of await readdir(from, { withFileTypes: true })) {
     const source = path.join(from, entry.name);
     const target = path.join(to, entry.name);
-    if (entry.isDirectory()) copied += await copyMissing(source, target);
-    else if (entry.isFile() && !(await stat(target).catch(() => null))) {
-      await copyFile(source, target);
+    if (entry.isDirectory()) copied += await copyMissing(source, target, renew);
+    else if (entry.isFile()) {
+      const now = await stat(source), there = await stat(target).catch(() => null);
+      if (there && !(renew && now.mtimeMs > there.mtimeMs)) continue;
+      const partial = `${target}.copying`;
+      await rm(partial, { force: true });
+      await copyFile(source, partial);
+      // Windows flushes only what is open for writing.
+      const file = await open(partial, process.platform === 'win32' ? 'r+' : 'r');
+      try { await file.sync(); } finally { await file.close(); }
+      await rename(partial, target);
       copied += 1;
     }
   }
@@ -139,19 +167,19 @@ async function copyMissing(from: string, to: string): Promise<number> {
 
 /**
  * A folder's Claude history, under its new spelling too: a session started in it before can still be resumed there. Copied,
- * preserving the original and any copy already present. Reports each root's folder counts and copies.
+ * preserving the original, and what is there already once a row names the new folder. Reports each root's folder counts and copies.
  */
-export async function copyClaudeHistoryForMovedFolders(roots: readonly string[], moved: readonly { from: string; to: string }[]): Promise<{ root: string; before: number; after: number; copied: number }[]> {
+export async function copyClaudeHistoryForMovedFolders(roots: readonly string[], moved: readonly { from: string; to: string; unused?: boolean }[]): Promise<{ root: string; before: number; after: number; copied: number }[]> {
   const report: { root: string; before: number; after: number; copied: number }[] = [];
   for (const root of new Set(roots)) {
     const projectsDir = path.join(root, 'projects');
     if (!(await stat(projectsDir).catch(() => null))?.isDirectory()) continue;
     const before = await countEntries(projectsDir);
     let copied = 0;
-    for (const { from, to } of moved) {
+    for (const { from, to, unused = false } of moved) {
       const source = path.join(projectsDir, claudeProjectKey(from));
       if (!(await stat(source).catch(() => null))?.isDirectory()) continue;
-      copied += await copyMissing(source, path.join(projectsDir, claudeProjectKey(to)));
+      copied += await copyMissing(source, path.join(projectsDir, claudeProjectKey(to)), unused);
     }
     report.push({ root, before, after: await countEntries(projectsDir), copied });
   }

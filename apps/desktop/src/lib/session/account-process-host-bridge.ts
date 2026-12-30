@@ -33,11 +33,11 @@ export type PageAccountSource = {
   subscribe(listener: () => void): () => void
 }
 
-export type AccountProcessHostBridge = { bridge: SessionHostBridge; client: SessionHostClient }
+type AccountProcessHostBridge = { bridge: SessionHostBridge; client: SessionHostClient }
 
 export function createAccountProcessHostBridge(options: {
   /** The window's own bridge (preload). */
-  window: SessionHostBridge
+  window: Omit<SessionHostBridge, 'requestWirePort' | 'connection'>
   home: AccountProcessHomeSource
   signedIn: PageAccountSource
   /** The session host pipe to a device over its link (remoteSessionHost.ts `openMachineSessionHostPipe`). */

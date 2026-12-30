@@ -22,7 +22,7 @@ import {
 } from '@gugu/core/cloud/remoteTunnel'
 import type { DeviceRpcResponse } from '@gugu/core/cloud/deviceRpcProtocol'
 import { frpcConfig, killStaleFrpc, startFrpc, type FrpcRunner } from './frpc-runner'
-import { buildEnsureMasterArgs, buildMuxControlArgs, type SshTarget } from './ssh-install/logic'
+import { buildEnsureMasterArgs, buildMuxControlArgs, quotedOptionPath, type SshTarget } from './ssh-install/logic'
 import { sshBatchArgs } from './ssh-batch'
 import type { TunnelProblem, TunnelState } from '../../shared/tunnel-machines'
 
@@ -49,12 +49,6 @@ export function upsertKnownHost(text: string, alias: string, hostKey: string): s
   const lines = text.split('\n').filter((line) => line.trim() && line.split(/\s+/)[0] !== alias)
   lines.push(`${alias} ${hostKey}`)
   return `${lines.join('\n')}\n`
-}
-
-/** ssh 选项值里带空格的路径要加引号(OpenSSH 按空白切值)。路径里有引号 / 换行就不收。纯函数。 */
-export function quotedOptionPath(file: string): string {
-  if (/["\r\n]/.test(file)) throw new Error('路径里有引号或换行')
-  return `"${file}"`
 }
 
 /**
@@ -107,6 +101,12 @@ function freeLoopbackPort(): Promise<number> {
  */
 export function frpcSpawnProblem(code: string | null): TunnelProblem {
   return code === 'EPERM' || code === 'EACCES' ? 'frpcBlocked' : 'local'
+}
+
+/** 起 ssh / ssh-keygen 时系统说没有这个程序。 */
+function programMissing(error: unknown): boolean {
+  const { code, syscall } = error as NodeJS.ErrnoException
+  return code === 'ENOENT' && syscall?.startsWith('spawn') === true
 }
 
 /** tunnel.open 的应答(或失败)→ 原因码。纯函数。 */
@@ -168,7 +168,7 @@ export function createTunnelMachines(deps: {
   controlPath(): string | null
   log(message: string, fields?: Record<string, unknown>): void
   /** 单测替身。 */
-  runSsh?: (args: string[], timeoutMs: number) => Promise<{ code: number | null; stderr: string }>
+  runSsh?: (args: string[], timeoutMs: number) => Promise<{ code: number | null; stderr: string; missing?: boolean }>
   startFrpc?: typeof startFrpc
   freePort?: () => Promise<number>
 }): TunnelMachines {
@@ -211,7 +211,7 @@ export function createTunnelMachines(deps: {
     const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs)
     child.on('error', (error) => {
       clearTimeout(timer)
-      resolve({ code: null, stderr: error.message })
+      resolve({ code: null, stderr: error.message, missing: programMissing(error) })
     })
     // 'exit' 而不是 'close':建共享连接时 ssh 把 master 放到后台(ControlPersist),它还拿着标准错误 ——
     // 等 'close' 就要等到那条连接收掉(与 port-forward.ts 同一个原因)。
@@ -275,7 +275,7 @@ export function createTunnelMachines(deps: {
       try {
         key = await deps.ensureKey()
       } catch (error) {
-        return fail(tunnel, 'local', (error as Error).message)
+        return fail(tunnel, programMissing(error) ? 'sshMissing' : 'local', (error as Error).message)
       }
       if (!current(tunnel)) return
       let response: DeviceRpcResponse<unknown>
@@ -354,7 +354,7 @@ export function createTunnelMachines(deps: {
         : sshBatchArgs(target, 'exit 0', null)
       const ssh = await runSsh(args, SSH_READY_TIMEOUT_MS)
       lap('ssh')
-      if (ssh.code !== 0) return fail(tunnel, 'sshFailed', ssh.stderr.trim().split('\n').slice(-2).join(' ') || `ssh 退出码 ${String(ssh.code)}`)
+      if (ssh.code !== 0) return fail(tunnel, ssh.missing ? 'sshMissing' : 'sshFailed', ssh.stderr.trim().split('\n').slice(-2).join(' ') || `ssh 退出码 ${String(ssh.code)}`)
       if (!current(tunnel)) return teardown(tunnel)
       tunnel.accountUserId = open.relay.user
       tunnel.ready = true

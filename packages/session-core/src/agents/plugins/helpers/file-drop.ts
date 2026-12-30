@@ -17,18 +17,5 @@ export function createFileDropPlugin(opts: {
       await removeLegacyGuguFiles(fs, opts.legacyRelativePaths ?? []);
       return [opts.relativePath];
     },
-    async uninstallPlugin(fs: PluginFs, _scope: PluginScope): Promise<void> {
-      await fs.delete(opts.relativePath);
-      await removeLegacyGuguFiles(fs, opts.legacyRelativePaths ?? []);
-    },
-    async isPluginInstalled(fs: PluginFs, _scope: PluginScope): Promise<boolean> {
-      return fs.exists(opts.relativePath);
-    },
-    async getPluginVersion(_fs: PluginFs, _scope: PluginScope): Promise<string> {
-      return '1.0.0';
-    },
-    async getPluginPath(_fs: PluginFs, _scope: PluginScope): Promise<string> {
-      return opts.relativePath;
-    },
   };
 }

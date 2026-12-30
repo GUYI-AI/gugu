@@ -10,6 +10,9 @@ import '@/styles/tokens.css'
 import '@/mobile/phone-shell.css'
 import '@/mobile/phone-look.css'
 import '@renderer/index.css'
+import '@/components/session-watch/agent-watch.css'
+import '@/components/session-watch/phone-conversation.css'
+import '@/mobile/phone-inbox-panels.css'
 
 const { machine } = vi.hoisted(() => ({
   machine: {
@@ -35,7 +38,7 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-theme')
 })
 
-it('keeps a zero-count pinned section ahead of populated phone folders', async () => {
+it('lists the phone folders with no pinned section while nothing is pinned', async () => {
   await page.viewport(348, 694)
   setLocalePreference('zh-CN')
   document.documentElement.dataset.theme = 'light'
@@ -64,8 +67,7 @@ it('keeps a zero-count pinned section ahead of populated phone folders', async (
     </div>
   </LocalizationProvider>, { contacts: { contacts: [] } })
   await until('the sample session is visible', () => !!document.querySelector('[data-session-id=fixture-session]'))
-  const pinned = document.querySelector('[data-testid=agent-watch-pinned-section] .gg-aw-group-count')
-  expect(pinned?.textContent).toBe('0')
+  expect(document.querySelector('[data-testid=agent-watch-pinned-section]')).toBeNull()
   expect(harness.container.querySelectorAll('[data-testid=agent-watch-session-group][data-project-id]')).toHaveLength(2)
   const row = page.elementLocator(document.querySelector('[data-session-id=fixture-session]')!)
   await expect.element(row).toBeVisible()
@@ -114,4 +116,39 @@ it('gives the Folders page the shared phone Back without crowding the title or +
   expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth)
   await page.elementLocator(button).click()
   expect(back).toHaveBeenCalledOnce()
+})
+
+it('keeps the title, the folders and the sessions on one line of text, and the counts and the menus on one right edge', async () => {
+  await page.viewport(348, 694)
+  setLocalePreference('zh-CN')
+  document.documentElement.dataset.theme = 'light'
+  const row = (conversationId: string, parentConversationId?: string) => ({
+    conversationId, projectId: 'folder', title: conversationId, harness: 'claude', runtime: 'acp' as const, supported: true,
+    agentStatus: null, lastInteractedAt: '2026-01-10T08:00:00Z', ...(parentConversationId ? { parentConversationId } : {}),
+  })
+  updateDeviceSessions(machine.device_id, {
+    projects: [{ id: 'folder', name: '样例项目', path: '/fixture/project' }],
+    sessions: [row('parent'), row('child', 'parent')], cached: false, loading: false, error: null,
+  })
+  harness = createReactHarness()
+  harness.container.style.cssText = 'position:fixed;inset:0;background:var(--bg);display:flex'
+  await renderWithAppProviders(harness, <LocalizationProvider>
+    <div data-phone-shell="" style={{ flex: 1, minWidth: 0, display: 'flex' }}>
+      <ProjectsPage onOpenSession={() => {}} onCreate={() => {}} onBack={() => {}} scrollMemo={{ current: 0 }} />
+    </div>
+  </LocalizationProvider>, { contacts: { contacts: [] } })
+  const box = (selector: string) => harness!.container.querySelector(selector)!.getBoundingClientRect()
+  const folder = '[data-testid=agent-watch-session-group]'
+  const line = box('[data-session-id=parent] .gg-list-row-title').left
+  expect(box('.gg-pane-title').left).toBeCloseTo(line, 0)
+  expect(box(`${folder} [data-slot=section-label] > span:nth-child(2)`).left).toBeCloseTo(line, 0)
+  expect(box('[data-session-id=child] .gg-list-row-leading').left).toBeCloseTo(line, 0)
+  const menu = box(`${folder} [data-testid=agent-watch-session-menu] svg`)
+  // The dots end 2px inside the icon's box.
+  expect(menu.right - 2).toBeCloseTo(box(`${folder} .gg-aw-group-count`).right, 0)
+  await page.elementLocator(harness.container.querySelector(`${folder} [data-testid=agent-watch-session-menu]`)!).click()
+  await until('the menu is open', () => !!document.querySelector('[data-testid=agent-watch-session-rename]'))
+  expect(box(`${folder} [data-testid=agent-watch-session-menu] svg`).right, 'the open menu leaves its button in place').toBeCloseTo(menu.right, 0)
+  expect(box('[data-session-id=parent] .gg-aw-item-meta').width).toBeGreaterThan(0)
+  expect(harness.container.querySelector('[data-session-id=parent] .gg-aw-item-part')!.textContent).toBe('Claude')
 })

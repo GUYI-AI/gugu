@@ -1,6 +1,6 @@
 import { makeAutoObservable, observable } from 'mobx';
 import { ProjectSessionsStore } from '@renderer/features/sessions/stores/project-sessions-store';
-import { snapshotRegistry } from '@renderer/lib/stores/snapshot-registry';
+import { keepInWorkspace } from '@/lib/workspace/workspace';
 import type { LocalProject } from '@shared/projects';
 import type { ProjectViewSnapshot } from '@shared/view-state';
 import { GitRepositoryStore } from './git-repository-store';
@@ -54,7 +54,7 @@ export class MountedProject {
       prSync: false,
     });
 
-    this._snapshotDisposer = snapshotRegistry.register(`projectRoot:${data.id}`, () => this.snapshot);
+    this._snapshotDisposer = keepInWorkspace(['projects', data.id], 'view', () => this.snapshot);
   }
 
   dispose(): void {

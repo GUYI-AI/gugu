@@ -15,7 +15,7 @@ type Auth = { accessToken: string; userId: string }
  * assistant, opens a home or acquires a new device/runtime lease. */
 export function createConnectionRuntime(input: {
   getAuth(): Promise<Auth | null>; instanceId(): string | null; deviceId(): Promise<string>
-  local: Pick<typeof connectionLocal,'applyConnection'> & Partial<Pick<typeof connectionLocal,'integrations' | 'integrationCatalog' | 'integrationCustody' | 'onIntegrationsChanged'>>; guguHome: string
+  local: Pick<typeof connectionLocal,'applyConnection' | 'connectionInEffect'> & Partial<Pick<typeof connectionLocal,'integrations' | 'integrationCatalog' | 'integrationCustody' | 'onIntegrationsChanged'>>; guguHome: string
   /** The owner's connection change hint (`connection_changed`: another device's change for this one, a cutover). Calls
    * `changed` on each hint and on each (re)subscription; returns its stop. */
   subscribeChanges?(ownerId: string, changed: () => void): Promise<() => void>
@@ -93,9 +93,15 @@ export function createConnectionRuntime(input: {
           throw error
         }
       },
+      observe: async effect => !effect.validationError
+        && await input.local.connectionInEffect({ operation: effect.operation,data: effect.data }),
       acknowledge: async (effect,admissionId,errorCode) => {
         const receipt = await cloud.ack(instance(),effect.operationId,admissionId,errorCode,errorCode !== null)
         expectedHead = receipt.revision
+      },
+      settle: async (effect,admissionId,errorCode) => {
+        try { await cloud.settleUnknown(instance(),effect.operationId,admissionId,errorCode) }
+        catch (error) { throw new ConnectionEffectRefused('CONNECTION_OUTCOME_UNKNOWN',{ cause: error }) }
       },
     })
     function effect(change: ConnectionChange): ConnectionEffect {
@@ -114,8 +120,14 @@ export function createConnectionRuntime(input: {
       // Unactivated candidates do not interrupt the original credential path or
       // become a second writable source. Activation itself is backend-owned.
       if (snapshot.state !== 'ready') return
-      if (snapshot.application.some(change => change.errorCode === 'CONNECTION_OUTCOME_UNKNOWN'))
-        throw new ConnectionEffectRefused('CONNECTION_OUTCOME_UNKNOWN')
+      if (snapshot.application.some(change => change.errorCode === 'CONNECTION_OUTCOME_UNKNOWN')) {
+        // Recorded as unknown by an earlier build: settle this device's own from what it shows now. Another
+        // device's still holds every device here, as before.
+        for (const change of (await cloud.pending(instance())).changes)
+          if (change.terminal && change.errorCode === 'CONNECTION_OUTCOME_UNKNOWN') await application.settle(effect(change))
+        if ((await cloud.snapshot(deviceId)).application?.some(change => change.errorCode === 'CONNECTION_OUTCOME_UNKNOWN'))
+          throw new ConnectionEffectRefused('CONNECTION_OUTCOME_UNKNOWN')
+      }
       for (let pass = 0; pass < 12; pass++) {
         const pending = await cloud.pending(instance())
         expectedHead = pending.revision

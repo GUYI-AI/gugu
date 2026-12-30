@@ -99,6 +99,22 @@ it('follows Android progress over the real origin, cancels without navigation, a
   expect(draft.value).toBe('Draft survives back and reopen'); expect(mounts).toBe(1)
 })
 
+// What the page inherits to everything on it is styled again with every conversation in it: 100-250 ms at the start of each
+// back on a phone (owner 12-20). What moves is a layer of its own, so that no step paints the conversation again.
+it('starts a back without a style the whole page inherits, and moves layers of its own', async () => {
+  const moved = () => [detail(), list()].map(box => getComputedStyle(box).willChange)
+  expect(moved()).toEqual(['auto', 'auto'])
+  const written: string[] = [], write = CSSStyleDeclaration.prototype.setProperty
+  vi.spyOn(CSSStyleDeclaration.prototype, 'setProperty').mockImplementation(function (this: CSSStyleDeclaration, name, ...rest) { written.push(name); write.call(this, name, ...rest) })
+  native('started'); native('progressed', 0.6)
+  expect(moved()).toEqual(['transform', 'transform'])
+  expect(getComputedStyle(document.querySelector('.gg-phone-chat-dim')!).willChange).toBe('opacity')
+  native('cancelled')
+  await until('back at rest', () => detail().style.transform === '')
+  expect(written.filter(name => name.startsWith('--'))).toEqual([])
+  expect(moved()).toEqual(['auto', 'auto'])
+})
+
 it('waits for release on Android without progress and leaves system edge touches unclaimed', async () => {
   touch('touchstart', 12, 200, 0); const move = touch('touchmove', 240, 200, 100)
   touch('touchend', 240, 200, 140)

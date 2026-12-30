@@ -38,7 +38,7 @@ it.each([true])('group=%s: the session controls stay visible without moving or r
   await page.viewport(390, 844); setLocalePreference('zh-CN'); document.documentElement.dataset.theme = 'dark'; document.documentElement.setAttribute('data-phone-shell', '')
   harness = createReactHarness()
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column' })
-  const tokens = Array.from({ length: 12 }, (_, i) => ({ id: `fixture-${i}`, name: `正在检查图片的智能体 ${i}`, avatarUrl: null, avatarSeed: `fixture-${i}`, stateKey: 'running' as const, toolCount: 0, lastActiveAt: null }))
+  const tokens = Array.from({ length: 12 }, (_, i) => ({ id: `fixture-${i}`, name: `正在检查图片的智能体 ${i}`, avatarUrl: null, avatarSeed: `fixture-${i}` }))
   await renderWithAppProviders(harness, <LocalizationProvider>
     <div data-testid="message-viewport" style={{ flex: '1', minHeight: 0, overflow: 'auto' }}><div style={{ height: 1500 }} /><img alt="last test image" width="280" height="180" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='180'%3E%3Crect width='280' height='180' fill='blue'/%3E%3C/svg%3E" /></div>
     <ChatBottomDock reserve={false} above={group ? <RunningBarSlot><RunningTokenBar tokens={tokens} previewChatId={null} /></RunningBarSlot> : undefined}>
@@ -62,7 +62,7 @@ it.each([true])('group=%s: the session controls stay visible without moving or r
   expect(harness!.container.querySelector('[data-phone-attachment]')).not.toBeNull()
   const blur = vi.fn(), ended = vi.fn(); editor.addEventListener('blur', blur); editor.addEventListener('compositionend', ended)
   editor.focus(); editor.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: 'zhong' }))
-  expect(row.getBoundingClientRect().height).toBe(40)
+  expect(row.getBoundingClientRect().height).toBe(32)
   expect(row.hidden).toBe(false)
   expect(input.getBoundingClientRect().top).toBe(initialTop)
   expect(input.querySelector('[contenteditable]')).toBe(editor)
@@ -70,7 +70,7 @@ it.each([true])('group=%s: the session controls stay visible without moving or r
   expect(viewport.getBoundingClientRect().bottom).toBe(dock.getBoundingClientRect().bottom)
   if (group) expect(harness.container.querySelector('[data-running-bar-slot]')!.getBoundingClientRect().bottom).toBeLessThan(viewport.getBoundingClientRect().bottom)
   editor.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中' })); editor.blur()
-  expect(row.getBoundingClientRect().height).toBe(40)
+  expect(row.getBoundingClientRect().height).toBe(32)
   expect(input.getBoundingClientRect().top).toBe(initialTop)
 })
 

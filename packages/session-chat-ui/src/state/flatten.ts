@@ -18,12 +18,13 @@ import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
 import { agentSendOf, turnInputs, type TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { conversationGaps, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
-import { hasConversationActions, runLogType } from '@session-chat/components/rows/message/conversation-body';
+import { hasConversationActions, RUN_LOG_GAP, runLogType } from '@session-chat/components/rows/message/conversation-body';
 import { stampGroupRoles, withUnitFields } from '@session-chat/core/units';
 import { localDayKey } from '@session-chat/lib/day-boundary';
 import type { ChatItem, ChatMessage, DaySeparatorItem, SyntheticItem, TranscriptItem, TranscriptTurn } from '@session-chat/model';
 import { fileChangeSummary, successfulFileDiff } from '@session-chat/state/file-change-summary';
 import { collectOpenedOutputs, dedupeOpenedOutputs, type OpenedEntry } from '@session-chat/state/opened-outputs';
+import { ranFrom } from '@gugu/session-core/session-record/runtime-turn';
 import { completedTurnResult, itemIsUser, pendingTurnHeader, turnProcessExpanded } from '@session-chat/state/turn-fold';
 import { isEmptyAgentTurn } from './turn-visibility';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
@@ -47,6 +48,9 @@ export function isDeliveredFromAgent(item: ChatItem): boolean {
   // The message presenter replaces the envelope with its body; the authenticated source remains here.
   return !!message.guguDelivery || isDeliveryEnvelope(message.text);
 }
+
+/** A turn gugu stopped so a message could go in: nobody pressed stop, so nothing says it was stopped. */
+const stoppedForMessage = (turn: TranscriptTurn) => turn.outcome?.kind === 'cancelled' && turn.outcome.reason === 'interrupted_for_message';
 
 /**
  * 这一轮的原始用户指令，给 turn-outcome 行的「取回指令」用。
@@ -82,12 +86,12 @@ function processToggleId(id: string, live: boolean): string {
   return live ? `${id}:live` : id;
 }
 
-export type GroupPlanContext = Pick<SegmentCtx, 'active' | 'settled' | 'latestTurnId' | 'agentConversation'>;
+type GroupPlanContext = Pick<SegmentCtx, 'active' | 'settled' | 'latestTurnId' | 'agentConversation'>;
 export type DisplayTurnGroup = {
   turn: TranscriptTurn; items: ChatItem[]; hidden: boolean; latest: boolean; live: boolean;
   run: readonly TranscriptTurn[]; opened: OpenedEntry[]; openedItems: ReadonlySet<ChatItem>; rewound?: ChatItem;
 };
-export type GroupPlanCache = TierPlanCache & { groups: WeakMap<TranscriptTurn, DisplayTurnGroup> };
+type GroupPlanCache = TierPlanCache & { groups: WeakMap<TranscriptTurn, DisplayTurnGroup> };
 export function createGroupPlanCache(): GroupPlanCache {
   return { projections: new WeakMap(), joins: new WeakMap(), prepared: new WeakMap(), groups: new WeakMap() };
 }
@@ -207,7 +211,8 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
         group[0].gapBefore = conversationGaps(ctx.phone)[lastUtterance === utterance ? 'block' : 'utterance'];
       }
       const step = runLogStep(item);
-      const seam = utterance && lastUtterance === utterance ? runLogSeam(ctx.phone, lastStep, step) : null;
+      const seam = utterance && lastUtterance === utterance
+        ? runLogSeam(ctx.phone, lastStep, step, lastKind === 'conversation-process-steps') : null;
       if (seam !== null) group[0].gapBefore = seam;
       if (utterance) for (const u of group) u.conversationUtterance = utterance;
       lastUtterance = utterance;
@@ -237,7 +242,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
     let tailRow: RenderUnit | undefined;
     for (const output of [...sent, reply]) {
       const start = out.length;
-      processItem({ ...output, conversationProcess: undefined, conversationPart: 'body', conversationHead: head, ...(tail && output === reply ? { conversationTail: true } : {}) });
+      processItem({ ...output, conversationProcess: undefined, conversationPart: 'body', conversationHead: head, ...(output !== reply ? {} : tail ? { conversationTail: true } : { conversationTailHeld: true }) });
       if (tail && output === reply && out.length > start) tailRow = out.at(-1);
     }
     if (folded) {
@@ -265,7 +270,9 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const expanded = ctx.revealAllFolds || ctx.isTurnProcessExpanded?.(runId);
       processItem(toolRunRow(op.rows, runId, turnId, ctx), folds);
       if (expanded) {
+        const start = out.length;
         for (const row of op.rows) processItem(row, [...folds, { id: runId, stored: true }]);
+        for (const unit of out.slice(start)) unit.toolRun = runId;
       }
     }
   };
@@ -298,7 +305,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       const last = items.at(-1);
       activityEvent = last?.kind === 'message' ? incomingActivity(last, ctx) ?? undefined : undefined;
       if (!activityEvent && turn.outcome) processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
-        startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
+        startedAt: ranFrom(turn), endedAt: turn.endedAt, empty: true });
       activityEvent = undefined;
       return false;
     }
@@ -307,6 +314,7 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
   function emitTurn({ turn, items, hidden, latest, live, run, opened, openedItems, rewound }: DisplayTurnGroup) {
     if (!emitTurnLead(turn, items, hidden, latest)) return;
+    const retrySince = ctx.active ? ctx.retrySince?.(turn.id) : undefined;
     const completionResult = completedTurnResult(turn, ctx.active);
     const outsideProcess = (rows: readonly ChatItem[]) => rows.filter(item => !openedItems.has(item) && (ctx.active || !successfulFileDiff(item)));
     let inlineCompletion = false;
@@ -346,28 +354,26 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       type ConversationSegment = Extract<ReturnType<typeof planConversationSegments>[number], { kind: 'segment' }>;
       const blocks = planConversationSegments(turn, live);
       let inputActivity: AgentActivityEvent | undefined;
-      let sentActivity: AgentActivityEvent | undefined;
       for (const block of blocks) {
         closeReply();
+        // The answered approval card is not something that reached the agent: what it was working for stays.
+        if (block.kind === 'input' && block.item.kind === 'approval-receipt') {
+          activityEvent = undefined; resultOwner = undefined; processItem(block.item); continue;
+        }
         if (block.kind === 'input') {
           inputActivity = block.item.kind === 'message' ? incomingActivity(block.item as ChatMessage, ctx) ?? undefined : undefined;
-          sentActivity = undefined;
           activityEvent = inputActivity;
           resultOwner = undefined; processItem(block.item); activityEvent = undefined; continue;
         }
         emitSegment(block);
       }
 
-      function projectActivity(block: ConversationSegment, output: ReturnType<typeof conversationOutput>, ops: EmitOp[]) {
+      function projectActivity(block: ConversationSegment, output: ReturnType<typeof conversationOutput>) {
         activityEvent = output.reply
           ? outgoingActivity(output.reply.id.replace(/:sent:[^:]+$/, ''), output.reply.sentAddresses, ctx,
             output.reply.sentAttachments?.length ? new Set(output.reply.sentAttachments.map(file => file.messageId)).size : 1,
             /:sent:([^:]+)$/.exec(output.reply.id)?.[1]) ?? undefined
           : pendingActivity(block.items as TranscriptItem[], sendInputs!, ctx) ?? inputActivity;
-        // A successful send closes its segment before the trailing silence.
-        // Keep that empty tail with its proven A2A owner, not a new process.
-        if (!activityEvent && !block.live && output.silent && !output.stopReason && ops.length === 0) activityEvent = sentActivity;
-        sentActivity = output.reply && activityEvent?.direction === 'sent' ? activityEvent : undefined;
         if (activityEvent && live && block === blocks.at(-1)) activityEvent.live = true;
         const replyActivity = activityEvent;
         if (keepsProcessOutsideFold(block, replyActivity)) activityEvent = undefined;
@@ -395,10 +401,8 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       function emitSegment(block: ConversationSegment) {
         const output = conversationOutput(block.items, block.live);
         let ops = planRows(outsideProcess(output.rest));
-        const { replyActivity, standIn } = projectActivity(block, output, ops);
+        const { replyActivity, standIn } = projectActivity(block, output);
         if (standIn) ops = planRows(outsideProcess(output.rest.filter(item => item.id !== standIn.id)));
-        const silentCopyText = output.silent && block === blocks.at(-1) && completionResult !== null ? completionResult : undefined;
-        if (silentCopyText !== undefined) inlineCompletion = true;
         const owner = output.reply ? `${block.id}:head` : block.id;
         const summary = activityEvent && !ctx.active ? fileChangeSummary([{ items: block.items }], turn.id) : null;
         const outputs = turnOutputs(block.items, turnOutputsOpened, summary ?? allChanges, turn.id, block.id, live, turn.outcome?.kind === 'cancelled');
@@ -427,10 +431,13 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
         function processHeader() {
           const idleMs = (block.live ? 0 : block.idleMs) + block.resumedIdleMs;
-          const starting = block.live ? ctx.pendingStarting?.() : undefined;
-          return { id: block.id, toggleId: toggle, ...(block.live ? { live: true } : {}),
+          const sending = block.live && turn.sending;
+          const starting = sending ? ctx.pendingStarting?.() : undefined;
+          const said = output.rest.filter(item => item.id !== standIn?.id && item.kind === 'message' && item.role === 'assistant').map(item => item.id);
+          return { id: block.id, toggleId: toggle, ...(block.live ? { live: true, retrySince } : {}),
             startedAt: block.startedAt, endedAt: block.endedAt, ...(idleMs ? { idleMs } : {}),
-            ...(starting ? { starting } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }) };
+            ...(sending ? { sending, starting } : {}),
+            ...(block === blocks.at(-1) && turn.outcome && !stoppedForMessage(turn) ? { outcome: turn.outcome.kind } : {}), steps: output.steps.length, ...(ops.length ? {} : { empty: true }), ...(said.length ? { foldedMessageIds: said } : {}) };
         }
         const expanded = ops.length > 0 && (ctx.revealAllFolds || turnProcessExpanded(block.live, ctx.isTurnProcessExpanded?.(toggle) ?? false));
         const steps = () => {
@@ -476,8 +483,6 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
             emitOutputs();
           } else {
             processItem({ kind: 'turn-process', ...process, turnId: turn.id,
-              ...(output.silent ? { silent: true } : {}),
-              ...(silentCopyText !== undefined ? { silentCopyText } : {}),
               ...(ops.length ? { withBody: true } : { placeholder: true }) });
             steps();
             emitOutputs();
@@ -497,12 +502,12 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
       };
       if (pending) {
         emitOps(planRows(outsideProcess(items.slice(0, pending.at))), turn.id);
-        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, ...(ctx.pendingStarting?.() ? { starting: ctx.pendingStarting() } : {}) });
+        processItem({ kind: 'turn-process', ...pending.header, turnId: turn.id, retrySince, ...(turn.sending ? { starting: ctx.pendingStarting?.() } : {}) });
         emitTurnOutputs();
       } else if (!ctx.active && latest && isEmptyAgentTurn(turn)) {
         for (const item of items.filter(itemIsUser)) processItem(item);
         processItem({ kind: 'turn-process', id: `${turn.id}:process`, turnId: turn.id,
-          startedAt: turn.startedAt, endedAt: turn.endedAt, empty: true });
+          startedAt: ranFrom(turn), endedAt: turn.endedAt, empty: true });
       } else {
         emitBody(items);
       }
@@ -525,10 +530,9 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
 
     function emitOutcome() {
       // A refused turn ends like a done one, but it is the turn a person most needs to step back from.
-      // A turn stopped so the harness could take a new message draws nothing (owner 2026-11-27 05:35: not disclosed): no row,
+      // A turn stopped so a new message could go in draws nothing (owner 2026-11-27 05:35: not disclosed): no row,
       // so the messages on either side of it stay one group.
-      if (!ctx.active && turn.outcome && (turn.outcome.kind !== 'done' || turn.outcome.reason === 'refusal')
-        && !(turn.outcome.kind === 'cancelled' && turn.outcome.reason === 'interrupted_for_message')) {
+      if (!ctx.active && turn.outcome && (turn.outcome.kind !== 'done' || turn.outcome.reason === 'refusal') && !stoppedForMessage(turn)) {
         const prompt = turnPrompt(turn);
         processItem({
           kind: 'turn-outcome',
@@ -667,18 +671,23 @@ export function makeUnitsView(committed: RenderUnit[], active: RenderUnit[]): Un
   };
 }
 
-type RunLogStep = 'narration' | 'stats' | 'other';
+type RunLogStep = 'header' | 'narration' | 'stats' | 'card' | 'other';
 const runLogStep = (item: ChatItem | SyntheticItem): RunLogStep =>
-  item.kind === 'message' && 'conversationNarration' in item && item.conversationNarration ? 'narration' : item.kind === 'tool-run' ? 'stats' : 'other';
+  item.kind === 'message' && 'conversationNarration' in item && item.conversationNarration ? 'narration' : item.kind === 'tool-run' || item.kind === 'compaction' ? 'stats'
+    : item.kind === 'turn-process' || (item.kind === 'message' && 'conversationPart' in item && item.conversationPart === 'head') ? 'header'
+    : item.kind === 'message' && 'hookNotice' in item && item.hookNotice ? 'card' : 'other';
 
 /**
- * Desktop run log (design B): a tally line hangs 4 px under its progress line; the next progress line starts 17 px below.
- * Any step row before a progress line counts (an opened tally's rows too), so opening a tally moves nothing below it.
+ * Run log: the same RUN_LOG_GAP between every two lines of text — name, progress, tally — and from the last of them to the
+ * reply's bubble. Indent and ink say which tally belongs to which line; a second rhythm on top read as uneven (owner 12-23).
+ * Each row already carries some of that distance as its own padding, so the seam is what is left.
  * null: the ordinary conversation gap stands.
  */
-function runLogSeam(phone: boolean | undefined, previous: RunLogStep | null, step: RunLogStep): number | null {
-  const seams = runLogType(phone).seams;
-  if (!seams) return null;
-  if (previous === 'narration' && step === 'stats') return seams.underNarration;
-  return previous !== 'narration' && step === 'narration' ? seams.betweenSteps : null;
+function runLogSeam(phone: boolean | undefined, previous: RunLogStep | null, step: RunLogStep, afterSteps: boolean): number | null {
+  const type = runLogType(phone);
+  const line = step === 'narration' || step === 'stats';
+  if (!previous || !(line || afterSteps)) return null;
+  // 'other' above a line is a row of an opened tally; below the steps it is the bubble, which has no padding of its own.
+  const own = { header: conversationGaps(phone).header, narration: type.narrationPadY, stats: type.rowPadY, card: 0, other: type.rowPadY };
+  return RUN_LOG_GAP - own[previous] - (line ? own[step] : 0);
 }

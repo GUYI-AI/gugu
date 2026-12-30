@@ -3,7 +3,7 @@ import { askSourceSpec } from '../asks/sources';
 import { readAgentQuestionRecords, rememberAgentQuestion } from '../sessions/agent-question-store';
 import { deliverAgentQuestionAnswer, restoredAgentQuestion } from '../sessions/agent-question-delivery';
 import { isVisibleQueuedPrompt } from '@shared/core/sessions/visible-queued-prompt';
-import { waitingMessage } from '@shared/core/sessions/session-life';
+import { waitingPrompts } from '@shared/core/sessions/session-life';
 import { type SessionRow } from '@main/db/schema';
 import { log } from '@main/lib/logger';
 import { watchSessionState } from './live-permissions';
@@ -14,7 +14,7 @@ import type { QueuedPrompt } from '@gugu/session-core/acp/client';
 import { onSessionLifeView } from '../sessions/host-session-feeds';
 import { sessionLife } from '../sessions/session-life';
 import { isLifeSession } from '../sessions/session-pending';
-import { onSessionInserts, sessionInserts } from '../sessions/session-inserts';
+import { onSessionInserts, onTurnSettled, sessionInserts } from '../sessions/session-inserts';
 
 
 /** 实时流:运行时那一半(待答、排队、直播回复、终端、运行中的一轮)怎么进 timeline。 */
@@ -31,16 +31,22 @@ function attachPendingRequests(entry: TimelineEntry): void {
   entry.liveRead = read.promise;
   // The queue above the composer: the person's waiting messages (host rows), after what an older runtime still queues.
   let runtimeQueue: QueuedPrompt[] = [];
-  const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...hostWaiting(entry.conversationId)]);
+  // Life publishes a view after every write to a session's rows, so they are read when one arrives: ❌ on every state the
+  // runtime sends, which is every chunk of a reply.
+  let waiting = hostWaiting(entry.conversationId);
+  const syncQueue = () => entry.timeline.syncQueuedPrompts([...runtimeQueue.filter(isVisibleQueuedPrompt), ...waiting]);
   const syncInserts = () => entry.timeline.syncInserts(sessionInserts(entry.conversationId));
-  const stopInserts = onSessionInserts((sessionId) => {
-    if (entry.disposed) stopInserts();
-    else if (sessionId === entry.conversationId) syncInserts();
-  });
-  const stopLife = onSessionLifeView(view => {
-    if (entry.disposed) stopLife();
-    else if (view.sessionId === entry.conversationId) syncQueue();
-  });
+  // The host's feeds for this session, let go of when the entry is disposed (`stopLive`), not at their next event.
+  const stops = [
+    onSessionInserts((sessionId) => { if (sessionId === entry.conversationId) syncInserts(); }),
+    onSessionLifeView((view) => {
+      if (view.sessionId !== entry.conversationId) return;
+      waiting = hostWaiting(entry.conversationId);
+      syncQueue();
+    }),
+    onTurnSettled((sessionId, turn) => { if (sessionId === entry.conversationId) entry.timeline.syncSettledTurn(turn); }),
+  ];
+  entry.stopLive = () => { for (const stop of stops) stop(); };
   syncQueue();
   syncInserts();
   void watchSessionState(entry.conversationId, (requests, queuedPrompts, liveReply, terminals, activeTurn, runtime) => {
@@ -72,11 +78,8 @@ function attachPendingRequests(entry: TimelineEntry): void {
     });
 }
 
-function hostWaiting(sessionId: string): Pick<QueuedPrompt, 'id' | 'text' | 'queueEdit' | 'origin'>[] {
-  if (!isLifeSession(sessionId)) return [];
-  const view = sessionLife().read(sessionId);
-  return view.pending.items.filter(item => waitingMessage(item, view.hold))
-    .map(item => ({ id: item.messageId, text: item.text, origin: 'manual' as const, ...(item.queueEdit ? { queueEdit: item.queueEdit } : {}) }));
+function hostWaiting(sessionId: string) {
+  return isLifeSession(sessionId) ? waitingPrompts(sessionLife().read(sessionId)) : [];
 }
 
 /**

@@ -36,7 +36,7 @@ function timeRoom(root: HTMLElement, lead: number, signed: number) {
 const popup = () => document.querySelector<HTMLElement>('[data-chat-reply-preview-popup]')
 
 for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) {
-  it(`${width}/${theme}: the phone quote mark next to time, not the sender, goes straight to the source`, async () => {
+  it(`${width}/${theme}: the phone quote is a line at the top of the bubble that goes straight to the source`, async () => {
     await page.viewport(width, 844)
     setLocalePreference('zh-CN')
     writeThemePreference(theme)
@@ -47,41 +47,43 @@ for (const width of [347, 390]) for (const theme of ['light', 'dark'] as const) 
     harness.container.setAttribute('data-phone-chat-surface', '')
     harness.container.style.cssText = `position:fixed;left:0;top:100px;width:${width}px`
     const jump = vi.fn()
-    await renderWithAppProviders(harness, <ThemeProvider><MessageBubble
-      msg={message({ id: 'answer', is_mine: false, sender_user_id: 'peer', content: 'This reply keeps the same source.', reply_to_message_id: 'source', reply_to_sender_user_id: 'peer', reply_to_content: 'Original question' })}
+    const bubble = (id: string, reply: boolean) => <div id={id}><MessageBubble
+      msg={message({ id, is_mine: false, sender_user_id: 'peer', content: 'This reply keeps the same source.', reply_to_message_id: reply ? 'source' : null, reply_to_sender_user_id: 'peer', reply_to_content: 'Original question' })}
       memberProfile={sender} memberProfiles={{ peer: sender }} compactMobile isGroup
-      onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={jump} /></ThemeProvider>)
-    const root = harness.container
-    const mark = root.querySelector<HTMLElement>('.gg-chat-reply-jump')!
+      onReaction={() => {}} onQuote={() => {}} onForward={() => {}} onDelete={() => {}} onShowMessage={jump} /></div>
+    await renderWithAppProviders(harness, <ThemeProvider>{bubble('plain', false)}{bubble('answer', true)}</ThemeProvider>)
+    const root = harness.container.querySelector<HTMLElement>('#answer')!, plain = harness.container.querySelector<HTMLElement>('#plain')!
+    const quote = root.querySelector<HTMLElement>('[data-testid="message-reply-quote"]')!
     const time = root.querySelector<HTMLElement>('[data-message-time]')!
-    expect(time.contains(mark)).toBe(true)
-    expect(getComputedStyle(mark).color).toBe(getComputedStyle(time).color)
-    expect(getComputedStyle(time).color).toBe(theme === 'light' ? 'rgb(104, 105, 107)' : 'rgb(161, 161, 161)')
-    expect(root.querySelector('[data-message-sender-name] .gg-chat-reply-jump')).toBeNull()
-    expect(mark.getAttribute('aria-label')).toBeTruthy()
-    expect(mark.getBoundingClientRect().width).toBe(14)
-    expect(mark.querySelector('svg')!.getBoundingClientRect().width).toBe(14)
-    expect(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').paddingLeft).toBe('24px')
-    expect(parseFloat(getComputedStyle(root.querySelector('.gg-md p:last-child')!, '::after').width)).toBeCloseTo(timeRoom(root, 24, 56), 1)
-    expect(mark.querySelector('path')!.getAttribute('d')).toBe('M9 17 4 12l5-5')
-    const touch = getComputedStyle(mark, '::after')
-    expect(mark.getBoundingClientRect().width - 2 * parseFloat(touch.left)).toBe(44)
-    await act(async () => { await userEvent.click(mark) })
+    expect(quote.textContent).toBe('Peer：Original question')
+    expect(time.querySelector('button, svg'), 'the time row is only the time').toBeNull()
+    expect(root.querySelector('[data-message-sender-name] button:not(.msg-sender-link)')).toBeNull()
+    expect(getComputedStyle(quote).color, 'the quote is written in the bubble\'s quiet ink').toBe(getComputedStyle(time).color)
+    // The quote is read, the name and time are glanced at: one step above them (10/14), one below the words (owner's call).
+    expect([getComputedStyle(quote).fontSize, getComputedStyle(quote).lineHeight], 'the quote reads at 12/18').toEqual(['12px', '18px'])
+    expect([getComputedStyle(time).fontSize, getComputedStyle(time).lineHeight], 'above the time\'s 10/14').toEqual(['10px', '14px'])
+    expect(quote.querySelector('.gg-one-line-quote-bar')!.getBoundingClientRect().width).toBe(2)
+    const tail = (el: HTMLElement) => getComputedStyle(el.querySelector('.gg-md p:last-child')!, '::after')
+    expect(tail(root).width, 'the time keeps the room it has in any bubble').toBe(tail(plain).width)
+    expect(tail(root).paddingLeft).toBe(tail(plain).paddingLeft)
+    const open = quote.querySelector<HTMLElement>('button')!
+    expect(open.getAttribute('title')).toBeTruthy()
+    await act(async () => { await userEvent.click(open) })
     expect(jump.mock.calls).toEqual([['source']])
     expect(popup()).toBeNull()
-    await act(async () => { mark.focus(); await userEvent.keyboard('{Enter}') })
+    await act(async () => { open.focus(); await userEvent.keyboard('{Enter}') })
     expect(jump.mock.calls).toEqual([['source'], ['source']])
     expect(popup()).toBeNull()
   })
 }
 
-it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone dock as on desktop, and keeps the token action', async stateKey => {
+it('draws the same running mark on the phone dock as on desktop, and keeps the token action', async () => {
   await page.viewport(390, 844)
   harness = createReactHarness()
   harness.container.className = 'gugu-skin emlight'
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
   const clicked = vi.fn()
-  const token = { id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', stateKey, mine: true, toolCount: 0, lastActiveAt: null }
+  const token = { id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', mine: true }
   const bar = <RunningTokenBar tokens={[token]} previewChatId={null} onTokenClick={clicked} />
   await renderWithAppProviders(harness, <><div data-old-running>{bar}</div><ChatBottomDock reserve={false} running above={bar}><div>Input</div></ChatBottomDock></>)
   const tokenButton = harness.container.querySelector<HTMLButtonElement>('.gg-phone-chat-dock .rtb-tok')!
@@ -89,7 +91,7 @@ it.each(['running', 'thinking'] as const)('draws the same %s mark on the phone d
   expect(glyph(tokenButton).width).toBeCloseTo(glyph(harness.container.querySelector('[data-old-running]')!).width, 1)
   expect(glyph(tokenButton).left).toBeGreaterThan(tokenButton.querySelector('.rtb-nm')!.getBoundingClientRect().right)
   expect(tokenButton.getAttribute('aria-label')).toContain('Agent')
-  expect(tokenButton.getAttribute('aria-label')).toContain(i18n.t(`runtime.stateWord.${stateKey}`, { ns: 'agents' }))
+  expect(tokenButton.getAttribute('aria-label')).toContain(i18n.t('runtime.stateWord.running', { ns: 'agents' }))
   await act(async () => { await userEvent.click(tokenButton) })
   expect(clicked).toHaveBeenCalledWith('agent')
 })
@@ -101,7 +103,7 @@ it('keeps the existing phone running-token long press separate from its mention 
   harness.container.style.cssText = 'position:fixed;inset:0;display:flex;flex-direction:column'
   const clicked = vi.fn()
   await renderWithAppProviders(harness, <ChatBottomDock reserve={false} running above={<RunningTokenBar
-    tokens={[{ id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent', stateKey: 'running', toolCount: 0, lastActiveAt: null }]}
+    tokens={[{ id: 'agent', name: 'Agent', avatarUrl: null, avatarSeed: 'agent' }]}
     previewChatId="test-chat" onTokenClick={clicked} />}><div>Input</div></ChatBottomDock>)
   const button = harness.container.querySelector<HTMLElement>('.rtb-tok')!
   await act(async () => { button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', clientX: 10, clientY: 10 })) })

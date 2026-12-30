@@ -1,24 +1,12 @@
-import type { PendingPrompt } from '@session-chat/state/pending-prompt'
+import { endedDelivery, heldSendStatus, type PendingPrompt } from '@session-chat/state/pending-prompt'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
-import { lifeHoldIsFailure, waitingMessage, type LifeView } from '@/session/shared/core/sessions/session-life'
-import { messageForUser } from '../userFacingError'
+import { rowDelivery, waitingMessage, type LifeView } from '@/session/shared/core/sessions/session-life'
+import { failureWords } from '@/lib/failureWords'
 import { readDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope'
 
 /** A failed or unknown row the host lets a person discard (it is settled: nothing sends it again). */
 export function settledHostRow(view: LifeView | null | undefined, messageId: string): boolean {
   return !!view?.pending.items.some(row => row.messageId === messageId && row.discardable && (row.state === 'failed' || row.state === 'unknown'))
-}
-
-function deliveryReceipt(row: LifeView['pending']['items'][number], view: LifeView): NonNullable<PendingPrompt['delivery']> {
-  if (row.state === 'unknown') return { state: 'unknown', retryable: row.resendable === true,
-    error: row.failure ? messageForUser(row.failure) : undefined }
-  const failedStart = lifeHoldIsFailure(view.hold) && (row.state === 'queued' || row.state === 'dispatching')
-  if (failedStart && view.awaitsPerson) return { state: 'awaiting-choice' }
-  if (row.state === 'failed' || failedStart) return { state: 'failed', retryable: failedStart || row.resendable === true,
-    error: messageForUser(row.failure ?? view.failure?.message ?? '') }
-  // The host settled it as taken by the agent: it waits for nothing more (`takenDelivery`), echoed or not.
-  if (row.state === 'accepted') return { state: 'accepted' }
-  return { state: 'receiving' }
 }
 
 /** Not in the conversation yet: the queue above the composer draws it. A message sent while the agent worked goes once
@@ -34,9 +22,11 @@ export function waitingInQueue(view: LifeView | null | undefined, row: LifeView[
     && !tail.items.some(item => item.kind === 'message' && item.role === 'user' && item._meta?.guguClientMessageId === row.messageId)
 }
 
-/** A failure sent before the first turn held, while older pages are unread, waits for its page: drawn now it would top the history. */
+/** A settled receipt (failed or unknown, `endedDelivery`) sent before the first turn held, while older pages are unread,
+ * waits for its page: drawn now at the tail, it would jump up into the history when that page arrives. A row still on its
+ * way is drawn at the tail as ever: hidden, it would be gone until the person reads that page. */
 function beforeHeldHistory(input: PendingPrompt, first: number | undefined): boolean {
-  return input.delivery?.state === 'failed' && input.sentAt !== undefined && first !== undefined && input.sentAt < first
+  return endedDelivery(input) && input.sentAt !== undefined && first !== undefined && input.sentAt < first
 }
 
 /**
@@ -48,8 +38,8 @@ export function hostRowPrompts(view: LifeView | null, turns: readonly Transcript
   hasOlder = false): PendingPrompt[] {
   if (!view) return []
   return view.pending.items.filter(row => !waitingInQueue(view, row)).flatMap(row => {
-    const delivery = deliveryReceipt(row, view)
-    if (delivery.state === 'accepted') return []
+    if (row.state === 'accepted') return []
+    const delivery = heldSendStatus(rowDelivery(row, view.hold), failureWords)
     const stopped = view.hold === 'user-stop' && row.state === 'queued'
     return [{ id: row.messageId, text: row.text, sentAt: row.sentAt, received: readDeliveryEnvelope(row.text) !== null,
       hostSequence: row.seq, held: true, ...(row.annotations?.length ? { annotations: row.annotations } : {}),

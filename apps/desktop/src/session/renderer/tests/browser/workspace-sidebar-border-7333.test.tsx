@@ -24,7 +24,6 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
 });
 vi.mock('@renderer/features/sidebar/session-keyboard-nav', () => ({ sessionKeyboardNav: { cursor: null, syncCursorFromPointer: () => {} } }));
 vi.mock('@renderer/features/sidebar/sidebar-one-list', () => ({ SidebarOneList: () => null }));
-vi.mock('@renderer/features/sidebar/sidebar-one-list-empty', () => ({ SidebarOneListEmpty: () => null }));
 vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
   const { observable } = await import('mobx');
   return { innerSidebarChat: observable.box(null, { deep: false }) };
@@ -32,7 +31,7 @@ vi.mock('@renderer/features/sidebar/inner-sidebar', async () => {
 vi.mock('@renderer/features/sidebar/sidebar-search-trigger', () => ({ SidebarSearchTrigger: () => null }));
 vi.mock('@renderer/features/sidebar/sidebar-space', () => ({ SidebarSpace: () => null }));
 vi.mock('@renderer/lib/components/titlebar/shell-titlebar', () => ({ ShellSidebarToggle: () => null }));
-vi.mock('@renderer/lib/components/nav-buttons', () => ({ navigateBack: () => {} }));
+vi.mock('@renderer/lib/components/nav-buttons', () => ({ togglePage: () => {} }));
 vi.mock('@/hooks/useNativeConversationChat', () => ({ useNativeConversationChat: () => null }));
 
 let harness: ReturnType<typeof createReactHarness>;

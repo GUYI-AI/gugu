@@ -47,13 +47,6 @@ const RETURN_TOOL_BY_ROUTE: Record<Exclude<GuguRoutedKind, 'extension' | 'system
 }
 
 /**
- * 当面轮的来路提示。语义与上面三条**相反**：这一轮不是送来的，是人当面敲的；他正看着这条会话，
- * 你打印的东西就是回答，没有回程工具可用。
- *
- * 措辞逐字保留 #3577 实测过的那三句事实（来源 / 谁在读你的输出 / 它不来自咕咕会话）——那次实测证明
- * 只靠 L1/L2 的会话级纪律不够，必须在**这一轮**旁边说一次。换的只有载体：从裸文本换成本模块的信封。
- */
-/**
  * A（owner 设计的两件套之一）：**贴着这一轮**的来路提示 —— 这条是经咕咕送达的，不是有人当面
  * 往这个会话里打字；要回就用本渠道的回程工具。B 是系统提示词里那条纪律
  * (`<gugu_transport>`: answer on the channel the turn arrived on)。
@@ -73,7 +66,7 @@ const RETURN_TOOL_BY_ROUTE: Record<Exclude<GuguRoutedKind, 'extension' | 'system
  * ⚠️ 它点了工具名，与「信封只带现场事实、不复述工具」的洁癖冲突 —— 那是 #3802 那一轮自己加的
  * 棘轮，owner 的 A+B 设计明确要求 A 带上「用什么工具回」。实测优先于洁癖。
  */
-export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null = null, chatKind?: ChatKind | null, ownDm = false, appArrival?: string | null): string {
+export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null = null, ownDm = false, appArrival?: string | null): string {
   // #7199 咕咕自己交给这条会话去做的一件事(助理开通后的初始化):与通知相反,它**是**要做的事 —— 照做;
   // 没有人可回,结果按任务里写的去处发(与下面 #7221 的「到点」同一种回程)。
   if (route === 'system' && mode === 'task') {
@@ -89,7 +82,8 @@ export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null 
   // App 没有收件箱,所以回程就是当面打印。这句要对任何会话形态为真。
   // 集体记忆对账第 12 条:原先还有「附带」一档(mode 'context'),两个产出方(extension-agents / extension-send)早就只传
   // 一种语义,F16 定了没有 mode:'context' ⇒ 那一档和它的类型、投递卡上那一支一起删了。
-  if (route === 'extension') return "Sent through Gugu by an App on this computer, on the person's behalf; the person reads what you print here."
+  // An App that says how to answer (`dispatch`'s `arrival`) takes this line's place: its person may not be reading here.
+  if (route === 'extension') return appArrival ?? "Sent through Gugu by an App on this computer, on the person's behalf; the person reads what you print here."
   // App 的事:回程是它自己的工具,只有它知道怎么调。
   if (route === 'app') return appArrival ?? 'Sent to you through Gugu by an App; what you print here does not reach it.'
   // #6562 系统通知没有发信人可回:它告诉你一件事(比如有人给你的消息点了 reaction),不是请你做什么。
@@ -99,9 +93,15 @@ export function arrivalHint(route: DeliveryRouteKind, mode: DeliveryMode | null 
   }
   // 主人在和你的私聊里发的:怎么回由平台提示词 <gugu_transport> 定(普通 agent 在会话里回,助理用工具说话),信封只陈述这件事实。
   if (route === 'chat' && ownDm) return 'Sent by your owner in your private chat with you; answer it the way <gugu_transport> says for that chat.'
-  const hint = `Sent to you through Gugu; what you print here does not reach the sender — reply with ${RETURN_TOOL_BY_ROUTE[route]}.`
-  return route === 'chat' && chatKind === 'dm' ? `${hint} After replying through message_send, finish this turn without repeating the answer or adding a separate task summary here.` : hint
+  // 回完别在会话里复述:平台提示词 <gugu_transport> 对每条路由说一次(#6162 第一层),信封不再按私聊另写。
+  return `Sent to you through Gugu; what you print here does not reach the sender — reply with ${RETURN_TOOL_BY_ROUTE[route]}.`
 }
+
+/**
+ * 当面轮的来路：主人直接在这条会话里打的（或点的批准），没有信封，与 `arrivalHint` 那几句相对 —— 别的每条消息都写了从哪来、
+ * 往哪回。只在发给模型的那一刻跟在这句话后面，❌ 写进记录、❌ 做成信封：界面和历史里仍是主人的原话。
+ */
+export const DIRECT_TURN_HINT = '[From your owner, straight into this session; they read what you print here.]'
 
 /** #6562 没有发送者的系统消息是通知:不是请求。 */
 type DeliveryMode = 'notice' | 'task'
@@ -136,7 +136,7 @@ type CommonEnvelopeFacts = {
   viaApp?: string | null
   /** 已安排到点（route `scheduled`，#7221）：是它自己排的哪一条 —— 那条的标题。人看的投递卡上也写它。 */
   schedule?: string | null
-  /** App 的事(route `app`):这件事在 App 工具里的名字。 */
+  /** App 的事(route `app`):这件事在 App 工具里的名字。系统通知(route `system`):`branch` = 文件夹换了分支,对话里画成一行(BranchNotice);`ask` = 这条会话向本人提的请求有了结局,之后的回复是对本人说的。 */
   ref?: string | null
   /** App 的事(route `app`):怎么回,App 自己写。 */
   arrival?: string | null
@@ -254,10 +254,21 @@ export function renderDeliveryEnvelope(facts: DeliveryEnvelopeFacts): string {
   // ⚠️ 批量外框 `renderDeliveryEnvelopes` 的 arrival 位置**不在本次改动内**(归 delivery-routing 治理)。
   lines.push(
     `<![CDATA[${toCdata(facts.content)}]]>`,
-    `  <arrival>${escapeXmlText(arrivalHint(facts.route, facts.mode ?? null, facts.chatKind, facts.ownDm === true, facts.arrival))}</arrival>`,
+    `  <arrival>${escapeXmlText(arrivalHint(facts.route, facts.mode ?? null, facts.ownDm === true, facts.arrival))}</arrival>`,
     '</gugu_delivery>',
   )
   return lines.join('\n')
+}
+
+/**
+ * The owner's instructions told with a delivery: a context of its first envelope, beside its group rules. The session reads
+ * them there; a reader of the envelope draws only its message (`readSegment`), so no one sees them as one.
+ */
+export function withOwnerInstructions(text: string, instructions: string): string {
+  const first = envelopesOf(parseXml(text.trim()))?.[0]
+  if (first?.name !== 'gugu_delivery') throw new Error('owner instructions: the delivery is not an envelope')
+  const at = text.indexOf(first.source) + first.openingEnd
+  return `${text.slice(0, at)}\n  <owner_instructions><![CDATA[${toCdata(instructions)}]]></owner_instructions>${text.slice(at)}`
 }
 
 /**
@@ -902,18 +913,7 @@ const SENDER_LABEL_MAX = 60
  *
  * 它与 chat/local-direct 共用上面那个 producer，所以 `arrival` 这一格不可能再漏掉（#4280）。
  * ❌ 不为直投合成或借用假的 chat id：session-direct 不解析也不创建云端 `chat_id`。
- */
-/**
  * 当面轮不经过此 adapter，直接使用用户原文。
- *
- * 为什么它也要有信封（#4456）：这条渠道从前是**靠缺席**被认出来的——没有信封就当是当面输入——
- * 而 device-command-runtime 的合同明写「❌ 不得靠信封缺席去反推当面输入」。#3577 之后当面轮确实
- * 补了一句声明，但它是在 renderer 里拼的**裸文本**，与用户自己的话一起进 prompt：provider 落库时
- * 两者并成同一条 user 消息，重放出来就是「用户说过的话」里混着一段机器文字（实测 owner 机器
- * 1987 条 userMessage 里 20 条如此）。⇒ 壳重新有了两个属主，正是 #4280 收敛掉的那个形状。
- *
- * 这里把它接回同一个 producer：当面轮从此与三条投递渠道同形、可折叠、可辨认，而它**结构上没有**的
- * 那三格（咕咕发信人 / 稳定来源消息 / chat）在类型上就不存在，不靠约定省略。
  */
 export function buildSessionDirectEnvelope(input: {
   senderSessionId: string
@@ -924,6 +924,8 @@ export function buildSessionDirectEnvelope(input: {
   then?: SessionMessageThen
   /** typed `msg:<uuid>`. */
   inReplyTo?: string
+  /** What the sending host gives the agent beside its sentence; the card shows it only among the details. */
+  context?: string
 }): string {
   const title = input.senderTitle?.trim() ?? ''
   return renderDeliveryEnvelope({
@@ -934,6 +936,7 @@ export function buildSessionDirectEnvelope(input: {
     at: input.at,
     then: input.then,
     inReplyTo: input.inReplyTo,
+    messageContext: input.context,
     content: input.content,
   })
 }
@@ -948,15 +951,22 @@ export function buildExtensionEnvelope(input: {
   messageId: string
   content: string
   at: string
+  /** The App's line to the agent about this message (`dispatch`'s `arrival`): told as that App's words, never as Gugu's. */
+  arrival?: string
 }): string {
-  const name = input.extensionName.trim()
+  const name = [...input.extensionName.trim()].slice(0, SENDER_LABEL_MAX).join('')
+  const fromId = encodeTypedId('extension', input.extensionId)
   return renderDeliveryEnvelope({
     route: 'extension',
-    from: name ? [...name].slice(0, SENDER_LABEL_MAX).join('') : null,
-    fromId: encodeTypedId('extension', input.extensionId),
+    from: name || null,
+    fromId,
     messageId: encodeTypedId('msg', input.messageId),
     at: input.at,
     content: input.content,
+    // JSON quoting: neither the name nor the App's line can close its quotes and go on as Gugu's sentence.
+    arrival: input.arrival
+      ? `Sent through Gugu by the App ${JSON.stringify(name)} (${fromId}), on the person's behalf. The App says: ${JSON.stringify(input.arrival)}`
+      : undefined,
   })
 }
 
@@ -964,13 +974,15 @@ export function buildExtensionEnvelope(input: {
  * 咕咕系统 adapter（#6593）：咕咕自己要告诉这条会话的一件事。发信方就是咕咕，与聊天里的系统消息同一个
  * 名字与锚（`Gugu` / `system:gugu`）；它不来自任何聊天，所以没有 chat 那几格。
  */
-export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; at: string }): string {
+export function buildSystemNoticeEnvelope(input: { messageId: string; content: string; context?: string; at: string; ref?: 'branch' | 'ask' }): string {
   return renderDeliveryEnvelope({
     route: 'system',
+    ...(input.ref ? { ref: input.ref } : {}),
     from: 'Gugu',
     fromId: 'system:gugu',
     messageId: encodeTypedId('msg', input.messageId),
     at: input.at,
+    ...(input.context ? { messageContext: input.context } : {}),
     content: input.content,
   })
 }
@@ -980,9 +992,10 @@ export function buildSystemNoticeEnvelope(input: { messageId: string; content: s
  * 与锚），不挂聊天、没有人可回；与通知不同，它**是**要做的事 ⇒ `mode="task"`，arrival 写「照做」，❌ 沿用通知那句「不是请求」。
  * `context` 放这件事要用到的现场事实（比如和主人的私聊 id），放在信封那一格，❌ 拼进正文。
  */
-export function buildSystemTaskEnvelope(input: { messageId: string; content: string; context?: string; at: string }): string {
+export function buildSystemTaskEnvelope(input: { messageId: string; content: string; context?: string; at: string; ref?: 'ask' }): string {
   return renderDeliveryEnvelope({
     route: 'system',
+    ...(input.ref ? { ref: input.ref } : {}),
     from: 'Gugu',
     fromId: 'system:gugu',
     messageId: encodeTypedId('msg', input.messageId),

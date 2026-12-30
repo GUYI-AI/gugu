@@ -51,7 +51,6 @@ export class HostPrompts {
   /** Message ids the host's copy has no turn for (`byNative`). */
   private readonly unnamed = new Set<string>();
   private readonly joinedCache = new WeakMap<TranscriptTurn, { parts: TranscriptTurn[]; turn: TranscriptTurn }>();
-  private readonly joinedOf = new WeakMap<TranscriptTurn, number>();
 
   constructor(private readonly receipts?: HostPromptReceipts, private readonly turns?: PromptTurnReceipts) {}
 
@@ -116,6 +115,11 @@ export class HostPrompts {
    * is that turn, and goes into it. A turn that does not change is the same object.
    */
   restore(turns: readonly TranscriptTurn[]): TranscriptTurn[] {
+    return this.restoreRows(turns).map(({ turn }) => turn);
+  }
+
+  /** The fold needs every original row it will later release, including nonconsecutive ones. */
+  restoreRows(turns: readonly TranscriptTurn[]): { turn: TranscriptTurn; rows: number[] }[] {
     const named = turns.map((turn) => {
       const cached = this.restored.get(turn);
       if (cached && (cached.complete || cached.keys.every(key => (this.changedAt.get(key) ?? 0) <= cached.version))) return cached.turn;
@@ -146,30 +150,26 @@ export class HostPrompts {
       this.restored.set(turn, { version: this.version, complete, keys, turn: next });
       return next;
     });
-    return this.joined(named);
-  }
-
-  /** How many of the turns `restore` was given `turn` stands for: more than one when it joined them. */
-  partsOf(turn: TranscriptTurn): number {
-    return this.joinedOf.get(turn) ?? 1;
-  }
-
-  /** `joinedTurns`, the same object for the same parts. */
-  private joined(turns: TranscriptTurn[]): TranscriptTurn[] {
-    const out: TranscriptTurn[] = [];
-    for (let start = 0; start < turns.length;) {
-      let end = start + 1;
-      while (end < turns.length && turns[end]!.id === turns[start]!.id) end += 1;
-      const parts = turns.slice(start, end);
-      if (parts.length === 1) out.push(parts[0]!);
-      else {
-        const cached = this.joinedCache.get(parts[0]!);
-        if (cached && cached.parts.length === parts.length && cached.parts.every((part, index) => part === parts[index])) out.push(cached.turn);
-        else { const turn = joinedTurn(parts); this.joinedCache.set(parts[0]!, { parts, turn }); this.joinedOf.set(turn, parts.length); out.push(turn); }
+    // A receipt may join two inputs across an unrelated record. A delta keyed by turn id can carry
+    // only one turn per id. Keep the first position and the order of the parts within it.
+    const groups = new Map<string, number[]>();
+    named.forEach(({ id }, row) => {
+      const rows = groups.get(id);
+      if (rows) rows.push(row);
+      else groups.set(id, [row]);
+    });
+    return Array.from(groups.values(), rows => {
+      const first = named[rows[0]!]!;
+      if (rows.length === 1) return { turn: first, rows };
+      const cached = this.joinedCache.get(first);
+      if (cached && cached.parts.length === rows.length && rows.every((row, i) => named[row] === cached.parts[i])) {
+        return { turn: cached.turn, rows };
       }
-      start = end;
-    }
-    return out;
+      const parts = rows.map(row => named[row]!);
+      const turn = joinedTurn(parts);
+      this.joinedCache.set(first, { parts, turn });
+      return { turn, rows };
+    });
   }
 
   /**
@@ -254,13 +254,15 @@ function renamed(turn: TranscriptTurn, link: PromptTurn): TranscriptTurn {
 }
 
 /**
- * Turns that are one turn by name, next to each other, as one: a record that opens a turn for each prompt holds a
+ * Parts of one turn by name, drawn together: a record that opens a turn for each prompt holds a
  * prompt sent into a running turn as a turn of its own, and the runtime had it in the turn it ran (`opened: false`).
  * The first one's start and place, the last one's end.
  */
 function joinedTurn(parts: readonly TranscriptTurn[]): TranscriptTurn {
   const first = parts[0]!;
   const last = parts.at(-1)!;
+  // An open last part has no end fields to overwrite a previous part's outcome.
+  const { endedAt: _ended, outcome: _outcome, hostEnd: _hostEnd, foreground: _foreground, ...opening } = first;
   const { startedAt: _later, seq: _seq, items: _items, ...end } = last;
-  return { ...first, ...end, ...(first.startedAt !== undefined ? { startedAt: first.startedAt } : {}), seq: first.seq, items: parts.flatMap(part => part.items) };
+  return { ...opening, ...end, items: parts.flatMap(part => part.items) };
 }

@@ -3,19 +3,18 @@ import { SidebarStore } from '@renderer/features/sidebar/sidebar-store';
 import { NavigationHistoryStore } from './navigation-history-store';
 import { NavigationStore } from './navigation-store';
 import { ResourceMonitorStore } from './resource-monitor-store';
-import { snapshotRegistry, type SnapshotRegistry } from './snapshot-registry';
+import { keepInWorkspace } from '@/lib/workspace/workspace';
 import { bindAppState } from './app-state-ref';
 
 class AppState {
   readonly projects: ProjectManagerStore;
   readonly sidebar: SidebarStore;
-  readonly snapshots: SnapshotRegistry;
   readonly history: NavigationHistoryStore;
   readonly navigation: NavigationStore;
   readonly resourceMonitor: ResourceMonitorStore;
+  private shellKeepers: Array<() => void> = [];
 
   constructor() {
-    this.snapshots = snapshotRegistry;
     // Navigation is created further down: the store reads it through this getter only when an event or a call
     // arrives, by which time appState is built.
     this.projects = new ProjectManagerStore(() => this.navigation);
@@ -24,9 +23,34 @@ class AppState {
     this.history = new NavigationHistoryStore();
     this.navigation = new NavigationStore(this.history);
     this.resourceMonitor = new ResourceMonitorStore();
-    snapshotRegistry.register('navigation', () => this.navigation.snapshot);
-    // Save each manual disclosure change immediately, including before a refresh or restart.
-    snapshotRegistry.register('sidebar', () => this.sidebar.snapshot);
+  }
+
+  /**
+   * The workspace's shell: each change is kept at once, including before a refresh or restart. Call once the account's
+   * own shell is restored: a keeper writes into whichever account is shown when a value changes.
+   */
+  keepShell(): void {
+    this.dropShellKeepers();
+    this.shellKeepers = [
+      keepInWorkspace('shell', 'navigation', () => this.navigation.snapshot),
+      keepInWorkspace('shell', 'sidebar', () => this.sidebar.snapshot),
+    ];
+  }
+
+  /**
+   * The account's page went away. These stores outlive it, so what they hold of that account goes: otherwise the next
+   * account opens its session, goes back to it, and saves it as its own place.
+   */
+  forgetAccount(): void {
+    this.dropShellKeepers();
+    this.navigation.forgetAccount();
+    this.history.forgetAccount();
+    this.sidebar.forgetAccount();
+    this.projects.forgetAccount();
+  }
+
+  private dropShellKeepers(): void {
+    for (const stop of this.shellKeepers.splice(0)) stop();
   }
 }
 

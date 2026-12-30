@@ -6,6 +6,12 @@ export interface SessionIdentityHost {
   /** Current authenticated host context; no credentials cross this boundary. */
   attachmentCreationContext?(): Promise<{ ownerId: string; deviceId: string }>;
   ensureAgentAddress?(target: SessionKey): Promise<{ chatId: string; agentUserId: string }>;
+  detachmentTarget?(sessionId: string): Promise<{
+    userId: string;
+    deviceId: string;
+    revision(): Promise<number>;
+    detach(operation: import('@gugu/core/cloud/sessionArchival').AgentSessionArchivalOperation, live: 'archived_at'): Promise<void>;
+  } | null>;
   archive(sessionId: string, confirmedRemoval?: RemovedSessionIdentity): Promise<RemovedSessionIdentity | null>;
   release(identity: RemovedSessionIdentity): Promise<void>;
   restore(target: SessionKey, identity: RemovedSessionIdentity): Promise<void>;

@@ -14,9 +14,8 @@ import type {
   ToolNode,
   ToolStatus,
   TranscriptItem,
-  TranscriptMessage,
   TranscriptThinking,
-  TranscriptTurn,
+  TranscriptTurn as RecordedTurn,
   TranscriptTurnOutcome,
 } from '@gugu/session-core/acp/client';
 import type { ToolRunNow } from '@session-chat/state/tool-run';
@@ -28,7 +27,7 @@ import type { TranscriptionOutput } from '@session-chat/state/transcription-outp
  * a person sees four looks (`InputSendStatus`): on its way (a ring), the host has it and the agent has not taken it in
  * (`receiving`, three dots), delivered (nothing), failed (a line with its resend).
  */
-export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'awaiting-choice' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean; retrying?: boolean };
+export type InputSendStatus = { state: 'sending' | 'receiving' | 'waiting' | 'awaiting-choice' | 'accepted' | 'failed' | 'unknown'; error?: string; reason?: string; retryable?: boolean; retrying?: boolean; returnable?: boolean };
 
 export type {
   AcpPermissionRequest,
@@ -41,11 +40,12 @@ export type {
   ToolNode,
   ToolStatus,
   TranscriptItem,
-  TranscriptMessage,
   TranscriptThinking,
-  TranscriptTurn,
   TranscriptTurnOutcome,
 };
+
+/** A page-drawn pending prompt has a place on the timeline but no runtime clock, even without a lifecycle phase. */
+export type TranscriptTurn = RecordedTurn & { sending?: true };
 
 export type ChatRole = 'user' | 'assistant' | 'thought';
 
@@ -123,7 +123,8 @@ export type ChatMessage = {
    * (the delivery's `reply_to`, or the `reply_to_message_id` the agent passed to message_send) —
    * ❌ guessed from "the previous input" (owner 10-28: 参数里有什么就传什么). `from` is the quoted
    * message's own sender (an agent or a person), `self` marks a quote of this agent's own earlier send,
-   * `chatId` the group the quoted message was said in (absent for a DM).
+   * `chatId` the group the quoted message was said in (absent for a DM). `unloaded`: the quoted message is not in this
+   * transcript; its `messageId` is what the host reads it by (`MeasureCtx.quotedMessage`), and until then it is not gone.
    */
   conversationReply?: { itemId: string; messageId?: string; text: string; from?: string; fromId?: string; self?: boolean; chatId?: string; unloaded?: boolean };
   /** The `reply_to_message_id` (without `msg:`) of the message_send this `:sent:` row came from. */
@@ -141,6 +142,8 @@ export type ChatMessage = {
   conversationFull?: boolean;
   /** View-only: the closing reply of a finished turn — the only agent bubble with the time / copy row (design 0 `tail`). */
   conversationTail?: boolean;
+  /** The last bubble of a turn still running: it keeps the action row's room, so the page does not move when the turn ends. */
+  conversationTailHeld?: boolean;
   /** View-only: the closing actions are rendered after this reply’s artifacts. */
   conversationActionsMoved?: true;
   /**
@@ -156,9 +159,8 @@ export type ChatMessage = {
   /** The `chat_id` that message_send went to — names the group when this row is itself quoted later. */
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
-  conversationProcess?: { live?: boolean; starting?: StartPhase; placeholder?: boolean; id: string; startedAt?: number; endedAt?: number; idleMs?: number; steps?: number; empty?: boolean;
-    /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
-    toggleId?: string };
+  conversationProcess?: Pick<TurnProcessItem, 'id' | 'live' | 'starting' | 'sending' | 'placeholder' | 'startedAt' | 'endedAt'
+    | 'idleMs' | 'retrySince' | 'outcome' | 'steps' | 'empty' | 'toggleId' | 'foldedMessageIds'>;
   /**
    * View-only split of one agent-conversation reply (owner 0 号图): `head` draws the name and the
    * process line, each `body` only a bubble. The process steps go between them, so they never land
@@ -177,6 +179,8 @@ export type ChatMessage = {
     kind: 'question-answer' | 'human-tool-result';
     key: import('./localization').ChatTranslationKey;
     values?: import('./localization').ChatTranslationValues;
+    /** A question's answers, `null` where skipped: worded when drawn. */
+    answers?: import('@gugu/session-core/session-record/question-answer').QuestionAnswerWords;
   };
 };
 
@@ -200,6 +204,8 @@ export type ChatToolCall = {
   error?: string;
   /** Short one-line synopsis shown alongside the tool name. */
   inputSummary?: string;
+  /** The chat file (`gugu-file://…`) the call opened: the row shows its name in place of a synopsis. */
+  file?: string;
   /**
    * The arguments the agent handed the tool, shown in the expanded request
    * panel. Absent when the provider reported none — the row then has nothing to
@@ -541,10 +547,6 @@ export type TurnProcessItem = {
   /** Opens and closes the line instead of `id` once a woken run has continued it (#2587): a key while it runs, a fresh one after. */
   toggleId?: string;
   turnId: string;
-  /** This segment explicitly chose silence; a status label, never an assistant reply. */
-  silent?: boolean;
-  /** Existing completion copy content, shown inline only for explicit silence. */
-  silentCopyText?: string;
   /** A retained acknowledgement with no expandable agent activity. */
   empty?: boolean;
   /**
@@ -560,18 +562,17 @@ export type TurnProcessItem = {
   withBody?: boolean;
   /** 对话布局:过程行上写的「· N 步」(折在这条头下面的行数)。还没出回复、只有头的那一轮也要写(owner 0 号图「执行中 · 9m16s · 39 步」)。 */
   steps?: number;
-  /**
-   * 占位:跑着、还没有可折的过程(`placeholderTurnHeader`)。写「正在思考…」、不数秒、没有箭头 ——
-   * 下面没有可展开的东西,点了没反应的箭头比没有箭头更糟;过程一到,同一个 id 的头接手。
-   */
+  /** What the agent said inside this line. Closed and on screen, the line has read them. */
+  foldedMessageIds?: readonly string[];
+  /** No body to expand. A real turn can be running before its first step arrives. */
   placeholder?: boolean;
-  /** The session is still starting (`PendingPrompt.starting`): the live label says that, at which step, or that it waits on the model service. */
+  /** No turn has opened for this prompt. */
+  sending?: boolean;
   starting?: StartPhase;
-  /**
-   * 这一轮什么时候开始的（`TranscriptTurn.startedAt`）。缺席 = 不知道（回放来的），
-   * 那就不写时间 —— 一个会少报的计时器比没有计时器更糟（`turn-process.def.tsx` 头注）。
-   * ❌ 不拿组件挂载时刻代替：虚拟列表滚出视窗就卸载，滚回来会从 0 重数。
-   */
+  outcome?: TranscriptTurnOutcome['kind'];
+  idleMs?: number;
+  retrySince?: number;
+  /** Work start on the runtime clock, or the boundary of a later segment. Never use the view mount time. */
   startedAt?: number;
   /** 这一轮什么时候结束的（并进来的话是最后一个回合的 `endedAt`）。缺席 = 不知道。 */
   endedAt?: number;
@@ -639,6 +640,8 @@ export type SessionConditionItem = {
   hasVisibleHistory: boolean;
   /** 运行时/provider 自己那句原文，给排查用（悬停可见），❌ 不摊进正文。 */
   detail: string;
+  /** What was raised, shown under the row only once the reader opens 详情; absent = the row has no such word. */
+  raw?: string;
   /**
    * 宿主已经按界面语言写好的那句话，替换 code 的默认说法。只给「这一刻的状态」要带数字 / 名字的条件用
    * （例如别的机器断线时「和 Linux 1 的连接断了，5 秒后重连」，#6264）；缺省 = 按 code 取默认文案。
@@ -753,4 +756,8 @@ export type ChatItem =
   | ChatExecute
   | ChatDiff
   | ChatResourceLink
-  | ChatPlan;
+  | ChatPlan
+  | ChatApprovalReceipt;
+
+/** The answered approval card of a call, standing on its own ahead of the work it allowed or refused. */
+export type ChatApprovalReceipt = { kind: 'approval-receipt'; id: string; call: ToolNode };

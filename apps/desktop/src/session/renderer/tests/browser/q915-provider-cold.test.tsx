@@ -48,7 +48,10 @@ const rig=vi.hoisted(()=>({
 vi.mock('@/lib/identityReadAdapter', async orig => ({ ...await orig<object>(), readDisplayIdentities: async () => [] }))
 vi.mock('@/store/chatOutboxWiring',()=>({createOutboxWiring:()=>({restoreAndWatch:()=>()=>{},dispose:()=>{}}),bindOutboxActions:()=>({})}))
 vi.mock('@/lib/systemPermissions',()=>({requestAlertPermissionOnce:()=>{}}))
-vi.mock('@/lib/conversationReads',()=>({openConversation:vi.fn(),conversationEventsSince:vi.fn(),refreshStoredRange:vi.fn()}))
+vi.mock('@/lib/conversationReads', async original => ({
+  ...await original<object>(),
+  openConversation: vi.fn(), conversationEventsSince: vi.fn(), refreshStoredRange: vi.fn(), prepareUnreadOpen: vi.fn(),
+}))
 function Panel({width}:{width:number}){
   const store=useChatStore()
   rig.store=store
@@ -61,6 +64,9 @@ it.each([[1100,true],[375,true],[1100,false],[375,false]] as const)('ChatProvide
   await page.viewport(width,700)
   account.latest=20
   initializeMessageWindows(who)
+  // @@@cold - a case starts with nothing stored: opening a conversation reads its stored messages before asking the server,
+  // and the store outlives the case before.
+  await ingestMessages(who,'clear')
   const list=rows(21)
   const release=Promise.withResolvers<void>()
   const announced=vi.fn()

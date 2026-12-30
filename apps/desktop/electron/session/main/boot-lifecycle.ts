@@ -7,23 +7,14 @@ import { sessionLifeSources } from '@main/core/sessions/session-life-host'
 import { nativePendingInputLookup } from '@main/core/sessions/session-pending-history'
 import { createAcpLegAdapter } from '@main/core/acp/session-life-acp'
 import { createPtyLegAdapter } from '@main/core/sessions/session-life-pty'
-import { sessionRuntime } from '@main/core/sessions/session-row-readers'
-import { forkStore, runtimeFork, runtimeForks, runtimeForksOf } from '@main/core/sessions/session-life-forks'
+import { forkStore, runtimeFork, runtimeForksOf, sessionLeg } from '@main/core/sessions/session-life-forks'
 import { sessionOwnedBy } from '@main/core/sessionpage/sessionpage-session-agent'
 import { sessionLifeViewChannel } from '@shared/core/sessions/sessionEvents'
 import type { LifeView } from '@shared/core/sessions/session-life'
 import { reconcileResourceSampler } from '@main/core/resource-monitor/resource-sampler'
-import { ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers'
-import { warmBundledMise } from '@main/core/dependencies/mise-installer'
+import { cleanupOldManagedAgentVersionsAtLaunch, ensureAgentDependenciesProbed, localDependencyManager } from '@main/core/dependencies/dependency-managers'
 import { log } from '@main/lib/logger'
 import { events } from '@main/lib/events'
-
-/** Life runs persisted sessions only: one it is handed that is not in the table is a fault, said loudly. */
-function persistedRuntime(sessionId: string) {
-  const runtime = sessionRuntime(sessionId)
-  if (runtime === null) throw new Error(`Session ${sessionId} not found`)
-  return runtime
-}
 
 export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeView) => void,
   migrateAgentHomes: boolean, priorProfile: Parameters<typeof initializeAgentHomeUpgrade>[0],
@@ -32,11 +23,10 @@ export function installSessionHostLifecycle(publishSessionLifeView: (view: LifeV
   installSessionLife({
     sessions: lifeSessions,
     store: sessionId => runtimeFork(sessionId) ? forkStore : lifeStore,
-    // A side chat (runtime fork) is always the ACP leg; a persisted session's leg is its runtime.
-    adapter: sessionId => runtimeFork(sessionId) || persistedRuntime(sessionId) === 'acp'
+    // The same leg the stores' pending views read (sessionLeg): it throws for a session that is not in the table.
+    adapter: sessionId => sessionLeg(sessionId) === 'acp'
       ? createAcpLegAdapter(sessionId, runtimeFork(sessionId)) : createPtyLegAdapter(sessionId),
     forks: runtimeForksOf,
-    allForks: runtimeForks,
     parentOf: sessionId => runtimeFork(sessionId)?.parentId ?? null,
     ownedBy: (sessionId, userId) => sessionOwnedBy(sessionId, process.env, userId),
     markRead: row => sessionLifeSources.markRead(row),
@@ -63,7 +53,7 @@ export async function initializeSessionHostProxy(): Promise<void> {
 export function startSessionHostReconciliation(): void {
   // @@@3130 GitHub account reconciliation stays lazy to avoid a Keychain prompt at startup.
   void reconcileResourceSampler()
-  // Warm the bundled mise now so the first agent install need not pay its initial launch.
-  void warmBundledMise()
+  // Old managed agent versions: the ones earlier releases left and the ones a running session kept last time.
+  void cleanupOldManagedAgentVersionsAtLaunch()
   void ensureAgentDependenciesProbed(localDependencyManager).catch((error: unknown) => log.error('Failed to probe dependencies:', error))
 }

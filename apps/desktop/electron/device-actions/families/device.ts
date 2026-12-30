@@ -4,6 +4,7 @@
  * ❌ 当成连上(连上了却一调就 os_permission,比连不上更糟)。电池不要授权,一点就连上。
  */
 import { MAC_PRIVACY, fail, num, ok, type ActionDef, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
+import { hostCopy } from '../../foundation/host-locale-store'
 
 const LOCATION_SETTINGS = MAC_PRIVACY('Privacy_LocationServices')
 
@@ -13,11 +14,11 @@ async function connectLocation(ctx: FamilyContext): Promise<Outcome> {
     case 'granted':
       return ok(null)
     case 'services_off':
-      return fail('os_permission', '这台 Mac 的「定位服务」总开关是关的：去 系统设置 → 隐私与安全性 → 定位服务 把它打开、并允许咕咕，再点一次「连接」')
+      return fail('os_permission', hostCopy().deviceActions.locationOff)
     case 'not_determined':
-      return fail('os_permission', 'macOS 没有给出答复（可能根本没弹出定位授权框）。如果这台电脑上弹了窗，点「允许」后再点一次「连接」；没看到弹窗的话，去 系统设置 → 隐私与安全性 → 定位服务，找到咕咕并打开，再点一次「连接」')
+      return fail('os_permission', hostCopy().deviceActions.locationPending)
     default:
-      return fail('os_permission', 'macOS 没允许咕咕使用定位：去 系统设置 → 隐私与安全性 → 定位服务 里打开咕咕，再点一次「连接」')
+      return fail('os_permission', hostCopy().deviceActions.locationDenied)
   }
 }
 
@@ -135,7 +136,6 @@ export function createDeviceFamily(): ActionFamily {
         needs: 'macHelper',
         iconApp: '/System/Applications/Maps.app',
         settingsUrl: LOCATION_SETTINGS,
-        osPermission: '系统设置 → 隐私与安全性 → 定位服务 → 打开咕咕',
         probe: connectLocation,
       },
       { id: 'device', platforms: ['darwin'], needs: 'macHelper', iconApp: '/System/Applications/System Settings.app' },

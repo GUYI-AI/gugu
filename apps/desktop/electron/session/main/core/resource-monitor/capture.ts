@@ -1,8 +1,8 @@
 import { rm } from 'node:fs/promises';
-import path from 'node:path';
 import { app, webContents } from 'electron';
 import type { ResourceCapture, ResourceCaptureTask } from '@shared/resource-monitor';
 import { recordTrace } from './record-trace';
+import { dataPath } from '@gugu/core/local/state/localData';
 
 /**
  * "Record a stretch": a few seconds of the main window's timeline, summarised here into its long tasks — how much of
@@ -26,7 +26,7 @@ const totalDuration = (events: TraceEvent[]) => events.reduce((total, event) => 
 /**
  * Remove traces left by older versions, which recorded to this private folder before deleting the raw files.
  */
-const traceDir = () => path.join(app.getPath('userData'), 'resource-traces');
+const traceDir = () => dataPath(app.getPath('userData'), 'resource-traces');
 export async function clearTraceLeftovers(): Promise<void> { await rm(traceDir(), { recursive: true, force: true }); }
 
 /** App code is served from gugu-app://app/; only its bundle file name (without the content hash) is reported. */

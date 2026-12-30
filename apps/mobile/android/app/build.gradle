@@ -60,14 +60,15 @@ def guguVersionCode = ((guguVersionNumbers[0] ?: '0') as int) * 10000 \
 def guguUpdateFeeds = new JsonSlurper().parseText(rootProject.file("../../desktop/electron/updateFeeds.json").text)
 def guguUpdateChannel = guguIsBeta ? "beta" : "stable"
 def guguUpdateManifestUrl = (guguIsBeta ? guguUpdateFeeds.androidBeta : guguUpdateFeeds.androidStable) as String
-if (!guguUpdateManifestUrl?.startsWith("https://")) {
+def guguReleaseManifestUrl = guguUpdateFeeds.androidStableRelease as String
+if (!guguUpdateManifestUrl?.startsWith("https://") || !guguReleaseManifestUrl?.startsWith("https://")) {
     throw new GradleException("updateFeeds.json 里没有 ${guguUpdateChannel} 线的安卓清单地址(androidStable / androidBeta)")
 }
 def guguBuildDistribution = (System.getenv("GUGU_BUILD_DISTRIBUTION")?.trim()) ?: "local"
 if (!(guguBuildDistribution in ["local", "published"])) {
     throw new GradleException("Unknown GUGU_BUILD_DISTRIBUTION '${guguBuildDistribution}' — expected local or published")
 }
-def guguAllowLocalHttp = System.getenv("GUGU_DB_TARGET") == "local" \
+def guguAllowLocalHttp = guguBuildDistribution == "local" && System.getenv("GUGU_DB_TARGET") == "local" \
     && System.getenv("GUGU_ANDROID_ALLOW_LOCAL_HTTP") == "1"
 // @@@android-market-root — App 市场在下载站上的根(updateFeeds.json 的 market,桌面主进程读的同一份),原生读取器
 // (DownloadSite)读市场时只收它下面的相对路径,跟过重定向以后的地址也得还在它下面。debug 包可以用 GUGU_MARKET_BASE 指到一份
@@ -80,18 +81,11 @@ if (!guguMarketRoot?.startsWith("https://") || !guguMarketRoot.endsWith("/")) {
 // (AndroidManifest 的 autoVerify 那一条;库那一侧的 assetlinks.json 随后端部署)。
 // 主机 = 这个包连的那个库,由网页构建同一个选库函数给出(GUGU_DB_TARGET / .envs / shell),❌ 在这里另写一份或写死。
 def guguRepoRoot = rootProject.file("../../..")
-def guguClosureBackendAssets = layout.buildDirectory.dir("generated/account-closure-backend/assets")
-def generateClosureBackend = tasks.register("generateAccountClosureBackend", Exec) {
-    workingDir guguRepoRoot
-    commandLine guguNode, "scripts/build/prepare-android-backend.mts"
-    outputs.dir guguClosureBackendAssets
-    outputs.upToDateWhen { false } // environment selection must be revalidated for every build
-}
 def guguDbHost = providers.exec {
     workingDir guguRepoRoot
     commandLine guguNode, "scripts/build/build-env-preflight.mts", "--print-host"
 }.standardOutput.asText.get().trim()
-if (!(guguDbHost ==~ /^[A-Za-z0-9.-]+(:\d+)?$/)) {
+if (!(guguDbHost ==~ /^([A-Za-z0-9.-]+|\[::1\])(:\d+)?$/)) {
     throw new GradleException("build-env-preflight --print-host 没给出库主机(收到 '${guguDbHost}')")
 }
 def guguMarketOverride = System.getenv("GUGU_MARKET_BASE")?.trim()
@@ -107,7 +101,6 @@ if (guguFcmEnabled) {
 
 android {
     namespace = "app.gugu.chat"
-    sourceSets.main.assets.srcDir(guguClosureBackendAssets)
     compileSdk = rootProject.ext.compileSdkVersion
     buildFeatures.buildConfig = true
     def guguKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -131,12 +124,15 @@ android {
         resValue "string", "app_name", guguAppLabel
         resValue "string", "title_activity_main", guguAppLabel
         // 系统「打开方式」里那一项(AndroidManifest 的 VIEW intent-filter):跟着档位走,beta 与正式版同机时分得清发给谁。
-        resValue "string", "share_target_open_with", "发送到${guguAppLabel}"
+        // It follows the phone's language: res/values and res/values-zh.
+        manifestPlaceholders.guguShareLabel = guguIsBeta ? "@string/share_target_open_with_beta" : "@string/share_target_open_with"
         // App Links 的 <data android:host> 不带端口(本地库 127.0.0.1:54321 那种只是没有可验证的链接,不影响别的)。
         manifestPlaceholders.guguLinkScheme = guguLinkScheme
         manifestPlaceholders.guguDbHost = guguDbHost.replaceFirst(/:\d+$/, "")
         buildConfigField "String", "GUGU_UPDATE_CHANNEL", "\"${guguUpdateChannel}\""
         buildConfigField "String", "GUGU_UPDATE_MANIFEST_URL", "\"${guguUpdateManifestUrl}\""
+        // One stable release's own manifest, {version} filled in (capacitorAppUpdate.ts @@@client-limit).
+        buildConfigField "String", "GUGU_RELEASE_MANIFEST_URL", "\"${guguReleaseManifestUrl}\""
         buildConfigField "String", "GUGU_BUILD_DISTRIBUTION", "\"${guguBuildDistribution}\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -179,7 +175,46 @@ android {
     }
 }
 
-tasks.named("preBuild").configure { dependsOn(generateClosureBackend) }
+// Each variant gets its own manifest overlay and mipmaps, including a stock-only build.
+abstract class GenerateApplicationIcons extends Exec {
+    @OutputFile abstract RegularFileProperty getLauncherManifest()
+    @OutputDirectory abstract DirectoryProperty getLauncherResources()
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def generate = tasks.register("generate${variant.name.capitalize()}ApplicationIcons", GenerateApplicationIcons) {
+            def script = new File(guguRepoRoot, "scripts/build/prepare-android-application-icons.mts")
+            workingDir guguRepoRoot
+            inputs.file(script)
+            inputs.file(new File(guguRepoRoot, "scripts/build/application-icons.mts"))
+            inputs.file(new File(guguRepoRoot, "apps/desktop/shared/application-icons.json"))
+            inputs.file(new File(guguRepoRoot, "scripts/build/application-icons.mts"))
+            inputs.file(new File(guguRepoRoot, "scripts/build/application-icon-catalog.mts"))
+            inputs.property("applicationIconDigest", providers.environmentVariable("GUGU_APPLICATION_ICONS_SHA256").orElse("local"))
+            inputs.files(fileTree(new File(guguRepoRoot, ".local/application-icons")) { include "*.png" })
+            commandLine guguNode, script
+            doFirst {
+                args launcherManifest.get().asFile, launcherResources.get().asFile
+            }
+        }
+        variant.sources.manifests.addGeneratedManifestFile(generate) { it.launcherManifest }
+        variant.sources.res.addGeneratedSourceDirectory(generate) { it.launcherResources }
+    }
+}
+
+// A combined build must never let a release consume debug-only HTTP settings.
+["debug", "release"].each { variant ->
+    def assets = layout.buildDirectory.dir("generated/account-closure-backend/" + (variant == "debug" ? "assets" : "release/assets"))
+    android.sourceSets.getByName(variant).assets.srcDir(assets)
+    def prepare = tasks.register("generate${variant.capitalize()}AccountClosureBackend", Exec) {
+        workingDir guguRepoRoot
+        commandLine guguNode, "scripts/build/prepare-android-backend.mts", variant
+        outputs.dir assets
+        outputs.upToDateWhen { false } // Revalidate the selected environment on every build.
+    }
+    tasks.matching { it.name == "pre${variant.capitalize()}Build" }.configureEach { dependsOn(prepare) }
+}
 
 repositories {
     flatDir{

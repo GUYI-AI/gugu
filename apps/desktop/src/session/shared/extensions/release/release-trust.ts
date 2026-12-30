@@ -19,11 +19,11 @@ import shippedTable from './release-keys.json'
 
 export type { SignedRelease }
 /** The contract's signature check, from the mirror (main) or its web copy (the page). */
-export type VerifyReleaseSignature = typeof verifyReleaseSignature
+type VerifyReleaseSignature = typeof verifyReleaseSignature
 
 /** The largest `release.json` the market accepts (release-contract.mjs) and the size of an Ed25519 signature. */
-export const MAX_RELEASE_MANIFEST_BYTES = 512 * 1024
-export const RELEASE_SIGNATURE_BYTES = 64
+const MAX_RELEASE_MANIFEST_BYTES = 512 * 1024
+const RELEASE_SIGNATURE_BYTES = 64
 
 /** Both paths are in the index. Observe the signature error immediately, but report a manifest failure first. */
 export async function readReleaseFiles(
@@ -80,7 +80,7 @@ const contractBytes = (bytes: Uint8Array) => new ContractBytes(bytes)
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /** A downloaded release as `verifyMarketRelease` checks it. */
-export interface MarketReleaseInput {
+interface MarketReleaseInput {
   appId: string
   version: string
   keyId: string
@@ -91,7 +91,7 @@ export interface MarketReleaseInput {
 }
 
 /** The checks that need the contract's signature check, bound to the one this side has (main: Node's; the page: the web copy). */
-export interface ReleaseChecks {
+interface ReleaseChecks {
   /**
    * Verifies a downloaded release against the trust table: signature, key scope and revocation, the release being for this
    * App and version, its app package being the one the index names, and this gugu being inside its signed desktop range.

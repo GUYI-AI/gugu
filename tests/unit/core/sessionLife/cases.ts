@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { hydrateLife, LifeProtocolError, OUTCOME_UNKNOWN, shouldStartOnHydrate, step } from '../../../../packages/core/src/local/session-life/step.ts'
 import { STAGES } from '../../../../packages/core/src/local/session-life/types.ts'
 import type {
-  AdmittedChannel, Attempt, AuthEpoch, Effect, Event, Gen, Hold, Life, PendingView,
+  AdmittedChannel, Attempt, Effect, Event, Gen, Hold, Life, PendingView,
   ProcessLease, ReceiptEvent, Seq, StageName, StageResult, StepContext, Timing, Transition,
 } from '../../../../packages/core/src/local/session-life/types.ts'
 
 const seq = (value: number) => value as Seq
-const G: Gen = { auth: 1 as AuthEpoch, attempt: 1 as Attempt }
-const NEXT: Gen = { auth: 1 as AuthEpoch, attempt: 2 as Attempt }
-const STALE: Gen = { auth: 0 as AuthEpoch, attempt: 1 as Attempt }
+const G: Gen = { attempt: 1 as Attempt }
+const NEXT: Gen = { attempt: 2 as Attempt }
+const STALE: Gen = { attempt: 0 as Attempt }
 const CTX: StepContext = { next: NEXT }
 const CAUSE = { name: 'StageRejected', message: 'fixture rejected before admission', code: 17 }
 const EXIT = { cause: CAUSE, code: 1, signal: null }
@@ -83,7 +83,7 @@ export const transitionCases: readonly { row: number; name: string; run: () => v
   { row: 8, name: 'sign-out remembers the prior user stop', run() { for (const h of [null, STOP]) { const r = decide(dormant(h), interrupt('sign-out')); effect(r, { e: 'write-hold', hold: { ...OUT, prior: h } }) } } },
   { row: 9, name: 'repeated sign-out is an identity transition', run() { noChange(dormant(OUT), interrupt('sign-out')) } },
   { row: 10, name: 'reaping or replacing a non-running session does not start it', run() { for (const s of [dormant(), dormant(STOP), dormant(OUT), dormant(FAILED)]) for (const r of ['version-switch', 'idle-reap'] as const) noChange(s, interrupt(r)) } },
-  { row: 11, name: 'failed keeps its cause through stop or sign-out', run() { for (const r of ['user-stop', 'sign-out'] as const) noChange(dormant(FAILED), interrupt(r)) } },
+  { row: 11, name: 'failed keeps its cause through stop or sign-out; a person\'s stop leaves it to the person', run() { noChange(dormant(FAILED), interrupt('sign-out')); const r = decide(dormant(FAILED), interrupt('user-stop')); const s = kind(r, 'failed'); const hold = { ...FAILED, awaitsPerson: true as const }; assert.ok(s.kind === 'failed'); assert.deepEqual(s.hold, hold); effect(r, { e: 'write-hold', hold }); noChange(s, interrupt('user-stop')) } },
   { row: 12, name: 'archive fails every queued row and clears the hold', run() { for (const s of [dormant(), dormant(FAILED)]) { const r = decide(s, interrupt('archive'), pending([5, 10])); kind(r, 'archived'); assert.deepEqual(r[1].filter(e => e.e === 'write-receipt').map(e => e.seq), [5, 10]); assert.deepEqual(r[1].filter(e => e.e === 'report-failure').map(e => e.seqs), [[5, 10]]); effect(r, { e: 'write-hold', hold: null }) } } },
   { row: 13, name: 'delete emits removal for every non-running state', run() { for (const s of [dormant(), dormant(FAILED), archived()]) effect(decide(s, interrupt('delete')), { e: 'remove' }) } },
   { row: 14, name: 'same-account sign-in restores stop or pumps an unheld queue', run() { const r = decide(dormant({ ...OUT, prior: STOP }), signedIn, pending([5, 10])); kind(r, 'dormant'); effect(r, { e: 'write-hold', hold: STOP }); kind(decide(dormant({ ...OUT, prior: STOP }), signedIn, pending([20])), 'starting'); kind(decide(dormant(OUT), signedIn, pending([20])), 'starting'); kind(decide(dormant(OUT), signedIn), 'dormant') } },
@@ -103,7 +103,7 @@ export const transitionCases: readonly { row: number; name: string; run: () => v
   { row: 28, name: 'turn-busy does not erase the outstanding admission identity', run() { const s = kind(decide(ready('idle-only', 'awaiting'), { k: 'turn-busy', gen: G }), 'ready'); assert.ok(s.kind === 'ready'); assert.deepEqual(s.admission, { kind: 'awaiting', seq: seq(10), idleSeen: false }) } },
   { row: 29, name: 'turn-idle pumps the waiting queue', run() { for (const timing of ['next-tool-call', 'idle-only'] as const) effect(decide(ready(timing, 'busy'), { k: 'turn-idle', gen: G }, pending([20])), { e: 'dispatch', gen: G, seq: seq(20), steer: false }) } },
   { row: 30, name: 'idle while free and empty changes nothing; idle while awaiting is remembered for the receipt', run() { noChange(ready('idle-only'), { k: 'turn-idle', gen: G }); const s = kind(decide(ready('idle-only', 'awaiting'), { k: 'turn-idle', gen: G }), 'ready'); assert.ok(s.kind === 'ready'); assert.deepEqual(s.admission, { kind: 'awaiting', seq: seq(10), idleSeen: true }) } },
-  { row: 10, name: 'v3.2: reconfigure is the way out of a failure: leftovers torn down, the session rests for the new start', run() { assert.equal(dormant(FAILED).kind, 'failed'); const r = decide(dormant(FAILED), interrupt('reconfigure')); kind(r, 'dormant'); effect(r, { e: 'write-hold', hold: null }); for (const reason of ['user-stop', 'sign-out', 'version-switch', 'idle-reap'] as const) noChange(dormant(FAILED), interrupt(reason)) } },
+  { row: 10, name: 'v3.2: reconfigure is the way out of a failure: leftovers torn down, the session rests for the new start', run() { assert.equal(dormant(FAILED).kind, 'failed'); const r = decide(dormant(FAILED), interrupt('reconfigure')); kind(r, 'dormant'); effect(r, { e: 'write-hold', hold: null }); for (const reason of ['sign-out', 'version-switch', 'idle-reap'] as const) noChange(dormant(FAILED), interrupt(reason)) } },
   { row: 20, name: 'N4: a retry of a failed batch does not tell its rows again; a row after the failure is told', run() {
     const retry = decide(dormant(FAILED), start, pending([5, 10, 20])); const s = kind(retry, 'starting'); assert.ok(s.kind === 'starting'); assert.equal(s.told, seq(10))
     const failedAgain = decide(s, { k: 'stage-fail', gen: NEXT, at: 'identity', cause: CAUSE }, pending([5, 10, 20]))
@@ -128,7 +128,7 @@ export const transitionCases: readonly { row: number; name: string; run: () => v
   { row: 40, name: 'start cannot release sign-out archive or delete', run() { for (const r of ['sign-out', 'archive', 'delete'] as const) noChange(stopping(r), start) } },
   { row: 41, name: 'late same-generation stage outputs are torn down individually', run() { for (const at of STAGES) { const out = output(at); const r = decide(stopping('user-stop'), { k: 'stage-ok', gen: G, out }); assert.deepEqual(r[1], [{ e: 'teardown', gen: G, have: { [out.at]: out.value } }]) } } },
   { row: 42, name: 'exit failure and turn observations do not change a stop destination', run() { const s = stopping('archive'); for (const e of [{ k: 'exit', gen: G, exit: EXIT }, { k: 'stage-fail', gen: G, at: 'identity', cause: CAUSE }, { k: 'turn-busy', gen: G }, { k: 'turn-idle', gen: G }] as const) noChange(s, e) } },
-  { row: 43, name: 'old-epoch receipts settle during teardown and accepted alone marks read', run() { const s = stopping('sign-out'); for (const e of [accepted, rejected]) { const r = decide(s, e); assert.equal(r[0], s); assert.equal(r[1].some(x => x.e === 'mark-source-read'), e.result === 'accepted') } } },
+  { row: 43, name: 'receipts settle during sign-out teardown and accepted alone marks read', run() { const s = stopping('sign-out'); for (const e of [accepted, rejected]) { const r = decide(s, e); assert.equal(r[0], s); assert.equal(r[1].some(x => x.e === 'mark-source-read'), e.result === 'accepted') } } },
   { row: 44, name: 'settled uses destination and durable barriers and closes dispatching as unknown', run() { const settled: Event = { k: 'settled', gen: G }; for (const s of [stopping('user-stop'), stoppingFailed()]) { const old = decide(s, settled, pending([5], [10])); assert.ok(old[0].kind === 'dormant' || old[0].kind === 'failed'); effect(old, { e: 'write-receipt', seq: seq(10), receipt: { state: 'unknown' } }); kind(decide(s, settled, pending([20])), 'starting') } kind(decide(stopping('sign-out'), settled, pending([20])), 'dormant'); kind(decide(stopping('archive'), settled, pending([20])), 'archived'); effect(decide(stopping('delete'), settled), { e: 'remove' }); kind(decide(decide(stopping(), start)[0], settled), 'starting'); kind(decide(stopping(), settled), 'dormant') } },
   { row: 45, name: 'archived delivery can only fail the new row', run() { const s = archived(); const r = decide(s, deliver); assert.equal(r[0], s); assert.deepEqual(r[1].map(e => e.e), ['write-receipt', 'report-failure']) } },
   { row: 46, name: 'restore clears archive without auto-starting', run() { kind(decide(archived(), { k: 'restore' }, pending([20])), 'dormant') } },

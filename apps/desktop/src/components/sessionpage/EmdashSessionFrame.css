@@ -11,6 +11,18 @@
   height: 100%;
 }
 
+/* @@@session-frame-layer — the session page's popups are drawn inside the frame's stacking context, so no z-index of
+   theirs passes the notice stack, which sits under every dialog. While one of them is modal (a portal in the mount with a
+   backdrop as its child) the frame rises to the modal layer. Child combinators only: ❌ nothing the page draws while an
+   answer streams can match. */
+[data-emdash-slot] {
+  z-index: 5;
+}
+
+[data-emdash-slot]:has(.gg-session-frame-host > .gugu-skin > [data-base-ui-portal] > :is(.gg-sheet-backdrop, .gg-dialog-backdrop, [data-slot='sheet-overlay'], [data-slot='dialog-overlay'])) {
+  z-index: var(--z-modal);
+}
+
 .gg-session-frame-placeholder {
   position: absolute;
   inset: 0;

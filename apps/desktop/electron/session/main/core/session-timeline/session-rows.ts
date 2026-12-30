@@ -1,9 +1,11 @@
+import { readdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { ptyTurnEnds } from '../sessions/pty-turn-ends';
 import type { IndexSource } from '../session-index/worker';
 import { and, desc, eq, isNull, type SQL } from 'drizzle-orm';
 import { readProjects } from '@main/core/projects/operations/getProjects';
 import { resolveAgentHome } from '@gugu/session-core/agents/plugins/helpers';
-import { mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
+import { agentHomesHome, mcpToolNamesOn } from '@gugu/session-core/agents/plugins';
 import type { GuguToolSpelling } from '@gugu/session-core/acp';
 import {
   type SessionpageProjectSummary,
@@ -18,6 +20,7 @@ import { locateRecordPlace, locateSessionRecord, type SessionRecordLocation } fr
 import type { RecordPlace } from './record-place';
 import { journalHasTurns, journalLocator } from '../sessions/session-journal';
 import { sessionLife } from '../sessions/session-life';
+import { sandboxConfigRoot } from '../sessions/sandbox-home';
 import { isAgentActive, parseAgentStatus } from '@gugu/core/shared/agentStatus';
 import { knownHarnessConfigRoots } from '@main/core/agent-hooks/harness-config-roots';
 
@@ -91,7 +94,7 @@ function managedConfigRootFor(providerId: string | null): {
       providerId: id,
       injectionMode: bundle.injectionMode,
       configRoot: bundle.configRoot,
-      guguHome: process.env.GUGU_HOME ?? '',
+      guguHome: agentHomesHome(process.env),
       osHomeDir: process.env.HOME ?? '',
       sourceEnv: process.env,
     });
@@ -159,6 +162,8 @@ function toolSpellingFor(row: SessionRow): GuguToolSpelling {
 
 /** Where the row's harness keeps its records: the roots looked in, whichever session's record; a string: why none. */
 function recordHomes(row: SessionRow, managedOnly: boolean) {
+  // Only in its own folder, whatever it says of itself (`sandbox-home.ts`).
+  if (row.config?.sandbox) return { provider: row.provider, managedConfigRoot: sandboxConfigRoot(row.id), managedOnly: true, fallbackConfigRoots: [] };
   const managed = managedConfigRootFor(row.provider);
   if (managed.problem) return managed.problem;
   const legacy = managedOnly && managed.root ? null : connectionRootFor(row);
@@ -186,7 +191,7 @@ export function locateRow(row: SessionRow, managedOnly = false): SessionRecordLo
  * Where an ACP session's records are, for its journal to name which (`source` lines, `fold.ts`): the row's id is not
  * read, so a record the row has not caught up with, or has moved on from, is read all the same. Null: no harness record.
  */
-export function placeRow(row: SessionRow): RecordPlace | null {
+function placeRow(row: SessionRow): RecordPlace | null {
   const homes = recordHomes(row, false);
   if (typeof homes === 'string') return null;
   const place = locateRecordPlace(homes);
@@ -204,6 +209,30 @@ export async function sessionRecordFile(sessionId: string) {
   const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
   const path = await createSessionRecordSource(location.locator, { readMode: 'snapshot' }).recordPath?.().catch(() => null);
   return path?.endsWith('.jsonl') ? { harness: location.locator.harness, path } : null;
+}
+
+/**
+ * No record is written under the session's id: its source found none, and every place it looks in could be read. False
+ * when that cannot be told: a source that names no record file, or a folder it could not open and passed over as empty.
+ * `archived`: whether an archived record counts as one written; a resume does not read an archive.
+ */
+export async function recordAbsent(sessionId: string, { archived = true } = {}): Promise<boolean> {
+  const row = readSessionRow(sessionId);
+  const location = row ? locateRow(row) : null;
+  if (!location?.supported) return false;
+  const { locator } = location;
+  const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
+  if (await createSessionRecordSource(locator, archived ? { readMode: 'snapshot' } : {}).recordPath?.() !== null) return false;
+  for (const folder of [...locator.roots, ...(locator.recordPath ? [dirname(locator.recordPath)] : [])]) {
+    try {
+      await readdir(folder, { recursive: true });
+    } catch (error) {
+      const { code, path } = error as NodeJS.ErrnoException;
+      // Only the folder itself may be missing: one inside it that went meanwhile left the rest unread.
+      if (code !== 'ENOENT' || path !== folder) return false;
+    }
+  }
+  return true;
 }
 
 /**

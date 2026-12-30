@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createZstdDecompress } from 'node:zlib';
 import Database from 'better-sqlite3';
+import { plainCodexPath } from '@gugu/core/local/codex-rollout-path';
 import { verifyNativeHistoryPrefix } from '@gugu/session-plugins/agents/codex-history';
 import { sameRolloutSegment, type CodexTaskHistoryFile, type CodexTaskScan, type CodexTaskSourceRow } from '@shared/core/session-import/codex-tasks';
 
@@ -23,7 +24,7 @@ function stamp(stat: Stats) {
   return [stat.dev, stat.ino, stat.size, stat.mtimeMs].join(':');
 }
 
-type IndexedTask = { id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
+type IndexedTask = { name?: string; id: string; title: string; cwd: string; rollout_path: string; updated_at: number };
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -143,6 +144,7 @@ async function readSessionIndex(path: string, managedIds?: string[]): Promise<In
   try { await input.read(header, 0, header.length, 0); } finally { await input.close(); }
   let temporary: string | undefined;
   let database: Database.Database | undefined;
+  const plain = (rows: IndexedTask[]) => rows.map(row => ({ ...row, cwd: plainCodexPath(row.cwd), rollout_path: plainCodexPath(row.rollout_path) }));
   try {
     let readable = path;
     if (header[18] === 2 && header[19] === 2 && !await hasWal()) {
@@ -158,11 +160,14 @@ async function readSessionIndex(path: string, managedIds?: string[]): Promise<In
     database = new Database(readable, { readonly: true, fileMustExist: true });
     database.pragma('query_only = ON');
     // A provider fork can be a live thread with a null thread_source. The user-task filter only applies to discovery.
+    const columns = database.pragma('table_info(threads)') as { name: string }[];
+    const title = columns.some(column => column.name === 'name') ? 'title, name' : 'title';
+    const select = `SELECT id, ${title}, cwd, rollout_path, updated_at FROM threads`;
     if (managedIds) {
-      const query = database.prepare('SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE id = ?');
-      return managedIds.flatMap(id => query.all(id) as IndexedTask[]);
+      const query = database.prepare(`${select} WHERE id = ?`);
+      return plain(managedIds.flatMap(id => query.all(id) as IndexedTask[]));
     }
-    return database.prepare("SELECT id, title, cwd, rollout_path, updated_at FROM threads WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id").all() as IndexedTask[];
+    return plain(database.prepare(`${select} WHERE thread_source = 'user' AND archived = 0 ORDER BY updated_at DESC, id`).all() as IndexedTask[]);
   } finally {
     database?.close();
     if (temporary) await rm(temporary, { recursive: true, force: true });
@@ -200,10 +205,10 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
       if (!file) throw Object.assign(new Error('Missing primary rollout'), { code: 'ENOENT' });
       if (wanted) {
         const pick = wanted.get(file.path) ?? wanted.get(resolve(sourceRoot, file.relativePath));
-        if (!pick || pick.id !== row.id || pick.cwd !== row.cwd) return;
+        if (!pick || pick.id !== row.id || plainCodexPath(pick.cwd) !== row.cwd) return;
       }
       const meta = await sessionMeta(file);
-      if (meta.id !== row.id || meta.cwd !== row.cwd) throw new Error('Index and rollout disagree');
+      if (meta.id !== row.id || plainCodexPath(meta.cwd) !== row.cwd) throw new Error('Index and rollout disagree');
       const files: CodexTaskHistoryFile[] = [];
       const revisions: unknown[] = [];
       const stamps: string[] = [];
@@ -236,7 +241,8 @@ export async function scanCodexTasks(sourceRoot: string, selection?: CodexTaskSe
       const revision = createHash('sha256').update(JSON.stringify([metadata, revisions])).digest('hex');
       // Keep the released revision byte-for-byte stable.
       files.forEach((file, i) => { file.stamp = stamps[i]; });
-      return { ...metadata, revision };
+      const name = row.name?.trim();
+      return { ...metadata, revision, ...(name && { title: name, named: true }) };
     } catch (error) {
       if (missing(error)) return { id: row.id, title, reason: 'missing-original' };
       const dependency = (error as NodeJS.ErrnoException).code === 'HISTORY_DEPENDENCY';

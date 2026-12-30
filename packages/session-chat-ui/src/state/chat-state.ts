@@ -89,6 +89,7 @@ export type ChatSessionState = {
   setPendingMessages(messages: readonly PendingPrompt[]): void;
   setTerminals(terminals: readonly TerminalState[]): void;
   setGenerating(generating: boolean): void;
+  setRetrying(retry: TurnRetry | null): void;
   /**
    * The host's one word for whether the turn it draws next is still starting, and at which phase: its agent's lifecycle
    * is not working yet. The live line reads it once no input copy carries the phase (the turn holds the input), as the
@@ -108,7 +109,15 @@ export type ChatSessionState = {
   setBodySize(messageId: string, size: BodySize): void;
   /** What the host read of a chat file a message links (`onFileLinksShown`), each time it changes: its pills are built with it. */
   setFileReading(href: string, reading: FileReading): void;
+  /** What the host read of a quoted message that is not in this transcript (`onQuoteLineMount`'s `messageId`), each time it changes. */
+  setQuotedMessage(messageId: string, message: QuotedMessage): void;
 };
+
+/**
+ * A quoted message as the host read it: its sender (the name as the reader sees it, and the address) and its words,
+ * `gone` when it was retracted. `null`: the reader cannot read it (no access, or the read failed).
+ */
+export type QuotedMessage = { from: string | null; fromId: string | null; content: string; gone: boolean } | null;
 
 /** A MessageBody as the host drew it, in px. */
 export type BodySize = { width: number; height: number };
@@ -128,6 +137,7 @@ export type ChatSessionSnapshot = {
    * 「跑完了没」—— 跑完之前没有哪一段算最终回复,也就没有哪一段该有复制按钮。
    */
   readonly generating: boolean;
+  readonly retrying: TurnRetry | null;
   /** See `setTurnStarting`. */
   readonly turnStarting: PendingPrompt['starting'] | null;
   /**
@@ -142,6 +152,8 @@ export type ChatSessionSnapshot = {
   bodySize(messageId: string): BodySize | undefined;
   /** What the host read of the chat files messages link, by link; kept with the conversation like `bodySize`. */
   readonly fileReadings: ReadonlyMap<string, FileReading>;
+  /** What the host read of a quoted message (`setQuotedMessage`); `undefined` until it has read it. */
+  quotedMessage(messageId: string): QuotedMessage | undefined;
   terminalSnapshot(terminalId: string): TerminalState | null;
 };
 
@@ -164,6 +176,8 @@ export type ConnectSessionSource = {
     pendingPermissions: readonly AcpPermissionRequest[];
     /** runtime 投影出来的忙态(见 session-runtime machine `projectSessionState`)。 */
     isGenerating?: boolean;
+    activeTurnId?: string | null;
+    retrying?: { since: number } | null;
   }>;
   terminals?: LiveReadable<readonly TerminalState[]>;
 };
@@ -347,10 +361,13 @@ function sameBackgroundTasks(a: BackgroundTasks, b: BackgroundTasks): boolean {
   );
 }
 
+type TurnRetry = { turnId: string; since: number };
+
 function createSessionState(transcript: TranscriptApi): ChatSessionState {
   const [deliveries, writeDelivery] = createStore<Record<string, DeliveryMessagePresentation | undefined>>(Object.create(null));
   const [bodySizes, setBodySizes] = createSignal<ReadonlyMap<string, BodySize>>(new Map());
   const [fileReadings, setFileReadings] = createSignal<ReadonlyMap<string, FileReading>>(new Map());
+  const [quotedMessages, setQuotedMessages] = createSignal<ReadonlyMap<string, QuotedMessage>>(new Map());
   const [permissions, setPermissions] = createSignal<readonly AcpPermissionRequest[]>([]);
   const [plan, setPlan] = createSignal<SessionPlans | null>(null);
   const [pendingPrompt, setPendingPrompt] = createSignal<PendingPrompt | null>(null);
@@ -358,6 +375,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     equals: (before, next) => before.size === next.size && [...before].every(id => next.has(id)),
   });
   const [pendingMessages, setPendingMessages] = createSignal<readonly PendingPrompt[]>([]);
+  const [retrying, setRetrying] = createSignal<TurnRetry | null>(null);
   const [generating, setGenerating] = createSignal(false);
   const [turnStarting, setTurnStarting] = createSignal<PendingPrompt['starting'] | null>(null);
   const [condition, setCondition] = createSignal<SessionCondition | null>(null);
@@ -391,6 +409,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
       return pendingPrompt();
     },
     get pendingMessages() { return pendingMessages(); },
+    get retrying() { return retrying(); },
     get generating() {
       return generating();
     },
@@ -402,6 +421,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     deliveredMessage: id => deliveries[id],
     bodySize: (messageId) => bodySizes().get(messageId),
     get fileReadings() { return fileReadings(); },
+    quotedMessage: messageId => quotedMessages().get(messageId),
     get backgroundTasks() {
       return backgroundTasks();
     },
@@ -417,6 +437,7 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
     setPendingPrompt,
     setPendingMessages,
     setNativePublicationFailures: ids => setNativePublicationFailures(new Set(ids)),
+    setRetrying,
     setGenerating,
     setTurnStarting,
     setCondition,
@@ -433,6 +454,12 @@ function createSessionState(transcript: TranscriptApi): ChatSessionState {
       const known = fileReadings().get(href);
       if (known && known.name === reading.name && known.reason === reading.reason) return;
       setFileReadings(new Map(fileReadings()).set(href, reading));
+    },
+    setQuotedMessage: (messageId, message) => {
+      const known = quotedMessages().get(messageId);
+      if (known !== undefined && (known === message || (known && message && known.from === message.from && known.fromId === message.fromId
+        && known.content === message.content && known.gone === message.gone))) return;
+      setQuotedMessages(new Map(quotedMessages()).set(messageId, message));
     },
     setTerminals: (next) => setTerminals(new Map(next.map(terminal => [terminal.terminalId, terminal]))),
   };
@@ -472,6 +499,8 @@ export function connectSession(
     const snapshot = source.sessionState.getSnapshot();
     state.session.setPermissions(snapshot?.pendingPermissions ?? []);
     state.session.setGenerating(snapshot?.isGenerating ?? false);
+    state.session.setRetrying(snapshot?.activeTurnId && snapshot.retrying
+      ? { turnId: snapshot.activeTurnId, since: snapshot.retrying.since } : null);
   };
 
   const syncPlan = (): void => {

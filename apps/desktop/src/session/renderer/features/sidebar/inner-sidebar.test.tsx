@@ -49,6 +49,7 @@ type Live = {
   viewParamsStore: Record<string, unknown>;
   shownMore: Set<string>;
   navigate: (view: string, params: Record<string, unknown>) => void;
+  navigateTransient: (view: string, params: Record<string, unknown>) => void;
 };
 vi.hoisted(() => {
   vi.stubEnv('GUGU_SUPABASE_URL', 'http://127.0.0.1:9');
@@ -61,7 +62,9 @@ const state = vi.hoisted(() => ({
   placementReads: 0,
   openChatOnScreen: vi.fn(),
   navigateToGroupRoot: vi.fn(),
-  showGroupOnScreen: vi.fn(),
+  /** Inside `history.step`: the back stack records what moves the window there as the person's own step. */
+  inStep: false,
+  showGroupOnScreen: vi.fn((..._args: unknown[]) => state.inStep),
   openInfoTab: vi.fn(),
   closeInfoTab: vi.fn(),
   infoShown: false,
@@ -89,7 +92,7 @@ vi.mock('@renderer/features/chats/chat-tabs/chat-layouts', () => ({
 }));
 // The sample project's column has its own file (sample-inner-sidebar.test.tsx); here no account shows the sample.
 vi.mock('@renderer/lib/stores/app-state', () => ({
-  appState: { get navigation() { return state.live; } },
+  appState: { get navigation() { return state.live; }, history: { step: (go: () => void) => { state.inStep = true; try { go(); } finally { state.inStep = false; } }, follow: () => {} } },
   sidebarStore: {
     get placement() {
       state.placementReads += 1;
@@ -112,8 +115,8 @@ vi.mock('@renderer/lib/stores/app-state-ref', async () => {
 vi.mock('@renderer/lib/drop-highlight', async (original) => ({ ...(await original<object>()), showDropHighlight: (...args: unknown[]) => state.showDropHighlight(...args) }));
 vi.mock('@renderer/features/sessions/set-session-parent-flow', () => ({ moveSessionUnder: (...args: unknown[]) => state.moveSessionUnder(...args) }));
 vi.mock('./sidebar-session-item', () => ({
-  SidebarSessionItem: ({ sessionId, agentAvatar, joined }: { sessionId: string; agentAvatar?: boolean; joined?: { chatId: string; home: { chatId: string; name: string } | null } }) => (
-    <div data-session-row={sessionId} data-agent-avatar={agentAvatar === true || undefined} data-stays-in-group={joined ? true : undefined} data-joined-to={joined?.chatId} data-home-group={joined?.home ? `${joined.home.chatId}:${joined.home.name}` : undefined} />
+  SidebarSessionItem: ({ sessionId, depth, hasChildren, expanded, agentAvatar, joined }: { sessionId: string; depth?: number; hasChildren?: boolean; expanded?: boolean; agentAvatar?: boolean; joined?: { chatId: string; home: { chatId: string; name: string } | null } }) => (
+    <div data-session-row={sessionId} data-depth={depth} aria-expanded={hasChildren ? expanded : undefined} data-agent-avatar={agentAvatar === true || undefined} data-stays-in-group={joined ? true : undefined} data-joined-to={joined?.chatId} data-home-group={joined?.home ? `${joined.home.chatId}:${joined.home.name}` : undefined} />
   ),
 }));
 
@@ -126,6 +129,10 @@ state.live = observable({
     this.currentViewId = view;
     this.pageViewId = view;
     this.viewParamsStore = { [view]: params };
+  },
+  // The window following the screen: the same arrival (the real one differs only in the back stack).
+  navigateTransient(view: string, params: Record<string, unknown>) {
+    this.navigate(view, params);
   },
 });
 // The sessions and their agents are observable too (the sidebar store and the bindings are mobx).
@@ -144,7 +151,7 @@ state.toggleIdleExpanded.mockImplementation((key: string) => runInAction(() => {
 }));
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
 const { readComposerVerb, setComposerVerb } = await import('@/lib/composerVerbBridge');
-const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView, useInnerSidebarPresent } = await import('@/lib/innerSidebarBridge');
+const { setInnerSidebarTopicsAll, publishInnerSidebarTopicsView } = await import('@/lib/innerSidebarBridge');
 // Which chat has every topic expanded, as the bridge holds it (the shell rows read it through useInnerSidebarTopicsAll).
 const readInnerSidebarTopicsAll = () => ((window as unknown as Record<string, unknown>).__GUGU_INNER_SIDEBAR_TOPICS_ALL__ as string | undefined) ?? null;
 const { installShellSlots, readShellSlots } = await import('@/lib/shellSlots');
@@ -170,6 +177,7 @@ const sections = () => [...host.querySelectorAll<HTMLElement>('[data-inner-sideb
 // The rows of 「My agents」 (created here); 「From other groups」 is its own block below them (joinedRows).
 const sessionRows = () => [...host.querySelectorAll<HTMLElement>('[data-session-row]')].filter((row) => !row.closest('[data-inner-joined-agents]')).map((row) => row.dataset.sessionRow);
 const joinedRows = () => [...host.querySelectorAll<HTMLElement>('[data-inner-joined-agents] [data-session-row]')].map((row) => row.dataset.sessionRow);
+const joinedRow = (id: string) => host.querySelector<HTMLElement>(`[data-inner-joined-agents] [data-session-row="${id}"]`)!;
 const moreRows = () => [...host.querySelectorAll<HTMLElement>('[data-more-row]')].map((row) => row.textContent);
 // The screen's one column, attached to the stable navigation entry.
 const FocusedBlock = observer(function FocusedBlock() {
@@ -187,11 +195,6 @@ const expandButton = () => host.querySelector<HTMLElement>('[data-shell-restore-
 const agentsCount = () => host.querySelector('[data-inner-sidebar-section="agents"] [data-inner-agents-count]')?.textContent;
 const topicsView = (chatId: string, fields: { total: number; calling?: number }) =>
   act(() => publishInnerSidebarTopicsView({ chatId, calling: 0, ...fields }));
-let shellColumnPresent = false;
-function ShellProbe() {
-  shellColumnPresent = useInnerSidebarPresent();
-  return null;
-}
 
 // jsdom has no Web Animations: a block's column track moving on the spring would call Element.animate. These tests are
 // about where each fold lands, so they ask for reduced motion, which the track honours by placing at once.
@@ -318,15 +321,65 @@ describe('inner sidebar', () => {
     sidebarStore.expandedSessionIds.delete('member-only');
   });
 
-  it('「From other groups」 lists a sub-agent pulled into this group on its own row, beside its parent that is a member too', async () => {
-    // mine-elsewhere (agent-b, created in a DM) is not a member; its sub-agent was pulled into Planning. member-only's sub-agent was too.
-    state.items = [...state.items, item('elsewhere-child', 'p-y', running, 0, 'mine-elsewhere'), item('member-only-child', 'p-y', idle, 0, 'member-only')];
-    state.agents = new Map([...state.agents, ['elsewhere-child', 'agent-e-child'], ['member-only-child', 'agent-m-child']]);
-    rosters({ 'group': ['agent-a', 'agent-m', 'agent-e-child', 'agent-m-child', 'human'], 'shop-chat': ['agent-a', 'agent-m'] });
+  const memberOnlyChildJoined = () => {
+    // member-only's sub-agent was pulled into Planning as well.
+    state.items = [...state.items, item('member-only-child', 'p-y', idle, 0, 'member-only')];
+    state.agents = new Map([...state.agents, ['member-only-child', 'agent-m-child']]);
+    rosters({ 'group': ['agent-a', 'agent-m', 'agent-m-child', 'human'], 'shop-chat': ['agent-a', 'agent-m'] });
+  };
+
+  it('「From other groups」 keeps the hierarchy: a sub-agent pulled into this group hangs under its parent that is a member too, folded like My agents (shuxue 12-19)', async () => {
+    memberOnlyChildJoined();
     openChat('group');
     await render();
     expect(sessionRows()).toEqual(['mine-in-group']);
-    expect(joinedRows().sort()).toEqual(['elsewhere-child', 'member-only', 'member-only-child']);
+    expect(joinedRows(), 'folded: only the parent').toEqual(['member-only']);
+    expect(joinedRow('member-only').getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('「From other groups」 opens a parent with the same expanded state as My agents (sidebarStore.expandedSessionIds)', async () => {
+    memberOnlyChildJoined();
+    sidebarStore.expandedSessionIds.add('member-only');
+    openChat('group');
+    await render();
+    expect(joinedRows()).toEqual(['member-only', 'member-only-child']);
+    expect(joinedRow('member-only').getAttribute('aria-expanded')).toBe('true');
+    expect(joinedRow('member-only').dataset.depth).toBe('0');
+    expect(joinedRow('member-only-child').dataset.depth).toBe('1');
+    sidebarStore.expandedSessionIds.delete('member-only');
+  });
+
+  it('「From other groups」 opens the parents of the session open in the main area once, as My agents does (#2630)', async () => {
+    memberOnlyChildJoined();
+    openChat('group');
+    await render();
+    openSession('member-only-child', true);
+    await render();
+    expect(sidebarStore.expandSessions).toHaveBeenCalledWith(['member-only']);
+    vi.mocked(sidebarStore.expandSessions).mockClear();
+  });
+
+  it('「From other groups」 hangs a grandchild under its nearest ancestor that is a member when the generation between is not', async () => {
+    state.items = [...state.items, item('member-only-child', 'p-y', running, 0, 'member-only'), item('member-only-grandchild', 'p-y', idle, 0, 'member-only-child')];
+    state.agents = new Map([...state.agents, ['member-only-child', 'agent-m-child'], ['member-only-grandchild', 'agent-m-grandchild']]);
+    rosters({ 'group': ['agent-a', 'agent-m', 'agent-m-grandchild', 'human'], 'shop-chat': ['agent-a', 'agent-m'] });
+    sidebarStore.expandedSessionIds.add('member-only');
+    openChat('group');
+    await render();
+    expect(joinedRows(), 'the child is not a member: not listed').toEqual(['member-only', 'member-only-grandchild']);
+    expect(joinedRow('member-only-grandchild').dataset.depth).toBe('1');
+    sidebarStore.expandedSessionIds.delete('member-only');
+  });
+
+  it('「From other groups」 lists a sub-agent whose parent is not a member on its own row', async () => {
+    // mine-elsewhere (agent-b, created in a DM) is not a member; its sub-agent was pulled into Planning.
+    state.items = [...state.items, item('elsewhere-child', 'p-y', running, 0, 'mine-elsewhere')];
+    state.agents = new Map([...state.agents, ['elsewhere-child', 'agent-e-child']]);
+    rosters({ 'group': ['agent-a', 'agent-m', 'agent-e-child', 'human'], 'shop-chat': ['agent-a', 'agent-m'] });
+    openChat('group');
+    await render();
+    expect(joinedRows().sort()).toEqual(['elsewhere-child', 'member-only']);
+    expect(joinedRow('elsewhere-child').dataset.depth).toBe('0');
   });
 
   it('the 「From other groups」 sub-title sits below 「My agents」 in the hierarchy: same left edge, not the section-title type (owner 12-07)', async () => {
@@ -337,11 +390,11 @@ describe('inner sidebar', () => {
     const selectorOf = (declaration: string) => css.split('}').find((rule) => rule.includes(declaration))!.split('{')[0].trim();
     const mine = host.querySelector('[data-inner-sidebar-section="agents"] > :first-child')!;
     const joined = host.querySelector('[data-inner-joined-agents] > :first-child')!;
-    for (const declaration of ['padding: 4px 12px 6px 26px', 'font-size: var(--font-body); font-weight: 400']) {
+    for (const declaration of ['padding: 4px 11px 6px 42px', 'font-size: var(--font-body); font-weight: 400']) {
       expect(mine.matches(selectorOf(declaration)), `My agents title: ${declaration}`).toBe(true);
       expect(joined.matches(selectorOf(declaration)), `From other groups sub-title: ${declaration}`).toBe(false);
     }
-    expect(joined.matches(selectorOf('padding: 10px 12px 0 26px')), 'From other groups sub-title: same 26px left edge').toBe(true);
+    expect(joined.matches(selectorOf('padding: 10px 12px 0 42px')), 'From other groups sub-title: same 42px left edge').toBe(true);
   });
 
   it('no 「From other groups」 block when none of my agents was pulled in', async () => {
@@ -427,6 +480,7 @@ describe('inner sidebar', () => {
     // Creating shows the group without going back to its timeline (that would leave the creation it just opened).
     expect(state.navigateToGroupRoot).toHaveBeenCalledTimes(2);
     expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('group', false, undefined);
+    expect(state.showGroupOnScreen, 'a step of its own: Back returns to where the person pressed it').toHaveLastReturnedWith(true);
 
     openChat('shop-chat');
     await render();
@@ -435,7 +489,7 @@ describe('inner sidebar', () => {
     expect(state.showGroupOnScreen).toHaveBeenLastCalledWith('shop-chat', false, undefined);
   });
 
-  it('the head row carries the group\'s chat-list mark: calls in the main chat and its topics as a red count, else a grey dot for main-chat news (shuxue 12-18)', async () => {
+  it('the head row carries the main chat\'s own mark: its calls as a red count, else a grey dot for its news; topics never add to it (shuxue 12-19)', async () => {
     const mark = () => host.querySelector<HTMLElement>('[data-inner-head="group"] .gg-avatar-unread-mark');
     // Opened on a topic: the main chat is not on screen, so its 3 calls are only reachable from the head row.
     publishChatSummaries([
@@ -447,12 +501,15 @@ describe('inner sidebar', () => {
     openChat('topic');
     openChat('group');
     await render();
-    // The same number as the group's line in the chat list (chatLineCalls): 3 here + 2 in its topic; a hidden topic and another group's do not count.
-    expect(mark()?.textContent).toBe('5');
+    // The main chat's own calls only: the topic's 2 are on the topic row (the group's chat-list line is the one that adds them up).
+    expect(mark()?.textContent).toBe('3');
     // News that does not call me in the main chat: the list row's grey dot.
     act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(2, 0) }]));
     expect(mark()?.dataset.shape).toBe('dot');
-    // News only in a topic, not calling me: the list row shows nothing, nor does the head (the topic row has its own dot).
+    // Calls only in topics, the main chat read: nothing on the head (the topic rows carry them).
+    act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', ...unread(2) }]));
+    expect(mark()).toBeNull();
+    // News only in a topic, not calling me: nothing on the head either.
     act(() => publishChatSummaries([{ id: 'group', kind: 'group', name: 'Planning', ...unread(0) }, { id: 'topic', kind: 'topic', source_chat_id: 'group', name: 'Notes', ...unread(1, 0) }]));
     expect(mark()).toBeNull();
   });
@@ -610,7 +667,7 @@ describe('inner sidebar', () => {
 
     openChat('group');
     await render();
-    expect(readPanelToggle('column:inner')).toMatchObject({ open: false, label: 'sidebar.expandInner' });
+    expect(readPanelToggle('column:inner')).toMatchObject({ open: false });
     await act(async () => expandButton()!.click());
     expect(folded()).toBe(false);
     expect(expandButton()).toBeNull();
@@ -627,11 +684,8 @@ describe('inner sidebar', () => {
   });
 
   it('opening one of its agents keeps the column; a direct message or another session closes it', async () => {
-    const shell = createRoot(document.createElement('div'));
-    await act(async () => shell.render(<ShellProbe />));
     openChat('group');
     await render();
-    expect(shellColumnPresent).toBe(true);
     openSession('mine-in-group', true);
     await render();
     expect(host.querySelector('[data-inner-sidebar-chat="group"]')).not.toBeNull();
@@ -641,12 +695,9 @@ describe('inner sidebar', () => {
     await render();
     expect(host.querySelector('[data-region="inner-sidebar"]')).toBeNull();
     expect(innerSidebarChat.get()).toBeNull();
-    // Still there for the window: a click on any group block moves it onto that group.
-    expect(shellColumnPresent).toBe(true);
     openChat('dm');
     await render();
     expect(host.querySelector('[data-region="inner-sidebar"]')).toBeNull();
-    act(() => shell.unmount());
   });
 
   it('opens a group-born agent in its own group when it works in another group’s folder', async () => {
@@ -756,7 +807,7 @@ describe('one screen owns one conversation list', () => {
     expect([...sidebarFolds].filter((fold) => fold.startsWith('block:'))).toEqual([]);
     await act(async () => readPanelToggle('column:inner')!.toggle());
     expect(screenColumnFolded()).toBe(false);
-    expect(readPanelToggle('column:inner')).toMatchObject({ open: true, label: 'sidebar.collapseInner' });
+    expect(readPanelToggle('column:inner')).toMatchObject({ open: true });
   });
 });
 

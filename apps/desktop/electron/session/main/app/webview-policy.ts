@@ -6,16 +6,17 @@ import {
 } from '@main/core/browser/webview-security';
 import {
   appBridgePreloadCandidates,
-  hardenAppWebviewPreferences,
+  hardenAppDocumentPreferences,
   isAllowedAppNavigation,
   resolveAppBridgePreload,
   stripAppWebviewParams,
   validateAppWebviewAttach,
 } from '@main/core/app-pages/webview';
 import { configuredAppIds, appIdForSession } from '@main/core/app-pages/partitions';
+import { pageStorageAccount } from '@main/core/apps/apps-root';
 import { log } from '@main/lib/logger';
 import { PAGE_EXIT_COMMANDS } from '@shared/extensions/host-actions';
-import { appIdFromPartition } from '@shared/extensions/partition';
+import { isAppPartition } from '@shared/extensions/partition';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
 
 /**
@@ -53,6 +54,10 @@ export function registerWebviewAttachPolicy(): void {
 export function governWebContents(contents: WebContents): void {
   if (governed.has(contents)) return;
   governed.add(contents);
+  // By session, the same way the bridge knows whose document is calling: a page view, a background window or a
+  // surface window of an App needs no rule of its own.
+  const appId = appIdForSession(contents.session);
+  if (appId) guardAppDocument(contents, appId);
   contents.on('will-attach-webview', handleWillAttachWebview);
   contents.on('did-attach-webview', (_event, attached) => handleDidAttachWebview(attached));
 }
@@ -72,14 +77,14 @@ function handleWillAttachWebview(
     return;
   }
 
-  if (appIdFromPartition(partition)) {
-    const validation = validateAppWebviewAttach(params, configuredAppIds());
+  if (isAppPartition(partition)) {
+    const validation = validateAppWebviewAttach(params, configuredAppIds(), pageStorageAccount());
     if (!validation.ok) {
       event.preventDefault();
       log.warn('Denied extension webview attachment', { reason: validation.reason });
       return;
     }
-    hardenAppWebviewPreferences(webPreferences);
+    hardenAppDocumentPreferences(webPreferences);
     stripAppWebviewParams(params);
     // The bridge, and only now: hardening deletes whatever preload the renderer
     // asked for precisely so that *this* line is the one that decides. A preload
@@ -108,6 +113,24 @@ function handleWillAttachWebview(
   });
 }
 
+/** What any App document may do with its own web contents: stay on its bundle and open no window. */
+function guardAppDocument(contents: WebContents, appId: string): void {
+  // An extension may render; it may not spawn windows. A new window sits
+  // outside the tab the user opened and outside the sandbox they agreed to.
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const stay = (event: { preventDefault(): void }, url: string) => {
+    if (isAllowedAppNavigation(url, appId)) return;
+    event.preventDefault();
+    log.warn('Blocked extension navigation away from its bundle', { extensionId: appId });
+    // And the App's author hears it, pointed at gugu.openBrowserTab (统筹 06:52) — not a silence.
+    void import('@main/core/app-pages/bindings').then(({ reportBlockedNavigation }) => reportBlockedNavigation(contents.id, url));
+  };
+  contents.on('will-navigate', stay);
+  contents.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
+    if (isMainFrame) stay(event, url);
+  });
+}
+
 function handleDidAttachWebview(attached: WebContents): void {
   // Routed by session identity, not URL: the session is known the instant a
   // webview attaches, while its URL can still be empty that early.
@@ -126,16 +149,6 @@ function handleDidAttachWebview(attached: WebContents): void {
         .then(({ forwardSurfaceNavigation }) => forwardSurfaceNavigation(attached.id, command === 'app.navigateBack' ? -1 : 1))
         .catch((error: unknown) => log.warn('App tab navigation failed', { error: String(error) }));
       return true;
-    });
-    // An extension may render; it may not spawn windows. A new window sits
-    // outside the tab the user opened and outside the sandbox they agreed to.
-    attached.setWindowOpenHandler(() => ({ action: 'deny' }));
-    attached.on('will-navigate', (event, url) => {
-      if (isAllowedAppNavigation(url, appId)) return;
-      event.preventDefault();
-      log.warn('Blocked extension navigation away from its bundle', { extensionId: appId });
-      // And the App's author hears it, pointed at gugu.openBrowserTab (统筹 06:52) — not a silence.
-      void import('@main/core/app-pages/bindings').then(({ reportBlockedNavigation }) => reportBlockedNavigation(attached.id, url));
     });
     return;
   }

@@ -10,7 +10,7 @@ export const CHAT_TAB_KINDS: ReadonlySet<string> = new Set(['session', 'acp-chat
  * 正显示着「当前会话」的那一格(#7052:对话是会话的第一枚页签,可以在任何一格)。先看正聚焦的那一格前面是不是对话,
  * 再按格子的顺序找前面是对话的那一格,都没有就是第一格里收着对话页签的那一格。
  */
-export function findChatPaneId(paneLayout: SessionPaneLayout): string | undefined {
+function findChatPaneId(paneLayout: SessionPaneLayout): string | undefined {
   // 并排时屏上有两枚(spec session-page「并排」):问的是「对话在不在屏上」,❌ 只看第一枚亮着的。
   const showsChat = (g: (typeof paneLayout.groups)[number]) =>
     g.pane.resolvedTabs.some((t) => t.isActive && CHAT_TAB_KINDS.has(t.kind));

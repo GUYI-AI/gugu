@@ -4,7 +4,6 @@ import { AppSendError, dispatchFromApp, type DispatchHere } from '@shared/extens
 import { account } from './app-account';
 import { createAppMessages } from '@shared/extensions/app-messages-core';
 import { createAppCloud, type CloudChannel } from '@shared/extensions/app-cloud-core';
-import { subscribeStatusName } from '@gugu/core/cloud/deviceRpcProtocol';
 import { pillCite } from '@gugu/session-shared/markdown';
 import { selectionConversationOf } from '@shared/extensions/file-selection';
 import type { ExtensionChatFolder } from '@shared/extensions/bridge-protocol';
@@ -25,8 +24,6 @@ const APP_SEND_CODES = ['denied', 'invalid', 'not-found', 'rate-limited', 'faile
  * started. The target is the call's or the person's, never where the page is (真源原则 13).
  */
 
-export { AppSendError };
-export { chatSelectionPillsForApp } from './app-account';
 
 /** `gugu.messages`: a chat's messages, read with the same account (the shared answer, `app-messages-core.ts`, the phone's too). */
 export const messagesForApp = createAppMessages({ account });
@@ -37,9 +34,8 @@ const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) => {
   let stopped = false;
   void (async () => {
     await account();
-    const unsubscribe = await subscribeAppCloudRealtime(topic, event, onPayload, (status) => {
-      const name = subscribeStatusName(status);
-      if (!stopped && (name === 'SUBSCRIBED' || name.endsWith('.SUBSCRIBED'))) onSubscribed();
+    const unsubscribe = await subscribeAppCloudRealtime(topic, event, onPayload, () => {
+      if (!stopped) onSubscribed();
     });
     if (stopped) await unsubscribe();
     else stop = unsubscribe;
@@ -197,7 +193,7 @@ async function tellSessionFromApp(
   const { messageSessionFrom } = await sessionActions();
   return messageSessionFrom(
     (messageId, content) =>
-      buildExtensionEnvelope({ extensionId: appId, extensionName: appName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()) }),
+      buildExtensionEnvelope({ extensionId: appId, extensionName: appName, messageId, content, at: formatDeliveryTimestamp(new Date().toISOString()), arrival: options.arrival }),
     sessionId,
     said,
     delivery,
@@ -220,7 +216,7 @@ async function messageAgentFromHostApp(
   const { extensionId: appId } = app;
   const to = args.agentId;
   // Checked where the call is read (`dispatchCallOf`); a built-in App names its own.
-  const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}) };
+  const how: AppMessageOptions = { ...(args.delivery ? { delivery: args.delivery } : {}), ...(args.key ? { key: args.key } : {}), ...(args.arrival ? { arrival: args.arrival } : {}) };
   const { visibleAgentsForApp, sessionsElsewhere } = await import('@main/core/apps/app-agents');
   const sessionId = (await visibleAgentsForApp({ scope: reach, extensionId: appId })).get(to);
   if (sessionId) return tellSessionFromApp(app, sessionId, args.text, { ...how, ...options, to });
@@ -253,6 +249,6 @@ export async function answerAppMessage(caller: RemoteAppCaller, action: AppMessa
   const { visibleAgentsForApp } = await import('@main/core/apps/app-agents');
   const agents = await visibleAgentsForApp({ scope: 'all', extensionId: caller.extensionId });
   if (![...agents.values()].includes(sessionId)) throw new AppSendError('not-found', `session:${sessionId} is not an agent on this machine`);
-  const { delivery, key } = action;
-  return tellSessionFromApp(caller, sessionId, action.text, { delivery, key, to: `session:${sessionId}` });
+  const { delivery, key, arrival } = action;
+  return tellSessionFromApp(caller, sessionId, action.text, { delivery, key, arrival, to: `session:${sessionId}` });
 }

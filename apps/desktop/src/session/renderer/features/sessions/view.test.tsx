@@ -6,6 +6,10 @@ import { SurfaceShownContext } from '@/lib/retainedSurface';
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const detach = vi.hoisted(() => vi.fn());
+const follow = vi.hoisted(() => vi.fn(() => ({ detach })));
+vi.mock('@/components/session-watch/host-timeline', () => ({ hostTimeline: () => ({}) }));
+vi.mock('@/components/session-watch/session-stream', () => ({ followSessionStream: follow }));
 const provisionSession = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 const mountProject = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 const state = vi.hoisted(() => ({
@@ -15,7 +19,7 @@ const state = vi.hoisted(() => ({
   listeners: new Set<() => void>(),
 }));
 vi.mock('@renderer/features/sessions/stores/session-selectors', () => ({
-  getSessionPageStore: () => ({}),
+  getSessionPageStore: () => ({ data: { runtime: 'acp' } }),
   sessionViewKind: () => state.kind,
   getSessionManagerStore: () => ({ provisionSession }),
 }));
@@ -59,6 +63,8 @@ const page = (shown: boolean) => (
 
 describe('session view: an idle session is provisioned only by the page on screen', () => {
   beforeEach(() => {
+    follow.mockClear();
+    detach.mockClear();
     provisionSession.mockClear();
     mountProject.mockClear();
     Object.assign(state, { kind: 'idle', machine: null, link: 'closed' });
@@ -71,6 +77,21 @@ describe('session view: an idle session is provisioned only by the page on scree
   afterEach(() => {
     act(() => root.unmount());
     vi.unstubAllGlobals();
+  });
+
+  it('follows a visible remote conversation once throughout preparation and lets the tab take over', () => {
+    Object.assign(state, { machine: 'host', link: 'open' });
+    act(() => root.render(page(false)));
+    expect(follow).not.toHaveBeenCalled();
+    act(() => root.render(page(true)));
+    expect(follow).toHaveBeenCalledWith({ deviceId: 'host', sessionId: 's', client: {}, enabled: true });
+    state.kind = 'provisioning';
+    act(() => root.render(page(true)));
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(detach).not.toHaveBeenCalled();
+    state.kind = 'ready';
+    act(() => root.render(page(true)));
+    expect(detach).toHaveBeenCalledOnce();
   });
 
   it('a hidden retained page leaves a reclaimed (idle) session stopped until it is shown', () => {

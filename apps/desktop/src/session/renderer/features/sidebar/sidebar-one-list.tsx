@@ -1,5 +1,6 @@
+import { useRestoredAgents } from '@/lib/messages/restoredAgents';
 import { observer } from 'mobx-react-lite';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroupsRead';
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { isArchivedOwnedAgent, isOwnedAgent } from '@/lib/ownedAgentConversation';
@@ -9,7 +10,7 @@ import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
 import { freshBeforeChatList, matchesSidebarFilters, oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
 import { sidebarStore } from '@renderer/lib/stores/app-state';
-import { OneListSessionRow, oneListSessionLit } from './one-list-session-row';
+import { OneListSessionMenu, OneListSessionRow, oneListSessionLit } from './one-list-session-row';
 import { openSidebarSession } from './sidebar-session-item';
 import { SidebarChatsSection } from './sidebar-chats-section';
 
@@ -29,7 +30,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
   const chats = useChatSummaries();
   const archived = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups);
   const owner = useShellIdentity()?.ownerId;
-  const directory = archived.size ? readIdentityDirectoryBridge() : undefined;
+  const directory = readIdentityDirectoryBridge();
   const identities = useSyncExternalStore(listener => directory?.subscribe(listener) ?? (() => {}), () => directory?.getSnapshot());
   const profiles = useSyncExternalStore(listener => directory?.subscribe(listener) ?? (() => {}), () => directory?.getProfiles());
   const displaced = (chatId: string, id: string | null) => {
@@ -39,13 +40,30 @@ export const SidebarOneList = observer(function SidebarOneList() {
   const filters = useSidebarFilters();
   const pins = useSidebarPinnedAgents();
   const showAgents = matchesSidebarFilters(filters, 'agent', false, false);
-  const pinned = showAgents ? withoutAgentDm(pins, chats.values()) : [];
+  // An archived or removed agent of mine leaves at once, as its conversation does: its session is archived by the computer
+  // that holds it, which may be off.
+  const gone = (id: string | null) => !!id && isArchivedOwnedAgent(identities?.[id], profiles?.[id], owner);
+  const pinned = showAgents ? withoutAgentDm(pins, chats.values()).filter((pin) => !gone(pin.agentUserId)) : [];
   const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
-  const withoutChat = showAgents
-    ? withoutAgentDm(sidebarStore.standaloneSessions(displaced), chats.values()).filter((session) => !pinnedIds.has(session.sessionId))
+  const standalone = showAgents ? withoutAgentDm(sidebarStore.standaloneSessions(displaced), chats.values()) : [];
+  const withoutChat = standalone.filter((session) => !pinnedIds.has(session.sessionId) && !gone(session.agentUserId));
+  // After a reload nothing may have read these agents yet (their conversations are hidden). Each is asked for once; one that
+  // cannot be read keeps its row.
+  const asked = useRef(new Set<string>());
+  const unread = identities
+    ? [...(showAgents ? pins : []), ...standalone].flatMap(({ agentUserId }) => agentUserId && !profiles?.[agentUserId] && !asked.current.has(agentUserId) ? [agentUserId] : [])
     : [];
+  const unreadKey = [...new Set(unread)].join(',');
+  useEffect(() => {
+    if (!unreadKey) return;
+    const ids = unreadKey.split(',');
+    ids.forEach((id) => asked.current.add(id));
+    directory?.ensure(ids);
+  }, [unreadKey]);
+  const { bySession } = useRestoredAgents();
   const { fresh, rest } = freshBeforeChatList(withoutChat, chats.values());
-  const tail = oneListTail(rest);
+  const tail = oneListTail(rest.filter(row => !bySession.has(row.sessionId)));
+  for (const row of rest) if (bySession.has(row.sessionId)) fresh.push(row);
   // The rows above and after the chat list's, for the one order ⌘↑/⌘↓ walk (the chat list walks; sidebarChatsBridge).
   const sessionRow = (projectId: string, sessionId: string): OneListEndRow =>
     ({ id: `task:${sessionId}`, lit: () => oneListSessionLit(sessionId), open: () => openSidebarSession(projectId, sessionId) });
@@ -55,11 +73,13 @@ export const SidebarOneList = observer(function SidebarOneList() {
   const freshAgents: SidebarFreshAgent[] = fresh.map((session) => ({
     sessionId: session.sessionId,
     agentUserId: session.agentUserId,
-    time: session.time,
+    title: session.title,
+    time: Math.max(session.time, bySession.get(session.sessionId)?.time ?? 0),
     lit: oneListSessionLit(session.sessionId),
     open: (beside) => openSidebarSession(session.projectId, session.sessionId, beside),
+    menu: (at, onClose) => <OneListSessionMenu projectId={session.projectId} sessionId={session.sessionId} at={at} onClose={onClose} />,
   }));
-  const freshOrder = freshAgents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}`).join(',');
+  const freshOrder = freshAgents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}:${agent.title}`).join(',');
   useEffect(() => {
     publishSidebarFreshAgents(freshAgents);
     return () => publishSidebarFreshAgents([]);
@@ -75,7 +95,7 @@ export const SidebarOneList = observer(function SidebarOneList() {
   return (
     <>
       {pinned.length ? (
-        <div className="-mb-2 pt-2" data-sidebar-one-list-pinned="">
+        <div className="mb-[6px] flex flex-col" data-sidebar-one-list-pinned="">
           {pinned.map((pin) => <OneListSessionRow key={pin.sessionId} projectId={pin.projectId} sessionId={pin.sessionId} agentId={pin.agentUserId} />)}
         </div>
       ) : null}

@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { isBrowserPartition, isPreviewPageUrl, validateBrowserPageMount } from './webview-security';
+import { isPreviewPageUrl } from '@shared/preview/preview-url';
+import { isBrowserPartition, validateBrowserPageMount } from './webview-security';
 
 describe('#7274 browser page mount checks', () => {
   it('recognizes only session-page browser partitions', () => {
-    expect(isBrowserPartition('persist:gugu-browser-profile')).toBe(true);
+    expect(isBrowserPartition('persist:b-p')).toBe(true);
     expect(isBrowserPartition('persist:default')).toBe(false);
     expect(isBrowserPartition('temporary')).toBe(false);
   });
 
   it('requires registered browser partitions for a page', () => {
-    const partition = 'persist:gugu-browser-project-workspace-task-browser';
+    const partition = 'persist:b-i-0123456789ab';
 
     expect(
       validateBrowserPageMount({ partition, src: 'https://example.com' }, new Set([partition]))
@@ -29,7 +30,7 @@ describe('#7274 browser page mount checks', () => {
   });
 
   it('blocks unsupported initial page URLs', () => {
-    const partition = 'persist:gugu-browser-project-workspace-task-browser';
+    const partition = 'persist:b-i-0123456789ab';
 
     expect(
       validateBrowserPageMount({ partition, src: 'javascript:alert(1)' }, new Set([partition]))
@@ -50,7 +51,7 @@ describe('#7274 browser page mount checks', () => {
 });
 
 describe('page mount with a preview page', () => {
-  const partition = 'persist:gugu-browser-profile';
+  const partition = 'persist:b-p';
   it('lets a browser tab attach straight onto a gugu-preview page (non-ASCII path included)', () => {
     const src = 'gugu-preview://8cdc746778ad4d64ac9963a172f6b473/demo-site/%E5%92%95.html';
     expect(validateBrowserPageMount({ src, partition }, new Set([partition]))).toEqual({ ok: true, partition, url: src });

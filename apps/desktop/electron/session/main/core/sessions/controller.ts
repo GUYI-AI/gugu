@@ -29,7 +29,7 @@ import { setSessionsOnScreen } from './sessions-on-screen';
 /**
  * ❌ 这里**没有** createConversation —— 对外只有一个创建动词 `sessionCreate.createSession`
  * (spec session-resume:新建会话必须带首轮)。「在已有工作区里再起一条会话」是内部动作
- * (attachAgentToSession),只服务 fork / 派活 / 侧边会话,不上这张面:堵洞靠「够不着」,
+ * (attachAgentToSession),只服务分叉和 agent.create,不上这张面:堵洞靠「够不着」,
  * 而不是靠再加一道拦。
  *
  * 留在面上的三个动词各自能表达的东西都很窄:分叉/侧边会话只能说「照抄哪条会话」,
@@ -42,6 +42,9 @@ export const sessionController = createRPCController({
   restartSession,
   switchSessionRuntime,
   // 人手动收起与自动清理共用归档;任务历史与绑定保留。
+  // A distinct method keeps old hosts from interpreting detach as permanent identity removal.
+  archiveRetainingIdentity: (projectId: string, sessionId: string, options?: { withChildren?: boolean }) =>
+    archiveSession(projectId, sessionId, { withChildren: options?.withChildren, removeSocialIdentity: true }),
   archiveSession: (projectId: string, sessionId: string, options?: Parameters<typeof archiveSession>[2]) =>
     archiveSession(projectId, sessionId, options),
   // spec session-graph:UI 上没有恢复入口(owner 2026-09-11),但接口在 —— 归档不是删除,
@@ -56,6 +59,7 @@ export const sessionController = createRPCController({
       throw startupFailureForUser(error);
     }),
   renameSession,
+  // The Agents a password of this computer's vault can be given to: read where the sessions are, the vault is the window's.
   setSessionPinned,
   setSessionPinnedToSidebar,
   // 人在侧栏把一条会话拖到另一条上 = 挂到它下面:与 agent 的 `session_set_parent` 同一个动作(校验、落库、事件都在

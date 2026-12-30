@@ -4,10 +4,11 @@ import { useLayoutEffect, useState } from 'react'
 import type { ComponentProps } from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
 import { cn } from '@/lib/cn'
-import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
+import { OpenLayer, useKeyboardInsetRef, useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { noteOverlayRequest } from '@/lib/localRendererDiagnostics'
-import { useProbedRef } from '@/lib/overlayOcclusion'
+import { useOverlayScrimRef, useProbedRef } from '@/lib/overlayOcclusion'
 import { X } from '@/lib/icons'
+import './ask.css'
 
 type ClassNameProp = { className?: string }
 
@@ -30,16 +31,24 @@ function DialogPortal(props: DialogPrimitive.Portal.Props) {
   return <DialogPrimitive.Portal container={container} {...props} />
 }
 
+/** The scrim of every dialog, sheet and drawer: it lies under the window's title bar row (@@@window-layer), and the
+ *  window does not drag beneath it, so a press there reaches the layer (@@@open-layer). A surface that is not shown
+ *  holds nothing. */
 function DialogBackdrop({
   className,
+  ref,
   ...props
 }: Omit<DialogPrimitive.Backdrop.Props, 'className'> & ClassNameProp) {
   return (
-    <DialogPrimitive.Backdrop
-      data-slot="dialog-backdrop"
-      className={cn('gg-dialog-backdrop', className)}
-      {...props}
-    />
+    <>
+      <OpenLayer reach="scrim" />
+      <DialogPrimitive.Backdrop
+        ref={useOverlayScrimRef(ref)}
+        data-slot="dialog-backdrop"
+        className={cn('gg-dialog-backdrop gg-window-layer', className)}
+        {...props}
+      />
+    </>
   )
 }
 
@@ -64,7 +73,7 @@ function DialogPopup({
 }: Omit<DialogPrimitive.Popup.Props, 'className'> & ClassNameProp & { probeOwner?: string }) {
   return (
     <DialogPrimitive.Popup
-      ref={useProbedRef(probeOwner, ref)}
+      ref={useProbedRef(probeOwner, useKeyboardInsetRef(ref))}
       data-slot="dialog-popup"
       className={cn('gg-dialog-popup', className)}
       {...props}
@@ -118,8 +127,8 @@ function DialogClose({
 function DialogHeader({ children, closeLabel, showCloseButton = true, className, contentClassName, ...props }:
   ComponentProps<'div'> & { closeLabel: string; showCloseButton?: boolean; contentClassName?: string }) {
   return (
-    <div data-slot="dialog-header" className={cn('flex shrink-0 items-center justify-between gap-2 p-6', className)} {...props}>
-      <div className={cn('flex items-center gap-2', contentClassName)}>{children}</div>
+    <div data-slot="dialog-header" className={cn('flex shrink-0 items-start justify-between gap-2 px-5 pt-(--dialog-pad-top,20px)', className)} {...props}>
+      <div className={cn('flex min-w-0 flex-1 items-center gap-2', contentClassName)}>{children}</div>
       {showCloseButton && <DialogClose aria-label={closeLabel} className="inline-flex size-7 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)]">
         <X size={16} aria-hidden />
       </DialogClose>}

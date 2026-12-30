@@ -1,6 +1,8 @@
 import { GrowingList } from '@gugu/session-ui/react/growing-list';
 import { ChevronDown, ChevronRight } from '@/lib/icons'
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
+import { useWorkspace } from '@/lib/workspace/workspace';
+import { useSessionViewContext } from '@renderer/features/sessions/session-view-context';
 import {
   buildNestedVisibleRows,
   isChainExpanded,
@@ -14,6 +16,8 @@ import { buildChangesTree } from './changes-tree-utils';
 
 import { STATE_LAYERS } from '@renderer/lib/ui/state-layers';
 
+const NO_FOLDS: readonly string[] = [];
+
 export function VirtualizedChangesTree<T extends ChangeRow>({
   changes,
   rootPath,
@@ -24,8 +28,13 @@ export function VirtualizedChangesTree<T extends ChangeRow>({
   onPrefetch,
   activePath,
   className,
+  foldKey = 'changes',
 }: VirtualizedChangesListProps<T>) {
-  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(() => new Set());
+  // Folded folders are in the session's workspace node: they stay folded after a restart. Paths not in the tree now are kept
+  // (the changes load after the first frame).
+  const { sessionId } = useSessionViewContext();
+  const [folds, setFolds] = useWorkspace<readonly string[]>(['sessions', sessionId], `folds:${foldKey}`, NO_FOLDS);
+  const collapsedPaths = useMemo(() => new Set(folds), [folds]);
 
   const tree = useMemo(() => buildChangesTree(changes, rootPath), [changes, rootPath]);
 
@@ -43,19 +52,17 @@ export function VirtualizedChangesTree<T extends ChangeRow>({
   );
 
   const toggleChain = useCallback((chain: readonly { path: string }[], expanded: boolean) => {
-    setCollapsedPaths((prev) => {
-      const next = new Set(prev);
-      for (const segment of chain) {
-        if (expanded) next.add(segment.path);
-        else next.delete(segment.path);
-      }
-      return next;
-    });
-  }, []);
+    const next = new Set(collapsedPaths);
+    for (const segment of chain) {
+      if (expanded) next.add(segment.path);
+      else next.delete(segment.path);
+    }
+    setFolds(next.size ? [...next] : NO_FOLDS);
+  }, [collapsedPaths, setFolds]);
 
   return (
     <GrowingList
-      className={cn('h-full overflow-y-auto overflow-x-hidden py-2 px-1', className)}
+      className={cn('h-full overflow-y-auto overflow-x-hidden py-2 px-1 [scrollbar-gutter:stable] pointer-fine:pr-0', className)}
       count={visibleRows.length}
       getKey={(index) => `${visibleRows[index]!.node.type}:${visibleRows[index]!.node.path}`}
       gap={2}
@@ -164,7 +171,7 @@ function FileRow({
       style={{ ...style, paddingLeft }}
       className={cn(
         'group/item flex h-7 w-full select-none items-center gap-2 rounded-md pr-2 hover:bg-row-hover active:bg-row-press',
-        isActive && `bg-background-2 hover:bg-background-2 active:bg-background-2 ${STATE_LAYERS}`
+        isActive && `bg-row-selected hover:bg-row-selected active:bg-row-selected ${STATE_LAYERS}`
       )}
     >
       <span className="inline-block w-3.5 shrink-0" />

@@ -1,10 +1,10 @@
 import { setAppBridgeHost, type AppBridgeHost } from '../app-pages/bridge-host';
-import { setProjectionViewerOpener, type ProjectionViewerClient } from './projection-viewer-provider';
 import { setProjectionRemoteCaller, type ProjectionRemoteCaller } from '../app-pages/projection-remote-viewer';
 import type { DispatchAsk, DispatchPicked } from '@shared/extensions/app-dispatch-core';
 import {
   APP_HOST_ACTION_METHOD,
   APP_PICK_DISPATCH_TARGET_METHOD,
+  APP_CHOOSE_CREDENTIAL_METHOD,
   INSTALLED_NOT_SHOWN_NOTE,
   type AppInstallConsentRequest,
   type AppInstallConsentResult,
@@ -13,6 +13,7 @@ import {
   type AppHostActionCommand,
   type AppHostActionOrigin,
 } from '@shared/extensions/host-actions';
+import type { WindowAnswers } from '../../../../server/window-capabilities';
 /**
  * Carries an allowed action from the bridge to the renderer that draws it.
  *
@@ -22,25 +23,13 @@ import {
  * awaits — an extension that asked to rename its tab and got silence would have
  * no way to tell "done" from "went nowhere". Refs #2374.
  *
- * The channel is **injected by the host**, not imported. This file is bundled
- * into dist-electron/taskpage/emdash-main-bridge.cjs; `electron/ipc-bridge` is
- * bundled into main.js. Importing it from here (`../../../../ipc-bridge`, as
- * this did) does not reach the host's copy — esbuild pulls a SECOND copy into
- * the sessionpage bundle, whose module-level `_window` nothing ever assigns
- * because `setMainWindow` is only called on the host's copy (and is tree-shaken
- * out of this one for having no caller). Every host action therefore rejected
- * with「Renderer not ready」from the day it shipped: setTabTitle, setTabBadge,
- * openBrowserTab, reportError, compose — all five, always. It stayed
- * hidden because the examples swallow that rejection with `.catch(() => {})`,
- * and because the unit test mocked `'../../../../ipc-bridge'` — mocking away
- * the exact boundary that was broken, so the judge stayed green through the
- * whole outage. ❌ 别把宿主模块相对 import 进会话页这一侧。
+ * The channel is **injected by the host**, not imported: it is made of what main.ts holds (its window, its locale and
+ * theme, the device requester), and main.ts loads this module, not the other way round. Every host action rejects with
+ * 「Renderer not ready」 until it is set.
  */
 
 /** What this relay needs from the host process's own renderer channel. */
 export type AppHostWindowChannel = {
-  /** Authenticated outer-host media entry; no proof or key crosses into App HTML. */
-  openProjectionViewer?: (pageId: number) => Promise<ProjectionViewerClient>;
   /** This computer's device connection to another of the person's machines (Gugu cloud or SSH), for App projections there. */
   callMachine?: ProjectionRemoteCaller['call'];
   invokeRendererExtensions: (
@@ -48,7 +37,7 @@ export type AppHostWindowChannel = {
     params: unknown,
     embedderId: number
   ) => Promise<unknown>;
-  /** `raise`: brought in front of the person first — only when they are at this computer (D-31, consent-in-session). */
+  /** `raise`: brought in front of the person first, if they are at this computer (D-31, raise-for-person.ts). */
   requestExtensionInstallConsent: (
     request: AppInstallConsentRequest,
     options?: { raise?: boolean }
@@ -110,7 +99,6 @@ export function setAppHostWindowChannel(
   unsubscribePresentation?.();
   unsubscribePresentation = null;
   hostWindow = channel;
-  setProjectionViewerOpener(channel?.openProjectionViewer);
   setProjectionRemoteCaller(channel?.callMachine ? { call: channel.callMachine } : null);
   if (!channel) return;
   // Fullscreen is read from the window, so nothing else would notice it moved.
@@ -202,21 +190,24 @@ export function actInWindow(action: AppHostAction): Promise<AppHostActionResult>
   return Promise.resolve().then(() => requireHostWindow().act({ origin: null, action }));
 }
 
-/**
- * What this window answers its own account process (server/window-calls.ts, design §16.3): the same channel's verbs the
- * account process would call here if the sessions ran in this window.
- */
-export function answerWindowCall(method: string, params: unknown): Promise<unknown> {
-  return Promise.resolve().then((): Promise<unknown> => {
-    const window = requireHostWindow();
-    if (method === 'act') return window.act(params as AppHostActionCommand);
-    if (method === 'listedSession') {
-      const { sessionId, hint } = params as { sessionId: string; hint?: { deviceId?: string; projectId?: string } };
-      return window.listedSession(sessionId, hint);
-    }
-    throw Object.assign(new Error(`This window answers no ${method}`), { code: 'unknown_method' });
-  });
-}
+/** What this window's page answers for its own account's process (sessionpage/window-answers.ts): what that process would call here if the sessions ran in this window. */
+export const rendererAnswers: Pick<WindowAnswers, 'act' | 'listedSession' | 'appListChanged' | 'appMemberFaces' | 'appRenderer' | 'appInstallConsent' | 'appInstallConsentClose'> = {
+  act: { answer: async command => requireHostWindow().act(command), gone: null },
+  listedSession: { answer: async ({ sessionId, hint }) => requireHostWindow().listedSession(sessionId, hint), gone: null },
+  appListChanged: { answer: async () => requireHostWindow().notifyInstalledExtensionsChanged(), gone: null },
+  appMemberFaces: { answer: async people => requireHostWindow().drawMemberFaces(people), gone: null },
+  appInstallConsent: { answer: async ({ request, options }) => requireHostWindow().requestExtensionInstallConsent(request, options), gone: null },
+  appInstallConsentClose: { answer: async ({ requestId }) => requireHostWindow().closeExtensionInstallConsent(requestId), gone: null },
+  appRenderer: {
+    async answer({ method, params, embedderId }) {
+      if (![APP_PICK_DISPATCH_TARGET_METHOD, APP_CHOOSE_CREDENTIAL_METHOD, APP_HOST_ACTION_METHOD].includes(method)) {
+        throw new Error('Unknown App renderer command');
+      }
+      return requireHostWindow().invokeRendererExtensions(method, params, embedderId);
+    },
+    gone: null,
+  },
+};
 
 /** Members' faces, asked of the window (`lib/memberFaces.ts`). */
 export function drawMemberFaces(people: readonly { id: string; avatar: string | null }[]): Promise<Record<string, string>> {
@@ -241,7 +232,7 @@ export function invokeInEmbedder(embedderId: number | null, method: string, para
 }
 
 /** How long an install waits for the window to take the new set in before answering anyway (摩擦单 F52). */
-export const INSTALLED_CHANGED_WAIT_MS = 1500;
+const INSTALLED_CHANGED_WAIT_MS = 1500;
 
 /**
  * The install has happened; this tells the window, and says whether it took it in: `shown` when it confirmed within
@@ -251,11 +242,14 @@ export const INSTALLED_CHANGED_WAIT_MS = 1500;
  */
 export function announceInstalledChanged(
   notify: () => Promise<void> = notifyInstalledAppsChanged,
+  refreshed = true,
 ): Promise<'shown' | 'pending' | 'failed'> {
   const told = notify().then(
     () => 'shown' as const,
     () => 'failed' as const,
   );
+  // Still notify the list of the installed bundle when a page failed to refresh.
+  if (!refreshed) return Promise.resolve('failed');
   const waited = new Promise<'pending'>((resolve) => {
     setTimeout(() => resolve('pending'), INSTALLED_CHANGED_WAIT_MS).unref();
   });
