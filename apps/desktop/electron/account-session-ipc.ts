@@ -30,7 +30,7 @@ interface AccountSessionIpcDeps {
   /** The same for an account that is left either way: a few seconds at most, and nothing is asked or said. */
   terminalsGivenTimeToStop: () => Promise<void>
   /** Whether another account may be taken over the one on screen: asked when tasks are running. */
-  mayLeaveAccount: () => Promise<boolean>
+  mayLeaveAccount: (reviewed?: unknown) => Promise<boolean>
   /** With accounts in their own processes: every signed-in account's page sign-in, kept for a switch. */
   pageSignIns: PageSignIns | null
   desktopFiles: Pick<ReturnType<typeof createDesktopFileAccess>, 'forgetAccount'>
@@ -110,13 +110,13 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
     return listAccounts()
   })
   // An account on another server: the app starts again there to show it (@@@kept-server). Nobody is signed out.
-  ipcMain.handle('page-sign-ins:move', async (event, accountId: unknown, url: unknown) => {
+  ipcMain.handle('page-sign-ins:move', async (event, accountId: unknown, url: unknown, reviewed?: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
     const target = otherServers().find(kept => (kept.server?.url ?? null) === url)
     if (!target || typeof accountId !== 'string' || !createPageSignIns(target.directory).list().some(row => row.accountId === accountId)) {
       throw new Error('That account is not kept on that server here')
     }
-    if (await deps.mayLeaveAccount()) moveToServer(target.server, accountId)
+    if (await deps.mayLeaveAccount(reviewed)) moveToServer(target.server, accountId)
   })
   ipcMain.on('page-sign-ins:arriving', (event) => {
     event.returnValue = isNativeAccountSender(event, deps.state.mainWindow) ? takeArrivingAccount() : null
@@ -154,9 +154,9 @@ export function registerAccountSessionIpcHandlers(deps: AccountSessionIpcDeps): 
   })
   // Every way another account is taken over the one shown asks here first (sessionCoordinator.acceptInteractiveSession).
   // Not left: the sign-in just made is kept, so the switcher has it for later.
-  ipcMain.handle('page-sign-ins:leave', async (event, next: unknown) => {
+  ipcMain.handle('page-sign-ins:leave', async (event, next: unknown, reviewed?: unknown) => {
     if (!isNativeAccountSender(event, deps.state.mainWindow)) throw new ClosureFailure('wrong_local_owner')
-    if (await deps.mayLeaveAccount()) return true
+    if (await deps.mayLeaveAccount(reviewed)) return true
     keep(next as SessionMirror)
     return false
   })

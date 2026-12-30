@@ -1,3 +1,4 @@
+import { edition } from '@gugu/edition/renderer'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createPortal } from 'react-dom'
@@ -285,20 +286,22 @@ export const NeedsYouHost = observer(function NeedsYouHost({ onOpenContactReques
       }} />
     </div>}
   </>
+  const byFilters = edition.account.useManaged() && !mobile && edition.shell.chrome?.notification === 'filters'
+    && [...entries.values()].some(element => element.dataset.notificationSlot === 'filters')
   return <>{[...entries].map(([key, element]) => {
     // md: on the desktop sidebar's foot (#2548) the bell sits in one row with the 32px 已安排 and 会话历史 buttons, and in
     // the phone's chat list header beside its 32px 「+」; the phone grows md to the touch size (IconButton).
     // One bell at a time: a place may hold an inactive slot, as the phone list's slots do.
     const active = slots?.getSlotLabel?.(key) === 'active'
     if (key.startsWith(NOTIFICATION_TOGGLE_SLOT_PREFIX)) {
-      if (!active) return null
+      if (!active || (element.dataset.notificationSlot === 'filters') !== byFilters) return null
       const bell = <IconButton size="md" tone={element.dataset.tone === 'strong' ? 'strong' : undefined} aria-label={title} aria-pressed={mobile ? open : undefined} on={open} data-phone-header-round={mobile ? '' : undefined} data-testid="notification-toggle"
         onClick={mobile ? () => setSidebarNotificationsOpen(!open) : undefined}><Bell /></IconButton>
       // The desktop's list pops beside the bell, the app's popover like any other; the phone's takes the chat list's place.
       return createPortal(<span className="relative inline-flex">
         {mobile ? <Hint label={title} side="bottom">{bell}</Hint> : <Popover.Root open={open} onOpenChange={setSidebarNotificationsOpen}>
           <Hint label={title} side="bottom"><Popover.Trigger render={bell} /></Hint>
-          <Popover.Portal><Popover.Positioner side="right" align="end" sideOffset={8} collisionPadding={8}>
+          <Popover.Portal><Popover.Positioner side="right" align={byFilters ? 'start' : 'end'} sideOffset={8} collisionPadding={8}>
             <Popover.Popup aria-label={title} data-testid="notification-popover" data-notification-popover="" className={`${menuSurfaceClassName} flex max-h-[min(560px,80vh)] w-[360px] flex-col`}>
               {list(<Popover.Title className="m-0 text-[length:var(--font-body)] font-medium">{title}</Popover.Title>)}
             </Popover.Popup>

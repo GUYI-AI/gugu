@@ -104,6 +104,15 @@ function latestGroupOf(chats: readonly ChatItem[]): string | null {
 const NO_VIEW: SidebarChatView = { focusedChatId: null, groups: [] }
 
 const subscribeTo = (event: string) => (listener: () => void) => subscribeWindowSignal(event, listener)
+
+// The two renderer roots share a window. Opening even the already selected row reveals the workspace.
+// Filtering, focusing, selecting for bulk actions and receiving messages leave the current surface alone.
+const SIDEBAR_ENTRY = 'gugu:sidebar-entry'
+export const subscribeSidebarEntry = subscribeTo(SIDEBAR_ENTRY)
+export function enterFromSidebar(): void {
+  window.dispatchEvent(new Event(SIDEBAR_ENTRY))
+}
+
 export const SIDEBAR_CONVERSATION_TYPES = ['group', 'agent', 'human'] as const
 export const SIDEBAR_MESSAGE_FILTERS = ['mentions', 'unread'] as const
 export type SidebarFilter = (typeof SIDEBAR_CONVERSATION_TYPES)[number] | (typeof SIDEBAR_MESSAGE_FILTERS)[number]

@@ -37,7 +37,7 @@ import { FilterControls } from '@renderer/features/sidebar/sidebar-conversation-
 import { phoneRunningRows, useGroupAgentSeats } from '@/mobile/phoneRunningRows'
 import { PhoneSearchButton } from '@/mobile/PhoneSearchButton'
 import { PhoneFirstScreen } from '@/mobile/chat/PhoneFirstScreen'
-import { installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
+import { enterFromSidebar, installOneListNeighbour, useOneListEnds, type OneListEndRow, subscribeShellChatActions, takeShellChatAction, readSidebarNotificationsOpen, useSidebarChatView, useSidebarFilters, useSidebarNotificationsOpen, setSidebarNotificationsOpen, useSidebarFreshAgents, useSidebarPinnedAgents, useSidebarRoomAgentActivity, type SidebarFreshAgent, type ShellChatDialog } from '../lib/sidebarChatsBridge'
 import { NotificationSlot } from './needsYou/NotificationSlot'
 import { RETAINED_SURFACE_HIDDEN_STYLE } from '../lib/retainedSurface'
 import { blockKey, joinRows, type JoinedGroup, type SidebarJoin } from '../lib/sidebarJoinedGroups'
@@ -457,6 +457,7 @@ export function ChatListPanel({
     const aside = beside && inSidebar
     const agent = grouped.direct.get(chat.id)
     if (agent) return agent.open(aside)
+    if (inSidebar) enterFromSidebar()
     if (chat.kind === 'dm' && openOwnedAgentEntry(chat.id, chat.peer_user_id ?? undefined, drafts[chat.id], undefined, undefined, aside ? 'beside' : undefined)) return
     // gugu-dev#181 侧栏那一份:对话是会话页这屏的一块,请会话页摆出来(话题和群一样是一条主会话,#62)。
     if (inSidebar) {
@@ -489,6 +490,7 @@ export function ChatListPanel({
     if (pin?.home) {
       const sessionPage = readSessionpageViewRequestBridge()
       if (!sessionPage?.openSidebarPin) throw new Error('sessionpage view request bridge cannot open a pinned agent')
+      enterFromSidebar()
       sessionPage.openSidebarPin(pin.sessionId, pin.home.chatId)
       return
     }
@@ -640,6 +642,7 @@ export function ChatListPanel({
     }
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
+    enterFromSidebar()
     sessionPage.openChat(chatId, false)
   }
   const empty = (

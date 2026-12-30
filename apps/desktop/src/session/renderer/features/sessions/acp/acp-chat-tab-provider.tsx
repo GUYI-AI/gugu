@@ -14,7 +14,7 @@ import { acpChatResources } from './acp-chat-resources';
 import { confirmCloseSessionTab } from '../close-session-tab-flow';
 import { AcpChatTabResource } from './acp-chat-tab-resource';
 import { TAB_ICON_PX } from '@/lib/session/tabIcon';
-import { LazySessionConversationCard, LazySessionTabAvatar } from '../session-conversation-card-lazy';
+import { LazySessionConversationCard, LazySessionTabAvatar, LazySessionHeadingDetail } from '../session-conversation-card-lazy';
 import { useSessionTabCommands } from '../view/session-actions';
 
 interface AcpChatState {
@@ -48,6 +48,7 @@ const AcpChatTabBarItem = observer(function AcpChatTabBarItem({
       host={host}
       ctx={ctx}
       label={label}
+      headingDetail={<LazySessionHeadingDetail sessionId={store.sessionId} />}
       preSlot={<SessionAgentIcon providerId={providerId} isAcp />}
       statusSlot={
         session ? (

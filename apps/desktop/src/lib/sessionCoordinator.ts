@@ -60,7 +60,7 @@ export interface SessionCoordinatorDeps {
     list: () => Promise<ListedPageSignIn[]>
     lost: (accountId: string) => Promise<void>
     forget?: (accountId: string) => Promise<void>
-    leave?: (shown: Session, next: Session) => Promise<boolean>
+    leave?: (shown: Session, next: Session, reviewed?: number | null) => Promise<boolean>
     /** Desktop and Android: whether this account's deletion has been confirmed and is not finished on this device. */
     deleting?: (accountId: string) => Promise<boolean>
   }
@@ -255,12 +255,12 @@ export class SessionCoordinator {
 
   beginInteractiveLogin(): number { this.choices += 1; return ++this.interactiveAttempt }
   /** Rejects with AccountKeptError when the account shown is not left. */
-  async acceptInteractiveSession(attempt: number, session: Session): Promise<void> {
+  async acceptInteractiveSession(attempt: number, session: Session, reviewed?: number | null): Promise<void> {
     if (!this.active || attempt !== this.interactiveAttempt) return
     this.interactiveAttempt += 1
     // Every way another account is taken over the one shown (a switch, signing one in, an invitation) passes here.
     const shown = this.snapshot.session, leave = this.deps.pageSignIns?.leave
-    if (leave && shown && shown.user.id !== session.user.id && !await leave(shown, session)) throw new AccountKeptError()
+    if (leave && shown && shown.user.id !== session.user.id && !await (reviewed === undefined ? leave(shown, session) : leave(shown, session, reviewed))) throw new AccountKeptError()
     await this.acceptSession('SIGNED_IN', session, true)
   }
 
@@ -272,13 +272,13 @@ export class SessionCoordinator {
    * when the account shown is not left. Any other failure to take the kept sign-in (offline, a server error) rejects:
    * nothing is wrong with it.
    */
-  async switchAccount(accountId: string): Promise<'switched' | 'kept' | 'needs-sign-in'> {
+  async switchAccount(accountId: string, reviewed?: number | null): Promise<'switched' | 'kept' | 'needs-sign-in'> {
     const pageSignIns = this.keptSignIns()
     return this.inTurn(async attempt => {
       const kept = await pageSignIns.open(accountId)
       const session = kept && await this.restoredAs(this.deps.restoreSession, kept, accountId)
       if (!session) { await pageSignIns.lost(accountId); return 'needs-sign-in' as const }
-      return this.takeSwitched(attempt, session)
+      return this.takeSwitched(attempt, session, reviewed)
     })
   }
 
@@ -289,7 +289,7 @@ export class SessionCoordinator {
    * not written back retires the kept refresh token. 'needs-sign-in' is about `viaAccountId`. ❌ Not for agent tools,
    * apps or plugins: only the app's own account rows call it (features/accounts/spaces.ts).
    */
-  async enterThrough(viaAccountId: string, issue: (accessToken: string) => Promise<{ access_token: string; refresh_token: string }>): Promise<'switched' | 'kept' | 'needs-sign-in'> {
+  async enterThrough(viaAccountId: string, issue: (accessToken: string) => Promise<{ access_token: string; refresh_token: string }>, reviewed?: number | null): Promise<'switched' | 'kept' | 'needs-sign-in'> {
     const pageSignIns = this.keptSignIns()
     return this.inTurn(async attempt => {
       let accessToken = this.snapshot.session?.user.id === viaAccountId ? this.snapshot.session.access_token : null
@@ -303,7 +303,7 @@ export class SessionCoordinator {
       const issued = await issue(accessToken)
       const { data, error } = await this.deps.restoreSession(issued)
       if (error || !data.session) throw errorOf(error, 'The sign-in just issued was not taken')
-      return this.takeSwitched(attempt, data.session)
+      return this.takeSwitched(attempt, data.session, reviewed)
     })
   }
 
@@ -332,9 +332,9 @@ export class SessionCoordinator {
     return !restored.error && restored.data.session?.user.id === accountId ? restored.data.session : null
   }
 
-  private async takeSwitched(attempt: number, session: Session): Promise<'switched' | 'kept'> {
+  private async takeSwitched(attempt: number, session: Session, reviewed?: number | null): Promise<'switched' | 'kept'> {
     try {
-      await this.acceptInteractiveSession(attempt, session)
+      await this.acceptInteractiveSession(attempt, session, reviewed)
     } catch (error) {
       if (error instanceof AccountKeptError) return 'kept'
       throw error
@@ -1108,7 +1108,7 @@ export const sessionCoordinator = new SessionCoordinator({
     forget: platform.forgetPageSignIn,
     // ❌ not iOS: it has no account deletion, and its discover rejects, which would stop every switch.
     deleting: platform.kind === 'electron' || Capacitor.getPlatform() === 'android' ? deletionUnderWay : undefined,
-    leave: platform.leavePageSignIn && ((shown, next) => platform.leavePageSignIn!(shown, hostSessionOf(next))),
+    leave: platform.leavePageSignIn && ((shown, next, reviewed) => platform.leavePageSignIn!(shown, hostSessionOf(next), reviewed)),
     arriving: platform.arrivingPageSignIn } } : {}),
   signOut: () => phoneHostSignOut(() => supabase.auth.signOut({ scope: 'local' })),
   hydrateUser: hydrateIdentityAuthUser,

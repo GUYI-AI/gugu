@@ -4,6 +4,11 @@ import { hostText, type HostCatalog, type interruptCopy } from '../shared/host-l
 const show = (window: BrowserWindow | null, options: MessageBoxOptions) =>
   window && !window.isDestroyed() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options)
 
+/** The desktop rechecks before switching even when the row asked first. Unknown always requires confirmation. */
+export function needsAccountConfirmation(running: number | null, reviewed: unknown): boolean {
+  return running === null || (running > 0 && running !== reviewed)
+}
+
 /** Asks the person whether the tasks that are running may be interrupted; staying is the default. */
 export async function confirmInterrupt(window: BrowserWindow | null, copy: ReturnType<typeof interruptCopy>): Promise<boolean> {
   const { response } = await show(window, {

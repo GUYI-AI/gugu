@@ -72,7 +72,7 @@ export default {
     "waitBody": "返回去做别的，交付不会停，好了通知你。",
     "payAgain": "接着付款",
     "buyAgain": "重新购买",
-    "newAgent": "新建智能体",
+    "newAgent": "新建员工",
     "later": "先去忙别的"
   },
   "talk": {

@@ -327,7 +327,7 @@ import { envelopeSenderIdentities, localSessionPeers } from './sessionpage/deskt
 import { createAccountRestart, scheduleDesktopRelaunch } from './desktop-relaunch'
 import { OWN_SERVER_BUSY_CHANNEL } from '../shared/own-server'
 import { TERMINALS_LEFT_MS } from '../shared/account-switch'
-import { confirmInterrupt, showTerminalStillRunning } from './confirm-interrupt'
+import { confirmInterrupt, needsAccountConfirmation, showTerminalStillRunning } from './confirm-interrupt'
 import { interruptCopy } from '../shared/host-localization'
 import { quitCaller } from './quit-caller'
 import { createAgentModelSelectionHost } from './sessionpage/agent-model-selection-host'
@@ -954,9 +954,9 @@ async function terminalsGivenTimeToStop(): Promise<void> {
   if (left !== null) relaunchLogger.warn({ reason: left }, 'The account was left with a Claude terminal running')
 }
 /** Before another account is shown, on this server or another: the person agrees to what it interrupts. */
-async function mayLeaveAccount(): Promise<boolean> {
+async function mayLeaveAccount(reviewed?: unknown): Promise<boolean> {
   const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
-  if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
+  if (needsAccountConfirmation(count, reviewed) && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
   return terminalsStopped()
 }
 if (accountProcessHost) setServerLeaveGate(mayLeaveAccount)
