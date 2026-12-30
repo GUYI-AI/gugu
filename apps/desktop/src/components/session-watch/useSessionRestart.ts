@@ -6,7 +6,7 @@ import { hostHeadRow } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
 import { lifeNewer, lifeReadable, readLifeVia, watchLife } from '@renderer/features/sessions/stores/session-life-views'
 import { machineRpc } from './sessionpage-rpc'
-import { phoneLifeRoute } from './useSessionLifeView'
+import { phoneLifeRoute } from './phoneLifeRoute'
 
 /** `after`: the view this attempt started after; only a newer one answers it (`lifeNewer`: a restarted host counts from 1). */
 type RestartAttempt = { key: string; after: LifeView | null }
