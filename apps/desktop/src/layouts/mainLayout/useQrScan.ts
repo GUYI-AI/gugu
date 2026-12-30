@@ -18,9 +18,9 @@ export function useQrScan(activeTab: SidebarTab, setActiveTab: (tab: SidebarTab)
     setScanSeed({ route, token: Date.now() })
   }, [setActiveTab])
 
-  // The notification route belongs to this visit, not the next manual opening of Contacts.
+  // A route belongs to this visit: the next manual opening of Contacts does not take it again.
   useEffect(() => {
-    if (activeTab !== 'contacts') setScanSeed(seed => seed?.route.nav === 'new_requests' ? null : seed)
+    if (activeTab !== 'contacts') setScanSeed(null)
   }, [activeTab])
 
   const handleScan = async () => {

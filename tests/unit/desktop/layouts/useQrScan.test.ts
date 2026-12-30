@@ -98,9 +98,13 @@ describe('useQrScan', () => {
     expect(scan.scanSeed?.route).toEqual({ nav: 'group_join', publicId: 42, joinToken: 'token' })
   })
 
-  it('leaves the notification route behind when Contacts is closed and opened normally again', async () => {
-    await act(async () => { scan.openScanRoute({ nav: 'new_requests' }) })
-    expect(scan.scanSeed?.route).toEqual({ nav: 'new_requests' })
+  it.each([
+    { nav: 'new_requests' as const },
+    { nav: 'group_join' as const, publicId: 42, joinToken: 'token' },
+    { nav: 'add_friend' as const, query: '123456' },
+  ])('leaves the $nav route behind when Contacts is closed and opened normally again', async (route) => {
+    await act(async () => { scan.openScanRoute(route) })
+    expect(scan.scanSeed?.route).toEqual(route)
     await act(async () => { changeTab('chats') })
     await act(async () => { changeTab('contacts') })
     expect(scan.scanSeed).toBeNull()
