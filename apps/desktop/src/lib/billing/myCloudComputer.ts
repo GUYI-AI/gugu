@@ -6,7 +6,7 @@ import { CloudComputerError, type CloudComputerClient, type CloudComputerUsage }
 import { rendererCloudComputerClient } from '../cloudComputerClient'
 import { cloudComputer } from '../devices/cloudComputer'
 import { useCapability } from '../installationCapabilities'
-import { replica, useReplica, valueOf, type Reading } from '../replica'
+import { replica, useReplica, type Reading } from '../replica'
 import { createSelectStore, useSelect } from '../selectStore'
 import { dataClient } from '../supabase'
 
@@ -100,7 +100,8 @@ const AWAITING_MS = 5_000
 const SHOWN_MS = 30_000
 
 export const myCloudComputer = replica({
-  name: 'myCloudComputer',
+  // The old snapshot also held offers. A new snapshot key admits only the account's own period on restart.
+  name: 'cloudComputerPurchase',
   scope: 'account',
   read: async (_owner: string): Promise<MyCloudComputer> => {
     const { data, error } = await (await billingSchema(dataClient)).rpc('my_cloud_computer')
@@ -118,7 +119,9 @@ export const myCloudComputer = replica({
     if (value?.mine?.state === 'being_delivered' || paying.get()) return AWAITING_MS
     return value && !shown(value) ? false : SHOWN_MS
   },
-  persist: { maxBytes: 4096, maxEntries: 1 },
+  // Read prices again when Market reopens, even within the same session.
+  keep: 0,
+  persist: { maxBytes: 4096, maxEntries: 1, kept: ({ mine }) => ({ mine, onSale: [] }) },
 })
 
 export function useMyCloudComputer(): Reading<MyCloudComputer> {
@@ -126,8 +129,8 @@ export function useMyCloudComputer(): Reading<MyCloudComputer> {
 }
 
 /** 有得卖,或这个账号买过(到期了、删掉了也算:文件、续费、重开都在那儿)。 */
-function shown(value: MyCloudComputer): boolean {
-  return value.onSale.length > 0 || value.mine !== null
+function shown(value: MyCloudComputer, error: Error | null = null): boolean {
+  return value.mine !== null || (!error && value.onSale.length > 0)
 }
 
 /**
@@ -137,8 +140,8 @@ function shown(value: MyCloudComputer): boolean {
 export function useCloudComputersTab(): boolean {
   const cloud = useCapability('cloud_computer')
   const billing = useCapability('billing')
-  const value = valueOf(useReplica(myCloudComputer, cloud && billing ? [] : null))
-  return !!value && shown(value)
+  const reading = useReplica(myCloudComputer, cloud && billing ? [] : null)
+  return reading.state === 'value' && shown(reading.value, reading.error)
 }
 
 function client(): CloudComputerClient {

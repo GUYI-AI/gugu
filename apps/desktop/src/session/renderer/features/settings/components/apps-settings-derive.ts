@@ -62,6 +62,11 @@ export function visibleMarketLocation(location: AppsLocation, computersTab: bool
   return location.tab === 'computer' && !computersTab ? { tab: 'agents', deviceId: location.deviceId } : location;
 }
 
+// The remembered tab can still be the unavailable computer page. Commit the visible place on the first interaction.
+export function marketScopeLocation(here: AppsLocation, computersTab: boolean, installed: AppsLocation['installed']): AppsLocation {
+  return { ...visibleMarketLocation(here, computersTab), detail: undefined, installed };
+}
+
 /** The Installed page the location shows: its own, or the device's list behind an App's settings page. */
 export function installedPlaceOf(location: AppsLocation) {
   return location.installed ?? (location.detail?.page === 'manage' ? { deviceId: location.deviceId } : undefined);

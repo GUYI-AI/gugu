@@ -96,6 +96,7 @@ import {
   appShelfOf,
   installedPlaceOf,
   visibleMarketLocation,
+  marketScopeLocation,
   installedRowsOf,
   isInMarket,
   isOnRail,
@@ -181,10 +182,10 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   };
   const selectScope = (value?: string) => {
     if (value === 'installed' && !installedPlace) {
-      moveAppsLocation((here) => ({ ...here, detail: undefined, installed: lastInstalled.current ?? { deviceId: here.deviceId } }));
+      moveAppsLocation((here) => marketScopeLocation(here, computersTab, lastInstalled.current ?? { deviceId: here.deviceId }));
     } else if (value === 'market' && installedPlace) {
       lastInstalled.current = { ...installedPlace, focusId: undefined };
-      moveAppsLocation((here) => ({ ...here, installed: undefined, detail: undefined }));
+      moveAppsLocation((here) => marketScopeLocation(here, computersTab, undefined));
     }
   };
   const [agentCategory, setAgentCategory] = useState<AgentMarketFilter>('all');
@@ -240,12 +241,12 @@ export const AppsSettingsCard = observer(function AppsSettingsCard({ onOpenAgent
   const detail: AppDetail | null = appDetailOf(page, marketSubject);
   // An App page is a step of the back stack (apps-location): leaving the list records how far down it was.
   const openPage = (next: NonNullable<AppsLocation['detail']>) => {
-    if (!location.detail) moveAppsLocation((here) => ({ ...here, scroll: scroller()?.scrollTop ?? 0 }));
-    const here = currentAppsLocation();
+    if (!location.detail) moveAppsLocation((here) => ({ ...visibleMarketLocation(here, computersTab), scroll: scroller()?.scrollTop ?? 0 }));
+    const here = visibleMarketLocation(currentAppsLocation(), computersTab);
     openAppsLocation({ ...here, installed: next.page === 'market' || next.page === 'skill' ? undefined : here.installed, detail: next });
   };
-  const replacePage = (next: NonNullable<AppsLocation['detail']>) => moveAppsLocation((here) => ({ ...here, detail: next }));
-  const clearPage = () => moveAppsLocation((here) => ({ ...here, detail: undefined }));
+  const replacePage = (next: NonNullable<AppsLocation['detail']>) => moveAppsLocation((here) => ({ ...visibleMarketLocation(here, computersTab), detail: next }));
+  const clearPage = () => moveAppsLocation((here) => ({ ...visibleMarketLocation(here, computersTab), detail: undefined }));
   const libraryOperations = useContext(AppOperationsContext);
   const [panelOperations] = useState(() => libraryOperations ?? createAppOperations());
   const operations = libraryOperations ?? panelOperations;
