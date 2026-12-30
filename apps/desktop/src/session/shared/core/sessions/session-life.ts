@@ -1,5 +1,5 @@
 import type { Hold, Receipt, SerializedError, StageName } from '@gugu/core/local/session-life/types';
-import type { AgentStatus } from '@gugu/core/shared/agentStatus';
+import type { AgentStartPhase, AgentStatus } from '@gugu/core/shared/agentStatus';
 import type { AcpStartStage } from '@gugu/session-core/acp';
 import type { StartPhase, StartWord } from '@gugu/session-chat-ui';
 import type { Session } from '@shared/core/sessions/sessions';
@@ -157,6 +157,14 @@ export function displayStatus(life: Pick<LifeStatus, 'kind' | 'processExited' | 
       return activity === 'working' && !life.resumes ? 'starting' : activity;
     case 'ready': case 'stopping': return activity;
   }
+}
+
+/* A resumed engine need not replay any history. Only the host lifecycle knows which start it is. */
+export function agentStartPhase(life: LifeStatus | null, status: AgentStatus | null): AgentStartPhase | null {
+  if (!life) return null;
+  const shown = displayStatus(life, status);
+  if (shown === 'starting') return life.resumes ? 'resuming' : 'starting';
+  return life.kind === 'failed' && shown === 'error' ? 'failed' : null;
 }
 
 /**

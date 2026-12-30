@@ -77,6 +77,23 @@ describe('session sidebar row', () => {
     expect(host.querySelector('[data-session-schedule="pending"]')).not.toBeNull();
   });
 
+  it.each(['starting', 'resuming'] as const)('shows the host’s %s label instead of the time, schedule or folded child', async lifecycle => {
+    const child = presentAgentStatus({ reading: { status: 'working', detail: 'running' } });
+    const presentation = presentAgentStatus({ reading: null, lifecycle });
+    const lastInteractedAt = '2026-12-17T13:56:00.000Z';
+    await render({ presentation, lastInteractedAt, treeSummary: { total: 1, active: [{ count: 1, presentation: child }] } });
+    const slot = host.querySelector('[data-row-hover-actions]')!;
+    expect(slot.textContent).toBe(`agentStatus.${lifecycle}`);
+    expect(slot.querySelector(`[aria-label="agentStatus.${lifecycle}"] svg`)).not.toBeNull();
+    expect(slot.querySelector('[data-session-schedule], [data-row-running]')).toBeNull();
+    await render({ presentation: presentAgentStatus({ reading: null, lifecycle: 'failed' }), lastInteractedAt });
+    expect(slot.textContent).not.toContain(`agentStatus.${lifecycle}`);
+    expect(slot.querySelector('[aria-label="agentStatus.error"]')).not.toBeNull();
+    await render({ schedule: null, lastInteractedAt });
+    expect(slot.textContent).not.toBe('');
+    expect(slot.querySelector('[aria-label="agentStatus.error"]')).toBeNull();
+  });
+
   it('draws the offline mark where the error mark sits, in place of the time; idle draws none', async () => {
     const offline = presentAgentStatus({ reading: { status: 'idle', detail: null }, reachability: 'offline' });
     expect(offline.tone).toBe('offline');

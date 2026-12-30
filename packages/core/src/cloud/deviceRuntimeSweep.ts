@@ -1,6 +1,6 @@
 import type { AgentRuntimeStateWrite } from './agentRuntimeStateReporter'
 import type { AgentActivityStatus } from '../shared/types/chat'
-import { isAgentActive, type AgentStatusReading } from '../shared/agentStatus'
+import { isAgentActive, type AgentStartPhase, type AgentStatusReading } from '../shared/agentStatus'
 
 const RECENT_ACTIONS_PUBLISH_INTERVAL_MS = 30_000
 
@@ -58,6 +58,7 @@ export function createAgentRuntimeStatePublisher(options: {
     }
     const previous = published.get(id)
     const next = { activityStatus: state.activityStatus,
+      startPhase: state.startPhase ?? null,
       reading: state.agentStatus ? { status: state.agentStatus, detail: state.agentStatusDetail ?? null } : null,
       lastInteractedAt: state.lastInteractedAt ?? null,
       // null says nothing and the cloud keeps its value, so what was published stays what the cloud holds.
@@ -115,6 +116,7 @@ export function createAgentRuntimeStatePublisher(options: {
  * (会话行的 lastInteractedAt:开工、停下、等人、出错时写下;各端按最近活动排 agent 都读它)。
  */
 export interface PublishedAgentStatus {
+  startPhase?: AgentStartPhase | null
   activityStatus: AgentActivityStatus
   reading: Pick<AgentStatusReading, 'status' | 'detail'> | null
   /** ISO;null = 本机说不出(老宿主、没有会话),云端 COALESCE 保留原值。 */
@@ -131,8 +133,10 @@ export function publishedStatusOf(
   reading: AgentStatusReading | null,
   lastInteractedAt: string | null = null,
   modelName: string | null = null,
+  startPhase: AgentStartPhase | null = null,
 ): PublishedAgentStatus {
   return {
+    ...(startPhase ? { startPhase } : {}),
     activityStatus: isAgentActive(reading) ? 'running' : 'idle',
     reading: reading ? { status: reading.status, detail: reading.detail } : null,
     lastInteractedAt,
@@ -143,6 +147,7 @@ export function publishedStatusOf(
 export function samePublishedStatus(a: PublishedAgentStatus | undefined, b: PublishedAgentStatus): boolean {
   return a !== undefined
     && a.activityStatus === b.activityStatus
+    && (a.startPhase ?? null) === (b.startPhase ?? null)
     && (a.reading?.status ?? null) === (b.reading?.status ?? null)
     && (a.reading?.detail ?? null) === (b.reading?.detail ?? null)
     && sameInstant(a.lastInteractedAt, b.lastInteractedAt)
@@ -170,6 +175,7 @@ interface AgentStatusTransitionDeps {
   published: Map<string, PublishedAgentStatus>
   /** 这个 agent 在本机的读数;null = 本机没有它的状态。 */
   statusOf?: (agentUserId: string) => AgentStatusReading | null
+  startPhaseOf?: (agentUserId: string) => AgentStartPhase | null
   /** 这个 agent 绑的会话最后一次有动静的时刻(ISO);null = 本机说不出。 */
   lastInteractedAtOf?: (agentUserId: string) => string | null
   /** 这个 agent 此刻跑的模型(见 PublishedAgentStatus.modelName);null = 本机说不出。 */
@@ -191,7 +197,7 @@ export async function publishAgentStatusTransitions(deps: AgentStatusTransitionD
   for (const agentUserId of agentUserIds) {
     if (shouldBail()) return
     const next = publishedStatusOf(statusOf?.(agentUserId) ?? null, deps.lastInteractedAtOf?.(agentUserId) ?? null,
-      deps.modelNameOf?.(agentUserId) ?? null)
+      deps.modelNameOf?.(agentUserId) ?? null, deps.startPhaseOf?.(agentUserId) ?? null)
     if (samePublishedStatus(published.get(agentUserId), next) && !deps.shouldPublish?.(agentUserId)) continue
     try {
       const previous = published.get(agentUserId)

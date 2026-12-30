@@ -20,7 +20,7 @@ export {
 import { getSupabaseAnonKey, getSupabaseUrl } from '../../cloud/config'
 import { normalizeAgentType, type AgentType } from '../../agentTypes'
 import type { AgentActivityStatus } from '../../shared/types/chat'
-import type { AgentStatusReading } from '../../shared/agentStatus'
+import type { AgentStartPhase, AgentStatusReading } from '../../shared/agentStatus'
 import { isTransientNetworkError, transientNetworkErrorCode } from '../../shared/networkError'
 import { AGENT_INIT_HELD_TIMEOUT_MS } from '../../shared/enums/deviceModels'
 import { getAgent, listAgents, archiveAgents, removeAgents, updateAgent, cachedProviderSessionId, type LocalAgentRecord } from '../state/agents'
@@ -237,6 +237,7 @@ export interface AgentRuntimeBridge {
   }): Promise<void>
   /** 这个 agent 此刻的读数(spec agent-status-vocabulary);null = 这台机器上没有它的状态。 */
   agentStatus?(agentUserId: string): AgentStatusReading | null
+  agentStartPhase?(agentUserId: string): AgentStartPhase | null
   /** 这个 agent 绑的会话最后一次有动静(开工、停下、等人、出错)的时刻,ISO;null = 说不出。与读数同一个流。 */
   lastInteractedAt?(agentUserId: string): string | null
   /**
