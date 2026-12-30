@@ -14,6 +14,8 @@ vi.mock('@/store/devicesContext',() => ({ useDevicesStore: () => ({ devices: [],
 vi.mock('@/lib/messages/chatChannels',() => ({ rendererChatChannelsClient: () => fixture.chat }))
 vi.mock('@gugu/core/cloud/optionalServices',async (original) => ({ ...await original<object>(),capabilityOffered: async () => true,capabilitySnapshot: () => true }))
 vi.mock('@/lib/installationCapabilities',async (original) => ({ ...await original<object>(),useCapability: () => true }))
+// The connected page lists the owner's agents; reading contacts is not under test.
+vi.mock('@/hooks/useReadContacts',() => ({ useReadContacts: () => {} }))
 // The owner snapshot the page derives from (the `ownerConnections` replica reads it through the bridge's store).
 const snapshotOf = () => ({ version: 1,revision: '1',items: fixture.rows,application: fixture.data.connectionOperations ?? [] })
 vi.mock('@/components/connections/useOwnerLibraryHost',() => ({ useOwnerLibraryHost: () => ({ key: 'owner:scope',remote: null,
@@ -64,7 +66,8 @@ describe('owner connection settings without an assistant or native host', () => 
     await vi.waitFor(() => expect(q('assistant-connector-wechat')).toBeTruthy())
     await clickElement(q('assistant-connector-wechat'))
     await vi.waitFor(() => expect(q('wechat-channel-connected')).toBeTruthy())
-    expect(q('wechat-channel-agent-picker')).toBeTruthy()
+    // With no agents of their own the picker says so in its row; the row is what a connected account keeps.
+    expect(harness.container.textContent).toContain('对接的智能体')
     expect(q('wechat-channel-disconnect')).toBeTruthy()
     expect(q('assistant-connector-connect')).toBeFalsy()
   })
