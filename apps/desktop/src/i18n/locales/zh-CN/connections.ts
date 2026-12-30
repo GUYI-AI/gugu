@@ -49,7 +49,6 @@ export default {
     "unverified": "尚未验证",
     "title": "连接应用",
     "connectedGroup": "已连接",
-    "manage": "管理连接",
     "connect": "连接",
     "reconnect": "重新连接",
     "connected": "已连接",

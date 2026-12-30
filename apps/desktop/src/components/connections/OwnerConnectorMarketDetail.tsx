@@ -1,9 +1,4 @@
 import type { ConnectedApp } from '@/components/connections/connected-apps';
-import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon';
-import { ChannelsReadFailed } from '@/components/settings/channels/ChannelsReadFailed';
-import { chatChannels } from './connection-replicas';
-import { WechatConnectDialog } from '@/components/settings/channels/WechatConnectDialog';
-import { useChatChannels } from '@/components/settings/channels/channelAgents';
 import { useOwnerConnectionStore } from '@/lib/connectionBridge';
 import { useDevicesStore } from '@/store/devicesContext';
 import type { ConnectionRoute } from '@gugu/core/cloud/connectionRouting';
@@ -28,29 +23,16 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
   const { translate } = useSessionMessages();
   const { navigate } = useNavigate();
   const data = useIntegrationsContext();
-  const { client, reading, list, apply } = useChatChannels();
-  const metadata = app.integration, platform = keptByPlatform(metadata);
-  const { abilities, playbooks } = metadata ?? {};
+  // Markets list integrations only.
+  const metadata = app.integration!, platform = keptByPlatform(metadata);
+  const { abilities, playbooks } = metadata;
   const ownerConnections = useOwnerConnectionStore(null, route, route?.mode === 'owner' && !platform);
-  const readDevice = ownerConnections && metadata ? async ({ deviceId }: ConnectorTarget) => {
+  const readDevice = ownerConnections ? async ({ deviceId }: ConnectorTarget) => {
     const rows = await ownerConnections.collection('integrations');
     return rows.some((item) => item.data.providerId === app.id && typeof item.data.accountId === 'string'
       && (item.source?.scopeKey === 'platform' || item.device_id === deviceId));
   } : undefined;
   const authorize = (target: ConnectorTarget, done: (ok: boolean) => void) => {
-    if (!metadata) return client && list ? (
-      <WechatConnectDialog
-        client={client}
-        list={list}
-        refresh={() => chatChannels.refresh()}
-        apply={apply}
-        onClose={() => {
-          // What the dialog left: the list as it is now (its `apply` wrote it).
-          const now = chatChannels.peek();
-          done(now.state === 'value' && !('absent' in now.value) && now.value.channels.some(({ kind }) => kind === 'wechat'));
-        }}
-      />
-    ) : null;
     return target.deviceId === deviceId
       ? <MarketConnectorAuthorization host={host} id={app.id} done={done} key={host.key} />
       : <OwnerRemoteAuthorization deviceId={target.deviceId} id={app.id} route={route} done={done} key={target.deviceId} />;
@@ -60,22 +42,17 @@ export function OwnerConnectorMarketDetail({ app, host, route, deviceId, readOnl
     id={app.id}
     name={app.name}
     description={app.description}
-    icon={metadata ? <IntegrationIcon provider={app.id} icon={metadata.icon} size={68} /> : <ChannelBrandIcon kind="wechat" size={68} />}
+    icon={<IntegrationIcon provider={app.id} icon={metadata.icon} size={68} />}
     abilities={abilities ?? []}
     playbooks={playbooks ?? []}
     connected={app.state === 'connected'}
     status={app.connectionStatus}
-    problem={metadata ? undefined : <ChannelsReadFailed reading={reading} />}
-    readOnly={readOnly || !metadata && !(client && list?.kinds.includes('wechat'))}
+    readOnly={readOnly}
     local={{ host, deviceId }}
     readDevice={readDevice}
-    authorizationOwnDialog={!metadata}
     authorize={authorize}
     onConnected={() => { ownerConnections?.invalidate(); data.reloadConnections(); }}
-    onDisconnect={app.saved ? async () => {
-      if (metadata) await data.disconnectIntegration(app.id);
-      else if (client) apply(await client.disconnect('wechat'));
-    } : undefined}
+    onDisconnect={app.saved ? async () => { await data.disconnectIntegration(app.id); } : undefined}
     disconnectDescription={platform ? translate('integrations.platformDisconnectNotice', { name: app.name, credential: metadata?.disconnectCredentialLabel ?? app.name }) : undefined}
     onTryPlaybook={playbooks?.length ? (prompt) => {
       composerDrafts.set(NEW_SESSION_DRAFT_KEY, prompt);

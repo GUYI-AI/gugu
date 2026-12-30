@@ -25,7 +25,7 @@ export function useOwnedAgents(shown = true): ContactUser[] {
   return useMemo(() => [...owned].sort((a, b) => compareByRecentActivity({ id: a.id, activityMs: activityMs(a.id) }, { id: b.id, activityMs: activityMs(b.id) })), [owned, activityMs])
 }
 
-/** The account's chat channels for a surface that connects WeChat: the channels client, the reading, its list and `apply`. */
+/** The account's chat channels for a surface that manages them: the channels client, the reading, its list and `apply`. */
 export function useChatChannels() {
   // Built again when the installation's answer arrives: before it no client exists (cloud_computer not yet offered).
   const cloudComputer = useCapability('cloud_computer')
@@ -34,7 +34,7 @@ export function useChatChannels() {
   // A change answers with the whole list after an await: it goes into the account this render drew (bound now, held across
   // the await by the handler), ❌ whichever account is signed in when it answers.
   const entry = useEntry(chatChannels, [])
-  // No cloud computer (`absent`): no channels to list, and nothing to connect.
+  // No cloud computer (`absent`): no channels to list.
   const list = reading.state === 'value' && !('absent' in reading.value) ? reading.value : null
   return { client, reading, list, apply: (next: ChatChannelList) => { entry?.set(next) } }
 }

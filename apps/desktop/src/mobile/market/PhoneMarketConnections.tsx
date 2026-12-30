@@ -59,18 +59,20 @@ function OwnerMarketConnections({ route, mode, devices, installedDeviceId }: Pro
 }
 
 /** Without the owner's connection route the phone has no machine of its own to connect on: the catalog is read-only,
- * except WeChat, which is the account's (useWechatApp) and connects from here. */
+ * except a connected WeChat, which is the account's (useWechatApp) and is managed from the installed list. */
 function LegacyMarketConnections({ mode }: Props) {
   const { t, i18n } = useTranslation('main')
   const { t: assistant } = useTranslation('connections')
   const { t: settings } = useTranslation('settings')
   const channels = useReplica(chatChannels, [])
-  const apps = connectedApps(builtinConnectionCatalog(i18n.language, useCapability('cloud_computer')), channels,
+  const all = connectedApps(builtinConnectionCatalog(i18n.language, useCapability('cloud_computer')), channels,
     id => settings(`channels.${id}`), assistant('connectors.wechatDescription'))
+  // A market is for adding connections, and WeChat takes no new ones.
+  const apps = mode === 'market' ? all.filter(app => app.id !== 'wechat') : all
   const [open, setOpen] = useState(false)
   const wechat = open ? apps.find(app => app.id === 'wechat') : undefined
   useSettingsDetail(wechat ? 'market-connector:wechat' : null, wechat?.name ?? t('phoneMarket.connectors'), () => setOpen(false))
-  if (wechat) return <div className="phone-market"><WechatAppConnection connectOnly={mode === 'market'} /></div>
+  if (wechat) return <div className="phone-market"><WechatAppConnection /></div>
   return <div className="phone-market">
     <SettingsNote role="status">{t('phoneMarket.connectOnComputer')}</SettingsNote>
     <PhoneMarketConnectorCatalog mode={mode} apps={apps} connectionKnown

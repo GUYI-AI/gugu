@@ -210,45 +210,15 @@ export default {
       "running": "正常收发",
       "lastMessage": "正常收发，最近一条消息在 {{time}}。",
       "starting": "正在连接",
-      "broken": "此连接已失效，请断开后重新扫码",
+      "broken": "此连接已失效，请断开",
       "retrying": "咕咕服务器无法连接微信，正在重试",
-      "paused": "微信已暂停此连接（凭据失效），将于 {{time}} 自动重试；也可断开后重新扫码",
+      "paused": "微信已暂停此连接（凭据失效），将于 {{time}} 自动重试",
     },
     "disconnectConfirm": {
       "title": "断开微信？",
-      "body": "断开后，发给 ClawBot 的微信消息不再转给智能体，智能体的消息也不再推送到微信。之后可重新扫码连接。",
+      "body": "断开后，发给 ClawBot 的微信消息不再转给智能体，智能体的消息也不再推送到微信。",
       "cancel": "取消",
       "confirm": "断开连接"
-    },
-    "dialog": {
-      "title": "连接微信",
-      "connectedTitle": "已连接微信",
-      "loading": "正在获取二维码…",
-      "scan": "请使用微信扫码，然后在手机上点击「连接」",
-      "scanNote": "二维码几分钟内有效。手机微信需 8.0.70 及以上，电脑版微信需 4.1.8.67 及以上。",
-      "scanFromAlbum": "在手机上：请截图保存此二维码，然后在微信「扫一扫」右上角的「相册」中选择。",
-      "scanned": "已扫码，请在手机上点击「连接」",
-      "verifyTitle": "请输入手机上显示的数字",
-      "verifyWrong": "数字错误，请重新输入",
-      "verifyPlaceholder": "手机上的数字",
-      "verifySubmit": "确定",
-      "qrAlt": "微信连接二维码",
-      "retry": "换一张二维码",
-      "close": "关闭",
-      "done": "完成",
-      "connectedBody": "此后在微信「微信ClawBot」中发送的消息将转给下方的智能体。",
-      "failed": {
-        "expired": "二维码已过期",
-        "expiredScanned": "二维码已过期，手机上尚未点击「连接」。",
-        "expiredHintNotScanned": "尚未扫码：请换一张二维码重新扫码。",
-        "expiredHintRisk": "已扫码，但微信提示「运行环境存在风险」，并拦截了咕咕服务器端。请几分钟后重试；如持续出现，请反馈问题。",
-        "expiredHintVersion": "已扫码但未出现连接页：手机微信需 8.0.70 及以上版本。",
-        "verify_blocked": "数字错误次数过多，请换一张二维码重试。",
-        "network": "咕咕服务器无法连接微信，请稍后重试。",
-        "already_bound": "微信提示此账号已连接。请换一张二维码重试；如仍失败，请先在手机微信「我 → 设置 → 插件 → 微信ClawBot」中断开后再连接。",
-        "protocol": "无法识别微信返回的结果，连接失败。请重试；如仍失败，请反馈问题。",
-        "save_failed": "已连接，但保存连接失败，请重试。"
-      }
     }
   },
   "credits": {

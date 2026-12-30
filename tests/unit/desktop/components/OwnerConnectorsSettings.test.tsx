@@ -6,12 +6,14 @@ import { clickElement,createReactHarness,renderWithAppProviders } from '../../..
 import '../../../../apps/desktop/src/lib/connection-copy'
 
 const fixture = vi.hoisted(() => ({ data: {} as Record<string,unknown>,rows: [] as unknown[],snapshotFails: false,change: vi.fn(async () => ({ status: 'pending' })),
-  notify: vi.fn(),showSetup: vi.fn(),showGithub: vi.fn(),showConfirm: vi.fn(),retryOperation: vi.fn(async () => {}) }))
+  notify: vi.fn(),chat: null as null | { list(): Promise<unknown> },showSetup: vi.fn(),showGithub: vi.fn(),showConfirm: vi.fn(),retryOperation: vi.fn(async () => {}) }))
 vi.mock('@/lib/notices',() => ({ notify: fixture.notify }))
 vi.mock('@/hooks/useMobileShell',() => ({ useMobileShell: () => true, readMobileShell: () => true }))
 vi.mock('@/store/devicesContext',() => ({ useDevicesStore: () => ({ devices: [],loading: false,error: null }) }))
-// No chat channels client in this build: the `chatChannels` replica reads `absent`.
-vi.mock('@/lib/messages/chatChannels',() => ({ rendererChatChannelsClient: () => null }))
+// No chat channels client unless a test sets one: the `chatChannels` replica reads `absent`.
+vi.mock('@/lib/messages/chatChannels',() => ({ rendererChatChannelsClient: () => fixture.chat }))
+vi.mock('@gugu/core/cloud/optionalServices',async (original) => ({ ...await original<object>(),capabilityOffered: async () => true,capabilitySnapshot: () => true }))
+vi.mock('@/lib/installationCapabilities',async (original) => ({ ...await original<object>(),useCapability: () => true }))
 // The owner snapshot the page derives from (the `ownerConnections` replica reads it through the bridge's store).
 const snapshotOf = () => ({ version: 1,revision: '1',items: fixture.rows,application: fixture.data.connectionOperations ?? [] })
 vi.mock('@/components/connections/useOwnerLibraryHost',() => ({ useOwnerLibraryHost: () => ({ key: 'owner:scope',remote: null,
@@ -40,7 +42,7 @@ const app = (id: string,custody?: 'platform') => ({ id,name: id === 'github' ? '
   icon: { kind: 'svg',variants: [] },auth: { methods: custody ? [{ kind: 'form',custody,fields: [] }] : [] },capabilities: {},abilities: [],playbooks: [],features: [] })
 beforeEach(() => {
   harness = createReactHarness(); client = new QueryClient({ defaultOptions: { queries: { retry: false,gcTime: 0 } } }); sequence += 1
-  fixture.rows = []; fixture.snapshotFails = false; fixture.notify.mockClear(); fixture.change.mockReset(); fixture.change.mockResolvedValue({ status: 'pending' }); fixture.showSetup.mockClear(); fixture.showGithub.mockClear(); fixture.showConfirm.mockClear(); fixture.retryOperation.mockClear()
+  fixture.rows = []; fixture.chat = null; fixture.snapshotFails = false; fixture.notify.mockClear(); fixture.change.mockReset(); fixture.change.mockResolvedValue({ status: 'pending' }); fixture.showSetup.mockClear(); fixture.showGithub.mockClear(); fixture.showConfirm.mockClear(); fixture.retryOperation.mockClear()
   fixture.data = { integrations: [app('github'),app('amap','platform')],configuredConnections: {},connectionStatus: {},
     configuredConnectionsError: null,connectionCheckError: null,reloadConnections: vi.fn(),connectionOperations: [] }
   publishRendererSession('SIGNED_IN',{ user: { id: `owner-${sequence}` },access_token: 'fixture' } as Session)
@@ -50,6 +52,28 @@ const render = (allowed = true,market?: boolean) => renderWithAppProviders(harne
 const q = (id: string) => harness.container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
 
 describe('owner connection settings without an assistant or native host', () => {
+  const wechat = { kind: 'wechat',accountLabel: null,agentId: null,isDefault: true,connectedAt: '2026-11-30T00:00:00.000Z',health: { state: 'running' },lastInboundAt: null,lastOutboundAt: null }
+  it('manages a connected WeChat with no way to connect one, and offers it in no market', async () => {
+    fixture.data.hasList = true
+    fixture.chat = { list: async () => ({ channels: [wechat],kinds: ['wechat'] }) }
+    await render(true,true)
+    await vi.waitFor(() => expect(q('connector-market-card-amap')).toBeTruthy())
+    expect(q('connector-market-card-wechat')).toBeFalsy()
+    harness.cleanup(); harness = createReactHarness()
+    await render()
+    await vi.waitFor(() => expect(q('assistant-connector-wechat')).toBeTruthy())
+    await clickElement(q('assistant-connector-wechat'))
+    await vi.waitFor(() => expect(q('wechat-channel-connected')).toBeTruthy())
+    expect(q('wechat-channel-agent-picker')).toBeTruthy()
+    expect(q('wechat-channel-disconnect')).toBeTruthy()
+    expect(q('assistant-connector-connect')).toBeFalsy()
+  })
+  it('does not list WeChat for an account without a connection', async () => {
+    fixture.chat = { list: async () => ({ channels: [],kinds: ['wechat'] }) }
+    await render()
+    await vi.waitFor(() => expect(q('assistant-connector-amap')).toBeTruthy())
+    expect(q('assistant-connector-wechat')).toBeFalsy()
+  })
   it('opens the complete catalog and platform authorization with no assistant/home/selected device', async () => {
     await render()
     expect(q('assistant-connector-github')).toBeTruthy()

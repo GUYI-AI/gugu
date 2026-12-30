@@ -64,6 +64,9 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
       return status ? { ...app,state: status.confirming ? 'checking' as const : 'needsReauth' as const,connectionStatus: t(status.key) } : app
     }),[data,configured,snapshot,i18n.language,channels,settings,t])
   const connectionKnown = configured !== null
+  // A market is for adding connections, and WeChat takes no new ones.
+  const adding = market || phoneCatalog?.mode === 'market'
+  const listed = adding ? apps.filter(app => app.id !== 'wechat') : apps
   const icon = (app: typeof apps[number], size: number) => app.integration
     ? <IntegrationIcon provider={app.id} icon={app.integration.icon} size={size} />
     : app.id === 'wechat' ? <ChannelBrandIcon kind="wechat" size={size} /> : null
@@ -82,12 +85,12 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
       <Button size="sm" onClick={data.reloadConnections}>{t('machine.retry')}</Button>
     </SettingsNote>
   }
-  if (phoneCatalog) return <PhoneMarketConnectorCatalog mode={phoneCatalog.mode} apps={apps}
+  if (phoneCatalog) return <PhoneMarketConnectorCatalog mode={phoneCatalog.mode} apps={listed}
     open={phoneCatalog.open} icon={icon} connectionKnown={connectionKnown} />
   if (market) {
     if (!data.hasList) return data.listError ? <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div> : <AwaitingNetwork><PageLoading /></AwaitingNetwork>
     return <>
-      <ConnectorMarketCatalog apps={apps} open={setOpenId} icon={icon} />
+      <ConnectorMarketCatalog apps={listed} open={setOpenId} icon={icon} />
       {detail}
     </>
   }

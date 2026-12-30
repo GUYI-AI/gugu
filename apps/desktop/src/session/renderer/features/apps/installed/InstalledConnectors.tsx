@@ -109,18 +109,19 @@ function ConnectorItems({ render, directManagement }: Props) {
     }]
   })
   // WeChat is the account's, in neither list above (useWechatApp).
-  const connectedWechat: InstalledItem[] = wechat?.saved ? [{
+  const connectedWechat: InstalledItem[] = wechat ? [{
     id: `integration:${wechat.id}`,
     name: wechat.name,
     version: t('installedManager.source.app'),
     icon: (size) => <ChannelBrandIcon kind="wechat" size={size} />,
     open: () => setDetails(wechat.id),
   }] : []
-  if (details !== null) {
+  // A disconnected WeChat is gone from the account: its page closes with it.
+  if (details !== null && !(details === 'wechat' && !wechat)) {
     return (
       <div className="gg-installed-connector-detail">
         <InstalledConnectorBack onBack={() => setDetails(null)} />
-        {details === wechat?.id
+        {details === 'wechat'
           ? <fieldset className="contents" disabled={!mutationAllowed}><WechatAppConnection /></fieldset>
           : <RoutedIntegrationsLibraryPage host={host} inSettings inlineDetail initialConnectorId={details || undefined} />}
       </div>
