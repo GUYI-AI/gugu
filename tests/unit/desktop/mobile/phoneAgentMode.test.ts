@@ -127,10 +127,41 @@ describe('one phone endpoint owns registration and RPC', () => {
     await entered.promise
     setPhoneActionGroup(test.ownerId, 'calendar', false)
     wait.resolve()
-    await vi.waitFor(() => expect(test.configure).toHaveBeenCalled())
+    await vi.waitFor(() => expect(test.configure).toHaveBeenCalledOnce())
     const sent = test.configure.mock.calls[0][0]
     expect(sent.grants.calendar).toBe(false)
     expect(sent.deviceRow.capabilities.actions.actions[0].available).toBe(false)
+  })
+
+  it.each([
+    { initial: true, changes: [false], expected: [true, false] },
+    { initial: false, changes: [true], expected: [false, true] },
+    { initial: true, changes: [false, true, false], expected: [true, false] },
+    { initial: true, changes: [false, true], expected: [true] },
+    { initial: true, changes: [false], expected: [true, false], finish: 'reject' },
+    { initial: true, changes: [false], expected: [true], finish: 'stop' },
+  ])('hands off the latest permissions after configure settles: %j', async ({ initial, changes, expected, finish }) => {
+    vi.useFakeTimers({ now: 0 })
+    const pending = deferred()
+    test.configure.mockReturnValueOnce(pending.promise)
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    connectPhoneActionGroupChoice(test.ownerId, 'calendar')
+    setPhoneActionGroup(test.ownerId, 'calendar', initial)
+    stop = start(true)
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(test.configure).toHaveBeenCalledOnce()
+      for (const value of changes) setPhoneActionGroup(test.ownerId, 'calendar', value)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(test.configure).toHaveBeenCalledOnce()
+      if (finish === 'stop') stop()
+      if (finish === 'reject') pending.reject(new Error('configure interrupted'))
+      else pending.resolve()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(test.configure.mock.calls.map(([row]) => [row.grants.calendar, row.deviceRow.capabilities.actions.actions[0].available]))
+        .toEqual(expected.map(value => [value, value]))
+      expect(Date.now()).toBe(0)
+    } finally { pending.resolve() }
   })
 
   it('drains original renderer work after native retired Auth without another ordinary native stop', async () => {

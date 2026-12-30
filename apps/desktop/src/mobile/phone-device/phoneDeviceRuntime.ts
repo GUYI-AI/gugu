@@ -182,7 +182,8 @@ export function startPhoneDevice(options: {
   let deviceId: string | null = null
   let installId: string | null = null
   let info: PhoneDeviceInfo | null = null
-  let permissions: { grants: ReturnType<typeof effectiveGrants>; actions: DeviceActionsCapability } | null = null
+  let permissions: { grants: ReturnType<typeof effectiveGrants>; actions: DeviceActionsCapability; fingerprint: string } | null = null
+  let sentFingerprint: string | undefined
   const published: PublishedDeviceRows = new Map()
   let stopListening: (() => void) | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
@@ -263,8 +264,9 @@ export function startPhoneDevice(options: {
     if (!os) return false
     const grants = effectiveGrants(readPhoneDeviceSettings(userId))
     const actions = buildPhoneActionsCapability(grants, os)
-    const changed = !permissions || capabilityFingerprint(permissions.actions) !== capabilityFingerprint(actions)
-    permissions = { grants, actions }
+    const fingerprint = capabilityFingerprint(actions)
+    const changed = permissions?.fingerprint !== fingerprint
+    permissions = { grants, actions, fingerprint }
     return changed
   }
 
@@ -290,6 +292,7 @@ export function startPhoneDevice(options: {
         const currentAuth = getRendererSession()
         if (!currentAuth || currentAuth.user.id !== userId) throw new Error(mobileWorkspaceText('phoneDevice.hostAuthChanged'))
         const auth = phoneHostSessionForHandoff(currentAuth)
+        sentFingerprint = permissions.fingerprint
         await nativeAgent.configure({ ownerId: userId, deviceId, installId, deviceInfo: info, locale: getLocaleSnapshot().resolvedLocale,
           supabaseUrl: getSupabaseUrl(), supabaseAnonKey: getSupabaseAnonKey(), accessToken: auth.access_token,
           refreshToken: auth.refresh_token, expiresAt: auth.expires_at,
@@ -394,13 +397,22 @@ export function startPhoneDevice(options: {
     }
   }
 
+  // Changes before configure are already in its payload. Coalesce later changes into one fresh beat.
+  const publishPermissions = async (readHostStatus = true) => {
+    if (beating) {
+      await beating.catch(() => undefined)
+      if (!isAlive() || (embeddedHost && sentFingerprint === permissions?.fingerprint)) return
+    }
+    await beat(readHostStatus)
+  }
+
   const unsubscribeSettings = subscribePhoneDeviceSettings(() => {
     syncCollecting()
     // 总开关关了:马上就会停下、删设备行,❌ 再补一拍心跳去和删除赛跑。
     const settings = readPhoneDeviceSettings(userId)
     if (!settings.enabled && !settings.hostEnabled) return
     // 关掉一组:登记清单立刻改(❌ 等下一拍心跳 —— 助理会在这 30 秒里照旧调);正在跑的,host 在下一次报进度 / 交结果前拦下。
-    if (rebuildCapability()) void beat().catch(() => undefined)
+    if (rebuildCapability()) void publishPermissions().catch(() => undefined)
   })
   const unsubscribeAuth = observeRendererSession(() => {
     if (isAlive() && embeddedHost) void beat().catch((error: unknown) => log.warn({ error: errorText(error) }, 'phone host auth handoff failed'))
@@ -413,8 +425,7 @@ export function startPhoneDevice(options: {
     // not supersede that read before the device identity and capability can be built.
     await booting
     if (!isAlive() || !await readCurrentOs() || !rebuildCapability()) return
-    if (beating) await beating.catch(() => undefined)
-    await beat(readHostStatus)
+    await publishPermissions(readHostStatus)
   }
 
   updateNotice()
