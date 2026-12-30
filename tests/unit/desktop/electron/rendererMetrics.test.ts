@@ -46,6 +46,17 @@ describe('on-demand renderer metrics collection', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('counts a page in a view of its own as an App page', async () => {
+    const view = contents(4, 400, 'other')
+    const { setViewPageHosts } = await import('../../../../apps/desktop/electron/foundation/view-page-host')
+    setViewPageHosts(asked => (asked as unknown) === view ? { host: {} as never, box: { x: 0, y: 0, width: 1, height: 1 } } : null)
+    mock.all.mockReturnValue([view])
+    const { collectRendererMetrics } = await import('../../../../apps/desktop/electron/session/main/core/resource-monitor/renderer-metrics')
+    const result = collectRendererMetrics()
+    reply(view, RENDERER_METRICS_REPLY, { ...memory, source: 'app' })
+    expect(await result).toMatchObject([{ pid: 400, source: 'app' }])
+  })
+
   it('deduplicates OS processes, prefers the counter-owning window, and derives pid from sender', async () => {
     const main = contents(1, 100, 'main')
     const app = contents(2, 200)

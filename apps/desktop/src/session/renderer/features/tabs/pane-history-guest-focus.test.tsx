@@ -33,6 +33,9 @@ vi.mock('@tanstack/react-hotkeys', async (original) => ({ ...await original<type
 vi.mock('../apps/app-surface-store', () => ({ appSurfaceStore: { setWebContentsId() {}, forgetShared() {} } }));
 vi.mock('../apps/app-settings-page', () => ({ AppSettingsPage: () => null }));
 vi.mock('../apps/app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
+// The page is a view the main process holds (app-page-element.test.ts); here it is an element that answers as one.
+vi.mock('../apps/app-page-view', () => ({ AppPageView: ({ src, className, onPage }: { src: string; className: string; onPage: (element: never) => void }) =>
+  <webview src={src} className={className} ref={onPage as never} /> }));
 vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => null, useAgentFolderChat: () => null }));
 vi.mock('@/components/appSlot/AppPeekSlot', () => ({ AppPeekSlot: ({ children }: { children: React.ReactNode }) => children }));
 

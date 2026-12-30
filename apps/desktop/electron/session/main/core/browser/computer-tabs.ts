@@ -18,8 +18,8 @@ import { openInWindow, windowResources, type ResourceRequest } from '../window-r
 import { pageDialogsOf } from './browser-page-dialogs'
 import { leavingEnded, mayLeave } from './page-leaving'
 import { computerPageView, NO_LOGS, type ComputerPageAction } from './computer-page-view'
-import { nativePageKeyboard } from './native-page-input'
 import type { LeasablePage } from './page-protocol'
+import { embedderOf } from '../../../../foundation/view-page-host'
 import { createComputerTabDirectory, type ComputerTab, type ComputerTabCaller, type Chats } from './computer-tab-directory'
 import { readLocalComputerPanes } from './computer-pane-read'
 import { screenOf } from '../../../../../shared/device-kind'
@@ -38,7 +38,7 @@ function nativeApp(row: ComputerPaneTab): WebContents | undefined {
   if (results.length !== 1) return undefined
   const binding = results[0]!
   const page = webContents.fromId(binding.pageId)
-  if (!page || page.isDestroyed() || page.getType() !== 'webview' || page.hostWebContents?.id !== binding.embedderId) return undefined
+  if (!page || page.isDestroyed() || embedderOf(page)?.id !== binding.embedderId) return undefined
   return page.getURL().startsWith(`gugu-ext://${binding.extensionId}/`) ? page : undefined
 }
 
@@ -190,19 +190,19 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
     signal.throwIfAborted()
     if (pageNow() !== page) throw new Error('The page is no longer open in that tab')
   }
-  // A browser tab runs on while nobody looks at it; an App's page is drawn for as long as it is lent (`wake`).
-  const runtime = contents && pane?.kind === 'browser' ? acquireBrowserPage(contents) : undefined
-  if (pane?.kind === 'browser' && !runtime) throw new Error('That tab is not available')
+  // A tab of this window runs on, and draws, while it is lent though nobody looks at it.
+  const runtime = contents ? acquireBrowserPage(contents) : undefined
+  if (contents && !runtime) throw new Error('That tab is not available')
   // A web tab just opened has no address yet; an App's page always has.
   const own = tab.kind === 'app' ? new URL(page.getURL()).host : undefined
   let view: ReturnType<typeof computerPageView>
   try {
-    view = computerPageView(page, runtime
-      ? { ready: runtime.ready, capture: params => runtime.capture(params), dialogs: pageDialogsOf(contents!) }
-      : { ready: Promise.resolve(), capture: params => page.debugger.sendCommand('Page.captureScreenshot', params), touch: tab.phone,
-        // An App's page is a <webview>: its keys go through its own WebContents (@@@native-page-input).
-        ...(contents && own ? { allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own,
-          nativeKeys: (method: string, params: Record<string, unknown>) => nativePageKeyboard(contents, method, params) } : {}) })
+    view = computerPageView(page, {
+      ...(runtime ? { ready: runtime.ready, capture: (params: Record<string, unknown>) => runtime.capture(params), dialogs: pageDialogsOf(contents!) }
+        : { ready: Promise.resolve(), capture: (params: Record<string, unknown>) => page.debugger.sendCommand('Page.captureScreenshot', params) }),
+      // An App's page stays on its App.
+      ...(own ? { touch: tab.phone, allows: (url: string) => URL.canParse(url) && new URL(url).protocol === 'gugu-ext:' && new URL(url).host === own } : {}),
+    })
   } catch (error) { runtime?.dispose(); throw error }
   const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane?.browserId) setAgentBrowserState(pane.browserId, state) }
   show('lent')

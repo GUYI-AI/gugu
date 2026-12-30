@@ -42,11 +42,11 @@ function findSessionView(sessionId: string): WorkspaceViewModel | undefined {
 }
 
 
-/** A page's <webview> (by webContents id), in the main window or a window of its own (aux-window-host.tsx); null if none. */
+/** A page's element (its <webview>, or the box its view is over; by webContents id), in the main window or a window of its own (aux-window-host.tsx); null if none. */
 export function pageElement(webContentsId: number | null): BrowserWebviewElement | null {
   if (webContentsId === null) return null;
   for (const doc of auxWindows.documents()) {
-    for (const view of doc.querySelectorAll<BrowserWebviewElement>('webview')) {
+    for (const view of doc.querySelectorAll<BrowserWebviewElement>('webview, [data-app-page]')) {
       try {
         if (view.getWebContentsId() === webContentsId) return view;
       } catch {
@@ -138,7 +138,7 @@ export function performOpenAppModal(action: ActionOf<'openAppModal'>, pageId: nu
   };
   showAppModal({
     id: action.page.id, title: action.page.title, appName: action.page.appName, size: action.page.size,
-    url: action.page.entryUrl, partition: action.page.partition,
+    url: action.page.entryUrl, partition: action.page.partition, takesKeyboard: action.page.takesKeyboard,
     opener: previous instanceof at.defaultView!.HTMLElement ? previous as HTMLElement : at.body,
     container: auxWindows.layerOf(at),
     focus, dismiss,
@@ -154,7 +154,9 @@ export function performOpenAppModal(action: ActionOf<'openAppModal'>, pageId: nu
         const webContentsId = (element as BrowserWebviewElement).getWebContentsId();
         void control({ type: 'bind', id: action.page.id, webContentsId }).then(() => {
           if (guest !== element) return;
-          boundId = webContentsId; report(); return focus('first');
+          boundId = webContentsId; report();
+          // Only if the person is still in the dialog after it loaded.
+          return action.page.takesKeyboard && element.closest('[role="dialog"]')?.contains(at.activeElement) ? focus('first') : undefined;
         }).catch((error: unknown) => { if (guest === element) void fail(error); });
       };
       const gone = () => void fail(new Error('The App modal content process exited'));

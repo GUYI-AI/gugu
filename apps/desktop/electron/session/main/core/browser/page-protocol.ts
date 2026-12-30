@@ -1,3 +1,4 @@
+import { injectInput } from '../../../../foundation/person-input';
 import { isAbsolute } from 'node:path';
 import { requireAgentFileTreeAccess } from '@gugu/core/local/state/agentFileBoundary';
 import { isSupportedBrowserNavigationUrl } from './browser-navigation';
@@ -251,7 +252,7 @@ export function createPageProtocol(contents: LeasablePage, options: PageProtocol
       const native = method === 'Page.captureScreenshot' && !sessionId
         ? cssPixelScreenshot((name, values = {}) => name === 'Page.captureScreenshot' && options.capture
           ? options.capture(values) : debuggerApi.sendCommand(name, values), params)
-        : debuggerApi.sendCommand(method, nativeParams, sessionId);
+        : injectInput(() => debuggerApi.sendCommand(method, nativeParams, sessionId));
       options.sent?.(method, params, sessionId, native, signal);
       return bounded(native, signal);
     },

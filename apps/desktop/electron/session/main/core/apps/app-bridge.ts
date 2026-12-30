@@ -12,6 +12,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { BrowserWindow, clipboard, ipcMain, session, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { endPictures, pictureOf } from './app-look-picture';
 import { hardenAppDocumentPreferences, resolveAppBridgePreload } from '../app-pages/webview';
+import { embedderOf } from '../../../../foundation/view-page-host';
+import { personJustPressed } from '../../../../foundation/person-input';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
@@ -466,7 +468,7 @@ function createSurfaceBinding(
     ...personOpened(filePath, input.byHost, input.operator),
     itemId: input.itemId ?? null,
     pageId: input.webContentsId,
-    embedderId: contents.hostWebContents?.id ?? null,
+    embedderId: embedderOf(contents)?.id ?? null,
     operator: input.operator ?? { kind: 'person' },
     ...(input.modal ? { modal: input.modal } : {}),
     ...(surface ? { surface } : {}),
@@ -736,7 +738,7 @@ export function updateAppSurfaceLayout(
   if (!metrics.visible && binding.embedderId !== null) {
     const guest = webContents.fromId(webContentsId);
     const embedder = webContents.fromId(binding.embedderId);
-    if (guest && !guest.isDestroyed() && guest.isFocused?.() && guest.hostWebContents?.id === binding.embedderId && embedder && !embedder.isDestroyed()) embedder.focus();
+    if (guest && !guest.isDestroyed() && guest.isFocused?.() && embedderOf(guest)?.id === binding.embedderId && embedder && !embedder.isDestroyed()) embedder.focus();
   }
   // A resize drag fires continuously; re-pushing an identical context would turn
   // one drag into a stream of events every surface has to ignore.
@@ -1262,6 +1264,12 @@ function chatPeerOf(value: unknown): string | null {
 }
 
 /** The page a page's own verb is about (`VerbFacts.hosts`): `answerCall` let no other caller through. */
+/** A dialog takes the keyboard only from a page the person has just pressed in (@@@person-input). */
+function openerJustPressed(pageId: number): boolean {
+  const page = webContents.fromId(pageId);
+  return !!page && personJustPressed(page);
+}
+
 function thePage(caller: BridgeCaller): SurfaceBinding {
   if (!caller.binding) throw new Error('Only a page has this');
   return caller.binding;
@@ -1375,6 +1383,7 @@ const pageDispatchHandlers = {
         id: modal.id, extensionId: appId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
         title: modal.options.title, size: modal.options.size,
         partition: appPartition(appId, pageStorageAccount()), entryUrl: appResourceUrl(appId, modal.options.entry),
+        takesKeyboard: openerJustPressed(caller.pageId),
       } });
     } catch (error) {
       await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));

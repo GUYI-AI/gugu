@@ -1439,3 +1439,6 @@ export type ExtensionBridgeResponse =
       message: string;
       detail?: ErrorDetail;
     };
+
+/** A preload argument of an App page held in a view of its own (`app-page-views.ts`), not a `<webview>`. */
+export const APP_PAGE_VIEW_ARGUMENT = '--gugu-app-page-view';

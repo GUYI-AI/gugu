@@ -18,7 +18,7 @@ beforeEach(() => {
 afterEach(() => { harness.cleanup(); opener.remove(); vi.restoreAllMocks(); });
 
 function presentation(): AppModalPresentation {
-  return { id: 'test-modal', appName: 'Teamboard', title: 'New card', size: 'md', url: 'https://app.example/new.html', opener, attach: vi.fn(() => vi.fn()), focus: vi.fn(), dismiss: vi.fn() };
+  return { id: 'test-modal', appName: 'Teamboard', title: 'New card', size: 'md', url: 'https://app.example/new.html', opener, takesKeyboard: true, attach: vi.fn(() => vi.fn()), focus: vi.fn(), dismiss: vi.fn() };
 }
 
 describe('the shared App modal host', () => {
@@ -35,6 +35,18 @@ describe('the shared App modal host', () => {
     expect(frame?.getAttribute('src')).toBe(modal.url);
     expect(modal.attach).toHaveBeenCalledWith(frame);
     await act(async () => closeAppModal(modal.id));
+  });
+
+  it('leaves the keyboard where it is when it may not take it, and closing it moves nothing', async () => {
+    await harness.render(createNode(AppModalHost));
+    const modal = { ...presentation(), takesKeyboard: false };
+    await act(async () => showAppModal(modal));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(document.activeElement).toBe(opener);
+    await act(async () => closeAppModal(modal.id));
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(document.activeElement).toBe(opener);
   });
 
   it('returns a Tab boundary to the close button and dismisses on Escape', async () => {
