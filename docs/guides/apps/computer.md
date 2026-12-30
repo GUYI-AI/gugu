@@ -98,7 +98,7 @@ $('#helper').addEventListener('change', async () => {
 ```
 
 <!-- table: calls installOn -->
-- `gugu.installOn(target: { agent: string } | { device: string }): { installed: boolean }` (a computer's page only; API 91): Puts your App on another of the person's computers, the one of `agent` (`user:<uuid>`) or `device` (`device:<id>`), with what they allowed it here; nothing is asked. Resolves once it is there; `installed: false`: it had this or a newer version.
+- `gugu.installOn(target: { agent: string } | { device: string }): { installed: boolean }` (a computer's page only; API 91): Puts your App on another of the person's computers, the one of `agent` (`user:<uuid>`) or `device` (`device:<id>`), as a first install there gives it (what they took back or narrowed here does not go with it); nothing is asked. Resolves once it is there; `installed: false`: it had this or a newer version.
 <!-- /table -->
 
 - Nothing is asked: they agreed to your App here. It takes some seconds: say so while you wait.
