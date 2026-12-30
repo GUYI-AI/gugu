@@ -86,6 +86,7 @@ async function land(appId: string, from: string, { origin, version, digest, publ
     } finally {
       market.discard(prepared);
     }
+    return;
   }
   const { dir } = await unpackAppArchive(service, await fetchPackage(from, appId, digest), dataPath(app.getPath('userData'), 'extension-attachments'));
   try {

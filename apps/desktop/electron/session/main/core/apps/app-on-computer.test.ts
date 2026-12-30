@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -36,7 +36,8 @@ vi.mock('./app-after-install', () => ({
     activated.push({ capabilities: apps.grantedCapabilities('notes'), hosts: apps.grantedHosts('notes'), given: apps.givenHere(apps.identityOf('notes')!) });
   }),
 }));
-vi.mock('./market-catalog-root', () => ({ cloudAppMarket: vi.fn() }));
+vi.mock('./market-catalog-root', () => ({ cloudAppMarket: () => ({ materialize: async () => ({ sourceDir: path.join(here.base, 'source', 'market') }), discard: () => {} }) }));
+vi.mock('./release/market-release', () => ({ marketInstallRecord: () => ({ repo: 'someone/notes', path: '.', commit: 'abc' }) }));
 vi.mock('./app-files', () => ({ ownAgentDevice: async (agent: string) => (agent === 'user:there' ? 'server' : null) }));
 
 /** What runs `run` as computer `name`, and back. */
@@ -182,6 +183,16 @@ describe('gugu.installOn', () => {
       await expect(put()).resolves.toEqual({ installed: true });
       expect(onDisk()).toHaveLength(1);
     });
+  });
+
+  it('installs a market App once, from the market, keeping where it came from', async () => {
+    const dir = path.join(here.base, 'source', 'market');
+    install('desk', '1.0.0');
+    cpSync(path.join(here.base, 'source', 'user-1-1.0.0'), dir, { recursive: true });
+    service('desk').installFromDirectory(dir, service('desk').get('notes').manifestDigest, 'market');
+    await expect(installOn('notes', { device: 'device:server' })).resolves.toEqual({ installed: true });
+    expect(activated).toHaveLength(1);
+    expect(service('server').marketSource('notes')).toMatchObject({ repo: 'someone/notes', commit: 'abc' });
   });
 
   it('does not replace another publisher\'s App, and does nothing for this computer', async () => {
