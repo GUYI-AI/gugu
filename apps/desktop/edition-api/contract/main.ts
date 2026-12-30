@@ -10,6 +10,8 @@ export interface MainEdition {
   readonly id: string
   readonly funding: EditionFunding
   readonly tools: EditionTools
+  /** Optional restricted host protocol. Its installation must separately advertise managed_host. */
+  readonly managedHost?: { readonly schema: string }
   /** Absent: this edition's Agents say nothing about what they are busy with. */
   readonly statusLines?: EditionStatusLines
 }

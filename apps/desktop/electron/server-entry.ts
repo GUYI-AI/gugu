@@ -507,6 +507,7 @@ const commands = new Map<string, (args: string[]) => void | Promise<void>>([
   ['desktop-account', runDesktopAccount],
   ['start', startServerService],
   ['login', async args => process.exit(await (await import('./server/server-login')).runServerLogin(undefined, args))],
+  ['managed-host', async args => process.exit(await (await import('./server/managed-host/cli')).runManagedHost(args, serverHome))],
   ['logout', logoutServerAccount],
   ['status', reportServerStatus],
   ['service', runServiceCommand],
@@ -540,7 +541,7 @@ async function runCommand(command: string | undefined, args: string[]): Promise<
     delete process.env.GUGU_MACHINE_HOME
     delete process.env.GUGU_TOOLS_HOME
   }
-  if (['start', 'run-account', 'login', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
+  if (['start', 'run-account', 'login', 'managed-host', 'logout', 'unregister', 'revoke-login', 'resume', 'match-version'].includes(command ?? '')
     || (command === 'service' && args[0] === 'install')) {
     prepareRuntimeInstallation()
   }

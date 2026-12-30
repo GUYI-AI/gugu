@@ -51,6 +51,7 @@ const reasons = {
   ],
   [SERVER]: [
     'server/frpc-runner.ts',
+    'server/managed-host/state.ts', // OS keyring CLI reads the enrollment secret from stdin, never argv.
     'server/run-script.ts',
     'server/server-account-lock.ts',
     'server/server-keeper.ts',
