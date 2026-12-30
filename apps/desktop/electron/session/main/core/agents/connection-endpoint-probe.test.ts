@@ -240,16 +240,40 @@ it('asks every generating probe for at least the 16 output tokens OpenAI Respons
 });
 
 // Google's two lists name a model as the resource `models/<id>`; only `<id>` is a model ID that a harness accepts.
-it('names a Google model the same from the OpenAI-shaped list as from the Gemini list', async () => {
-  const google: typeof fetch = vi.fn(async (input: string | URL | Request) => new Response(JSON.stringify(
-    new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url).pathname.endsWith('/openai/models')
-      ? { object: 'list', data: [{ id: 'models/gemini-4-neon', object: 'model', owned_by: 'google' }] }
-      : { models: [{ name: 'models/gemini-4-neon', inputTokenLimit: 1000, supportedGenerationMethods: ['generateContent'] }] }), { status: 200 }));
-  const openai = { ...target, endpoint: 'https://google.test/v1beta/openai' };
-  await expect(listEndpointModels(openai, google)).resolves.toEqual({ kind: 'listed', models: ['gemini-4-neon'] });
-  // A typed address reads both lists: one name, and the window the Gemini list states belongs to it.
-  const probed = await probeEndpointProtocols({ baseUrl: openai.endpoint, apiKey: 'dummy-key', env: {}, listOnly: true }, google);
-  expect(probed).toMatchObject({ models: ['gemini-4-neon'], windows: { 'gemini-4-neon': 1000 } });
+const GOOGLE = 'https://generativelanguage.googleapis.com';
+/** Only Google's two documented list paths answer, each to its own key header; every other path is 404. */
+const google: typeof fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const headers = new Headers(init?.headers);
+  if (url === `${GOOGLE}/v1beta/openai/models` && headers.has('authorization')) {
+    return new Response(JSON.stringify({ object: 'list', data: [{ id: 'models/gemini-4-neon', object: 'model', owned_by: 'google' }] }), { status: 200 });
+  }
+  if (url === `${GOOGLE}/v1beta/models` && headers.has('x-goog-api-key')) {
+    return new Response(JSON.stringify({ models: [{ name: 'models/gemini-4-neon', inputTokenLimit: 1000, supportedGenerationMethods: ['generateContent'] }] }), { status: 200 });
+  }
+  return new Response('{}', { status: 404 });
+});
+
+it('lists a model ID, not the resource name, from the Gemini preset address', async () => {
+  await expect(listEndpointModels({ ...target, endpoint: `${GOOGLE}/v1beta/openai` }, google)).resolves.toEqual({ kind: 'listed', models: ['gemini-4-neon'] });
+});
+
+it.each([
+  [`${GOOGLE}/v1beta/openai`, {}],
+  [`${GOOGLE}/v1beta`, { windows: { 'gemini-4-neon': 1000 } }],
+  [GOOGLE, { windows: { 'gemini-4-neon': 1000 } }],
+])('lists a model ID for the typed address %s', async (baseUrl, stated) => {
+  const probed = await probeEndpointProtocols({ baseUrl, apiKey: 'dummy-key', env: {}, listOnly: true }, google);
+  expect(probed).toEqual({ endpoints: [], models: ['gemini-4-neon'], failures: [], ...stated });
+});
+
+it('keeps the IDs another OpenAI-compatible address lists, also where one begins with models/', async () => {
+  const relay: typeof fetch = vi.fn(async () => new Response(JSON.stringify({ object: 'list', data: [
+    { id: 'models/foo', context_length: 8000 }, { id: 'foo', context_length: 4000 },
+  ] }), { status: 200 }));
+  await expect(listEndpointModels(target, relay)).resolves.toEqual({
+    kind: 'listed', models: ['foo', 'models/foo'], windows: { 'models/foo': 6000, foo: 3000 },
+  });
 });
 
 // owner 2026-11-27: api.777358.xyz listed gemini-4-neon, then answered every protocol 404 model_not_found; the save reported
