@@ -58,7 +58,7 @@ const parseSession = (value) => {
 const uniqueProofs = (...sets) => [...new Map(sets.flatMap((entries) => entries ?? []).map((proof) => [JSON.stringify(proof), structuredClone(proof)])).values()]
 
 /** Native Android owns this process. No receive, credential, or execution loop depends on a WebView. */
-export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, emit, nativeCall, cloudFactory = createPhoneAgentCloud, rpcFactory = startPhoneAgentRpc, modelFactory = createPhoneModelAccess, actionFactory = createPhoneActionRuntime, resolveIdentities = resolveGuguIds }) {
+export async function startPhoneAgentHost(initialConfig, { onStarting, runTurn, cancelTurn, emit, nativeCall, cloudFactory = createPhoneAgentCloud, rpcFactory = startPhoneAgentRpc, modelFactory = createPhoneModelAccess, actionFactory = createPhoneActionRuntime, resolveIdentities = resolveGuguIds }) {
   const config = { ...initialConfig }
   setPhoneLocale(config.locale)
   const ownerId = uuid(config.ownerId, 'ownerId')
@@ -163,6 +163,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
   host.close = closePhoneHost.bind(null, host)
   const handle = handlePhoneHostCommand.bind(null, host)
 
+  onStarting?.(handle)
   return startPhoneHost(host, { actionFactory, rpcFactory, provider, tick, reconcileInboxes, handle, state })
 }
 
@@ -1245,10 +1246,10 @@ function reportPhoneAgents(host) {
 async function publishPhoneHeartbeat(host) {
   const { deviceId, ownerId, instanceId, abort, healthErrors } = host
   if (await host.actions?.reconcile?.()) host.publish()
-  const row = host.config.deviceRow
-  if (!row || row.device_id !== deviceId || row.user_id !== ownerId) throw new Error(phoneText().deviceMismatch)
   await reportRuntimeInstanceHeartbeat(host.cloud.identity, instanceId, deviceId)
   if (host.stopped || host.signingOut) return
+  const row = host.config.deviceRow
+  if (!row || row.device_id !== deviceId || row.user_id !== ownerId) throw new Error(phoneText().deviceMismatch)
   // This successful probe can restore heartbeat health; the other startup/auth/RPC gates
   // still have to be true before the device advertises a task runtime.
   const available = host.startupComplete && host.authenticated && host.rpcConnected
@@ -1291,7 +1292,46 @@ function closePhoneHost(host) {
   return host.closing
 }
 
-async function handlePhoneHostCommand(host, command) {
+// Revocation is effective on receipt, even when authentication is suspended or fails.
+// Keep only previously granted groups and actions still offered under the same name and group.
+function restrictPhoneAccess(previous, next) {
+  const grants = { ...previous.grants }
+  for (const group of Object.keys(grants)) if (!next.grants?.[group]) grants[group] = false
+  const deviceRow = structuredClone(previous.deviceRow)
+  const offered = new Map((next.deviceRow?.capabilities?.actions?.actions ?? []).map(action => [action.name, action]))
+  for (const action of deviceRow.capabilities?.actions?.actions ?? []) {
+    const match = offered.get(action.name)
+    if (action.available && !(grants[action.group] && match?.group === action.group && match?.available)) {
+      action.available = false
+      action.unavailable_reason = 'not_granted'
+    }
+  }
+  return { ...previous, grants, deviceRow, recordingSyncEnabled: previous.recordingSyncEnabled && next.recordingSyncEnabled !== false }
+}
+
+async function configurePhoneHost(host, next, started) {
+  // The restricted snapshot also identifies this handoff. Only this snapshot may gain permissions.
+  const restricted = restrictPhoneAccess(host.config, next)
+  host.config = restricted
+  if (started && !await started) return
+  while (!host.stopped && host.config === restricted) {
+    const auth = host.authQueue
+    await auth
+    const current = () => !host.stopped && host.config === restricted && auth === host.authQueue
+    if (!current()) continue
+    if (host.signingOut) return
+    try { await host.cloud.configure(next, current) }
+    catch (error) { if (current()) throw error }
+    if (!current()) continue
+    setPhoneLocale(next.locale)
+    host.config = next
+    if (host.heartbeating) await Promise.allSettled([host.heartbeating])
+    if (host.config === next) { await host.heartbeat(); host.publish() }
+    return
+  }
+}
+
+async function handlePhoneHostCommand(host, command, started) {
   const { ownerId, deviceId } = host
   if (command.ownerId && command.ownerId !== ownerId) throw new Error('手机宿主消息的账号不匹配')
   if (command.type === 'host_stop') { await host.close(); return }
@@ -1304,8 +1344,7 @@ async function handlePhoneHostCommand(host, command) {
       throw new Error('不能在当前手机宿主上切换账号或设备')
     }
     if (next.recordingSyncEnabled === false) setRecordingStream(host, false)
-    setPhoneLocale(next.locale)
-    await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
+    return configurePhoneHost(host, next, started)
   }
   if (command.type === 'recording_sync_enabled') {
     setRecordingStream(host, command.enabled === true)
@@ -1339,6 +1378,8 @@ async function cancelPhoneHostJob(host, command) {
 
 async function completePhoneAuthRequest(host, command) {
   const { ownerId, emit } = host
+  // This queue is serial. A still-active sign-out at entry has succeeded and is awaiting shutdown.
+  if (host.stopped || host.signingOut) return emit({ type: 'auth_result', ownerId, id: command.id, error: { code: 'auth_failed', message: phoneText().stopped } })
   try {
     if (command.action === 'sign_out') {
       host.signingOut = true

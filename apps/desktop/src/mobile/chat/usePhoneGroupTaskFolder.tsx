@@ -81,8 +81,8 @@ export function useNewTaskPlace(chatId: string | null, rows: readonly CreateMach
   const { machine, cwd, placeReady } = startLocation(chosen, rowOf)
   const phoneOff = isPhoneOff(chosen)
   const collisionParent = chosen && !isPhone(chosen) ? folderCollisionParent(chosen.folder, offered) : undefined
-  // `available` is `deviceAcceptsWork` (create-target.ts). These rows never hold the cloud computer: the caller lists
-  // `visibleMachines`, which leaves it out.
+  // `available` is `deviceAcceptsWork` (create-target.ts). These rows never hold the hidden cloud home: the caller lists
+  // `visibleMachines`, which leaves it out (a bought cloud computer is a machine like the others).
   const anyComputer = rows.some(row => row.available && !isPhoneDevice(row.device))
   const pick = (key: string) => {
     pending.current = null

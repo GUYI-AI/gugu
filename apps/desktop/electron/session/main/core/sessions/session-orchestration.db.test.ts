@@ -845,7 +845,7 @@ describe('session orchestration', () => {
       setOtherMachines({
         devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
-        appMessage: vi.fn(), appCall: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
+        appMessage: vi.fn(), appCall: vi.fn(), appPut: vi.fn(), appBundle: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
       });
       try {
         expect(await spawnSessionForApp({ chat: 'not_in_any_chat', extensionId: 'context', extensionName: 'Context', envelope, prompt: 'inspect', device: 'device:remote', cwd: '/remote/project', harness: 'codex' })).toEqual({ agentId: 'user:remote-agent' });
@@ -863,7 +863,7 @@ describe('session orchestration', () => {
       setOtherMachines({
         devices: async () => [], deviceRows: async () => [], isThisDevice, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
-        appMessage: vi.fn(), appCall: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
+        appMessage: vi.fn(), appCall: vi.fn(), appPut: vi.fn(), appBundle: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
       });
 
       const result = await spawnSessionForApp({ chat: 'not_in_any_chat',
@@ -881,7 +881,7 @@ describe('session orchestration', () => {
       setOtherMachines({
         devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => [], runScript: vi.fn(), appSpawn,
         sessions: async () => ({ sessions: [], unreached: [] }), archive: vi.fn(),
-        appMessage: vi.fn(), appCall: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
+        appMessage: vi.fn(), appCall: vi.fn(), appPut: vi.fn(), appBundle: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
       });
 
       await expect(spawnSessionForApp({ chat: 'not_in_any_chat',
@@ -2961,7 +2961,7 @@ describe('session orchestration', () => {
     setOtherMachines({
       devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, newAgentPolicy: async () => 'allow', groupFolders: async () => ['/repo/ws-1', '/other'], runScript: vi.fn(), appSpawn: vi.fn(),
       sessions: list,
-      archive: vi.fn(), appMessage: vi.fn(), appCall: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
+      archive: vi.fn(), appMessage: vi.fn(), appCall: vi.fn(), appPut: vi.fn(), appBundle: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
     });
     const action = { action: 'spawn' as const, prompt: 'x', cwd: '/other', parent_session_id: 'chosen-remote' };
     const child = await (remoteCaller
@@ -2991,7 +2991,7 @@ describe('session orchestration', () => {
         sessions: [{ deviceId: 'device-c', label: 'Third computer', session: { conversationId: 'chosen-remote', projectId: 'remote-project', parentConversationId: 'unreachable-ancestor' } as SessionpageSessionSummary }],
         unreached: [{ deviceId: 'device-d', label: 'Offline computer', detail: 'no answer' }],
       }),
-      archive: vi.fn(), appMessage: vi.fn(), appCall: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
+      archive: vi.fn(), appMessage: vi.fn(), appCall: vi.fn(), appPut: vi.fn(), appBundle: vi.fn(), appHistory: vi.fn(), sessionHome: vi.fn(),
     });
     await expect(runSessionAction(context, { action: 'spawn', prompt: 'x', parent_session_id: 'chosen-remote' }))
       .rejects.toThrow('session:unreachable-ancestor, above session:chosen-remote, was not found on any of your machines (not reached: Offline computer)');
@@ -3777,6 +3777,8 @@ describe('session_set_parent', () => {
       archive: async () => undefined,
       appMessage: async () => ({ id: 'unused' }),
       appCall: async () => { throw new Error('no App call is made in this test'); },
+      appPut: vi.fn(),
+      appBundle: vi.fn(),
       appHistory: async () => { throw new Error('no App call is made in this test'); },
     });
 

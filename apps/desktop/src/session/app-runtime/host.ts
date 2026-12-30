@@ -150,6 +150,14 @@ export interface GuguHost extends ProjectionHost, SessionAppPageHost, AppSurface
   };
   onCloudHeard?(handler: (topic: string, event: string, heard: { subscribed: true } | { payload: Record<string, unknown> }) => void): () => void;
   pickAgent?(ask: Record<string, unknown>): Promise<unknown>;
+  computers?(): Promise<unknown>;
+  /** `gugu.account` (91): `watch` is composed with `onAccountValue` in create-gugu-parts.ts. */
+  readonly account?: {
+    get(key: string): Promise<unknown>;
+    set(key: string, value: unknown): Promise<unknown>;
+    watch(key: string, on: boolean): Promise<unknown>;
+  };
+  onAccountValue?(handler: (key: string, value: unknown) => void): () => void;
 }
 
 /**

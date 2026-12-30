@@ -28,7 +28,7 @@ export function useCloudComputerGate(projectId: string, sessionId: string, kind:
   const device = remoteHostsStore.device(deviceId);
   const failure = remoteHostsStore.wakeFailure(deviceId);
   // The directory drops cloud presence for a refused wake. Keep this actual cause instead of saying the user's cloud computer is offline.
-  if (connection === 'offline' && device?.cloudComputerHost && failure && cloudComputerFailureKindOf(failure) === 'credits_exhausted') {
+  if (connection === 'offline' && (device?.cloudComputerHost || device?.cloudComputerBought) && failure && cloudComputerFailureKindOf(failure) === 'credits_exhausted') {
     return { deviceId, label: device.label, failure };
   }
   if (connection !== 'asleep' && connection !== 'waking' && connection !== 'wake-failed') return null;

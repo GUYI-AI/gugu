@@ -315,7 +315,7 @@ describe('navigateTab', () => {
 });
 
 describe('openAppModal', () => {
-  const modal = { kind: 'openAppModal', page: { id: 'M1', extensionId: 'notes', appName: 'Notes', title: 'Pick', size: 'medium', entryUrl: 'app://notes/pick.html', partition: 'persist:notes' } };
+  const modal = { kind: 'openAppModal', page: { id: 'M1', extensionId: 'notes', appName: 'Notes', title: 'Pick', size: 'medium', entryUrl: 'app://notes/pick.html', partition: 'persist:notes', takesKeyboard: true } };
   const shown = () => fn.showAppModal.mock.calls.at(-1)![0] as AppModalPresentation;
 
   it('shows the page over the window that asked, opened from what had focus there', () => {
@@ -326,6 +326,17 @@ describe('openAppModal', () => {
     expect(run(modal)).toBeUndefined();
     expect(shown()).toMatchObject({ id: 'M1', title: 'Pick', appName: 'Notes', size: 'medium', url: 'app://notes/pick.html', partition: 'persist:notes', opener: inner, container: 'layer' });
     expect(fn.layerOf).toHaveBeenCalledWith(doc);
+  });
+
+  it('from a page nobody just pressed in, its content is bound and left without the keyboard', async () => {
+    run({ ...modal, page: { ...modal.page, takesKeyboard: false } });
+    const element = Object.assign(new EventTarget(), { clientWidth: 300, clientHeight: 200, getWebContentsId: () => 42, focus: vi.fn() });
+    shown().attach(element as never);
+    element.dispatchEvent(new Event('dom-ready'));
+    await flush();
+    expect(fn.invoke).toHaveBeenCalledWith(EXTENSION_BRIDGE_CHANNEL, { method: 'modalHost', args: { type: 'bind', id: 'M1', webContentsId: 42 } });
+    expect(element.focus).not.toHaveBeenCalled();
+    expect(shown().takesKeyboard).toBe(false);
   });
 
   it('with nothing focused it opens from the body', () => {
@@ -359,7 +370,7 @@ describe('openAppModal', () => {
 
   it('attach binds the content once ready, reports its size, focuses it; a failure dismisses; detach undoes it', async () => {
     run(modal);
-    const element = Object.assign(new EventTarget(), { clientWidth: 300, clientHeight: 200, getWebContentsId: () => 42, focus: vi.fn() });
+    const element = Object.assign(new EventTarget(), { clientWidth: 300, clientHeight: 200, getWebContentsId: () => 42, focus: vi.fn(), closest: () => ({ contains: () => true }) });
     const detach = shown().attach(element as never);
     expect(observers[0].observed).toEqual([element]);
     // Before it is bound a resize reports nothing.
@@ -392,6 +403,16 @@ describe('openAppModal', () => {
     element.dispatchEvent(new Event('dom-ready'));
     await flush();
     expect(fn.invoke).toHaveBeenCalledTimes(calls);
+  });
+
+  it('the person having left the dialog while it loaded, its content does not take the keyboard', async () => {
+    run(modal);
+    const element = Object.assign(new EventTarget(), { clientWidth: 300, clientHeight: 200, getWebContentsId: () => 42, focus: vi.fn(), closest: () => ({ contains: () => false }) });
+    shown().attach(element as never);
+    element.dispatchEvent(new Event('dom-ready'));
+    await flush();
+    expect(element.focus).not.toHaveBeenCalled();
+    expect(fn.invoke).not.toHaveBeenCalledWith(EXTENSION_BRIDGE_CHANNEL, { method: 'modalHost', args: { type: 'focus', id: 'M1', edge: 'first' } });
   });
 
   it('a bind main refuses dismisses the modal with its words', async () => {

@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process';
 import { userIdFromSupabaseAccessToken } from '@gugu/core';
 import { createBearerSupabaseClient } from '@gugu/core/cloud/bearerSupabaseClient';
 import { APP_FRAME_MARKER, fileRefOf, isWorkspace, placeOf, type FrameToHost, type HostToFrame } from '@shared/extensions/app-runtime-protocol';
+import { accountValues } from '@main/core/apps/account-app-values';
 import { currentAccountAccessToken } from '@main/core/apps/account-token';
 import { log } from '@main/lib/logger';
 import type { BridgeCaller } from './app-bridge-types';
@@ -67,6 +68,8 @@ export interface ProgramSurface {
   hand(callId: string, agent: string | null, files: readonly AppHandedFile[], chats?: readonly AppHandedChat[], sessionId?: string, callerKind?: 'agent' | 'person', signal?: AbortSignal): () => Promise<void>;
   /** How many files it holds open: a program holding one is not idle. */
   openFiles(): number;
+  /** It watches a value of the account (`gugu.account.watch`): nor then, or it would not hear the change. */
+  watching(): boolean;
   close(processGone?: boolean): void | Promise<void>;
 }
 
@@ -238,6 +241,7 @@ export function attachProgramSurface(appId: string, child: ChildProcess): Progra
     pageId,
     hand: createProgramHand(pageId, calls),
     openFiles: () => fileSync.openCount(pageId) + appProjections.count(pageId) + programResourceCount(pageId),
+    watching: () => accountValues.watching(pageId),
     close(processGone = false) {
       if (processGone) appProjections.closePage(pageId);
       if (closing) return closing;

@@ -37,7 +37,7 @@ describe('setSessionParent asks other machines only when this one cannot answer'
     sessions.mockReset();
     sessions.mockResolvedValue({ sessions: [], unreached: [{ deviceId: 'dev-c', label: 'Silent Mac', detail: 'no answer' }] });
     setOtherMachines({ devices: async () => [], deviceRows: async () => [], isThisDevice: async () => false, groupFolders: async () => [], newAgentPolicy: async () => 'allow', runScript: vi.fn(), appSpawn: vi.fn(), sessionHome: vi.fn(), sessions, archive: vi.fn(),
-      appMessage: vi.fn(), appCall: vi.fn(), appHistory: vi.fn() });
+      appMessage: vi.fn(), appCall: vi.fn(), appPut: vi.fn(), appBundle: vi.fn(), appHistory: vi.fn() });
   });
   afterEach(() => {
     setOtherMachines(null);

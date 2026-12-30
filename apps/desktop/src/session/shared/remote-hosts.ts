@@ -84,6 +84,8 @@ export type RemoteHostDevice = {
    * 不是 = 缺席。
    */
   cloudComputerHost?: true;
+  /** A purchased cloud computer remains selectable, even when its wake was refused. */
+  cloudComputerBought?: true;
   /** #113 那台机器的主目录(心跳报的);认它上面的「~」项目用。老宿主不报 = 缺席。 */
   homeDir?: string;
 };

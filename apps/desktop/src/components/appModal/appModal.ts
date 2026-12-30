@@ -9,6 +9,7 @@ export interface AppModalPresentation {
   url: string;
   partition?: string;
   opener: HTMLElement;
+  takesKeyboard: boolean;
   /** The layer of the window it is drawn in, when that is not this one (a page in a window of its own). */
   container?: HTMLElement | null;
   attach(element: BrowserWebviewElement | HTMLIFrameElement): () => void;

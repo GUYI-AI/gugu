@@ -104,6 +104,7 @@ export function useRemoteHostsBridge(
       ...(capabilities.server_update ? { serverUpdate: capabilities.server_update } : {}),
       ...(device.cloud_computer ? { cloudComputer: device.cloud_computer } : {}),
       ...(home ? { cloudComputerHost: true } : {}),
+      ...(device.cloud_computer_bought ? { cloudComputerBought: true } : {}),
       ...(capabilities.home_dir ? { homeDir: capabilities.home_dir } : {}),
     } satisfies RemoteHostDevice
   }), [devices, currentMachineKey, sshMachines, signIns, linkProblems, tunnels, homeId, homeName])

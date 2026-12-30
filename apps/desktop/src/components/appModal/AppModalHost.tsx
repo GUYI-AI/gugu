@@ -40,7 +40,7 @@ function AppModalSheet({ presentation: modal, onClose }: { presentation: AppModa
   const attach = useCallback((element: BrowserWebviewElement | HTMLIFrameElement | null) => element ? modal.attach(element) : undefined, [modal]);
   const focus = (edge: 'first' | 'last') => void modal.focus(edge);
   return (
-    <Sheet onClose={onClose} desktopWidth={widths[modal.size]} desktopHeight="min(560px, calc(100dvh - 32px))" desktopMaxHeight="calc(100dvh - 32px)" fullScreenMobile finalFocus={() => modal.opener.isConnected ? modal.opener : false} titleId={titleId} testId="app-modal">
+    <Sheet onClose={onClose} desktopWidth={widths[modal.size]} desktopHeight="min(560px, calc(100dvh - 32px))" desktopMaxHeight="calc(100dvh - 32px)" fullScreenMobile initialFocus={modal.takesKeyboard ? undefined : false} finalFocus={() => modal.takesKeyboard && modal.opener.isConnected ? modal.opener : false} titleId={titleId} testId="app-modal">
       <div className="flex min-h-0 flex-1 flex-col" data-app-modal-id={modal.id}>
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] !px-5 !py-3">
           <div className="min-w-0"><p className="text-[length:var(--font-caption)] text-[var(--text-secondary)]">{modal.appName}</p><Dialog.Title id={titleId} className="text-[length:var(--font-title)] font-medium">{modal.title}</Dialog.Title></div>

@@ -30,8 +30,7 @@ export interface AvatarProps {
 
 export const AVATAR_PX = { xs: 18, sm: 32, md: 40, lg: 64 } as const
 // @@@avatar-status-corner - an agent's one status mark, in the avatar's bottom-right corner (AgentContactStatusMark).
-// The running glyph sits on a small see-through round backing so it covers little of the face; the solid marks
-// (needs you, error, offline, starting, resuming — AgentMarkGlyph) are opaque shapes and have no backing.
+// The running glyph has a translucent backing. The static signs and startup arcs sit directly on the face.
 const SOLID_MARKS: ReadonlySet<AgentDisplayStatus> = new Set(['needs_user', 'error', 'offline', 'starting', 'resuming'])
 
 function AgentStatusCorner({ status, avatarSize }: { status: AgentDisplayStatus; avatarSize: number }) {

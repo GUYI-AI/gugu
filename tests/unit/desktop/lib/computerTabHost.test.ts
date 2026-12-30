@@ -34,7 +34,7 @@ const request = () => new AbortController().signal
 function page(id: number) {
   const listeners = new Set<() => void>()
   return {
-    id, listeners, hostWebContents: { id: 9 }, getType: () => 'webview', getURL: () => 'gugu-ext://synthetic/index.html', isDestroyed: () => false,
+    id, listeners, hostWebContents: { id: 9 }, getURL: () => 'gugu-ext://synthetic/index.html', isDestroyed: () => false,
     once: (_: string, close: () => void) => listeners.add(close), removeListener: (_: string, close: () => void) => listeners.delete(close),
   }
 }
@@ -44,6 +44,8 @@ const bound = { extensionId: 'synthetic', embedderId: 9, operator: { kind: 'pers
 describe('computer tabs on this computer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // Every tab of this window is lent through its page's runtime, which keeps it drawing.
+    vi.mocked(acquireBrowserPage).mockReturnValue({ ready: Promise.resolve(), capture: vi.fn(), setActive: vi.fn(), dispose: vi.fn() } as never)
     f.view.mockReturnValue({ act: f.act, release: f.giveBack })
     f.read.mockResolvedValue([{ scope: 'chat', scopeId: 'group', kind: 'app', title: 'App', tabId: 'ui', slot: 'group-app-slot:group#ui' }])
     f.member.mockResolvedValue([{ kind: 'group', chat_id: 'group', name: 'Market' }])
@@ -61,9 +63,7 @@ describe('computer tabs on this computer', () => {
 
     const lease = await api.borrow(row!.link, request())
     expect(f.view.mock.calls[0]![0]).toBe(app)
-    const { allows, nativeKeys } = f.view.mock.calls[0]![1] as { allows(url: string): boolean; nativeKeys?: unknown }
-    // A <webview>: its keys go through its own WebContents. No other page is lent that way.
-    expect(nativeKeys).toBeTypeOf('function')
+    const { allows } = f.view.mock.calls[0]![1] as { allows(url: string): boolean }
     expect(['gugu-ext://synthetic/other.html', 'gugu-ext://another/index.html', 'https://example.com/'].map(allows)).toEqual([true, false, false])
 
     await lease.act({ kind: 'ax', full: false }, request())
@@ -107,7 +107,6 @@ describe('computer tabs on this computer', () => {
 
       expect((await api.list(request())).map(({ title, canBorrow }) => [title, canBorrow])).toEqual([['Order', true], ['Beside', false]])
       await (await api.borrow(link, request())).closeTab(request())
-      expect(f.view.mock.calls[0]![1]).not.toHaveProperty('nativeKeys')
       expect(f.server.closeSession).toHaveBeenCalledExactlyOnceWith('mine')
       expect(f.beside).toHaveBeenLastCalledWith('mine', expect.anything(), 'picture')
     } finally { vi.unstubAllEnvs() }
@@ -130,7 +129,6 @@ describe('computer tabs on this computer', () => {
 
       const lease = await api.borrow(link, request())
       expect(f.view.mock.calls[0]![0]).toBe(web)
-      expect(f.view.mock.calls[0]![1]).not.toHaveProperty('nativeKeys')
       f.act.mockResolvedValueOnce('Order — https://shop.example/')
       const done = new AbortController()
       expect(await lease.act({ kind: 'ax', full: false }, done.signal)).toBe('Order — https://shop.example/')

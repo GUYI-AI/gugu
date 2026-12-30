@@ -6,7 +6,7 @@ const test = vi.hoisted(() => ({
   withLifecycle: false, active: true, appState: null as null | ((active: boolean) => void),
   authSignal: null as null | (() => void), accessToken: 'test-access',
   ownerId: 'mode-owner', authenticated: true, state: { ownerId: '', deviceId: '', status: 'ready', ready: true, sessions: [] } as PhoneAgentHostState,
-  configure: vi.fn(), stopHost: vi.fn(), hostState: vi.fn(), grants: vi.fn(), register: vi.fn(), rpcHost: vi.fn(), subscribe: vi.fn(),
+  handoff: vi.fn((work: () => Promise<unknown>) => work()), configure: vi.fn(), stopHost: vi.fn(), hostState: vi.fn(), grants: vi.fn(), register: vi.fn(), rpcHost: vi.fn(), subscribe: vi.fn(),
   select: vi.fn(), readEq: vi.fn(), read: vi.fn(), update: vi.fn(), updateEq: vi.fn(), updated: vi.fn(), remove: vi.fn(),
   deviceInfo: vi.fn(), checkPermissions: vi.fn(), warn: vi.fn(),
 }))
@@ -16,7 +16,7 @@ vi.mock('../../../../apps/desktop/src/mobile/local-agent/nativeAgent', () => ({
   phoneAgentAvailable: () => true,
   nativeAgent: { configure: test.configure, stopHost: test.stopHost, grants: test.grants, hostState: test.hostState },
 }))
-vi.mock('../../../../apps/desktop/src/lib/phoneHostAuth', () => ({ withPhoneHostAuthHandoff: (work: () => Promise<unknown>) => work(), phoneHostSessionForHandoff: (session: unknown) => session }))
+vi.mock('../../../../apps/desktop/src/lib/phoneHostAuth', () => ({ withPhoneHostAuthHandoff: test.handoff, phoneHostSessionForHandoff: (session: unknown) => session }))
 vi.mock('../../../../apps/desktop/src/lib/sessionPublication', () => ({ getRendererSession: () => test.authenticated ? ({ user: { id: test.ownerId }, access_token: test.accessToken, refresh_token: 'test-refresh', expires_at: 123 }) : null, observeRendererSession: (listener: () => void) => { test.authSignal = listener; return () => { test.authSignal = null } } }))
 vi.mock('@gugu/core/cloud/config', () => ({ getSupabaseUrl: () => 'https://test.invalid', getSupabaseAnonKey: () => 'public-anon' }))
 vi.mock('../../../../apps/desktop/src/lib/supabase', () => ({
@@ -44,7 +44,7 @@ vi.mock('../../../../apps/desktop/src/mobile/phone-device/nativePhoneActions', (
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneDataActions', () => ({ readPhoneDataStatus: async () => ({}) }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneActionCatalog', () => ({
   PHONE_ACTION_GROUPS: ['calendar', 'contacts', 'location', 'notifications', 'alarm', 'health', 'sms', 'recordings', 'photos'],
-  buildPhoneActionsCapability: (_grants: unknown, os: { runtime: { calendar?: string } }) => ({ v: 1, updated_at: '2026-10-20T00:00:00Z', actions: [{ name: 'calendar.events.list', available: os.runtime.calendar === 'granted' }] }), capabilityFingerprint: JSON.stringify, phoneActionByName: () => undefined,
+  buildPhoneActionsCapability: (grants: { calendar: boolean }, os: { runtime: { calendar?: string } }) => ({ v: 1, updated_at: '2026-10-20T00:00:00Z', actions: [{ name: 'calendar.events.list', available: grants.calendar && os.runtime.calendar === 'granted', permission: os.runtime.calendar }] }), capabilityFingerprint: JSON.stringify, phoneActionByName: () => undefined,
 }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneActionProvider', () => ({ createPhoneActionProvider: () => ({}), mergeCallRecord: () => [] }))
 vi.mock('../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRpcHost', () => ({ createPhoneDeviceRpcHost: test.rpcHost }))
@@ -113,6 +113,57 @@ function enablePhoneData(owner: string): void {
 }
 
 describe('one phone endpoint owns registration and RPC', () => {
+  it('sends the same permission snapshot in the grants and action row when the auth handoff was waiting', async () => {
+    const wait = deferred()
+    const entered = deferred()
+    test.handoff.mockImplementationOnce(async (work: () => Promise<unknown>) => {
+      entered.resolve()
+      await wait.promise
+      return work()
+    })
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    connectPhoneActionGroupChoice(test.ownerId, 'calendar')
+    stop = start(true)
+    await entered.promise
+    setPhoneActionGroup(test.ownerId, 'calendar', false)
+    wait.resolve()
+    await vi.waitFor(() => expect(test.configure).toHaveBeenCalledOnce())
+    const sent = test.configure.mock.calls[0][0]
+    expect(sent.grants.calendar).toBe(false)
+    expect(sent.deviceRow.capabilities.actions.actions[0].available).toBe(false)
+  })
+
+  it.each([
+    { initial: true, changes: [false], expected: [true, false] },
+    { initial: false, changes: [true], expected: [false, true] },
+    { initial: true, changes: [false, true, false], expected: [true, false] },
+    { initial: true, changes: [false, true], expected: [true] },
+    { initial: true, changes: [false], expected: [true, false], finish: 'reject' },
+    { initial: true, changes: [false], expected: [true], finish: 'stop' },
+  ])('hands off the latest permissions after configure settles: %j', async ({ initial, changes, expected, finish }) => {
+    vi.useFakeTimers({ now: 0 })
+    const pending = deferred()
+    test.configure.mockReturnValueOnce(pending.promise)
+    setPhoneAgentHostEnabled(test.ownerId, true)
+    connectPhoneActionGroupChoice(test.ownerId, 'calendar')
+    setPhoneActionGroup(test.ownerId, 'calendar', initial)
+    stop = start(true)
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(test.configure).toHaveBeenCalledOnce()
+      for (const value of changes) setPhoneActionGroup(test.ownerId, 'calendar', value)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(test.configure).toHaveBeenCalledOnce()
+      if (finish === 'stop') stop()
+      if (finish === 'reject') pending.reject(new Error('configure interrupted'))
+      else pending.resolve()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(test.configure.mock.calls.map(([row]) => [row.grants.calendar, row.deviceRow.capabilities.actions.actions[0].available]))
+        .toEqual(expected.map(value => [value, value]))
+      expect(Date.now()).toBe(0)
+    } finally { pending.resolve() }
+  })
+
   it('drains original renderer work after native retired Auth without another ordinary native stop', async () => {
     const owner = test.ownerId
     setPhoneAgentHostEnabled(owner, true)

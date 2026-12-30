@@ -1,3 +1,5 @@
+import { activityMs, groupDisplayName } from '@gugu/core/shared/ui/chatModels';
+import { openInWindow } from '@renderer/app/screen-layout-actions';
 import { useRestoredAgents } from '@/lib/messages/restoredAgents';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -5,11 +7,14 @@ import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroup
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
 import { isArchivedOwnedAgent, isOwnedAgent } from '@/lib/ownedAgentConversation';
 import { useShellIdentity } from '@/lib/shellIdentity';
-import { publishOneListEnds, publishSidebarFreshAgents, useSidebarFilters, type OneListEndRow, type SidebarFreshAgent } from '@/lib/sidebarChatsBridge';
+import { publishOneListEnds, publishSidebarFreshAgents, publishSidebarGroupAgents, useSidebarFilters, useSidebarBirthGroup, type OneListEndRow, type SidebarFreshAgent } from '@/lib/sidebarChatsBridge';
 import { useChatSummaries } from '@/lib/chatSummariesBridge';
 import { useSidebarPinnedAgents } from '@/lib/sidebarChatsBridge';
 import { freshBeforeChatList, matchesSidebarFilters, oneListTail, withoutAgentDm } from '@/lib/sidebarOneList';
-import { sidebarStore } from '@renderer/lib/stores/app-state';
+import { groupAgentSessions } from './group-agent-rows';
+import { sidebarFamilies } from './inner-sidebar-scope';
+import { screenLayout } from '@renderer/app/screen-layout';
+import { appState, sidebarStore } from '@renderer/lib/stores/app-state';
 import { OneListSessionMenu, OneListSessionRow, oneListSessionLit } from './one-list-session-row';
 import { openSidebarSession } from './sidebar-session-item';
 import { SidebarChatsSection } from './sidebar-chats-section';
@@ -39,19 +44,22 @@ export const SidebarOneList = observer(function SidebarOneList() {
   };
   const filters = useSidebarFilters();
   const pins = useSidebarPinnedAgents();
-  const showAgents = matchesSidebarFilters(filters, 'agent', false, false);
+  const birthGroup = useSidebarBirthGroup();
+  const grouped = filters.includes('agent') ? groupAgentSessions(sidebarFamilies.get(), chats, archived) : [];
+  const groupedIds = new Set(grouped.map(({ agentUserId }) => agentUserId));
+  const showAgents = !birthGroup && matchesSidebarFilters(filters, 'agent', false, false);
   // An archived or removed agent of mine leaves at once, as its conversation does: its session is archived by the computer
   // that holds it, which may be off.
   const gone = (id: string | null) => !!id && isArchivedOwnedAgent(identities?.[id], profiles?.[id], owner);
-  const pinned = showAgents ? withoutAgentDm(pins, chats.values()).filter((pin) => !gone(pin.agentUserId)) : [];
+  const pinned = showAgents ? withoutAgentDm(pins, chats.values()).filter((pin) => !gone(pin.agentUserId) && !groupedIds.has(pin.agentUserId)) : [];
   const pinnedIds = new Set(pinned.map((pin) => pin.sessionId));
   const standalone = showAgents ? withoutAgentDm(sidebarStore.standaloneSessions(displaced), chats.values()) : [];
-  const withoutChat = standalone.filter((session) => !pinnedIds.has(session.sessionId) && !gone(session.agentUserId));
+  const withoutChat = standalone.filter((session) => !pinnedIds.has(session.sessionId) && !gone(session.agentUserId) && !(session.agentUserId && groupedIds.has(session.agentUserId)));
   // After a reload nothing may have read these agents yet (their conversations are hidden). Each is asked for once; one that
   // cannot be read keeps its row.
   const asked = useRef(new Set<string>());
   const unread = identities
-    ? [...(showAgents ? pins : []), ...standalone].flatMap(({ agentUserId }) => agentUserId && !profiles?.[agentUserId] && !asked.current.has(agentUserId) ? [agentUserId] : [])
+    ? [...(showAgents ? pins : []), ...standalone, ...grouped].flatMap(({ agentUserId }) => agentUserId && !profiles?.[agentUserId] && !asked.current.has(agentUserId) ? [agentUserId] : [])
     : [];
   const unreadKey = [...new Set(unread)].join(',');
   useEffect(() => {
@@ -60,6 +68,25 @@ export const SidebarOneList = observer(function SidebarOneList() {
     ids.forEach((id) => asked.current.add(id));
     directory?.ensure(ids);
   }, [unreadKey]);
+  const view = grouped.length ? appState.navigation.currentViewId : undefined;
+  const focused = view === 'session' ? (appState.navigation.viewParamsStore.session as { sessionId?: string } | undefined)?.sessionId
+    : view === 'screen' ? screenLayout.recentSession?.sessionId : undefined;
+  const groupRows = grouped.flatMap(({ entry, agentUserId, home }) => {
+    const identity = identities?.[agentUserId];
+    if (!identity || !isOwnedAgent(identity, owner) || gone(agentUserId) || !profiles?.[agentUserId]) return [];
+    return [{
+      agentId: agentUserId, projectId: entry.projectId, home: { ...home, name: groupDisplayName(home) },
+      title: identity.display_name, sessionId: entry.id, time: entry.time || activityMs(null, entry.createdAt),
+      lit: focused === entry.id, unread: !!entry.unseen,
+      open: (beside?: boolean) => openSidebarSession(entry.projectId, entry.id, beside),
+      openWindow: () => openInWindow({ kind: 'session', projectId: entry.projectId, sessionId: entry.id }),
+    }];
+  });
+  const groupOrder = JSON.stringify(groupRows);
+  useEffect(() => {
+    publishSidebarGroupAgents(groupRows);
+  }, [groupOrder]);
+  useEffect(() => () => publishSidebarGroupAgents([]), []);
   const { bySession } = useRestoredAgents();
   const { fresh, rest } = freshBeforeChatList(withoutChat, chats.values());
   const tail = oneListTail(rest.filter(row => !bySession.has(row.sessionId)));

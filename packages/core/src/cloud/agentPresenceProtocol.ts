@@ -8,7 +8,7 @@ import type {
   AgentActivityStatus,
   AgentType,
 } from '../shared/types/chat'
-import { parseAgentStatus, parseAgentStatusDetail, type AgentStatusView } from '../shared/agentStatus'
+import { parseAgentStatus, parseAgentStatusDetail, type AgentStartPhase, type AgentStatusView } from '../shared/agentStatus'
 import { VALID_AGENT_TYPES } from '../agentTypes'
 
 // @@@agent-presence-protocol - Parse the unified presence payload emitted by identity.broadcast_agent_presence_from_runtime
@@ -27,6 +27,7 @@ export type AgentPresencePayload = {
    * 读方退回 `activityStatus`。
    */
   status: AgentStatusView | null
+  startPhase?: AgentStartPhase | null
   runtimeKind: string | null
   runtimeLabel: string | null
   // @@@agent-engine (#994b) - the agent's static LLM engine (agent_profiles.agent_type), joined into the
@@ -65,6 +66,7 @@ type RawPresence = {
   activity_status?: unknown
   agent_status?: unknown
   agent_status_detail?: unknown
+  agent_start_phase?: unknown
   runtime_kind?: unknown
   runtime_label?: unknown
   agent_type?: unknown
@@ -140,10 +142,12 @@ export function parseAgentPresencePayload(raw: unknown): AgentPresencePayload | 
   if (!updatedAt) return null
   const status = asStatusView(presence.agent_status, presence.agent_status_detail)
   if (status === undefined) return null
+  const phase = presence.agent_start_phase
 
   return {
     agentUserId,
     accountStatus: presence.account_status,
+    ...(phase === 'starting' || phase === 'resuming' || phase === 'failed' ? { startPhase: phase } : {}),
     sessionArchivedAt: asTimestamp(presence.session_archived_at),
     desiredStatus: asOnlineOffline(presence.desired_status),
     activityStatus: isAgentActivityStatus(presence.activity_status) ? presence.activity_status : 'idle',

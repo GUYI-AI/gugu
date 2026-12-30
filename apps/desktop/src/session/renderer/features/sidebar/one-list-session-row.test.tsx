@@ -65,7 +65,7 @@ it('a click opens the task; a ⌘ click opens it beside, as a conversation row d
   expect(state.open.mock.calls).toEqual([['workspace', 'pty-1', false], ['workspace', 'pty-1', true]]);
 });
 
-it('a double-click opens the task in a window of its own (its menu\'s 在新窗口打开); the two clicks before it opened it as usual', async () => {
+it('a double-click is two clicks and opens no window (people set it off by accident)', async () => {
   await act(async () => root.render(<OneListSessionRow projectId="workspace" sessionId="pty-1" />));
   const row = host.querySelector<HTMLElement>('[data-slot="list-row"]')!;
   await act(async () => {
@@ -74,7 +74,7 @@ it('a double-click opens the task in a window of its own (its menu\'s 在新窗�
     row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
   });
   expect(state.open.mock.calls).toEqual([['workspace', 'pty-1', false], ['workspace', 'pty-1', false]]);
-  expect(state.window.mock.calls).toEqual([[{ kind: 'session', projectId: 'workspace', sessionId: 'pty-1' }]]);
+  expect(state.window).not.toHaveBeenCalled();
 });
 
 it('draws nothing once the sidebar no longer holds the session', async () => {

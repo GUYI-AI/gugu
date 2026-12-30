@@ -41,6 +41,10 @@ export class PagePlaceholder {
       covered: () => boolean;
       report: (mode: BrowserPageMode, rect: PageRect | null) => Promise<unknown>;
       snapshot: () => Promise<{ dataUrl: string | null }>;
+      /** Drawn for no one to see (an App page on the agent's stage): placed at its size, never shown. */
+      unseen?: () => boolean;
+      /** Its box may be clipped by what it is in: the view cannot be, so while it is, the page is its picture. */
+      clips?: boolean;
     },
   ) {
     this.visible = page.visible;
@@ -127,11 +131,14 @@ export class PagePlaceholder {
       rect.width > 0 &&
       rect.height > 0 &&
       box.right > 0 && // a cell at nothing is moved out of the window
+      !this.page.unseen?.() &&
       isElementVisible(element, { opacity: true });
     if (onScreen) this.look(rect, sample);
     // A native view takes no opacity: in a cell fading on its track (a sheet: its content keeps its size) it is its
     // picture.
-    const riding = onScreen && clippedElementBox(element, rect).opacity < 1;
+    const cut = onScreen ? clippedElementBox(element, rect) : null;
+    const riding = !!cut && (cut.opacity < 1 ||
+      !!this.page.clips && (cut.clip.width < rect.width - 1 || cut.clip.height < rect.height - 1));
     const mode: BrowserPageMode = !onScreen ? 'background' : this.occluded || riding ? 'occluded' : 'shown';
     this.say(mode, rect, riding);
   }

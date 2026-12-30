@@ -19,6 +19,9 @@ vi.mock('@renderer/lib/ipc', () => ({ rpc: { extensions: h } }));
 vi.mock('@/lib/sessionConversation', () => ({ useSessionConversation: () => null, useAgentFolderChat: () => null }));
 vi.mock('@renderer/localization/use-session-messages', () => ({ useSessionMessages: () => ({ translate: (key: string) => key }) }));
 vi.mock('./app-tab-toolbar', () => ({ AppTabToolbar: () => null }));
+// The page is a view the main process holds (app-page-element.test.ts); here it is an element that answers as one.
+vi.mock('./app-page-view', () => ({ AppPageView: ({ src, className, onPage }: { src: string; className: string; onPage: (element: never) => void }) =>
+  <webview src={src} className={className} ref={onPage as never} /> }));
 
 let root: Root;
 let host: HTMLDivElement;

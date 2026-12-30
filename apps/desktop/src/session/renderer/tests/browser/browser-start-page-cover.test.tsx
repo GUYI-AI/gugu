@@ -29,6 +29,13 @@ const ipc = vi.hoisted(() => {
     activate: vi.fn(async () => ({ success: true, data: { partition: 'app-cover', entryUrl: 'about:blank' } })),
     bindSurface: vi.fn(async () => ({ success: true })),
     reportLayout: vi.fn(async (_metrics: ExtensionSurfaceMetrics & { webContentsId: number }) => ({ success: true })),
+    // The page itself: a view the main process places over its box (app-page-element).
+    mountPage: vi.fn(async () => ({ success: true, webContentsId: 654 })),
+    layoutPage: vi.fn(async (_args: { pageId: string; mode: string }) => undefined),
+    snapshotPage: vi.fn(async () => ({ dataUrl: null })),
+    pageCommand: vi.fn(async () => undefined),
+    setPageZoom: vi.fn(async () => undefined),
+    releasePage: vi.fn(async () => undefined),
   };
   const rpc = new Proxy({ browser: proxy, extensions }, { get: (target, key: string) => (
     key === 'browser' || key === 'extensions' ? target[key] : new Proxy({}, { get: () => vi.fn(async () => undefined) })
@@ -486,11 +493,8 @@ it('reports a portalled App guest covered by its raised Sheet on the first scrol
   const claim = popup.querySelector<HTMLElement>('[data-testid="app-cover-claim"]')!;
   try {
     act(() => { appViewStore.claim(kind, { ...place, element: claim }); });
-    await until('the resident App guest mounts', () => !!layer.current.querySelector('webview'));
-    const guest = layer.current.querySelector<HTMLElement>('webview')!;
-    // Chromium renders an unknown element here; Electron gives its guest an embedding box and these methods.
-    guest.style.display = 'block';
-    Object.assign(guest, { getWebContentsId: () => 654, setZoomFactor: () => {} });
+    await until('the resident App guest mounts', () => !!layer.current.querySelector('[data-app-page]'));
+    const guest = layer.current.querySelector<HTMLElement>('[data-app-page]')!;
     await act(async () => {
       guest.dispatchEvent(new Event('dom-ready'));
       guest.dispatchEvent(Object.assign(new Event('ipc-message'), { channel: 'gugu-page-painted' }));
@@ -528,5 +532,36 @@ it('reports a portalled App guest covered by its raised Sheet on the first scrol
     expect(atNewPlace.at(-1), 'report for the scrolled guest, within two frames').toMatchObject({ visible: true, occluded: true });
   } finally {
     act(() => appViewStore.forgetOpened(kind));
+  }
+});
+
+// The App's page is a view drawn above the whole interface: only hiding it lets a Sheet raised over it cover it.
+it('hides an App page’s view under a Sheet raised over it', async () => {
+  const kind = 'app-raised.main';
+  const place = { chatId: 'chat', tabId: 'app-raised-tab' };
+  const layer = { current: harness.container };
+  Object.assign(layer.current.style, { position: 'absolute', inset: '0', pointerEvents: 'none' });
+  const claim = document.createElement('div');
+  // Inside the Sheet's popup, so nothing clips it: a clipped page is its picture anyway.
+  Object.assign(claim.style, { position: 'fixed', left: '260px', top: '220px', width: '270px', height: '140px', zIndex: '1' });
+  document.body.append(claim);
+  // The page keeps its place in the tree as the Sheet comes: the same page before and after.
+  const tree = (sheet: boolean) => <>
+    <AppPage extensionId="app-cover" kind={kind} pageKey={residentPageKey(kind, residentPlace(place))} layerRef={layer} />
+    {sheet ? <Sheet onClose={() => {}} desktopWidth="520px" desktopHeight="390px" zIndex={5000} testId="app-raised-sheet"><div /></Sheet> : null}
+  </>;
+  await harness.render(tree(false));
+  const said = () => ipc.extensions.layoutPage.mock.calls.map(([args]) => args);
+  try {
+    act(() => { appViewStore.claim(kind, { ...place, element: claim }); });
+    await until('the view is shown over its box', () => said().at(-1)?.mode === 'shown');
+    const { pageId } = said().at(-1)!;
+    await harness.render(tree(true));
+    await until('the view gives way to the Sheet', () => said().at(-1)?.mode === 'occluded');
+    expect(said().at(-1)!.pageId).toBe(pageId);
+    expect(ipc.extensions.mountPage).toHaveBeenCalledOnce();
+  } finally {
+    act(() => appViewStore.forgetOpened(kind));
+    claim.remove();
   }
 });

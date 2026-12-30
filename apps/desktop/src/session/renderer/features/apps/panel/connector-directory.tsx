@@ -23,6 +23,13 @@ import { MarketDevicePicker, useMarketDevicePicker } from './market-detail-devic
 
 export const DirectoryIcon = ({ entry }: { entry: DirectoryEntry }) => <MarketAppIcon name={entry.name} iconUrl={entry.icon} kept />;
 
+/** Where an entry comes from: its GitHub repository with the star count, or else the vendor's own page. */
+function entrySource(entry: DirectoryEntry) {
+  return entry.repo
+    ? { publisher: entry.repo, url: `https://github.com/${entry.repo}`, link: 'apps.directory.viewOnGitHub' as const, stars: [entry.stars] }
+    : { publisher: new URL(entry.homepage!).hostname, url: entry.homepage!, link: 'apps.directory.viewWebsite' as const, stars: [] };
+}
+
 export function DirectoryDetail({ entry, onClose }: { entry: DirectoryEntry; onClose: () => void }) {
   const titleId = useId();
   return (
@@ -142,8 +149,9 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
     const idle = stopped ? 'apps.directory.retry' : 'integrations.connect';
     return translate(adding || installing ? 'apps.directory.connecting' : idle);
   };
+  const source = entrySource(entry);
   const facts = [
-    { label: translate('apps.directory.stars'), value: new Intl.NumberFormat(locale, { notation: 'compact' }).format(entry.stars) },
+    ...source.stars.map((stars) => ({ label: translate('apps.directory.stars'), value: new Intl.NumberFormat(locale, { notation: 'compact' }).format(stars) })),
     { label: translate('apps.directory.runsOn'), value: translate(entry.url ? 'apps.directory.theirServer' : 'apps.directory.thisComputer') },
     ...(entry.pushed ? [{ label: translate('apps.directory.updated'), value: new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(entry.pushed)) }] : []),
     ...(entry.license && SHORT_LICENSE[entry.license] ? [{ label: translate('apps.directory.license'), value: SHORT_LICENSE[entry.license]! }] : []),
@@ -153,7 +161,7 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
     <MarketDetailCard
       titleId={titleId}
       name={entry.name}
-      publisher={entry.repo}
+      publisher={source.publisher}
       icon={<DirectoryIcon entry={entry} />}
       subtitle={locale.startsWith('zh') ? entry.zh : entry.en}
       facts={facts}
@@ -193,8 +201,8 @@ const DirectoryCard = observer(function DirectoryCard({ entry, titleId }: { entr
         </div>
       )}
       <button type="button" className="inline-flex items-center gap-1 text-sm text-[var(--text-link)] hover:underline"
-        onClick={() => openWebLink(`https://github.com/${entry.repo}`, 'app')}>
-        {translate('apps.directory.viewOnGitHub')}<ExternalLink className="size-3" aria-hidden />
+        onClick={() => openWebLink(source.url, 'app')}>
+        {translate(source.link)}<ExternalLink className="size-3" aria-hidden />
       </button>
     </MarketDetailCard>
   );

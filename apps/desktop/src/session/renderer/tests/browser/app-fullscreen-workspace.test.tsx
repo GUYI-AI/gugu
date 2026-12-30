@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
+import { appPageBridge } from '../../../../../../../tests/support/appPageBridge';
 import { AppViewLayer } from '@renderer/features/apps/app-view-layer';
 import { AppSharedSlot } from '@renderer/features/apps/app-shared-slot';
 import { appViewStore } from '@renderer/features/apps/app-view-store';
@@ -23,8 +24,8 @@ import { followRendererSession } from '@/lib/replica';
 followRendererSession('SIGNED_IN', 'me');
 
 // Real resident placement and pane DOM; only the Electron bridge is replaced.
-// Chromium has no Electron webview process: the native document/PDF cells cover
-// guest rendering, while this test checks its host element's clipping and hits.
+// Chromium has no native page view: the native document/PDF cells cover
+// its rendering, while this test checks its placeholder's clipping and hits.
 const manifest = parseExtensionManifest({
   id: 'fullscreen-fixture', name: 'Document', version: '1.0.0',
   apiVersion: EXTENSION_API_VERSION, defaultLocale: 'en', entry: 'index.html',
@@ -55,6 +56,8 @@ beforeEach(async () => {
     invoke: async (channel: string) => {
       if (channel === 'extensions.activate') return { success: true, data: { partition: 'fixture', entryUrl: 'about:blank' } };
       if (channel === 'viewState.save') return undefined;
+      const app = appPageBridge(channel);
+      if (app) return app.answer;
       throw new Error(`Unexpected bridge call: ${channel}`);
     },
     eventOn: () => () => {},
@@ -81,7 +84,6 @@ async function split() {
     return { layout, chatId };
   });
   await harness.render(<div className="gugu-skin" style={{ position: 'fixed', left: 100, top: 40, width: 1000, height: 600 }}>
-    <style>{'webview { display: block; }'}</style>
     <AppViewLayer />
     <div data-screen-frame="" style={{ display: 'flex', height: '100%', anchorName: WORKSPACE_ANCHOR } as CSSProperties}>
       {layouts.map(({ layout, chatId }) => {
@@ -93,7 +95,7 @@ async function split() {
     </div>
   </div>);
   await until('both resident documents occupy their split blocks', () =>
-    harness.container.querySelectorAll('[data-extension-view] webview').length === 2 &&
+    harness.container.querySelectorAll('[data-extension-view] [data-app-page]').length === 2 &&
     [...harness.container.querySelectorAll<HTMLElement>('[data-extension-view]')].every((box) => box.getBoundingClientRect().width === 500));
   return layouts;
 }
@@ -106,7 +108,7 @@ function resident(chatId: string) {
     return Math.abs(rect.left - claim.element.getBoundingClientRect().left) < 1;
   })!;
   expect(box).toBeDefined();
-  return { claim, box, guest: box.querySelector('webview')! };
+  return { claim, box, guest: box.querySelector<HTMLElement>('[data-app-page]')! };
 }
 
 for (const side of [0, 1]) {
@@ -126,7 +128,7 @@ for (const side of [0, 1]) {
         expect(document.elementFromPoint(x, y), `workspace content hit at ${x},${y}`).toBe(guest);
       }
     }
-    expect(box.querySelector('webview')).toBe(guest);
+    expect(box.querySelector('[data-app-page]')).toBe(guest);
 
     // A clip INSIDE the fixed fullscreen boundary still applies.
     const inside = claim.element.parentElement!;
@@ -141,7 +143,7 @@ for (const side of [0, 1]) {
 
     act(() => tabFullscreen.exit());
     await until('the original split clipping box is restored', () => JSON.stringify(box.getBoundingClientRect().toJSON()) === JSON.stringify(original));
-    expect(box.querySelector('webview')).toBe(guest);
+    expect(box.querySelector('[data-app-page]')).toBe(guest);
   });
 }
 
@@ -175,7 +177,6 @@ async function screenSplit() {
   });
   let blocks: HTMLElement[] = [];
   const view = () => <div className="gugu-skin" style={{ position: 'fixed', left: 100, top: 40, width: 1000, height: 600 }}>
-    <style>{'webview { display: block; }'}</style>
     <AppViewLayer />
     <ScreenFrame />
     {blocks.map((block, side) => {
@@ -191,7 +192,7 @@ async function screenSplit() {
   blocks = [...harness.container.querySelectorAll<HTMLElement>('[data-screen-block] [data-block-content]')];
   await harness.render(view());
   await until('both resident documents occupy the real screen blocks', () =>
-    harness.container.querySelectorAll('[data-extension-view] webview').length === 2 &&
+    harness.container.querySelectorAll('[data-extension-view] [data-app-page]').length === 2 &&
     [...harness.container.querySelectorAll<HTMLElement>('[data-extension-view]')].every((box) => box.getBoundingClientRect().width > 400));
   return layouts;
 }

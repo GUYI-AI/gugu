@@ -158,7 +158,7 @@ describe('the inner sidebar topics slot', () => {
     slot.parentElement!.remove()
   })
 
-  it('opens the topic in its own window on double-click without changing single-click navigation', async () => {
+  it('opens no window on a double-click (people set it off by accident)', async () => {
     const openChatInWindow = vi.fn()
     installSessionViewRequestBridge(window, { openChat, returnToChat: vi.fn(), openChatInWindow })
     await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics] }, contacts: {} })
@@ -168,9 +168,8 @@ describe('the inner sidebar topics slot', () => {
       const row = slot.querySelector('[data-topic-row="t1"]')!.closest('[role="listitem"]') as HTMLElement
       await clickElement(slot.querySelector('[data-topic-row="t1"]') as HTMLElement)
       expect(openChat).toHaveBeenCalledWith('t1', false)
-      expect(openChatInWindow).not.toHaveBeenCalled()
       await act(async () => { row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
-      expect(openChatInWindow).toHaveBeenCalledExactlyOnceWith('t1')
+      expect(openChatInWindow).not.toHaveBeenCalled()
     } finally { slot.parentElement!.remove() }
   })
 
@@ -190,7 +189,8 @@ describe('the inner sidebar topics slot', () => {
       await clickElement(slot.querySelector('[data-topic-row="t1"]') as HTMLElement)
       expect(openChatWithinWindow).toHaveBeenCalledExactlyOnceWith('w1', 't1')
       expect(openChat).not.toHaveBeenCalled()
-      await act(async () => { row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true })) })
+      await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 })) })
+      await clickElement(document.querySelector('[data-testid="conversation-row-open-window"]') as HTMLElement)
       expect(openChatInWindow).toHaveBeenCalledExactlyOnceWith('t1', 'w1')
     } finally {
       await act(async () => readShellSlots()!.setSlot(key, null))

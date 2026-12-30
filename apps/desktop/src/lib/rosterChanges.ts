@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { useSelect, type Readable } from './selectStore'
 import type { Roster } from './sync/listAnswers'
 import type { RosterChange, Rosters } from './sync/rosters'
@@ -6,7 +6,7 @@ import type { RosterChange, Rosters } from './sync/rosters'
 /** The signed-in account's rosters (@@@roster-cell). On window: the session page's bundle holds a copy of this module. */
 const HOST = '__GUGU_ROSTERS__'
 const BOUND = 'gugu:rosters-bound', READ = 'gugu:rosters-read', CHANGED = 'gugu:rosters-changed'
-type Bound = { viewerId: string; rosters: Omit<Rosters, 'seated' | 'version'> & Partial<Pick<Rosters, 'version'>> }
+type Bound = { viewerId: string; rosters: Pick<Rosters, 'get' | 'read' | 'look' | 'failed' | 'stop'> & Partial<Pick<Rosters, 'version' | 'retryFailed' | 'review'>> }
 const bound = (): Bound | undefined => (window as unknown as Record<string, Bound | undefined>)[HOST]
 
 const say = (name: string, detail: unknown): void => { window.dispatchEvent(new CustomEvent(name, { detail })) }
@@ -34,6 +34,34 @@ export function bindRosters(viewerId: string, rosters: Bound['rosters']): () => 
   const bind = (to: Bound | undefined): void => { (window as unknown as Record<string, Bound | undefined>)[HOST] = to; say(BOUND, null) }
   bind(mine)
   return () => { if (bound() === mine) bind(undefined) }
+}
+
+function subscribeReview(listener: () => void) {
+  let stop = bound()?.rosters.review?.subscribe(listener)
+  const follow = hear(BOUND, () => {
+    stop?.()
+    stop = bound()?.rosters.review?.subscribe(listener)
+    listener()
+  })
+  return () => { stop?.(); follow() }
+}
+
+/** The same room and version set must still hold at the instant a person agrees to a global change. */
+export function useRosterReview(chatIds: readonly string[]) {
+  const ids = [...new Set(chatIds)].sort()
+  const current = () => {
+    const now = bound()
+    return now?.rosters.review?.snapshot(now.viewerId, ids) ?? 'pending'
+  }
+  const receipt = useSyncExternalStore(subscribeReview, current)
+  const retry = () => {
+    const rosters = bound()?.rosters
+    if (!rosters?.retryFailed) return
+    rosters.retryFailed(ids.filter(id => rosters.failed(id)))
+  }
+  const failed = receipt === 'roster-error' || receipt === 'list-error'
+  const revision = failed || receipt === 'pending' ? null : receipt
+  return { revision, failed, listFailed: receipt === 'list-error', retry, matches: () => revision !== null && current() === revision }
 }
 
 /** A room's seats, current; `null`: I have no seat in it. */

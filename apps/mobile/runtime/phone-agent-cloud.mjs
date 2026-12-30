@@ -86,7 +86,7 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       retryDelayMs = Math.min(60_000, retryDelayMs * 2)
     })
   }
-  const adopt = async (session, verified = false) => {
+  const adopt = async (session, verified = false, isCurrent) => {
     const claims = jwtClaims(session.access_token)
     if (claims.sub !== ownerId) throw new Error('owner token does not belong to this phone host')
     // A delayed WebView configure must never put a rotated token back.
@@ -101,6 +101,7 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       user = await response.json()
       if (user.id !== ownerId) throw new Error('authenticated owner mismatch')
     }
+    if (isCurrent && !isCurrent()) return false
     const expiresAt = session.expires_at ?? localExpiry(claims)
     current = { ...session, user, token_type: session.token_type ?? 'bearer', expires_at: expiresAt, expires_in: Math.max(0, Number(expiresAt) - Math.floor(Date.now() / 1000)) }
     terminalError = null
@@ -188,10 +189,10 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       await refresh()
       return current
     },
-    async configure(next) {
+    async configure(next, isCurrent) {
       if (next.ownerId !== ownerId || next.supabaseUrl.replace(/\/$/, '') !== root) throw new Error('phone host configure cannot change account or endpoint')
       await refreshing?.catch(() => undefined)
-      if (next.accessToken !== current?.access_token) await adopt({ access_token: next.accessToken, refresh_token: next.refreshToken, expires_at: next.expiresAt })
+      if (next.accessToken !== current?.access_token) await adopt({ access_token: next.accessToken, refresh_token: next.refreshToken, expires_at: next.expiresAt }, false, isCurrent)
     },
     async session(refreshToken) {
       // A request holding a retired token receives the latest session instead of rotating the retired one.

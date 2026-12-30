@@ -364,6 +364,30 @@ const runs: Record<string, () => Promise<void>> = {
     $('#where').dispatchEvent(new Event('change'))
     await shows(() => expect($('#error').textContent).toBe('Install this App on that computer first.'))
   },
+  async 'apps/computer/everywhere'() {
+    const computers = [{ id: 'device:desk', name: 'Desk', thisComputer: true, online: true, screen: true }, { id: 'device:lab', name: 'Lab', thisComputer: false, online: true, screen: false }]
+    const values = new Map<string, unknown>()
+    let heard: (value: unknown) => void = off
+    const account = {
+      get: async (key: string) => values.get(key) ?? null,
+      set: async (key: string, value: unknown) => { values.set(key, value); heard(value) },
+      watch: (key: string, handler: (value: unknown) => void) => { heard = handler; queueMicrotask(() => handler(values.get(key) ?? null)); return off },
+    }
+    const data = new Map<string, string>()
+    const callProgram = vi.fn(async () => ({ content: [{ type: 'text', text: 'kept' }], isError: false }))
+    const gugu = { computers: async () => computers, account, callProgram, readData: async (path: string) => data.get(path) ?? null, writeData: async (path: string, text: string) => void data.set(path, text) }
+    await run('apps/computer/everywhere', gugu)
+    await shows(() => expect($('#front').textContent).toBe('Notes go nowhere yet'))
+    $('#here').click()
+    await shows(() => expect($('#front').textContent).toBe('Notes go to Desk'))
+    vi.stubGlobal('gugu', gugu)
+    const add = (await tools('apps/computer/everywhere')).get('add_note')!
+    expect(await add.run({ text: 'Bus' }, call)).toBe('Kept on Desk')
+    expect(data.get('notes.json')).toBe('["Bus"]')
+    await account.set('front', 'device:lab')
+    expect(await add.run({ text: 'Train' }, call)).toBe('Kept on Lab')
+    expect(callProgram).toHaveBeenCalledWith('keep_note', { text: 'Train' }, { device: 'device:lab' })
+  },
   async 'apps/computer/programs'() {
     const dir = folder({ 'package.json': '{"type":"module"}', 'git.js': examples.get('apps/computer/programs')!['git.js']! })
     const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Lin', '-c', 'user.email=lin@example.com', ...args], { cwd: dir })

@@ -356,7 +356,7 @@ export function hostAppFrame(
           showAppModal({
             id: modal.id, title: modal.options.title, appName: localizedManifestText(manifest, hosted.binding.locale).name,
             size: modal.options.size, url: phoneApps.pageUrl(hosted.binding.extensionId, modal.options.entry),
-            opener: frame, focus, dismiss: (error) => phoneModals.close(modal.id, null, error),
+            opener: frame, takesKeyboard: true, focus, dismiss: (error) => phoneModals.close(modal.id, null, error),
             attach(element) {
               const childFrame = element as HTMLIFrameElement
               const childBinding = { ...modal.binding, modal: { id: modal.id, data: modal.options.data } }

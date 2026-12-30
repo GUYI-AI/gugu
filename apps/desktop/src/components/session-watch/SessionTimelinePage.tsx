@@ -18,6 +18,9 @@ import { useTranslation } from 'react-i18next'
 import { PhoneSessionSkills } from '../../mobile/local-agent/PhoneSessionSkillsButton'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice } from '@gugu/core/cloud/devices'
+import { cloudComputerRetryHelps } from '@gugu/core/cloud/cloudComputer'
+import { useCloudComputerTalk } from '@/components/cloudComputer/talk'
+import { CloudComputerTalkLine } from '@/components/cloudComputer/TalkLine'
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract'
 import type { TurnAnnotation } from '@gugu/session-core/acp/client'
 import { Button } from '@/components/ui/Button'
@@ -142,6 +145,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   // the machine is off and this page's link not answering are separate facts: only the first is 「设备离线」.
   const wakeCredit = wakeCreditPrompt(wakeIssue?.kind, answering)
   const wakeFailed = cloudAsleep && wakeIssue !== null
+  // 叫不醒和积分用完,页头已经带着重试 / 充值;这里补页头说不全的:到期带续费、收回,和两句提醒。
+  const cloudTalk = useCloudComputerTalk(local ? null : device.device_id, { wakeFailed: false, wake: retryWake })
+  const shownTalk = !answering && !wakeCreditPrompt(wakeIssue?.kind, answering) ? cloudTalk : null
   const connection = local && !hostSilent ? 'online' as const : connectionStateOf({
     answering,
     deviceOnline: local || device.is_online,
@@ -149,6 +155,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
     cloudWaking: cloudAsleep,
     cloudWakeFailed: wakeFailed,
   })
+  // 买来的那台干不了活时话在对话里说,❌ 再让人「打开咕咕检查网络」。
+  const offlineHelp = connection === 'device_offline' && !shownTalk
   const drawnInputIds = mobile ? [...hostedInputIds(conversation.queuedPrompts, conversation.turns)] : undefined
 
   // 提醒**不在这一页**发:它挂在看管入口的根上(useAgentWatchAlerts),这样在机器列表、
@@ -198,7 +206,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
         state={connection}
         word={connection !== 'device_offline' && (wakeFailed || hostSilent) ? tc('connection.unreachable') : undefined}
         lastSeenAt={device.last_seen_at}
-        detail={wakeCredit?.text ?? (wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null)}
+        detail={shownTalk ? null : wakeCredit?.text ?? (wakeFailed && wakeIssue ? tc(`cloudComputer.reason.${wakeIssue.kind}`) : null)}
         testId="agent-watch-connection-status"
       />
     ) : undefined,
@@ -253,7 +261,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const headerActions = (
     <>
       <VoiceCallSlot sessionId={session.conversationId} />
-      <CloudWakeAction credit={wakeCredit} lost={wakeIssue?.kind === 'computer_lost'} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
+      <CloudWakeAction credit={wakeCredit} final={!!wakeIssue && !cloudComputerRetryHelps(wakeIssue.kind)} retry={cloudAsleep && (wakeIssue || wakeDropped) ? retryWake : undefined} />
       {appNavigation && !centeredHeader ? <SessionAppMenu {...appNavigation} /> : null}
       {canManage || appItems || detailsAgentId ? (
         <SessionMenuButton menu={sessionMenu} target={{ deviceId: device.device_id, session, phoneHost }} size="md" testId="agent-watch-session-page-menu" />
@@ -287,7 +295,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       phoneHeaderRow="session"
       bodyFill
     >
-      {connection === 'device_offline' && <DeviceOfflineHelp name={machineLabel(device)} />}
+      {offlineHelp && <DeviceOfflineHelp name={machineLabel(device)} />}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
         {translateSessionMessage('transcript.condition.startFresh')}
       </Button> : null}
@@ -324,7 +332,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
           timelineUnavailable={timelineUnavailable}
           onStop={cancel}
           stopping={cancelling}
-          footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}</>}
+          footerNotice={<><SessionInputQueue sessionId={session.conversationId} waitingForConnection={!answering} inTranscript={drawnInputIds} />{actionErrorNotice}{shownTalk && <CloudComputerTalkLine talk={shownTalk} />}</>}
           onLoadOlder={loadOlder}
           onHeldShown={fillHeld}
           emptyNote={answering && waitingForRecord && (phase === 'loading' || timeline.turns.length > 0) ? (

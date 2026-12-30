@@ -13,7 +13,7 @@ type SessionNavContext = 'nav' | 'composer-empty' | 'composer-text';
 /** An agent's message box, and a chat's. */
 const PROMPT_EDITOR_SELECTOR = '[data-testid="prompt-editor"], [data-testid="chat-composer"]';
 /** Surfaces that own their keyboard outright and must never have a key taken from them. */
-const KEY_OWNING_SURFACES = '.xterm, .cm-editor, webview, iframe';
+const KEY_OWNING_SURFACES = '.xterm, .cm-editor, webview, iframe, [data-app-page]';
 
 function pathElements(event: Event): HTMLElement[] {
   // The session page runs inside an open shadow root in the gugu shell, where `event.target` is

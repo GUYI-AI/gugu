@@ -6,6 +6,7 @@ More about computers:
 
 <!-- table: pages computer -->
 - `apps/computer/browser-page`: The task's browser page
+- `apps/computer/everywhere`: Your App on the person's other computers
 - `apps/computer/programs`: Programs: other languages, what a program may do, its life
 - `apps/computer/screen`: A picture of something, and input into it
 - `apps/computer/surfaces`: A small window floating on the screen
@@ -65,9 +66,9 @@ draw()
 
 ## The picker
 
-`<gugu-device-picker>` (`apps/ui/components`) lists the person's computers and remembers the pick for your App until gugu restarts. It needs no permission, and you learn only the one picked: `getContext().device`, `{ id, name, online }`. It is hidden on a phone.
+`<gugu-device-picker>` (`apps/ui/components`) lists the person's computers and remembers the pick for your App until gugu restarts. It needs no permission, and the context says only the one picked: `getContext().device`, `{ id, name, online }`. It is hidden on a phone.
 A list where each row has its own computer: `<gugu-device-picker own>` in each row (API 89). Save `value` with the row, set it back when you draw, and pass it as that row's `device`; `getContext().device` is untouched.
-Never draw a list of computers yourself. An agent started there: `spawn.device` (`apps/agents/see`).
+Never draw your own list for the person to pick from; what your App does by itself on their computers: `apps/computer/everywhere`. An agent started there: `spawn.device` (`apps/agents/see`).
 
 ## The call
 
@@ -82,6 +83,28 @@ Never draw a list of computers yourself. An agent started there: `spawn.device` 
 - A tool with `_meta.ui.visibility` `['model']` is for agents: a page is refused.
 - The program learns that a page called (`"gugu/caller": "app"`), the tab's session and folder, and the agent when one works the page.
 - Another computer: 1 MB each way (`too-large`); no answer in 75 s is `unavailable`, and it may have run.
+
+## Your App on another of their computers
+
+Your App is on the computers it was installed on, so `callProgram` elsewhere fails until you put it there. Do it when the person makes that computer matter, such as picking an agent of it in `<gugu-agent-picker>`:
+
+```js
+$('#helper').addEventListener('change', async () => {
+  try {
+    await gugu.installOn({ agent: $('#helper').value })
+  } catch (error) {
+    $('#note').textContent = error.message
+  }
+})
+```
+
+<!-- table: calls installOn -->
+- `gugu.installOn(target: { agent: string } | { device: string }): { installed: boolean }` (a computer's page only; API 91): Puts your App on another of the person's computers, the one of `agent` (`user:<uuid>`) or `device` (`device:<id>`), as a first install there gives it (what they took back or narrowed here does not go with it); nothing is asked. Resolves once it is there; `installed: false`: it had this or a newer version.
+<!-- /table -->
+
+- Nothing is asked: they agreed to your App here. It takes some seconds: say so while you wait.
+- A computer that does not answer is an error; call again at the next pick. Only a page the person works may call it, not on a phone.
+- It is installed there as on any computer: a first time, with what your manifest declares, for every agent there. What they took back or narrowed here does not go with it, nor do later changes; a later call brings an older version up to yours.
 
 ## Scripts the person approves
 

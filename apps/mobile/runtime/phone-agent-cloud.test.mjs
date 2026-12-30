@@ -233,3 +233,28 @@ test('model access waits for the installation to offer official models, and asks
     assert.equal(asked.filter(path => path.includes('model-access')).length, 0)
   } finally { await cloud.close() }
 })
+
+test('an older WebView verification finishing last cannot commit its session', async () => {
+  const started = Promise.withResolvers()
+  const checked = Promise.withResolvers()
+  const accepted = []
+  let reads = 0
+  const cloud = createPhoneAgentCloud(config, value => accepted.push(value.refresh_token), async url => {
+    assert.ok(String(url).endsWith('/auth/v1/user'))
+    if (++reads === 2) { started.resolve(); await checked.promise }
+    return response({ id: ownerId })
+  })
+  const next = n => ({ ...config, accessToken: jwt({ ...claims, iat: now + n }), refreshToken: 'rotation-' + n })
+  try {
+    await cloud.start()
+    let latest = 1
+    const first = cloud.configure(next(1), () => latest === 1)
+    await started.promise
+    latest = 2
+    await cloud.configure(next(2), () => latest === 2)
+    checked.resolve()
+    await first
+    assert.equal(accepted.length, 2)
+    assert.equal((await cloud.session()).refresh_token, 'rotation-2')
+  } finally { checked.resolve(); await cloud.close() }
+})

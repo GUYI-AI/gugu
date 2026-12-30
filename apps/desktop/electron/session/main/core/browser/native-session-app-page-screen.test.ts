@@ -8,6 +8,7 @@ import { nativeSessionAppPageForScreen } from './native-session-app-page-screen'
 import { leavingAgain } from './page-leaving';
 import { setAgentBrowserState } from './agent-browser-state';
 import { holdTaskPage } from './held-task-page';
+import { connectSessionAppPageScreen } from './session-app-page-screen';
 
 afterEach(() => { vi.clearAllMocks(); });
 
@@ -21,10 +22,12 @@ const sent = (api: ReturnType<typeof fakeDebugger>, method: string) => api.sendC
 const painted = (api: ReturnType<typeof fakeDebugger>, data: string) => api.emit('message', {}, 'Page.screencastFrame',
   { data, sessionId: 1, metadata: { deviceWidth: 400, deviceHeight: 300, pageScaleFactor: 1 } });
 const turn = () => new Promise(resolve => setImmediate(resolve));
+const fakeContents = (title = 'Example', zoom = 1) => Object.assign(new EventEmitter(), { isDestroyed: () => false,
+  getURL: () => 'https://example.org/', getTitle: () => title, isLoading: () => false,
+  navigationHistory: { canGoBack: () => false, canGoForward: () => false }, debugger: fakeDebugger(),
+  getZoomFactor: () => zoom, executeJavaScript: vi.fn(async () => ({})) });
 function watched(zoom = 1) {
-  const page = Object.assign(new EventEmitter(), { isDestroyed: () => false, getURL: () => 'https://example.org/', getTitle: () => 'Example',
-    isLoading: () => false, navigationHistory: { canGoBack: () => false, canGoForward: () => false }, debugger: fakeDebugger(),
-    getZoomFactor: () => zoom, executeJavaScript: vi.fn(async () => ({})) });
+  const page = fakeContents('Example', zoom);
   const lease = { ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn() };
   mocks.pages.mockImplementation((session: string) => session === 'owned' ? [{ browserId: 'page', webContents: page }] : []);
   mocks.acquire.mockReturnValue(lease);
@@ -185,4 +188,45 @@ it('keeps to the tab already watched when its agent works none, over the one loo
   mocks.pages.mockReturnValue([{ browserId: 'newest', webContents: newest }, { browserId: 'watching', webContents: watching }]);
   expect(nativeSessionAppPageForScreen('owned', watching)!.surface).toBe(watching);
   expect(nativeSessionAppPageForScreen('owned')!.surface).toBe(newest);
+});
+
+it('watches the App tab `js` holds as it does a web tab, named by its tab and staying on its App', async () => {
+  const { page, lease } = watched();
+  mocks.pages.mockReturnValue([]);
+  expect(nativeSessionAppPageForScreen('apps')).toBeNull();
+  const task = new AbortController();
+  holdTaskPage('apps', task.signal, undefined, { page: page as never, title: 'Notes' });
+  const screen = nativeSessionAppPageForScreen('apps')!;
+  expect(screen.surface).toBe(page);
+  expect(screen.state()).toEqual({ url: '', title: 'Notes', isLoading: false, canGoBack: false, canGoForward: false });
+  await screen.startScreen(vi.fn());
+  // It keeps painting behind other tabs, on the same lease as a web tab.
+  expect(lease.setActive).toHaveBeenLastCalledWith(true);
+  await expect(screen.control({ action: 'navigate', url: 'https://example.org/' })).rejects.toThrow('stays on its App');
+  await screen.stopScreen();
+  expect(lease.dispose).toHaveBeenCalled();
+  task.abort();
+  expect(nativeSessionAppPageForScreen('apps')).toBeNull();
+});
+
+it('one watch goes web page, App tab and back among its own session\'s pages, never to another session\'s', async () => {
+  const web = fakeContents('Web'), app = fakeContents(), otherWeb = fakeContents('Other web'), otherApp = fakeContents();
+  mocks.pages.mockImplementation((session: string) => session === 'mine' ? [{ browserId: 'mine-web', webContents: web }]
+    : [{ browserId: 'other-web', webContents: otherWeb }]);
+  mocks.acquire.mockImplementation(() => ({ ready: Promise.resolve(), setActive: vi.fn(), dispose: vi.fn() }));
+  const titles: string[] = [];
+  const viewer = await connectSessionAppPageScreen('mine', async shown => nativeSessionAppPageForScreen('mine', shown),
+    () => {}, state => titles.push(state.title));
+  const other = new AbortController(), mine = new AbortController();
+  // The other session takes up its App tab: nothing of this watch moves.
+  holdTaskPage('theirs', other.signal, undefined, { page: otherApp as never, title: 'Other notes' });
+  await turn();
+  expect(titles).toEqual(['Web']);
+  holdTaskPage('mine', mine.signal, undefined, { page: app as never, title: 'Notes' });
+  await vi.waitFor(() => expect(titles).toEqual(['Web', 'Notes']));
+  mine.abort();
+  await vi.waitFor(() => expect(titles).toEqual(['Web', 'Notes', 'Web']));
+  for (const page of [otherWeb, otherApp]) expect(page.debugger.sendCommand).not.toHaveBeenCalled();
+  await viewer.close();
+  other.abort();
 });

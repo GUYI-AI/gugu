@@ -1,6 +1,6 @@
 import { appState } from '@renderer/lib/stores/app-state';
 
-export type AppsTab = 'agents' | 'market' | 'connectors' | 'skills' | 'experts';
+export type AppsTab = 'agents' | 'market' | 'connectors' | 'skills' | 'experts' | 'computer';
 
 /**
  * Where you are on the Apps page, the one source for it: the Apps view's `location` param (apps-views). It is a place

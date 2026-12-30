@@ -1837,7 +1837,7 @@ describe('MainLayout: agent sender-name entry', () => {
   })
 })
 
-// A double-click on an agent's row: its task opens in a window of its own (the session row's 在新窗口打开), ❌ in front.
+// 在新窗口打开 on an agent's row: its task opens in a window of its own (the session row's 在新窗口打开), ❌ in front.
 it('opens an owned agent\'s task in a window of its own when asked for one', async () => {
   const { openOwnedAgentEntry } = await import('../../../../apps/desktop/src/lib/ownedAgentConversation')
   const { auxWindows } = await import('../../../../apps/desktop/src/session/renderer/app/aux-windows')

@@ -3,6 +3,7 @@ import { BrowserWindow, clipboard, shell, type App, type ContextMenuParams, type
 import { showContentContextMenu } from './sessionpage/content-context-menu';
 import { isWebLink, linkMenuEntries } from '../src/session/shared/link-menu';
 import { hostCopy } from './host-locale-store';
+import { embedderOf, viewPageHost } from './foundation/view-page-host';
 import { captureEditableContext, editingEnabled, showEditableContextMenu } from './sessionpage/editable-context-menu';
 import { FILE_VIEWER_ATTRIBUTE, FILE_VIEWER_MENU_EVENT, type FileViewerMenuAction, type FileViewerMenuRequest, type FileViewerMenuLabels, fileViewerMenuItems } from '../src/session/shared/preview/file-viewer-menu';
 
@@ -52,14 +53,34 @@ function linkRows(contents: WebContents, link: string | null) {
   }, { clickOpens: true }) : [];
 }
 
-async function linkClaims(contents: WebContents, params: ContextMenuParams, offset: { x: number; y: number }, link: string | null): Promise<boolean> {
+async function linkClaims(contents: WebContents, params: Pick<ContextMenuParams, 'x' | 'y' | 'isEditable'>, offset: { x: number; y: number }, link: string | null): Promise<boolean> {
   return Boolean(link) && !params.isEditable && await contents.mainFrame.executeJavaScript(viewerLinkScript(params, offset)) as boolean;
+}
+
+/**
+ * Where a right click was: in the host window for the menu, and in the page's own CSS pixels less `offset` for what is under
+ * it. Electron reports a `<webview>`'s point in its window, and a view's in the view itself.
+ */
+async function menuPoint(contents: WebContents, host: WebContents, params: ContextMenuParams) {
+  const view = viewPageHost(contents);
+  if (view) {
+    const zoom = host.getZoomFactor(), pageZoom = contents.getZoomFactor();
+    return {
+      inWindow: { x: view.box.x + params.x / zoom, y: view.box.y + params.y / zoom },
+      inPage: { x: params.x / pageZoom, y: params.y / pageZoom, isEditable: params.isEditable },
+      offset: { x: 0, y: 0 },
+    };
+  }
+  const offset = contents.hostWebContents
+    ? await contents.hostWebContents.mainFrame.executeJavaScript(`(() => { const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${contents.id});return view?.getBoundingClientRect().toJSON(); })()`) as { x: number; y: number } | undefined
+    : { x: 0, y: 0 };
+  return offset && { inWindow: { x: params.x, y: params.y }, inPage: params, offset };
 }
 
 export function registerFileViewerMenus(app: App, labels: () => FileViewerMenuLabels, report: (error: unknown) => void, acceptsHost: (host: WebContents) => boolean): void {
   app.on('web-contents-created', (_event, contents) => {
     contents.on('context-menu', (_menuEvent, params) => {
-      if (!acceptsHost(contents.hostWebContents ?? contents)) return;
+      if (!acceptsHost(embedderOf(contents) ?? contents)) return;
       void showFileViewerMenu(contents, params, labels(), report).catch(report);
     });
   });
@@ -68,27 +89,26 @@ export function registerFileViewerMenus(app: App, labels: () => FileViewerMenuLa
 async function showFileViewerMenu(contents: WebContents, params: ContextMenuParams, labels: FileViewerMenuLabels, report: (error: unknown) => void): Promise<void> {
   const frame = params.frame;
   if (!frame || contents.isDestroyed()) return;
-  const host = contents.hostWebContents ?? contents;
+  const embedder = embedderOf(contents);
+  const host = embedder ?? contents;
   const window = BrowserWindow.fromWebContents(host);
   // Native browser child views have their own placement origin and use the same editable presenter there.
   if (!window || window.webContents !== host) return;
-  const position = { window, x: params.x, y: params.y };
-  const offset = contents.hostWebContents
-    ? await contents.hostWebContents.mainFrame.executeJavaScript(`(() => { const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${contents.id});return view?.getBoundingClientRect().toJSON(); })()`) as { x: number; y: number } | undefined
-    : { x: 0, y: 0 };
-  if (!offset) return;
+  const point = await menuPoint(contents, host, params);
+  if (!point) return;
+  const position = { window, ...point.inWindow };
   const link = isWebLink(params.linkURL) ? params.linkURL : null;
   const linkItems = linkRows(contents, link);
   // A link pressed in a file or an App page is the link: its rows only (Chrome, Finder), as in a message.
-  if (await linkClaims(contents, params, offset, link)) {
+  if (await linkClaims(contents, point.inPage, point.offset, link)) {
     showContentContextMenu(linkItems, position);
     return;
   }
   // Only the host window's own previews answer the snapshot: an App page draws its file menu through showContextMenu.
-  const context = contents.hostWebContents ? null : await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText }, Boolean(frame.parent))) as Context | null;
+  const context = embedder ? null : await contents.mainFrame.executeJavaScript(viewerContextScript(params, randomUUID(), { text: params.selectionText }, Boolean(frame.parent))) as Context | null;
   if (!context) {
     if (params.isEditable) await showEditableContextMenu(contents, params, position, report, labels);
-    else if (linkItems.length && contents.hostWebContents) showContentContextMenu(linkItems, position);
+    else if (linkItems.length && embedder) showContentContextMenu(linkItems, position);
     return;
   }
   const editing = params.isEditable ? await captureEditableContext(contents, frame, report) : null;

@@ -1,4 +1,5 @@
 import { addFolderFileActions, folderFileActions } from './folder-file-actions';
+import { viewPageHost } from '../../../../foundation/view-page-host';
 import { BrowserWindow, clipboard, webContents } from 'electron';
 import { hostCopy } from '../../../../foundation/host-locale-store';
 import { APP_FILE_MENU_METHOD, appFileMenuItems, appMenuEntries, type AppFileMenu, type appContextMenuOf } from '@shared/extensions/app-context-menu';
@@ -24,10 +25,11 @@ export async function showAppContextMenu(pageId: number, menu: ReturnType<typeof
   const [captureEditableContext, showContentContextMenu] = await Promise.all([appEditableContext(), appContentMenu()]);
   const page = webContents.fromId(pageId);
   if (!page || page.isDestroyed()) throw new Error('App menu page is unavailable');
-  const host = page.hostWebContents;
+  const view = viewPageHost(page);
+  const host = view?.host ?? page.hostWebContents;
   const window = host ? BrowserWindow.fromWebContents(host) : null;
   if (!host || !window) throw new Error('App menu host window is unavailable');
-  const offset = await host.mainFrame.executeJavaScript(`(() => {
+  const offset = view?.box ?? await host.mainFrame.executeJavaScript(`(() => {
     const view=[...document.querySelectorAll('webview')].find(view=>view.getWebContentsId()===${pageId});
     return view?.getBoundingClientRect().toJSON();
   })()`) as { x: number; y: number } | undefined;

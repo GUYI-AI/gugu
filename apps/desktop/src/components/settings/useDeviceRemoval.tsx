@@ -2,6 +2,7 @@ import { messageForUser } from '@/lib/userFacingError'
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Device } from '@gugu/core/shared/types/chat'
+import { canRemoveDevice } from '../../lib/cloudComputerDevice'
 import { deviceRowModel, type BoundAgentsState } from '../../lib/deviceRowModel'
 import { deviceMachineFor, type DeviceMachine } from '@gugu/core/shared/deviceMachines'
 import { supersededBy } from '../../lib/deviceSuperseded'
@@ -52,9 +53,9 @@ export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved
   const agentRead = useRef(0)
   const addressOf = useCallback((deviceId: string) => (addresses ? addresses.get(deviceId) ?? null : undefined), [addresses])
   const endpoints = useMemo(() => machines.flatMap(machine => machine.configurations), [machines])
-  const removable = useMemo(() => endpoints.filter(device => !device.is_current_device), [endpoints])
+  const removable = useMemo(() => endpoints.filter(canRemoveDevice), [endpoints])
   const canRemoveDevices = useCallback((deviceIds: readonly string[]) => (
-    deviceIds.every(id => endpoints.some(device => device.device_id === id))
+    deviceIds.every(id => endpoints.some(device => device.device_id === id && !device.cloud_computer_bought))
     && removable.some(device => deviceIds.includes(device.device_id))
   ), [endpoints, removable])
 
@@ -84,6 +85,7 @@ export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved
   }
 
   const openRemove = useCallback((device: Device) => {
+    if (!canRemoveDevice(device)) return
     setDialog(current => ({ kind: 'remove', devices: [device], removing: false, failed: '', machineKey: current?.kind === 'versions' ? current.machineKey : undefined }))
     void loadAgents([device])
   }, [loadAgents])
@@ -96,6 +98,7 @@ export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved
   }, [canRemoveDevices, removable, loadAgents])
 
   const openUninstall = useCallback((device: Device) => {
+    if (!canRemoveDevice(device)) return
     setDialog(current => ({ kind: 'uninstall', device, machineKey: current?.kind === 'versions' ? current.machineKey : undefined }))
     void loadAgents([device])
   }, [loadAgents])
@@ -120,6 +123,8 @@ export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved
   const confirmRemove = async () => {
     if (dialog?.kind !== 'remove') return
     const { devices, machineKey } = dialog
+    // The controller can identify a cloud machine while the confirmation is open.
+    if (!devices.every(item => removable.some(row => row.device_id === item.device_id))) return back(machineKey)
     const cascade = agents.agents.length > 0 && agents.cascadeChecked
     setDialog({ kind: 'remove', devices, removing: true, failed: '', machineKey })
     const left = [...devices]
@@ -134,7 +139,7 @@ export function useDeviceRemoval(machines: readonly DeviceMachine[], { onRemoved
   const configurationActions = useMemo<DeviceConfigurationActions>(() => ({
     remove: openRemove,
     uninstall: openUninstall,
-    canUninstall: device => !!addressOf(device.device_id) && device.capabilities.host_kind === 'server',
+    canUninstall: device => canRemoveDevice(device) && !!addressOf(device.device_id) && device.capabilities.host_kind === 'server',
   }), [openRemove, openUninstall, addressOf])
 
   const versionsMachine = dialog?.kind === 'versions' ? versionsOf(dialog.machineKey) : undefined

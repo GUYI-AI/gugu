@@ -1795,6 +1795,29 @@ describe('reattaching after a host restart', () => {
     }
   });
 
+  it('opens an empty side chat of a child session', async () => {
+    const { store: source } = storeFor({
+      providerId: 'codex',
+      providerSessionId: 'child-on-host',
+      spawnedBySessionId: 'parent-session',
+      firstUtterance: 'Continue the investigation',
+    });
+    const side = new AcpChatStore(source.sessionId, source.projectId, { id: 'side-of-child', forkFromProviderSessionId: 'child-on-host' });
+    create.mockResolvedValueOnce(liveSession());
+
+    try {
+      side.bootstrap();
+      await vi.waitFor(() => expect(life.start).toHaveBeenCalledWith('side-of-child'));
+      life.settle('side-of-child', 'ready');
+      await vi.waitFor(() => expect(side.session ?? side.loadError).not.toBeNull());
+
+      expect(side.loadError).toBeNull();
+    } finally {
+      side.dispose();
+      source.dispose();
+    }
+  });
+
   it('recovers an interrupted attachment when the remote link returns during the grace period', async () => {
     const { store } = storeFor();
     const machine = 'bootstrap-remote-link';

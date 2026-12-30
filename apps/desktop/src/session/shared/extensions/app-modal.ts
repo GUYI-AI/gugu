@@ -19,6 +19,8 @@ export interface AppModalPage {
   size: AppModalOptions['size'];
   entryUrl: string;
   partition: string;
+  /** Whether it may move the keyboard into itself as it opens. */
+  takesKeyboard: boolean;
 }
 
 /** Shell replies over the existing App bridge; never exposed on window.gugu. */

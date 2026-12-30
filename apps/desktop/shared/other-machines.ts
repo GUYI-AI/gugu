@@ -1,6 +1,6 @@
 import type { Device } from '@gugu/core/shared/types/chat';
 import type { AppScriptRun } from '@shared/extensions/bridge-protocol';
-import type { AppCallAction, AppMessageOptions, AppMessageReceipt, AppSpawnAction, SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
+import type { AppBundleAction, AppBundlePart, AppCallAction, AppMessageOptions, AppMessageReceipt, AppPutAction, AppSpawnAction, SessionpageSessionSummary, UnreachedMachine } from '@gugu/session-core/session-record/contract';
 
 /**
  * 别的机器,由宿主接上(列会话、收一条,与手机同一套方法;App 发一条消息);没接上(单测、单机)= 只有本机。
@@ -35,6 +35,9 @@ export type OtherMachines = {
   appHistory(app: { extensionId: string; extensionName: string }, deviceId: string, sessionId: string, before?: number): Promise<unknown>;
   /** 这台机器上一个 App 的页面让别的机器做它的一个跟着会话机器的动词(页面所在的会话在那台机器上)。 */
   appCall(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppCallAction): Promise<unknown>;
+  /** Puts an App installed here on another of the person's computers (app-on-agent-computer.ts). */
+  appPut(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppPutAction): Promise<unknown>;
+  appBundle(app: { extensionId: string; extensionName: string }, deviceId: string, action: AppBundleAction): Promise<AppBundlePart>;
   /** API 82 One script the person approved, fed to `bash -s`: here (`null`), on a `device:<id>` reached over SSH, or on `ssh:<name>`. */
   runScript(on: string | null, script: string): Promise<AppScriptRun>;
 };

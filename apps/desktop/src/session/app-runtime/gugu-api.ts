@@ -277,6 +277,15 @@ interface GuguCloud {
   on(topic: string, event: string, handler: (heard: { subscribed: true } | { payload: Json }) => void): Off;
 }
 
+interface GuguAccount {
+  /** A small value your App keeps in the person's account: the same on all their computers. `null`: none. @since 91 */
+  get(key: string): Promise<unknown>;
+  /** Keeps a JSON value; `null` removes it. A key is letters, digits, `.`, `_`, `-`, up to 64; a value 4 KB, all of them 16 KB. @since 91 */
+  set(key: string, value: unknown): Promise<void>;
+  /** The value now, then after each change made on any computer, and again after a reconnect if it moved. @since 91 */
+  watch(key: string, handler: (value: unknown) => void): Off;
+}
+
 interface GuguSessions {
   /** The sessions recorded on a machine: the command line's, and those gugu runs there. */
   index(options?: AppSessionIndexOptions): Promise<AppSessionIndex>;
@@ -419,6 +428,8 @@ export interface GuguApi {
   sendToBackground(message: unknown): Promise<unknown>;
   /** What the background page broadcast. */
   onBackgroundMessage(handler: (message: unknown) => void): Off;
+  /** Puts your App on another of the person's computers, the one of `agent` (`user:<uuid>`) or `device` (`device:<id>`), as a first install there gives it (what they took back or narrowed here does not go with it); nothing is asked. Resolves once it is there; `installed: false`: it had this or a newer version. @since 91 */
+  installOn(target: { agent: string } | { device: string }): Promise<{ installed: boolean }>;
   /** To all your live pages; `0` is normal. */
   broadcastToViews(message: unknown): Promise<{ delivered: number }>;
   /** A page's `sendToBackground`; `from` is its context, stamped by gugu. */
@@ -463,6 +474,8 @@ export interface GuguApi {
   /** Yours was clicked: the background page and the page it opened hear it. */
   onNotificationClicked(handler: (click: { tag?: string; data?: unknown }) => void): Off;
 
+  /** The person's computers, this one first. `id` is what `callProgram`'s `device` takes; `screen: false`: a server with no window. @since 91 */
+  computers(): Promise<{ id: string; name: string; thisComputer: boolean; online: boolean; screen: boolean }[]>;
   /** A tool of your own program. `device`: on that computer; `server`: one of several programs. A program has it from API 84; its call without `device` is its own program on this computer. */
   callProgram(tool: string, args?: Json, options?: { server?: string; device?: string }): Promise<{ content: unknown[]; structuredContent?: Json; isError?: boolean }>;
   /** Asks the person to let you run these scripts, in gugu's sheet with each one's text. @since 82 */
@@ -515,6 +528,7 @@ export interface GuguApi {
   readonly prompts: GuguPrompts;
   readonly credentials: GuguCredentials;
   readonly cloud: GuguCloud;
+  readonly account: GuguAccount;
   readonly sessions: GuguSessions;
   readonly bindings: GuguBindings;
   readonly pages: GuguPages;

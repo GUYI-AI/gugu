@@ -12,9 +12,13 @@ import { isDeepStrictEqual } from 'node:util';
 import { BrowserWindow, clipboard, ipcMain, session, shell, webContents, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import { endPictures, pictureOf } from './app-look-picture';
 import { hardenAppDocumentPreferences, resolveAppBridgePreload } from '../app-pages/webview';
+import { embedderOf } from '../../../../foundation/view-page-host';
+import { personJustPressed } from '../../../../foundation/person-input';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
+import { accountValues } from '@main/core/apps/account-app-values';
+import { computersOf } from '@shared/extensions/agent-card';
 import { appsService, pageStorageAccount, windowAppSelection } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
@@ -245,6 +249,7 @@ export function stopPageWatches(pageId: number): void {
   cloudWatches.delete(pageId);
   for (const stop of scheduleWatches.get(pageId)?.values() ?? []) stop();
   scheduleWatches.delete(pageId);
+  accountValues.stop(pageId);
   const watching = pageWatches.get(pageId);
   for (const watch of watching?.values() ?? []) watch.disk?.stop();
   pageWatches.delete(pageId);
@@ -466,7 +471,7 @@ function createSurfaceBinding(
     ...personOpened(filePath, input.byHost, input.operator),
     itemId: input.itemId ?? null,
     pageId: input.webContentsId,
-    embedderId: contents.hostWebContents?.id ?? null,
+    embedderId: embedderOf(contents)?.id ?? null,
     operator: input.operator ?? { kind: 'person' },
     ...(input.modal ? { modal: input.modal } : {}),
     ...(surface ? { surface } : {}),
@@ -736,7 +741,7 @@ export function updateAppSurfaceLayout(
   if (!metrics.visible && binding.embedderId !== null) {
     const guest = webContents.fromId(webContentsId);
     const embedder = webContents.fromId(binding.embedderId);
-    if (guest && !guest.isDestroyed() && guest.isFocused?.() && guest.hostWebContents?.id === binding.embedderId && embedder && !embedder.isDestroyed()) embedder.focus();
+    if (guest && !guest.isDestroyed() && guest.isFocused?.() && embedderOf(guest)?.id === binding.embedderId && embedder && !embedder.isDestroyed()) embedder.focus();
   }
   // A resize drag fires continuously; re-pushing an identical context would turn
   // one drag into a stream of events every surface has to ignore.
@@ -1262,6 +1267,12 @@ function chatPeerOf(value: unknown): string | null {
 }
 
 /** The page a page's own verb is about (`VerbFacts.hosts`): `answerCall` let no other caller through. */
+/** A dialog takes the keyboard only from a page the person has just pressed in (@@@person-input). */
+function openerJustPressed(pageId: number): boolean {
+  const page = webContents.fromId(pageId);
+  return !!page && personJustPressed(page);
+}
+
 function thePage(caller: BridgeCaller): SurfaceBinding {
   if (!caller.binding) throw new Error('Only a page has this');
   return caller.binding;
@@ -1375,6 +1386,7 @@ const pageDispatchHandlers = {
         id: modal.id, extensionId: appId, appName: localizedManifestText(installed.manifest, requireHost().presentation().locale).name,
         title: modal.options.title, size: modal.options.size,
         partition: appPartition(appId, pageStorageAccount()), entryUrl: appResourceUrl(appId, modal.options.entry),
+        takesKeyboard: openerJustPressed(caller.pageId),
       } });
     } catch (error) {
       await appModals.close(modal.id, null, error instanceof Error ? error.message : String(error));
@@ -1523,6 +1535,11 @@ const pageDispatchHandlers = {
     if (held === undefined || typeof picked !== 'string') return undefined;
     const { ownDeviceCard } = await import('@main/core/apps/app-files');
     return await ownDeviceCard(picked === LOCAL_DEVICE ? undefined : picked);
+  },
+  /** API 91 This App, on another of the person's computers (app-on-computer.ts); only for a page they work. */
+  async installOn(caller, args) {
+    if (thePage(caller).operator.kind === 'agent') throw Object.assign(new Error('An App is put on a computer only from a page the person works'), { code: 'unavailable' });
+    return (await import('./app-on-computer')).installOn(caller.extensionId, args);
   },
   async deviceCard(_caller, args) {
     const [{ ownDeviceCard }, { appDeviceId }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/machine-call')]);
@@ -1711,6 +1728,13 @@ const appDispatchHandlers = {
   cloudProgramWrite(caller, args) { return dispatchCloudCall(caller, 'cloudProgramWrite', args); },
   cloudSubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudSubscribe', args); },
   cloudUnsubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudUnsubscribe', args); },
+  /** API 91 The person's computers, and this App's own values in their account (account-app-values.ts). */
+  async computers() {
+    return computersOf(await (await remoteMachines())().deviceRows(), Intl.DateTimeFormat().resolvedOptions().locale);
+  },
+  accountGet(caller, args) { return accountValues.get(caller.extensionId, args.key); },
+  accountSet(caller, args) { return accountValues.set(caller.extensionId, args.key, args.value); },
+  accountWatch(caller, args) { return accountValues.watch(caller, args.key, args.on !== false); },
   pickAgent(caller, args) { return dispatchPick('pickAgent', caller, args); },
   chooseAgent(caller, args) { return dispatchPick('chooseAgent', caller, args); },
   async agentCard(_caller, args) {

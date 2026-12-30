@@ -50,6 +50,7 @@ export const HOST_CALLS = {
   navigationGo: { verb: 'navigationGo' },
   navigationClaimBack: { verb: 'navigationClaimBack', pack: (claimed: boolean) => ({ claimed }) },
   showContextMenu: { verb: 'showContextMenu' },
+  installOn: { verb: 'installOn' },
   /** `<gugu-device-picker>` (81) calls these: from its press, and with `own` (89) to draw the computer it holds. */
   chooseDevice: { verb: 'chooseDevice' },
   deviceCard: { verb: 'deviceCard', pack: (deviceId?: string) => (deviceId ? { device: deviceId } : {}) },
@@ -88,6 +89,11 @@ export const HOST_CALLS = {
   'cloud.programWrite': { verb: 'cloudProgramWrite', pack: (name: string, args?: Record<string, unknown>) => ({ name, args }) },
   'cloud.subscribe': { verb: 'cloudSubscribe', pack: (topic: string, event: string) => ({ topic, event }) },
   'cloud.unsubscribe': { verb: 'cloudUnsubscribe', pack: (topic: string, event: string) => ({ topic, event }) },
+  // API 91: the person's computers, and `gugu.account` (`watch` composed in create-gugu-parts.ts with `onAccountValue`).
+  computers: { verb: 'computers', pack: () => ({}) },
+  'account.get': { verb: 'accountGet', pack: (key: string) => ({ key }) },
+  'account.set': { verb: 'accountSet', pack: (key: string, value: unknown) => ({ key, value }) },
+  'account.watch': { verb: 'accountWatch', pack: (key: string, on: boolean) => ({ key, on }) },
   // `gugu.prompts` (34, `prompts`): the person's own prompts; a delete is shown to the person with its undo.
   'prompts.list': { verb: 'promptsList', pack: (args: Record<string, unknown> = {}) => args },
   'prompts.save': { verb: 'promptsSave' },
@@ -200,6 +206,7 @@ export const HOST_EVENTS = {
   onCloudHeard: { event: 'cloudHeard', hosts: ['page', 'phone'], pick: (event: Event<'cloudHeard'>) => [event.topic, event.event, event.heard] },
   /** `gugu.bindings.onSchedulesChanged(name, fn)` rides on it (#1928): which binding's agent's schedules changed. */
   onSchedulesChanged: { event: 'schedulesChanged', hosts: ['page'], pick: (event: Event<'schedulesChanged'>) => [event.binding] },
+  onAccountValue: { event: 'accountValue', hosts: ['page', 'program', 'background'], pick: (event: Event<'accountValue'>) => [event.key, event.value] },
   onProgramNotification: {
     event: 'programNotification',
     hosts: ['page', 'phone', 'background'],

@@ -5,6 +5,8 @@
  */
 export type SelectedConversation = {
   id: string
+  /** A session without a DM can take agent actions only. */
+  sessionOnly?: boolean
   unread: boolean
   pinned: boolean
   muted: boolean
@@ -32,14 +34,15 @@ function toward(rows: readonly SelectedConversation[], is: (row: SelectedConvers
 }
 
 export function batchActions(rows: readonly SelectedConversation[]): BatchActions {
-  const unread = rows.filter((row) => row.unread)
-  const pin = toward(rows, (row) => row.pinned)
-  const mute = toward(rows, (row) => row.muted)
+  const chats = rows.filter(row => !row.sessionOnly)
+  const unread = chats.filter((row) => row.unread)
+  const pin = toward(chats, (row) => row.pinned)
+  const mute = toward(chats, (row) => row.muted)
   return {
-    read: unread.length > 0 ? { mark: 'read', ids: unread.map((row) => row.id) } : { mark: 'unread', ids: rows.map((row) => row.id) },
+    read: unread.length > 0 ? { mark: 'read', ids: unread.map((row) => row.id) } : { mark: 'unread', ids: chats.map((row) => row.id) },
     pin: { pinned: pin.on, ids: pin.ids },
     notifications: { muted: mute.on, ids: mute.ids },
-    hide: rows.filter((row) => row.canHide).map((row) => row.id),
+    hide: chats.filter((row) => row.canHide).map((row) => row.id),
     models: rows.flatMap((row) => row.agent && row.onMachine ? [row.agent] : []),
     archive: rows.flatMap((row) => row.agent ? [{ chatId: row.id, ...row.agent }] : []),
   }

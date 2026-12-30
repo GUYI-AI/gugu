@@ -1,4 +1,5 @@
 import { app, BrowserWindow, type WebContents } from 'electron'
+import { embedderOf } from './view-page-host'
 
 /**
  * @@@page-fullscreen — a page asks for fullscreen (a video's own button, in an App's page or an in-app browser tab):
@@ -24,7 +25,8 @@ export const PAGE_FULLSCREEN_PREFERENCES = { disableHtmlFullscreenWindowResize: 
 const filledForPage = new WeakSet<BrowserWindow>()
 
 function windowOf(contents: WebContents): BrowserWindow | null {
-  const win = BrowserWindow.fromWebContents(contents) ?? (contents.hostWebContents ? BrowserWindow.fromWebContents(contents.hostWebContents) : null)
+  const embedder = embedderOf(contents)
+  const win = embedder ? BrowserWindow.fromWebContents(embedder) : BrowserWindow.fromWebContents(contents)
   return win && !win.isDestroyed() ? win : null
 }
 

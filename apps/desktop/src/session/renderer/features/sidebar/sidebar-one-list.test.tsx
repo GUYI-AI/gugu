@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   sessions: [] as { projectId: string; sessionId: string; time?: number; agentUserId?: string | null }[],
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
+  appState: { navigation: { currentViewId: 'session', viewParamsStore: { session: { sessionId: 'writer' } } } },
   sidebarStore: {
     standaloneSessions() { return state.sessions.map((session) => ({ agentUserId: null, time: 0, title: session.sessionId, ...session })); },
   },
@@ -25,6 +26,7 @@ vi.mock('./sidebar-chats-section', () => ({
 }));
 // Opening and lighting a row are the rows' own (their files' tests); here only what the walk is handed is recorded.
 const walked = vi.hoisted(() => ({ opened: [] as string[], lit: null as string | null }));
+vi.mock('@renderer/app/screen-layout-actions', () => ({ openInWindow: ({ sessionId }: { sessionId: string }) => walked.opened.push('window:' + sessionId) }));
 vi.mock('./sidebar-session-item', () => ({ openSidebarSession: (_projectId: string, sessionId: string) => walked.opened.push(`task:${sessionId}`) }));
 vi.mock('./one-list-session-row', () => ({
   OneListSessionRow: ({ sessionId }: { sessionId: string }) => <div data-row={`task:${sessionId}`} />,
@@ -32,8 +34,23 @@ vi.mock('./one-list-session-row', () => ({
   oneListSessionLit: (sessionId: string) => walked.lit === `task:${sessionId}`,
 }));
 
+vi.mock('./inner-sidebar-scope', async (original) => {
+  const { agentFamilies } = await import('./chat-agents');
+  const entries = ['writer', 'archived', 'removed', 'other', 'pending'].map(id =>
+    ({ id, projectId: 'work', time: 0, createdAt: '2026-12-01T12:00:00Z', agentUserId: id, bornInChatId: 'room' }));
+  return { ...(await original<object>()), sidebarFamilies: { get: () => agentFamilies(entries) } };
+});
+vi.mock('@/lib/shellIdentity', () => ({ useShellIdentity: () => ({ ownerId: 'me' }) }));
+vi.mock('@/lib/identityDirectoryBridge', () => {
+  const owned = { type: 'agent', owner_user_id: 'me', display_name: 'Writer' };
+  const identities = { writer: owned, removed: { ...owned, removed_at: 'yesterday' }, archived: owned, other: { ...owned, owner_user_id: 'other' }, pending: owned };
+  const profiles = { writer: {}, removed: {}, other: {}, archived: { session_archived_at: 'yesterday' } };
+  const directory = { getSnapshot: () => identities, getProfiles: () => profiles, ensure: vi.fn(), subscribe: () => () => {} };
+  return { readIdentityDirectoryBridge: () => directory };
+});
+
 const { SidebarOneList } = await import('./sidebar-one-list');
-const { publishSidebarPinnedAgents, readOneListEnds, readSidebarFreshAgents, toggleSidebarFilter } = await import('@/lib/sidebarChatsBridge');
+const { publishSidebarPinnedAgents, readSidebarGroupAgents, readOneListEnds, readSidebarFreshAgents, toggleSidebarFilter } = await import('@/lib/sidebarChatsBridge');
 const { publishChatSummaries } = await import('@/lib/chatSummariesBridge');
 /** The chat list's rows, as the shell publishes them (only what the one list reads). */
 const publishChats = (chats: { id: string; kind: string; peer?: string; at: string }[]) => publishChatSummaries(chats.map((chat) =>
@@ -59,6 +76,25 @@ const render = () => act(async () => root.render(<SidebarOneList />));
 /** Everything the list draws, top to bottom: the conversation rows' slot, then each row of its own. */
 const order = () => [...host.querySelectorAll<HTMLElement>('[data-region="sidebar-chat-list"], [data-row]')].map((node) => node.dataset.row ?? 'conversations');
 describe('rows that are not a conversation yet', () => {
+  it('publishes only a verified active agent of mine, with its own session and only during the filter', async () => {
+    publishChats([{ id: 'room', kind: 'group', at: '2026-12-05T10:00:00.000Z' }]);
+    await render();
+    expect(readSidebarGroupAgents()).toEqual([]);
+    await act(async () => toggleSidebarFilter('agent'));
+    try {
+      expect(readSidebarGroupAgents().map(row => row.agentId)).toEqual(['writer']);
+      const writer = readSidebarGroupAgents()[0]!;
+      expect(writer.lit).toBe(true);
+      expect(writer.time).toBe(Date.parse('2026-12-01T12:00:00Z'));
+      writer.open();
+      writer.openWindow?.();
+      expect(walked.opened).toEqual(['task:writer', 'window:writer']);
+    } finally {
+      await act(async () => toggleSidebarFilter('agent'));
+    }
+    expect(readSidebarGroupAgents()).toEqual([]);
+  });
+
   it('does not append a bundled sample group after real conversations', async () => {
     await render();
     expect(order()).toEqual(['conversations']);

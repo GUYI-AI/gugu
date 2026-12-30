@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   directoryFields, directoryNeeds, directoryServer, offeredEntries, searchDirectory, type DirectoryEntry,
 } from '@/components/connections/connector-directory'
+import added from '@/components/connections/connector-directory.added.json'
 import generated from '@/components/connections/connector-directory.generated.json'
 import { libraryMcpServerSchema } from '@shared/mcp-library'
 
@@ -13,7 +14,7 @@ const filled = (item: DirectoryEntry) => Object.fromEntries(directoryFields(item
 
 describe('the shipped directory', () => {
   it('turns every entry into a server the library accepts, each under its own name', () => {
-    const entries = generated as DirectoryEntry[]
+    const entries = [...generated, ...added] as DirectoryEntry[]
     expect(entries.length).toBeGreaterThan(1000)
     expect(new Set(entries.map((item) => item.server)).size).toBe(entries.length)
     for (const item of entries) {

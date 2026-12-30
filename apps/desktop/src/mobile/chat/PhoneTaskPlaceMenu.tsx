@@ -13,8 +13,8 @@ import { NameEnds } from '../composer/NameEnds'
 import { PhoneComposerSheet } from '../composer/PhoneComposerControls'
 import { folderCollisionParent, folderName, isPhone, placeKey, type FolderPlace, type Place } from './phone-task-place'
 
-/** Its folders can be listed now. The rows never hold the cloud computer (`visibleMachines` leaves it out), so there is
- *  nothing asleep to wake here: online is the whole rule. */
+/** Its folders can be listed now: online. A bought cloud computer that sleeps is listed from the folders it already has;
+ *  browsing it waits until it is awake. */
 const canBrowse = (row: CreateMachine) => row.device.is_online
 /**
  * The new task's folder menu, the desktop's (ComposerFolderPicker) in the phone's sheet: folders first, with each computer named on the same row, and one fixed row for a folder not listed. That row, or a list with nothing in it, goes straight to
