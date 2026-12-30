@@ -27,14 +27,18 @@ function processWithBackgroundWidth(itemId: string, process: ChatMessage['conver
   return Math.min(available, button.width + (background ? background + 19 : 0));
 }
 
+function conversationSenderLabel(item: ChatMessage, ctx: MeasureCtx, name: string) {
+  if (item.role === 'assistant' && !ctx.theme.layout.phone) return null;
+  return conversationShowsName(item, item.conversationPreviousSpeaker, ctx.selfIdentity?.userId) ? senderLabel(name, ctx) : null;
+}
+
 /** Hover only changes paint. The inline metadata has the same measured geometry at rest. */
 export function conversationHeaderLayout(item: ChatMessage, ctx: MeasureCtx, senderName: string) {
   const process = item.role === 'assistant' ? item.conversationProcess : undefined;
   const hasProcess = Number(Boolean(process));
   const naturalProcess = processWithBackgroundWidth(item.id, process, { ...ctx, width: Number.MAX_SAFE_INTEGER });
   const trailing = hasProcess;
-  const showSender = item.role !== 'assistant' || ctx.theme.layout.phone;
-  const name = showSender && conversationShowsName(item, item.conversationPreviousSpeaker, ctx.selfIdentity?.userId) ? senderLabel(senderName, ctx) : null;
+  const name = conversationSenderLabel(item, ctx, senderName);
   // A wrapped process keeps its own line so the sender name can use the whole first line.
   const remaining = ctx.width - naturalProcess;
   const wrap = name !== null && hasProcess !== 0 && name.width + naturalProcess + trailing * 8 > ctx.width;
