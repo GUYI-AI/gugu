@@ -61,11 +61,12 @@ it('opens an existing group session without creating a DM and narrows namesakes 
   harness = createReactHarness();
   harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
   const open = vi.fn();
+  const openWindow = vi.fn();
   const removeEntry = installOwnedAgentEntry({ open: () => false, owns: (id) => id === 'agent-1' });
   publishSidebarChatView({ focusedChatId: null, groups: [], oneList: true });
   publishSidebarGroupAgents(['Planning', 'Design'].map((name, i) => ({
     agentId: 'agent-' + i, sessionId: 's-' + i, title: 'Writer', time: 10 - i,
-    home: { chatId: 'g-' + i, name }, lit: false, unread: false, open: (beside?: boolean) => open(i, beside),
+    home: { chatId: 'g-' + i, name }, lit: false, unread: false, open: (beside?: boolean) => open(i, beside), openWindow,
   })));
   toggleSidebarFilter('agent');
   try {
@@ -83,6 +84,14 @@ it('opens an existing group session without creating a DM and narrows namesakes 
     expect(open).toHaveBeenCalledWith(1, false);
     row.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
     expect(open).toHaveBeenCalledWith(1, true);
+    row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(openWindow).not.toHaveBeenCalled();
+    await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 70, clientY: 90 })); });
+    const popout = () => document.querySelector<HTMLElement>('[data-testid="group-agent-open-window"]');
+    await until('open in window action', () => !!popout());
+    await act(async () => popout()!.click());
+    expect(openWindow).toHaveBeenCalledTimes(1);
+    await until('row menu closed', () => !popout());
     await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 70, clientY: 90 })); });
     const select = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent === 'Select');
     await until('select action', () => !!select());
