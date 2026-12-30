@@ -2,11 +2,11 @@ import { buildChatTheme } from '@session-chat/core/config';
 import type { MeasureCtx } from '@session-chat/core/define';
 
 /** Desktop run log: inset the group, then indent its children another 24px. */
-export const PROCESS_TEXT_X = { desktop: 20, phone: 12 } as const;
-export const PROCESS_CHILD_X = { desktop: 44, phone: 32 } as const;
+export const PROCESS_TEXT_X = { desktop: 20, phone: 20 } as const;
+export const PROCESS_CHILD_X = { desktop: 44, phone: 40 } as const;
 export const surfaceOf = (ctx: Pick<MeasureCtx, 'theme'>) => ctx.theme.layout?.phone ? 'phone' as const : 'desktop' as const;
-export const PROCESS_CHILD_ROW_H = { desktop: 26, phone: 32 } as const;
-export const PROCESS_CHILD_GAP = { desktop: 0, phone: 4 } as const;
+export const PROCESS_CHILD_ROW_H = { desktop: 24, phone: 30 } as const;
+export const PROCESS_CHILD_GAP = { desktop: 0, phone: 0 } as const;
 export const PROCESS_CHILD_PANEL_PAD = 12;
 /** A row and its box fit the 252 window together, clear of both fades. */
 export const PROCESS_CHILD_PANEL_LINES = { desktop: 9, phone: 8 } as const;

@@ -36,6 +36,7 @@
  * component only describes inner content.
  */
 
+import { srOnly } from '../../message/message.css';
 import { runningText } from '@session-chat/styles/effects.css';
 import { IconError } from '@session-chat/components/primitives/icons';
 import { applySoftWraps } from '@session-chat/core/measure/soft-wrap';
@@ -61,7 +62,7 @@ import {
 } from './tool.css';
 
 type ToolProps = {
-  item: ChatToolCall;
+  item: ChatToolCall & { summaryOnly?: boolean };
   summary?: string;
   /** True when the row has a payload and is therefore a disclosure control. */
   collapsible: boolean;
@@ -147,7 +148,7 @@ export function Tool(props: ToolProps) {
             </span>
           </span>
         </Show>
-        <span class={toolName} classList={{ [runningText]: isRunning() }}>
+        <span class={props.item.summaryOnly && props.summary?.trim() ? srOnly : toolName} classList={{ [runningText]: isRunning() }}>
           {props.item.name}
         </span>
         <Show when={props.summary}>

@@ -1,4 +1,6 @@
 /** @jsxImportSource solid-js */
+import { commandPreview } from '@session-chat/lib/command-preview';
+import { srOnly } from '../message/message.css';
 import { Show } from 'solid-js';
 import { defineUnit } from '@session-chat/core/units';
 import type { MeasureCtx } from '@session-chat/core/define';
@@ -29,6 +31,7 @@ function stepVerb(item: Step, translate: ChatTranslator): string {
 
 type Step = Exclude<ToolNode, { kind: 'tool-group' }>;
 type ConversationStepData = Step & { actionLabel: string; stateLabel: string | null };
+export const groupedAction = (item: Step) => ['execute-tool-call', 'search-tool-call', 'read-tool-call', 'patch-tool-call', 'web-fetch-tool-call'].includes(item.kind);
 const completion = (item: Step) => item.kind === 'subagent-done-tool-call' || item.kind === 'background-command-done-tool-call';
 function stepText(item: Step): ChatMessage {
   const text = completion(item) ? [...new Set([item.title, 'summary' in item ? item.summary : undefined].filter(Boolean))].join('\n\n') : stepDetail(item) ?? '';
@@ -54,7 +57,8 @@ export function conversationStepData(item: Step, translate: ChatTranslator): Con
 }
 /** A path's telling part is its end: the folder and the file. The whole path is one click (and the tooltip) away. */
 export function shownDetail(item: Step): string | undefined {
-  const text = stepDetail(item)?.trim();
+  const raw = stepDetail(item)?.trim();
+  const text = item.kind === 'execute-tool-call' && raw ? commandPreview(raw) : raw;
   // A line cannot hold a script: joined up, its lines would read as one command they are not.
   // The line shown is the first that does something: a leading comment says why, not what.
   if (text?.includes('\n')) {
@@ -109,7 +113,7 @@ export const conversationStepUnitDef = defineUnit<ConversationStepData, Record<s
       <button type="button" class={styles.step} style={{ height: `${stepHeight(props.ctx.measureCtx!())}px`, 'font-size': `${props.ctx.measureCtx!().theme.config.roles.body.size}px`, 'line-height': `${props.ctx.measureCtx!().theme.fonts.body.lineHeight}px` }} data-collapse-id={expandable() ? stepDisclosureKey(props.data) : undefined}
         data-collapse-anchor={props.data.id} aria-expanded={expandable() ? expanded() : undefined} disabled={!expandable() && targets().length === 0}>
       <span class={styles.slot} aria-hidden="true"><Show when={notice() || failed()}><Show when={!failed()} fallback={<IconX />}><IconCheck /></Show></Show></span>
-        <span class={styles.name}>{props.data.actionLabel}</span><Show when={detail()}>{value => <code class={styles.detail} title={value()}>{shownDetail(props.data)}</code>}</Show>
+        <span class={groupedAction(props.data) && detail()?.trim() ? srOnly : styles.name}>{props.data.actionLabel}</span><Show when={detail()}>{value => <code class={styles.detail} title={value()}>{shownDetail(props.data)}</code>}</Show>
         <Show when={expandable()}><span class={chevron} classList={{ [chevronExpanded]: expanded() }} style={{ order: 2, 'margin-left': '-4px' }} aria-hidden="true">›</span></Show>
         <Show when={props.data.stateLabel}>{value => <span class={styles.status}>{value()}</span>}</Show>
       </button>

@@ -43,8 +43,27 @@ describe('process review boundaries', () => {
       expect(detail.innerText).not.toContain('›');
       expect(detail.getBoundingClientRect().left - group.getBoundingClientRect().left).toBeCloseTo(phone ? 20 : 24, 0);
       expect(action.textContent).toBe('Ran');
-      expect(action.scrollWidth).toBeLessThanOrEqual(action.clientWidth + 1);
+      expect(action.getBoundingClientRect().width).toBeLessThanOrEqual(1);
+      expect(detail.getBoundingClientRect().height).toBe(phone ? 30 : 24);
+      expect(group.innerText).toContain('Ran 1 command');
     }
+  });
+
+  it.each([undefined, 'clean'])('shows only the command preview and opens its full request (output %s)', async outputText => {
+    const command = "/bin/zsh -lc 'cd ../project; git status'";
+    const v = mount([{ ...bash(command), outputText }, reply()], true, true);
+    v.state.viewState.setCollapsed('review:process', true);
+    await until('the group appears', () => !!v.host.querySelector('[data-slot="tool-run"]'));
+    v.host.querySelector<HTMLButtonElement>('[data-slot="tool-run"] [data-collapse-id]')!.click();
+    const selector = '[data-slot="tool-call-trigger"], [data-conversation-step="work"] > button';
+    await until('the summary appears', () => !!v.host.querySelector(selector));
+    const row = v.host.querySelector<HTMLElement>(selector)!;
+    const preview = row.querySelector<HTMLElement>('code, [data-slot="tool-call-query"]')!;
+    expect(preview.textContent).toBe('git status');
+    expect(preview.getBoundingClientRect().left).toBeCloseTo(row.getBoundingClientRect().left, 0);
+    row.click();
+    await until('the full request opens', () => !!v.host.querySelector('[data-slot="tool-call-request"]'));
+    expect(v.host.querySelector('[data-slot="tool-call-request"]')!.textContent).toContain(command);
   });
 
   it('draws a failed command as the shared tool row: its mark at the end, a clipped command above its error', async () => {
