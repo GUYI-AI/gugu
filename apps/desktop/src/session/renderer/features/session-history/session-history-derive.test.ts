@@ -118,34 +118,39 @@ describe('sectionsSpanMachines', () => {
 });
 
 describe('findIdHit', () => {
+  const fresh = new Set<string>();
   const target = entry('t', { providerSessionId: 'AbCdEf-1234' });
   const sections = [section('s1', { preview: [entry('x')] }), section('s2', { preview: [target] })];
 
   it('no query, or only spaces → no hit', () => {
-    expect(findIdHit(sections, '')).toEqual({ idHit: null, idHitSection: null });
-    expect(findIdHit(sections, '        ')).toEqual({ idHit: null, idHitSection: null });
+    expect(findIdHit(sections, '', fresh)).toEqual({ idHit: null, idHitSection: null });
+    expect(findIdHit(sections, '        ', fresh)).toEqual({ idHit: null, idHitSection: null });
   });
 
   it('a prefix of six characters or more hits, case-insensitively and trimmed', () => {
-    expect(findIdHit(sections, 'abcdef')).toEqual({ idHit: target, idHitSection: 's2' });
-    expect(findIdHit(sections, '  ABCDEF-12  ')).toEqual({ idHit: target, idHitSection: 's2' });
+    expect(findIdHit(sections, 'abcdef', fresh)).toEqual({ idHit: target, idHitSection: 's2' });
+    expect(findIdHit(sections, '  ABCDEF-12  ', fresh)).toEqual({ idHit: target, idHitSection: 's2' });
   });
 
   it('shorter than six, with a space inside, or not a prefix → no hit', () => {
-    expect(findIdHit(sections, 'abcde').idHit).toBeNull();
-    expect(findIdHit(sections, 'abc def').idHit).toBeNull();
-    expect(findIdHit(sections, 'abcdef\t12').idHit).toBeNull();
-    expect(findIdHit(sections, 'bcdef-1').idHit).toBeNull();
+    expect(findIdHit(sections, 'abcde', fresh).idHit).toBeNull();
+    expect(findIdHit(sections, 'abc def', fresh).idHit).toBeNull();
+    expect(findIdHit(sections, 'abcdef\t12', fresh).idHit).toBeNull();
+    expect(findIdHit(sections, 'bcdef-1', fresh).idHit).toBeNull();
   });
 
   it('matches the gugu session id as well as the provider session id', () => {
     const gugu = entry('g', { gugu: { projectId: 'p', sessionId: 'conv-998877', runtime: 'acp' } as HistoryEntry['gugu'] });
-    expect(findIdHit([section('s', { preview: [gugu] })], 'conv-99')).toEqual({ idHit: gugu, idHitSection: 's' });
+    expect(findIdHit([section('s', { preview: [gugu] })], 'conv-99', fresh)).toEqual({ idHit: gugu, idHitSection: 's' });
   });
 
   it('finds offline rows too and names their section', () => {
     const offline = entry('o', { providerSessionId: 'offline-session', offline: true });
-    expect(findIdHit([section('s1'), section('s2', { offline: [offline] })], 'offline-')).toEqual({ idHit: offline, idHitSection: 's2' });
+    expect(findIdHit([section('s1'), section('s2', { offline: [offline] })], 'offline-', fresh)).toEqual({ idHit: offline, idHitSection: 's2' });
+  });
+
+  it('a row of a machine still showing the previous page is not found', () => {
+    expect(findIdHit(sections, 'abcdef', new Set([target.machine]))).toEqual({ idHit: null, idHitSection: null });
   });
 
   it('first hit wins in drawn order: a section’s preview, then its offline rows, then the next section', () => {
@@ -153,8 +158,8 @@ describe('findIdHit', () => {
     const b = entry('b', { providerSessionId: 'same-prefix-b', offline: true });
     const c = entry('c', { providerSessionId: 'same-prefix-c' });
     const drawn = [section('s1', { offline: [b] }), section('s2', { preview: [c] })];
-    expect(findIdHit(drawn, 'same-prefix')).toEqual({ idHit: b, idHitSection: 's1' });
-    expect(findIdHit([section('s1', { preview: [a], offline: [b] })], 'same-prefix').idHit).toBe(a);
+    expect(findIdHit(drawn, 'same-prefix', fresh)).toEqual({ idHit: b, idHitSection: 's1' });
+    expect(findIdHit([section('s1', { preview: [a], offline: [b] })], 'same-prefix', fresh).idHit).toBe(a);
   });
 });
 
@@ -221,10 +226,10 @@ describe('activeCursor', () => {
     expect(activeCursor(rows, 'gone', null)).toEqual({ active: rows[0], activeIndex: 0, highlightedKey: null });
   });
 
-  it('an id hit that is not among the rows is still the cursor, at index -1', () => {
+  it('an id hit that is not among the rows is not followed', () => {
     const elsewhere = entry('z');
-    expect(activeCursor(rows, null, elsewhere)).toEqual({ active: elsewhere, activeIndex: -1, highlightedKey: 'z' });
-    expect(activeCursor([], null, elsewhere)).toEqual({ active: elsewhere, activeIndex: -1, highlightedKey: 'z' });
+    expect(activeCursor(rows, null, elsewhere)).toEqual({ active: rows[0], activeIndex: 0, highlightedKey: null });
+    expect(activeCursor([], null, elsewhere)).toEqual({ active: null, activeIndex: -1, highlightedKey: null });
   });
 });
 

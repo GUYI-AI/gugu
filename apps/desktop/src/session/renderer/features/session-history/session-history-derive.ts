@@ -38,10 +38,13 @@ export function sectionsSpanMachines(sections: readonly HistorySection[]): boole
 
 export function findIdHit(
   sections: readonly HistorySection[],
-  query: string
+  query: string,
+  /** Machines whose drawn page is the previous filters': their rows are not found. */
+  stale: ReadonlySet<string>
 ): { idHit: HistoryEntry | null; idHitSection: string | null } {
   const idHit = query.trim()
-    ? (sections.flatMap((section) => [...section.preview, ...section.offline]).find((row) => matchesSessionId(row, query)) ?? null)
+    ? (sections.flatMap((section) => [...section.preview, ...section.offline])
+        .find((row) => !stale.has(row.machine) && matchesSessionId(row, query)) ?? null)
     : null;
   const idHitSection = idHit
     ? (sections.find((section) => section.preview.includes(idHit) || section.offline.includes(idHit))?.key ?? null)
@@ -80,9 +83,12 @@ export function activeCursor(
   activeKey: string | null,
   idHit: HistoryEntry | null
 ): { active: HistoryEntry | null; activeIndex: number; highlightedKey: string | null } {
-  const active = rows.find((row) => row.key === activeKey) ?? idHit ?? rows[0] ?? null;
+  // What Enter acts on is one of the drawn rows: a picked or found key that is not among them is not followed.
+  const picked = rows.find((row) => row.key === activeKey);
+  const found = rows.find((row) => row.key === idHit?.key);
+  const active = picked ?? found ?? rows[0] ?? null;
   const activeIndex = active ? rows.indexOf(active) : -1;
-  const highlightedKey = rows.some((row) => row.key === activeKey) ? activeKey : (idHit?.key ?? null);
+  const highlightedKey = picked?.key ?? found?.key ?? null;
   return { active, activeIndex, highlightedKey };
 }
 

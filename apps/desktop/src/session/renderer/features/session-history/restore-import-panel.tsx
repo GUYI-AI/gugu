@@ -356,7 +356,9 @@ export default observer(function RestoreImportPanel({ onLeave }: {
 
   const compareRows = compareSessionHistoryRows(sort);
   // 搜索词就是某条的 session id 前缀 → 那条就是用户要找的:它那一节自己展开,光标落在它身上并上色。
-  const { idHit, idHitSection } = findIdHit(sections, query);
+  // 换了分段 / 筛选、这台的新页还没到:画着的是上一套的行,只展示 —— 点不了,光标、回车、⌘A 也不落在上面。
+  const staleMachines = new Set(reachable.filter((machine) => byMachine[machine]?.isPrevious));
+  const { idHit, idHitSection } = findIdHit(sections, query, staleMachines);
   const isSectionOpen = (section: HistorySection) => openSections.has(section.key) || section.key === idHitSection;
   // 收起的行(等着删、正在删)按节记数:节头的数照它减,节里不画它们。
   const hiddenBySection = countHiddenBySection(bulk);
@@ -382,8 +384,6 @@ export default observer(function RestoreImportPanel({ onLeave }: {
   // 眼前的会话行(所有节拼起来):键盘光标与 session id 命中都对着它们。
   // 整节的行都收起了(等着删、正在删)的节不画(第 2 稿:删掉的行当场离开列表);全收起了就是空态(「已归档里没有会话」)。
   const shownSections = sections.filter((section) => !(hiddenIn(section) > 0 && sessionCount(section) - hiddenIn(section) <= 0));
-  // 换了分段 / 筛选、这台的新页还没到:画着的是上一套的行,只展示 —— 点不了,光标、回车、⌘A 也不落在上面。
-  const staleMachines = new Set(reachable.filter((machine) => byMachine[machine]?.isPrevious));
   const isStale = (item: ListItem) => item.kind === 'row'
     ? staleMachines.has(item.row.machine)
     : item.section.members.some(({ machine }) => staleMachines.has(machine));

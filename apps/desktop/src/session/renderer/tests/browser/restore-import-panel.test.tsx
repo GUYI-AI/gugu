@@ -454,6 +454,33 @@ describe('恢复 / 导入智能体面板(按目录分节)核心合同', () => {
     expect(onLeave).not.toHaveBeenCalled();
   });
 
+  it('does not act on a session id found in the previous page of a machine that has not answered', async () => {
+    const id = 'abcdef123456';
+    const archived = gugu({ key: `gugu:${id}`, title: 'archived on d22', status: 'archived', archivedAt: NOW - 1000 });
+    const original = local({ key: 'local:here', title: `notes on ${id}` });
+    mocks.listDirectories.mockImplementation((params: SessionHistoryDirectoryParams) => Promise.resolve(
+      params.status === 'archived' ? directoryPageOf([], { directories: [] }) : directoryPageOf([dir({ key: BILLING, sessions: [original] })])
+    ));
+    mocks.remoteListDirectories.mockImplementation((machine: string, params: SessionHistoryDirectoryParams) => {
+      if (machine !== 'dev-d22') return Promise.resolve(directoryPageOf([], { directories: [] }));
+      return params.status === 'archived'
+        ? Promise.resolve(directoryPageOf([dir({ key: WEBAPP_SECTION, sessions: [archived] })]))
+        : new Promise(() => undefined);
+    });
+    mocks.importLocalSession.mockResolvedValue({ projectId: 'p1', sessionId: 'c1', workingDirectory: '/w', alreadyImported: false });
+    render();
+    const search = screen.getByTestId('session-history-search');
+    await search.fill(id);
+    await vi.waitFor(() => expect(mocks.remoteListDirectories).toHaveBeenCalledWith('dev-d22', expect.objectContaining({ query: id })));
+    await vi.waitFor(() => expect(screen.getByTestId('session-history-row').all()).toHaveLength(1));
+    await tab('import');
+    await expandUntil(() => expect(screen.getByTestId('session-history-row').all().map((row) => row.element().textContent).join()).toContain('notes on'), 10_000);
+    keydown(search.element() as HTMLElement, 'Enter');
+    await vi.waitFor(() => expect(mocks.importLocalSession).toHaveBeenCalledOnce());
+    expect(mocks.restore).not.toHaveBeenCalled();
+    expect(mocks.syncProjects).not.toHaveBeenCalled();
+  });
+
   it('reads a page without a local index once', async () => {
     mocks.listDirectories.mockResolvedValue(directoryPageOf(DIRS, { local: null }));
     render();
