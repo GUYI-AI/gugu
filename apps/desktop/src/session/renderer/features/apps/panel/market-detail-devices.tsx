@@ -13,7 +13,9 @@ import { CheckMenuFooter, CheckMenuRow } from '@renderer/lib/ui/check-menu';
 import { cn } from '@renderer/utils/utils';
 import { LoadingIndicator } from '@/lib/loading/LoadingIndicator';
 import { toast } from '@renderer/lib/hooks/use-toast';
-import { machineUnavailableReason, formatAgo, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
+import { machineUnavailableReason, TOO_OLD_CODES } from '@renderer/features/remote-hosts/connection-status';
+import { machineChoiceFromHost, machineMeta, type MachineChoice } from '@renderer/features/remote-hosts/machine-choice';
+import { MachineRow } from '@renderer/features/remote-hosts/machine-picker';
 import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { machineLibraryHost, type LibraryHost } from '@renderer/features/library/library-host';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
@@ -28,6 +30,9 @@ type DeviceState<Plan> = { detail: string; hint?: string } & (
 type PickerRow = {
   id: string;
   name: string;
+  /** Drawn like every other machine row (`MachineRow`): its kind, its dot, its name. */
+  machine: MachineChoice;
+  /** What this install has to say about it; empty = the machine's own words (system, or offline and since when). */
   detail: string;
   hint?: string;
   state: DeviceState<unknown>['state'] | 'reading' | 'working';
@@ -102,18 +107,16 @@ export function useMarketDevicePicker<Reading, Plan>({
 
   const rows: PickerRow[] = targets.map((target) => {
     const { device } = target;
-    const row = { id: device.id, name: device.label };
+    const connection = remoteHostsStore.connectionState(device.id);
+    const row = { id: device.id, name: device.label, machine: machineChoiceFromHost(device, connection) };
     if (running.includes(device.id)) return { ...row, state: 'working', detail: translate('apps.installing') };
     if (!remoteHostReachable(device)) {
-      const connection = remoteHostsStore.connectionState(device.id);
       const offline = connection === 'offline' && device.signInExpiredAt === undefined;
-      const ago = offline ? formatAgo(device.lastSeenAt, Date.now(), translate) : null;
       return {
         ...row,
         state: 'blocked',
-        detail: connection === 'waking' ? translate('marketDetail.waking') : offline ? translate('marketDetail.offline')
+        detail: connection === 'waking' ? translate('marketDetail.waking') : offline ? ''
           : machineUnavailableReason(connection, device.label, translate, undefined, device.signInExpiredAt),
-        hint: ago ? translate('marketDetail.lastSeen', { ago }) : undefined,
       };
     }
     const reading = readingOf(device.id);
@@ -199,7 +202,11 @@ export function MarketDevicePicker({ open, onOpenChange, rows, action = 'install
               <CheckMenuRow name={row.name} disabled={row.state !== 'available'}
                 checked={row.state === 'current' || row.state === 'working' && batch.has(row.id) || selected.has(row.id)}
                 onCheckedChange={(checked) => toggle(row.id, checked)}
-                status={row.state === 'working' ? <LoadingIndicator size="inline" /> : row.detail && <span title={row.hint ?? row.detail}>{row.detail}</span>} />
+                label={<span className="flex min-w-0 items-center gap-2">
+                  <MachineRow machine={row.machine} meta={row.state === 'working' ? null
+                    : row.detail ? <span title={row.hint ?? row.detail}>{row.detail}</span> : machineMeta(row.machine, translate, { withLink: true })} />
+                </span>}
+                status={row.state === 'working' ? <LoadingIndicator size="inline" /> : undefined} />
             </li>
           ))}</ul>}
           {rows.length === 0 && <p className="px-3 py-2 text-[var(--menu-icon)]">{translate('marketDetail.noOtherDevices')}</p>}

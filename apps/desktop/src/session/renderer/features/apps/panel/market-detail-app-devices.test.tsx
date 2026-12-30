@@ -118,7 +118,7 @@ describe('actions for other devices in Marketplace details', () => {
     await show();
     expect(row('studio')?.textContent).toContain(translateSessionMessage('marketDetail.deviceUpdate'));
     expect(row('laptop')?.dataset.state).toBe('blocked');
-    expect(row('laptop')?.textContent).toContain(translateSessionMessage('marketDetail.offline'));
+    expect(row('laptop')?.textContent).toContain(translateSessionMessage('machinePicker.offline'));
     expect(row('laptop')?.querySelector('[role="checkbox"]')?.hasAttribute('data-disabled')).toBe(true);
     expect(row('local')).toBeNull();
     expect(mocks.offlineRead).not.toHaveBeenCalled();
