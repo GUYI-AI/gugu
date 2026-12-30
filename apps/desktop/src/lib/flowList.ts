@@ -273,7 +273,11 @@ export function useFlowList({ scrollerRef, contentRef, resetKey, rowIds, landing
       const scroller = scrollerRef.current, last = lastFrameRef.current
       if (reportedRef.current && !pending.current && paintedRef.current === range.key && slice.toId === undefined &&
           last.gap === 0 && scroller && scroller.scrollTop === last.top && scroller.clientHeight > 0 &&
-          scroller.scrollHeight - scroller.clientHeight === last.top) return
+          scroller.scrollHeight - scroller.clientHeight === last.top) {
+        // Writing the same position still cancels smooth navigation before its first frame.
+        scroller.scrollTop = last.top
+        return
+      }
       pending.current = { key: range.key, align: 'end', offset: 0 }
       setSlice(s => ({ ...s, toId: undefined }))
     },

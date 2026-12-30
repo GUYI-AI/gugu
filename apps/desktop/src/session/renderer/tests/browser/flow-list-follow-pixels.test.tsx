@@ -1,7 +1,9 @@
 import { act, createRef, Profiler, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cdp } from 'vitest/browser'
+import { WidgetPresence } from '@/components/chat/widgetPresence'
 import { useFlowList, type FlowListHandle } from '@/lib/flowList'
 import '@renderer/index.css'
 import { until } from '../../../../../../../tests/support/awaitCondition'
@@ -59,6 +61,24 @@ it('a pin supersedes a pending jump even when the viewport is still at the botto
   })
   await frames(3)
   expect(gap()).toBe(0)
+})
+
+it.each(['list', 'widget'])('a pin cancels smooth %s navigation before the first pixel moves', async (source) => {
+  if (source === 'list') {
+    flushSync(() => api.current!.scrollToIndex({ index: 0, behavior: 'smooth' }))
+  } else {
+    const widgets = new WidgetPresence()
+    const row = view().querySelector<HTMLElement>('[data-row="r9"]')!
+    const slot = widgets.register('item', row)
+    widgets.update(slot, { visible: true, bottom: row.getBoundingClientRect().bottom, ratio: 0.6 })
+    widgets.locate('item')
+  }
+  expect(gap()).toBe(0)
+  onAtBottomChange.mockClear()
+  flushSync(() => api.current!.autoscrollToBottom())
+  await frames(32)
+  expect(gap()).toBe(0)
+  expect(onAtBottomChange).not.toHaveBeenCalledWith(false)
 })
 
 it('pins from a small gap before the next scroll report and follows a resized viewport', async () => {
