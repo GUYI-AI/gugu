@@ -205,7 +205,7 @@ const fallbackMessages = {
   'transcript.processGroup.read': 'read {count} files',
   'transcript.processGroup.editOne': 'edited {count} file',
   'transcript.processGroup.edit': 'edited {count} files',
-  'transcript.processGroup.searchOne': 'searched once',
+  'transcript.processGroup.searchOne': 'searched {count} time',
   'transcript.processGroup.search': 'searched {count} times',
   'transcript.processGroup.fetchOne': 'opened {count} page',
   'transcript.processGroup.fetch': 'opened {count} pages',
