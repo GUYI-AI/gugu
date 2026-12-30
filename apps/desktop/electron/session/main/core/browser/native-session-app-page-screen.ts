@@ -17,7 +17,10 @@ import { leavePage } from './page-leaving';
 import type { ProjectionAsk } from '@shared/extensions/projection-ask';
 import { browserPageFeedback, type BrowserPageFeedback } from '@shared/browser-page-feedback';
 
-/** A person's existing desktop tab watched from their phone; its native layout and owner stay in place. */
+/**
+ * A person's existing desktop tab watched from their phone; its native layout and owner stay in place.
+ * `appTitle`: it is an App tab's page, which stays on its App and has no address to show.
+ */
 class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageScreenTarget {
   readonly feedback: BrowserPageFeedback;
   private lease: BrowserPageLease | undefined;
@@ -35,7 +38,7 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
   // there is by then (@@@borrowed-debugger), after whoever is taking it over has attached.
   private readonly detached = () => setImmediate(() => { if (this.publish) void this.screencast.start(this.publish); });
 
-  constructor(private readonly page: WebContents) {
+  constructor(private readonly page: WebContents, private readonly appTitle?: string) {
     super();
     this.feedback = browserPageFeedback(page);
     this.screencast = new PageScreencast(async (method, params) => {
@@ -82,8 +85,9 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
 
   isDestroyed(): boolean { return this.page.isDestroyed(); }
   state(): SessionAppPageState {
-    return { url: this.page.getURL(), title: this.page.getTitle(), isLoading: this.page.isLoading(),
-      canGoBack: this.page.navigationHistory.canGoBack(), canGoForward: this.page.navigationHistory.canGoForward() };
+    const history = this.appTitle === undefined ? this.page.navigationHistory : undefined;
+    return { url: history ? this.page.getURL() : '', title: this.appTitle ?? this.page.getTitle(), isLoading: this.page.isLoading(),
+      canGoBack: !!history?.canGoBack(), canGoForward: !!history?.canGoForward() };
   }
 
   prompts(ask: (value: ProjectionAsk | null) => boolean) {
@@ -125,17 +129,21 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
     return (this.page.focusedFrame ?? this.page.mainFrame).executeJavaScript(code, true);
   }
 
+  private async annotate({ query, capture }: Extract<SessionAppPageControl, { action: 'annotate' }>): Promise<SessionAppPageControlResult> {
+    const target = await this.page.executeJavaScript(browserAnnotationScript(query)) as BrowserAnnotationTarget;
+    if (!capture) return { target };
+    const image = await this.page.capturePage(undefined, { stayHidden: true });
+    if (image.isEmpty() || this.page.getURL() !== target.url) throw new Error('The page changed during selection');
+    return { target, screenshot: `data:image/png;base64,${image.toPNG().toString('base64')}` };
+  }
+
   async control(control: SessionAppPageControl): Promise<SessionAppPageControlResult> {
+    const goes = control.action === 'navigate' || control.action === 'back' || control.action === 'forward';
+    if (goes && this.appTitle !== undefined) throw new Error('An App tab stays on its App');
     // The toolbar over there: what a page asks before it is left is for who pressed it.
-    if (control.action === 'navigate' || control.action === 'back' || control.action === 'forward' || control.action === 'reload') await this.hand?.take();
+    if (goes || control.action === 'reload') await this.hand?.take();
     switch (control.action) {
-      case 'annotate': {
-        const target = await this.page.executeJavaScript(browserAnnotationScript(control.query)) as BrowserAnnotationTarget;
-        if (!control.capture) return { target };
-        const image = await this.page.capturePage(undefined, { stayHidden: true });
-        if (image.isEmpty() || this.page.getURL() !== target.url) throw new Error('The page changed during selection');
-        return { target, screenshot: `data:image/png;base64,${image.toPNG().toString('base64')}` };
-      }
+      case 'annotate': return this.annotate(control);
       // Watching a native tab does not resize the person's desktop. The picture retains its viewport and fits the phone.
       case 'resize': return;
       case 'navigate': {
@@ -154,11 +162,15 @@ class NativeSessionAppPageScreen extends EventEmitter implements SessionAppPageS
 export function nativeSessionAppPageForScreen(sessionId: string, shown?: object): SessionAppPageScreenTarget | null {
   // In this order: a command runs on it now; `js` worked it last; it is lent to an agent or App; it is the one watched;
   // else the first. Each outweighs all that come after it.
-  const worked = heldTaskPage(sessionId)?.browserId;
-  const [selected] = browserWebContentsRegistry.browsersOfSession(sessionId).map(page => {
+  const worked = heldTaskPage(sessionId);
+  const pages = browserWebContentsRegistry.browsersOfSession(sessionId).map(page => {
     const state = agentBrowserStateOf(page.browserId);
-    return { page, weight: (state === 'driving' ? 8 : 0) + (page.browserId === worked ? 4 : 0)
+    return { contents: page.webContents, title: undefined as string | undefined, weight: (state === 'driving' ? 8 : 0) + (page.browserId === worked?.browserId ? 4 : 0)
       + (state !== 'idle' ? 2 : 0) + (page.webContents === shown ? 1 : 0) };
-  }).sort((a, b) => b.weight - a.weight);
-  return selected ? new NativeSessionAppPageScreen(selected.page.webContents) : null;
+  });
+  // An App tab's page is among them while it is the one `js` worked last: lent, and no browser lists it.
+  const app = worked?.app;
+  if (app && !app.page.isDestroyed()) pages.push({ contents: app.page, title: app.title, weight: 4 + 2 + (app.page === shown ? 1 : 0) });
+  const [selected] = pages.sort((a, b) => b.weight - a.weight);
+  return selected ? new NativeSessionAppPageScreen(selected.contents, selected.title) : null;
 }
