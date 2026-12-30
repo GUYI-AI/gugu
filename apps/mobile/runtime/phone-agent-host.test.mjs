@@ -362,7 +362,7 @@ test('phone presence budget closing an already idle host withdraws capability wi
   } finally { await fx.close() }
 })
 
-for (const fails of [false, true]) test(`phone presence budget joins an in-flight idle write and retries only after failure (fails=${fails})`, async () => {
+for (const fails of [false, true]) test(`phone presence budget joins an in-flight idle write and retries only after failure (fails=${fails})`, async t => {
   let turns = 0, armed = false, held = false
   let beginTurn, finishTurn, beginIdle, finishIdle
   const running = new Promise(resolve => { beginTurn = resolve })
@@ -396,11 +396,16 @@ for (const fails of [false, true]) test(`phone presence budget joins an in-fligh
     await idleStarted
     const deviceWrites = () => fx.calls.filter(([name]) => name === 'upsert_device' || name === 'update_device').length
     const beforeHeartbeat = deviceWrites()
+    // Exercise a due heartbeat while the idle publication is still in flight.
+    const now = Date.now
+    let elapsed = 30_000
+    t.mock.method(Date, 'now', () => now() + elapsed)
     heartbeat = fx.host.handle({ type: 'configure', config: fx.config })
     await until(() => deviceWrites() > beforeHeartbeat, fx.events)
     await new Promise(resolve => setImmediate(resolve))
     assert.equal(idleWrites() - beforeIdle, 1)
     finishIdle(); await heartbeat
+    elapsed += 30_000
     await fx.host.handle({ type: 'configure', config: fx.config })
     assert.equal(idleWrites() - beforeIdle, fails ? 2 : 1)
   } finally { finishTurn(); finishIdle(); await heartbeat?.catch(() => undefined); await fx.close() }
@@ -426,6 +431,7 @@ test('phone presence budget coalesces a tool burst and publishes its final actio
     await until(() => fx.host.state().execution === null && fx.host.state().sessions[0]?.lastJobStatus === 'done', fx.events)
     await fx.host.handle({ type: 'configure', config: fx.config })
     const before = reports().length
+    at = Date.now()
     t.mock.method(Date, 'now', () => at)
     await fx.host.invoke('sessionTimeline.sessionSend', [{ conversationId: created.conversationId, text: 'presence burst', clientRequestId: randomUUID() }], randomUUID())
     await running
@@ -2293,13 +2299,123 @@ test('a phone registration conflict stays failed without adopting or changing th
   } finally { await fx.close() }
 })
 
-test('an unchanged phone heartbeat renews presence without registering the device row again', async () => {
+const pulses = fx => fx.calls.filter(([name]) => name === 'runtime_instance_heartbeat').length
+const presenceWrites = fx => fx.calls.filter(([name]) => name === 'register_gugu_device' || name === 'update_device').length
+
+test('unchanged WebView configure keeps auth and status updates but only the host timer renews a healthy phone', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  const fx = await fixture(async () => {})
+  try {
+    const handoff = t.mock.method(fx.cloud, 'configure')
+    const initial = [pulses(fx), presenceWrites(fx)]
+    const startedAt = fx.host.state().lastHeartbeatAt
+    assert.ok(startedAt && fx.host.state().ready)
+    for (let i = 0; i < 3; i++) {
+      await advanceInbox(t, 15_000)
+      const now = new Date().toISOString()
+      const next = structuredClone(fx.config)
+      next.deviceRow = { ...next.deviceRow, updated_at: now, last_seen_at: now }
+      const before = fx.events.length
+      await fx.host.handle({ type: 'configure', ...next })
+      assert.equal(handoff.mock.callCount(), i + 1)
+      assert.ok(fx.events.slice(before).some(event => event.type === 'host_state' && event.ready))
+      assert.equal(fx.host.state().lastHeartbeatAt, startedAt + i * 30_000)
+      assert.deepEqual([pulses(fx), presenceWrites(fx)], initial.map(n => n + i))
+      await advanceInbox(t, 15_000)
+      assert.deepEqual([pulses(fx), presenceWrites(fx)], initial.map(n => n + i + 1))
+    }
+  } finally { await fx.close() }
+})
+
+test('configure probes again when the host timer stalls, the clock moves back or connectivity recovers', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const fx = await fixture(async () => {})
+  const configure = () => fx.host.handle({ type: 'configure', config: fx.config })
+  try {
+    const initial = pulses(fx)
+    t.mock.timers.tick(29_999)
+    await configure()
+    assert.equal(pulses(fx), initial)
+    t.mock.timers.tick(1)
+    await configure()
+    assert.equal(pulses(fx), initial + 1)
+    t.mock.timers.setTime(Date.now() - 1000)
+    await configure()
+    assert.equal(pulses(fx), initial + 2)
+    fx.connectivityChanged(false)
+    await configure()
+    assert.deepEqual(fx.devices[0].capabilities.runtimes, [])
+    fx.connectivityChanged(true)
+    await configure()
+    assert.deepEqual(fx.devices[0].capabilities.runtimes, ['pi'])
+    await configure()
+    assert.equal(pulses(fx), initial + 4)
+  } finally { await fx.close() }
+})
+
+test('configure publishes real changes even during a fresh heartbeat window', async () => {
+  const fx = await fixture(async () => {})
+  try {
+    let count = pulses(fx)
+    const config = structuredClone(fx.config)
+    for (const change of [
+      () => { config.grants.calendar = false },
+      () => { config.deviceRow.capabilities.actions.actions = [{ name: 'calendar.read', available: false }] },
+      () => { config.deviceRow.capabilities.app_version = '2' },
+      () => { config.recordingSyncEnabled = false },
+      () => { config.accessToken = 'new' },
+      () => { config.refreshToken = 'rotated' },
+      () => { config.expiresAt = 123456 },
+    ]) {
+      change()
+      await fx.host.handle({ type: 'configure', config: structuredClone(config) })
+      assert.equal(pulses(fx), ++count)
+      await fx.host.handle({ type: 'configure', config: structuredClone(config) })
+      assert.equal(pulses(fx), count)
+    }
+    assert.equal(fx.devices[0].capabilities.actions.actions[0].available, false)
+    assert.equal(fx.devices[0].capabilities.app_version, '2')
+  } finally { await fx.close() }
+})
+
+test('configure arriving during a timer heartbeat publishes only the latest permission change', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
+  const fx = await fixture(async () => {})
+  const rpc = fx.cloud.identity.rpc
+  let release
+  const blocked = new Promise(resolve => { release = resolve })
+  fx.cloud.identity.rpc = async (name, ...args) => {
+    const result = await rpc(name, ...args)
+    if (name === 'runtime_instance_heartbeat') await blocked
+    return result
+  }
+  try {
+    const initial = pulses(fx)
+    await advanceInbox(t, 30_000)
+    assert.equal(pulses(fx), initial + 1)
+    const changed = structuredClone(fx.config)
+    changed.grants.calendar = false
+    changed.deviceRow.capabilities.actions.actions = [{ name: 'calendar.read', available: false }]
+    const pending = [fx.config, changed, structuredClone(changed)].map(config => fx.host.handle({ type: 'configure', config }))
+    await flushInbox()
+    assert.equal(pulses(fx), initial + 1)
+    release()
+    await Promise.all(pending)
+    assert.equal(pulses(fx), initial + 2)
+    assert.equal(fx.devices[0].capabilities.actions.actions[0].available, false)
+  } finally { release(); await fx.close() }
+})
+
+test('an unchanged phone heartbeat renews presence without registering the device row again', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
   const fx = await fixture(async () => ({ status: 'done', text: '' }))
   try {
     const registrations = () => fx.calls.filter(([name]) => name === 'register_gugu_device').length
     const before = registrations()
-    await fx.host.handle({ type: 'configure', config: fx.config })
-    await fx.host.handle({ type: 'configure', config: fx.config })
+    const writes = presenceWrites(fx)
+    await advanceInbox(t, 30_000)
+    await advanceInbox(t, 30_000)
+    assert.equal(presenceWrites(fx), writes + 2)
     assert.equal(registrations(), before)
     const presence = fx.calls.filter(([name]) => name === 'update_device').slice(-2).map(([, call]) => Object.keys(call.patch).sort())
     assert.deepEqual(presence, [['last_seen_at', 'status', 'updated_at'], ['last_seen_at', 'status', 'updated_at']])
@@ -2324,7 +2440,7 @@ test('a failed heartbeat changes admission state and other healthy signals canno
     assert.match(fx.host.state().error, /heartbeat unreachable/)
     await assert.rejects(fx.host.invoke('sessionTimeline.sessionsList', []), /not ready/)
     fail = false
-    await fx.host.handle({ type: 'configure', config: fx.config })
+    await fx.host.handle({ type: 'configure', config })
     assert.equal(fx.host.state().ready, true)
     assert.equal(fx.host.state().error, null)
   } finally { await fx.close() }

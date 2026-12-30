@@ -3,6 +3,7 @@ import { agentReceiptNote } from '../../../packages/core/src/shared/agentReceipt
 import { SessionInputAdmissionError, sessionInputAdmission } from '../../../packages/core/src/shared/sessionInputAdmission.ts'
 import { archiveAgentRecord, agentsForOwner } from '../../../packages/core/src/local/state/agentOwner.ts'
 import { randomUUID } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { publishDeviceRow } from '../../../packages/core/src/cloud/deviceRegistration.ts'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -50,6 +51,7 @@ import { attentionSince, enterAttention } from './phone-attention.mjs'
 import { createPhoneInstructions } from './phone-agent-instructions.mjs'
 import { phoneText, setPhoneLocale } from './phone-text.mjs'
 
+const HEARTBEAT_MS = 30_000
 const required = (value, name) => { if (typeof value !== 'string' || !value.trim()) throw new Error(`${name} is required`); return value.trim() }
 const parseSession = (value) => {
   try { return uuid(typeof value === 'string' ? value.replace(/^session:/, '') : value, 'session_id') }
@@ -94,6 +96,7 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     activeController: null,
     actions: null,
     lastHeartbeatAt: null,
+    heartbeatConfig: null,
     authenticated: false,
     rpcConnected: false,
     heartbeatHealthy: false,
@@ -343,7 +346,7 @@ async function recoverPhoneHostAdmissions(host) {
 
 function startPhoneHostTimers(host, tick, reconcileInboxes) {
   const { store } = host
-  host.heartbeatTimer = setInterval(() => { void host.heartbeat().catch((error) => host.warn(error.message)) }, 30_000)
+  host.heartbeatTimer = setInterval(() => { void host.heartbeat().catch((error) => host.warn(error.message)) }, HEARTBEAT_MS)
   host.reconciliationTimer = setInterval(() => {
     // Broadcasts are an optimization; the DB queue and unread cursor remain authoritative.
     void host.drain().catch((error) => host.warn(error.message)) // Also settles expired waits while offline.
@@ -469,6 +472,7 @@ function phoneHostAgentState(host, agent) {
 function updatePhoneHostReadiness(host) {
   const wasReady = host.ready
   host.ready = host.startupComplete && host.authenticated && host.rpcConnected && host.heartbeatHealthy && !host.stopped && !host.signingOut
+  if (!host.ready) host.heartbeatConfig = null
   host.publish()
   if (host.authenticated && !host.stopped && !host.signingOut) void host.conversationPublisher?.kick()
   if (host.ready && !wasReady) setImmediate(() => { void host.drain().catch((error) => host.warn(error.message)) })
@@ -1245,7 +1249,8 @@ function reportPhoneAgents(host) {
 async function publishPhoneHeartbeat(host) {
   const { deviceId, ownerId, instanceId, abort, healthErrors } = host
   if (await host.actions?.reconcile?.()) host.publish()
-  const row = host.config.deviceRow
+  const config = host.config
+  const row = config.deviceRow
   if (!row || row.device_id !== deviceId || row.user_id !== ownerId) throw new Error(phoneText().deviceMismatch)
   await reportRuntimeInstanceHeartbeat(host.cloud.identity, instanceId, deviceId)
   if (host.stopped || host.signingOut) return
@@ -1255,6 +1260,7 @@ async function publishPhoneHeartbeat(host) {
   // This host's version is known even while startup/auth/RPC readiness is pending.
   await publishDeviceRow(host.cloud.identity, host.publishedDeviceRows, { ...row, capabilities: { ...row.capabilities, runtimes: available ? ['pi'] : [], host_runtime_capability: 1, host_kind: 'phone', task_annotations: 1, attention_events: 1, remote_protocol: REMOTE_PROTOCOL_VERSION, min_client_protocol: MIN_CLIENT_PROTOCOL } }, { nowIso: new Date().toISOString(), expectedDeviceId: deviceId, signal: abort.signal })
   if (host.stopped || host.signingOut) return
+  host.heartbeatConfig = available ? config : null
   host.lastHeartbeatAt = Date.now(); host.heartbeatHealthy = true; healthErrors.heartbeat = null; host.updateReadiness()
   void host.flushAskerNotices().catch(()=>host.warn('asker notice recovery unavailable'))
   await reportPhoneAgents(host)
@@ -1291,6 +1297,19 @@ function closePhoneHost(host) {
   return host.closing
 }
 
+// The bridge adds a command type and the WebView restamps the row on every OS permission check.
+// Keep every other field, including grants and renewed credentials, in the comparison.
+function heartbeatInputs({ deviceRow, ...settings }) {
+  delete settings.type
+  return { ...settings, deviceRow: deviceRow && { ...deviceRow, last_seen_at: undefined, updated_at: undefined } }
+}
+
+function heartbeatCoversConfig(host) {
+  if (!host.ready || !host.heartbeatConfig) return false
+  const age = Date.now() - host.lastHeartbeatAt
+  return age >= 0 && age < HEARTBEAT_MS && isDeepStrictEqual(heartbeatInputs(host.heartbeatConfig), heartbeatInputs(host.config))
+}
+
 async function handlePhoneHostCommand(host, command) {
   const { ownerId, deviceId } = host
   if (command.ownerId && command.ownerId !== ownerId) throw new Error('手机宿主消息的账号不匹配')
@@ -1305,7 +1324,14 @@ async function handlePhoneHostCommand(host, command) {
     }
     if (next.recordingSyncEnabled === false) setRecordingStream(host, false)
     setPhoneLocale(next.locale)
-    await host.cloud.configure(next); host.config = { ...next }; await host.heartbeat(); host.publish(); return
+    await host.cloud.configure(next)
+    const config = { ...next }
+    host.config = config
+    // A timer already writing the previous row cannot confirm a new permission set.
+    if (host.heartbeating) await host.heartbeating
+    if (host.config === config && (command.type === 'host_start' || !heartbeatCoversConfig(host))) await host.heartbeat()
+    host.publish()
+    return
   }
   if (command.type === 'recording_sync_enabled') {
     setRecordingStream(host, command.enabled === true)
