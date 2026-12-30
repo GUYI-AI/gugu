@@ -19,7 +19,9 @@ export type DirectoryEntry = {
   stars: number
   license?: string
   pushed?: string
-  repo: string
+  /** Its GitHub repository; a vendor's server with none has `homepage` instead, and no star count. */
+  repo?: string
+  homepage?: string
   icon?: string
   /** Wants a sign-in on a web page. */
   login?: boolean
