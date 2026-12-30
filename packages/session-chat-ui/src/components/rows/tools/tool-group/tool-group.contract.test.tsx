@@ -2,6 +2,7 @@
 import { CachesContext } from '@session-chat/components/contexts/CachesContext';
 import { ThemeContext } from '@session-chat/components/contexts/ThemeContext';
 import { executeLine, executeRoot } from '@session-chat/components/rows/tools/execute/execute.css';
+import { EXECUTE_SCROLLBAR_GUTTER_X } from '@session-chat/components/rows/tools/execute/execute.layout';
 import { executeUnitDef } from '@session-chat/components/rows/tools/execute/execute.def';
 import {
   SUBAGENT_HEADER_GAP,
@@ -12,6 +13,7 @@ import type { MeasureCtx, RenderCtx } from '@session-chat/core/define';
 import { DEFAULT_THEME } from '@session-chat/core/theme';
 import type { ChatExecute, ChatSubagentToolCall } from '@session-chat/model';
 import type { ItemNode } from '@session-chat/state/flatten';
+import { codeTokenAtLeast } from '@session-chat/tests/contract';
 import { render } from 'solid-js/web';
 import { describe, expect, it } from 'vitest';
 import { toolGroupRoot } from './tool-group.css';
@@ -67,10 +69,16 @@ async function mountToolGroup(node: ItemNode, width: number) {
 
 describe('ToolGroup child width contract', () => {
   it('deducts every nested subagent offset from child measurement and rendering', async () => {
+    const width = 306;
+    const indent = SUBAGENT_INDICATOR_W + SUBAGENT_HEADER_GAP;
+    const childWidth = width - 2 * indent;
+    // Halfway between the two-line capacities at one and two indents. Only
+    // the second indent should force this token onto a third line.
+    const token = codeTokenAtLeast(2 * (childWidth - EXECUTE_SCROLLBAR_GUTTER_X) + indent);
     const execute: ChatExecute = {
       kind: 'execute',
       id: 'nested-execute',
-      command: `printf ${'a'.repeat(65)}`,
+      command: `printf ${token}`,
       status: 'done',
       startedAt: 0,
     };
@@ -83,14 +91,12 @@ describe('ToolGroup child width contract', () => {
         },
       ],
     };
-    const width = 306;
     const mounted = await mountToolGroup(node, width);
 
     try {
       const root = mounted.host.querySelector(`.${toolGroupRoot}`) as HTMLElement;
       const card = mounted.host.querySelector(`.${executeRoot}`) as HTMLElement;
       const command = mounted.host.querySelector(`.${executeLine}`) as HTMLElement;
-      const childWidth = width - 2 * (SUBAGENT_INDICATOR_W + SUBAGENT_HEADER_GAP);
       const childMeasureCtx = { ...mounted.measureCtx, width: childWidth };
       const expectedExecuteHeight = executeUnitDef.measure(
         execute,
@@ -102,6 +108,9 @@ describe('ToolGroup child width contract', () => {
       expect(card.offsetHeight).toBe(expectedExecuteHeight);
       expect(expectedExecuteHeight).toBeGreaterThan(
         executeUnitDef.measure(execute, mounted.measureCtx, executeUnitDef.vars!),
+      );
+      expect(expectedExecuteHeight).toBeGreaterThan(
+        executeUnitDef.measure(execute, { ...mounted.measureCtx, width: width - indent }, executeUnitDef.vars!),
       );
       expect(root.offsetHeight).toBe(
         toolGroupUnitDef.measure(node, mounted.measureCtx, toolGroupUnitDef.vars!),
