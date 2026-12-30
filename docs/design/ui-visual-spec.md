@@ -1061,9 +1061,9 @@ Tailwind utility。`--color-ring` 位于 `@theme inline`，是编译期映射而
 - [转录几何检查](../../scripts/checks/check-session-chat-ui-geometry.mjs)检查
   `packages/session-chat-ui` 中的类名和 `@apply`。这两份源码检查都不能替代已删的
   字阶、圆角、阴影测试和扫描范围测试。设计要求仍然适用。
-- 浏览器测试分开运行。[ci.yml](../../.github/workflows/ci.yml) 的 `session-browser`
-  分片执行会话页测试。[ci-mac-session.yml](../../.github/workflows/ci-mac-session.yml)
-  运行 `session-chat-ui-browser`。本地命令见根目录 [package.json](../../package.json)。
+- 手动触发 [ci.yml](../../.github/workflows/ci.yml) 时，Ubuntu 上的 `session-browser`
+  分片运行会话页和 `session-chat-ui-browser` 两组浏览器测试。普通 PR 不运行这两组测试。
+  本地运行 `pnpm test:browser`，详见[会话页测试说明](../../apps/desktop/session-docs/workflows/testing.md)。
 
 ### 历史核对记录
 
