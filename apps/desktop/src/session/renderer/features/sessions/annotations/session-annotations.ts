@@ -151,9 +151,10 @@ export function annotationPlace(item: AnnotationSelection): string {
 }
 
 /** The chat folder file a comment is on (a computer's path is none). */
-/** The chat message a comment is on: whom a send that names no one goes to (its author). */
+/** The chat message a comment is on: whom a send that names no one goes to (its author). A whisper's is left out, as the
+ * send leaves it out of a public message (sourceHidden; a whisper names its one recipient anyway). */
 export function annotationMessageSource(item: AnnotationSelection): MessageQuoteSource | undefined {
-  return item.kind === 'message' && item.source?.kind === 'chat' ? item.source : undefined;
+  return item.kind === 'message' && !item.audience?.is_whisper && item.source?.kind === 'chat' ? item.source : undefined;
 }
 
 export function annotationFileItemId(item: AnnotationSelection): string | undefined {
