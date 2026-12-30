@@ -1,7 +1,6 @@
 .agent-import[data-import-state] {
   width: min(36rem, 100vw - 2rem);
   height: min(680px, 85dvh);
-  transition: width var(--transition-normal), height var(--transition-normal);
 }
 .agent-import[data-import-state]:not([data-import-state="picker"]) {
   width: min(364px, 100vw - 2rem);

@@ -1,5 +1,5 @@
 import { ArrowLeft } from '@/lib/icons';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { replica, refreshFailure, retryOf, useReplica } from '@/lib/replica';
 import { rpcOn } from '@renderer/lib/ipc';
@@ -92,9 +92,27 @@ export default observer(function AgentImportDialog({ onClose }: { onClose: () =>
   const [state, setState] = useState<ImportState | null>(null);
   const [open, setOpen] = useState(true);
   const [leavingPicker, setLeavingPicker] = useState(false);
+  const surface = useRef<HTMLDivElement>(null);
+  const phase = leavingPicker ? 'picker' : state?.phase ?? 'picker';
+  const previousSize = useRef<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const panel = surface.current;
+    if (!panel) return;
+    const { offsetWidth: width, offsetHeight: height } = panel;
+    const previous = previousSize.current;
+    previousSize.current = { width, height };
+    if (!previous || !width || !height || (width === previous.width && height === previous.height)) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    // Scale from the old bounds after layout so the dialog contents only reflow once.
+    const style = getComputedStyle(panel);
+    panel.animate([
+      { scale: `${previous.width / width} ${previous.height / height}` },
+      { scale: '1' },
+    ], { duration: parseFloat(style.getPropertyValue('--dur-med')), easing: style.getPropertyValue('--ease').trim() });
+  }, [phase, leavingPicker]);
   useEffect(() => {
     if (!leavingPicker) return;
-    const timer = setTimeout(() => setLeavingPicker(false), 90);
+    const timer = setTimeout(() => setLeavingPicker(false), 150);
     return () => clearTimeout(timer);
   }, [leavingPicker]);
   const busy = leavingPicker || state?.phase === 'working';
@@ -145,8 +163,8 @@ export default observer(function AgentImportDialog({ onClose }: { onClose: () =>
   </>;
   return <Dialog open={open} onOpenChange={next => { if (!next && !busy) setOpen(false); }}
     onOpenChangeComplete={visible => { if (!visible) finish(); }}>
-    <DialogContent className="agent-import flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
-      data-testid="agent-import-dialog" data-import-state={leavingPicker ? 'picker' : state?.phase ?? 'picker'}>
+    <DialogContent ref={surface} className="agent-import flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+      data-testid="agent-import-dialog" data-import-state={phase}>
       {state && !leavingPicker ? <ImportFeedback state={state} onClose={() => setOpen(false)} onRetry={submit} />
         : blocked && !busy ? <div className="flex flex-col gap-3 p-5">{header}<p role="alert">{translate('sessionImport.remoteUnreachable', { device: device?.label ?? machine })}</p>
           <Button onClick={() => setOpen(false)}>{translate('common.close')}</Button></div>

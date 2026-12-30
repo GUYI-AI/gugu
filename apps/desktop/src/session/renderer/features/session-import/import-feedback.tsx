@@ -25,8 +25,8 @@ function Progress({ rows, done, retry }: Extract<ImportState, { phase: 'working'
       <div role="progressbar" aria-label={translate('sessionImport.progress', { count: done, total })}
         aria-valuenow={done} aria-valuemin={0} aria-valuemax={total}
         className="mt-5 h-1 w-5/6 shrink-0 overflow-hidden rounded-full bg-[var(--border)]">
-        <div className="h-full rounded-full bg-[var(--fg)] transition-[width] duration-200 motion-reduce:transition-none"
-          style={{ width: (done / total) * 100 + '%' }} />
+        <div className="h-full rounded-full bg-[var(--fg)] origin-left transition-transform duration-[var(--dur-med)] motion-reduce:transition-none"
+          style={{ transform: `scaleX(${done / total})` }} />
       </div>
       <div className="mt-2 flex w-5/6 justify-between gap-3 text-xs text-[var(--text-secondary)]">
         <span className="truncate">{current}</span>
