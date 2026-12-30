@@ -31,7 +31,7 @@ const ipc = vi.hoisted(() => {
     reportLayout: vi.fn(async (_metrics: ExtensionSurfaceMetrics & { webContentsId: number }) => ({ success: true })),
     // The page itself: a view the main process places over its box (app-page-element).
     mountPage: vi.fn(async () => ({ success: true, webContentsId: 654 })),
-    layoutPage: vi.fn(async (_args: { mode: string; rect: { y: number } | null }) => undefined),
+    layoutPage: vi.fn(async (_args: { pageId: string; mode: string }) => undefined),
     snapshotPage: vi.fn(async () => ({ dataUrl: null })),
     pageCommand: vi.fn(async () => undefined),
     setPageZoom: vi.fn(async () => undefined),
@@ -545,16 +545,21 @@ it('hides an App page’s view under a Sheet raised over it', async () => {
   // Inside the Sheet's popup, so nothing clips it: a clipped page is its picture anyway.
   Object.assign(claim.style, { position: 'fixed', left: '260px', top: '220px', width: '270px', height: '140px', zIndex: '1' });
   document.body.append(claim);
-  await harness.render(<AppPage extensionId="app-cover" kind={kind} pageKey={residentPageKey(kind, residentPlace(place))} layerRef={layer} />);
-  const views = () => ipc.extensions.layoutPage.mock.calls.map(([args]) => args.mode);
+  // The page keeps its place in the tree as the Sheet comes: the same page before and after.
+  const tree = (sheet: boolean) => <>
+    <AppPage extensionId="app-cover" kind={kind} pageKey={residentPageKey(kind, residentPlace(place))} layerRef={layer} />
+    {sheet ? <Sheet onClose={() => {}} desktopWidth="520px" desktopHeight="390px" zIndex={5000} testId="app-raised-sheet"><div /></Sheet> : null}
+  </>;
+  await harness.render(tree(false));
+  const said = () => ipc.extensions.layoutPage.mock.calls.map(([args]) => args);
   try {
     act(() => { appViewStore.claim(kind, { ...place, element: claim }); });
-    await until('the view is shown over its box', () => views().at(-1) === 'shown');
-    await harness.render(<>
-      <Sheet onClose={() => {}} desktopWidth="520px" desktopHeight="390px" zIndex={5000} testId="app-raised-sheet"><div /></Sheet>
-      <AppPage extensionId="app-cover" kind={kind} pageKey={residentPageKey(kind, residentPlace(place))} layerRef={layer} />
-    </>);
-    await until('the view gives way to the Sheet', () => views().at(-1) === 'occluded');
+    await until('the view is shown over its box', () => said().at(-1)?.mode === 'shown');
+    const { pageId } = said().at(-1)!;
+    await harness.render(tree(true));
+    await until('the view gives way to the Sheet', () => said().at(-1)?.mode === 'occluded');
+    expect(said().at(-1)!.pageId).toBe(pageId);
+    expect(ipc.extensions.mountPage).toHaveBeenCalledOnce();
   } finally {
     act(() => appViewStore.forgetOpened(kind));
     claim.remove();
