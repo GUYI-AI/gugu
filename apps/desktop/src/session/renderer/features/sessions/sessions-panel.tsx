@@ -88,7 +88,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
       onRetry={() => sessionStartupFailures.retry(startupFailure.sessionId)}
       providerId={activeSession?.data.providerId ?? null}
       onSwitchModel={() => requestTerminalModelMenu(startupFailure.sessionId)}
-      onStartFresh={activeSession?.data.providerSessionState === 'missing' && activeSession.data.firstUtterance
+      onStartFresh={activeSession?.data.providerSessionState === 'missing'
         ? () => getSessionPtyManager(startupFailure.sessionId).recoverTerminal(
           sessions.projectId, () => sessions.restartSession(startupFailure.sessionId),
         )
@@ -208,7 +208,7 @@ export const SessionsPanel = observer(function SessionsPanel() {
               终端可画时，恢复界面才成为这一块的内容；有终端就照常画终端，恢复入口在
               终端下面的启动失败那一格（onStartFresh）。 */}
           {activeSession?.data.providerSessionState === 'missing'
-          && !(startupFailure && activeSession.data.firstUtterance)
+          && !startupFailure
           && !(activePtySession?.status === 'ready' && activePtySession.pty && activePtySession.hasOutput) ? (
             <ProviderSessionMissingView
               sessionId={activeSession.data.id}

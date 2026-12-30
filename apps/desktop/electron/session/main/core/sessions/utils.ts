@@ -143,8 +143,7 @@ export function mapSessionRowToSession(
     forkOnStartProviderSessionId: config?.forkOnStartProviderSessionId,
     // Its one name (session-name.ts); none for a row that goes by its id.
     agentDisplayName: knownSessionName({ id: row.id, config }),
-    // 重来靠的那句话:载荷里还留着的优先(它本来就是要投递的那句),否则用创建时记下的事实。
-    // 口径与 restartSession 完全一致 —— 界面据此决定摆「重来」还是「删掉」。
+    // 首轮那句话:载荷里还留着的优先,否则用创建时记下的事实。
     firstUtterance: config?.initialPrompt?.trim() || config?.firstUtterance?.trim() || undefined,
     startupOrigin: config?.startupOrigin,
     initialMessageId: config?.initialMessageId,

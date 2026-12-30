@@ -854,11 +854,9 @@ const enUSCoreMessages = {
   'chat.reloadInProgress': 'Reconnecting\u2026',
   'chat.providerSessionMissingTitle': 'Agent cannot be restored',
   'chat.providerSessionMissingDescription':
-    'The previous conversation history is no longer available. Starting again opens a new session; if the first message never finished, it runs again.',
+    'The previous conversation history is no longer available. Starting again opens a new session; nothing is sent again by itself.',
   'chat.providerSessionMissingAction': 'Start again',
   'chat.providerSessionMissingActionBusy': 'Starting…',
-  'chat.providerSessionMissingLegacyDescription':
-    'The previous conversation history is no longer available, and this agent cannot be started again. Archive it to continue.',
   'chat.loading': 'Loading chat...',
   'chat.startingSession': 'Starting agent...',
   'chat.startingSessionChecking': 'Checking the {engine} executable since {since}.',
@@ -2421,11 +2419,9 @@ const zhCNCoreMessages: Record<CoreSessionMessageKey, string> = {
   'chat.reloadInProgress': '正在重新连接…',
   'chat.providerSessionMissingTitle': '智能体无法恢复',
   'chat.providerSessionMissingDescription':
-    '之前的对话记录已不可用。重新开始将打开新会话；如果第一条消息未执行完，将重新执行。',
+    '之前的对话记录已不可用。重新开始将打开新会话，不会自动重发任何消息。',
   'chat.providerSessionMissingAction': '重新开始',
   'chat.providerSessionMissingActionBusy': '正在开始…',
-  'chat.providerSessionMissingLegacyDescription':
-    '之前的对话记录已不可用，此智能体也无法重新开始。请将其归档后继续。',
   'chat.loading': '正在加载对话…',
   'chat.startingSession': '正在启动智能体…',
   'chat.startingSessionChecking': '自 {since} 起正在检查 {engine} 可执行文件。',

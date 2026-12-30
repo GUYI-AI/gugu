@@ -24,6 +24,8 @@ import { sessionDescendantIds } from './session-descendants';
 import { getRendererSession } from '@/lib/sessionPublication';
 import { rememberSession } from '@renderer/features/command-palette/recent-sessions';
 import { rendererLogger } from '@/lib/log';
+import { composeWhenOpen } from '@renderer/features/apps/compose-in-session';
+import { getSessionView } from './stores/session-selectors';
 
 export class PageSessionsStore implements IDisposable {
   private offAgentStatusChanged: (() => void) | null = null;
@@ -216,11 +218,13 @@ export class PageSessionsStore implements IDisposable {
   }
 
   /**
-   * spec session-resume:引擎侧什么都没有的会话,照咕咕记着的那句首轮重来。
+   * spec session-resume:引擎侧找不到会话的,换一条新的引擎会话。
    * ❌ 不是新建一条顶上 —— 会话 id、标题、在任务里的位置原样保留。
+   * 什么历史都没留下时,那句首轮放回输入框,不发送。
    */
   async restartSession(sessionId: string): Promise<void> {
-    await rpc.sessions.restartSession(this.projectId, sessionId);
+    const unsent = await rpc.sessions.restartSession(this.projectId, sessionId);
+    if (unsent) await composeWhenOpen(() => getSessionView(this.projectId, sessionId), unsent);
   }
 
   /**

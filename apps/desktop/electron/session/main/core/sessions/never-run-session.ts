@@ -20,7 +20,7 @@ export const RESIDENT_AGENT_FIRST_UTTERANCE = 'preset team member runtime';
  *
  * 不认的两种,照旧如实报 missing:
  * - 时间线里有回合(会话索引,`core/session-index`)= 聊过。
- * - 记着真首轮的 = 首轮没跑完的会话,spec session-resume 说照**那句**重来,由界面的「重来」走 restartSession;
+ * - 记着真首轮的 = 首轮没跑完的会话,由界面的「重来」走 restartSession(那句放回输入框,人来发);
  *   这里 ❌ 不替它重放 —— 存下来的那句没有当时的投递信封,原样重发会把回复送错地方。
  *
  */

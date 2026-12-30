@@ -110,7 +110,6 @@ import { useSessionHeroCopy } from './use-session-hero-copy';
 import { useLastTurnSignIn } from './use-last-turn-sign-in';
 import { useAgentAuthStatus } from '@renderer/lib/stores/use-agent-auth-status';
 import { isAuthExpired } from '@renderer/lib/stores/harness-auth-expiry';
-import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery';
 import { FindBar } from '@renderer/lib/ui/find-bar';
 import { useFindBar, type FindBackend } from '@renderer/lib/ui/use-find-bar';
 import type { SessionMessageKey } from '@renderer/localization/messages';
@@ -346,11 +345,6 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // Computed in render from what the panel holds, ❌ an effect that works it out after paint.
   const condition = useMemo((): PanelCondition | null => {
     if (!store) return null;
-    // 有没有可重来的首轮,**进这一行之前就知道**(同 ProviderSessionMissingView 的判据)。
-    const canRestartSession = canStartFreshSession('provider_session_missing',
-      sessionRegistry.get(store.sessionId)?.sessions.get(store.sessionId)?.data
-        .firstUtterance
-    );
     const error = store.loadError;
     // A turn left to reconcile says the same and more (below); a session failure other than the lost line is its own.
     if (machineLinkLabel && !store.reconcileAwaitingLink && (!error || error.kind === 'connection_lost')) {
@@ -484,30 +478,26 @@ export const AcpChatPanel = observer(function AcpChatPanel({
         }
         case 'provider_session_missing':
           // 上面的聊天记录都还在(库里那份先画出来了);没的是引擎那侧的上下文。
-          // ⚠️ 必须给出路:`restartSession` 是全产品唯一一条「照记着的首轮重来」的路
-          //    (spec session-resume),此前它只挂在被这次改造拆掉的那张整屏页上。
-          //    没有首轮可重来的存量空壳会话不摆这颗 —— ❌ 不摆点下去才发现不行的按钮。
+          // ⚠️ 必须给出路:`restartSession` 是全产品唯一一条换新引擎会话的路(spec session-resume)。
           return {
             code: 'provider-session-missing',
             detail: error.message,
             actions: [
               // The original engine session again (its record may be back): a person's action, never automatic.
               { label: translate('transcript.condition.reconnectOriginal'), run: () => store.retry() },
-              ...(canRestartSession
-                ? [{
-                    label: translate('transcript.condition.startFresh'),
-                    pending: restarting,
-                    run: () => {
-                      if (restarting) return;
-                      setRestarting(true);
-                      void sessionRegistry
-                        .get(store.sessionId)
-                        ?.restartSession(store.sessionId)
-                        .catch(() => toast({ title: translate('chat.providerSessionMissingTitle'), variant: 'destructive' }))
-                        .finally(() => setRestarting(false));
-                    },
-                  }]
-                : []),
+              {
+                label: translate('transcript.condition.startFresh'),
+                pending: restarting,
+                run: () => {
+                  if (restarting) return;
+                  setRestarting(true);
+                  void sessionRegistry
+                    .get(store.sessionId)
+                    ?.restartSession(store.sessionId)
+                    .catch(() => toast({ title: translate('chat.providerSessionMissingTitle'), variant: 'destructive' }))
+                    .finally(() => setRestarting(false));
+                },
+              },
             ],
           };
         case 'adapter_lost':

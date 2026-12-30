@@ -524,9 +524,9 @@ async function replaceJournal(sessionId: string, tmp: string, base?: { tmp: stri
  * record is no longer the session's, so its turns are kept whole, as drawn, in a journal of their own (a new head,
  * going on from nothing: they are all of the history), which replaces the one there.
  */
-export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: string, pages: AsyncIterable<readonly TranscriptTurn[]>): Promise<void> {
+export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: string, pages: AsyncIterable<readonly TranscriptTurn[]>): Promise<boolean> {
   return queued(sessionId, async () => {
-    if (journalClosed(sessionId)) return;
+    if (journalClosed(sessionId)) return false;
     const file = fileOf(sessionId);
     const tmp = `${file}.restart.tmp`;
     const boundaryId = `restart@${providerSessionId}`;
@@ -545,7 +545,7 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
             await write({ k: 'turn', key: turn.id, at: turn.startedAt ?? 0, turn: encodeJournalTurn(turn, false) });
           }
         }
-        if (!hasTurns) return;
+        if (!hasTurns) return false;
         if (!hasBoundary) {
           const at = Date.now();
           const turn: TranscriptTurn = { id: boundaryId, seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
@@ -559,6 +559,7 @@ export function keepHistoryAcrossRestart(sessionId: string, providerSessionId: s
       // The new file goes on from nothing: the history it holds whole was all the v1 file or its conversion held.
       await rm(v1FileOf(sessionId), { force: true });
       await rm(baseFileOf(sessionId), { force: true });
+      return true;
     } finally {
       await rm(tmp, { force: true });
     }

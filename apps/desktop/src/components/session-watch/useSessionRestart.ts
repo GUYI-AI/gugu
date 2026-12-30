@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { lifeIsStarting, startPhase, type LifeView } from '@/session/shared/core/sessions/session-life'
-import { canStartFreshSession } from '@renderer/lib/core/sessions/session-recovery'
 import { hostHeadRow } from '@/lib/sessionInput'
 import { messageForUser } from '@/lib/userFacingError'
 import { lifeNewer, lifeReadable, readLifeVia, watchLife } from '@renderer/features/sessions/stores/session-life-views'
@@ -44,8 +43,7 @@ export function useSessionRestart({ deviceId, projectId, sessionId, missing, onl
       if (active) baseline.current = { key, view: life }
       // A terminal resume of a lost thread only exits, so the host holds it as a failed start, not as 'missing'.
       const absent = rows[0]?.providerSessionState === 'missing' || life.kind === 'dormant' || life.kind === 'failed'
-      if (active) setEligible(absent && !lifeIsStarting(life) && life.kind !== 'ready'
-        && canStartFreshSession('provider_session_missing', rows[0]?.firstUtterance) ? key : null)
+      if (active) setEligible(absent && !lifeIsStarting(life) && life.kind !== 'ready' ? key : null)
     }, () => { if (active) setEligible(null) })
     return () => { active = false }
   }, [deviceId, projectId, sessionId, missing, online, local, key, route])

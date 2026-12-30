@@ -5,8 +5,7 @@ import { entries } from './timeline-entry-cache';
 
 /**
  * A turn the open timeline shows is enough. One it does not show yet may still be in the record, which it reads on a
- * clock: only the record, folded now, says there is none. A record that is nowhere holds no turn; one that cannot be
- * read throws.
+ * clock: only the record, folded now, says there is none, and one that cannot be read throws.
  */
 export async function sessionHasRecordedTurn(conversationId: string): Promise<boolean> {
   const entry = entries.get(conversationId);
@@ -19,11 +18,6 @@ export async function sessionHasRecordedTurn(conversationId: string): Promise<bo
   const source = indexSource(row, location);
   if (!source.locator && !source.journal) return false;
   // Indexed as the fold process folds it, as every index read is: the index reads no source itself.
-  try {
-    await indexFoldedRecord(conversationId, foldedIndexSources(row, location));
-  } catch (error) {
-    // The name is what comes through the fold and index processes.
-    if ((error as Error).name !== 'SessionRecordNotFoundError') throw error;
-  }
+  await indexFoldedRecord(conversationId, foldedIndexSources(row, location));
   return indexedTurnCount(conversationId) > 0;
 }
