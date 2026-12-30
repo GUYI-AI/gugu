@@ -89,7 +89,10 @@ it.each(['light', 'dark'] as const)('pairs code text and tokens with both bubble
     expect(tokens.some(token => token.textContent?.includes('begin'))).toBe(true);
     expect(tokens.some(token => token.textContent?.includes('Read-only'))).toBe(true);
     for (const token of tokens) {
-      expect(rgb(getComputedStyle(token).color)).toEqual(rgb(token.style.getPropertyValue(`--shiki-${scheme}`)));
+      const themed = token.style.getPropertyValue(`--shiki-${scheme}`);
+      // The one exception: comment grey is lifted in my own dark bubble, where it was too faint to read.
+      const lifted = role === 'user' && themed.toLowerCase() === '#929091';
+      expect(rgb(getComputedStyle(token).color)).toEqual(rgb(lifted ? '#a9a7a8' : themed));
       expect(contrast(getComputedStyle(token).color, background), token.textContent ?? '').toBeGreaterThanOrEqual(4.5);
     }
     const inline = card.querySelector<HTMLElement>(':not(pre) > code')!;
@@ -101,6 +104,7 @@ it.each(['light', 'dark'] as const)('pairs code text and tokens with both bubble
 it.each(['light', 'dark'] as const)('keeps the non-inverted phone surface on the ambient %s palette', async theme => {
   const host = await mount(theme, 'user', 'phone');
   for (const token of host.querySelectorAll<HTMLElement>('span[style*="--shiki-light"]')) {
-    expect(rgb(getComputedStyle(token).color)).toEqual(rgb(token.style.getPropertyValue(`--shiki-${theme}`)));
+    const themed = token.style.getPropertyValue(`--shiki-${theme}`);
+    expect(rgb(getComputedStyle(token).color)).toEqual(rgb(themed.toLowerCase() === '#929091' ? '#a9a7a8' : themed));
   }
 });

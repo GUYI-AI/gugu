@@ -1,3 +1,4 @@
+import { BUNDLED_DARK_THEME } from '@session-chat/core/highlight/bundled-themes';
 import { globalStyle, style } from '@vanilla-extract/css';
 import { chevron, collapseHeader } from '@session-chat/components/primitives/collapse-header.css';
 import { summaryChip } from '@session-chat/components/primitives/summary-chip.css';
@@ -21,6 +22,10 @@ const MINE_BG = vars.conversationRight;
 const MINE_FG = vars.fg;
 globalStyle(`${conversationRoot} [data-user-card]`, { background: MINE_BG, color: vars.fgBody, borderColor: 'transparent' });
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card]`, { colorScheme: 'inherit', vars: { [vars.fgBody]: MINE_FG, [vars.link]: MINE_FG, [vars.mentionChipBg]: `color-mix(in srgb, ${MINE_FG} 16%, transparent)`, [vars.mentionChipFg]: MINE_FG } });
+// The dark code theme's comment grey has 3.7:1 on the dark right bubble: lifted there only (4.9:1). The token carries its
+// theme colours inline, so it is found by that grey.
+const DARK_COMMENT = BUNDLED_DARK_THEME.tokenColors[0]!.settings.foreground;
+globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] .gg-md pre code span.gg-md-token[style*="${DARK_COMMENT}"]`, { color: `light-dark(var(--shiki-light), ${vars.conversationRightComment})` });
 // A cite in my own bubble is tinted from the bubble's text colour, not a light chip pasted on a dark bubble.
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] .gg-md-mention`, { boxShadow: 'none' });
 globalStyle(`${conversationRoot}[data-side="right"] [data-user-card] ${citationFrame}[data-mine="true"]`, {
