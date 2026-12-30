@@ -97,6 +97,7 @@ function useFittingActions(primaryCount: number) {
 }
 
 function ActionItems({ batch, actions }: { batch: BatchConversationActions; actions: BarAction[] }) {
+  const { t } = useTranslation('messaging')
   return actions.map(action => action.id === 'model'
     ? <BatchModelMenu key={batch.actions.models.map(agent => agent.id).join(',')} agents={batch.actions.models} review={batch} disabled={false} submenu
         trigger={<>
