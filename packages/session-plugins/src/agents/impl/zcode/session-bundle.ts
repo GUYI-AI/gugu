@@ -105,7 +105,7 @@ const ZCODE_PLATFORM_PROVIDER_ID = 'gugu-platform';
 
 /**
  * 平台会话交给桥的事实:一整份 ZCode 个人 provider 表(`ZCODE_PERSONAL_PROVIDER_CONFIG_CONTENT`),加上把模型菜单
- * 钉在它上面的 `ZCODE_PROVIDER`。用户自己的模型:一个键都不发。
+ * 钉在它上面的 `ZCODE_PROVIDER` 与把新会话钉在选中模型上的 `ZCODE_MODEL`。用户自己的模型:一个键都不发。
  *
  * 表的形状是 ZCode 自己的 `provider_config.json`(zai-org/ZCode `packages/provider-node/src/provider-config-file-codec.ts`,
  * `packages/provider/src/config/provider-data-schema.ts`):`access.apiKey` 只认字面值,所以令牌在表里 ——
@@ -176,6 +176,9 @@ function zcodeProviderTableEnv(input: {
   return {
     ZCODE_PERSONAL_PROVIDER_CONFIG_CONTENT: JSON.stringify(table),
     ZCODE_PROVIDER: input.providerId,
+    // The bridge pins a new session only when it has both. With the provider alone, ZCode moved the first turn to the
+    // user's own signed-in provider (measured: ZCode 4.2.4, bridge 1.3.2, a Coding Plan in ~/.zcode/v2/config.json).
+    ZCODE_MODEL: input.selected,
   };
 }
 
