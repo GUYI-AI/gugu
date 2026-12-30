@@ -126,7 +126,7 @@ describe('navigation from a standalone conversation list', () => {
     expect(blocksOn()).toEqual([chat('main')]);
   });
 
-  it('double-click detaches the topic after its first click, leaving the group column in the original window', () => {
+  it('open in window detaches the topic shown in a window, leaving the group column in the original window', () => {
     showOnScreen(chat('main'));
     const id = auxWindows.add(chat('group'));
     showInWindow(id, chat('topic'));

@@ -66,7 +66,7 @@ it('detaches the selected sidebar conversation without selecting or displaying a
   await open(work.id);
   await until('pop-out conversation body opened', () => !!slot(work.id));
   await act(async () => {
-    row(work.id)!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    openInWindow({ kind: 'chat', chatId: work.id });
     windowFocused(auxWindows.windowOf({ kind: 'chat', chatId: work.id })!.id);
   });
   const priorVisible = !!slot(previous.id);
