@@ -1077,7 +1077,8 @@ function reduceSessionEvent(s: ParserState, input: EventInput, deps: ReducerDeps
 
   const owner = findEntityOwner(s.transcript, event);
   if (owner && owner !== s.transcript.active) {
-    const items = foldItem(owner.items, event as FoldEvent, owner.id, input.at);
+    const stamp = !s.replaying && event.kind === 'compaction' ? input.at : undefined;
+    const items = foldItem(owner.items, event as FoldEvent, owner.id, input.at, stamp);
     return { ...s, plan: updatePlanSlice(s.plan, event, input.at), transcript: { ...s.transcript, committed: s.transcript.committed.map(turn => turn === owner ? { ...owner, items } : turn) } };
   }
 

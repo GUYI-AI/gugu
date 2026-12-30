@@ -1,16 +1,17 @@
 import type { TranscriptItem, TranscriptTurn } from '../models/turns';
-import { messageEntityId, makeThinkingId } from './ids';
+import { makeCompactionId, messageEntityId, makeThinkingId } from './ids';
 import { SESSION_PLAN_ID } from '../models/plan';
 import type { NormalizedEvent } from './normalized-event';
 
-type EntityEvent = Extract<NormalizedEvent, { kind: 'message' | 'thinking' | 'tool_call' | 'tool_update' | 'plan' }>;
+type EntityEvent = Extract<NormalizedEvent, { kind: 'message' | 'thinking' | 'tool_call' | 'tool_update' | 'plan' | 'compaction' | 'compaction_summary_chunk' }>;
 
 /** Entity identity, rather than whichever turn happens to be active, owns updates. */
 export function findEntityOwner(
   transcript: { active: TranscriptTurn | null; committed: readonly TranscriptTurn[] },
   event: NormalizedEvent,
 ): TranscriptTurn | undefined {
-  if (event.kind !== 'message' && event.kind !== 'thinking' && event.kind !== 'tool_call' && event.kind !== 'tool_update' && event.kind !== 'plan') return;
+  if (event.kind !== 'message' && event.kind !== 'thinking' && event.kind !== 'tool_call' && event.kind !== 'tool_update' && event.kind !== 'plan'
+    && event.kind !== 'compaction' && event.kind !== 'compaction_summary_chunk') return;
   if (transcript.active && contains(transcript.active, event)) return transcript.active;
   const has = committedTest(event);
   if (transcript.committed.length === 0 || !has(syncUnion(transcript.committed).index)) return;
@@ -18,6 +19,11 @@ export function findEntityOwner(
 }
 
 function contains(turn: TranscriptTurn, event: EntityEvent): boolean {
+  if (event.kind === 'compaction' || event.kind === 'compaction_summary_chunk') {
+    // A later record id replaces compactionId on the row, but its entity id stays put.
+    const id = makeCompactionId(turn.id, event.compactionId);
+    return turn.items.some(item => item.kind === 'compaction' && item.id === id);
+  }
   // 流式片段的条目 ID 只由回合与事件决定，因此每次遍历前算一次（#1181）。
   const wanted = event.kind === 'message'
     ? event.messageId === null ? null : messageEntityId(turn.id, { ...event, messageId: event.messageId })
@@ -140,6 +146,10 @@ function committedTest(event: EntityEvent): (index: EntityIndex) => boolean {
   if (event.kind === 'thinking') {
     if (event.messageId === null) return () => false;
     const local = makeThinkingId(LOCAL, event.messageId).slice(LOCAL_PREFIX.length);
+    return (index) => index.local.has(local);
+  }
+  if (event.kind === 'compaction' || event.kind === 'compaction_summary_chunk') {
+    const local = makeCompactionId(LOCAL, event.compactionId).slice(LOCAL_PREFIX.length);
     return (index) => index.local.has(local);
   }
   if (event.kind === 'plan') {

@@ -732,7 +732,7 @@ function foldIntoTree(
      * 摘要分块往上接。❌ 不新开行 —— 一次压缩在界面上只能是一条线。
      */
     case 'compaction':
-      return foldCompaction(flatItems, event, turnId, at);
+      return foldCompaction(flatItems, event, turnId, at, stampAt);
 
     case 'compaction_summary_chunk':
       return foldCompactionSummaryChunk(items, flatItems, event, turnId);
@@ -815,32 +815,41 @@ function foldNewMessage(
   return normalizeToolStructure([...base, newMsg], turnId);
 }
 
+function compactionDetails(event: Extract<FoldEvent, { kind: 'compaction' }>) {
+  return {
+    // 开场那条只报「在压」,token 数要等终报才有 ⇒ 一律「有才盖」,
+    // ❌ 别无条件展开 event,那会把开场已经记下的字段抹成 undefined。
+    ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
+    ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
+    ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
+    ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
+    ...(event.error !== undefined ? { error: event.error } : {}),
+  };
+}
+
 function foldCompaction(
   flatItems: TranscriptItem[],
   event: Extract<FoldEvent, { kind: 'compaction' }>,
   turnId: string,
-  at: number
+  at: number,
+  stampAt: number | undefined
 ): TranscriptItem[] {
   const id = makeCompactionId(turnId, event.compactionId);
   const base = finalizeOpenThinking(flatItems, at);
+  const finished = !event.unclocked && stampAt !== undefined && (event.status === 'completed' || event.status === 'failed');
   const idx = base.findIndex((it) => it.kind === 'compaction' && it.id === id);
   if (idx >= 0) {
     const row = base[idx] as TranscriptCompaction;
     const updated: TranscriptCompaction = {
       ...row,
+      ...(finished && row.status === 'in_progress' && row.completedAt === undefined ? { completedAt: stampAt } : {}),
       ...(event.recordId !== undefined ? { compactionId: event.recordId } : {}),
       // 没带状态的是补数更新(token 数),❌ 不许拿它把 completed 改回 in_progress。
       ...(event.status !== undefined ? { status: event.status } : {}),
       // 终报带的摘要是**权威版**(RFD: "authoritative final replacement"),覆盖流式拼的那份;
       // 不带就保留已经拼好的,❌ 别把它清空。
       ...(event.summary !== undefined ? { summary: event.summary } : {}),
-      // 开场那条只报「在压」,token 数要等终报才有 ⇒ 一律「有才盖」,
-      // ❌ 别无条件展开 event,那会把开场已经记下的字段抹成 undefined。
-      ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
-      ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
-      ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
-      ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
-      ...(event.error !== undefined ? { error: event.error } : {}),
+      ...compactionDetails(event),
     };
     return normalizeToolStructure(
       base.map((it, i) => (i === idx ? updated : it)),
@@ -855,11 +864,9 @@ function foldCompaction(
     status: event.status ?? 'in_progress',
     summary: event.summary ?? '',
     startedAt: at,
-    ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
-    ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
-    ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
-    ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
-    ...(event.error !== undefined ? { error: event.error } : {}),
+    ...(event.unclocked ? { unclockedStart: true as const } : {}),
+    ...(finished ? { completedAt: stampAt } : {}),
+    ...compactionDetails(event),
   };
   return normalizeToolStructure([...base, row], turnId);
 }

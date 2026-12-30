@@ -57,8 +57,12 @@ function formatTokens(n: number): string {
   return formatTokenCount(n);
 }
 
+/** Presentation only. A missing final update is neither a success nor a retryable failure. */
+type CompactionRow = Omit<TranscriptCompaction, 'status'> & { status: TranscriptCompaction['status'] | 'historical' };
+
 /** The step's words. `elapsed` only while it runs. */
-function compactionStepLabel(data: TranscriptCompaction, translate: ChatTranslator, elapsed?: string | null): string {
+function compactionStepLabel(data: CompactionRow, translate: ChatTranslator, elapsed?: string | null): string {
+  if (data.status === 'historical') return translate('transcript.compactionHistory');
   if (data.status === 'in_progress') return elapsed ? `${translate('transcript.compacting')} ${elapsed}` : translate('transcript.compacting');
   const label = translate(data.trigger === 'idle' ? 'transcript.compactedWhileIdleStep' : 'transcript.compactedStep');
   return data.preTokens !== undefined && data.postTokens !== undefined
@@ -66,8 +70,10 @@ function compactionStepLabel(data: TranscriptCompaction, translate: ChatTranslat
     : label;
 }
 
-function compactionLabel(data: TranscriptCompaction, translate: ChatTranslator): string {
+function compactionLabel(data: CompactionRow, translate: ChatTranslator): string {
   switch (data.status) {
+    case 'historical':
+      return translate('transcript.compactionHistory');
     case 'in_progress':
       return translate('transcript.compacting');
     case 'failed':
@@ -79,13 +85,13 @@ function compactionLabel(data: TranscriptCompaction, translate: ChatTranslator):
   }
 }
 
-function boundaryLayout(data: TranscriptCompaction, ctx: MeasureCtx) {
+function boundaryLayout(data: CompactionRow, ctx: MeasureCtx) {
   const translate = rowTranslator(ctx);
   const actions = data.status === 'failed' ? readableLabel(translate('transcript.compactionRetry'), ctx).width + 10 : 0;
   return readableLabel(compactionLabel(data, translate), ctx, ctx.width - 20 - actions, 12, 18);
 }
 
-export const compactionUnitDef = defineUnit<TranscriptCompaction, { rowH: number }>({
+export const compactionUnitDef = defineUnit<CompactionRow, { rowH: number }>({
   kind: 'compaction',
   // 与日界行同一档呼吸：它也是一个分节符。
   margin: { top: 16, bottom: 12 },
@@ -139,14 +145,14 @@ export const compactionUnitDef = defineUnit<TranscriptCompaction, { rowH: number
   },
 });
 
-const summaryOf = (data: TranscriptCompaction) => ({ kind: 'message' as const, id: data.id, role: 'assistant' as const, text: data.summary });
+const summaryOf = (data: CompactionRow) => ({ kind: 'message' as const, id: data.id, role: 'assistant' as const, text: data.summary });
 /** Its label is a tally's label; the summary starts where the label's words do (chevron 12 + gap 8). */
 const stepType = (ctx: MeasureCtx | undefined) => { const { stats, rowPadY } = runLogType(ctx?.theme.layout?.phone); return { ...stats, height: stats.lineHeight + 2 * rowPadY, inset: STEP_WORDS_X, padBottom: rowPadY }; };
 const STEP_WORDS_X = 20;
-const hasSummary = (data: TranscriptCompaction) => data.status === 'completed' && !!data.summary.trim();
+const hasSummary = (data: CompactionRow) => data.status === 'completed' && !!data.summary.trim();
 
 /** A compaction as a step of the turn's process (conversation layout): its label, and the summary it leaves behind. */
-export const compactionStepUnitDef = defineUnit<TranscriptCompaction, Record<string, never>>({
+export const compactionStepUnitDef = defineUnit<CompactionRow, Record<string, never>>({
   kind: 'compaction-step', margin: { top: 0, bottom: 0 }, vars: {},
   measure: (data, ctx) => stepType(ctx).height + conversationTextBodyHeight(summaryOf(data), ctx, hasSummary(data), stepType(ctx), stepType(ctx).padBottom),
   Render(props) {
@@ -156,14 +162,14 @@ export const compactionStepUnitDef = defineUnit<TranscriptCompaction, Record<str
     const [now, setNow] = createSignal(clock());
     // Off screen the clock stops; shown again it reads the time once and goes on (the hidden-surface contract).
     const shown = useViewShown();
-    const ticking = createMemo(() => props.data.status === 'in_progress' && shown());
+    const ticking = createMemo(() => props.data.status === 'in_progress' && !props.data.unclockedStart && shown());
     createEffect(() => {
       if (!ticking()) return;
       setNow(clock());
       const timer = setInterval(() => setNow(clock()), 1000);
       onCleanup(() => clearInterval(timer));
     });
-    const label = () => compactionStepLabel(props.data, translate, formatElapsed(now() - props.data.startedAt));
+    const label = () => compactionStepLabel(props.data, translate, props.data.unclockedStart ? null : formatElapsed(now() - props.data.startedAt));
     const expanded = () => props.ctx.viewState.isCollapsed(conversationTextKey(props.data.id));
     const type = () => stepType(props.ctx.measureCtx?.());
     return <div class={turnProcessRow} style={{ 'padding-left': hasSummary(props.data) ? undefined : `${STEP_WORDS_X}px` }} data-slot="compaction-step" data-status={props.data.status}>

@@ -478,6 +478,8 @@ export type NormalizedEvent =
        */
       kind: 'compaction';
       compactionId: string;
+      /** A record entry had no timestamp. Its ordering clock cannot start or finish a stopwatch. */
+      unclocked?: true;
       /**
        * agent 记录里记着这次压缩的那一行的 id(claude 适配器的 `_meta["_claude/transcriptUuid"]`):
        * 行上的 `compactionId` 换成它。缺席 = 没说,行上的照旧。

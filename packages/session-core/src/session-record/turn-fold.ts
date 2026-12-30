@@ -925,7 +925,8 @@ export class TurnFold {
         const event = guguToolEvent(entry.event, this.record.locator.toolNames);
         this.keepImageOrigins(entry.imageOrigins, event);
         // The turn an entry opens is named by the record (`RecordEntry.turn`, else its key), not by counting turns.
-        this.parser.pushRecordEvent(event, at, { messageId: this.lastBoundaryMessageId, retries: this.lastBoundaryRetries }, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
+        const timed = event.kind === 'compaction' && entry.at === undefined ? { ...event, unclocked: true as const } : event;
+        this.parser.pushRecordEvent(timed, at, { messageId: this.lastBoundaryMessageId, retries: this.lastBoundaryRetries }, { key: entry.turn ?? entry.key, opens: entry.turn !== undefined });
         // Making room is part of trying again; anything else ends the wait: the agent went on, or was given something new.
         if (event.kind !== 'compaction') this.lastBoundaryRetries = false;
         this.recordTurnActions(at);
