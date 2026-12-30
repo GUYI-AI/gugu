@@ -273,32 +273,38 @@ it('folding the column takes its handle and guard away and leaves the expand but
   expect(ui.handles()).toHaveLength(1);
 });
 
-// The drag and the automatic fold must agree on what fits. Otherwise the edge
-// disappears under the pointer before pointerup can commit or reverse the resize.
-it('keeps the edge under the pointer when the message area reaches its minimum', async () => {
+it('allows a drag past the fold boundary to come back before release', async () => {
   const ui = await renderBlock({ width: 750 });
   await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
   const handle = ui.handle()!;
   const start = centreX(handle);
-  const limit = 750 - INNER_SIDEBAR_BODY_MIN_PX;
   pointer('pointerdown', handle, start);
   pointer('pointermove', handle, start + 120);
-  await settled(ui, limit);
+  await settled(ui, capAt(750));
   expect(ui.handle()).toBe(handle);
-  expect(width(ui.content())).toBe(INNER_SIDEBAR_BODY_MIN_PX);
-  pointer('pointermove', handle, start + 20);
-  await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX + 20);
-  pointer('pointerup', handle, start + 20);
-  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX + 20);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBeUndefined();
+  pointer('pointermove', handle, start);
+  await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
+  pointer('pointerup', handle, start);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(INNER_SIDEBAR_DEFAULT_WIDTH_PX);
 });
 
-it('fits a wider saved column before folding, without overwriting its preferred width', async () => {
-  writeInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY, 400);
+it('folds on release and keeps a manually opened wide column across small window changes', async () => {
   const ui = await renderBlock({ width: 750 });
-  await settled(ui, 750 - INNER_SIDEBAR_BODY_MIN_PX);
-  expect(ui.handle()).not.toBeNull();
-  expect(screenColumnFolded()).toBe(false);
-  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(400);
-  blockBox.style.width = '1200px';
-  await settled(ui, 400);
+  await settled(ui, INNER_SIDEBAR_DEFAULT_WIDTH_PX);
+  const handle = ui.handle()!;
+  const start = centreX(handle);
+  pointer('pointerdown', handle, start);
+  pointer('pointermove', handle, start + 120);
+  await settled(ui, capAt(750));
+  pointer('pointerup', handle, start + 120);
+  await settled(ui, 0);
+  expect(readInterface(INNER_SIDEBAR_WIDTH_STORAGE_KEY)).toBe(capAt(750));
+  await act(async () => ui.expand()!.click());
+  await settled(ui, capAt(750));
+  for (const width of [699, 700, 699]) {
+    blockBox.style.width = width + 'px';
+    await settled(ui, capAt(width));
+    expect(ui.handle()).not.toBeNull();
+  }
 });

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
-import { writeInterface } from '@/lib/workspace/workspace';
+import { readInterface, writeInterface } from '@/lib/workspace/workspace';
 import { createReactHarness } from '../../../../../../../tests/support/testHarness';
 import { act } from 'react';
 import { runInAction } from 'mobx';
 import { WorkspaceLayout, WorkspaceContentLayout } from '@renderer/lib/layout/workspace-layout';
-import { INNER_SIDEBAR_BODY_MIN_PX, INNER_SIDEBAR_WIDTH_STORAGE_KEY, WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
+import { INNER_SIDEBAR_WIDTH_STORAGE_KEY, WorkspaceLayoutContextProvider } from '@renderer/lib/layout/layout-provider';
 import { SessionLocalizationProvider } from '@renderer/localization/localization-provider';
 import { ScreenHomeColumn } from '@renderer/features/sidebar/home-column';
 import { setScreenColumnFolded } from '@renderer/features/sidebar/inner-sidebar-fold';
@@ -103,8 +103,8 @@ async function renderDesktop(theme: 'light' | 'dark', inner: boolean, folded = f
   return { shell: shell.getBoundingClientRect(), list: list.getBoundingClientRect(), surface, column, content };
 }
 
-it('keeps both edges reachable after widening the list and then the topics', async () => {
-  const { content, surface } = await renderDesktop('light', true);
+it('saves a drag across the fold boundary and automatically folds until there is room again', async () => {
+  const { surface } = await renderDesktop('light', true);
   const drag = async (edge: string, x: number) => {
     const handle = harness.container.querySelector<HTMLElement>(edge)!;
     const rect = handle.getBoundingClientRect();
@@ -117,18 +117,11 @@ it('keeps both edges reachable after widening the list and then the topics', asy
   await drag('[data-sidebar-resize-handle]', 346);
   await expect.poll(() => Math.abs(surface.clientWidth - 750)).toBeLessThanOrEqual(2);
   await drag(inner, 712);
-  await expect.poll(() => content.clientWidth).toBe(INNER_SIDEBAR_BODY_MIN_PX);
-  await drag(inner, 575);
-  await expect.poll(() => content.clientWidth).toBeGreaterThan(510);
-});
-
-it('fits a wide saved list to a smaller window and restores the choice when space returns', async () => {
-  writeInterface('gugu.taskpage.sidebarWidth', 520);
-  await page.viewport(800, 700);
-  const { surface } = await renderDesktop('light', false);
-  await expect.poll(() => surface.getBoundingClientRect().left).toBe(320);
-  await page.viewport(1400, 700);
-  await expect.poll(() => surface.getBoundingClientRect().left).toBe(520);
+  await expect.poll(() => harness.container.querySelector(inner)).toBeNull();
+  const saved = readInterface<number>(INNER_SIDEBAR_WIDTH_STORAGE_KEY);
+  expect(saved).toBe(Math.round(surface.clientWidth * 0.4));
+  await page.viewport(1300, 700);
+  await expect.poll(() => surface.querySelector<HTMLElement>('[data-panel-slot="inner"]')!.clientWidth).toBe(saved);
 });
 
 for (const theme of ['light', 'dark'] as const) {
