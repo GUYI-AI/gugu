@@ -8,7 +8,7 @@ import { cloudComputer } from '../devices/cloudComputer'
 import { accountCanPurchase } from './purchaseFact'
 import { refreshSpendingPower } from './useSpendingPower'
 import { cloudComputerUsage, myCloudComputer } from './myCloudComputer'
-import { computerOrderArgs, computerReceipt, computerRefusal, computerTarget, type ComputerOrder, type ComputerRefusal, type MyCloudComputer } from './cloudComputerOrder'
+import { computerReceipt, computerRefusal, computerTarget, type ComputerOrder, type ComputerRefusal, type MyCloudComputer } from './cloudComputerOrder'
 
 // Personal membership purchases and access to a shared balance are separate decisions.
 export function offersComputerPurchase(billing: MyCloudComputer) {
@@ -54,7 +54,9 @@ export async function submitComputerOrder(order: ComputerOrder): Promise<Outcome
       if (reason) return { ok: false, reason }
     }
     unresolved = true
-    const { data, error } = await schema.rpc('buy_cloud_computer', computerOrderArgs(order)).abortSignal(AbortSignal.timeout(30_000))
+    const { data, error } = await schema.rpc('buy_cloud_computer', {
+      p_request_id: order.requestId, p_offer: order.offer.quote, p_member_id: order.memberId, p_machine_id: order.machineId,
+    }).abortSignal(AbortSignal.timeout(30_000))
     if (!owner() || pending.get() !== entry) return { ok: false, reason: 'forbidden' }
     if (error) {
       const refusal = computerRefusal(error.message) ?? (error.code === '42501' ? 'forbidden' : error.code === 'PGRST202' ? 'not_on_sale' : undefined)

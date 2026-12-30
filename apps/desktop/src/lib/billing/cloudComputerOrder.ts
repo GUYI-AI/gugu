@@ -96,10 +96,6 @@ export function prepareComputerOrder(actor: string, billing: MyCloudComputer, me
     memberName: target.member?.name ?? null, offer, previousEnd: target.machineId ? target.mine?.endsAt ?? null : null }
 }
 
-export function computerOrderArgs(order: ComputerOrder) {
-  return { p_request_id: order.requestId, p_offer: order.offer.quote, p_member_id: order.memberId, p_machine_id: order.machineId }
-}
-
 export function computerReceipt(value: unknown, order: ComputerOrder) {
   const row = object(value)
   // A retried delivery may have become active while its first answer was in flight.

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { computerOrderArgs, computerReceipt, computerTarget, parseMyCloudComputer, prepareComputerOrder, type MyCloudComputer } from '@/lib/billing/cloudComputerOrder'
+import { computerReceipt, computerTarget, parseMyCloudComputer, prepareComputerOrder, type MyCloudComputer } from '@/lib/billing/cloudComputerOrder'
 import { checkComputerOrder, offersComputerPurchase, submitComputerOrder } from '@/lib/billing/cloudComputerCheckout'
 
 const mock = vi.hoisted(() => ({
@@ -46,7 +46,7 @@ describe('cloud computer credit checkout', () => {
 
   it('passes the untouched quote, never a client-selected payer, then refreshes the buyer’s account', async () => {
     const order = draft(personal, null)
-    expect(computerOrderArgs(order).p_offer).toBe(quote)
+    expect(order.offer.quote).toBe(quote)
     mock.signal.mockResolvedValueOnce({ data: received(order), error: null })
     await expect(submitComputerOrder(order)).resolves.toEqual({ ok: true, endsAt: null })
     expect(mock.rpc).toHaveBeenCalledWith('buy_cloud_computer', {
@@ -62,16 +62,18 @@ describe('cloud computer credit checkout', () => {
     const order = draft({ ...team, on_sale: [...team.on_sale, { ...quote, plan_id: 'other' }] }, 'one')
     expect(offersComputerPurchase(mock.current!)).toBe(true)
     expect(computerTarget(mock.current!, 'one').offers.map(row => row.planId)).toEqual(['fixture'])
-    expect(computerOrderArgs(order)).toEqual({ p_request_id: order.requestId, p_member_id: 'one', p_offer: quote, p_machine_id: live.machine_id })
     expect(() => prepareComputerOrder('buyer', mock.current!, 'one', 'other')).toThrow()
     expect(() => prepareComputerOrder('buyer', mock.current!, 'unlisted', 'fixture')).toThrow()
     expect(() => prepareComputerOrder('buyer', mock.current!, null, 'fixture')).toThrow()
     expect(() => computerReceipt({ ...received(order), member_id: 'two' }, order)).toThrow()
     mock.signal.mockResolvedValueOnce({ data: received(order), error: null })
     await expect(submitComputerOrder(order)).resolves.toEqual({ ok: true, endsAt: '2030-01-31T00:00:00Z' })
+    expect(mock.rpc).toHaveBeenCalledWith('buy_cloud_computer', {
+      p_request_id: order.requestId, p_member_id: 'one', p_offer: quote, p_machine_id: live.machine_id,
+    })
     expect(mock.tag).toHaveBeenCalledWith('shared-billing')
     expect(mock.balance).not.toHaveBeenCalled()
-    expect(computerOrderArgs(draft(team, 'two')).p_machine_id).toBeNull()
+    expect(draft(team, 'two').machineId).toBeNull()
   })
 
   it('does not submit when a session, configuration, period or permission changed', async () => {
