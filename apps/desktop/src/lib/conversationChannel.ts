@@ -7,7 +7,6 @@ import type { Channels } from './connection/channels'
 import type { Clock } from './connection/clock'
 import type { Link } from './connection/link'
 import { rendererLogger } from './log'
-import { chatSendTimings } from './chatSendTiming'
 import { isBlockedSender } from './safety/blockedSenders'
 import { readRosterSeats, type RosterSeat } from './sync/rosterSeats'
 
@@ -356,11 +355,6 @@ export function attachConversationChannel(chatId: string, viewerId: string, at: 
       return
     }
     if (event.kind === 'room') { noteRoom(event.room, event.v, event.seats); return }
-    // Only the live channel, after validation. A gap-fill row is not a socket receipt.
-    if (event.kind === 'message' && event.message.message?.sender_user_id === viewerId) {
-      const timing = chatSendTimings.get(event.message.id)
-      if (timing) timing.echo ??= performance.now()
-    }
     if (held !== null && event.ev <= held) return
     pending.set(event.ev, event)
     if (held !== null) void serial(drain)

@@ -11,7 +11,7 @@ import {
 } from 'electron'
 import { autoUpdater } from 'electron-updater'
 import { existsSync, readFileSync } from 'fs'
-import { dirname, join } from 'path'
+import { join } from 'path'
 import { createLogger } from './lib/logger'
 import { purgeStaleUpdaterCache, updaterCacheBaseDir } from './updaterCache'
 import { installerFailureLogPath, reportInstallerFailures } from './installer-failure-log'
@@ -371,9 +371,6 @@ export function createUpdateHost(deps: UpdateHostDeps) {
     // NSIS shows installation progress and relaunches the app when installation finishes.
     handOff: () => {
       emitUpdateStatus({ success: true, status: 'installing', updateInfo: updaterState.current.updateInfo })
-      // The installer inherits this and updates this installation when the machine has two (update-pages.nsh).
-      // Not the updater's installDirectory: Node quotes a `/D=` path with spaces, and NSIS keeps the quote.
-      process.env.GUGU_UPDATE_FROM = dirname(process.execPath)
       autoUpdater.quitAndInstall(false, true)
     },
     quitApp: () => app.quit(),
