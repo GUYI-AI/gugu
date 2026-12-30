@@ -232,6 +232,17 @@ export async function ownAgentCard(agentId: string): Promise<ExtensionAgentCard 
   return agentCardOf(identity, me.userId, devices, faces[id] ?? null);
 }
 
+/** The computer one of this account's agents is on; null: not theirs, removed, or on none. */
+export async function ownAgentDevice(agentId: string): Promise<string | null> {
+  const me = await signedIn();
+  if (!me) throw new AppFileError('failed', 'Not signed in');
+  const { data, error, status } = await createBearerSupabaseClient(me.token, 'identity')
+    .from('users').select('device_id, owner_user_id, removed_at').eq('id', agentId.replace(/^user:/, '')).maybeSingle();
+  if (error) throw dbFailure({ error, status });
+  const agent = data as { device_id: string | null; owner_user_id: string | null; removed_at: string | null } | null;
+  return agent && agent.owner_user_id === me.userId && !agent.removed_at ? agent.device_id : null;
+}
+
 /** `<gugu-device-picker own>` (89): a computer of this account as its button shows it; no id: this one; null: not theirs. */
 export async function ownDeviceCard(deviceId: string | undefined): Promise<ExtensionDeviceCard | null> {
   const { otherMachines } = await import('@main/core/sessions/session-family');

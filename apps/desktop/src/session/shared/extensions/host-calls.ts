@@ -50,6 +50,7 @@ export const HOST_CALLS = {
   navigationGo: { verb: 'navigationGo' },
   navigationClaimBack: { verb: 'navigationClaimBack', pack: (claimed: boolean) => ({ claimed }) },
   showContextMenu: { verb: 'showContextMenu' },
+  installOn: { verb: 'installOn' },
   /** `<gugu-device-picker>` (81) calls these: from its press, and with `own` (89) to draw the computer it holds. */
   chooseDevice: { verb: 'chooseDevice' },
   deviceCard: { verb: 'deviceCard', pack: (deviceId?: string) => (deviceId ? { device: deviceId } : {}) },

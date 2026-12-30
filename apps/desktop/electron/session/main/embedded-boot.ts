@@ -186,6 +186,7 @@ import { adoptLegacySessionNames } from '@main/core/sessions/renameSession'
 import { setAgentSessionHost } from '@main/core/sessions/agent-session-controller'
 import { answerAppCall, answerAppHistory, answerAppMessage } from '@main/core/apps/app-call-from-machine'
 export { answerAppMessage, answerAppCall, answerAppHistory, spawnAgentForApp, setAgentSessionHost }
+export { answerAppBundle, answerAppPut } from '@main/core/apps/app-on-computer'
 import { readAcpSessionSummaries } from '@main/core/acp/session-summary-reader'
 import { setLogFileOwner } from '@main/lib/file-logger'
 import { sessionProcess } from '@main/core/sessions/session-process'

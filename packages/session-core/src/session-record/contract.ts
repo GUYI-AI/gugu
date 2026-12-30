@@ -753,7 +753,7 @@ export interface SessionTimeline {
 export const AGENT_SESSION_ACTIONS = [
   'activity_list', 'activity_context', 'peers', 'locate', 'list_harnesses', 'list_models', 'spawn', 'children', 'message',
   'get', 'get_many', 'stop', 'archive', 'set_parent', 'schedule_list', 'schedule_cancel', 'app_install', 'app_manage', 'app_call',
-  'app_history',
+  'app_history', 'app_bundle', 'app_put',
 ] as const;
 
 /** An App spawn's `chat` that leaves the agent outside any chat (session_spawn has no such value: spawnTreeHome). */
@@ -816,6 +816,20 @@ export type AppSpawnAction = { action: 'spawn'; prompt: string; spawn: {
 export type AppMessageAction = { action: 'message'; session_ids: [string]; text: string } & AppMessageOptions;
 /** App 调用方读那台机器上一个 agent 的一页对话(`agents:history:all-machines`);`before` 是上一页给的游标。答一页,超过 `APP_CALL_MAX_BYTES` 就少给几轮。 */
 export type AppHistoryAction = { action: 'app_history'; session_ids: [string]; before?: number };
+
+/** One of the person's computers puts an App on another (`gugu.installOn`). */
+export type AppPutAction = {
+  action: 'app_put';
+  origin: 'market' | 'folder' | 'attachment' | 'preinstalled' | 'fork';
+  version: string;
+  digest: string;
+  /** The App's identity across computers (`publisher/id`). */
+  key: string;
+  publisher?: { id: string; name?: string };
+};
+/** One chunk of the package of an App installed there, for the computer it is put on. */
+export type AppBundleAction = { action: 'app_bundle'; digest: string; offset: number };
+export type AppBundlePart = { total: number; data: string };
 
 /**
  * App 调用方让那台机器替它的页面做一个「跟着会话的机器」的动词(页面在那台机器的一条会话里;owner 10-16「程序跟着数据」):

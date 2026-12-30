@@ -1533,6 +1533,11 @@ const pageDispatchHandlers = {
     const { ownDeviceCard } = await import('@main/core/apps/app-files');
     return await ownDeviceCard(picked === LOCAL_DEVICE ? undefined : picked);
   },
+  /** API 91 This App, on another of the person's computers (app-on-computer.ts); only for a page they work. */
+  async installOn(caller, args) {
+    if (thePage(caller).operator.kind === 'agent') throw Object.assign(new Error('An App is put on a computer only from a page the person works'), { code: 'unavailable' });
+    return (await import('./app-on-computer')).installOn(caller.extensionId, args);
+  },
   async deviceCard(_caller, args) {
     const [{ ownDeviceCard }, { appDeviceId }] = await Promise.all([import('@main/core/apps/app-files'), import('@shared/extensions/machine-call')]);
     return await ownDeviceCard(args.device === undefined ? undefined : appDeviceId(args.device));

@@ -419,6 +419,8 @@ export interface GuguApi {
   sendToBackground(message: unknown): Promise<unknown>;
   /** What the background page broadcast. */
   onBackgroundMessage(handler: (message: unknown) => void): Off;
+  /** Puts your App on another of the person's computers, the one of `agent` (`user:<uuid>`) or `device` (`device:<id>`), as a first install there gives it (what they took back or narrowed here does not go with it); nothing is asked. Resolves once it is there; `installed: false`: it had this or a newer version. @since 91 */
+  installOn(target: { agent: string } | { device: string }): Promise<{ installed: boolean }>;
   /** To all your live pages; `0` is normal. */
   broadcastToViews(message: unknown): Promise<{ delivered: number }>;
   /** A page's `sendToBackground`; `from` is its context, stamped by gugu. */
