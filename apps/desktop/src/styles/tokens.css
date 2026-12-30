@@ -1288,7 +1288,7 @@ input {
 }
 
 /* An agent's status mark in its avatar's corner (Avatar.tsx, AgentStatusCorner): the running glyph on a small
-   see-through round backing; the solid marks without one (.av-status--solid). */
+   see-through round backing. Static signs and startup arcs have no backing (.av-status--solid). */
 .av-status {
   position: absolute;
   right: -2px;
@@ -1306,7 +1306,6 @@ input {
   pointer-events: none;
 }
 
-/* The solid marks (needs you, error, offline) are opaque shapes of their own: no backing. */
 .av-status--solid {
   background: none;
 }
@@ -1657,8 +1656,7 @@ body.barcode-scanner-active #root {
   --warn-tint: color-mix(in srgb, var(--warn) 14%, transparent);
   /* An agent's status marks (AgentContactStatusMark, one component for every surface): running and parked are the running
      glyph (uncoloured); needs you, error and offline are solid shapes with a sign knocked out (AgentMarkGlyph, owner 11-24
-     design sheet), coloured only here. One pair per theme — the dark theme takes the lighter step and knocks the sign
-     out in the ground colour. */
+     design sheet). Starting and resuming use a single colour each for the arc and its faded track. */
   --agent-mark-warn: #fbbf24;
   --agent-mark-warn-ink: #0f0f0f;
   --agent-mark-error: #f87171;
@@ -1666,9 +1664,7 @@ body.barcode-scanner-active #root {
   --agent-mark-offline: #8f8f8f;
   --agent-mark-offline-ink: #0f0f0f;
   --agent-mark-starting: #60a5fa;
-  --agent-mark-starting-ink: #0f0f0f;
-  --agent-mark-resuming: #60a5fa;
-  --agent-mark-resuming-ink: #0f0f0f;
+  --agent-mark-resuming: #3fb6c9;
   /* 版本控制里的「冲突」「已合并」:会话页 diff 视图的两种状态字,两套主题同值(从 session/renderer/index.css 搬来)。 */
   --vcs-conflict: color(display-p3 0.9 0.45 0.2);
   --vcs-merged: color(display-p3 0.523 0.318 0.751);
@@ -1682,9 +1678,7 @@ body.barcode-scanner-active #root {
   --agent-mark-offline: #8a8b8c;
   --agent-mark-offline-ink: #ffffff;
   --agent-mark-starting: #2563eb;
-  --agent-mark-starting-ink: #ffffff;
-  --agent-mark-resuming: #2563eb;
-  --agent-mark-resuming-ink: #ffffff;
+  --agent-mark-resuming: #0b7d8e;
   --danger-tint: #ef444414;
   --danger-tint-press: #ef444424;
 }
