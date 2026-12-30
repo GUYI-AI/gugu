@@ -179,6 +179,11 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
   let lastUtterance = seam.utterance;
   let lastStep: RunLogStep | null = null;
 
+  // A late result may still arrive. Stop its clock at the header's boundary without mutating the transcript.
+  const historicalCompaction = (item: ChatItem | SyntheticItem) =>
+    item.kind === 'compaction' && item.status === 'in_progress' && !liveProcess(item.id)
+      ? { ...item, status: 'historical' as const } : undefined;
+
   const processItem = (item: ChatItem | SyntheticItem, folds?: readonly FoldGate[], owner = conversationOwner): void => {
     if (isSubagentChild(item)) return;
     const hook = ctx.agentConversation ? processHookNotice(item as ChatItem) : null;
@@ -191,14 +196,11 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
     stampGroupRoles(group);
     if (group.length === 0) return;
     const activity = activityEvent ?? (ctx.agentConversation && item.kind === 'message' ? incomingActivity(item, ctx) : null);
+    const historical = historicalCompaction(item);
     for (const unit of group) {
       if (owner) unit.conversationProcessOwner = owner;
       if (paragraph) unit.rvParagraph = paragraph;
-      // The provider may still report the result after this process ends. Stop its clock
-      // at the same boundary as the header, without settling or mutating the transcript.
-      if (item.kind === 'compaction' && item.status === 'in_progress' && !liveProcess(item.id)) {
-        unit.data = { ...item, status: 'historical' };
-      }
+      if (historical) unit.data = historical;
       if (activity) unit.activityEvent = activity;
       if (ctx.revealAllFolds && folds) unit.folds = folds;
       if (chrome) unit.chrome ??= chrome;

@@ -159,12 +159,29 @@ function outlives(item: ChatItem, at: number | undefined, turn: TranscriptTurn, 
   return completedAt !== undefined ? completedAt > at : active && 'status' in item && item.status === 'running';
 }
 
+type Steer = { block: ConversationBlock; id: string; at: number | undefined; moved: ChatItem[] };
+
+function placeMovedSteps(blocks: ConversationBlock[], { block, id, at, moved }: Steer, turn: TranscriptTurn, active: boolean): void {
+  if (!moved.length) return;
+  const index = blocks.indexOf(block) + 1;
+  const finishedAt = at === undefined ? undefined : Math.max(at, ...moved.map(item => ('completedAt' in item ? item.completedAt : undefined) ?? at));
+  const next = blocks[index];
+  if (next?.kind === 'segment') {
+    next.items = [...moved, ...next.items];
+    if (next.endedAt !== undefined && finishedAt !== undefined) next.endedAt = Math.max(next.endedAt, finishedAt);
+  } else {
+    const last = index === blocks.length;
+    blocks.splice(index, 0, { kind: 'segment', id: `${turnProcessId(turn.id)}@${id}`, items: moved, live: active && last,
+      idleMs: 0, resumedIdleMs: 0, startedAt: at, endedAt: !active && last ? turn.endedAt ?? finishedAt : finishedAt });
+  }
+}
+
 /** Moves each step that outlived what the person said from the line above it to the line under the last such message. */
 function followSteers(blocks: ConversationBlock[], turn: TranscriptTurn, active: boolean): void {
-  const steers = blocks.flatMap(block => {
+  const steers = blocks.flatMap<Steer>(block => {
     if (block.kind !== 'input' || block.item.kind !== 'message' || block.item.role !== 'user') return [];
     const at = conversationEventAt(block.item);
-    return [{ block, id: block.item.id, at, moved: [] as ChatItem[] }];
+    return [{ block, id: block.item.id, at, moved: [] }];
   });
   if (!steers.length) return;
   // Only the lines emptied here go: a turn that failed or was stopped keeps an empty line to say so.
@@ -180,20 +197,7 @@ function followSteers(blocks: ConversationBlock[], turn: TranscriptTurn, active:
     });
     if (had && !block.items.length) emptied.add(block);
   }
-  for (const { block, id, at, moved } of steers) {
-    if (!moved.length) continue;
-    const index = blocks.indexOf(block) + 1;
-    const finishedAt = at === undefined ? undefined : Math.max(at, ...moved.map(item => ('completedAt' in item ? item.completedAt : undefined) ?? at));
-    const next = blocks[index];
-    if (next?.kind === 'segment') {
-      next.items = [...moved, ...next.items];
-      if (next.endedAt !== undefined && finishedAt !== undefined) next.endedAt = Math.max(next.endedAt, finishedAt);
-    } else {
-      const last = index === blocks.length;
-      blocks.splice(index, 0, { kind: 'segment', id: `${turnProcessId(turn.id)}@${id}`, items: moved, live: active && last,
-        idleMs: 0, resumedIdleMs: 0, startedAt: at, endedAt: !active && last ? turn.endedAt ?? finishedAt : finishedAt });
-    }
-  }
+  for (const steer of steers) placeMovedSteps(blocks, steer, turn, active);
   // A line that held only such steps has nothing left to show.
   for (let index = blocks.length - 1; index >= 0; index--) {
     const block = blocks[index]!;

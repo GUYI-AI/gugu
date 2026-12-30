@@ -815,6 +815,18 @@ function foldNewMessage(
   return normalizeToolStructure([...base, newMsg], turnId);
 }
 
+function compactionDetails(event: Extract<FoldEvent, { kind: 'compaction' }>) {
+  return {
+    // 开场那条只报「在压」,token 数要等终报才有 ⇒ 一律「有才盖」,
+    // ❌ 别无条件展开 event,那会把开场已经记下的字段抹成 undefined。
+    ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
+    ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
+    ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
+    ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
+    ...(event.error !== undefined ? { error: event.error } : {}),
+  };
+}
+
 function foldCompaction(
   flatItems: TranscriptItem[],
   event: Extract<FoldEvent, { kind: 'compaction' }>,
@@ -837,13 +849,7 @@ function foldCompaction(
       // 终报带的摘要是**权威版**(RFD: "authoritative final replacement"),覆盖流式拼的那份;
       // 不带就保留已经拼好的,❌ 别把它清空。
       ...(event.summary !== undefined ? { summary: event.summary } : {}),
-      // 开场那条只报「在压」,token 数要等终报才有 ⇒ 一律「有才盖」,
-      // ❌ 别无条件展开 event,那会把开场已经记下的字段抹成 undefined。
-      ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
-      ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
-      ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
-      ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
-      ...(event.error !== undefined ? { error: event.error } : {}),
+      ...compactionDetails(event),
     };
     return normalizeToolStructure(
       base.map((it, i) => (i === idx ? updated : it)),
@@ -860,11 +866,7 @@ function foldCompaction(
     startedAt: at,
     ...(event.unclocked ? { unclockedStart: true as const } : {}),
     ...(finished ? { completedAt: stampAt } : {}),
-    ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
-    ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
-    ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),
-    ...(event.durationMs !== undefined ? { durationMs: event.durationMs } : {}),
-    ...(event.error !== undefined ? { error: event.error } : {}),
+    ...compactionDetails(event),
   };
   return normalizeToolStructure([...base, row], turnId);
 }
