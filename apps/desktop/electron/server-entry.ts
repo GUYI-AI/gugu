@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import Module from 'node:module'
 import readline from 'node:readline'
+import type { Contribution } from '../shared/asset-handoff'
 import path from 'node:path'
 import { packageBinary } from './server/server-account-versions'
 import { isProcessAlive } from './server/process-alive'
@@ -308,6 +309,7 @@ async function runDesktopAccount(): Promise<void> {
     'device-slept': async (command) => { accountWindowCalls().deviceSlept(command as ConfirmedSleep); return {} },
     'host-resumed': async () => { accountWindowCalls().hostResumed(); return {} },
     'busy-sessions': async () => ({ sessions: await accountWindowCalls().busySessions() }),
+    'asset-handoff': async command => ({ handoff: await accountWindowCalls().handoff((command as { request: Contribution }).request) }),
     'stop-terminals': async () => ({ running: await accountWindowCalls().stopTerminals() }),
   }, report)
   void reportServingToWindow(accountServing(), report)

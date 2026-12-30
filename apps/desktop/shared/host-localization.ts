@@ -33,6 +33,11 @@ const HOST_CATALOG = {
         key: '已按键', navigate: '已打开网页', reload: '已刷新网页', view: '已查看网页',
       },
     },
+    assetHandoff: {
+      title: '将所选内容交给当前组织？',
+      detail: '确认后会上传以下智能体的工作对话或补交下列群文件。请先确认其中没有不应交出的个人信息或密钥。',
+      records: '工作对话　{name}', file: '群文件　{name}', cancel: '取消', confirm: '同意并上传',
+    },
     /** 账号的会话进程起不来时窗口上那张错误单(account-process/account-process-host.ts)。 */
     accountProcess: {
       title: '这个账号的任务没能启动',
@@ -617,6 +622,11 @@ const HOST_CATALOG = {
         move: 'Moved the pointer', scroll: 'Scrolled', click: 'Clicked', type: 'Typed',
         key: 'Pressed a key', navigate: 'Opened the page', reload: 'Reloaded the page', view: 'Read the page',
       },
+    },
+    assetHandoff: {
+      title: 'Share the selected items with this organization?',
+      detail: 'This uploads the listed agents’ work conversations or the selected group files. Check for personal data or credentials before continuing.',
+      records: 'Work conversations  {name}', file: 'Group file  {name}', cancel: 'Cancel', confirm: 'Agree and upload',
     },
     accountProcess: {
       title: "This account's tasks could not start",
