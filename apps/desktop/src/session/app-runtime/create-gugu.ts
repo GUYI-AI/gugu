@@ -3,7 +3,7 @@ import { BRIDGE_VERBS } from '@shared/extensions/bridge-protocol';
 import { coded, guguError, type GuguHost } from './host';
 import { selectionMenuApi } from './selection-menu';
 import { filesApi } from './create-gugu-files';
-import { cloudPart, dispatchPart, navigationPart, readersPart, viewsPart } from './create-gugu-parts';
+import { accountPart, cloudPart, dispatchPart, navigationPart, readersPart, viewsPart } from './create-gugu-parts';
 
 /**
  * `gugu` itself, built on a host — the same object wherever an App runs (F16): a page (desktop webview or
@@ -45,7 +45,7 @@ export function createGugu(
   // `files.onChanged`) are host halves.
   const api: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
-    if (['navigationGo', 'navigationClaimBack', 'onBack', 'appFiles', 'chats', 'clipboard', 'bindings', 'messages', 'prompts', 'credentials', 'cloud', 'framed', 'program', 'background', 'sessions', 'theme', 'onFilesChanged', 'onDownloadProgress', 'onCloudHeard', 'onSchedulesChanged', 'modal', 'onModalFocus', 'projection', 'onProjection', 'onProjectionSource', 'pages', 'onTaskPage', 'surfaces', 'onSurface'].includes(key)) continue;
+    if (['navigationGo', 'navigationClaimBack', 'onBack', 'appFiles', 'chats', 'clipboard', 'bindings', 'messages', 'prompts', 'credentials', 'cloud', 'framed', 'program', 'background', 'sessions', 'theme', 'onFilesChanged', 'onDownloadProgress', 'onCloudHeard', 'onSchedulesChanged', 'account', 'onAccountValue', 'modal', 'onModalFocus', 'projection', 'onProjection', 'onProjectionSource', 'pages', 'onTaskPage', 'surfaces', 'onSurface'].includes(key)) continue;
     api[key] = typeof value === 'function' && verbs.has(key) ? coded(value as (...args: never[]) => unknown) : value;
   }
   api.files = files;
@@ -90,6 +90,7 @@ export function createGugu(
   }
   Object.assign(api, readersPart(raw));
   Object.assign(api, cloudPart(raw, host));
+  Object.assign(api, accountPart(raw, host));
   // The host's markdown rendering for a page (markdown-entry.ts): links in it go through this very `gugu`.
   if (load.markdown) {
     const loadMarkdown = load.markdown;

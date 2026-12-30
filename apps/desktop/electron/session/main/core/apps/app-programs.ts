@@ -557,7 +557,8 @@ export async function revokeAppPrograms(appId: string): Promise<void> {
 function armIdle(instance: Instance): void {
   instance.idleTimer = setTimeout(() => {
     if (instance.calls > 0 || instance.stopping) return;
-    if ((instance.transport.surface?.openFiles() ?? 0) > 0) armIdle(instance);
+    const surface = instance.transport.surface;
+    if (surface && (surface.openFiles() > 0 || surface.watching())) armIdle(instance);
     else void stop(instance).catch(reportStopFailure);
   }, IDLE_MS);
   instance.idleTimer.unref?.();

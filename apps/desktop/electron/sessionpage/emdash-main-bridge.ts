@@ -133,6 +133,7 @@ export {
   spawnAgentForApp,
   answerAppCall,
   answerAppBundle,
+  accountValuesChanged,
   answerAppPut,
   answerAppHistory,
   // @@@2374 —— `gugu_session` 的 app_* 动作分派。宿主(main.ts)按 `EmdashBridgeModule`

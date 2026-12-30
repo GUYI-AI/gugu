@@ -1,8 +1,9 @@
 import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
-import { machineKeyOf } from '@gugu/core/shared/deviceMachines'
+import { isPhoneDevice } from '@gugu/core/cloud/devices'
+import { deviceMachines, machineKeyOf, orderMachineList } from '@gugu/core/shared/deviceMachines'
 import type { Device } from '@gugu/core/shared/types/chat'
 import { encodeTypedId } from '@gugu/core/shared/typedId.mjs'
-import type { ExtensionAgentCard, ExtensionDeviceCard } from './bridge-protocol'
+import type { ExtensionAgentCard, ExtensionComputer, ExtensionDeviceCard } from './bridge-protocol'
 
 /** An agent's identity row, as much as its card reads. */
 export interface AgentCardIdentity {
@@ -50,4 +51,15 @@ export function deviceCardOf(devices: readonly Device[], deviceId: string | unde
     online: rows.some((row) => deviceAcceptsWork(row)),
     thisComputer: rows.some((row) => row.is_current_device === true),
   }
+}
+
+/** `gugu.computers()`: the person's computers (phones are not), one a machine, this one first and then by name. */
+export function computersOf(devices: readonly Device[], locale: string): ExtensionComputer[] {
+  const endpoints = devices.filter((row) => !isPhoneDevice(row))
+  const computers = deviceMachines(endpoints).map(({ device, configurations }) => {
+    // This computer is named by the registration that is this gugu, which is not always the one seen last.
+    const id = (configurations.find((row) => row.is_current_device === true) ?? device).device_id
+    return { ...deviceCardOf(configurations, id)!, screen: configurations.some((row) => row.capabilities.host_kind !== 'server') }
+  })
+  return orderMachineList(computers, (one) => ({ local: one.thisComputer, label: one.name, id: one.id }), locale)
 }

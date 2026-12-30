@@ -159,6 +159,50 @@ export function cloudPart(raw: RawHost, host: GuguHost): Record<string, unknown>
   return api;
 }
 
+/**
+ * `gugu.account` (91), where the host has it. `watch(key, fn)` keeps one host watch per key however many handlers; a
+ * handler that joins later is given the value already heard. A watch the host refuses is reported as the App's error.
+ */
+export function accountPart(raw: RawHost, host: GuguHost): Record<string, unknown> {
+  const { account, onAccountValue } = raw;
+  if (!account || !onAccountValue) return {};
+  type Watched = { handlers: Set<(value: unknown) => void>; last?: { value: unknown } };
+  const watched = new Map<string, Watched>();
+  let hearing: (() => void) | null = null;
+  const watch = (key: unknown, handler: (value: unknown) => void): (() => void) => {
+    if (typeof key !== 'string' || !key) throw guguError('invalid', 'account.watch(key, fn) names a key');
+    if (typeof handler !== 'function') throw guguError('invalid', 'account.watch(key, fn) takes a function');
+    hearing ??= onAccountValue((heardKey, value) => {
+      const entry = watched.get(heardKey);
+      if (!entry) return;
+      entry.last = { value };
+      for (const fn of entry.handlers) fn(value);
+    });
+    let entry = watched.get(key);
+    if (!entry) {
+      const mine: Watched = entry = { handlers: new Set([handler]) };
+      watched.set(key, mine);
+      coded(account.watch)(key, true).catch((error: unknown) => {
+        if (watched.get(key) === mine) watched.delete(key);
+        void host.reportError(`gugu.account.watch(${key}): ${error instanceof Error ? error.message : String(error)}`).catch(() => undefined);
+      });
+    } else {
+      const mine = entry;
+      mine.handlers.add(handler);
+      const last = mine.last;
+      // Not told twice: a change heard before this runs has already told it.
+      if (last) queueMicrotask(() => { if (mine.handlers.has(handler) && mine.last === last) handler(last.value); });
+    }
+    return () => {
+      const current = watched.get(key);
+      if (!current?.handlers.delete(handler) || current.handlers.size > 0) return;
+      watched.delete(key);
+      void account.watch(key, false).catch(() => undefined);
+    };
+  };
+  return { account: Object.freeze({ get: coded(account.get), set: coded(account.set), watch }) };
+}
+
 function createCloudListener(
   host: GuguHost,
   cloud: NonNullable<GuguHost['cloud']>,

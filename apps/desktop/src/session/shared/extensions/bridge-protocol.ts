@@ -254,9 +254,13 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // `unavailable` on a page an agent works, as the two pickers are.
 // 90 (app-dispatch-core.ts): `gugu.dispatch(text, { to: { agent }, arrival })`: a line the agent reads beside the message, as
 // that App's words, and not part of the message. An older host ignores it.
-// 91 (app-on-computer.ts): `gugu.installOn({ agent } | { device })` puts this App on that computer, asking nothing.
-// An older host has no such call.
+// 91: `gugu.computers()`, the person's computers; `gugu.account`, small values of an App kept in the account and the same on
+// all of them (account-app-values.ts); `gugu.installOn`, this App on one of them (app-on-computer.ts). An older host has none.
 export const EXTENSION_API_VERSION = 91;
+
+/** `gugu.account`: a key's shape, and the most one value and all of one App's values are as JSON, in bytes. */
+export const ACCOUNT_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const ACCOUNT_VALUE_MAX = 4 * 1024, ACCOUNT_VALUES_MAX = 16 * 1024;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -367,7 +371,7 @@ export type ExtensionContextOperator = { kind: 'person'; guguNumber?: number | n
  * only which of these are present — never which calls it may make, nor what a call means. Every call names its target
  * (a chat, a session, a file) itself, from these facts or anywhere else.
  */
-/** The computer the person picked in this App's `<gugu-device-picker>`: all an App is told of their computers without a capability. */
+/** The computer the person picked in this App's `<gugu-device-picker>`, as its context says it. */
 export interface ExtensionDevice {
   /** `device:<id>`, as `callProgram`'s `device` and `dispatch`'s `spawn.device` take it. */
   id: string;
@@ -388,6 +392,9 @@ export interface ChooseDeviceArgs { x: number; y: number; width: number; height:
 
 /** The computer a `<gugu-device-picker own>` shows. */
 export interface ExtensionDeviceCard extends ExtensionDevice { thisComputer: boolean }
+
+/** One of the person's computers as `gugu.computers()` says it; `screen: false`: a server, with no window of its own. */
+export interface ExtensionComputer extends ExtensionDeviceCard { screen: boolean }
 
 /** One of the person's agents as `<gugu-agent-picker>`'s button shows it. */
 export interface ExtensionAgentCard {
@@ -855,6 +862,8 @@ export type ExtensionHostEvent =
    * again before each; once it is gone the host stops listening and says nothing more.
    */
   | { type: 'schedulesChanged'; binding: string }
+  /** `gugu.account.watch`: the value of a key this App watches, now and after each change; `null`: none. */
+  | { type: 'accountValue'; key: string; value: unknown }
   /** What this page hears of its own topic (`gugu.cloud.on`): a broadcast's payload, or that it is (re)subscribed: read again then. */
   | { type: 'cloudHeard'; topic: string; event: string; heard: { subscribed: true } | { payload: Record<string, unknown> } }
   /**
@@ -1095,6 +1104,11 @@ export const BRIDGE_VERBS = {
   cloudProgramWrite: { needs: null, hosts: ['program'] },
   cloudSubscribe: { needs: null, hosts: ['page', 'phone'] },
   cloudUnsubscribe: { needs: null, hosts: ['page', 'phone'] },
+  /** API 91 (app-account-values.ts): the person's computers, and an App's own values in their account. */
+  computers: { needs: null, hosts: ['page', 'program', 'background'] },
+  accountGet: { needs: null, hosts: ['page', 'program', 'background'] },
+  accountSet: { needs: null, hosts: ['page', 'program', 'background'] },
+  accountWatch: { needs: null, hosts: ['page', 'program', 'background'] },
   /**
    * The person picks one of their own agents in the host's 「交给谁」 sheet, in the App's words: an App never lists them.
    * The answer is whom, or that they cancelled.

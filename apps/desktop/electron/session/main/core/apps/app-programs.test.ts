@@ -242,7 +242,7 @@ describe('extension programs run by gugu (#6615)', () => {
     const cleanup = Promise.withResolvers<void>();
     const closeSurface = vi.fn(() => cleanup.promise);
     const attached = vi.spyOn(programSurfaces, 'attachProgramSurface').mockReturnValue({
-      pageId: -1, hand: () => async () => {}, openFiles: () => 0, close: closeSurface,
+      pageId: -1, hand: () => async () => {}, openFiles: () => 0, watching: () => false, close: closeSurface,
     });
     const realClose = Client.prototype.close;
     const resume = Promise.withResolvers<void>();

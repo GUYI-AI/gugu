@@ -6,6 +6,7 @@ More about computers:
 
 <!-- table: pages computer -->
 - `apps/computer/browser-page`: The task's browser page
+- `apps/computer/everywhere`: Your App on the person's other computers
 - `apps/computer/programs`: Programs: other languages, what a program may do, its life
 - `apps/computer/screen`: A picture of something, and input into it
 - `apps/computer/surfaces`: A small window floating on the screen
@@ -65,9 +66,9 @@ draw()
 
 ## The picker
 
-`<gugu-device-picker>` (`apps/ui/components`) lists the person's computers and remembers the pick for your App until gugu restarts. It needs no permission, and you learn only the one picked: `getContext().device`, `{ id, name, online }`. It is hidden on a phone.
+`<gugu-device-picker>` (`apps/ui/components`) lists the person's computers and remembers the pick for your App until gugu restarts. It needs no permission, and the context says only the one picked: `getContext().device`, `{ id, name, online }`. It is hidden on a phone.
 A list where each row has its own computer: `<gugu-device-picker own>` in each row (API 89). Save `value` with the row, set it back when you draw, and pass it as that row's `device`; `getContext().device` is untouched.
-Never draw a list of computers yourself. An agent started there: `spawn.device` (`apps/agents/see`).
+Never draw your own list for the person to pick from; what your App does by itself on their computers: `apps/computer/everywhere`. An agent started there: `spawn.device` (`apps/agents/see`).
 
 ## The call
 
