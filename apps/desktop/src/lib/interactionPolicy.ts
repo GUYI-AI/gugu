@@ -11,7 +11,7 @@ export type InteractionPolicy = {
     { change?: MessageOperation; recall?: MessageOperation }
   refuseCopy?: () => string
   refuseDownload?: () => boolean
-  checkDownload?: (filename:string) => Promise<boolean>
+  checkDownload?: (filename:string, message:string|null, item:string|null) => Promise<boolean>
   checkSend?: (chat: string, text: string, file: boolean) => Promise<boolean>
   checkLink?: (hostname: string, external: boolean) => Promise<boolean>
 }

@@ -59,6 +59,20 @@ async function sessionConfigRoot(input: Parameters<typeof planSandbox>[0], bring
   return prepareSandboxHome(input.sessionId, bring, source ? { source, records } : undefined);
 }
 
+async function launchRestrictions(project: string) {
+  const policy = await currentAgentPolicy();
+  const restricted = new Set<string>();
+  for (const path of policy?.deniedFolders ?? []) {
+    if (!isAbsolute(path) || path === sep || path.split(sep).some(segment => segment === '..' || segment === '.')) throw new Error('Invalid restricted folder');
+    restricted.add(path);
+    if (existsSync(path)) restricted.add(await realpath(path));
+  }
+  for (const folder of restricted) {
+    if (project === folder || project.startsWith(folder + sep)) throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
+  }
+  return { restricted, deniedPrograms: policy?.deniedPrograms };
+}
+
 /**
  * Everything one sandboxed start may touch. The model has to come through one of Gugu's local services, which keep the
  * real key outside: a model added in Gugu, or Gugu credits. A harness on its own account signs in from a file every
@@ -79,16 +93,7 @@ export async function planSandbox(
   if (home === project || home.startsWith(project === sep ? sep : project + sep)) {
     throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
   }
-  const policy = await currentAgentPolicy();
-  const restricted = new Set<string>();
-  for (const path of policy?.deniedFolders ?? []) {
-    if (!isAbsolute(path) || path === sep || path.split(sep).some(segment => segment === '..' || segment === '.')) throw new Error('Invalid restricted folder');
-    restricted.add(path);
-    if (existsSync(path)) restricted.add(await realpath(path));
-  }
-  for (const folder of restricted) {
-    if (project === folder || project.startsWith(folder + sep)) throw new HarnessStartupError(sessionHostCopy().sandbox.homeFolder);
-  }
+  const { restricted, deniedPrograms } = await launchRestrictions(project);
   const shared = Object.values(runContext.configRootEnv).filter((path) => isAbsolute(path));
   const bring = shared.flatMap((root) => declared.bring.map((name) => join(root, name)));
   const config = await sessionConfigRoot(input, bring);
@@ -99,7 +104,7 @@ export async function planSandbox(
     read: [handed!, ...bring.filter((path) => existsSync(path)), ...declared.given(input), ...platformFiles ?? []],
     denyWrite: [sandboxConfigPin(config)],
     hide: [...shared, ...restricted],
-    deniedPrograms: policy?.deniedPrograms,
+    deniedPrograms,
     loopback: [...sandboxServices(), ...(model ? [new URL(model).host] : [])],
     tmp: tmp!,
     handed: handed!,

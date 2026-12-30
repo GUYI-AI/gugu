@@ -207,10 +207,16 @@ export function listedSince(before: ReadonlyMap<string, number>, rows: readonly 
       ? row.latest_call && { seq: row.latest_call.seq, body: row.latest_call.preview, at: row.latest_call.created_at }
       : { seq: row.next_message_seq - 1, body: chatPreviewText(row), at: row.last_message_at ?? '' }
     if (!latest || latest.seq <= since) continue
-    const preview = currentInteractionPolicy()?.preview ?? 'full'
-    found.push({ id: row.id, kind: room ? 'group' : 'dm', name: preview === 'hidden' ? inLanguage(brand().name, i18n.language) : at.title(row),
-      body: preview === 'full' ? latest.body : i18n.t('chatList.newMessage', { ns: 'messaging' }), sentAt: Date.parse(latest.at) || 0,
-      author: room && preview !== 'hidden' ? at.caller(row) ?? '' : '' })
+    found.push(cardPreview(row, room, latest, at))
   }
   return found.sort((a, b) => a.sentAt - b.sentAt)
+}
+
+function cardPreview(row: ChatItem, room: boolean, latest: { body: string; at: string },
+  at: Pick<CardNames, 'caller'> & { title: (row: ChatItem) => string }): CardListed {
+  const preview = currentInteractionPolicy()?.preview ?? 'full'
+  const hidden = preview === 'hidden'
+  return { id: row.id, kind: room ? 'group' : 'dm', name: hidden ? inLanguage(brand().name, i18n.language) : at.title(row),
+    body: preview === 'full' ? latest.body : i18n.t('chatList.newMessage', { ns: 'messaging' }), sentAt: Date.parse(latest.at) || 0,
+    author: room && !hidden ? at.caller(row) ?? '' : '' }
 }
