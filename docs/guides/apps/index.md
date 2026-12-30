@@ -90,6 +90,7 @@ what it needs. All are asynchronous. "Not on a phone", "a page only" and the lik
 - `apps/agents/see`: Seeing, starting and stopping agents
 - `apps/computer`: The person's computers: pick one, call your program there
 - `apps/computer/browser-page`: The task's browser page
+- `apps/computer/everywhere`: Your App on the person's other computers
 - `apps/computer/programs`: Programs: other languages, what a program may do, its life
 - `apps/computer/screen`: A picture of something, and input into it
 - `apps/computer/surfaces`: A small window floating on the screen

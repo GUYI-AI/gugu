@@ -17,6 +17,8 @@ import { personJustPressed } from '../../../../foundation/person-input';
 import { setupAppProtocol, teardownAppProtocol } from './app-protocol';
 import { appIdForSession } from '../app-pages/partitions';
 import { appBackgroundWebContentsId, runningAppBackgrounds } from '@main/core/apps/app-background-registry';
+import { accountValues } from '@main/core/apps/account-app-values';
+import { computersOf } from '@shared/extensions/agent-card';
 import { appsService, pageStorageAccount, windowAppSelection } from '@main/core/apps/apps-root';
 import { AppModalSessions } from '@shared/extensions/app-modal';
 import { localizedManifestText } from '@shared/extensions/catalog';
@@ -247,6 +249,7 @@ export function stopPageWatches(pageId: number): void {
   cloudWatches.delete(pageId);
   for (const stop of scheduleWatches.get(pageId)?.values() ?? []) stop();
   scheduleWatches.delete(pageId);
+  accountValues.stop(pageId);
   const watching = pageWatches.get(pageId);
   for (const watch of watching?.values() ?? []) watch.disk?.stop();
   pageWatches.delete(pageId);
@@ -1725,6 +1728,13 @@ const appDispatchHandlers = {
   cloudProgramWrite(caller, args) { return dispatchCloudCall(caller, 'cloudProgramWrite', args); },
   cloudSubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudSubscribe', args); },
   cloudUnsubscribe(caller, args) { return dispatchCloudWatch(caller, 'cloudUnsubscribe', args); },
+  /** API 91 The person's computers, and this App's own values in their account (account-app-values.ts). */
+  async computers() {
+    return computersOf(await (await remoteMachines())().deviceRows(), Intl.DateTimeFormat().resolvedOptions().locale);
+  },
+  accountGet(caller, args) { return accountValues.get(caller.extensionId, args.key); },
+  accountSet(caller, args) { return accountValues.set(caller.extensionId, args.key, args.value); },
+  accountWatch(caller, args) { return accountValues.watch(caller, args.key, args.on !== false); },
   pickAgent(caller, args) { return dispatchPick('pickAgent', caller, args); },
   chooseAgent(caller, args) { return dispatchPick('chooseAgent', caller, args); },
   async agentCard(_caller, args) {
