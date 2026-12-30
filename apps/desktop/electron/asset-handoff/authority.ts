@@ -18,8 +18,10 @@ const authority = z.object({
 
 /** The account running this process is authoritative. Neither a renderer nor a remote caller names it. */
 export async function personalSources(readAuth: ReadAuth, deviceFor: DeviceFor) {
-  const schema = edition.managedHost?.schema
-  if (!schema || !await capabilityOffered('team_org') || !await capabilityOffered('managed_host')) throw new Error('Unavailable')
+  const { schema, memberCapability } = edition.managedHost ?? {}
+  if (!schema || !memberCapability || !await capabilityOffered(memberCapability) || !await capabilityOffered('managed_host')) {
+    throw new Error('Unavailable')
+  }
   const auth = await readAuth()
   if (!auth?.userId || !auth.accessToken) throw new Error('Signed out')
   const accountId = auth.userId
@@ -40,7 +42,7 @@ export async function personalSources(readAuth: ReadAuth, deviceFor: DeviceFor) 
   }
   const { member_id: memberId, team_id: teamId, member_revision: memberRevision, agents } = row.data
   const owner: SourceIdentity = { accountId, deviceId, teamId, memberId, memberRevision }
-  return { owner, agents, client, accessToken }
+  return { owner, agents, client, accessToken, memberCapability }
 }
 
 export function sameOwner(a: SourceIdentity, b: SourceIdentity) {

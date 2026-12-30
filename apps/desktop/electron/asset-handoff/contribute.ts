@@ -26,7 +26,7 @@ export async function contribute(request: Contribution, readAuth: ReadAuth): Pro
     if (!selected.ok) return 'failed'
     if (!selected.value.ok) return selected.value.reason
     if (await localSession() !== session) return 'stale'
-    if (!await capabilityOffered('team_org') || !await capabilityOffered('managed_host')) return 'failed'
+    if (!await capabilityOffered(current.memberCapability) || !await capabilityOffered('managed_host')) return 'failed'
     const { data, error } = await current.client.rpc('team_asset_contribute', {
       p_input: {
         operation_id: operationId, agent_id: agentId, device_id: deviceId, member_revision: memberRevision,

@@ -5,11 +5,18 @@ import { createInventory, handoffRequest } from '../../../../apps/desktop/electr
 import { matchesPublishedCopy } from '../../../../apps/desktop/electron/asset-handoff/files'
 import { workRecords } from '../../../../apps/desktop/electron/asset-handoff/records'
 import { personalSources } from '../../../../apps/desktop/electron/asset-handoff/authority'
+import { contribute } from '../../../../apps/desktop/electron/asset-handoff/contribute'
 
-vi.mock('@gugu/edition/main', () => ({ edition: { managedHost: { schema: 'test' } } }))
+vi.mock('@gugu/edition/main', () => ({ edition: { managedHost: { schema: 'test', memberCapability: 'member_access' } } }))
 const offered = vi.hoisted(() => vi.fn(async (_name: string) => true))
 vi.mock('@gugu/core/cloud/optionalServices', () => ({ capabilityOffered: offered }))
 vi.mock('../../../../apps/desktop/electron/supabase', () => ({ makeChatClient: vi.fn() }))
+vi.mock('@gugu/core/cloud/deviceRuntime', () => ({ readCachedDeviceId: async () => 'this' }))
+vi.mock('../../../../apps/desktop/electron/session/main/core/sessionpage/sessionpage-session-agent', () => ({
+  boundAgentSessions: async () => new Map([['one', 'local']]), sessionOwnedBy: async () => true,
+}))
+const timeline = vi.hoisted(() => vi.fn())
+vi.mock('../../../../apps/desktop/electron/session/main/core/session-timeline/timeline-entries', () => ({ withTimeline: timeline }))
 const rpc = vi.hoisted(() => vi.fn())
 vi.mock('@gugu/core/cloud/supabase', () => ({ createGuguSupabaseClient: () => ({ rpc }) }))
 
@@ -25,7 +32,7 @@ const turn = (text: string): TranscriptTurn => ({
   items: [{ kind: 'message', role: 'user', text, id: 'm', seq: 0, _meta: { personal: 'never' } }],
 })
 
-it.each(['team_org', 'managed_host'])('does not read the account or send a request without %s', async missing => {
+it.each(['member_access', 'managed_host'])('does not read the account or send a request without %s', async missing => {
   const auth = vi.fn(async () => ({ userId: 'owner', accessToken: 'test' }))
   rpc.mockClear()
   offered.mockImplementation(async name => name !== missing)
@@ -34,6 +41,27 @@ it.each(['team_org', 'managed_host'])('does not read the account or send a reque
     expect(auth).not.toHaveBeenCalled()
     expect(rpc).not.toHaveBeenCalled()
   } finally { offered.mockImplementation(async () => true) }
+})
+
+it.each(['member_access', 'managed_host', null])('checks capabilities again before uploading when %s disappears', async missing => {
+  const request = { ...owner, agentId: agent.id, agentRevision: agent.revision, operationId: randomUUID(), action: 'return' as const }
+  rpc.mockReset().mockResolvedValueOnce({ data: { account_id: 'owner', device_id: 'this', team_id: 'org', member_id: 'staff',
+    member_revision: 2, agents: [agent] } }).mockResolvedValueOnce({ data: { id: request.operationId, state: 'done' } })
+  timeline.mockReset().mockImplementationOnce(async (_session, read) => {
+    const value = await read({ getSnapshot: async () => ({ hasOlder: false, turns: [turn('work')] }) })
+    offered.mockImplementation(async name => name !== missing)
+    return { ok: true, value }
+  })
+  try {
+    expect(await contribute(request, async () => ({ userId: 'owner', accessToken: 'test' }))).toBe(missing ? 'failed' : 'done')
+    expect(timeline).toHaveBeenCalledTimes(1)
+    expect(rpc).toHaveBeenCalledTimes(missing ? 1 : 2)
+    expect(rpc.mock.calls[0][0]).toBe('team_asset_personal')
+    if (!missing) expect(rpc.mock.calls[1][0]).toBe('team_asset_contribute')
+  } finally {
+    rpc.mockReset()
+    offered.mockImplementation(async () => true)
+  }
 })
 
 it('rejects an account or device mismatch and checks identity again for each service request', async () => {
