@@ -5,6 +5,12 @@ type RecordLine = { role: 'user' | 'assistant'; text: string }
 type Selection = { ok: true; records: RecordLine[] } | { ok: false; reason: 'empty' | 'stale' | 'too_large' | 'sensitive' }
 const limit = 1_048_576
 
+function isOwnerTurn(turn: TranscriptTurn): boolean {
+  if (turn.initiator !== 'user' || turn.ahead || (turn.trigger && turn.trigger.kind !== 'owner')) return false
+  return !turn.items.some(item => item.kind === 'message' &&
+    (item.ownerNotification || /<gugu_(?:delivery|platform|chat_context)\b/i.test(item.text)))
+}
+
 /** Only the consenting account's own conversation. Forwarded messages (including whispers),
  * scheduled activity and their replies, tool inputs/results, private thoughts, attachments,
  * and provider metadata are outside this scope. Reject a partial or sensitive export whole. */
@@ -16,9 +22,7 @@ export function workRecords(snapshot: {
   const records: RecordLine[] = []
   let bytes = 2
   for (const turn of snapshot.turns) {
-    if (turn.initiator !== 'user' || turn.ahead || (turn.trigger && turn.trigger.kind !== 'owner')) continue
-    if (turn.items.some(item => item.kind === 'message' &&
-        (item.ownerNotification || /<gugu_(?:delivery|platform|chat_context)\b/i.test(item.text)))) continue
+    if (!isOwnerTurn(turn)) continue
     for (const item of turn.items) {
       if (item.kind !== 'message' || !item.text.trim()) continue
       if (item.held) return { ok: false, reason: 'stale' }
