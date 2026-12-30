@@ -6,8 +6,6 @@ import { useDevicesStore } from '@/store/devicesContext'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { ConnectedAppsCatalog } from '@/components/connections/ConnectedAppsCatalog'
 import { connectedApps, type ConnectedApp } from '@/components/connections/connected-apps'
-import { ChannelBrandIcon } from '@/components/settings/channels/ChannelBrandIcon'
-import { useReplica } from '@/lib/replica'
 import { SettingsNote, SettingsPage } from '@/components/settings/SettingsPrimitives'
 import { ConnectorMarketCatalog } from '@/session/renderer/features/apps/panel/connector-market-catalog'
 import { PageLoading } from '@/session/renderer/lib/components/page-layout'
@@ -24,7 +22,7 @@ import { OwnerConnectorDetail } from './OwnerConnectorDetail'
 import { connectionApplicationStatus } from './connection-application-status'
 import { useConnectionRecovery } from './useConnectionRecovery'
 import { useConnectionMutationAllowed } from './connection-mutation-context'
-import { chatChannels, useOwnerConnectionsReading } from './connection-replicas'
+import { useOwnerConnectionsReading } from './connection-replicas'
 import { RefreshFailed } from '@/components/ui/RefreshFailed'
 import { PhoneMarketConnectorCatalog, type PhoneConnectorCatalogMode } from '@/mobile/market/PhoneMarketConnectorCatalog'
 import { AppConnectionListPlaceholder } from '@/components/connections/AppConnectionHero'
@@ -48,8 +46,8 @@ export const OwnerConnectorsSettings = observer(function OwnerConnectorsSettings
 
 function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConnectorId,market,route,phoneCatalog,connectOnly }: { host: LibraryHost; selectedDeviceId: string | null; panelNavigation: boolean; initialConnectorId?: string; market?: boolean; route: ConnectionRoute; phoneCatalog?: PhoneConnectorPresentation; connectOnly?: boolean }) {
   const { translate } = useSessionMessages()
-  const { t,i18n } = useTranslation('connections'),settings = useTranslation('settings').t
-  const mobile = useMobileShell(),channels = useReplica(chatChannels,[])
+  const { t,i18n } = useTranslation('connections')
+  const mobile = useMobileShell()
   const data = useIntegrationsContext()
   const [openId,setOpenId] = useState<string | null>(initialConnectorId ?? null)
   const allowed = useConnectionMutationAllowed()
@@ -57,19 +55,14 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
   // Owner mode: the list is the built-in catalog (always known); which are saved and how they are is the snapshot's.
   const configured = data.configuredConnections
   const snapshot = useOwnerConnectionsReading(host.connectionMetadata)
-  const apps = useMemo(() => connectedApps(connectorOrder(data.integrations ?? [],i18n.language),channels,
-    id => settings(`channels.${id}`),t('connectors.wechatDescription'),
+  const apps = useMemo(() => connectedApps(connectorOrder(data.integrations ?? [],i18n.language),
     id => connectorState(configured ? !!configured[id] : undefined,data.connectionStatus?.[id],undefined,true),configured ?? undefined).map(app => {
       const status = snapshot.state === 'value' ? connectionApplicationStatus(snapshot.value,app.id,snapshot.value.application) : null
       return status ? { ...app,state: status.confirming ? 'checking' as const : 'needsReauth' as const,connectionStatus: t(status.key) } : app
-    }),[data,configured,snapshot,i18n.language,channels,settings,t])
+    }),[data,configured,snapshot,i18n.language,t])
   const connectionKnown = configured !== null
-  // A market is for adding connections, and WeChat takes no new ones.
-  const adding = market || phoneCatalog?.mode === 'market'
-  const listed = adding ? apps.filter(app => app.id !== 'wechat') : apps
   const icon = (app: typeof apps[number], size: number) => app.integration
-    ? <IntegrationIcon provider={app.id} icon={app.integration.icon} size={size} />
-    : app.id === 'wechat' ? <ChannelBrandIcon kind="wechat" size={size} /> : null
+    ? <IntegrationIcon provider={app.id} icon={app.integration.icon} size={size} /> : null
   const selected = openId ? apps.find(app => app.id === openId) : null
   const detail = selected && <OwnerConnectorDetail host={host} app={selected} deviceId={selectedDeviceId} panelNavigation={panelNavigation}
     market={market} connectOnly={connectOnly} route={route} onBack={() => setOpenId(null)} />
@@ -85,12 +78,12 @@ function OwnerConnectorList({ host,selectedDeviceId,panelNavigation,initialConne
       <Button size="sm" onClick={data.reloadConnections}>{t('machine.retry')}</Button>
     </SettingsNote>
   }
-  if (phoneCatalog) return <PhoneMarketConnectorCatalog mode={phoneCatalog.mode} apps={listed}
+  if (phoneCatalog) return <PhoneMarketConnectorCatalog mode={phoneCatalog.mode} apps={apps}
     open={phoneCatalog.open} icon={icon} connectionKnown={connectionKnown} />
   if (market) {
     if (!data.hasList) return data.listError ? <div className="mk-status" role="alert">{translate('apps.connectorDirectoryUnavailable')}</div> : <AwaitingNetwork><PageLoading /></AwaitingNetwork>
     return <>
-      <ConnectorMarketCatalog apps={listed} open={setOpenId} icon={icon} />
+      <ConnectorMarketCatalog apps={apps} open={setOpenId} icon={icon} />
       {detail}
     </>
   }
