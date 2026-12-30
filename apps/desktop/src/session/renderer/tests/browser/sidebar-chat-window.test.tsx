@@ -223,7 +223,7 @@ it('waits for other groups, retries failed rosters together and requires an expl
     expect(ui.confirm().disabled).toBe(true);
     expect(ui.review().textContent).toContain('Checking which other groups');
     // The third room is answered without a seat. It is not a pending read.
-    const rooms = ['g-0', 'g-1'].map(chat_id => ({ chat_id, roster_v: 1, seats: [['writer', null, 'agent', null, null, 0, 0]] }));
+    const rooms = ['g-0', 'g-1'].map(chat_id => ({ complete: true, chat_id, roster_v: 1, seats: [['writer', null, 'agent', null, null, 0, 0]] }));
     await act(async () => retry.resolve({ complete: true, rooms, people: [] }));
     await until('recovered membership drawn', () => !!ui.review().textContent?.includes('Also in Group 1'));
     expect(ui.review().textContent).not.toContain('Group 2');
