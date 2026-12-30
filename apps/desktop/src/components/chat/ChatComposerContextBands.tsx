@@ -15,6 +15,10 @@ import { shownMemberName } from '../../lib/memberFallbackName'
 import { shownAs } from '../../lib/contactDisplayName'
 import { useContactAliases } from '../../hooks/useContactAliases'
 
+function hasAttachment(messages: ChatMessageComposerProps['messages'], draft?: boolean) {
+  return draft || messages?.some(row => row.content_type === 'attachment')
+}
+
 export function ChatComposerContextBands({ chatId, currentUserId, messages, hasDraftFile, isGroupChat, hidden, quoteContent, onQuoteConsumed, whisperTarget, onExitWhisper, phone }: ChatMessageComposerProps & ComposerAudience & {
   hasDraftFile?: boolean
   /** On a phone each line above the composer takes the whole width (ComposerContextRow). */
@@ -30,7 +34,7 @@ export function ChatComposerContextBands({ chatId, currentUserId, messages, hasD
   const quote = quoteContent && { ...quoteContent, senderName: shownMemberName(shownAs(quoteContent.senderName,
     quoted && quoted.display_name === quoteContent.senderName ? aliases[quoted.id] : null), quoted?.removed_at) }
   return <>
-    {chatId && currentUserId && !hidden && (hasDraftFile || messages?.some(row => row.content_type === 'attachment'))
+    {chatId && currentUserId && !hidden && hasAttachment(messages, hasDraftFile)
       && <PersonalFileStorageNotice key={currentUserId} userId={currentUserId} />}
     {chatId && isGroupChat && !hidden && <FileStorageNotice chatId={chatId} />}
     {(whisperTarget || quote) && <ComposerContextRow phone={phone}>

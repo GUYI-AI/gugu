@@ -91,6 +91,9 @@ it('keeps the shared refusal intact and shows the monthly reset in the receiving
   for (const message of [
     '数字员工已到上限（17/17）。归档不用的就能再建。',
     '群已满（4/4）。移除成员，或调高成员上限。',
+    '群里有 7 人，上限 4 人。已在群里的不受影响，暂时不能再加。',
+    '好友 7 个，上限 4 个。已有的照常联系。先删除不常联系的再添加。',
+    '接入设备 6 台，上限 4 台。已接的照常用，暂时不能再加。移除不用的设备。',
     '文件 71 MB，单个文件最大 37 MB。请压缩或拆分后上传。',
     '你的文件存储已满（19 GB/19 GB），暂时传不了新文件。请清理不用的文件再上传。',
   ]) expect(resourceLimitMessage(message)).toBe(message)

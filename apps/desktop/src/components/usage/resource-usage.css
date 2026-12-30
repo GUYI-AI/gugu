@@ -7,6 +7,7 @@
   overflow-wrap: anywhere;
 }
 .gg-resource-usage[data-group] { margin-top: var(--spacing-2xl); }
+.gg-room-usage-heading + .gg-resource-usage[data-group] { margin-top: 0; }
 .gg-resource-usage > .gg-section-label { padding-inline: 0; }
 .gg-resource-row { padding-block: var(--spacing-sm); }
 .gg-resource-line {

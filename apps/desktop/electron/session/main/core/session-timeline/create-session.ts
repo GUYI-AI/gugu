@@ -686,8 +686,12 @@ async function createSessionSteps(
         // Created in a chat: the engine starts while the chat answers; a refusal takes the creation back whole.
         createSessionOps.creationAdmitted(prepared.data),
       ]);
-      const refusal = !admitted.success ? resourceLimitMessage(admitted.error) ?? JSON.stringify(admitted.error)
-        : !launched.ok && launched.code === 'session_start_failed' ? resourceLimitMessage(launched.detail) : null;
+      function creationRefusal() {
+        if (!admitted.success) return resourceLimitMessage(admitted.error) ?? JSON.stringify(admitted.error);
+        if (!launched.ok && launched.code === 'session_start_failed') return resourceLimitMessage(launched.detail);
+        return null;
+      }
+      const refusal = creationRefusal();
       if (refusal) {
         const { withdrawRefusedCreation } = await import('@main/core/sessions/session-birth-identity');
         await withdrawRefusedCreation(projectId, sessionId);

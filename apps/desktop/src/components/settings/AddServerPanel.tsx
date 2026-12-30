@@ -66,6 +66,14 @@ const sshConfigHosts = replica({
 /** 添加完成:哪台机器,以及要不要给它起名(只在从 ~/.ssh/config 挑了别名、且是这次新出现的机器时才有)。 */
 export type AddedServer = { deviceId: string | null; name: string | null }
 
+// Only a new installation can consume a slot. Never interrupt a running installation or a re-login.
+function useNewMachineRefusal(method: AddServerMethod, checkCapacity: boolean | undefined,
+  relogin: boolean, runId: string | null, added: boolean) {
+  const [candidate] = useState(() => crypto.randomUUID())
+  const check = useReplica(machineLimitCheck, checkCapacity && !relogin && !runId && !added ? [candidate, method] : null)
+  return check.state === 'value' && !check.error ? check.value : null
+}
+
 export function AddServerPanel({
   method,
   onMethodChange,
@@ -142,11 +150,7 @@ export function AddServerPanel({
   // 远程隧道那一行命令没有安装状态,那台机器出现了由它自己来说。
   const [tunnelAppeared, setTunnelAppeared] = useState(false)
   const added = method === 'tunnel' ? tunnelAppeared : Boolean(result)
-  // Check a prospective new identity with the same read-only RPC as enrollment. Never interrupt
-  // an installation or re-login, and never infer the occupants of a shared allowance from this device.
-  const [candidate] = useState(() => crypto.randomUUID())
-  const check = useReplica(machineLimitCheck, checkCapacity && !relogin && !runId && !added ? [candidate, method] : null)
-  const refusal = check.state === 'value' && !check.error ? check.value : null
+  const refusal = useNewMachineRefusal(method, checkCapacity, !!relogin, runId, added)
   const landing: InstallLanding | null = !result ? null : landed ? 'online' : landingSlow ? 'slow' : 'waiting'
 
   // 收起时还在装 ⇒ 当作取消,❌ 让它在看不见的地方继续问密码。

@@ -21,7 +21,7 @@ export function GroupCapacity({ chatId, management = false }: { chatId: string; 
   const cap = usage?.group_limits?.group_members
   const higher = usage?.upgrade?.team_group_members
   const offer = pricing && usage?.can_manage && cap != null && members?.limit === cap
-    && atCapacity(members) && higher != null && higher > cap && higher > members.used + members.reserved
+    && members.used + members.reserved === cap && higher != null && higher > cap
   return <div role="status" data-testid="group-capacity"
     className="gg-group-capacity" data-management={management || undefined} data-phone={mobile || undefined}>
     {rows.map(row => <div key={row.key} className="gg-creation-limit" data-near={!atCapacity(row) || undefined}>

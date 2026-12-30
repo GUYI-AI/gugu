@@ -2,7 +2,7 @@ import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useContext, useId, useState, type ReactNode } from 'react'
 import { replica, retryOf, useReplica } from '../../lib/replica'
 import { SurfaceShownContext } from '../../lib/retainedSurface'
-import { resourceUsage } from '../../lib/usage/resources'
+import { resourceUsage, type ResourceItem } from '../../lib/usage/resources'
 import { useResourcePricing } from '../../lib/usage/useResourcePricing'
 import { resourceOfferLabel } from '../../lib/usage/resourceOffer'
 import { usageBytes } from '../usage/format'
@@ -49,33 +49,27 @@ const fileStorageOverview = replica({
   persist: { maxBytes: 2048, maxEntries: 1 },
 })
 
+const size = (bytes: number) => formatBytes(Number(bytes))
+
+function reloadStorage() {
+  void fileStorageOverview.refresh()
+  void resourceUsage.refresh(null)
+}
+
 export function FileStorageDashboard() {
   const { t } = useTranslation('settings')
-  const mobile = useMobileShell()
-  const pricing = useResourcePricing()
-  const [rulesOpen, setRulesOpen] = useState(false)
-  const rulesTitleId = useId()
   const reading = useReplica(fileStorageOverview, [])
   const overview = reading.state === 'value' ? reading.value : null
-  // This dashboard breaks down one account's files. Never compare its bytes to a shared pool.
-  const shown = useContext(SurfaceShownContext)
-  const quota = useReplica(resourceUsage, shown && overview ? [null, 'personal', true, ['storage_bytes']] : null)
-  const storage = quota.state === 'value' && !quota.error ? quota.value.items.find((row) => row.key === 'storage_bytes') : undefined
-  const [actionFailed, setFailed] = useState('')
-  const failed = actionFailed || (reading.state === 'error' ? messageForUser(reading.error) : '')
-  const [cleaning, setCleaning] = useState(false)
-  const [picked, setPicked] = useState(true)
-  const [busy, setBusy] = useState(false)
+  const failed = reading.state === 'error' ? messageForUser(reading.error) : ''
   const [all, setAll] = useState(false)
   const [sort, setSort] = useState<StorageSort>({ key: 'expires', dir: 1 })
   // SessionUiTheme puts InfoTooltip above --z-settings inside the dialog, as in AddServerPanel.
   // The portaled popup uses .gg-usage itself for the file class colors.
   const { theme } = useTheme()
 
-  const load = () => { setFailed(''); void fileStorageOverview.refresh(); void resourceUsage.refresh(null) }
   if (!overview) return failed
     ? <SettingsGroup title={t('fileStorage.dashboard.title')}>
-        <SettingsRow description={<ReadFailed kind="block" message={failed} onRetry={load} />} />
+        <SettingsRow description={<ReadFailed kind="block" message={failed} onRetry={reloadStorage} />} />
       </SettingsGroup>
     // Not read yet: the usage line's own rows (total and button, bar, legend), each a placeholder its height, so the line
     // lands without moving the settings below; the list of expiring files comes only with files.
@@ -89,124 +83,32 @@ export function FileStorageDashboard() {
           {CLASSES.map((name) => <Unknown key={name} className="w-36" />)}
         </div>
       </div></AwaitingNetwork>
-  const size = (bytes: number) => formatBytes(Number(bytes))
   const classLabel = (name: FileStorageClass) => t(`fileStorage.dashboard.classes.${name}`)
   const groupName = (chatId: string) => overview.groups.find((group) => group.chat_id === chatId)?.name ?? chatId.slice(0, 8)
-  const temporary = overview.classes.temporary
-  const canClean = temporary.count > 0
-  const chosen = canClean && picked
-  const clean = () => {
-    setBusy(true)
-    setFailed('')
-    markFileStorage(chosen ? [{ class: 'temporary' }] : [], 'release')
-      .then(() => { setCleaning(false); load() })
-      .catch((cause: unknown) => setFailed(messageForUser(cause)))
-      .finally(() => setBusy(false))
-  }
-
-  const rulesLabel = t('fileStorage.dashboard.keptRuleLabel')
-  const rules = overview.expiry ? t('fileStorage.dashboard.keptRule', { size: size(overview.expiry.large_file_bytes), days: Math.round(overview.expiry.idle_seconds / 86400) })
-    : t('fileStorage.dashboard.keptRuleNoExpiry')
-  const closeRules = () => setRulesOpen(false)
-  const total = storage ? storage.used + storage.reserved : Number(overview.total_bytes)
-  const limit = storage?.limit
-  const segments = storageBarSegments(overview, total, limit)
-  const full = storage && limit != null && !storage.observe_only && total >= limit
-  const note = full
-    ? <>{total > limit ? t('usage.resources.storageOver', { amount: usageBytes(total - limit) }) : t('usage.resources.storageReached')}
-      {pricing ? <>{t('usage.resources.storageOr')}<a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">
-        {t('capacity.team', { ns: 'messaging', label: resourceOfferLabel() })}</a>{t('capacity.end', { ns: 'messaging' })}</> : t('usage.resources.storageRetry')}</>
-    : storage?.warning ? t('usage.resources.storageNear') : null
   // A machine that keeps no file has nothing to say here.
   const machines = overview.machines.filter((machine) => Number(machine.files) > 0)
   return (
     <div className="gg-usage" data-testid="file-storage-dashboard">
       <SessionUiTheme theme={theme} skin>
-      <section className="gg-phone-file-meter" data-testid="file-storage-usage">
-        <div className="gg-phone-file-summary flex flex-wrap items-end justify-between gap-4">
-          <div className="gg-phone-file-totals min-w-0">
-            <span className="gg-phone-file-label">{t('fileStorage.dashboard.title')}</span>
-            <span className="text-[length:var(--font-heading)] leading-7 font-semibold text-[var(--fg)]" data-testid="file-storage-total">
-              {usageBytes(total)}
-              {limit !== undefined && <span className={mobile ? undefined : 'text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]'}> / {limit === null ? t('usage.resources.unlimited') : usageBytes(limit)}</span>}
-            </span>
-            <span className="gg-phone-file-count ml-[6px] text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.total', { count: overview.count })}</span>
-          </div>
-          <Popover.Root open={cleaning} onOpenChange={(open) => { setCleaning(open); if (open) setPicked(true) }}>
-            <Popover.Trigger disabled={!canClean}
-              render={<Button variant="secondary" size="sm" data-testid="file-storage-clean">{t('fileStorage.dashboard.clean')}</Button>} />
-            <Popover.Portal>
-              <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-[var(--z-settings-modal)]">
-              <Popover.Popup data-testid="file-storage-clean-confirm" className="gg-usage w-[300px] rounded-[var(--radius-surface)] border border-[var(--border-strong)] bg-[var(--card)] p-[14px] text-[var(--fg)] shadow-lift">
-                <Popover.Title className="m-0 text-[length:var(--font-body)] font-semibold">{t('fileStorage.dashboard.cleanTitle')}</Popover.Title>
-                {canClean && <label className="flex items-center gap-2 py-[6px] text-[length:var(--font-body)]">
-                  <input type="checkbox" data-testid="file-storage-clean-temporary" checked={picked}
-                    onChange={(event) => setPicked(event.target.checked)} />
-                  <span aria-hidden className={`size-2 rounded-full ${SWATCH.temporary}`} />
-                  {classLabel('temporary')}
-                  <span className="ml-auto tabular-nums text-[var(--muted-fg)]">{size(temporary.bytes)}</span>
-                </label>}
-                <Popover.Description className="m-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.cleanNote')}</Popover.Description>
-                {failed && <SettingsNote tone="danger">{failed}</SettingsNote>}
-                <div className="mt-[10px] flex justify-end gap-2">
-                  <Popover.Close render={<Button variant="ghost" size="sm" disabled={busy}>{t('fileStorage.dashboard.cancel')}</Button>} />
-                  <Button variant="danger" size="sm" disabled={busy || !chosen} data-testid="file-storage-clean-go" onClick={clean}>
-                    {t('fileStorage.dashboard.confirmClean', { size: size(chosen ? temporary.bytes : 0) })}
-                  </Button>
-                </div>
-              </Popover.Popup>
-            </Popover.Positioner></Popover.Portal>
-          </Popover.Root>
-        </div>
-        {/* The two file classes share the occupied part, leaving unused capacity visible. */}
-        <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden className="gg-phone-file-bar mt-[10px] block h-[10px] w-full overflow-hidden rounded-full bg-[var(--muted)]">
-          {segments.map(({ name, x, width }) => (
-            <rect key={name} data-testid={`file-storage-bar-${name}`} x={x} y={0} width={width} height={10} className={FILL[name]} />
-          ))}
-        </svg>
-        <div className="gg-phone-file-legend mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
-          {CLASSES.map((name) => (
-            <span key={name} data-testid={`file-storage-legend-${name}`} className="inline-flex items-center">
-              <span aria-hidden className={`mr-[6px] size-2 rounded-full ${SWATCH[name]}`} />
-              <span className="gg-phone-file-class-name">{classLabel(name)}</span>
-              {name === 'kept' && <span className="gg-phone-file-rules-trigger ml-1 inline-flex">{mobile
-                ? <IconButton size="sm" className="gg-phone-settings-info-button" aria-label={rulesLabel} data-testid="file-storage-rules-open" onClick={() => setRulesOpen(true)}><Info /></IconButton>
-                : <InfoTooltip label={rulesLabel} contentClassName="max-w-sm" content={rules} />}</span>}
-              <span className="gg-phone-file-facts">
-                <b className="ml-1 font-medium text-[var(--fg)]">{size(overview.classes[name].bytes)}</b>
-                <span className="ml-1">{t('fileStorage.dashboard.files', { count: overview.classes[name].count })}</span>
-              </span>
-            </span>
-          ))}
-        </div>
-        {quota.state !== 'unknown' && quota.error && <ReadFailed kind="block" message={t('usage.unread')} onRetry={retryOf(quota)} />}
-        {note && <SettingsNote role="status" className={mobile ? "gg-creation-limit col-span-full row-start-7" : "gg-creation-limit col-span-full"} data-near={!full || undefined}>{note}</SettingsNote>}
-      </section>
+        <StorageMeter overview={overview} />
+        {renderExpiringFiles(overview.expiring)}
 
-      {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
-        <PhoneBottomSheetHeader title={rulesLabel} titleId={rulesTitleId} onClose={closeRules} closeButtonProps={{ 'data-testid': 'file-storage-rules-close' }} />
-        <div className="gg-phone-settings-info-body">
-          <p>{rules}</p>
-        </div>
-      </Sheet>}
-      {renderExpiringFiles(overview.expiring)}
-
-      {machines.length > 0 && dashboardSection(t('fileStorage.dashboard.machinesTitle'), t('fileStorage.dashboard.machinesNote'),
-        <div className="-mx-3 flex flex-col">
-          {machines.map((machine) => (
-            <div key={machine.device_id} data-testid="file-storage-machine"
-              className="flex items-center gap-3 rounded-[var(--radius-control)] px-3 py-[10px] hover:bg-[var(--hover)]">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-[var(--muted)] text-[var(--muted-fg)]"><Monitor size={18} /></span>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-[length:var(--font-body)] font-semibold text-[var(--fg)]">{machine.label}</div>
-                <div className="[overflow-wrap:anywhere] text-[length:var(--font-caption)] text-[var(--muted-fg)]">
-                  {t('fileStorage.dashboard.machineHint', { count: Number(machine.files), size: size(machine.bytes) })}
+        {machines.length > 0 && dashboardSection(t('fileStorage.dashboard.machinesTitle'), t('fileStorage.dashboard.machinesNote'),
+          <div className="-mx-3 flex flex-col">
+            {machines.map((machine) => (
+              <div key={machine.device_id} data-testid="file-storage-machine"
+                className="flex items-center gap-3 rounded-[var(--radius-control)] px-3 py-[10px] hover:bg-[var(--hover)]">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-[var(--muted)] text-[var(--muted-fg)]"><Monitor size={18} /></span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[length:var(--font-body)] font-semibold text-[var(--fg)]">{machine.label}</div>
+                  <div className="[overflow-wrap:anywhere] text-[length:var(--font-caption)] text-[var(--muted-fg)]">
+                    {t('fileStorage.dashboard.machineHint', { count: Number(machine.files), size: size(machine.bytes) })}
+                  </div>
                 </div>
+                <span className="tabular-nums text-[length:var(--font-body)] text-[var(--muted-fg)]">{size(machine.bytes)}</span>
               </div>
-              <span className="tabular-nums text-[length:var(--font-body)] text-[var(--muted-fg)]">{size(machine.bytes)}</span>
-            </div>
-          ))}
-        </div>, 'file-storage-machines')}
+            ))}
+          </div>, 'file-storage-machines')}
       </SessionUiTheme>
     </div>
   )
@@ -269,11 +171,140 @@ export function FileStorageDashboard() {
   }
 }
 
-function storageBarSegments(overview: FileStorageOverview, stored: number | undefined, limit: number | null | undefined) {
+function StorageMeter({ overview }: { overview: FileStorageOverview }) {
+  const { t } = useTranslation('settings')
+  const mobile = useMobileShell()
+  const [rulesOpen, setRulesOpen] = useState(false)
+  const rulesTitleId = useId()
+  // This dashboard breaks down one account's files. Never compare its bytes to a shared pool.
+  const shown = useContext(SurfaceShownContext)
+  const quota = useReplica(resourceUsage, shown ? [null, 'personal', true, ['storage_bytes']] : null)
+  const storage = quota.state === 'value' && !quota.error ? quota.value.items.find((row) => row.key === 'storage_bytes') : undefined
+
+  const rulesLabel = t('fileStorage.dashboard.keptRuleLabel')
+  const rules = overview.expiry ? t('fileStorage.dashboard.keptRule', { size: size(overview.expiry.large_file_bytes), days: Math.round(overview.expiry.idle_seconds / 86400) })
+    : t('fileStorage.dashboard.keptRuleNoExpiry')
+  const closeRules = () => setRulesOpen(false)
+  const total = storage ? storage.used + storage.reserved : Number(overview.total_bytes)
+  const limit = storage?.limit
+  const segments = storageBarSegments(overview, total, limit)
+  return (
+    <>
+      <section className="gg-phone-file-meter" data-testid="file-storage-usage">
+        <div className="gg-phone-file-summary flex flex-wrap items-end justify-between gap-4">
+          <div className="gg-phone-file-totals min-w-0">
+            <span className="gg-phone-file-label">{t('fileStorage.dashboard.title')}</span>
+            <span className="text-[length:var(--font-heading)] leading-7 font-semibold text-[var(--fg)]" data-testid="file-storage-total">
+              {usageBytes(total)}
+              {limit !== undefined && <span className={mobile ? undefined : 'text-[length:var(--font-caption)] font-normal text-[var(--muted-fg)]'}> / {limit === null ? t('usage.resources.unlimited') : usageBytes(limit)}</span>}
+            </span>
+            <span className="gg-phone-file-count ml-[6px] text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.total', { count: overview.count })}</span>
+          </div>
+          <StorageCleanup temporary={overview.classes.temporary} />
+        </div>
+        {/* The two file classes share the occupied part, leaving unused capacity visible. */}
+        <svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden className="gg-phone-file-bar mt-[10px] block h-[10px] w-full overflow-hidden rounded-full bg-[var(--muted)]">
+          {segments.map(({ name, x, width }) => (
+            <rect key={name} data-testid={`file-storage-bar-${name}`} x={x} y={0} width={width} height={10} className={FILL[name]} />
+          ))}
+        </svg>
+        <div className="gg-phone-file-legend mt-[10px] flex flex-wrap gap-5 text-[length:var(--font-caption)] text-[var(--muted-fg)]">
+          {CLASSES.map((name) => (
+            <span key={name} data-testid={`file-storage-legend-${name}`} className="inline-flex items-center">
+              <span aria-hidden className={`mr-[6px] size-2 rounded-full ${SWATCH[name]}`} />
+              <span className="gg-phone-file-class-name">{t(`fileStorage.dashboard.classes.${name}`)}</span>
+              {name === 'kept' && <span className="gg-phone-file-rules-trigger ml-1 inline-flex">{mobile
+                ? <IconButton size="sm" className="gg-phone-settings-info-button" aria-label={rulesLabel} data-testid="file-storage-rules-open" onClick={() => setRulesOpen(true)}><Info /></IconButton>
+                : <InfoTooltip label={rulesLabel} contentClassName="max-w-sm" content={rules} />}</span>}
+              <span className="gg-phone-file-facts">
+                <b className="ml-1 font-medium text-[var(--fg)]">{size(overview.classes[name].bytes)}</b>
+                <span className="ml-1">{t('fileStorage.dashboard.files', { count: overview.classes[name].count })}</span>
+              </span>
+            </span>
+          ))}
+        </div>
+        {quota.state !== 'unknown' && quota.error && <ReadFailed kind="block" message={t('usage.unread')} onRetry={retryOf(quota)} />}
+        <StorageNotice storage={storage} total={total} mobile={mobile} />
+      </section>
+
+      {mobile && <Sheet open={rulesOpen} onClose={closeRules} mobileFitContent mobileViewportRoot dimNested focusFrame testId="file-storage-rules-sheet" titleId={rulesTitleId}>
+        <PhoneBottomSheetHeader title={rulesLabel} titleId={rulesTitleId} onClose={closeRules} closeButtonProps={{ 'data-testid': 'file-storage-rules-close' }} />
+        <div className="gg-phone-settings-info-body">
+          <p>{rules}</p>
+        </div>
+      </Sheet>}
+    </>
+  )
+}
+
+function StorageNotice({ storage, total, mobile }: { storage: ResourceItem | undefined; total: number; mobile: boolean }) {
+  const { t } = useTranslation('settings')
+  const pricing = useResourcePricing()
+  const limit = storage?.limit
+  const full = storage && limit != null && !storage.observe_only && total >= limit
+  const note = full
+    ? <>{total > limit ? t('usage.resources.storageOver', { amount: usageBytes(total - limit) }) : t('usage.resources.storageReached')}
+      {pricing ? <>{t('usage.resources.storageOr')}<a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">
+        {t('capacity.team', { ns: 'messaging', label: resourceOfferLabel() })}</a>{t('capacity.end', { ns: 'messaging' })}</> : t('usage.resources.storageRetry')}</>
+    : storage?.warning ? t('usage.resources.storageNear') : null
+  if (!note) return null
+  // The phone grid already supplies --spacing-sm between its legend and row 7.
+  const placement = mobile ? 'row-start-7 !mt-[calc(var(--spacing-md)-var(--spacing-sm))]' : '!mt-[var(--spacing-md)]'
+  return <SettingsNote role="status" className={`gg-creation-limit col-span-full ${placement}`} data-near={!full || undefined}>{note}</SettingsNote>
+}
+
+function StorageCleanup({ temporary }: { temporary: FileStorageOverview['classes']['temporary'] }) {
+  const { t } = useTranslation('settings')
+  const [failed, setFailed] = useState('')
+  const [cleaning, setCleaning] = useState(false)
+  const [picked, setPicked] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const canClean = temporary.count > 0
+  const chosen = canClean && picked
+  const clean = () => {
+    setBusy(true)
+    setFailed('')
+    markFileStorage(chosen ? [{ class: 'temporary' }] : [], 'release')
+      .then(() => { setCleaning(false); reloadStorage() })
+      .catch((cause: unknown) => setFailed(messageForUser(cause)))
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <Popover.Root open={cleaning} onOpenChange={(open) => { setCleaning(open); if (open) setPicked(true) }}>
+      <Popover.Trigger disabled={!canClean}
+        render={<Button variant="secondary" size="sm" data-testid="file-storage-clean">{t('fileStorage.dashboard.clean')}</Button>} />
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="end" sideOffset={6} className="z-[var(--z-settings-modal)]">
+          <Popover.Popup data-testid="file-storage-clean-confirm" className="gg-usage w-[300px] rounded-[var(--radius-surface)] border border-[var(--border-strong)] bg-[var(--card)] p-[14px] text-[var(--fg)] shadow-lift">
+            <Popover.Title className="m-0 text-[length:var(--font-body)] font-semibold">{t('fileStorage.dashboard.cleanTitle')}</Popover.Title>
+            {canClean && <label className="flex items-center gap-2 py-[6px] text-[length:var(--font-body)]">
+              <input type="checkbox" data-testid="file-storage-clean-temporary" checked={picked}
+                onChange={(event) => setPicked(event.target.checked)} />
+              <span aria-hidden className={`size-2 rounded-full ${SWATCH.temporary}`} />
+              {t('fileStorage.dashboard.classes.temporary')}
+              <span className="ml-auto tabular-nums text-[var(--muted-fg)]">{size(temporary.bytes)}</span>
+            </label>}
+            <Popover.Description className="m-0 text-[length:var(--font-caption)] text-[var(--muted-fg)]">{t('fileStorage.dashboard.cleanNote')}</Popover.Description>
+            {failed && <SettingsNote tone="danger">{failed}</SettingsNote>}
+            <div className="mt-[10px] flex justify-end gap-2">
+              <Popover.Close render={<Button variant="ghost" size="sm" disabled={busy}>{t('fileStorage.dashboard.cancel')}</Button>} />
+              <Button variant="danger" size="sm" disabled={busy || !chosen} data-testid="file-storage-clean-go" onClick={clean}>
+                {t('fileStorage.dashboard.confirmClean', { size: size(chosen ? temporary.bytes : 0) })}
+              </Button>
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+function storageBarSegments(overview: FileStorageOverview, stored: number, limit: number | null | undefined) {
   const used = CLASSES.filter((name) => Number(overview.classes[name].bytes) > 0)
   const bytesOf = (name: FileStorageClass) => Number(overview.classes[name].bytes)
   const usedBytes = used.reduce((sum, name) => sum + bytesOf(name), 0)
-  const width = limit && stored !== undefined ? 1000 * Math.min(1, stored / limit) : 1000
+  const width = limit ? 1000 * Math.min(1, stored / limit) : 1000
   return used.map((name, index) => {
     const before = used.slice(0, index).reduce((sum, other) => sum + bytesOf(other), 0)
     return { name, x: (before / usedBytes) * width + (index ? 1 : 0), width: Math.max(0, (bytesOf(name) / usedBytes) * width - (index ? 1 : 0) - (index < used.length - 1 ? 1 : 0)) }

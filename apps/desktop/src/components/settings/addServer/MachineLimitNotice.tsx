@@ -90,7 +90,7 @@ export function MachineLimitNotice({
         <ul className="gg-archive-candidates" aria-label={t('devices.addServer.machineLimit.occupants')}>
           {current.machines.map((machine) => {
             const local = machines.find(item => item.configurations.some(device => machine.device_ids.includes(device.device_id)))?.device
-            const seen = local && formatRelativeTime(local.last_seen_at, { mode: 'elapsed' })
+            const seen = local && formatRelativeTime(local.last_seen_at, { mode: 'elapsed', dateAfterDays: 30 })
             return (
               <li key={machine.machine_id} data-machine-id={machine.machine_id}>
                 <span>{machine.label}</span>

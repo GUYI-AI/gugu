@@ -61,11 +61,13 @@ describe('resource usage', () => {
   it('claims only the visible subset and separates overages, reservations and unlimited usage', async () => {
     const file = row({ key: 'file_bytes', unit: 'bytes', used: 413, limit: null })
     const download = row({ key: 'download_bytes', unit: 'bytes', used: 71, reserved: 7, limit: 68, observe_only: true,
-      shared: true, overage: 3, resets_at: '2032-08-01T00:00:00Z' })
+      shared: true, overage: 3, message: '超出部分仅记录', resets_at: '2032-08-01T00:00:00Z' })
     rpc.mockResolvedValueOnce(answer([file, row()])).mockResolvedValueOnce(answer([download]))
     await render({ keys: ['file_bytes'], scope: 'personal' })
     expect(rpc).toHaveBeenLastCalledWith('resource_usage', { p_group: null, p_scope: 'personal', p_claim: true, p_keys: ['file_bytes'] })
-    expect(text()).toContain('已存最大文件413 B / 不限')
+    expect(text()).toContain('单文件上限不限')
+    expect(text()).not.toContain('413 B')
+    expect(view.container.querySelector('[data-resource="file_bytes"] progress')).toBeNull()
     expect(text()).not.toContain('数字员工')
     await render({ scope: 'shared' })
     expect(rpc).toHaveBeenLastCalledWith('resource_usage', { p_group: null, p_scope: 'shared', p_claim: true, p_keys: null })
@@ -73,7 +75,8 @@ describe('resource usage', () => {
     expect(view.container.querySelector('[data-resource="download_bytes"]')?.getAttribute('data-level')).toBe('full')
     expect(text()).toContain('78 B / 68 B')
     expect(text()).toContain('预留的 7 B')
-    expect(text()).toContain('已超出 3 B，仅记录')
+    expect(text()).toContain('已超出 3 B，可以继续下载，不扣费。')
+    expect(text()).not.toContain('仅记录')
     expect(text()).toContain('重置')
   })
 
@@ -105,6 +108,13 @@ describe('resource usage', () => {
       await act(async () => view.container.querySelector<HTMLButtonElement>('[data-resource="storage_bytes"] button')!.click())
       expect(open.mock.calls[0][0].detail.section).toBe('files')
     } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
+  })
+
+  it('keeps personal storage guidance independent of organization administration', async () => {
+    rpc.mockResolvedValueOnce(answer([row({ key: 'storage_bytes', unit: 'bytes', used: 71, limit: 71, message: '联系管理员' })]))
+    await render({ scope: 'personal' })
+    expect(text()).toContain('存储已满，新文件传不上去。删掉一些文件后再传。')
+    expect(text()).not.toContain('联系管理员')
   })
 
   it('does not expose the previous account after switching during a read', async () => {

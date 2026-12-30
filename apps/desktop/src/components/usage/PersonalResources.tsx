@@ -19,33 +19,57 @@ function Action({ onClick, children }: { onClick: () => void; children: ReactNod
 }
 
 type Upgrade = ResourceUsageData['upgrade']
+type Capacity = { near: boolean; full: boolean; excess: number }
+
+function AgentAdvice({ near, full, excess }: Capacity) {
+  const { t } = useTranslation('settings')
+  const [archiving, setArchiving] = useState(false)
+  if (!near) return t('usage.resources.agentsHint')
+  const archive = t('usage.resources.archive')
+  return <>{excess ? t('usage.resources.existing', { amount: excess }) : full && t('usage.resources.full')}
+    <Button variant="ghost" size="sm" className="gg-resource-action" aria-expanded={archiving}
+      onClick={() => setArchiving(!archiving)}>{archive}</Button>
+    {!excess && t('usage.resources.freeSpace')}
+    {archiving && <AgentArchiveList />}</>
+}
+
+type ResourceAdviceProps = Capacity & { row: ResourceItem; upgrade: Upgrade }
+
+function GroupAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps) {
+  const { t } = useTranslation('settings')
+  const over = excess ? t('usage.resources.existing', { amount: excess }) : null
+  if (upgrade?.label && upgrade.groups_per_user != null && row.limit !== null
+    && upgrade.groups_per_user > Math.max(row.limit, row.used + row.reserved)) {
+    if (!near) return t('usage.resources.groupOffer', { label: upgrade.label, amount: upgrade.groups_per_user })
+    return <>{over || (full && t('usage.resources.full'))}<Action onClick={() => openShellSettings('subscriptions')}>
+      {t('usage.resources.upgrade', { label: upgrade.label })}</Action>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
+  }
+  if (!near) return t('usage.resources.groupsHint')
+  return over || (full ? t('usage.resources.groupsFull') : t('usage.resources.groupsNear'))
+}
+
+function DeviceAdvice({ row, upgrade, near, full, excess }: ResourceAdviceProps) {
+  const { t } = useTranslation('settings')
+  if (row.key === 'cloud_computers') {
+    if (row.limit !== 0) return t('usage.resources.cloudHint')
+    return upgrade?.label && upgrade.cloud_computers ? t('usage.resources.cloudOffer', { label: upgrade.label, amount: upgrade.cloud_computers })
+      : t('usage.resources.excludedHint')
+  }
+  if (row.key === 'tunnels') return excess ? t('usage.resources.devicesOver', { amount: excess }) : t('usage.resources.tunnelsHint')
+  if (!near) return t('usage.resources.devicesHint')
+  return excess ? t('usage.resources.devicesOver', { amount: excess })
+    : <>{full && t('usage.resources.full')}<Action onClick={() => openShellSettings('devices')}>{t('usage.resources.remove')}</Action>{t('usage.resources.freeSpace')}</>
+}
 
 function Advice({ row, upgrade, near, full }: { row: ResourceItem; upgrade: Upgrade; near: boolean; full: boolean }) {
   const { t } = useTranslation('settings')
-  const [archiving, setArchiving] = useState(false)
   const excess = row.limit === null ? 0 : Math.max(0, row.used + row.reserved - row.limit)
-  const atLimit = full && t('usage.resources.full')
+  const capacity = { near, full, excess }
   switch (row.key) {
-    case 'agent_total': {
-      if (!near) return t('usage.resources.agentsHint')
-      const archive = t('usage.resources.archive')
-      return <>{excess ? t('usage.resources.existing', { amount: excess }) : atLimit}
-        <Button variant="ghost" size="sm" className="gg-resource-action" aria-expanded={archiving}
-          onClick={() => setArchiving(!archiving)}>{archive}</Button>
-        {!excess && t('usage.resources.freeSpace')}
-        {archiving && <AgentArchiveList />}</>
-    }
-    case 'groups_per_user': {
-      const over = excess ? t('usage.resources.existing', { amount: excess }) : null
-      if (upgrade?.label && upgrade.groups_per_user != null && row.limit !== null
-        && upgrade.groups_per_user > Math.max(row.limit, row.used + row.reserved)) {
-        if (!near) return t('usage.resources.groupOffer', { label: upgrade.label, amount: upgrade.groups_per_user })
-        return <>{over || atLimit}<Action onClick={() => openShellSettings('subscriptions')}>
-          {t('usage.resources.upgrade', { label: upgrade.label })}</Action>{t('usage.resources.groupCapacity', { amount: upgrade.groups_per_user })}</>
-      }
-      if (!near) return t('usage.resources.groupsHint')
-      return over || (full ? t('usage.resources.groupsFull') : t('usage.resources.groupsNear'))
-    }
+    case 'agent_total':
+      return <AgentAdvice {...capacity} />
+    case 'groups_per_user':
+      return <GroupAdvice row={row} upgrade={upgrade} {...capacity} />
     case 'friends':
       return excess ? t('usage.resources.friendsOver', { amount: excess }) : full ? t('usage.resources.friendsFull') : t('usage.resources.friendsHint')
     case 'storage_bytes':
@@ -57,18 +81,24 @@ function Advice({ row, upgrade, near, full }: { row: ResourceItem; upgrade: Upgr
       return full && !row.observe_only ? t('usage.resources.downloadFull', { time }) : t('usage.resources.reset', { time })
     }
     case 'devices':
-      if (!near) return t('usage.resources.devicesHint')
-      return excess ? t('usage.resources.devicesOver', { amount: excess })
-        : <>{atLimit}<Action onClick={() => openShellSettings('devices')}>{t('usage.resources.remove')}</Action>{t('usage.resources.freeSpace')}</>
     case 'tunnels':
-      return excess ? t('usage.resources.devicesOver', { amount: excess }) : t('usage.resources.tunnelsHint')
     case 'cloud_computers':
-      if (row.limit !== 0) return t('usage.resources.cloudHint')
-      return upgrade?.label && upgrade.cloud_computers ? t('usage.resources.cloudOffer', { label: upgrade.label, amount: upgrade.cloud_computers })
-        : t('usage.resources.excludedHint')
+      return <DeviceAdvice row={row} upgrade={upgrade} {...capacity} />
     default:
       return row.message
   }
+}
+
+function ResourceFigure({ row, used }: { row: ResourceItem; used: number }) {
+  const { t } = useTranslation('settings')
+  const cap = row.limit
+  const device = ['devices', 'tunnels', 'cloud_computers'].includes(row.key)
+  const total = cap === null ? t('usage.resources.unlimited') : row.unit === 'bytes' ? usageBytes(cap)
+    : device ? t('usage.resources.machines', { amount: formatNumber(cap) }) : formatNumber(cap)
+  const current = row.unit === 'bytes' ? usageBytes(used) : formatNumber(used)
+  const unit = row.unit === 'bytes' && current.split(' ')[1]
+  const number = unit && total.endsWith(' ' + unit) ? current.split(' ')[0] : current
+  return <>{number}<small> / {total}</small></>
 }
 
 function Cell({ row, upgrade }: { row: ResourceItem; upgrade: Upgrade }) {
@@ -79,18 +109,12 @@ function Cell({ row, upgrade }: { row: ResourceItem; upgrade: Upgrade }) {
   const full = !unavailable && cap !== null && used >= cap
   const near = full || (cap !== null && cap > 1 && used >= cap * 0.8)
   const label = t(`usage.resources.names.${row.key}`, { defaultValue: row.label })
-  const device = ['devices', 'tunnels', 'cloud_computers'].includes(row.key)
-  const total = cap === null ? t('usage.resources.unlimited') : row.unit === 'bytes' ? usageBytes(cap)
-    : device ? t('usage.resources.machines', { amount: formatNumber(cap) }) : formatNumber(cap)
-  const current = row.unit === 'bytes' ? usageBytes(used) : formatNumber(used)
-  const unit = row.unit === 'bytes' && current.split(' ')[1]
-  const number = unit && total.endsWith(' ' + unit) ? current.split(' ')[0] : current
   return (
     <div className="gg-resource-cell" data-resource={row.key} data-level={full && !row.observe_only ? 'full' : near ? 'near' : undefined}>
       <div className="gg-resource-pair">
         <span>{label}</span>
         <span className="subscription-figure">
-          {unavailable ? <small>{t('usage.resources.excluded')}</small> : <>{number}<small> / {total}</small></>}
+          {unavailable ? <small>{t('usage.resources.excluded')}</small> : <ResourceFigure row={row} used={used} />}
         </span>
       </div>
       {cap !== null && cap > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, cap)} max={cap} />}

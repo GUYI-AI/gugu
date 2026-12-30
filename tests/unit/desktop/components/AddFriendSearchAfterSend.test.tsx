@@ -9,6 +9,7 @@ import { chatService } from '../../../../apps/desktop/src/lib/chat'
 import { edition } from '@gugu/edition/renderer'
 import type { DirectoryMembers } from '@gugu/edition-api/contract/renderer'
 import { queryClient } from '../../../../apps/desktop/src/lib/replica'
+import { resourceUsage } from '../../../../apps/desktop/src/lib/usage/resources'
 import { ContactsContext, useContactsStore } from '../../../../apps/desktop/src/store/contactsContext'
 import { clickElement, contact, createNode, createReactHarness, displayIdentity, renderWithAppProviders, typeInto, waitForCondition } from '../../../support/testHarness'
 
@@ -130,6 +131,35 @@ describe('AddFriendSearch after a request is sent', () => {
     await waitForCondition(() => harness.container.querySelector('[data-testid="friend-search-sent"]') === null, 'row still marked sent after accept')
     expect(harness.container.querySelector('[data-testid="friend-search-again"]')).toBeNull()
     expect(harness.container.querySelector('[data-testid="friend-search-result"]')?.textContent).toContain('Bob')
+  })
+
+  it('blocks every new friendship after a refusal until a fresh reading shows room', async () => {
+    const message = '好友已到上限（17/17）。先删除不常联系的再添加。'
+    const sendRequest = vi.fn(async () => { throw new Error(message) })
+    vi.spyOn(contactsService, 'searchUsers').mockResolvedValue(['Lin', 'Lina', 'Linda'].map(name => contact({ id: name, display_name: name })))
+    await renderWithAppProviders(harness, <AddFriendSearch />, { contacts: { contacts: [], sentRequests: [], sendRequest } })
+    const input = harness.container.querySelector('input')!
+    const add = () => [...harness.container.querySelectorAll<HTMLButtonElement>('[data-testid="friend-search-add"]')]
+    await typeInto(input, 'Lin')
+    await submit(input)
+    await waitForCondition(() => add().length === 3, 'missing search results')
+    await clickElement(add()[0]!)
+    await clickElement(harness.container.querySelector('[data-testid="friend-request-send"]')!)
+    await waitForCondition(() => !!harness.container.querySelector('[data-testid="friend-capacity"]'), 'missing refusal')
+    expect(harness.container.querySelector('[data-testid="friend-capacity"]')?.textContent).toBe(message)
+    expect(add().map(button => button.disabled)).toEqual([true, true])
+    expect(harness.container.querySelector<HTMLButtonElement>('[data-testid="friend-request-send"]')?.disabled).toBe(true)
+    const note = harness.container.querySelector('textarea')!
+    await act(async () => { note.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await submit(input)
+    expect(add().map(button => button.disabled)).toEqual([true, true, true])
+    expect(sendRequest).toHaveBeenCalledTimes(1)
+    await act(async () => resourceUsage.set([null, 'all', true, ['friends']], {
+      group_id: null, evaluated_at: '2033-02-03T12:00:00Z', expires_at: null,
+      items: [{ key: 'friends', label: 'Friends', used: 16, limit: 17, unit: 'count', reserved: 0, shared: false,
+        observe_only: false, overage: 0, resets_at: null, warning: false, message: null }],
+    }))
+    await waitForCondition(() => add().length === 3 && add().every(button => !button.disabled), 'still blocked after removal')
   })
 
   it('says a failed send in the row and keeps the note for a retry', async () => {

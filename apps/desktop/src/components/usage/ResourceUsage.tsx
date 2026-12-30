@@ -11,6 +11,7 @@ import { AwaitingNetwork } from '../connection/LinkDown'
 import { ReadFailed } from '../ui/ReadFailed'
 import { SectionLabel } from '../ui/SectionLabel'
 import { Unknown } from '../ui/Unknown'
+import { usageBytes } from './format'
 import { PersonalResources } from './PersonalResources'
 import './resource-usage.css'
 
@@ -41,7 +42,8 @@ export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props)
     const rows = reading.value.items.filter((row) => !keys || keys.includes(row.key))
     if (!rows.length) return null
     if (scope === 'shared') rows.sort((a, b) => SHARED_ORDER.indexOf(a.key) - SHARED_ORDER.indexOf(b.key))
-    const meters = rows.map((row) => <ResourceRow key={row.key} row={row} group={!!groupId} showShared={scope === 'all'} />)
+    const meters = rows.map((row) => groupId ? <GroupResourceRow key={row.key} row={row} />
+      : <ResourceCell key={row.key} row={row} showShared={scope === 'all'} />)
     body = groupId ? meters : <div className="gg-resource-grid" data-phone={phone || undefined}>{meters}</div>
   }
   return (
@@ -52,46 +54,79 @@ export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props)
   )
 }
 
-function ResourceRow({ row, group, showShared }: { row: ResourceItem; group: boolean; showShared: boolean }) {
+function useResourceNote(row: ResourceItem, showShared: boolean, full: boolean) {
+  const { t } = useTranslation('settings')
+  const amount = row.unit === 'bytes' ? usageBytes : formatNumber
+  const pooled = row.shared && showShared && t('usage.resources.pooled')
+  const reserved = row.reserved > 0 && t('usage.resources.reserved', { amount: amount(row.reserved) })
+  const reset = row.resets_at && t('usage.resources.reset', {
+    time: formatDate(row.resets_at, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+  })
+  const details = [pooled, reserved, reset].filter(Boolean).join(metadataSeparator())
+  if (row.observe_only && row.key === 'download_bytes' && full) {
+    const message = row.overage > 0
+      ? t('usage.resources.overage', { amount: amount(row.overage) }) : t('usage.resources.keepDownloading')
+    return { message, details }
+  }
+  if (row.key === 'storage_bytes' && full && !row.shared && !row.observe_only) {
+    return { message: t('usage.resources.personalStorageFull'), details }
+  }
+  const message = (row.warning || full) && (resourceLimitMessage(row.message) ?? row.message)
+  return { message, details }
+}
+
+function useResourceHint(row: ResourceItem, near: boolean) {
+  const { t } = useTranslation('settings')
+  if (near && row.action) return row.action
+  const hints: Record<string, string> = {
+    agent_total: t('usage.resources.agentsHint'),
+    groups_per_user: t('usage.resources.groupsHint'),
+    friends: t('usage.resources.friendsHint'),
+    devices: t('usage.resources.devicesHint'),
+    tunnels: t('usage.resources.tunnelsHint'),
+    storage_bytes: t(row.shared ? 'usage.resources.sharedStorageHint' : 'usage.resources.storageHint'),
+  }
+  return hints[row.key]
+}
+
+function ResourceCell({ row, showShared }: { row: ResourceItem; showShared: boolean }) {
   const { t } = useTranslation('settings')
   const amount = row.unit === 'bytes' ? formatAttachmentSize : formatNumber
   const used = row.used + row.reserved
   const full = row.limit !== null && used >= row.limit
   const near = row.limit !== null && row.limit > 0 && used * 5 >= row.limit * 4
-  const message = (row.warning || full) && (resourceLimitMessage(row.message) ?? row.message)
+  const { message, details } = useResourceNote(row, showShared, full)
+  const guidance = useResourceHint(row, near)
   const label = t(`usage.resources.labels.${row.key}`, { defaultValue: row.label })
-  const details = [
-    row.shared && showShared && t('usage.resources.pooled'),
-    row.reserved > 0 && t('usage.resources.reserved', { amount: amount(row.reserved) }),
-    row.observe_only && (row.overage > 0 ? t('usage.resources.overage', { amount: amount(row.overage) }) : t('usage.resources.observe')),
-    row.resets_at && t('usage.resources.reset', {
-      time: formatDate(row.resets_at, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
-    }),
-  ].filter(Boolean).join(metadataSeparator())
-  if (!group) {
-    const hints: Record<string, string> = {
-      agent_total: t('usage.resources.agentsHint'),
-      groups_per_user: t('usage.resources.groupsHint'),
-      friends: t('usage.resources.friendsHint'),
-      devices: t('usage.resources.devicesHint'),
-      tunnels: t('usage.resources.tunnelsHint'),
-      storage_bytes: t(row.shared ? 'usage.resources.sharedStorageHint' : 'usage.resources.storageHint'),
-      file_bytes: t('usage.resources.uploadHint'),
-    }
-    const guidance = near && row.action ? row.action : hints[row.key]
-    return <div className="gg-resource-cell" data-resource={row.key} data-level={full ? 'full' : near ? 'near' : undefined}>
+  if (row.key === 'file_bytes') {
+    return <div className="gg-resource-cell" data-resource={row.key}>
       <div className="gg-resource-pair">
         <span>{label}</span>
-        <span className="subscription-figure">
-          {amount(used)} <small>/ {row.limit === null ? t('usage.resources.unlimited') : amount(row.limit)}</small>
-        </span>
-      </div>
-      {row.limit !== null && row.limit > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, row.limit)} max={row.limit} />}
-      <div className="gg-resource-note" role={message ? 'status' : undefined}>
-        {[message || guidance, details].filter(Boolean).join(' ')}
+        <span className="subscription-figure">{row.limit === null ? t('usage.resources.unlimited') : usageBytes(row.limit)}</span>
       </div>
     </div>
   }
+  return <div className="gg-resource-cell" data-resource={row.key} data-level={full ? 'full' : near ? 'near' : undefined}>
+    <div className="gg-resource-pair">
+      <span>{label}</span>
+      <span className="subscription-figure">
+        {amount(used)} <small>/ {row.limit === null ? t('usage.resources.unlimited') : amount(row.limit)}</small>
+      </span>
+    </div>
+    {row.limit !== null && row.limit > 0 && <progress className="gg-resource-meter" aria-label={label} value={Math.min(used, row.limit)} max={row.limit} />}
+    <div className="gg-resource-note" role={message ? 'status' : undefined}>
+      {[message || guidance, details].filter(Boolean).join(' ')}
+    </div>
+  </div>
+}
+
+function GroupResourceRow({ row }: { row: ResourceItem }) {
+  const { t } = useTranslation('settings')
+  const amount = formatNumber
+  const used = row.used + row.reserved
+  const full = row.limit !== null && used >= row.limit
+  const { message, details } = useResourceNote(row, false, full)
+  const label = t(`usage.resources.labels.${row.key}`, { defaultValue: row.label })
   return (
     <div className="gg-resource-row" data-resource={row.key} data-full={full && !row.observe_only || undefined}>
       <div className="gg-resource-line">

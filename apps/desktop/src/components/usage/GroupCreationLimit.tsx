@@ -17,19 +17,30 @@ export function GroupCreationLimit({ item, upgrade, onClose, refusal }: {
   refusal?: string | null
 }) {
   const { t } = useTranslation('contacts')
-  const tabs = useContext(ShellTabContext)
-  const pricing = useResourcePricing()
   const full = atCapacity(item)
   if (refusal && !full) return <div role="alert" className="gg-creation-limit">{refusal}</div>
   if (!item || item.limit === null || item.observe_only || !(item.warning || full)) return null
   const used = item.used + item.reserved
   const limit = item.limit
-  const upgradeTo = upgrade?.groups_per_user
-  const cleanup = tabs ? <Button size="sm" variant="ghost" className="gg-creation-action" data-testid="manage-groups"
-    onClick={() => { onClose(); tabs.set('contacts') }}>{t('creationLimit.cleanup')}</Button> : t('creationLimit.cleanup')
   if (!full) return <div className="gg-creation-limit" data-near="" role="status" data-testid="group-creation-limit">
     {t('creationLimit.groupsNear', { used, limit, left: limit - used })}
   </div>
+  return <FullGroupLimit used={used} limit={limit} upgrade={upgrade} onClose={onClose} refusal={refusal} />
+}
+
+function FullGroupLimit({ used, limit, upgrade, onClose, refusal }: {
+  used: number
+  limit: number
+  upgrade: ResourceUsageData['upgrade']
+  onClose: () => void
+  refusal?: string | null
+}) {
+  const { t } = useTranslation('contacts')
+  const tabs = useContext(ShellTabContext)
+  const pricing = useResourcePricing()
+  const upgradeTo = upgrade?.groups_per_user
+  const cleanup = tabs ? <Button size="sm" variant="ghost" className="gg-creation-action" data-testid="manage-groups"
+    onClick={() => { onClose(); tabs.set('contacts') }}>{t('creationLimit.cleanup')}</Button> : t('creationLimit.cleanup')
   const offer = pricing && upgrade?.label && upgradeTo != null && upgradeTo > used
     ? <Button size="sm" variant="ghost" className="gg-creation-action" data-testid="upgrade-groups"
         onClick={() => { onClose(); openShellSettings('subscriptions') }}>
