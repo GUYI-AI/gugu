@@ -1,3 +1,4 @@
+import { activityCaptureAllowed } from '../activity/capture';
 import { and, eq } from 'drizzle-orm';
 import { resolveSessionpageSessionIntegration } from '@gugu/session-plugins/agents';
 import { db } from '@main/db/client';
@@ -172,7 +173,7 @@ export function sessionDirectAccepted(sessionId: string, message: { id: string; 
 function recordDeliveryActivity(sessionId: string, message: { id: string; text: string }): void {
   const facts = readDeliveryEnvelope(message.text)?.segments[0]?.facts;
   const source = facts?.sourceLink ? parseConversationLink(facts.sourceLink) : null;
-  activitySignal({ event_id: `session.message_delivered:${message.id}`, kind: 'session.message_delivered',
+  if (activityCaptureAllowed()) activitySignal({ event_id: `session.message_delivered:${message.id}`, kind: 'session.message_delivered',
     session_id: sessionId, object_id: message.id, occurred_at: Date.now(),
     ...(facts?.fromId?.startsWith('session:') ? { related_session_id: facts.fromId.slice('session:'.length) } : {}),
     ...(source ? { source_ref: conversationLink(source.chatId, source.messageId) } : {}) });
