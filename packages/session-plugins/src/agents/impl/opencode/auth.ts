@@ -43,4 +43,6 @@ export function statusFromV2AuthList(output: string): AgentAuthStatus {
 export const opencodeModelCredential = opencodeFamilyModelCredential({
   dataDirName: 'opencode',
   configFileBase: 'opencode',
+  // `--pure` / `--standalone`: as the catalog probe, no plugin install; 2.x would otherwise leave its service running.
+  modelList: { args: (cliVersion) => ['models', isOpencodeV2(cliVersion) ? '--standalone' : '--pure'] },
 });

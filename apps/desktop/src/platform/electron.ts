@@ -255,6 +255,8 @@ export const electronPlatform: AppPlatform = {
   openPageSignIn: globalThis.window?.electronAPI?.openPageSignIn,
   forgetPageSignIn: globalThis.window?.electronAPI?.forgetPageSignIn,
   lostPageSignIn: globalThis.window?.electronAPI?.lostPageSignIn,
+  moveToPageSignIn: globalThis.window?.electronAPI?.moveToPageSignIn,
+  arrivingPageSignIn: globalThis.window?.electronAPI?.arrivingPageSignIn,
   renewPageSignIn: globalThis.window?.electronAPI?.renewPageSignIn,
   leavePageSignIn: globalThis.window?.electronAPI?.leavePageSignIn && ((_shown, next) => electronApi()!.leavePageSignIn!(next)),
   async writeHumanAuthSession(session: HumanAuthSession) {

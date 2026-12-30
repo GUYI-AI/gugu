@@ -110,6 +110,7 @@ export function mapSessionRowToSession(
     customModel: customModelRefFromOption(config?.model) ?? undefined,
     effort: config?.effort,
     fastMode: config?.fastMode,
+    ...(config?.sandbox ? { sandbox: true as const } : {}),
     contextChoice: config?.contextChoice,
     // ACP only. [] records an explicit choice that still needs a dedicated adapter.
     // PTY has no ACP MCP switches. Preserve an explicit empty list so inheritance can distinguish it from absence.

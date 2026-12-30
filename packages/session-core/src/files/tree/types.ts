@@ -7,20 +7,12 @@ export type FileTreeSnapshot = CollectionSnapshot<NodeId, FileNode>;
 export type FileTreeUpdate = CollectionUpdate<NodeId, FileNode>;
 export type FileTreeSequences = { tree?: number };
 
-export type SubscribedSnapshot<Snapshot> = {
-  snapshot: Snapshot;
-  unsubscribe: Unsubscribe;
-};
-
 export interface IFileTree {
   readonly rootPath: string;
 
   ready(): Promise<Result<void, FileTreeError>>;
   getSnapshot(): Promise<Result<FileTreeSnapshot, FileTreeError>>;
   subscribe(cb: (update: FileTreeUpdate) => void): Unsubscribe;
-  subscribeWithSnapshot(
-    cb: (update: FileTreeUpdate) => void
-  ): Promise<Result<SubscribedSnapshot<FileTreeSnapshot>, FileTreeError>>;
   registerDir(dirId: NodeId | null): Promise<Result<FileTreeSequences, FileTreeError>>;
   unregisterDir(dirId: NodeId | null): Promise<Result<FileTreeSequences, FileTreeError>>;
   revealPath(path: string): Promise<Result<FileTreeSequences, FileTreeError>>;

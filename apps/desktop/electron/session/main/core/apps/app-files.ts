@@ -1,3 +1,5 @@
+import { agentCardOf, deviceCardOf, type AgentCardIdentity } from '@shared/extensions/agent-card';
+import type { ExtensionAgentCard, ExtensionDeviceCard } from '@shared/extensions/bridge-protocol';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
@@ -206,6 +208,34 @@ export async function readAccount(id: string) {
   const me = await signedIn();
   if (!me) throw new AppFileError('failed', 'Not signed in');
   return (await accounts(me.token, [id]))[0] ?? null;
+}
+
+/** `<gugu-agent-picker>` (87): one of the person's agents as its button shows it; null: not theirs, removed, or unknown. */
+export async function ownAgentCard(agentId: string): Promise<ExtensionAgentCard | null> {
+  const me = await signedIn();
+  if (!me) throw new AppFileError('failed', 'Not signed in');
+  const id = agentId.replace(/^user:/, '');
+  const { data, error, status } = await createBearerSupabaseClient(me.token, 'identity')
+    .from('users').select('id, display_name, avatar, type, owner_user_id, device_id, removed_at').eq('id', id).maybeSingle();
+  if (error) throw dbFailure({ error, status });
+  const identity = data as (AgentCardIdentity & { avatar: string | null }) | null;
+  if (!identity || identity.owner_user_id !== me.userId) return null;
+  const [{ otherMachines }, { drawMemberFaces }] = await Promise.all([import('@main/core/sessions/session-family'), import('@main/core/apps/app-bridge-relay')]);
+  const [devices, faces] = await Promise.all([
+    otherMachines().deviceRows(),
+    // No window to draw it (gugu server): the card without a face.
+    drawMemberFaces([{ id, avatar: identity.avatar }]).catch((error: unknown) => {
+      log.warn('[app-files] the window drew no agent face', { error: error instanceof Error ? error.message : String(error) });
+      return {} as Record<string, string>;
+    }),
+  ]);
+  return agentCardOf(identity, me.userId, devices, faces[id] ?? null);
+}
+
+/** `<gugu-device-picker own>` (89): a computer of this account as its button shows it; no id: this one; null: not theirs. */
+export async function ownDeviceCard(deviceId: string | undefined): Promise<ExtensionDeviceCard | null> {
+  const { otherMachines } = await import('@main/core/sessions/session-family');
+  return deviceCardOf(await otherMachines().deviceRows(), deviceId);
 }
 
 /**
@@ -767,18 +797,32 @@ async function localPathOf(page: DesktopFilePage, ref: WorkspaceFileRef, what: s
   return local.localPath(await localFolder(page, ref), { ref, follow });
 }
 
-/** The programs a working copy's file can be opened in on this computer. */
+/**
+ * Where a working copy's file is on this computer, for the host's file menu (@@@one-open-in): its programs and its folder
+ * are the host's rows, run on this path. Null for a chat's file and one on another computer, which this computer opens
+ * by its link or not at all. Read-checked as `files.openIn` was: `files:read`, and an outside file only as opened.
+ */
+export async function appFileHerePath(page: DesktopFilePage, ref: AppFileRef): Promise<string | null> {
+  if (isChat(ref) || (await sessionElsewhere(ref)) || (await folderElsewhere(ref))) return null;
+  return localPathOf(page, ref, 'opening', true);
+}
+
+/** The programs a working copy's folder can be opened in on this computer (the project's own list). */
 export async function appOpenInApps(page: DesktopFilePage): Promise<Array<{ id: string; label: string }>> {
   const { invokeInEmbedder } = await import('./app-bridge-relay');
   return invokeInEmbedder(page.embedderId ?? null, APP_OPEN_IN_MENU_METHOD, {}) as Promise<Array<{ id: string; label: string }>>;
 }
 
-/** 「用 VS Code 打开」: a working copy's file or folder in a program of this computer, as the project's tab menu opens the project. */
+/**
+ * 「用 VS Code 打开」: a working copy's folder in a program of this computer, as the project's tab menu opens the project.
+ * A file is not opened here: its programs are the system's for that file, in the host's file menu (@@@one-open-in).
+ */
 export async function openAppFileIn(page: DesktopFilePage, args: { ref?: unknown; app?: unknown }): Promise<void> {
   const ref = fileRefOf(args.ref);
   if (isChat(ref)) throw new AppFileError('invalid', "A chat's file is on no folder of this computer");
   if (!isValidOpenInAppId(args.app)) throw new AppFileError('invalid', 'Say which program, as files.openInApps lists it');
   const target = await localPathOf(page, ref, 'opening', true);
+  if (!(await fs.stat(target)).isDirectory()) throw new AppFileError('invalid', "files.openIn opens a folder; a file's programs are in gugu's menu for it (showContextMenu with its file)");
   const desktop = await desktopOpenIn();
   await desktop.openIn({ app: args.app, path: target }).catch((error: unknown) => {
     throw new AppFileError('failed', error instanceof Error ? error.message : String(error));

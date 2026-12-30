@@ -80,6 +80,7 @@ import { waitingInQueue } from '@/lib/agents/pendingSessionDeliveries'
 import { hostRowPrompts, settledHostRow } from '@/lib/pendingSessionDeliveries'
 import { hostEmitsInserts } from '@/lib/agents/hostEmitsInserts'
 import { useSessionLifeView } from './useSessionLifeView'
+import { useHostStartFailure } from './useHostStartFailure'
 import { lifeAtRest, type LifeView } from '@/session/shared/core/sessions/session-life'
 import type { PendingPrompt } from '@gugu/session-chat-ui'
 import { useMarkSeenWhenShown } from '@renderer/features/sessions/hooks/use-mark-seen-when-shown'
@@ -185,7 +186,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
     { deviceId, sessionId, local, reachable: hostReachable, harness, projectId })
   const workOwnsPermissions = composerWorkControlsPermissions(mobile, permissionsInWork, composerControls, options)
   const { senderInputs, life, draftKey, queue, deliveries } = useSessionComposerQueue(timeline,
-    { deviceId, sessionId, local, phoneHost, hostReachable, pendingFirstPrompt, steers: options.steers })
+    { deviceId, sessionId, local, phoneHost, hostReachable, steers: options.steers })
   const quotes = usePhoneSessionQuotes({ deviceId, sessionId, timeline, draftText, setDraftText, queue: queue.props, onLoadOlder, editor, view })
   const receiveEditor = useReceiveSessionEditor(editor, draftText, quotes.composer.queuedPromptEdit)
   const { uploads, draftPreview } = useSessionAttachmentUploads({ agentUserId, deviceId, sessionId,
@@ -215,9 +216,11 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
   const goingFirstPrompt = senderInputs.some(input => input.id === pendingFirstPrompt?.id && input.admission === 'rejected') ? null : pendingFirstPrompt
   const { received, lifeView, pendingMessages } = useSessionReceivedInputs(
     timeline, { life, placeableLife, deliveries, waiting, projectedInputs, senderInputs, emitsInserts })
+  const startFailure = useHostStartFailure(life.view, { deviceId, sessionId, local, phoneHost,
+    machine: local ? null : machineLabel ?? null, onError: setBackgroundError })
   const commands = useSessionTranscriptCommands(
     { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown },
-    { hostReachable, giveBack: composerDraft.restoreNote, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError },
+    { hostReachable, giveBack: composerDraft.restoreNote, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart: startFailure.retry },
   )
   const approval = useSettlementApproval({ sessionId, settlements: timeline.settlements, runtime: sessionRuntime, mobile: true, harness, respond: onRespond, restoreNote: composerDraft.restoreNote })
   const composer = renderSessionComposer(
@@ -229,7 +232,7 @@ export function SessionConversation({ timeline, deviceId, sessionId, projectId, 
       phoneTray },
   )
   return <SessionUiTheme theme={theme}><MessageProvider locale={resolvedLocale} translate={translateSessionMessage}>
-    <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? goingFirstPrompt} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background}
+    <div ref={visibility.ref} className="relative flex min-h-0 flex-1 flex-col"><SessionTranscriptView uri={sessionId} turns={turns} activeTurnId={timelineUnavailable ? null : timeline.runtime?.activeTurnId} pendingPrompt={pendingPrompt ?? startupPrompt ?? goingFirstPrompt} pendingMessages={pendingMessages} mobile commands={commands} backgroundTasks={background} condition={startFailure.condition}
       onReachStart={quotes.loadOlder} composerContent={composer} shown={visibility.shown} onAtBottomChange={atBottom => { reading.onAtBottomChange(atBottom); if (atBottom) onAtBottom?.() }} onVisibleItems={reading.onVisibleItems} contentOverlay onReady={ready => { view.current = ready; setOverlay(ready.contentOverlay ?? null) }} className="relative min-h-0 flex-1" />
     {overlay ? createPortal(turns.length === 0 ? emptyNote : null, overlay) : null}</div>
     {onVoiceSend ? <VoiceCallEntry mobileOwnerId={voiceOwnerId} key={`${deviceId}/${sessionId}`} sessionId={sessionId} deviceId={deviceId} agentId={agentUserId} agentName={agentName}
@@ -286,15 +289,13 @@ function composerWorkControlsPermissions(mobile: boolean, permissionsInWork: boo
 }
 
 function useSessionComposerQueue(timeline: AgentWatchTimeline,
-  { deviceId, sessionId, local, phoneHost, hostReachable, pendingFirstPrompt, steers }:
-    SessionLocation & Required<Pick<SessionConversationProps, 'hostReachable' | 'pendingFirstPrompt'>>
+  { deviceId, sessionId, local, phoneHost, hostReachable, steers }:
+    SessionLocation & Required<Pick<SessionConversationProps, 'hostReachable'>>
     & { steers: ConversationOptions['steers'] },
 ) {
   const senderInputs = useQueuedSessionInputs(sessionId)
   const account = useSessionInputAccount()
-  // A phone host draws no held message in its timeline: the page draws its rows from this view, so reads it at once.
-  const life = useSessionLifeView({ deviceId, local, phoneHost }, sessionId, hostReachable,
-    phoneHost || timeline.queuedPrompts.length > 0 || !!pendingFirstPrompt || senderInputs.length > 0)
+  const life = useSessionLifeView({ deviceId, local, phoneHost }, sessionId, hostReachable)
   const draftKey = `${account}/${deviceId}/${sessionId}`
   // The waiting messages are their host's (queued on another surface, or held by a stop); every change goes to it.
   // This surface queues none of its own: a send while the agent works goes in now.
@@ -574,7 +575,7 @@ function useSessionUserAttachments(deviceId: string, local: boolean, openFile: S
 function useSessionTranscriptCommands(
   { deviceId, sessionId, projectId, local, phoneHost, nativeRecord, agentUserId, agentName, onStop, onHeldShown }:
     SessionLocation & { nativeRecord: boolean } & Pick<SessionConversationProps, 'projectId' | 'agentUserId' | 'agentName' | 'onStop' | 'onHeldShown'>,
-  { hostReachable, giveBack, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError }: {
+  { hostReachable, giveBack, received, lifeView, openFile, outputHandlers, quotes, localClient, setDismissals, setBackgroundError, retryStart }: {
     hostReachable: boolean | undefined
     giveBack: ConversationDraft['restoreNote']
     received: ReceivedInputs['received']
@@ -585,6 +586,7 @@ function useSessionTranscriptCommands(
     localClient: ReturnType<typeof sessionTimelineClient> | null
     setDismissals: (update: (previous: number) => number) => void
     setBackgroundError: (value: string | null) => void
+    retryStart: () => void
   },
 ) {
   const rejectedInputCommands = useRejectedSessionInputCommands(sessionId)
@@ -628,11 +630,13 @@ function useSessionTranscriptCommands(
     ...quotes.commands,
     onDismissBackgroundTask: ({ entryId }) => { dismissSubagent(sessionId, entryId); setDismissals(value => value + 1) },
     ...outputHandlers, conversationAgentName: () => agentName, onStop, onHeldShown,
+    // The one condition row this page draws is the failed start's, with one action.
+    onConditionAction: retryStart,
     onStopBackgroundTask: ({ stopId }) => {
       setBackgroundError(null)
       void (localClient?.stopBackgroundTask ?? stopBackgroundTask)(deviceId, sessionId, stopId).catch(error => setBackgroundError(messageForUser(error)))
     },
-  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError, hostReachable])
+  }) }, [rejectedInputCommands, phoneRetryCommands, nativeRecord, phoneHost, userAttachments, openFile, outputHandlers, sessionId, projectId, agentUserId, quotes.commands, deviceId, local, localClient, agentName, onStop, onHeldShown, received, lifeView, setDismissals, setBackgroundError, hostReachable, retryStart])
   return commands
 }
 
@@ -654,7 +658,8 @@ function renderWorkComposerHeader(modelControl: ReactNode, composerControls: Non
         onEffortChange: options.props.onEffortChange, fastMode: options.props.fastMode, onFastModeChange: options.props.onFastModeChange,
         fastModePending: options.fastModePending,
         ...(workOwnsPermissions ? { permissionModeOptions: options.props.permissionModeOptions,
-          detachedPermissionLabel: options.props.detachedPermissionLabel, selectedPermissionMode: options.props.selectedPermissionMode, onPermissionModeChange: options.props.onPermissionModeChange } : {}),
+          detachedPermissionLabel: options.props.detachedPermissionLabel, selectedPermissionMode: options.props.selectedPermissionMode, onPermissionModeChange: options.props.onPermissionModeChange,
+          permissionMenuFooter: options.props.permissionMenuFooter } : {}),
       })
 }
 

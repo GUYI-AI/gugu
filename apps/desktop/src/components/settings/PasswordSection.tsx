@@ -18,6 +18,7 @@ import { SearchField } from '../ui/SearchField'
 import { Confirm } from '../password/passwordSheets'
 import { RecoveryOffer } from '../password/PasswordRecovery'
 import { isMissing, usePasswordCommand } from '../password/passwordModel'
+import { PasswordSyncLost } from '../password/PasswordWayOut'
 import { PasswordsMissing, PasswordUnlockGate } from '../password/PasswordUnlockGate'
 import { ReadFailed } from '@/components/ui/ReadFailed'
 import { useContactsStore } from '../../store/contactsContext'
@@ -56,6 +57,12 @@ const LEVEL = { read: 'passwords.levelRead', write: 'passwords.levelWrite' } as 
 /** A row is the field: the value is typed straight into it, and what you can do to it shows when you point at it, edit its
  * field, or the keyboard is on it (❌ after a click on one of its buttons: that focus outlived the pointer). */
 const ROW = 'group/row'
+// No header on mobile. On desktop the header mounts in this same commit, so the action never takes a turn in the body.
+function placeAction(host: HTMLElement | null | undefined, action: ReactNode) {
+  if (host === undefined) return action
+  return host && createPortal(action, host)
+}
+
 const actions = (...nodes: ReactNode[]) => <span className="flex shrink-0 items-center opacity-0 transition-opacity duration-[var(--dur-fast)] group-row-kbd-focus:opacity-100 peer-focus-within:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100">{nodes}</span>
 const INLINE = 'rounded-[var(--radius-control)] !px-2 !py-1 hover:bg-[var(--hover)] focus:bg-[var(--hover)]'
 const control = (input: ReactNode, ...end: ReactNode[]) => <div className="flex w-[400px] items-center gap-1"><div className="peer min-w-0 flex-1">{input}</div>{actions(...end)}</div>
@@ -64,18 +71,19 @@ const secretMark = (t: TFunction<'settings'>, label: string, secret: boolean, ch
   <IconButton key="secret" size="sm" aria-label={t(secret ? 'passwords.secretOn' : 'passwords.secretOff', { label })} aria-pressed={secret} onClick={() => change(!secret)}
     title={t(secret ? 'passwords.secretOnHint' : 'passwords.secretOffHint')}>{secret ? <Lock /> : <LockOpen />}</IconButton>
 
-export function PasswordSection({ actionsHost }: { actionsHost?: () => HTMLElement | null } = {}) {
+export function PasswordSection({ actionsHost }: { actionsHost?: HTMLElement | null } = {}) {
   const vault = useReplica(passwordVault, [])
   const snapshot = vault.state === 'value' ? vault.value : undefined
   const { busy, error, run, clear } = usePasswordCommand()
-  return <PasswordUnlockGate sync={snapshot?.sync} busy={busy} error={error} run={run} clearError={clear}>
-    <PasswordContent vault={vault} snapshot={snapshot} busy={busy} error={error} run={run} clear={clear} actionsHost={actionsHost} />
+  const failure = refreshFailure(vault)
+  return <PasswordUnlockGate sync={snapshot?.sync} lost={failure instanceof PasswordVaultFailure ? failure.way : undefined} busy={busy} error={error} run={run} clearError={clear}>
+    {onRecovered => <PasswordContent vault={vault} snapshot={snapshot} busy={busy} error={error} run={run} clear={clear} actionsHost={actionsHost} onRecovered={onRecovered} />}
   </PasswordUnlockGate>
 }
 
 /** Unmounting the credential screens while locked also clears their navigation and draft inputs. */
-function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost }: Omit<ScreenProps, 'go'> & {
-  vault: Reading<PasswordSnapshot>; clear(): void; actionsHost?: () => HTMLElement | null
+function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost, onRecovered }: Omit<ScreenProps, 'go'> & {
+  vault: Reading<PasswordSnapshot>; clear(): void; actionsHost?: HTMLElement | null; onRecovered(code: string): void
 }) {
   const { t } = useTranslation('settings')
   const [view, setView] = useState<View>({ kind: 'list' })
@@ -108,14 +116,14 @@ function PasswordContent({ vault, snapshot, busy, error, run, clear, actionsHost
   const missing = failure instanceof PasswordVaultFailure ? failure.code : ''
   if (isMissing(missing)) return <PasswordsMissing code={missing} busy={busy} error={error} run={run} clearError={clear} />
   const add = <Button variant="primary" disabled={busy} onClick={() => go({ kind: 'form' })}>{t('passwords.add')}</Button>
-  const slot = actionsHost?.()
   const hasItems = !!snapshot?.items.length
   const listed = snapshot?.items.filter(value => !query.trim() || matches(value, query))
   return <SettingsPage data-testid="password-settings">
     <div className="flex items-center justify-between gap-3">
       <SettingsNote>{t('passwords.intro')}</SettingsNote>
-      {slot ? createPortal(add, slot) : add}
+      {placeAction(actionsHost, add)}
     </div>
+    {snapshot?.sync?.state === 'lost' && <PasswordSyncLost way={snapshot.sync.way} busy={busy} error={error} run={run} clearError={clear} onRecovered={onRecovered} />}
     {hasItems && <SearchField aria-label={t('passwords.search')} placeholder={t('passwords.searchPlaceholder')} value={query} onChange={event => setQuery(event.target.value)}
       clearLabel={t('passwords.clearSearch')} onClear={() => setQuery('')} />}
     <SettingsGroup presentation="navigation">
@@ -296,7 +304,7 @@ function CredentialDetail({ snapshot, item, busy, run, go, error }: ScreenProps 
   </SettingsPage>
 }
 
-function GrantsPage({ item, busy, run, go, error, actionsHost }: ScreenProps & { item: PasswordItem; actionsHost?: () => HTMLElement | null }) {
+function GrantsPage({ item, busy, run, go, error, actionsHost }: ScreenProps & { item: PasswordItem; actionsHost?: HTMLElement | null }) {
   const { t } = useTranslation(['settings', 'contacts'])
   useSettingsDetail(`password-grants:${item.reference.id}`, t('passwords.authorizedAgents'), () => go({ kind: 'detail', id: item.reference.id }))
   const owned = useOwnedAgents()
@@ -308,11 +316,10 @@ function GrantsPage({ item, busy, run, go, error, actionsHost }: ScreenProps & {
   const add = <AgentMenu agents={owned.filter(agent => !item.grants.some(grant => grant.subject === `agent:${agent.id}`))}
     onPick={id => set(`agent:${id}`, 'read')} label={t('passwords.grantAgent')} empty={contactsStatus === 'ready' ? t('passwords.noCandidates') : t('contacts:common.loading')}
     testId="password-grant-add" trigger={<Button variant="primary" disabled={busy}><Plus size={14} aria-hidden="true" />{t('passwords.grantAgent')}</Button>} />
-  const slot = actionsHost?.()
   return <SettingsPage data-testid="password-grants">
     <div className="flex items-center justify-between gap-3">
       <SettingsNote>{t('passwords.grantsNote')}</SettingsNote>
-      {slot ? createPortal(add, slot) : add}
+      {placeAction(actionsHost, add)}
     </div>
     <SettingsGroup>
       {item.grants.map(grant => {

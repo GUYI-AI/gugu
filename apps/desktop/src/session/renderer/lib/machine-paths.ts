@@ -14,12 +14,3 @@ export const homeDirectory = replica({
   },
   fresh: Infinity,
 });
-
-/** What a path on this computer is (a folder, a git repository) for a new project. */
-export const projectPathInspection = replica({
-  name: 'projectPathInspection',
-  scope: 'account',
-  networkMode: 'always',
-  read: (_owner, path: string) => rpcOn(null).projects.inspectProjectPath({ type: 'local', path }),
-  keep: 60_000,
-});

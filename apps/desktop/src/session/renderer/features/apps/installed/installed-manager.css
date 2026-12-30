@@ -54,8 +54,12 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 .gg-installed-connector-footer { padding: var(--spacing-lg) var(--spacing-xl); border-top: 1px solid var(--border); }
-.gg-installed-connector-detail { min-height: 0; overflow-y: auto; padding: var(--spacing-xl); }
-.gg-installed-connector-detail > button { margin-block-end: var(--spacing-md); }
+/* When the device picker shares the bar, keep both Back and Add reachable in a narrow window. */
+@container market-shell (width < 560px) {
+  .gg-installed-connector-back { min-width: var(--control-h-touch); }
+  .gg-installed-connector-back > span { display: none; }
+}
+.gg-installed-connector-detail { min-height: 0; overflow-y: auto; padding: 0 var(--spacing-xl) var(--spacing-xl); }
 .gg-installed-connector-detail > h3 { margin: 0 0 var(--spacing-xs); color: var(--fg); font-size: var(--font-body); font-weight: var(--font-weight-semibold); }
 .gg-installed-connector-detail > p { margin: 0; color: var(--text-secondary); font-size: var(--font-caption); overflow-wrap: anywhere; }
 .gg-installed-connector-detail > code { display: block; margin-block-start: var(--spacing-md); color: var(--text-secondary); font-family: var(--font-mono); font-size: var(--font-caption); overflow-wrap: anywhere; }

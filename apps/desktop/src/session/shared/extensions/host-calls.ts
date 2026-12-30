@@ -50,8 +50,14 @@ export const HOST_CALLS = {
   navigationGo: { verb: 'navigationGo' },
   navigationClaimBack: { verb: 'navigationClaimBack', pack: (claimed: boolean) => ({ claimed }) },
   showContextMenu: { verb: 'showContextMenu' },
-  /** `<gugu-device-picker>` (81) calls it, from its press. */
+  /** `<gugu-device-picker>` (81) calls these: from its press, and with `own` (89) to draw the computer it holds. */
   chooseDevice: { verb: 'chooseDevice' },
+  deviceCard: { verb: 'deviceCard', pack: (deviceId?: string) => (deviceId ? { device: deviceId } : {}) },
+  /** `<gugu-member-picker>` (89) calls it from its press. */
+  chooseMember: { verb: 'chooseMember', pack: (chat: string, memberId?: string) => ({ chat, ...(memberId ? { preselect: memberId } : {}) }) },
+  /** `<gugu-agent-picker>` (87) calls these: from its press, and to draw the value it holds. */
+  chooseAgent: { verb: 'chooseAgent', pack: (agentId?: string) => (agentId ? { preselect: agentId } : {}) },
+  agentCard: { verb: 'agentCard', pack: (agentId: string) => ({ agentId }) },
   getAppState: { verb: 'getAppState' },
   openBrowserTab: { verb: 'openBrowserTab', pack: (url: string, options?: { external?: boolean }) => ({ url, ...(options?.external === true ? { external: true } : {}) }) },
   /** `level: 'hint'` (摩擦单 F62): a note for the App's author, recorded, no red dot. */

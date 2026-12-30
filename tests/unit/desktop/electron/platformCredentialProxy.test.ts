@@ -77,29 +77,39 @@ describe('the host credential relay', () => {
     expect(JSON.stringify(httpError.mock.calls)).not.toMatch(/private prompt|private-token/)
   })
 
-  it('hands over a credits refusal before the harness has its answer, and no other 400', async () => {
+  it('hands over a credits refusal before the harness has its answer, no other 400, and says when a request is taken', async () => {
     const refusal = JSON.stringify({ type: 'error', error: { type: 'credits_exhausted', message: '咕咕积分不足。 (request id: a)' } })
     let wire = refusal
+    let status = 400
     const upstream = await serve((_request, response) => {
-      response.writeHead(400, { 'content-type': 'application/json' })
+      response.writeHead(status, { 'content-type': 'application/json' })
       response.end(wire)
     })
+    const accepted = vi.fn(async () => {})
     let release!: () => void
     const creditsRefused = vi.fn(() => new Promise<void>(resolve => { release = resolve }))
     const relay = await serve((request, response) => {
       void proxyPlatformCredentialRequest(request, response, {
-        upstream: () => new URL(upstream), credential: async () => 'fresh', warn: vi.fn(), creditsRefused,
+        upstream: () => new URL(upstream), credential: async () => 'fresh', warn: vi.fn(), creditsRefused, accepted,
       })
     })
     const answered = vi.fn()
     const pending = fetch(relay, { method: 'POST', body: '{}' }).then(result => { answered(); return result })
-    await vi.waitFor(() => expect(creditsRefused).toHaveBeenCalledExactlyOnceWith(refusal))
+    await vi.waitFor(() => expect(creditsRefused).toHaveBeenCalledExactlyOnceWith('咕咕积分不足。 (request id: a)'))
     expect(answered).not.toHaveBeenCalled()
     release()
     expect(await (await pending).text()).toBe(wire)
-    wire = JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'bad thinking' } })
-    expect(await (await fetch(relay, { method: 'POST', body: '{}' })).text()).toBe(wire)
+    // Another 400, and a refusal that names its own reason (an allowance, which topping up would not lift).
+    for (const error of [{ type: 'invalid_request_error', message: 'bad thinking' },
+      { type: 'credits_exhausted', reason_code: 'allowance', message: 'the team allowance is used up' }]) {
+      wire = JSON.stringify({ type: 'error', error })
+      expect(await (await fetch(relay, { method: 'POST', body: '{}' })).text()).toBe(wire)
+    }
     expect(creditsRefused).toHaveBeenCalledTimes(1)
+    expect(accepted).not.toHaveBeenCalled()
+    status = 200
+    await (await fetch(relay, { method: 'POST', body: '{}' })).text()
+    expect(accepted).toHaveBeenCalledTimes(1)
   })
 
   it('leaves successful JSON responses unchanged and never inspects them as errors', async () => {

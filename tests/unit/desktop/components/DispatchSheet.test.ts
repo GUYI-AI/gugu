@@ -25,9 +25,11 @@ const store = { chats, rosterIds: {} as Record<string, string[]>, identitiesById
 vi.mock('../../../../apps/desktop/src/store/chatContext', () => ({ useChatStore: () => store }))
 // The person's own agents (contacts they own), wherever they run.
 const agent = (id: string, display_name: string) => ({ id, display_name, avatar: null, type: 'agent', owner_user_id: 'me', created_at: '2026-11-02T08:00:00.000Z' })
-vi.mock('../../../../apps/desktop/src/components/settings/channels/channelAgents', () => ({
-  useOwnedAgents: () => [agent('a-other', 'Codex 5'), agent('a-sibling', 'Same project'), agent('a-here', 'This page')],
-}))
+// Each agent's computer is in its profile (`device_id`); a test that does not care leaves the profile unread.
+let owned: Array<Record<string, unknown>> = []
+const unplaced = () => [agent('a-other', 'Codex 5'), agent('a-sibling', 'Same project'), agent('a-here', 'This page')]
+const on = (id: string, name: string, device_id: string) => ({ ...agent(id, name), desired_status: null, device_id })
+vi.mock('../../../../apps/desktop/src/components/settings/channels/channelAgents', () => ({ useOwnedAgents: () => owned }))
 
 const computers = [
   { device_id: 'first', label: 'First computer', is_online: true },
@@ -63,6 +65,7 @@ const ask = (over: Record<string, unknown>) => pickDispatchTarget({ draft: true,
 let container: HTMLDivElement
 let root: Root
 beforeEach(async () => {
+  owned = unplaced()
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
@@ -93,6 +96,22 @@ describe('DispatchSheet', () => {
     await click(document.body.querySelector('[data-testid="dispatch-sheet-close"]') ?? document.querySelector('[aria-label="关闭"]'))
     await picked
   })
+  it.each(['gugu', { title: 'Play as', subject: 'soup', body: 'one agent', action: 'Go', search: 'Search', empty: 'None' }])(
+    'a pick lists the person\'s agents by the computer each is on, one that is off last and said so (%s)', async (pick) => {
+      owned = [on('a-off', 'Sleeper', 'offline'), on('a-far', 'Far', 'second'), on('a-near', 'Near', 'first')]
+      let picked: Promise<unknown> = Promise.resolve()
+      await act(async () => { picked = ask({ draft: false, offers: ['my-agent'], text: '', pick, preselect: 'user:a-off' }) })
+      const sections = [...document.body.querySelectorAll('[data-pick-section]')]
+      expect(sections.map((s) => s.getAttribute('data-pick-section'))).toEqual(['computer:first', 'computer:second', 'computer:offline'])
+      expect(document.body.textContent).toContain('Offline computer · 离线')
+      expect(rowIds().at(-1)).toBe('agent:user:a-off')
+      expect(ticked()).toEqual(['agent:user:a-off'])
+      expect(document.body.querySelector('[data-testid="dispatch-pick"]') === null).toBe(pick === 'gugu')
+      expect(document.body.textContent).toContain(pick === 'gugu' ? '选择智能体' : 'Play as')
+      await click(document.body.querySelector('[data-pick-row="agent:user:a-near"]'))
+      await click(document.body.querySelector('[data-testid="dispatch-sheet-action"]'))
+      await expect(picked).resolves.toEqual({ to: { agent: 'user:a-near' }, visible: false, text: '' })
+    })
   it('shows and searches a fresh agent by the real name used for dispatch', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime('2026-11-02T08:00:00.000Z')

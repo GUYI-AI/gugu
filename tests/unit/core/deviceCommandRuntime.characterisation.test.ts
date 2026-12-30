@@ -184,7 +184,6 @@ describe('device command runtime', () => {
 
   test('forwards bridge inbox operations and applies injected overrides last', async () => {
     const wakeAgentSession = vi.fn()
-    const markDeliveredRead = vi.fn()
     const markRead = vi.fn()
     const deps = agentInboxDepsFromBridge({
       accessToken: 'fixture-token',
@@ -194,13 +193,11 @@ describe('device command runtime', () => {
         injectAgentInbox: vi.fn(),
         wakeAgentSession,
       },
-      markDeliveredRead,
       overrides: { markRead },
     })
 
     expect(deps.wake?.(TEST_AGENT_USER_ID)).toBeUndefined()
     expect(wakeAgentSession).toHaveBeenCalledWith(TEST_AGENT_USER_ID)
     expect(deps.markRead).toBe(markRead)
-    expect(markDeliveredRead).not.toHaveBeenCalled()
   })
 })

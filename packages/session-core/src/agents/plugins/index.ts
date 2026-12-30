@@ -90,7 +90,6 @@ export const registerPluginBehavior: (
 
 export type {
   PluginIconAsset as AgentIconAsset,
-  PluginIconVariant as AgentIconVariant,
 } from '@gugu/session-shared/plugins';
 
 // Convenience re-exports for impl packages
@@ -103,7 +102,6 @@ export {
 } from './capabilities/prompt';
 export type {
   CanonicalHookEvent,
-  HookEvent,
   HookRegistration,
   HookWaitKind,
   NotificationType,
@@ -236,7 +234,6 @@ export type {
   SessionMaterialization,
   SessionMaterializationField,
   SessionCoexistence,
-  SessionCoexistenceDimension,
   SessionMaterializationContext,
   SessionRuntimeCompatibility,
   SessionBundleNativeChannel,
@@ -305,24 +302,14 @@ export {
 } from './capabilities/support-tier';
 export {
   BASE_SESSION_COEXISTENCE,
-  SESSION_BUNDLE_UNIT_DIMENSIONS,
-  SESSION_COEXISTENCE_DIMENSIONS,
   resolveSessionCoexistence,
 } from './capabilities/session-bundle';
 export type {
-  TuiHookReturn,
-  TuiHooksShape,
   TuiInterruptWrite,
 } from './capabilities/tui-coexistence';
 export {
-  TUI_HOOK_OBSERVABILITY,
   TUI_INTERRUPT_PAUSE,
-  TUI_TURN_BOUNDARY_HOOK_EVENT,
-  resolveTuiHookReturn,
-  tuiInterruptSurfaceRequirement,
   tuiInterruptWrites,
-  tuiObservabilityFromHooks,
-  tuiPauseFromInterrupt,
 } from './capabilities/tui-coexistence';
 export type { ISessionsBehavior, SessionStorageForkContext } from './capabilities/sessions';
 export type {
@@ -331,7 +318,6 @@ export type {
   ITrustBehavior,
   RuntimeArgvTrustBehavior,
   RuntimeEnvTrustBehavior,
-  TrustChannel,
   TrustContext,
 } from './capabilities/trust';
 export { AgentPluginHost } from './plugin-host';

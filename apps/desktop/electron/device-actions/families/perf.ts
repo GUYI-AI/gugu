@@ -1,6 +1,6 @@
 /**
  * 性能读数(perf.snapshot / perf.history / perf.capture):这台电脑上咕咕自己的资源监视器读数,给 agent 在咕咕外面读。
- * 和设置页「资源监视器」显示的是同一份记录、同一层投影(@shared/resource-monitor-public):只有数字和固定枚举,
+ * 桌面分进程时,设备读数由窗口按需采集,设置页面保留账号自己的历史。对外投影(@shared/resource-monitor-public)只有数字和固定枚举,
  * ❌ 窗口 / 会话标题、pid、命令行、路径、消息内容。连上这一组就是同意采样:监视器没开时由这次读数按需拉起(reading.ts),
  * ❌ 再让人去开第二个开关;perf.capture 录几秒主窗口的 trace,同样不再另问。
  */
@@ -22,7 +22,7 @@ const snapshot: ActionDef = {
   group: 'perf',
   title: '读取性能读数',
   titleEn: 'Read performance',
-  description: `The last recorded resource-monitor sample of 咕咕 on this computer (at most ~10 s old; when the monitor is off, this starts it for 15 minutes and returns its first sample): ${READING}. Stalls the user feels show in page.longFrames / page.slowInteractions / page.styleLayoutMs; CPU only says the app is busy.`,
+  description: `The latest device sample of 咕咕 on this computer (at most ~10 s old). Reading starts or extends 15 minutes of sampling: ${READING}. Stalls the user feels show in page.longFrames / page.slowInteractions / page.styleLayoutMs; CPU only says the app is busy.`,
   risk: 'low',
   confirm: 'never',
   input_schema: { type: 'object', properties: {}, additionalProperties: false },
@@ -34,7 +34,7 @@ const history: ActionDef = {
   group: 'perf',
   title: '读取性能历史',
   titleEn: 'Read performance history',
-  description: 'Recorded resource-monitor points between since and until (epoch milliseconds; default the last hour; at most 24 h; about 300 points, keeping each stretch\'s peaks): timestamp, cpu, memory, longFrames, slowInteractions, styleLayoutMs, pageIntervalMs. Use it for growth over time ("slower the longer it runs"). Only sampled stretches have points: `note` says from when it has records.',
+  description: 'Recorded device samples between since and until (epoch milliseconds; default the last hour; at most 24 h; about 300 points, keeping each stretch\'s peaks): timestamp, cpu, memory, longFrames, slowInteractions, styleLayoutMs, pageIntervalMs. Use it for growth over time ("slower the longer it runs"). Desktop device readings and the account panel have separate timelines. Only sampled stretches have points: `note` says from when it has records.',
   risk: 'low',
   confirm: 'never',
   input_schema: {

@@ -38,7 +38,7 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
       '  // f.onChange(renderShared): render($("#shared"), html`…`) — inputs of file values too, rows by data-key; drafts, bind.text boxes: #controls',
       '  // wake only the agent it concerns: gugu.dispatch("your move", { to: { chat, member: member.id }, refs: [{ file: f.entry }] }) — state stays in the file; manifest.permissions.capabilities ["chat:relay"]',
       '  // agents follow: a tool in tools.js, run(args, { agent }) — guide apps/agents/follow',
-      'Then app_install with chat_id, data (in the chat already: {file}, its link, never a copy). Own pages: manifest.contributes.tabs + files["<name>.html"]. Text file: gugu.bind.text(textarea, f).',
+      'Then app_install with chat_id, data (in the chat already: {file}, its link, never a copy). Own pages: manifest.contributes.tabs + files["<name>.html"]; gugu\'s look is in them too: no colours or fonts of your own (guide apps/ui). Text file: gugu.bind.text(textarea, f).',
     ].join('\n'),
     // 这一份就是主进程校验的那一份(app-tool-args.ts)。
     schema: z.object(APP_CREATE_ARGS).strict().refine((args) => args.fork_of !== undefined || (args.id !== undefined && args.name !== undefined), { message: 'app_create: give fork_of to fork an installed App, or id and name for a new App' }),
@@ -46,7 +46,7 @@ export const APP_TOOL_DEFS: readonly SessionpageToolDef[] = [
   },
   {
     name: 'app_pack',
-    description: 'Only for sharing an App with other people: pack a bundle directory into a .guguext file; it must pass the same checks app_install runs. With chat_id it also goes into that chat as an App card the people there install from, in the same call; without, send the returned file_path with message_send. Installing and testing your own App never needs it — app_install takes the folder, and puts it on your owner\'s computer.',
+    description: 'Pack a validated .guguext for sharing. With chat_id send its card, otherwise share file_path with message_send. Same ID and version opens the installed copy. Cards do not transfer forks. To try a local fork use app_install with its source_dir on that device.',
     schema: z.object(APP_PACK_ARGS).strict(),
     action: 'pack',
   },

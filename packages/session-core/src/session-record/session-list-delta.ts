@@ -13,8 +13,12 @@ export function sessionListDelta(
   previous: SessionpageSessionsListResult,
   next: SessionpageSessionsListResult,
 ): { changed: SessionpageSessionsListResult['sessions']; removed: string[]; projects?: SessionpageSessionsListResult['projects'] } | null {
-  const before = new Map(previous.sessions.map((session) => [session.conversationId, JSON.stringify(session)]));
-  const changed = next.sessions.filter((session) => before.get(session.conversationId) !== JSON.stringify(session));
+  // A row the host did not read again is the same object: only the others are compared by content.
+  const before = new Map(previous.sessions.map((session) => [session.conversationId, session]));
+  const changed = next.sessions.filter((session) => {
+    const was = before.get(session.conversationId);
+    return was !== session && JSON.stringify(was) !== JSON.stringify(session);
+  });
   const present = new Set(next.sessions.map((session) => session.conversationId));
   const removed = previous.sessions.filter((session) => !present.has(session.conversationId)).map((session) => session.conversationId);
   const projectsChanged = JSON.stringify(previous.projects) !== JSON.stringify(next.projects);

@@ -9,7 +9,6 @@ import {
   closeAgentBadgeLayers,
   destroyBrowserPage,
   ensureAgentBrowserPage,
-  focusBrowserHost,
   layoutBrowserPage,
   measureBrowserPage,
   mountBrowserPage,
@@ -20,6 +19,7 @@ import {
   snapshotBrowserPage,
   type BrowserPageCommand,
 } from '@main/core/browser/browser-page-views';
+import { focusBrowserHost } from '@main/core/browser/placed-page';
 import { browserWebContentsRegistry } from '@main/core/browser/browser-webcontents-registry';
 import { controlRemoteSessionAppPage, sendRemoteSessionAppPage, unwatchRemoteSessionAppPage, watchRemoteSessionAppPage } from '@main/core/browser/remote-session-app-page';
 import type { SessionAppPageControl } from '@shared/browser-session-app-page';
@@ -102,8 +102,6 @@ export const browserController = createRPCController({
     browserWebContentsRegistry.setActiveBrowser(browserId);
     return { success: true as const };
   },
-
-  getActiveBrowser: () => ({ browserId: browserWebContentsRegistry.getActiveBrowser() }),
 
   openDevTools: (browserId: string) => ({
     success: import.meta.env.DEV && browserWebContentsRegistry.openDevTools(browserId),

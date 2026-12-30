@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { DEVICE_ACTION_CONFIRMED_ARG } from '@gugu/core/shared/deviceActions'
-import { bad, bool, clampInt, DEVICE_CONTROL, fail, isDate, MAC_PRIVACY, num, ok, str, TIME_HINT, type ActionDef, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
+import { bad, bool, clampInt, DEVICE_CONTROL, fail, isDate, launchHidden, MAC_PRIVACY, num, ok, preview, str, strArray, TIME_HINT, type ActionDef, type ActionFamily, type Args, type FamilyContext, type Outcome } from '../catalog'
 import { FILE_ROOTS, resolveInsideRoots } from '../paths'
 import { ask, askList } from '../questions'
 
@@ -279,12 +279,6 @@ const chatOut = (c: ChatRow) => {
 // ---------- 发送 ----------
 
 /** 「信息」没开着就先在后台隐藏启动;开着就不碰。 */
-async function launchHidden(ctx: FamilyContext) {
-  const running = await ctx.deps.exec('/usr/bin/pgrep', ['-x', 'Messages'], { signal: ctx.signal, timeoutMs: 5000 })
-  if (running.code === 0) return
-  await ctx.deps.exec('/usr/bin/open', ['-g', '-j', '-b', 'com.apple.MobileSMS'], { signal: ctx.signal, timeoutMs: 15_000 })
-}
-
 /**
  * 发给一个人:取第一个开着的 iMessage 账户,`participant "号码" of account`(和 AppleScript 的经典写法同一个对象);
  * 发到群:`chat id "…"`。文字先发,文件一个一个发。找不到对象(-1728)回 not_found,别的错照样抛。
@@ -333,9 +327,6 @@ function recipientError(to: string): string | null {
   return isChatId(to) || EMAIL.test(to) || PHONE.test(to) ? null : `to "${to}" is not a phone number, email or chat_id (Contacts lookup is not available: find the handle with imessage.chats.list)`
 }
 
-const strArray = (args: Args, key: string): string[] | undefined =>
-  Array.isArray(args[key]) && (args[key] as unknown[]).every((v) => typeof v === 'string') ? (args[key] as string[]).map((v) => v.trim()) : undefined
-const preview = (text: string, max = 40) => (text.length > max ? `${text.slice(0, max)}…` : text)
 const fileNames = (list: string[]) => askList(list.map((f) => path.basename(f)))
 
 /** 发送的文件:必须在连上了的文件位置里;「信息」读不到的位置先拷进「图片」(10 分钟后清)。 */
@@ -401,7 +392,7 @@ async function send(args: Args, ctx: FamilyContext, text: string, rawFiles: stri
       if (!rows[0]) return bad(`No group chat ${to}: get chat_id from imessage.chats.list.`)
       chatId = rows[0].guid
     }
-    await launchHidden(ctx)
+    await launchHidden(ctx, 'Messages', 'com.apple.MobileSMS')
     const startNs = appleNanos(ctx.deps.now().getTime() - 2000)
     ctx.note(`正在用「信息」发给 ${to}…`)
     const value = await ctx.deps.jxa(SEND_SCRIPT, { to, chatId, text, files: files.paths }, { app: APP, signal: ctx.signal, timeoutMs: 120_000 })
@@ -658,7 +649,7 @@ export function createMessagesFamily(): ActionFamily {
       /** 读要完全磁盘访问权限、发要自动化:两样都碰一下,都通了才算连上。 */
       probe: (ctx) => withDb(async () => {
         await query(ctx, 'SELECT COUNT(*) AS n FROM chat')
-        await launchHidden(ctx)
+        await launchHidden(ctx, 'Messages', 'com.apple.MobileSMS')
         await ctx.deps.jxa(PROBE_SCRIPT, {}, { app: APP, signal: ctx.signal, timeoutMs: 170_000 })
         return ok(null)
       }),

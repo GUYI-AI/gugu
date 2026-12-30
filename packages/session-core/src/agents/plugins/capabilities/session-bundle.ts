@@ -44,7 +44,6 @@ export {
   unitDeliveryIsNativeEverywhere,
   type Degradation,
   type HarnessSessionSurface,
-  type McpDeliveryExtra,
   type SurfaceScopedUnitDelivery,
   type UnitDelivery,
 } from './session-bundle-delivery';
@@ -64,16 +63,13 @@ export {
   type SessionTuiQuestionAnswer,
 } from './session-bundle-sessionpage';
 export type {
-  AcpConfigRoot,
   SessionCredentialLifecycle,
   SessionCredentialLifecycleBySurface,
 } from './session-bundle-credential';
 export {
   BASE_SESSION_COEXISTENCE,
   resolveSessionCoexistence,
-  SESSION_COEXISTENCE_DIMENSIONS,
   type SessionCoexistence,
-  type SessionCoexistenceDimension,
 } from './session-bundle-coexistence';
 export {
   extensionSkillFolderName,
@@ -101,7 +97,6 @@ export {
 } from './session-bundle-readers';
 export {
   SESSION_BUNDLE_CHANNEL_MATERIALIZATION_FIELDS,
-  SESSION_BUNDLE_UNIT_DIMENSIONS,
   type SessionBundleDescriptor,
   type SessionBundleNativeChannel,
   type SessionMaterializationField,
@@ -603,6 +598,7 @@ const sessionBundleDescriptorSchema: z.ZodType<SessionBundleDescriptor> = z.obje
   sandbox: z.object({
     bring: z.array(z.string().min(1)),
     tmpEnv: z.array(z.string().min(1)).optional(),
+    quiet: z.object({ env: z.array(z.string().min(1)).optional(), args: z.array(z.string().min(1)).optional() }).strict(),
     given: z.custom<HarnessSandbox['given']>((value) => typeof value === 'function'),
     evidence: z.string().min(1),
   }).strict().optional(),

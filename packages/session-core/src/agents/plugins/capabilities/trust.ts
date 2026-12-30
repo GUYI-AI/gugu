@@ -7,22 +7,6 @@ export type TrustContext = {
   autoApprove?: boolean;
 };
 
-/**
- * 「这个工作区可信」怎么递给这一家 —— 四条通道,一家只声明一条,capability 与 behavior 两侧
- * 必须同一个答案。
- *
- * - `config-file`:写进这一家的配置文件。没有托管配置根的家写的是**用户那份**全局配置
- *   (cursor / copilot / pi 今天如此)—— 这是 product spec 明写要挡的
- *   落地写,之所以还在,是这几家还没人去查它们有没有运行时通道。❌ 新家别默认走这条。
- * - `runtime-env`:只在这一次 spawn 的 env 里说「可信」,进程退出两侧都不留字节。
- *   有运行时通道的家走这条(claude:`CLAUDE_CODE_SANDBOXED`)。
- * - `runtime-argv`:与 runtime-env 同一档,只是载体是 argv 上的旗标(mimocode:`--trust`)。
- *   同样不落一个字节;宿主把返回的参数追加到本次 spawn 的命令行尾部。
- * - `first-run-state`:托管配置根的家,信任由 `configRoot.firstRunState` 在影子 home 里落,
- *   这里没有第二个写者(kimi)。
- */
-export type TrustChannel = 'config-file' | 'runtime-env' | 'runtime-argv' | 'first-run-state';
-
 export type ConfigFileTrustBehavior = {
   channel: 'config-file';
   trustWorkspace(fs: PluginFs, ctx: TrustContext): Promise<void>;

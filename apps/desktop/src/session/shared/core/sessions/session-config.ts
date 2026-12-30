@@ -132,6 +132,7 @@ const sessionLaunchFields = {
    * ❌ 不是投递载荷:载荷是上面的 `initialPrompt`,可能已经被投递路径搬走。
    */
   firstUtterance: z.string().optional(),
+  importNamingExcerpt: z.string().optional(),
   ...sessionStartupFields,
   /** #2599 the group this agent was created in (it joined it at birth): where it lives, whatever groups it joins later. */
   birthChatId: z.string().optional(),
@@ -144,6 +145,8 @@ const sessionLaunchFields = {
   spawnedByRemote: spawnedByRemoteSchema.optional(),
   /** It runs in the sandbox, as decided when it was created. */
   sandbox: z.literal(true).optional(),
+  /** Hosts the person allowed this session's sandbox to reach without asking again. */
+  sandboxHosts: z.array(z.string()).optional(),
   /** Original requests for delegated work, including reuse of this agent. No chat content is copied. */
   activitySourceLinks: z.array(z.string()).optional(),
   /** 父会话在别的机器上(见 parentRemoteSchema)。Additive optional。 */

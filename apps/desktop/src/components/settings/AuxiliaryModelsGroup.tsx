@@ -130,7 +130,7 @@ function AvailableAuxiliaryModelsGroup() {
   const stale = preference && options && !selected;
   return <SettingsGroup className="gg-auxiliary-models" data-testid="settings-auxiliary-models"
     title={translate('customModels.auxiliaryTitle')} note={translate('customModels.auxiliaryDescription')}>
-    <SessionTitleModelRow auxiliary />
+    <SessionTitleModelRow />
     {StatusLineSetting && <StatusLineSetting><SessionStatusModelRow /></StatusLineSetting>}
     <SettingsRow data-settings-anchor="review-model" title={<SettingsInfoTitle label={translate('customModels.reviewerModel')} hint={translate('customModels.reviewerHint')} />}
       control={<SettingValue reading={reviewer.settings} placeholder="h-8 w-[200px]">

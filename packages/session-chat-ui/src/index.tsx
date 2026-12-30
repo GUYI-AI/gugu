@@ -127,18 +127,12 @@ export type {
   ChatMentionKind,
 } from './core/markdown/mention-provider';
 
-// ── Command provider ──────────────────────────────────────────────────────────
-
-
 // ── Commands + scroll helpers ─────────────────────────────────────────────────
 
-export { CHAT_VIEW_COMMANDS } from './commands';
 export type { ViewportProtection } from './core/viewport-protection';
 export type {
   ChatCommands,
   RecordedFileChange,
-  ChatViewCommand,
-  ChatViewCommandId,
   ScrollToItemOptions,
 } from './commands';
 

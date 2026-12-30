@@ -53,6 +53,10 @@ export const HOME = {
 
   // One per harness, not per account: account processes use the machine's where it is (config-root.ts @@@agent-homes-shared).
   'agent-homes': 'computer',
+  // The programs Gugu installs, one copy for every account and server (managed-agent-home.ts).
+  agents: 'computer',
+  // Those command-line programs' own files (cli-tool-installer.ts); their sign-ins stay in `integration-tools`.
+  'connector-tools': 'computer',
   'auth.json': 'computer',
   'desktop-user-data-path': 'computer',
   'device-runtime-owner.json': 'computer',
@@ -65,7 +69,6 @@ export const HOME = {
   'terminal-starts': 'computer',
 
   'acp-bridges': 'again',
-  agents: 'again',
   bin: 'again',
   cache: 'again',
   'capability-packages': 'again',
@@ -119,6 +122,7 @@ export const DATA = {
   'installer-failures-reported': 'computer',
   'last-exit.json': 'computer',
   logs: 'computer',
+  'older-session-notice.json': 'computer',
   'own-server': 'computer',
   'own-server-look.json': 'computer',
   'own-server.json': 'computer',
@@ -126,7 +130,10 @@ export const DATA = {
   'pending-app-storage': 'computer',
   'pending-error-summaries.json': 'computer',
   recordings: 'computer',
+  'resource-history': 'computer',
   'resource-traces': 'computer',
+  // In each `own-server/<hash>` data folder: which server it is.
+  'server.json': 'computer',
   ssh: 'computer',
   'ssh-machines.json': 'computer',
   'wechat-channel': 'computer',

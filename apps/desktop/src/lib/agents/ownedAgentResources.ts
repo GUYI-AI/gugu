@@ -56,7 +56,7 @@ export function requestOwnedAgentResourceHost(chatId: string, target: { projectI
 // As with shell slots, both renderer roots use the shell's one resource registry.
 type ResourceTabs = {
   read(chatId: string, tabId: string): { item: PanelItem } | null
-  open(chatId: string, item: PanelItem): string | undefined
+  open(chatId: string, item: PanelItem, options?: { viewState: Record<string, unknown> }): string | undefined
   close(chatId: string, tabId: string): void
 }
 const TABS = '__GUGU_OWNED_AGENT_RESOURCE_TABS__'

@@ -1,4 +1,5 @@
 import { projectionTarget, type ProjectionTarget, type ProjectionPresentationPacket } from './projection-presentation';
+import type { ProjectionAsk } from './projection-ask';
 
 /** The preview feed of still frames, for a page on this computer or another, and shared input semantics. */
 const PROJECTION_TEXT_LENGTH = 64 * 1024;
@@ -22,7 +23,9 @@ export type ProjectionInputOutcome = { status: 'applied' } | { status: 'rejected
 
 type Modifiers = Array<'alt' | 'control' | 'meta' | 'shift'>;
 export type ProjectionInput =
-  | { kind: 'pointer'; action: 'move' | 'down' | 'up'; x: number; y: number; button: 'left' | 'middle' | 'right'; modifiers?: Modifiers }
+  /** `clicks`: this press is the second or third of a double or triple click. */
+  | { kind: 'pointer'; action: 'move' | 'down' | 'up'; x: number; y: number; button: 'left' | 'middle' | 'right'; modifiers?: Modifiers; clicks?: 2 | 3 }
+  /** A web page's deltas are in its own CSS pixels, as the frame is. */
   | { kind: 'wheel'; x: number; y: number; deltaX: number; deltaY: number; modifiers?: Modifiers }
   | { kind: 'key'; action: 'down' | 'up'; key: string; modifiers?: Modifiers }
   | { kind: 'text'; text: string; source?: 'typing' | 'ime' | 'paste' };
@@ -34,13 +37,19 @@ export const isProjectionRelease = (input: ProjectionInput): boolean =>
 export type ProjectionViewerPacket =
   | { type: 'ack'; generation: string; frame: number }
   | { type: 'input'; generation: string; frame: number; sequence: number; input: ProjectionInput }
-  /** The viewer's person looked away: release what it held so another viewer can drive. The pictures go on. */
-  | { type: 'release'; generation: string };
+  /** The viewer's person started composing text: it takes the source now, and the composed text goes in only while it still has it. */
+  | { type: 'compose'; generation: string }
+  /** The viewer's person looked away: release what it held. The pictures go on. */
+  | { type: 'release'; generation: string }
+  /** What the person chose to what the page asked: `ok`, `cancel`, or a menu row. */
+  | { type: 'answer'; generation: string; id: string; choice: string };
 
 export type ProjectionHostPacket =
   | { type: 'state'; generation: string; state: 'connecting' | 'live' | 'closed'; reason?: string; sourceId?: string }
   | { type: 'frame'; generation: string; frame: ProjectionFrame }
-  | ProjectionPresentationPacket;
+  | ProjectionPresentationPacket
+  /** What the page asks of this viewer now; `null` once it asks nothing. */
+  | { type: 'ask'; generation: string; ask: ProjectionAsk | null };
 
 export type ProjectionSourceEvent =
   | { type: 'refresh'; id: string }
@@ -90,9 +99,11 @@ export function projectionInput(raw: unknown): ProjectionInput {
   switch (value.kind) {
     case 'pointer':
       if (point(value.x) && point(value.y) && typeof value.action === 'string' && ['move', 'down', 'up'].includes(value.action)
-        && typeof value.button === 'string' && ['left', 'middle', 'right'].includes(value.button)) return {
+        && typeof value.button === 'string' && ['left', 'middle', 'right'].includes(value.button)
+        && (value.clicks === undefined || value.clicks === 2 || value.clicks === 3)) return {
         kind: value.kind, action: value.action as 'move' | 'down' | 'up', x: value.x, y: value.y,
         button: value.button as 'left' | 'middle' | 'right', ...withModifiers,
+        ...(value.clicks === undefined ? {} : { clicks: value.clicks }),
       };
       break;
     case 'wheel':
@@ -123,7 +134,12 @@ export function projectionViewerPacket(raw: unknown): ProjectionViewerPacket {
   if (typeof value.generation !== 'string' || !value.generation || value.generation.length > 128) {
     throw new Error('Invalid projection viewer packet');
   }
-  if (value.type === 'release') return { type: value.type, generation: value.generation };
+  if (value.type === 'release' || value.type === 'compose') return { type: value.type, generation: value.generation };
+  if (value.type === 'answer') {
+    const { id, choice } = value;
+    if (typeof id !== 'string' || id.length > 64 || typeof choice !== 'string' || choice.length > 32) throw new Error('Invalid projection packet');
+    return { type: 'answer', generation: value.generation, id, choice };
+  }
   if (typeof value.frame !== 'number' || !Number.isSafeInteger(value.frame) || value.frame < 1) {
     throw new Error('Invalid projection viewer packet');
   }

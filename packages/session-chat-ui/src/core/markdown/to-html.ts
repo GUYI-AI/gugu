@@ -44,10 +44,10 @@ import type { MdastMention } from './mdast-mention';
 
 /**
  * The transcript shows chat messages (delivered IM, the user's prompts) next to agent replies, so it reads with
- * `chat` trust like the chat bubble: raw HTML stays literal text and a typed newline is a line break. Images stay
- * nodes because the transcript paints them as link chips and never loads them.
+ * chat trust. Only the transcript opts into paired disclosures. Other HTML stays literal, typed newlines
+ * are line breaks and images stay nodes because the transcript paints them as link chips.
  */
-export const TRANSCRIPT_DIALECT = { trust: 'chat', hardBreaks: true, keepImageNodes: true } as const;
+export const TRANSCRIPT_DIALECT = { trust: 'chat', hardBreaks: true, keepImageNodes: true, disclosures: true } as const;
 
 /** `id` survives the sanitize schema (clobber-prefixed), so a chip can be put back where its slot was. */
 const MENTION_SLOT = 'gg-mention-';
@@ -143,24 +143,28 @@ function imageChip(image: Element, slot: boolean): Element {
     [{ type: 'text', value: alt }]);
 }
 
+function slotMention(child: Element, mentions: readonly MdastMention[]): MdastMention | undefined {
+  const slot = typeof child.properties.id === 'string' ? child.properties.id : '';
+  const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
+  return Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
+}
+
 /**
  * `wholeDocument`: an App page's (`documentToHtml`): its images are slots the page fills, its links stay links it routes.
- * `linked`: the chat files the transcript's pills link are added to it, for the host to read (`HtmlBlock.fileLinks`).
+ * The transcript collects file links for the host to read, and disclosure ids in paint order.
  */
-function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, files?: FileLinkReadings, linked?: Set<string>) {
+function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, files?: FileLinkReadings, transcript?: { linked: Set<string>; disclosure(): void }) {
   return () => (tree: HastRoot) => {
     const visit = (parent: HastRoot | Element) => {
       parent.children = parent.children.map((child) => {
         if (child.type !== 'element') return child;
-        const slot = typeof child.properties.id === 'string' ? child.properties.id : '';
-        const index = slot.startsWith(SANITIZED_MENTION_SLOT) ? Number(slot.slice(SANITIZED_MENTION_SLOT.length)) : -1;
-        const mention = Number.isInteger(index) && index >= 0 ? mentions.at(index) : undefined;
+        const mention = slotMention(child, mentions);
         const chip = mention ? mentionChip(mention, files)
           // A transcript's file link is the file's pill; an App page routes its links itself.
           : child.tagName === 'a' && !wholeDocument ? fileLinkChip(child, files) : null;
         if (chip) {
           const href = chip.properties.dataMentionId;
-          if (chip.properties.dataMentionKind === 'file' && typeof href === 'string' && parseGroupFileLink(href)) linked?.add(href);
+          if (chip.properties.dataMentionKind === 'file' && typeof href === 'string' && parseGroupFileLink(href)) transcript?.linked.add(href);
           return chip;
         }
         // Surface-supplied icons and Fluent emoji are decorative fixed boxes, not message picture slots.
@@ -168,6 +172,7 @@ function rehypeChips(mentions: readonly MdastMention[], wholeDocument = false, f
           return imageChip(child, wholeDocument);
         }
         if (child.tagName === 'a') child.properties.dataPaneOpener = '';
+        if (child.tagName === 'details') transcript?.disclosure();
         visit(child);
         if (child.tagName !== 'table') return child;
         // A table's lines (`sourceLines`) go to its scroll box: the box is the block a page meets at the top.
@@ -193,7 +198,7 @@ function readerText(node: Nodes | MdastMention): string {
   if (node.type === 'mention') return (node as MdastMention).name ?? (node as MdastMention).label;
   if (node.type === 'break') return '\n';
   if ('value' in node) return node.value;
-  if ('children' in node) return (node.children as Nodes[]).map(readerText).join('');
+  if ('children' in node) return (node.children as Nodes[]).map(readerText).join(node.data?.hName === 'details' ? '\n' : '');
   return '';
 }
 
@@ -252,12 +257,14 @@ function transcriptHast(tree: Root, markdown: string | undefined) {
   return { artifacts, mentions, hast };
 }
 
-/** Split a parsed message into blocks; `nextId` hands out ids in document order. */
-/** `markdown` is the text `tree` was parsed from: it says whether a fence has closed yet. */
-export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: string, files?: FileLinkReadings): Block[] {
+/** Split one message into blocks. Disclosure ids follow document order even when streaming
+ * chunks group paragraphs into different blocks. The original text says whether a fence has closed. */
+export function treeToBlocks(tree: Root, nextId: () => BlockId, nextDisclosure: () => string, markdown: string, files?: FileLinkReadings): Block[] {
   const { artifacts, mentions, hast } = transcriptHast(tree, markdown);
   const linked = new Set<string>();
-  const rehype = unified().use(markdownRehypePlugins(TRANSCRIPT_DIALECT, [rehypeChips(mentions, false, files, linked), rehypeDocumentBlocks(false, FIGURES), rehypeLinkIcons])).freeze();
+  const disclosures: string[] = [];
+  const transcript = { linked, disclosure: () => disclosures.push(nextDisclosure()) };
+  const rehype = unified().use(markdownRehypePlugins(TRANSCRIPT_DIALECT, [rehypeChips(mentions, false, files, transcript), rehypeDocumentBlocks(false, FIGURES), rehypeLinkIcons])).freeze();
 
   // Which markdown nodes each html run came from (by source offset): their text feeds find and screen readers.
   const byOffset = new Map<number, RootContent>();
@@ -302,6 +309,7 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
     if (!('group' in entry)) return { ...entry, id: nextId() } as Block;
     const group = groups[entry.group]!;
     linked.clear();
+    disclosures.length = 0;
     const clean = rehype.runSync({ type: 'root', children: group.hast } as never) as unknown as HastRoot;
     const block: HtmlBlock = {
       kind: 'html',
@@ -310,6 +318,7 @@ export function treeToBlocks(tree: Root, nextId: () => BlockId, markdown?: strin
       text: group.md.map((node) => readerText(node)).join('\n\n'),
     };
     if (hasPendingStrong(group.md as Nodes[])) block.pendingStrong = true;
+    if (disclosures.length) block.disclosures = [...disclosures];
     if (linked.size) block.fileLinks = [...linked];
     if (group.figure) block.figure = group.figure;
     return block;

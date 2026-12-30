@@ -8,6 +8,7 @@
  * 能看 / 能做照 Slack;工具清单照 Claude 的连接器目录;不画安装数、评分(spec)。
  */
 .mk {
+  --mk-body-gap: 40px;
   /* 版本历史那几行还是 apps-panel.css 的 xp-history,它读这几样。 */
   --xp-fast: 120ms ease-out;
   --xp-hover: var(--color-row-hover);
@@ -320,7 +321,7 @@
   display: flex;
   flex-direction: column;
   gap: 32px;
-  margin-top: 40px;
+  margin-top: var(--mk-body-gap);
 }
 .mk-dsec > h3,
 .mk-sec-h h3 {
@@ -344,9 +345,25 @@
   gap: 12px;
 }
 .mk-shot {
+  /* Before a lazy image has an intrinsic width, keep its caption readable. */
+  min-width: 120px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   flex: none;
   margin: 0;
   scroll-snap-align: start;
+}
+/* Let the full image set the width, even on a tall phone capture with a long caption. */
+.mk-shot figcaption {
+  width: 0;
+  min-width: 100%;
+  margin-bottom: 10px;
+  font-size: var(--font-body);
+  line-height: 1.4;
+  font-weight: 600;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .mk-shot img {
   display: block;

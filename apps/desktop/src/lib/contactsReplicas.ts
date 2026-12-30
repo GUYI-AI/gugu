@@ -1,4 +1,6 @@
 import type { ContactUser, FriendRequest } from '@gugu/core/shared/types/contacts'
+import { anySignal } from '@gugu/core/shared/anySignal'
+import { currentAuthSessionSignal } from './authSessionLoss'
 import { contactsService } from './contacts'
 import { listGroupInvitations, type GroupInvitation } from './groupInvitations'
 import { listManagedGroupJoinRequests, type ManagedGroupJoinRequest } from './groupJoinRequests'
@@ -67,7 +69,15 @@ export const personProfile = replica({
   },
 })
 
-const peopleOf = (requests: readonly FriendRequest[]): string[] => [...new Set(requests.flatMap((request) => [request.sender_id, request.receiver_id]))]
+async function readFriendRequests(owner: string, signal: AbortSignal) {
+  const [pending, decided] = await Promise.all([contactsService.getPendingRequests(), contactsService.getDecidedRequests(owner)])
+  signal.throwIfAborted()
+  const ids = [...pending, ...decided].flatMap(request => [request.sender_id, request.receiver_id])
+  const sent = askPeople()
+  // A refusal from a list still takes precedence over a missing identity, even when the identity read finishes first.
+  const [people] = await Promise.allSettled([readRequiredDisplayIdentities(ids, signal)])
+  return { pending, decided, people, sent }
+}
 
 /**
  * Every request of 「新的请求」 that is mine to see: what waits for an answer, mine or theirs (friend requests both ways),
@@ -80,8 +90,17 @@ export const contactRequests = replica({
   fresh: Infinity,
   toldBy: 'log',
   read: async (owner: string): Promise<{ pending: FriendRequest[]; decided: FriendRequest[]; invitations: GroupInvitation[] }> => {
-    const [pending, decided, invitations] = await Promise.all([contactsService.getPendingRequests(), contactsService.getDecidedRequests(owner), listGroupInvitations()])
-    await readRequiredPeople(owner, peopleOf([...pending, ...decided]))
+    // Invitations name their own people. Read the friends' identities independently, but publish only a complete inbox.
+    const stop = new AbortController()
+    const signal = anySignal([currentAuthSessionSignal(), stop.signal])
+    const [{ pending, decided, people, sent }, invitations] = await Promise.all([
+      readFriendRequests(owner, signal), listGroupInvitations(),
+    ]).catch(error => { stop.abort(); throw error })
+    signal.throwIfAborted()
+    if (people.status === 'rejected') throw people.reason
+    const repository = await openedImRepository(owner)
+    signal.throwIfAborted()
+    await repository.putIdentities(people.value, sent)
     return { pending, decided, invitations }
   },
 })

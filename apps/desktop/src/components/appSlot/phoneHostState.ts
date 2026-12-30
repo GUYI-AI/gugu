@@ -13,6 +13,9 @@ import { claimantOf } from '../../session/shared/extensions/file-openers'
 import { type ExtensionCapability, type ExtensionManifest } from '../../session/shared/extensions/manifest'
 import { readDisplayIdentities } from '../../lib/identityReadAdapter'
 import { memberFaces } from '../../lib/memberFaces'
+import { agentCardOf } from '../../session/shared/extensions/agent-card'
+import type { ExtensionAgentCard } from '../../session/shared/extensions/bridge-protocol'
+import { readCachedDevices } from '../../store/devicesCache'
 import { peekInstalledApps, PHONE_HOST, type InstalledApps } from '../../session/renderer/features/apps/installed-apps'
 import { fileIconKey } from '../../session/shared/extensions/app-icon'
 import { phoneApps } from './phoneApps'
@@ -117,6 +120,17 @@ const cloudChannel: CloudChannel = (topic, event, onPayload, onSubscribed) =>
   listenTo(topic, event, payload => onPayload((payload ?? {}) as Record<string, unknown>), onSubscribed)
 /** `gugu.cloud`: the desktop's answer (`app-cloud-core.ts`), as the person signed in to this page. */
 export const cloudForApp = createAppCloud({ account: () => sendPlatform.account(), channel: cloudChannel })
+
+/** `<gugu-agent-picker>` (87) on a phone: one of the person's agents as its button shows it; null: not theirs or gone. */
+export async function phoneAgentCard(agentId: string): Promise<ExtensionAgentCard | null> {
+  const token = getRendererAccessToken()
+  const userId = token ? userIdFromSupabaseAccessToken(token) : null
+  if (!userId) throw new AppFileError('failed', 'Not signed in')
+  const [identity] = await readDisplayIdentities([agentId.replace(/^user:/, '')])
+  if (!identity || identity.owner_user_id !== userId) return null
+  const faces = await memberFaces([{ id: identity.id, avatar: identity.avatar }])
+  return agentCardOf(identity, userId, readCachedDevices(), faces[identity.id] ?? null)
+}
 
 export const files = createAppFiles({
   async resolveFile(ref, actorId, options) {

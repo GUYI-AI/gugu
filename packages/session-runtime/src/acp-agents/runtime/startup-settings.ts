@@ -208,6 +208,24 @@ async function applyInitialModel(
   return confirmStartupFallbackModel(deps, record, input, origin, requested, target.wireValue, result.error, providerConfigOptions);
 }
 
+async function confirmStartupSetting(record: SessionRecord, setting: 'model' | 'effort', value: string) {
+  const confirmed = await record.cell.setConfigOption(setting, value, { startupOnly: true });
+  if (!confirmed.success) {
+    if (confirmed.error.type === 'invalid_state') return confirmed as Result<never, InvalidStateError>;
+    return acpErr.setConfigFailed(confirmed.error.cause ?? {
+      name: confirmed.error.type,
+      message: confirmed.error.message ?? confirmed.error.type,
+    });
+  }
+  if (confirmed.data.status !== 'applied') {
+    return acpErr.setConfigFailed({
+      name: 'LiveSettingUnconfirmed',
+      message: `Provider has not applied startup ${setting} '${value}' (${confirmed.data.status})`,
+    });
+  }
+  return ok(confirmed.data);
+}
+
 async function confirmStartupFallbackModel(
   deps: StartupSettingsDeps,
   record: SessionRecord,
@@ -243,20 +261,8 @@ async function confirmStartupFallbackModel(
   }
   // The rejected setting blocked prompts in the cell. Confirm a usable model
   // through the same setting authority so the block is cleared by a real ack.
-  const confirmed = await record.cell.setConfigOption('model', effective, { startupOnly: true });
-  if (!confirmed.success) {
-    if (confirmed.error.type === 'invalid_state') return confirmed as Result<never, InvalidStateError>;
-    return acpErr.setConfigFailed(confirmed.error.cause ?? {
-      name: confirmed.error.type,
-      message: confirmed.error.message ?? confirmed.error.type,
-    });
-  }
-  if (confirmed.data.status !== 'applied') {
-    return acpErr.setConfigFailed({
-      name: 'LiveSettingUnconfirmed',
-      message: `Provider has not applied startup model '${effective}' (${confirmed.data.status})`,
-    });
-  }
+  const confirmed = await confirmStartupSetting(record, 'model', effective);
+  if (!confirmed.success) return confirmed;
   return ok({
     code: 'model-unavailable' as const,
     detail: `${requested}: ${explainedCause.message ?? explainedCause.name}`,
@@ -444,20 +450,8 @@ async function confirmStartupFallbackEffort(
   });
   const effective = record.cell.config.efforts?.selected ?? undefined;
   if (!effective) return acpErr.setConfigFailed(cause);
-  const confirmed = await record.cell.setConfigOption('effort', effective, { startupOnly: true });
-  if (!confirmed.success) {
-    if (confirmed.error.type === 'invalid_state') return confirmed as Result<never, InvalidStateError>;
-    return acpErr.setConfigFailed(confirmed.error.cause ?? {
-      name: confirmed.error.type,
-      message: confirmed.error.message ?? confirmed.error.type,
-    });
-  }
-  if (confirmed.data.status !== 'applied') {
-    return acpErr.setConfigFailed({
-      name: 'LiveSettingUnconfirmed',
-      message: `Provider has not applied startup effort '${effective}' (${confirmed.data.status})`,
-    });
-  }
+  const confirmed = await confirmStartupSetting(record, 'effort', effective);
+  if (!confirmed.success) return confirmed;
   const confirmedValue = confirmed.data.effectiveValue ?? effective;
   if (confirmedValue === effort) {
     if (record.startupSettings.effort !== undefined) record.startupSettingOutcomes.effort = confirmed;

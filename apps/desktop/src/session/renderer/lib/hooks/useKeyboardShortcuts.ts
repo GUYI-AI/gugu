@@ -6,7 +6,6 @@ import { platform } from '@/platform';
 export { getEffectiveHotkey };
 export type { CommandId } from '@shared/commands';
 export { COMMANDS } from '@shared/commands';
-export { resolveDefaultHotkey, sharesChordIntentionally } from '@shared/shortcuts';
 
 const noOverrides: ShortcutOverrides = {};
 

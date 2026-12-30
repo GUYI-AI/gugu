@@ -3,12 +3,14 @@ import { runInNewContext } from 'node:vm'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
 
-function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
+function setup(options: { serverMode?: boolean; packaged?: boolean; ownsLock?: boolean; bridge?: boolean } = {}) {
   const calls: string[] = []
   const record = (name: string) => { calls.push(name) }
   const sessionOwner = Promise.withResolvers<void>()
   const boot = Promise.withResolvers<void>()
+  const retryDetachedArchives = vi.fn(async () => {})
   const bridge = {
+    retryDetachedArchives,
     setSessionMessageRouter: () => record('message-router'),
     setSessionNameOwner: (owner: string) => { record('task-owner:' + owner); return sessionOwner.promise },
     connectionLocal: { setOwnerConnectionControl: () => record('owner-connections') },
@@ -24,9 +26,9 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     'installBuiltRendererProtocol', 'registerDefaultDesktopProtocol', 'setupRendererCommandIpcHandlers',
     'refreshApplicationMenu', 'hydrateLoginShellPath', 'ensureWindowsNpmGlobalBinInPath',
     'installLocalSessionLiveHooks', 'installDesktopPasswordVaultHost', 'installDesktopProjectHost',
-    'setSessionpageAgentCardRevoker', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady',
+    'setSessionpageAgentCardRevoker', 'startInstallationCapabilities', 'loadMainWindowContents', 'startDeviceRuntimeWhenRendererReady',
     'resumeDeclaredUploads', 'purgeUpdaterCacheOnce', 'reportInstallerFailuresOnce', 'sweepDesktopStartupSettings',
-    'startDesktopServerRuntime', 'fatalSessionpageBoot', 'focusMainWindow',
+    'startDesktopServerRuntime', 'fatalSessionpageBoot', 'focusMainWindow', 'applyDesktopApplicationIcon',
   ]
   const effects = Object.fromEntries(recorded.map(name => [name, () => { record(name); return Promise.resolve() }]))
   const window = {}
@@ -40,6 +42,7 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
   const context = {
     ...effects,
     app: {
+      isPackaged: options.packaged ?? false,
       getPreferredSystemLanguages: () => ['en-US'], getAppPath: () => '/app', getPath: () => '/data',
       once: noop, on: (name: string, handler: () => void) => { record('register:' + name); handlers.set(name, handler) },
     },
@@ -71,8 +74,8 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     loginShellEnvSnapshot: noop,
     ensureUtf8Locale: () => { record('server-locale'); return { lang: null } },
     sweepStaleRendezvousSocksNow: async () => 0,
-    getSessionpageLocalDelivery: noop, onSessionpageSessionLive: noop, createBootOwnerReader: () => noop,
-    readAuth: noop, invokeRendererAuth: noop, createSessionMessageRouter: noop,
+    getSessionpageLocalDelivery: noop, onSessionpageSessionLive: noop,
+    readAuth: noop, createSessionMessageRouter: noop,
     rendererAccountKnown: Promise.withResolvers<void>(),
     createSenderBinding: noop, createLocalSessionsOfAgents: noop, createRemoteCaller: noop, createResolvePrefixes: noop,
     createUnifiedSessionMessage: noop, setLocalSessionActionDispatcher: noop, createLocalSessionActionDispatcher: noop,
@@ -81,12 +84,16 @@ function setup(options: { serverMode?: boolean; ownsLock?: boolean; bridge?: boo
     installCrossMachineSessionHost: () => record('session-host-actions'), ensureSessionpageSessionReady: noop, subscribeToLocalSessionStatus: noop,
     kickInboxForAgent: noop, installSessionLifeSourceHost: noop, settleSessionLifeSources: noop,
     getSessionpageAuth: noop, localDeviceId: noop, appPresence: {}, notifyPasswordVault: noop,
-    startSessionpageAgentArchivalSync: () => { record('archival-sync'); return { stop: noop } }, installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
+    startSessionpageAgentArchivalSync: (deps: { retryDetachedArchives: typeof retryDetachedArchives }) => {
+      expect(deps.retryDetachedArchives).toBe(retryDetachedArchives)
+      record('archival-sync')
+      return { stop: noop }
+    }, installDesktopSessionIdentity: () => ({ provisionDeps: {} }),
     tellRenamedAgentsSession: noop, accountId: () => 'owner',
     startSessionIdentityPublication: () => { record('publish-identity'); return { adoptSessionNames: noop } },
     startNativeInbox: () => { record('native-inbox'); return { dispose: noop, identityChanged: () => record('publication-identity-changed'), authRefreshed: () => record('publication-auth-refreshed') } },
     createDesktopOwnerConnectionRuntime: () => ({ watch: noop, dispose: noop }),
-    createDesktopSessionAdmission: () => noop, desktopClosureHost: noop, revokeAgentCards: noop,
+    desktopClosureHost: noop, revokeAgentCards: noop, reportAgentSandboxes: noop,
     installSessionpagePlatformRecovery: () => ({ sessionpagePlatformHooks: {}, reconcile: noop }),
     createLandChatPageFirstTurn: noop, getLocalDeviceSelfSnapshot: noop, envelopeSenderIdentities: noop,
     SESSION_SHELL_CHANNELS: { ensureAgentAddress: 'ensure' }, ipcMain: { removeHandler: noop }, handleShellChannel: noop,
@@ -190,14 +197,22 @@ describe('desktop main ready lifecycle', () => {
   })
 
   it('runs server locale and runtime without starting desktop windows, updates or tray', async () => {
-    const f = setup({ serverMode: true })
+    const f = setup({ serverMode: true, packaged: true })
     await f.run()
     expectOrder(f.calls, ['import-bridge', 'hydrateLoginShellPath', 'server-locale', 'startDeviceRuntimeWhenRendererReady',
       'resumeDeclaredUploads', 'sweepDesktopStartupSettings', 'startDesktopServerRuntime'])
+    expect(f.calls).not.toContain('applyDesktopApplicationIcon')
     expect(f.calls).not.toContain('create-window:false')
     expect(f.calls).not.toContain('loadMainWindowContents')
     expect(f.calls).not.toContain('auto-update')
     expect(f.calls).not.toContain('start-tray')
+  })
+
+  it.each([true, false])('sets the icon before the first window only on packaged desktops (packaged=%s)', async packaged => {
+    const f = setup({ packaged })
+    await f.run()
+    expect(f.calls.filter(name => name === 'applyDesktopApplicationIcon')).toHaveLength(packaged ? 1 : 0)
+    if (packaged) expectOrder(f.calls, ['applyDesktopApplicationIcon', 'create-window:false'])
   })
 
   // The account's sessions run in its own process (one database is never open in two): the window boots none of its own,

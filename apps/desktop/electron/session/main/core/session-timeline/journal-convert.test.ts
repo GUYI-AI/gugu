@@ -263,7 +263,7 @@ it('keeps only the new turns of a v1 file a rolled-back build replaced with its 
   // 0.3.26 `keepHistoryAcrossRestart`: the history its runtime read back, each turn under its own id, then the boundary.
   const at = turns.at(-1)!.endedAt! + 1;
   const boundary = { id: 'restart@next', seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
-    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The session continued in a new engine session.' }] } as TranscriptTurn;
+    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The agent continued in a new session.' }] } as TranscriptTurn;
   await writeFile(join(dir(), 'S.jsonl'), [...before, ...turns, boundary].map((turn) => `${JSON.stringify({ id: turn.id, at: turn.startedAt ?? 0, turn })}\n`).join(''));
   expect(await journal.journalConversion('S')).toBeNull();
   const drawn = await read(request());
@@ -275,7 +275,7 @@ it('keeps only the new turns of a v1 file a rolled-back build replaced with its 
 const restartHistory = (turns: TranscriptTurn[]) => {
   const at = turns.at(-1)!.endedAt! + 1;
   const boundary = { id: 'restart@next', seq: 0, initiator: 'agent', startedAt: at, endedAt: at, outcome: { kind: 'done' },
-    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The session continued in a new engine session.' }] } as TranscriptTurn;
+    items: [{ kind: 'context-reset', id: 'restart@next:context-reset', seq: 0, at, reason: 'The agent continued in a new session.' }] } as TranscriptTurn;
   return [...turns, boundary].map((turn) => `${JSON.stringify({ id: turn.id, at: turn.startedAt ?? 0, turn })}\n`).join('');
 };
 const withoutBoundary = (turns: TranscriptTurn[]) => turns.filter((turn) => !turn.id.startsWith('restart@'));

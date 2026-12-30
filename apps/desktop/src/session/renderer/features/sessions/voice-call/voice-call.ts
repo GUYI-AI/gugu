@@ -28,7 +28,9 @@ interface CallOptions {
   greeting: () => string
   greetOnConnect?: boolean
   realtimeInstructions?: string
-  singleVoicePrompt?: string
+  /** Read when used: the settings can change during a call. */
+  preferences?: () => VoiceCallPreferences
+  singleVoicePrompt?: () => string
   send: (text: string, id: string) => Promise<unknown>
   error: (message: 'mic' | 'micDenied' | 'connect' | 'realtimeFailed' | VoiceCallEnd | 'transcribe' | 'playback' | 'send' | CallSessionFailure, detail?: string) => void
   closed: () => void
@@ -87,7 +89,6 @@ export class AgentVoiceCall {
   private droppedPackets = 0
   private muted = false
   private registered = false
-  private preferences: VoiceCallPreferences = { speaker: 'default', rate: 0 }
   private lastMeterAt = 0
 
   constructor(private readonly options: CallOptions) {
@@ -102,7 +103,7 @@ export class AgentVoiceCall {
       onDelegated: task => {
         this.delegatedAtTurn = this.userTurn
         if (this.realtimeStarted && !this.closed && !this.synthesis && !this.playing.size) {
-          this.synthesize(realtime.acknowledgement(task), this.preferences, true)
+          this.synthesize(realtime.acknowledgement(task), this.preferences(), true)
         }
       },
       result: (callId, output, completion) => {
@@ -172,7 +173,7 @@ export class AgentVoiceCall {
       if (this.options.greetOnConnect !== false) {
         this.greetingTimer = setTimeout(() => {
           if (this.closed || this.pausedAudio || this.synthesis || this.playing.size) return
-          this.synthesize(this.options.greeting(), this.preferences, true)
+          this.synthesize(this.options.greeting(), this.preferences(), true)
         }, 400)
       }
     } catch { this.connectionLost(stage) }
@@ -316,10 +317,11 @@ export class AgentVoiceCall {
 
   private setActive(active: boolean): Promise<boolean> {
     const busy = this.answering() || this.playing.size > 0
+    const prompt = active ? this.options.singleVoicePrompt?.() : undefined
     return this.options.transport.request<boolean | VoiceCallEnd>({
       ...(active && busy ? { busy: true } : {}),
       type: 'state', id: this.id, sessionId: this.options.sessionId, active,
-      ...(active && this.options.singleVoicePrompt ? { prompt: this.options.singleVoicePrompt } : {}),
+      ...(prompt ? { prompt } : {}),
     }).then(result => {
       if (typeof result === 'string') {
         if (!this.closed) { this.options.error(result); this.close() }
@@ -338,7 +340,7 @@ export class AgentVoiceCall {
 
   private async connectRealtime(): Promise<void> {
     await this.options.transport.realtime!({
-      type: 'start', id: this.id, preferences: this.preferences,
+      type: 'start', id: this.id, preferences: this.preferences(),
       ...(this.options.realtimeInstructions !== undefined && { instructions: this.options.realtimeInstructions }),
       ...(this.options.greetOnConnect !== undefined && { greetOnConnect: this.options.greetOnConnect }),
     } satisfies RealtimeVoiceCommand)
@@ -373,7 +375,7 @@ export class AgentVoiceCall {
         if (delivery.type === 'synthesize') {
           const sentences = readableSentences(output, { offset: 0, inCode: false }, true)
           const text = sentences.join(' ').slice(0, replyBatchLimit) || translateSessionMessage('voice.call.task.empty')
-          this.synthesize(text, this.preferences, false, true)
+          this.synthesize(text, this.preferences(), false, true)
           this.armReportDeadline()
           return
         }
@@ -443,7 +445,7 @@ export class AgentVoiceCall {
     this.deferReport(250)
   }
 
-  setPreferences(preferences: VoiceCallPreferences): void { this.preferences = preferences }
+  private preferences(): VoiceCallPreferences { return this.options.preferences?.() ?? { speaker: 'default', rate: 0 } }
 
   mute(muted: boolean): void {
     this.muted = muted
@@ -702,7 +704,7 @@ export class AgentVoiceCall {
     }
     // Read with the main process's line for the same request: what is left between them is the way there.
     log.info({ at: Date.now(), queuedMs: Date.now() - this.queuedAt, characters: text.length }, 'Voice call speech requested')
-    this.synthesize(text, this.preferences)
+    this.synthesize(text, this.preferences())
   }
 
   private synthesize(text: string, preferences: VoiceCallPreferences, prompt = false, report = false): void {

@@ -1,6 +1,6 @@
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { mergeMessagesById } from '@gugu/core/shared/ui/messageListModels'
-import { ChatHistoryWindow, type HistoryWindow } from './chatHistoryWindow'
+import { ChatHistoryWindow, sameMessageRows, type HistoryWindow } from './chatHistoryWindow'
 import { trimToMessageWindow } from './chatMessageWindow'
 import { moveSeats, type RosterSeat, type SittingSeat } from '../lib/sync/rosterSeats'
 
@@ -13,11 +13,24 @@ export type ConversationSnapshot = {
   memberJoinSeqs: Record<string, number>
 }
 /** `passive`: a viewport that only looks (a preview) starts the conversation's reads only when nothing is local yet. */
-export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot; shared?: ConversationSnapshot }
+export type ConversationViewport = { chatId?: string | null; passive?: boolean; owner?: ChatWindowCache; following?: boolean; window?: ChatHistoryWindow; snapshot?: ConversationSnapshot }
 type Listener = (rows: MessageItem[]) => void
 /** A seat of the account's roster: its join point and read where the server sends them (list_rosters' sixth and seventh). */
 type HeldSeat = { user_id: string; joined_seq: number; last_read_seq: number }
 const NO_SEED = Object.freeze({ memberReadSeqs: Object.freeze({}), memberJoinSeqs: Object.freeze({}) })
+
+// The shared tail and a following viewport often contain the same rows. Share only the merge
+// for this update. Each history still applies its own bounds, navigation and notifications.
+function mergeForWindows(chatId: string, incoming: MessageItem[], retained?: ReadonlySet<string>) {
+  let last: { input: MessageItem[]; merged: MessageItem[] } | undefined
+  return (rows: MessageItem[]) => {
+    if (last && sameMessageRows(last.input, rows)) return last.merged
+    const previous = retained ? rows.filter(row => retained.has(row.id)) : rows
+    const merged = mergeMessagesById(previous, incoming, chatId)
+    last = { input: rows, merged }
+    return merged
+  }
+}
 
 /** Account data and receipts are shared; each presenter owns its history range and navigation. */
 export class ChatWindowCache extends Map<string, MessageItem[]> {
@@ -78,7 +91,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
   private readonly histories = new Map<string, { window: ChatHistoryWindow; stop: () => void; stopReading?: () => void; written?: boolean; receipts: Set<string>; peopleRead: Set<string>; view: ConversationSnapshot }>()
   private readonly listeners = new Map<string, Map<Listener, ConversationViewport>>()
   override set(chatId: string, rows: MessageItem[]): this {
-    const merge = (previous: MessageItem[]) => mergeMessagesById(previous, rows, chatId)
+    const merge = mergeForWindows(chatId, rows)
     const history = this.getHistory(chatId)
     if (history) history.update(merge)
     else { super.set(chatId, trimToMessageWindow(merge(this.get(chatId) ?? []))); this.publish(chatId) }
@@ -92,7 +105,7 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     const retained = new Set(next.map((row) => row.id))
     const before = new Map(previous.map((row) => [row.id, row]))
     const changed = next.filter((row) => before.get(row.id) !== row)
-    const apply = (rows: MessageItem[]) => mergeMessagesById(rows.filter((row) => retained.has(row.id)), changed, chatId)
+    const apply = mergeForWindows(chatId, changed, retained)
     const history = this.histories.get(chatId)?.window
     if (history) history.update(apply)
     else { super.set(chatId, trimToMessageWindow(next)); this.publish(chatId) }
@@ -142,11 +155,13 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     // seat its line never took, is not drawn until this opening's line writes.
     const at = this.seedRosters.get(chatId)
     const { memberReadSeqs, memberJoinSeqs } = (entry.written || at === undefined || at >= this.account(chatId).known ? this.readSeeds.get(chatId) : undefined) ?? NO_SEED
-    if (viewport.shared !== shared || viewport.snapshot?.messageWindow !== window.getSnapshot() || viewport.snapshot.memberReadSeqs !== memberReadSeqs) {
-      viewport.shared = shared
-      viewport.snapshot = { ...shared, memberReadSeqs, memberJoinSeqs, messageWindow: window.getSnapshot() }
-    }
-    return viewport.snapshot!
+    // A viewport draws its own history, even when the shared tail already contains a newer message.
+    const messageWindow = window.getSnapshot(), previous = viewport.snapshot
+    const { loading, openSettled } = shared
+    if (previous && previous.messageWindow === messageWindow && previous.loading === loading && previous.openSettled === openSettled
+      && previous.memberReadSeqs === memberReadSeqs && previous.memberJoinSeqs === memberJoinSeqs) return previous
+    viewport.snapshot = { messageWindow, loading, openSettled, memberReadSeqs, memberJoinSeqs }
+    return viewport.snapshot
   }
   patchView(chatId: string, patch: Partial<ConversationSnapshot>): void {
     const entry = this.histories.get(chatId)
@@ -174,8 +189,8 @@ export class ChatWindowCache extends Map<string, MessageItem[]> {
     const stop = window.subscribe(() => {
       const entry = this.histories.get(chatId)!
       entry.view = { ...entry.view, messageWindow: window.getSnapshot() }
+      // Subscribers observe their own history. Notifying here makes them read the previous viewport again.
       super.set(chatId, window.getSnapshot().messages)
-      this.publish(chatId)
     })
     this.histories.set(chatId, { window, stop, receipts: new Set(), peopleRead: new Set(), view: {
       messageWindow: window.getSnapshot(), openSettled: false, loading: window.getSnapshot().messages.length === 0, memberReadSeqs: {}, memberJoinSeqs: {},

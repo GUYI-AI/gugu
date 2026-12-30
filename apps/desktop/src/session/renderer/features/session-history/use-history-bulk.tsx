@@ -383,11 +383,10 @@ export function useHistoryBulk(deps: {
       'archive',
       rows,
       async (row) => {
-        const outcome = await rpcOn(machineArg(row.machine)).sessions.archiveSession(row.projectId, row.sessionId, {
-          withChildren: false,
-          removeSocialIdentity,
-        });
-        return outcome;
+        const api = rpcOn(machineArg(row.machine)).sessions;
+        return removeSocialIdentity
+          ? api.archiveRetainingIdentity(row.projectId, row.sessionId, { withChildren: false })
+          : api.archiveSession(row.projectId, row.sessionId, { withChildren: false, removeSocialIdentity });
       },
       ({ done, failed, notAttempted }) => {
         const archived = done.flatMap(({ item, result }) =>

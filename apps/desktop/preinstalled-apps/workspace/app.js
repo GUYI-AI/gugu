@@ -697,7 +697,7 @@ const chatFolders = (ctx = state.ctx) => ctx?.chat?.folders ?? []
 function copyOf(ctx = state.ctx) {
   if (ctx?.workspace) return ctx.workspace
   const folders = chatFolders(ctx)
-  const picked = folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
+  const picked = !state.pickedFolder && folders.length === 1 ? folders[0] : folders.find((folder) => folder.workspace === state.pickedFolder)
   return picked ? { id: picked.workspace, root: picked.path, machine: picked.machine, thisMachine: picked.thisMachine === true, liveChanges: picked.thisMachine === true || picked.liveChanges !== false, ...(picked.thisMachine ? {} : { deviceLabel: picked.machine }) } : null
 }
 const choosesFolder = (ctx = state.ctx) => !ctx?.workspace && chatFolders(ctx).length > 1
@@ -784,6 +784,14 @@ async function applyContext(ctx) {
   hearTerminalOffers()
   const revealChanged = previous?.viewState?.reveal !== ctx.viewState?.reveal || previous?.viewState?.revealRequest !== ctx.viewState?.revealRequest
   const restored = !previous || previous.file?.id !== ctx.file?.id || previous.tabId !== ctx.tabId || previous.viewState?.folder !== ctx.viewState?.folder || revealChanged ? ctx.viewState : undefined
+  // An explicit folder request selects a mount once. Layout reports must leave subsequent navigation alone.
+  if (previous?.chat?.id !== ctx.chat?.id) state.pickedFolder = null
+  const targetMount = restored?.root === 'workspace' && typeof restored.workspace === 'string'
+  if (targetMount) {
+    state.pickedFolder = restored.workspace
+    state.listError = null
+    hideBanner()
+  }
   if (restored) {
     if (['chat', 'workspace'].includes(restored.root)) state.root = restored.root
     // The top is null. A tab kept from before `openFolderInTab` said so names it ''.
@@ -811,7 +819,7 @@ async function applyContext(ctx) {
   document.body.classList.toggle('no-list', !inGroup || !canRead() || !!ctx.file)
   // Its machine updated to tell this one its changes (or no longer does): heard anew, the folders listed read again.
   const liveTurned = copyOf(previous)?.liveChanges !== copyOf(ctx)?.liveChanges
-  if (previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file || liveTurned) {
+  if (targetMount || previous?.chat?.id !== ctx.chat?.id || copyOf(previous)?.id !== copyOf(ctx)?.id || chatFolders(previous).length !== chatFolders(ctx).length || !!previous?.file !== !!ctx.file || liveTurned) {
     // Adds, deletes and renames in this chat's workspace (§2.4: fed from workspace_changed), and in the working copy's
     // folders listed here (the file panel's own pushes) — every call names its place.
     watchHere(ctx, roots)
@@ -824,7 +832,7 @@ async function applyContext(ctx) {
       : shown !== null && shownPlace(previous) === shownPlace(ctx) && roots.includes(shown) ? shown
         : remembered(rootChoiceKey(ctx), roots, roots[0] ?? null)
     // The root on screen is the same place still (its conversation arrived, say): the person stays where they are.
-    const stays = !!previous && state.root === shown && shown !== null && shownPlace(previous) === shownPlace(ctx) && !!previous.file === !!ctx.file
+    const stays = !targetMount && !!previous && state.root === shown && shown !== null && shownPlace(previous) === shownPlace(ctx) && !!previous.file === !!ctx.file
     if (!stays) {
       if (!restored) state.folder = null
       forgetListed()
@@ -1678,7 +1686,7 @@ function renderCrumbs() {
   }
   // Several folders: 电脑文件 is the way back to picking one, and the only crumb until one is picked.
   const choosing = inWorkspace() && choosesFolder()
-  if (choosing && !copyOf()) {
+  if (inWorkspace() && !copyOf()) {
     nav.replaceChildren(Object.assign(crumb(t.workingCopy, null, true), { onclick: null }))
     nav.hidden = false
     return
@@ -2535,8 +2543,9 @@ function fileMenuItems(target, entry, { canDelete = false, head = false } = {}) 
     ]),
     // Another App: a file's, not a folder's.
     ...(folder ? [] : [{ separator: true }, { text: t.anotherApp, alone: t.openWith, run: () => openInHost(entry, true) }]),
-    // The file manager is one of the programs (Finder, Explorer or Files, with its icon): it shows a file in its folder.
-    ...(copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry)] : []),
+    // A folder's programs are the project's (VS Code, Finder, the terminal…). A file's are the system's for that file: the
+    // host adds them here and runs them (folder-file-actions.ts @@@one-open-in), for a chat's file and a working copy's alike.
+    ...(folder && copy && onThisComputer() && !touch ? [{ separator: true }, ...openInPrograms(entry)] : []),
   ]
   return [
     // Open: what a file is right-clicked for most. Left out of the open file's ⋯: it is open.
@@ -2580,8 +2589,9 @@ function removeItem(entry) {
     : folder && !knownBelow(entry.id) ? t.confirmRemoveFolderAll : folder && under(entry.id).length ? counted('confirmRemoveFolder', { n: under(entry.id).length }) : t.confirmRemove }
 }
 
-// 「用 VS Code、访达、终端打开」: this computer's programs, each drawn with its icon (the row's `program`). A file or folder
-// of a working copy has them, and so does a project's folder itself: its row where one is picked, the top of the path, the list's empty space.
+// 「用 VS Code、访达、终端打开」: this computer's programs for a folder, each drawn with its icon (the row's `program`). A working
+// copy's folder has them, and so does a project's folder itself: its row where one is picked, the top of the path, the list's
+// empty space. A file's programs are the host's (fileMenuItems).
 let openInApps = []
 const onThisComputer = (copy = copyOf()) => !!copy?.root && copy.thisMachine !== false
 // Asked again with each context and after each open (the program last used comes first); main keeps the scan of what is installed.
@@ -2640,8 +2650,9 @@ const makeHereItems = (then = () => {}) => [
 // Preserve the existing immediate-open and per-content deletion authorization for both entry points.
 function showFileMenu(anchor, entry, items, context = {}) {
   const said = deletableSaid.get(deletableKey(entry))
-  // The host resolves this chat file for the signed-in reader, and keeps the system actions on this computer.
-  const fileRow = !touchPane?.matches && !isFolder(entry) && !inCopy(entry) && entry.type === 'binary' ? entry : undefined
+  // Every file's menu is the host's file menu too: it resolves the file (a chat's for the signed-in reader, a working copy's
+  // on this computer) and adds where it opens outside gugu, its folder and its copies (folder-file-actions.ts @@@one-open-in).
+  const fileRow = !touchPane?.matches && !isFolder(entry) ? entry : undefined
   toggleMenu(anchor, items(said === true), { ...context, entry, fileRow })
   const opened = state.menuOpened
   if (said === undefined) {
@@ -2828,6 +2839,7 @@ async function openInHost(entry, ask = false, intent = 'navigate') {
   for (const li of $('file-list').querySelectorAll('li[data-id]')) markOpened(li)
   try {
     const viewState = { root: state.root, folder: state.folder, filter: state.filter, kind: state.kind, sort: state.sort, filters: state.filters, picked: [...state.picked], selecting: state.selecting, pickFrom: state.pickFrom, scrollTop: $('file-list').scrollTop }
+    if (inWorkspace() && !state.ctx.workspace) viewState.workspace = copyOf().id
     await gugu.files.openWith(entry, { intent, viewState, ...(ask ? { ask: true } : {}), ...(ask ? {} : viewedWith(entry)) })
   } catch (error) {
     if (!attempt || state.openingImage === attempt) showBanner(failureText(error), 'error', false, error)
@@ -4732,7 +4744,7 @@ const failureText = (error) => machineSays(error) ?? ruleSays(error)
 // failed, when this says a failure: one a folder rule refused comes with the way to its rules.
 const NOTICE_MS = 5000
 let noticeLeaving = 0
-const noticeIcon = (name) => {
+const uiIcon = (name) => {
   const icon = document.createElement('gugu-icon')
   icon.setAttribute('name', name)
   return icon
@@ -4755,7 +4767,7 @@ function showBanner(message, tone, sticky = false, error = null) {
   banner.textContent = message
   banner.onpointerenter = banner.onpointerleave = null
   if (sticky) return noticeRoom()
-  const mark = noticeIcon(tone === 'error' ? 'alert-triangle' : 'check-circle-2')
+  const mark = uiIcon(tone === 'error' ? 'alert-triangle' : 'check-circle-2')
   mark.className = 'banner-mark'
   banner.prepend(mark)
   if (error && ruleSays(error) && state.ctx?.chat?.id) {
@@ -4770,7 +4782,7 @@ function showBanner(message, tone, sticky = false, error = null) {
   close.type = 'button'
   close.className = 'banner-close icon'
   close.setAttribute('aria-label', state.t.close)
-  close.append(noticeIcon('x'))
+  close.append(uiIcon('x'))
   close.onclick = hideBanner
   banner.append(close)
   noticeSize?.observe(banner)
@@ -4959,8 +4971,8 @@ const pickedEntries = () => state.order.filter((id) => state.picked.has(id)).map
 
 // The same batch actions in the toolbar and the selection's context menu.
 const pickedActions = () => [
-  ...(canForward() ? [{ text: inWorkspace() ? state.t.sendToChat : state.t.pickForward, run: () => forwardEntries(pickedEntries(), clearPicks) }] : []),
-  { text: state.t.pickDownload, run: downloadPicked },
+  ...(canForward() ? [{ primary: true, text: inWorkspace() ? state.t.sendToChat : state.t.pickForward, run: () => forwardEntries(pickedEntries(), clearPicks) }] : []),
+  { primary: true, text: state.t.pickDownload, run: downloadPicked },
   ...(!inWorkspace() && canWrite() ? [{ text: state.t.pickTemporary, run: () => keepPicked('temporary') }, { text: state.t.pickPermanent, run: () => keepPicked('permanent') }] : []),
   ...(!inWorkspace() ? [{ text: state.t.pickLocate, run: startLocate }] : []),
 ]
@@ -4992,19 +5004,37 @@ function renderPicks() {
   const bar = $('pick-bar')
   bar.hidden = count === 0
   if (!count) return void bar.replaceChildren()
-  const act = (text, run, more = {}) => Object.assign(document.createElement('button'), { type: 'button', textContent: text, onclick: run, ...more })
-  const locating = state.locating
-  const locate = locating
-    ? [act('‹', () => stepLocate(-1), { title: t.pickPrev, disabled: locating.at === 0 }),
-      Object.assign(document.createElement('span'), { className: 'pick-at', textContent: fmt(t.pickLocateAt, { i: locating.at + 1, n: locating.ids.length }) }),
-      act('›', () => stepLocate(1), { title: t.pickNext, disabled: locating.at === locating.ids.length - 1 })]
-    : [act(t.pickLocate, startLocate)]
   bar.replaceChildren(
     Object.assign(document.createElement('span'), { className: 'pick-count', textContent: fmt(t.picked, { n: count }) }),
-    ...pickedActions().slice(0, inWorkspace() ? undefined : -1).map(({ text, run }) => act(text, run)),
-    ...(!inWorkspace() ? locate : []),
-    act('✕', () => clearPicks(), { className: 'pick-close', title: t.pickCancel, ariaLabel: t.pickCancel }),
+    ...pickButtons(),
   )
+}
+
+// The desktop bar keeps the primary actions in sight. A phone has the whole bottom row for all actions.
+function pickButtons() {
+  const t = state.t
+  const act = (text, run, more = {}) => Object.assign(document.createElement('button'), { type: 'button', textContent: text, onclick: run, ...more })
+  const buttons = []
+  const more = []
+  const locating = state.locating
+  for (const action of pickedActions()) {
+    if (!action.primary && !touchPane?.matches) more.push(action)
+    else if (!locating || action.run !== startLocate) buttons.push(act(action.text, action.run))
+  }
+  if (locating) buttons.push(
+    act('‹', () => stepLocate(-1), { title: t.pickPrev, disabled: locating.at === 0 }),
+    Object.assign(document.createElement('span'), { className: 'pick-at', textContent: fmt(t.pickLocateAt, { i: locating.at + 1, n: locating.ids.length }) }),
+    act('›', () => stepLocate(1), { title: t.pickNext, disabled: locating.at === locating.ids.length - 1 }),
+  )
+  if (more.length) {
+    const button = act('', () => toggleMenu(button, more), { title: t.more, ariaLabel: t.more, ariaHasPopup: 'menu', ariaExpanded: 'false' })
+    button.append(uiIcon('more-horizontal'))
+    buttons.push(button)
+  }
+  const close = act('', clearPicks, { className: 'pick-close', title: t.pickCancel, ariaLabel: t.pickCancel })
+  close.append(uiIcon('x'))
+  buttons.push(close)
+  return buttons
 }
 
 // Download what is picked at once (API 20): one folder asked for them all on the desktop, the share sheet on the phone.

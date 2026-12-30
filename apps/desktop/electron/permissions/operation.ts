@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { CORE_TOOL_RISKS, DEVICE_ACTION_RISKS } from './inventory'
 import type { PermissionOperation } from './rules'
 
@@ -15,8 +14,6 @@ export function canonicalJson(value: unknown): string {
     .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`
   return JSON.stringify(value) ?? 'null'
 }
-export const operationDigest = (caller: PermissionCaller, tool: string, args: unknown): string =>
-  createHash('sha256').update(canonicalJson({ caller, tool, args })).digest('hex')
 
 function permissionResource(caller: PermissionCaller, name: string, args: Record<string, unknown>, core: boolean): Record<string, string> {
   const resource: Record<string, string> = {}

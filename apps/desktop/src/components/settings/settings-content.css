@@ -29,8 +29,8 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   column-gap: var(--spacing-2xl);
 }
 .gg-settings-detail:not([data-mobile]) .gg-settings-row-description { max-width: var(--settings-row-description-max-width); }
-/* Let Chinese descriptions beside compact controls use the text column. */
-.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger']), > .gg-settings-row-main > .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'])) {
+/* Keep the same Chinese text column while a compact control is still a placeholder. */
+.gg-settings-detail:not([data-mobile]) div.gg-settings-row:lang(zh):has(> .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], .gg-settings-compact-placeholder), > .gg-settings-row-main > .gg-settings-row-control :is([data-slot='switch'], [data-slot='select-trigger'], .gg-settings-compact-placeholder)) {
   --settings-row-description-max-width: none;
 }
 /* @@@untitled-groups - no gap between untitled groups that follow one another, and the line their rows have. */
@@ -753,10 +753,12 @@ div.gg-pane.gg-settings-detail:not([data-mobile]) { --settings-group-gap: var(--
   row-gap: 10px;
 }
 
-[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-model-provided-manage'] {
-  margin-block-start: 10px;
+/* The page owns the space under the header: the Gugu models row is not there on every server. The note closes up to that
+   row only when the row is above it; pulled up with nothing there, its first line went under the header. */
+[data-settings-section='model'] .gg-settings-detail[data-mobile] .gg-settings-page {
+  padding-block-start: 10px;
 }
-[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-models-desktop-only'] {
+[data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-model-provided-manage'] + [data-testid='settings-models-desktop-only'] {
   margin-block-start: -22px;
 }
 [data-settings-section='model'] .gg-settings-detail[data-mobile] [data-testid='settings-auxiliary-models'] {

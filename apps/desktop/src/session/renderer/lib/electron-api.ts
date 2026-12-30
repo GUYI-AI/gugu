@@ -21,6 +21,35 @@ export function findSessionHostBridge(): SessionHostBridge | null {
   return (window.electronAPI as SessionHostBridge | undefined) ?? null
 }
 
+// @@@subscribe-before-bridge - an event channel is attached once (createEventEmitter), and stores subscribe while their
+// modules are evaluated: in the built app that is before the entry installs the bridge (source both entries share is one
+// chunk, run first). So a subscription made with no bridge moves onto the bridge when it is published; left on the preload,
+// which serves no sessions, a session the account's process opens by itself (a schedule, a spawn) never reaches the page.
+const waitingForBridge = new Set<() => void>()
+
+/** Install the session host bridge, and bring the subscriptions made before it onto it. */
+export function publishSessionHostBridge(bridge: unknown): void {
+  Object.assign(window, { [SESSION_HOST_BRIDGE_KEY]: bridge })
+  for (const move of waitingForBridge) move()
+  waitingForBridge.clear()
+}
+
+/** `eventOn` of the bridge, following the one published later. */
+export function onSessionHostEvent(channel: string, cb: (data: unknown) => void): () => void {
+  const attach = () => findSessionHostBridge()?.eventOn(channel, cb)
+  let off = attach()
+  if (typeof window === 'undefined' || (window as unknown as Record<string, unknown>)[SESSION_HOST_BRIDGE_KEY]) return () => off?.()
+  const move = () => {
+    off?.()
+    off = attach()
+  }
+  waitingForBridge.add(move)
+  return () => {
+    waitingForBridge.delete(move)
+    off?.()
+  }
+}
+
 /**
  * The link to this computer's own host going down (false) and coming back (true). Back, that host may be another process
  * than before (an account's process started again, account-process-host.ts @@@account-process-again) that knows nothing

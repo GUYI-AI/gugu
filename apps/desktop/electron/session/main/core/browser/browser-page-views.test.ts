@@ -206,17 +206,16 @@ import {
   releaseBrowserPage,
   runBrowserPageCommand,
   snapshotBrowserPage,
-  toDip,
-  visibleHostOfPage,
   browserPagePresentation,
   onBrowserPagePresentation,
   setBrowserPageZoom,
 } from './browser-page-views';
+import { toDip, visibleHostOfPage } from './placed-page';
 import { acquireBrowserPage } from './browser-page-runtime';
 import { windowLayerResponse } from '../../../../foundation/window-layers';
 import { agentBadgeOfFrame, agentBadgeWindowName, buildTagWindowName, isBuildTagWindowName } from '@shared/aux-window';
 
-const PARTITION = 'persist:gugu-browser-profile';
+const PARTITION = 'persist:b-p';
 const RECT = { x: 804, y: 81, width: 476, height: 819 };
 
 function mount(browserId: string, url = 'https://example.com', windowName = '') {
@@ -362,7 +361,7 @@ describe('#7274 网页在窗口里的样子跟着页签走', () => {
     mainWindow.visible = true;
     mainWindow.emit('show');
     expect(state.boxes).toHaveLength(1);
-    expect(state.boxes[0]).toMatchObject({ parent: mainWindow, options: { message: 'saved' } });
+    expect(state.boxes[0]).toMatchObject({ parent: mainWindow, options: { detail: 'saved' } });
   });
 
   it('#72 停着的网页弹的 alert:切回这个页签(窗一直露着)就挂到那扇窗上', () => {
@@ -372,7 +371,7 @@ describe('#7274 网页在窗口里的样子跟着页签走', () => {
     expect(state.boxes).toHaveLength(0);
     layoutBrowserPage({ browserId: 'b1', windowName: '', rect: RECT, mode: 'shown' });
     expect(state.boxes).toHaveLength(1);
-    expect(state.boxes[0]).toMatchObject({ parent: mainWindow, options: { message: 'later' } });
+    expect(state.boxes[0]).toMatchObject({ parent: mainWindow, options: { detail: 'later' } });
   });
 
   it('切换显示状态只改变 view,不创建或移动到额外原生窗口', () => {

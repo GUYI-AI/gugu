@@ -1,26 +1,18 @@
 // Result is exported as a value (which also carries the type for type-position usage).
 // All other result types use inline 'type' to keep them type-only.
 export {
-  andThen,
   err,
   errorDetail,
   errorSentence,
   fail,
   isErr,
   isOk,
-  map,
-  mapErr,
   ok,
-  orElse,
   Result,
   resultSchema,
   type ResultSchema,
-  tap,
-  tapErr,
   toSerializedError,
-  tryCatch,
   tryCatchAsync,
-  unwrapOr,
   withAbort,
   type BaseError,
   type Err,
@@ -28,7 +20,7 @@ export {
   type Serializable,
   type SerializedError,
 } from './result/index';
-export { Secret, secret, isSecret, reveal, REDACTED } from './secret';
+export { Secret, secret, isSecret, REDACTED } from './secret';
 export { Emitter } from './emitter';
 export { isDeepEqual } from './deep-equal';
 export {

@@ -1,10 +1,10 @@
 import { useSelect } from '@/lib/selectStore';
 import { sessionStreams } from '@/components/session-watch/timeline-cache';
-import { syncingCachedTimeline } from '@/components/session-watch/session-stream';
+import { syncingCachedTimeline, timelineLabelCommitted } from '@/components/session-watch/session-stream';
 import { useCapability } from '@/lib/installationCapabilities';
 import { valueOf } from '@/lib/replica';
 import { hostNow } from '@/lib/devices/hostClocks';
-import { sessionStartFailureLine } from '../session-input-failure-copy';
+import { sessionStartFailureLine, sessionStartSummary } from '../session-input-failure-copy';
 import { codexStartupKind, isCodexProviderStartupKind } from '@gugu/core/local/codex-startup-failure.mjs';
 import { agentOffersConnections, agentSignsInOnly } from '@renderer/features/settings/agents-page/agent-account';
 import { useConnectionPanel } from '@renderer/features/settings/subscriptions/use-connection-panel';
@@ -329,6 +329,9 @@ export const AcpChatPanel = observer(function AcpChatPanel({
   // open, that is what holds the page (「正在连接 X…」, offline, sign-in, too old), not the session.
   const machineLinkLabel = store ? machineUnavailableLabel(store.projectId) : null;
   const machineOffline = !!machine && remoteHostsStore.connectionState(machine) === 'offline';
+  const onHistorySyncCommit = useCallback((visible: boolean) => {
+    if (machine && activeSessionId && tabKind === 'acp-chat') timelineLabelCommitted({ deviceId: machine, sessionId: activeSessionId }, visible);
+  }, [machine, activeSessionId, tabKind]);
   const syncing = useSelect(sessionStreams, streams => !!machine && !!activeSessionId && !machineLinkLabel
     && tabKind === 'acp-chat' && syncingCachedTimeline({ deviceId: machine, sessionId: activeSessionId }, streams));
   const wakeMachine = useCallback(() => { if (machine) void remoteHostsStore.wakeCloudComputer(machine); }, [machine]);
@@ -542,14 +545,16 @@ export const AcpChatPanel = observer(function AcpChatPanel({
           // 说是哪一步、原话照原样(owner 12-02 msg:d7980b6d、msg:54458bdc;user-copy-leak-check 的基线登记了这一处)。
           const reason = failureReason(error.message);
           const membership = reason !== null && guguReasonCopy(reason).action === 'join-membership';
+          const summary = sessionStartSummary(error, translate);
           const text = reason === 'key-unreadable' ? startFailureText(error.message, translate, machine && machineLabel(machine), machineOffline)
-            : reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null) : sessionStartFailureLine(error, translate);
+            : reason ? failureText(error.message, translate, membership ? membershipLock?.modelName : null)
+              : summary?.text ?? sessionStartFailureLine(error, translate);
           // The harness said what this failure means (explainError): that sentence, in the UI's language, is what the
           // failure row says (its label); the generic line moves to the detail.
           const explanation = 'explanation' in error && error.explanation
             ? translate(declaredMessageKey(error.explanation.key, 'ACP error explanation')!, error.explanation.params ?? {})
             : null;
-          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, actions: isCodexProviderStartupKind(codexStartupKind(error))
+          if (!reason) return { code: 'start-failed', label: explanation ?? text, detail: text, raw: summary?.details, actions: isCodexProviderStartupKind(codexStartupKind(error))
             ? [{ label: translate('sessionError.codexChooseModel'), run: () => setModelMenuRequest((value) => value + 1) }]
             : [retry] };
           return {
@@ -865,6 +870,7 @@ export const AcpChatPanel = observer(function AcpChatPanel({
             context={store.chatContext}
             state={store.chatState}
             composer="slot"
+            onHistorySyncCommit={onHistorySyncCommit}
             historySyncLabel={syncing ? translate('session.syncingHistory') : undefined}
             composerPlacement={store.isEmpty ? 'center' : 'bottom'}
             stickToBottom

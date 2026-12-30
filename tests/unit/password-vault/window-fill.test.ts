@@ -4,6 +4,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { awaitFact } from '../../support/awaitFact'
 import type { GuguMcpContext } from '../../../apps/desktop/electron/acp-engine-utils'
 import type { VaultKeyProtector } from '../../../apps/desktop/electron/password-vault/contracts'
 import type { PasswordRequestView, PasswordUiCommand, PasswordUiReply } from '../../../packages/core/src/shared/passwordBetaProtocol'
@@ -78,12 +79,24 @@ const ask = (process: ReturnType<typeof agent>, input: { browserId?: string } = 
   process.request(context, new AbortController().signal, { url, fill, ...input }) as Promise<{ requestId: string; status: string }>
 const person = (command: PasswordUiCommand) => h.person({ sender: page.webContents, senderFrame: page.webContents.mainFrame }, shown, command)
 const waiting = async () => { const reply = await person({ type: 'snapshot' }); return reply.ok ? reply.snapshot.approvals.map(view => view.requestId) : [] }
-/** The fill is over: the vault's checks hold for seconds only, so no clock is moved while it runs. */
-const settled = () => vi.waitFor(async () => { const now = await person({ type: 'snapshot' }); expect(now.ok && now.snapshot.outcomes?.some(use => ['approved', 'running'].includes(use.result))).toBe(false) })
+// The fill finishes before its grant is saved. vi.waitFor would also advance the Agent's clock on every snapshot.
+const settled = (requestId: string, remember = false) => awaitFact(remember ? 'the window to save the grant' : 'the window to finish filling', async () => {
+  const reply = await person({ type: 'snapshot' })
+  if (!reply.ok) throw new Error(reply.code)
+  const { outcomes } = reply.snapshot
+  if (outcomes?.some(use => use.result === 'approved' || use.result === 'running')) return
+  const use = outcomes?.find(entry => entry.requestId === requestId)
+  if (!use) throw new Error('Missing fill outcome')
+  expect(use.result).toBe('filled')
+  if (remember) {
+    if (!use.keep || use.keep === 'waiting') return
+    expect(use.keep).toBe('kept')
+  }
+  return reply
+})
 const allow = async (requestId: string, remember = false) => {
   const reply = await person({ type: 'decide', requestId, decision: 'allow_once', ...(remember ? { remember } : {}) })
-  await settled()
-  return reply
+  return reply.ok ? settled(requestId, remember) : reply
 }
 /** One round of the account process asking how its request stands. */
 const poll = () => vi.advanceTimersByTimeAsync(3_100)
@@ -139,7 +152,7 @@ describe('password_fill of an Agent whose account has its own process: the windo
     await vi.advanceTimersByTimeAsync(400)
     expect(told).toEqual([])
     typed.resolve(); h.typing = undefined
-    await settled()
+    await settled(requestId)
     await poll()
     expect(told).toEqual([`${requestId}:filled`])
   })
@@ -168,8 +181,9 @@ describe('password_fill of an Agent whose account has its own process: the windo
   it('fills in at once, without asking, for an Agent always allowed', async () => {
     openTab()
     const process = agent(), first = await ask(process)
-    await allow(first.requestId, true)
-    await vi.waitFor(async () => { const reply = await person({ type: 'snapshot' }); expect(reply.ok && reply.snapshot.items[0]!.grants).toEqual([{ subject: `agent:${agentId}`, level: 'read' }]) })
+    expect(h.asks[0]?.view).toMatchObject({ requestId: first.requestId, remember: 'auto' })
+    const reply = await allow(first.requestId, true)
+    expect(reply.ok && reply.snapshot.items[0]!.grants).toEqual([{ subject: `agent:${agentId}`, level: 'read' }])
     expect(await ask(process)).toMatchObject({ status: 'filled' })
     expect([h.asks.length, h.filled.length]).toEqual([1, 2])
   })

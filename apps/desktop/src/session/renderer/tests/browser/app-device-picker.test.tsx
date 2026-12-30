@@ -90,6 +90,49 @@ it('opens the host’s list at the pressed element and hands the App the one com
   expect(changes).toEqual([`device:${STUDIO}`, undefined])
 })
 
+it('keeps a row\'s own pick in that element, and leaves the App\'s alone (own)', async () => {
+  const card = (id: string | undefined) => id === `device:${STUDIO}` ? { id, name: 'Studio', online: true, thisComputer: false } : { id: 'device:here', name: 'Air', online: true, thisComputer: true }
+  const gugu = (window as unknown as { gugu: Record<string, unknown> }).gugu
+  gugu.deviceCard = async (id?: string) => card(id)
+  // As main does it: the list takes the computer's bare id (`local` this one, '' none yet) and answers in the same words.
+  gugu.chooseDevice = async (at: { x: number; y: number; width: number; height: number; own?: boolean; value?: string }) => {
+    const box = guest.getBoundingClientRect()
+    const held = at.value === 'device:here' ? 'local' : at.value?.slice('device:'.length) ?? ''
+    const picked = await chooseAppDevice(guest, null, { ...at, x: at.x - box.x, y: at.y - box.y, viewport: box.width, own: at.own, value: held, extensionId: 'atlas', webContentsId: 1 })
+    return picked === null ? undefined : card(picked === 'local' ? undefined : `device:${picked}`)
+  }
+  const rows = document.createElement('div')
+  rows.innerHTML = '<p>Nightly <gugu-device-picker own></gugu-device-picker></p><p>Backup <gugu-device-picker own></gugu-device-picker></p>'
+  guest.append(rows)
+  const [first, second] = [...rows.querySelectorAll('gugu-device-picker')] as (HTMLElement & { value?: string; device: { name: string } | null })[]
+  const changes: (string | undefined)[] = []
+  first!.addEventListener('change', () => changes.push(first!.value))
+  const before = reported.length
+  await vi.waitFor(() => expect(first!.device?.name).toBe('Air'))
+
+  await userEvent.click(first!)
+  await userEvent.click(page.getByRole('menuitem', { name: /Studio/ }))
+  await vi.waitFor(() => expect(changes).toEqual([`device:${STUDIO}`]))
+  expect(first!.device?.name).toBe('Studio')
+  expect([second!.value, second!.device?.name]).toEqual([undefined, 'Air'])
+  expect(reported, 'the App\'s own pick is not moved').toHaveLength(before)
+
+  second!.value = `device:${STUDIO}`
+  await vi.waitFor(() => expect(second!.device?.name).toBe('Studio'))
+})
+
+it('shows a long computer name whole, with every name of the list starting at the same edge', async () => {
+  const name = 'living-room-workstation-ubuntu'
+  runInAction(() => remoteHostsStore.hosts.set(STUDIO, { ...remoteHostsStore.hosts.get(STUDIO)!,
+    device: { ...remoteHostsStore.hosts.get(STUDIO)!.device, label: name, isOnline: false, lastSeenAt: new Date(Date.now() - 4 * 3600_000).toISOString() } }))
+  await userEvent.click(guest.querySelector('gugu-device-picker')!)
+  await expect.element(page.getByRole('menuitem', { name: new RegExp(name) })).toBeVisible()
+  const shown = (text: string) => [...document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-content"] span[title]')].find(span => span.textContent === text)!
+  expect(shown(name).scrollWidth).toBeLessThanOrEqual(shown(name).clientWidth)
+  expect(shown(name).getBoundingClientRect().left).toBe(shown('This computer').getBoundingClientRect().left)
+  await userEvent.keyboard('{Escape}')
+})
+
 it('closes on Escape with nothing picked', async () => {
   runInAction(() => remoteHostsStore.hosts.delete(STUDIO))
   const before = reported.length

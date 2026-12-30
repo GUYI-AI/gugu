@@ -206,7 +206,7 @@ export type GuguMcpContext = GuguMcpContextBase & (
 
 export type DesktopGuguMcpHost = GuguMcpHost<GuguMcpContext>
 
-export { applyGuguToolsOff, guguToolsOff, setGuguToolsOffReader } from './sessionpage/gugu-tools-off'
+export { guguToolsOff } from './sessionpage/gugu-tools-off'
 
 // 侧边聊天(分叉)不带扩展,与原生条目同一条规矩。
 function appsFor(context: GuguMcpContext): SessionAppCatalog | null {

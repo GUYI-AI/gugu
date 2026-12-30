@@ -1,16 +1,19 @@
 import { projectionInput, PROJECTION_UNCONFIRMED, type ProjectionFrame, type ProjectionHostPacket, type ProjectionInput, type ProjectionInputOutcome, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import type { ProjectionHost } from './projection-source';
+import { projectionAsk, type ProjectionAsk } from '@shared/extensions/projection-ask';
 import { ProjectionPresentationState, type ProjectionPresentation, type ProjectionPicture } from '@shared/extensions/projection-presentation';
 
 export class ProjectionInputNotSent extends Error {}
 
-/** Renderers ACK after paint, not after receiving bytes. Input goes out at once, in order. */
+/** Renderers ACK once a picture is decoded and in place, not after receiving bytes. Input goes out at once, in order. */
 export async function projectionClient(host: ProjectionHost, id: string, options: {
   paint(frame: ProjectionFrame, current: () => boolean): Promise<void>;
   state?(state: 'connecting' | 'live' | 'closed', reason?: string): void;
   error?(error: unknown): void;
   painted?(frame: Pick<ProjectionFrame, 'sequence' | 'width' | 'height'> | null): void;
   presentation?(value: ProjectionPresentation | null): void;
+  /** What the page asks of this viewer; `null` once it asks nothing. */
+  ask?(value: ProjectionAsk | null): void;
 }) {
   const watchId = crypto.randomUUID();
   const bridge = host.projection!;
@@ -35,14 +38,16 @@ export async function projectionClient(host: ProjectionHost, id: string, options
     try { return await bridge.send({ watchId, packet }) ?? { status: 'applied' }; }
     catch { return { status: 'unknown', reason: PROJECTION_UNCONFIRMED }; }
   };
-  /** An ACK or a release. The phone and remote live-picture transports answer a refusal instead of throwing it. */
-  const deliver = async (packet: Extract<ProjectionViewerPacket, { type: 'ack' | 'release' }>) => {
+  /** A packet that carries no input. The phone and remote live-picture transports answer a refusal instead of throwing it. */
+  const deliver = async (packet: Extract<ProjectionViewerPacket, { type: 'ack' | 'answer' | 'compose' | 'release' }>) => {
     const outcome = await bridge.send({ watchId, packet });
     if (outcome && outcome.status !== 'applied') throw new Error(outcome.reason);
   };
   const state = (value: 'connecting' | 'live' | 'closed', reason?: string) => {
     ready = value === 'live';
     if (!ready) { paintEpoch++; shown(null); driving = false; }
+    // A connection that was replaced takes its question with it.
+    if (value !== 'live') options.ask?.(null);
     options.state?.(value, reason);
   };
   const receive = async (packet: ProjectionHostPacket) => {
@@ -65,6 +70,10 @@ export async function projectionClient(host: ProjectionHost, id: string, options
         painted = 0;
         state('closed', packet.reason);
       }
+      return;
+    }
+    if (packet.type === 'ask') {
+      if (packet.generation === generation) options.ask?.(packet.ask && projectionAsk(packet.ask));
       return;
     }
     if (packet.generation !== generation || packet.frame.sequence <= painted) return;
@@ -131,6 +140,15 @@ export async function projectionClient(host: ProjectionHost, id: string, options
       const sending = send({ type: 'input', generation, frame: painted, sequence: ++sequence, input });
       sent?.();
       return sending;
+    },
+    async answer(id: string, choice: string) {
+      if (closed || !generation) return;
+      await deliver({ type: 'answer', generation, id, choice });
+    },
+    async compose() {
+      if (closed || !generation || !painted) return;
+      driving = true;
+      await deliver({ type: 'compose', generation });
     },
     async release() {
       if (closed || !driving) return;

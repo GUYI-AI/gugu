@@ -141,10 +141,15 @@ export const customModelMetaSchema = z.object({
   unverified: z.boolean().optional(),
   /** What the check that left it unverified found, kept for diagnosis and not shown (owner 2026-11-27); absent on older records. */
   unverifiedReason: z.object({
-    reason: z.enum(['model-not-found', 'answered', 'unchecked', 'unauthorized', 'unreachable', 'dns', 'timeout', 'certificate', 'connection-refused', 'redirect', 'proxy']),
+    reason: z.enum(['model-not-found', 'answered', 'unchecked', 'unauthorized', 'unreachable', 'dns', 'timeout', 'certificate', 'connection-refused', 'redirect', 'proxy', 'unavailable']),
     /** The model the check asked about. */
     modelId: z.string().max(200).optional(),
   }).optional(),
+  /**
+   * Protocols the check behind this save got no verdict on (timed out, could not reach, or temporarily unavailable), and
+   * that are therefore not in `endpoints`. Not the same as refused: the address may well speak them.
+   */
+  unconfirmedProtocols: z.array(modelProtocolSchema).max(4).optional(),
   /** First explicit save by the person. Absent on older, still-usable saved connections. */
   confirmedAt: z.number().int().positive().optional(),
   removed: z.boolean().optional(),
@@ -181,6 +186,12 @@ export function customModelEffortCapability<T extends HarnessEffort | undefined>
   return added.length ? { ...harnessEffort, effortOptions: { ...harnessEffort?.effortOptions, ...Object.fromEntries(added) } } as T : harnessEffort;
 }
 
+/** The levels declared for a model: the ones the person checked, else the matched catalog entry's. */
+export function customModelListedEfforts(entry: Pick<CustomModelEntry, 'effortCatalog' | 'efforts'> | undefined): readonly string[] {
+  const catalog = entry?.effortCatalog;
+  return entry?.efforts ?? (catalog?.kind === 'found' ? catalog.efforts : []);
+}
+
 /**
  * The levels a session on this model can choose: the ones the person checked, else the matched catalog entry's, kept
  * to those the harness can send. None while thinking is off.
@@ -189,8 +200,7 @@ export function customModelEfforts(
   entry: Pick<CustomModelEntry, 'effortCatalog' | 'efforts' | 'persistent' | 'thinking'> | undefined,
   harnessEffort: HarnessEffort | undefined,
 ): string[] | null {
-  const catalog = entry?.effortCatalog;
-  const listed = entry?.efforts ?? (catalog?.kind === 'found' ? catalog.efforts : []);
+  const listed = customModelListedEfforts(entry);
   const declared: string[] = [...listed.filter((id) => id !== PERSISTENT), ...(entry?.persistent ? [PERSISTENT] : [])];
   const capability = customModelEffortCapability(harnessEffort, declared);
   const options = capability?.kind === 'selectable' ? capability.effortOptions : undefined;

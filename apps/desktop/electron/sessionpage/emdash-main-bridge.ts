@@ -36,7 +36,7 @@ export { bindHostPasswordVault }
 export { createServerPasswordAgent } from '../password-vault/server-agent'
 export { passwordRequestPresentation } from '../session/main/core/sessions/password-beta-presentation'
 export { serverSessionPrivateLogin } from '../session/main/core/apps/session-app-page-host'
-export { archiveSession } from '../session/main/core/sessions/archiveSession'
+export { archiveSession, retryDetachedArchives } from '../session/main/core/sessions/archiveSession'
 // The agents this computer publishes it has (gugu-dev#2902): what the dependency manager found, and when it first had.
 export { installedOfferedAgents, offeredAgentsInventoried } from '../session/main/core/dependencies/dependency-managers'
 // #3938 The bound session's model for the agent's card (presence `model_name`), and when to ask again.
@@ -58,7 +58,6 @@ export {
   bootEmdashModule,
   startSessionpageSearchBackfill,
   startNativeConversationInboxHost,
-  setSessionAdmissionPreparation,
   connectionLocal,
   readCurrentActivityInput,
   readCurrentOwnerPanelInput,
@@ -113,6 +112,8 @@ export {
   // 同 runEmdashExtensionAction 那条教训:漏在这张清单外只会在真有人跨机器时才炸。
   runRemoteSessionAction,
   sessionCallerFacts,
+  // A spawn for another computer asks this one's terminal switch before it leaves (local-session-actions.ts).
+  assertTerminalModeAllowed,
   localSessionIds,
   // 宿主的唤醒入口要读它:引擎进程在不在跑、归宿主还是 tmux(漏在这里只会在唤醒时才发现)。
   sessionProcess,
@@ -131,6 +132,7 @@ export {
   answerAppMessage,
   spawnAgentForApp,
   answerAppCall,
+  answerAppHistory,
   // @@@2374 —— `gugu_session` 的 app_* 动作分派。宿主(main.ts)按 `EmdashBridgeModule`
   // 调它,而那只是个 TS 类型:漏在这张清单外**不会**有任何编译期或加载期报错,直到 agent 真
   // 去建/装扩展,才在回合中间收到一句被压缩过的 `Jt.runEmdashExtensionAction is not a
@@ -244,7 +246,7 @@ export { onAnotherAccountShown } from '@main/core/view-state/controller'
 // #6615 问题 11 扩展网关给程序盖的调用方上下文(任务、工作副本),每次调用现读。
 export { callerSessionContext as emdashAgentSessionContext } from '@main/core/apps/app-programs'
 // @@@touchid-passkey 网页要选通行密钥时,对话框挂在那张网页此刻所在、看得见的咕咕窗口上(停放着 / 窗口收起 ⇒ 无)。
-export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser/browser-page-views'
+export { visibleHostOfPage as emdashVisibleHostOfPage } from '@main/core/browser/placed-page'
 // #6264「别的机器上的编程只给用 SSH 装上的机器」:
 //  · server 模式:账号进程开本机套接字,设备连接(`gugu-server link`)与 open-url 经它到账号进程;
 //  · 桌面:宿主注入「这台机器怎么直连」(SSH 一步装好时记下的映射),会话页据此开直连终端。

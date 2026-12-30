@@ -350,6 +350,17 @@ describe('application-owned mise lifecycle', () => {
     expect(await readFile(launcher(), 'utf8')).toBe('previous launcher');
   });
 
+  it("waits for another account's install of the same agent to end, then installs", async () => {
+    const work = path.join(home, 'agents/mise/operations/agent');
+    await mkdir(work, { recursive: true });
+    const release = await lockfile.lock(work, { realpath: false });
+    const running = runMiseOperation({ mise: { target, operation: 'install' } });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(mocks.run).not.toHaveBeenCalled();
+    await release();
+    expect(await running).toMatchObject({ success: true });
+  });
+
   it('reports a lock-release failure after publication without hiding that the new entry is active', async () => {
     const lock = lockfile.lock;
     vi.spyOn(lockfile, 'lock').mockImplementationOnce(async (...args) => {
@@ -413,6 +424,20 @@ describe('application-owned mise lifecycle', () => {
         }
         return run(command, args, options);
       });
+    });
+
+    it('after Node is installed, the package still says what has arrived, under the word already shown', async () => {
+      const run = mocks.run.getMockImplementation()!;
+      mocks.run.mockImplementation(async (command, args, options) => {
+        if (args[0] === 'install') {
+          options.onOutput?.('node@24.21.0  installing  2.0s');
+          options.onOutput?.('npm:@vendor/js-agent@4.5.6  fetching  9.0s  14/59 pkgs · 6.0 MiB');
+        }
+        return run(command, args, options);
+      });
+      const seen: Array<[string, number | undefined]> = [];
+      await runMiseOperation({ mise: { target: npmTarget, operation: 'install', source: automatic }, onProgress: (report) => { seen.push([report.phase, report.bytesDone]); } });
+      expect(seen).toContainEqual(['installing', 6 * 1024 ** 2]);
     });
 
     it('npm 的 registry 补充不改变探测和真实子进程的代理/NO_PROXY', async () => {

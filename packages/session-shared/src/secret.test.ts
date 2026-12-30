@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REDACTED, isSecret, reveal, secret } from './secret';
+import { REDACTED, isSecret, secret } from './secret';
 
 describe('Secret<T>', () => {
   it('expose returns the underlying value', () => {
@@ -57,16 +57,5 @@ describe('isSecret', () => {
   it('returns false for null/undefined', () => {
     expect(isSecret(null)).toBe(false);
     expect(isSecret(undefined)).toBe(false);
-  });
-});
-
-describe('reveal', () => {
-  it('unwraps a Secret', () => {
-    expect(reveal(secret('tok'))).toBe('tok');
-  });
-
-  it('passes plain values through unchanged', () => {
-    expect(reveal('plain')).toBe('plain');
-    expect(reveal(42)).toBe(42);
   });
 });

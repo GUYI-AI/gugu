@@ -6,7 +6,8 @@
 
 import { useContactAliases } from '../../hooks/useContactAliases'
 import { shownAs } from '../../lib/contactDisplayName'
-import type { CSSProperties } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { sendingCommitted } from '../../lib/chatSendTiming'
 import { useTranslation } from 'react-i18next'
 import type { MessageSendState, MessageItem } from '@gugu/core/shared/types/chat'
 import { useChatStore } from '../../store/chatContext'
@@ -20,6 +21,15 @@ import { MessageSendingIndicator } from './MessageSendingIndicator'
 type Props = { state: MessageSendState; messageId: string; reason?: string | null; retryable?: boolean; phone?: boolean; slot?: CSSProperties }
 
 export function MessageSendStatus(props: Props) {
+  const shown = useRef<ReturnType<typeof sendingCommitted>>(undefined)
+  const { messageId, state } = props
+  useLayoutEffect(() => {
+    if (state === 'sending') shown.current = sendingCommitted(messageId)
+    else {
+      if (state !== 'failed') shown.current?.(messageId)
+      shown.current = undefined
+    }
+  }, [messageId, state])
   return <MessageTransportStatus {...props} />
 }
 

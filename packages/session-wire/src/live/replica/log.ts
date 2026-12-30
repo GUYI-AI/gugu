@@ -48,17 +48,6 @@ export class ReplicaLog implements LiveSource {
     });
   }
 
-  text(): string {
-    const readable = asReadableLogStore(this.options.store);
-    if (readable) return readable.text();
-    if (this.local) return this.local.snapshot().data.text;
-    throw new Error('ReplicaLog is backed by a write-only LogSink');
-  }
-
-  onAppend(cb: (chunk: string) => void): Unsubscribe {
-    return this.appendEmitter.subscribe(cb);
-  }
-
   async snapshot(): Promise<LiveSnapshot<LiveLogSnapshotData>> {
     await this.ready;
     return this.localSource().snapshot();

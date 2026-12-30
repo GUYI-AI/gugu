@@ -2,7 +2,7 @@
 // process when it sends a file. Apart from the readers (attachmentBytes) so the upload queue and the send flow reach it
 // without loading them.
 import { attachmentSha256 as blobSha256 } from '@gugu/core/cloud/attachmentsApi'
-import { attachmentCache, fileReader, fullKey, keptAttachmentCopy, mainKeepsFiles, nativeLocalBytes, putAttachment } from '../fileAccess'
+import { fileReader, fullKey, keptAttachmentCopy, mainKeepsFiles, matchAttachment, nativeLocalBytes, putAttachment } from '../fileAccess'
 
 export { fullKey, keptAttachmentCopy }
 
@@ -23,7 +23,7 @@ export async function hasLocalAttachmentCopy(sha256: string | null, contentType 
   if (!sha256 || !/^[0-9a-f]{64}$/.test(sha256)) return false
   const native = await nativeLocalBytes(sha256, contentType)
   if (native) { await native.release(); return true }
-  return !mainKeepsFiles && !!await (await attachmentCache()).match(fullKey(fileReader().accountId, sha256))
+  return !mainKeepsFiles && !!await matchAttachment(fullKey(fileReader().accountId, sha256))
 }
 
 /** The same bytes as an address a `<video>` reads in ranges: main's own, or a URL of what this renderer kept. */

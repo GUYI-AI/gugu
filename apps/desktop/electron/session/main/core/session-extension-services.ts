@@ -129,7 +129,7 @@ export async function desktopSessionPages() {
 export const appEditableContext = async () => (await import('./context-menu/editable-context-menu')).captureEditableContext;
 export const appContentMenu = async () => (await import('./context-menu/content-context-menu')).showContentContextMenu;
 export const serverBrowserFactory = async () => (await import('./browser/server-session-browser')).createServerSessionBrowser;
-export const nativeSessionPageForScreen = async (id: string) => (await import('./browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(id);
+export const nativeSessionPageForScreen = async (id: string, shown?: object) => (await import('./browser/native-session-app-page-screen')).nativeSessionAppPageForScreen(id, shown);
 export const nativeSessionScreenModule = () => import('./browser/session-app-page-screen');
 export const nativeSessionScreen = async () => (await nativeSessionScreenModule()).connectSessionAppPageScreen;
 

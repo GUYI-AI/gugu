@@ -44,6 +44,8 @@ export type SessionpageSessionOptionsWithMenu = SessionpageSessionOptions & {
    * 缺席 = 这家没声明:手机照它报的名字显示,❌ 自己猜。
    */
   modeMap?: ProviderPermissionModeMap;
+  /** Whether it runs isolated; absent = this agent has no such switch. */
+  isolation?: boolean;
 };
 
 export async function readSessionPermissionAgentName(providerId: string): Promise<string> {

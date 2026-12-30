@@ -9,9 +9,9 @@ import { execFileCommand, execFileOutput } from './utils';
 /**
  * @@@file-handlers - 「用…打开」一个文件:列的是这台电脑上**能打开这种文件**的程序,由系统自己说(owner 12-06 起,
  * yangchichi 报 Word 文件推荐了 Cursor)。❌ 手写扩展名 → 程序的表;❌ 拿项目/文件夹那张 IDE 清单(openInApps.ts)来开文件。
- * - macOS:LaunchServices(NSWorkspace URLForApplicationToOpenURL + URLsForApplicationsToOpenURL),id = .app 的路径;
+ * - macOS:LaunchServices(NSWorkspace URLForApplicationToOpenURL + URLsForApplicationsToOpenURL),按 bundle id 合并副本,打开时仍核对 .app 路径;
  * - Windows:Shell 的 SHAssocEnumHandlers(推荐的那些),id = 它的 GetName,打开走它自己的 Invoke(商店 App 也能开);
- * - Linux:GIO(gio info 查类型,gio mime 列默认程序和登记了这个类型的程序),id = .desktop 文件路径,用 gio launch 打开。
+ * - Linux:GIO(gio info 查类型,还没下载的按后缀查 mime/globs2;gio mime 列默认程序和登记了这个类型的程序),id = .desktop 文件路径,用 gio launch 打开。
  * 默认程序排第一。打开时 id 必须是这一刻系统对这个文件说的那些之一:渲染层不能借它起任意程序。
  */
 interface FileHandler {
@@ -33,7 +33,9 @@ export function handlersForDownload(name: string): Promise<FileHandler[]> {
 
 async function handlersForType(ext: string): Promise<FileHandler[]> {
   if (process.platform === 'win32') return windowsHandlers('sample' + ext);
-  // LaunchServices and GIO need a real directory entry. Use only the suffix, never user bytes.
+  // GIO types an empty file `application/x-zerosize` whatever its name: the suffix's type comes from its glob instead.
+  if (process.platform === 'linux') return linuxHandlers({ mime: await linuxTypeOf(ext) });
+  // LaunchServices needs a real directory entry. Use only the suffix, never user bytes.
   const dir = await mkdtemp(join(tmpdir(), 'gugu-file-type-'));
   const sample = join(dir, 'sample' + ext);
   try {
@@ -85,7 +87,7 @@ export async function openFileWith(args: { path: string; handler: string }, plat
 function readHandlers(path: string, platform: NodeJS.Platform): Promise<FileHandler[]> {
   if (platform === 'darwin') return macHandlers(path);
   if (platform === 'win32') return windowsHandlers(path);
-  if (platform === 'linux') return linuxHandlers(path);
+  if (platform === 'linux') return linuxHandlers({ path });
   return Promise.resolve([]);
 }
 
@@ -107,21 +109,34 @@ function run(argv) {
   const workspace = $.NSWorkspace.sharedWorkspace
   const files = $.NSFileManager.defaultManager
   const out = []
-  const add = (app) => {
+  const add = (app, preferred) => {
     if (!app || app.isNil()) return
     const path = ObjC.unwrap(app.path)
-    out.push({ id: path, label: ObjC.unwrap(files.displayNameAtPath(path)).replace(/\\.app$/, '') })
+    const bundle = $.NSBundle.bundleWithURL(app)
+    const identifier = bundle && !bundle.isNil() ? ObjC.unwrap(bundle.bundleIdentifier) : null
+    out.push({ id: path, identifier, preferred, label: ObjC.unwrap(files.displayNameAtPath(path)).replace(/\\.app$/, '') })
   }
-  add(workspace.URLForApplicationToOpenURL(url))
+  add(workspace.URLForApplicationToOpenURL(url), true)
   const all = workspace.URLsForApplicationsToOpenURL(url)
-  for (let i = 0; i < all.count; i++) add(all.objectAtIndex(i))
+  for (let i = 0; i < all.count; i++) add(all.objectAtIndex(i), false)
   return JSON.stringify(out)
 }
 `;
 
 async function macHandlers(path: string): Promise<FileHandler[]> {
   const output = await execFileOutput('osascript', ['-l', 'JavaScript', '-e', MAC_SCRIPT, path], { timeout: 10_000 });
-  return JSON.parse(output) as FileHandler[];
+  // LaunchServices can return several installed copies with different paths. Preserve
+  // its default and rank, preferring the Applications copy within a non-default group.
+  type Candidate = FileHandler & { identifier?: string | null; preferred: boolean };
+  const apps = new Map<string, Candidate>();
+  for (const entry of JSON.parse(output) as Candidate[]) {
+    const key = entry.identifier?.toLowerCase() || entry.id;
+    const previous = apps.get(key);
+    if (!previous || (!previous.preferred && !previous.id.startsWith('/Applications/') && entry.id.startsWith('/Applications/'))) {
+      apps.set(key, entry);
+    }
+  }
+  return [...apps.values()].map(({ id, label }) => ({ id, label }));
 }
 
 // SHAssocEnumHandlers lists the default first. A handler is named by GetName (a desktop program's exe, a Store App's own id)
@@ -202,15 +217,14 @@ async function windowsHandlers(path: string): Promise<FileHandler[]> {
 
 // GIO is what the desktop itself asks (a file manager's Open With): the file's type, then the default for it (mimeapps.list)
 // and the programs whose desktop entries say they open it. Its lines are read in the C locale; the ids end each line.
-async function linuxHandlers(path: string): Promise<FileHandler[]> {
+async function linuxHandlers(file: { path: string } | { mime: string | null }): Promise<FileHandler[]> {
   const env = { LC_ALL: 'C' };
-  const info = await execFileOutput('gio', ['info', '-a', 'standard::content-type', path], { timeout: 10_000, env });
-  const mime = info.match(/standard::content-type:\s*(\S+)/)?.[1];
+  const mime = 'mime' in file ? file.mime
+    : (await execFileOutput('gio', ['info', '-a', 'standard::content-type', file.path], { timeout: 10_000, env })).match(/standard::content-type:\s*(\S+)/)?.[1];
   if (!mime) return [];
   const listed = await execFileOutput('gio', ['mime', mime], { timeout: 10_000, env });
   const ids = new Set([...listed.matchAll(/(\S+\.desktop)\s*$/gm)].map((match) => match[1]!));
-  const dataHome = process.env.XDG_DATA_HOME || join(homedir(), '.local/share');
-  const dirs = [dataHome, ...(process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':')].filter(Boolean).map((dir) => join(dir, 'applications'));
+  const dirs = xdgDataDirs().map((dir) => join(dir, 'applications'));
   const handlers: FileHandler[] = [];
   for (const id of ids) {
     for (const dir of dirs) {
@@ -223,6 +237,19 @@ async function linuxHandlers(path: string): Promise<FileHandler[]> {
     }
   }
   return handlers;
+}
+
+const xdgDataDirs = () => [process.env.XDG_DATA_HOME || join(homedir(), '.local/share'),
+  ...(process.env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':')].filter(Boolean);
+
+/** A suffix's type as shared-mime-info names it (mime/globs2, `weight:type:*.ext` lines, heaviest first). */
+async function linuxTypeOf(ext: string): Promise<string | null> {
+  for (const dir of xdgDataDirs()) {
+    const globs = await readFile(join(dir, 'mime/globs2'), 'utf8').catch(() => '');
+    const line = globs.split('\n').find((row) => row.split(':')[2]?.toLowerCase() === '*' + ext);
+    if (line) return line.split(':')[1]!;
+  }
+  return null;
 }
 
 /** A .desktop file's unlocalized Name, unless the entry is hidden. */

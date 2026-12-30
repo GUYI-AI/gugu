@@ -395,6 +395,7 @@ export function materializeMimocodeSessionBundle(
   return {
     argsAppend: [],
     env,
+    ...(typeof config.model === 'string' ? { promptModel: config.model } : {}),
     // MCP 走配置文档，不走 `session/new` —— ❌ 别两条都发，那会让同一个 server 被加载两次。
     acp: { mcpServers: [] },
     configMerges: [],

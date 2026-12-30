@@ -2,9 +2,7 @@ import { app, ipcMain, type BrowserWindow } from 'electron'
 import type { DeviceRuntimeHost, RuntimeAuthProvider } from '@gugu/core'
 import type { createDeviceRpcRequester } from '@gugu/core/cloud/deviceRpcRequester'
 import { createLogger } from './lib/logger'
-import { SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
-import { invokeRendererAuth } from './ipc-bridge'
-import { createBootOwnerReader } from './sessionpage/boot-owner'
+import { agentStatusFeedEvent, SESSION_SHELL_CHANNELS } from '../src/session/shared/lib/ipc/shell-port'
 import { createLocalSessionsOfAgents, createRemoteCaller, createResolvePrefixes, createSenderBinding, createSessionMessageRouter, createUnifiedSessionMessage } from './session-message-routing'
 import { createLocalSessionActionDispatcher } from './local-session-actions'
 import { installCrossMachineSessionHost, installOtherMachines } from './cross-machine-host'
@@ -15,9 +13,9 @@ import { installDesktopPasswordVaultHost } from './password-vault/desktop-host-w
 import { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import { installDesktopSessionIdentity, startNativeInbox, startSessionIdentityPublication } from './sessionpage/desktop-identity-boot'
 import { createDesktopOwnerConnectionRuntime } from './sessionpage/desktop-owner-connections'
-import { createDesktopSessionAdmission } from './account-closure-host'
 import { installDesktopProjectHost } from './sessionpage/desktop-project-host'
 import { provisionSessionpageAgentForSession, setSessionpageAgentCardRevoker } from './sessionpage/emdash-agent-provisioning'
+import { reportAgentSandboxes } from './sessionpage/agent-sandbox-report'
 import { installSessionpagePlatformRecovery } from './sessionpage-platform-boot'
 import { createDesktopSessionTuiHostContext, createEmdashPtyChatStartupEnvelope, createEmdashPtySessionpageHook, createEmdashPtySessionpageTeardown, createLandChatPageFirstTurn, createSessionpagePtyHook } from './sessionpage-pty-start'
 import { createHostLocalSessionSource } from './sessionpage/local-session-source'
@@ -77,8 +75,6 @@ interface SessionReadyState {
 interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   'crossMachine' | 'deviceActionCaller' | 'deviceActionsRuntime' | 'getSessionpageLocalDelivery' | 'localSessionPeers'> {
   state: SessionReadyState
-  /** main.ts `const ACCOUNT_HELD`. */
-  ACCOUNT_HELD: boolean
   accountId: Account['accountId']
   readAuth: Account['auth']
   desktopAuthProvider: Account['provider']
@@ -119,13 +115,12 @@ interface SessionReadyDeps extends Pick<LocalSessionActionDispatcherDeps,
   bootRosterLog: Parameters<typeof startSessionBootRoster>[0]['log']
   reportBootFailure: (error: unknown) => void
   continuation: Omit<Continuation,
-    'emdash' | 'authProvider' |
-    'bootOwnerWithin' | 'getSessionpageAuth'>
+    'emdash' | 'authProvider' | 'getSessionpageAuth'>
 }
 
 export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   const {
-    state, ACCOUNT_HELD, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
+    state, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
     getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
     deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
     settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,
@@ -169,7 +164,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
   function installDeliveryAndIdentity(emdash: EmdashBridgeModule) {
     const localDelivery = getSessionpageLocalDelivery()
     installLocalSessionLiveHooks(emdash, onSessionpageSessionLive)
-    const bootOwnerWithin = createBootOwnerReader(() => state.serverAuth, invokeRendererAuth)
+    const bootOwnerWithin = async () => state.serverAuth!.signedInUserId() // only a server hosts sessions, and it holds its sign-in
     const sessionMessageRouter = createSessionMessageRouter({
       sessionpagePlatformRecovery: () => state.sessionpagePlatformRecovery,
       localDelivery,
@@ -194,7 +189,8 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
       ensureSessionpageSessionReady,
     })
     installDirectMachines({ emdash, sshMachineStore, desktopAuthProvider, tunnelMachines: state.tunnelMachines })
-    subscribeToLocalSessionStatus(() => state.mainWindow, kickInboxForAgent)
+    // This process has no window of its own: the window that shows the account hears it over the local link.
+    subscribeToLocalSessionStatus((change) => emdash.emitSessionHostEvent(agentStatusFeedEvent, change), kickInboxForAgent)
     installSessionLifeSourceHost(emdash, settleSessionLifeSources, async (from, spawnerId, text, delivery) => {
       if (delivery) {
         await emdash.runSessionAction(from, { action: 'message', session_ids: [spawnerId], text, delivery })
@@ -235,7 +231,6 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     state.watchOwnerConnections = ownerConnections.watch
     emdash.connectionLocal.setOwnerConnectionControl(ownerConnections)
     app.once('will-quit', () => { sessionDatabaseReaders?.stop(); ownerConnections.dispose() })
-    emdash.setSessionAdmissionPreparation(createDesktopSessionAdmission(ACCOUNT_HELD))
     // 退役助理的项目登记清理(desktop-project-host)。
     installDesktopProjectHost({ emdash, getSessionpageAuth, localDeviceId })
     setSessionpageAgentCardRevoker(revokeAgentCards)
@@ -273,6 +268,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     // spec agent-provisioning:显式命名过的会话用那个名字开户;缺席才落到「<引擎 label> <序号>」。
     emdash.setEmdashIdentityProvisioner(request =>
       provisionSessionpageAgentForSession({ surface: 'acp', ...request }, sessionpageIdentityDeps))
+    reportAgentSandboxes(sessionpageIdentityDeps)
     const { openedProviderSession, sessionToolsListed } = createSessionMcpStartupHooks(() => [
       state.primaryGuguMcpHost, integrationMcp.currentHost(), currentAppGatewayHost(),
     ])
@@ -362,6 +358,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
 
   function startSessionDatabaseReaders(emdash: EmdashBridgeModule, sessionpageIdentityHost: ReturnType<typeof installDesktopSessionIdentity>) {
     const sessionpageArchival = startSessionpageAgentArchivalSync({ getAuth: getSessionpageAuth, resolveDeviceId: localDeviceId,
+      retryDetachedArchives: emdash.retryDetachedArchives,
       liveState: id => emdash.emdashSessionArchivalState(id),
       inventory: () => emdash.emdashSessionpageInventory(), subscribe: listener => emdash.onEmdashSessionpageArchivalTrigger(listener) })
     state.sessionpageArchival = sessionpageArchival
@@ -414,7 +411,7 @@ export function createSessionpageReadyStages(deps: SessionReadyDeps) {
     const ready = emdashBoot.then(
       createSessionpageBootContinuation({
         ...continuation,
-        emdash, bootOwnerWithin, getSessionpageAuth,
+        emdash, getSessionpageAuth,
         authProvider: () => state.authProvider,
       }),
       (err) => {

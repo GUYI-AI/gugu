@@ -6,13 +6,15 @@ import type { LibrarySkill } from '@shared/skill-library'
 import { queryClient } from '@/lib/replica'
 import { PhoneSkillInstalled, PhoneSkillMarket } from '@/mobile/market/PhoneSkillMarket'
 import { SkillMarket, SkillPage } from '@renderer/features/apps/skill-market/SkillMarket'
-import { skillPlace } from '@renderer/features/apps/skill-market/skill-market'
+import { translateSessionMessage } from '@renderer/localization/locale-store'
+import { marketSkillDetail, skillPlace } from '@renderer/features/apps/skill-market/skill-market'
 import { createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import '@/i18n/registerMainCatalog'
 import '@renderer/index.css'
 import '@/styles/tokens.css'
 import '@renderer/features/apps/panel/app-store.css'
+import '@/components/settings/mobile-app-market.css'
 
 const said = vi.hoisted(() => [] as { tier?: string; title?: unknown; description?: unknown }[])
 vi.mock('@/lib/notices', async original => ({ ...await original<object>(), notify: (notice: object) => said.push(notice) }))
@@ -117,13 +119,74 @@ it.each(['desktop', 'phone'] as const)('%s: a refresh that failed and then worke
   await until('the next page is listed', () => rows(row) === 96)
 })
 
-it('names the skill while it is still being read', async () => {
-  await renderWithAppProviders(harness, <SkillPage id="o/r/skill-7" hostKey="local" onBack={() => {}} />)
-  await until('it says what it is reading', () => !!document.body.textContent?.includes('Reading the skill'))
+it.each([
+  { width: 390, unread: false },
+  { width: 390, unread: true },
+  { width: 1000, unread: false },
+  { width: 1000, unread: true },
+])('reserves skill facts until the detail arrives at $width px (checks unread: $unread)', async ({ width, unread }) => {
+  await page.viewport(width, 700)
+  let response = Promise.withResolvers<Response>()
+  const real = window.fetch.bind(window)
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input).includes('skill-market?op=skill') ? response.promise : real(input, init))
+  if (width === 390) {
+    await renderWithAppProviders(harness, surfaces.phone.view)
+    const open = () => document.querySelector<HTMLButtonElement>('[data-testid="phone-skill-o/r/skill-7"] .phone-market-row-main')
+    await until('skill-7 is listed', () => !!open())
+    await act(async () => open()!.click())
+    await until('the phone skill sheet has settled', () => {
+      const sheet = document.querySelector('[data-testid="phone-skill-product"][data-sheet-mobile="true"]')
+      return !!sheet && !sheet.hasAttribute('data-starting-style') && sheet.getAnimations().every(animation => animation.playState === 'finished')
+    })
+  } else {
+    await renderWithAppProviders(harness, <SkillPage id="o/r/skill-7" hostKey="local" onBack={() => {}} />)
+  }
+  const placeholder = '[data-testid="skill-page"] [data-unknown][aria-busy=true]'
+  await until('the shared placeholder occupies the unread body', () => rows(placeholder) > 0)
+  expect(document.body.textContent).not.toContain('Reading the skill')
+  expect(rows('[data-testid="skill-action"]')).toBe(0)
   const header = document.querySelector('[data-testid="skill-page"] header')!
+  expect(header.querySelectorAll('.mk-facts [data-unknown]')).toHaveLength(3)
+  const message = translateSessionMessage('skillMarket.checksUnread')
+  const pageBody = document.querySelector<HTMLElement>('[data-testid="skill-page"]')!
+  expect(pageBody.innerText).not.toContain(message)
+  const positions = () => ['.mk-acts', '.mk-dbody', '.mk-dbody > :first-child'].map(selector =>
+    document.querySelector(`[data-testid="skill-page"] ${selector}`)!.getBoundingClientRect().top)
+  const pending = positions()
   expect(header.textContent).toContain('skill-7')
   expect(header.textContent).toContain('o/r')
   expect([...header.querySelectorAll('button[title]')].map(link => link.getAttribute('title'))).toEqual(['https://github.com/o/r', 'https://skills.sh/o/r/skill-7'])
+  const detail = (unavailable: boolean) => Response.json({
+    ...skill(7), description: 'Resolved body', commit: 'c', dir: '', updatedAt: null, skillMd: '', audits: unavailable ? null : [], siblings: [],
+  })
+  response.resolve(detail(unread))
+  await until('the same skill opens', () => !!document.body.textContent?.includes('Resolved body'))
+  expect(rows(placeholder)).toBe(0)
+  const checkPage = (unavailable: boolean) => {
+    expect(positions()).toEqual(pending)
+    expect(rows('[data-testid="skill-action"]')).toBe(1)
+    const note = pageBody.querySelector<HTMLElement>('[data-testid="skill-checks-unread"]')
+    if (unavailable) {
+      expect(note!.closest('[role="status"]')).not.toBeNull()
+      expect(pageBody.innerText.split(message)).toHaveLength(2)
+      const bounds = note!.getBoundingClientRect()
+      expect(bounds.top).toBeGreaterThanOrEqual(pageBody.querySelector('.mk-acts')!.getBoundingClientRect().bottom)
+      expect(bounds.bottom).toBeLessThanOrEqual(pending[2]!)
+      expect(note!.scrollWidth).toBeLessThanOrEqual(note!.clientWidth)
+    } else {
+      expect(note).toBeNull()
+      expect(pageBody.innerText).not.toContain(message)
+    }
+  }
+  checkPage(unread)
+  response = Promise.withResolvers<Response>()
+  const refreshing = marketSkillDetail.refresh('o/r/skill-7')
+  checkPage(unread)
+  response.resolve(detail(!unread))
+  await refreshing
+  await until('the checks refresh', () => pageBody.innerText.includes(message) !== unread)
+  checkPage(!unread)
 })
 
 it('says so when the desktop page cannot uninstall a skill', async () => {

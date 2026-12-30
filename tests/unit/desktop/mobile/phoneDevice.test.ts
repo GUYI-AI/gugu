@@ -38,7 +38,6 @@ import {
   PhoneActionFailure,
   buildPhoneActionsCapability,
   localIso,
-  missingRequirements,
   phoneActionByName,
   phoneConfirmation,
   type PhoneActionDefinition,
@@ -123,8 +122,6 @@ describe('登记清单', () => {
   it('系统框里只给了「大致位置」⇒ 定位照样可用(「我在哪」用大致位置也答得上)', () => {
     const actions = buildPhoneActionsCapability(ALL_ON, osState({}, { location: 'denied', coarseLocation: 'granted' })).actions
     expect(actions.find((a) => a.name === 'location.current')).toMatchObject({ available: true })
-    expect(missingRequirements('location', osState({}, { location: 'denied', coarseLocation: 'granted' }))).toEqual([])
-    expect(missingRequirements('location', osState({}, { location: 'denied', coarseLocation: 'denied' }))).toEqual(['location'])
   })
 
   it('定位总开关关着 ⇒ 定位不可用', () => {
@@ -471,14 +468,6 @@ describe('引导里连上一类', () => {
     connectPhoneActionGroupChoice('guide-owner', 'location')
     expect(effectiveGrants(readPhoneDeviceSettings('guide-owner'))).toEqual({ ...ALL_OFF, calendar: true, location: true })
     expect(readPhoneDeviceSettings('guide-owner').hostEnabled).toBe(true)
-  })
-})
-
-describe('设置页:这一组还缺什么', () => {
-  it('只列「去授权」补得上的;时钟 App 不在其中', () => {
-    expect(missingRequirements('notifications', osState({ dnd_access: false }))).toEqual(['dnd_access'])
-    expect(missingRequirements('alarm', osState({ alarm_app: false }))).toEqual([])
-    expect(missingRequirements('calendar', null)).toEqual([])
   })
 })
 

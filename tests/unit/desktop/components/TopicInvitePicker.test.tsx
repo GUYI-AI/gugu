@@ -11,7 +11,9 @@ const store = vi.hoisted(() => ({
   contacts: [] as ContactUser[],
   sendMessageToChat: vi.fn(async (..._args: unknown[]): Promise<string | undefined> => 'sent'),
   inviteGroupMember: vi.fn(async (_chatId: string, id: string) => ({ status: id === 'mine' ? 'joined' : 'pending' })),
+  confirmInvite: vi.fn(async (..._args: unknown[]) => ({ confirmed: true })),
 }))
+vi.mock('@/lib/groups/inviteConfirm', () => ({ confirmInvite: store.confirmInvite }))
 vi.mock('@/store/contactsContext', async (original) => ({
   ...await original<typeof import('@/store/contactsContext')>(),
   useContactsStore: () => ({ contacts: store.contacts, contactsStatus: 'ready', loadingContacts: false, refreshContacts: async () => undefined }),
@@ -115,6 +117,8 @@ it('opens on 「本群」, marks who joins the group first, and invites group me
   // Outside the group: its invitation first. Mine joins at once (add_group_agent); the contact has yet to accept.
   await vi.waitFor(() => expect(store.sendMessageToChat).toHaveBeenCalledTimes(1))
   expect(store.inviteGroupMember.mock.calls.map(([, id]) => id).sort()).toEqual(['friend', 'mine'])
+  // The sandbox rule is asked once, about those joining the group.
+  expect(store.confirmInvite).toHaveBeenCalledExactlyOnceWith('group', expect.arrayContaining(['friend', 'mine']), 'add')
   const [topicId, , options] = store.sendMessageToChat.mock.calls[0] as [string, string, { toUserIds: string[] }]
   expect(topicId).toBe('topic')
   expect(options.toUserIds.sort()).toEqual(['mine', 'teammate', 'their-agent-in-group'])

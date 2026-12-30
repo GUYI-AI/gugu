@@ -116,15 +116,34 @@
   -webkit-app-region: no-drag;
 }
 
-/* @@@open-layer-no-drag — 一个弹出层开着时(弹出框 / 菜单 / 下拉 / 组合框,三套 ui 都在定位层里画 `OpenLayer`,
-   它给 <html> 挂 data-layer-open),整扇窗不拖。拖拽区吞掉一切指针事件(Electron:「Draggable areas ignore all
-   pointer events」):点左侧栏、顶栏的空白处 DOM 收不到 pointerdown,「点外面就关」关不上;盖在拖拽带上的弹出层
-   自己也点不动。所以不给弹出层逐个退订,开着时全部退订,关上以后拖拽区原样回来。模态不在内:它们有自己的遮罩,
-   标题栏行开着模态也照样拖窗口(@@@window-layer)。❌ 别写成 `:root:has(…) *`:那会让开着时的每次 DOM 变动都重算
-   整页(@@@wide-invalidation)。也 ❌ 写成 `:root[data-layer-open] *`:<html> 上的属性一变,通配后代让整页每个元素
-   重算样式(名片、菜单一开一关各一次整页重算,owner 11-26「点开到按钮可点之间卡顿」)。只点名拖拽区自己:
-   下面就是产品里声明 `-webkit-app-region: drag` 的全部写法,新加拖拽区用其中之一。 */
-:root[data-layer-open] :is(.window-drag-region, .gg-pane-header, .gg-titlebar, .qc-head, .gugu-auth-page, .gugu-auth-window-drag, .\[-webkit-app-region\:drag\]) {
+/* @@@scrolled-drag-regions (lib/platform/scrolledDragRegions.ts) - nothing inside a scrolled box counts for dragging the
+   window: what has left the box would still cut its hole in the title strip. A pinned drag strip inside one never leaves
+   its place and keeps its region. Above @@@open-layer-no-drag, which wins while a layer is open. */
+[data-window-scrolled] *:not(:is(.gugu-auth-window-drag, .sticky.\[-webkit-app-region\:drag\]), :is(.gugu-auth-window-drag, .sticky.\[-webkit-app-region\:drag\]) *) {
+  -webkit-app-region: initial !important;
+}
+
+[data-window-scrolled='under-drag'] {
+  -webkit-app-region: no-drag !important;
+}
+
+/* The Mac window's margin above its cards is window frame too: without this its topmost pixels do not drag. */
+:root[data-platform='mac']:not([data-layer-open], [data-scrim-open]) body::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: 8px;
+  pointer-events: none;
+  -webkit-app-region: drag;
+}
+
+/* @@@open-layer-no-drag - Electron consumes a drag region's pointer events before the DOM can dismiss a layer.
+   OpenLayer and closeOnOutsidePress mark the layer's own document until its last visible layer closes.
+   An outside press can land anywhere for a menu, but a scrim ends below the separate window title bar.
+   Name only drag regions. A universal descendant or :root:has() invalidates the whole page on every toggle.
+   A standalone image viewer has its own drag handle, also disabled when a layer opens over it. */
+:root[data-layer-open] .gg-titlebar,
+:root:is([data-layer-open], [data-scrim-open]) :is(.window-drag-region, .gg-pane-header, .gugu-auth-page, .gugu-auth-window-drag, .\[-webkit-app-region\:drag\], .pswp[data-own-window] :is(.gg-image-viewer__bar, .ia-header)) {
   -webkit-app-region: no-drag !important;
 }
 
@@ -197,9 +216,7 @@
 
 /* @@@window-layer (#6699) — 标题栏行属于窗口外框,不是应用内容:铺满窗口的层一律铺在它下面
    (没有这一行的平台 --window-titlebar-height 是 0,几何不变)。咕咕自己的全窗口层挂 `.gg-window-layer`
-   (Sheet 原语、PhoneConfirmDialog),几何只在这里定义;下面单列的是改不了 class 的第三方根。
-   ❌ 让层铺满整窗、靠 z 压在标题栏下面:这些层都退订了拖拽(window-no-drag-region),而 Electron 的拖拽区
-   按文档顺序做矩形相减 —— 盒子一铺过标题栏行,就把行的拖拽区减掉,模态开着时窗口拖不动。
+   (对话框、Sheet、抽屉),几何只在这里定义。遮罩和视口都要让出这一行，窗口按钮才能收到点击。
    `:root` 抬一级权重:.pswp 自带 `top:0; height:100%`,两份 CSS 在产物里谁先谁后不固定(见 imagePreview.css)。 */
 :root :is(.gg-window-layer, .pswp) {
   position: fixed;
@@ -1294,31 +1311,6 @@ input {
   background: none;
 }
 
-/* The AI-generated content mark on an agent's face (Avatar.tsx, AiContentMark): the bottom-left corner, clear of the
-   status mark, on an opaque ground so it reads over any picture. It hangs 8px past the face: on a 32px face the words
-   are that much wider than the room left of the status mark. */
-.av-ai {
-  position: absolute;
-  left: -8px;
-  bottom: -3px;
-  padding: 0 2px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--card);
-  color: var(--fg);
-  font-size: 8px;
-  font-weight: 600;
-  line-height: 10px;
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-}
-
-/* A topic face has its # badge in the bottom-right corner, wider than the status mark. */
-[data-topic-face] .av-ai {
-  left: -12px;
-}
-
 @keyframes gg-thread-up {
   from {
     opacity: 0;
@@ -1564,8 +1556,6 @@ body.barcode-scanner-active #root {
    从 app-conversation.css(原 assistant-today.css)原样搬来(owner 10-28 批的 token 方案:颜色只在 tokens.css 里写),
    深色 → 浅色 → 手机纯色覆盖,最后是健康页调色。电脑的两套渐变保留。
    尺寸、形状、圆角仍在 app-conversation.css。助理自己的渐变 / 玻璃是它独有的视觉,保留原名、不并进通用角色。 */
-.ta-dialog,
-.ta-phone,
 [data-ta-menu],
 [data-ta-scope] {
   --ta-tint: oklch(0.74 0.1 var(--ta-tint-h));
@@ -1591,8 +1581,6 @@ body.barcode-scanner-active #root {
   --ta-muted: color-mix(in oklab, var(--fg) 80%, var(--muted-fg));
   --ta-faint: color-mix(in oklab, var(--fg) 62%, var(--muted-fg));
 }
-[data-theme='light'] .ta-dialog,
-[data-theme='light'] .ta-phone,
 [data-theme='light'] [data-ta-menu],
 [data-theme='light'] [data-ta-scope] {
   /* 浅色:蓝到桃色的面板、半透明白色卡片。 */
@@ -1622,18 +1610,18 @@ body.barcode-scanner-active #root {
 /* #1284 手机回到中性纯色，引导页的变量与外壳一起覆盖。 */
 [data-phone-shell],
 [data-phone-shell][data-ta-scope],
-[data-phone-shell] :is(.ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]),
-:root[data-phone-root] :is(.ta-dialog, [data-ta-menu]),
+[data-phone-shell] :is([data-ta-menu], [data-ta-scope]),
+:root[data-phone-root] [data-ta-menu],
 [data-theme='light'] [data-phone-shell],
-[data-theme='light'][data-phone-root] :is(.ta-dialog, [data-ta-menu]),
-[data-theme='light'] [data-phone-shell] :is(.ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]) {
+[data-theme='light'][data-phone-root] [data-ta-menu],
+[data-theme='light'] [data-phone-shell] :is([data-ta-menu], [data-ta-scope]) {
   --ta-app-bg: var(--bg);
   --ta-panel-bg: var(--bg);
   --ta-tint-wash: color-mix(in oklab, var(--fg) 4%, transparent);
 }
 [data-theme='light'] [data-phone-shell],
-[data-theme='light'][data-phone-root] :is(.ta-dialog, [data-ta-menu]),
-[data-theme='light'] [data-phone-shell] :is(.ta-phone, .ta-dialog, [data-ta-menu], [data-ta-scope]) {
+[data-theme='light'][data-phone-root] [data-ta-menu],
+[data-theme='light'] [data-phone-shell] :is([data-ta-menu], [data-ta-scope]) {
   --ta-bubble-other: var(--muted);
 }
 
@@ -2023,7 +2011,7 @@ body.barcode-scanner-active #root {
 /* Opaque backing keeps retained tabs out of the translucent page snapshots. */
 ::view-transition-group(mobile-page) { background: var(--bg); }
 ::view-transition-group(mobile-page), ::view-transition-old(mobile-page), ::view-transition-new(mobile-page),
-.gg-mobile-motion, .gg-sheet-content[data-sheet-mobile='true'], .gg-sheet-backdrop[data-sheet-mobile='true'] {
+.gg-sheet-content[data-sheet-mobile='true'], .gg-sheet-backdrop[data-sheet-mobile='true'] {
   animation-duration: var(--mobile-motion-duration);
   animation-timing-function: var(--mobile-motion-ease);
 }
@@ -2060,7 +2048,7 @@ body.barcode-scanner-active #root {
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(mobile-page), ::view-transition-old(mobile-page), ::view-transition-new(mobile-page) { animation: none; }
 }
-.gg-mobile-motion, .gg-sheet-content[data-sheet-mobile='true'], .gg-sheet-backdrop[data-sheet-mobile='true'] {
+.gg-sheet-content[data-sheet-mobile='true'], .gg-sheet-backdrop[data-sheet-mobile='true'] {
   transition-duration: var(--mobile-motion-duration);
   transition-timing-function: var(--mobile-motion-ease);
 }

@@ -244,7 +244,17 @@ export const EXTENSION_WIDGET_READY_API_VERSION = 64;
 // 86 (unsaved-draft.ts): `files.draft(file, text, { base })` keeps the file's text the edits were typed against,
 // `files.draftWithBase(file)` reads both, and `codemirror.unsavedDraft` is how gugu's own editors keep a draft. An older host
 // has neither member.
-export const EXTENSION_API_VERSION = 86;
+// 87 (agent-card.ts): `<gugu-agent-picker>`, gugu's button for picking one of the person's agents: its face, name and computer
+// on the button, and `gugu.pickAgent`'s sheet grouped by computer behind it (the sheet groups for `pickAgent` too). An older
+// host leaves the element empty.
+// 88 (manifest.ts): `agents:history:all-machines`: `readAgentHistory` reads an agent on the person's other online computers
+// too, asked of that computer. An older host refuses a manifest naming it.
+// 89: `<gugu-device-picker own>` holds its own pick, one a row of a list; `<gugu-member-picker>` picks one person or agent of a
+// chat in gugu's sheet. An older host keeps one pick an App and leaves the member picker empty. `gugu.pickAgent` is
+// `unavailable` on a page an agent works, as the two pickers are.
+// 90 (app-dispatch-core.ts): `gugu.dispatch(text, { to: { agent }, arrival })`: a line the agent reads beside the message, as
+// that App's words, and not part of the message. An older host ignores it.
+export const EXTENSION_API_VERSION = 90;
 
 /** `gugu.toast(text)`: the longest line, and the least time between two toasts of one App. */
 export const APP_TOAST_MAX = 80;
@@ -368,8 +378,28 @@ export interface AppScript { name: string; script: string }
 export interface AppScriptRun { code: number | null; stdout: string; stderr: string; ended: 'exit' | 'timeout' | 'too-much-output' }
 export const SCRIPT_TIMEOUT_MS = 20_000, SCRIPT_OUTPUT_MAX = 4 * 1024 * 1024, SCRIPT_MAX_CHARS = 64 * 1024, SCRIPTS_PER_ASK = 16;
 
-/** `<gugu-device-picker>`'s box in the page's CSS px, and the page's width, for the host to open its list there. */
-export interface ChooseDeviceArgs { x: number; y: number; width: number; height: number; viewport: number }
+/**
+ * `<gugu-device-picker>`'s box in the page's CSS px, and the page's width, for the host to open its list there. `own`: the
+ * element's own pick, not the App's; `value`: the computer it holds.
+ */
+export interface ChooseDeviceArgs { x: number; y: number; width: number; height: number; viewport: number; own?: boolean; value?: string }
+
+/** The computer a `<gugu-device-picker own>` shows. */
+export interface ExtensionDeviceCard extends ExtensionDevice { thisComputer: boolean }
+
+/** One of the person's agents as `<gugu-agent-picker>`'s button shows it. */
+export interface ExtensionAgentCard {
+  /** `user:<uuid>`. */
+  agentId: string;
+  name: string;
+  /** Its face as a `data:` URL; null: not drawn. */
+  face: string | null;
+  /** The computer it is on, by name; null: not said (unknown, or the assistant's own cloud computer). */
+  computer: string | null;
+  thisComputer: boolean;
+  /** That computer takes work now. */
+  online: boolean;
+}
 
 export interface ExtensionHostContext {
   /** Bridge revision, so an extension built against a later host can say so. @app The API this gugu speaks. */
@@ -951,6 +981,17 @@ export const BRIDGE_VERBS = {
   showContextMenu: { needs: null, hosts: ['page', 'phone'] },
   /** `<gugu-device-picker>` was pressed: the host's list opens at it. The pick arrives as `context.device`; the list never does. */
   chooseDevice: { needs: null, gesture: true, hosts: ['page'] },
+  /** `<gugu-device-picker own value>`: the name of one computer the page holds by id, as picking it told the page. */
+  deviceCard: { needs: null, hosts: ['page'] },
+  /** `<gugu-member-picker>` was pressed: the person picks in gugu's sheet; the page hears only that member. */
+  chooseMember: { needs: 'chat:read', gesture: true, hosts: ['page', 'phone'] },
+  /** `<gugu-agent-picker>` was pressed: the person picks in gugu's sheet; the page hears only that agent. */
+  chooseAgent: { needs: null, gesture: true, hosts: ['page', 'phone'] },
+  /**
+   * `<gugu-agent-picker value>`: the face, name and computer of an agent the page already names by id. Any of the person's,
+   * on any computer: the reach that reads all of those (`listAgents`), ❌ plain `agents:read` (the App's own agents).
+   */
+  agentCard: { needs: 'agents:read:all-machines', hosts: ['page', 'phone'] },
   /**
    * What the app is showing right now.
    *

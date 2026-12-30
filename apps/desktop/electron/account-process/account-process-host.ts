@@ -1,6 +1,6 @@
 import path from 'node:path'
-import { app, dialog, safeStorage, type BaseWindow } from 'electron'
-import type { HostCatalog } from '../../shared/host-localization'
+import { app, dialog, ipcMain, safeStorage, type BaseWindow } from 'electron'
+import { hostText, type HostCatalog } from '../../shared/host-localization'
 import { resolveGuguHome, type RuntimeAuth } from '@gugu/core'
 import { createLogger } from '../lib/logger'
 import { cloudMintGrant } from '../server/ssh-install/system'
@@ -10,6 +10,7 @@ import { accountProcessModeOn, type AccountProcessHome } from '../../shared/acco
 import { makeAccountDirectory, readDevicePreferencesDelta } from '../sessionpage/host-api/session-data'
 import { carryMachineHome } from './account-home-carry'
 import { carryKeptFiles } from './kept-files-carry'
+import { adoptAccountAgents } from '../sessionpage/host-api/managed-agents'
 import { carryWindowData, endWindowTerminals, usedBefore } from './window-data-carry'
 import type { WindowAppearance } from '../foundation/window-appearance'
 import { answerWindowKeys } from './window-keys-host'
@@ -364,6 +365,7 @@ export function createDesktopAccountProcessHost(options: {
 }): ReturnType<typeof createAccountProcessHost> | null {
   if (!accountProcessModeOn()) return null
   const log = createLogger('account-process')
+  let reportedOlderSessions = false
   const host = createAccountProcessHost(createAccountProcesses({
     userData: app.getPath('userData'),
     distDir: __dirname,
@@ -374,12 +376,24 @@ export function createDesktopAccountProcessHost(options: {
       // The window's device preferences adopt what the shared session database kept before the split moves it
       // (machine-record.ts @@@machine-record-account-process).
       readDevicePreferencesDelta()
-      makeAccountDirectory(app.getPath('userData'), accountId)
+      makeAccountDirectory(app.getPath('userData'), accountId, (root, acknowledge) => {
+        // A failing start retries. Show the same recovery information only once in this window.
+        if (reportedOlderSessions) return
+        const win = options.window()
+        if (!win || win.isDestroyed()) return
+        reportedOlderSessions = true
+        const text = options.copy().olderSessions
+        void dialog.showMessageBox(win, {
+          type: 'warning', message: text.title, detail: hostText(text.detail, { root }),
+        }).then(acknowledge).catch(error => log.warn({ error: String(error) }, 'could not show or record the older session notice'))
+      })
       const windowData = app.getPath('userData'), accountData = accountDirectory(windowData, accountId), machineHome = resolveGuguHome()
       const ended = left && await endWindowTerminals(accountData).catch((error: unknown) => log.warn({ accountId, error: String(error) }, 'could not end the terminals the window had started'))
       if (ended) log.info({ accountId, ended }, 'ended the terminals the window had started')
       const carried = await carryMachineHome(machineHome, path.join(accountData, 'home'), accountId, () => usedBefore(windowData, machineHome, accountId), left)
       if (carried) log.info({ accountId, ...carried }, 'carried the machine home into the account home')
+      const adopted = await adoptAccountAgents(path.join(accountData, 'home'), (message, detail) => log.warn({ accountId, ...detail }, message))
+      if (adopted.length) log.info({ accountId, adopted }, 'moved the account’s agents into the computer’s folder')
       if (!left) return
       const kept = await carryKeptFiles(machineHome, path.join(accountData, 'home'), accountId, detail => log.warn({ accountId, ...detail }, 'could not move a kept file into the account home'), left)
         .catch((error: unknown) => log.error({ accountId, error: String(error) }, 'could not move the kept files into the account home'))
@@ -395,6 +409,7 @@ export function createDesktopAccountProcessHost(options: {
     },
     appearance: options.appearance,
     keys: answerWindowKeys(safeStorage),
+    errorSummary: (account, summary, area) => { ipcMain.emit('error-summary:from-account', account, summary, area) },
     exited: (account) => {
       log.info({ accountId: account }, 'account process ended by itself; starting it again')
       host.exited(account)

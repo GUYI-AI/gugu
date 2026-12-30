@@ -3,8 +3,8 @@ import { readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { availableParallelism, homedir } from 'node:os';
 import { dirname, extname, isAbsolute, join, sep } from 'node:path';
 import { canonicalPath } from '@gugu/session-core/files';
-import type { IDisposable, IInitializable } from '@gugu/session-shared';
-import { app, clipboard, dialog, shell } from 'electron';
+import type { IInitializable } from '@gugu/session-shared';
+import { clipboard, dialog, shell } from 'electron';
 import { dialogWindowFor, getMainWindow } from '@main/app/window';
 import { showContentContextMenu } from '@main/core/context-menu/content-context-menu';
 import { askSaveTarget } from '@main/core/save-dialog';
@@ -16,9 +16,6 @@ import { events } from '@main/lib/events';
 import { log } from '@main/lib/logger';
 import { buildExternalToolEnv } from '../../../../foundation/external-tool-env';
 import {
-  appPasteChannel,
-  appRedoChannel,
-  appUndoChannel,
   terminalContextMenuActionChannel,
   type TerminalContextMenuAction,
 } from '@shared/events/appEvents';
@@ -45,7 +42,6 @@ import {
   spawnDetachedCommand,
 } from './utils';
 import { mapWithConcurrency } from '@gugu/session-plugins/integrations';
-import { systemSettingsUrl } from '../../../../../shared/system-settings-urls';
 
 const FONT_CACHE_TTL_MS = 5 * 60 * 1_000;
 const INSTALLED_APPS_FRESH_MS = 5 * 60 * 1_000;
@@ -147,31 +143,13 @@ const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
   '.tiff': 'image/tiff',
 };
 
-class AppService implements IInitializable, IDisposable {
+class AppService implements IInitializable {
   private cachedAppVersion: string | null = null;
   private cachedAppVersionPromise: Promise<string> | null = null;
   private cachedInstalledFonts: { fonts: string[]; fetchedAt: number } | null = null;
-  private _unsubscribes: Array<() => void> = [];
 
   initialize(): void {
     void this.getCachedAppVersion();
-
-    this._unsubscribes = [
-      events.on(appUndoChannel, () => {
-        getMainWindow()?.webContents.undo();
-      }),
-      events.on(appRedoChannel, () => {
-        getMainWindow()?.webContents.redo();
-      }),
-      events.on(appPasteChannel, () => {
-        getMainWindow()?.webContents.paste();
-      }),
-    ];
-  }
-
-  dispose(): void {
-    for (const unsub of this._unsubscribes) unsub();
-    this._unsubscribes = [];
   }
 
   getCachedAppVersion(): Promise<string> {
@@ -264,22 +242,6 @@ class AppService implements IInitializable, IDisposable {
     await shell.openExternal(url);
   }
 
-  /**
-   * 直接打开 macOS「隐私与安全性 → 文件与文件夹」面板。
-   *
-   * 不走 openExternal:那里只放行 http/https —— 这是对渲染层传来的任意 URL 的正确约束,
-   * 别为了这一个入口把它撬开。这里的 URL 是主进程里的常量,不含任何外部输入。
-   */
-  async openFileAccessSettings(): Promise<void> {
-    // 地址取自全仓唯一那份表(apps/desktop/shared/system-settings-urls) —— 桌面壳的「权限」
-    // 相关跳转与这里是同一个动作,❌ 不各写一份 URL(product spec)。
-    const url = systemSettingsUrl('fileAccess', process.platform === 'darwin' ? 'mac' : 'linux');
-    if (!url) {
-      throw new Error('File access settings are only available on macOS');
-    }
-    await shell.openExternal(url);
-  }
-
   async openPath(rawPath: string, workspaceRoot?: string): Promise<void> {
     const realPath = await resolveOpenablePath(rawPath, workspaceRoot);
     const errorMessage = await shell.openPath(realPath);
@@ -354,30 +316,8 @@ class AppService implements IInitializable, IDisposable {
     });
   }
 
-  quit(): void {
-    app.quit();
-  }
-
-  minimizeWindow(): void {
-    getMainWindow()?.minimize();
-  }
-
-  toggleMaximizeWindow(): void {
-    const win = getMainWindow();
-    if (!win) return;
-    if (win.isMaximized()) {
-      win.unmaximize();
-    } else {
-      win.maximize();
-    }
-  }
-
   closeWindow(): void {
     getMainWindow()?.close();
-  }
-
-  isWindowMaximized(): boolean {
-    return getMainWindow()?.isMaximized() ?? false;
   }
 
   async openIn(args: { app: OpenInAppId; path: string }): Promise<void> {
@@ -461,18 +401,25 @@ class AppService implements IInitializable, IDisposable {
       );
     }
 
-    const quoted = (p: string) =>
-      process.platform !== 'win32' ? `'${p.replace(/'/g, "'\\''")}'` : `"${p.replace(/"/g, '""')}"`;
+    // @@@windows-open-in - cmd looks for a program in its current folder before PATH, so on Windows the command starts
+    // in the home folder, not in the folder being opened. `%NAME%` expands even inside quotes, a trailing `\` would
+    // escape the closing quote, and Windows Terminal reads `;` as its own separator.
+    const windows = process.platform === 'win32';
+    const quoted = (p: string) => windows
+      ? `"${p.replace(/%/g, '"^%"').replace(/\\$/, '\\\\')}"`
+      : `'${p.replace(/'/g, "'\\''")}'`;
     const commands: string[] = platformConfig?.openCommands ?? [];
     const command = commands
-      .map((cmd) => cmd.replace('{{path}}', quoted(opened)).replace('{{path_raw}}', opened))
+      .map((cmd) => cmd
+        .replace('{{path}}', () => quoted(opened))
+        .replace('{{path_wt}}', () => quoted(opened.replaceAll(';', '\\;'))))
       .join(' || ');
 
     if (!command) throw new Error('Unsupported platform or app');
 
     await new Promise<void>((resolve, reject) => {
       // 「用 X 打开」:起的是要人看见的那个程序。
-      exec(command, { cwd, env: buildExternalToolEnv(), windowsHide: false }, (err) => {
+      exec(command, { cwd: windows ? homedir() : cwd, env: buildExternalToolEnv(), windowsHide: false }, (err) => {
         if (err) return reject(err);
         resolve();
       });

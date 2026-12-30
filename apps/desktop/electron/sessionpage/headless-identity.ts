@@ -22,12 +22,17 @@ import {
   type SessionpageIdentityRpc,
 } from '../../src/session/shared/lib/ipc/sessionpage-identity-contract'
 import { onSessionpageAgentProvisioned } from './emdash-agent-provisioning'
+import { reportAgentSandboxes } from './agent-sandbox-report'
 import { onSessionpageBirthGroupJoin, retrySessionpageBirthGroupJoin, sessionpageBirthGroupJoin } from './sessionpage-birth-group-join'
 import { createSessionpageIdentityHost, type SessionpageIdentityAuthSnapshot } from './sessionpage-identity-host'
 import { createLocalDeviceIdResolver, type DeviceHeartbeatTableClient } from '@gugu/core/cloud/deviceRuntime'
 import { makeIdentityClient } from '../supabase'
 import { deviceKind } from '../../shared/device-kind'
 import { setEmdashIdentityProvisioner, setEmdashMcpInjector } from '../session/main/core/acp/emdash-mcp-injector'
+import { startSessionpageAgentArchivalSync } from './sessionpage-agent-archival'
+import { emdashSessionpageInventory, onEmdashSessionpageArchivalTrigger } from '../session/main/core/sessions/host-inventory'
+import { retryDetachedArchives } from '../session/main/core/sessions/archiveSession'
+import { sessionArchivalState } from '../session/main/core/sessions/session-archival'
 import { setSessionIdentityHost } from '../session/main/core/sessions/session-identity-host'
 import {
   setAccountToolModelsResolver, setCustomModelEffortResolver, setPlatformModelCatalogResolver, setPlatformModelGate,
@@ -99,21 +104,21 @@ function registerHeadlessPlatformIpc(hostIpc: HostIpc, platform: Pick<Sessionpag
 export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): void } {
   void sweepStalePlatformSettingsFiles('terminal').catch(error => log.error('Terminal settings sweep failed', error))
   const auth = createSessionpageIdentityAuthStore()
-  const identity = createSessionpageIdentityHost({
+  // 与桌面主进程同一个解析(按 owner 记一次、首次登记心跳);这里没有设备运行时可等。
+  const resolveDeviceId = createLocalDeviceIdResolver({
     getAuth: auth.get,
-    // 与桌面主进程同一个解析(按 owner 记一次、首次登记心跳);这里没有设备运行时可等。
-    resolveDeviceId: createLocalDeviceIdResolver({
-      getAuth: auth.get,
-      deviceKind: deviceKind(),
-      heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
-      capabilities: () => {
-        const runtimes = installedOfferedAgents()
-        return runtimes ? { runtimes } : {}
-      },
-      // This host registers once and sends no heartbeats: the agents found after that are written as soon as they are.
-      runtimesKnown: offeredAgentsInventoried,
-      warn: (message) => log.warn(`[session-host] session-page ${message}`),
-    }),
+    deviceKind: deviceKind(),
+    heartbeatClient: (accessToken) => makeIdentityClient(accessToken) as unknown as DeviceHeartbeatTableClient,
+    capabilities: () => {
+      const runtimes = installedOfferedAgents()
+      return runtimes ? { runtimes } : {}
+    },
+    // This host registers once and sends no heartbeats: the agents found after that are written as soon as they are.
+    runtimesKnown: offeredAgentsInventoried,
+    warn: (message) => log.warn(`[session-host] session-page ${message}`),
+  })
+  const identity = createSessionpageIdentityHost({
+    getAuth: auth.get, resolveDeviceId,
     birthGroupOf: (sessionId) => emdashBirthGroup(sessionId),
     birthExpertOf: (sessionId) => emdashBirthExpert(sessionId),
     privateFolderOf: (sessionId) => emdashPrivateFolder(sessionId),
@@ -143,6 +148,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
   // 会话启动即开账号:ACP 与终端都在 session-life 的 identity 阶段经这一个 provisioner 开,只落身份、不改启动参数。
   // 供给失败按 fail-loud 抛出 —— 一条没有身份的会话在网页版就是一条坏会话(owner 定的产品预期:每个会话都是一个 agent)。
   setEmdashIdentityProvisioner(request => identity.provisionSessionStart({ surface: 'acp', ...request }))
+  reportAgentSandboxes(identity.provisionDeps)
   setEmdashMcpInjector(async () => ({ mcpServers: [] }))
   setEmdashPtySessionpageHook(async (info) => {
     // 选了咕咕自营模型 ⇒ 把中转声明叠到启动参数上;没选 ⇒ 返回 null,启动参数与从前逐字相同。
@@ -183,9 +189,15 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
     broadcast(sessionpageBirthGroupJoinEvent, { conversationId: sessionId, join })
   })
 
+  let archival: ReturnType<typeof startSessionpageAgentArchivalSync> | undefined
   const controller = createRPCController<SessionpageIdentityRpc>({
     setAuth: async (next) => {
       auth.set(next)
+      archival?.stop()
+      archival = next ? startSessionpageAgentArchivalSync({
+        getAuth: auth.get, resolveDeviceId, inventory: emdashSessionpageInventory,
+        liveState: sessionArchivalState, retryDetachedArchives, subscribe: onEmdashSessionpageArchivalTrigger,
+      }) : undefined
       await setSessionNameOwner(next?.userId ?? null)
       // The browser pushes auth when it reconnects: names renamed meanwhile are published now.
       if (next) await identity.publishPendingNames()
@@ -213,6 +225,7 @@ export function wireHeadlessSessionpageIdentity(hostIpc: HostIpc): { dispose(): 
 
   return {
     dispose() {
+      archival?.stop()
       nativeInbox.dispose()
       setSessionNamer(null)
       unsubscribeProvisioned()

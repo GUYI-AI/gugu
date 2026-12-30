@@ -384,8 +384,3 @@ export const provider = registerPluginBehavior(plugin, {
   // 信任由 configRoot.firstRunState 在托管配置根里落,这里没有第二个写者。
   trust: { channel: 'first-run-state' },
 });
-
-export {
-  antigravitySessionBundleDescriptor,
-  materializeAntigravitySessionBundle,
-} from './session-bundle';

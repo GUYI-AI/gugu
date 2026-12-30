@@ -3,6 +3,7 @@ import { sessionNameFor } from './session-name';
 import { randomUUID } from 'node:crypto';
 import type { AgentProviderId } from '@gugu/session-plugins/agents';
 import { NEW_SESSION_PERMISSION_MODE, type GuguPermissionMode } from '@gugu/session-core/acp';
+import { assertTerminalModeAllowed } from '@main/core/settings/terminal-visibility';
 import { db } from '@main/db/client';
 import { sessions } from '@main/db/schema';
 import { events } from '@main/lib/events';
@@ -64,6 +65,7 @@ export async function attachAgentToSession(
   const { origin } = params;
   const id = params.id ?? randomUUID();
   const sessionRuntime = params.runtime ?? 'pty';
+  await assertTerminalModeAllowed(sessionRuntime);
 
   // spec session-fork-share:「任意会话可 fork」。两种 runtime 各有自己的分叉动作 ——
   // pty 走 `--resume <src> --fork-session --session-id <new>`(spawn 时当场用掉),

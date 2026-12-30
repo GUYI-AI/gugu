@@ -1,5 +1,7 @@
+import { isDeepEqual } from '@gugu/session-shared';
 import { endedTurnIds, ranFrom, tookOver, withDrawnTurns, type DrawnTurn } from './runtime-turn';
 import { drawnWith, insertTurn, placeWaiting, saidIn, withoutRanInserts, type HeldInsert } from './inserts';
+import { TRANSPORT_PAYLOAD_BUDGET } from './transport-trim';
 import { InsertEchoes } from './insert-echoes';
 import type { TerminalState } from '../acp/models/terminals';
 import type { SessionFailure } from '../acp/models/session';
@@ -17,7 +19,6 @@ import type {
   PendingRequest,
   RecordCursor,
   RecordImageRef,
-  RecordLineageNode,
   RecordResetReason,
   SessionRecordSource,
   SessionTimeline,
@@ -79,7 +80,6 @@ export interface TurnFeed {
   catchUp(): Promise<void>;
   /** The record is not written yet (`SessionRecordSource.awaiting`). */
   awaiting(): boolean;
-  lineage(): readonly RecordLineageNode[] | null;
   checkpoint?(): Promise<FoldCheckpoint | null>;
   /** The host's PTY engine ends changed: the fold ends its turns by them. */
   hostEndsChanged?(): void;
@@ -315,8 +315,8 @@ class RecordTimeline implements SessionTimeline {
   private liveReplyDirty = false;
   private terminals: readonly TerminalState[] = [];
   private terminalsDirty = false;
-  /** Per terminal: its published JSON and the seq it last changed at; the order of ids, and the seq it last changed at. */
-  private publishedTerminals = new Map<string, { json: string; seq: number }>();
+  /** Per terminal: the row last published and the seq it changed at; the order of ids, and the seq that changed at. */
+  private publishedTerminals = new Map<string, { terminal: TerminalState; seq: number }>();
   private terminalOrder = '';
   private terminalOrderSeq = 0;
   private liveReplyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -426,8 +426,6 @@ class RecordTimeline implements SessionTimeline {
 
   getCursor(): RecordCursor { return { epoch: this.epochValue, seq: this.seq }; }
 
-  getRecordLineage() { return this.feed.lineage(); }
-
   /**
    * The newest turns: the tail, and as many stored ones as fill `limit`, read from the store each time
    * (@@@no-resident-turns). Turns that went to the store while they were read are read again, so none falls between.
@@ -497,35 +495,44 @@ class RecordTimeline implements SessionTimeline {
     await this.echoesRead;
     const reached = (turn: TranscriptTurn) => turn.id === until || turn.items.some((item) => item.id === until || messageReferenceId(turn, item.id) === until);
     const epoch = this.epochValue;
-    const current = this.currentTurns();
-    const at = current.findIndex((turn) => turn.id === input.beforeTurnId);
-    const before = at >= 0 ? current[at]! : this.knownPlaces.get(input.beforeTurnId) ?? await this.storedPlaceOf(input.beforeTurnId);
-    // 基准轮已经不在这份时间线里（分叉/回滚掉了）：如实说「前面没有了」，❌ 不退回去从头给一段 —— 那一段接不到手里那份上。
-    if (before === undefined) return { epoch, turns: [], hasOlder: false };
-    const precedes = (turn: TranscriptTurn) => compareTurns(turn, before) < 0;
-    let turns = current.filter(precedes);
-    // The next segment to read: the one `before` is in when it is stored, else the last one.
-    const stored = this.feed.storedCount;
-    let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
-    if (before.seq < stored) {
-      segment = segmentOf(before.seq);
-      turns = segment >= this.firstReadable ? (await this.storedPage(segment)).filter(precedes) : [];
-      segment -= 1;
+    for (;;) {
+      const current = this.currentTurns();
+      const at = current.findIndex((turn) => turn.id === input.beforeTurnId);
+      const before = at >= 0 ? current[at]! : this.knownPlaces.get(input.beforeTurnId) ?? await this.storedPlaceOf(input.beforeTurnId);
+      // 基准轮已经不在这份时间线里（分叉/回滚掉了）：如实说「前面没有了」，❌ 不退回去从头给一段 —— 那一段接不到手里那份上。
+      if (before === undefined) return { epoch, turns: [], hasOlder: false };
+      const precedes = (turn: TranscriptTurn) => compareTurns(turn, before) < 0;
+      let turns = current.filter(precedes);
+      // The next segment to read: the one `before` is in when it is stored, else the last one.
+      const stored = this.feed.storedCount;
+      let segment = Math.ceil(stored / TIMELINE_SEGMENT_TURNS) - 1;
+      if (before.seq < stored) {
+        segment = segmentOf(before.seq);
+        turns = segment >= this.firstReadable ? (await this.storedPage(segment)).filter(precedes) : [];
+        segment -= 1;
+      }
+      let found = until === undefined ? -1 : turns.findLastIndex(reached);
+      while (found < 0 && turns.length < limit && segment >= this.firstReadable) {
+        const read = (await this.storedPage(segment)).filter(precedes);
+        if (until !== undefined) found = read.findLastIndex(reached);
+        turns = [...read, ...turns];
+        segment -= 1;
+      }
+      if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
+      // The live tail and the last segment meet at stored. If that boundary moved during the
+      // read, a turn from the old tail can occur twice and its successor be missing from the page.
+      if (before.seq >= stored && stored !== this.feed.storedCount) continue;
+      return this.olderPage(turns, found, limit, segment);
     }
-    let found = until === undefined ? -1 : turns.findLastIndex(reached);
-    while (found < 0 && turns.length < limit && segment >= this.firstReadable) {
-      const read = (await this.storedPage(segment)).filter(precedes);
-      if (until !== undefined) found = read.findLastIndex(reached);
-      turns = [...read, ...turns];
-      segment -= 1;
-    }
-    if (this.epochValue !== epoch) return { epoch: this.epochValue, turns: [], hasOlder: false };
+  }
+
+  private olderPage(turns: TranscriptTurn[], found: number, limit: number, segment: number): TimelineOlderResult {
     // An earlier segment can retire a placeholder already collected further down this very page.
-    turns = turns.filter((turn) => !this.hiddenInsert(turn));
-    const page = turns.slice(placeStart(turns, found >= 0 ? found : turns.length - limit));
+    const visible = turns.filter(turn => !this.hiddenInsert(turn));
+    const page = visible.slice(placeStart(visible, found >= 0 ? found : visible.length - limit));
     for (const turn of page) if (turn.seq < this.feed.storedCount) this.knowPlace(turn.id, turn);
-    const hasOlder = turns.length > page.length || segment >= this.firstReadable;
-    return { epoch, turns: page, hasOlder, ...this.olderLost(hasOlder) };
+    const hasOlder = visible.length > page.length || segment >= this.firstReadable;
+    return { epoch: this.epochValue, turns: page, hasOlder, ...this.olderLost(hasOlder) };
   }
 
   /** The first stored segment that can be read: those before it held only turns let go unwritten (`TurnFeed.lostCount`). */
@@ -600,8 +607,7 @@ class RecordTimeline implements SessionTimeline {
     const read = left.length ? await this.storedTurns(left.map(([, { seq }]) => seq)) : [];
     if (this.epochValue !== batch.cursor.epoch) return { ok: false, reset: this.lastResetReason ?? 'epoch_changed', snapshot: await this.getSnapshot() };
     const turns = [...read.filter((turn) => left.some(([id]) => id === turn.id)).map(wholePatch), ...batch.turns].sort(compareTurns);
-    // spec「补不上（…缺口太大）就整份重载」：缺口大过一份快照时，补缺口既不更省，拼接面还更大 —— 直接给整份。
-    if (turns.length > this.defaultLimit) return { ok: false, reset: 'gap_too_large', snapshot: await this.getSnapshot() };
+    if (!this.fitsPage(turns)) return { ok: false, reset: 'gap_too_large', snapshot: await this.getSnapshot() };
     return { ok: true, batch: { ...batch, turns } };
   }
 
@@ -613,7 +619,20 @@ class RecordTimeline implements SessionTimeline {
     if (this.resetFor(cursor)) return null;
     for (const [id, { at }] of this.leftAt) if (at > cursor.seq && !this.published.has(id)) return null;
     const batch = this.batchAfter(cursor.seq, options);
-    return batch.turns.length > this.defaultLimit ? null : { ok: true, batch };
+    return this.fitsPage(batch.turns) ? { ok: true, batch } : null;
+  }
+
+  private fitsPage(turns: readonly TurnPatch[]): boolean {
+    if (turns.length <= this.defaultLimit) return true;
+    // A new turn before waiting inputs moves each input one place. A reset would send the inputs
+    // again, hiding the new turn and discarding any pages the reader loaded. Only their positions
+    // travel here. Keep full updates within a page and the expanded patch list within its byte budget.
+    let left = this.defaultLimit;
+    for (const patch of turns) {
+      if (!patch.items.length && patch.itemIds.length === 1 && this.ownInsertTurns.get(patch.itemIds[0]!)?.turn.id === patch.id) continue;
+      if (--left < 0) return false;
+    }
+    return new TextEncoder().encode(JSON.stringify(turns)).byteLength <= TRANSPORT_PAYLOAD_BUDGET;
   }
 
   /** Why a reader at `cursor` reads a snapshot again; null: it can be sent what changed since. */
@@ -701,7 +720,8 @@ class RecordTimeline implements SessionTimeline {
         resolvedAt: this.now()
       });
     }
-    this.publish();
+    // Every runtime update brings the full request list, even a single new token.
+    if (this.dirtySettlements.size > 0) this.publish();
   }
 
   syncQueuedPrompts(prompts: readonly QueuedPromptText[]): void {
@@ -751,7 +771,10 @@ class RecordTimeline implements SessionTimeline {
   }
 
   syncTerminals(terminals: readonly TerminalState[]): void {
-    if (this.disposed || JSON.stringify(this.terminals) === JSON.stringify(terminals)) return;
+    // @@@terminal-identity - told on every change of the session, with each unchanged terminal the same object
+    // (`TerminalLiveRegistry`, kept by the replica's patches): only a new one is read. ❌ Serialising them to compare,
+    // which re-encodes megabytes of output for every streamed delta.
+    if (this.disposed || isDeepEqual(this.terminals, terminals)) return;
     this.terminals = terminals;
     this.terminalsDirty = true;
     this.publish();
@@ -819,7 +842,11 @@ class RecordTimeline implements SessionTimeline {
     // First stage and phase boundaries are immediate. Coalesce only text in the same thought:
     // token-by-token full-text broadcasts would otherwise flood cross-device subscribers.
     if (change === 'continuing') {
-      this.liveReplyTimer ??= setTimeout(() => { this.liveReplyTimer = null; this.publish(); }, 100);
+      this.liveReplyTimer ??= setTimeout(() => {
+        this.liveReplyTimer = null;
+        // Another update may already have published this text during the same window.
+        if (this.liveReplyDirty) this.publish();
+      }, 100);
     } else {
       if (this.liveReplyTimer) clearTimeout(this.liveReplyTimer);
       this.liveReplyTimer = null;
@@ -1228,13 +1255,12 @@ class RecordTimeline implements SessionTimeline {
     return steps;
   }
 
-  /** Which terminals changed in this publish (by content), and whether their order or membership did. */
+  /** Which terminals changed in this publish (by content, @@@terminal-identity), and whether their order or membership did. */
   private stampTerminals(seq: number): void {
     const alive = new Set<string>();
     for (const terminal of this.terminals) {
       alive.add(terminal.terminalId);
-      const json = JSON.stringify(terminal);
-      if (this.publishedTerminals.get(terminal.terminalId)?.json !== json) this.publishedTerminals.set(terminal.terminalId, { json, seq });
+      if (!isDeepEqual(this.publishedTerminals.get(terminal.terminalId)?.terminal, terminal)) this.publishedTerminals.set(terminal.terminalId, { terminal, seq });
     }
     for (const id of [...this.publishedTerminals.keys()]) if (!alive.has(id)) this.publishedTerminals.delete(id);
     const order = this.terminals.map((terminal) => terminal.terminalId).join('\u0000');
@@ -1262,8 +1288,12 @@ class RecordTimeline implements SessionTimeline {
     }
     const delivering = (subscriber.delivering ?? Promise.resolve()).then(async () => {
       if (this.disposed || !this.subscribers.has(subscriber)) return;
-      this.send(subscriber, await this.getAfter(subscriber.cursor, subscriber.options));
-    }).catch((error: unknown) => this.deps.onError?.(error)).finally(() => {
+      const result = await this.getAfter(subscriber.cursor, subscriber.options);
+      // A reader can move to another record during the read. Neither the old page nor its error belongs there.
+      if (this.subscribers.has(subscriber)) this.send(subscriber, result);
+    }).catch((error: unknown) => {
+      if (this.subscribers.has(subscriber)) this.deps.onError?.(error);
+    }).finally(() => {
       if (subscriber.delivering === delivering) subscriber.delivering = null;
     });
     subscriber.delivering = delivering;

@@ -93,6 +93,7 @@ export function isSessionHomeDirectory(directory: string): boolean {
 }
 
 export type SessionHistoryGuguRef = {
+  agentUserId?: string;
   projectId: string;
   sessionId: string;
   runtime: SessionRuntime;

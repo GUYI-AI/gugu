@@ -26,9 +26,9 @@ function agentWorking(summary: SessionSummary): boolean {
   return summary.lifecycle === 'working' || summary.lifecycle === 'cancelling';
 }
 
-/** 回合之外还在自己跑的活:后台子代理 + 后台命令。 */
+/** 回合之外还在自己跑的活:后台子代理 + 后台命令 + 马上自己接着开的下一轮(Codex goal)。 */
 function backgroundWork(summary: SessionSummary | undefined): number {
-  return summary ? summary.backgroundAgentCount + summary.backgroundCommandCount : 0;
+  return summary ? summary.backgroundAgentCount + summary.backgroundCommandCount + (summary.continuing ? 1 : 0) : 0;
 }
 
 function eventBase(summary: SessionSummary): Omit<AgentEvent, 'type' | 'payload'> {

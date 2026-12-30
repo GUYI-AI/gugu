@@ -22,13 +22,12 @@ export interface PinoLoggerOptions {
    * Additional field paths to redact via pino.
    * Merged with DEFAULT_REDACT_PATHS.
    */
-  extraRedactPaths?: string[];
 }
 
 export function createPinoLogger(opts: PinoLoggerOptions = {}): Logger {
   const level = resolveLogLevel({ envLevel: opts.envLevel, debugFlag: opts.debugFlag });
 
-  const redactPaths = [...DEFAULT_REDACT_PATHS, ...(opts.extraRedactPaths ?? [])];
+  const redactPaths = [...DEFAULT_REDACT_PATHS];
 
   const pinoOpts: pinoLib.LoggerOptions = {
     level,

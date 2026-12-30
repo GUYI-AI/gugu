@@ -40,6 +40,17 @@ function sessionAppPageHost(deviceId: string, sessionId: string, watching: { ask
   };
 }
 
+/** Back, forward and reload as this computer's browser has them on its keyboard. */
+function browserShortcut(event: KeyboardEvent): 'back' | 'forward' | 'reload' | null {
+  const mac = navigator.platform.startsWith('Mac');
+  const only = (held: boolean) => held && !event.shiftKey;
+  if (event.key === 'F5' || (only(mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && event.key.toLowerCase() === 'r')) return 'reload';
+  // On a Mac Option with an arrow moves by word in a field, so history is on Command with the brackets.
+  const back = mac ? only(event.metaKey) && event.key === '[' : only(event.altKey) && !event.ctrlKey && event.key === 'ArrowLeft';
+  const forward = mac ? only(event.metaKey) && event.key === ']' : only(event.altKey) && !event.ctrlKey && event.key === 'ArrowRight';
+  return back ? 'back' : forward ? 'forward' : null;
+}
+
 /**
  * The same tab as a page on this computer: the browser toolbar on top (back, forward, reload, address), the page filling
  * the rest. The page there lays out to this tab's size, so its picture fills it as the page itself would.
@@ -69,9 +80,16 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
     });
     void mountProjection(host, root.current, `${resource.deviceId}:${resource.sessionId}`, {
       decorations: (page, phase) => browserPageActionCaption(getLocaleSnapshot().resolvedLocale, page, phase),
+      touch: 'page',
+      // The browser's own keys press this tab's toolbar, as they would a page's on this computer.
+      shortcut: (event) => {
+        const action = browserShortcut(event);
+        const id = current;
+        return action && id ? () => { void rpc.browser.controlTaskPage({ watchId: id, control: { action } })
+          .catch((error: unknown) => log.warn('[task-page] control failed', { watchId: id, action, error })); } : null;
+      },
       state: (next) => { if (!gone) setState(next); },
       painted: (next) => { if (!gone) setFrame(next); },
-      error: () => setState('closed'),
     }).then((view) => { if (gone) void view.close(); else mounted = view; }, () => setState('closed'));
     return () => { gone = true; offState(); setWatchId(null); void mounted?.close(); };
   }, [resource, visible]);
@@ -80,7 +98,9 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
     if (watchId) void rpc.browser.controlTaskPage({ watchId, control: next })
       .catch((error: unknown) => log.warn('[task-page] control failed', { watchId, action: next.action, error }));
   };
-  // The page there takes this tab's size (CSS pixels, at this screen's density, as a page here would).
+  // The page there takes this tab's size (CSS pixels, at this screen's density, as a page here would), told again each
+  // time the picture is back: a computer that started again holds nothing of what it was told.
+  const live = state === 'live' || state === 'input-paused';
   useEffect(() => {
     const element = viewport.current;
     if (!watchId || !element) return;
@@ -96,7 +116,7 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
     observer.observe(element);
     resize();
     return () => { observer.disconnect(); if (timer) clearTimeout(timer); };
-  }, [watchId]);
+  }, [watchId, live]);
 
   const annotations = useBrowserAnnotations({ conversation: { kind: 'session', sessionId: resource.sessionId }, browserId: `task-page:${resource.deviceId}:${resource.sessionId}`, visible, available: !!watchId && state === 'live',
     inspect: async (query, capture) => {

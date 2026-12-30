@@ -643,7 +643,7 @@ it.each(['the person speaks over it', 'the call is hung up', 'the speech fails']
       prepare: async () => null, greeting: () => '', send: vi.fn(async () => {}), error, closed: vi.fn(), activity })
     const doing = () => { call['showActivity'](0); return activity.mock.lastCall![1] }
     try {
-      call['synthesize']('你好', call['preferences'])
+      call['synthesize']('你好', call['preferences']())
       const id = call['synthesis']!
       for (const listener of [...listeners]) listener({ id, pcm: new Uint8Array(9600), sampleRate: 24_000 })
       expect(doing()).toBe('speaking')

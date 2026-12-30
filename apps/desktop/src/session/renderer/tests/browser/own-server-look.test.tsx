@@ -3,13 +3,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { until } from '../../../../../../../tests/support/awaitCondition'
 import { BRAND_KEY, BRAND_POSTER_KEY, type StoredLook } from '../../../../../shared/brand-storage'
 import type { OwnServerHost } from '../../../../../shared/own-server'
-import { phoneOwnServerHost } from '@/mobile/own-server/installPhoneOwnServer'
+import { openCarriedOverLink, phoneOwnServerHost } from '@/mobile/own-server/installPhoneOwnServer'
+import { watchNativeOpenedLinks } from '@/platform/capacitorOpenedLinks'
 import { leaveAddress, openAddress, submitAddress, typeAddress } from '@/pages/login/ownServerStore'
 
-const seam = vi.hoisted(() => ({ serverLook: undefined as undefined | ((server: unknown) => Promise<unknown>), native: vi.fn(async () => {}) }))
+const seam = vi.hoisted(() => ({ serverLook: undefined as undefined | ((server: unknown) => Promise<unknown>), serverLink: undefined as undefined | ((text: string) => { server: string; link: string } | null), native: vi.fn(async () => {}) }))
 vi.mock('@gugu/edition/renderer', async original => {
   const { edition } = await original<typeof import('@gugu/edition/renderer')>()
-  return { edition: { ...edition, login: { ...edition.login, get serverLook() { return seam.serverLook } } } }
+  return { edition: { ...edition, login: { ...edition.login, get serverLook() { return seam.serverLook }, get serverLink() { return seam.serverLink } } } }
 })
 vi.mock('@capacitor/core', async original => ({ ...await original<object>(), registerPlugin: () => ({ set: seam.native, clear: async () => {} }) }))
 
@@ -24,6 +25,7 @@ afterEach(() => {
   leaveAddress()
   delete host.guguOwnServerHost
   seam.serverLook = undefined
+  seam.serverLink = undefined
   vi.clearAllMocks()
   localStorage.clear()
 })
@@ -49,6 +51,17 @@ it('reads the server\u2019s look only once connect is pressed, and hands it over
   expect(connect).toHaveBeenCalledExactlyOnceWith(server.url, undefined, look)
 })
 
+it('takes a pasted link that names its server: that server, with the link going along', async () => {
+  const pasted = 'https://gugu.example.com/invite#token', link = 'gugu://invite?server=https%3A%2F%2Fgugu.example.com#token'
+  seam.serverLink = text => text === pasted ? { server: server.url, link } : null
+  openAddress()
+  typeAddress(pasted)
+  submitAddress()
+  await until('the server is connected to', () => connect.mock.calls.length === 1)
+  expect(probe).toHaveBeenLastCalledWith(server.url)
+  expect(connect).toHaveBeenCalledExactlyOnceWith(server.url, link)
+})
+
 it.each([
   ['has no look', async () => null],
   ['cannot be read', async () => { throw new Error('refused') }],
@@ -62,7 +75,23 @@ it('is stored by the phone before the page is loaded again, and taken back if th
   vi.spyOn(window, 'fetch').mockResolvedValue(Response.json({ service: 'gugu', anonKey: 'key' }))
   localStorage.setItem(BRAND_KEY, '"before"')
   seam.native.mockRejectedValueOnce(new Error('native refused'))
-  await expect(phoneOwnServerHost.connect(server.url, undefined, look)).rejects.toThrow('native refused')
+  await expect(phoneOwnServerHost.connect(server.url, 'gugu://carried', look)).rejects.toThrow('native refused')
+  expect(localStorage.getItem('gugu.own-server-link')).toBeNull()
   expect(localStorage.getItem(BRAND_KEY)).toBe('"before"')
   expect(localStorage.getItem(BRAND_POSTER_KEY)).toBeNull()
+})
+
+it('hands a link held over the phone\u2019s reload to everyone watching opened links as the App mounts, once', async () => {
+  localStorage.setItem('gugu.own-server-link', 'gugu://carried')
+  openCarriedOverLink()
+  openCarriedOverLink()
+  // The App's watchers mount in one turn: the referral field's first, the edition's after it.
+  const first: string[] = [], second: string[] = [], later: string[] = []
+  const stops = [first, second].map(seen => watchNativeOpenedLinks(url => seen.push(url), () => {}))
+  expect([first, second]).toEqual([['gugu://carried'], ['gugu://carried']])
+  await Promise.resolve()
+  stops.push(watchNativeOpenedLinks(url => later.push(url), () => {}))
+  expect(later).toEqual([])
+  expect(localStorage.getItem('gugu.own-server-link')).toBeNull()
+  for (const stop of stops) stop()
 })

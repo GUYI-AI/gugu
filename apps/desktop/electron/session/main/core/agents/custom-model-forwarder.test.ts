@@ -160,3 +160,27 @@ it('an engine on a converted protocol keeps its address while the router behind 
     expect(seen).toEqual(['first /v1/responses?beta=1', 'second /v1/responses?beta=1']);
   } finally { keepCustomModelForwarder(undefined); rmSync(directory, { recursive: true, force: true }); }
 });
+
+it('the effort a converted request asks for reaches the chat endpoint when the model declares that level', async () => {
+  const sent: { body: Record<string, unknown>; headers: Record<string, unknown> }[] = [];
+  const provider = await upstream(async (request, response) => {
+    let body = ''; for await (const chunk of request) body += chunk;
+    sent.push({ body: JSON.parse(body), headers: request.headers }); response.end('{}');
+  });
+  const resolve = async () => ({ endpoint: provider, apiKey: 'provider-key', efforts: async (model: string) => model === 'm' ? ['low', 'xhigh'] : [] });
+  // Stands for the bundled router: it writes its own chat body, calls the record's route and passes the headers on.
+  converter.convertedBaseUrl.mockImplementation(async (_provider: string, _id: string, back: string, relayKey: string) => upstream(async (request, response) => {
+    let raw = ''; for await (const chunk of request) raw += chunk;
+    const { authorization: _local, host: _host, 'content-length': _length, 'transfer-encoding': _encoding, connection: _connection, ...headers } = request.headers as Record<string, string>;
+    const answer = await fetch(`${back}/chat/completions`, { method: 'POST', headers: { ...headers, authorization: `Bearer ${relayKey}` }, body: JSON.stringify({ model: JSON.parse(raw).model, messages: [] }) });
+    response.writeHead(answer.status).end(await answer.text());
+  }));
+  const address = await convertedModelRoute(resolve, 'claude', 'record', 'openai-chat-completions');
+  const { apiKey } = await customModelForwarder(resolve);
+  for (const [model, output_config] of [['m', { effort: 'low' }], ['m', { effort: 'xhigh' }], ['m', { effort: 'max' }], ['other', { effort: 'low' }], ['m', undefined]] as const) {
+    const answer = await fetch(`${address}/v1/messages`, { method: 'POST', headers: { authorization: `Bearer ${apiKey}` }, body: JSON.stringify({ model, output_config }) });
+    expect(answer.status).toBe(200);
+  }
+  expect(sent.map(({ body }) => body.reasoning_effort)).toEqual(['low', 'xhigh', undefined, undefined, undefined]);
+  expect(sent.filter(({ headers }) => 'x-gugu-effort' in headers)).toEqual([]);
+});

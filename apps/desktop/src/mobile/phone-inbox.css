@@ -173,14 +173,14 @@
   line-height: var(--phone-name-line);
 }
 [data-phone-shell] [data-phone-root-list] .gg-list-row[data-mobile] .gg-list-row-subtitle {
-  color: var(--muted-fg);
+  color: var(--bell-read-detail, var(--muted-fg));
   font-size: var(--phone-label);
   line-height: var(--phone-label-line);
 }
 [data-phone-shell] [data-phone-root-list] .gg-list-row[data-mobile] .gg-list-row-meta {
   font-size: var(--phone-meta);
   line-height: var(--phone-meta-line);
-  color: var(--muted-fg);
+  color: var(--bell-read-detail, var(--muted-fg));
   font-weight: 400;
 }
 [data-phone-shell] [data-phone-root-list='chats'] .gg-avatar-unread .gg-chip[data-shape='count'] {
@@ -253,7 +253,7 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-phone-shell] :is(.gg-phone-filters button, .gg-phone-nav-item, [data-phone-root-list] .gg-pane-actions button):active { transform: scale(.96); }
 }
-/* 没看过和看过只差粗细,和电脑上一样(上面名字的 500 是消息列表的)。 */
+/* 通知的字重覆盖上面消息列表的 500；已读颜色和头像由 notice-host.css 统一处理。 */
 [data-phone-shell] [data-phone-root-list] [data-notification-scroll] .gg-list-row[data-mobile][data-emphasis] .gg-list-row-title { font-weight: var(--font-weight-semibold); }
 [data-phone-shell] [data-phone-root-list] [data-notification-scroll] .gg-list-row[data-mobile][data-read] .gg-list-row-title { font-weight: var(--font-weight-regular); }
 [data-phone-shell] [data-notification-original-list] [data-chat-row].gg-list-row > .gg-list-row-leading {

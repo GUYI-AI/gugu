@@ -190,15 +190,6 @@ function makeInvoker(
   }
 }
 
-const rawInvokeRendererAuth = makeInvoker('auth')
-
-// A response timeout is already the transport's bounded failure signal. Replaying the same command
-// without a readiness transition or a rebuilt transport only hides that signal from the host; the
-// runtime loop owns any later logical retry after it has observed this failure.
-export function invokeRendererAuth(method: string, params: unknown): Promise<unknown> {
-  return rawInvokeRendererAuth(method, params)
-}
-
 /**
  * Whether the host window is in fullscreen. Read here rather than reported by
  * the renderer: it is a window fact, and a second reporter for one truth just

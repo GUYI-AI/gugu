@@ -1,3 +1,4 @@
+import { messageForUser } from './userFacingError'
 import type { RpcRouter } from '@main/rpc'
 import { observeHostClock } from './devices/hostClocks'
 import type { RemoteLibraryTransport } from '@renderer/features/apps/apps-host'
@@ -308,9 +309,13 @@ export function stopBackgroundTask(deviceId: string, sessionId: string, stopId: 
 /** 重命名 / 置顶 / 归档(桌面侧栏同三条)。 */
 export function updateSession(
   deviceId: string,
-  input: { conversationId: string; title?: string; pinned?: boolean; archived?: true },
+  input: { conversationId: string; title?: string; pinned?: boolean; archived?: true; removeSocialIdentity?: boolean },
 ): Promise<{ title: string; isPinned: boolean; archived: boolean }> {
-  return value(rpc(deviceId).sessionTimeline.sessionUpdate(input))
+  const timeline = rpc(deviceId).sessionTimeline
+  if (!input.archived || input.removeSocialIdentity === false) return value(timeline.sessionUpdate(input))
+  return value(timeline.archiveRetainingIdentity(input)).catch(error => {
+    throw new Error(messageForUser(error), { cause: error })
+  })
 }
 
 /**

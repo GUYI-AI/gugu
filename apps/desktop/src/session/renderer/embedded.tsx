@@ -57,7 +57,6 @@ import { wireAppHostActions } from '@renderer/features/apps/wire-app-host-action
 import { setupAppCommandProvider } from '@renderer/lib/commands/app-commands';
 import { setupInstalledAppCommandProvider } from '@renderer/features/apps/app-command-provider';
 import { setupViewCommandProvider } from '@renderer/lib/commands/view-command-provider';
-import { wireExternalLinkRequests } from '@renderer/lib/external-link-requests';
 import { wireSessionsOnScreenReport } from '@renderer/app/sessions-on-screen';
 import { focusedChat, leaveSplit, openImageWindow, openInWindow, showInWindow } from '@renderer/app/screen-layout-actions';
 import { reaction } from 'mobx';
@@ -254,7 +253,6 @@ function wireProcess(): void {
   wireAgentReadings();
   wireNewSessionMemoryRefresh();
   tellWindowSettings();
-  wireExternalLinkRequests();
   // 屏上的会话报给主进程:闲置回收不停人正看着的会话(spec idle-reclaim「不在屏上」)。
   wireSessionsOnScreenReport();
   // Extensions register their tab providers off the critical path (#2374): a tab whose provider

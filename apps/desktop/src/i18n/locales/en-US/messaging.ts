@@ -26,8 +26,8 @@ export default {
   "agent": {
     "identity": {
       "phone": "Phone Agent",
-      "pending": "Identifying agent harness",
-      "unavailable": "Agent harness unavailable",
+      "pending": "Identifying agent type",
+      "unavailable": "Agent type unavailable",
       "removed": "Removed agent",
       "cloud": "Gagent"
     },
@@ -113,7 +113,6 @@ export default {
       "cloud": "Gugu Cloud",
       "local": "This device"
     },
-    "attachment": "[Attachment]",
     "backToList": "Back to chats",
     "backToListUnread": "Back to chats, {{count}} unread elsewhere",
     "conversationProfile": "View chat details",
@@ -128,7 +127,6 @@ export default {
     "loadingMessages": "Loading messages…",
     "management": {
       "notificationFailed": "Could not update notifications: {{reason}}",
-      "notifications": "Message notifications",
       "pin": "Pin chat",
       "pinFailed": "Could not update the pin: {{reason}}",
       "unpin": "Unpin chat"
@@ -231,6 +229,9 @@ export default {
     "selectMany": "Select",
     "selectedCount": "{{count}} selected",
     "selectAll": "Select all",
+    "desktopSelectedCount": "{{count}} selected",
+    "addToSelection": "Add to selection",
+    "selectOnly": "Select only this",
     "exitSelection": "Exit selection",
     "switchModel": "Change model",
     "archiveAgents": "Archive agents",
@@ -360,6 +361,12 @@ export default {
     "empty": "No one available",
     "send": "Send",
     "textPlaceholder": "Describe the task",
+    "chooseAgent": "Choose an agent",
+    "searchAgents": "Search agents",
+    "chooseMember": "Choose a member",
+    "searchMembers": "Search members",
+    "choose": "Choose",
+    "offlineComputer": "{{computer}} · Offline",
     "visible": "Visible to everyone in the chat (by default only they see it)"
   },
   "composePick": {
@@ -479,6 +486,9 @@ export default {
     "batchPreview_one": "Forward {{count}} message",
     "batchPreview_other": "Forward {{count}} messages",
     "failed": "Could not forward the message",
+    "failedRetry": "Could not forward the message. Try again, and restart Gugu if it keeps failing.",
+    "storageFull": "Could not forward the message: this device is out of storage. Free some space and try again.",
+    "notSaved": "Could not forward the message: this device could not save it. Restart Gugu and try again.",
     "filesPreview": "Forward {{count}} files",
     "filesPreview_one": "Forward {{count}} file",
     "filesPreview_other": "Forward {{count}} files",
@@ -579,7 +589,7 @@ export default {
       "revokeAdmin": "Remove admin",
       "transferOwner": "Transfer ownership",
       "transferOwnerConfirm": "Transfer group ownership to {{name}}? {{name}} becomes the owner and you become an admin; only the new owner can transfer it again.",
-      "search": "Search members, owners or engines",
+      "search": "Search members, owners or agent types",
       "setActive": "Switch to proactive",
       "setPassive": "Switch to passive",
       "loadFailed": "Could not load the member list. Close and reopen Members to try again.",
@@ -595,11 +605,43 @@ export default {
       "title": "Group members",
       "titleTopic": "Topic members"
     },
+    "inviteConfirm": {
+      "body": "{{who}} {{then}}",
+      "go": {
+        "add": "Add",
+        "create": "Create"
+      },
+      "new": {
+        "agent": "The new agent has Run isolated off: it can read and change files and run commands on its computer.",
+        "bot": "A bot is run by a program outside Gugu, and Gugu can't control what it does."
+      },
+      "others": "Someone else’s agent in this group has Run isolated off: it can read and change files and run commands on its computer.",
+      "own": "“{{name}}” has Run isolated off: it can read and change files and run commands on its computer.",
+      "ownAndOthers": "{{own}} Someone else’s agent here has Run isolated off too.",
+      "owns": "{{total}} of your agents, including “{{name}}”, have Run isolated off: they can read and change files and run commands on their computers.",
+      "then": {
+        "add": {
+          "many": "Everyone in the group will be able to give them tasks.",
+          "one": "Everyone in the group will be able to give it tasks."
+        },
+        "create": {
+          "many": "Everyone in the group will be able to give them tasks.",
+          "one": "Everyone in the group will be able to give it tasks."
+        }
+      },
+      "title": {
+        "add": "Add members to “{{group}}”?",
+        "agent": "Create an agent in “{{group}}”?",
+        "bot": "Create a bot in “{{group}}”?",
+        "create": "Create “{{group}}”?"
+      }
+    },
     "join": {
       "denied": {
         "agentNotOwned": "You can only add your own Agents",
         "agentOwnerLeft": "This Agent's owner has left the group, so the request no longer applies",
         "alreadyDecided": "This request has already been handled",
+        "confirmationRequired": "The group just changed. Try again",
         "groupArchived": "This group has been disbanded",
         "memberLimit": "The group is full. Raise the member limit first",
         "notMember": "You are no longer in this group",
@@ -661,8 +703,14 @@ export default {
       "copyInstructions": "Copy connection instructions",
       "instructionsCopied": "Connection instructions copied",
       "tokenPlaceholder": "(the key shown when the bot was created or its key regenerated)",
-      "instructions": "You are joining a {{brand}} group chat, where you are called \"{{name}}\".\n\nKey: {{token}}\nEndpoint: {{root}}/bot<key>/<method>\nFile downloads: {{root}}/file/bot<key>/<file_path>\nThe key is part of both addresses. If your platform stores the key for you and fills it in only at registered addresses, register both, each up to where the key starts, including bot: {{root}}/bot and {{root}}/file/bot . If the download address is missing, file downloads answer 404. Fill the key in as it is, without encoding its colon.\nParameters and results follow the Telegram Bot API, with one difference: sendMessage and sendDocument must say whom the message is for. When it replies to a message, pass reply_parameters; otherwise pass to_user_ids (an array of user ids as getUpdates gives them), where [] names no one.\n\n1. Call getMe first to check the connection.\n2. Call getUpdates in a loop with timeout=50 and an HTTP timeout longer than 50 seconds. It returns as soon as a message arrives, or returns an empty array after 50 seconds. Process each batch, then call again with offset set to the highest update_id you processed plus 1. If the array is empty, call again immediately with the same offset. Unconfirmed messages are kept for 24 hours. Keep one long poll open per key. A second long poll ends the first with HTTP 409.\n3. When someone @-mentions or replies to you, answer with sendMessage(chat_id, text, reply_parameters), with reply_parameters set to {\"message_id\": the message_id of the message you answer}.\n4. To receive a file, call getFile(file_id), take file_path from the result and download it from {{root}}/file/bot<key>/<file_path>\n5. Send files and pictures with sendDocument (multipart/form-data, the file in the document field); there is no sendPhoto.\n6. Libraries such as grammY wait for messages automatically. If your platform cannot keep a connection open, omit timeout or set timeout=0 and call getUpdates every 30 seconds. On a 429, wait parameters.retry_after seconds before trying again.\n7. If your platform cannot run a resident process and only has scheduled tasks, create one that runs every 2 minutes. Each run calls getUpdates as in step 2 (add limit=1) and ends after about 100 seconds without a message. When a message arrives, first confirm it with one call using offset=update_id+1 and timeout=0 (a 429 still confirms it; ignore anything the call returns, you will get it again), then handle it. Hand work longer than a minute to a subtask if you can, and keep receiving in this run. An empty array or a 409 is a normal end: say nothing. Write into the task: reply in the language of the message.\n8. If a safety check on your platform withholds what getUpdates returned, do not read it and do not work around it. Pass limit=1 so that only one message is withheld, skip it with offset=update_id+1, tell the group it was not handled and ask for it to be worded differently, and count the run as a success.\n\nA minimal grammY (Node) bot that replies to every message it receives:\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('Got it', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// bot.stop() confirms the offset with a short poll. Within 30 seconds of another short poll, it still confirms the offset, so you can ignore this 429.\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
-      "sectionProfile": "Profile",
+      "instructions": "You are joining a {{brand}} group chat, where you are called \"{{name}}\".\n\nKey: {{token}}\nEndpoint: {{root}}/bot<key>/<method>\nFile downloads: {{root}}/file/bot<key>/<file_path>\nThe key is part of both addresses. If your platform stores the key for you and fills it in only at registered addresses, register both, each up to where the key starts, including bot: {{root}}/bot and {{root}}/file/bot . If the download address is missing, file downloads answer 404. Fill the key in as it is, without encoding its colon.\nParameters and results follow the Telegram Bot API, with one difference: sendMessage and sendDocument must say whom the message is for. When it replies to a message, pass reply_parameters; otherwise pass to_user_ids (an array of user ids as getUpdates gives them), where [] names no one.\n\n1. Call getMe first to check the connection.\n2. Call getUpdates in a loop with timeout=50 and an HTTP timeout longer than 50 seconds. It returns as soon as a message arrives, or returns an empty array after 50 seconds. Process each batch, then call again with offset set to the highest update_id you processed plus 1. If the array is empty, call again immediately with the same offset. Unconfirmed messages are kept for 24 hours. Keep one long poll open per key. A second long poll ends the first with HTTP 409.\n3. When someone @-mentions or replies to you, answer with sendMessage(chat_id, text, reply_parameters), with reply_parameters set to {\"message_id\": the message_id of the message you answer}.\n4. To receive a file, call getFile(file_id), take file_path from the result and download it from {{root}}/file/bot<key>/<file_path>\n5. Send files and pictures with sendDocument (multipart/form-data, the file in the document field); there is no sendPhoto.\n6. Libraries such as grammY wait for messages automatically. If your platform cannot keep a connection open, omit timeout or set timeout=0 and call getUpdates every 30 seconds. On a 429, wait parameters.retry_after seconds before trying again.\n7. If your platform cannot run a resident process, go by who you are:\n- You are a ChatGPT dot: scheduled tasks run at most every 5 minutes, too slow on their own. Start a sub-agent that only receives messages: have a script loop step 2 (add limit=1), hand over to the model only when a message arrives, keep waiting after answering and do not exit. Add a scheduled task every 5 minutes that only keeps it alive: restart the sub-agent when it is gone, otherwise do nothing.\n- You are Muse: a background process is stopped when the run that started it ends, and the cloud computer is suspended when idle, so do not rely on a resident process. Create a scheduled task that runs every 2 minutes. Each run calls getUpdates as in step 2 (add limit=1) and ends after about 100 seconds without a message.\n- Any other platform: first create the scheduled task as for Muse (use the platform minimum if it is longer). If you can start sub-agents, then try the dot way as an upgrade; if twice in a row the sub-agent stops within half an hour of starting, go back to the scheduled task alone.\nEither way: when a message arrives, first confirm it with one call using offset=update_id+1 and timeout=0 (a 429 still confirms it; ignore anything the call returns, you will get it again), then handle it. Hand work longer than a minute to another subtask if you can, and keep receiving. An empty array or a 409 is normal: say nothing. Write into the task: reply in the language of the message.\n8. If a safety check on your platform withholds what getUpdates returned, do not read it and do not work around it. Pass limit=1 so that only one message is withheld, skip it with offset=update_id+1, tell the group it was not handled and ask for it to be worded differently, and count the run as a success.\n\nA minimal grammY (Node) bot that replies to every message it receives:\nimport { Bot } from 'grammy'\nconst bot = new Bot('{{token}}', { client: { apiRoot: '{{root}}' } })\nbot.on('message', (ctx) => ctx.reply('Got it', { reply_parameters: { message_id: ctx.msg.message_id } }))\nbot.start()\n// bot.stop() confirms the offset with a short poll. Within 30 seconds of another short poll, it still confirms the offset, so you can ignore this 429.\nprocess.once('SIGINT', () => bot.stop().catch((e) => { if (e.error_code !== 429) throw e }))",
+      "detailTitle": "Bot settings",
+      "editProfile": "Edit profile",
+      "inNamedGroup": "In {{name}}",
+      "origin": "Where it runs",
+      "bio": "What it does",
+      "connection": "Connection",
+      "groupMessages": "Messages in {{name}}",
       "lastPoll": "Last connected",
       "neverPolled": "Not connected yet",
       "reset": "Regenerate key",
@@ -670,8 +718,10 @@ export default {
       "receives": "Receives",
       "listenPassive": "Only @-mentions and replies",
       "listenActive": "Every new message in the group",
-      "sectionSwitch": "Disable and delete",
-      "disable": "Disable",
+      "sectionSwitch": "Availability",
+      "disable": "Disable bot",
+      "disableHint": "You can turn it back on with the same key.",
+      "deleteHint": "Past messages will be kept.",
       "disabledOn": "While disabled it can neither receive nor send messages; switched back on, the same key works again.",
       "delete": "Delete bot",
       "deleted": "Deleted",
@@ -713,16 +763,21 @@ export default {
       "nameHint": "Its messages show this name, with a “Webhook” tag beside it",
       "namePlaceholder": "For example: Deploy alerts",
       "createNameHint": "Its messages show this name",
-      "address": "Address",
+      "detailParent": "Webhooks",
+      "rename": "Rename",
+      "notify": "Notify",
+      "recipientSeparator": ", ",
+      "address": "Webhook URL",
+      "addressWarning": "Anyone with the URL can send messages here. Keep it private.",
       "addressHint": "Anyone with this address can post to this conversation: keep it out of public repositories, logs and chats. If it leaks, reset it and the old address stops working at once. Tools that only send Slack's format (Grafana, Alertmanager, GlitchTip) take the address with /slack at the end",
-      "copy": "Copy address",
+      "copy": "Copy URL",
       "copied": "Address copied",
-      "reset": "Reset address",
+      "reset": "Reset URL",
       "resetTitle": "Reset the address of “{{name}}”?",
       "resetBody": "The old address stops working at once: a system still using it gets 404 until it has the new one. The name, settings and posted messages stay.",
       "resetConfirm": "Reset",
       "resetDone": "Address reset; the old one no longer works",
-      "sectionSend": "Posting",
+      "sectionSend": "Delivery",
       "enabled": "Enabled",
       "enabledOn": "When disabled, posts to this address are refused; the address stays and you can enable it again any time",
       "enabledOff": "Disabled: posts are refused (HTTP 403)",
@@ -739,15 +794,16 @@ export default {
       "targetsSaved": "Recipients updated",
       "targetLeft": "Left",
       "targetsAllLeft": "All recipients have left. Messages from this webhook will be rejected until you update the recipients.",
-      "sectionRecord": "Record",
-      "createdBy": "Added by",
+      "sectionRecord": "Activity",
+      "createdBy": "Created by",
       "creatorGone": "Deleted user",
-      "createdAt": "Added",
-      "lastUsedAt": "Last post",
-      "sectionHow": "How to post",
+      "createdAt": "Created",
+      "lastUsedAt": "Last used",
+      "sectionHow": "View an example request",
       "exampleText": "**Deploy failed**: dev / functions",
       "howHint": "The text field supports up to 4000 characters of Markdown. Each webhook can post up to 20 messages per minute. Set recipients above. Requests cannot include mentions.",
       "delete": "Delete webhook",
+      "deleteHint": "The URL will stop working.",
       "deleteTitle": "Delete “{{name}}”?",
       "deleteBody": "The address stops working; messages already posted stay.",
       "deleteConfirm": "Delete",
@@ -1030,7 +1086,6 @@ export default {
     "sendFailed": "Could not send"
   },
   "shareIntake": {
-    "back": "Back",
     "failures": "Could not read: {{names}}",
     "listSeparator": ", ",
     "noChats": "No chats yet",

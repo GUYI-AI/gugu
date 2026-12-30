@@ -1,7 +1,7 @@
 import { PhoneBottomSheetHeader } from '@/mobile/PhoneBottomSheetHeader'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useTranslation } from 'react-i18next'
-import { UserRound, Users, X, Zap } from '@/lib/icons'
+import { SquarePen, UserRound, Users, X, Zap } from '@/lib/icons'
 import { MenuItem } from '../../ui/Menu'
 import { IconButton } from '../../ui/IconButton'
 import { AddFriendSearch } from '../../AddFriendSearch'
@@ -44,7 +44,6 @@ interface PlusMenuItemsProps {
   onGroupChat: () => void
   onAddFriend: () => void
   onScan?: () => void
-  /** Phone More contains social/project actions; the separate pen owns Agent creation. */
   mobile?: boolean
 }
 
@@ -56,15 +55,15 @@ export function PlusMenuItems({ onSessionCreate, onGroupChat, onAddFriend, onSca
   ] : null
   // design line 592: 新建群聊 (contacts icon) + 添加联系人 (add-person icon)
   const items = [
-    ...(phoneItems ?? [
     ...(onSessionCreate
       ? [{
           testid: AUTOMATION_TEST_IDS.mobileSessionCreateAction,
-          icon: <Zap size={15} />,
-          label: t('chatList.createTask'),
+          icon: mobile ? <SquarePen size={15} /> : <Zap size={15} />,
+          label: mobile ? t('chatList.createAgent') : t('chatList.createTask'),
           onClick: onSessionCreate,
         }]
       : []),
+    ...(phoneItems ?? [
     {
       testid: 'plus-menu-create-group',
       // design: contacts SVG from line 592 (#pm-newgroup)

@@ -3,7 +3,7 @@ import { uuidPrefixRange } from '@gugu/core/shared/idPrefix';
 import { publicWebUrl } from '@gugu/core/shared/publicWebHost';
 /**
  * #1536/#1734 Surfaces share this parser and sanitizer; per-surface rendering rules belong here.
- * Shared Markdown grammar and sanitizer. In chat, render raw HTML literally and hide comments.
+ * Shared Markdown grammar and sanitizer. Chat renders HTML literally and hides comments. The transcript opts into paired disclosures.
  * Group-file images use the reader's access. Public web images use the cookie-free host fetch.
  * Other chat images stay literal. Document Markdown sanitizes parsed HTML and renders images.
  */
@@ -22,14 +22,18 @@ import { unified, type Pluggable, type PluggableList } from 'unified';
 import { CJK_URL_STOPS, GUGU_SCHEME, GUGU_LINK_IN_TEXT, normalizeWindowsMarkdownFileLinks, trimBareGuguLink } from './mention-grammar';
 import { remarkPandocDollarMath } from './pandoc-dollar-math';
 import { remarkHtmlRenderFenceSources } from './html-render-fence';
+import { remarkChatDetails } from './chat-details';
 import { remarkWindowsPathBackslash } from './windows-path-backslash';
 
+export { disclosureDepthChange } from './chat-details';
 export { hookLinkIconFallback, rehypeLinkIcons } from './link-icons';
 
 export type MarkdownTrust = 'chat' | 'document';
 
 export type MarkdownDialectOptions = {
   trust: MarkdownTrust;
+  /** The session transcript can remeasure a native disclosure. Other chat surfaces keep the tags literal. */
+  disclosures?: boolean;
   /** Render a single `\n` inside a paragraph as a line break (typed human messages). */
   hardBreaks?: boolean;
   /** Parse a leading `---` YAML block as frontmatter and show it as a yaml code block (files only). */
@@ -411,6 +415,7 @@ export function markdownRemarkPlugins(options: MarkdownDialectOptions): Pluggabl
   const literalize: Pluggable = [remarkLiteralizeUntrusted, { keepImages: options.keepImageNodes }];
   return [
     ...(options.frontmatter ? [remarkFrontmatter, remarkFrontmatterAsCode] : []),
+    ...(options.trust === 'chat' && options.disclosures ? [remarkChatDetails] : []),
     ...GRAMMAR,
     remarkHtmlRenderFenceSources,
     remarkCodeMeta,

@@ -64,7 +64,7 @@ vi.mock('@main/utils/userEnv', () => ({ loginShellEnv: () => ({}) }));
 import { bindLocalSession } from './bind-local-session';
 import { importLocalSession } from './import-local-session';
 import { humanizeRpcError } from '@renderer/features/session-import/humanize-error';
-import { localizeImportError } from '@renderer/features/session-import/import-error-copy';
+import { tryLocalizeImportError } from '@renderer/features/session-import/import-error-copy';
 import { enUSSessionWorkflowMessages, zhCNSessionWorkflowMessages } from '@renderer/localization/messages-session-workflows';
 
 /**
@@ -77,7 +77,8 @@ function uiSays(error: Error, locale: 'en' | 'zh'): string {
   const translate = ((key: string, values?: Record<string, unknown>) =>
     (catalog[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String({ brand, ...values }[name] ?? ''))) as never;
   const wrapped = new Error(`Error invoking remote method 'sessionImport.importLocalSession': Error: ${error.message}`);
-  return localizeImportError(humanizeRpcError(wrapped, 'unknown'), translate);
+  const said = humanizeRpcError(wrapped, 'unknown');
+  return tryLocalizeImportError(said, translate) ?? said;
 }
 
 const CLAUDE_SESSION = '11111111-2222-3333-4444-555555555555';
@@ -142,6 +143,16 @@ describe('importLocalSession', () => {
   });
 
   describe('会话绑定', () => {
+    it('仅将无名会话的摘句交给命名器，不作为待执行的首轮', async () => {
+      mocks.preview.mockResolvedValue({ ...previewOf({ title: '原件摘句' }), titleFromMessage: true });
+      await importLocalSession({ engine: 'claude-code', providerSessionId: CLAUDE_SESSION,
+        filePath: '/home/u/.claude/projects/-work-webapp/session.jsonl', title: '界面名称', cwd: '/work/webapp' });
+      const initial = lastCreateSessionParams().sessionConfig.initialSession;
+      expect(initial?.title).toBeUndefined();
+      expect(initial?.origin).toMatchObject({ kind: 'import', importNamingExcerpt: '原件摘句' });
+      expect(initial).not.toHaveProperty('initialPrompt');
+    });
+
     it('claude 会话用原会话 id 当 conversation id（claude CLI 就是拿它 resume 的）', async () => {
       const result = await importLocalSession({
         engine: 'claude-code',

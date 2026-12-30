@@ -454,6 +454,7 @@ describe('answering another machine', () => {
       app: vi.fn(async () => ({ id: 'm-1' })),
       appSpawn: vi.fn(async () => ({ agentId: 'user:a-new' })),
       appCall: vi.fn(),
+      appHistory: vi.fn(),
       ...overrides,
     }
   }
@@ -468,6 +469,13 @@ describe('answering another machine', () => {
     expect(h.peers).toHaveBeenLastCalledWith('s-recipient')
     await expect(xm.answer('get', CALLER, { action: 'get', session_id: 's' }, h)).resolves.toEqual({ ran: true })
     expect(h.run).toHaveBeenCalledWith(CALLER, { action: 'get', session_id: 's' })
+  })
+
+  it('carries an App message\'s arrival line to the machine it is for, and refuses one that is not a line', async () => {
+    const APP = { kind: 'app', deviceId: 'phone', deviceLabel: 'phone', extensionId: 'board', extensionName: 'Board' } as const
+    const action = { action: 'message', session_ids: ['s'], text: 'work', arrival: 'reply with board__send' }
+    expect(parseAgentSessionRequest('message', APP, action)).toEqual({ caller: APP, action })
+    expect(parseAgentSessionRequest('message', APP, { ...action, arrival: 'a\nb' })).toEqual({ error: 'arrival is one line of text, at most 200 characters' })
   })
 
   it('starts an App agent through the App spawn core, with the same checked options and no borrowed session caller', async () => {
@@ -564,7 +572,7 @@ describe('agentSession.<action> arguments', () => {
       .toEqual({ caller: APP, action: { action: 'spawn', prompt: 'x', spawn: {} } })
     // A working copy's files are read through app_call (filesList / filesRead): there is no read_file of its own any more.
     expect(parseAgentSessionRequest('read_file' as never, APP, { action: 'read_file', session_id: 's', path: 'a', offset: 0, length: 1 }))
-      .toEqual({ error: "an App may only send a message, start an agent, or have a page's call done on another machine, not read_file" })
+      .toEqual({ error: "an App may only send a message, start an agent, read a conversation, or have a page's call done on another machine, not read_file" })
     expect(parseAgentSessionRequest('message', APP, { action: 'message', session_ids: ['a', 'b'], text: 'hi' }))
       .toEqual({ error: 'an App message names one session (session_ids: [id]) and text' })
     expect(parseAgentSessionRequest('message', { ...APP, extensionName: '' }, { action: 'message', session_ids: ['s'], text: 'hi' }))
@@ -577,12 +585,12 @@ describe('agentSession.<action> arguments', () => {
     const app = vi.fn(async () => ({ id: 'm-1' }))
     const appCall = vi.fn()
     await expect(xm.answer('message', APP, { action: 'message', session_ids: ['s'], text: 'hi' }, {
-      peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall,
+      peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appHistory: vi.fn(),
     })).resolves.toEqual({ id: 'm-1' })
     // A page's call on that machine (its program, its data folder): its own part, the verb and args as the page gave them.
     const CALL = { action: 'app_call', call_id: 'c-1', session_id: 's', version: '0.7.0', method: 'writeData', args: { path: 'journal.json', content: '{}' } } as const
     appCall.mockResolvedValueOnce(undefined)
-    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall })).resolves.toBeUndefined()
+    await expect(xm.answer('app_call', APP, CALL, { peers: vi.fn(), run, app, appSpawn: vi.fn(), appCall, appHistory: vi.fn() })).resolves.toBeUndefined()
     expect(appCall).toHaveBeenCalledWith(APP, CALL)
     expect(app).toHaveBeenCalledWith(APP, { action: 'message', session_ids: ['s'], text: 'hi' })
     expect(run).not.toHaveBeenCalled()
@@ -640,7 +648,7 @@ describe('the family across machines', () => {
     await xm.archiveOn('dev-b', 's1', false)
     // 默认连社交身份一起移除;调用方明确选了保留时原样带过去。
     expect(call.mock.calls.map(([deviceId, type, { args }]) => [deviceId, type, args])).toEqual([
-      ['dev-b', 'sessionTimeline.sessionUpdate', [{ conversationId: 's1', archived: true, removeSocialIdentity: true }]],
+      ['dev-b', 'sessionTimeline.archiveRetainingIdentity', [{ conversationId: 's1', archived: true, removeSocialIdentity: true }]],
       ['dev-b', 'sessionTimeline.sessionUpdate', [{ conversationId: 's1', archived: true, removeSocialIdentity: false }]],
     ])
     await expect(xm.archiveOn('dev-b', 's2')).rejects.toMatchObject({ code: 'not_found', message: 'on device:dev-b: no such session' })
@@ -658,6 +666,22 @@ describe('the family across machines', () => {
         { action: 'message', session_ids: ['s-b'], text: 'hi', delivery: 'defer', key: 'k' },
       ],
     ]])
+  })
+
+  it('an App here reads a conversation there; that machine gets the App and the session, and a bad ask is refused', async () => {
+    const page = { messages: [], nextCursor: null }
+    const { xm, call } = makeCrossMachine(async () => ({ result: page }))
+    await expect(xm.appHistory({ extensionId: 'radar', extensionName: 'Radar' }, 'dev-b', 's-b', 4)).resolves.toEqual(page)
+    const APP = { kind: 'app', deviceId: 'dev-a', deviceLabel: 'this box', extensionId: 'radar', extensionName: 'Radar' } as const
+    expect(call.mock.calls.map(([deviceId, type, { args }]) => [deviceId, type, args])).toEqual([[
+      'dev-b', 'agentSession.app_history', [APP, { action: 'app_history', session_ids: ['s-b'], before: 4 }],
+    ]])
+    const appHistory = vi.fn(async () => page)
+    const host = { peers: vi.fn(), run: vi.fn(), app: vi.fn(), appSpawn: vi.fn(), appCall: vi.fn(), appHistory }
+    await expect(xm.answer('app_history', APP, { action: 'app_history', session_ids: ['s'] }, host)).resolves.toEqual(page)
+    expect(appHistory).toHaveBeenCalledExactlyOnceWith(APP, { action: 'app_history', session_ids: ['s'] })
+    await expect(xm.answer('app_history', APP, { action: 'app_history', session_ids: ['s'], before: '4' }, host)).rejects.toMatchObject({ code: 'invalid_payload' })
+    expect(host.run).not.toHaveBeenCalled()
   })
 
   it('one session\'s machine: the first machine to list it settles it, a slow machine is not waited for', async () => {

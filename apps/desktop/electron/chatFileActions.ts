@@ -1,3 +1,4 @@
+import { basename } from 'path'
 import type { FileContext, FileMetadata } from '@gugu/core/shared/fileResolver'
 import type { ChatFileActions, FileOption, FilePick } from '../shared/chat-file-actions'
 import type { HostCatalog } from '../shared/host-localization'
@@ -8,7 +9,7 @@ type Options = {
   metadata(context: FileContext): Promise<FileMetadata>
   local(context: FileContext, sha: string): Promise<string | null>
   download(context: FileContext, name: string, sha: string, scope: number): Promise<void>
-  programs(path: string | null, name: string): Promise<{ id: string; label: string }[]>
+  programs(path: string | null, name: string): Promise<{ id: string; label: string; icon?: string }[]>
   withFile(context: FileContext, name: string, sha: string, run: (path: string) => Promise<void>): Promise<void>
   reveal(path: string): Promise<void>
   copy(path: string): Promise<void>
@@ -33,19 +34,42 @@ export function chatFileActions(options: Options): ChatFileActions {
       await runFileAction(options, context, name, path, pick, scope)
       return []
     }
-    const system = process.platform === 'darwin' ? words.finder : process.platform === 'win32' ? words.explorer : words.manager
     const optionsForFile: FileOption[] = [path
-      ? { label: system, pick: { sha, action: 'reveal' } }
+      ? { label: fileManager(words), pick: { sha, action: 'reveal' } }
       : { label: words.download, pick: { sha, action: 'download' } }]
     const handlers = request === 'menu' ? [] : await options.programs(path, sanitizeRemoteFileName(name))
     if (handlers.length) optionsForFile.push({ label: words.open, choices: handlers.map(handler => ({
-      label: handler.label, pick: { action: 'open', handler: handler.id, sha },
+      label: handler.label, icon: handler.icon, pick: { action: 'open', handler: handler.id, sha },
     })) })
     if (path) optionsForFile.push(
       { label: words.path, pick: { sha, action: 'copy' } },
       { label: words.saveAs, pick: { sha, action: 'saveAs' } },
     )
     return optionsForFile
+  }
+}
+
+const fileManager = (words: HostCatalog['fileActions']) =>
+  process.platform === 'darwin' ? words.finder : process.platform === 'win32' ? words.explorer : words.manager
+
+/** A row of a computer's own file: the host runs it on the path it resolved, so it carries no pick. */
+export type LocalFileAction = { label: string; icon?: string; run: () => Promise<void> }
+export type LocalFileOption = LocalFileAction | { label: string; choices: LocalFileAction[] }
+
+/**
+ * A file on this computer (a working copy's), in the same rows as a chat file's saved copy: its folder in the file manager,
+ * and the programs the system opens it with (`programs`, as for a chat file). Its path is already this computer's.
+ */
+export function localFileActions(options: Pick<Options, 'labels' | 'programs' | 'reveal' | 'open'>) {
+  return async (path: string): Promise<LocalFileOption[]> => {
+    const words = options.labels()
+    const handlers = await options.programs(path, basename(path))
+    return [
+      { label: fileManager(words), run: () => options.reveal(path) },
+      ...(handlers.length ? [{ label: words.open, choices: handlers.map(handler => ({
+        label: handler.label, icon: handler.icon, run: () => options.open(path, handler.id),
+      })) }] : []),
+    ]
   }
 }
 

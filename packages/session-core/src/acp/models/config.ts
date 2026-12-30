@@ -8,7 +8,6 @@ export const liveSettingChannelSchema = z.enum([
   'reload-session',
   'unsupported',
 ]);
-export type LiveSettingChannel = z.infer<typeof liveSettingChannelSchema>;
 
 /** Wire-safe result returned after a live setting intent reaches the runtime authority. */
 export const liveSettingResultSchema = z.discriminatedUnion('status', [

@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, type WebPreferences } from 'electron';
 import { log } from '@main/lib/logger';
 import { appPartition, appResourceUrl } from '@shared/extensions/partition';
 import type { ExtensionManifest } from '@shared/extensions/manifest';
@@ -6,7 +6,7 @@ import { BACKGROUND_PAGE_ARG, EXTENSION_BRIDGE_EVENT_CHANNEL } from '@shared/ext
 import { serverAppBackground } from './server-app-background';
 import { configureAppSession } from './app-session';
 import { appsService, pageStorageAccount } from './apps-root';
-import { resolveAppBridgePreload } from '../app-pages/webview';
+import { hardenAppDocumentPreferences, resolveAppBridgePreload } from '../app-pages/webview';
 import type { AppBundle } from '../app-pages/partitions';
 import { backgrounds, type BackgroundRuntime } from './app-background-registry';
 import { postToWindow } from './app-page-link';
@@ -14,7 +14,6 @@ import { tellWindowBackgrounds, windowRunsBackgrounds } from './app-window-link'
 import { screenOf } from '../../../../../shared/device-kind';
 
 export type { BackgroundRuntime } from './app-background-registry';
-export { appBackgroundWebContentsId, runningAppBackgrounds } from './app-background-registry';
 
 /**
  * 一个扩展**一个**常驻后台实例 —— 「跨会话共享的活实例」的载体。
@@ -124,24 +123,17 @@ function startAppBackground(manifest: ExtensionManifest, bundle: AppBundle): voi
   // 第一批请求就走在没有网络闸的 session 上。
   configureAppSession(bundle);
 
-  const win = new BrowserWindow({
-    show: false,
-    webPreferences: {
-      partition: appPartition(manifest.id, pageStorageAccount()),
-      preload: preloadPath,
-      // Its `gugu` is the background page's: no tab, no gesture (`VerbFacts.hosts`).
-      additionalArguments: [BACKGROUND_PAGE_ARG],
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      webviewTag: false,
-      // 后台没有界面,也就没有理由让它把自己画出来或弹出任何东西。
-      backgroundThrottling: false,
-    },
-  });
-
-  // 后台页不许开新窗口:它没有界面,任何「弹一个出来」都不是它该有的动作。
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  const preferences: WebPreferences = {
+    partition: appPartition(manifest.id, pageStorageAccount()),
+    // 后台没有界面,也就没有理由让它把自己画出来或弹出任何东西。
+    backgroundThrottling: false,
+  };
+  hardenAppDocumentPreferences(preferences);
+  preferences.preload = preloadPath;
+  // Its `gugu` is the background page's: no tab, no gesture (`VerbFacts.hosts`).
+  preferences.additionalArguments = [BACKGROUND_PAGE_ARG];
+  // Opening no window and staying on its bundle comes with the App session (webview-policy.ts).
+  const win = new BrowserWindow({ show: false, webPreferences: preferences });
 
   win.webContents.on('render-process-gone', (_event, details) => {
     // 说出来而不是静默重启:一个反复崩溃的后台会变成看不见的重启循环。

@@ -108,6 +108,24 @@ describe('the window keeps each signed-in account\'s page sign-in for a switch',
     expect(fs.readdirSync(path.join(userData, 'page-sign-ins')).filter(name => name.startsWith(B))).toEqual([])
   })
 
+  it('reopens only the pictures of the right kind, and drops a removed mark with the next description', async () => {
+    const { call } = await register(() => A)
+    const { createPageSignIns } = await import('../../../../apps/desktop/electron/account-process/page-sign-ins')
+    await call('human-auth-session:write', mirror(A, 1))
+    const reopen = () => createPageSignIns(userData).list()[0]?.space
+    const person = { kind: 'personal', name: null, avatarUrl: 'https://example.test/portrait.png' }
+    const logo = 'data:image/png;base64,AA==', logoDark = 'data:image/png;base64,AQ=='
+    await call('page-sign-ins:describe', A, { ...person, logo })
+    expect(reopen()).toEqual(person)
+    const lab = { kind: 'organization', name: 'Lab' }
+    await call('page-sign-ins:describe', A, { ...lab, logo, logoDark, avatarUrl: person.avatarUrl })
+    expect(reopen()).toEqual({ ...lab, logo, logoDark })
+    await call('page-sign-ins:describe', A, { ...lab, logo: 'blob:temporary' })
+    expect(reopen()).toEqual(lab)
+    await call('page-sign-ins:describe', A, { ...person, avatarUrl: 'https://example.test/avatar?token=private' })
+    expect(reopen()).toEqual({ kind: 'personal', name: null })
+  })
+
   it('keeps the sign-in just made when the account shown is not left for it', async () => {
     let may = true
     const { call } = await register(() => A, async () => may)

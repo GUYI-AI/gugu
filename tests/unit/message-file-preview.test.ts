@@ -9,6 +9,7 @@ import type { PreviewFile } from '@/components/chat/MessageFilePreview'
 // 字节、链接、交给系统应用都经 lib/attachmentBytes(一个入口);这里把它换掉,判的是预览自己的状态机。
 const bytesMocks = vi.hoisted(() => ({
   attachmentBytes: vi.fn(), downloadAttachment: vi.fn(),
+  previewText: (blob: Blob) => blob.text(),
   videoAddress: vi.fn(),
   openAttachmentInSystemApp: vi.fn(),
   openAttachmentImage: vi.fn(), openViewerFromClick: vi.fn(), workingCopyImageItem: vi.fn(),

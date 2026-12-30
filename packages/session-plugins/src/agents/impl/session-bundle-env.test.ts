@@ -108,6 +108,24 @@ it.each([
   expect(config.compaction[setting]).toBeCloseTo(expected, 8);
 });
 
+// A serve/attach delivery sends this with every prompt, so it must be the model the config names — whoever wrote it.
+it.each([
+  ['mimocode', 'MIMOCODE_CONFIG_CONTENT'],
+  ['kilocode', 'KILO_CONFIG_CONTENT'],
+] as const)('reports the model %s’s session config names', (provider, key) => {
+  const materialize = (input: ReturnType<typeof bundle>) => pluginRegistry.get(provider)!.behavior.sessionBundle!
+    .materialize({ surface: 'tui', lifecycle: 'fresh', cwd: CWD }, input);
+  const written = bundle();
+  written.env = { ...written.env, [key]: JSON.stringify({ model: 'gugu-platform/platform-model' }) };
+  written.model = null;
+  const platform = materialize(written);
+  expect(JSON.parse(platform.env[key]!).model).toBe('gugu-platform/platform-model');
+  expect(platform.promptModel).toBe('gugu-platform/platform-model');
+  const unpicked = bundle();
+  unpicked.model = null;
+  expect(materialize(unpicked).promptModel).toBeUndefined();
+});
+
 it('passes a subscription model window and threshold to Codex on reopen', () => {
   const input = bundle();
   input.env = {
@@ -193,21 +211,6 @@ it('asks before shell commands in OpenCode’s plan tier, as in edit', () => {
     expect(permission('plan')).toMatchObject({ bash: 'ask' });
     expect(permission('plan')).toEqual(permission('edit'));
   }
-});
-
-describe.each(['acp', 'tui'] as const)('OpenCode own mode on %s', surface => {
-  const native = {
-    permission: { edit: 'deny' },
-    agent: { general: { permission: { bash: 'ask' } }, explore: { permission: { read: 'deny' } } },
-  };
-  it.each([{}, native])('preserves native OpenCode permissions: %j', settings => {
-    const input = bundle();
-    input.env = { ...input.env, OPENCODE_CONFIG_CONTENT: JSON.stringify(settings) };
-    const { env } = pluginRegistry.get('opencode')!.behavior.sessionBundle!
-      .materialize({ surface, lifecycle: 'fresh', cwd: CWD, harnessVersion: '1.19.6' }, { ...input, autonomy: { permissionMode: 'own' } });
-    const { permission, agent } = JSON.parse(env.OPENCODE_CONFIG_CONTENT!);
-    expect({ permission, agent }).toEqual(settings);
-  });
 });
 
 it('denies what OpenCode 1.x would ask for in a subagent, and leaves 2.x and full access alone', () => {

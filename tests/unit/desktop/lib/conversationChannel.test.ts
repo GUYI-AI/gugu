@@ -31,14 +31,15 @@ function topicBus() {
     return () => { listening.delete(one) }
   }
   const on = (topic: string) => [...listening].filter(one => one.topic === topic)
+  const fell = (topic: string) => { if (standing.delete(topic)) for (const { onState } of on(topic)) onState?.('fell') }
   return {
-    listen: listen as Connection['listen'],
+    listen: listen as Connection['listen'], fell,
     stands: (topic: string) => standing.has(topic),
     onSettled: (listener: (topics: readonly string[]) => void) => { waves.add(listener); return () => { waves.delete(listener) } },
     emit: (topic: string, event: string, payload: unknown) => { for (const one of on(topic)) if (one.event === '*' || one.event === event) one.onEvent(payload, event) },
     /** The channel's join is answered, alone: after a fall, when it stood. */
     stood: (topic: string) => {
-      if (standing.delete(topic)) for (const { onState } of on(topic)) onState?.('fell')
+      fell(topic)
       standing.add(topic)
       for (const { onState } of on(topic)) onState?.('stood')
     },
@@ -418,6 +419,34 @@ describe('a conversation\'s channel', () => {
     r.stop()
   })
 
+  it('a return queued behind a write but sent after the channel stood covers that join', async () => {
+    const r = rig()
+    const write = Promise.withResolvers<void>()
+    const extra = Promise.withResolvers<{ events: never[]; truncated: boolean }>()
+    try {
+      r.subscribed(); await settle()
+      r.ports.land.mockImplementationOnce(() => write.promise)
+      r.emit('message', message(6, 6)); await settle()
+      r.bus.fell(`chat:${CHAT}`)
+      r.wake()
+      r.join()
+      expect(r.ports.eventsSince).not.toHaveBeenCalled()
+      write.resolve(); await settle()
+      expect(r.ports.eventsSince.mock.calls).toEqual([[6]])
+
+      // Another topic was slow to answer. Finishing the wave must not put a second read ahead of the live row.
+      r.ports.eventsSince.mockImplementationOnce(() => extra.promise)
+      r.answer(`chat:${CHAT}`); await settle()
+      r.emit('message', message(7, 7)); await settle()
+      expect(r.landed.map(span => span.evs)).toEqual([[7]])
+      expect(r.ports.eventsSince.mock.calls).toEqual([[6]])
+    } finally {
+      write.resolve()
+      extra.resolve({ events: [], truncated: false })
+      r.stop()
+    }
+  })
+
   it('when the app wakes, reads what it missed without waiting for its channel to stand again', async () => {
     const r = rig(undefined, async ev => ({ truncated: false, events: ev === 5
       ? [readConversationEvent(CHAT, 'message', message(6, 6), B) as never] : [] }))
@@ -688,4 +717,23 @@ describe('what reaches only me on user:', () => {
     stop()
     expect(bus.topics()).toEqual([])
   })
+})
+
+it('times only the first validated live copy of a pending send by this viewer', async () => {
+  const { startChatSendTiming, chatSendTimings } = await import('../../../../apps/desktop/src/lib/chatSendTiming')
+  const r = rig()
+  startChatSendTiming('m-7')
+  try {
+    const pending = chatSendTimings.get('m-7')!
+    r.emit('message', message(7, 6))
+    expect(pending.echo).toBeUndefined()
+    r.emit('message', message(7, 7, { sender_user_id: B }))
+    const first = pending.echo
+    expect(first).toEqual(expect.any(Number))
+    r.emit('message', message(7, 8, { sender_user_id: B }))
+    expect(pending.echo).toBe(first)
+  } finally {
+    chatSendTimings.delete('m-7')
+    r.stop()
+  }
 })

@@ -123,7 +123,8 @@ it.each(['zh-CN', 'en-US'] as const)('actual folder, computer, group plus and ro
   const computerRow = page.getByRole('menuitem', { name: longDeviceName, exact: true })
   await expect.element(computerRow).toBeVisible()
   const computer = await readPopup(computerRow.element(), `${locale}-computer-submenu`)
-  expect.soft(computer.width).toBe(200)
+  // A computer list is as wide as its names, up to a bound.
+  expect.soft(computer.width).toBe(420)
   assertClipped(textLabel(computerRow.element()))
   expect.soft(computerRow.element().querySelector('[title]')).toBeNull()
   await closeMenus()

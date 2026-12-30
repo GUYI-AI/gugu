@@ -17,7 +17,7 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
   const copy = { version: 'sessionError.codexUpgrade', missing: 'taskError.codexMissing',
     permission: 'taskError.codexPermission', configuration: 'taskError.codexConfiguration',
     protocol: 'taskError.codexProtocol', exited: 'taskError.codexExited', timeout: 'taskError.codexTimeout',
-    unknown: 'taskError.codexStartFailed',
+    unreachable: 'sessionError.chatgptUnreachable', unknown: 'taskError.codexStartFailed',
     'provider-missing': 'sessionError.codexProviderMissing',
     'provider-mismatch': 'sessionError.codexProviderMismatch',
     'provider-policy': 'sessionError.codexProviderPolicy' } as const;
@@ -31,6 +31,18 @@ export function sessionStartupFailureCopy(reason: unknown, translate: SessionTra
  */
 export function sessionStartFailureLine(error: { message: string }, translate: SessionTranslate): string {
   return error.message.trim() || translate('sessionError.startFailedRetry');
+}
+
+/** Only these two routing diagnostics go behind Details. A discovery failure alone says nothing about connectivity. */
+export function sessionStartSummary(error: { message: string; startupReason?: unknown; cause?: unknown }, translate: SessionTranslate,
+): { text: string; details: string } | null {
+  const details = error.message.trim();
+  const kind = codexStartupKind(error);
+  if (kind === 'unreachable') return { text: sessionStartupFailureCopy(error, translate), details };
+  if ((kind === null || kind === 'unknown') && /(?:^|:\s)workspace routing discovery failed\s+code=-32603(?:, codexStartupKind=unknown)?$/.test(details)) {
+    return { text: translate('sessionError.routingDiscoveryFailed'), details };
+  }
+  return null;
 }
 
 /** Creation errors are application failures, unlike raw failed-turn contents in the transcript. */

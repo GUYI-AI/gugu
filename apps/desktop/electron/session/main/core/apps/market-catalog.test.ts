@@ -227,12 +227,19 @@ describe('CloudExtensionMarket.list', () => {
     const bytes = await zipOf({ 'manifest.json': '{}' });
     const site = siteOf([
       appOf('rich', [versionFor(bytes, 'rich', '1.0.0', { icon: 'media/rich/abc.png' })], {
+        cover: 'media/rich/cover.jpg',
+        gallery: [{ src: 'media/rich/one.png', zh: '按周查看', en: 'View a week' }, { src: 'media/rich/old.png', hide: true }],
         deprecated: { note: '换用 better-one', replacedBy: 'better-one' },
       }),
     ]);
     const { extensions: apps } = await marketOf(site).list();
     expect(apps[0]).toMatchObject({
       iconUrl: 'https://download.example/market/media/rich/abc.png',
+      coverUrl: 'https://download.example/market/media/rich/cover.jpg',
+      gallery: [
+        { src: 'https://download.example/market/media/rich/one.png', zh: '按周查看', en: 'View a week' },
+        { src: 'https://download.example/market/media/rich/old.png', hide: true },
+      ],
       releaseNotes: 'notes for 1.0.0',
       deprecated: { note: '换用 better-one', replacedBy: 'better-one' },
       compat: null,

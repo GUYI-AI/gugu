@@ -508,8 +508,12 @@ body[data-state='doc'] .doc-message, body.gone .modes { display: none; }
   .files { position: relative; }
   .files.has-picks .files-toolbar > * { visibility: hidden; }
   .pick-bar { position: absolute; z-index: 1; top: 2px; inset-inline: 8px; height: 32px; box-sizing: border-box; margin: 0; padding: 0 0 0 var(--em-spacing-sm); flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  /* Where the actions do not fit they scroll sideways (all of them are also in the selection's context menu); ✕ stays at the end. */
-  .pick-bar > .pick-close { position: sticky; inset-inline-end: 0; margin-inline-start: auto; background: linear-gradient(var(--em-selected), var(--em-selected)) var(--em-background); }
+  .pick-bar > .pick-count { margin-inline-end: auto; }
+  .pick-bar button { padding-inline: 10px; border-radius: 6px; }
+  .pick-bar button:has(gugu-icon) { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 30px; padding: 0; }
+  .pick-bar gugu-icon { width: 14px; height: 14px; }
+  .pick-bar > .pick-close { position: sticky; inset-inline-end: 0; background: linear-gradient(var(--em-selected), var(--em-selected)) var(--em-background); }
+  .pick-bar button:enabled:is(:hover, [aria-expanded='true']) { background-color: var(--em-hover); }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* One row by priority: the way back, the name, Read/Edit and ⋯ keep their room (the name shrinks to an ellipsis, the

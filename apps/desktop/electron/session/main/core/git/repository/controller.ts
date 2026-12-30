@@ -43,16 +43,6 @@ export const gitRepositoryController = createRPCController({
     }
   },
 
-  getProjectRootHead: async (projectId: string) => {
-    const project = projectManager.getProject(projectId);
-    if (!project) return err({ type: 'not_found' as const });
-    try {
-      return ok({ head: await project.getProjectRootHead() });
-    } catch (e) {
-      return err({ type: 'git_error' as const, message: gitErrorMessage(e) });
-    }
-  },
-
   getDefaultBranch: async (projectId: string) => {
     const project = projectManager.getProject(projectId);
     if (!project) return err({ type: 'not_found' as const });

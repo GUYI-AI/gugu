@@ -177,7 +177,7 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     }
   }
 
-  function put(message: MessageItem, ev?: number): ImMessageWrite[] {
+  function put(message: MessageItem, ev?: number, sendConfirmation = false): ImMessageWrite[] {
     requireId(message.id)
     requireId(message.chat_id)
     if (!Number.isSafeInteger(message.seq)) throw new Error('Invalid message sequence')
@@ -187,6 +187,11 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
     // does a row stored with it inline before overlays existed.
     const sender = message.agent_sender ?? old?.message.agent_sender
     if (sender) store.putOverlay(message.chat_id, message.id, sender)
+    // A send can return its original row before it gets an event number. A later edit or retraction
+    // may already be here by the time that reply reaches the write queue.
+    if (sendConfirmation && old && message.ev === undefined && (old.message.ev !== undefined || old.message.edited_at || old.message.retracted_at)) {
+      return [{ type: 'put', message: folded([old.message])[0]! }]
+    }
     // Receipts only move forward and an arrival without overlays keeps the stored ones: the same merge as the view.
     const { agent_sender: _mine, ...body } = mergeMessageState(old?.message, message)
     const stored = store.putRow(storedForm({ ...body, agent_sender: null } as MessageItem))
@@ -258,13 +263,12 @@ export function messageStoreOperations(store: MessageStoreAdapter, retain: numbe
       applyAccess({ chatId, sourceChatId })
       if (!departed(sourceChatId)) store.clearDeparture(chatId)
     }
-    const listed = new Set(topics)
-    return store.accessChildren(sourceChatId).map(child => child.chatId)
-      .filter(chatId => !listed.has(chatId) && !departed(chatId) && (asked === null || chatId === asked)).map(removeChat)
+    const known = store.accessChildren(sourceChatId).map(child => child.chatId)
+    return missingTopics(known, topics, asked).filter(chatId => !departed(chatId)).map(removeChat)
   }
 
   function write(operation: ImMessageWrite, ev?: number): ImMessageWrite[] {
-    if (operation.type === 'put') return put(operation.message, ev)
+    if (operation.type === 'put') return put(operation.message, ev, operation.sendConfirmation)
     if (operation.type === 'patch') return patch(operation.id, operation.fields)
     if (operation.type === 'chatAccess') return applyAccess(operation.access)
     if (operation.type === 'topicList') return topicList(operation.sourceChatId, operation.topics, operation.asked)
@@ -386,27 +390,41 @@ function writtenChat(write: ImMessageWrite): string {
     : write.type === 'topicList' ? write.sourceChatId : write.chatId
 }
 
+// A partial reply can remove only the requested topic. Plan and apply the same removals.
+function missingTopics(known: readonly string[], topics: readonly string[], asked: string | null): string[] {
+  const listed = new Set(topics)
+  return known.filter(id => (asked === null || asked === id) && !listed.has(id))
+}
+
+function chatsOfWrites(writes: ImMessageBatch['writes'], children: (chatId: string) => readonly string[]): Set<string> {
+  const chats = new Set<string>()
+  for (const write of writes) {
+    const id = writtenChat(write)
+    chats.add(id)
+    if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
+    if (write.type === 'topicList') {
+      // A listed topic only needs its access row and departure key. A later write
+      // in the same batch can drop a topic that this write has just linked.
+      if (writes.length > 1) for (const topic of write.topics) chats.add(topic)
+      for (const child of missingTopics(children(id), write.topics, write.asked)) chats.add(child)
+    }
+    if (write.type === 'chatAccess' && write.access.unreadable) {
+      for (const child of children(id)) chats.add(child)
+    }
+  }
+  return chats
+}
+
 /**
- * Chats an ingest reads or writes: its rows' chats, the topics a topic list names (it notes each one's source, known
- * here or not), every topic below a chat it touches (an access change can remove them) and each such chat's source
- * (whose departure decides an observer topic's).
+ * Load the histories the synchronous merge may touch. Only a departure or a topic list
+ * can remove child histories. Opening a readable group changes only its own view.
  */
 export function chatsOfBatch(batch: ImMessageBatch, children: (chatId: string) => readonly string[],
   source: (chatId: string) => string | null): Set<string> {
-  const chats = new Set<string>()
-  const visit = (write: ImMessageWrite) => {
-    chats.add(writtenChat(write))
-    if (write.type === 'chatAccess' && write.access.sourceChatId) chats.add(write.access.sourceChatId)
-    if (write.type === 'topicList') for (const topic of write.topics) chats.add(topic)
-  }
-  for (const write of batch.writes) visit(write)
+  const chats = chatsOfWrites(batch.writes, children)
   for (const range of [...batch.ranges ?? [], ...batch.verified ?? []]) chats.add(range.chatId)
   if (batch.channel) chats.add(batch.channel.chatId)
-  const queue = [...chats]
-  while (queue.length) {
-    const chatId = queue.pop()!
-    for (const child of children(chatId)) if (!chats.has(child)) { chats.add(child); queue.push(child) }
-  }
+  if (batch.openedFrom) chats.add(batch.openedFrom.chatId)
   for (const chatId of [...chats]) { const parent = source(chatId); if (parent) chats.add(parent) }
   return chats
 }

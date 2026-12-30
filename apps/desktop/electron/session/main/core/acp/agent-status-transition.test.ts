@@ -40,7 +40,7 @@ it('reports a disconnected retry even when the previous turn had already errored
 it('a start failing again on an automatic retry carries the same error: the engine\'s, not where and how long it waited', () => {
   const error = { type: 'spawn_failed' as const, message: 'Auth token revoked' };
   const lostAfter = (waited: string) => summary({ lifecycle: 'lost', queuedPromptCount: 1, failure: { kind: 'start-failed',
-    message: `Start failed while opening the engine session, after ${waited}: Auth token revoked`, error } });
+    message: `Start failed while opening the agent session, after ${waited}: Auth token revoked`, error } });
   const replaying = summary({ lifecycle: 'replaying', queuedPromptCount: 1 });
   const first = deriveAcpAgentStatusActions(replaying, lostAfter('0.2s in this step, 0.3s since the start began'));
   const retry = deriveAcpAgentStatusActions(replaying, lostAfter('0.1s in this step, 0.4s since the start began'));
@@ -107,4 +107,15 @@ it('projects the real turn ending when the intermediate ready state was coalesce
       { event: { type: 'error', payload: { message: 'Turn failed' } } },
     ]);
   }
+});
+
+it('parks a turn that another follows, and goes idle when none does', () => {
+  const working = summary({ lifecycle: 'working' });
+  const continuing = summary({ continuing: true });
+  expect(deriveAcpAgentStatusActions(working, continuing)).toMatchObject([
+    { kind: 'event', event: { type: 'stop', payload: { backgroundTasks: 1 } } },
+  ]);
+  expect(deriveAcpAgentStatusActions(continuing, summary())).toMatchObject([
+    { kind: 'event', event: { type: 'background', payload: { backgroundTasks: 0 } } },
+  ]);
 });

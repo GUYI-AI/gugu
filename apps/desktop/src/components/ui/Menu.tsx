@@ -33,8 +33,12 @@ const viewportMenuWidth = 'max-w-[calc(100vw-16px)]'
 // A phone has no hover to show a cut label's tooltip (MenuTextLabel): there a menu takes its rows' width, 240 at least.
 const mainMenuWidth = 'w-[240px] [:root[data-phone-root]_&]:w-max [:root[data-phone-root]_&]:min-w-[240px]'
 const submenuWidth = 'w-[200px]'
+// A list of computers (`fitRows`): as wide as its rows, up to a bound, because the name is what a person picks by.
+const fitRowsWidth = 'w-max max-w-[min(420px,calc(100vw-16px))]'
 const mainMenuPopup = cn(menuPopup, mainMenuWidth, viewportMenuWidth)
 const submenuPopup = cn(menuPopup, submenuWidth, viewportMenuWidth)
+// With an icon and a product edition, reserve space before async choices arrive.
+const wideSubmenuPopup = cn(menuPopup, 'w-[260px]', viewportMenuWidth)
 const menuItem = cn('gg-menu-item', menu.menuRow)
 const menuItemIcon = cn('gg-menu-item-icon', menu.menuRowIcon)
 const menuItemLabel = cn('gg-menu-item-label', menu.menuRowLabel)
@@ -351,11 +355,14 @@ type MenuSearchState = NonNullable<ReturnType<typeof useMenuSearch>['search']>
 
 /** A row that opens a nested menu beside it (header ⋯ →「话题」); the nested popup uses the same surface and rows.
  * `search` puts a MenuSearch over the rows (a long list); the caller filters the children by its value. */
-export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, search, children }: {
+export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, popupClassName, wide, fitRows, onIntent, search, children }: {
   icon?: ReactNode
   label: ReactNode
   popupStyle?: CSSProperties
   popupClassName?: string
+  wide?: boolean
+  fitRows?: boolean
+  onIntent?: () => void
   search?: MenuSearchState
   'data-testid'?: string
   children: ReactNode
@@ -364,14 +371,14 @@ export function MenuSubmenu({ icon, label, 'data-testid': testId, popupStyle, po
   const submenuPositionerStyle = useMenuLayerStyle()
   return (
     <MenuPrimitive.SubmenuRoot>
-      <MenuPrimitive.SubmenuTrigger className={cn('group/menu-item', menuItem, menu.menuSubmenuRow)} data-testid={testId}>
+      <MenuPrimitive.SubmenuTrigger onPointerEnter={onIntent} onFocus={onIntent} className={cn('group/menu-item', menuItem, menu.menuSubmenuRow)} data-testid={testId}>
         {icon != null && <span className={menuItemIcon}>{icon}</span>}
         {isPlainLabel(label) ? <MenuTextLabel>{label}</MenuTextLabel> : <span className={menuItemLabel}>{label}</span>}
         <ChevronRight size={14} aria-hidden className={menu.menuRowChevron} />
       </MenuPrimitive.SubmenuTrigger>
       <MenuPrimitive.Portal container={portalContainer}>
         <MenuPrimitive.Positioner className="gg-menu-positioner" positionMethod="fixed" collisionPadding={8} style={submenuPositionerStyle}>
-          <MenuPrimitive.Popup className={cn(submenuPopup, search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={popupStyle}>
+          <MenuPrimitive.Popup className={cn(wide ? wideSubmenuPopup : submenuPopup, fitRows && cn(fitRowsWidth, 'min-w-[200px]'), search && searchableMenuClassName, popupClassName)} data-occludes-browser-page style={popupStyle}>
             {search && <MenuSearch {...search} />}
             {children}
           </MenuPrimitive.Popup>
@@ -455,6 +462,7 @@ type DropdownMenuContentProps = Omit<MenuPrimitive.Popup.Props, 'className' | 's
   backdropRef?: Ref<HTMLDivElement>
   /** How far the popup stays from the window's edges; 0 for a drawer that lies on them. */
   collisionPadding?: number
+  fitRows?: boolean
 }
 
 export function DropdownMenuContent({
@@ -470,6 +478,7 @@ export function DropdownMenuContent({
   backdropClassName,
   backdropRef,
   collisionPadding = 8,
+  fitRows,
   ...props
 }: DropdownMenuContentProps) {
   const portalContainer = useUiPortalContainer()
@@ -492,7 +501,7 @@ export function DropdownMenuContent({
         <OpenLayer />
         <MenuPrimitive.Popup
           ref={useProbedRef('app-menu', ref)}
-          className={cn(mainMenuPopup, className)}
+          className={cn(mainMenuPopup, fitRows && cn(fitRowsWidth, 'min-w-[240px]'), className)}
           data-slot="dropdown-menu-content"
           data-occludes-browser-page
           style={style}

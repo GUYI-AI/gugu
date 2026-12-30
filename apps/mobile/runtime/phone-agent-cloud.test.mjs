@@ -203,7 +203,7 @@ test('a phone clock 4 h 17 min fast refreshes the owner token once, not on every
   } finally { await cloud.close() }
 })
 
-test('only the exact native publication refusal stops ordinary delivery retries', async () => {
+test('only the exact native publication refusal carries its own code', async () => {
   const denial = 'native_conversation_publication_denied'
   const errors = [{ code: '42501', message: denial }, { code: '42501', message: 'other' }, { code: '500', message: denial }]
   const cloud = createPhoneAgentCloud(config, () => undefined, async url =>

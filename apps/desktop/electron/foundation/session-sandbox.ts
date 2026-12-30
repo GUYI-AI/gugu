@@ -22,12 +22,17 @@ export function sessionLaunchSandboxed(sessionId: string): boolean | null {
   return sandbox === undefined || sandbox === 'starting' ? null : sandbox !== 'open'
 }
 
+let reporter: ((sessionId: string, sandboxed: boolean) => void) | undefined
+/** Who is told how each engine start runs (`sessionpage/agent-sandbox-report.ts`). */
+export const setSessionLaunchReporter = (report: typeof reporter): void => { reporter = report }
+
 /**
  * Said at every engine start, so the answer is how this session's engine really runs.
  * 'starting' comes before the session's tools work again: until its plan is known, it may call none.
  */
 export function recordSessionSandbox(sessionId: string, sandbox: SessionSandbox | 'open', launch: object): void {
   launches.set(sessionId, { sandbox, launch })
+  if (sandbox !== 'starting') reporter?.(sessionId, sandbox !== 'open')
 }
 
 /** The launch is over. A sandboxed session's tools stay shut until its next start has a plan. */

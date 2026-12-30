@@ -18,6 +18,8 @@ export interface SessionArchivalState {
   /** Host projection of the durable outbox, sampled before fetching cloud rows. */
   cloudRevision?: number
   intervals: SessionArchiveInterval[]
+  /** The current interval already removed group seats and kept the bound identity. */
+  detached?: boolean
   removedIdentity?: RemovedSessionIdentity | null
 }
 

@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import type { TFunction } from 'i18next'
 import { saveWithFeedback } from '../../lib/files/saveFeedback'
 import { chatDisplayName } from '@/session/renderer/lib/chat/chat-name'
-import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmentInSystemApp, openViewerFromClick, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
+import { attachmentBytes, downloadAttachment, openAttachmentImage, openAttachmentInSystemApp, openViewerFromClick, previewText, sourceKeyOf, videoAddress, workingCopyImageItem } from '../../lib/attachmentBytes'
 import { sentFileCopy } from '../../lib/sentFileCopies'
 import { FileReadRevokedError, MissingFileObjectError, isFileIntegrityError, isFileReadRefusal, revisionSha, type FileMetadata, type FileProgress } from '@gugu/core/shared/fileResolver'
 import { rendererLogger } from '../../lib/log'
@@ -116,6 +116,7 @@ function progressOf(read: ReadProgress | undefined, size: number, t: TFunction<'
   const { done, total, stalled } = read
   // The line carrying them is stuck: said in place of "reading" until bytes flow again.
   const label = t(stalled ? 'chatArea.filePreview.stalled' : 'chatArea.filePreview.loading')
+  if (stalled && !done && !total) return { loadingLabel: label }
   const bytes = formatAttachmentSize(done)
   return total > 0
     ? { loadingLabel: label + ' ' + bytes + ' / ' + formatAttachmentSize(total), loadingFraction: done / total }
@@ -204,7 +205,7 @@ function videoLineFailed(video: HTMLVideoElement, signed: boolean, mark: { break
 const leaseExpired = (row: PreviewRead | null | undefined): row is PreviewRead & { renew: NonNullable<PreviewRead['renew']> } =>
   !!row?.renew && serverNow() >= (row.expiresAt ?? Infinity)
 
-async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, progress?: FileProgress): Promise<PreviewRead> {
+async function readPreview(file: PreviewFile | HostedPreviewFile, kind: DocumentPreviewKind, isLive: () => boolean, progress: FileProgress): Promise<PreviewRead> {
   // A video whose bytes are on this machine (held, sent from here, or kept from an earlier open) plays from their address;
   // one only in the object store, from its signed link. One kept on another machine is read whole, with its progress.
   if (kind === 'video' && file.source.kind !== 'hosted' && !file.document && !sentFileCopy(file.source, revisionSha(file.fileMetadata))) {
@@ -212,6 +213,8 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
     if (address) return { content: null, ...address }
   }
   const { blob, acknowledged, updatedAt } = await previewBytes(file, { shown: true, progress })
+  // Other previews may share the read. Only a view still showing this revision needs to decode its bytes.
+  if (!isLive()) return { content: null, acknowledged }
   if (kind === 'image' || kind === 'audio' || kind === 'video') {
     const url = URL.createObjectURL(blob), release = async () => URL.revokeObjectURL(url)
     return kind === 'video' ? { content: null, videoUrl: url, expiresAt: Infinity, acknowledged, release } : { content: url, acknowledged, release }
@@ -223,7 +226,7 @@ async function readPreview(file: PreviewFile | HostedPreviewFile, kind: Document
     const text = unknownFileText(await blob.arrayBuffer())
     return text === null ? { content: null, binary: true, acknowledged } : { content: text, text: true, acknowledged }
   }
-  return { content: kind === 'text' || kind === 'markdown' || kind === 'html' ? await blob.text() : await blob.arrayBuffer(), acknowledged, updatedAt }
+  return { content: kind === 'text' || kind === 'markdown' || kind === 'html' ? await previewText(blob, acknowledged) : await blob.arrayBuffer(), acknowledged, updatedAt }
 }
 
 /** The host's preview wherever a file opens: messages, the chat's folder and an App's peek. */
@@ -394,7 +397,7 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       // Sibling chunks can finish after a failed attempt, even while its replacement is reading.
       let reading = true
       try {
-        return await readPreview(readingFile, readingKind, (done, total, stalled) => {
+        return await readPreview(readingFile, readingKind, () => live, (done, total, stalled) => {
           if (live && reading) setProgress({ done, total, stalled })
         }).finally(() => { reading = false })
       } catch (error) {

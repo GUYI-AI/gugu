@@ -10,16 +10,18 @@ import { LiveWindowModel } from '../../features/live-window/model';
 import { AgentConversationView } from '@renderer/lib/chat/agent-conversation-view';
 import { loadChatUi } from '@renderer/lib/chat/chat-transcript';
 
-const state = vi.hoisted(() => ({ model: null as unknown as LiveWindowModel }));
+const state = vi.hoisted(() => ({ model: null as unknown as LiveWindowModel, page: undefined as { state: string } | undefined, shown: false }));
 vi.mock('@renderer/lib/machine-routing', async (importOriginal) => ({ ...await importOriginal<object>(), machineRegistry: { machineOf: () => null } }));
 vi.mock('../../features/sessions/stores/session-agent-bindings', () => ({ sessionAgentBindings: { bindingFor: () => ({ agentUserId: 'agent' }) } }));
+vi.mock('../../features/sessions/stores/session-selectors', () => ({ getSessionPageStore: () => state.page }));
 vi.mock('../../features/remote-hosts/remote-hosts-store', () => ({ remoteHostsStore: { connectionState: () => 'connected' } }));
 vi.mock('../../features/live-window/desktop-context', () => ({ bindDesktopLiveWindowActivity: () => {} }));
 vi.mock('../../features/browser/agent-browser-state', () => ({ agentBrowserState: (browserId: string) => browserId.startsWith('agent-page') ? 'lent' : 'idle' }));
 vi.mock('../../features/live-window/desktop-transport', () => ({ desktopLiveWindowTransport: () => ({}), desktopSourceTab: (_device: unknown, _session: unknown, kind: string) => ({ kind: kind === 'computer' ? 'computer-use.preview' : 'browser', args: {} }) }));
 vi.mock('../../features/live-window/use-live-window-conversation', () => ({
   liveWindowConversationKey: () => 'chat',
-  useLiveWindowConversation: () => {
+  useLiveWindowConversation: ({ context }: { context: { shown: boolean } }) => {
+    state.shown = context.shown;
     const snapshot = useSyncExternalStore(state.model.subscribe, state.model.getSnapshot);
     return { ...snapshot, sources: snapshot.sources.map(source => ({ ...source, picture: <div>Live picture</div> })),
       conversation: Object.assign(state.model, { setSourceTab: () => {} }), dispatch: state.model.dispatch.bind(state.model) };
@@ -50,7 +52,19 @@ const topPage = (x: number, y: number) => {
 };
 let root: Root | undefined, host: HTMLDivElement | undefined;
 let dispose = () => {};
-afterEach(() => { besidePane.pane.resolvedTabs = []; besidePane.pane.closed = []; act(() => root?.unmount()); dispose(); host?.remove(); root = undefined; host = undefined; });
+afterEach(() => { state.page = undefined; besidePane.pane.resolvedTabs = []; besidePane.pane.closed = []; act(() => root?.unmount()); dispose(); host?.remove(); root = undefined; host = undefined; });
+
+it('asks for the live picture of a session this page is creating only once its host has the row', async () => {
+  state.model = new LiveWindowModel('desktop');
+  const creating = observable({ state: 'unregistered' });
+  state.page = creating;
+  host = document.body.appendChild(document.createElement('div'));
+  root = createRoot(host);
+  await act(async () => root!.render(<DesktopLiveWindowConversation kind="acp-chat"><div /></DesktopLiveWindowConversation>));
+  expect(state.shown).toBe(false);
+  await act(async () => runInAction(() => { creating.state = 'unprovisioned'; }));
+  expect(state.shown).toBe(true);
+});
 
 it('paints the desktop small window above a real long user message', async () => {
   await page.viewport(1280, 960);

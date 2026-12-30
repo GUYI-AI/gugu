@@ -42,7 +42,7 @@ import {
   powerMonitor,
   protocol,
 } from 'electron'
-import { deviceKind } from '../shared/device-kind'
+import { deviceKind, screenOf } from '../shared/device-kind'
 import './device-free-credits' // load order only: used by ./device-free-credits-host
 import './device-actions/capability-ask' // load order only: used by ./local-session-actions
 import './device-actions/runtime' // load order only: used by ./device-actions-runtime-host
@@ -62,7 +62,7 @@ import { createBetaTypingDiagnosticsHandler } from './beta-typing-diagnostics'
 import { BETA_TYPING_DIAGNOSTICS_BUILD, typingDiagnosticsEnabled } from '../shared/beta-typing-diagnostics'
 import { registerErrorSummaryReporting } from './error-summary-reporting-host'
 import { registerProductEvents } from './product-events-host'
-import { registerErrorSummaryConsent } from './error-summary-consent-host'
+import { accountErrorSummaryAllowed, registerErrorSummaryConsent } from './error-summary-consent-host'
 import './lib/fatal-triage' // Preserve the process-failure handler's early module evaluation.
 import { join } from 'path'
 import 'electron-updater' // load order only: used by ./update-host
@@ -72,7 +72,7 @@ import { writePageStorage } from './page-storage-on-quit'
 import { createDesktopAccountProcessHost } from './account-process/account-process-host'
 import { accountDirectory } from './account-process/account-processes'
 import { createPageSignIns } from './account-process/page-sign-ins'
-import { serveAccountWindowCalls } from './account-ready'
+import { reportAccountErrorSummary, serveAccountWindowCalls } from './account-ready'
 import { ACCOUNT_PROCESS_HOME_CHANNEL } from '../shared/account-process-mode'
 import '@shared/extensions/app-places' // load order only: used by ./sessionpage-boot-continuation
 import './harness-catalog-probe-env' // load order only: used by ./emdash-bridge-loader
@@ -81,7 +81,7 @@ import './installer-failure-log' // load order only: used by ./update-host
 import './macDmgUpdater' // load order only: used by ./update-host
 import './macWebAuthn' // load order only: used by ./mac-webauthn-host
 import { installDeepLinkHost } from './deep-link-host'
-import { linkHandedOver } from './own-server-host'
+import { linkHandedOver, setServerLeaveGate } from './own-server-host'
 import { registerAppServicesIpcHandlers, registerAuthLinkIpcHandlers } from './app-services-ipc'
 import '../shared/update-state' // load order only: used by ./update-host
 import './renderer-protocol' // load order only: used by ./desktop-ready-stages
@@ -120,7 +120,6 @@ import {
 } from '@gugu/core'
 import { createDeviceSelfHost } from './device-self-host'
 import { edition as windowEdition } from '@gugu/edition/window'
-import { startInstallationCapabilities } from '@gugu/core/cloud/optionalServices'
 import '@gugu/core/cloud/chatChannels' // load order only: used by ./wechat/handoff-host
 import { isOwnPage, registerAuxWindowShow } from './aux-window'
 import { forwardWindowSeen } from './animation-visibility'
@@ -155,7 +154,6 @@ import {
 import './sessionpage/agent-rename-notice' // load order only: used by ./sessionpage/session-identity-events
 import './sessionpage/codex-pty-provisioning' // load order only: used by ./sessionpage-platform-recovery-host
 import './sessionpage/session-tui-host-start' // load order only: used by ./sessionpage-pty-start
-import './sessionpage/boot-owner' // load order only: used by ./sessionpage-ready-stages
 import './sessionpage/sessionpage-agent-archival' // load order only: used by ./sessionpage-ready-stages
 import type { startSessionpageAgentArchivalSync } from './sessionpage/sessionpage-agent-archival'
 import './sessionpage/local-session-source' // load order only: used by ./sessionpage-ready-stages
@@ -350,7 +348,7 @@ const SERVER_MODE = process.env.GUGU_SERVER_MODE === '1'
 // Said by the window as it starts the process of an account its closure holds (account-processes.ts): no work runs here.
 const ACCOUNT_HELD = process.env.GUGU_ACCOUNT_HELD === '1'
 
-const userDataDir = configureDesktopUserData(SERVER_MODE, writeSharedUserDataPointer)
+configureDesktopUserData(SERVER_MODE, writeSharedUserDataPointer)
 // @@@logging (#2382) - 日志要尽早起来,但必须在 userData 定好之后(日志文件就落在 userData/logs 里)。
 // installConsoleBridge:存量 console.* 立刻进文件(逐个改成结构化调用是增量的事)。
 // 未捕获异常/未处理拒绝在这之前是彻底静默的 —— 打包后连崩在哪都不知道。
@@ -405,7 +403,7 @@ registerFileViewerMenus(app, () => hostCopy().fileViewerMenu, (error) => {
 declare const __GUGU_TIER__: string
 declare const __GUGU_BUILD_DISTRIBUTION__: string
 
-configureDesktopRuntimeEnvironment(userDataDir, __GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__, message => console.log(message))
+configureDesktopRuntimeEnvironment(__GUGU_TIER__, __GUGU_BUILD_DISTRIBUTION__, message => console.log(message))
 // ────────────────────────────────────────────────────────────────────────────
 
 const hasSingleInstanceLock = acquireDesktopInstance(SERVER_MODE)
@@ -416,7 +414,6 @@ const state = {
   mainRendererDocument: 0,
   // F33: Renderer-pushed identity. Undefined means the window has not reported; null means signed out.
   pushedHumanAuth: undefined as PushedRuntimeAuth,
-  humanAuthRevision: 0,
   sessionLifeBooted: false,
   desktopClosureBootReady: false,
   desktopClosureService: undefined as ReturnType<EmdashBridgeModule['createDesktopAccountClosureHost']> | undefined,
@@ -534,10 +531,6 @@ bindElectronSupabaseAuth(async (forceRefresh) =>
 // The backend refused a main request's token as expired: the window that pushed it renews it (no window: a server, whose own
 // refresher renews before exp).
 onElectronAccessTokenExpired(requestRendererAuthRenewal)
-// The installation's optional services (official models, hosting, billing): read once, retried until answered.
-const capabilitiesLogger = createLogger('installation-capabilities')
-void app.whenReady().then(() => startInstallationCapabilities(error =>
-  capabilitiesLogger.error({ err: error }, 'capabilities() unreadable; optional services stay hidden, retrying')))
 const questionCardSync = startDesktopQuestionCardSync(readAuth)
 void app.whenReady().then(() => questionCardSync.wake())
 app.once('will-quit', questionCardSync.stop)
@@ -694,10 +687,7 @@ provideBrowserKeychainHelper(() => deviceActionsRuntime().macHelper())
 
 const restartForAccount = createAccountRestart({
   log: relaunchLogger,
-  serverMode: SERVER_MODE,
   exitForSupervisor: () => exitOnSignal('SIGTERM', EXIT_RESTART),
-  terminalsGivenTimeToStop,
-  relaunch: () => scheduleDesktopRelaunch(relaunchLogger),
 })
 const startDeviceRuntimeWhenRendererReady = createDeviceRuntimeStarter(() => ({
   SERVER_MODE,
@@ -787,6 +777,7 @@ registerAuthLinkIpcHandlers({ mainWindow: () => state.mainWindow, linkScheme: ()
 const {
   remoteFileTempRoot, desktopFiles, nativeFiles, uploadHeldFile, resumeDeclaredUploads, sessionSocialBridge,
 } = installDesktopFileHost({
+  macHelper: () => deviceActionsRuntime().macHelper(),
   readAuth,
   requireAuth,
   accountProcessDevice: accountProcessHost?.deviceId,
@@ -909,17 +900,17 @@ const errorSummaryConsent = registerErrorSummaryConsent({
   owner: () => state.pushedHumanAuth === undefined ? undefined : signedIn.accountId(),
 })
 registerErrorSummaryReporting({
-  serverMode: SERVER_MODE,
+  screen: screenOf(),
   tier: __GUGU_TIER__,
   distribution: __GUGU_BUILD_DISTRIBUTION__,
   owner: () => state.pushedHumanAuth === undefined ? undefined : signedIn.accountId(),
+  toWindow: { allowed: accountErrorSummaryAllowed, send: reportAccountErrorSummary },
 })
 registerProductEvents({ serverMode: SERVER_MODE, tier: __GUGU_TIER__, distribution: __GUGU_BUILD_DISTRIBUTION__ })
 const humanAuthSessionIpc = createHumanAuthSessionIpc({
   toAuth: runtimeAuthFromSupabaseTokens,
   set: (auth) => {
     state.pushedHumanAuth = auth
-    state.humanAuthRevision += 1
     errorSummaryConsent.identityChanged()
     // The account processes follow the window's identity the moment it changes, not once it is written to disk. Never
     // rejects: a start that fails is shown on the window by the host itself.
@@ -941,7 +932,8 @@ const humanAuthSessionIpc = createHumanAuthSessionIpc({
     desktopClosureHost,
   }),
 })
-const stopTerminals = async () => accountProcessHost ? accountProcessHost.stopTerminals() : sessionBridge().stopTerminalsBeforeLeaving()
+// Only the window’s own page asks (account-session-ipc.ts), and a window always has its account processes.
+const stopTerminals = () => accountProcessHost!.stopTerminals()
 /** Before an account is left: its Claude terminals stop. When they did not, the window says so and the account is not left. */
 async function terminalsStopped(): Promise<boolean> {
   try {
@@ -960,14 +952,17 @@ async function terminalsGivenTimeToStop(): Promise<void> {
   const left = await Promise.race([stopped, sleep(TERMINALS_LEFT_MS, 'not stopped in time', { ref: false })])
   if (left !== null) relaunchLogger.warn({ reason: left }, 'The account was left with a Claude terminal running')
 }
+/** Before another account is shown, on this server or another: the person agrees to what it interrupts. */
+async function mayLeaveAccount(): Promise<boolean> {
+  const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
+  if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
+  return terminalsStopped()
+}
+if (accountProcessHost) setServerLeaveGate(mayLeaveAccount)
 registerAccountSessionIpcHandlers({
   terminalsStopped,
   terminalsGivenTimeToStop,
-  mayLeaveAccount: async () => {
-    const count = await accountProcessHost!.busySessions().then((sessions) => sessions.length, () => null)
-    if (count !== 0 && !await confirmInterrupt(state.mainWindow, interruptCopy(hostCopy(), 'accountSwitch', count))) return false
-    return terminalsStopped()
-  },
+  mayLeaveAccount,
   state,
   accountId: signedIn.accountId,
   humanAuthSessionIpc,
@@ -1334,7 +1329,7 @@ const startDesktop = createDesktopReadyStages({
 })
 
 const sessionpageReady = createSessionpageReadyStages({
-  ACCOUNT_HELD, accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
+  accountId, readAuth, desktopAuthProvider, getSessionpageAuth, localDeviceId, sshMachineStore,
   getSessionpageLocalDelivery, onSessionpageSessionLive, crossMachine, localSessionPeers, deviceActionCaller,
   deviceActionsRuntime, setLocalSessionActionDispatcher, ensureSessionpageSessionReady, kickInboxForAgent,
   settleSessionLifeSources, desktopClosureHost, appPresence, notifyPasswordVault, tellRenamedAgentsSession,

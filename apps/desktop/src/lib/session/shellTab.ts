@@ -142,10 +142,6 @@ export function useShellTabOf(store: ShellTabStore): SidebarTab {
   return useSyncExternalStore(store.subscribe, store.get)
 }
 
-export function useShellTab(): SidebarTab {
-  return useShellTabOf(useShellTabStore())
-}
-
 export function useShellTabIs(tab: SidebarTab): boolean {
   const store = useShellTabStore()
   return useSyncExternalStore(store.subscribe, () => store.get() === tab)

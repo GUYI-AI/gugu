@@ -2169,8 +2169,22 @@ export function ChatRoot(props: ChatRootProps) {
       }
     };
     const clickTarget = outerEl ?? el;
+    // The browser owns summary activation (including Enter and Space). The view owns
+    // the open state across virtual row mounts, and remeasures the row when it changes.
+    const onToggle = (event: Event) => {
+      const box = event.target as HTMLDetailsElement;
+      const id = box.dataset.markdownDisclosure;
+      if (!id || viewState().isCollapsed(id) === box.open) return;
+      disclose(box, id);
+      // Revealing the body may itself push an older reply past the preview limit.
+      if (box.open) handleUserCardClick(box);
+    };
+    clickTarget.addEventListener('toggle', onToggle, true);
     clickTarget.addEventListener('click', onClick);
-    onCleanup(() => clickTarget.removeEventListener('click', onClick));
+    onCleanup(() => {
+      clickTarget.removeEventListener('toggle', onToggle, true);
+      clickTarget.removeEventListener('click', onClick);
+    });
 
     // Drawn again after being skipped (@@@skipped-scroller): content-visibility moves no ResizeObserver, so this is
     // the wake for a page whose stream ended while it was away.

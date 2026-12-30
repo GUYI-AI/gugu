@@ -28,7 +28,7 @@ function createChatState(_context: unknown, { uri }: { uri: string }) {
       history: { seed: vi.fn(), append: vi.fn(), prepend: vi.fn() },
       activeTurn: { set: vi.fn() },
     },
-    session: { setPendingPrompt: vi.fn(), setPendingMessages: vi.fn(), setBackgroundTasks: vi.fn() },
+    session: { setPendingPrompt: vi.fn(), setPendingMessages: vi.fn(), setBackgroundTasks: vi.fn(), setCondition: vi.fn() },
     dispose: vi.fn(),
   }
   states.set(uri, state)

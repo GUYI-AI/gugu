@@ -216,10 +216,6 @@ vi.mock('@main/core/agents/plugin-registry', () => ({
       },
       plugins: {
         installPlugin: installPluginMock,
-        uninstallPlugin: vi.fn(),
-        isPluginInstalled: vi.fn(),
-        getPluginVersion: vi.fn(),
-        getPluginPath: vi.fn(),
       },
     },
   })),

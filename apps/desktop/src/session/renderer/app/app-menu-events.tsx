@@ -37,13 +37,11 @@ import { machineRegistry } from '@renderer/lib/machine-routing';
 import { machineLink, machineLinkState, onMachineReconnected } from '@renderer/lib/machine-clients';
 import { useNavigate } from '@renderer/lib/layout/navigation-provider';
 import { revealSessionpage } from '@/hooks/useSessionpageReveal';
-import { useShowModal } from '@renderer/lib/modal/modal-provider';
 import { openShellSettings } from '@renderer/lib/open-shell-settings';
 import {
   menuCloseChannel,
   menuCloseHandlerChannel,
   menuOpenSettingsChannel,
-  menuQuitRequestedChannel,
   notificationFocusSessionChannel,
   appFileHeardElsewhereChannel,
   appFileWatchElsewhereChannel,
@@ -66,7 +64,6 @@ import { listenForBrowserNotices } from '@renderer/features/browser/browser-noti
 
 export function AppMenuEvents() {
   const { navigate } = useNavigate();
-  const showConfirmQuitModal = useShowModal('confirmActionModal');
 
   // 应用菜单「设置…」(⌘,):设置是壳的弹窗,在哪个 tab 上按都开它。本页常驻挂载(切走只是藏起来),
   // 所以这条 IPC 在「消息」「通讯录」上一样收得到。
@@ -81,19 +78,6 @@ export function AppMenuEvents() {
   // 否则关窗。和在页面里直接按 ⌘W 走的是同一个结果。
   // 认领「关闭」:主进程只在有人认领时才把 ⌘W 交过来,否则自己关窗(登录页、崩溃、重载时 ⌘W 照样能关)。
   useEffect(() => bindNativeCloseMenu(), []);
-
-  useEffect(() => {
-    return events.on(menuQuitRequestedChannel, () => {
-      showConfirmQuitModal({
-        title: 'Quit gugu?',
-        description: 'Active terminal sessions and running agents will stop when the app quits.',
-        confirmLabel: 'Quit',
-        onSuccess: () => {
-          void rpc.app.quit();
-        },
-      });
-    });
-  }, [showConfirmQuitModal]);
 
   useEffect(() => {
     return events.on(browserLinkCopiedChannel, ({ kind }) => {

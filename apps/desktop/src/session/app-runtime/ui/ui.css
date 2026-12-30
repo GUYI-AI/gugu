@@ -58,6 +58,8 @@
 /* 文字输入：浏览器对鼠标点进去也报 :focus-visible，焦点由光标 + 墨色边框表示（见「表单」） */
 :where(input:not([type='checkbox'], [type='radio'], [type='range'], [type='button'], [type='submit'], [type='reset'], [type='color'], [type='file'], [type='image']), textarea, [contenteditable]):where(:focus-visible) { outline: none; }
 :where([hidden]):not([hidden='until-found']) { display: none; }
+/* 没打开的对话框不显示：.card / .row / .stack / .list 给的 display 会盖掉浏览器那条 dialog:not([open])。 */
+:where(dialog):not([open], [popover]) { display: none; }
 
 /* ── 文字 ──────────────────────────────────────────────────────────────────────────────── */
 :where(h1, h2, h3, h4, h5, h6) { margin: 0 0 var(--em-spacing-sm); color: var(--em-foreground); font-weight: 600; }
@@ -202,6 +204,21 @@
   cursor: pointer;
 }
 :where(select[multiple], select[size]:not([size='1'])) { padding: 4px; background-image: none; }
+/* 弹出层 = 咕咕的菜单（session-ui recipes/menu：浮层面、4 内距、surface 圆角、lift 投影不描边；行 36 高、control 圆角、高亮叠 --press、选中行尾一个勾）。
+   不认 base-select 的内核（iOS、旧 WebView）整段不生效，弹出层用系统的。 */
+@supports (appearance: base-select) {
+  :where(select:not([multiple], [size])), :where(select:not([multiple], [size]))::picker(select) { appearance: base-select; }
+  :where(select:not([multiple], [size])) { align-items: center; overflow: hidden; white-space: nowrap; }
+  :where(select)::picker-icon { display: none; }
+  :where(select)::picker(select) {
+    box-sizing: border-box; max-height: min(420px, 60vh); overflow-y: auto; margin-block: 4px; padding: 4px;
+    border: 0; border-radius: var(--em-radius-surface); background: var(--em-background-1); color: var(--em-foreground); box-shadow: var(--em-shadow-lift);
+  }
+  :where(select:not([multiple], [size])) :where(option) { white-space: normal; display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 36px; padding: 8px 12px; border-radius: var(--em-radius-control); cursor: pointer; outline: none; }
+  :where(select:not([multiple], [size])) :where(option:hover:not(:disabled), option:focus-visible) { background-color: var(--em-press); }
+  :where(select:not([multiple], [size])) :where(option:disabled) { opacity: 0.4; cursor: default; }
+  :where(select:not([multiple], [size])) :where(option)::checkmark { content: ''; order: 1; margin-inline-start: auto; width: 5px; height: 10px; border: solid var(--em-foreground); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+}
 
 /* 勾选框 = 咕咕通讯录多选的那颗圈（ContactSearch.tsx 的 SelectionCheckbox）：18 圆、选中填墨 + 反相勾 */
 :where(input[type='checkbox']:not([role='switch']), input[type='radio']) {
@@ -411,6 +428,10 @@
 :where(gugu-avatar):not(:defined) { min-width: var(--em-avatar-sm); min-height: var(--em-avatar-sm); }
 :where(gugu-device-picker:not([hidden])) { display: inline-flex; max-width: 100%; vertical-align: middle; }
 :where(gugu-device-picker):not(:defined) { min-height: 28px; }
+:where(gugu-agent-picker:not([hidden])) { display: inline-flex; max-width: 100%; vertical-align: middle; }
+:where(gugu-agent-picker):not(:defined) { min-height: 32px; }
+:where(gugu-member-picker:not([hidden])) { display: inline-flex; max-width: 100%; vertical-align: middle; }
+:where(gugu-member-picker):not(:defined) { min-height: 32px; }
 :where(gugu-time) { white-space: nowrap; font-variant-numeric: tabular-nums; }
 :where(gugu-empty) {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--em-spacing-sm);

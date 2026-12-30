@@ -163,6 +163,11 @@ export interface HarnessSandbox {
   bring: readonly string[];
   /** Variables it takes its temp folder from, besides TMPDIR. */
   tmpEnv?: readonly string[];
+  /**
+   * Its own public switches against requests of its own that no turn needs (telemetry, error reports, catalogs): inside, the
+   * person would be asked about each host. `env` is `NAME=value`; `args` go after its command line.
+   */
+  quiet: { env?: readonly string[]; args?: readonly string[] };
   /** What this start tells it to read of Gugu's own files, from where its adapter put that. */
   given(start: { sessionMeta?: unknown; capabilitySpawnEnv?: Readonly<Record<string, string>> }): readonly string[];
   evidence: string;

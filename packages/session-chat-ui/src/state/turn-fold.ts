@@ -86,7 +86,7 @@ function startPhaseLabel(starting: StartPhase, translate: (key: string, vars?: R
   return phase === 'restoring' ? translate('transcript.startingStep', { phase: translate('transcript.restoring'), step }) : step;
 }
 
-type ProcessHead = Pick<TurnProcessItem, 'live' | 'sending' | 'starting' | 'placeholder' | 'startedAt' | 'endedAt' | 'idleMs' | 'outcome'>;
+type ProcessHead = Pick<TurnProcessItem, 'live' | 'sending' | 'starting' | 'placeholder' | 'startedAt' | 'endedAt' | 'idleMs' | 'retrySince' | 'outcome'>;
 
 export function tickingHead(process: ProcessHead): boolean {
   return !!process.live && !process.sending && Number.isFinite(process.startedAt);
@@ -103,6 +103,9 @@ export function turnProcessLabel(
   if (process.sending) {
     const phase = agent ? translate('transcript.sendingToAgent', { agent }) : translate('transcript.sendingPrompt');
     return process.starting ? translate('transcript.startingStep', { phase, step: startPhaseLabel(process.starting, translate) }) : `${phase}…`;
+  }
+  if (live && process.retrySince !== undefined) {
+    return translate('transcript.turnRetrying', { elapsed: formatElapsed(now - process.retrySince) });
   }
   const end = live ? now : endedAt;
   if (startedAt === undefined || end === undefined || !Number.isFinite(startedAt) || !Number.isFinite(end)) {

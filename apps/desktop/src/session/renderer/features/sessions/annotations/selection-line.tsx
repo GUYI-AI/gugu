@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { closeOnOutsidePress } from '@gugu/session-shared/open-layer';
 import { useBackLayer } from '@/components/ui/sheetStack';
 import { PhoneViewportContext } from '@/mobile/usePhoneViewport';
 import type { AnnotationConversation } from '@shared/browser-annotation';
@@ -87,10 +88,11 @@ function SelectionLine({ line }: { line: Line }) {
   useEffect(() => line.marked && mark(line.marked), [line]);
   useEffect(() => {
     const doc = line.within.ownerDocument;
-    const outside = (event: Event) => { if (!(event.target as Element | null)?.closest?.('[data-selection-line]')) close(line); };
-    doc.addEventListener('pointerdown', outside, true);
-    doc.addEventListener('wheel', outside, true);
-    return () => { doc.removeEventListener('pointerdown', outside, true); doc.removeEventListener('wheel', outside, true); };
+    const inside = (event: Event) => Boolean((event.target as Element | null)?.closest?.('[data-selection-line]'));
+    const wheel = (event: Event) => { if (!inside(event)) close(line); };
+    const dismissal = closeOnOutsidePress(doc, inside, () => close(line));
+    doc.addEventListener('wheel', wheel, true);
+    return () => { dismissal(); doc.removeEventListener('wheel', wheel, true); };
   }, [line]);
   const { box } = line, width = line.placement === 'bottom' ? Math.min(560, window.innerWidth - 16) : Math.min(320, Math.max(0, box.width - 16));
   // The foot of the box stands above the words and above the keyboard: `box` was measured before the keyboard came up.

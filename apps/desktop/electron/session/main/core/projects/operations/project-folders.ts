@@ -6,14 +6,12 @@ import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { computeWorkspaceKey } from '@main/core/workspaces/workspace-key';
 import { db } from '@main/db/client';
 import { projects, sessions, workspaces } from '@main/db/schema';
-import { events } from '@main/lib/events';
 import type {
   AttachProjectFolderError,
   DetachProjectFolderError,
   ProjectFolder,
   ProjectFolderNotFound,
 } from '@shared/core/projects/project-folders';
-import { projectFoldersChangedChannel } from '@shared/core/projects/projectEvents';
 import type { WorkspaceKind } from '@shared/core/workspaces/workspaces';
 import { getDirectoryStatus } from '../path-utils';
 import { ensureRepositoryWorkspace } from './ensure-repository-workspace';
@@ -114,15 +112,6 @@ async function projectRootFolder(projectId: string): Promise<{ workspaceId: stri
   const workspaceId = ensureRepositoryWorkspace(project);
   const [rootRow] = await db.select({ path: workspaces.path }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
   return { workspaceId, path: rootRow?.path ?? project.path };
-}
-
-/** 这条工作区记录属于哪个项目(挂上的,或是它的根目录);不是项目的文件夹 = undefined。App 的 `{ folder }` 文件位置只认这些。 */
-export async function projectFolderOfWorkspace(workspaceId: string): Promise<{ projectId: string; workspaceId: string; path: CanonicalPath } | undefined> {
-  const [row] = await db.select({ path: workspaces.path, projectId: workspaces.projectId }).from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
-  if (!row?.path) return undefined;
-  if (row.projectId) return { projectId: row.projectId, workspaceId, path: row.path };
-  const [root] = await db.select({ id: projects.id }).from(projects).where(and(eq(projects.repositoryWorkspaceId, workspaceId), eq(projects.rootFolderDetached, false))).limit(1);
-  return root ? { projectId: root.id, workspaceId, path: row.path } : undefined;
 }
 
 /** 根目录在前,挂上的按挂上的先后。 */
@@ -296,7 +285,6 @@ export async function attachProjectFolder(
   if (outcome.changed) {
     activitySignal({ event_id: randomUUID(), kind: 'project.folder_attached', object_id: projectId,
       related_object_id: outcome.ref.workspaceId, occurred_at: Date.now() });
-    events.emit(projectFoldersChangedChannel, { projectId });
     await publishProjectVisibility(projectId);
   }
   const [folder] = await describeFolders(projectId, [outcome.ref]);
@@ -316,7 +304,6 @@ export async function detachProjectFolder(
       .where(and(eq(projects.id, projectId), eq(projects.rootFolderDetached, false))).returning({ id: projects.id });
     if (changed.length > 0) activitySignal({ event_id: randomUUID(), kind: 'project.folder_detached', object_id: projectId,
       related_object_id: workspaceId, occurred_at: Date.now() });
-    events.emit(projectFoldersChangedChannel, { projectId });
     await publishProjectVisibility(projectId);
     return ok();
   }
@@ -342,7 +329,6 @@ export async function detachProjectFolder(
   activitySignal({ event_id: randomUUID(), kind: 'project.folder_detached', object_id: projectId,
       related_object_id: workspaceId, occurred_at: Date.now() });
 
-  events.emit(projectFoldersChangedChannel, { projectId });
   await publishProjectVisibility(projectId);
   return ok();
 }

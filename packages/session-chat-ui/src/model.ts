@@ -160,7 +160,7 @@ export type ChatMessage = {
   sentChat?: string;
   /** View-only disclosure of the completed thinking/execution segment. */
   conversationProcess?: Pick<TurnProcessItem, 'id' | 'live' | 'starting' | 'sending' | 'placeholder' | 'startedAt' | 'endedAt'
-    | 'idleMs' | 'outcome' | 'steps' | 'empty' | 'toggleId' | 'foldedMessageIds'>;
+    | 'idleMs' | 'retrySince' | 'outcome' | 'steps' | 'empty' | 'toggleId' | 'foldedMessageIds'>;
   /**
    * View-only split of one agent-conversation reply (owner 0 号图): `head` draws the name and the
    * process line, each `body` only a bubble. The process steps go between them, so they never land
@@ -571,6 +571,7 @@ export type TurnProcessItem = {
   starting?: StartPhase;
   outcome?: TranscriptTurnOutcome['kind'];
   idleMs?: number;
+  retrySince?: number;
   /** Work start on the runtime clock, or the boundary of a later segment. Never use the view mount time. */
   startedAt?: number;
   /** 这一轮什么时候结束的（并进来的话是最后一个回合的 `endedAt`）。缺席 = 不知道。 */
@@ -639,6 +640,8 @@ export type SessionConditionItem = {
   hasVisibleHistory: boolean;
   /** 运行时/provider 自己那句原文，给排查用（悬停可见），❌ 不摊进正文。 */
   detail: string;
+  /** What was raised, shown under the row only once the reader opens 详情; absent = the row has no such word. */
+  raw?: string;
   /**
    * 宿主已经按界面语言写好的那句话，替换 code 的默认说法。只给「这一刻的状态」要带数字 / 名字的条件用
    * （例如别的机器断线时「和 Linux 1 的连接断了，5 秒后重连」，#6264）；缺省 = 按 code 取默认文案。

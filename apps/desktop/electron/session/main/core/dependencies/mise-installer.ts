@@ -1,6 +1,7 @@
 import { runProgram } from '../../../../foundation/run-program';
 import { constants as fsConstants } from 'node:fs';
 import { access, chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { setTimeout as sleep } from 'node:timers/promises';
 import path from 'node:path';
 import { app } from 'electron';
 import { log } from '@main/lib/logger';
@@ -380,7 +381,7 @@ class MiseInstallOperation {
   }
 
   private installOutputHandler(): (line: string) => void {
-    let lastPhase: string | undefined;
+    let lastPhase: InstallProgressReport['phase'] | undefined;
     let lastActivity: string | undefined;
     // 进度**不许倒退**(capability.ts 的 INSTALL_PHASES 顺序即先后)。npm 后端一次装两样东西:
     // node 先下完装好,包才开始 `checking package` —— 原样转发就会让界面从「安装中」跳回
@@ -393,9 +394,11 @@ class MiseInstallOperation {
       // 94.8 MiB` comes after node's `installing` and is held back from the UI below, but its counts are progress.
       const activity = miseLineActivity(line);
       if (activity !== lastActivity) { lastActivity = activity; this.touch(); }
-      if (lastPhase && phaseRank(report.phase) < phaseRank(lastPhase)) return;
-      lastPhase = report.phase;
-      this.progress(report);
+      const behind = lastPhase !== undefined && phaseRank(report.phase) < phaseRank(lastPhase);
+      // The package is fetched after Node was installed: keep the word already shown, but say what has arrived.
+      if (behind && report.bytesDone === undefined) return;
+      if (!behind) lastPhase = report.phase;
+      this.progress(behind ? { ...report, phase: lastPhase! } : report);
     };
   }
 
@@ -538,12 +541,22 @@ class MiseInstallOperation {
     }
   }
 
+  /** Every account's process installs into the computer's folder: one that finds another at this agent waits, and
+   * then finds it installed. */
+  private async lockWork(): Promise<() => Promise<void>> {
+    for (;;) {
+      try { return await lockLocalFile(this.work, 'immediate', error => this.abort.abort(error)); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ELOCKED') throw error; }
+      await sleep(1_000, undefined, { signal: this.operationSignal });
+    }
+  }
+
   async perform(): Promise<MiseOperationResult> {
     try {
       this.signal.throwIfAborted();
-      try { await access(this.mise); } catch { throw new Error('Bundled installation engine is missing. Reinstall Gugu.'); }
+      try { await access(this.mise); } catch { throw new Error('The bundled installer is missing. Reinstall Gugu.'); }
       await mkdir(this.work, { recursive: true });
-      this.releaseLock = await lockLocalFile(this.work, 'immediate', error => this.abort.abort(error));
+      this.releaseLock = await this.lockWork();
       try { await access(this.config); } catch { await writeFile(this.config, ''); }
       if (this.operation === 'uninstall') {
         const selected = this.request.selectedPath;

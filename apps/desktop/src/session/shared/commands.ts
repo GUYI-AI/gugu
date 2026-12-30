@@ -82,8 +82,8 @@ export const COMMANDS = defineCommands({
   'app.sessionHistory': {
     whenSessionPageHidden: 'reveal',
     label: 'Agent history',
-    labelKey: 'sidebar.sessionHistory',
-    description: 'View {brand} agents and local Claude Code / Codex sessions in one list: open them, restore archived ones, or import ones not yet imported',
+    labelKey: 'sessionHistory.title',
+    description: 'View {brand} agents and the Claude Code / Codex sessions on this computer in one list: open them, restore archived ones, or import ones not yet imported',
     iconKey: 'history',
     category: 'Navigation',
   },

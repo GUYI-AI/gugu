@@ -389,49 +389,6 @@
   background: var(--card);
 }
 
-:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  width: 100%;
-  min-height: 44px;
-  padding: var(--spacing-sm);
-  border: 0;
-  border-bottom: 1px solid var(--border);
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  color: var(--fg);
-  cursor: pointer;
-}
-:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice:last-child { border-bottom: 0; }
-:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice:disabled { opacity: 0.5; cursor: default; }
-/* 选中态 = 填满的圆点打勾,❌ 不是行尾挂一个勾(orca ChoiceRow 的 radio)。 */
-:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-radio {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1.5px solid var(--text-muted);
-  border-radius: var(--radius-circle);
-  color: var(--primary-fg);
-}
-/* @@@live-accent 「当前选中」是 design.md 里 live 的第四种(currently selected)。
-   ⚠️ 原来是绿(--ok) —— 而同一个 app 里「我发出的 / 主操作」用的是黑白 --primary,
-   同一件事两套颜色语言。 */
-:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-radio[data-on] {
-  border-color: var(--live);
-  background: var(--live);
-}
-:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-radio svg { width: 12px; height: 12px; }
-:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-:is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-label {
-  font-size: var(--font-body);
-  font-weight: 600;
-  color: var(--fg);
-}
 :is(.gg-aw, .gg-aw-model-choices) .gg-aw-choice-desc {
   font-size: var(--font-caption);
   color: var(--text-secondary);
@@ -447,10 +404,6 @@
   padding: var(--spacing-xs) var(--spacing-xs) 0 0;
 }
 /* The Work sheet is portalled outside the page's .gg-aw ancestor. */
-.gg-aw-model-choices .gg-aw-choice { white-space: normal; }
-.gg-aw-model-choices .gg-aw-choice-body { overflow-wrap: anywhere; }
-.gg-aw-model-choices .gg-aw-choice-body { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
-.gg-aw-model-choices .gg-aw-choice-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-aw-model-choices .gg-aw-choice-desc { flex-shrink: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gg-aw-model-search { position: sticky; top: 0; z-index: 1; padding: 8px; background: var(--muted); }
 

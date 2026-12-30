@@ -1,11 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { app } from 'electron';
 import { inArray, sql } from 'drizzle-orm';
 import { db } from './client';
 import Database from 'better-sqlite3';
-import { CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME } from './default-path';
-import { sessionDataAccountId, sessionDataDir } from './session-data-dir';
+import { sessionDataAccountId, sessionDataDir, sharedDatabaseBeforeSplit } from './session-data-dir';
 import { accountProcessModeOn } from '../../../../shared/account-process-mode';
 import { isAccountSessionDir } from '../../../../shared/session-layout';
 import { dataPath, type DataName } from '@gugu/core/local/state/localData';
@@ -102,7 +100,7 @@ function adoptFromSharedDatabase<T extends Record<string, unknown>>(
 ): MachineRecordAdoption<T> {
   const found: Partial<T> = {};
   const adoption = { found, remove: () => undefined };
-  const file = [CURRENT_DB_FILENAME, RENAMED_FROM_DB_FILENAME].map(name => join(app.getPath('userData'), name)).find(existsSync);
+  const file = sharedDatabaseBeforeSplit(app.getPath('userData'));
   if (!file) return adoption;
   const source = new Database(file, { readonly: true, fileMustExist: true });
   try {

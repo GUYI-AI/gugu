@@ -185,6 +185,43 @@ export type CloudVersionMatchState = { status: 'idle' } | { status: 'updating' |
  */
 const CLOUD_COMPUTER_REQUEST_TIMEOUT_MS = 20_000
 
+type CloudRequestOptions = {
+  accessToken: () => Promise<string>
+  anonKey?: string | null
+  fetch?: typeof globalThis.fetch
+  requestTimeoutMs?: number
+}
+
+/** One signed request to a control-plane service; `what` names it in the errors. */
+export function createCloudRequest(options: CloudRequestOptions) {
+  // This client owns a total operation deadline, including the response body.
+  const doFetch = options.fetch ?? ((input: string | URL | Request, init?: RequestInit) => egress.fetch(input, { ...init, timeoutMs: 0 }))
+  const timeoutMs = options.requestTimeoutMs ?? CLOUD_COMPUTER_REQUEST_TIMEOUT_MS
+  return async (what: string, method: 'GET' | 'POST' | 'DELETE', url: string, body?: unknown, signal?: AbortSignal): Promise<{ status: number; raw: string }> => {
+    const headers: Record<string, string> = { Authorization: `Bearer ${await options.accessToken()}` }
+    if (options.anonKey) headers.apikey = options.anonKey
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
+    const timeout = AbortSignal.timeout(timeoutMs)
+    let response: Response
+    let raw: string
+    try {
+      response = await doFetch(url, {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: anySignal([signal, timeout]),
+      })
+      raw = await response.text()
+    } catch (error) {
+      if (signal?.aborted) throw error
+      if (timeout.aborted) throw new CloudComputerError(0, 'network', `${what} got no answer within ${Math.round(timeoutMs / 1000)} s`)
+      throw new CloudComputerError(0, 'network', error instanceof Error ? error.message : String(error))
+    }
+    if (!response.ok) throw cloudComputerErrorFromResponse(response.status, raw)
+    return { status: response.status, raw }
+  }
+}
+
 export function createCloudComputerClient(options: {
   baseUrl: string
   /** 此刻登着的用户的 JWT;没登录就抛。 */
@@ -194,32 +231,9 @@ export function createCloudComputerClient(options: {
   fetch?: typeof globalThis.fetch
   requestTimeoutMs?: number
 }): CloudComputerClient {
-  // This client owns a total operation deadline, including the response body.
-  const doFetch = options.fetch ?? ((input: string | URL | Request, init?: RequestInit) => egress.fetch(input, { ...init, timeoutMs: 0 }))
-  const timeoutMs = options.requestTimeoutMs ?? CLOUD_COMPUTER_REQUEST_TIMEOUT_MS
-  const request = async (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<string> => {
-    const headers: Record<string, string> = { Authorization: `Bearer ${await options.accessToken()}` }
-    if (options.anonKey) headers.apikey = options.anonKey
-    if (body !== undefined) headers['Content-Type'] = 'application/json'
-    const timeout = AbortSignal.timeout(timeoutMs)
-    let response: Response
-    let raw: string
-    try {
-      response = await doFetch(`${options.baseUrl}${path}`, {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: anySignal([signal, timeout]),
-      })
-      raw = await response.text()
-    } catch (error) {
-      if (signal?.aborted) throw error
-      if (timeout.aborted) throw new CloudComputerError(0, 'network', `cloud-computer ${method} ${path} got no answer within ${Math.round(timeoutMs / 1000)} s`)
-      throw new CloudComputerError(0, 'network', error instanceof Error ? error.message : String(error))
-    }
-    if (!response.ok) throw cloudComputerErrorFromResponse(response.status, raw)
-    return raw
-  }
+  const send = createCloudRequest(options)
+  const request = async (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal): Promise<string> =>
+    (await send(`cloud-computer ${method} ${path}`, method, `${options.baseUrl}${path}`, body, signal)).raw
   const parseResponse = (raw: string, path: '/state' | '/usage' | '/version-match'): unknown => {
     try {
       return JSON.parse(raw)
@@ -467,11 +481,6 @@ export function cloudComputerFailureKindOf(failure: { reason?: string | null; co
  */
 export function isCloudComputerNotOpen(error: unknown): boolean {
   return error instanceof CloudComputerError && error.code === 'not_open'
-}
-
-/** 管家报 state = error 的那份快照 → 给人看的那一类;没给或不认识的词 = failed。 */
-export function cloudComputerSnapshotFailureKind(snapshot: Pick<CloudComputerSnapshot, 'reason'>): CloudComputerFailureKind {
-  return failureKindOfCode(snapshot.reason ?? null)
 }
 
 /** 一次开通 / 叫醒 / 关掉 / 读状态没成 → 给人看的那一类。 */

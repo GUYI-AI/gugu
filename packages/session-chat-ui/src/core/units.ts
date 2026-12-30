@@ -176,6 +176,7 @@ export type SegmentCtx = {
   condition?: () => SessionCondition | null;
   /** The pending prompt's session is still starting: its live line says so. */
   pendingStarting?: () => TurnProcessItem['starting'];
+  retrySince?: (turnId: string) => number | undefined;
   /**
    * 此刻还在跑的后台任务,连同那张单子展开着没有。同样只有**最后一档**读它 —— 它贴在列表末尾,不是历史。
    * 一条都没有 ⇒ null。

@@ -15,10 +15,10 @@ const MAX_INLINE_PROMPT_BYTES = 16_384;
 const TEMP_DIR_PREFIX = 'gugu-prompt-';
 const CONTEXT_FILE_NAME = 'task-context.md';
 
-/** Build the short pointer message handed to the agent in place of a huge prompt. */
+/** Build the short pointer message handed to the agent in place of a prompt that stays off the command line. */
 function buildPromptPointerMessage(filePath: string): string {
   return (
-    `The full task context was too large to pass on the command line, so it has ` +
+    `The full task context could not be passed on the command line, so it has ` +
     `been written to a file. Read the file at ${filePath} and complete the task ` +
     `described in it.`
   );
@@ -33,21 +33,29 @@ export type SpillLargePromptResult = {
 
 /**
  * `render` writes the prompt as the agent receives it: a first message from a chat is wrapped in its delivery
- * envelope, which stays whole when only the words inside go to the file. A file that cannot be written fails the start.
+ * envelope, which stays whole when only the words inside go to the file. `carries` says what the program's command
+ * line hands on as written; an envelope it cannot carry goes to the file too. A file that cannot be written fails
+ * the start.
  */
 export async function spillLargePrompt(
   prompt: string,
-  render: (text: string) => string = (text) => text
+  render: (text: string) => string = (text) => text,
+  carries: (argument: string) => boolean = () => true
 ): Promise<SpillLargePromptResult> {
   const whole = render(prompt);
-  if (Buffer.byteLength(whole) <= MAX_INLINE_PROMPT_BYTES) return { prompt: whole, cleanup: () => Promise.resolve() };
+  if (Buffer.byteLength(whole) <= MAX_INLINE_PROMPT_BYTES && carries(whole)) {
+    return { prompt: whole, cleanup: () => Promise.resolve() };
+  }
 
   const dir = await mkdtemp(join(tmpdir(), TEMP_DIR_PREFIX));
   const cleanup = () => rm(dir, { recursive: true, force: true });
   try {
     const filePath = join(dir, CONTEXT_FILE_NAME);
-    await writeFile(filePath, prompt, 'utf8');
-    return { prompt: render(buildPromptPointerMessage(filePath)), cleanup };
+    const pointer = buildPromptPointerMessage(filePath);
+    const wrapped = render(pointer);
+    const enveloped = carries(wrapped);
+    await writeFile(filePath, enveloped ? prompt : whole, 'utf8');
+    return { prompt: enveloped ? wrapped : pointer, cleanup };
   } catch (error) {
     await cleanup().catch(() => {});
     throw error;

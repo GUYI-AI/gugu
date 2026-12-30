@@ -167,6 +167,7 @@ describe('a session\'s tab: one folder, two roots', () => {
     (document.querySelector('[data-id="src/main.md"] .file-pick') as HTMLButtonElement).click()
     const labels = [...$('pick-bar').querySelectorAll('button')].map((button) => button.textContent)
     expect(labels).toContain('下载')
+    expect($('pick-bar').querySelector('[aria-haspopup="menu"]')).toBeNull()
     expect(labels).not.toContain('设为临时')
     expect(labels).not.toContain('设为持续保存')
     expect(labels).not.toContain('在聊天中定位')
@@ -228,6 +229,42 @@ describe('a session\'s tab: one folder, two roots', () => {
     const here = { workspace: 'folder:dev-a/w1', path: '/home/me/app', machine: 'Laptop', online: true, thisMachine: true }
     const away = { workspace: 'folder:dev-b/w2', path: '/srv/data', machine: 'Server', online: false, thisMachine: false }
     const rows = () => [...$('file-list').querySelectorAll('.file')].map((row) => row.querySelector('.file-meta')?.textContent)
+
+    test('a group details click selects the exact mount in a reused Files page, even for identical paths', async () => {
+      const local = { ...here, workspace: 'folder:dev-a//srv/data', path: '/srv/data' }
+      const remote = { ...away, workspace: 'folder:dev-b//srv/data', online: true }
+      const chat = { ...group, id: 'details', folders: [local, remote] }
+      const show = (workspace: string, revealRequest: string) => contextChanged!({
+        ...context, workspace: undefined, chat, viewState: { root: 'workspace', workspace, folder: null, revealRequest },
+      })
+      show(remote.workspace, 'first')
+      await until('the other machine', () => names().includes('src') && crumbs()?.at(-1) === 'Server: /srv/data')
+      expect(listed().at(-1)).toEqual({ workspace: remote.workspace, folder: '' })
+      press('src')
+      await until('below the top', () => names().includes('main.md'))
+      show(remote.workspace, 'first')
+      expect(crumbs()?.at(-1)).toBe('src')
+      show(remote.workspace, 'again')
+      await until('a second click returns to the top', () => names().includes('src'))
+      show(local.workspace, 'local')
+      await until('this machine', () => names().includes('src') && crumbs()?.at(-1) === '/srv/data')
+      expect(listed().at(-1)).toEqual({ workspace: local.workspace, folder: '' })
+      expect(gugu.files.onChanged.mock.calls.at(-1)?.[0]).toEqual({ workspace: local.workspace })
+      press('src')
+      await until('the new machine lists its own subfolder', () => names().includes('main.md'))
+      expect(listed().at(-1)).toEqual({ workspace: local.workspace, folder: 'src' })
+    })
+
+    test('a missing target never selects the only other mount', async () => {
+      const before = workspaceListed().length
+      contextChanged!({ ...context, workspace: undefined, chat: { ...group, id: 'stale', folders: [here] },
+        viewState: { root: 'workspace', workspace: away.workspace, revealRequest: 'removed' } })
+      await until('choose instead', () => names().includes('app'))
+      expect(workspaceListed()).toHaveLength(before)
+      contextChanged!(context)
+      switchRoot('chat')
+      await until('back to the chat', () => names().includes('plan.md'))
+    })
 
     test('one folder: no extra level', async () => {
       contextChanged!({ ...context, workspace: undefined, chat: { ...group, folders: [here] } })

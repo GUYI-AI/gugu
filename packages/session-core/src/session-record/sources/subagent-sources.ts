@@ -57,6 +57,7 @@ export function withSubagentSources(
     children.set(id, source);
     const read = source.start({
       onError: error => sink?.onError?.(error),
+      room: () => sink?.room?.(),
       onEntries(entries, size) {
         const mapped = entries.flatMap(entry => projectChildEntry(id, entry));
         if (stopped || children.get(id) !== source) return;
@@ -113,7 +114,6 @@ export function withSubagentSources(
       await Promise.all([...children.values()].map((child) => child.catchUp?.()));
     },
     ...(root.awaiting ? { awaiting: () => !replacement && root.awaiting!() } : {}),
-    ...(root.getLineage ? { getLineage: () => root.getLineage!() } : {}),
     stamp: root.stamp ? () => root.stamp!() : undefined,
     recordPath: root.recordPath ? () => root.recordPath!() : undefined,
     async resumePoint() {

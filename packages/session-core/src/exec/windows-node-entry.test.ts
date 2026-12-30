@@ -160,6 +160,28 @@ describe('resolveWindowsNodeScriptLaunch:上游生成器的壳', () => {
     });
   }
 
+  // cline, CodeBuddy and Kilo Code publish a bin without a suffix; npm writes the same shim for it.
+  it('脚本没有后缀(shebang 写 node 的 bin)也直接起', () => {
+    const entry = TOOL_ENTRY.replace(/\.js$/, '');
+    const text = UPSTREAM_SHIMS['npm cmd-shim 9.0.2']!.join('\r\n').replace('bin\\cli.js', 'bin\\cli');
+    expect(resolveWindowsNodeScriptLaunch(TOOL_SHIM, fs({ [TOOL_SHIM]: text, [TOOL_NODE]: '', [entry]: '' })))
+      .toEqual({ node: TOOL_NODE, entry, env: {} });
+  });
+
+  it('壳用 bun 跑 `.js`(shebang 写 bun 的包)⇒ 照样直接起', () => {
+    const text = UPSTREAM_SHIMS['npm cmd-shim 9.0.2']!.join('\r\n').replace(/\bnode\b/g, 'bun')
+    expect(resolveWindowsNodeScriptLaunch(TOOL_SHIM, fs({ [TOOL_SHIM]: text, [TOOL_ENTRY]: '' })))
+      .toEqual({ node: 'bun', entry: TOOL_ENTRY, env: {} });
+  });
+
+  it('壳用别的解释器跑脚本(sh)⇒ null', () => {
+    const entry = TOOL_ENTRY.replace(/\.js$/, '');
+    const text = UPSTREAM_SHIMS['npm cmd-shim 9.0.2']!.join('\r\n')
+      .replace('bin\\cli.js', 'bin\\cli')
+      .replace(/_prog=[^"]*node(\.exe)?"/g, '_prog=%dp0%\\sh.exe"');
+    expect(resolveWindowsNodeScriptLaunch(TOOL_SHIM, fs({ [TOOL_SHIM]: text, [entry]: '' }))).toBeNull();
+  });
+
   it('咕咕托管:启动器钉的 node + aube 壳的 NODE_PATH 一起带出来', () => {
     expect(resolveWindowsNodeScriptLaunch(LAUNCHER, fs({
       [LAUNCHER]: MANAGED_LAUNCHER_TEXT,
@@ -217,6 +239,16 @@ describe('resolveWindowsHandoffLaunch:哪些壳能直接起 exe、要带上什�
     });
   const lines = (...l: string[]) => [...l, ''].join('\r\n');
   const EXE_LINE = '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*';
+
+  it("folds the `..\\` Gugu's launchers climb with: unfolded the path is longer than the file's own", () => {
+    const launcher = 'C:\\Users\\u\\.gugu-beta\\agents\\mise-bin\\codex.cmd';
+    const exe = 'C:\\Users\\u\\.gugu-beta\\agents\\mise\\data\\installs\\http-gugu-codex\\1\\bin\\codex.exe';
+    expect(resolveWindowsHandoffLaunch(launcher, {
+      platform: 'win32',
+      readShim: () => lines('@echo off', '"%~dp0..\\mise\\data\\installs\\http-gugu-codex\\1\\bin\\codex.exe" %*'),
+      exists: (p) => p === exe,
+    })?.program).toBe(exe);
+  });
 
   it('npm cmd-shim 指向原生 exe 的那种壳:直接起 exe,不加环境', () => {
     expect(handoff(lines('@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', EXE_LINE)))

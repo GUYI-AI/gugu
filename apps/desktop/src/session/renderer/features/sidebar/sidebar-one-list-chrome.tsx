@@ -1,7 +1,8 @@
+import { showModal } from '@renderer/lib/modal/modal-provider';
 import { OwnServerButton } from '@/pages/login/OwnServer';
-import { Archive, Clock, Plus, SquarePen, UserRound, Users } from '@/lib/icons';
+import { Archive, Clock, Import, Plus, SquarePen, UserRound, Users } from '@/lib/icons';
 import { observer } from 'mobx-react-lite';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useConversationVisibility } from '@/components/chat/useConversationVisibility';
 import { NotificationSlot } from '@/components/needsYou/NotificationSlot';
 import { Button } from '@/components/ui/Button';
@@ -123,14 +124,18 @@ export function SidebarOneListTop({ collapsed, onCreateAgent }: { collapsed: boo
   );
 }
 
+const AgentImportDialog = lazy(() => import('../session-import/agent-import-dialog'));
+
 function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; onCreateAgent: () => void }) {
   const { translate } = useSessionMessages();
   const hotkeyText = useHotkeyText();
+  const [importOpen, setImportOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // Picking an action may open a dialog that takes focus. Escape still returns focus to the trigger.
   const picked = useRef(false);
-  const menuLabel = [...(collapsed ? [translate('sidebar.createAgent')] : []), ...ONE_LIST_CREATE_MENU.map((action) => translate(CREATE_MENU_LABEL[action]))].join(' / ');
+  const menuLabel = [...(collapsed ? [translate('sidebar.createAgent')] : []), ...ONE_LIST_CREATE_MENU.map((action) => translate(CREATE_MENU_LABEL[action])), translate('sessionImport.agents')].join(' / ');
   return (
+    <>
     <DropdownMenu.Root open={menuOpen} modal={false} onOpenChange={(open) => { if (open) picked.current = false; setMenuOpen(open); }}>
       {/* Keep the trigger mounted when the tooltip closes so Escape can restore focus. */}
       <Hint label={menuLabel} side={collapsed ? 'right' : 'bottom'}>
@@ -159,8 +164,13 @@ function SidebarCreateMenu({ collapsed, onCreateAgent }: { collapsed: boolean; o
             </MenuItem>
           );
         })}
+        <MenuItem icon={<Import size={15} />} data-testid="sidebar-import-agents" onClick={() => setImportOpen(true)}>
+          {translate('sessionImport.agents')}
+        </MenuItem>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
+    {importOpen && <Suspense fallback={null}><AgentImportDialog onClose={() => setImportOpen(false)} /></Suspense>}
+    </>
   );
 }
 
@@ -338,7 +348,7 @@ function followFoot(foot: HTMLElement, progress: number, railLayout: boolean) {
 }
 
 /** A page opened over the one you are on: lit while it shows, pressed again it returns to that one (togglePage). */
-function PageToggle({ viewId, label, testId, children }: { viewId: 'automations' | 'session-history'; label: string; testId: string; children: ReactNode }) {
+function PageToggle({ viewId, label, testId, children }: { viewId: 'automations'; label: string; testId: string; children: ReactNode }) {
   const shown = isCurrentView(useWorkspaceSlots().pageView, viewId);
   return (
     <Hint label={label} side="top">
@@ -373,7 +383,12 @@ export const SidebarOneListFoot = observer(function SidebarOneListFoot() {
       {!railLayout && (
         <div ref={controlsRef} className="flex shrink-0 items-center gap-1">
           <PageToggle viewId="automations" label={translate('sidebar.scheduled')} testId="sidebar-scheduled"><Clock /></PageToggle>
-          <PageToggle viewId="session-history" label={translate('sidebar.sessionHistory')} testId="sidebar-session-history"><Archive /></PageToggle>
+          <Hint label={translate('sidebar.sessionHistory')} side="top">
+            <IconButton size="md" tone="strong" className="!size-7" aria-label={translate('sidebar.sessionHistory')}
+              aria-haspopup="dialog" onClick={() => showModal('archivedAgentsModal', {})} data-testid="sidebar-session-history">
+              <Archive />
+            </IconButton>
+          </Hint>
         </div>
       )}
       <NotificationSlot part="toggle" tone="strong" />
