@@ -205,7 +205,8 @@ export async function withUploadedAttachment<T>(
   const file = typedByName(given)
   previewDrawerFor(file.contentType)
   const sha256 = file.sha256 ?? await attachmentSha256(file.bytes)
-  offerImagePreviewOf(endpoint, file.bytes, file.contentType, sha256, scope.as)
+  options?.signal?.throwIfAborted()
+  offerImagePreviewOf(endpoint, file.bytes, file.contentType, sha256, scope.as, options?.signal)
   return uploadThen(endpoint, { ...file, sha256 }, scope, async uploadKey => {
     await previewOffered(sha256, options?.signal)
     return use(uploadKey)
@@ -304,14 +305,17 @@ export async function previewOffered(sha256: string, signal?: AbortSignal): Prom
   const offer = offeringPreviews.get(sha256)
   if (offer) await Promise.race([offer, waitForAttachmentRetry(PREVIEW_WAIT_MS, signal)])
 }
-export function offerImagePreviewOf(endpoint: AttachmentsEndpoint, original: Uint8Array | Blob, contentType: string, sha256: string, as: string): void {
+/** `cancel`: the sender's own cancel of the original, which stops its preview too. ❌ A deadline or stage signal: the
+ *  preview goes up after that stage has ended. */
+export function offerImagePreviewOf(endpoint: AttachmentsEndpoint, original: Uint8Array | Blob, contentType: string, sha256: string, as: string, cancel?: AbortSignal): void {
   const drawer = previewDrawerFor(contentType)
   if (!drawer) return
   const { draw, warn } = drawer
   const offer: Promise<void> = draw(original instanceof Blob ? original : new Blob([original as Uint8Array<ArrayBuffer>], { type: contentType }), contentType).then(async preview => {
+    cancel?.throwIfAborted()
     await uploadThen(endpoint, { bytes: preview, name: 'preview', contentType: preview.type, sha256: await attachmentSha256(preview) }, { chat_id: null, as },
-      staging_key => call(endpoint, 'file-preview', { staging_key, sha256 }))
-  }).catch(warn).finally(() => { if (offeringPreviews.get(sha256) === offer) offeringPreviews.delete(sha256) })
+      staging_key => call(endpoint, 'file-preview', { staging_key, sha256 }, cancel), { signal: cancel })
+  }).catch((error: unknown) => { if (!cancel?.aborted) warn(error) }).finally(() => { if (offeringPreviews.get(sha256) === offer) offeringPreviews.delete(sha256) })
   offeringPreviews.set(sha256, offer)
 }
 

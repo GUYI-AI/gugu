@@ -168,7 +168,7 @@ export async function sendAttachmentBatch(args: BatchArgs): Promise<string | und
 
 /** A picture or video is drawn at its own size from the row's first frame. */
 function pictureSize(file: File) {
-  return file.type.startsWith('video/') ? videoSize(file) : inferAttachmentKind(file) === 'image' ? imageSize(file) : Promise.resolve(undefined)
+  return resolveFileMimeType(file).startsWith('video/') ? videoSize(file) : inferAttachmentKind(file) === 'image' ? imageSize(file) : Promise.resolve(undefined)
 }
 
 /** The file a row sends: the one picked, or its smaller copy once made. A copy that failed is made again when asked again. */

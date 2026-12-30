@@ -1,5 +1,6 @@
 import { useCallback, useEffect, type SetStateAction } from 'react'
 import { compressImage } from '@/lib/files/compressImage'
+import { resolveFileMimeType } from '@gugu/core/shared/ui/attachmentModels'
 import { compressVideo } from '@/lib/files/video'
 import { rendererLogger } from '@/lib/log'
 import type { DraftAttachment, DraftPhoto } from '@/store/chatContext'
@@ -9,7 +10,8 @@ import type { DraftAttachment, DraftPhoto } from '@/store/chatContext'
  * cannot be converted does not go compressed: its send fails.
  */
 function smallerCopy(original: File): Promise<File> {
-  const video = original.type.startsWith('video/')
+  // By name too: an album may name no type, and a video taken for a photo would go as it is, its location with it.
+  const video = resolveFileMimeType(original).startsWith('video/')
   const copy = video ? compressVideo(original) : compressImage(original)
   return copy.catch((error: unknown) => {
     rendererLogger('chat/send').warn({ error: String(error) }, video ? 'video compression failed' : 'photo compression failed; it goes as it is')
