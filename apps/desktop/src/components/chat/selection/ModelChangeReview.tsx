@@ -18,12 +18,12 @@ function ReviewRow({ agent, row }: { agent: BatchModelAgent; row?: GroupAgentRow
   const name = row?.title ?? agent.name
   return <li className="flex items-center gap-3 py-2">
     <Avatar name={name} seed={agent.id} avatarUrl={identity?.avatar} size={32} isAgent />
-    <div className="min-w-0">
+    <div className="min-w-0 flex-1">
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="truncate font-medium text-[var(--fg)]" title={name}>{name}</span>
-        {row && <span className="truncate text-xs text-[var(--muted-fg)]">{row.home.name}</span>}
+        {row && <span className="ms-auto max-w-[48%] truncate text-[length:var(--font-caption)] text-[var(--muted-fg)]">{row.home.name}</span>}
       </div>
-      {row && row.otherGroups.length > 0 && <div className="text-xs leading-relaxed break-words text-[var(--text-secondary)]">
+      {row && row.otherGroups.length > 0 && <div className="mt-0.5 text-[length:var(--font-caption)] leading-relaxed break-words text-[var(--text-secondary)]">
         {t('chatList.modelOtherGroups', { groups: row.otherGroups.join(t('chatList.nameSeparator')) })}
       </div>}
     </div>

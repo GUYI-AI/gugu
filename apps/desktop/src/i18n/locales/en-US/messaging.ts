@@ -226,8 +226,9 @@ export default {
     }
   },
   "chatList": {
-    "modelGroupScope": "Also used in {{names}}.",
-    "dmAction": "{{action}} · DMs",
+    "modelGroupScope": "The same agents will also switch models in {{names}}.",
+    "dmActions": "Direct chats only",
+    "clearSelection": "Clear",
     "modelReview": "Change model",
     "applyModelCount": "Apply to {{count}}",
     "modelSelectionChanged": "Selection changed. Choose a model again.",

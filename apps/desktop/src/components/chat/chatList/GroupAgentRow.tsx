@@ -22,7 +22,7 @@ export function GroupAgentDetail({ agent }: { agent: GroupAgentRow }) {
 export function OtherGroups({ agent }: { agent: GroupAgentRow }) {
   const { t } = useTranslation('messaging')
   const count = agent.otherGroups.length
-  return count ? <span title={agent.otherGroups.join(' · ')} className="text-xs text-[var(--muted-fg)]">{t('chatList.otherGroupCount', { count })}</span> : null
+  return count ? <span title={agent.otherGroups.join(' · ')} className="ms-auto text-[length:var(--font-caption)] whitespace-nowrap text-[var(--muted-fg)] tabular-nums">{t('chatList.otherGroupCount', { count })}</span> : null
 }
 
 export function GroupSessionRow({ agent, selection, status, focused, focus, navigate }: {

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { ChevronDown, ListChecks, MoreHorizontal, Plus, X } from '@/lib/icons'
 import { Button } from '../../ui/Button'
-import { DropdownMenu, Menu, MenuItem, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName } from '../../ui/Menu'
+import { DropdownMenu, DropdownMenuGroup, DropdownMenuSeparator, Menu, MenuItem, menuRowIconClassName, menuRowLabelClassName, menuRowTrailingClassName } from '../../ui/Menu'
 import type { ConversationSelection } from './useConversationSelection'
 import { useUiPortalContainer } from '@gugu/session-ui/react/primitives'
 import { menuTableIcon } from '../../menuTablePresentation'
@@ -49,6 +49,7 @@ function ActionButton({ action, batch, button }: { action: BarAction; batch: Bat
 export function ConversationSelectionHeader({ selection }: { selection: ConversationSelection }) {
   const { t } = useTranslation('messaging')
   const count = selection.selected.length
+  const toggleLabel = t(selection.allSelected ? 'chatList.clearSelection' : 'chatList.selectAll')
   const counter = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const slot = counter.current!
@@ -65,8 +66,8 @@ export function ConversationSelectionHeader({ selection }: { selection: Conversa
       <span ref={counter} className="gg-batch-selected" role="status" aria-label={t('chatList.desktopSelectedCount', { count })}>
         <span>{t('chatList.desktopSelectedCount', { count })}</span><b>{count}</b>
       </span>
-      <Button variant="ghost" size="sm" aria-label={t('chatList.selectAll')} title={t('chatList.selectAll')} onClick={selection.selectAll}>
-        <span>{t('chatList.selectAll')}</span><ListChecks size={15} aria-hidden />
+      <Button variant="ghost" size="sm" aria-label={toggleLabel} title={toggleLabel} onClick={selection.allSelected ? selection.clearSelection : selection.selectAll}>
+        <span>{toggleLabel}</span><ListChecks size={15} aria-hidden />
       </Button>
       <Button variant="ghost" size="sm" aria-label={t('common.cancel')} title={t('common.cancel')} onClick={selection.exit}>
         <span>{t('common.cancel')}</span><X size={15} aria-hidden />
@@ -98,7 +99,7 @@ function useFittingActions(primaryCount: number) {
 
 function ActionItems({ batch, actions }: { batch: BatchConversationActions; actions: BarAction[] }) {
   const { t } = useTranslation('messaging')
-  return actions.map(action => action.id === 'model'
+  const item = (action: BarAction) => action.id === 'model'
     ? <BatchModelMenu key={batch.actions.models.map(agent => agent.id).join(',')} agents={batch.actions.models} review={batch} disabled={false} submenu
         trigger={<>
           <span className={menuRowIconClassName}>{action.icon}</span>
@@ -106,8 +107,17 @@ function ActionItems({ batch, actions }: { batch: BatchConversationActions; acti
           {action.count && <span className={menuRowTrailingClassName}>{action.count}</span>}
         </>} />
     : <MenuItem key={action.id} icon={action.icon} data-testid={`conversation-batch-menu-${action.id}`} mark={action.count} onClick={action.run}>
-        {batch.agentOnly && action.id !== 'archive' ? t('chatList.dmAction', { action: action.label }) : action.label}
-      </MenuItem>)
+        {action.label}
+      </MenuItem>
+  if (!batch.agentOnly) return actions.map(item)
+  const forAgent = (action: BarAction) => action.id === 'archive' || action.id === 'model'
+  const agents = actions.filter(forAgent)
+  const chats = actions.filter(action => !forAgent(action))
+  return <>
+    {chats.length > 0 && <DropdownMenuGroup label={t('chatList.dmActions')}>{chats.map(item)}</DropdownMenuGroup>}
+    {agents.length > 0 && chats.length > 0 && <DropdownMenuSeparator />}
+    {agents.map(item)}
+  </>
 }
 
 /** The current selection is the only target of a batch action. Right-clicking outside it offers a choice first. */
