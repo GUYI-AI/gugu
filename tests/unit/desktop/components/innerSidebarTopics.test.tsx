@@ -13,6 +13,7 @@ import { readShellSlots } from '../../../../apps/desktop/src/lib/shellSlots'
 import { installSessionViewRequestBridge } from '../../../../apps/desktop/src/session/renderer/features/sessions/stores/session-view-requests'
 import { SCREEN_CONTENT_DRAG_TYPE } from '../../../../apps/desktop/src/session/renderer/lib/drag-screen-content'
 import { chatWindowStub } from '../../../support/chatWindowStub'
+import { stubVisibleIntersection } from '../../../support/visibleIntersection'
 import { chat, clickElement, createNode, createReactHarness, renderWithAppProviders, typeInto, unread, waitForCondition } from '../../../support/testHarness'
 
 vi.mock('../../../../apps/desktop/src/platform', () => import('../../../support/capacitorPlatformTestDouble'))
@@ -87,26 +88,31 @@ describe('the inner sidebar topics slot', () => {
   })
   const rows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-inner-sidebar-topics] [data-topic-row]')).map((row) => row.dataset.topicRow)
 
-  it('starts the selected topic read before opening the pane and never for a row action', async () => {
+  it('reads an unread topic\'s cursors once its row is shown and starts its read before opening the pane, never for a row action', async () => {
+    stubVisibleIntersection()
     const start = vi.fn()
     const prepareUnread = vi.fn(() => start)
     const conversations = { ...chatWindowStub().conversations, prepareUnread }
     const pinChat = vi.fn(async () => {})
-    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...topics], conversations, pinChat } })
+    const recent = topics.map((row) => (row.id === 'news' ? { ...row, last_message_at: at(0.5) } : row))
+    await renderWithAppProviders(harness, createNode(ChatListSlotHost, {}), { chat: { chats: [source, ...recent], conversations, pinChat } })
     const slot = topicSlot()
     try {
       await act(async () => readShellSlots()!.setSlot(innerSidebarTopicsSlotKey('group', 'b'), slot))
-      const item = slot.querySelector<HTMLElement>('[data-topic-row="t1"]')!
+      const item = slot.querySelector<HTMLElement>('[data-topic-row="news"]')!
+      await waitForCondition(() => prepareUnread.mock.calls.length > 0, 'the unread topic row did not read ahead')
+      // Only unread rows read ahead, and reading ahead asks the server nothing.
+      expect(prepareUnread.mock.calls).toEqual([['news'], ['calls-me']])
+      expect(start).not.toHaveBeenCalled()
       const pin = item.closest('[role="listitem"]')!.querySelector<HTMLElement>(`button[aria-label="${i18n.t('chatList.pin', { ns: 'messaging' })}"]`)!
       await clickElement(pin)
-      expect(pinChat).toHaveBeenCalledWith('t1', true)
-      expect(prepareUnread).not.toHaveBeenCalled()
+      expect(pinChat).toHaveBeenCalledWith('news', true)
+      expect(start).not.toHaveBeenCalled()
       await clickElement(item)
-      expect(prepareUnread).toHaveBeenCalledExactlyOnceWith('t1')
       expect(start).toHaveBeenCalledTimes(1)
       expect(start.mock.invocationCallOrder[0]).toBeLessThan(openChat.mock.invocationCallOrder[0]!)
-      expect(openChat).toHaveBeenCalledExactlyOnceWith('t1', false)
-    } finally { slot.parentElement!.remove() }
+      expect(openChat).toHaveBeenCalledExactlyOnceWith('news', false)
+    } finally { slot.parentElement!.remove(); vi.unstubAllGlobals() }
   })
 
   it('draws level one into the slot (All expands every topic in place, with search; Back folds it) and opens a topic the existing way', async () => {
