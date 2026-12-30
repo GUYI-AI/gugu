@@ -52,7 +52,7 @@ import { MessageLoadFailure } from './chat/MessageLoadFailure'
 import { ChatBottomDock } from './chat/ChatBottomDock'
 import { PhoneRoomComposerControls } from '../mobile/chat/PhoneRoomComposerControls'
 import { ChatHeaderActions } from './chat/ChatHeaderActions'
-import { useChatAreaMessageViewport } from './chat/useChatAreaMessageViewport'
+import { ChatAreaMessageViewport, type ChatViewportHandle } from './chat/ChatAreaMessageViewport'
 import { GroupTabContent } from './appSlot/GroupTabContent'
 import { useChatOpener } from './appSlot/useChatOpener'
 import { ChatPaneContent, ChatTabPage, ChatTabPortals } from './appSlot/ChatTabHosts'
@@ -152,7 +152,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // #1708 来源消息跳转高亮：被点的消息 id（闪一下后清空）。
   const [flashMessageId, setFlashMessageId] = useState<string | null>(null)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const isAtBottomRef = useRef(true)
 
   // The room's roster is a replica (hooks/useRoomCollab): null until read, its own cache, refreshed by its events.
   // A person leaving is taken out of who a draft would notify here (@@@roster-delta); anything else asks the server again.
@@ -166,10 +165,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // Reset transient state when active chat changes
   useEffect(() => {
     setShowHeaderMenu(false)
-    isAtBottomRef.current = true
     messageProfile.card.close()
-    // @@@chat-open-nonce (#461) - also reset on mobile reopen of the SAME chat (openNonce bump), where
-    // activeChatId is unchanged — so isAtBottomRef doesn't stay stale-false from a prior scroll-up.
   }, [activeChatId, isRoomChatSurface, openNonce, messageProfile.card])
 
   // A chat's tabs (a group's, a topic's, a private chat's — 主人 10-05) hold Apps' pages and files, the folder among them
@@ -237,15 +233,14 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const { rows: chatListRows, listedMessages } = useChatRows(messages, pendingAgentCards, user?.id, activeChat)
   const chatResetKey = `${activeChatId ?? ''}#${openNonce ?? 0}#${messageWindow?.viewVersion ?? 0}`
   const onHistoryError = useCallback((error: unknown) => toast(t('chatArea.loadFailedTitle'), 'error', messageForUser(error)), [toast, t])
-  const { scrollerRef, setScrollerRef, openLocation, revealMessage, onAtBottomChange, pinToBottom, followTail, readingBack, readBackError, retryReadBack, emptyMessageViewport, dismissMobileComposer, phonePickerOpen, setPhonePickerOpen, onMessageAreaTap, mentions, dismissUnread } = useChatAreaMessageViewport({
-    line: { messages, messageWindow, unreadEntry, unreadOpening, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
-    chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
-    viewportKey, remember: true, navigate: present, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
-  }, { accountId: user?.id, presented: present && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface })
+  const viewport = useRef<ChatViewportHandle>(null)
+  const dismissMobileComposer = useRef<(() => void) | null>(null)
+  const [phonePickerOpen, setPhonePickerOpen] = useState(false)
+  const revealMessage = useCallback(async (id: string) => viewport.current!.revealMessage(id), [])
 
   // #1708 来源消息(群右栏工作区 App 的 gugu.showMessage):不在加载段里的先按锚点载进来,再定位 + 闪烁;载不到 → fail-loud toast。
   const showMessage = useSourceMessageReveal({
-    activeChatId, viewportKey, navigationTarget, enabled: present, ready: tabs.chatUp && messageWindowReady,
+    activeChatId, viewportKey, navigationTarget, enabled: present, ready: !!activeChat && tabs.chatUp && messageWindowReady,
     onNavigate: () => {
       if (activeChatId && tabs.page) setPanelFull(activeChatId, tabs.page.tabId, false)
       else if (activeChatId && mobile) showChatOnly(activeChatId)
@@ -258,7 +253,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   const groupRename = useChatCommands({
     chatId: activeChatId, visible: present, surface: surfaceElement,
     isGroup: isGroupChat, snapshot: groupCollabSnapshot,
-    openSettings: handleOpenSettingsDrawer, jumpToLatest: pinToBottom,
+    openSettings: handleOpenSettingsDrawer, jumpToLatest: () => viewport.current?.pinToBottom(),
   })
 
   const handleReaction = useCallback((messageId: string, emoji: string) => {
@@ -455,7 +450,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
         }}
       >
         <ChatPaneContent chatId={activeChat.id} inPane={inBlock && !mobile} data-testid="session-chat-panel"
-          onClickCapture={mobile && present ? onMessageAreaTap : undefined} className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
+          onClickCapture={mobile && present ? (event) => viewport.current?.onMessageAreaTap(event) : undefined} className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
         {opener.overlay}
         <div
           style={{
@@ -489,44 +484,47 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
           列表不会因为 loading 翻转被卸载重挂。骨架只在「在加载且一行都没有」时占位。 */}
       {mobile && shown && !covered && creationGroup && <PhoneGroupAgentCreation key={activeChat.id} chatId={creationGroup.id} />}
 
-      {/* #7199 没读出来 ≠ 没聊过:读失败时说读不到 + 重试,❌ 往下落进首次对话欢迎页 / 「暂无消息」。 */}
-      {/* readBackError: nothing drawn and the read back to drawn history failed (@@@underfilled-edge); its retry reads back. */}
-      {(messagesError ?? readBackError) && !(loadingMessages && chatListRows.length === 0) && (
-        <MessageLoadFailure error={(messagesError ?? readBackError)!} inline={chatListRows.length > 0} onRetry={messagesError ? () => refreshMessages(activeChatId ?? undefined) : retryReadBack} />
-      )}
+      <ChatAreaMessageViewport handle={viewport} dismissMobileComposer={dismissMobileComposer} options={{
+        line: { messages, messageWindow, unreadEntry, unreadOpening, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
+        chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
+        viewportKey, remember: true, navigate: present, navigationTarget, listRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
+      }} mentionScope={{ accountId: user?.id, presented: present && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface }}>
+      {({ scrollerRef, setScrollerRef, openLocation, onAtBottomChange, pinToBottom, followTail, readingBack, readBackError, retryReadBack, emptyMessageViewport, mentions, dismissUnread }) => {
+        const failure = messagesError ?? readBackError
+        const waiting = loadingMessages || readingBack
+        return <>
+          {/* #7199 Keep a failed read visible and retryable even when the window has no drawable rows. */}
+          {failure && !(loadingMessages && chatListRows.length === 0) && (
+            <MessageLoadFailure error={failure} inline={chatListRows.length > 0} onRetry={messagesError ? () => refreshMessages(activeChatId) : retryReadBack} />
+          )}
+          {/* @@@2186 Keep a blank list target while loading or running. Mount the real list with its first row. */}
+          {chatListRows.length === 0 && (loadingMessages || !failure) && (waiting || activeAgentActivity ? (
+            <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={waiting ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{waiting ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
+          ) : (
+            <ChatAreaEmptyMessages viewportRef={emptyMessageViewport} mobile={mobile} groupChatId={isGroupChat ? activeChat.id : null} origin={topicOrigin} />
+          ))}
+          <ProductTourGroup chatId={tourChatId}
+            name={shownActiveChatName} userId={user?.id} members={tourMembers} roster={groupCollabError ? null : groupCollabSnapshot} messages={messages}>
+            {chatListRows.length > 0 && (
+              <ChatMessageList
+                windowReady={messageWindowReady}
+                resetKey={chatResetKey}
+                listRef={listRef}
+                scrollerRef={setScrollerRef}
+                rows={chatListRows}
+                rowProps={rowProps}
+                header={topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />}
+                initialTopMostItemIndex={openLocation()}
+                followTail={followTail} mentions={mentions} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, calls: unreadEntry.calls, onSeen: unreadEntry.consume, onDismiss: dismissUnread, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
+                onAtBottomChange={onAtBottomChange}
+              />
+            )}
+          </ProductTourGroup>
 
-      {chatListRows.length === 0 && (loadingMessages || !(messagesError || readBackError)) && (
-        /* @@@2186 — 还在读(owner 11-23:❌ 骨架屏)或 agent 运行态(activeAgentActivity)且尚无消息:空态让位、保留空白 list 容器。这曾由
-           rows 里的恒空 agentActivity 行隐式保证(它把 rows 撑成非空、让列表挂载),该行因零高刷
-           console error 被移除后,契约收进这一个 rows===0 分支;不挂空 rows 的列表,
-           首条消息落库 rows>0 时列表正常挂载。 */
-        loadingMessages || readingBack || activeAgentActivity ? (
-          <div ref={emptyMessageViewport} data-testid={AUTOMATION_TEST_IDS.chatMessageList} role={loadingMessages || readingBack ? 'status' : undefined} style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--text-secondary)', fontSize: 'var(--font-caption)' }}>{loadingMessages || readingBack ? <AwaitingNetwork>{t('chatArea.loadingMessages')}</AwaitingNetwork> : null}</div>
-        ) : (
-          <ChatAreaEmptyMessages viewportRef={emptyMessageViewport} mobile={mobile}
-            groupChatId={isGroupChat ? activeChat.id : null} origin={topicOrigin} />
-        )
-      )}
-
-      <ProductTourGroup chatId={tourChatId}
-        name={shownActiveChatName} userId={user?.id} members={tourMembers} roster={groupCollabError ? null : groupCollabSnapshot} messages={messages}>
-      {chatListRows.length > 0 && (
-        <ChatMessageList
-          windowReady={messageWindowReady}
-          resetKey={chatResetKey}
-          listRef={listRef}
-          scrollerRef={setScrollerRef}
-          rows={chatListRows}
-          rowProps={rowProps}
-          header={topicOrigin && <PhoneTopicOrigin origin={topicOrigin} />}
-          initialTopMostItemIndex={openLocation()}
-          followTail={followTail} mentions={mentions} unreadAbove={unreadEntry ? { messageId: unreadEntry.locator.message_id, messageSeq: unreadEntry.locator.message_seq, calls: unreadEntry.calls, onSeen: unreadEntry.consume, onDismiss: dismissUnread, onJump: () => void jumpToUnreadEntry(scrollerRef.current).catch(onHistoryError) } : null}
-          onAtBottomChange={onAtBottomChange}
-        />
-      )}
-      </ProductTourGroup>
-
-      <ChatTailNotice window={messageWindow} onClick={pinToBottom} />
+          <ChatTailNotice window={messageWindow} onClick={pinToBottom} />
+        </>
+      }}
+      </ChatAreaMessageViewport>
 
       {/* @@@1506 - Agent 运行状态：输入框上方的轻量浮动文字（owner #1506：无重白板，打字时也能瞥见）。群聊列出在跑的 agent（可点 → @mention）；
           单聊是运行中/思考中（流式正文仍留消息流）。运行条那一行是固定高的一行(群、agent 私聊才有),没有底,消息从它后面滚过;运行条出现、消失不改变布局。 */}

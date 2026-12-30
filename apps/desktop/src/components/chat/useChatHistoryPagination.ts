@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, type RefObject } from 'react'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { isPendingDelivery } from '@gugu/core/shared/ui/systemNotice'
-import { VIRTUOSO_START_INDEX } from './MessageList'
 import type { HistoryWindow } from '../../store/chatHistoryWindow'
 import { useHistoryPageAnchor } from './useHistoryPageAnchor'
 import { afterPaint } from '../../lib/afterPaint'
@@ -21,20 +20,7 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
   loadNewer?: () => Promise<void>
   window?: HistoryWindow
   onError?: (error: unknown) => void
-}): { firstItemIndex: number; readBackError: Error | null; retryReadBack: () => Promise<void> } {
-  const [position, setPosition] = useState<{ resetKey: string; firstId: string | null; index: number }>({
-    resetKey, firstId: messages[0]?.id ?? null, index: VIRTUOSO_START_INDEX,
-  })
-  const firstId = messages[0]?.id ?? null
-  // The guard and index must commit together, including retries after a suspended
-  // render. An effect commits new rows with old indices; a ref survives abandonment.
-  if (position.resetKey !== resetKey) {
-    setPosition({ resetKey, firstId: enabled ? firstId : null, index: VIRTUOSO_START_INDEX })
-  } else if (enabled && firstId !== position.firstId) {
-    const added = position.firstId ? messages.findIndex((message) => message.id === position.firstId) : 0
-    setPosition({ resetKey, firstId, index: position.index - Math.max(0, added) })
-  }
-
+}): { readBackError: Error | null; retryReadBack: () => Promise<void> } {
   // Persisted sequence numbers start at 1. Reaching that message exhausts history.
   const atBeginning = messages.some((message) => message.seq === 1)
   const { capture, cancel, isRestoring } = useHistoryPageAnchor({ resetKey, enabled, scrollerRef, scrollerGeneration, window, onError })
@@ -146,5 +132,5 @@ export function useChatHistoryPagination({ resetKey, messages, enabled, shown, s
     wasShown.current = shown
     if (back && enabled && readBackError && !window?.loading) void loadOlder().catch(() => undefined)
   }, [shown, enabled, readBackError, window?.loading, loadOlder])
-  return { firstItemIndex: window?.firstItemIndex ?? position.index, readBackError, retryReadBack }
+  return { readBackError, retryReadBack }
 }

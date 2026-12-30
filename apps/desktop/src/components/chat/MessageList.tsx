@@ -408,8 +408,6 @@ const ROW_CONTENTS_STYLE: CSSProperties = { display: 'contents' }
 const ROW_STYLE: CSSProperties = { paddingBottom: 'var(--gg-message-row-gap, var(--spacing-xs))' }
 // Keep this row out of the stream, but not display:none: Chromium would also suppress its open top-layer popover.
 const PARKED_STYLE: CSSProperties = { position: 'absolute', width: 0, height: 0, overflow: 'hidden', visibility: 'hidden' }
-// 分页的起点下标(prepend 时往下减);列表本身已按文档流排,这个数只剩窗口记账用。
-export const VIRTUOSO_START_INDEX = 100000
 const LIST_FRAME_STYLE: CSSProperties = { position: 'relative', display: 'flex', flexDirection: 'column' }
 // 原生滚动锚定(overflow-anchor 缺省 auto):视口上方的行变高时浏览器在同一次排版里改位置,见 lib/flowList.ts。
 // gg-chat-list: the chat's width, which decides how many message action buttons show (messageBubbleChrome.css @@@message-actions).
