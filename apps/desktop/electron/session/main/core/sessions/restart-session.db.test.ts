@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   calls: [] as string[],
   history: 'no-record' as unknown[] | 'no-record',
   kept: [] as { sessionId: string; turns: unknown[]; providerSessionId: unknown }[],
+  waiting: [] as { messageId: string; text: string; returnable?: true }[],
 }));
 vi.mock('@main/db/client', () => ({
   get db() {
@@ -45,6 +46,8 @@ vi.mock('@main/core/acp/runtime-process/host', () => ({ forgetLostAcpSession: vi
 vi.mock('./hydrateSession', () => ({ hydrateSession: vi.fn(async () => { mocks.calls.push('hydrate'); }) }));
 vi.mock('./session-life', () => {
   return { sessionLife: () => ({
+  read: () => ({ pending: { items: mocks.waiting } }),
+  discardRow: async (sessionId: string, messageId: string) => { mocks.calls.push(`discard:${sessionId}:${messageId}`); },
   interrupt: async (sessionId: string, event: { reason: string }) => { mocks.calls.push(`${event.reason}:${sessionId}`); },
   enqueue: () => { mocks.calls.push('enqueue'); },
   start: (sessionId: string, origin: string) => { mocks.calls.push(`start-${origin}:${sessionId}`); },
@@ -56,7 +59,7 @@ import { restartSession } from './restart-session';
 describe('restartSession on a session-life session', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
   beforeEach(async () => {
-    mocks.calls = []; mocks.history = 'no-record'; mocks.kept = [];
+    mocks.calls = []; mocks.history = 'no-record'; mocks.kept = []; mocks.waiting = [];
     fixture = await openFixture('empty');
     mocks.db = fixture.db;
     mocks.sqlite = fixture.sqlite;
@@ -102,6 +105,28 @@ describe('restartSession on a session-life session', () => {
     expect(mocks.calls.slice(-3)).toEqual(['reconfigure:s', 'forget:s', 'start-retry:s']);
     expect(fixture.sqlite.prepare("SELECT message_id AS id, state FROM session_pending WHERE session_id = 's'").all())
       .toEqual([{ id: 'waiting', state: 'queued' }]);
+  });
+
+  // Left queued it would go to the new engine session by itself. Only that row: what was sent after it keeps its place.
+  it('takes a first message that is still waiting back to the draft, and nothing sent after it', async () => {
+    mocks.waiting = [{ messageId: 's:creation:0', text: '把测试跑一遍', returnable: true }, { messageId: 'later', text: '接着做', returnable: true }];
+    mocks.history = [{ id: 'codex:t1', seq: 0, initiator: 'user', startedAt: 1, items: [] }];
+    await expect(restartSession('p', 's')).resolves.toBe('把测试跑一遍');
+    expect(mocks.calls.filter((call) => call.startsWith('discard:'))).toEqual(['discard:s:s:creation:0']);
+    expect(mocks.calls.indexOf('discard:s:s:creation:0')).toBeLessThan(mocks.calls.indexOf('reconfigure:s'));
+  });
+
+  // A message with files, or one that is not the person's to take back, cannot come out of the queue as words.
+  it('leaves a first message the queue cannot give back, and hands nothing back beside it', async () => {
+    fixture.sqlite.prepare("UPDATE sessions SET config = json_set(config, '$.initialMessageId', 'm1') WHERE id = 's'").run();
+    mocks.waiting = [{ messageId: 'm1', text: '把测试跑一遍' }];
+    await expect(restartSession('p', 's')).resolves.toBeUndefined();
+    expect(mocks.calls).toEqual(['reconfigure:s', 'forget:s', 'start-retry:s']);
+  });
+
+  it('hands back the first line of a row that holds it only as its initial prompt', async () => {
+    fixture.sqlite.prepare("UPDATE sessions SET config = json_set(json_remove(config, '$.firstUtterance', '$.initialQueue'), '$.initialPrompt', '把测试跑一遍') WHERE id = 's'").run();
+    await expect(restartSession('p', 's')).resolves.toBe('把测试跑一遍');
   });
 
   // The new engine session's record holds none of what was on screen: it goes to the journal, which the timeline reads

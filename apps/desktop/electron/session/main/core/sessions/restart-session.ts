@@ -6,6 +6,7 @@ import { log } from '@main/lib/logger';
 import { agentStatusWriter } from '@main/core/agent-status/agent-status-writer';
 import { forgetLostAcpSession } from '@main/core/acp/runtime-process/host';
 import type { SessionConfig } from '@shared/core/sessions/session-config';
+import { creationMessageId } from '@shared/core/sessions/session-life';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
 import { withoutFirstLine } from './first-line';
 import { hydrateSession } from './hydrateSession';
@@ -21,7 +22,7 @@ import { keepHistoryAcrossRestart } from './session-journal';
  *
  * ❌ 不是「新建一条顶上」:会话 id、标题、在任务里的位置全都原样保留。
  *
- * 返回:什么历史都没留下时的那句首轮,界面放回输入框(不发送),它不能就此消失。
+ * 返回:界面放回输入框(不发送)的那句首轮,它不能就此消失:还在排队、撤回来的,或什么历史都没留下的。
  */
 export async function restartSession(
   projectId: string,
@@ -46,6 +47,11 @@ export async function restartSession(
     }
   }
   // providerSessionState 整键去掉,而不是置 undefined。首轮的投递载荷与欠条一起去掉,留着会被下一次首启投出去。
+  // A first message still waiting has reached no engine, and the queue would send it to the new one. Words alone go back
+  // to the draft instead; one the queue cannot give back stays there, so it is not handed back as well.
+  const firstId = creationMessageId({ id: sessionId, initialMessageId: row.config.initialMessageId }, 0);
+  const waiting = sessionLife().read(sessionId).pending.items.find(item => item.messageId === firstId);
+  if (waiting?.returnable) await sessionLife().discardRow(sessionId, firstId);
   const { providerSessionState: _cleared, ...kept } = row.config;
   const rest = withoutFirstLine(kept);
   let nextConfig: SessionConfig = rest;
@@ -98,5 +104,7 @@ export async function restartSession(
     await sessionLife().interrupt(sessionId, { k: 'interrupt', reason: 'reconfigure' });
     await hydrateSession(projectId, sessionId);
   }
-  return historyKept ? undefined : row.config.firstUtterance?.trim() || undefined;
+  if (waiting) return waiting.returnable ? waiting.text : undefined;
+  // A terminal row from before `firstUtterance` holds its first line only as `initialPrompt`.
+  return historyKept ? undefined : row.config.firstUtterance?.trim() || row.config.initialPrompt?.trim() || undefined;
 }
