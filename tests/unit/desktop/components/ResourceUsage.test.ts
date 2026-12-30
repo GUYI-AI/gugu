@@ -110,6 +110,14 @@ describe('resource usage', () => {
     } finally { window.removeEventListener(UI_EVENTS.openSettings, open) }
   })
 
+  it('uses the displayed storage total and the provider action once in a shared warning', async () => {
+    rpc.mockResolvedValueOnce(answer([row({ key: 'storage_bytes', unit: 'bytes', used: 142, reserved: 2, limit: 180,
+      shared: true, warning: true, message: 'Unabridged warning', action: '请清理文件。' })]))
+    await render({ scope: 'shared' })
+    expect(text()).toContain('已用 144 B，上限 180 B。请清理文件。')
+    expect(text()).not.toContain('Unabridged warning')
+  })
+
   it('keeps personal storage guidance independent of organization administration', async () => {
     rpc.mockResolvedValueOnce(answer([row({ key: 'storage_bytes', unit: 'bytes', used: 71, limit: 71, message: '联系管理员' }),
       row({ key: 'download_bytes', unit: 'bytes', resets_at: '2032-08-01T00:00:00Z' })]))

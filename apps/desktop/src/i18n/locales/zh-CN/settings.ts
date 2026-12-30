@@ -1181,6 +1181,7 @@ export default {
       "friendsHint": "只算真人",
       "friendsFull": "已满，删除不常联系的再添加",
       "friendsOver": "超出 {{amount}} 个，已有的照常联系",
+      "sharedStorageUsage": "已用 {{used}}，上限 {{limit}}。{{action}}",
       "sharedStorageHint": "全队的文件共用，重复引用只算一次",
       "uploadHint": "上限按单个上传文件计算",
       "storageHint": "你和你的数字员工上传的",

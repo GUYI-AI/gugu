@@ -54,6 +54,11 @@ export function ResourceUsage({ groupId, scope = 'all', keys, overview }: Props)
   )
 }
 
+function sharedStorageWarning(row: ResourceItem) {
+  if (row.key !== 'storage_bytes' || !row.shared || row.observe_only || !row.warning || !row.action || row.limit === null) return
+  return { used: usageBytes(row.used + row.reserved), limit: usageBytes(row.limit), action: row.action }
+}
+
 function useResourceNote(row: ResourceItem, showShared: boolean, full: boolean) {
   const { t } = useTranslation('settings')
   const amount = row.unit === 'bytes' ? usageBytes : formatNumber
@@ -74,6 +79,8 @@ function useResourceNote(row: ResourceItem, showShared: boolean, full: boolean) 
   if (row.key === 'storage_bytes' && full && !row.shared && !row.observe_only) {
     return { message: t('usage.resources.personalStorageFull'), details }
   }
+  const warning = sharedStorageWarning(row)
+  if (warning) return { message: t('usage.resources.sharedStorageUsage', warning), details }
   const message = (row.warning || full) && (resourceLimitMessage(row.message) ?? row.message)
   return { message, details }
 }
