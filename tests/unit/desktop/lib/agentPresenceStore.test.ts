@@ -293,3 +293,30 @@ it('an unsubscribe before the topic module loads leaves no subscription behind',
   expect(bus.subscribes).toBe(1)
   expect(bus.unsubscribe).toHaveBeenCalledOnce()
 })
+
+it('reconciles startup on remote snapshots, preserving reachability and ignoring stale starts', async () => {
+  const id = 'remote-agent'
+  const states = [
+    [1, 'resuming', 'online', 'resuming'],
+    [3, null, 'online', 'online'],
+    [2, 'resuming', 'online', 'online'],
+    [4, 'starting', 'online', 'starting'],
+    [5, 'failed', 'online', 'error'],
+    [6, 'resuming', 'offline', 'offline'],
+  ] as const
+  for (const [stamp, phase, device] of states) {
+    rpc.mockResolvedValueOnce(response({ [id]: { status: 'presence', presence: {
+      ...wirePresence(id, new Date(stamp * 1000).toISOString()), device_id: 'remote', device_status: device,
+      agent_status: 'idle', agent_status_detail: 'plain', agent_start_phase: phase,
+    } } }))
+  }
+  const stop = await listening()
+  const away = look([id])
+  try {
+    for (const [index, [, , , expected]] of states.entries()) {
+      bus.topic!.onSubscribed!()
+      await vi.waitFor(() => expect(rpc).toHaveBeenCalledTimes(index + 1))
+      expect(getAgentPresenceSnapshot(id)).toMatchObject({ presentation: { tone: expected }, reading: { status: 'idle', detail: 'plain' } })
+    }
+  } finally { away(); stop() }
+})

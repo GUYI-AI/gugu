@@ -512,7 +512,7 @@ class DeviceRuntimeLoop {
     return (state: AgentRuntimeStateWrite) => this.publishRuntimeState(async () => {
       const recent = await this.recentActionsForAgent(state.agentUserId)
       if (!this.isRunningGeneration(generation)) throw new Error('device runtime was stopped before state publication')
-      return { ...state, ...this.presenceFields(publishedStatusOf(this.agentStatusOf(state.agentUserId), this.lastInteractedAtOf(state.agentUserId), this.modelNameOf(state.agentUserId))),
+      return { ...state, ...this.presenceFields(this.presenceOf(state.agentUserId)),
         ...(recent ? { recentActions: recent.actions, lastActionAt: recent.lastActionAt } : {}) }
     }, report)
   }
@@ -1328,7 +1328,7 @@ class DeviceRuntimeLoop {
             await this.dropLocalAgentByGuguUserId(agentUserId, 'cloud-removed', { userId: agentUserId, removedAt: presence.updatedAt })
             this.publishedActivity.delete(agentUserId)
           } else {
-            this.publishedActivity.set(agentUserId, { activityStatus: presence.activityStatus, reading: presence.status,
+            this.publishedActivity.set(agentUserId, { activityStatus: presence.activityStatus, reading: presence.status, startPhase: presence.startPhase,
               lastInteractedAt: presence.lastInteractedAt, modelName: presence.modelName,
               runtimeKind: presence.runtimeKind, runtimeLabel: presence.runtimeLabel })
             this.publishedRecentActions.set(agentUserId, { key: recentActionsKey({ actions: presence.recentActions, lastActionAt: presence.lastActionAt }), publishedAt: this.readNowMs() })
@@ -1372,9 +1372,16 @@ class DeviceRuntimeLoop {
     return this.options.runtimeBridge?.modelName?.(agentUserId) ?? null
   }
 
-  private presenceFields(published: PublishedAgentStatus): Pick<AgentRuntimeStateWrite, 'activityStatus' | 'agentStatus' | 'agentStatusDetail' | 'lastInteractedAt' | 'modelName'> {
+  private readonly startPhaseOf = (id: string) => this.options.runtimeBridge?.agentStartPhase?.(id) ?? null
+
+  private presenceOf(id: string) {
+    return publishedStatusOf(this.agentStatusOf(id), this.lastInteractedAtOf(id), this.modelNameOf(id), this.startPhaseOf(id))
+  }
+
+  private presenceFields(published: PublishedAgentStatus): Pick<AgentRuntimeStateWrite, 'startPhase' | 'activityStatus' | 'agentStatus' | 'agentStatusDetail' | 'lastInteractedAt' | 'modelName'> {
     return {
       activityStatus: published.activityStatus,
+      startPhase: published.startPhase ?? null,
       agentStatus: published.reading?.status ?? null,
       agentStatusDetail: published.reading?.detail ?? null,
       lastInteractedAt: published.lastInteractedAt,
@@ -1402,7 +1409,7 @@ class DeviceRuntimeLoop {
       // 纯浪费(而且它正好落在 owner 抱怨资源负载的那条路上)。
       // #4008 鉴权也在这道闸之后才取:没有要写的东西就不该去碰鉴权,否则空闲期每 2 秒问一次令牌。
       const somethingChanged = agentUserIds.some(
-        (id) => !samePublishedStatus(this.publishedActivity.get(id), publishedStatusOf(this.agentStatusOf(id), this.lastInteractedAtOf(id), this.modelNameOf(id))),
+        (id) => !samePublishedStatus(this.publishedActivity.get(id), this.presenceOf(id)),
       ) || agentUserIds.some(recentActionsChanged) || [...this.publishedActivity.keys()].some((id) => !agentUserIds.includes(id))
       if (!somethingChanged) return
       const auth = await this.readWorkAuth()
@@ -1415,6 +1422,7 @@ class DeviceRuntimeLoop {
         agentUserIds,
         published: this.publishedActivity,
         statusOf: this.agentStatusOf,
+        startPhaseOf: this.startPhaseOf,
         lastInteractedAtOf: this.lastInteractedAtOf,
         modelNameOf: this.modelNameOf,
         report: async (agentUserId, published) => {

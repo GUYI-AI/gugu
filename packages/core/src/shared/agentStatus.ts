@@ -10,6 +10,9 @@
 export const AGENT_STATUSES = ['idle', 'working', 'needs_user', 'error'] as const;
 export type AgentStatus = (typeof AGENT_STATUSES)[number];
 
+/** Host lifecycle while opening the engine. Independent of the agent's work and wait state. */
+export type AgentStartPhase = 'starting' | 'resuming' | 'failed';
+
 /** 在等人的哪一件事(显示)。 */
 export const AGENT_WAIT_KINDS = ['approval', 'question', 'plan', 'dialog'] as const;
 export type AgentWaitKind = (typeof AGENT_WAIT_KINDS)[number];

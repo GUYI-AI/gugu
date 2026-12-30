@@ -1,6 +1,6 @@
 /** Spec agent-status-vocabulary. Reachability, the host’s reading, and the viewer’s unread state
  * are independent. Chat, session and phone render different densities of this same presentation. */
-import type { AgentAttention, AgentStatusView, AgentWaitKind } from './agentStatus'
+import type { AgentAttention, AgentStartPhase, AgentStatusView, AgentWaitKind } from './agentStatus'
 
 /** 可达:只有聊天侧有这一轴(会话页与手机会话行上的会话就在那台机器上)。 */
 export type AgentReachability = 'online' | 'offline' | 'archived' | 'removed' | 'pending'
@@ -78,7 +78,7 @@ type AgentStatusInput = {
   unseen?: boolean
   /** A session-life session's lifecycle word, as `displayStatus` composed it (a start that continues the engine's own
    * session is said as resuming); it answers before the reading. */
-  lifecycle?: 'starting' | 'resuming' | 'archived' | 'offline' | null
+  lifecycle?: AgentStartPhase | 'archived' | 'offline' | null
 }
 
 const WAIT_LABEL: Readonly<Record<AgentWaitKind, AgentStatusLabel>> = {
@@ -101,7 +101,7 @@ export function presentAgentStatus(input: AgentStatusInput): AgentStatusPresenta
 export function presentAgentStatus(input: AgentStatusInput & { hostOnline?: boolean }): AgentStatusPresentation | null {
   const { reading, reachability, unseen = false, hostOnline = true, lifecycle } = input
   if (reachability === 'removed' || reachability === 'archived' || reachability === 'offline' || reachability === 'pending') return still(reachability)
-  if (lifecycle) return still(lifecycle)
+  if (lifecycle) return still(lifecycle === 'failed' ? 'error' : lifecycle)
   // A disconnected host cannot confirm work is still running. Keep the state unknown.
   if (!hostOnline && reading?.status === 'working') return null
   const online = reachability === 'online'
