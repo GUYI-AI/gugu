@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { replica, useReplicas } from '@/lib/replica';
 import { onMachineEvent, rpcOn } from '@renderer/lib/ipc';
 import { sessionChangedChannel } from '@shared/core/sessions/sessionEvents';
@@ -88,10 +88,18 @@ export function useArchivedAgents(localLabel: string, query: string) {
   }, [machines, query, limit]);
   const readings = useReplicas(archives, reachable.map(machine => [machine, query, limit] as [string, string, number]));
   const byDevice = new Map(reachable.map((id, index) => [id, readings[index]]));
+  // How many each machine has for this query, as it last said: a longer page being read says nothing yet.
+  const matched = useRef(new Map<string, number>());
+  reachable.forEach((id, index) => {
+    const read = readings[index];
+    if (read?.state === 'value') matched.current.set(id + '\n' + query, read.value.matched);
+  });
+  const counts = reachable.map(id => matched.current.get(id + '\n' + query) ?? 0);
   const rows = new Map<string, ArchivedAgent>();
   for (const { id, label } of choices) {
     const live = byDevice.get(id);
-    const offline = live?.state !== 'value' || !!live.error;
+    // A machine being asked for a longer page is not offline.
+    const offline = !live || live.state === 'error' || (live.state === 'value' && !!live.error);
     const available = live?.state === 'value' && !live.error
       ? live.value.rows
       : knownArchives.peekValue(id)?.rows.filter(row => matchesSessionHistoryFilters(row, { query }));
@@ -103,10 +111,11 @@ export function useArchivedAgents(localLabel: string, query: string) {
         offline, archivedAt: row.archivedAt, updatedAt: row.updatedAt });
     }
   }
+  const unread = counts.some(count => count > limit);
   return {
     agents: [...rows.values()].sort((a, b) => b.archivedAt - a.archivedAt),
-    more: readings.some(read => read.state === 'value' && read.value.matched > limit),
-    loadMore: () => setLimit(limit + batch),
+    total: unread ? Math.max(rows.size, counts.reduce((sum, count) => sum + count, 0)) : rows.size,
+    loadTo: (index: number) => setLimit(current => Math.max(current, Math.ceil((index + batch / 2) / batch) * batch)),
     loading: readings.some(read => read.state === 'unknown'),
     failed: readings.some(read => read.state === 'error' || (read.state === 'value' && read.error)),
     refresh: async () => { await Promise.all(reachable.map(machine => archives.reread(machine, query, limit))); },
