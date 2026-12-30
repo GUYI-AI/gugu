@@ -29,6 +29,7 @@ import { PinnedMark } from '../ui/PinnedMark'
 import { MicroLabel } from '@/session/renderer/lib/ui/label'
 import { topicsOfChat } from './innerSidebarTopicsModel'
 import { useCloseTopic } from './useCloseTopic'
+import { useUnreadOpenRead } from './useUnreadOpenRead'
 import { useGroupChatSettings } from './useGroupChatSettings'
 import { useToast } from '../toastContext'
 import { messageForUser } from '../../lib/userFacingError'
@@ -164,12 +165,9 @@ function TopicRows({ chatId, windowId, all, query, others = [] }: { chatId: stri
   )
 
   // 与聊天列表侧栏那一份点话题同一条路:话题和群一样是一条主会话,请会话页摆出它自己那一块(#62)。
-  const prepareUnread = useChatStoreSelect(store => store.conversations.prepareUnread)
   const open = useStableHandler((topic: Pick<ChatItem, 'id'>, beside: boolean) => {
     const sessionPage = readSessionpageViewRequestBridge()
     if (!sessionPage) throw new Error('sessionpage view request bridge is not installed')
-    // Only the selected topic starts a read. The mounting conversation consumes the same answer as a group row.
-    prepareUnread?.(topic.id)?.()
     if (windowId) {
       if (!sessionPage.openChatWithinWindow) throw new Error('sessionpage view request bridge cannot open a topic inside a window')
       sessionPage.openChatWithinWindow(windowId, topic.id)
@@ -239,6 +237,8 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
 }) {
   const { t } = useTranslation('messaging')
   const menu = useRowContextMenu()
+  const element = useRef<HTMLDivElement>(null)
+  const startUnreadRead = useUnreadOpenRead(element, topic.id, topic.first_unread?.message_id)
   const preview = useChatPreviewHover(topicColumnPreviewCard, topic)
   const calls = chatAttention(topic).callsYou
   const unread = <TopicAttention calls={calls} unread={chatHasUnread(topic)} marked={topic.marked_unread} latest={topic.latest_call} />
@@ -246,6 +246,7 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
   return (
     <>
       <SidebarMenuRow
+        ref={element}
         role="listitem"
         data-topic-line=""
         isActive={active || Boolean(onLeaveSplit)}
@@ -254,6 +255,8 @@ const InnerTopicRow = memo(function InnerTopicRow({ topic, active, onOpen, onOpe
         onDragStart={(event) => startChatDrag(event, topic, topic.name)}
         onDragEnd={clearDraggedScreenContent}
         onClick={(event) => onOpen(topic, event.metaKey || event.ctrlKey)}
+        // Pin and archive sit inside the row and open nothing.
+        onClickCapture={(event) => { if (!(event.target as HTMLElement).closest('[data-row-hover-actions]')) startUnreadRead(event) }}
         {...preview.hover}
         onContextMenu={(event) => { preview.dismiss(); menu.onContextMenu(event) }}
       >
