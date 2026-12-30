@@ -48,6 +48,20 @@ describe('a Copilot record with a compaction', () => {
       preTokens: 180_000, postTokens: 12_000, durationMs: 7_000, summary: 'The parser keeps two call sites.' })]);
   });
 
+  it('never uses the previous record timestamp as an undated completion', async () => {
+    const complete = { type: 'session.compaction_complete', data: {
+      compactionAttemptId: 'a', success: true, attemptMetrics: { durationMs: 120_000 },
+    } };
+    const turns = await read(
+      event('user.message', T0 - 1000, { content: 'initial' })
+      + event('session.compaction_start', T0, { compactionAttemptId: 'a' })
+      + event('user.message', T0 + 60_000, { content: 'queued' })
+      + JSON.stringify({ ...complete, id: 'no-time' }) + '\n');
+    const rows = compactions(turns);
+    expect(rows).toMatchObject([{ startedAt: T0, status: 'completed', durationMs: 120_000 }]);
+    expect(rows[0]!.completedAt).toBeUndefined();
+  });
+
   it('reads a failed compaction as failed with its error, and an open one as still running', async () => {
     const failed = await read(
       event('user.message', T0, { content: '/compact' })

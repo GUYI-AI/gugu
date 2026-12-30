@@ -137,7 +137,7 @@ function conversationSpoken(item: ChatItem): item is ChatMessage {
 /** Authentic event clocks only. Older provider replays deliberately have no wall clock. */
 function conversationEventAt(item: ChatItem): number | undefined {
   if ('at' in item && typeof item.at === 'number') return item.at;
-  if (item.kind === 'compaction') return item.startedAt;
+  if (item.kind === 'compaction') return item.unclockedStart ? undefined : item.startedAt;
   return undefined;
 }
 
@@ -253,7 +253,7 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
     if ('parentToolCallId' in item && item.parentToolCallId) continue;
     const at = conversationEventAt(item);
     if (item.kind === 'compaction') {
-      compactedAt = item.completedAt ?? (item.durationMs === undefined ? undefined : item.startedAt + item.durationMs);
+      compactedAt = item.completedAt ?? (item.unclockedStart || item.durationMs === undefined ? undefined : item.startedAt + item.durationMs);
     } else if (item.kind !== 'message' || item.role !== 'user') {
       compactedAt = undefined;
     }

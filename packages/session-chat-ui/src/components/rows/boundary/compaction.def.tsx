@@ -162,14 +162,14 @@ export const compactionStepUnitDef = defineUnit<CompactionRow, Record<string, ne
     const [now, setNow] = createSignal(clock());
     // Off screen the clock stops; shown again it reads the time once and goes on (the hidden-surface contract).
     const shown = useViewShown();
-    const ticking = createMemo(() => props.data.status === 'in_progress' && shown());
+    const ticking = createMemo(() => props.data.status === 'in_progress' && !props.data.unclockedStart && shown());
     createEffect(() => {
       if (!ticking()) return;
       setNow(clock());
       const timer = setInterval(() => setNow(clock()), 1000);
       onCleanup(() => clearInterval(timer));
     });
-    const label = () => compactionStepLabel(props.data, translate, formatElapsed(now() - props.data.startedAt));
+    const label = () => compactionStepLabel(props.data, translate, props.data.unclockedStart ? null : formatElapsed(now() - props.data.startedAt));
     const expanded = () => props.ctx.viewState.isCollapsed(conversationTextKey(props.data.id));
     const type = () => stepType(props.ctx.measureCtx?.());
     return <div class={turnProcessRow} style={{ 'padding-left': hasSummary(props.data) ? undefined : `${STEP_WORDS_X}px` }} data-slot="compaction-step" data-status={props.data.status}>

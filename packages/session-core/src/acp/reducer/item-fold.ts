@@ -824,7 +824,7 @@ function foldCompaction(
 ): TranscriptItem[] {
   const id = makeCompactionId(turnId, event.compactionId);
   const base = finalizeOpenThinking(flatItems, at);
-  const finished = stampAt !== undefined && (event.status === 'completed' || event.status === 'failed');
+  const finished = !event.unclocked && stampAt !== undefined && (event.status === 'completed' || event.status === 'failed');
   const idx = base.findIndex((it) => it.kind === 'compaction' && it.id === id);
   if (idx >= 0) {
     const row = base[idx] as TranscriptCompaction;
@@ -858,6 +858,7 @@ function foldCompaction(
     status: event.status ?? 'in_progress',
     summary: event.summary ?? '',
     startedAt: at,
+    ...(event.unclocked ? { unclockedStart: true as const } : {}),
     ...(finished ? { completedAt: stampAt } : {}),
     ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
     ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
