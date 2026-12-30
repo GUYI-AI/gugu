@@ -204,6 +204,7 @@ export const ChatRow = memo(function ChatRow({ chat, unreadCount, latestCall, on
           onSetNotificationLevel={(level) => actions.setNotificationLevel(chat.id, level)}
           onHide={() => actions.remove(chat.id)}
           onSelect={() => actions.select(chat.id)}
+          onOpenInWindow={actions.openInWindow ? () => actions.openInWindow!(chat) : undefined}
         />
       )}
     </>

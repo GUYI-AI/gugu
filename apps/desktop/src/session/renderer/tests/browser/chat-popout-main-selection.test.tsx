@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { chat, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { until } from '../../../../../../../tests/support/awaitCondition';
 import { i18n, LocalizationProvider } from '@/i18n';
@@ -65,10 +65,13 @@ it('detaches the selected sidebar conversation without selecting or displaying a
   await until('previous conversation body opened', () => !!slot(previous.id));
   await open(work.id);
   await until('pop-out conversation body opened', () => !!slot(work.id));
-  await act(async () => {
-    openInWindow({ kind: 'chat', chatId: work.id });
-    windowFocused(auxWindows.windowOf({ kind: 'chat', chatId: work.id })!.id);
-  });
+  // A double-click opens no window; the row menu does.
+  await act(async () => { row(work.id)!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+  expect(auxWindows.windows.size).toBe(0);
+  await act(async () => { row(work.id)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 90 })); });
+  await userEvent.click(page.getByTestId('conversation-row-open-window'));
+  await until('a window of its own', () => !!auxWindows.windowOf({ kind: 'chat', chatId: work.id }));
+  await act(async () => { windowFocused(auxWindows.windowOf({ kind: 'chat', chatId: work.id })!.id); });
   const priorVisible = !!slot(previous.id);
   await page.screenshot({ element: harness.container, path: `__screenshots__/pop-out-chat/${priorVisible ? 'before' : 'after'}.png` });
   expect.soft([...harness.container.querySelectorAll('[data-chat-row][aria-selected="true"]')].map(row => row.textContent)).toEqual([]);
