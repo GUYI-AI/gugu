@@ -103,7 +103,6 @@ export async function startPhoneAgentHost(initialConfig, { runTurn, cancelTurn, 
     closing: null,
     deliveringNotices: null,
     authQueue: Promise.resolve(),
-    configRevision: 0,
   }
   host.runJob = runPhoneJob.bind(null, host)
   host.flushAskerNotices = flushPhoneAskerNotices.bind(null, host)
@@ -1292,24 +1291,40 @@ function closePhoneHost(host) {
   return host.closing
 }
 
-// WebView handoffs can finish verification out of order. Only the newest one may commit, and
-// only against the same settled auth queue. A failed logout leaves that handoff eligible again.
+// Revocation is effective on receipt, even when authentication is suspended or fails.
+// Keep only previously granted groups and actions still offered under the same name and group.
+function restrictPhoneAccess(previous, next) {
+  const grants = { ...previous.grants }
+  for (const group of Object.keys(grants)) if (!next.grants?.[group]) grants[group] = false
+  const deviceRow = structuredClone(previous.deviceRow)
+  const offered = new Map((next.deviceRow?.capabilities?.actions?.actions ?? []).map(action => [action.name, action]))
+  for (const action of deviceRow.capabilities?.actions?.actions ?? []) {
+    const match = offered.get(action.name)
+    if (action.available && !(grants[action.group] && match?.group === action.group && match?.available)) {
+      action.available = false
+      action.unavailable_reason = 'not_granted'
+    }
+  }
+  return { ...previous, grants, deviceRow }
+}
+
 async function configurePhoneHost(host, next) {
-  const revision = ++host.configRevision
-  const latest = () => revision === host.configRevision && !host.stopped
-  while (latest()) {
+  // The restricted snapshot also identifies this handoff. Only this snapshot may gain permissions.
+  const restricted = restrictPhoneAccess(host.config, next)
+  host.config = restricted
+  while (!host.stopped && host.config === restricted) {
     const auth = host.authQueue
     await auth
-    const current = () => latest() && auth === host.authQueue
+    const current = () => !host.stopped && host.config === restricted && auth === host.authQueue
     if (!current()) continue
     if (host.signingOut) return
     try { await host.cloud.configure(next, current) }
     catch (error) { if (current()) throw error }
     if (!current()) continue
     setPhoneLocale(next.locale)
-    host.config = { ...next }
+    host.config = next
     if (host.heartbeating) await Promise.allSettled([host.heartbeating])
-    if (latest()) { await host.heartbeat(); host.publish() }
+    if (host.config === next) { await host.heartbeat(); host.publish() }
     return
   }
 }
@@ -1361,6 +1376,8 @@ async function cancelPhoneHostJob(host, command) {
 
 async function completePhoneAuthRequest(host, command) {
   const { ownerId, emit } = host
+  // This queue is serial. A still-active sign-out at entry has succeeded and is awaiting shutdown.
+  if (host.stopped || host.signingOut) return emit({ type: 'auth_result', ownerId, id: command.id, error: { code: 'auth_failed', message: phoneText().stopped } })
   try {
     if (command.action === 'sign_out') {
       host.signingOut = true

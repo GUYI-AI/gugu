@@ -182,7 +182,7 @@ export function startPhoneDevice(options: {
   let deviceId: string | null = null
   let installId: string | null = null
   let info: PhoneDeviceInfo | null = null
-  let capability: DeviceActionsCapability | null = null
+  let permissions: { grants: ReturnType<typeof effectiveGrants>; actions: DeviceActionsCapability } | null = null
   const published: PublishedDeviceRows = new Map()
   let stopListening: (() => void) | null = null
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
@@ -217,7 +217,7 @@ export function startPhoneDevice(options: {
     action: phoneActionByName,
     granted: (group) => isAlive() && groupGranted(readPhoneDeviceSettings(userId), group),
     os: () => osNow(),
-    manifest: () => capability?.actions ?? [],
+    manifest: () => permissions?.actions.actions ?? [],
     record: (entry) => {
       if (!isAlive()) return
       const title = phoneActionByName(entry.action)?.title ?? entry.action
@@ -261,10 +261,11 @@ export function startPhoneDevice(options: {
   const rebuildCapability = () => {
     const os = osNow()
     if (!os) return false
-    const next = buildPhoneActionsCapability(effectiveGrants(readPhoneDeviceSettings(userId)), os)
-    if (capability && capabilityFingerprint(capability) === capabilityFingerprint(next)) return false
-    capability = next
-    return true
+    const grants = effectiveGrants(readPhoneDeviceSettings(userId))
+    const actions = buildPhoneActionsCapability(grants, os)
+    const changed = !permissions || capabilityFingerprint(permissions.actions) !== capabilityFingerprint(actions)
+    permissions = { grants, actions }
+    return changed
   }
 
   const heartbeat = async (readHostStatus: boolean): Promise<void> => {
@@ -277,21 +278,22 @@ export function startPhoneDevice(options: {
     // 读系统那一下要等原生:这期间断开了(总开关关掉 / 退出登录)⇒ 这一拍不写,❌ 把刚删掉的设备行又写回来。
     if (!isAlive()) return
     rebuildCapability()
-    if (!capability) return
-    const nowIso = new Date().toISOString()
-    const row = phoneDeviceRow({ deviceId, userId, installId, info, actions: capability, nowIso })
+    if (!permissions) return
     if (embeddedHost) {
       // Node owns registration, heartbeat and RPC while the native host is enabled. Never race its
       // runtime truth with the old WebView's action-only device row.
       await withPhoneHostAuthHandoff(async () => {
-        if (!isAlive() || !deviceId || !installId || !info) return
+        if (!isAlive() || !deviceId || !installId || !info || !permissions) return
+        // Settings may have changed while waiting for auth. Send both halves of the latest snapshot.
+        const { grants, actions } = permissions
+        const deviceRow = phoneDeviceRow({ deviceId, userId, installId, info, actions, nowIso: new Date().toISOString() })
         const currentAuth = getRendererSession()
         if (!currentAuth || currentAuth.user.id !== userId) throw new Error(mobileWorkspaceText('phoneDevice.hostAuthChanged'))
         const auth = phoneHostSessionForHandoff(currentAuth)
         await nativeAgent.configure({ ownerId: userId, deviceId, installId, deviceInfo: info, locale: getLocaleSnapshot().resolvedLocale,
           supabaseUrl: getSupabaseUrl(), supabaseAnonKey: getSupabaseAnonKey(), accessToken: auth.access_token,
           refreshToken: auth.refresh_token, expiresAt: auth.expires_at,
-          grants: effectiveGrants(readPhoneDeviceSettings(userId)), deviceRow: row })
+          grants, deviceRow })
       })
       const firstConfigure = !hostConfigured
       hostConfigured = true
@@ -299,6 +301,8 @@ export function startPhoneDevice(options: {
       armHostPoll()
       return
     }
+    const nowIso = new Date().toISOString()
+    const row = phoneDeviceRow({ deviceId, userId, installId, info, actions: permissions.actions, nowIso })
     await publishDeviceRow(identityDb, published, row, { nowIso, expectedDeviceId: deviceId }).catch((error: unknown) => {
       if (isAlive()) {
         const message = errorText(error)

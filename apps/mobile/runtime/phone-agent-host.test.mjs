@@ -2330,7 +2330,7 @@ test('a failed heartbeat changes admission state and other healthy signals canno
   } finally { await fx.close() }
 })
 
-test('the live phone manifest changes only after the new configuration is accepted', async () => {
+test('the live phone manifest adds actions only after the new configuration is accepted', async () => {
   let release, configureStarted, getManifest
   const configuring = new Promise((resolve) => { configureStarted = resolve })
   const accepted = new Promise((resolve) => { release = resolve })
@@ -2767,7 +2767,7 @@ async function permissionHandoff(prepare) {
   const configure = available => {
     const config = structuredClone(fx.config)
     config.grants.calendar = available
-    config.deviceRow.capabilities.actions.actions = [{ name: 'calendar.events.list', available }]
+    config.deviceRow.capabilities.actions.actions = [{ name: 'calendar.events.list', group: 'calendar', available }]
     return fx.host.handle({ type: 'configure', config })
   }
   const read = () => [manifest()[0].available, fx.devices[0].capabilities.actions.actions[0].available]
@@ -2795,17 +2795,21 @@ test('a late WebView configure must not undo a later permission revocation', asy
   } finally { checked.resolve(); await fx.close() }
 })
 
-for (const outcome of ['failed', 'newer handoff', 'signed out', 'stopped']) test(`permission handoff during logout: ${outcome}`, async t => {
+for (const outcome of ['failed', 'denied', 'newer handoff', 'signed out', 'stopped']) test(`permission handoff during logout: ${outcome}`, async t => {
   t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: Date.now() })
-  const auth = Promise.withResolvers(), logout = Promise.withResolvers()
+  const auth = Promise.withResolvers(), logout = Promise.withResolvers(), recheck = Promise.withResolvers()
   let checks = 0
   const fx = await permissionHandoff(({ cloud }) => {
-    cloud.configure = async () => { if (++checks === 2) await auth.promise }
+    cloud.configure = async () => {
+      if (++checks === 2) await auth.promise
+      if (checks === 3) await recheck.promise
+    }
     cloud.signOut = () => logout.promise
   })
   try {
     await fx.configure(true)
     const first = fx.configure(outcome === 'newer handoff')
+    assert.equal(fx.read()[0], outcome === 'newer handoff', 'only previously granted actions still offered remain enabled')
     await flushInbox()
     assert.equal(checks, 2)
     const pending = fx.host.handle({ type: 'auth_request', action: 'sign_out', id: randomUUID() })
@@ -2814,18 +2818,48 @@ for (const outcome of ['failed', 'newer handoff', 'signed out', 'stopped']) test
     const latest = outcome === 'newer handoff' ? fx.configure(false) : first
     await flushInbox()
     assert.equal(fx.host.state().ready, false)
-    assert.deepEqual(fx.read(), [true, true], 'no commit during logout')
+    assert.equal(fx.read()[0], false, 'revocation takes effect locally before verification')
     if (outcome === 'stopped') await fx.host.close()
     if (outcome === 'signed out') logout.resolve({})
     else logout.reject(new Error('offline'))
-    await Promise.all([pending, first, latest])
-    const resumed = outcome === 'failed' || outcome === 'newer handoff'
+    await pending
+    await flushInbox()
+    const resumed = outcome !== 'signed out' && outcome !== 'stopped'
     assert.equal(checks, resumed ? 3 : 2)
-    assert.deepEqual(fx.read(), [!resumed, !resumed])
-    await advanceInbox(t, 30_000)
-    assert.deepEqual(fx.read(), [!resumed, !resumed])
     assert.equal(fx.host.state().ready, resumed)
-  } finally { auth.resolve(); logout.resolve({}); await fx.close() }
+    if (resumed) {
+      assert.equal(fx.read()[0], false)
+      await advanceInbox(t, 30_000)
+      assert.deepEqual(fx.read(), [false, false], 'tick during verification')
+    }
+    if (outcome === 'denied') {
+      recheck.reject(new Error('recheck refused'))
+      await assert.rejects(latest, /recheck refused/)
+    } else {
+      recheck.resolve()
+      await Promise.all([first, latest])
+    }
+    await advanceInbox(t, 30_000)
+    assert.deepEqual(fx.read(), [false, !resumed])
+    assert.equal(fx.host.state().ready, resumed)
+  } finally { auth.resolve(); logout.resolve({}); recheck.resolve(); await fx.close() }
+})
+
+test('a queued session read cannot restore readiness after successful logout', async () => {
+  const logout = Promise.withResolvers()
+  const fx = await permissionHandoff(({ cloud }) => {
+    cloud.signOut = () => logout.promise
+    cloud.session = async () => { throw new Error('already signed out') }
+  })
+  try {
+    const before = fx.events.length
+    const signOut = fx.host.handle({ type: 'auth_request', action: 'sign_out', id: randomUUID() })
+    const get = fx.host.handle({ type: 'auth_request', action: 'get', id: randomUUID() })
+    logout.resolve({})
+    await Promise.all([signOut, get])
+    assert.equal(fx.events.slice(before).some(event => event.type === 'host_state' && event.ready), false)
+    assert.equal(fx.host.state().ready, false)
+  } finally { await fx.close() }
 })
 
 test('a device write already in flight does not cover a subsequent revocation', async () => {
