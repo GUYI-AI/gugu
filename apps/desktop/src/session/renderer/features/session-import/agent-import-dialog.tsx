@@ -1,5 +1,5 @@
 import { EngineIcon } from '@/components/AgentHarnessIdentity';
-import { HistoryWindow } from '../session-history/history-window';
+import { HistoryPicker, HistoryWindow } from '../session-history/history-window';
 import { modalStore } from '@renderer/lib/modal/modal-store';
 import { runInAction } from 'mobx';
 import { ArrowLeft } from '@/lib/icons';
@@ -180,7 +180,7 @@ export default observer(function AgentImportDialog({ onClose, children }: { onCl
       {state && !leavingPicker ? <ImportFeedback state={state} onClose={onClose} onRetry={submit} />
         : blocked && !busy ? <>{children}<div className="flex flex-col gap-3 p-5">{picker}<p role="alert">{translate('sessionImport.remoteUnreachable', { device: device?.label ?? machine })}</p>
           <Button onClick={onClose}>{translate('common.close')}</Button></div></>
-        : <div inert={leavingPicker} className="import-picker flex min-h-0 flex-1 flex-col">
+        : <div inert={leavingPicker} className="import-picker relative flex min-h-0 flex-1 flex-col">
           <ImportPicker key={machine} machine={machine} label={label} onImport={submit} onClose={onClose} picker={picker}>{children}</ImportPicker>
         </div>}
     </div>;
@@ -221,7 +221,7 @@ function ImportPicker({ machine, label, onImport, onClose, children, picker }: {
   };
   const folder = preview?.cwd?.split(/[\\/]/).filter(Boolean).at(-1);
   return <>
-    {preview && <>
+    {preview ? <>
       <DialogHeader className="pb-4">
         <Button autoFocus size="icon" variant="ghost" aria-label={translate('common.back')} onClick={() => setPreview(null)}>
           <ArrowLeft aria-hidden />
@@ -242,10 +242,8 @@ function ImportPicker({ machine, label, onImport, onClose, children, picker }: {
           {translate(selected.has(preview.filePath) ? 'sessionImport.unpick' : 'sessionImport.pick')}
         </Button>
       </DialogFooter>
-    </>}
-    {/* Keep the list mounted so Back returns to the same scroll position. */}
-    <div className={preview ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
-      {!preview && children}
+    </> : children}
+    <HistoryPicker previewing={!!preview}>
       <div className="flex min-h-0 flex-1 flex-col gap-2 px-5 pt-1">
       <div className="flex items-center gap-2">
       <SearchInput icon={<SearchGlyph />} containerClassName="min-w-0 flex-1 bg-[var(--input-bg)]" autoFocus value={search} placeholder={translate('sessionImport.find')} aria-label={translate('sessionImport.find')}
@@ -268,7 +266,7 @@ function ImportPicker({ machine, label, onImport, onClose, children, picker }: {
         <Button variant="ghost" onClick={onClose}>{translate('common.cancel')}</Button>
         <Button disabled={!picked.length || query !== search.trim()} onClick={() => onImport(picked)}>{translate('sessionHistory.import')} ({picked.length})</Button>
       </DialogFooter>
-    </div>
+    </HistoryPicker>
   </>;
 }
 
