@@ -32,6 +32,15 @@ describe('whether the person has just pressed in a page', () => {
     expect(personJustPressed(contents)).toBe(true)
   })
 
+  it('forgets their press once the keyboard has left the page', () => {
+    const contents = page()
+    press(contents)
+    ;(contents as unknown as EventEmitter).emit('blur')
+    expect(personJustPressed(contents)).toBe(false)
+    key(contents)
+    expect(personJustPressed(contents)).toBe(true)
+  })
+
   it('does not count a pointer passing over', () => {
     const contents = page()
     ;(contents as unknown as EventEmitter).emit('before-mouse-event', {}, { type: 'mouseMove' })

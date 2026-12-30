@@ -370,7 +370,7 @@ describe('openAppModal', () => {
 
   it('attach binds the content once ready, reports its size, focuses it; a failure dismisses; detach undoes it', async () => {
     run(modal);
-    const element = Object.assign(new EventTarget(), { clientWidth: 300, clientHeight: 200, getWebContentsId: () => 42, focus: vi.fn() });
+    const element = Object.assign(new EventTarget(), { clientWidth: 300, clientHeight: 200, getWebContentsId: () => 42, focus: vi.fn(), closest: () => ({ contains: () => true }) });
     const detach = shown().attach(element as never);
     expect(observers[0].observed).toEqual([element]);
     // Before it is bound a resize reports nothing.
@@ -403,6 +403,16 @@ describe('openAppModal', () => {
     element.dispatchEvent(new Event('dom-ready'));
     await flush();
     expect(fn.invoke).toHaveBeenCalledTimes(calls);
+  });
+
+  it('the person having left the dialog while it loaded, its content does not take the keyboard', async () => {
+    run(modal);
+    const element = Object.assign(new EventTarget(), { clientWidth: 300, clientHeight: 200, getWebContentsId: () => 42, focus: vi.fn(), closest: () => ({ contains: () => false }) });
+    shown().attach(element as never);
+    element.dispatchEvent(new Event('dom-ready'));
+    await flush();
+    expect(element.focus).not.toHaveBeenCalled();
+    expect(fn.invoke).not.toHaveBeenCalledWith(EXTENSION_BRIDGE_CHANNEL, { method: 'modalHost', args: { type: 'focus', id: 'M1', edge: 'first' } });
   });
 
   it('a bind main refuses dismisses the modal with its words', async () => {

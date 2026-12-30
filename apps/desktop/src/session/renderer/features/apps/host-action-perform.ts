@@ -154,7 +154,9 @@ export function performOpenAppModal(action: ActionOf<'openAppModal'>, pageId: nu
         const webContentsId = (element as BrowserWebviewElement).getWebContentsId();
         void control({ type: 'bind', id: action.page.id, webContentsId }).then(() => {
           if (guest !== element) return;
-          boundId = webContentsId; report(); return action.page.takesKeyboard ? focus('first') : undefined;
+          boundId = webContentsId; report();
+          // Only if the person is still in the dialog after it loaded.
+          return action.page.takesKeyboard && element.closest('[role="dialog"]')?.contains(at.activeElement) ? focus('first') : undefined;
         }).catch((error: unknown) => { if (guest === element) void fail(error); });
       };
       const gone = () => void fail(new Error('The App modal content process exited'));
