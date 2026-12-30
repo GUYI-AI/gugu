@@ -28,7 +28,7 @@ globalStyle(`${conversationRoot}[data-side="right"] [data-user-card]`, { colorSc
 const desktopRight = `${conversationRoot}[data-surface="desktop"][data-side="right"]`;
 globalStyle(desktopRight, {
   vars: {
-    '--conversation-bubble-mine': 'light-dark(#E5EDF9, #29394F)',
+    '--conversation-bubble-mine': vars.conversationRight,
     '--conversation-bubble-mine-fg': vars.fg,
   },
 });

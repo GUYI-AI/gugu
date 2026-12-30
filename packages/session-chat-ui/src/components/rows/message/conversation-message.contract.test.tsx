@@ -330,7 +330,7 @@ describe('agent-centered conversation bubbles', () => {
       expect(row.textContent).toContain('天天');
       const incoming = row.querySelector<HTMLElement>('[data-user-card]')!;
       expect(getComputedStyle(incoming).backgroundColor).toBe('rgb(229, 237, 249)');
-      row.style.colorScheme = 'dark';
+      row.classList.add('emdark');
       expect(getComputedStyle(incoming).backgroundColor).toBe('rgb(41, 57, 79)');
       expect(row.textContent).not.toContain('天天，你好。');
       expect(row.querySelectorAll('img')).toHaveLength(0);
