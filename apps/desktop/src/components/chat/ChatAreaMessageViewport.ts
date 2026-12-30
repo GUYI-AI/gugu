@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, type MouseEvent, type ReactNode, type Ref, type RefObject } from 'react'
+import { useEffect, useImperativeHandle, useRef, type MouseEvent, type ReactNode, type Ref, type RefObject } from 'react'
 import { isDom } from '@shared/dom-realm'
 import { useMentionJump, type MentionJumpScope } from './useMentionJump'
 import { useMessageListViewport } from './useMessageListViewport'
@@ -8,13 +8,16 @@ export type ChatViewportHandle = Pick<Viewport, 'pinToBottom' | 'revealMessage'>
 
 // Keep scroller replacement and position reports local to the transcript.
 export function ChatAreaMessageViewport({ options, mentionScope, dismissMobileComposer, handle, children }: {
-  options: Omit<Parameters<typeof useMessageListViewport>[0], 'presented'>
+  options: Omit<Parameters<typeof useMessageListViewport>[0], 'presented' | 'isAtBottomRef'>
   mentionScope: MentionJumpScope
   dismissMobileComposer: RefObject<(() => void) | null>
   handle: Ref<ChatViewportHandle>
   children: (viewport: Viewport) => ReactNode
 }) {
-  const viewport = useMessageListViewport({ ...options, presented: mentionScope.presented })
+  // Reset on a switch or reopen before the viewport can claim a saved position, even while its row is loading.
+  const isAtBottomRef = useRef(true)
+  useEffect(() => { isAtBottomRef.current = true }, [options.activationKey])
+  const viewport = useMessageListViewport({ ...options, isAtBottomRef, presented: mentionScope.presented })
   const { mentions, dismissUnread } = useMentionJump({ ...mentionScope, chatId: options.chatId,
     entry: options.line.unreadEntry, conversationOpening: options.line.unreadOpening, messages: options.line.messages, scrollerRef: viewport.scrollerRef,
     landed: !viewport.unreadNavigationPending && viewport.openLocation() !== null, onError: options.onError })

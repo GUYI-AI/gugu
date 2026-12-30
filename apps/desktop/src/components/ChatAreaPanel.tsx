@@ -152,7 +152,6 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // #1708 来源消息跳转高亮：被点的消息 id（闪一下后清空）。
   const [flashMessageId, setFlashMessageId] = useState<string | null>(null)
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const isAtBottomRef = useRef(true)
 
   // The room's roster is a replica (hooks/useRoomCollab): null until read, its own cache, refreshed by its events.
   // A person leaving is taken out of who a draft would notify here (@@@roster-delta); anything else asks the server again.
@@ -166,10 +165,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
   // Reset transient state when active chat changes
   useEffect(() => {
     setShowHeaderMenu(false)
-    isAtBottomRef.current = true
     messageProfile.card.close()
-    // @@@chat-open-nonce (#461) - also reset on mobile reopen of the SAME chat (openNonce bump), where
-    // activeChatId is unchanged — so isAtBottomRef doesn't stay stale-false from a prior scroll-up.
   }, [activeChatId, isRoomChatSurface, openNonce, messageProfile.card])
 
   // A chat's tabs (a group's, a topic's, a private chat's — 主人 10-05) hold Apps' pages and files, the folder among them
@@ -491,7 +487,7 @@ function ChatAreaSurface({ viewportKey = 'chats', imPage = false, navigationTarg
       <ChatAreaMessageViewport handle={viewport} dismissMobileComposer={dismissMobileComposer} options={{
         line: { messages, messageWindow, unreadEntry, unreadOpening, setFollowingTail, loadMessageAnchor, loadOlderMessages, loadNewerMessages, returnToLatestMessages },
         chatId: activeChatId, messageIds: chatListRows.map((row) => row.message.id), listedMessages, resetKey: chatResetKey, activationKey: `${activeChatId ?? ''}#${openNonce ?? 0}`,
-        viewportKey, remember: true, navigate: present, navigationTarget, listRef, isAtBottomRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
+        viewportKey, remember: true, navigate: present, navigationTarget, listRef, setFlashMessageId, flashTimerRef, onError: onHistoryError,
       }} mentionScope={{ accountId: user?.id, presented: present && tabs.chatUp && (inBlock || !tabs.infoShown) && isRoomChatSurface }}>
       {({ scrollerRef, setScrollerRef, openLocation, onAtBottomChange, pinToBottom, followTail, readingBack, readBackError, retryReadBack, emptyMessageViewport, mentions, dismissUnread }) => {
         const failure = messagesError ?? readBackError
