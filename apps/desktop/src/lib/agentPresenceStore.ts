@@ -122,6 +122,7 @@ export function setPresenceBusContext(ctx: { currentUserId: string | null }): vo
   const leftAnIdentity = previousUserId !== null
   if (leftAnIdentity) {
     identity += 1
+    arrived.clear()
     for (const entry of [...entries.values()]) {
       // 没人看的直接丢。有人看的退回 pending —— 这正是 pending 唯一合法的场合:
       // 对**新身份**而言这个 agent 确实从未观测过。❌ 不许把上一个账号的绿点留在屏上。
@@ -146,16 +147,61 @@ function noLongerFresh(changed: Iterable<Entry>, within = 0): void {
   }
 }
 
-// @@@presence-window — an agent's presence changes reach its viewers as `agent_presence_changed {agent_user_ids}` on their
-// user topic (one event per committing transaction and viewer, at most 50 ids each), not through the account journal.
-// A burst (hundreds a second when a device with many agents reconnects) is gathered for one window and read in one
-// batch: the window opens with the first id and is not extended, so a steady stream still reads.
+// @@@presence-window — an agent's presence changes reach its viewers as `agent_presence_changed {agent_user_ids,
+// presences}` on their user topic (one event per committing transaction and viewer, at most 50 ids each), not through the
+// account journal. `presences` holds what `get_agent_presence_batch` would answer for each id as committed. A burst
+// (hundreds a second when a device with many agents reconnects) is gathered for one window: the window opens with the
+// first id and is not extended, so a steady stream is still drawn. At its end the values that came are drawn; an id
+// without a usable one (a server that sends none, `not_found`, a value that does not parse) is read in one batch.
 export const AGENT_PRESENCE_EVENT_WINDOW_MS = 250
 
-function readAgentPresenceChanged(raw: unknown): string[] | null {
-  const ids = raw && typeof raw === 'object' ? (raw as { agent_user_ids?: unknown }).agent_user_ids : undefined
+function readAgentPresenceChanged(raw: unknown): { ids: string[]; presences: Record<string, unknown> } | null {
+  if (!raw || typeof raw !== 'object') return null
+  const { agent_user_ids: ids, presences } = raw as { agent_user_ids?: unknown; presences?: unknown }
   if (!Array.isArray(ids) || ids.length === 0) return null
-  return ids.every((id): id is string => typeof id === 'string' && id.trim() !== '') ? ids : null
+  if (!ids.every((id): id is string => typeof id === 'string' && id.trim() !== '')) return null
+  return { ids, presences: presences && typeof presences === 'object' ? presences as Record<string, unknown> : {} }
+}
+
+/** The value an event carries for one agent, if it can be ordered against what is stored (`presence_revision`). */
+function carriedValue(agentUserId: string, result: unknown): AgentPresencePayload | null {
+  if (!result || typeof result !== 'object') return null
+  const { status, presence } = result as { status?: unknown; presence?: unknown }
+  if (status !== 'presence') return null
+  const payload = parseAgentPresencePayload({ presence })
+  return payload?.agentUserId === agentUserId && payload.presenceRevision !== undefined ? payload : null
+}
+
+/** Carried values waiting for their window to end, the newest per agent. */
+const arrived = new Map<string, AgentPresencePayload>()
+let arriving: ReturnType<typeof setTimeout> | null = null
+
+function presenceChanged(ids: readonly string[], presences: Record<string, unknown>): void {
+  const unread: Entry[] = []
+  for (const id of ids) {
+    const entry = entries.get(id)
+    if (!entry) continue
+    const value = carriedValue(id, presences[id])
+    if (!value) { unread.push(entry); continue }
+    const waiting = arrived.get(id)
+    if (!waiting || shouldApplyAgentPresencePayload(waiting, value)) arrived.set(id, value)
+    arriving ??= setTimeout(() => void drawArrived(), AGENT_PRESENCE_EVENT_WINDOW_MS)
+  }
+  noLongerFresh(unread, AGENT_PRESENCE_EVENT_WINDOW_MS)
+}
+
+async function drawArrived(): Promise<void> {
+  arriving = null
+  const due = [...arrived.values()], owner = identity
+  arrived.clear()
+  const holdings = await readAgentHoldings(due)
+  if (owner !== identity) return
+  for (const payload of due) {
+    const entry = entries.get(payload.agentUserId)
+    if (!entry || !shouldApplyAgentPresencePayload(entry.state.payload, payload)) continue
+    entry.holding = holdings[payload.agentUserId] ?? null
+    applyPayload(entry, payload)
+  }
 }
 
 const loadConnection = loadOnce(() => import('./connection'))
@@ -184,12 +230,12 @@ export function subscribeAgentPresenceChanges(userId: string): () => void {
   void loadConnection().then(({ listen }) => {
     if (stopped) return
     unlisten = listen(eventsChannel(userId), 'agent_presence_changed', (raw) => {
-      const ids = readAgentPresenceChanged(raw)
-      if (!ids) {
+      const change = readAgentPresenceChanged(raw)
+      if (!change) {
         log.error({}, 'Malformed agent_presence_changed event')
         return
       }
-      noLongerFresh(ids.flatMap(id => entries.get(id) ?? []), AGENT_PRESENCE_EVENT_WINDOW_MS)
+      presenceChanged(change.ids, change.presences)
     }, (state) => {
       if (state === 'fell') channelAsked = true
       else channelAnswered(state === 'stood')
@@ -556,6 +602,10 @@ function shouldApplyAgentPresencePayload(
       && Date.parse(incoming.updatedAt) >= Date.parse(current.updatedAt)
   }
   if (incoming.accountStatus === 'removed') return true
+  // The server numbers published values in commit order: a later number is newer however the two arrived. One number
+  // does not order two values (a write that publishes nothing), nor does a server that sends none.
+  const { presenceRevision: held } = current, { presenceRevision: came } = incoming
+  if (held !== undefined && came !== undefined && held !== came) return came > held
   return Date.parse(incoming.updatedAt) >= Date.parse(current.updatedAt)
 }
 

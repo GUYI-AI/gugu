@@ -266,6 +266,69 @@ it('one event naming several agents goes into the same window as the single-id e
   }
 })
 
+describe('an event that carries the values', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const pass = (ms = AGENT_PRESENCE_EVENT_WINDOW_MS) => vi.advanceTimersByTimeAsync(ms)
+  const value = (id: string, revision: number | undefined, model: string, updatedAt = '2026-11-27T01:00:00Z') => ({
+    status: 'presence',
+    presence: { ...wirePresence(id, updatedAt, model), ...(revision === undefined ? {} : { presence_revision: revision }) },
+  })
+  const carries = (presences: Record<string, unknown>) => bus.topic!.deliver({ agent_user_ids: Object.keys(presences), presences })
+  const model = (id: string) => getAgentPresenceSnapshot(id)?.payload?.modelName
+  const answers = (revision: number, name: string) => rpc.mockImplementation(async (_fn: string, { p_agent_user_ids }: { p_agent_user_ids: string[] }) =>
+    response(Object.fromEntries(p_agent_user_ids.map(id => [id, value(id, revision, name)]))))
+
+  it('is drawn at the end of the window without a read, and the newest of a burst wins', async () => {
+    answers(1, 'read')
+    const stop = await listening(), away = look(['one'])
+    await pass()
+    carries({ one: value('one', 3, 'third') })
+    carries({ one: value('one', 2, 'second') })
+    expect(model('one')).toBe('read')
+    await pass()
+    expect(model('one')).toBe('third')
+    expect(asked()).toEqual([['one']])
+    away(); stop()
+  })
+
+  it('by revision, not by arrival or row time: an older value never replaces a newer one', async () => {
+    answers(5, 'read')
+    const stop = await listening(), away = look(['one'])
+    await pass()
+    carries({ one: value('one', 4, 'older', '2026-11-27T09:00:00Z') }); await pass()
+    expect(model('one')).toBe('read')
+    carries({ one: value('one', 6, 'newer', '2026-11-27T00:00:00Z') }); await pass()
+    expect(model('one')).toBe('newer')
+    expect(asked()).toHaveLength(1)
+    away(); stop()
+  })
+
+  it('a value without a revision, not_found or unreadable is read as before', async () => {
+    answers(1, 'read')
+    const stop = await listening(), away = look(['bare', 'gone', 'broken', 'missing'])
+    await pass()
+    bus.topic!.deliver({
+      agent_user_ids: ['bare', 'gone', 'broken', 'missing'],
+      presences: { bare: value('bare', undefined, 'x'), gone: { status: 'not_found' }, broken: { status: 'presence', presence: {} } },
+    })
+    await pass()
+    expect(asked().at(-1)).toEqual(['bare', 'gone', 'broken', 'missing'])
+    away(); stop()
+  })
+
+  it('a value still waiting when another account signs in is dropped', async () => {
+    answers(1, 'read')
+    const stop = await listening(), away = look(['one'])
+    await pass()
+    carries({ one: value('one', 2, 'of the account left') })
+    setPresenceBusContext({ currentUserId: 'another' })
+    await pass()
+    expect(model('one')).toBe('read')
+    away(); stop()
+  })
+})
+
 it('reads every observed agent again whenever the topic is (re)subscribed', async () => {
   const id = 'resubscribed'
   rpc.mockResolvedValueOnce(response({ [id]: snapshot(id) }))

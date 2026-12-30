@@ -55,6 +55,8 @@ export type AgentPresencePayload = {
   // @@@host-runtime-capability (#647) - the agent host's gugu runtime capability level. The renderer
   // @@@1402 null = 未上报/未知（旧主机或 payload 未带该字段）→ badge 不亮（不当成 0=已知旧）。
   hostRuntimeCapability: number | null
+  /** The server's number for published values, larger for a later commit; absent from a server that sends none. */
+  presenceRevision?: number
   updatedAt: string
 }
 
@@ -78,6 +80,7 @@ type RawPresence = {
   device_status?: unknown
   host_runtime_capability?: unknown
   updated_at?: unknown
+  presence_revision?: unknown
 }
 
 function asString(value: unknown): string | null {
@@ -163,6 +166,7 @@ export function parseAgentPresencePayload(raw: unknown): AgentPresencePayload | 
     deviceStatus: asDeviceStatus(presence.device_status),
     // @@@1402 不要 `?? 0`：未上报 → null（未知）透传，而非伪装成 0（已知旧）→ 否则旧主机/缺字段永远误报 stale。
     hostRuntimeCapability: asNumber(presence.host_runtime_capability),
+    ...(typeof presence.presence_revision === 'number' ? { presenceRevision: presence.presence_revision } : {}),
     updatedAt,
   }
 }
