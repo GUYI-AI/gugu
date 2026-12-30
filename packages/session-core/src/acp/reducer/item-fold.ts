@@ -732,7 +732,7 @@ function foldIntoTree(
      * 摘要分块往上接。❌ 不新开行 —— 一次压缩在界面上只能是一条线。
      */
     case 'compaction':
-      return foldCompaction(flatItems, event, turnId, at);
+      return foldCompaction(flatItems, event, turnId, at, stampAt);
 
     case 'compaction_summary_chunk':
       return foldCompactionSummaryChunk(items, flatItems, event, turnId);
@@ -819,15 +819,18 @@ function foldCompaction(
   flatItems: TranscriptItem[],
   event: Extract<FoldEvent, { kind: 'compaction' }>,
   turnId: string,
-  at: number
+  at: number,
+  stampAt: number | undefined
 ): TranscriptItem[] {
   const id = makeCompactionId(turnId, event.compactionId);
   const base = finalizeOpenThinking(flatItems, at);
+  const finished = stampAt !== undefined && (event.status === 'completed' || event.status === 'failed');
   const idx = base.findIndex((it) => it.kind === 'compaction' && it.id === id);
   if (idx >= 0) {
     const row = base[idx] as TranscriptCompaction;
     const updated: TranscriptCompaction = {
       ...row,
+      ...(finished && row.status === 'in_progress' && row.completedAt === undefined ? { completedAt: stampAt } : {}),
       ...(event.recordId !== undefined ? { compactionId: event.recordId } : {}),
       // 没带状态的是补数更新(token 数),❌ 不许拿它把 completed 改回 in_progress。
       ...(event.status !== undefined ? { status: event.status } : {}),
@@ -855,6 +858,7 @@ function foldCompaction(
     status: event.status ?? 'in_progress',
     summary: event.summary ?? '',
     startedAt: at,
+    ...(finished ? { completedAt: stampAt } : {}),
     ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
     ...(event.preTokens !== undefined ? { preTokens: event.preTokens } : {}),
     ...(event.postTokens !== undefined ? { postTokens: event.postTokens } : {}),

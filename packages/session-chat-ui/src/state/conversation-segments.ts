@@ -150,11 +150,11 @@ function leaves(items: readonly ChatItem[]): ChatItem[] {
  * its recorded completion time shows; a finished record without one stays where it was. A step that makes a picture or
  * a file keeps its place, where its tile is.
  */
-function outlives(item: ChatItem, at: number, turn: TranscriptTurn, active: boolean): boolean {
+function outlives(item: ChatItem, at: number | undefined, turn: TranscriptTurn, active: boolean): boolean {
   // An incoming message can be inserted before the harness takes it. The ongoing
   // compaction is the live step below that message, not a second run of work.
   if (item.kind === 'compaction') return active && item.status === 'in_progress' && inLatestTurn(turn, item.id);
-  if (!('toolCallId' in item) || turnOutputs([item], [], null, turn.id, turn.id, true)) return false;
+  if (at === undefined || !('toolCallId' in item) || turnOutputs([item], [], null, turn.id, turn.id, true)) return false;
   const completedAt = 'completedAt' in item ? item.completedAt : undefined;
   return completedAt !== undefined ? completedAt > at : active && 'status' in item && item.status === 'running';
 }
@@ -164,7 +164,7 @@ function followSteers(blocks: ConversationBlock[], turn: TranscriptTurn, active:
   const steers = blocks.flatMap(block => {
     if (block.kind !== 'input' || block.item.kind !== 'message' || block.item.role !== 'user') return [];
     const at = conversationEventAt(block.item);
-    return at === undefined ? [] : [{ block, id: block.item.id, at, moved: [] as ChatItem[] }];
+    return [{ block, id: block.item.id, at, moved: [] as ChatItem[] }];
   });
   if (!steers.length) return;
   // Only the lines emptied here go: a turn that failed or was stopped keeps an empty line to say so.
@@ -183,11 +183,11 @@ function followSteers(blocks: ConversationBlock[], turn: TranscriptTurn, active:
   for (const { block, id, at, moved } of steers) {
     if (!moved.length) continue;
     const index = blocks.indexOf(block) + 1;
-    const finishedAt = Math.max(at, ...moved.map(item => ('completedAt' in item ? item.completedAt : undefined) ?? at));
+    const finishedAt = at === undefined ? undefined : Math.max(at, ...moved.map(item => ('completedAt' in item ? item.completedAt : undefined) ?? at));
     const next = blocks[index];
     if (next?.kind === 'segment') {
       next.items = [...moved, ...next.items];
-      if (next.endedAt !== undefined) next.endedAt = Math.max(next.endedAt, finishedAt);
+      if (next.endedAt !== undefined && finishedAt !== undefined) next.endedAt = Math.max(next.endedAt, finishedAt);
     } else {
       const last = index === blocks.length;
       blocks.splice(index, 0, { kind: 'segment', id: `${turnProcessId(turn.id)}@${id}`, items: moved, live: active && last,
@@ -252,8 +252,10 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
   for (const item of leaves(turn.items as readonly ChatItem[])) {
     if ('parentToolCallId' in item && item.parentToolCallId) continue;
     const at = conversationEventAt(item);
-    if (item.kind === 'compaction' && item.durationMs !== undefined && item.status !== 'in_progress') {
-      compactedAt = item.startedAt + item.durationMs;
+    if (item.kind === 'compaction') {
+      compactedAt = item.completedAt ?? (item.durationMs === undefined ? undefined : item.startedAt + item.durationMs);
+    } else if (item.kind !== 'message' || item.role !== 'user') {
+      compactedAt = undefined;
     }
     const hook = processHookNotice(item);
     if (hook?.hookName === 'Stop') {
@@ -286,8 +288,8 @@ export function planConversationSegments(turn: TranscriptTurn, active: boolean):
       // Later completion updates to an earlier tool cannot extend the sealed process clock.
       if (segment && at !== undefined) segment.endedAt = at;
       // Enqueue time is not work time while the provider is still compacting.
-      const accepted = at !== undefined && compactedAt !== undefined ? Math.max(at, compactedAt) : at;
-      close(hadSegment ? accepted : from, item.id);
+      const since = hadSegment ? at : from;
+      close(compactedAt === undefined ? since : Math.max(compactedAt, at ?? compactedAt), item.id);
       if (!hadSegment) boundary = undefined;
       blocks.push({ kind: 'input', item });
       pendingInput = true;

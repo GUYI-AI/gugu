@@ -40,6 +40,8 @@ export const transcriptCompactionSchema = z.object({
   summary: z.string(),
   /** Epoch ms when the compaction row opened. */
   startedAt: z.number(),
+  /** Live timestamp of the first terminal update. Replay without a clock leaves this absent. */
+  completedAt: z.number().optional(),
   /** 用户自己敲的 `/compact`、撞到窗口自动压的，还是 #3005 人离开时赶在提示缓存过期前压的（`idle`）。 */
   trigger: z.enum(['manual', 'automatic', 'idle']).optional(),
   /**

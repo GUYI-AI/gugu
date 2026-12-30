@@ -78,7 +78,7 @@ describe('ACP reducer lifecycle boundaries', () => {
     const counted = apply(late, { kind: 'compaction', compactionId: 'first', postTokens: 42 }, 8);
     expect(counted.transcript.active).toBe(running.transcript.active);
     expect(counted.transcript.committed[0]).toMatchObject({
-      endedAt: 3, outcome: { kind: 'done' }, items: [{ compactionId: 'record-line', summary: 'final', status: 'completed', postTokens: 42 }],
+      endedAt: 3, outcome: { kind: 'done' }, items: [{ compactionId: 'record-line', summary: 'final', status: 'completed', postTokens: 42, completedAt: 7 }],
     });
   });
 

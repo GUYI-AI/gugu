@@ -1,4 +1,4 @@
-import { AcpTranscriptParser } from '@gugu/session-core/acp'
+import { AcpTranscriptParser, decodeSessionUpdate } from '@gugu/session-core/acp'
 import { insertTurn, placeInsert, withInserts } from '@gugu/session-core/session-record/inserts'
 import { createChatContext } from '@session-chat/chat-context'
 import { createChatView } from '@session-chat/chat-view'
@@ -499,12 +499,18 @@ describe('incoming deliveries share the transcript layout', () => {
     expect(host.querySelector('[data-user-card="provider-echo"]')!.getBoundingClientRect().top).toBe(top)
   })
 
-  it.each([false, true])('keeps compacting while an input waits in the same turn (delivery=%s)', async delivery => {
+  it.each([
+    { delivery: false, timed: true, status: 'completed' },
+    { delivery: true, timed: true, status: 'failed' },
+    { delivery: false, timed: false, status: 'completed' },
+    { delivery: true, timed: false, status: 'failed' },
+  ])('clocks a queued input after $status (delivery=$delivery, timed=$timed)', async ({ delivery, timed, status }) => {
     const { state, host } = mount('double', { agentConversation: true })
     const now = Date.now()
     const parser = new AcpTranscriptParser({ sessionId: 'held-during-compact' })
-    parser.pushEvent({ kind: 'compaction', compactionId: 'current', status: 'in_progress' }, now - 169000)
-    const input = { id: 'delivery', text: delivery ? incomingText('held', 'Next instruction') : 'Next instruction', sentAt: now - 52000,
+    const update = (phase: string) => decodeSessionUpdate({ sessionUpdate: 'compaction_update', compactionId: 'current', status: phase })
+    parser.pushEvent(update('in_progress'), now - 169000)
+    const input = { id: 'delivery', text: delivery ? incomingText('held', 'Next instruction') : 'Next instruction', ...(timed ? { sentAt: now - 52000 } : {}),
       delivery: { state: 'receiving' as const } }
     const position = placeInsert(input, parser.activeTurn!)
     const show = (accepted = false) => {
@@ -520,8 +526,9 @@ describe('incoming deliveries share the transcript layout', () => {
     expect(live()).toBeNull()
     expect(host.textContent).not.toMatch(/Working for|result unknown/)
 
-    parser.pushEvent({ kind: 'compaction', compactionId: 'current', status: 'completed',
-      summary: 'Earlier details', durationMs: 169000 }, now)
+    parser.pushEvent(update(status), now)
+    parser.pushEvent(update(status), now + 2000)
+    expect(parser.activeTurn!.items[0]).toMatchObject({ status, completedAt: now })
     show(true)
     await until('the work clock starts after compaction', () => !!live())
     expect(live()?.textContent).toMatch(/\b[0-9]s\b/)
