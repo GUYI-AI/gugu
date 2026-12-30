@@ -56,13 +56,13 @@ export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onB
   const { billing, view } = data
   const status = useStatusLine(data)
   const pending = usePendingComputer()
-  const team = billing.ownerKind === 'team'
-  const canBuy = pending || (offersComputerPurchase(billing) && (team || view.kind === 'none' || view.kind === 'refunding'))
+  const shared = billing.ownerKind === 'shared'
+  const canBuy = pending || (offersComputerPurchase(billing) && (shared || view.kind === 'none' || view.kind === 'refunding'))
   const reason = computerRefusal(billing.purchaseBlocked)
   const planId = view.kind === 'none' ? null : view.planId
   const spec = billing.mine && billing.mine.planId === planId ? billing.mine : billing.onSale.find((offer) => offer.planId === planId)
   return (
-    <Page title={t('mine')} side={canBuy && <Button variant="primary" onClick={onBuy} data-testid="cloud-computer-buy">{t(pending ? 'checkout.resume' : team ? 'checkout.teamBuy' : 'buy')}</Button>}>
+    <Page title={t('mine')} side={canBuy && <Button variant="primary" onClick={onBuy} data-testid="cloud-computer-buy">{t(pending ? 'checkout.resume' : shared ? 'checkout.sharedBuy' : 'buy')}</Button>}>
       {reason && <p role="status" className="mb-4 text-[var(--text-secondary)]">{t(`checkout.errors.${reason}`)}</p>}
       {planId && status ? (
         <SettingsGroup>

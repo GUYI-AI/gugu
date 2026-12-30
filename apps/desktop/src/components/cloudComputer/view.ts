@@ -19,7 +19,7 @@ export function wakeTrouble(code: string | null): CloudComputerTrouble | null {
   if (!code) return null
   if (code === 'computer_lost') return 'lost'
   if (code === 'expired') return 'gone'
-  if (code === 'credits_exhausted' || code === 'team_credits_exhausted') return 'out'
+  if (code === 'credits_exhausted' || code === 'shared_balance_low') return 'out'
   return cloudComputerRetryHelps(cloudComputerFailureKindOf({ code })) ? null : 'blocked'
 }
 

@@ -83,7 +83,7 @@ function AccountPane({ onNewAgent, onOpenAgent }: Props) {
 
   const buy = (own: boolean) => { setRenewOwn(own); setPage('buy') }
   if (page === 'buy') return <BuyPage billing={billing} renewOwn={renewOwn} onBack={list}
-    onPurchased={() => setPage(billing.ownerKind === 'team' ? 'list' : 'mine')} />
+    onPurchased={() => setPage(billing.ownerKind === 'shared' ? 'list' : 'mine')} />
   if (page === 'mine' && view.kind !== 'none') {
     return <Mine data={data} onBack={list} onBuy={() => buy(true)} onNewAgent={newAgent} onOpenAgent={onOpenAgent} />
   }

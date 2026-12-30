@@ -74,7 +74,7 @@ function Review({ order, billing, back, onPurchased }: Pick<Props, 'billing' | '
       {memberName && <strong className="break-all">{t('checkout.forMember', { name: memberName })}</strong>}
       <div>{words.name(offer.planId)} · {words.spec(offer)}</div>
       <div>{t('checkout.period', { days: offer.periodDays, hours: offer.includedHours, rate: offer.overageCreditsPerHour })}</div>
-      <b className="text-[length:var(--font-title)]">{t(order.teamId ? 'checkout.teamCharge' : 'checkout.personalCharge', { amount: offer.priceCredits })}</b>
+      <b className="text-[length:var(--font-title)]">{t(order.payerId ? 'checkout.sharedCharge' : 'checkout.personalCharge', { amount: offer.priceCredits })}</b>
       <p>{t(machineId ? 'checkout.extends' : 'buyPage.starts')}</p>
       {order.previousEnd && <p>{t('checkout.previousEnd', { date: day(order.previousEnd) })}</p>}
       <p className="text-[var(--text-secondary)]">{t('checkout.manual')}</p>
@@ -92,17 +92,17 @@ export function BuyPage({ billing, renewOwn, onBack, onPurchased }: Props) {
   const [memberId, setMemberId] = useState<string | null>(() => renewOwn && billing.mine?.machineId
     ? billing.members.find(row => row.mine?.machineId === billing.mine?.machineId)?.memberId ?? null : null)
   const review = pending?.order ?? order
-  if (review && review.actor === user?.id && review.teamId === billing.teamId) {
+  if (review && review.actor === user?.id && review.payerId === billing.payerId) {
     return <Review order={review} billing={billing} onPurchased={onPurchased} back={pending ? onBack : () => setOrder(undefined)} />
   }
   const target = computerTarget(billing, memberId)
-  const team = billing.ownerKind === 'team'
-  const selector = team && !billing.purchaseBlocked && <Members billing={billing} selected={memberId} choose={id => { setMemberId(id); setChosen(null) }} />
+  const shared = billing.ownerKind === 'shared'
+  const selector = shared && !billing.purchaseBlocked && <Members billing={billing} selected={memberId} choose={id => { setMemberId(id); setChosen(null) }} />
   const offer = target.offers.find(one => one.planId === chosen) ?? target.offers[0]
   const title = t(target.machineId ? 'checkout.renew' : 'buyPage.title')
   if (!offer) return <Page back={onBack} title={title}>
     {selector}
-    {team && !billing.purchaseBlocked && !memberId && billing.members.length > 0 ? <p>{t('checkout.chooseFirst')}</p>
+    {shared && !billing.purchaseBlocked && !memberId && billing.members.length > 0 ? <p>{t('checkout.chooseFirst')}</p>
       : <p role="status">{t(`checkout.errors.${computerRefusal(target.refusal) ?? 'unknown'}`)}</p>}
   </Page>
 

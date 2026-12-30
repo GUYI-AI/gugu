@@ -29,7 +29,7 @@ function useBought(deviceId: string | null) {
   const billing = valueOf(useReplica(myCloudComputer, bought ? [] : null))
   if (!bought || !billing?.mine) return null
   const view = cloudComputerView(billing.mine, snapshot)
-  return view.kind === 'computer' ? { mine: billing.mine, view, team: billing.ownerKind === 'team', renewable: !billing.purchaseBlocked && billing.onSale.some(item => item.planId === billing.mine?.planId) } : null
+  return view.kind === 'computer' ? { mine: billing.mine, view, shared: billing.ownerKind === 'shared', renewable: !billing.purchaseBlocked && billing.onSale.some(item => item.planId === billing.mine?.planId) } : null
 }
 
 type Bought = NonNullable<ReturnType<typeof useBought>>
@@ -43,13 +43,13 @@ function goneText(t: Words, { mine }: Bought, links: boolean): string {
 
 /** 挡着它的那件事;账号的事(blocked)照设备那句原因原样说,这里不另说。 */
 function troubleTalk(t: Words, trouble: CloudComputerTrouble, held: Bought, { wake, manage }: Ways): CloudComputerTalk | null {
-  const links = !held.team && billingLinksAvailable()
+  const links = !held.shared && billingLinksAvailable()
   const handle = manage && { label: t('talk.handle'), run: manage }
   const said = (text: string, action?: CloudComputerTalk['action']): CloudComputerTalk => ({ text, action })
   switch (trouble) {
     case 'gone': return said(goneText(t, held, !!handle && held.renewable), handle)
     case 'lost': return said(t('talk.lost'), handle)
-    case 'out': return said(t(held.team ? 'checkout.teamOut' : links ? 'talk.out' : 'talk.outNoBuy'), links ? { label: t('manage.topup'), run: () => openDashboard('topup') } : handle)
+    case 'out': return said(t(held.shared ? 'checkout.sharedOut' : links ? 'talk.out' : 'talk.outNoBuy'), links ? { label: t('manage.topup'), run: () => openDashboard('topup') } : handle)
     case 'wakefail': return said(t('talk.wakefail'), { label: t('retry'), run: wake })
     case 'blocked': return null
   }

@@ -35,7 +35,7 @@ vi.mock('@gugu/core/cloud/billingSchema', async original => ({ ...await original
 
 const spec = { plan_id: 'standard', cpu_cores: 3, memory_gb: 7, disk_gb: 19 }
 const offer = { ...spec, price_credits: 17.25, period_days: 11, included_hours: 13, overage_credits_per_hour: 0.39 }
-const personal = { owner_kind: 'personal', team_id: null, purchase_blocked: null, members: [], on_sale: [offer], mine: null }
+const personal = { owner_kind: 'personal', payer_id: null, purchase_blocked: null, members: [], on_sale: [offer], mine: null }
 const live = { ...spec, machine_id: 'b'.repeat(32), state: 'active', ends_at: '2030-09-12T00:00:00Z', files_until: null, can_reopen: false }
 let harness: ReturnType<typeof createReactHarness>
 beforeEach(async () => {
@@ -48,7 +48,7 @@ beforeEach(async () => {
   fixture.rpc.mockImplementation((_name: string, body: Record<string, unknown>) => ({
     abortSignal: async () => ({ error: null, data: {
       request_id: body.p_request_id, period_id: 'fixture-period', price_credits: offer.price_credits, plan_id: offer.plan_id,
-      member_id: body.p_member_id, machine_id: body.p_machine_id, team_id: fixture.billing!.teamId, owner_kind: fixture.billing!.ownerKind,
+      member_id: body.p_member_id, machine_id: body.p_machine_id, payer_id: fixture.billing!.payerId, owner_kind: fixture.billing!.ownerKind,
       state: body.p_machine_id ? 'active' : 'being_delivered', starts_at: body.p_machine_id ? live.ends_at : null,
       ends_at: body.p_machine_id ? '2030-09-23T00:00:00Z' : null,
     } }),
@@ -85,7 +85,7 @@ it('reviews and confirms a personal credit order inside the app', async () => {
 })
 
 it('requires an explicit team member and renews only that member’s live machine', async () => {
-  await mount({ ...personal, owner_kind: 'team', team_id: 'team', members: [
+  await mount({ ...personal, owner_kind: 'shared', payer_id: 'shared', members: [
     { member_id: 'one', display_name: '陈杉', mine: null }, { member_id: 'two', display_name: '林晓', mine: live },
   ] })
   await click('cloud-computer-buy')
@@ -93,7 +93,7 @@ it('requires an explicit team member and renews only that member’s live machin
   await userEvent.click(page.getByRole('radio', { name: /林晓/ }))
   await capture('team-member')
   await click('cloud-computer-pay')
-  expect(document.body.textContent).toContain('从团队账户扣除 17.25 积分')
+  expect(document.body.textContent).toContain('从共享账户扣除 17.25 积分')
   expect(document.body.textContent).toContain('林晓')
   expect(fixture.rpc).not.toHaveBeenCalled()
   await capture('team-renew')
@@ -122,7 +122,7 @@ it.each(['expired', 'credits_exhausted'])('offers free retrieval for a sleeping 
 
 it('keeps a non-paying member’s existing computer while hiding purchase and replacement orders', async () => {
   fixture.snapshot = { state: 'asleep', deviceId: 'fixture-device', plan: live.plan_id, since: null, error: null }
-  await mount({ ...personal, owner_kind: 'team', team_id: 'team', mine: live, on_sale: [], purchase_blocked: 'forbidden' })
+  await mount({ ...personal, owner_kind: 'shared', payer_id: 'shared', mine: live, on_sale: [], purchase_blocked: 'forbidden' })
   expect(page.getByTestId('cloud-computer-buy').elements()).toHaveLength(0)
   await click('cloud-computer-row')
   expect(page.getByRole('button', { name: '续费' }).elements()).toHaveLength(0)

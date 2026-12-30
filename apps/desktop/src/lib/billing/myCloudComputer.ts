@@ -12,7 +12,7 @@ import { parseMyCloudComputer, type MyCloudComputer } from './cloudComputerOrder
 export { parseMyCloudComputer } from './cloudComputerOrder'
 export type { CloudComputerOffer, CloudComputerPeriod, CloudComputerSpec, MyCloudComputer } from './cloudComputerOrder'
 
-const empty: MyCloudComputer = { ownerKind: 'personal', teamId: null, purchaseBlocked: 'cloud_only', members: [], onSale: [], mine: null }
+const empty: MyCloudComputer = { ownerKind: 'personal', payerId: null, purchaseBlocked: 'cloud_only', members: [], onSale: [], mine: null }
 
 const AWAITING_MS = 5_000
 const SHOWN_MS = 30_000
@@ -38,7 +38,7 @@ export const myCloudComputer = replica({
   },
   // Read prices again when Market reopens, even within the same session.
   keep: 0,
-  persist: { maxBytes: 4096, maxEntries: 1, kept: ({ mine, ownerKind, teamId }) => ({ ...empty, mine, ownerKind, teamId }) },
+  persist: { maxBytes: 4096, maxEntries: 1, kept: ({ mine, ownerKind, payerId }) => ({ ...empty, mine, ownerKind, payerId }) },
 })
 
 export function useMyCloudComputer(): Reading<MyCloudComputer> {
@@ -47,7 +47,7 @@ export function useMyCloudComputer(): Reading<MyCloudComputer> {
 
 /** 有得卖,或这个账号买过(到期了、删掉了也算:文件、续费、重开都在那儿)。 */
 function shown(value: MyCloudComputer, error: Error | null = null): boolean {
-  return value.mine !== null || (!error && (value.onSale.length > 0 || value.members.length > 0 || value.purchaseBlocked === 'membership_required' || value.purchaseBlocked === 'paid_team_required'))
+  return value.mine !== null || (!error && (value.onSale.length > 0 || value.members.length > 0 || value.purchaseBlocked === 'membership_required' || value.purchaseBlocked === 'shared_plan_required'))
 }
 
 /**

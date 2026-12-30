@@ -42,13 +42,13 @@ function Hours({ data }: { data: CloudComputerData }) {
   const { t } = useTranslation('cloudComputers')
   const { user } = useAuth()
   const { usage, billing, view } = data
-  const team = billing.ownerKind === 'team'
-  const { balance } = useSpendingPower(team ? null : user)
+  const shared = billing.ownerKind === 'shared'
+  const { balance } = useSpendingPower(shared ? null : user)
   if (!usage || view.kind !== 'computer') return null
   const rate = offerOf(billing, view.planId)?.overageCreditsPerHour
-  const links = !team && billingLinksAvailable()
+  const links = !shared && billingLinksAvailable()
   const over = usage.overageHours > 0
-  const credit = view.trouble === 'out' ? t(team ? 'checkout.teamOut' : links ? 'manage.noCredits' : 'manage.noCreditsNoBuy')
+  const credit = view.trouble === 'out' ? t(shared ? 'checkout.sharedOut' : links ? 'manage.noCredits' : 'manage.noCreditsNoBuy')
     : balance !== null && rate ? t('manage.balance', { credits: formatCredits(balance), hours: Math.floor(Number(balance) / rate) }) : null
   const line = over
     ? <>{t('manage.over', { hours: tenth(usage.overageHours), credits: tenth(usage.overageCredits) })}{credit && <><br />{credit}</>}</>
@@ -112,13 +112,13 @@ function Lost({ data }: { data: CloudComputerData }) {
 type ComputerView = Extract<CloudComputerData['view'], { kind: 'computer' }>
 
 /** 页首说什么:挡在前面的事优先,没有就说醒没醒。 */
-function useHero({ trouble, power }: ComputerView, period: CloudComputerPeriod, reason: string | null | undefined, team: boolean): { title: string; description: string } {
+function useHero({ trouble, power }: ComputerView, period: CloudComputerPeriod, reason: string | null | undefined, shared: boolean): { title: string; description: string } {
   const { t } = useTranslation('cloudComputers')
   const { t: common } = useTranslation('common')
   switch (trouble) {
     case 'lost': return { title: t('manage.lostTitle'), description: t('manage.lostDesc') }
     case 'gone': return { title: t('status.gone'), description: period.filesUntil ? t('manage.goneDesc', { date: day(period.filesUntil) }) : t('manage.goneDescPlain') }
-    case 'out': return { title: t('status.out'), description: t(team ? 'checkout.teamOut' : billingLinksAvailable() ? 'manage.outDesc' : 'manage.outDescNoBuy') }
+    case 'out': return { title: t('status.out'), description: t(shared ? 'checkout.sharedOut' : billingLinksAvailable() ? 'manage.outDesc' : 'manage.outDescNoBuy') }
     case 'blocked': return { title: t('status.blocked'), description: common(`cloudComputer.reason.${reason as 'account_banned'}`) }
     case 'wakefail': return { title: t('status.wakefail'), description: common('cloudComputer.reason.timeout') }
     case null: break
@@ -138,10 +138,10 @@ function Nap({ power }: { power: ComputerView['power'] }) {
 }
 
 /** 底栏那一个按钮;没有可做的 = 不给底栏。 */
-function useFoot({ trouble }: ComputerView, team: boolean, onRenew?: () => void, onNewAgent?: () => void): ReactNode {
+function useFoot({ trouble }: ComputerView, shared: boolean, onRenew?: () => void, onNewAgent?: () => void): ReactNode {
   const { t } = useTranslation('cloudComputers')
   const { busy, run } = useAction()
-  const links = !team && billingLinksAvailable()
+  const links = !shared && billingLinksAvailable()
   switch (trouble) {
     case 'lost':
     case 'blocked': return undefined
@@ -173,12 +173,12 @@ function Computer({ data, view, period, onBack, onRenew, onNewAgent, onOpenAgent
   const words = usePlanWords()
   const { agents, partial } = useAgentsOn(data.snapshot.deviceId)
   const gone = view.trouble === 'gone'
-  const team = data.billing.ownerKind === 'team'
+  const shared = data.billing.ownerKind === 'shared'
   const renewable = period.machineId && !period.canReopen && offersComputerPurchase(data.billing)
-    && offerOf(data.billing, view.planId) && (!team || data.billing.members.some(row => row.mine?.machineId === period.machineId))
+    && offerOf(data.billing, view.planId) && (!shared || data.billing.members.some(row => row.mine?.machineId === period.machineId))
   const renew = renewable ? onRenew : undefined
-  const hero = useHero(view, period, data.snapshot.reason, team)
-  const foot = useFoot(view, team, renew, onNewAgent)
+  const hero = useHero(view, period, data.snapshot.reason, shared)
+  const foot = useFoot(view, shared, renew, onNewAgent)
   return (
     <Page back={onBack} title={t('title')} foot={foot}>
       <Hero title={hero.title} bad={!!view.trouble} description={hero.description} control={view.trouble ? undefined : <Nap power={view.power} />} />

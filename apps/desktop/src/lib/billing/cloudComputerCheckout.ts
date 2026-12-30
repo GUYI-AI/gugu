@@ -10,10 +10,10 @@ import { refreshSpendingPower } from './useSpendingPower'
 import { cloudComputerUsage, myCloudComputer } from './myCloudComputer'
 import { computerOrderArgs, computerReceipt, computerRefusal, computerTarget, type ComputerOrder, type ComputerRefusal, type MyCloudComputer } from './cloudComputerOrder'
 
-// Personal membership purchases and a team's right to spend its pool are separate decisions.
+// Personal membership purchases and access to a shared balance are separate decisions.
 export function offersComputerPurchase(billing: MyCloudComputer) {
   if (Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'ios') return false
-  return !billing.purchaseBlocked && billing.onSale.length > 0 && (billing.ownerKind === 'team' ? billing.members.length > 0 : accountCanPurchase())
+  return !billing.purchaseBlocked && billing.onSale.length > 0 && (billing.ownerKind === 'shared' ? billing.members.length > 0 : accountCanPurchase())
 }
 
 type Pending = { order: ComputerOrder; busy: boolean }
@@ -21,7 +21,7 @@ const pending = createSelectStore<Pending | null>(null, { scope: 'account' })
 export const usePendingComputer = () => useSelect(pending, value => value)
 
 export function checkComputerOrder(order: ComputerOrder, current: MyCloudComputer): ComputerRefusal | null {
-  if (order.teamId !== current.teamId) return 'forbidden'
+  if (order.payerId !== current.payerId) return 'forbidden'
   if (!current.purchaseBlocked && !current.onSale.length) return 'not_on_sale'
   if (!offersComputerPurchase(current)) return computerRefusal(current.purchaseBlocked) ?? 'forbidden'
   const target = computerTarget(current, order.memberId)
@@ -67,7 +67,7 @@ export async function submitComputerOrder(order: ComputerOrder): Promise<Outcome
     unresolved = false
     // A failed refresh cannot turn a confirmed charge into a second attempt.
     await Promise.allSettled([myCloudComputer.refresh(), cloudComputer.refresh(), cloudComputerUsage.refresh(),
-      order.teamId ? refreshTag('team') : refreshSpendingPower()])
+      order.payerId ? refreshTag('shared-billing') : refreshSpendingPower()])
     return { ok: true, endsAt: receipt.endsAt }
   } catch {
     return { ok: false, reason: 'unknown' }

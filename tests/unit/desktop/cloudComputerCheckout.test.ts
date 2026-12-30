@@ -22,8 +22,8 @@ vi.mock('@/lib/billing/myCloudComputer', () => ({
 const spec = { plan_id: 'fixture', cpu_cores: 3, memory_gb: 7, disk_gb: 19 }
 const quote = { ...spec, price_credits: 17.25, period_days: 11, included_hours: 13, overage_credits_per_hour: 0.39, extra_quote_part: 'preserve' }
 const live = { ...spec, state: 'active', machine_id: 'a'.repeat(32), ends_at: '2030-01-20T00:00:00Z', files_until: null, can_reopen: false }
-const personal = { owner_kind: 'personal', team_id: null, purchase_blocked: null, on_sale: [quote], members: [], mine: null }
-const team = { ...personal, owner_kind: 'team', team_id: 'organization', members: [
+const personal = { owner_kind: 'personal', payer_id: null, purchase_blocked: null, on_sale: [quote], members: [], mine: null }
+const team = { ...personal, owner_kind: 'shared', payer_id: 'organization', members: [
   { member_id: 'one', display_name: 'Member One', mine: live }, { member_id: 'two', display_name: 'Member Two', mine: null },
 ] }
 const draft = (value: unknown, memberId: string | null) => {
@@ -31,7 +31,7 @@ const draft = (value: unknown, memberId: string | null) => {
   return prepareComputerOrder('buyer', mock.current, memberId, spec.plan_id)
 }
 const received = (order: ReturnType<typeof draft>) => ({
-  request_id: order.requestId, period_id: 'period', owner_kind: order.teamId ? 'team' : 'personal', team_id: order.teamId,
+  request_id: order.requestId, period_id: 'period', owner_kind: order.payerId ? 'shared' : 'personal', payer_id: order.payerId,
   member_id: order.memberId, machine_id: order.machineId, plan_id: spec.plan_id, price_credits: quote.price_credits,
   state: order.machineId ? 'active' : 'being_delivered', starts_at: order.previousEnd, ends_at: order.machineId ? '2030-01-31T00:00:00Z' : null,
 })
@@ -69,7 +69,7 @@ describe('cloud computer credit checkout', () => {
     expect(() => computerReceipt({ ...received(order), member_id: 'two' }, order)).toThrow()
     mock.signal.mockResolvedValueOnce({ data: received(order), error: null })
     await expect(submitComputerOrder(order)).resolves.toEqual({ ok: true, endsAt: '2030-01-31T00:00:00Z' })
-    expect(mock.tag).toHaveBeenCalledWith('team')
+    expect(mock.tag).toHaveBeenCalledWith('shared-billing')
     expect(mock.balance).not.toHaveBeenCalled()
     expect(computerOrderArgs(draft(team, 'two')).p_machine_id).toBeNull()
   })
@@ -77,7 +77,7 @@ describe('cloud computer credit checkout', () => {
   it('does not submit when a session, configuration, period or permission changed', async () => {
     const order = draft(team, 'one')
     expect(checkComputerOrder(order, parseMyCloudComputer({ ...team, on_sale: [{ ...quote, price_credits: 44 }] }))).toBe('price_changed')
-    expect(checkComputerOrder(order, parseMyCloudComputer({ ...team, purchase_blocked: 'paid_team_required' }))).toBe('paid_team_required')
+    expect(checkComputerOrder(order, parseMyCloudComputer({ ...team, purchase_blocked: 'shared_plan_required' }))).toBe('shared_plan_required')
     expect(checkComputerOrder(order, parseMyCloudComputer({ ...team, members: [{ ...team.members[0], mine: { ...live, machine_id: 'b' } }] }))).toBe('machine_changed')
     mock.actor = 'changed'
     await expect(submitComputerOrder(order)).resolves.toEqual({ ok: false, reason: 'forbidden' })
@@ -93,7 +93,7 @@ describe('cloud computer credit checkout', () => {
     expect(() => draft(personal, 'two')).toThrow()
   })
 
-  it.each(['team_member_monthly_cap_reached', 'team_credits_exhausted', 'credits_exhausted', 'price_changed', 'being_deleted', 'machine_changed'])(
+  it.each(['member_limit_reached', 'shared_balance_low', 'credits_exhausted', 'price_changed', 'being_deleted', 'machine_changed'])(
     'preserves the refusal %s and reloads', async message => {
       const order = draft(team, 'two')
       mock.signal.mockResolvedValueOnce({ error: { message }, data: null })
