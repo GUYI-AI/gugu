@@ -186,3 +186,22 @@ it('keeps to the tab already watched when its agent works none, over the one loo
   expect(nativeSessionAppPageForScreen('owned', watching)!.surface).toBe(watching);
   expect(nativeSessionAppPageForScreen('owned')!.surface).toBe(newest);
 });
+
+it('watches the App tab `js` holds as it does a web tab, named by its tab and staying on its App', async () => {
+  const { page, lease } = watched();
+  mocks.pages.mockReturnValue([]);
+  expect(nativeSessionAppPageForScreen('apps')).toBeNull();
+  const task = new AbortController();
+  holdTaskPage('apps', task.signal, undefined, { page: page as never, title: 'Notes' });
+  const screen = nativeSessionAppPageForScreen('apps')!;
+  expect(screen.surface).toBe(page);
+  expect(screen.state()).toEqual({ url: '', title: 'Notes', isLoading: false, canGoBack: false, canGoForward: false });
+  await screen.startScreen(vi.fn());
+  // It keeps painting behind other tabs, on the same lease as a web tab.
+  expect(lease.setActive).toHaveBeenLastCalledWith(true);
+  await expect(screen.control({ action: 'navigate', url: 'https://example.org/' })).rejects.toThrow('stays on its App');
+  await screen.stopScreen();
+  expect(lease.dispose).toHaveBeenCalled();
+  task.abort();
+  expect(nativeSessionAppPageForScreen('apps')).toBeNull();
+});

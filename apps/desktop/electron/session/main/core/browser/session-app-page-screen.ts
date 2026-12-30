@@ -247,15 +247,22 @@ export async function connectSessionAppPageScreen(sessionId: string,
 ): Promise<{ receive(packet: unknown): Promise<void>; control(control: SessionAppPageControl): Promise<SessionAppPageControlResult>; close(): void | Promise<void> }> {
   const watch: Watched = { send, state, presentation };
   let shown: Shown | null = null, closed = false;
+  // A connection that ends at once: the viewer says there is no page, and hears from this watch when there is one.
+  const sayNone = () => {
+    const generation = randomUUID();
+    send({ type: 'state', generation, state: 'connecting' });
+    send({ type: 'state', generation, state: 'closed', reason: NO_PAGE });
+  };
   const follow = async () => {
     if (closed) return;
     const gone = !shown || shown.screen.page.isDestroyed();
     const found = await page(gone ? undefined : shown!.surface);
     const next = found && !found.isDestroyed() ? found : null;
-    if (closed || (next ? !gone && (next.surface ?? next) === shown!.surface : !gone)) return;
+    // With none to move to, the one shown is let go: a page given back is nobody's to watch or press.
+    if (closed || (next ? !gone && (next.surface ?? next) === shown!.surface : !shown)) return;
     shown?.leave(true);
     shown = null;
-    if (!next) return;
+    if (!next) return sayNone();
     const now = await show(sessionId, next, watch);
     if (closed) now.leave(false); else shown = now;
   };
@@ -263,13 +270,7 @@ export async function connectSessionAppPageScreen(sessionId: string,
   const off = observeLiveWindowSources(sessionId, () => {
     turn = turn.then(follow).catch(error => log.warn('The watched task page was not followed', { error: String(error) }));
   });
-  const first = follow().then(() => {
-    if (shown) return;
-    // A connection that ends at once: the viewer says there is no page, and hears from this watch when there is one.
-    const generation = randomUUID();
-    send({ type: 'state', generation, state: 'connecting' });
-    send({ type: 'state', generation, state: 'closed', reason: NO_PAGE });
-  });
+  const first = follow().then(() => { if (!shown) sayNone(); });
   turn = first.catch(() => {});
   try { await first; } catch (error) { closed = true; off(); throw error; }
   return {

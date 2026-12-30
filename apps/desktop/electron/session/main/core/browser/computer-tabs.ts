@@ -12,7 +12,7 @@ import { setAgentBrowserState } from './agent-browser-state'
 import { isSupportedBrowserNavigationUrl } from './browser-navigation'
 import { acquireBrowserPage } from './browser-page-runtime'
 import { browserWebContentsRegistry } from './browser-webcontents-registry'
-import { holdTaskPage } from './held-task-page'
+import { holdTaskPage, type HeldAppPage } from './held-task-page'
 import { windowAsker } from '../../../../foundation/server/window-calls'
 import { openInWindow, windowResources, type ResourceRequest } from '../window-resource'
 import { pageDialogsOf } from './browser-page-dialogs'
@@ -174,9 +174,9 @@ async function open(tab: ComputerTab, signal: AbortSignal) {
   return { closeTab, ...(window ? await borrowInWindow(window, tab as LocalTab, signal) : borrow(tab as LocalTab, signal)) }
 }
 
-/** A session's own web page is what its people watch while the agent works. */
-const holdIfWatched = ({ address, kind, pane }: LocalTab, signal: AbortSignal) =>
-  address.kind === 'session' && kind === 'browser' ? holdTaskPage(address.id, signal, pane?.browserId) : undefined
+/** A session's own page is what its people watch while the agent works. `app`: an App tab's, which no browser lists. */
+const holdIfWatched = ({ address, pane }: LocalTab, signal: AbortSignal, app?: HeldAppPage) =>
+  address.kind === 'session' ? holdTaskPage(address.id, signal, pane?.browserId, app) : undefined
 
 /** The page of a tab of this window, borrowed: worked by fixed commands, drawn while it is held. */
 function borrow(tab: LocalTab, signal: AbortSignal) {
@@ -206,7 +206,7 @@ function borrow(tab: LocalTab, signal: AbortSignal) {
   } catch (error) { runtime?.dispose(); throw error }
   const show = (state: 'idle' | 'lent' | 'driving') => { if (runtime && pane?.browserId) setAgentBrowserState(pane.browserId, state) }
   show('lent')
-  const worked = holdIfWatched(tab, signal)
+  const worked = holdIfWatched(tab, signal, contents && tab.kind === 'app' ? { page: contents, title: tab.title } : undefined)
   return {
     onClose(close: () => void) {
       page.once('destroyed', close)

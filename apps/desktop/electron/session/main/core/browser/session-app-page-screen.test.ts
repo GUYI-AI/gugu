@@ -398,6 +398,30 @@ describe('a task page watched from another computer', () => {
     expect(resolve).toHaveBeenCalledTimes(looked);
   });
 
+  it('lets go of a page that is given back while it stands: no picture of it, and no input to it', async () => {
+    const lent = fakePage();
+    let current: ReturnType<typeof fakePage> | null = lent;
+    const packets: ProjectionHostPacket[] = [];
+    const viewer = await connectSessionAppPageScreen('task-given-back', async () => current?.page ?? null, packet => packets.push(packet));
+    lent.paint();
+    await tick();
+    const generation = (packets[0] as { generation: string }).generation;
+    await viewer.receive({ type: 'ack', generation, frame: 1 });
+    current = null;
+    liveWindowSourcesChanged('task-given-back');
+    await vi.waitFor(() => expect(lent.page.stopScreen).toHaveBeenCalledOnce());
+    expect(packets.at(-1)).toMatchObject({ type: 'state', state: 'closed' });
+    await expect(viewer.receive({ type: 'input', generation, frame: 1, sequence: 1, input: { kind: 'text', text: 'late' } }))
+      .rejects.toMatchObject({ code: 'not-found' });
+    expect(lent.page.input).not.toHaveBeenCalled();
+    // Said once, however often the task's sources change while it has no page.
+    const said = packets.length;
+    liveWindowSourcesChanged('task-given-back');
+    await tick();
+    expect(packets).toHaveLength(said);
+    viewer.close();
+  });
+
   it('the watch moves with the task: to another tab while the first stands, and past a closed page to the next', async () => {
     const first = fakePage(), second = fakePage(), third = fakePage();
     let current = first;
