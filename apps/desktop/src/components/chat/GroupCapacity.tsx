@@ -1,3 +1,4 @@
+import { resourceOfferLabel } from '@/lib/usage/resourceOffer'
 import { useTranslation } from 'react-i18next'
 import { useMobileShell } from '@/hooks/useMobileShell'
 import { useResourcePricing } from '@/lib/usage/useResourcePricing'
@@ -25,8 +26,8 @@ export function GroupCapacity({ chatId, management = false }: { chatId: string; 
     className="gg-group-capacity" data-management={management || undefined} data-phone={mobile || undefined}>
     {rows.map(row => <div key={row.key} className="gg-creation-limit" data-near={!atCapacity(row) || undefined}>
       {offer && pricing && row === members ? <>
-        {row.message?.replace(/[。.]$/, '')}{t('capacity.groupOffer', { limit: higher })}
-        <a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">{t('capacity.team')}</a>{t('capacity.end')}
+        {row.message?.replace(/[。.]$/, '')}{t('capacity.groupOffer', { limit: higher, label: resourceOfferLabel() })}
+        <a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">{t('capacity.team', { label: resourceOfferLabel() })}</a>{t('capacity.end')}
       </> : row.message}
     </div>)}
   </div>

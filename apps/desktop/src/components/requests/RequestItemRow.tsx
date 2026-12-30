@@ -17,7 +17,7 @@ export function RequestItemRow({ item, phone, onOpenGroupChat }: { item: Request
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const refusal = resourceLimitMessage(error)
-  const limit = refusal ?? (full ? quota?.message : null)
+  const limit = item.pending ? refusal ?? (full ? quota?.message : null) : null
   const [open, setOpen] = useState(false)
 
   const answer = (action: RequestAction) => () => {
@@ -66,10 +66,10 @@ export function RequestItemRow({ item, phone, onOpenGroupChat }: { item: Request
           context={item.detail.context}
           message={item.detail.message}
           onClose={() => setOpen(false)}
-          footer={<div className="flex min-w-0 flex-col items-end gap-3">
-            {limit && <div role="status" className="text-[length:var(--font-body)] text-[var(--fg)]">{limit}</div>}
+          footer={limit ? <div className="flex min-w-0 flex-col items-end gap-3">
+            <div role="status" className="text-[length:var(--font-body)] text-[var(--fg)]">{limit}</div>
             <div className="flex gap-2"><DetailFooter {...actions} /></div>
-          </div>}
+          </div> : <DetailFooter {...actions} />}
         />
       ) : null}
     </div>

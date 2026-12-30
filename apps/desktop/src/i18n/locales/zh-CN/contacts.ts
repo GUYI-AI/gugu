@@ -95,7 +95,7 @@ export default {
     "first": "先",
     "again": "再新建。",
     "moreGroups": "要更多群，",
-    "team": "了解团队版",
+    "team": "了解{{label}}",
     "end": "。"
   },
   "createGroup": {

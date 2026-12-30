@@ -95,7 +95,7 @@ export default {
     "first": "You can ",
     "again": " before creating another. ",
     "moreGroups": "For more groups, ",
-    "team": "learn about the team plan",
+    "team": "learn about the {{label}}",
     "end": "."
   },
   "createGroup": {

@@ -1,3 +1,4 @@
+import { resourceOfferLabel } from '@/lib/usage/resourceOffer'
 import { formatRelativeTime } from '@/lib/relativeTime'
 import { resourceUsage } from '@/lib/usage/resources'
 import { useMemo } from 'react'
@@ -59,7 +60,7 @@ export function MachineLimitNotice({
       <div className="gg-creation-limit" role={available ? 'status' : 'alert'}>
         {offer && pricing ? <>
           {line.replace(/[。.]$/, '')}{copy('capacity.or')}
-          <a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">{copy('capacity.team')}</a>{copy('capacity.end')}
+          <a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">{copy('capacity.team', { label: resourceOfferLabel() })}</a>{copy('capacity.end')}
         </> : line}
         {!available && !current?.message && (upgrade || onRemoveMachine) && (
           <>

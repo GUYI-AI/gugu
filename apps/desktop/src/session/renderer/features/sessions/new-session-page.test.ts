@@ -1008,7 +1008,11 @@ describe('NewSessionPage', () => {
     await act(async () => { mocks.sessionFieldProps?.onSubmit?.(); });
     expect(mocks.handleCreateSession).not.toHaveBeenCalled();
     mocks.agentLimit = 19;
-    await act(async () => resourceUsage.refresh(null));
+    await act(async () => {
+      await resourceUsage.refresh(null);
+      // Query observers notify React on the following turn.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(container.querySelector('[data-testid="agent-capacity"]')).toBeNull();
     expect(composerDrafts.get(NEW_SESSION_DRAFT_KEY)).toBe('Keep the draft');
     expect(mocks.sessionFieldProps?.canSubmit).toBe(true);

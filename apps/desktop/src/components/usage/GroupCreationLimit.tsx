@@ -1,3 +1,4 @@
+import { resourceOfferLabel } from '@/lib/usage/resourceOffer'
 import { useContext } from 'react'
 import { useTranslation } from 'react-i18next'
 import { metadataSeparator } from '@/i18n/format'
@@ -41,7 +42,7 @@ export function GroupCreationLimit({ item, upgrade, onClose, refusal }: {
     </> : <>
       {t('creationLimit.first')}{cleanup}{t('creationLimit.again')}
       {pricing && <>{t('creationLimit.moreGroups')}<a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">
-        {t('creationLimit.team')}</a>{t('creationLimit.end')}</>}
+        {t('creationLimit.team', { label: resourceOfferLabel() })}</a>{t('creationLimit.end')}</>}
     </>}
   </div>
 }

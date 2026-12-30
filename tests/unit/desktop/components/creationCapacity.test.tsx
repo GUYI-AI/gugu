@@ -13,6 +13,9 @@ import { useAgentLimit } from '@/lib/usage/useLimitItems'
 import { useGroupCreation } from '@/store/useGroupCreation'
 import { clickElement, contact, createReactHarness, renderWithAppProviders, typeInto } from '../../../support/testHarness'
 
+import { registerLocaleNamespace } from '@/i18n/runtime'
+registerLocaleNamespace('resourceOffer', { 'zh-CN': { label: '团队版' }, 'en-US': { label: 'team plan' } })
+
 const fixture = vi.hoisted(() => ({ rpc: vi.fn(), mobile: false, confirm: vi.fn(), create: vi.fn() }))
 vi.mock('@/hooks/useMobileShell', () => ({ useMobileShell: () => fixture.mobile, readMobileShell: () => fixture.mobile }))
 vi.mock('@/hooks/useAgentDisplayStatus', () => import('../../../support/agentDisplayStatusTestDouble'))

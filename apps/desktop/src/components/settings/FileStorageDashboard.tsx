@@ -4,6 +4,7 @@ import { replica, retryOf, useReplica } from '../../lib/replica'
 import { SurfaceShownContext } from '../../lib/retainedSurface'
 import { resourceUsage } from '../../lib/usage/resources'
 import { useResourcePricing } from '../../lib/usage/useResourcePricing'
+import { resourceOfferLabel } from '../../lib/usage/resourceOffer'
 import { usageBytes } from '../usage/format'
 import { Unknown } from '../ui/Unknown'
 import { useTranslation } from 'react-i18next'
@@ -114,7 +115,7 @@ export function FileStorageDashboard() {
   const note = full
     ? <>{total > limit ? t('usage.resources.storageOver', { amount: usageBytes(total - limit) }) : t('usage.resources.storageReached')}
       {pricing ? <>{t('usage.resources.storageOr')}<a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">
-        {t('capacity.team', { ns: 'messaging' })}</a>{t('capacity.end', { ns: 'messaging' })}</> : t('usage.resources.storageRetry')}</>
+        {t('capacity.team', { ns: 'messaging', label: resourceOfferLabel() })}</a>{t('capacity.end', { ns: 'messaging' })}</> : t('usage.resources.storageRetry')}</>
     : storage?.warning ? t('usage.resources.storageNear') : null
   // A machine that keeps no file has nothing to say here.
   const machines = overview.machines.filter((machine) => Number(machine.files) > 0)

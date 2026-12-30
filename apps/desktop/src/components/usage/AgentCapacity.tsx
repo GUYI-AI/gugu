@@ -1,3 +1,4 @@
+import { resourceOfferLabel } from '@/lib/usage/resourceOffer'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { metadataSeparator } from '@/i18n/format'
@@ -74,7 +75,7 @@ function AgentFull({ title, shared, refusal, onArchived }: { title: string; shar
         data-testid="open-agent-archive" onClick={() => setExpanded(!expanded)}>{t('creationLimit.archive')}</Button>
       {!shared && pricing ? <>
         {refusal ? metadataSeparator() : t('creationLimit.or')}
-        <a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">{t('creationLimit.team')}</a>
+        <a className="gg-creation-action" href={pricing} target="_blank" rel="noreferrer">{t('creationLimit.team', { label: resourceOfferLabel() })}</a>
         {!refusal && t('creationLimit.end')}
       </> : !refusal && t('creationLimit.archiveHint')}
     </div>

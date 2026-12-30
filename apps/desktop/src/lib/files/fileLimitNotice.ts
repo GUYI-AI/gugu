@@ -1,3 +1,4 @@
+import { resourceOfferLabel } from '@/lib/usage/resourceOffer'
 import { resourceLimitMessage } from '@gugu/core/cloud/resourceLimit'
 import { sitePage } from '@gugu/core/shared/siteOrigin'
 import { openShellSettings } from '@renderer/lib/open-shell-settings'
@@ -34,7 +35,7 @@ export function fileLimitNotice(operation: 'send' | 'download', name: string, er
   return {
     tier: 'error', title,
     action: pricing ? {
-      label: i18n.t('capacity.team', { ns: 'messaging' }),
+      label: i18n.t('capacity.team', { ns: 'messaging', label: resourceOfferLabel() }),
       onClick: () => { if (!readMobileShell() && billingLinksAvailable()) window.open(pricing, '_blank', 'noopener,noreferrer') },
     } : undefined,
   }

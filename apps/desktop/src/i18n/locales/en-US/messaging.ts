@@ -2,8 +2,9 @@ import { enUSWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "capacity": {
-    "team": "Learn about the team plan",
-    "groupOffer": ". The team plan allows up to {{limit}} members per group. ",
+    "otherPlan": "upgraded plan",
+    "team": "Learn about the {{label}}",
+    "groupOffer": ". The {{label}} allows up to {{limit}} members per group. ",
     "or": ", or ",
     "end": ".",
     "remove": "Remove",

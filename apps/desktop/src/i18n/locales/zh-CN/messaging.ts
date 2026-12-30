@@ -2,8 +2,9 @@ import { zhCNWidgetUnavailable } from '../../../../shared/locale-subtables'
 
 export default {
   "capacity": {
-    "team": "了解团队版",
-    "groupOffer": "；团队版的群最多 {{limit}} 人，",
+    "otherPlan": "更高版本",
+    "team": "了解{{label}}",
+    "groupOffer": "；{{label}}的群最多 {{limit}} 人，",
     "or": "，或",
     "end": "。",
     "remove": "移除",
