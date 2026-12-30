@@ -38,6 +38,17 @@ function checkShelfSelection(listing: string) {
   return read;
 }
 
+function existingShelfInstall(service: ReturnType<typeof appsService>, id: string) {
+  const row = service.list().extensions.find(item => item.manifest.id === id);
+  if (!row) return undefined;
+  return { manifest: row.manifest, manifestDigest: row.manifestDigest, origin: service.origins()[id],
+    publisher: service.publishers()[id] ?? null, revokedPermissions: service.revokedPermissions(id) };
+}
+
+function checkShelfManifest(item: { digest: string; app: string; version: string }, sha256: string, manifest: { id: string; version: string }) {
+  if (sha256 !== item.digest || manifest.id !== item.app || manifest.version !== item.version) throw new Error('Shelf package changed');
+}
+
 // Only the host may identify the signed-in publisher and fetch the archive. A shelf copy has no market update source.
 export async function installShelfApp({ listing, automatic }: ShelfSelection) {
   const read = checkShelfSelection(listing);
@@ -54,13 +65,11 @@ export async function installShelfApp({ listing, automatic }: ShelfSelection) {
   const { dir, sha256 } = await unpackAppArchive(service, Buffer.from(item.archive, 'base64'), dataPath(app.getPath('userData'), 'extension-attachments'));
   try {
     const { manifest, manifestDigest } = service.inspectDirectory(dir);
-    if (sha256 !== item.digest || manifest.id !== item.app || manifest.version !== item.version) throw new Error('Shelf package changed');
-    const before = current();
+    checkShelfManifest(item, sha256, manifest);
+    const installed = existingShelfInstall(service, item.app);
     const publisher = { id: 'shelf-' + item.team, name: item.name };
-    const installed = before && { manifest: before.manifest, origin: service.origins()[item.app],
-      publisher: service.publishers()[item.app] ?? null, revokedPermissions: service.revokedPermissions(item.app) };
     const plan = attachmentInstallPlan({ candidate: manifest, publisher: publisher.id, installed, unasked: false });
-    if (plan.kind === 'refuse' || plan.kind === 'held' || (automatic && before)) return 'held';
+    if (plan.kind === 'refuse' || plan.kind === 'held' || (automatic && installed)) return 'held';
     if (automatic && plan.kind === 'ask') return 'permission';
     const result = await installPrepared({
       dir, manifest, manifestDigest, origin: 'attachment', publisher, asks: plan.kind === 'ask',
@@ -73,7 +82,7 @@ export async function installShelfApp({ listing, automatic }: ShelfSelection) {
       beforeInstall: async () => {
         // A sheet may have stayed open while the listing, account, audience or installed version changed.
         const now = await load();
-        if (now.digest !== item.digest || now.team !== item.team || current()?.manifestDigest !== before?.manifestDigest ||
+        if (now.digest !== item.digest || now.team !== item.team || current()?.manifestDigest !== installed?.manifestDigest ||
             (automatic && (!now.preinstall || current()))) throw new Error('Shelf or installation changed');
       },
     }, { kind: 'here' }, automatic ? { requestInstallConsent: async () => ({ outcome: 'declined' }) } : {});
