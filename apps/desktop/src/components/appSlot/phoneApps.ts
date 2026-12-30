@@ -644,7 +644,7 @@ async function installCheckedPackage(pkg: ReadPackage, publisher: Publisher, arg
       return { success: true, data: { installed: false, outcome: 'refused', ...summary, reason: plan.reason, from: plan.from, installedVersion: plan.installedVersion } }
     }
     if (plan.kind === 'held') return { success: true, data: { installed: false, outcome: 'held', ...summary } }
-    if (automatic && plan.kind === 'ask') return { success: true, data: { installed: false, outcome: 'declined' } }
+    if (automatic && plan.kind === 'ask') return { success: true, data: { installed: false, outcome: 'declined', ...summary } }
     const request: InstallConsentAsk = {
       manifest: grantable,
       manifestDigest,
