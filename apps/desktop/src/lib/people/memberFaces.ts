@@ -1,11 +1,10 @@
 // An App page's member faces (画廊车道 §6): `getContext().chat.members[].avatar` is the face this host already draws for
 // someone (`faceImageUrl` of their `identityFace`: their upload, else their default face), made small — 128px, twice the largest App avatar
-// (`--em-avatar-lg` 64), WebP for images and the original SVG for Boring defaults — as a `data:` URL, which the App's CSP already lets in (`app-csp.ts` img-src). Drawn
+// (`--em-avatar-lg` 64), WebP — as a `data:` URL, which the App's CSP already lets in (`app-csp.ts` img-src). Drawn
 // here, in a renderer: the phone's host calls it, and the desktop's main process asks the window for it.
 import { faceImageUrl, identityFace } from '../identityFace'
 import { readIdentityDirectoryBridge } from '../identityDirectoryBridge'
 import { redrawImage } from '../redrawImage'
-import { readAvatarTheme } from '../avatarTheme'
 
 const SIZE = 128
 /**
@@ -14,7 +13,7 @@ const SIZE = 128
  */
 const DRAW_DEADLINE_MS = 20_000
 
-// By id and avatar: a new upload is a new URL, so the URL is the avatar's version; default faces also vary by theme.
+// A new upload has a new URL. Identities assigned the same local image can share its bitmap.
 const drawn = new Map<string, Promise<string | null>>()
 
 /**
@@ -27,12 +26,11 @@ export function memberFace(id: string, avatar: string | null): Promise<string | 
   const identity = directory?.getSnapshot()?.[id]
   if (!identity) { directory?.ensure([id]); return Promise.resolve(null) }
   const who = identityFace({ id, avatar, type: identity.type })
-  // The agent default is a few-KB SVG already: nothing to redraw.
-  if (who.kind === 'agent') return Promise.resolve(faceImageUrl(who, 'App member face'))
-  const key = `${id} ${avatar ?? ''} ${who.kind} ${readAvatarTheme()}`
+  const key = faceImageUrl(who, 'App member face')
+  if (!key) return Promise.resolve(null)
   const known = drawn.get(key)
   if (known) return known
-  const face = withDeadline(draw(faceImageUrl(who, 'App member face')))
+  const face = withDeadline(redrawImage(key, { size: SIZE, fit: 'cover', type: 'image/webp', quality: 0.8 }))
   drawn.set(key, face)
   // Only this draw's own entry goes: a newer one under the same key stays.
   void face.then((url) => { if (url === null && drawn.get(key) === face) drawn.delete(key) })
@@ -51,8 +49,4 @@ function withDeadline(face: Promise<string | null>): Promise<string | null> {
     const settle = (url: string | null) => { clearTimeout(timer); resolve(url) }
     face.then(settle, () => settle(null))
   })
-}
-
-async function draw(src: string | null): Promise<string | null> {
-  return src ? redrawImage(src, { size: SIZE, fit: 'cover', type: 'image/webp', quality: 0.8 }) : null
 }

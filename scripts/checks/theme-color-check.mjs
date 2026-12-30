@@ -43,8 +43,6 @@ export const ALLOWED_FILES = [
   { re: /\/loading-indicator\/LoadingIndicator\.css$/, why: '属性选择器 path[fill=\'rgb(…)\'] 匹配的是动画素材里的原始填色字符串,不是在用颜色;实际填色已接到 currentColor' },
   { re: /session-chat-ui\/src\/styles\/theme\.css\.ts$/, why: 'session-chat-ui 主题契约的明暗取值' },
   { re: /\/highlight\/bundled-themes\.ts$/, why: '代码高亮配色(shiki 主题),按主题成对给出' },
-  { re: /\/lib\/identityFace\.ts$/, why: '默认头像(beam、Notionists)的调色板:身份色,不随主题变' },
-  { re: /\/notionistsBlend\.ts$/, why: '头像插画的混色' },
   { re: /\/lib\/files\/compressImage\.ts$/, why: '压图时透明像素铺的底色:写进 JPEG 的像素,不是界面颜色,不随主题变' },
   { re: /\/local-agent\/notification-picture\.css$/, why: '画的是手机系统设置页的示意图:系统自己的蓝、开关白钮和投影,照系统的样子画,不是咕咕界面的颜色' },
   { re: /\/sharePosterCanvas\.ts$/, why: '分享海报/二维码画在 canvas 上,导出的图必须固定黑白' },

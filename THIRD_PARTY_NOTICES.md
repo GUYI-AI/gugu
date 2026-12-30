@@ -48,7 +48,7 @@ SOFTWARE.
 - Project: https://github.com/boringdesigners/boring-avatars
 - Version: 2.0.4
 - License: MIT
-- Used in: deterministic SVG default avatars for agents; the beam variant is ported into `apps/desktop/src/lib/identityFace.ts` (face takes the identity colour).
+- Used in: the pinned agent face generator in `packages/core/src/shared/ui/agentFace.mjs` shared with the backend.
 
 ```
 MIT License
@@ -73,12 +73,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
-
-## Notionists
-
-- Project: https://heyzoish.gumroad.com/l/notionists, by Zoish
-- Used in: the default face of a person without a picture (`apps/desktop/src/lib/account/identityFace.ts`), drawn with DiceBear's notionists style
-- License: CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)
 
 ## Lucide 0.564.0
 
