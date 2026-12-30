@@ -2884,3 +2884,56 @@ test('a device write already in flight does not cover a subsequent revocation', 
     assert.deepEqual(fx.read(), [false, false])
   } finally { finish.resolve(); await fx.close() }
 })
+
+for (const stage of ['entry', 'cloud', 'instance']) test(`revocation during startup before registration and readiness: ${stage}`, async () => {
+  const previous = process.env.GUGU_AGENT_HOME
+  const root = await mkdtemp(join(tmpdir(), 'gugu-phone-start-'))
+  process.env.GUGU_AGENT_HOME = root
+  const { cloud, calls, devices } = fakeCloud()
+  const starting = Promise.withResolvers(), resume = Promise.withResolvers()
+  const ready = [], events = []
+  let manifest
+  const pause = () => { starting.resolve(); return resume.promise }
+  if (stage === 'cloud') cloud.start = pause
+  if (stage === 'instance') {
+    const rpc = cloud.identity.rpc
+    cloud.identity.rpc = async (name, args) => {
+      if (name === 'runtime_instance_heartbeat') await pause()
+      return rpc(name, args)
+    }
+  }
+  const entry = createAgentEntry({
+    runTurn: async () => assert.fail('no task'), cancelTurn: () => {}, bridge: { close() {} },
+    startPhoneAgentHost: (config, hooks) => startPhoneAgentHost(config, {
+      ...hooks, cloudFactory: () => cloud, rpcFactory: async () => ({ close: async () => {} }),
+      actionFactory: async ({ getManifest }) => { manifest = getManifest; return { tools: () => [] } },
+    }),
+    output(event) {
+      events.push(event)
+      if (event.type === 'host_state' && event.ready) ready.push([manifest()[0].available, devices[0].capabilities.actions.actions[0].available])
+    },
+  })
+  const send = available => entry.handleLine(JSON.stringify({ type: 'configure', config: {
+    ownerId, deviceId, installId, supabaseUrl: 'https://test.invalid', supabaseAnonKey: 'public', grants: { calendar: available },
+    deviceRow: { device_id: deviceId, user_id: ownerId, platform: 'android', capabilities: { actions: { v: 1,
+      actions: [{ name: 'calendar.events.list', group: 'calendar', available }] } } },
+  } }))
+  try {
+    send(true)
+    if (stage !== 'entry') await starting.promise
+    send(false)
+    resume.resolve()
+    await until(() => ready.length || events.some(event => event.status === 'failed'), events)
+    assert.ok(ready.length > 0)
+    const registrations = calls.filter(([name]) => name === 'register_gugu_device').map(([, args]) => args.p_device.capabilities.actions.actions[0].available)
+    assert.ok(registrations.length > 0)
+    assert.deepEqual(registrations, registrations.map(() => false))
+    for (const state of ready) assert.deepEqual(state, [false, false])
+  } finally {
+    resume.resolve()
+    await entry.close()
+    if (previous === undefined) delete process.env.GUGU_AGENT_HOME
+    else process.env.GUGU_AGENT_HOME = previous
+    await rm(root, { recursive: true })
+  }
+})

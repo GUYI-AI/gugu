@@ -5,6 +5,7 @@ export function createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bri
   let closePromise
   let host
   let hostStartPromise
+  let configureDuringStart
   let hostClosePromise
   let ownerId
   const emit = (event) => { if (!closed) output(event) }
@@ -13,27 +14,32 @@ export function createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bri
   const nativeCall = (...args) => { requireOpen(); return bridge.call(...args) }
   const closeHost = (started) => hostClosePromise ??= Promise.resolve().then(() => started.close())
 
+  const failed = (error) => emit({ type: 'host_state', ownerId, status: 'failed', ready: false, error: error.message })
   const startHost = async (command) => {
     requireOpen()
     const config = command.config ?? command
     if (host) { await host.handle(command); return }
-    if (hostStartPromise) {
-      const started = await hostStartPromise
-      if (!closed) await started.handle(command)
-      return
-    }
+    if (hostStartPromise) return configureDuringStart(command)
+    // Opening the store is asynchronous. Deliver its queued restrictions before the host starts.
+    const pending = []
+    configureDuringStart = next => pending.push(next)
     ownerId = config.ownerId
     const starting = Promise.resolve().then(() => {
       requireOpen()
       return startPhoneAgentHost(config, {
         runTurn: startTurn, cancelTurn,
+        onStarting(handle) {
+          const started = starting.then(() => !closed, () => false)
+          configureDuringStart = next => handle(next, started)
+          if (!closed) for (const next of pending.splice(0)) void configureDuringStart(next).catch(failed)
+        },
         emit: (event) => emit({ ...event, ownerId }),
         nativeCall: (name, args, signal, context) => nativeCall(name, args, signal, { ...context, ownerId }),
       })
     })
     hostStartPromise = starting
     try { host = await starting }
-    finally { if (hostStartPromise === starting) hostStartPromise = undefined }
+    finally { hostStartPromise = undefined; configureDuringStart = undefined }
   }
 
   return {
@@ -43,7 +49,7 @@ export function createAgentEntry({ runTurn, cancelTurn, startPhoneAgentHost, bri
         const command = JSON.parse(line)
         if (command.type === 'tool_result') { bridge.resolve(command); return }
         if (command.type === 'host_start' || command.type === 'configure') {
-          void startHost(command).catch((error) => emit({ type: 'host_state', ownerId, status: 'failed', ready: false, error: error.message }))
+          void startHost(command).catch(failed)
           return
         }
         if (!host) {
