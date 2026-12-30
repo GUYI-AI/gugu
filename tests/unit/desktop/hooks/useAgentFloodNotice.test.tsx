@@ -42,10 +42,19 @@ describe('the agent-flood ledger is read only for a row it can act on', () => {
     expect(refresh).not.toHaveBeenCalled()
   })
 
-  it('asks again when a later such row lands', () => {
+  // A read that failed (and failed its retry) is only made good by asking again: any later system row does.
+  it('asks again when any later system row lands on a line that holds a notice', () => {
     const render = mount()
-    render([system('a', null)])
-    render([system('a', null), system('b', 'agent-flood:b')])
+    render([system('f', 'agent-flood:f')])
+    render([system('f', 'agent-flood:f'), system('j', 'member-joined:j:u1')])
     expect(refresh).toHaveBeenCalledWith('c')
+  })
+
+  it('does not ask when system rows of other kinds keep landing', () => {
+    const render = mount()
+    render([system('j', 'member-joined:j:u1')])
+    render([system('j', 'member-joined:j:u1'), system('k', 'member-joined:k:u2')])
+    expect(keys.at(-1)).toBeNull()
+    expect(refresh).not.toHaveBeenCalled()
   })
 })

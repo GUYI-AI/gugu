@@ -13,8 +13,8 @@ export function useAgentFloodNotice(
   /**
    * 这条线当前装着的消息。台账的答案只用来给「全员转被动」那一行挂按钮:装着的里面没有这种行,就不查
    * (❌ 每次切会话都查一次用不上的台账)。种类认不出的系统行也算(标记出现之前写下的通知)。
-   * 最后一条这种行的 id 变了 = 这条线上刚落了一条:自动调档的触发器是 AFTER INSERT ON chat_members,
-   * 也就是你**刚加完第 6 个 agent、正看着这个群**的那一刻,spec 要的是「就在那条消息上一键全撤」。
+   * 自动调档的触发器是 AFTER INSERT ON chat_members,也就是你**刚加完第 6 个 agent、正看着这个群**
+   * 的那一刻落的消息,spec 要的是「就在那条消息上一键全撤」。
    */
   messages: readonly Pick<MessageItem, 'id' | 'content_type' | 'sender_user_id' | 'client_message_id'>[] = [],
 ): {
@@ -22,20 +22,23 @@ export function useAgentFloodNotice(
   noticeMessageId: string | null
   reload: () => void
 } {
-  let latestNoticeRowId: string | null = null
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const row = messages[index]!
-    if (row.content_type === 'system' && (parseSystemNotice(row)?.kind ?? 'agent-flood') === 'agent-flood') { latestNoticeRowId = row.id; break }
-  }
+  const hasNoticeRow = messages.some(row => row.content_type === 'system' && (parseSystemNotice(row)?.kind ?? 'agent-flood') === 'agent-flood')
   // 按线分键:切会话那一帧拿到的就是这条线的读数,❌ 顶着上一条线的。
-  const reading = useReplica(agentFloodNotice, chatId && latestNoticeRowId ? [chatId] : null)
-  // The first such row of a line is read by the subscription above; only a later one asks again.
+  const reading = useReplica(agentFloodNotice, chatId && hasNoticeRow ? [chatId] : null)
+  // 取最后一条系统消息的 id:它变了就说明这条线上刚落了一条系统消息,台账值得再查一次(上次没读成的也靠这次补上)。
+  // ❌ 不按 messages 整体做依赖 —— 那会让每一条普通消息都触发一次往返。
+  let latestSystemMessageId: string | null = null
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    if (messages[index]!.content_type === 'system') { latestSystemMessageId = messages[index]!.id; break }
+  }
+  const seen = latestSystemMessageId
+  // Only a system message landing on this chat since asks again (❌ a second ledger read per open).
   const shown = useRef<{ chatId: string | null; seen: string | null } | null>(null)
   useEffect(() => {
     const before = shown.current
-    shown.current = { chatId, seen: latestNoticeRowId }
-    if (chatId && latestNoticeRowId && before?.chatId === chatId && before.seen && before.seen !== latestNoticeRowId) void agentFloodNotice.refresh(chatId)
-  }, [chatId, latestNoticeRowId])
+    shown.current = { chatId, seen }
+    if (chatId && hasNoticeRow && seen && before?.chatId === chatId && before.seen !== seen) void agentFloodNotice.refresh(chatId)
+  }, [chatId, seen, hasNoticeRow])
 
   return {
     noticeMessageId: reading.state === 'value' ? reading.value : null,
