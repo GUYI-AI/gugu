@@ -7,7 +7,7 @@ type ScanLabels = HostCatalog['barcodeScan']
 
 // @@@scan-decode - the one decoder for camera frames and album pictures: scaled to 640 px on the long side
 // (enough for a QR code across the frame; a 4000 px photo straight into jsQR is slow and often misses), then jsQR.
-export function decodeQr(jsQR: JsQR, canvas: HTMLCanvasElement, source: CanvasImageSource, width: number, height: number): string | null {
+function decodeQr(jsQR: JsQR, canvas: HTMLCanvasElement, source: CanvasImageSource, width: number, height: number): string | null {
   const context = canvas.getContext('2d', { willReadFrequently: true })!
   const scale = Math.min(1, 640 / Math.max(width, height))
   canvas.width = Math.round(width * scale)

@@ -73,7 +73,7 @@ export function dispatchNeedsGesture(args: { to?: unknown; draft?: unknown }): b
   return args.draft === true || !named(args.to);
 }
 
-export const APP_ARRIVAL_MAX = 200;
+const APP_ARRIVAL_MAX = 200;
 
 /** `dispatch`'s `arrival` (90): one short line. Checked here and again where another computer receives it. */
 export function appArrivalOf(value: unknown): string | undefined {
