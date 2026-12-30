@@ -1,6 +1,6 @@
 import { readableTopic } from '../lib/readableTopic'
 import { useSidebarChatView } from '../lib/sidebarChatsBridge'
-import { memo, useSyncExternalStore } from 'react'
+import { memo, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { CHAT_SLOT_PREFIX, InChatSlot, chatPartSlotKey, installShellSlots, readShellSlots } from '../lib/shellSlots'
 import { ChatAreaPanel } from './ChatAreaPanel'
@@ -11,6 +11,16 @@ import { useTheme } from '../store/theme'
 import { SessionUiTheme } from './sessionpage/SessionUiTheme'
 import { UiPortalContainerProvider } from '@gugu/session-ui/react/primitives'
 import { auxLayerOf } from '@renderer/app/aux-layers'
+import { observer } from 'mobx-react-lite'
+import type { MessageItem } from '@gugu/core/shared/types/chat'
+import { auxWindows } from '@renderer/app/aux-windows'
+import type { ChatPanelTab } from '@renderer/features/chats/chat-tabs/chat-layouts'
+import { readChatSummary } from '@/lib/chatSummariesBridge'
+import { ChatTabPortals } from './appSlot/ChatTabHosts'
+import { GroupTabContent } from './appSlot/GroupTabContent'
+import { useChatOpener } from './appSlot/useChatOpener'
+import { LiveForwardMessageDialog } from './chat/ForwardMessageDialog'
+import { useForwardToChats } from './chat/forwardToChats'
 
 installShellSlots()
 
@@ -39,6 +49,7 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: ChatSlotHandler
   }))
   return (
     <>
+      <WindowPanels />
       {[...entries].flatMap(([key, element]) => {
         if (!key.startsWith(CHAT_SLOT_PREFIX)) return []
         const chatId = key.slice(CHAT_SLOT_PREFIX.length)
@@ -76,3 +87,29 @@ export const ChatSlotHost = memo(function ChatSlotHost(handlers: ChatSlotHandler
     </>
   )
 })
+
+// The conversation's slot goes away on navigation. Its detached tabs still have slots of their own.
+// Keep the file viewer mounted without keeping a hidden message list or marking that chat as read.
+const WindowPanels = observer(function WindowPanels() {
+  const { theme } = useTheme()
+  return <>{[...auxWindows.windows.values()].map(({ id, content }) => content.kind === 'chat-tab' && (
+    <ChatTabPortals key={id} chatId={content.chatId} windowPaneId={content.paneId}
+      panel={tab => <SessionUiTheme theme={theme}><WindowPanel chatId={content.chatId} tab={tab} /></SessionUiTheme>} />
+  ))}</>
+})
+
+function WindowPanel({ chatId, tab }: { chatId: string; tab: ChatPanelTab }) {
+  const source = readChatSummary(chatId)?.sourceChatId ?? readableTopic.peekValue(chatId)?.source_chat_id ?? chatId
+  // Direct Open With actions belong to this window. Only the conversation takes new global file requests.
+  const opener = useChatOpener(chatId, undefined, () => false, source)
+  const [forward, setForward] = useState<MessageItem | null>(null)
+  const send = useForwardToChats()
+  return <>
+    <GroupTabContent chatId={chatId} tabId={tab.tabId} item={tab.item} tabbed inWindow mobile={false}
+      visible={tab.shown} onOpenWith={opener.openWith} onForward={setForward} />
+    {opener.overlay}
+    {forward && <LiveForwardMessageDialog messages={[forward]} sourceChatId={forward.chat_id}
+      onForward={(targets, note, sent) => send([{ kind: 'message', message: forward }], targets, note, sent)}
+      onClose={() => setForward(null)} />}
+  </>
+}

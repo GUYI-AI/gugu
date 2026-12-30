@@ -65,8 +65,10 @@ export function HtmlPreviewSurface({ fileName, url, document: pageDocument, onLi
       if (source === visible) handleVisibleMessage(data, frame, onLink, setZoom, scroll);
       if (type === PREVIEW_RESTORED_MESSAGE_TYPE && source === url) setVisible(url);
     }
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
+    // A sandbox posts to its own parent window, including when the preview lives in a portal.
+    const parent = rootRef.current?.ownerDocument.defaultView;
+    parent?.addEventListener('message', onMessage);
+    return () => parent?.removeEventListener('message', onMessage);
   }, [url, visible, onLink, scroll, setZoom]);
   return <>
     {annotations.toolbar && (annotation?.toolbar ? createPortal(annotations.toolbar, annotation.toolbar)
@@ -126,7 +128,7 @@ function handleVisibleMessage(data: PreviewFrameMessage | null, frame: HTMLIFram
       break;
     case PREVIEW_LINK_MESSAGE_TYPE:
       // @@@link-gesture — Untrusted HTML can post this message itself. Require active user input and focus in its frame.
-      if (typeof data.href === 'string' && navigator.userActivation?.isActive && document.activeElement === frame) openPreviewLink(data.href, onLink);
+      if (typeof data.href === 'string' && frame.ownerDocument.defaultView?.navigator.userActivation?.isActive && frame.ownerDocument.activeElement === frame) openPreviewLink(data.href, onLink);
       break;
     case PREVIEW_ZOOM_MESSAGE_TYPE: {
       const { deltaY, command } = data;
