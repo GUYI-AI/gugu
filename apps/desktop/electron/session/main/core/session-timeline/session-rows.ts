@@ -212,27 +212,31 @@ export async function sessionRecordFile(sessionId: string) {
 }
 
 /**
- * No record is written under the session's id: its source found none, and every place it looks in could be read. False
- * when that cannot be told: a source that names no record file, or a folder it could not open and passed over as empty.
- * `archived`: whether an archived record counts as one written; a resume does not read an archive.
+ * Is there a record under this id (by default the row's own)? `absent`: its source found none and every place it looks
+ * in could be read. `unreadable`: a folder it could not open was passed over as empty. `unasked`: a harness whose record
+ * is not found here, or one that names no record file. `archived`: whether an archived record counts as one written; a
+ * resume does not read an archive.
  */
-export async function recordAbsent(sessionId: string, { archived = true } = {}): Promise<boolean> {
+export async function recordState(sessionId: string, { archived = true, providerSessionId }: { archived?: boolean; providerSessionId?: string } = {}):
+  Promise<'present' | 'absent' | 'unreadable' | 'unasked'> {
   const row = readSessionRow(sessionId);
-  const location = row ? locateRow(row) : null;
-  if (!location?.supported) return false;
+  const location = row ? locateRow(providerSessionId ? { ...row, providerSessionId } : row) : null;
+  if (!location?.supported) return 'unasked';
   const { locator } = location;
   const { createSessionRecordSource } = await import('@gugu/session-core/session-record');
-  if (await createSessionRecordSource(locator, archived ? { readMode: 'snapshot' } : {}).recordPath?.() !== null) return false;
+  const path = await createSessionRecordSource(locator, archived ? { readMode: 'snapshot' } : {}).recordPath?.();
+  if (path === undefined) return 'unasked';
+  if (path !== null) return 'present';
   for (const folder of [...locator.roots, ...(locator.recordPath ? [dirname(locator.recordPath)] : [])]) {
     try {
       await readdir(folder, { recursive: true });
     } catch (error) {
-      const { code, path } = error as NodeJS.ErrnoException;
+      const { code, path: failed } = error as NodeJS.ErrnoException;
       // Only the folder itself may be missing: one inside it that went meanwhile left the rest unread.
-      if (code !== 'ENOENT' || path !== folder) return false;
+      if (code !== 'ENOENT' || failed !== folder) return 'unreadable';
     }
   }
-  return true;
+  return 'absent';
 }
 
 /**

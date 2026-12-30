@@ -90,13 +90,6 @@ type BuildSessionRowInput = {
   /** It runs in the sandbox: decided once, when it is created (`sandboxAtBirth`). */
   sandbox?: true;
   /**
-   * 这一行落库时是否**已经认领了首次启动**。
-   * 落库后立刻自己 spawn 的路径(attachAgentToSession)认领 = 写下 session_id;
-   * 把首启交给 hydrateSession 的路径(createSession)留 null —— `sessionId === null`
-   * 正是 hydrate 判定「首次启动」的那把尺子,两条路的取值不同不是漂移。
-   */
-  claimsFirstSpawn: boolean;
-  /**
    * spec session-fork-share:要分叉的来源 provider 会话 id。
    * pty 那条在 spawn 时当场用掉(`--resume <src> --fork-session`),不落库;
    * ACP 那条**必须落库** —— 它的首启是懒的(hydrateSession),创建这一刻还没有连接可用。
@@ -105,9 +98,7 @@ type BuildSessionRowInput = {
 };
 
 function providerSessionIdAtBirth(input: BuildSessionRowInput): string | null {
-  if (input.origin?.kind === 'import') return input.origin.providerSessionId;
-  if (input.runtime === 'acp') return null;
-  return input.claimsFirstSpawn ? input.id : null;
+  return input.origin?.kind === 'import' ? input.origin.providerSessionId : null;
 }
 
 /**

@@ -6,18 +6,14 @@ import { openFixture } from '@tooling/utils/db';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppDb } from '@main/db/client';
 
-// 终端腿的 spawn(spawnPtySession,session-life 的 process 那一步)在起进程**之前**写 provider_session_id,那是挡并发重复 spawn 的幂等闸 —— 它记的是
-// 「我认领了这次启动」,不是「已经启动成功」。启动失败却不退账,这条会话就永远停在
-// 「已记账、从没真起来」:下一次打开按 isResuming 走,跳过 fresh 启动路径该做的准备,
-// 从此打不开,而提示词明明还躺在 config 里。
-//
-// 真机上撞到过:codex 是 `#!/usr/bin/env node` 脚本,GUI 起的 app PATH 里没有 node,
-// 一次启动失败就把四条会话变成砖,后续报错离真因两级远。
+// 终端腿的 spawn(spawnPtySession):续上失败时不动原来的会话号,引擎那边没这条会话时如实标记。首次启动各时点见
+// session-life-pty.first-start.db.test.ts。
 
 const mocks = vi.hoisted(() => ({
   db: undefined as AppDb | undefined,
   emit: vi.fn(),
   startSession: vi.fn(),
+  hadTurn: false,
 }));
 
 vi.mock('@main/db/client', () => ({
@@ -32,11 +28,12 @@ vi.mock('../projects/utils', () => ({
 vi.mock('../projects/resolve-session', () => ({
   resolveSession: () => ({ sessions: { startSession: mocks.startSession } }),
 }));
+vi.mock('../session-timeline/recorded-turn', () => ({ sessionHasRecordedTurn: async () => mocks.hadTurn }));
 vi.mock('@main/lib/events', () => ({
   events: { emit: mocks.emit },
 }));
 
-import { markLostRecord, releaseUnreportedClaim, releaseUnusedClaim, spawnPtySession } from './hydrateSession';
+import { markLostRecord, spawnPtySession } from './hydrateSession';
 
 const providerSessionIdOf = (fixture: Awaited<ReturnType<typeof openFixture>>, id: string) =>
   (
@@ -54,7 +51,7 @@ const providerSessionStateOf = (fixture: Awaited<ReturnType<typeof openFixture>>
     : undefined;
 };
 
-describe('spawnPtySession 的启动认领', () => {
+describe('spawnPtySession 续上与缺失', () => {
   let fixture: Awaited<ReturnType<typeof openFixture>>;
 
   beforeEach(async () => {
@@ -62,6 +59,7 @@ describe('spawnPtySession 的启动认领', () => {
     mocks.db = fixture.db;
     mocks.emit.mockReset();
     mocks.startSession.mockReset();
+    mocks.hadTurn = false;
     fixture.sqlite.exec(`
       INSERT INTO projects (id, name, path) VALUES ('project-1', 'Project', '/repo');
       INSERT INTO sessions (id, project_id, provider, runtime, config)
@@ -80,56 +78,6 @@ describe('spawnPtySession 的启动认领', () => {
   afterEach(() => {
     fixture.close();
     mocks.db = undefined;
-  });
-
-  it('第一次启动失败后退账,下一次仍是「首次启动」并带着初始提示词', async () => {
-    mocks.startSession.mockRejectedValueOnce(new Error('codex app-server 起不来'));
-
-    await expect(spawnPtySession('project-1', 'fresh')).rejects.toThrow(
-      'codex app-server 起不来'
-    );
-
-    // 退账了 —— 否则这条会话就是砖。
-    expect(providerSessionIdOf(fixture, 'fresh')).toBeNull();
-
-    // 而且下一次真的按首次启动走:isResuming=false,且把提示词带下去。
-    mocks.startSession.mockResolvedValueOnce(undefined);
-    await spawnPtySession('project-1', 'fresh');
-    const [, , isResuming, initialPrompt] = mocks.startSession.mock.calls.at(-1) ?? [];
-    expect(isResuming).toBe(false);
-    expect(initialPrompt).toBe('hi');
-  });
-
-  it('启动成功就保住认领(幂等闸不能因为这次修复失效)', async () => {
-    mocks.startSession.mockResolvedValueOnce(undefined);
-
-    await spawnPtySession('project-1', 'fresh');
-
-    expect(providerSessionIdOf(fixture, 'fresh')).toBe('fresh');
-  });
-
-  // #5869 —— 认领与退账都必须**说出来**。渲染进程手里也留着一份 provider_session_id,而它正是
-  // 「切到通用模式要续哪条 provider 会话」的入参来源;只写库不广播,渲染端就会一直是空的,
-  // 于是切换时递出 null ⇒ runtime 走 session/new ⇒ 这条会话的历史被悄悄换掉。
-  //
-  // 双向:成功要广播**那个 id**,失败要广播**清空**。少任何一半,渲染端都会停在一句谎话上。
-  it('认领与退账都广播给渲染端(双向)', async () => {
-    const providerSessionIdChanges = () =>
-      mocks.emit.mock.calls
-        .map(([, payload]) => payload as { sessionId: string; changes: Record<string, unknown> })
-        .filter((payload) => payload.sessionId === 'fresh' && 'providerSessionId' in payload.changes)
-        .map((payload) => payload.changes.providerSessionId);
-
-    mocks.startSession.mockResolvedValueOnce(undefined);
-    await spawnPtySession('project-1', 'fresh');
-    expect(providerSessionIdChanges()).toEqual(['fresh']);
-
-    // 阳控:同一把尺子在退账那一侧也要动 —— 只测成功那半,回归时它照样全绿。
-    mocks.emit.mockReset();
-    fixture.sqlite.prepare('UPDATE sessions SET provider_session_id = NULL WHERE id = ?').run('fresh');
-    mocks.startSession.mockRejectedValueOnce(new Error('boom'));
-    await expect(spawnPtySession('project-1', 'fresh')).rejects.toThrow('boom');
-    expect(providerSessionIdChanges()).toEqual(['fresh', null]);
   });
 
   it('恢复既有会话时失败,不动它原来的 provider_session_id', async () => {
@@ -175,7 +123,7 @@ describe('spawnPtySession 的启动认领', () => {
     expect(providerSessionStateOf(fixture, 'dangling')).toBeUndefined();
   });
 
-  describe('an engine that ended before it was up for messages', () => {
+  describe('the record of a resume', () => {
     let root: string;
     beforeEach(async () => {
       root = await mkdtemp(join(tmpdir(), 'claim-'));
@@ -187,24 +135,6 @@ describe('spawnPtySession 的启动认领', () => {
     afterEach(async () => {
       vi.unstubAllEnvs();
       await rm(root, { recursive: true, force: true });
-    });
-
-    it('gives the claim back when nothing was said in it and no startup prompt went with it', async () => {
-      await releaseUnusedClaim('started');
-      expect(providerSessionIdOf(fixture, 'started')).toBeNull();
-      await spawnPtySession('project-1', 'fresh');
-      await releaseUnusedClaim('fresh');
-      expect(providerSessionIdOf(fixture, 'fresh')).toBe('fresh');
-      await releaseUnusedClaim('dangling');
-      expect(providerSessionIdOf(fixture, 'dangling')).toBe('00000000-0000-4000-8000-000000000369');
-    });
-
-    it('keeps the conversation a person already typed in the terminal', async () => {
-      const record = join(root, 'claude', 'projects', '-repo', 'started.jsonl');
-      await mkdir(dirname(record), { recursive: true });
-      await writeFile(record, `${JSON.stringify({ type: 'user', uuid: 'u1', sessionId: 'started', message: { role: 'user', content: 'typed early' } })}\n`);
-      await releaseUnusedClaim('started');
-      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
     });
 
     it.each(['moved', 'compressed'])('marks a resume missing when its live record was %s', async archive => {
@@ -228,6 +158,7 @@ describe('spawnPtySession 的启动认领', () => {
     });
 
     it('marks a deleted record only for the engine session that actually exited', async () => {
+      mocks.hadTurn = true;
       await markLostRecord('started', 'previous');
       expect(providerSessionStateOf(fixture, 'started')).toBeUndefined();
       await markLostRecord('started', 'started');
@@ -244,48 +175,15 @@ describe('spawnPtySession 的启动认领', () => {
       expect(providerSessionStateOf(fixture, 'started')).toBeUndefined();
     });
 
-    it('keeps the id of a harness whose records are in no file of their own', async () => {
-      fixture.sqlite.exec(`UPDATE sessions SET provider = 'hermes' WHERE id = 'started'`);
-      await releaseUnusedClaim('started');
-      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
-    });
-
-    it.each(['opencode', 'kilocode', 'mimocode'])('gives the claim back when %s ended before it reported a session, and the retry carries the startup prompt', async (provider) => {
-      fixture.sqlite.exec(`UPDATE sessions SET provider = '${provider}' WHERE id = 'fresh'`);
-      await spawnPtySession('project-1', 'fresh');
-      await releaseUnreportedClaim('fresh');
-      expect(providerSessionIdOf(fixture, 'fresh')).toBeNull();
-      await spawnPtySession('project-1', 'fresh');
-      expect(mocks.startSession.mock.calls.at(-1)?.slice(2, 4)).toEqual([false, 'hi']);
-    });
-
-    it('keeps the session OpenCode reported before it ended', async () => {
-      fixture.sqlite.exec(`UPDATE sessions SET provider = 'opencode' WHERE id = 'fresh'`);
-      await spawnPtySession('project-1', 'fresh');
-      fixture.sqlite.exec(`UPDATE sessions SET provider_session_id = 'ses_1' WHERE id = 'fresh'`);
-      await releaseUnreportedClaim('fresh');
-      expect(providerSessionIdOf(fixture, 'fresh')).toBe('ses_1');
-    });
-
-    it('keeps the id of an engine that takes the one Gugu gives it', async () => {
-      await releaseUnreportedClaim('started');
-      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
-    });
-
-    it('does not send the startup prompt of a session an earlier version left on its claim', async () => {
-      // Whether that engine ran the prompt before it ended is not on record: doing the work twice is the worse guess.
-      fixture.sqlite.exec(`UPDATE sessions SET provider = 'opencode', provider_session_id = 'fresh' WHERE id = 'fresh'`);
-      await spawnPtySession('project-1', 'fresh');
-      expect(mocks.startSession.mock.calls.at(-1)?.slice(2, 4)).toEqual([true, undefined]);
-    });
-
     // Root reads every folder, whatever its mode.
-    it.skipIf(process.getuid?.() === 0)('keeps the id when a folder its record may be in cannot be read', async () => {
+    it.skipIf(process.getuid?.() === 0)('resumes, and does not call it missing, when a folder its record may be in cannot be read', async () => {
       const folder = join(root, 'claude', 'projects', '-repo');
       await mkdir(folder, { recursive: true });
       await chmod(folder, 0o000);
-      await releaseUnusedClaim('started');
-      expect(providerSessionIdOf(fixture, 'started')).toBe('started');
+      await spawnPtySession('project-1', 'started');
+      expect(mocks.startSession.mock.calls.at(-1)?.slice(2, 4)).toEqual([true, undefined]);
+      await markLostRecord('started', 'started');
+      expect(providerSessionStateOf(fixture, 'started')).toBeUndefined();
     });
   });
 });

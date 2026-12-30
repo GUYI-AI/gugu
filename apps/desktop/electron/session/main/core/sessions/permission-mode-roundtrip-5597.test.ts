@@ -44,7 +44,6 @@ const base = {
   agentDisplayName: 'Codex 1',
   provider: 'claude' as never,
   origin: { kind: 'create' as const, firstUtterance: 'hi' },
-  claimsFirstSpawn: false,
 };
 
 describe('落库的权限档必须能读回来(#5597)', () => {

@@ -99,9 +99,8 @@ export function emitSessionSpawnFailure(session: Session, error: unknown): void 
   // 只有「刚拿着一条既有会话去 resume」时，-32002 才等于「引擎那边没这条会话了」——那条路自己有界面
   // （照首轮重来），不必再报一次 agent 错。新建 / 首次 spawn 手上没有 session id，任何失败都要照常
   // 上报：❌ 让一个不相干的 -32002 把真失败悄悄吞掉，那样会话既没起来、状态栏也不说话。
-  // ⚠️ 「有 sessionId」判不出「正在恢复」：PTY 会话出生那一刻 session_id 就被写成**自己的会话 id**
-  // （build-conversation-row.sessionIdAtBirth 的 `claimsFirstSpawn ? input.id : null`），而这两个
-  // 调用点(local / ssh)全是 PTY。真正的 provider session id 一定不等于会话自己的 id。
+  // ⚠️ 「有 sessionId」判不出「正在恢复」：收 Gugu 给号的引擎起来后，这一格就是**自己的会话 id**
+  // （hydrateSession.recordStartedConversation），首次启动收尾时也可能撞上。引擎自铸的 id 一定不等于会话自己的 id。
   const resumingProviderSessionId =
     session.providerSessionId && session.providerSessionId !== session.id ? session.providerSessionId : '';
   if (

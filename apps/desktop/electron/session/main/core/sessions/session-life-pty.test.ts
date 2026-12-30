@@ -7,8 +7,7 @@ const mocks = vi.hoisted(() => ({
   sendMessage: vi.fn(),
   router: vi.fn(),
   deferred: [] as string[],
-  release: vi.fn(async (_sessionId: string) => {}),
-  releaseUnreported: vi.fn(async (_sessionId: string) => {}),
+  started: vi.fn(async (_sessionId: string) => {}),
   markLost: vi.fn(async (_sessionId: string, _resumedId: string) => {}),
   exit: null as null | ((exit: { cause: Error; code: number | undefined; signal: undefined }) => void),
   provision: vi.fn(async (_input: object) => ({ guguAgentUserId: 'agent' })),
@@ -34,7 +33,7 @@ vi.mock('./session-deferred-messages', () => ({
   withDeferredMessagesBeforeAdmission: async (_sessionId: string, text: string, admit: (text: string) => Promise<unknown>) =>
     admit([...mocks.deferred.splice(0), text].join('\n\n')),
 }));
-vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true, releaseUnusedClaim: mocks.release, releaseUnreportedClaim: mocks.releaseUnreported, markLostRecord: mocks.markLost }));
+vi.mock('./hydrateSession', () => ({ spawnPtySession: async () => true, engineHasConversation: async () => !!mocks.row.providerSessionId, recordStartedConversation: mocks.started, markLostRecord: mocks.markLost }));
 vi.mock('./pty-engine-life', () => ({ claimPtyEngine: () => {}, onPtyEngineExit: (_id: string, cb: typeof mocks.exit) => { mocks.exit = cb; return () => {}; }, releasePtyEngine: () => {} }));
 vi.mock('./session-delivery-live', () => ({ clearDeliveryLive: () => {}, untilDeliveryLive: async () => {} }));
 vi.mock('./session-service', () => ({ sessionService: { ensureSessionMounted: async () => {} } }));
@@ -63,8 +62,7 @@ beforeEach(() => {
   mocks.sendMessage.mockReset().mockResolvedValue({ status: 'accepted', messageId: 'row-7' });
   mocks.router.mockReset();
   mocks.deferred = [];
-  mocks.release.mockClear();
-  mocks.releaseUnreported.mockClear();
+  mocks.started.mockClear();
   mocks.markLost.mockClear();
 });
 
@@ -134,7 +132,7 @@ it('a fork starts as a session of its own, before its engine has written a recor
   expect(mocks.provision.mock.lastCall![0]).not.toHaveProperty('sourceSessionId');
 });
 
-describe('a first terminal start whose engine ends', () => {
+describe('a terminal start whose engine ends', () => {
   async function run(upTo: 'process' | 'channel', providerSessionId: string | null, endedBy: 'person' | 'itself' = 'person') {
     Object.assign(mocks.row, { providerId: 'amp', providerSessionId });
     const adapter = createPtyLegAdapter('s');
@@ -150,28 +148,11 @@ describe('a first terminal start whose engine ends', () => {
     Object.assign(mocks.row, { providerSessionId: null });
   }
 
-  it('before its channel came up: gives back the id it claimed, so the retry is a first start and not a resume', async () => {
+  it('records the conversation once the channel is up, and not before', async () => {
     await run('process', null);
-    expect(mocks.release).toHaveBeenCalledExactlyOnceWith('s');
-  });
-
-  it('after its channel came up, or on a resume: keeps the id', async () => {
+    expect(mocks.started).not.toHaveBeenCalled();
     await run('channel', null);
-    await run('process', 'thread-1');
-    expect(mocks.release).not.toHaveBeenCalled();
-  });
-
-  // OpenCode's channel is up as soon as its terminal is spawned, before its engine named a session.
-  it('by itself after its channel came up: gives the id back if the engine never named a session', async () => {
-    await run('channel', null, 'itself');
-    expect(mocks.releaseUnreported).toHaveBeenCalledExactlyOnceWith('s');
-    expect(mocks.release).not.toHaveBeenCalled();
-  });
-
-  it('stopped by a person after its channel came up, or on a resume: the startup prompt is not sent again', async () => {
-    await run('channel', null);
-    await run('channel', 'thread-1', 'itself');
-    expect(mocks.releaseUnreported).not.toHaveBeenCalled();
+    expect(mocks.started).toHaveBeenCalledExactlyOnceWith('s');
   });
 
   it('asks for the record only after a resume whose engine ended by itself', async () => {

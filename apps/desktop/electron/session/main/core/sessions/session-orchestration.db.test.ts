@@ -2135,6 +2135,9 @@ describe('session orchestration', () => {
         return mocks.ptyStartSession.mock.calls[0]![2];
       };
       expect(await resuming()).toBe(false);
+      // Its engine has written nothing yet: still a first start. Once it has the conversation, a resume.
+      expect(await resuming()).toBe(false);
+      fixture.sqlite.prepare("UPDATE sessions SET provider_session_id = 'engine-1' WHERE id = ?").run(session_id);
       expect(await resuming()).toBe(true);
     });
 

@@ -8,7 +8,6 @@ const base = {
   agentDisplayName: '  Named agent  ',
   provider: 'claude',
   permissionMode: 'edit',
-  claimsFirstSpawn: false,
 } as const;
 
 it('keeps an explicit first message while filtering empty ACP queue entries', () => {
@@ -44,14 +43,13 @@ it('keeps the provider fork source on both legs: each first start runs later, un
     ...base,
     origin: { kind: 'fork', forkedFrom } as const,
     forkFromProviderSessionId: 'provider-prior',
-    claimsFirstSpawn: true,
   };
   const acp = buildSessionRow({ ...input, runtime: 'acp' });
   const pty = buildSessionRow({ ...input, runtime: 'pty' });
   expect(acp.config).toMatchObject({ type: 'acp', forkedFrom, forkFromProviderSessionId: 'provider-prior' });
   expect(pty.config).toMatchObject({ type: 'pty', forkedFrom, forkFromProviderSessionId: 'provider-prior' });
   expect(acp.providerSessionId).toBeNull();
-  expect(pty.providerSessionId).toBe(base.id);
+  expect(pty.providerSessionId).toBeNull();
   expect(acp.agentStatus).toBe('idle');
 });
 

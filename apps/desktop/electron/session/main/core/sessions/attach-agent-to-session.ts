@@ -116,8 +116,6 @@ export async function attachAgentToSession(
         agentDisplayName,
         forkFromProviderSessionId: params.forkFromProviderSessionId,
         sandbox,
-        // 这条路自己就地 spawn(下面),所以落库即认领首次启动。
-        claimsFirstSpawn: true,
       })
     )
     .returning();

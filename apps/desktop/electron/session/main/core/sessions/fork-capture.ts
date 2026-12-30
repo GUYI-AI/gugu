@@ -240,7 +240,6 @@ function insertExternalFork(
       permissionMode: resolveSessionPermissionMode(config ?? {}),
       model: config?.model,
       ...(provider === 'codex' ? { effort: config?.effort } : {}),
-      claimsFirstSpawn: false,
       sandbox: parent.config?.sandbox,
     }),
     providerSessionId,
@@ -344,8 +343,8 @@ async function mtimeOf(filePath: string): Promise<number | null> {
 }
 
 /**
- * Product forks own their transcript before the provider returns an ID. A PTY row still has its own ID,
- * while an ACP row has null. Route switches initially keep the source ID in the same row.
+ * Product forks own their transcript before the provider returns an ID: the row has none, or only its own.
+ * Route switches initially keep the source ID in the same row.
  * Defer scans in all three cases, even if the first turn arrives much later.
  */
 function unclaimedProductForkSourceIds(rows: SessionRow[]): Set<string> {
@@ -355,7 +354,7 @@ function unclaimedProductForkSourceIds(rows: SessionRow[]): Set<string> {
     if (pendingSameRowFork && pendingSameRowFork === row.providerSessionId) sources.add(row.id);
     const forkedFrom = row.config?.forkedFrom?.sessionId;
     if (!forkedFrom) continue;
-    const unclaimed = row.runtime === 'acp' ? row.providerSessionId === null : row.providerSessionId === row.id;
+    const unclaimed = row.providerSessionId === null || row.providerSessionId === row.id;
     if (!unclaimed) continue;
     sources.add(forkedFrom);
   }
