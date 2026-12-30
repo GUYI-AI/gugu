@@ -8,8 +8,18 @@ import { PopOutWindow, ReturnToWindow } from '@/lib/icons'
 import { readShellSlots } from '@/lib/shellSlots'
 import { desktopIpc } from '@/platform/desktopIpc'
 import { rendererLogger } from '@/lib/log'
+import { subscribeSidebarEntry } from '@/lib/sidebarChatsBridge'
+import { UI_EVENTS } from '@/lib/uiEvents'
+import { PAGE_MODAL_FRAME, Sheet } from './ui/Sheet'
+import { SheetPopup } from './ui/sheetStack'
 
 const log = rendererLogger('workspace/panel')
+const modalLayer = 'var(--z-settings-modal)'
+
+// A modal owns pointer input and keyboard focus. A workspace slot behind it cannot receive either.
+function overDialog(): boolean {
+  return !!document.querySelector('[role="dialog"][aria-modal="true"]')
+}
 
 /** Keep the portal target and its React tree alive when the page changes windows. */
 export function WorkspacePanel({ title, onClose, onEscape, children }: WorkspacePanelProps) {
@@ -25,18 +35,36 @@ export function WorkspacePanel({ title, onClose, onEscape, children }: Workspace
   })
   const [child, setChild] = useState<ReturnType<typeof takeWindow>>(null)
   const panel = useRef<HTMLElement>(null)
+  const [modal, setModal] = useState(overDialog)
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null)
+  const inDialog = !child && modal
   // Navigation changes the callback. Keep one window for the lifetime of the panel.
   const close = useRef(onClose)
   useLayoutEffect(() => { close.current = onClose }, [onClose])
 
   useLayoutEffect(() => {
-    const host = child?.root ?? surface ?? document.body
+    // A second entry may arrive from a dialog opened over an already visible panel.
+    const reveal = () => {
+      if (child) child.win.focus()
+      else if (!modal && overDialog()) setModal(true)
+    }
+    window.addEventListener(UI_EVENTS.openOrganization, reveal)
+    const stop = !child && !modal ? subscribeSidebarEntry(() => close.current()) : undefined
+    return () => {
+      stop?.()
+      window.removeEventListener(UI_EVENTS.openOrganization, reveal)
+    }
+  }, [child, modal])
+
+  useLayoutEffect(() => {
+    if (inDialog && !frame) return
+    const host = child?.root ?? (inDialog ? frame : surface) ?? document.body
     page.style.position = host === document.body ? 'fixed' : 'absolute'
-    page.style.zIndex = child ? 'auto' : 'var(--z-settings, 50)'
+    page.style.zIndex = child || inDialog ? 'auto' : 'var(--z-settings, 50)'
     host.append(page)
     panel.current?.focus({ preventScroll: true })
     return () => page.remove()
-  }, [page, child, surface])
+  }, [page, child, surface, inDialog, frame])
 
   useLayoutEffect(() => {
     if (!child) return
@@ -63,19 +91,28 @@ export function WorkspacePanel({ title, onClose, onEscape, children }: Workspace
   }, [child, title])
 
   const toggle = () => {
-    if (child) { setChild(null); window.focus(); return }
+    if (child) { setModal(overDialog()); setChild(null); window.focus(); return }
     const prepared = takeWindow({ width: 1176, height: 828 }, undefined)
     if (prepared) setChild(prepared)
     else log.warn({}, 'Cannot open panel window')
   }
-  return createPortal(<UiPortalContainerProvider value={child?.layer}>
-    <section ref={panel} aria-label={title} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none"
-      onKeyDown={event => {
-        if (event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return
-        event.preventDefault()
-        if (!onEscape()) onClose()
-      }}>
-      {children({ detached: !!child, toggle, icon: child ? <ReturnToWindow size={18} /> : <PopOutWindow size={18} /> })}
-    </section>
+  // Keep the portal in the same place in the React tree when its DOM parent changes.
+  const content = createPortal(<UiPortalContainerProvider value={child?.layer} zIndex={inDialog ? modalLayer : undefined}>
+    <SheetPopup.Provider value={inDialog ? frame?.closest<HTMLElement>('[role="dialog"]') ?? null : null}>
+      <section ref={panel} aria-label={title} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none"
+        onKeyDown={event => {
+          if (inDialog || event.key !== 'Escape' || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return
+          event.preventDefault()
+          if (!onEscape()) onClose()
+        }}>
+        {children({ detached: !!child, toggle, icon: child ? <ReturnToWindow size={18} /> : <PopOutWindow size={18} /> })}
+      </section>
+    </SheetPopup.Provider>
   </UiPortalContainerProvider>, page)
+  return <>
+    {inDialog && <Sheet {...PAGE_MODAL_FRAME} zIndex={modalLayer} ariaLabel={title} onClose={onClose} onEscape={onEscape}>
+      <div className="relative flex size-full min-h-0 min-w-0" ref={setFrame} />
+    </Sheet>}
+    {content}
+  </>
 }
