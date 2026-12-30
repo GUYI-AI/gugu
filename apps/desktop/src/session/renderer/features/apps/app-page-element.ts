@@ -24,22 +24,34 @@ export function openAppPage(element: HTMLElement, page: { partition: string; url
     const box = element.getBoundingClientRect();
     return { x: box.left, y: box.top, width: box.width, height: box.height };
   };
+  // The colour under the page is the pane's (app-page-views.ts).
+  const groundOf = () => doc.defaultView!.getComputedStyle(element).backgroundColor;
+  let laid: Parameters<typeof rpc.extensions.layoutPage>[0] | null = null;
   const placeholder = new PagePlaceholder(element, {
     browserId: pageId,
     visible: false,
     covered: () => false,
     unseen: () => !!element.closest('[data-agent-stage]'),
     clips: true,
-    report: (mode, rect) => rpc.extensions.layoutPage({
+    report: (mode, rect) => rpc.extensions.layoutPage(laid = {
       pageId,
       windowName,
       mode,
       rect: rect ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : null,
-      ground: doc.defaultView!.getComputedStyle(element).backgroundColor,
+      ground: groundOf(),
       radius: parseFloat(doc.defaultView!.getComputedStyle(element.closest('[data-extension-view]') ?? element).borderBottomLeftRadius) || 0,
     }),
     snapshot: () => rpc.extensions.snapshotPage(pageId),
   });
+
+  // A theme change moves nothing, so the placeholder says nothing of it: the last layout is sent again in the new colour.
+  const themed = new doc.defaultView!.MutationObserver(() => {
+    const ground = groundOf();
+    if (!laid || laid.ground === ground) return;
+    void rpc.extensions.layoutPage(laid = { ...laid, ground }).catch(report);
+  });
+  themed.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  themed.observe(doc.head, { childList: true, subtree: true, characterData: true }); // a theme pack's stylesheet
 
   const hostFocus = HTMLElement.prototype.focus;
   const receive = ({ type, detail }: AppPageEvent) => {
@@ -99,6 +111,7 @@ export function openAppPage(element: HTMLElement, page: { partition: string; url
       if (closed) return;
       closed = true;
       stopPlacing?.();
+      themed.disconnect();
       placeholder.dispose();
       stopEvents();
       forgetPageFocus(pageId);
