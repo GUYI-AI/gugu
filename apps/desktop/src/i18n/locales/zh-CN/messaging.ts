@@ -231,6 +231,8 @@ export default {
     "clearSelection": "清空",
     "modelReview": "更换模型",
     "applyModelCount": "确认更换（{{count}}）",
+    "modelGroupsChanged": "群成员有变动，请重新核对影响范围。",
+    "reviewNewGroups": "已核对变动",
     "modelCheckingGroups": "正在核对还会影响哪些群…",
     "modelGroupsIncomplete": "未能核对所有群，影响范围不完整。",
     "modelSelectionChanged": "选择已变化，请重新选择模型。",

@@ -10,7 +10,10 @@ import { contactGroupChatsOf } from '@/lib/groups/contactGroupChats';
 import { announceRosterCells, bindRosters } from '@/lib/rosterChanges';
 import { createClock } from '@/lib/connection/clock';
 import { createCellTable } from '@/lib/sync/cells';
-import { createRosters } from '@/lib/sync/rosters';
+import { createRosters, restoredRoster } from '@/lib/sync/rosters';
+import { readMyList } from '@/lib/sync/listAnswers';
+import { rosterKey } from '@/lib/sync/listEvents';
+import { createServer } from '../../../../../../../tests/unit/desktop/lib/sync/server';
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { chat, contactWithProfile, createNode, createReactHarness, renderWithAppProviders } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
@@ -179,10 +182,10 @@ function reviewGroupModel() {
     home: { chatId: 'g-0', name: 'Group 0' }, otherGroups: [], open: vi.fn(),
   }]]);
   const choice = { id: 'original', name: 'Original', selection: { source: 'default' as const } };
-  const draw = (groupChatsStatus: 'ready' | 'loading' | 'error', selected = true) =>
+  const draw = (groupChatsStatus: 'ready' | 'loading' | 'error', selected = true, groupCount = 3) =>
     renderWithAppProviders(harness, <ModelChangeReview change={{ targets: [target], choice, apply }}
       available={selected ? [target] : []} scope={scope} onClose={onClose} />, {
-      chat: { refreshChats }, contacts: { groupChats: contactGroupChatsOf(groups.slice(0, 3)), groupChatsStatus },
+      chat: { refreshChats }, contacts: { groupChats: contactGroupChatsOf(groups.slice(0, groupCount)), groupChatsStatus },
     });
   const review = () => document.querySelector<HTMLElement>('[data-testid="group-model-review"]')!;
   const confirm = () => [...review().querySelectorAll('button')].find(button => button.textContent === 'Apply to 1')!;
@@ -190,20 +193,37 @@ function reviewGroupModel() {
   return { draw, review, confirm, retry, apply, onClose, refreshChats };
 }
 
-it('waits for other groups, retries failed rosters together and requires an explicit confirmation after recovery', async () => {
-  harness = createReactHarness();
-  const first = Promise.withResolvers<unknown>();
-  const retry = Promise.withResolvers<unknown>();
-  const read = vi.fn<(ids: readonly string[]) => Promise<unknown>>().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+function listGroups(table: ReturnType<typeof createCellTable>, count: number) {
+  const server = createServer();
+  for (let i = 0; i < count; i++) server.add('g-' + i, 'group');
+  table.write([{ kind: 'read', asked: null, rows: readMyList(server.myList(null)).rows, sent: table.send() }]);
+}
+
+function rosterSource(table: ReturnType<typeof createCellTable>, read: (ids: readonly string[]) => Promise<unknown>) {
   const clock = createClock(() => true, [60_000]);
   const off = () => () => {};
   const rosters = createRosters({
-    table: createCellTable('user-1'), clock, read, lined: () => true,
+    table, clock, read, lined: () => true,
     connection: { onAnswered: off, settled: () => true, answering: () => false },
     link: { onLook: off, onReturn: off }, changed: ids => announceRosterCells('user-1', ids),
     people: async () => {}, heard: async () => {}, store: async () => {}, moved: vi.fn(), unnamed: vi.fn(),
   });
   const unbind = bindRosters('user-1', rosters);
+  return { rosters, dispose: async () => {
+    await act(async () => unbind());
+    rosters.stop();
+    clock.clear();
+  } };
+}
+
+it('waits for other groups, retries failed rosters together and requires an explicit confirmation after recovery', async () => {
+  harness = createReactHarness();
+  const first = Promise.withResolvers<unknown>();
+  const retry = Promise.withResolvers<unknown>();
+  const read = vi.fn<(ids: readonly string[]) => Promise<unknown>>().mockReturnValueOnce(first.promise).mockReturnValueOnce(retry.promise);
+  const table = createCellTable('user-1');
+  listGroups(table, 3);
+  const source = rosterSource(table, read);
   const ui = reviewGroupModel();
   try {
     await ui.draw('ready');
@@ -235,11 +255,54 @@ it('waits for other groups, retries failed rosters together and requires an expl
     await act(async () => ui.confirm().click());
     expect(ui.apply).toHaveBeenCalledTimes(1);
     expect(ui.onClose).toHaveBeenCalledTimes(1);
-  } finally {
-    await act(async () => unbind());
-    rosters.stop();
-    clock.clear();
-  }
+  } finally { await source.dispose(); }
+});
+
+it('requires a whole list after disk restore and rechecks a held roster at click time', async () => {
+  harness = createReactHarness();
+  const old = createCellTable('user-1');
+  listGroups(old, 1);
+  const table = createCellTable('user-1');
+  table.restore(old.all(), new Map(['g-0', 'g-1'].map(id =>
+    [rosterKey(id), restoredRoster({ chat_id: id, v: 1, seats: [] })])));
+  const answer = (ids: readonly string[], v: number) => ({ complete: true, people: [],
+    rooms: ids.map(chat_id => ({ complete: true, chat_id, roster_v: v,
+      seats: v === 1 ? [] : [['writer', null, 'agent', null, null, 0, 0]] })) });
+  const newer = Promise.withResolvers<unknown>();
+  const read = vi.fn(async (ids: readonly string[]): Promise<unknown> => answer(ids, 1));
+  const source = rosterSource(table, read);
+  const ui = reviewGroupModel();
+  try {
+    await ui.draw('ready', true, 1);
+    await until('cached A refreshed', () => read.mock.calls.length > 0 && source.rosters.get('g-0')?.v === 1);
+    expect(ui.confirm().disabled).toBe(true);
+    await act(async () => listGroups(table, 2));
+    expect(ui.confirm().disabled).toBe(true); // the view still only has A
+    await ui.draw('ready', true, 2);
+    await until('whole list and both rooms have replied', () => !ui.confirm().disabled);
+    read.mockReturnValueOnce(newer.promise);
+    const click = ui.confirm();
+    await act(async () => {
+      table.write([{ kind: 'fact-owed', key: rosterKey('g-1'), v: '2' }]);
+      click.click(); // no React paint between the debt and the click
+    });
+    expect(ui.apply).not.toHaveBeenCalled();
+    expect(ui.confirm().disabled).toBe(true);
+    await until('read newer B', () => read.mock.calls.at(-1)?.[0]?.length === 1 && read.mock.calls.at(-1)?.[0]?.[0] === 'g-1');
+    await act(async () => newer.reject(new Error('B refresh failed')));
+    await until('cached B offers retry', () => !!ui.retry());
+    expect(source.rosters.get('g-1')?.v).toBe(1);
+    expect(ui.confirm().disabled).toBe(true);
+    read.mockResolvedValueOnce(answer(['g-1'], 2));
+    await act(async () => ui.retry().click());
+    await until('new B visible', () => !!ui.review().textContent?.includes('Also in Group 1'));
+    expect(read.mock.calls.at(-1)?.[0]).toEqual(['g-1']);
+    const review = [...ui.review().querySelectorAll('button')].find(button => button.textContent === 'Review changes')!;
+    await act(async () => review.click());
+    expect(ui.apply).not.toHaveBeenCalled();
+    await act(async () => ui.confirm().click());
+    expect(ui.apply).toHaveBeenCalledTimes(1);
+  } finally { await source.dispose(); }
 });
 
 it('also blocks on the group list itself and retries that list when it failed', async () => {

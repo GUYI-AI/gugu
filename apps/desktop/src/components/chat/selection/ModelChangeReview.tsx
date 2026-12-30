@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useRosterReview } from '@/lib/rosterChanges'
 import { groupDisplayName } from '@gugu/core/shared/ui/chatModels'
 import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroupsRead'
 import { useChatStore } from '@/store/chatContext'
@@ -44,6 +45,33 @@ function ReviewRow({ agent, row, otherGroups }: {
   </li>
 }
 
+function useReviewScope() {
+  const { groupChats, groupChatsStatus } = useContactsStore()
+  const { refreshChats } = useChatStore('refreshChats')
+  const archived = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups)
+  const active = groupChats.filter(group => !archived.has(group.id))
+  const memberships = useGroupMemberships(active)
+  const receipt = useRosterReview(active.map(group => group.id))
+  const retry = () => {
+    if (groupChatsStatus === 'error' || receipt.listFailed) {
+      void refreshChats().catch(error => log.error({ error }, 'group list retry failed'))
+    }
+    receipt.retry()
+  }
+  const failed = memberships.state === 'error' || receipt.failed
+  const revision = memberships.state === 'ready' ? receipt.revision : null
+  // A changed, already reviewed scope requires a fresh decision. The first complete reading needs only one click.
+  const [seen, setSeen] = useState<string | null>(null)
+  useLayoutEffect(() => { if (seen === null && revision !== null) setSeen(revision) }, [seen, revision])
+  return { memberships, retry, failed, revision, changed: revision !== null && seen !== revision,
+    accept: () => {
+      if (revision === null || !receipt.matches()) return false
+      if (seen === revision) return true
+      setSeen(revision)
+      return false
+    } }
+}
+
 export function ModelChangeReview({ change, scope, available, onClose }: {
   change: ModelChange
   scope: ReadonlyMap<string, GroupAgentRow>
@@ -54,33 +82,31 @@ export function ModelChangeReview({ change, scope, available, onClose }: {
   const ids = new Set(available.map(a => a.id))
   const stale = change.targets.some(a => !ids.has(a.id))
   const count = change.targets.length
-  // The sidebar can already show the known groups. The review needs a complete answer before a global write.
-  const { groupChats, groupChatsStatus } = useContactsStore()
-  const { refreshChats } = useChatStore('refreshChats')
-  const archived = useSyncExternalStore(subscribeArchivedGroups, readArchivedGroups)
-  const memberships = useGroupMemberships(groupChats.filter(group => !archived.has(group.id)))
-  const retry = () => {
-    if (groupChatsStatus === 'error') void refreshChats().catch(error => log.error({ error }, 'group list retry failed'))
-    memberships.retryFailed()
+  const check = useReviewScope()
+  const blocked = stale || check.revision === null
+  const confirm = () => {
+    if (blocked || !check.accept()) return
+    onClose()
+    void change.apply()
   }
-  const blocked = stale || memberships.state !== 'ready'
   return (
     <AskSheet onClose={onClose} testId="group-model-review" title={t('chatList.modelReview')}
       actions={<>
         <Button onClick={onClose}>{t('common.cancel')}</Button>
-        <Button variant="primary" disabled={blocked} onClick={() => { onClose(); void change.apply() }}>
-          {t('chatList.applyModelCount', { count })}
+        <Button variant="primary" disabled={blocked} onClick={confirm}>
+          {check.changed ? t('chatList.reviewNewGroups') : t('chatList.applyModelCount', { count })}
         </Button>
       </>}>
       <AskText tone={stale ? 'warn' : undefined}>
         {stale ? t('chatList.modelSelectionChanged') : t('chatList.modelReviewText', { count, model: change.choice.name })}
       </AskText>
-      {!stale && memberships.state === 'unknown' && <AskText role="status">{t('chatList.modelCheckingGroups')}</AskText>}
-      {!stale && memberships.state === 'error' && <ReadFailed kind="block" message={t('chatList.modelGroupsIncomplete')} onRetry={retry} />}
+      {!stale && !check.failed && !check.revision && <AskText role="status">{t('chatList.modelCheckingGroups')}</AskText>}
+      {!stale && check.failed && <ReadFailed kind="block" message={t('chatList.modelGroupsIncomplete')} onRetry={check.retry} />}
+      {!stale && check.changed && <AskText role="status">{t('chatList.modelGroupsChanged')}</AskText>}
       <ul className="divide-y divide-[var(--border)]">
         {change.targets.map(agent => {
           const row = scope.get(agent.id)
-          const otherGroups = memberships.all(agent.id).filter(group => group.id !== row?.home.chatId).map(groupDisplayName)
+          const otherGroups = check.memberships.all(agent.id).filter(group => group.id !== row?.home.chatId).map(groupDisplayName)
           return <ReviewRow key={agent.id} agent={agent} row={row} otherGroups={otherGroups} />
         })}
       </ul>

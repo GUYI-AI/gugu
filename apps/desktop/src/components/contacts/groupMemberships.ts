@@ -1,4 +1,4 @@
-import { retryFailedRosters, useRosterCells } from '@/lib/rosterChanges'
+import { useRosterCells } from '@/lib/rosterChanges'
 import { useContactsStore } from '../../store/contactsContext'
 import type { ContactGroupChat } from '@gugu/core/shared/types/contacts'
 
@@ -14,7 +14,6 @@ export function useGroupMemberships(groups: readonly ContactGroupChat[]) {
   }
   return {
     state,
-    retryFailed: () => retryFailedRosters(groups.filter(group => rooms[group.id] === 'error').map(group => group.id)),
     all: (id: string) => groups.filter(includes(id)),
     first: (id: string) => groups.find(includes(id)) ?? (state === 'ready' ? null : undefined),
   } as const

@@ -83,6 +83,10 @@ export function createRosters(at: {
   store: (rooms: ReadonlyMap<string, StoredRoster | null>) => Promise<void>
 }) {
   const { table, clock } = at
+  // Only a review needs to hear that an answer is no longer current. Normal lists keep drawing the held seats.
+  const reviewers = new Set<() => void>()
+  const reviewChanged = () => { for (const listener of reviewers) listener() }
+  let whole: 'reading' | 'failed' | 'answered' | undefined
   /** Who is looked at: by how many, and since when a room without a standing head channel is to have been read. */
   const looked = new Map<string, { count: number; since: number; failed?: boolean; listeners?: Set<() => void> }>()
   const reading = new Map<string, { run: Promise<void>; sent: number }>()
@@ -133,17 +137,19 @@ export function createRosters(at: {
     }, (error: unknown) => {
       if (!stopped) {
         log.error({ error: String(error), rooms: ids.length }, 'rosters could not be read')
-        // Only a missing answer needs a failure state. Do not publish a successful cell read: that refreshes replicas.
+        // Keep the held seats on screen, but tell a review when their replacement could not be read.
+        // Do not publish a successful cell read: that refreshes replicas.
         const notify = new Set<() => void>()
         for (const id of ids) {
           const look = looked.get(id)
           if (!look) continue
           clock.failed(rosterKey(id), later)
-          if (get(id) !== undefined || look.failed) continue
+          if (isCurrent(id) || look.failed) continue
           look.failed = true
           look.listeners?.forEach(listener => notify.add(listener))
         }
         for (const listener of notify) listener()
+        reviewChanged()
       }
       throw error
     }).finally(() => { for (const id of ids) if (reading.get(id)?.run === run) reading.delete(id) })
@@ -193,6 +199,7 @@ export function createRosters(at: {
   /** What nothing announced while it could not be told is in doubt: `which` of the rooms looked at. */
   function doubt(which: (id: string) => boolean): void {
     for (const [id, look] of looked) if (which(id)) look.since = table.send()
+    reviewChanged()
     later()
   }
 
@@ -255,13 +262,34 @@ export function createRosters(at: {
     /** Who sits in it as held, old or not; `null`: I have no seat in it; undefined: never read. */
     get,
     failed: (id: string) => looked.get(id)?.failed === true,
+    review: {
+      whole(state: 'reading' | 'failed' | 'answered') {
+        whole = state
+        reviewChanged()
+      },
+      subscribe(listener: () => void) {
+        reviewers.add(listener)
+        const stop = table.subscribe(listener)
+        return () => { stop(); reviewers.delete(listener) }
+      },
+      /** Recheck the group set as well as each version, even before the new list reaches React. */
+      snapshot(viewerId: string, ids: readonly string[]) {
+        if (whole === 'failed') return 'list-error'
+        if (ids.some(id => !isCurrent(id) && looked.get(id)?.failed)) return 'roster-error'
+        if (whole === 'reading' || !table.hasWholeList() || table.unsettled().length) return 'pending'
+        const groups = new Set(table.listed()
+          .filter(c => c.chat?.value.kind === 'group' && c.chat.value.status === 'active').map(c => c.id))
+        if (groups.size !== ids.length || ids.some(id => !groups.has(id) || !isCurrent(id))) return 'pending'
+        return JSON.stringify([viewerId, ids.map(id => [id, get(id)?.v ?? null])])
+      },
+    },
     /** A manual retry rejoins the existing batch. Keep answered and in-flight rooms out of it. */
     retryFailed(ids: readonly string[]): void {
       if (stopped) return
       const notify = new Set<() => void>()
       for (const id of ids) {
         const look = looked.get(id)
-        if (!look?.failed || reading.has(id) || get(id) !== undefined) continue
+        if (!look?.failed || reading.has(id) || isCurrent(id)) continue
         look.failed = false
         look.listeners?.forEach(listener => notify.add(listener))
         const key = rosterKey(id)
@@ -269,6 +297,7 @@ export function createRosters(at: {
         clock.when(key, later)
       }
       for (const listener of notify) listener()
+      reviewChanged()
     },
     /** These rooms' seats are drawn from now on, until the answer is called. */
     look(ids: readonly string[], onFailure?: () => void): () => void {

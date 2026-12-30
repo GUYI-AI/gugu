@@ -231,6 +231,8 @@ export default {
     "clearSelection": "Clear",
     "modelReview": "Change model",
     "applyModelCount": "Apply to {{count}}",
+    "modelGroupsChanged": "Group membership changed. Check the affected groups again.",
+    "reviewNewGroups": "Review changes",
     "modelCheckingGroups": "Checking which other groups will be affected…",
     "modelGroupsIncomplete": "Some groups could not be checked. The list is incomplete.",
     "modelSelectionChanged": "Selection changed. Choose a model again.",
