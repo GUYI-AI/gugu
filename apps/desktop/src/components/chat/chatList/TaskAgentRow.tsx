@@ -35,7 +35,7 @@ export function TaskAgentRow({ agent }: { agent: SidebarTask }) {
             agent.open()
           }
         }}
-        leading={<AgentFace agentUserId={agent.agentUserId} name={name} size={ONE_LIST_AVATAR_PX} />}
+        leading={<AgentFace agentUserId={agent.agentUserId} name={name} size={ONE_LIST_AVATAR_PX} status={agent.status} />}
         title={name}
         // Two lines like every conversation row, nothing said yet: the second line stays, empty (OneListRow).
         subtitle=""

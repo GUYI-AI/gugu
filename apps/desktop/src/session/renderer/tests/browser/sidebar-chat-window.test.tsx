@@ -18,7 +18,7 @@ import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation';
 import { chat, contactWithProfile, createNode, createReactHarness, renderWithAppProviders, device } from '../../../../../../../tests/support/testHarness';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cdp, page } from 'vitest/browser';
-import { publishSidebarChatView, publishSidebarGroupAgents, setSidebarBirthGroup, toggleSidebarFilter } from '@/lib/sidebarChatsBridge';
+import { publishSidebarChatView, publishSidebarGroupAgents, publishSidebarTasks, setSidebarBirthGroup, toggleSidebarFilter } from '@/lib/sidebarChatsBridge';
 import { useRecordRestore } from '@/lib/messages/restoredAgents';
 import { publishDirectoryDevices, removeDeviceSessions, updateDeviceSessions } from '@renderer/lib/remote-sessions/session-directory';
 import type { SessionpageSessionSummary } from '@gugu/session-core/session-record/contract';
@@ -496,5 +496,41 @@ it('orders a restored agent by the time its task carries, flashes it, and keeps 
   } finally {
     vi.useRealTimers();
     await act(async () => { publishSidebarChatView({ focusedChatId: null, groups: [] }); removeDeviceSessions('host'); publishDirectoryDevices([]); });
+  }
+});
+
+const task = (sessionId: string, time: number) => ({ sessionId, agentUserId: null, title: sessionId, time, lit: false, open: () => {}, menu: () => null });
+const lines = () => [...harness.container.querySelectorAll<HTMLElement>('[data-chat-row]')]
+  .sort((left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top).map((row) => row.dataset.chatRow);
+
+it('puts a task among the conversations without breaking joined rows apart, and holds it still under the pointer', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
+  publishSidebarChatView({ focusedChatId: null, oneList: true, groups: [{ members: ['chat:g-0', 'chat:g-2'], onScreen: true }] });
+  publishSidebarTasks([task('t', base - 30_000)]);
+  try {
+    await render(groups.slice(0, 3));
+    await until('the rows', () => mounted().length === 4);
+    expect(lines()).toEqual(['g-0', 'g-2', 'task:t', 'g-1']);
+    const list = harness.container.querySelector<HTMLElement>('[data-chat-row]')!;
+    await act(async () => { list.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' })); });
+    await render([groups[0]!, { ...groups[1]!, last_message_at: new Date(base + 1000).toISOString() }, groups[2]!]);
+    expect(lines()).toEqual(['g-0', 'g-2', 'task:t', 'g-1']);
+  } finally {
+    await act(async () => { publishSidebarTasks([]); publishSidebarChatView({ focusedChatId: null, groups: [], oneList: false }); });
+  }
+});
+
+it('draws my tasks while the chat list is still loading', async () => {
+  harness = createReactHarness();
+  harness.container.style.cssText = 'width: 320px; height: 600px; overflow-y: auto;';
+  publishSidebarChatView({ focusedChatId: null, oneList: true, groups: [] });
+  publishSidebarTasks([task('t', base)]);
+  try {
+    await renderWithAppProviders(harness, createNode(ChatListPanel, { activeTab: 'chats', mobile: false, placement: 'sidebar' }),
+      { chat: { chats: [], activeChatId: null, loadingChats: true } });
+    await until('the task row', () => mounted().length === 1);
+  } finally {
+    await act(async () => { publishSidebarTasks([]); publishSidebarChatView({ focusedChatId: null, groups: [], oneList: false }); });
   }
 });

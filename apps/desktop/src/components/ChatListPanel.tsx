@@ -317,9 +317,10 @@ export function ChatListPanel({
   // My tasks without a conversation here (just created, or without an identity) are drawn among these by time, where a
   // conversation of theirs would be, so a row stays put when one takes its place (gugu-dev#2304).
   const taskRows = !oneList ? [] : grouped.sessions.size ? [...tasks, ...grouped.sessions.values()] : tasks
-  const normalAndTasks: SidebarLine[] = taskRows.length > 0
+  // The hold under the pointer covers these rows too: a task does not move when a row beside it gets a message.
+  const normalAndTasks = useHeldOrder<SidebarLine>(taskRows.length > 0
     ? sidebarTaskLines(taskRows, normalLines, ({ row }) => activityOf(row)).map((line) => line.task ? { task: line.task } : line.chat)
-    : normalLines
+    : normalLines, sidebarLineKey, pointer.held)
   // 键盘上下走的次序与画出来的一致:并过组之后的次序。
   const shownChats = pinnedRows.map(({ row }) => row).concat(normalLines.map(({ row }) => row))
   const visibleChats = shownChats
@@ -394,7 +395,9 @@ export function ChatListPanel({
   // its line to the top; with every line mounted React re-inserted every line above it, so a message to the k-th
   // conversation restyled k whole lines. Now only the mounted window can move. The phone and the conversation page keep
   // their full lists.
-  const sidebarLines: SidebarLine[] = inSidebar && !loadingChats ? [...pinnedRows, ...normalAndTasks] : []
+  // The conversations wait for the chat list to load; my tasks are this computer's own and do not.
+  const sidebarLines: SidebarLine[] = !inSidebar ? [] : !loadingChats ? [...pinnedRows, ...normalAndTasks]
+    : oneList ? tasks.map((task) => ({ task })) : []
   const hasSidebarLines = sidebarLines.length > 0
   const sessionOf = (line: SidebarLine) => line.task ? line.task.sessionId : restoredId(line.row)
   const restoredIndex = reveal ? sidebarLines.findIndex(line => sessionOf(line) === reveal.sessionId) : -1

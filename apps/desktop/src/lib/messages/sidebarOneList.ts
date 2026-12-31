@@ -10,6 +10,7 @@ import type { OneListAgentRow } from '../innerSidebarBridge'
 import { readArchivedGroups, subscribeArchivedGroups } from '../archivedGroupsRead'
 import type { Identity, Profile } from '../displayIdentity'
 import { useAuth } from '@/store/auth'
+import type { SidebarJoin } from '../groups/sidebarJoinedGroups'
 import { agentConversationOf, isArchivedOwnedAgent, isConversationOf } from '../agents/ownedAgentConversation'
 
 /** Exclude archived personal DMs before either pinned or ordinary rows are chosen. History reads the original DMs separately. */
@@ -255,21 +256,33 @@ export function useAgentHomes(
 }
 
 /**
- * Where a task with no conversation goes among the chat list's own rows: by time, as its agent's conversation is placed
- * once it exists (`chatActivityAt`, the list's own sort key), so the row stays put when that conversation takes its place
- * (gugu-dev#2304).
+ * Where a task with no conversation goes among the chat list's own rows: before the first of them that is older than it,
+ * as its agent's conversation is placed once it exists (`chatActivityAt`, the list's own sort key), so the row stays put
+ * when that conversation takes its place (gugu-dev#2304).
+ *
+ * The conversations keep the order they are given in (which the list holds still under the pointer), and rows joined
+ * into one box (`joinRows`) count as one, at its newest: a task goes before or after the box, never into it.
  *
  * The rows that are not pinned only: the list keeps its pinned conversations first, and a task is not pinned until
  * someone pins it (then its own pinned row stands for it, `sidebarPinnedRows`).
  */
-export function sidebarTaskLines<T extends { readonly time: number }, C>(
+export function sidebarTaskLines<T extends { readonly time: number }, C extends { readonly join?: SidebarJoin }>(
   tasks: readonly T[],
   chats: readonly C[],
   activityOf: (chat: C) => number,
-): ({ readonly time: number } & ({ readonly task: T; readonly chat?: undefined } | { readonly task?: undefined; readonly chat: C }))[] {
-  // The chats come in their own order; the sort is stable, so rows of the same time keep it.
-  return [
-    ...chats.map((chat) => ({ chat, time: activityOf(chat) })),
-    ...tasks.map((task) => ({ task, time: task.time })),
-  ].sort((left, right) => right.time - left.time)
+): ({ readonly task: T; readonly chat?: undefined } | { readonly task?: undefined; readonly chat: C })[] {
+  const blocks: C[][] = []
+  for (const chat of chats) {
+    if (chat.join && chat.join.pos !== 'first') blocks[blocks.length - 1]!.push(chat)
+    else blocks.push([chat])
+  }
+  const waiting = [...tasks].sort((left, right) => right.time - left.time)
+  let next = 0
+  const lines = blocks.flatMap((block) => {
+    const time = Math.max(...block.map(activityOf))
+    const before: { task: T }[] = []
+    while (next < waiting.length && waiting[next]!.time > time) before.push({ task: waiting[next++]! })
+    return [...before, ...block.map((chat) => ({ chat }))]
+  })
+  return [...lines, ...waiting.slice(next).map((task) => ({ task }))]
 }

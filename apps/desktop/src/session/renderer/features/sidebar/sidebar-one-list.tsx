@@ -1,6 +1,7 @@
 import { activityMs, groupDisplayName } from '@gugu/core/shared/ui/chatModels';
 import { openInWindow } from '@renderer/app/screen-layout-actions';
 import { observer } from 'mobx-react-lite';
+import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { readArchivedGroups, subscribeArchivedGroups } from '@/lib/archivedGroupsRead';
 import { readIdentityDirectoryBridge } from '@/lib/identityDirectoryBridge';
@@ -88,12 +89,13 @@ export const SidebarOneList = observer(function SidebarOneList() {
     agentUserId: session.agentUserId,
     title: session.title,
     time: session.time,
+    status: session.presentation ? displayStatusOf(session.presentation.tone) : undefined,
     lit: oneListSessionLit(session.sessionId),
     open: (beside) => openSidebarSession(session.projectId, session.sessionId, beside),
     menu: (at, onClose) => <OneListSessionMenu projectId={session.projectId} sessionId={session.sessionId} at={at} onClose={onClose} />,
     draw: session.agentUserId ? undefined : () => <OneListSessionRow projectId={session.projectId} sessionId={session.sessionId} />,
   }));
-  const taskKey = tasks.map((task) => `${task.sessionId}:${task.agentUserId ?? ''}:${task.time}:${task.lit}:${task.title}`).join(',');
+  const taskKey = tasks.map((task) => `${task.sessionId}:${task.agentUserId ?? ''}:${task.status ?? ''}:${task.time}:${task.lit}:${task.title}`).join(',');
   useEffect(() => {
     publishSidebarTasks(tasks);
     return () => publishSidebarTasks([]);

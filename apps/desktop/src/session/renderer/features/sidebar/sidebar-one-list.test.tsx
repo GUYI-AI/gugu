@@ -2,6 +2,7 @@
 // GUYI-AI/gugu#2548 rows of the one list that are not a conversation: tasks whose agent has no conversation in the chat
 // list (yet, or ever) are handed to it, and it places them by time among its conversations.
 import { act } from 'react';
+import { displayStatusOf } from '@gugu/core/shared/ui/agentConversationStatusModels';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
   /** Top-level standalone tasks whose session has no 咕咕 identity (sidebarStore.tasksWithoutAgent). */
-  sessions: [] as { projectId: string; sessionId: string; time?: number; agentUserId?: string | null }[],
+  sessions: [] as { projectId: string; sessionId: string; time?: number; agentUserId?: string | null; presentation?: { tone: string } }[],
 }));
 vi.mock('@renderer/lib/stores/app-state', () => ({
   appState: { navigation: { currentViewId: 'session', viewParamsStore: { session: { sessionId: 'writer' } } } },
@@ -167,6 +168,13 @@ describe('rows that are not a conversation yet', () => {
     expect(order()).toEqual(['conversations']);
     expect(readSidebarTasks()).toEqual([]);
     expect(readOneListHead()).toEqual([]);
+  });
+
+  it('a handed-over task carries the status its face is marked with', async () => {
+    state.sessions = [{ projectId: 'workspace', sessionId: 'busy', agentUserId: 'agent-busy', presentation: { tone: 'running' } }];
+    await render();
+    expect(readSidebarTasks()[0]!.status).toBe(displayStatusOf('running' as never));
+    expect(readSidebarTasks()[0]!.status).toBeTruthy();
   });
 
   it('no tasks create no rows of their own', async () => {

@@ -4,6 +4,7 @@
 //   · 会话页 → 壳:侧栏此刻在看什么 —— 搜索框里的字(一个框搜两边)、正看着的那块对话(那一行高亮)、拼在一屏的几组
 //     (同一组的几行并在一处,同「项目」那边,lib/sidebarJoinedGroups)。
 // 两边都只 import 这一个文件,❌ 各写一份键名。
+import type { AgentDisplayStatus } from '@gugu/core/shared/types/chat'
 import { readWindowPublication as read, writeWindowPublication as write } from '../windowPublication';
 import { subscribeWindowSignal } from '../windowSignal';
 import { useSyncExternalStore, type ReactNode } from 'react'
@@ -64,6 +65,8 @@ export type SidebarTask = {
   readonly title: string
   /** Its last interaction (ms): placed by it as a conversation is by its activity. */
   readonly time: number
+  /** The session's status, marked on the face as it is on every agent's; absent = none to mark. */
+  readonly status?: AgentDisplayStatus
   /** Its page is the one on screen. Data, ❌ a predicate: the chat list draws it, and its tree observes nothing here. */
   readonly lit: boolean
   /** `beside`: a Ctrl/Cmd-click, as a conversation row's (ChatRow). */
@@ -269,7 +272,7 @@ export function useSidebarRoomAgentActivity(): Readonly<Record<string, number>> 
 
 const subscribeTasks = subscribeTo(TASKS_EVENT)
 const NO_TASKS: readonly SidebarTask[] = []
-const tasksKey = (agents: readonly SidebarTask[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}:${agent.title}`).join(',')
+const tasksKey = (agents: readonly SidebarTask[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.status ?? ''}:${agent.time}:${agent.lit}:${agent.title}`).join(',')
 
 /** 会话页:my tasks whose agents have no conversation (整份替换;没变不通知). */
 export function publishSidebarTasks(next: readonly SidebarTask[]): void {
