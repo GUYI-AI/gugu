@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { expect, it } from 'vitest'
 import type { TranscriptTurn } from '@gugu/session-core/acp/client'
 import { readPhoneAgentRetirement } from '../../../apps/desktop/src/lib/devices/phoneAgentsOffered'
