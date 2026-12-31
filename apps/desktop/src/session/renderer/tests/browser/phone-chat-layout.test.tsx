@@ -617,12 +617,15 @@ it('owner 12-19: a long topic name and a long group name end before the keys', a
     chat({ id: 'group', kind: 'group', name: '华东大区春季渠道运营与供应链协同总群（含仓配与客服）' }), laneBViewport, '关于三季度华东仓冷链运力调度异常复盘与备选承运商确认')
   const header = host.querySelector<HTMLElement>('[data-phone-topic-header]')!
   const keys = header.querySelector('.gg-phone-topic-actions')!.getBoundingClientRect()
-  for (const line of header.querySelectorAll<HTMLElement>('[data-phone-topic-title] .truncate')) {
+  const title = header.querySelector<HTMLElement>('[data-phone-topic-title]')!
+  const lines = title.querySelectorAll<HTMLElement>('.truncate')
+  expect(lines).toHaveLength(2)
+  for (const line of lines) {
     expect(line.scrollWidth, line.textContent!).toBeGreaterThan(line.clientWidth)
     expect(line.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
   }
-  expect(header.querySelector('[data-chevron]')!.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
-  expect(header.offsetHeight).toBe(47)
+  expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(keys.left)
+  expect(header.offsetHeight).toBe(46)
 })
 
 it('Lane B U21: does not create in a topic without an active group source', async () => {
