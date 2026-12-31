@@ -56,11 +56,12 @@ it('zooms with the wheel and Ctrl+wheel over the sandboxed page, drags it, and r
   await until('Ctrl+wheel zoomed further', () => scale() > once);
 
   [x, y] = centre();
-  const before = { left: dialog.scrollLeft, top: dialog.scrollTop };
+  // Only the width overflows here: the dialog grew to hold the taller page.
+  const before = dialog.scrollLeft;
   await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 });
   for (let step = 1; step <= 5; step++) await mouse('mouseMoved', x - step * 12, y - step * 8, { button: 'left', buttons: 1 });
   await mouse('mouseReleased', x - 60, y - 40, { button: 'left', clickCount: 1 });
-  await until('the drag panned the page', () => dialog.scrollLeft > before.left && dialog.scrollTop > before.top);
+  await until('the drag panned the page', () => dialog.scrollLeft > before + 30);
 
   await mouse('mousePressed', x, y, { button: 'left', buttons: 1, clickCount: 1 });
   await mouse('mouseReleased', x, y, { button: 'left', clickCount: 1 });
