@@ -9,6 +9,7 @@ import { fakeAccount, memoryStorage } from '../store/chatOutboxHarness'
 import { chatService } from '../../../../apps/desktop/src/lib/chat'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { AttachmentsError } from '@gugu/core/cloud/attachmentsApi'
+import { observable } from 'mobx'
 import { i18n } from '@/i18n'
 const { attachmentForward, fileShare, prepare, commit, resolveFile, disposeFile, nativeSend, landed } = vi.hoisted(() => ({
   landed: vi.fn(), attachmentForward: vi.fn(), fileShare: vi.fn(), prepare: vi.fn(), commit: vi.fn(), resolveFile: vi.fn(), disposeFile: vi.fn(), nativeSend: vi.fn(),
@@ -71,6 +72,27 @@ it('queues the selected body and forwards text with one stable id, without a sou
   await f.wiring.outbox.delivered(id)
   expect(send).toHaveBeenCalledWith('destination', 'me', 'selected body', id, 'text', expect.objectContaining({ forwardedFromMessageId: 'source', isWhisper: false, toUserIds: null }))
   expect(lookup).not.toHaveBeenCalled()
+  expect(outboxRows()).toEqual([])
+  f.wiring.dispose()
+})
+
+// A file open in a tab beside the chat is kept in the tab's deeply observable state, so the message forwarded from
+// there is a MobX proxy all the way down; IndexedDB cannot store a proxy.
+it('queues an attachment forwarded from a tab, whose message is observable state', async () => {
+  const f = fixture()
+  attachmentForward.mockImplementation(async (_endpoint, args) => ({ ...source('attachment'), id: args.message_id, chat_id: args.chat_id, sender_user_id: args.sender_user_id, seq: 11 }))
+  const file = { status: 'ready' as const, revision: { source: 'managed-object' as const, item_id: ref.itemId, chat_id: 'origin', file_name: 'report.html', content_type: 'text/html', size_bytes: 3, sha256: 'a'.repeat(64) } }
+  const tab = observable({ message: { ...source('attachment'), file_metadata: file } as MessageItem })
+  await f.wiring.forward(tab.message, 'destination', 'me')
+  await f.wiring.outbox.delivered(f.rows()[0]!.id)
+  expect(attachmentForward).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ source_message_id: 'source', chat_id: 'destination' }))
+  f.wiring.dispose()
+})
+
+it('names the field of a write that is not data, and queues nothing', async () => {
+  const f = fixture()
+  const bad = { ...source('attachment'), file_metadata: { status: 'ready', revision: { preview: () => {} } } } as unknown as MessageItem
+  await expect(f.wiring.forward(bad, 'destination', 'me')).rejects.toThrow('Outbox payload.preview.file_metadata.revision.preview is not plain data (Function)')
   expect(outboxRows()).toEqual([])
   f.wiring.dispose()
 })
