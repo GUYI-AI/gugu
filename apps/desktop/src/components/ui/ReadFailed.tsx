@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { useMobileShell } from '@/hooks/useMobileShell'
@@ -55,6 +55,9 @@ type PhoneProps = Omit<ReadFailedProps, 'center' | 'phoneMessage'>
 function PhoneReadFailed({ kind, message, reason, advice, onRetry, className, retryTestId, ...marks }: PhoneProps) {
   const { t } = useTranslation('common')
   const [reading, setReading] = useState(false)
+  // The wait ends with the button: a retry that takes the failure off the screen leaves nothing to set.
+  const seenTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(seenTimer.current), [])
   // Beside its button a sentence leaves the asking to it, as the computer's line does.
   const said = onRetry ? besideRetry(message) : message
   const why = advice ?? (reason && onRetry ? besideRetry(reason) : reason)
@@ -62,7 +65,7 @@ function PhoneReadFailed({ kind, message, reason, advice, onRetry, className, re
   const retry = async () => {
     if (reading || !onRetry) return
     setReading(true)
-    const seen = new Promise((resolve) => window.setTimeout(resolve, SEEN_MS))
+    const seen = new Promise((resolve) => { seenTimer.current = window.setTimeout(resolve, SEEN_MS) })
     // A retry that fails leaves its reading failed, and that is what stays on screen.
     await Promise.allSettled([Promise.resolve().then((): unknown => onRetry()), seen])
     setReading(false)

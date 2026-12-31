@@ -141,15 +141,20 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
     return current.access_token
   }
   // Official services run only where the installation names them in capabilities() (the answer the desktop reads too).
-  // One answer per host; a failed read lets the next call retry.
-  let capabilities = null
-  const offered = async (name) => (await (capabilities ??= (async () => {
+  // One answer per host, kept until it is asked anew; a failed read lets the next call retry, and leaves the answer in
+  // hand standing.
+  let capabilities = null, reading = null
+  const read = () => reading ??= (async () => {
     const response = await timedFetch(`${root}/rest/v1/rpc/capabilities`, { method: 'POST', body: '{}',
       headers: { apikey: config.supabaseAnonKey, Authorization: `Bearer ${config.supabaseAnonKey}`, 'Content-Type': 'application/json' } })
     const answer = await response.json().catch(() => null)
     if (!response.ok || !Array.isArray(answer?.capabilities)) throw new Error(`capabilities() failed with HTTP ${response.status}`)
-    return answer.capabilities
-  })().catch((error) => { capabilities = null; throw error }))).includes(name)
+    capabilities = answer.capabilities
+  })().finally(() => { reading = null })
+  const offered = async (name, anew = false) => {
+    if (anew || !capabilities) await read().catch((error) => { if (!capabilities) throw error })
+    return capabilities.includes(name)
+  }
   // supabase-js asks for an initial realtime token in its constructor, before start() verifies
   // the owner. No data request or channel is opened until start() has succeeded.
   const client = createClient(root, config.supabaseAnonKey, { accessToken: async () => current ? token() : null, global: { fetch: timedFetch } })
@@ -214,6 +219,9 @@ export function createPhoneAgentCloud(config, onSession, fetcherImpl = fetch, { 
       } catch (error) { paused = false; arm(); throw error }
     },
     async modelAccess(body) {
+      // A retired phone agent takes no turn: none gets or keeps a lease. What it holds is still settled. Asked anew for
+      // each turn, so a host that is already running stops, or goes on again, without a restart.
+      if ((body.action === 'issue' || body.action === 'renew') && await offered('phone_agents_stopped', true)) throw Object.assign(new Error('Phone agents have been retired'), { code: 'phone_agents_stopped', status: 403 })
       if (!await offered('platform_models')) throw Object.assign(new Error('This installation offers no official models'), { code: 'platform_models_unavailable', status: 503 })
       const response = await timedFetch(`${root}/functions/v1/model-access`, { method: 'POST', headers: headers(await token()), body: JSON.stringify(body) })
       const data = await response.json().catch(() => ({}))

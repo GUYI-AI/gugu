@@ -6,6 +6,8 @@ import { getLocaleSnapshot } from '@/i18n';
 import { SurfaceShownContext } from '@/lib/retainedSurface';
 import type { ResolvedTab, TabContentProps } from '@renderer/features/tabs/core/tab-provider';
 import { useSessionMessages } from '@renderer/localization/use-session-messages';
+import { machineUnavailableReason } from '@renderer/features/remote-hosts/connection-status';
+import { remoteHostsStore } from '@renderer/features/remote-hosts/remote-hosts-store';
 import { events, rpc } from '@renderer/lib/ipc';
 import { log } from '@renderer/utils/logger';
 import { browserSessionAppPagePacketChannel, browserSessionAppPageStateChannel } from '@shared/events/browserEvents';
@@ -63,9 +65,13 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
   const [frame, setFrame] = useState<{ width: number; height: number } | null>(null);
   const [state, setState] = useState<ProjectionViewState>('connecting');
   const [watchId, setWatchId] = useState<string | null>(null);
-  // Watched only while on screen: a hidden tab costs that machine nothing.
+  // A machine that has gone sends nothing more, not even that its page is gone: ask the connection, as the small window does.
+  const connection = remoteHostsStore.connectionState(resource.deviceId);
+  const connected = connection === 'connected';
+  // Watched only while on screen and connected: a hidden tab costs that machine nothing, and a picture from a machine
+  // that has gone would pass for the page as it is.
   useEffect(() => {
-    if (!visible || !root.current) return;
+    if (!visible || !connected || !root.current) return;
     let mounted: Awaited<ReturnType<typeof mountProjection>> | null = null;
     let gone = false;
     setState('connecting');
@@ -90,9 +96,9 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
       },
       state: (next) => { if (!gone) setState(next); },
       painted: (next) => { if (!gone) setFrame(next); },
-    }).then((view) => { if (gone) void view.close(); else mounted = view; }, () => setState('closed'));
+    }).then((view) => { if (gone) void view.close(); else mounted = view; }, () => { if (!gone) setState('closed'); });
     return () => { gone = true; offState(); setWatchId(null); void mounted?.close(); };
-  }, [resource, visible]);
+  }, [resource, visible, connected]);
 
   const control = (next: SessionAppPageControl) => {
     if (watchId) void rpc.browser.controlTaskPage({ watchId, control: next })
@@ -146,9 +152,11 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
           <div ref={root} className="absolute inset-0" />
           {annotations.overlay}
         </BrowserPictureFrame>
-        {state !== 'live' && state !== 'input-paused' && (
+        {(!connected || (state !== 'live' && state !== 'input-paused')) && (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-foreground-muted">
-            {translate(state === 'closed' ? 'browser.sessionUnavailable' : 'browser.preparingSession')}
+            {!connected
+              ? machineUnavailableReason(connection, remoteHostsStore.device(resource.deviceId)?.label ?? null, translate)
+              : translate(state === 'closed' ? 'browser.sessionUnavailable' : 'browser.preparingSession')}
           </div>
         )}
       </div>

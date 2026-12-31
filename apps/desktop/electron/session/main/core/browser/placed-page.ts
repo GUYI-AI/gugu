@@ -114,11 +114,8 @@ export class PlacedPage {
     this.webContents.on('enter-html-full-screen', () => {
       this.fullscreen = true;
       this.apply();
-      // 叠到最上面:分栏时别的网页 view 不能压着它(再挂一次就到最上层)。
-      if (this.runtime.host && !this.runtime.host.isDestroyed()) {
-        this.runtime.raise();
-        raiseWindowLayers(this.runtime.host);
-      }
+      // 叠到最上面:分栏时别的网页 view 不能压着它。
+      this.raise();
     });
     this.webContents.on('leave-html-full-screen', () => {
       this.fullscreen = false;
@@ -126,6 +123,16 @@ export class PlacedPage {
     });
     this.webContents.once('destroyed', () => this.forget());
     this.apply();
+  }
+
+  /** 叠到这扇窗别的网页 view 上面(再挂一次就到最上层),窗口自己的那几层仍在它上面。 */
+  raise(): void {
+    const host = this.runtime.host;
+    if (!host || host.isDestroyed()) return;
+    // 这扇窗里别的网页正全屏:它铺满整扇窗,❌ 压到它上面。
+    if (!this.fullscreen && [...placedPages].some((page) => page.fullscreen && page.runtime.host === host)) return;
+    this.runtime.raise();
+    raiseWindowLayers(host);
   }
 
   private takeover(): Takeover | null {
