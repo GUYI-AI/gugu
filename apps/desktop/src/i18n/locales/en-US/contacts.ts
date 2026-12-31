@@ -381,6 +381,10 @@ export default {
     "archivedAgents_one": "Archived {{count}} agent",
     "archivedAgents_other": "Archived {{count}} agents",
     "archiveAgentsPartial": "Archived {{archived}} of {{count}} agents. Not archived:",
+    "removedAgents": "Removed {{count}} agents",
+    "removedAgents_one": "Removed {{count}} agent",
+    "removedAgents_other": "Removed {{count}} agents",
+    "removeAgentsPartial": "Removed {{removed}} of {{count}} agents. Not removed:",
     "deletedContact": "Contact deleted",
     "leaveFailed": "Could not leave group chat",
     "leftGroup": "Left group chat"

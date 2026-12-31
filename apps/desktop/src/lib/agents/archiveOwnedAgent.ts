@@ -14,9 +14,10 @@ import { chatService } from '../chat'
 import { assistantBindingQuery } from '../assistantBindingQuery'
 import { getCurrentAuthUserId, identityDb } from '../supabase'
 import { i18n } from '../../i18n'
+import { messageForUser } from '../userFacingError'
 
 type SessionTarget = { projectId: string; sessionId: string }
-type ArchiveToast = 'toast.archivedAgentIdentity' | 'toast.deletedAgent'
+type ArchiveToast = 'toast.archivedAgentIdentity' | 'toast.deletedAgent' | 'common:agentStatus.removed'
 export type AgentArchiveOptions = { removeSocialIdentity?: boolean; requireSession?: boolean }
 
 function host(device: Device) {
@@ -175,9 +176,9 @@ type ArchiveMode = Awaited<ReturnType<typeof archiveConfirmationMode>>
 type ArchiveAgent = { id: string; name: string }
 type ArchivePlan = { agent: ArchiveAgent; mode: ArchiveMode; removeSocialIdentity: boolean }
 
-/** An offline computer is involved and nothing selected can be kept: the confirmation is a removal, not an archive. */
-function isOfflineRemoval(modes: ArchiveMode[]): boolean {
-  return modes.includes('offline') && modes.every((mode) => mode === 'offline' || mode === 'only')
+/** Nothing can be kept or restored: every word about it says removal, never archive. */
+function isRemoval(mode: ArchiveMode): boolean {
+  return mode === 'offline' || mode === 'only'
 }
 
 /** One agent's sentence, or for several the count, their names and a line for each that cannot take the identity choice. */
@@ -193,9 +194,10 @@ function archiveDescription(planned: { agent: ArchiveAgent; mode: ArchiveMode }[
   const notes = ([['phone', 'confirmations.archivePhoneAgents'], ['only', 'confirmations.archiveAgentsNoTask'], ['offline', 'confirmations.archiveOfflineAgents'], ['keep', 'confirmations.archiveAgentsRetired']] as const)
     .filter(([mode]) => names(mode).length > 0)
     .map(([mode, key]) => t(key, { names: shortNameList(names(mode)).join(', ') }))
-  const list = shortNameList(planned.map((plan) => `· ${plan.agent.name}`)).join('\n')
-  // Nothing is retained in a removal, so it has no "keeps history" lead: the notes name every agent.
-  return [...(isOfflineRemoval(planned.map((plan) => plan.mode)) ? [] : [t('confirmations.archiveAgents', { names: list })]), ...notes].join('\n\n')
+  // The "keeps history" list names only what is archived; removals appear in their note alone.
+  const kept = planned.filter((plan) => !isRemoval(plan.mode))
+  const lead = kept.length ? [t('confirmations.archiveAgents', { names: shortNameList(kept.map((plan) => `· ${plan.agent.name}`)).join('\n') })] : []
+  return [...lead, ...notes].join('\n\n')
 }
 
 /** At most five names; the rest become one「等 N 个」entry (the confirmation and the failure notice both list this way). */
@@ -213,9 +215,9 @@ export function shortNameList(names: readonly string[]): string[] {
 async function confirmArchivePlan(agents: ArchiveAgent[]): Promise<ArchivePlan[] | null> {
   const modes = await Promise.all(agents.map((agent) => archiveConfirmationMode(agent.id))).catch(archiveUnconfirmed)
   const planned = agents.map((agent, index) => ({ agent, mode: modes[index]! }))
-  const irreversible = modes.includes('only') || modes.includes('offline')
+  const irreversible = modes.some(isRemoval)
   const identity = modes.includes('choice') ? 'choice' : irreversible ? 'only' : 'keep'
-  const title = isOfflineRemoval(modes) ? i18n.t('devices.replaced.remove', { ns: 'settings' })
+  const title = modes.every(isRemoval) ? i18n.t('devices.replaced.remove', { ns: 'settings' })
     : agents.length > 1 ? i18n.t('confirmations.archiveAgentsTitle', { ns: 'contacts', count: agents.length }) : undefined
   const choice = await new Promise<boolean | null>((resolve) => confirmArchive({
     childCount: 0,
@@ -228,7 +230,7 @@ async function confirmArchivePlan(agents: ArchiveAgent[]): Promise<ArchivePlan[]
     onCancel: () => resolve(null),
   }))
   if (choice === null) return null
-  return planned.map((plan) => ({ ...plan, removeSocialIdentity: plan.mode === 'keep' || plan.mode === 'phone' ? false : plan.mode === 'only' || plan.mode === 'offline' ? true : choice }))
+  return planned.map((plan) => ({ ...plan, removeSocialIdentity: plan.mode === 'keep' || plan.mode === 'phone' ? false : isRemoval(plan.mode) ? true : choice }))
 }
 
 // A device disappearing between confirmation and execution must not turn a reversible archive into removal.
@@ -236,7 +238,8 @@ function archiveOptions(plan: ArchivePlan): AgentArchiveOptions {
   return { removeSocialIdentity: plan.removeSocialIdentity, ...(plan.mode === 'choice' && { requireSession: true }) }
 }
 
-const archivedToast = (plan: ArchivePlan): ArchiveToast => plan.mode === 'choice' && plan.removeSocialIdentity ? 'toast.archivedAgentIdentity' : 'toast.deletedAgent'
+const archivedToast = (plan: ArchivePlan): ArchiveToast => isRemoval(plan.mode) ? 'common:agentStatus.removed'
+  : plan.mode === 'choice' && plan.removeSocialIdentity ? 'toast.archivedAgentIdentity' : 'toast.deletedAgent'
 
 export async function confirmOwnedAgentArchive(agentUserId: string, name: string, archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<ArchiveToast | null> {
   const plans = await confirmArchivePlan([{ id: agentUserId, name }])
@@ -246,13 +249,32 @@ export async function confirmOwnedAgentArchive(agentUserId: string, name: string
   return archivedToast(plan)
 }
 
-type AgentsArchiveResult = { archived: ArchiveAgent[]; failed: { agent: ArchiveAgent; error: unknown }[] }
+type ArchiveFailure = { agent: ArchiveAgent; error: unknown }
+type AgentsArchiveResult = { archived: ArchiveAgent[]; failed: ArchiveFailure[]; notice: { title: string; description?: string } }
+
+/** What a batch did, archives and removals each counted as what they were. */
+function batchNotice(plans: ArchivePlan[], archived: ArchiveAgent[], failed: ArchiveFailure[]): AgentsArchiveResult['notice'] {
+  const t = (key: string, values?: Record<string, unknown>) => i18n.t(key, { ns: 'contacts', ...values })
+  const removals = plans.filter((plan) => isRemoval(plan.mode))
+  const removed = removals.filter((plan) => archived.includes(plan.agent)).length
+  const kept = archived.length - removed
+  const lines = shortNameList(failed.map(({ agent, error }) => `· ${agent.name}: ${messageForUser(error)}`))
+  if (!failed.length && !kept) return { title: i18n.t('agentStatus.removed', { ns: 'common' }) }
+  if (failed.length && !removals.length) return { title: t('toast.archiveAgentsPartial', { archived: kept, count: plans.length }), description: lines.join('\n') }
+  if (failed.length && removals.length === plans.length) return { title: t('toast.removeAgentsPartial', { removed, count: plans.length }), description: lines.join('\n') }
+  const [title = t('toast.deleteAgentFailed'), ...rest] = [
+    ...(kept ? [t('toast.archivedAgents', { count: kept })] : []),
+    ...(removed ? [t('toast.removedAgents', { count: removed })] : []),
+  ]
+  const description = [...rest, ...(failed.length ? lines : [])].join('\n')
+  return { title, ...(description && { description }) }
+}
 
 /** Several of my agents, one confirmation: each is archived as it would be alone, and each failure is kept with its agent. */
 export async function confirmOwnedAgentsArchive(agents: ArchiveAgent[], archive: (id: string, options: AgentArchiveOptions) => Promise<void>): Promise<AgentsArchiveResult | null> {
   const plans = await confirmArchivePlan(agents)
   if (!plans) return null
-  const result: AgentsArchiveResult = { archived: [], failed: [] }
+  const result: Omit<AgentsArchiveResult, 'notice'> = { archived: [], failed: [] }
   for (const plan of plans) {
     try {
       await archive(plan.agent.id, archiveOptions(plan))
@@ -261,7 +283,7 @@ export async function confirmOwnedAgentsArchive(agents: ArchiveAgent[], archive:
       result.failed.push({ agent: plan.agent, error })
     }
   }
-  return result
+  return { ...result, notice: batchNotice(plans, result.archived, result.failed) }
 }
 
 /**
