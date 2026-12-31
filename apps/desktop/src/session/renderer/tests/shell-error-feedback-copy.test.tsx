@@ -4,18 +4,24 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, expect, it, vi } from 'vitest'
-import { ShellErrorFeedback } from '@/components/ShellErrorFeedback'
+import { useTranslation } from 'react-i18next'
+import { CrashFeedback, crashFeedbackCopy } from '@/components/CrashFeedback'
 import en from '@/i18n/locales/en-US/main'
 import zh from '@/i18n/locales/zh-CN/main'
 import enCommon from '@/i18n/locales/en-US/common'
 import zhCommon from '@/i18n/locales/zh-CN/common'
 
 const f = vi.hoisted(() => ({ send: vi.fn(), warn: vi.fn() }))
-vi.mock('@/lib/appVersion', () => ({ appVersion: { fetch: async () => '0.3.23' } }))
+vi.mock('@/lib/diagnostics/crashReport', () => ({ buildCrashReport: async () => ({ content: 'fixture', appVersion: '0.3.23', diagnostics: {} }) }))
 vi.mock('@/lib/supabase', () => ({ getCurrentAuthUserId: async () => 'fixture' }))
 vi.mock('@/lib/diagnostics/feedback', () => ({ submitFeedback: f.send }))
 vi.mock('@/lib/log', () => ({ rendererLogger: () => ({ warn: f.warn }) }))
 afterEach(() => { vi.unstubAllGlobals(); f.send.mockReset(); f.warn.mockReset() })
+
+function Feedback() {
+  const { t } = useTranslation('main')
+  return <CrashFeedback crash={{ error: new Error('synthetic render error'), componentStack: '', time: '2026-01-01T00:00:00Z', boundary: 'shell', attempt: 0 }} userId="fixture" copy={crashFeedbackCopy(t)} />
+}
 
 async function submit(language: string, error?: Error) {
   const dom = new JSDOM('<!doctype html><main></main>')
@@ -34,7 +40,7 @@ async function submit(language: string, error?: Error) {
   const body = dom.window.document.body
   try {
     await act(async () => root.render(<I18nextProvider i18n={i18n}>
-      <ShellErrorFeedback error={new Error('synthetic render error')} caught={{ stack: '', time: '2026-01-01T00:00:00Z' }} userId="fixture" os="android" />
+      <Feedback />
     </I18nextProvider>))
     await act(async () => body.querySelector('button')!.click())
     expect(f.send).toHaveBeenCalledOnce()
@@ -47,16 +53,16 @@ async function submit(language: string, error?: Error) {
 }
 
 it.each([
-  ['zh-CN', "网络没连上，摘要没发出去。联网后再发一次。"],
-  ['en-US', "You're offline, so the summary wasn't sent. Send it again once you're back online."],
+  ['zh-CN', "网络没连上，报告没发出去。联网后再发一次。"],
+  ['en-US', "You're offline, so the report wasn't sent. Send it again once you're back online."],
 ])('uses the summary-specific offline copy, with a private diagnostic: %s', async (locale, expected) => {
   expect((await submit(locale, new Error('TypeError: Failed to fetch'))).status).toBe(expected)
-  expect(f.warn).toHaveBeenCalledWith({ message: 'TypeError: Failed to fetch' }, 'error summary delivery failed')
+  expect(f.warn).toHaveBeenCalledWith({ message: 'TypeError: Failed to fetch' }, 'error report delivery failed')
 })
 
 it.each([
-  ['zh-CN', "摘要没发出去，请稍后再发一次。"],
-  ['en-US', "The summary wasn't sent. Please send it again later."],
+  ['zh-CN', "报告没发出去，请稍后再发一次。"],
+  ['en-US', "The report wasn't sent. Please send it again later."],
 ])('uses the service-failure copy without exposing a backend response: %s', async (locale, expected) => {
   const marker = 'private message /synthetic/path token=fictional'
   expect((await submit(locale, new Error(marker))).status).toBe(expected)

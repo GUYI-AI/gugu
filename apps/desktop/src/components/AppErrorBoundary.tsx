@@ -1,9 +1,13 @@
 import React from 'react'
 import { i18n } from '../i18n/runtime'
 import { AppErrorBrand } from './AppErrorBrand'
+import { CrashFeedback, crashFeedbackCopy, type CrashFeedbackCopy } from './CrashFeedback'
+import type { Crash } from '../lib/diagnostics/crashReport'
+import { getRendererSession } from '../lib/sessionPublication'
 
 interface AppErrorBoundaryState {
   error: Error | null
+  caught?: Crash
 }
 
 interface AppErrorBoundaryCopy {
@@ -11,6 +15,7 @@ interface AppErrorBoundaryCopy {
   description: string
   reload: string
   diagnostics: string
+  feedback: CrashFeedbackCopy
 }
 
 // 词表拿不到时的最后一层文案。只在「i18n 本身坏了 + 树已经崩了」同时成立时出现 —— 那一刻没有任何
@@ -20,6 +25,14 @@ const LAST_RESORT_COPY: AppErrorBoundaryCopy = {
   description: 'The app hit an error and stopped rendering this screen. Reload to recover. Restart the app if the problem continues.',
   reload: 'Reload',
   diagnostics: 'Developer diagnostics (error stack, development builds only)',
+  feedback: {
+    send: 'Send error report',
+    sending: 'Sending…',
+    sent: 'Sent',
+    note: 'Sends the error, stack traces, recent error logs, app version, device and current screen with your account. They can contain chat text or file paths; keys and tokens are removed.',
+    offline: "You're offline, so the report wasn't sent. Send it again once you're back online.",
+    failed: "The report wasn't sent. Please send it again later.",
+  },
 }
 
 // 文案在**出错那一刻**才取、且不经 hook:这个边界是整棵树的根,它之上没有别的边界。从前外壳是个用
@@ -33,6 +46,7 @@ function boundaryCopy(): AppErrorBoundaryCopy {
       description: t('errorBoundary.description'),
       reload: t('errorBoundary.reload'),
       diagnostics: t('errorBoundary.diagnostics'),
+      feedback: crashFeedbackCopy(t),
     }
   } catch {
     return LAST_RESORT_COPY
@@ -50,6 +64,7 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
     // @@@2116 - detailed diagnostics (stack + component stack) go to the log only; the
     // user-facing fallback stays a plain-language message with a recovery action.
     console.error('[app] render failed', error, info)
+    this.setState({ caught: { error, componentStack: info.componentStack ?? '', time: new Date().toISOString(), boundary: 'app', attempt: 0 } })
   }
 
   private handleReload = (): void => {
@@ -63,6 +78,8 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
     // values and local source URLs; gate it behind DEV so production users never see it. Even in
     // DEV it is collapsed disclosure, never the primary UI (#2116).
     const isDev = import.meta.env.DEV
+    // A report is filed under the signed-in account; signed out there is nobody to file it for.
+    const userId = getRendererSession()?.user.id
     return (
       <div
         style={{
@@ -117,6 +134,7 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
           >
             {copy.reload}
           </button>
+          {this.state.caught && userId && <CrashFeedback crash={this.state.caught} userId={userId} copy={copy.feedback} />}
           {isDev && (
             <details style={{ marginTop: 16 }}>
               <summary

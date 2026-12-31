@@ -64,6 +64,9 @@ const TOKEN_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   [/\b((?:set-)?cookie)(\s*:\s*)[^\r\n"\\]+/gi, '$1$2[REDACTED]'],
   // PEM blocks (private keys)
   [/-----BEGIN[^-\n]{1,40}-----[\s\S]+?-----END[^-\n]{1,40}-----/g, '[REDACTED_PEM_BLOCK]'],
+  // A bearer credential standing alone, as a thrown request error quotes it.
+  [/\bBearer\s+[A-Za-z0-9._~+/-]{16,}={0,2}/g, 'Bearer [REDACTED]'],
+  [/\b(?:AIza|sb_secret_|sbp_|hf_|github_pat_)[A-Za-z0-9_-]{10,}/g, '[REDACTED_API_KEY]'],
   // Known token prefixes — order matters: vendor-specific before generic
   [/\bgh[opsu]_[A-Za-z0-9]{36,255}\b/g, '[REDACTED_GITHUB_TOKEN]'],
   [/\bglpat-[A-Za-z0-9_-]{20,}\b/g, '[REDACTED_GITLAB_TOKEN]'],

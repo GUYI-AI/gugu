@@ -31,7 +31,7 @@ vi.mock('@capacitor/core', async (original) => {
 })
 
 const safe = 'Maximum update depth exceeded.'
-const unsafe = 'PRIVATE-CHAT fixture@example.invalid /Users/fixture/notes.md ggwh_fake-only'
+const unsafe = 'PRIVATE-CHAT fixture@example.invalid /Users/fixture/notes.md token=ggwh_fake-only'
 const networkFailure = 'Failed to fetch'
 const feedbackOwnerId = '10000000-0000-4000-8000-000000000001'
 function RenderFailure({ message }: { message: string }): never { throw new Error(message) }
@@ -67,11 +67,11 @@ async function mount(language: string, theme: string, platform: string, signedIn
   await until('real shell boundary renders',()=>!!document.querySelector('[data-testid="shell-error-fallback"]'))
 }
 
-it.each([['zh-CN','light','android'],['zh-CN','dark','android'],['en-US','light','ios'],['en-US','dark','ios']] as const)('sends from the phone shell via real feedback HTTP contract only when tapped: %s %s %s', async (language,theme,os)=>{
+it.each([['zh-CN','light','android'],['zh-CN','dark','android'],['en-US','light','ios'],['en-US','dark','ios'],['en-US','light','web']] as const)('sends from the shell via real feedback HTTP contract only when tapped: %s %s %s', async (language,theme,os)=>{
   fixture.send.mockRejectedValueOnce(new TypeError(networkFailure))
   fixture.send.mockResolvedValue(new Response(null,{status:201}))
-  await mount(language,theme,os,true,os==='ios'?safe:unsafe)
-  const label=language==='zh-CN'?'发送错误摘要':'Send error summary'
+  await mount(language,theme,os,true,unsafe)
+  const label=language==='zh-CN'?'发送错误报告':'Send error report'
   const action=page.getByRole('button',{name:label,exact:true})
   expect(fixture.send).not.toHaveBeenCalled()
   expect([...document.querySelectorAll('[data-testid="shell-error-fallback"] button')].map(button=>button.textContent)).toContain(label)
@@ -93,31 +93,36 @@ it.each([['zh-CN','light','android'],['zh-CN','dark','android'],['en-US','light'
   expect(headers.get('content-profile')).toBe('identity')
   expect(headers.get('authorization')).toBe('Bearer synthetic-feedback-fixture')
   const body=JSON.parse(String(init?.body))
-  expect(body).toEqual({user_id:feedbackOwnerId, content:expect.any(String), module:'app', screenshot_paths:[], app_version:'0.3.23', platform:'capacitor', diagnostics:{}})
-  expect(body.content).toContain(os==='ios'?safe:'Main screen render error (details omitted).')
-  expect(body.content).not.toMatch(/PRIVATE-CHAT|example\.invalid|ggwh_|\/Users\/|https?:\/\/|10000000/)
+  expect(body).toEqual({user_id:feedbackOwnerId, content:expect.any(String), module:'app', screenshot_paths:[], app_version:'0.3.23', platform:expect.any(String), diagnostics:expect.any(Object)})
+  // The whole report goes: the error as thrown and every component, lowercase ones included. Only keys and tokens go out.
+  expect(body.content).toContain('PRIVATE-CHAT fixture@example.invalid /Users/fixture/notes.md')
   expect(body.content).toContain('RenderFailure')
-  expect(body.content).toContain('Platform: '+os)
-  expect(body.content).toMatch(/Time: \d{4}-\d{2}-\d{2}T/)
+  expect(JSON.stringify(body)).not.toContain('ggwh_fake')
+  const report=body.diagnostics.crash
+  expect(report.boundary).toBe('shell')
+  expect(report.error.stack.join('\n')).toContain('RenderFailure')
+  expect(report.component_stack.join('\n')).toMatch(/\bdiv\b/)
+  expect(report.app.version).toBe('0.3.23')
+  expect(body.diagnostics.recent_errors.length).toBeGreaterThan(0)
   await page.screenshot({path:'__screenshots__/q439-'+language+'-'+theme+'-sent.png'})
 })
 
-it.each([['web',true],['android',false]] as const)('hides the action outside an authenticated phone shell: %s %s', async (os,signedIn)=>{
+it.each([['web',false],['android',false]] as const)('hides the action when signed out: %s %s', async (os,signedIn)=>{
   await mount('en-US','light',os,signedIn)
-  await expect.element(page.getByRole('button',{name:'Send error summary',exact:true})).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button',{name:'Send error report',exact:true})).not.toBeInTheDocument()
   expect(fixture.send).not.toHaveBeenCalled()
 })
 
 it('hides the action on an authenticated phone when feedback is absent', async () => {
   await mount('en-US', 'light', 'ios', true, unsafe, false)
-  await expect.element(page.getByRole('button', { name: 'Send error summary', exact: true })).not.toBeInTheDocument()
+  await expect.element(page.getByRole('button', { name: 'Send error report', exact: true })).not.toBeInTheDocument()
   expect(fixture.send).not.toHaveBeenCalled()
 })
 
 it('keeps a backend refusal generic and the action retryable', async () => {
   fixture.send.mockResolvedValueOnce(new Response(JSON.stringify({code:'P0001',message:unsafe}), {status:503,headers:{'Content-Type':'application/json'}}))
   await mount('en-US', 'light', 'ios')
-  const action = page.getByRole('button', { name: 'Send error summary', exact: true })
+  const action = page.getByRole('button', { name: 'Send error report', exact: true })
   await action.click()
   await expect.element(page.getByText(en.errorBoundary.shell.feedbackFailed, { exact: false })).toBeVisible()
   await expect.element(action).toBeEnabled()

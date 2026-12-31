@@ -1,6 +1,6 @@
 import React from 'react'
-import { Capacitor } from '@capacitor/core'
-import { ShellErrorFeedback } from './ShellErrorFeedback'
+import { CrashFeedback, crashFeedbackCopy } from './CrashFeedback'
+import type { Crash } from '../lib/diagnostics/crashReport'
 import { useTranslation } from 'react-i18next'
 import { Button } from './ui/Button'
 import { rendererLogger } from '../lib/log'
@@ -25,7 +25,7 @@ const shellLog = rendererLogger('app/shell-boundary')
  */
 interface ShellErrorBoundaryState {
   error: Error | null
-  caught?: { stack: string; time: string }
+  caught?: Crash
   /** 每次「重试」+1,作为子树的 key —— 重试 = 整个主界面重新挂载,而不是在坏掉的实例上继续。 */
   attempt: number
 }
@@ -55,6 +55,11 @@ function ShellErrorFallback({ error, onRetry, onReload, feedback }: { error: Err
   )
 }
 
+function ShellCrashFeedback({ crash, userId }: { crash: Crash; userId: string }) {
+  const { t } = useTranslation('main')
+  return <CrashFeedback crash={crash} userId={userId} copy={crashFeedbackCopy(t)} />
+}
+
 class ShellErrorBoundaryImpl extends React.Component<React.PropsWithChildren<{ feedbackUserId?: string }>, ShellErrorBoundaryState> {
   state: ShellErrorBoundaryState = { error: null, attempt: 0 }
 
@@ -63,9 +68,7 @@ class ShellErrorBoundaryImpl extends React.Component<React.PropsWithChildren<{ f
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo): void {
-    if (this.props.feedbackUserId && Capacitor.isNativePlatform()) {
-      this.setState({ caught: { stack: info.componentStack ?? '', time: new Date().toISOString() } })
-    }
+    this.setState({ caught: { error, componentStack: info.componentStack ?? '', time: new Date().toISOString(), boundary: 'shell', attempt: this.state.attempt } })
     // 响亮:这条日志是「兜底接住了一次本该白屏的崩溃」的唯一痕迹。被兜住 ≠ 被修好。
     shellLog.error(
       { err: error.stack ?? String(error), componentStack: info.componentStack ?? null, attempt: this.state.attempt },
@@ -85,9 +88,8 @@ class ShellErrorBoundaryImpl extends React.Component<React.PropsWithChildren<{ f
     const { error, caught } = this.state
     if (error) {
       const { feedbackUserId } = this.props
-      const os = Capacitor.getPlatform()
-      const feedback = caught && feedbackUserId && (os === 'android' || os === 'ios')
-        ? <ShellErrorFeedback key={this.state.attempt} error={error} caught={caught} userId={feedbackUserId} os={os} />
+      const feedback = caught && feedbackUserId
+        ? <ShellCrashFeedback key={this.state.attempt} crash={caught} userId={feedbackUserId} />
         : undefined
       return <ShellErrorFallback error={error} feedback={feedback} onRetry={this.handleRetry} onReload={this.handleReload} />
     }

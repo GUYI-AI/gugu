@@ -693,6 +693,8 @@ export default defineConfig(({ command }) => ({
       // (会话页只能靠 preload 的桌面 API)已不成立。
       input: rendererHtmlEntries,
       output: {
+        // A crash report's component stack and JS stack are read by people: minified names (`at qe`) locate nothing.
+        keepNames: true,
         // #1163 keeps editor/emoji dependencies behind their dynamic import. #2438 narrows the
         // React chunk to the dependency-free core and rejects static cross-chunk cycles at build time.
         // 两个入口后按可达性分 chunk:只被会话页用到的模块不该压进咕咕首屏。
@@ -715,6 +717,7 @@ export default defineConfig(({ command }) => ({
     __GUGU_CHANGELOG_URLS__: JSON.stringify(changelogUrls),
     __GUGU_MARKET_URL__: JSON.stringify(marketUrl),
     __GUGU_BUILD_TAG__: JSON.stringify(buildTag),
+    __GUGU_BUILD_SHA__: JSON.stringify(process.env.GUGU_BUILD_SHA ?? ''),
     __GUGU_TEST_NOTES__: JSON.stringify(buildTestNotes),
     __GUGU_TARGET__: JSON.stringify(guguTarget),
     // 渲染层也要知道这次构建连的是不是正式库(lib/session/appLinks.ts dashboardSharesLogin);与主进程那一份同一个算法。
