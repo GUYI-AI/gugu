@@ -35,10 +35,13 @@ function actor(address: string, ctx: ActivityContext, fallback?: string | null):
       : match[1] === 'session' ? { kind: 'session', sessionId: match[2] } : { kind: 'sender', userId: match[2] } }, 'name', actorName, [address, fallback, (ctx.rowPresentation ?? ctx).actor, (ctx.rowPresentation ?? ctx).translate]);
 }
 
+const NEEDS_PERSON: ReadonlySet<string> = new Set(['failed', 'unknown', 'awaiting-choice']);
+
 /** Identity comes from the authenticated envelope, never names or message prose. Mixed batches stay visible. */
 export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live = false): AgentActivityEvent | null {
-  // Host custody must not expose a proven Agent input before its native echo arrives.
-  if (item.role !== 'user' || (item.sendStatus && item.sendStatus.state !== 'receiving')) return null;
+  // Host custody must not expose a proven Agent input before its native echo arrives: whatever stage it is at, it is
+  // activity from its first frame. Only one that needs the person (to retry it or choose) is drawn as their card.
+  if (item.role !== 'user' || (item.sendStatus && NEEDS_PERSON.has(item.sendStatus.state))) return null;
   const segments = (item.guguDelivery ?? readDeliveryEnvelope(item.text))?.segments;
   if (!segments?.length || segments.some(part => {
     const facts = part.facts;

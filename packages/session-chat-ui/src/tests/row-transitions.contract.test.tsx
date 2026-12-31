@@ -120,7 +120,9 @@ it('draws an agent session delivery as activity from its first frame, before any
   const { host, state, settle } = await mount();
   const unknown = 'session:22222222-2222-4222-8222-222222222222';
   state.transcript.activeTurn.set(live([{ kind: 'message', id: 'pong', seq: 0, role: 'user', text:
-    `<gugu_delivery route="session-direct" from="Helper" from_id="${unknown}" msg="msg:pong"><![CDATA[PONG]]></gugu_delivery>` }]), 'generating');
+    `<gugu_delivery route="session-direct" from="Helper" from_id="${unknown}" msg="msg:pong"><![CDATA[PONG]]></gugu_delivery>`,
+    // Handed to the running turn and not yet echoed by it.
+    sendStatus: { state: 'accepted' } }]), 'generating');
   await settle();
   expect(host.querySelector('[data-agent-activity]')).not.toBeNull();
   expect(host.querySelector('[data-user-card]')).toBeNull();

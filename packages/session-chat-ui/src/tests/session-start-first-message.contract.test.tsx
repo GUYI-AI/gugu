@@ -487,16 +487,27 @@ describe('incoming deliveries share the transcript layout', () => {
     if (busy) state.transcript.activeTurn.set(before)
     const input: PendingPrompt = { id: 'delivery', text: incomingText('source-a', 'Incoming instruction'), received: true, held: true, sentAt: Date.now(), delivery: { state: 'sending' } }
     state.session.setPendingMessages([input])
-    await until('incoming sending bubble appears once with sender', () => !!host.querySelector('[data-user-card="delivery"]') && !!host.querySelector('[data-send-state="sending"]') && host.textContent!.includes('Agent sender'))
+    // An agent's delivery is activity from its first frame, whatever the host still holds it at.
+    const row = () => host.querySelector<HTMLElement>('[data-agent-activity]')
+    const once = () => {
+      expect(host.querySelectorAll('[data-agent-activity]')).toHaveLength(1)
+      expect(host.querySelector('[data-user-card="delivery"], [data-user-card="provider-echo"]')).toBeNull()
+    }
+    await until('the incoming delivery appears as activity naming its sender', () => !!row()?.textContent?.includes('Agent sender'))
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-    const top = host.querySelector('[data-user-card="delivery"]')!.getBoundingClientRect().top
+    const top = row()!.getBoundingClientRect().top
+    once()
     state.session.setPendingMessages([{ ...input, delivery: { state: 'accepted' } }])
-    await until('acceptance clears the spinner without removing the message', () => !host.querySelector('[data-send-state="sending"]'))
-    expect(host.querySelector('[data-user-card="delivery"]')!.getBoundingClientRect().top).toBe(top)
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    once()
+    expect(row()!.getBoundingClientRect().top).toBe(top)
     const native: TranscriptTurn = { ...(busy ? before : { id: 'native', seq: 0, initiator: 'agent' as const, startedAt: input.sentAt }), items: [...(busy ? before.items : []), { kind: 'message', id: 'provider-echo', seq: 1, role: 'user', text: input.text }] }
     state.transcript.activeTurn.set(native)
-    await until('native echo takes over without a duplicate', () => !!host.querySelector('[data-user-card="provider-echo"]') && !host.querySelector('[data-user-card="delivery"]'))
-    expect(host.querySelector('[data-user-card="provider-echo"]')!.getBoundingClientRect().top).toBe(top)
+    state.session.setPendingMessages([])
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    await until('the native echo takes the same row', () => host.querySelectorAll('[data-agent-activity]').length === 1)
+    once()
+    expect(row()!.getBoundingClientRect().top).toBe(top)
   })
 
   it.each([
