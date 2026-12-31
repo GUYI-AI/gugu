@@ -50,7 +50,11 @@ async function agentHostDevice(agentUserId: string): Promise<Device | null> {
 async function archiveHostDevice(agentUserId: string): Promise<Device | null> {
   const device = await agentHostDevice(agentUserId)
   if (!device || device.is_online || device.is_current_device || isPhoneDevice(device)) return device
-  return withCloudComputerPresence([device], await readCloudSnapshotNow())[0]!
+  const snapshot = await readCloudSnapshotNow()
+  const host = withCloudComputerPresence([device], snapshot)[0]!
+  // The cloud computer, but neither asleep, waking nor awake (an error, still opening, no heartbeat yet): not known to be gone.
+  if (snapshot?.deviceId === host.device_id && !host.cloud_computer) throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
+  return host
 }
 
 /** A computer that cannot be asked to archive. Removing the identity in the cloud ends its task when it reconnects. */

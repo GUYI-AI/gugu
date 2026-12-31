@@ -90,6 +90,15 @@ function retire(agentId = 'assistant') {
 
 
 describe('owned agent cloud removal', () => {
+  it('offers no removal while the cloud computer reports an error', async () => {
+    mocks.readCloudSnapshotNow.mockResolvedValue({ deviceId: 'retired-host', state: 'error', error: 'wake_incomplete' })
+    mocks.confirmArchive.mockImplementation(({ onCancel }) => onCancel())
+    await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).rejects.toThrow('toast.archiveAgentUnconfirmed')
+    await expect(archiveOwnedAgent('ordinary')).rejects.toThrow('toast.archiveAgentUnconfirmed')
+    expect(mocks.confirmArchive).not.toHaveBeenCalled()
+    expect(mocks.rpc).not.toHaveBeenCalledWith('archive_user', expect.anything())
+  })
+
   it('wakes a sleeping cloud computer and archives on it instead of offering only removal', async () => {
     mocks.readCloudSnapshotNow.mockResolvedValue({ deviceId: 'retired-host', state: 'asleep' })
     mocks.sessionOfAgent.mockResolvedValue({ projectId: 'project', sessionId: 'session' })
