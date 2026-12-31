@@ -12,13 +12,21 @@ type RedactionReplacement = string | ((substring: string, ...args: string[]) => 
 const SECRET_KEY_NAMES =
   'authorization|api[_-]?key|token|password|passphrase|secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|(?:set-)?cookie';
 
-/** The words that mark a name as holding a secret, for log lines, reports and object fields alike. */
+/**
+ * A longer name that ends in a secret word: `DB_PASSWORD`, `github_token`, `openai_api_key`.
+ * Both repeats are bounded: a hyphen starts a new match, so an unbounded one reads a long hyphenated
+ * line once per hyphen, and every log line passes through here.
+ */
+const PREFIXED_SECRET_NAMES =
+  '(?:[a-z0-9]{1,32}[_-]){1,8}(?:api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|token|password|passphrase|secret)';
+
+/** The words that mark a name as holding a secret, in a report's text and in its object fields. */
 const SECRET_WORDS =
   'token|secret|password|passwd|passphrase|pwd|authorization|cookie|credential|signature|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret[_-]?key|private[_-]?key|session[_-]?key';
 
 /**
  * A name that ends in a secret word, in any casing: `DB_PASSWORD`, `sessionToken`, `X-Amz-Signature`.
- * The repeat is bounded: a hyphen starts a new match, and every log line passes through here.
+ * The repeat is bounded: a hyphen starts a new match.
  */
 const SECRET_NAMES = `[a-z0-9_-]{0,64}?(?:${SECRET_WORDS})`;
 
@@ -79,7 +87,7 @@ const TOKEN_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
 ];
 
 const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
-  ...assignmentPatterns(SECRET_NAMES, 'gi'),
+  ...assignmentPatterns(`${SECRET_KEY_NAMES}|${PREFIXED_SECRET_NAMES}`, 'gi'),
   ...assignmentPatterns(ENV_KEY_NAMES, 'g'),
   // A query parameter named just `key` carries a credential; `plt` is the one on a page Google addresses to one account.
   [/([?&](?:key|plt)=)[^&#\s"'\\]+/gi, '$1[REDACTED]'],
