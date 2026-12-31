@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { hostCatalog } from '../../../../apps/desktop/shared/host-localization'
+import { nativePhoneTexts } from '../../../../apps/desktop/shared/host-localization'
 import { applyLocalePreference } from '../../../../apps/desktop/src/i18n/runtime'
 import { iosAgentClient, type IOSAgentClient, type IOSHostState } from '../../../../apps/desktop/src/mobile/ios-host/iosAgentClient'
 import { IOSHostRuntimeStore } from '../../../../apps/desktop/src/mobile/ios-host/iosHostRuntimeStore'
@@ -23,8 +23,14 @@ describe('what the iPhone host says', () => {
     const asked = sources.flatMap(([, source]) => [...source.matchAll(/GuguPhoneText\.say\("(\w+)"\)/g)].map(([, key]) => key!))
     expect(asked.length).toBeGreaterThan(15)
     for (const locale of ['zh-CN', 'en-US'] as const) {
-      const { questions, ...texts } = hostCatalog(locale).phoneHost
-      expect(Object.keys({ ...texts, approveOnce: questions.approve, cancel: questions.cancel })).toEqual(expect.arrayContaining(asked))
+      expect(Object.keys(nativePhoneTexts(locale))).toEqual(expect.arrayContaining(asked))
+    }
+  })
+
+  // GuguPhoneText.swift decodes the file as strings only: one nested entry and it reads none, so every sentence shows as its key.
+  it('is written nothing but sentences', () => {
+    for (const locale of ['zh-CN', 'en-US'] as const) {
+      expect(Object.entries(nativePhoneTexts(locale)).filter(([, value]) => typeof value !== 'string')).toEqual([])
     }
   })
 
