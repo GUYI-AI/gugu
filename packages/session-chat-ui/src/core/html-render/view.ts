@@ -84,8 +84,11 @@ export function htmlRenderView(dialog: HTMLElement, frame: () => HTMLIFrameEleme
       if (!listeners || !page) return;
       if (gesture.kind === 'command') return command(gesture.command);
       if (gesture.kind === 'pan') {
-        dialog.scrollLeft -= gesture.dx;
-        dialog.scrollTop -= gesture.dy;
+        // Screen distances are not scaled by the window's zoom, as this window's CSS pixels are.
+        const window = dialog.ownerDocument.defaultView!.top!;
+        const perScreen = window.innerWidth / window.outerWidth;
+        dialog.scrollLeft -= gesture.dx * perScreen;
+        dialog.scrollTop -= gesture.dy * perScreen;
         return;
       }
       const box = page.getBoundingClientRect();
