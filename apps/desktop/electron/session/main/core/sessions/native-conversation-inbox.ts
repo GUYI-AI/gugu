@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { kvKeyPrefix } from '@main/db/kv-key-prefix';
 import { db, type AppDb } from '@main/db/client';
 import { kv, sessions } from '@main/db/schema';
@@ -35,8 +35,9 @@ function pendingTarget(row: { key: string; value: string }, source: InboxDb): Ta
   const value = JSON.parse(row.value) as { projectId: string; chatId?: string };
   if (typeof value.projectId !== 'string' || !value.projectId || value.chatId !== undefined && (typeof value.chatId !== 'string' || !value.chatId)) throw new Error(`Invalid native inbox request: ${row.key}`);
   const sessionId = row.key.slice(PREFIX.length);
-  const exists = source.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).get();
-  return value.chatId || !exists ? [] : [{ sessionId, projectId: value.projectId }];
+  // An archived task has no address to open; its request stays for when it is unarchived.
+  const live = source.select({ id: sessions.id }).from(sessions).where(and(eq(sessions.id, sessionId), isNull(sessions.archivedAt))).get();
+  return value.chatId || !live ? [] : [{ sessionId, projectId: value.projectId }];
 }
 
 export function publishNativeConversationInbox(): void { for (const listener of listeners) listener(); }

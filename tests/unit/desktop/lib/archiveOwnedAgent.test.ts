@@ -210,6 +210,7 @@ describe('owned agent archive host authority', () => {
   })
 
   it('does not convert a reversible confirmation to removal when a device disappears', async () => {
+    mocks.device.is_online = true
     mocks.confirmArchive.mockImplementation(({ proceed }) => { mocks.registered = false; proceed(false, true) })
     await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).rejects.toThrow('toast.archiveAgentUnconfirmed')
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
