@@ -1,5 +1,5 @@
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
-import { usePhoneSessionRetirement } from '@/mobile/local-agent/PhoneSessionRetirement'
+import { usePhoneSessionRetirement } from '@/mobile/local-agent/usePhoneSessionRetirement'
 import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSidebarControls'
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
 import { PhoneSessionBrowser, PHONE_SESSION_BROWSER } from './PhoneSessionBrowser'
