@@ -71,7 +71,7 @@ export function useOpenedOutputMenu({ projectId, sessionId }: { projectId: strin
   const fileOf = useCallback((output: OpenedOutput) => {
     const named = openedFilePath(output);
     return named && platform.kind === 'electron' ? localFileOf(placedFile(sessionFilePlace(projectId, sessionId), named)) : undefined;
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- homeRead: `placedFile` reads home once it is known
+  // homeRead: `placedFile` reads home once it is known.
   }, [projectId, sessionId, homeRead]);
 
   const commands = useMemo<Pick<ChatCommands, 'outputOpenMode' | 'onOutputMenu'>>(
