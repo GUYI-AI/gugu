@@ -339,13 +339,15 @@ it.each([
     expect(box.width).toBe(44)
     expect(box.height).toBe(44)
     expect(box.top - headerBox.top).toBe(4)
-    expect(glyph.width).toBe(20)
-    expect(glyph.height).toBe(20)
+    // The way back is a larger, thinner chevron than the tool keys beside it.
+    const back = button.hasAttribute('data-conversation-back')
+    expect(glyph.width).toBe(back ? 32 : 20)
+    expect(glyph.height).toBe(back ? 32 : 20)
     const face = getComputedStyle(button, '::before')
     expect([face.top, face.right, face.bottom, face.left]).toEqual(['4px', '4px', '4px', '4px'])
     expect(glyph.x + glyph.width / 2).toBe(box.x + box.width / 2)
     expect(glyph.y + glyph.height / 2).toBe(box.y + box.height / 2)
-    expect(getComputedStyle(icon).strokeWidth).toBe('1.75px')
+    expect(getComputedStyle(icon).strokeWidth).toBe(back ? '1.2px' : '1.75px')
     expect(getComputedStyle(icon).color).toBe(iconColor)
   }
 
@@ -576,10 +578,11 @@ it('keeps the expanded editor\'s key row on the keyboard, not the safe area abov
     await until('the chat editor finishes expanding', () => !!root.querySelector('[data-phone-expanded]') && u.get('[data-slot="composer-bar"]').getAnimations().every(animation => animation.playState === 'finished'))
     const under = () => window.visualViewport!.height - u.get('[data-slot="composer-phone-chat-tools"]').getBoundingClientRect().bottom
     await settle()
-    expect(under()).toBe(32)
+    // The keys stand 4px into the card, above the 8px gutter and whatever safe area is still in view.
+    expect(under()).toBe(36)
     setKeyboardInset(320)
     await settle()
-    expect(under()).toBe(8)
+    expect(under()).toBe(12)
   } finally {
     setKeyboardInset(null)
     await safeArea(0)
