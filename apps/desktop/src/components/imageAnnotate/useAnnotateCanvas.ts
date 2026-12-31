@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { isImeComposing } from '@/lib/ime'
-import { pinchZoom } from '@/session/shared/preview/pinch-zoom'
+import { pinchZoom, zoomCommandForKey } from '@gugu/session-shared/zoom'
 import { addShape, boundsOf, boxBetween, commit, cropDocument, deleteShape, editShape, hitTest, inside, newHistory, redo, transformShape, undo, type AnnotateColor, type AnnotateDocument, type AnnotateTool, type Box, type Point, type Shape } from './annotateModel'
 
 type View = { zoom: number; x: number; y: number }
@@ -131,13 +131,14 @@ export function useAnnotateCanvas(initial: AnnotateDocument, viewerPicture?: () 
         save(next); setSelected(null)
         return
       }
-      if (key === ' ' || (!mod && toolKeys[key]) || (mod && ['z', 'y', '+', '=', '-', '0'].includes(key))) {
+      const zoomCommand = mod ? zoomCommandForKey(key) : undefined
+      if (key === ' ' || (!mod && toolKeys[key]) || zoomCommand || (mod && ['z', 'y'].includes(key))) {
         event.preventDefault(); event.stopPropagation()
       }
       if (key === ' ') space.current = true
       if (mod && (key === 'z' || key === 'y')) (key === 'y' || event.shiftKey ? redoEdit : undoEdit)()
-      else if (mod && ['+', '=', '-'].includes(key)) setView(v => ({ ...v, zoom: Math.max(.1, Math.min(32, v.zoom * (key === '-' ? .8 : 1.25))) }))
-      else if (mod && key === '0') setView({ zoom: 1, x: 0, y: 0 })
+      else if (zoomCommand === 'resetZoom') setView({ zoom: 1, x: 0, y: 0 })
+      else if (zoomCommand) setView(v => ({ ...v, zoom: Math.max(.1, Math.min(32, v.zoom * (zoomCommand === 'zoomOut' ? .8 : 1.25))) }))
       else if (!mod && toolKeys[key]) chooseTool(toolKeys[key])
     }
     const keyup = (event: KeyboardEvent) => { if (event.key === ' ') space.current = false }

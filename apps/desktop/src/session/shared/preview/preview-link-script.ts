@@ -19,7 +19,7 @@
  */
 
 import { PREVIEW_ANNOTATION_SPACE_RELEASE } from './html-preview-annotation';
-import { DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM } from './pinch-zoom';
+import { DOCUMENT_MAX_ZOOM, DOCUMENT_MIN_ZOOM, ZOOM_KEYS } from '@gugu/session-shared/zoom';
 
 export const PREVIEW_LINK_MESSAGE_TYPE = 'gugu-preview-link';
 export const PREVIEW_SCROLL_MESSAGE_TYPE = 'gugu-preview-scroll';
@@ -71,7 +71,8 @@ const PREVIEW_PINCH_ZOOM = `
   }, { passive: false, capture: true });
   document.addEventListener('keydown', function(e){
     if (e.isComposing || !(e.metaKey || e.ctrlKey) || e.altKey) return;
-    var command = e.key === '0' ? 'resetZoom' : (e.key === '+' || e.key === '=') ? 'zoomIn' : e.key === '-' ? 'zoomOut' : null;
+    var keys = ${JSON.stringify(ZOOM_KEYS)};
+    var command = Object.keys(keys).find(function(name){ return keys[name].indexOf(e.key) !== -1; });
     if (!command) return;
     e.preventDefault();
     e.stopPropagation();

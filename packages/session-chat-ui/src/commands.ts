@@ -271,6 +271,8 @@ export type ChatCommands = {
   onViewSvg?: (svg: string, thumb: HTMLImageElement) => void;
   /** Serves an html-render page at an address of its own (figures.ts `servePage`); without it a page is srcdoc. */
   servePage?: () => ServedPage;
+  /** Says the zoom ratio over an enlarged html-render page as it changes (figures.ts `showZoom`). */
+  showZoom?: (on: Element, ratio: number) => void;
 
   /**
    * Called when the user clicks a resolved @-mention chip in the transcript.

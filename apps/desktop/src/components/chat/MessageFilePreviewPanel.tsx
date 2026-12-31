@@ -42,7 +42,7 @@ import { createFileZoomView, FileZoomViewContext, useFileZoom, type FileZoomKind
 import { ZoomMenuRow } from '../preview/ZoomMenuRow'
 import { PreviewNotice } from '../preview/PreviewNotice'
 import { usePinchZoom } from '@/hooks/usePinchZoom'
-import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@/session/shared/preview/pinch-zoom'
+import { pinchZoom, DOCUMENT_MIN_ZOOM, DOCUMENT_MAX_ZOOM } from '@gugu/session-shared/zoom'
 import type { HtmlPreviewRegistration } from '../preview/HtmlPreviewFrame'
 import type { FilePlace } from '@gugu/core/shared/ui/guguLink'
 import { isDom } from '@shared/dom-realm'

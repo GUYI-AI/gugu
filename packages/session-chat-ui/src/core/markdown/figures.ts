@@ -22,7 +22,10 @@ import {
   readHtmlRenderContentSize,
   readHtmlRenderLinkRequest,
   readHtmlRenderControl,
+  readHtmlRenderGesture,
 } from '@session-chat/core/html-render/page';
+import { htmlRenderView } from '@session-chat/core/html-render/view';
+import { zoomCommandForKey } from '@gugu/session-shared/zoom';
 import { subscribeHostTheme, svgFigure, svgPalette } from '@session-chat/core/svg/figure';
 
 export type FigureHost = {
@@ -52,6 +55,8 @@ export type FigureHost = {
   viewMermaid?(chart: string, drawn: HTMLElement | null): void;
   /** Opens the already themed SVG as an image, never as live SVG markup. */
   viewSvg?(svg: string, drawn: HTMLImageElement): void;
+  /** Says the ratio over a page opened large while it changes, as a file view does. */
+  showZoom?(on: Element, ratio: number): void;
   /**
    * A page's own address, an origin of its own (never the app's, nor another page's): the page keeps it and can script
    * the about:blank frames it makes. Without it (the web) a page is srcdoc in an opaque sandbox, where it cannot.
@@ -181,6 +186,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
   focus(): void;
   escape(): void;
   openLink(url: string): void;
+  gesture(data: unknown): void;
 }) {
   // Scripts run, but the page reaches neither this window, its storage, popups nor top navigation: its origin is its own
   // address's when served (the frame only ever loads that address), else opaque.
@@ -201,6 +207,7 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
   };
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return;
+    callbacks.gesture(event.data);
     const reported = readHtmlRenderContentSize(event.data);
     if (reported) return callbacks.size(reported.height);
     if (frame === frame.ownerDocument.activeElement) {
@@ -228,18 +235,27 @@ function mountPage(parent: HTMLElement, source: string, host: FigureHost, height
   };
 }
 
-function pageExpansion(box: HTMLElement, wrapper: HTMLElement, host: FigureHost, reflow: () => void, retain: () => void) {
+function pageExpansion(wrapper: HTMLElement, host: FigureHost, frame: () => HTMLIFrameElement | undefined, reflow: () => void, retain: () => void) {
   const events = wrapper.ownerDocument.defaultView!;
+  const view = htmlRenderView(wrapper, frame, host.showZoom);
   let listeners: AbortController | undefined;
   const leave = (focus: boolean) => {
     if (!wrapper.hasAttribute('popover')) return;
     if (wrapper.matches(':popover-open')) wrapper.hidePopover();
     for (const name of ['popover', 'role', 'aria-label', 'aria-modal']) wrapper.removeAttribute(name);
     listeners?.abort();
+    view.close();
     reflow();
     if (focus) expand.focus({ preventScroll: true });
   };
   const onKey = (event: KeyboardEvent) => {
+    const zoom = (event.ctrlKey || event.metaKey) && !event.altKey ? zoomCommandForKey(event.key) : undefined;
+    if (zoom) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      view.command(zoom);
+      return;
+    }
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -270,12 +286,13 @@ function pageExpansion(box: HTMLElement, wrapper: HTMLElement, host: FigureHost,
     const options = { capture: true, passive: false, signal: listeners.signal };
     events.addEventListener('keydown', onKey, options);
     for (const type of ['pointerdown', 'click', 'wheel', 'touchmove']) events.addEventListener(type, outside, options);
+    view.open();
     close.focus({ preventScroll: true });
   };
   expand.addEventListener('click', open);
   close.addEventListener('click', (event) => { event.stopPropagation(); leave(true); });
   wrapper.append(close);
-  return { expand, leave, open: () => wrapper.hasAttribute('popover') };
+  return { expand, leave, view, open: () => wrapper.hasAttribute('popover') };
 }
 
 function drawPage(box: HTMLElement, host: FigureHost): () => void {
@@ -297,13 +314,13 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
     interacted = true;
     box.dispatchEvent(new Event(HTML_RENDER_RETAIN_ROW, { bubbles: true }));
   };
-  const popup = typeof wrapper.showPopover === 'function' ? pageExpansion(box, wrapper, host, restoreHeight, focus) : undefined;
+  const popup = typeof wrapper.showPopover === 'function' ? pageExpansion(wrapper, host, () => page?.frame, restoreHeight, focus) : undefined;
   show(box, wrapper, ...(popup ? [popup.expand] : []));
   const size = (reported: number) => {
     if (!page) return;
     const height = clampHtmlRenderHeight(reported);
     page.frame.height = String(height);
-    if (popup?.open()) return; // Wide reports must not change the bubble or the list's scroll anchor.
+    if (popup?.open()) return popup.view.paint(); // Wide reports must not change the bubble or the list's scroll anchor.
     // Keyed by the width it is read back by: the page's innerWidth can round a fractional frame the other way.
     host.setPageHeight(source, box.clientWidth, reported);
     sizePage(box, height);
@@ -319,6 +336,10 @@ function drawPage(box: HTMLElement, host: FigureHost): () => void {
       sizePage(box, height);
       page = mountPage(wrapper, source, host, height, {
         size, focus,
+        gesture: (data) => {
+          const gesture = readHtmlRenderGesture(data);
+          if (gesture) popup?.view.gesture(gesture);
+        },
         escape: () => popup?.leave(true),
         openLink: (url) => { popup?.leave(true); host.openLink(url); },
       });
