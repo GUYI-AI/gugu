@@ -96,7 +96,7 @@ const SessionAppPageScreen = observer(function SessionAppPageScreen({ resource, 
       },
       state: (next) => { if (!gone) setState(next); },
       painted: (next) => { if (!gone) setFrame(next); },
-    }).then((view) => { if (gone) void view.close(); else mounted = view; }, () => setState('closed'));
+    }).then((view) => { if (gone) void view.close(); else mounted = view; }, () => { if (!gone) setState('closed'); });
     return () => { gone = true; offState(); setWatchId(null); void mounted?.close(); };
   }, [resource, visible, connected]);
 
