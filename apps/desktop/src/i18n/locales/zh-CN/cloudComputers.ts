@@ -1,7 +1,6 @@
 export default {
   "tryIt": "免费试用",
   "entry": {
-    "trial": "免费用 {{hours}} 小时",
     "from": "¥{{price}} 起",
     "delivering": "正在开通",
     "expired": "已到期"

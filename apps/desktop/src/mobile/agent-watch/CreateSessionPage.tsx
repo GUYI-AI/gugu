@@ -744,7 +744,7 @@ function NoPlaceNotice({ group, phoneAgents }: { group: boolean; phoneAgents: bo
   return <>
     <p className="gg-aw-create-blocker" role="status" data-testid="phone-task-folder-missing">{t(group ? 'noGroupComputer' : onPhone ? 'noOnlineComputer' : 'connectComputer')}</p>
     {cloud && (
-      <Button variant="secondary" size="lg" data-testid="phone-task-cloud-computer" onClick={openCloudComputerOnPhone}>{cloud.label} · {cloud.hint}</Button>
+      <Button variant="secondary" size="lg" data-testid="phone-task-cloud-computer" onClick={openCloudComputerOnPhone}>{[cloud.label, cloud.hint].filter(Boolean).join(' · ')}</Button>
     )}
     {!group && <PhoneHostSetupEntry />}
   </>

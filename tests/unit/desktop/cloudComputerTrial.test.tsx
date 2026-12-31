@@ -86,7 +86,7 @@ describe('buying page with a trial to claim', () => {
 })
 
 describe('the entry beside the folder pickers', () => {
-  async function hint(answer: unknown): Promise<string | null> {
+  async function hint(answer: unknown): Promise<string | undefined | null> {
     queryClient.clear()
     rpc.mockResolvedValue({ data: answer, error: null })
     let entry: ReturnType<typeof useCloudComputerEntry> = null
@@ -96,11 +96,11 @@ describe('the entry beside the folder pickers', () => {
     await vi.waitFor(() => { expect(rpc).toHaveBeenCalled(); expect(queryClient.isFetching()).toBe(0) })
     await harness.render(createElement(Probe))
     harness.cleanup()
-    return (entry as { hint: string } | null)?.hint ?? null
+    return entry ? (entry as { hint?: string }).hint : null
   }
 
   it('says what this account can do now, and goes away once it has one', async () => {
-    expect(await hint(offered)).toMatch(/24/)
+    expect(await hint(offered)).toBeUndefined()
     expect(await hint({ on_sale: [offer], mine: null, trial: null })).toMatch(/69/)
     expect(await hint({ on_sale: [offer], mine: period('being_delivered'), trial: null })).toMatch(/开通|Setting up/)
     expect(await hint({ on_sale: [offer], mine: period('expired'), trial: null })).toMatch(/到期|Expired/)

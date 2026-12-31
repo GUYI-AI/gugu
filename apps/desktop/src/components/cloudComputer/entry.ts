@@ -14,18 +14,17 @@ export function trialOffer(billing: MyCloudComputer): MyCloudComputer['trial'] {
 }
 
 /** null = 不给入口:没开卖、已经有一台,或这里既领不了也买不了。 */
-export function useCloudComputerEntry(): { label: string; hint: string } | null {
+export function useCloudComputerEntry(): { label: string; hint?: string } | null {
   const { t } = useTranslation('cloudComputers')
   const tab = useCloudComputersTab()
   const billing = valueOf(useMyCloudComputer())
   if (!tab || !billing) return null
-  const entry = (hint: string) => ({ label: t('title'), hint })
+  const entry = (hint?: string) => ({ label: t('title'), hint })
   const { mine, onSale } = billing
   if (mine?.state === 'being_delivered') return entry(t('entry.delivering'))
   if (mine?.state === 'expired') return entry(t('entry.expired'))
   if (mine?.state === 'active') return null
-  const trial = trialOffer(billing)
-  if (trial) return entry(t('entry.trial', { hours: trial.hours }))
+  if (trialOffer(billing)) return entry()
   if (!billingLinksAvailable() || !onSale.length) return null
   return entry(t('entry.from', { price: Math.min(...onSale.map((offer) => offer.priceCny)) }))
 }

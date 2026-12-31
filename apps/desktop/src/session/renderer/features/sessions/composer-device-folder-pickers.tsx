@@ -103,7 +103,7 @@ function CloudComputerMenuItem() {
     <MenuItem icon={<Cloud size={14} />} data-testid="folder-menu-cloud-computer" onClick={() => openAppsLocation({ tab: 'computer' })}>
       <span className="flex items-baseline justify-between gap-3">
         <span>{cloud.label}</span>
-        <span className="text-[length:var(--font-caption)] text-(--em-foreground-muted)">{cloud.hint}</span>
+        {cloud.hint && <span className="text-[length:var(--font-caption)] text-(--em-foreground-muted)">{cloud.hint}</span>}
       </span>
     </MenuItem>
   );

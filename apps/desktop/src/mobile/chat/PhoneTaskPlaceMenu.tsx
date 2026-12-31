@@ -105,7 +105,7 @@ function useRowsUnderTheFolders(listable: boolean, browse: () => void, close: ()
       <Folder aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{translateSessionMessage('groupAgent.otherFolder')}</span><ChevronRight />
     </Button>}
     {cloud && <Button variant="ghost" className="gg-phone-composer-choice" data-testid="phone-task-cloud-computer" onClick={() => { close(); openCloudComputerOnPhone() }}>
-      <Cloud aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{cloud.label}</span><span className="text-[var(--muted-fg)]">{cloud.hint}</span><ChevronRight />
+      <Cloud aria-hidden="true" /><span className="min-w-0 flex-1 text-[var(--fg)]">{cloud.label}</span>{cloud.hint && <span className="text-[var(--muted-fg)]">{cloud.hint}</span>}<ChevronRight />
     </Button>}
   </>
 }

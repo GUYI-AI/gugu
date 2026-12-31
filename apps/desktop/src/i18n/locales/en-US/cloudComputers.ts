@@ -1,7 +1,6 @@
 export default {
   "tryIt": "Free trial",
   "entry": {
-    "trial": "Free for {{hours}} hours",
     "from": "From ¥{{price}}",
     "delivering": "Setting up",
     "expired": "Expired"
