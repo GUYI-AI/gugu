@@ -148,7 +148,7 @@ function createDesktopFileDownload(
   ): Promise<{ saved: boolean; revision?: FileRevision } | { status: Exclude<FileMetadata['status'], 'ready'> }> => {
     const write = async (copy: FileBytes & { path?: string }, target: string, sha: string) => {
       await save(copy, target, sha, publish)
-      if (!publish) await rememberSave(home, { ref, actor }, sha, target)
+      if (!publish) await rememberSave(home, actor.accountId, sha, target)
     }
     if (known) {
       try { const target = await pick(known.sha256); if (target) await write(known.bytes, target, known.sha256); return { saved: !!target } }

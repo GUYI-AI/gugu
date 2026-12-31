@@ -19,6 +19,8 @@ export interface ImageViewerItem {
   /** Actual origin, never inferred from whichever conversation is behind the viewer. */
   source?: { chatId: string; messageId?: string }
   resource?: ResourceContext
+  /** A chat's file: it downloads, and takes its system rows, as its message's does. */
+  fileSource?: import('@gugu/core/shared/ui/attachmentModels').AttachmentSource
   url: string
   /** A file can open before its display-only thumbnail arrives. */
   preview?: (progress?: FileProgress) => Promise<string>
@@ -49,8 +51,8 @@ export interface ImageViewerItem {
 }
 
 /** 缩略图 <img> → 取它原图的办法(附件进群文件夹 ③:气泡用 CDN 缩略图,原图到看的时候才下)。 */
-const fullImageLoaders = new WeakMap<HTMLImageElement, Pick<ImageViewerItem, 'full' | 'kept' | 'resource' | 'file' | 'source' | 'size'>>()
-export function registerFullImage(thumb: HTMLImageElement, original: Required<Pick<ImageViewerItem, 'full' | 'kept'>>, resource?: ResourceContext, file?: ImageViewerItem['file'], source?: ImageViewerItem['source'], size?: Size): () => void {
+const fullImageLoaders = new WeakMap<HTMLImageElement, Pick<ImageViewerItem, 'full' | 'kept' | 'fileSource' | 'resource' | 'file' | 'source' | 'size'>>()
+export function registerFullImage(thumb: HTMLImageElement, original: Required<Pick<ImageViewerItem, 'full' | 'kept'>> & Pick<ImageViewerItem, 'fileSource'>, resource?: ResourceContext, file?: ImageViewerItem['file'], source?: ImageViewerItem['source'], size?: Size): () => void {
   const entry = { ...original, resource, file, ...(source ? { source } : {}), ...(size ? { size } : {}) }
   fullImageLoaders.set(thumb, entry)
   return () => {
