@@ -172,9 +172,9 @@ function cardPick(draftKey: string | null) {
 /** The phones to start on. Mine is one of them when it runs no agents now, too: without its machine, it is to be turned on. */
 function phonePlaces(rows: readonly CreateMachine[], mine: string | null, label: (device: CreateMachine['device']) => string, thisPhone: string): Place[] {
   const running = rows.filter((row) => row.available || row.device.device_id !== mine)
-    .map((machine) => ({ phone: { deviceId: machine.device.device_id, name: label(machine.device), machine } }))
+    .map((machine) => ({ phone: { deviceId: machine.device.device_id, name: label(machine.device), mine: machine.device.device_id === mine, machine } }))
   const on = !mine || running.some(({ phone }) => phone.deviceId === mine)
-  return on ? running : [{ phone: { deviceId: mine, name: thisPhone } }, ...running]
+  return on ? running : [{ phone: { deviceId: mine, name: thisPhone, mine: true } }, ...running]
 }
 
 /** The place's words: its computer (or the phone), and its folder (「notes · parent」 when names collide), when it has one. */
