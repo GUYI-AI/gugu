@@ -8,7 +8,7 @@ export type InteractionPolicy = {
   exportRoster: MessageOperation['label']
   exportGroup: (id: string) => void
   messageActions: (message: { id: string; chat_id: string; content: string | null; content_type: string; edited_at?: string | null; created_at: string }) =>
-    { change?: MessageOperation; recall?: MessageOperation }
+    { change?: MessageOperation }
   refuseCopy?: () => string
   refuseDownload?: () => boolean
   checkDownload?: (filename:string, message:string|null, item:string|null) => Promise<boolean>

@@ -76,5 +76,5 @@ export function policyActions(message: MenuMessage, account: string | undefined,
     close()
     if (policy === currentInteractionPolicy()) op.run()
   } }
-  return { change: item(actions.change), recall: item(actions.recall) }
+  return { change: item(actions.change) }
 }

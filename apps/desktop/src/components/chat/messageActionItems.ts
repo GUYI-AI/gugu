@@ -16,7 +16,6 @@ export type MessageActionTarget = {
   isRetracted: boolean
   content: string | null
   change?: MessageOperation
-  recall?: MessageOperation
   onReply?: () => void
   /** Quote the selected words: a reply to the message that carries only them. */
   onQuoteSelection?: () => void
@@ -96,7 +95,6 @@ export function messageActionItems(target: MessageActionTarget, t: TFunction<'me
   add('saveSticker', Image, target.onSaveSticker, needsMessage)
   add('showInFolder', FolderOpen, target.isRetracted ? undefined : target.onShowInFolder, {}, target.folderKind === 'chat' ? t('chatArea.filePreview.showInChatFolder') : t('chatArea.filePreview.showInFolder'))
   if (target.change) add('change', Pencil, target.change.run, needsContent, target.change.label)
-  if (target.recall) add('recall', Trash, target.recall.run, more, target.recall.label)
   add('editMessage', Pencil, target.onEditMessage)
   add('forkTask', GitFork, target.onForkSession, more)
   add('select', SquareCheck, target.onSelect, more)
