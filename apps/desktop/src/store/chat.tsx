@@ -28,7 +28,7 @@ import { ChatStoreProvider, useChatStoreHandle, type ChatContextValue, type Send
 import { attachChatLine } from '../lib/chatLineChannel'
 import { publishShellStores } from '../lib/shellStores'
 import { conversationShown } from '../lib/conversationChannel'
-import { prepareUnreadOpen, type OpeningRead } from '../lib/conversationReads'
+import { keepOpenPreflighted, prepareUnreadOpen, type OpeningRead } from '../lib/conversationReads'
 import { clearUnreadReminder, useUnreadReminders } from '../lib/messages/unreadReminder'
 import { isChatShown, isAppActive, onChatsSeen } from '../lib/onScreenChat'
 import { useMessageReadFailures, useMessageSnapshotEpochs } from './chatMessageReads'
@@ -41,6 +41,7 @@ import type { ChatItem, MessageItem, NotificationLevel } from '@gugu/core/shared
 import { subscribeAgentPresenceChanges, subscribeAgentPresenceRosters } from '../lib/agentPresenceStore'
 import { sendAttachmentBatch } from '../components/chat/sendAttachmentBatch'
 import { i18n } from '../i18n'
+import { Capacitor } from '@capacitor/core'
 import { rendererLogger } from '../lib/log'
 import { enqueueReaction, registerReactions, wishReaction } from '../lib/outbox/kinds/reaction'
 const storeLog = rendererLogger('chat/store')
@@ -101,6 +102,7 @@ export function ChatProvider({ children, active = true }: { children: React.Reac
       if (!imRepositoryScope.disposed && !opening.current?.matches(userId, id)) opening.current = start()
     }
   }, [userId, imRepositoryScope])
+  useEffect(() => userId && Capacitor.getPlatform() === 'android' ? keepOpenPreflighted() : undefined, [userId])
   const outboxRef = useRef<OutboxWiring | null>(null)
   // Live mirrors for the debug bridge; async window reads are fenced by their observer and snapshot epoch.
   const activeChatIdRef = useRef<string | null>(null)
