@@ -266,14 +266,33 @@ it.each(['chat', 'terminal', 'detached terminal'])('leaves the copy of a running
   if (leg === 'chat') host.running = [{ sessionId: first.sessionId, parentId: null }];
   else host.engine = leg === 'terminal' ? 'owned' : 'detached';
   const [before] = await copies();
+  const claimed = await ledger.get(a);
   expect(await pick()).toMatchObject({ sessionId: first.sessionId, alreadyImported: true });
   expect((await copies())[0]).toBe(before);
+  // Held back, not taken: the task is still offered, and a batch does not count it as already imported.
+  expect(await ledger.get(a)).toEqual(claimed);
+  expect((await scanCodexTaskImport()).rows.map(row => row.id)).toEqual([a]);
   // Once its engine is gone, the next open brings the copy up to date.
   host.running = [];
   host.engine = 'gone';
   await pick();
   const [managed, original] = await copies();
   expect(managed).toBe(original);
+});
+
+it.each(['archived_sessions', 'sessions/moved'])('refuses a copy that Gugu holds elsewhere instead of leaving it behind (%s)', async dir => {
+  await pick();
+  const moved = join(host.managed, dir, relative(a).split('/').at(-1)!);
+  await mkdir(dirname(moved), { recursive: true });
+  await rename(file(a), moved);
+  index(host.managed, a, moved);
+  await nativeTurn();
+  const claimed = await ledger.get(a);
+  const before = await readFile(moved, 'utf8');
+  await expect(pick()).rejects.toThrow('codex-import-history-conflict:');
+  expect(await readFile(moved, 'utf8')).toBe(before);
+  await expect(readFile(file(a))).rejects.toThrow();
+  expect(await ledger.get(a)).toEqual(claimed);
 });
 
 it('opens a task continued both in Gugu and in Codex with the Gugu copy kept', async () => {

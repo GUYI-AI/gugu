@@ -302,7 +302,8 @@ async function verifyHistoryFile(file: Rollout, expected: CodexTaskHistoryFile, 
 
 /** Codex only appends to a plain rollout, so a shorter copy that starts the original can be brought up to it. */
 async function isEarlierCopy(copy: Rollout, expected: CodexTaskHistoryFile, original: string, signal?: AbortSignal) {
-  if (!copy.relativePath.endsWith('.jsonl')) return false;
+  // Both plain: then the copy also sits under the original's path, which is where publication writes.
+  if (!copy.relativePath.endsWith('.jsonl') || !expected.relativePath.endsWith('.jsonl')) return false;
   const source = await transcript(original, expected.relativePath, true);
   return copy.before.size < source.before.size
     && verifyNativeHistoryPrefix(copy.path, source.path, signal).then(() => true, () => false);
