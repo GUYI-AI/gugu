@@ -1147,7 +1147,7 @@ export function hostCatalog(locale: SupportedLocale): HostCatalog {
 
 /** What the native iPhone host says itself, as its build writes it: sentences only, the one shape it reads. */
 export function nativePhoneTexts(locale: SupportedLocale) {
-  const { questions, taskNotice: _spokenByTheRuntime, ...texts } = hostCatalog(locale).phoneHost
+  const { questions, taskNotice: _turns, preparationFailed: _preparing, ...texts } = hostCatalog(locale).phoneHost
   return { ...texts, approveOnce: questions.approve, cancel: questions.cancel }
 }
 
