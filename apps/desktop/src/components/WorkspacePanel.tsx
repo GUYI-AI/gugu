@@ -14,6 +14,7 @@ import { PAGE_MODAL_FRAME, Sheet } from './ui/Sheet'
 import { SheetPopup } from './ui/sheetStack'
 
 const log = rendererLogger('workspace/panel')
+const panelLayer = 'var(--z-settings, 50)'
 const modalLayer = 'var(--z-settings-modal)'
 
 // A modal owns pointer input and keyboard focus. A workspace slot behind it cannot receive either.
@@ -60,7 +61,7 @@ export function WorkspacePanel({ title, onClose, onEscape, children }: Workspace
     if (inDialog && !frame) return
     const host = child?.root ?? (inDialog ? frame : surface) ?? document.body
     page.style.position = host === document.body ? 'fixed' : 'absolute'
-    page.style.zIndex = child || inDialog ? 'auto' : 'var(--z-settings, 50)'
+    page.style.zIndex = child || inDialog ? 'auto' : panelLayer
     host.append(page)
     panel.current?.focus({ preventScroll: true })
     return () => page.remove()
@@ -97,7 +98,7 @@ export function WorkspacePanel({ title, onClose, onEscape, children }: Workspace
     else log.warn({}, 'Cannot open panel window')
   }
   // Keep the portal in the same place in the React tree when its DOM parent changes.
-  const content = createPortal(<UiPortalContainerProvider value={child?.layer} zIndex={inDialog ? modalLayer : undefined}>
+  const content = createPortal(<UiPortalContainerProvider value={child?.layer} zIndex={inDialog ? modalLayer : child ? undefined : panelLayer}>
     <SheetPopup.Provider value={inDialog ? frame?.closest<HTMLElement>('[role="dialog"]') ?? null : null}>
       <section ref={panel} aria-label={title} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 outline-none"
         onKeyDown={event => {
