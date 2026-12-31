@@ -27,6 +27,7 @@ it.each([
   '群机器人已到上限（7/7）。请移出不用的机器人。',
   '群人数设置为 91，上限 71。请调低人数。',
   '自己建的群已到上限（13/13）。请解散不用的群。',
+  '对方好友已到上限，暂时无法添加。',
   '智能体 39 个，上限 33 个。已有的照常用，暂时不能新建。',
 ])('preserves a refusal without returning SQL diagnostics: %s', message => {
   const denial = { hint: 'resource_limit', message, details: 'owner-private', code: '23514' }

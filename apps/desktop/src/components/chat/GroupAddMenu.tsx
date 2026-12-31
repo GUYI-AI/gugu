@@ -41,7 +41,7 @@ export function GroupAddMenu({ chatId, canAddMembers, onNewAgent = () => newAgen
       <DropdownMenu.Content side="bottom" align="end" sideOffset={4} finalFocus={false}>
         {canAddMembers ? <MenuItem icon={<UserPlus size={16} />} data-testid="group-add-members" disabled={full} onClick={() => openGroupMemberPicker(chatId)}>{t('group.memberList.addMembers')}</MenuItem> : null}
         {canNewAgent ? <MenuItem icon={<SquarePen size={16} />} data-testid="group-add-new-agent" disabled={noAgent} onClick={onNewAgent}>{t('group.memberList.newAgent')}</MenuItem> : null}
-        {labeled && (full || noAgent && canNewAgent) && <div role="status" className="max-w-64 px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{full ? members?.message : agents?.message}</div>}
+        {(full || noAgent && canNewAgent) && <div role="status" className="max-w-64 px-2 py-1 text-[length:var(--font-caption)] text-[var(--text-secondary)]">{full ? members?.message : agents?.message}</div>}
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   )

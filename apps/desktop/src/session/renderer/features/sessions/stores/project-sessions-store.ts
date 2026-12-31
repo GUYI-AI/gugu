@@ -135,6 +135,8 @@ export class ProjectSessionsStore {
   private readonly _settingsStore: ProjectSettingsStore;
   private _loadPromise: Promise<void> | null = null;
   private _provisionPromises = new Map<string, Promise<void>>();
+  /** Sessions this window has asked for and not yet been answered about. */
+  private readonly _creating = new Set<string>();
   private readonly _offs: Array<() => void>;
   private _disposeRepositoryReaction: (() => void) | null = null;
 
@@ -174,7 +176,9 @@ export class ProjectSessionsStore {
         const refusal = resourceLimitMessage(changes.restoreRefusal);
         if (refusal) notify({ tier: 'error', title: refusal });
         rememberSession(sessionId, true);
-        leaveSessionView(sessionId);
+        // A refused creation is withdrawn (archived) before its answer says why: the person goes back to where they
+        // asked from, where that reason and their words are, ❌ to an empty screen.
+        leaveSessionView(sessionId, this._creating.has(sessionId) ? 'new-session' : 'screen');
         this._removeSessionLocally(sessionId);
       }),
       onMachineEvent(machine, sessionProvisionProgressChannel, ({ sessionId, projectId: evtProjectId, message }) => {
@@ -432,6 +436,7 @@ export class ProjectSessionsStore {
       });
     }
 
+    this._creating.add(id);
     const pending = this._completeCreateSession(params, optimistic);
     this._provisionPromises.set(id, pending);
     try {
@@ -439,6 +444,7 @@ export class ProjectSessionsStore {
       await pending;
       if (!drawn) options?.onOptimistic?.();
     } finally {
+      this._creating.delete(id);
       if (this._provisionPromises.get(id) === pending) this._provisionPromises.delete(id);
     }
   }

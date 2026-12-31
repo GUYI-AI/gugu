@@ -430,9 +430,29 @@ describe('ProjectSessionsStore session lifecycle', () => {
     expect(mocks.sessionRelease).toHaveBeenCalledWith('session-1');
     expect(mocks.terminalRelease).toHaveBeenCalledWith('session-1');
     expect(viewModel.dispose).toHaveBeenCalledOnce();
-    expect(mocks.leaveSessionView).toHaveBeenCalledExactlyOnceWith('session-1');
+    expect(mocks.leaveSessionView).toHaveBeenCalledExactlyOnceWith('session-1', 'screen');
     expect(mocks.leaveSessionView.mock.invocationCallOrder[0]).toBeLessThan(viewModel.dispose.mock.invocationCallOrder[0]);
 
+    manager.dispose();
+  });
+
+  it('takes a creation the host withdraws back to the new-session page, not to an empty screen', async () => {
+    const manager = makeSessionManager();
+    const onChanged = (vi.mocked(events.on).mock.calls as unknown as Array<[unknown, (payload: unknown) => void]>)
+      .find(([channel]) => channel === sessionChangedChannel)![1];
+    // The host archives what its chat refused, then answers the creation with the reason.
+    mocks.createAndProvisionSession.mockImplementation(async () => {
+      onChanged({ sessionId: 'session-refused', projectId: 'project-1', changes: { archivedAt: '2026-01-02 00:00:00' } });
+      throw new Error('refused');
+    });
+
+    await expect(manager.createSession({
+      projectId: 'project-1',
+      sessionConfig: { version: '1', name: 'refused', initialSession: { id: 'session-refused', provider: 'claude' } },
+      workspaceConfig: { workspace: { kind: 'worktree' } },
+    } as never)).rejects.toThrow('refused');
+
+    expect(mocks.leaveSessionView).toHaveBeenCalledExactlyOnceWith('session-refused', 'new-session');
     manager.dispose();
   });
 

@@ -18,6 +18,8 @@ const DOWNLOAD = new RegExp(`^本月下载已用完（${AMOUNT}/${AMOUNT}），(
 const REMAINING = new RegExp(`^本月下载已用 ${AMOUNT}，上限 ${AMOUNT}。下次重置时间为 (?:${RESET.source}|${LOCAL_RESET.source})。$`)
 const GROUP_OVER = /^群里有 \d+ 人，上限 \d+ 人。已在群里的不受影响，暂时不能再加。$/
 const GROUP = /^群已满（\d+\/\d+）。(?:移除成员，或调高成员上限|移除成员后再添加|请联系群管理员)。$/
+// The other account is full: its count is theirs, so the sentence carries none.
+const PEER_FRIENDS = /^对方好友已到上限，暂时无法添加。$/
 
 function localDownloadTime(line: string): string | null {
   const match = RESET.exec(line)
@@ -38,7 +40,7 @@ export function resourceLimitMessage(error: unknown): string | null {
     if (typeof message === 'string' && message.length <= 512) {
       const line = message.replace(/^Error invoking remote method '[^'\r\n]+': */, '')
         .replace(/^Error: */, '').replace(/^attachments\/[a-z-]+: */, '')
-      if (GROUP_OVER.test(line) || GROUP.test(line) || FILE.test(line) || STORAGE.test(line)) return line
+      if (GROUP_OVER.test(line) || GROUP.test(line) || PEER_FRIENDS.test(line) || FILE.test(line) || STORAGE.test(line)) return line
       if (DOWNLOAD.test(line) || REMAINING.test(line)) return localDownloadTime(line)
       const subject = SUBJECT.exec(line)?.[0]
       const counts = subject && COUNTS.exec(line.slice(subject.length))?.[0]
