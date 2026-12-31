@@ -1,5 +1,6 @@
 import type { PostgrestSingleResponse } from '@supabase/supabase-js'
 import { archiveIdentity } from '@gugu/core/cloud/agentIdentityRemoval'
+import { deviceAcceptsWork } from '@gugu/core/cloud/cloudComputer'
 import { agentSessionArchivalRpcArgs } from '@gugu/core/cloud/sessionArchival'
 import { isPhoneDevice } from '@gugu/core/cloud/devices'
 import { DeviceRpcChannelError, DeviceRpcTimeoutError } from '@gugu/core/cloud/deviceRpcRequester'
@@ -11,6 +12,7 @@ import { confirmArchive } from '@renderer/features/sessions/archive-session-flow
 import { machineRpc } from '../../components/session-watch/sessionpage-rpc'
 import { platform } from '../../platform'
 import { chatService } from '../chat'
+import { readCloudSnapshotNow, wakeAndWaitOnline, withCloudComputerPresence } from '../cloudComputer'
 import { assistantBindingQuery } from '../assistantBindingQuery'
 import { getCurrentAuthUserId, identityDb } from '../supabase'
 import { i18n } from '../../i18n'
@@ -44,9 +46,24 @@ async function agentHostDevice(agentUserId: string): Promise<Device | null> {
   return device
 }
 
+/** The host as archiving sees it: a computer that reads offline may be the cloud computer asleep, which wakes on use. */
+async function archiveHostDevice(agentUserId: string): Promise<Device | null> {
+  const device = await agentHostDevice(agentUserId)
+  if (!device || device.is_online || device.is_current_device || isPhoneDevice(device)) return device
+  return withCloudComputerPresence([device], await readCloudSnapshotNow())[0]!
+}
+
 /** A computer that cannot be asked to archive. Removing the identity in the cloud ends its task when it reconnects. */
 function isOfflineComputer(device: Device): boolean {
-  return !isPhoneDevice(device) && device.is_online === false && !device.is_current_device
+  return !isPhoneDevice(device) && !device.is_current_device && !deviceAcceptsWork(device)
+}
+
+/** Before the host is asked anything: a sleeping cloud computer wakes first. */
+async function wakeHost(device: Device): Promise<void> {
+  if (!device.cloud_computer || device.is_online) return
+  await wakeAndWaitOnline(device.device_id, {
+    isOnline: async (deviceId) => (await chatService.listDevices({ deviceIds: [deviceId] })).some((row) => row.device_id === deviceId && row.is_online),
+  })
 }
 
 async function sessionOnDevice(device: Device, agentUserId: string): Promise<SessionTarget | null> {
@@ -117,12 +134,13 @@ function isHostTimeout(error: unknown): boolean {
 }
 
 async function archiveKeepingIdentity(agentUserId: string): Promise<void> {
-  const device = await agentHostDevice(agentUserId)
+  const device = await archiveHostDevice(agentUserId)
   if (device) {
+    await wakeHost(device)
     try {
       if (await archiveAgentOnDevice(agentUserId, device, false)) return
     } catch (cause) {
-      if (device.is_online === false && isHostTimeout(cause)) {
+      if (!deviceAcceptsWork(device) && isHostTimeout(cause)) {
         throw new Error(i18n.t('toast.archiveAgentDeviceOffline', { ns: 'contacts' }), { cause })
       }
       throw cause
@@ -141,7 +159,7 @@ export async function archiveOwnedAgent(agentUserId: string, options: AgentArchi
     return
   }
   if (!removeSocialIdentity) return archiveKeepingIdentity(agentUserId)
-  const device = await agentHostDevice(agentUserId)
+  const device = await archiveHostDevice(agentUserId)
   if (!device || isOfflineComputer(device)) {
     // requireSession = confirmed as reversible, which removal is not.
     if (options.requireSession) throw new Error(i18n.t(device ? 'toast.archiveAgentDeviceOffline' : 'toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
@@ -149,7 +167,8 @@ export async function archiveOwnedAgent(agentUserId: string, options: AgentArchi
     await archiveIdentity(identityDb, agentUserId, true).catch(archiveUnconfirmed)
     return
   }
-  if (device.is_online === false && !device.is_current_device) throw new Error(i18n.t('toast.archiveAgentDeviceOffline', { ns: 'contacts' }))
+  if (!device.is_current_device && !deviceAcceptsWork(device)) throw new Error(i18n.t('toast.archiveAgentDeviceOffline', { ns: 'contacts' }))
+  await wakeHost(device)
   const session = await sessionOnDevice(device, agentUserId)
   if (!session) throw new Error(i18n.t('toast.archiveAgentUnconfirmed', { ns: 'contacts' }))
   const outcome = await host(device).sessions.archiveRetainingIdentity(session.projectId, session.sessionId, { withChildren: false })
@@ -159,14 +178,17 @@ export async function archiveOwnedAgent(agentUserId: string, options: AgentArchi
 /** Uninstallation must still archive tasks on the host before removing its installation. Not the social archive action. */
 export async function archiveServerBoundAgent(agentUserId: string): Promise<void> {
   if (await ownsRetiredAssistant(agentUserId)) throw new Error('Archiving the retired assistant must keep its identity.')
-  const device = await agentHostDevice(agentUserId)
-  if (device) await archiveAgentOnDevice(agentUserId, device, false)
+  const device = await archiveHostDevice(agentUserId)
+  if (device) {
+    await wakeHost(device)
+    await archiveAgentOnDevice(agentUserId, device, false)
+  }
   await archiveIdentity(identityDb, agentUserId, true)
 }
 
 async function archiveConfirmationMode(agentUserId: string): Promise<'keep' | 'phone' | 'choice' | 'only' | 'offline'> {
   if (await ownsRetiredAssistant(agentUserId)) return 'keep'
-  const device = await agentHostDevice(agentUserId)
+  const device = await archiveHostDevice(agentUserId)
   if (!device) return 'only'
   if (isPhoneDevice(device)) return 'phone'
   return isOfflineComputer(device) ? 'offline' : 'choice'
