@@ -19,6 +19,7 @@ import { observer } from 'mobx-react-lite';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { asMounted, getGitRepositoryStore, getProjectStore } from '@renderer/features/projects/stores/project-selectors';
 import type { Expert } from '@/lib/experts';
+import { canCreateWithoutTurn } from './create-session-modal/first-turn-transport';
 import { useCreateSessionCallback, type CreatedSession } from '@renderer/features/sessions/create-session-modal/use-create-session-callback';
 import { useCreateSessionState } from '@renderer/features/sessions/create-session-modal/use-create-session-state';
 import { useSessionSettings, type NewSessionSettings } from '@renderer/features/sessions/hooks/useSessionSettings';
@@ -142,7 +143,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   /** The expert the new agent carries (AgentCreationBlock's expert chip). */
   expert?: Expert | null;
   /**
-   * No folder chosen yet (every Agent is born with one): send stays pressable, and pressing it asks for the folder here;
+   * When the input is ready but the folder is missing, pressing send asks for it here;
    * true = one was chosen, and the turn goes as soon as this box can send. A cancel sends nothing and says nothing.
    */
   askFolder?: () => Promise<boolean>;
@@ -239,6 +240,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
   // 「这一轮带了内容」把附件一并算上:只有附件、没有文字也是一条真首轮(#4325)。
   const hasTurnContent =
     initialSession.prompt.trim().length > 0 || initialSession.attachments.length > 0;
+  const allowEmpty = canCreateWithoutTurn(agentName, initialSession.sessionView);
   const unblocked =
     !waiting && !blocked &&
     !blockReason &&
@@ -248,9 +250,9 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
     initialSession.modelKnown &&
     !initialSession.providerError &&
     !initialSession.engineOutdated &&
-    (hasTurnContent || Boolean(agentName));
+    (hasTurnContent || allowEmpty);
   const canSend = canCreate && unblocked && !askFolder;
-  // With no folder there is no project to create in yet (canCreate needs one): words and an agent are enough to ask.
+  // Before a folder is chosen, check the same input requirements without requiring a project.
   const canAsk = Boolean(askFolder) && Boolean(initialSession.provider) && unblocked;
   // A send that asked for the folder goes once the folder is in: the press already happened.
   const [sendWhenFolderChosen, setSendWhenFolderChosen] = useState(false);
@@ -285,7 +287,7 @@ const NewSessionComposerReady = observer(function NewSessionComposerReady({
       <InitialSessionField
         selectorHost={selectorHost}
         state={initialSession}
-        placeholder={placeholder ?? translate(agentName ? 'composer.creationPlaceholder' : 'composer.messagePlaceholder')}
+        placeholder={placeholder ?? translate(allowEmpty ? 'composer.creationPlaceholder' : 'composer.messagePlaceholder')}
         verb={verb}
         // Permission profiles are capability-backed and apply to both task and message-page
         // creation. The surface only changes where the created session lands; it must not

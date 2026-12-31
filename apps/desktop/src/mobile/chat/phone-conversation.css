@@ -6,7 +6,7 @@
   min-block-size: var(--phone-header-height);
   padding: var(--phone-header-inset) 12px;
   border: 0;
-  &:not([data-phone-detail-header]) { border-block-end: 0.5px solid var(--border-strong); }
+  border-block-end: 0.5px solid var(--border-strong); /* the stream's top edge, as in an agent's chat (B3) */
   gap: 8px;
 }
 [data-phone-shell] [data-phone-chat-surface] .gg-pane-header[data-mobile][data-centered][data-chat-area-header]:has(.gg-room-create) {

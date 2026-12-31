@@ -292,8 +292,8 @@ it.each(['light', 'dark'] as const)('keeps the phone conversation identity and a
     expect([face.top, face.right, face.bottom, face.left]).toEqual(["4px", "4px", "4px", "4px"])
     expect(hit.right <= bounds.left || hit.left >= bounds.right).toBe(true)
   }
-  expect(getComputedStyle(header).borderBottomWidth).toBe('0px')
-  expect(getComputedStyle(header, '::after').backdropFilter).toContain('blur')
+  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBeGreaterThan(0)
+  expect(getComputedStyle(header, '::after').content).toBe('none')
   await userEvent.click(chip)
   expect(document.querySelector('.gg-room-card')).toBeNull()
   expect(infoTabOf('group')?.shown).toBe(true)
@@ -603,7 +603,7 @@ it('owner 12-19: a topic has a drawer head, its name over its group, with creati
     expect(key.contains(document.elementFromPoint(box.x + 22, box.y + 22))).toBe(true)
   }
   expect(getComputedStyle(header).borderBottomWidth).toBe('0px')
-  expect(getComputedStyle(header, '::after').backdropFilter).toContain('blur')
+  expect(getComputedStyle(header, '::after').content).toBe('none')
   await page.elementLocator(more).click()
   await expect.element(page.getByTestId(ids.groupMenuSettings)).not.toBeInTheDocument()
   await page.getByRole('menuitem', { name: '新建智能体', exact: true }).click()

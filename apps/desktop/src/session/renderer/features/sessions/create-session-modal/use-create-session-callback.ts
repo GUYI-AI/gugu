@@ -1,7 +1,7 @@
 import { remoteErrorCode } from '@renderer/features/remote-hosts/remote-failure-copy';
 import { rawSessionFailure } from '../stores/raw-session-failure';
 import { isCodexStartupFailure } from '../session-input-failure-copy';
-import { sessionpageLegOfView, sessionRuntimeOfView, type Session } from '@shared/core/sessions/sessions';
+import { sessionpageLegOfView, type Session } from '@shared/core/sessions/sessions';
 import { i18n } from '@/i18n/runtime';
 import { translateSessionMessage } from '@renderer/localization/locale-store';
 import { messageForUser } from '@/lib/userFacingError';
@@ -28,7 +28,7 @@ import { shellPort } from '@renderer/lib/shell-port';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import { buildInitialSession } from './build-create-session-params';
 import { firstUtteranceOf } from '@shared/core/sessions/initial-agent-status';
-import { firstTurnTransportOf } from './first-turn-transport';
+import { canCreateWithoutTurn, firstTurnTransportOf } from './first-turn-transport';
 import { composerTurnText } from '../acp/inline-image-turn';
 import type { LinkedFolderFile } from '@gugu/core/shared/ui/fileLinkLines';
 import { creationMessageId } from '@shared/core/sessions/session-life';
@@ -281,7 +281,7 @@ export function useCreateSessionCallback({
     deliveryErrorSubjectRef.current = deliveryErrorSubject;
     if (deliveryError) setDeliveryError(null);
   }
-  const resident = canCreateIdleAgent(agentName, hasTurnContent, initialSession.sessionView);
+  const resident = !hasTurnContent && canCreateWithoutTurn(agentName, initialSession.sessionView);
   const canCreate = !isCreating
     && !!selectedProjectId
     && (hasTurnContent || resident)
@@ -613,9 +613,4 @@ export function useCreateSessionCallback({
   }, [birthChatId, canCreate, creating, initialSession.sandbox, setDeliveryError, startCreation]);
 
   return { handleCreateSession, canCreate, deliveryError };
-}
-
-// A terminal without a first turn may have no provider record to resume.
-function canCreateIdleAgent(name: string | undefined, hasTurnContent: boolean, view: InitialSessionState['sessionView']) {
-  return Boolean(name) && !hasTurnContent && sessionRuntimeOfView(view) === 'acp';
 }

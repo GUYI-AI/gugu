@@ -98,8 +98,8 @@ it('opens title details from the name capsule without an avatar', async () => {
   await expect.element(button).toBeVisible()
   const header = harness.container.querySelector('.gg-pane-header')!
   expect(header.getBoundingClientRect().height).toBe(52)
-  expect(getComputedStyle(header).borderBottomWidth).toBe('0px')
-  expect(getComputedStyle(header, '::after').backdropFilter).toContain('blur')
+  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBeGreaterThan(0)
+  expect(getComputedStyle(header, '::after').content).toBe('none')
   const opened = vi.fn()
   window.addEventListener(UI_EVENTS.openAgentDetails, opened)
   try {
@@ -114,7 +114,7 @@ it('opens title details from the name capsule without an avatar', async () => {
   } finally { window.removeEventListener(UI_EVENTS.openAgentDetails, opened) }
 })
 
-it.each([320, 369])('keeps the offline status above the message fade at %ipx', async width => {
+it.each([320, 369])('keeps the offline status above the divider at %ipx', async width => {
   await phone(width)
   await renderWithAppProviders(harness, <AgentWatchScreen title="小序" testId="agent-watch-timeline-page"
     onBack={() => {}} phoneHeaderRow="session" centeredHeader detailsAgentId="mine" bodyFill
@@ -126,5 +126,6 @@ it.each([320, 369])('keeps the offline status above the message fade at %ipx', a
   const capsule = page.getByTestId('agent-watch-title-details').element().getBoundingClientRect()
   expect(status.top).toBeGreaterThanOrEqual(capsule.bottom + 3)
   expect(status.bottom).toBeLessThanOrEqual(header.getBoundingClientRect().bottom - 4)
-  expect(getComputedStyle(header, '::after').backdropFilter).toContain('blur')
+  expect(parseFloat(getComputedStyle(header).borderBottomWidth)).toBeGreaterThan(0)
+  expect(getComputedStyle(header, '::after').content).toBe('none')
 })

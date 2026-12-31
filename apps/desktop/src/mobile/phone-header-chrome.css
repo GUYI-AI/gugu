@@ -84,23 +84,7 @@
   backdrop-filter: var(--phone-header-blur);
 }
 
-/* Fade only the top edge of the scrolling messages. The topic drawer keeps its drag handle. */
-[data-phone-shell] [data-phone-detail-header] {
-  position: relative;
-  z-index: 1;
-}
-[data-phone-shell] [data-phone-detail-header]::after {
-  content: '';
-  position: absolute;
-  inset: 100% 0 auto;
-  height: 12px;
-  pointer-events: none;
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
-  -webkit-backdrop-filter: blur(5px);
-  backdrop-filter: blur(5px);
-  mask-image: linear-gradient(black, transparent);
-}
-/* Keep session status inside the header, above the message fade. */
+/* Keep the session status inside the solid header when it needs a second line. */
 [data-phone-shell] .gg-pane-header[data-mobile][data-phone-header-row="session"][data-phone-detail-header]:has(.gg-pane-heading-subtitle) {
   block-size: auto;
   padding-block: 8px;

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@base-ui/react/button';
 import { AgentAvatarPicker } from '@/components/agentsettings/AgentAvatarPicker';
@@ -13,10 +13,6 @@ import { useSessionMessages } from '@renderer/localization/use-session-messages'
 import { shellPort } from '@renderer/lib/shell-port';
 import { toast } from '@renderer/lib/hooks/use-toast';
 import type { CreatedSession } from './create-session-modal/use-create-session-callback';
-
-const Tuner = import.meta.env.DEV && !import.meta.env.TEST
-  ? lazy(() => import('./creation-tuner'))
-  : null;
 
 export function useCreationIdentity(phone = false) {
   const { t, i18n } = useTranslation('agents');
@@ -99,8 +95,5 @@ export function useCreationIdentity(phone = false) {
         className="w-full max-w-[360px] max-h-[80px] resize-none rounded-xl border border-[var(--border)] bg-transparent px-3 py-2 text-center text-[length:var(--font-body)] leading-[var(--lh-body)] text-[var(--fg)] outline-none placeholder:text-[var(--faint-fg)] hover:border-[var(--faint-fg)] focus:border-[var(--muted-fg)] [field-sizing:content]" />
     </div>
   );
-  const tuner = Tuner ? <Suspense fallback={null}>
-    <Tuner />
-  </Suspense> : null;
-  return { name, editor, savePicture, savePhonePicture, tuner };
+  return { name, editor, savePicture, savePhonePicture };
 }

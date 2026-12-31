@@ -1,7 +1,4 @@
-import { CONVERSATION_CAPSULE_CLASS } from '../tabs/tab-bar/conversation-capsule';
-
-export const dockEasing = 'cubic-bezier(0.32, 0.06, 0.2, 1)';
-const defaultMotion = { duration: 900, easing: dockEasing };
+const dockMotion = { duration: 900, easing: 'cubic-bezier(0.32, 0.06, 0.2, 1)' };
 
 function readName(bar: HTMLElement) {
   const input = bar.closest('section')?.querySelector<HTMLInputElement>('.agent-creation-name input');
@@ -14,14 +11,14 @@ function readName(bar: HTMLElement) {
 
 type NameOrigin = ReturnType<typeof readName>;
 type TitleTarget = { node: HTMLElement; hold: Animation };
-let pending: { name: NameOrigin; title?: TitleTarget; sessionId: string; rect: DOMRect; radius: string; time: number; motion?: typeof defaultMotion } | undefined;
+let pending: { name: NameOrigin; title?: TitleTarget; sessionId: string; rect: DOMRect; radius: string; time: number } | undefined;
 
 // The title may mount a frame before the composer portal. Avoid flashing it at the
 // destination, with a bounded fallback if the composer never mounts.
 export function bindCreationTitle(sessionId: string, node: HTMLElement) {
   const entry = pending;
   if (!entry?.name || entry.sessionId !== sessionId || !node.animate) return;
-  const remaining = 900 - (performance.now() - entry.time);
+  const remaining = dockMotion.duration - (performance.now() - entry.time);
   if (remaining <= 0) return;
   const hold = node.animate([{ opacity: 0 }, { opacity: 0 }], remaining);
   entry.title = { node, hold };
@@ -39,10 +36,7 @@ export function rememberCreationComposer(sessionId: string, host: HTMLElement | 
   const rect = bar.getBoundingClientRect();
   if (rect.width && rect.height) {
     const style = getComputedStyle(bar);
-    const motion = import.meta.env.DEV && style.getPropertyValue('--t-duration')
-      ? { duration: Number(style.getPropertyValue('--t-duration')), easing: style.getPropertyValue('--t-curve') }
-      : undefined;
-    pending = { name: readName(bar), sessionId, rect, radius: style.borderRadius, time: performance.now(), motion };
+    pending = { name: readName(bar), sessionId, rect, radius: style.borderRadius, time: performance.now() };
   }
 }
 
@@ -52,35 +46,33 @@ export function dockCreatedComposer(sessionId: string, slot: HTMLElement) {
   if (!bar?.animate) return;
   const end = bar.getBoundingClientRect();
   if (!end.width || !end.height) return;
-  const { rect, radius, time, motion, name, title } = pending;
+  const { rect, radius, time, name, title } = pending;
   title?.hold.cancel();
   pending = undefined;
   // Don't replay the entrance after a slow mount or a later visit to this tab.
-  if (performance.now() - time > 900 || end.bottom <= rect.bottom + 4) return;
-  return animateDock(bar, rect, end, radius, getComputedStyle(bar).borderRadius, motion ?? defaultMotion, false, name, title?.node);
+  if (performance.now() - time > dockMotion.duration || end.bottom <= rect.bottom + 4) return;
+  return animateDock(bar, rect, end, radius, getComputedStyle(bar).borderRadius, name, title?.node);
 }
 
 // Transform the card on the compositor. Changing margins per frame would resize
 // the editor and retrigger toolbar disclosure while the new chat is mounting.
 function animateDock(bar: HTMLElement, from: DOMRect, to: DOMRect, startRadius: string, endRadius: string,
-  timing: typeof defaultMotion, preview: boolean, name: NameOrigin, title?: HTMLElement) {
-  if (timing.duration <= 0) return;
-  const base = preview ? from : to;
+  name: NameOrigin, title?: HTMLElement) {
   const frame = (rect: DOMRect, radius: string) => {
-    const dx = rect.left - base.left + (rect.width - base.width) / 2;
-    const dy = rect.top - base.top + (rect.height - base.height) / 2;
-    const scale = rect.width / base.width;
-    const vertical = rect.height / base.height;
+    const dx = rect.left - to.left + (rect.width - to.width) / 2;
+    const dy = rect.top - to.top + (rect.height - to.height) / 2;
+    const scale = rect.width / to.width;
+    const vertical = rect.height / to.height;
     return { transform: `translate3d(${dx}px,${dy}px,0) scale(${scale},${vertical})`, borderRadius: `${parseFloat(radius) / scale}px / ${parseFloat(radius) / vertical}px` };
   };
-  const options = { ...timing, id: 'creation-dock', fill: 'both' as const, endDelay: preview ? 250 : 0 };
+  const options = { ...dockMotion, id: 'creation-dock', fill: 'both' as const };
   const card = bar.animate([frame(from, startRadius), frame(to, endRadius)], options);
   // Sample the reciprocal scale so labels and icons keep their natural width.
   // Anchoring each group at its own edge keeps the controls aligned.
   const inverse = Array.from({ length: 25 }, (_, i) => {
     const width = from.width + (to.width - from.width) * i / 24;
     const height = from.height + (to.height - from.height) * i / 24;
-    return { x: base.width / width, y: base.height / height };
+    return { x: to.width / width, y: to.height / height };
   });
   const children = Array.from(bar.querySelectorAll<HTMLElement>(
     '[data-slot="composer-input"],[data-slot="composer-actions-start"],[data-slot="composer-actions-end"]'
@@ -91,18 +83,9 @@ function animateDock(bar: HTMLElement, from: DOMRect, to: DOMRect, startRadius: 
       transform: `scale(${x},${y})`,
     })), options);
   });
-  const sample = preview && name ? previewTitle(bar, name.text) : undefined;
-  const target = title ?? sample;
-  const moving = name && target ? animateName(name, target, options, children) : undefined;
-  if (preview) {
-    const identity = bar.closest('section')?.querySelector('[data-testid="creation-identity"]');
-    if (identity && sample) children.push(identity.animate([{ opacity: 0 }, { opacity: 0 }], options));
-    const grid = bar.closest('section')?.querySelector('.agent-creation-settings');
-    if (grid) children.push(grid.animate([{ opacity: 1 }, { opacity: 0, offset: 0.18 }, { opacity: 0 }], options));
-  }
+  const moving = name && title ? animateName(name, title, options, children) : undefined;
   const clear = () => {
     moving?.remove();
-    sample?.remove();
     card.onfinish = card.oncancel = null;
     card.cancel();
     children.forEach(child => child.cancel());
@@ -147,38 +130,4 @@ function animateName(name: NonNullable<NameOrigin>, title: HTMLElement,
     { opacity: 0 }, { opacity: 0, offset: 0.92 }, { opacity: 1 },
   ], options));
   return moving;
-}
-
-// Only the design preview has no mounted conversation header.
-function previewTitle(bar: HTMLElement, text: string) {
-  const page = bar.closest('section');
-  if (!page) return;
-  const bounds = page.getBoundingClientRect();
-  const title = bar.ownerDocument.createElement('div');
-  title.className = CONVERSATION_CAPSULE_CLASS;
-  title.setAttribute('aria-hidden', 'true');
-  const label = bar.ownerDocument.createElement('span');
-  label.className = 'truncate';
-  label.textContent = text;
-  title.append(label);
-  Object.assign(title.style, {
-    position: 'fixed', pointerEvents: 'none', zIndex: 'var(--z-overlay-local)', top: bounds.top + 11 + 'px',
-    left: bounds.left + bounds.width / 2 + 'px', translate: '-50% 0',
-    maxWidth: bounds.width * 0.8 + 'px', backgroundColor: 'var(--capsule-bg)', boxShadow: 'var(--capsule-shadow)',
-  });
-  page.append(title);
-  return title;
-}
-
-export function previewDock(bar: HTMLElement, page: HTMLElement, timing: typeof defaultMotion) {
-  for (const animation of page.getAnimations({ subtree: true })) {
-    if (animation.id === 'creation-dock') animation.cancel();
-  }
-  const rect = bar.getBoundingClientRect();
-  const bounds = page.getBoundingClientRect();
-  const width = Math.min(window.matchMedia('(min-width: 80rem)').matches ? 896 : 768,
-    2 * (rect.left - bounds.left - 16) + rect.width);
-  if (width <= 0 || !rect.width) return;
-  const target = new DOMRect(rect.left + (rect.width - width) / 2, bounds.bottom - 56, width, 48);
-  animateDock(bar, rect, target, getComputedStyle(bar).borderRadius, '24px', timing, true, readName(bar));
 }

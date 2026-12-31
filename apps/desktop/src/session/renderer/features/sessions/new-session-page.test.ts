@@ -63,6 +63,7 @@ const mocks = vi.hoisted(() => ({
   sessionSettings: { state: 'value', value: { autoApproveByDefault: false }, stale: false, error: null } as
     | { state: 'value'; value: object; stale: boolean; error: null } | { state: 'error'; error: Error },
   reloadSettings: vi.fn(),
+  sessionView: 'general' as 'general' | 'code',
   // The chosen agent's models are read (`InitialSessionState.modelKnown`).
   modelKnown: true,
   providerError: null as string | null
@@ -160,6 +161,7 @@ vi.mock('@renderer/features/sessions/session-config/initial-session-section', ()
     }).providerId;
     return {
       provider,
+      sessionView: mocks.sessionView,
       modelKnown: mocks.modelKnown,
       providerError: mocks.providerError,
       prompt: mocks.prompt ?? mocks.initialPrompt ?? '',
@@ -326,6 +328,7 @@ describe('NewSessionPage', () => {
     mocks.sessionFieldProps = null;
     mocks.realMenus = false;
     mocks.prompt = null;
+    mocks.sessionView = 'general';
     mocks.initialPrompt = undefined;
     mocks.onCreated = undefined;
     mocks.handleCreateSession.mockReset();
@@ -768,6 +771,30 @@ describe('NewSessionPage', () => {
       await show();
       expect(mocks.handleCreateSession, 'not sent later by itself').not.toHaveBeenCalled();
     } finally { composerDrafts.discard(key); mocks.modelKnown = true; mocks.providerError = null; }
+  });
+
+  it.each([true, false])('requires a first turn only for a terminal (folder selected: %s)', async selected => {
+    const askFolder = vi.fn(async () => false);
+    const show = () => act(async () => root.render(localized(React.createElement(NewSessionComposer, {
+      projectId: selected ? 'project-1' : undefined, askFolder: selected ? undefined : askFolder, agentName: '小序',
+    }))));
+    mocks.prompt = '  ';
+    mocks.sessionView = 'code';
+    await show();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(false);
+    if (!selected) {
+      mocks.sessionFieldProps?.onSubmit?.();
+      expect(askFolder).not.toHaveBeenCalled();
+    }
+    mocks.prompt = '开始';
+    await show();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    mocks.sessionView = 'general';
+    mocks.prompt = '';
+    await show();
+    expect(mocks.sessionFieldProps?.canSubmit).toBe(true);
+    await act(async () => mocks.sessionFieldProps?.onSubmit?.());
+    expect(selected ? mocks.handleCreateSession : askFolder).toHaveBeenCalledOnce();
   });
 
   // Until the chosen agent's models are read the composer's model is null, and a send would ask for the agent's own

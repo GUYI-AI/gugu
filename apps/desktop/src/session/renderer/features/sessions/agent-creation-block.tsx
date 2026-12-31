@@ -290,7 +290,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
   const showSettings = !composer?.tourTask && title !== undefined;
   const carried = useAgentExpert(draftKey, chatId);
   return (
-    <AgentCreationBody tuner={showSettings && testId === 'new-agent-creation' ? identity.tuner : null} identity={composer?.tourTask ? undefined : identity.editor} testId={testId} title={title} draftKey={draftKey}
+    <AgentCreationBody identity={composer?.tourTask ? undefined : identity.editor} testId={testId} title={title} draftKey={draftKey}
       hasFolder={place.hasFolder} prompts={carried.expert?.quickPrompts}
       intro={carried.expert ? undefined : intro}
      

@@ -79,9 +79,8 @@ const CreationHero = observer(function CreationHero({ title, intro, draftKey, pr
 
 /** A single creation surface. The phone carries the title in its back bar; each runtime supplies its pickers and editor. */
 export function AgentCreationBody({
-  tuner, identity, title, draftKey, hasFolder, prompts, intro, notice, controls, children, testId,
+  identity, title, draftKey, hasFolder, prompts, intro, notice, controls, children, testId,
 }: {
-  tuner?: ReactNode;
   identity?: ReactNode;
   title?: string;
   draftKey: string;
@@ -135,7 +134,6 @@ export function AgentCreationBody({
           {children && <div className={editorClass}>{children}</div>}
         </div>
       </div>
-      {tuner}
     </section>
   );
 }

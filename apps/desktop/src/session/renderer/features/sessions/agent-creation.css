@@ -2,9 +2,9 @@
 .creation-desktop { overflow-y: auto; justify-content: safe center; }
 .creation-desktop > div { flex-shrink: 0; }
 .creation-desktop .agent-creation-settings { max-width: 480px; }
-.creation-desktop .agent-creation-editor { max-width: var(--t-box, 570px); margin-inline: auto; }
+.creation-desktop .agent-creation-editor { max-width: 570px; margin-inline: auto; }
 .agent-creation-settings {
-  width: calc(min(100%, var(--t-box, 100%)) - min(8%, 48px));
+  width: calc(100% - min(8%, 48px));
   margin-inline: auto;
 }
 /* The five top-level pickers share menuSurface; keep their own list, search and footer. */
@@ -15,25 +15,26 @@
   max-height: min(344px, var(--available-height, 344px));
 }
 .creation-field {
-  --row-pad: var(--t-buttonPad, 12px);
-  --row-icon: var(--t-icon, 15px);
+  --row-height: 41px;
+  --row-pad: 12px;
+  --row-icon: 15px;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  min-height: var(--t-buttonHeight, 41px);
+  min-height: var(--row-height);
   font-size: var(--font-body);
-  border-radius: var(--t-buttonRadius, 9px);
+  border-radius: 9px;
   transition: background-color var(--dur-fast) var(--ease);
 }
-.creation-field[data-field='expert'] { margin-top: var(--t-buttonGap, 15px); }
+.creation-field[data-field='expert'] { margin-top: 15px; }
 .creation-field[data-field='expert']::before {
   content: '';
   position: absolute;
   inset-inline: var(--row-pad);
-  top: calc(var(--t-buttonGap, 15px) / -2);
+  top: -7.5px;
   height: 1px;
-  background: color-mix(in srgb, var(--fg) var(--t-border, 10%), transparent);
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
 }
 .creation-field-label {
   position: absolute;
@@ -59,7 +60,7 @@
   min-width: 0;
   width: 100%;
   max-width: none;
-  min-height: var(--t-buttonHeight, 41px);
+  min-height: var(--row-height);
   height: auto;
   padding: 4px var(--row-pad) 4px calc(var(--row-pad) + 11em);
   border: 0;
@@ -102,11 +103,12 @@
 .gg-aw-create-host [data-testid='creation-avatar'] img { width: 72px; height: 72px; }
 .gg-aw-create-host .agent-creation-name input { font-size: 21px; line-height: 28px; }
 .creation-phone-scroll .agent-creation-settings {
-  --row-touch: max(44px, var(--control-h-touch, 44px));
-  --t-buttonHeight: var(--row-touch);
-  --t-buttonPad: 4px;
-  --t-icon: 16px;
   width: min(calc(100% - 48px), 548px);
+}
+.creation-phone-scroll .creation-field {
+  --row-height: max(44px, var(--control-h-touch, 44px));
+  --row-pad: 4px;
+  --row-icon: 16px;
 }
 .creation-phone-scroll .creation-field button:not([data-testid='phone-create-expert-clear']) {
   padding-inline-start: min(48%, 11em);
@@ -172,8 +174,8 @@
   align-items: center;
   justify-content: center;
   padding-block: 8px;
-  padding-inline-start: calc(var(--t-tools, 12px) + 32px + var(--t-pad, 18px) / 2);
-  padding-inline-end: calc(var(--t-tools, 12px) + 112px + var(--t-pad, 18px) / 2);
+  padding-inline-start: 53px;
+  padding-inline-end: 133px;
 }
 
 .agent-creation-editor [data-slot='composer-input'] > div {
@@ -185,7 +187,7 @@
 .agent-creation-editor [data-slot='composer-bar'] [data-slot='composer-toolbar'] {
   position: absolute;
   inset-inline: 0;
-  bottom: calc((var(--t-height, 46px) - 32px) / 2);
+  bottom: 7px;
   padding-bottom: 0;
   pointer-events: none;
 }
@@ -211,7 +213,7 @@
 }
 
 .agent-creation-editor [data-inline-voice][data-voice-state]:not([data-draft-stacked]) [data-slot='composer-bar'] [data-slot='composer-input'] {
-  padding-inline-end: calc(var(--t-tools, 12px) + 32px + var(--t-pad, 18px) / 2);
+  padding-inline-end: 53px;
 }
 
 @media (max-width: 359px) {
