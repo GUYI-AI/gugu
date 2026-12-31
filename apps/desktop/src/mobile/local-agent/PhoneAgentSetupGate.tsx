@@ -10,6 +10,7 @@ import { phoneInstallation } from '../phone-device/phoneInstallation'
 import { openPhonePermissions } from '../phone-device/phonePermissionsNavigation'
 import { useReplica } from '@/lib/replica'
 import { useTranslation } from 'react-i18next'
+import { usePhoneAgentRetirement } from '@/lib/devices/phoneAgentsOffered'
 import { usePhoneHostIdentity } from './usePhoneHostIdentity'
 import { retryPhoneHostPublication } from './phoneHostPublication'
 import { PhoneAgentSetup } from './PhoneAgentSetup'
@@ -39,6 +40,8 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   const phoneHost = platform.kind === 'capacitor' && (platform.capabilities.phoneDevice || platform.capabilities.phoneAgentHost)
   const { installId, updated, installFailure } = useInstallationId(phoneHost || phoneAsksNotifications(), ios, binding?.installationId, retry)
   const notify = useNotificationPage(installId, updated, !!installFailure)
+  // A retiring installation guides nobody to a phone agent; the notification page is the phone's own and stays.
+  const retiring = !!usePhoneAgentRetirement()
 
   useEffect(() => {
     if (!phoneHost) return
@@ -99,7 +102,7 @@ export function PhoneAgentSetupGate({ ownerId, children }: { ownerId: string; ch
   }
 
   // Notifications first, then the agent guide, in one layer.
-  const setupShown = !notify.pending && !notify.page && platform.capabilities.phoneAgentHost && view === 'shown'
+  const setupShown = !retiring && !notify.pending && !notify.page && platform.capabilities.phoneAgentHost && view === 'shown'
   return <PhoneInstallationContext.Provider value={currentSetup ? ownerId : null}>
     {children}
     {(notify.page || setupShown) && (
