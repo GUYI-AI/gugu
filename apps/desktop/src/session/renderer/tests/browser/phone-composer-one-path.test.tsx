@@ -185,16 +185,14 @@ it('draws one phone composer in a group, a topic, a private chat and an agent se
   expect(group.attachTray.entries).toHaveLength(3)
   expect(group.expressionTray.height).toBeGreaterThan(0)
   expect(group.attachTray.height, 'attachments and expressions take the same keyboard place').toBe(group.expressionTray.height)
-  expect(group.empty.keys).toEqual([[44, 32], [44, 32]])
+  expect(group.empty.keys).toEqual([[36, 32], [36, 32]])
   expect(group.empty.keyHits).toEqual([true, true])
   expect(group.expandJump, 'Send and Expand move while the editor expands or collapses').toBe(0)
   for (const [name, one] of Object.entries(read)) {
-    const room = name !== 'dm' && name !== 'agent'
-    expect.soft(one.empty.roomControlsInComposer, `${name}: room controls in the tool row`).toBe(room)
+    expect.soft(one.empty.roomControlsInComposer, `${name}: no room controls in the tool row`).toBe(false)
     expect.soft(one.empty.roomControlsOutside, `${name}: no room controls above the composer`).toBe(false)
     // The three picker actions are identical across hosts.
-    const same = (value: typeof one) => ({ ...value, empty: { ...value.empty, roomControlsInComposer: null } })
-    expect.soft(same(one), name).toEqual(same(group))
+    expect.soft(one, name).toEqual(group)
   }
 }, 240_000)
 
