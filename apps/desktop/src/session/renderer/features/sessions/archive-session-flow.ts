@@ -127,14 +127,16 @@ export function confirmArchive(args: {
   description?: string;
   /** `'choice'`:用户勾选;`'only'`:孤儿身份只可移除;`'keep'`:退役助理保留身份,不显示移除选项。 */
   identity?: 'choice' | 'only' | 'keep';
+  /** Something in this batch cannot be undone, so it is asked even after "don't ask again". */
+  irreversible?: boolean;
   proceed: (withChildren: boolean, removeSocialIdentity: boolean) => void;
   onCancel?: () => void;
   /** 问在哪一层;缺省是全局弹窗位。在弹窗里问的给那一层的 useConfirm(),❌ 把外面那个弹窗换掉。 */
   open?: (args: UserArgs<'confirmActionModal'>) => void;
 }): void {
-  const { childCount, title, confirmLabel, description, identity = 'choice', proceed, onCancel,
+  const { childCount, title, confirmLabel, description, identity = 'choice', irreversible = false, proceed, onCancel,
     open = (question) => showModal('confirmActionModal', question) } = args;
-  if (identity !== 'only' && !shouldConfirm()) {
+  if (identity !== 'only' && !irreversible && !shouldConfirm()) {
     proceed(false, identity !== 'keep');
     return;
   }

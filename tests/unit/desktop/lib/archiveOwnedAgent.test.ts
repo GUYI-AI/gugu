@@ -82,14 +82,30 @@ function retire(agentId = 'assistant') {
 
 
 describe('owned agent cloud removal', () => {
-  it.each(['phone', 'server'])('never removes an unreachable %s identity as a fallback', async (kind) => {
-    mocks.device.capabilities.host_kind = kind
+  it('never removes an unreachable phone identity as a fallback', async () => {
+    mocks.device.capabilities.host_kind = 'phone'
     mocks.phone.mockRejectedValue(new DeviceRpcTimeoutError('offline'))
     mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
     await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).rejects.toThrow(
       'toast.archiveAgentDeviceOffline')
     expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
     expect(mocks.phone.mock.calls.some(([, channel]) => channel === 'sessions.archiveSession')).toBe(false)
+  })
+
+  it('removes the identity of an agent on an offline computer without contacting it', async () => {
+    mocks.confirmArchive.mockImplementation(({ proceed }) => proceed(false, true))
+    await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).resolves.toBe('toast.deletedAgent')
+    expect(mocks.confirmArchive).toHaveBeenCalledWith(expect.objectContaining({ identity: 'only', irreversible: true, description: 'confirmations.archiveOfflineAgent' }))
+    expect(mocks.rpc).toHaveBeenCalledWith('archive_user', { p_user_id: 'ordinary', p_remove_social_identity: true })
+    expect(mocks.rpcOn).not.toHaveBeenCalled()
+    expect(mocks.machineRpc).not.toHaveBeenCalled()
+  })
+
+  it('does not turn a reversible confirmation into removal when the computer goes offline', async () => {
+    mocks.device.is_online = true
+    mocks.confirmArchive.mockImplementation(({ proceed }) => { mocks.device.is_online = false; proceed(false, true) })
+    await expect(confirmOwnedAgentArchive('ordinary', 'Test agent', archiveOwnedAgent)).rejects.toThrow('toast.archiveAgentDeviceOffline')
+    expect(mocks.rpc.mock.calls.some(([name]) => name === 'archive_user')).toBe(false)
   })
 
   it('keeps phone memberships even if the default choice is remembered', async () => {
