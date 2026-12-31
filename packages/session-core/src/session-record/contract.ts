@@ -692,7 +692,8 @@ export interface SessionTimeline {
    */
   getOlder(input: { beforeTurnId: string; limit?: number; until?: string }): Promise<TimelineOlderResult>;
   /**
-   * Every turn, oldest first, a page at a time: only the page being read is held besides the turns in memory.
+   * Every turn once, oldest first, as the session stood when asked (@@@one-view), a page at a time: only the page being
+   * read is held besides the turns in memory.
    * `outline`: the turns as `outlineTurn` keeps them, for a reader of what was said only.
    */
   pages(options?: { outline?: boolean }): AsyncIterable<TranscriptTurn[]>;

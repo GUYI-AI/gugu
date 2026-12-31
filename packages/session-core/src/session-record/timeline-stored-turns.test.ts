@@ -188,6 +188,97 @@ it('keeps several messages waiting at one place in order, by whole numbers, howe
   }
 });
 
+/** A session of `settled` turns and one that runs, its stored turns read through `whileRead`, which is told of every read. */
+async function running(settled: number) {
+  const { root, file } = await stage(settled);
+  const lines = (turn: number) => turnLines(turn, turn + 1).trimEnd().split('\n');
+  await appendFile(file, `${lines(settled).slice(0, -1).join('\n')}\n`);
+  const store = memoryStore();
+  let read = async () => {};
+  const asked = <T extends unknown[], R>(call: (...args: T) => Promise<R>) => async (...args: T) => { const got = await call(...args); await read(); return got; };
+  const timeline = await open(root, { store: { ...store, read: asked(store.read.bind(store)), outline: asked(store.outline.bind(store)) } });
+  let next = settled;
+  return {
+    timeline,
+    /** The running turn ends, the next one opens, and all that settled goes to the store. */
+    goOn: async (turns = 1) => {
+      for (let count = 0; count < turns; count += 1) {
+        await appendFile(file, `${lines(next).at(-1)}\n${lines(next += 1).slice(0, -1).join('\n')}\n`);
+      }
+      await timeline.catchUp();
+      await timeline.archive!();
+    },
+    onRead: (does: () => Promise<void>) => { let busy = false; read = async () => { if (busy) return; busy = true; try { await does(); } finally { busy = false; } }; },
+  };
+}
+
+// @@@one-view: the turns go on to the store while a reader is between two reads, at any count and however many it reads at once.
+it.each([1, 63, 64, 192, 194, 256, 300])('every reader of more than the tail has each turn once while turns settle under it, from %i settled turns', async (settled) => {
+  for (const outline of [false, true]) {
+    const { timeline, goOn, onRead } = await running(settled);
+    const before = (await timeline.getSnapshot({ limit: 1000 })).turns.map((turn) => turn.id);
+    expect(before).toHaveLength(settled + 1);
+    let went = 0;
+    onRead(async () => { went += 1; if (went <= 4) await goOn(went % 2 ? 1 : 70); });
+    const walked: TranscriptTurn[] = [];
+    for await (const page of timeline.pages({ outline })) walked.push(...page);
+    expect(went).toBeGreaterThan(0);
+    expect(walked.map((turn) => turn.id)).toEqual(before);
+    expect(walked.map((turn) => turn.seq)).toEqual(before.map((_, seq) => seq));
+  }
+});
+
+it('a snapshot is one moment\'s, its cursor too: what settled while it was read comes after it, and pages before it join on', async () => {
+  const { timeline, goOn, onRead } = await running(194);
+  const before = (await timeline.getSnapshot({ limit: 1000 })).turns;
+  const cursor = timeline.getCursor();
+  let went = 0;
+  onRead(async () => { if ((went += 1) <= 2) await goOn(3); });
+  const snapshot = await timeline.getSnapshot({ limit: 40 });
+  expect(snapshot.cursor).toEqual(cursor);
+  expect(snapshot.turns).toEqual(before.slice(-40));
+  onRead(async () => {});
+  const older = await timeline.getOlder({ beforeTurnId: snapshot.turns[0]!.id, limit: 40 });
+  expect(older.turns).toEqual(before.slice(-80, -40));
+  const after = await timeline.getAfter(snapshot.cursor);
+  if (!after.ok) throw new Error(after.reset);
+  const shown = new Map(snapshot.turns.map((turn) => [turn.id, turn]));
+  for (const turn of after.batch.turns) shown.set(turn.id, turn as unknown as TranscriptTurn);
+  const now = (await timeline.getSnapshot({ limit: 1000 })).turns;
+  expect([...shown.keys()]).toEqual(now.slice(-shown.size).map((turn) => turn.id));
+  expect(shown.get(before.at(-1)!.id)!.endedAt).toBe(now[194]!.endedAt);
+});
+
+it('the fold itself walks each turn once while turns settle under it', async () => {
+  for (const settled of [30, 192, 194]) {
+    const { root, file } = await stage(settled);
+    const source = () => createCodexJsonlSource({ harness: 'codex', providerSessionId: THREAD_ID, roots: [root] });
+    const fold = new TurnFold(source(), { sessionId: 'long', turnStore: memoryStore(), reopen: () => ({ source: source(), journal: null }) });
+    disposers.push(() => fold.dispose());
+    await fold.begin();
+    const count = fold.storedCount + fold.tail().length;
+    const seqs: number[] = [];
+    let next = settled;
+    for await (const page of fold.pages()) {
+      seqs.push(...page.map((turn) => turn.seq));
+      await appendFile(file, turnLines(next, next += 5));
+      await fold.catchUp();
+    }
+    expect(count).toBe(settled);
+    expect(seqs).toEqual(Array.from({ length: count }, (_, seq) => seq));
+  }
+});
+
+it('a message that waits among stored turns, and is heard while they are walked, is walked once', async () => {
+  const { timeline, onRead } = await running(200);
+  const waiting = { place: null, insert: { id: 'waiting', text: 'not sent', sentAt: START + 150 * 60_000 + 30_000, delivery: { state: 'failed' as const, resendable: true, failure: 'not sent' } } };
+  timeline.syncInserts([waiting]);
+  const before = (await timeline.getSnapshot({ limit: 1000 })).turns.map((turn) => turn.id);
+  expect(before[151]).toBe('pending:waiting:turn');
+  onRead(async () => timeline.syncInserts([]));
+  expect((await allPages(timeline)).map((turn) => turn.id)).toEqual(before);
+});
+
 it('tells an open page when a message that waits after stored turns is taken back', async () => {
   const { root } = await stage(300);
   const stored = await open(root, { store: memoryStore() });

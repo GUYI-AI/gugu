@@ -23,6 +23,11 @@ export class InsertEchoes {
     return this.counts.has(id) || this.liveIds.has(id);
   }
 
+  /** Whether a turn at a place before `below` holds it. */
+  hasBefore(id: string, below: number): boolean {
+    return [...this.shown].some(([seq, ids]) => seq < below && ids.has(id));
+  }
+
   /** The inputs now; evidence for one whose words changed is read again, from the turns as they are read next. */
   sync(inputs: readonly TimelineInsert[]): void {
     const prior = new Map(this.inputs.map(input => [input.id, input.text]));

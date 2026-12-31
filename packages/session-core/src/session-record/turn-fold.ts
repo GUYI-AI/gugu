@@ -8,6 +8,7 @@ import { journalSkeleton } from './journal-skeleton';
 import { decodeJournalTurn, encodeJournalTurn, REF_META, type TranscriptPlace } from './journal-v2';
 import { markHistoryReverted } from '../acp/models/turns/history-reverted';
 import { turnNames, userMessages } from './turn-facts';
+import { walkTurns } from './turn-view';
 import { clientMessageIdOf, withoutRanInserts } from './inserts';
 import { guguToolEvent } from '../acp/transport/gugu-tool-identity';
 import type { NormalizedEvent } from '../acp/reducer/normalized-event';
@@ -685,15 +686,14 @@ export class TurnFold {
 
   async place(name: string, below?: number): Promise<number | undefined> { return (await this.find(name, below))?.seq; }
 
-  /** Every turn, oldest first: the stored ones a few at a time, then the tail. */
-  async *pages(): AsyncIterable<TranscriptTurn[]> {
-    const generation = this.stored.generation;
-    for (let from = 0; from < this.stored.count; from += PAGE_TURNS) {
-      const turns = await this.turns(from, from + PAGE_TURNS);
+  /** Every turn once, oldest first, as they stood when asked (@@@one-view), however far the fold reads on meanwhile. */
+  pages(): AsyncIterable<TranscriptTurn[]> {
+    const { generation, count } = this.stored;
+    return walkTurns({ first: this.lost, stored: count, tail: this.tail() }, PAGE_TURNS, async (from, to) => {
+      const turns = await this.turns(from, to);
       if (this.stored.generation !== generation) throw new Error('The session record was replaced while its turns were read');
-      yield turns;
-    }
-    yield [...this.tail()];
+      return turns;
+    });
   }
 
   /**
