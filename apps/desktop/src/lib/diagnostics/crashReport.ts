@@ -95,9 +95,9 @@ async function deviceReading() {
   }
 }
 
-/** The build's own script files this page had loaded: their hashed names pin the exact build a stack position is in. */
+/** The script files this page had loaded, by name: their content hashes pin the exact build a stack position is in. */
 function loadedScripts(): string[] {
-  return performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /\.m?js(?:$|\?)/.test(name)).slice(-MAX_LINES)
+  return performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /\.m?js(?:$|\?)/.test(name)).map((name) => name.slice(name.lastIndexOf('/') + 1)).slice(-MAX_LINES)
 }
 
 /** The message the report is filed under. It reaches the support conversation as written, so it locates the crash alone. */
