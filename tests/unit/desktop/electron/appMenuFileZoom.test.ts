@@ -6,7 +6,7 @@ import type { MenuItemConstructorOptions } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fileZoomScript } from '../../../../apps/desktop/src/session/shared/preview/file-zoom'
 
-type FakeItem = { role?: string; label: string; accelerator?: string; click?: (...args: unknown[]) => void; readonly submenu?: FakeMenu }
+type FakeItem = { role?: string; label: string; visible?: boolean; accelerator?: string; click?: (...args: unknown[]) => void; readonly submenu?: FakeMenu }
 type FakeMenu = { items: FakeItem[] }
 
 const NATIVE_LABELS: Record<string, string> = {
@@ -29,7 +29,7 @@ function buildFromTemplate(template: Array<MenuItemConstructorOptions | FakeItem
           : options.role === 'editMenu' ? [{ role: 'selectAll' as const }]
             : options.role === 'windowMenu' ? [{ role: 'minimize' as const }, { role: 'close' as const }] : undefined
       const submenu = options.submenu && !Array.isArray(options.submenu) ? options.submenu as unknown as FakeMenu : children ? buildFromTemplate(children) : undefined
-      const item = { role: options.role, label: options.label ?? NATIVE_LABELS[options.role ?? ''] ?? options.type ?? '', accelerator: options.accelerator as string | undefined, click: options.click as FakeItem['click'] }
+      const item = { role: options.role, label: options.label ?? NATIVE_LABELS[options.role ?? ''] ?? options.type ?? '', visible: options.visible, accelerator: options.accelerator as string | undefined, click: options.click as FakeItem['click'] }
       Object.defineProperty(item, 'submenu', { value: submenu, enumerable: true, writable: false })
       fakeItems.add(Object.freeze(item))
       return item
