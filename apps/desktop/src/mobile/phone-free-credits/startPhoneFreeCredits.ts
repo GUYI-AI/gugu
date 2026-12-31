@@ -1,6 +1,5 @@
 // 手机这一端(安卓、iOS)的免费额度认领:账号在这台手机上登录(或启动时已登录、换号)时认领一次,与桌面主进程同一份规矩
 // (shared/device-free-credits.ts)。只用手机的新号原来从没认领过,注册礼包和免费档每期额度都是 0。
-import { Capacitor, registerPlugin } from '@capacitor/core'
 import { billingSchema } from '@gugu/core/cloud/billingSchema'
 import { createGuguSupabaseClient } from '@gugu/core/cloud/supabase'
 import { claimDeviceFreeCredits } from '../../../shared/device-free-credits'
@@ -8,21 +7,10 @@ import { authBoundedFetch } from '@/lib/authBoundedFetch'
 import { refreshSpendingPower } from '@/lib/billing'
 import { rendererLogger } from '@/lib/log'
 import { getRendererSession, observeRendererSession } from '@/lib/sessionPublication'
-import { nativePhoneActions } from '../phone-device/nativePhoneActions'
+import { nativeDeviceId } from './phoneDeviceId'
 import { phoneClaimStore } from './phoneFreeCreditsStatus'
 
 const log = rendererLogger('billing/device-claim')
-
-/** iOS 的标识是 identifierForVendor(GuguViewController.swift 的 GuguDeviceIdentityPlugin);安卓是 ANDROID_ID。 */
-const iosDeviceIdentity = registerPlugin<{ freeCreditsDeviceId(): Promise<{ id: string }> }>('GuguDeviceIdentity')
-
-/** 这台手机交给认领的原生标识(只在本机,交给云端前先哈希);拿不到这个原生能力的壳不认领。 */
-function nativeDeviceId(): (() => Promise<{ id: string }>) | null {
-  const platform = Capacitor.getPlatform()
-  if (platform === 'android' && Capacitor.isPluginAvailable('GuguPhoneActions')) return () => nativePhoneActions.freeCreditsDeviceId()
-  if (platform === 'ios' && Capacitor.isPluginAvailable('GuguDeviceIdentity')) return () => iosDeviceIdentity.freeCreditsDeviceId()
-  return null
-}
 
 export function startPhoneFreeCredits(): () => void {
   const deviceId = nativeDeviceId()

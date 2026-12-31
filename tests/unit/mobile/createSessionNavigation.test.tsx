@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({ owner: 'creation-navigation', composer: null a
 const rpc = vi.hoisted(() => ({ options: vi.fn(), models: vi.fn(), create: vi.fn(), machine: vi.fn() }))
 // The page reads the remembered folder from the account's own settings: none here (❌ a read to the network, refused and
 // retried, that keeps the place unread for seconds).
+// The cloud computer entry beside the folders reads billing; its own test is desktop/cloudComputerTrial.
+vi.mock('@/components/cloudComputer/entry', () => ({ useCloudComputerEntry: () => null, openCloudComputerOnPhone: vi.fn() }))
 vi.mock('@gugu/core/cloud/userSettings', async (original) => ({ ...await original<object>(), readUserSettingsConfig: async () => ({}) }))
 vi.mock('@renderer/features/settings/subscriptions/ensure-agent-home', () => ({
   ensureAgentHomeImported: async () => undefined,

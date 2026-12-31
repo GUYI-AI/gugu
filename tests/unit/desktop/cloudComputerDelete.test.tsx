@@ -17,7 +17,7 @@ import { ManagePage } from '@/components/cloudComputer/ManagePage'
 const target = { machineId: 'm1', generation: 'g1' }
 function data(extra: { plan?: string; trouble?: 'lost' }): CloudComputerData {
   return {
-    billing: { onSale: [], mine: { planId: 'standard', cpuCores: 2, memoryGb: 4, diskGb: 12, state: 'active', endsAt: null, filesUntil: null, canReopen: false } },
+    billing: { onSale: [], mine: { planId: 'standard', cpuCores: 2, memoryGb: 4, diskGb: 12, state: 'active', endsAt: null, filesUntil: null, canReopen: false, trial: false }, trial: null },
     snapshot: { state: 'asleep', deviceId: 'd1', error: null, since: null, deleteTarget: target, ...(extra.plan ? { plan: extra.plan } : {}) },
     view: { kind: 'computer', planId: 'standard', trouble: extra.trouble ?? null, power: 'asleep' },
     usage: null,

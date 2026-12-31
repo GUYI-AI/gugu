@@ -192,6 +192,8 @@ export interface AppPlatform {
   collectFeedback?: (context: FeedbackContext) => Promise<FeedbackAttachments>
   /** 本机设备的免费额度认领结果；没有桌面缓存的宿主不提供。 */
   readDeviceFreeCreditsStatus?: (expectedUserId?: string) => Promise<DeviceFreeCreditsStatus>
+  /** 本机硬件标识的哈希(shared/device-free-credits `deviceClaimHash`),按设备限领的东西用;拿不到硬件标识的宿主(网页)不提供。 */
+  readDeviceClaimHash?: () => Promise<string>
   /**
    * 用系统应用打开一个附件。字节怎么拿由宿主挑:桌面要字节(交给主进程落盘再打开),安卓要签名链接(原生自己下),
    * 网页开新标签页。两样都按需取,宿主只调它要的那一样。

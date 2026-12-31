@@ -7,8 +7,9 @@ import { ChevronRight } from '@/lib/icons'
 import type { CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
 import { billingLinksAvailable } from '@/lib/session/appLinks'
 import { daysLeft, expiresSoon, hoursNearlyUsed, type CloudComputerData } from './data'
+import { trialOffer } from './entry'
 import { CloudArt, Page } from './parts'
-import { day, tenth, usePlanWords } from './words'
+import { day, moment, tenth, usePlanWords } from './words'
 
 type Tone = 'ok' | 'idle' | 'warn' | 'danger'
 
@@ -40,10 +41,14 @@ function computerStatus(
   usage: CloudComputerData['usage'],
   { trouble, power }: Extract<CloudComputerData['view'], { kind: 'computer' }>,
 ): { text: string; tone: Tone } {
+  if (trouble === 'gone' && period?.trial) {
+    return { text: period.filesUntil ? t('status.trialEndedKept', { date: day(period.filesUntil) }) : t('status.trialEnded'), tone: 'danger' }
+  }
   if (trouble === 'gone') {
     return { text: period?.filesUntil ? t('status.goneKept', { date: day(period.filesUntil) }) : t('status.gone'), tone: 'danger' }
   }
   if (trouble) return { text: t(`status.${trouble}`), tone: 'danger' }
+  if (period?.trial && period.endsAt) return { text: t('status.trial', { when: moment(period.endsAt) }), tone: 'idle' }
   if (expiresSoon(period)) return { text: t('status.expiresIn', { count: daysLeft(period) ?? 0 }), tone: 'warn' }
   if (usage && usage.overageHours > 0) return { text: t('status.overage'), tone: 'warn' }
   if (hoursNearlyUsed(usage)) return { text: t('status.hoursLeft', { hours: tenth(usage!.remainingHours) }), tone: 'warn' }
@@ -55,11 +60,14 @@ export function ListPage({ data, onBuy, onOpen }: { data: CloudComputerData; onB
   const words = usePlanWords()
   const { billing, view } = data
   const status = useStatusLine(data)
-  const canBuy = billingLinksAvailable() && billing.onSale.length > 0 && (view.kind === 'none' || view.kind === 'refunding')
+  const trial = trialOffer(billing)
+  // 试用中、试用完了都可以买:付了就从那一刻起算。
+  const canBuy = (view.kind === 'none' || view.kind === 'refunding' || !!billing.mine?.trial)
+    && (!!trial || (billingLinksAvailable() && billing.onSale.length > 0))
   const planId = view.kind === 'none' ? null : view.planId
   const spec = billing.mine && billing.mine.planId === planId ? billing.mine : billing.onSale.find((offer) => offer.planId === planId)
   return (
-    <Page title={t('mine')} side={canBuy && <Button variant="primary" onClick={onBuy} data-testid="cloud-computer-buy">{t('buy')}</Button>}>
+    <Page title={t('mine')} side={canBuy && <Button variant="primary" onClick={onBuy} data-testid="cloud-computer-buy">{t(trial ? 'tryIt' : 'buy')}</Button>}>
       {planId && status ? (
         <SettingsGroup>
           <SettingsRow
