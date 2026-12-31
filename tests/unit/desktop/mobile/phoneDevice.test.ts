@@ -16,6 +16,8 @@ vi.mock('@capacitor/core', () => ({
   registerPlugin: () => native,
 }))
 
+vi.mock('@gugu/edition/renderer', () => ({ edition: { shell: {} } }))
+
 const platformMock = vi.hoisted(() => ({
   capabilities: { backgroundWatch: true },
   setBackgroundWatch: vi.fn(async () => undefined),
