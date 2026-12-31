@@ -72,7 +72,7 @@ const SESSION_MENU_EXCLUDES: MenuExcludes<SessionMenuEntry, SessionMenuAction> =
   'one-list-task': {
     'open-chat': 'Clicking the row opens it.',
     'mark-read': 'A task without an identity has no conversation of its own to mark read.',
-    pin: 'These rows follow every conversation, newest first (oneListTail): a pin would order nothing.',
+    pin: 'The list places a task without a conversation by time (sidebarTaskLines): it has no pinned place.',
     notifications: 'A task without an identity has no conversation of its own to mute.',
     fork: 'Forking is offered on the open task\'s tab, where its engine and runtime are read.',
     reload: 'Restarting asks through the session page confirmation, which lives with the open session.',

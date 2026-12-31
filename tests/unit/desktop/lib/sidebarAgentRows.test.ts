@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { agentTaskHomes, oneListShows, sidebarFreshLines, withoutAgentDm, sidebarPinnedRows } from '@/lib/sidebarOneList'
+import { agentTaskHomes, oneListShows, sidebarTaskLines, withoutAgentDm, sidebarPinnedRows } from '@/lib/sidebarOneList'
 import { compareChatsByActivityDesc, createOptimisticDmChat, isChatListed } from '@gugu/core/shared/ui/chatModels'
 import { installOwnedAgentEntry } from '@/lib/ownedAgentConversation'
 
@@ -116,34 +116,34 @@ describe('empty direct conversations in the desktop and phone one list', () => {
 
 // gugu-dev#2304 — where a just-created agent's row goes in the chat list. The list hands it the rows that are not
 // pinned, in its own order (newest first); the row must land where the agent's conversation will, so it never moves.
-describe('a just-created agent\'s row among the conversations', () => {
+describe('a task without a conversation among the conversations', () => {
   const chat = (id: string, at: string) => ({ id, at: Date.parse(at) })
   const activityOf = (row: { at: number }) => row.at
-  const order = (lines: ReturnType<typeof sidebarFreshLines<{ sessionId: string; time: number }, { id: string; at: number }>>) =>
-    lines.map((line) => line.fresh ? `task:${line.fresh.sessionId}` : line.chat.id)
+  const order = (lines: ReturnType<typeof sidebarTaskLines<{ sessionId: string; time: number }, { id: string; at: number }>>) =>
+    lines.map((line) => line.task ? `task:${line.task.sessionId}` : line.chat.id)
 
-  it('is placed by its creation time, as its conversation will be placed by its activity', () => {
+  it('is placed by its time, as its conversation will be placed by its activity', () => {
     const chats = [chat('newest', '2026-12-05T10:00:00.000Z'), chat('older', '2026-12-05T08:00:00.000Z')]
-    const fresh = [{ sessionId: 'just-created', time: Date.parse('2026-12-05T09:00:00.000Z') }]
-    expect(order(sidebarFreshLines(fresh, chats, activityOf))).toEqual(['newest', 'task:just-created', 'older'])
+    const tasks = [{ sessionId: 'just-created', time: Date.parse('2026-12-05T09:00:00.000Z') }]
+    expect(order(sidebarTaskLines(tasks, chats, activityOf))).toEqual(['newest', 'task:just-created', 'older'])
   })
 
   // The rows the list hands over never include its pinned ones, so the first place here is the one under them.
   it('newer than every row it is given, it takes the first place: under the pinned conversations, above the rest', () => {
     const chats = [chat('newest', '2026-12-05T10:00:00.000Z'), chat('older', '2026-12-05T08:00:00.000Z')]
-    const fresh = [{ sessionId: 'just-created', time: Date.parse('2026-12-05T10:00:05.000Z') }]
-    expect(order(sidebarFreshLines(fresh, chats, activityOf))).toEqual(['task:just-created', 'newest', 'older'])
+    const tasks = [{ sessionId: 'just-created', time: Date.parse('2026-12-05T10:00:05.000Z') }]
+    expect(order(sidebarTaskLines(tasks, chats, activityOf))).toEqual(['task:just-created', 'newest', 'older'])
   })
 
   it('several keep their own order, and the conversations keep theirs when a time is shared', () => {
     const at = '2026-12-05T10:00:00.000Z'
     const chats = [chat('first', at), chat('second', at)]
-    const fresh = [{ sessionId: 'a', time: Date.parse('2026-12-05T10:00:02.000Z') }, { sessionId: 'b', time: Date.parse('2026-12-05T10:00:01.000Z') }]
-    expect(order(sidebarFreshLines(fresh, chats, activityOf))).toEqual(['task:a', 'task:b', 'first', 'second'])
+    const tasks = [{ sessionId: 'a', time: Date.parse('2026-12-05T10:00:02.000Z') }, { sessionId: 'b', time: Date.parse('2026-12-05T10:00:01.000Z') }]
+    expect(order(sidebarTaskLines(tasks, chats, activityOf))).toEqual(['task:a', 'task:b', 'first', 'second'])
   })
 
   it('none to place leaves the conversations exactly as they came', () => {
     const chats = [chat('a', '2026-12-05T10:00:00.000Z'), chat('b', '2026-12-05T09:00:00.000Z')]
-    expect(order(sidebarFreshLines([], chats, activityOf))).toEqual(['a', 'b'])
+    expect(order(sidebarTaskLines([], chats, activityOf))).toEqual(['a', 'b'])
   })
 })

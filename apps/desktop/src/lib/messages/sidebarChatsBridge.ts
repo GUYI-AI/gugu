@@ -52,17 +52,17 @@ export type SidebarPinnedAgent = {
 }
 
 /**
- * gugu-dev#2304 a task the task page just created whose agent has no conversation in the chat list yet.
- * 会话页 → 壳: the task page knows the task; the chat list draws its row where the agent's conversation will land, by
- * the order it keeps for every row (sidebarFreshLines), so the row never moves when that conversation takes its place.
+ * A task of mine whose agent has no conversation in the chat list: none yet (just created, gugu-dev#2304), or none ever
+ * (no identity). 会话页 → 壳: the task page knows the task; the chat list draws its row among its conversations, by the
+ * order it keeps for every row (sidebarTaskLines), so the row never moves when a conversation takes its place.
  */
-export type SidebarFreshAgent = {
+export type SidebarTask = {
   readonly sessionId: string
-  /** null until the host has minted the agent's identity (provisioning), and while it is not on this computer's roster. */
+  /** null until the host has minted the agent's identity (provisioning), when it is not on this computer's roster, or ever. */
   readonly agentUserId: string | null
   /** The task's name, shown until the identity directory has the agent. */
   readonly title: string
-  /** When it was created (ms): placed by it as a conversation is by its activity. */
+  /** Its last interaction (ms): placed by it as a conversation is by its activity. */
   readonly time: number
   /** Its page is the one on screen. Data, ❌ a predicate: the chat list draws it, and its tree observes nothing here. */
   readonly lit: boolean
@@ -70,6 +70,8 @@ export type SidebarFreshAgent = {
   readonly open: (beside?: boolean) => void
   /** Its right-click menu, drawn at a point: the one every other row without a conversation has. */
   readonly menu: (at: { x: number; y: number }, onClose: () => void) => ReactNode
+  /** A task with no identity: its row wears the session's own avatar and status, which only the task page knows. */
+  readonly draw?: () => ReactNode
 }
 
 const SIGNALS_KEY = '__GUGU_SIDEBAR_CHAT_SIGNALS__'
@@ -82,8 +84,8 @@ const PINNED_AGENTS_KEY = '__GUGU_SIDEBAR_PINNED_AGENTS__'
 const PINNED_AGENTS_EVENT = 'gugu:sidebar-pinned-agents'
 const ROOM_AGENT_ACTIVITY_KEY = '__GUGU_SIDEBAR_ROOM_AGENT_ACTIVITY__'
 const ROOM_AGENT_ACTIVITY_EVENT = 'gugu:sidebar-room-agent-activity'
-const FRESH_AGENTS_KEY = '__GUGU_SIDEBAR_FRESH_AGENTS__'
-const FRESH_AGENTS_EVENT = 'gugu:sidebar-fresh-agents'
+const TASKS_KEY = '__GUGU_SIDEBAR_FRESH_AGENTS__'
+const TASKS_EVENT = 'gugu:sidebar-tasks'
 const TOUR_KEY = '__GUGU_TOUR_ON_SCREEN__'
 const TOUR_EVENT = 'gugu:tour-on-screen'
 
@@ -265,24 +267,24 @@ export function useSidebarRoomAgentActivity(): Readonly<Record<string, number>> 
   return useSyncExternalStore(subscribeRoomAgentActivity, () => read<Readonly<Record<string, number>>>(ROOM_AGENT_ACTIVITY_KEY) ?? NO_ROOM_AGENT_ACTIVITY, () => NO_ROOM_AGENT_ACTIVITY)
 }
 
-const subscribeFreshAgents = subscribeTo(FRESH_AGENTS_EVENT)
-const NO_FRESH_AGENTS: readonly SidebarFreshAgent[] = []
-const freshKey = (agents: readonly SidebarFreshAgent[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}:${agent.title}`).join(',')
+const subscribeTasks = subscribeTo(TASKS_EVENT)
+const NO_TASKS: readonly SidebarTask[] = []
+const tasksKey = (agents: readonly SidebarTask[]) => agents.map((agent) => `${agent.sessionId}:${agent.agentUserId ?? ''}:${agent.time}:${agent.lit}:${agent.title}`).join(',')
 
-/** 会话页:the tasks just created whose agents have no conversation yet (整份替换;没变不通知). */
-export function publishSidebarFreshAgents(next: readonly SidebarFreshAgent[]): void {
-  const current = read<readonly SidebarFreshAgent[]>(FRESH_AGENTS_KEY) ?? NO_FRESH_AGENTS
-  if (freshKey(current) === freshKey(next)) return
-  write(FRESH_AGENTS_KEY, FRESH_AGENTS_EVENT, next)
+/** 会话页:my tasks whose agents have no conversation (整份替换;没变不通知). */
+export function publishSidebarTasks(next: readonly SidebarTask[]): void {
+  const current = read<readonly SidebarTask[]>(TASKS_KEY) ?? NO_TASKS
+  if (tasksKey(current) === tasksKey(next)) return
+  write(TASKS_KEY, TASKS_EVENT, next)
 }
 
 /** 壳:those tasks; the task page has not said yet = none. */
-export function readSidebarFreshAgents(): readonly SidebarFreshAgent[] {
-  return read<readonly SidebarFreshAgent[]>(FRESH_AGENTS_KEY) ?? NO_FRESH_AGENTS
+export function readSidebarTasks(): readonly SidebarTask[] {
+  return read<readonly SidebarTask[]>(TASKS_KEY) ?? NO_TASKS
 }
 
-export function useSidebarFreshAgents(): readonly SidebarFreshAgent[] {
-  return useSyncExternalStore(subscribeFreshAgents, readSidebarFreshAgents, () => NO_FRESH_AGENTS)
+export function useSidebarTasks(): readonly SidebarTask[] {
+  return useSyncExternalStore(subscribeTasks, readSidebarTasks, () => NO_TASKS)
 }
 
 const ONE_LIST_NEIGHBOUR_KEY = '__GUGU_SIDEBAR_ONE_LIST_NEIGHBOUR__'
@@ -306,26 +308,25 @@ export function openOneListNeighbour(): boolean {
 }
 
 /**
- * #2548 会话页 → 壳: the one list's rows that are not the chat list's: the pinned agents above it (`head`) and the tasks
- * without an agent and the sample after it (`tail`), in the order drawn. With the chat list's rows between them they are
- * the one list's order, the one ⌘↑/⌘↓ and ⌘1–9 walk; each row opens and lights itself as its click does.
+ * #2548 会话页 → 壳: the one list's rows above the chat list's (the pinned agents), in the order drawn. With the chat
+ * list's rows after them they are the one list's order, the one ⌘↑/⌘↓ and ⌘1–9 walk; each row opens and lights itself as
+ * its click does.
  */
-export type OneListEndRow = { readonly id: string; readonly lit: () => boolean; readonly open: () => void }
-type OneListEnds = { readonly head: readonly OneListEndRow[]; readonly tail: readonly OneListEndRow[] }
-const ONE_LIST_ENDS_KEY = '__GUGU_SIDEBAR_ONE_LIST_ENDS__'
-const ONE_LIST_ENDS_EVENT = 'gugu:sidebar-one-list-ends'
-const NO_ENDS: OneListEnds = { head: [], tail: [] }
-const subscribeOneListEnds = subscribeTo(ONE_LIST_ENDS_EVENT)
+export type OneListHeadRow = { readonly id: string; readonly lit: () => boolean; readonly open: () => void }
+const ONE_LIST_HEAD_KEY = '__GUGU_SIDEBAR_ONE_LIST_HEAD__'
+const ONE_LIST_HEAD_EVENT = 'gugu:sidebar-one-list-head'
+const NO_HEAD: readonly OneListHeadRow[] = []
+const subscribeOneListHead = subscribeTo(ONE_LIST_HEAD_EVENT)
 
-export function publishOneListEnds(ends: OneListEnds | null): void {
-  write(ONE_LIST_ENDS_KEY, ONE_LIST_ENDS_EVENT, ends)
+export function publishOneListHead(head: readonly OneListHeadRow[] | null): void {
+  write(ONE_LIST_HEAD_KEY, ONE_LIST_HEAD_EVENT, head)
 }
 
-export function readOneListEnds(): OneListEnds {
-  return read<OneListEnds>(ONE_LIST_ENDS_KEY) ?? NO_ENDS
+export function readOneListHead(): readonly OneListHeadRow[] {
+  return read<readonly OneListHeadRow[]>(ONE_LIST_HEAD_KEY) ?? NO_HEAD
 }
 
-export const useOneListEnds = () => useSyncExternalStore(subscribeOneListEnds, readOneListEnds, () => NO_ENDS)
+export const useOneListHead = () => useSyncExternalStore(subscribeOneListHead, readOneListHead, () => NO_HEAD)
 
 export type ShellChatDialog = 'create-group' | 'add-contact'
 export type ShellChatAction = ShellChatDialog | { kind: 'mark-read'; chatId: string }

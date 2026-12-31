@@ -166,7 +166,7 @@ export function oneListShows(
 /**
  * The task rows that stand for an agent's conversation while that conversation is not in the chat list yet: a pinned
  * agent's pinned session (the rows at the very top, in the order of `pins`: newest interaction first,
- * pinnedSidebarAgents), and a standalone task (the rows after every conversation, oneListTail). Once the agent's DM chat
+ * pinnedSidebarAgents), and a standalone task (among the conversations by time, sidebarTaskLines). Once the agent's DM chat
  * is there, its chat row is the row. A task with no agent (`agentUserId` null) is always its own row.
  */
 export function withoutAgentDm<P extends { readonly agentUserId: string | null }>(
@@ -255,56 +255,21 @@ export function useAgentHomes(
 }
 
 /**
- * Rows of the one list that are not a conversation and never stand among the conversations: a top-level task whose
- * session has no 咕咕 identity (so no agent conversation stands for it).
- * They are drawn as conversation rows but come after every conversation row, in this order, whatever their times say:
- */
-type OneListTailRow =
-  | { readonly kind: 'task'; readonly projectId: string; readonly sessionId: string }
-
-/**
- * A standalone task whose conversation has not reached the chat list yet, newer than every row in it (a just-created
- * agent), is drawn where that conversation will land. The rest keep the tail. The landing place is inside the chat
- * list, which the shell draws, so these are handed to it (`publishSidebarFreshAgents`) and it places them among its own
- * rows (`sidebarFreshLines`); ❌ drawn from this side, above the list, where a pinned conversation would be above them.
- */
-export function freshBeforeChatList<T extends { readonly time: number }>(
-  sessionsWithoutChat: readonly T[],
-  chats: Iterable<{ readonly activityAt: string | null }>,
-): { fresh: T[]; rest: T[] } {
-  let newest = 0
-  for (const chat of chats) {
-    const at = chat.activityAt ? Date.parse(chat.activityAt) : NaN
-    if (Number.isFinite(at) && at > newest) newest = at
-  }
-  const fresh = sessionsWithoutChat.filter((session) => session.time > newest)
-  return { fresh, rest: sessionsWithoutChat.filter((session) => !fresh.includes(session)) }
-}
-
-/**
- * gugu-dev#2304 where a just-created agent's row goes among the chat list's own rows: by time, as the agent's
- * conversation will be placed once it exists (`chatActivityAt`, the list's own sort key). Drawn there from the send,
- * the row stays put when that conversation takes its place — ❌ drawn at one end of the list and moving once.
+ * Where a task with no conversation goes among the chat list's own rows: by time, as its agent's conversation is placed
+ * once it exists (`chatActivityAt`, the list's own sort key), so the row stays put when that conversation takes its place
+ * (gugu-dev#2304).
  *
  * The rows that are not pinned only: the list keeps its pinned conversations first, and a task is not pinned until
  * someone pins it (then its own pinned row stands for it, `sidebarPinnedRows`).
  */
-export function sidebarFreshLines<F extends { readonly time: number }, C>(
-  fresh: readonly F[],
+export function sidebarTaskLines<T extends { readonly time: number }, C>(
+  tasks: readonly T[],
   chats: readonly C[],
   activityOf: (chat: C) => number,
-): ({ readonly time: number } & ({ readonly fresh: F; readonly chat?: undefined } | { readonly fresh?: undefined; readonly chat: C }))[] {
+): ({ readonly time: number } & ({ readonly task: T; readonly chat?: undefined } | { readonly task?: undefined; readonly chat: C }))[] {
   // The chats come in their own order; the sort is stable, so rows of the same time keep it.
   return [
     ...chats.map((chat) => ({ chat, time: activityOf(chat) })),
-    ...fresh.map((row) => ({ fresh: row, time: row.time })),
+    ...tasks.map((task) => ({ task, time: task.time })),
   ].sort((left, right) => right.time - left.time)
-}
-
-export function oneListTail(
-  sessionsWithoutChat: readonly { readonly projectId: string; readonly sessionId: string }[],
-): OneListTailRow[] {
-  return [
-    ...sessionsWithoutChat.map(({ projectId, sessionId }) => ({ kind: 'task' as const, projectId, sessionId })),
-  ]
 }
