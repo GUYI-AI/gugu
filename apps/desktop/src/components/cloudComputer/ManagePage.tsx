@@ -1,11 +1,14 @@
 // 管理:醒没醒、时长和到期、上面的智能体;以及挡在前面的事(收回、到期、积分用完、叫不醒)怎么办。
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { CloudComputerDeleteTarget } from '@gugu/core/cloud/cloudComputer'
+import { Confirm } from '@/components/password/passwordSheets'
 import { Button } from '@/components/ui/Button'
 import { Progress } from '@/components/ui/Progress'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsPrimitives'
+import { serverNow } from '@gugu/core/shared/serverClock'
 import { formatCalendarDay, formatRelativeTime } from '@/i18n/format'
-import { provisionCloudComputer, sleepCloudComputer, type CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
+import { provisionCloudComputer, removeCloudComputer, sleepCloudComputer, type CloudComputerPeriod } from '@/lib/billing/myCloudComputer'
 import { offersComputerPurchase } from '@/lib/billing/cloudComputerCheckout'
 import { MoveOut } from './MoveOut'
 import { formatCredits } from '@/lib/billing'
@@ -168,6 +171,26 @@ function Agents({ agents, partial, onOpen }: { agents: AgentOnComputer[]; partia
   )
 }
 
+/** 删除:点一下只弹确认,确认了才删。还没用完的付费时间能重开一台空的,但不退款。 */
+function Delete({ target, endsAt }: { target: CloudComputerDeleteTarget; endsAt: string | null }) {
+  const { t } = useTranslation('cloudComputers')
+  const { busy, run } = useAction()
+  // 弹出时看着的那一台:确认框开着时机器换了,删的仍是看过的那台,管家会以 target_changed 拒掉。
+  const [asked, setAsked] = useState<CloudComputerDeleteTarget | null>(null)
+  return (
+    <>
+      <SettingsRow stack="wrap" title={t('delete.title')} description={t('delete.hint')}
+        control={<Button size="sm" variant="danger" data-testid="cloud-computer-delete" onClick={() => setAsked(target)}>{t('delete.action')}</Button>} />
+      {asked && (
+        <Confirm testId="cloud-computer-delete-confirm" title={t('delete.ask')} body={t('delete.body')}
+          more={endsAt && Date.parse(endsAt) > serverNow() ? t('delete.paid', { date: day(endsAt) }) : undefined}
+          action={t('delete.action')} busy={busy} onClose={() => setAsked(null)}
+          onConfirm={() => run(() => removeCloudComputer(asked).finally(() => setAsked(null)))} />
+      )}
+    </>
+  )
+}
+
 function Computer({ data, view, period, onBack, onRenew, onNewAgent, onOpenAgent }: Props & { view: ComputerView; period: CloudComputerPeriod }) {
   const { t } = useTranslation('cloudComputers')
   const words = usePlanWords()
@@ -192,6 +215,8 @@ function Computer({ data, view, period, onBack, onRenew, onNewAgent, onOpenAgent
           <Agents agents={agents} partial={partial} onOpen={onOpenAgent} />
           <SettingsGroup title={t('manage.machine')}>
             <SettingsRow title={words.name(view.planId)} description={words.spec(period)} />
+            {/* 只给按台买的(带 plan);助理时代的云端家也有 deleteTarget。收回的那台走上面的换机 / 退款,这里不给删。 */}
+            {data.snapshot.plan && data.snapshot.deleteTarget && <Delete target={data.snapshot.deleteTarget} endsAt={period.endsAt} />}
           </SettingsGroup>
         </>
       )}

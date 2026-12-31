@@ -1,7 +1,7 @@
 // 买来的云电脑,账单那一半:卖哪几种、这个账号买了什么、用到哪天(库里 `billing.my_cloud_computer()`)。
 // 那台机器此刻醒没醒、交付到哪一步,问管家(lib/devices/cloudComputer);时长用了多少也问它(`/usage`)。
 import { billingSchema } from '@gugu/core/cloud/billingSchema'
-import { CloudComputerError, type CloudComputerClient, type CloudComputerUsage } from '@gugu/core/cloud/cloudComputer'
+import { CloudComputerError, type CloudComputerClient, type CloudComputerDeleteTarget, type CloudComputerUsage } from '@gugu/core/cloud/cloudComputer'
 import { rendererCloudComputerClient } from '../cloudComputerClient'
 import { cloudComputer } from '../devices/cloudComputer'
 import { useCapability } from '../installationCapabilities'
@@ -86,6 +86,12 @@ async function changed(): Promise<void> {
 /** 交付买来的那台:没交付成的接着装,被收回的换一台,删掉而没到期的重开。 */
 export async function provisionCloudComputer(planId: string): Promise<void> {
   await client().provision(planId)
+  await changed()
+}
+
+/** 删掉机器、文件、设备和上面的智能体;`target` 是确认时看着的那一台。 */
+export async function removeCloudComputer(target: CloudComputerDeleteTarget): Promise<void> {
+  await client().remove(target)
   await changed()
 }
 
