@@ -101,16 +101,18 @@ final class GuguIOSCloudBroker {
         guard let action = body["action"] as? String, ["catalog", "issue", "renew", "checkpoint", "revoke"].contains(action) else {
             completion(.failure(Self.noEffect(Self.failure("invalid_args", "Unknown model access operation")))); return
         }
-        platformModels { answer in
-            switch answer {
+        // A retired phone agent takes no turn: none gets or keeps a lease. What it holds is still settled. Asked anew for
+        // each turn, so a host that is already running stops, or goes on again, without a restart.
+        let takesTurn = action == "issue" || action == "renew"
+        offered("phone_agents_stopped", anew: takesTurn) { stopped in
+            switch stopped {
             case .failure(let error): completion(.failure(Self.noEffect(error)))
+            case .success(true) where takesTurn:
+                completion(.failure(Self.noEffect(Self.failure("phone_agents_stopped", "Phone agents have been retired"))))
             case .success:
-                self.offered("phone_agents_stopped") { stopped in
-                    // A retired phone agent takes no turn: none gets or keeps a lease. What it holds is still settled.
-                    switch stopped {
+                self.platformModels { answer in
+                    switch answer {
                     case .failure(let error): completion(.failure(Self.noEffect(error)))
-                    case .success(true) where action == "issue" || action == "renew":
-                        completion(.failure(Self.noEffect(Self.failure("phone_agents_stopped", "Phone agents have been retired"))))
                     case .success:
                         self.request(binding: binding, path: "functions/v1/model-access", method: "POST", schema: nil, query: [], body: body, prefer: nil, completion: completion)
                     }
@@ -127,10 +129,11 @@ final class GuguIOSCloudBroker {
     }
 
     /// Official services run only where the installation names them in capabilities() (the answer the app reads too).
-    /// One answer per broker; a failed read lets the next call ask again.
-    private func offered(_ name: String, completion: @escaping (Result<Bool, Error>) -> Void) {
+    /// One answer per broker, kept until it is asked anew; a failed read lets the next call ask again, and leaves the
+    /// answer in hand standing.
+    private func offered(_ name: String, anew: Bool = false, completion: @escaping (Result<Bool, Error>) -> Void) {
         capabilityLock.lock(); let known = capabilities; capabilityLock.unlock()
-        if let known { completion(.success(known.contains(name))); return }
+        if !anew, let known { completion(.success(known.contains(name))); return }
         struct Answer: Decodable { let release: String; let capabilities: [String] }
         var request = URLRequest(url: root.appendingPathComponent("rest/v1/rpc/capabilities"))
         request.httpMethod = "POST"; request.httpBody = Data("{}".utf8); request.timeoutInterval = 15
@@ -140,7 +143,9 @@ final class GuguIOSCloudBroker {
         send(request) { bytes, response, error in
             guard error == nil, let response = response as? HTTPURLResponse, response.statusCode == 200, let bytes,
                   let answer = try? JSONDecoder().decode(Answer.self, from: bytes) else {
-                completion(.failure(Self.failure("capabilities_unavailable", "Installation capabilities are unavailable"))); return
+                if let known { completion(.success(known.contains(name))) }
+                else { completion(.failure(Self.failure("capabilities_unavailable", "Installation capabilities are unavailable"))) }
+                return
             }
             self.capabilityLock.lock(); self.capabilities = answer.capabilities; self.capabilityLock.unlock()
             completion(.success(answer.capabilities.contains(name)))

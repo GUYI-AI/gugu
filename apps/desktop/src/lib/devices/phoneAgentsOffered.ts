@@ -1,5 +1,5 @@
-import { useMemo } from 'react'
-import { useCapabilityAnswer, useCapabilitySet } from '@/lib/installationCapabilities'
+import { useEffect, useMemo } from 'react'
+import { refreshCapabilities, useCapabilityAnswer, useCapabilitySet } from '@/lib/installationCapabilities'
 
 /**
  * Phone agents run only on official models (functions/v1/model-access), so an installation without them offers no
@@ -29,6 +29,13 @@ export function readPhoneAgentRetirement(capabilities: ReadonlySet<string>): Pho
 
 export function usePhoneAgentRetirement(): PhoneAgentRetirement | null {
   const capabilities = useCapabilitySet()
+  // The names are written while apps are running: asked anew as a surface opens and as the app comes back to the front.
+  useEffect(() => {
+    const ask = () => { if (document.visibilityState === 'visible') refreshCapabilities() }
+    ask()
+    document.addEventListener('visibilitychange', ask)
+    return () => document.removeEventListener('visibilitychange', ask)
+  }, [])
   return useMemo(() => readPhoneAgentRetirement(capabilities), [capabilities])
 }
 

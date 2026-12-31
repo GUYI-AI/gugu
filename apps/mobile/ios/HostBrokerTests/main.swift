@@ -73,16 +73,20 @@ private final class HTTPFixture {
         try failure("platform_models_unavailable") { _ = try result!.get() }
         try require(http.pending.isEmpty, "Model access went out on an installation without official models")
         cases.append("model_access_waits_for_platform_models")
+        // A broker that is already running follows the retirement switch: it is asked anew for every turn.
         let retired = try GuguIOSCloudBroker(configuration: GuguIOSBackendConfiguration(version: 1, supabaseUrl: "https://fixture.invalid/gateway", anonKey: "public-fixture"), credentials: { _ in
             GuguIOSOwnerCredentials(binding: original, accessToken: token, expiresAt: Date().addingTimeInterval(3600))
         }, send: http.send)
-        result = nil
-        retired.modelAccess(binding: original, body: ["action": "issue"]) { result = $0 }
-        try http.reply(["release": "official", "capabilities": ["platform_models", "phone_agents_stopped"]])
-        try failure("phone_agents_stopped") { _ = try result!.get() }
+        let offeredOnly: [String: Any] = ["release": "official", "capabilities": ["platform_models"]]
+        let stoppedToo: [String: Any] = ["release": "official", "capabilities": ["platform_models", "phone_agents_stopped"]]
+        func turn(_ action: String) { result = nil; retired.modelAccess(binding: original, body: ["action": action, "session_id": "held"]) { result = $0 } }
+        turn("issue"); try http.reply(offeredOnly); try http.reply(["ok": true]); _ = try result!.get()
+        turn("renew"); try http.reply(stoppedToo); try failure("phone_agents_stopped") { _ = try result!.get() }
+        turn("issue"); try http.reply(["message": "unavailable"], status: 503); try failure("phone_agents_stopped") { _ = try result!.get() }
         try require(http.pending.isEmpty, "A retired phone agent asked for a lease")
-        retired.modelAccess(binding: original, body: ["action": "revoke", "session_id": "held"]) { result = $0 }
-        try http.reply(["ok": true]); _ = try result!.get(); cases.append("retired_phone_agent_gets_no_lease_and_still_settles")
+        turn("revoke"); try http.reply(["ok": true]); _ = try result!.get()
+        turn("issue"); try http.reply(offeredOnly); try http.reply(["ok": true]); _ = try result!.get()
+        cases.append("running_broker_follows_the_phone_agent_retirement_switch")
         available = false
         broker.perform(.heartbeat(instanceId: instance), binding: original) { result = $0 }
         try failure("stale_context") { _ = try result!.get() }
@@ -117,6 +121,7 @@ private final class HTTPFixture {
         broker.issueModel(binding: original, agentId: agent, sessionId: session, modelId: "catalog-id", recordLease: { id in
             _ = try store.admit("leases", id: id, fingerprint: session) { ["sessionId": session, "agentId": agent, "status": "issued"] }
         }) { grant = $0 }
+        try http.reply(["release": "official", "capabilities": ["platform_models"]])
         try http.reply(["session_id": lease, "protocol": "openai-chat-completions", "relay_url": "https://model.invalid/gateway", "token": "synthetic-short-lease", "model": "wire-model", "expires_at": ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))])
         let native = try grant!.get()
         try require(native.lease.completionsURL.absoluteString == "https://model.invalid/gateway/v1/chat/completions", "Relay path prefix was lost")
@@ -136,6 +141,7 @@ private final class HTTPFixture {
         broker.issueModel(binding: original, agentId: agent, sessionId: session, modelId: "catalog-id", recordLease: { id in
             _ = try store.admit("leases", id: id, fingerprint: session) { ["status": "cleanup-required"] }
         }) { grant = $0 }
+        try http.reply(["release": "official", "capabilities": ["platform_models"]])
         try http.reply(["session_id": invalidLease, "protocol": "unsupported"])
         try require(try store.record("leases", id: invalidLease) != nil && http.pending.count == 1, "Invalid grant lost cleanup custody")
         try http.reply(["ok": true])

@@ -31,7 +31,7 @@ import { platform } from '@/platform'
 import { agentOpensFiles, isAgentHostDevice, isPhoneDevice, opensFile } from '@gugu/core/cloud/devices'
 import { useAuth } from '@/store/auth'
 import { useDevicesStore } from '@/store/devicesContext'
-import { usePhoneAgentsCreatable } from '@/lib/devices/phoneAgentsOffered'
+import { usePhoneAgentRetirement, usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { forgetPhoneSessionCreate, readPhoneSessionCreate, rememberPhoneSessionCreate } from '../local-agent/phoneSessionCreate'
 import { AgentWatchNote, AgentWatchScreen } from '../../components/session-watch/AgentWatchChrome'
 import { LiveGlyph } from '../../components/session-watch/StatusGlyph'
@@ -191,10 +191,11 @@ export function CreateSessionPage({ agentCardGroup = null, onBack, onCreated }: 
   const ownerId = useAuth().user?.id ?? null
   const { devices: hosts, phones, loading, error } = useDevicesStore()
   const { isHome, label: machineLabel } = useMachineLabel()
-  const phoneAgents = usePhoneAgentsCreatable()
-  // A phone that runs agents is among `hosts` too: where none may be made, no phone is a place.
-  const devices = useMemo(() => [...new Map([...hosts, ...(phones ?? [])].map((one) => [one.device_id, one])).values()]
-    .filter((one) => phoneAgents || !isPhoneDevice(one)), [hosts, phones, phoneAgents])
+  const phoneAgents = usePhoneAgentsOffered()
+  const retiring = !!usePhoneAgentRetirement()
+  // A phone that runs agents is among `hosts` too: where phone agents are retiring, no phone is a place for a new one.
+  const devices = useMemo(() => [...new Map([...hosts, ...(phoneAgents ? phones ?? [] : [])].map((one) => [one.device_id, one])).values()]
+    .filter((one) => !retiring || !isPhoneDevice(one)), [hosts, phones, phoneAgents, retiring])
   const machines = useMemo(() => visibleMachines(devices, isHome), [devices, isHome])
   const rows = useMemo(() => createMachines(machines), [machines])
   const draftKey = ownerId ? mobileCreationDraftKey(ownerId, agentCardGroup?.chatId) : null

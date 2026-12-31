@@ -1,6 +1,5 @@
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
-import { usePhoneAgentRetirement } from '@/lib/devices/phoneAgentsOffered'
-import { PhoneSessionRetirement } from '@/mobile/local-agent/PhoneSessionRetirement'
+import { usePhoneSessionRetirement } from '@/mobile/local-agent/PhoneSessionRetirement'
 import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSidebarControls'
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
 import { PhoneSessionBrowser, PHONE_SESSION_BROWSER } from './PhoneSessionBrowser'
@@ -103,8 +102,6 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const sidebar = usePhoneSessionSidebar({ sessionId: session.conversationId, directChatId: mobile ? session.chatId : null, entry: innerSidebarEntry ?? null })
   const { label: machineLabel } = useMachineLabel()
   const phoneHost = isPhoneDevice(device)
-  const installationRetirement = usePhoneAgentRetirement()
-  const retirement = phoneHost ? installationRetirement : null
   const networkOnline = useNetworkOnline()
   const queuedInputs = useQueuedSessionInputs(session.conversationId)
   // The session menu's actions travel by device RPC, so it follows the network; the timeline itself is local over IPC.
@@ -190,6 +187,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const detailsAgentId = agentUserId && isOwnedAgentPeer(agentUserId) ? agentUserId : null
   const identity = useAvatarIdentity(agentUserId ?? '')
   const shownName = useShownAgentName({ name: session.title, createdAt: identity?.created_at ?? undefined })
+  const retiring = usePhoneSessionRetirement(phoneHost, { local, deviceId: device.device_id, sessionId: session.conversationId, title: shownName })
   // A machine that does not answer: its agent's presence (which outlives it as long as its lease) is not shown. Offline
   // only when the device is; while connecting the avatar claims nothing.
   const presentation = !answering ? (agentUserId && connection === 'device_offline' ? presentAgentStatus({ reading: null, reachability: 'offline' }) : null)
@@ -300,7 +298,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       bodyFill
     >
       {offlineHelp && <DeviceOfflineHelp name={machineLabel(device)} />}
-      {retirement && !retirement.stopped && <PhoneSessionRetirement retirement={retirement} local={local} deviceId={device.device_id} sessionId={session.conversationId} title={shownName} />}
+      {retiring.banner}
       {recovery.canStartFresh ? <Button variant="secondary" onClick={() => { void recovery.startFresh() }} disabled={recovery.busy}>
         {translateSessionMessage('transcript.condition.startFresh')}
       </Button> : null}
@@ -312,7 +310,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {(
         <SessionConversation
           permissionsInWork={mobile}
-          closedNotice={retirement?.stopped ? <PhoneSessionRetirement retirement={retirement} local={local} deviceId={device.device_id} sessionId={session.conversationId} title={shownName} /> : undefined}
+          closedNotice={retiring.closedNotice}
           composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}

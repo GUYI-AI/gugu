@@ -70,7 +70,9 @@ export function PhoneAgentHostControl(props: { ownerId: string; setup?: boolean;
   const settings = usePhoneDeviceSettings(props.ownerId)
   if (!phoneAgents || !platform.capabilities?.phoneAgentHost) return null
   const ios = Capacitor.getPlatform() === 'ios'
-  // Retiring: the switch stays for a phone that has run agents (an iPhone does from sign-in), and is offered to no other.
+  // Retiring: Android offers nothing on a phone this account never chose anything about. A saved choice keeps the
+  // control, so a host that was turned off can go on again for the agents it has; the choices do not tell that phone
+  // from one only used for device actions, which therefore keeps it too. An iPhone runs agents from sign-in.
   if (retirement && !ios && !settings.hostEnabled && !phoneSettingsSaved(props.ownerId)) return null
   return <>
     {retirement && !props.summary && <PhoneAgentRetirementNotice retirement={retirement} />}

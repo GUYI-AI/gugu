@@ -259,18 +259,33 @@ test('an older WebView verification finishing last cannot commit its session', a
   } finally { checked.resolve(); await cloud.close() }
 })
 
-test('a retired phone agent gets and keeps no lease, and what it holds is still settled', async () => {
+test('a running host stops leasing when the installation retires phone agents, and goes on when the name is gone', async () => {
   const sent = []
+  let named = ['platform_models'], unreadable = false
   const cloud = createPhoneAgentCloud(config, () => undefined, async (url, init) => {
     if (String(url).endsWith('/auth/v1/user')) return response({ id: ownerId })
-    if (String(url).endsWith('/rest/v1/rpc/capabilities')) return response({ release: 'test', capabilities: ['platform_models', 'phone_agents_stopped'] })
+    if (String(url).endsWith('/rest/v1/rpc/capabilities')) {
+      if (unreadable) throw new Error('offline')
+      return response({ release: 'test', capabilities: named })
+    }
     if (String(url).includes('model-access')) sent.push(JSON.parse(init.body).action)
     return response({})
   })
+  const retired = action => assert.rejects(cloud.modelAccess({ action }), error => error.code === 'phone_agents_stopped')
   try {
     await cloud.start()
-    for (const action of ['issue', 'renew']) await assert.rejects(cloud.modelAccess({ action }), error => error.code === 'phone_agents_stopped')
+    await cloud.modelAccess({ action: 'issue' })
+    named = ['platform_models', 'phone_agents_stopped']
+    for (const action of ['renew', 'issue']) await retired(action)
     for (const action of ['catalog', 'checkpoint', 'revoke']) await cloud.modelAccess({ action })
-    assert.deepEqual(sent, ['catalog', 'checkpoint', 'revoke'])
+    unreadable = true
+    await retired('issue')
+    unreadable = false
+    named = ['platform_models']
+    await cloud.modelAccess({ action: 'issue' })
+    // Where neither is named, a read that fails leaves the answer in hand standing.
+    unreadable = true
+    await cloud.modelAccess({ action: 'renew' })
+    assert.deepEqual(sent, ['issue', 'catalog', 'checkpoint', 'revoke', 'issue', 'renew'])
   } finally { await cloud.close() }
 })
