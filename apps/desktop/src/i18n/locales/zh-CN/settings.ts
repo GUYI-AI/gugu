@@ -923,6 +923,7 @@ export default {
       "server": "服务器",
       "cloud": "咕咕云",
       "cloudComputer": "你的咕咕",
+      "boughtComputer": "云电脑",
       "phone": "手机"
     },
     "lastSeen": "上次在线 {{time}}",

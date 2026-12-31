@@ -7,7 +7,6 @@ import { Unknown } from '@/components/ui/Unknown'
 import { cloudComputerUsage, useCloudComputerUsage, useMyCloudComputer } from '@/lib/billing/myCloudComputer'
 import { cloudComputer, useCloudComputer } from '@/lib/devices/cloudComputer'
 import { refreshFailure, retryOf, valueOf } from '@/lib/replica'
-import { messageForUser } from '@/lib/userFacingError'
 import '@/i18n/registerCloudComputersCatalog'
 import type { AgentOnComputer } from './agents'
 import { BuyPage } from './BuyPage'
@@ -17,6 +16,7 @@ import { ManagePage } from './ManagePage'
 import { SparePage } from './SparePage'
 import type { CloudComputerData } from './data'
 import { cloudComputerView } from './view'
+import { cloudComputerErrorText } from './words'
 
 type Props = {
   /** 在这台云电脑上新建一个智能体;带一句话 = 先填进输入框。 */
@@ -47,7 +47,7 @@ function LoadFailure({ reading }: { reading: ReturnType<typeof useMyCloudCompute
   const error = reading && refreshFailure(reading)
   return (
     <div className="p-4">
-      <ReadFailed kind="page" message={t('loadFailed')} advice={error ? messageForUser(error) : undefined}
+      <ReadFailed kind="page" message={t('loadFailed')} advice={error ? cloudComputerErrorText(t, error) : undefined}
         onRetry={(reading && retryOf(reading)) ?? (() => cloudComputer.refresh())} />
     </div>
   )

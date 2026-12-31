@@ -923,6 +923,7 @@ export default {
       "server": "Server",
       "cloud": "Gugu Cloud",
       "cloudComputer": "Gugu",
+      "boughtComputer": "Cloud computer",
       "phone": "Phone"
     },
     "lastSeen": "Last online {{time}}",

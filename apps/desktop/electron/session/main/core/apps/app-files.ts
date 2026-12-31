@@ -73,6 +73,7 @@ import { hearElsewhere, localRootOf } from './app-workspace-location';
 import { windowWorkspaceRequest } from './app-workspace-account';
 import { APP_OPEN_IN_MENU_METHOD, APP_REMEMBER_OPEN_IN_METHOD } from '@shared/extensions/host-actions';
 import { isValidOpenInAppId } from '@shared/openInApps';
+import { rememberSavedFile } from './folder-file-actions';
 
 /**
  * The enabled Apps, read once per listing: a list of a hundred files asks for each of its rows in one synchronous pass.
@@ -1194,6 +1195,11 @@ export function stopAppFileDownload(page: DesktopFilePage, args: { transferId?: 
 
 /** `wx`: written only where nothing is yet, not even a link to elsewhere; that one call is what finds the name free (`EEXIST`). */
 async function saveTo(source: SaveSource, filePath: string, flag: 'w' | 'wx', saving?: Saving): Promise<void> {
+  await writeSaved(source, filePath, flag, saving);
+  await rememberSavedFile(filePath);
+}
+
+async function writeSaved(source: SaveSource, filePath: string, flag: 'w' | 'wx', saving?: Saving): Promise<void> {
   if (source.kind === 'text') return fs.writeFile(filePath, source.text, { encoding: 'utf8', flag });
   if (source.kind === 'bytes') return fs.writeFile(filePath, source.bytes, { flag });
   if (source.kind === 'pieces') return savePieces(source.page, source.ref, filePath, flag, saving);

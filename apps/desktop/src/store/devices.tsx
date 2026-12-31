@@ -7,6 +7,9 @@ import { rendererLogger } from '../lib/log'
 import { partitionPhones, sortDevices } from '../lib/devicesSort'
 import { usePhoneAgentsOffered } from '@/lib/devices/phoneAgentsOffered'
 import { useLocale } from '../i18n'
+import { i18n } from '@/i18n/runtime'
+import '@/i18n/registerCloudComputersCatalog'
+import { withBoughtComputerName } from '../lib/cloudComputerDevice'
 import { usePhoneHostIdentity } from '../mobile/local-agent/usePhoneHostIdentity'
 import { useAuth } from './auth'
 import { useChatStore } from './chatContext'
@@ -193,14 +196,17 @@ export function DevicesProvider({ children, active = true }: { children: React.R
   // #7199 云电脑那一行补上「休眠中 / 正在唤醒 / 运行中」;状态不参与排序,顺序沿用上面那一次。
   const listedHere = useMemo(
     () =>
-      withCloudComputerPresence(
-        // SSH list not read yet (first run only: it is kept across restarts): each row shows its own cloud heartbeat (its value, not a default).
-        sshMachineIds ? withSshLinkOnline(devices, sshMachineIds, linkProblems) : devices,
-        cloudSnapshot,
-        serverNow(),
-        refused?.deviceId ?? null,
+      withBoughtComputerName(
+        withCloudComputerPresence(
+          // SSH list not read yet (first run only: it is kept across restarts): each row shows its own cloud heartbeat (its value, not a default).
+          sshMachineIds ? withSshLinkOnline(devices, sshMachineIds, linkProblems) : devices,
+          cloudSnapshot,
+          serverNow(),
+          refused?.deviceId ?? null,
+        ),
+        i18n.t('title', { ns: 'cloudComputers', lng: resolvedLocale }),
       ),
-    [devices, sshMachineIds, linkProblems, cloudSnapshot, refused?.deviceId],
+    [devices, sshMachineIds, linkProblems, cloudSnapshot, refused?.deviceId, resolvedLocale],
   )
 
   // #7199 手机(只被调动作,不是运行位置)单独一份:设置 → 设备列它,「在哪跑」、侧栏、各处机器选择只读 machines。

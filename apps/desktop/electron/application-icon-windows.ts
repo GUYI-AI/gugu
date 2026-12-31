@@ -44,6 +44,19 @@ function installedApplication() {
   return { local, install }
 }
 
+// Only the resource IDs touched by this installation are kept, outside userData
+// because that changes on a server switch.
+function receiptPath(local: string, appId: string): string {
+  return win32.join(local, 'gugu', 'application-icons', appId + '.json')
+}
+
+// The taskbar button keeps the icon its window first appeared with, so a cold
+// start has to paint the last choice before any window is created.
+export function rememberedWindowsApplicationIcon(): unknown {
+  const { local, install } = installedApplication()
+  return install && local ? readStateFile(receiptPath(local, install.appId)).current : undefined
+}
+
 async function applyWindowIcon(path: string, install?: WindowsInstallation) {
   const stock = path === process.execPath
   if (active?.path !== path && (active || !stock)) {
@@ -71,18 +84,18 @@ async function applyIcon(id: string, assetDirectory: string): Promise<void> {
   // Install the first window's icon synchronously. Yield before touching
   // Explorer so the desktop does not wait for shortcut reconciliation.
   await new Promise<void>(resolve => setImmediate(resolve))
-  // @@@windows-icon-restore - userData changes on a server switch. Keep
-  // only the resource IDs touched by this installation outside that scope.
-  // A later build may have an empty catalogue and no longer ship these files.
-  const receipt = win32.join(local, 'gugu', 'application-icons', install.appId + '.json')
-  const stored = readStateFile(receipt).icons
-  const previous: string[] = Array.isArray(stored) ? stored.filter(iconId) : []
+  // @@@windows-icon-restore - a later build may have an empty catalogue and no
+  // longer ship the files these IDs name.
+  const receipt = receiptPath(local, install.appId)
+  const stored = readStateFile(receipt)
+  const previous: string[] = Array.isArray(stored.icons) ? stored.icons.filter(iconId) : []
   if (id === 'default' && !previous.length) return
   // Record before the first change, so an interrupted update can be
   // repaired on the next launch. No shortcut or icon file is ever deleted.
-  if (id !== 'default' && !previous.includes(id)) {
+  const current = id === 'default' ? undefined : id
+  if (stored.current !== current || (current && !previous.includes(current))) {
     mkdirSync(win32.dirname(receipt), { recursive: true })
-    writeStateFile(receipt, { icons: [...previous, id] })
+    writeStateFile(receipt, { icons: [...new Set(current ? [...previous, current] : previous)], current })
   }
   await updateWindowsApplicationShortcuts(shell, install, app.getPath('desktop'), app.getPath('appData'),
     previous.map(value => win32.join(assetDirectory, value + '.ico')), path)

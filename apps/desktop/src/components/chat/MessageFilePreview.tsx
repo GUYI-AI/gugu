@@ -1,4 +1,4 @@
-import { SquareArrowRight } from '@/lib/icons'
+import type { LocalFile } from './fileTarget'
 import { ConnectionStatus } from '@/components/connection/ConnectionStatus'
 import type { MessageItem } from '@gugu/core/shared/types/chat'
 import { messageActionItems } from './messageActionItems'
@@ -70,8 +70,8 @@ export interface HostedPreviewSource {
   unreadableAction?: ReactNode
   /** Absent: this file has no address the system's programs can reach. */
   openExternal?: () => void
-  /** The programs of this computer it opens in. */
-  openIn?: readonly { key: string; label: string; open: () => void }[]
+  /** It is a file of this computer: its menu has this computer's rows. */
+  local?: LocalFile
   download?: () => void
 }
 export type HostedPreviewFile = Omit<PreviewFile, 'source' | 'document'> & { source: HostedPreviewSource; document?: undefined }
@@ -546,9 +546,9 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
   const download = () => {
     if (missing) return
     if (file.source.kind === 'hosted' && file.source.download) { file.source.download(); return }
-    // A chat's file is saved the one way a message's Download saves it (main, from this machine's copy, on the desktop);
-    // what is only here (a copy this device is sending, a folder document's text) is saved from the page.
-    void (file.source.kind === 'hosted' || file.document || sentFileCopy(file.source, revisionSha(file.fileMetadata))
+    // A chat's file, a text document too, is saved the one way a message's Download saves it (main, from this machine's
+    // copy, on the desktop); what names no chat file (a draft, a workspace file) is saved from the page.
+    void (file.source.kind === 'hosted' || file.source.kind === 'url' && sentFileCopy(file.source, revisionSha(file.fileMetadata))
       ? saveWithFeedback(key, savedName, async task => task.save((await previewBytes(file, { progress: task.progress })).blob, savedName))
       : downloadAttachment(file.source, savedName)).catch((error: unknown) => {
       if (rememberMissing(error)) return
@@ -557,8 +557,6 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
     })
   }
   const actions = messageActionItems({ isRetracted: !!message?.retracted_at, content: message?.content ?? null, onForward: !readOnly && message && onForward ? () => onForward(message) : undefined, onDownload: missing ? undefined : download, onShowInFolder }, t)
-  // The opener's programs as it names them now: they can arrive after the bytes (the system's list is asked as the file opens).
-  if (openedFile.source.kind === 'hosted' && !missing) for (const app of openedFile.source.openIn ?? []) actions.push({ key: `open-in-${app.key}`, icon: SquareArrowRight, label: app.label, onSelect: app.open })
   const connection = besideOffline ? <ConnectionStatus state="device_offline" subject={besideOffline.machine || t('attachmentView.holderMachine')} testId="message-file-preview-connection" /> : undefined
   // `key`: a read again (the machine back) gives the HTML preview a new registration, so its files are asked for again.
   const shown = read?.binary ? 'unsupported' : read?.text ? 'text' : kind
@@ -581,5 +579,5 @@ export function MessageFilePreview({ file: openedFile, mobile = false, fill = fa
       sends: true,
     }
   }, [readOnly, hostedSelectable, itemId, conversationChat, file.fileName])
-  return <MessageFilePreviewPanel fileSource={!mobile && !missing && !file.document && file.source.kind !== 'hosted' ? file.source : undefined} selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoPlay={videoPlayed} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
+  return <MessageFilePreviewPanel fileSource={mobile || missing ? undefined : file.source.kind === 'hosted' ? file.source.local : file.source} selectable={selectable} key={attempt} {...(file.source.kind === 'hosted' ? { folders: file.source.folders, annotation: readOnly ? undefined : file.source.annotation, unreadableAction: file.source.unreadableAction, ...(file.source.edit ? { onEdit: file.source.edit } : {}) } : {})} {...(shown === 'image' ? { onOpenImage: openInViewer } : {})} connection={connection} onReadAgain={read?.retryable && !waitingFor && file.source.kind !== 'hosted' ? readAgain : undefined} registerHtml={registerHtml} at={at} viewerRef={canQuote ? viewerRef : undefined} fill={fill} tabbed={tabbed} mobile={mobile} file={file} kind={shown} content={read?.content ?? null} videoUrl={read?.videoUrl} videoStartAt={videoStartAt} onVideoLoaded={(video) => { shownVideo.current = video; markLoad(); setVideoStartAt(undefined) }} onVideoWaiting={videoWaiting} onVideoPlay={videoPlayed} onVideoError={renewVideo} loading={(kind !== 'unsupported' || readsUnknown) && read === null} loadingQuiet={!slow && !progress} {...progressOf(progress, file.sizeBytes, t)} error={read?.error} onBack={onBack} onClose={onClose} actions={actions} onOpenExternal={missing || file.document || (file.source.kind === 'url' && file.source.url.startsWith('blob:')) || (file.source.kind === 'hosted' ? !file.source.openExternal : shown === 'unsupported' || !platform.capabilities.externalFileOpen) ? undefined : openExternal} />
 }

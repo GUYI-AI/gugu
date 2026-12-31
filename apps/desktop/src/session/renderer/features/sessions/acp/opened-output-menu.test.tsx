@@ -40,6 +40,7 @@ function Probe() {
 }
 
 beforeEach(async () => {
+  vi.stubGlobal('electronAPI', {});
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement('div');
   document.body.append(container);
@@ -51,6 +52,7 @@ afterEach(async () => {
   container.remove();
   menu = null;
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const copyPath = () => translateSessionMessage('session.copyPath');
@@ -66,7 +68,7 @@ it.each([
   expect(menu!.menu).toBeNull();
 });
 
-it('a file this computer can open keeps the Open with menu, Copy path among its rows', async () => {
+it('a file this computer can open gets the menu every file has', async () => {
   mocks.place = workspace;
   const output = { kind: 'file' as const, path: 'notes.md' };
   expect(menu!.commands.outputOpenMode!(output)).toEqual({ label: translateSessionMessage('transcript.outputMode.choose'), menu: true });
@@ -74,6 +76,7 @@ it('a file this computer can open keeps the Open with menu, Copy path among its 
   document.body.append(anchor);
   await act(async () => menu!.commands.onOutputMenu!({ output, itemId: 'turn-1', anchor }));
   expect(mocks.clipboard).not.toHaveBeenCalled();
-  expect(document.querySelector('[data-testid="opened-output-menu"]')?.textContent).toContain(copyPath());
+  expect([...document.querySelectorAll<HTMLElement>('[data-testid="opened-output-menu"] [data-testid^="file-"]')].map((row) => row.dataset.testid))
+    .toEqual(['file-open-with', 'file-reveal', 'file-copy']);
   anchor.remove();
 });

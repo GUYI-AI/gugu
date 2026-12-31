@@ -3,6 +3,7 @@ import { page, cdp, userEvent } from 'vitest/browser';
 import type { ProjectionHost } from '../../../app-runtime/projection-source';
 import { type ProjectionHostPacket, type ProjectionViewerPacket } from '@shared/extensions/projection-protocol';
 import { browserPageActionCaption, browserPageAskWords } from '@shared/browser-page-feedback';
+import { installProjectionPresentation } from '../../../app-runtime/projection-presentation-view';
 import { mountProjection } from '../../../app-runtime/projection-view';
 
 let close: (() => Promise<void>) | undefined;
@@ -89,6 +90,31 @@ describe('shared projection surface in Chromium', () => {
     s.emit({ type: 'ask', generation: 'a', ask: null });
     expect(s.root.querySelector('[role="alertdialog"]')).toBeNull();
     expect(answers()).toHaveLength(3);
+  });
+  it('keeps one pulse only while the projection action is running', () => {
+    // Detached animations disappear from document.getAnimations() but can still wake every frame.
+    const animate = vi.spyOn(Element.prototype, 'animate');
+    const surface = document.body.appendChild(document.createElement('div'));
+    const view = installProjectionPresentation(surface, () => 'Clicking');
+    const frame = { sequence: 1, width: 640, height: 480, target: { id: 'page-1', revision: 1 } };
+    const running = { frame, action: { id: 'call', label: 'Typing', phase: 'running' as const } };
+    try {
+      expect(animate).not.toHaveBeenCalled();
+      for (const next of [{ ...running, action: { ...running.action, phase: 'done' as const } }, { frame }, null]) {
+        view.update(running);
+        const [pulse] = surface.getAnimations({ subtree: true });
+        expect(pulse!.playState).toBe('running');
+        view.update(running);
+        expect(surface.getAnimations({ subtree: true })[0]).toBe(pulse);
+        view.update(next);
+        expect(pulse!.playState).toBe('idle');
+      }
+      view.update(running);
+      const [last] = surface.getAnimations({ subtree: true });
+      view.close();
+      expect(last!.playState).toBe('idle');
+      expect(animate).toHaveBeenCalledTimes(4);
+    } finally { view.close(); }
   });
   it('keeps the same picture/input nodes while displaying only matched, passive App feedback', async () => {
     const s = await setup(false, undefined, true), image = s.root.querySelector('img'), input = s.input;

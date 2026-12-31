@@ -559,7 +559,8 @@ function DeviceRow({
   }
 
   const connection = model.connection.via
-  const kind = t(`devices.kind.${model.kind}`)
+  // A computer the account bought is called what it is; 「你的咕咕」 is the one the personal assistant lived on.
+  const kind = t(device.cloud_computer_bought ? 'devices.kind.boughtComputer' : `devices.kind.${model.kind}`)
   const method = ssh || connection === 'sshElsewhere' ? t('devices.addServer.method.ssh')
     : model.kind === 'server' && connection === 'cloud' ? t('devices.via.tunnel') : null
   const bootNotice = useDeviceBootNotice(device)

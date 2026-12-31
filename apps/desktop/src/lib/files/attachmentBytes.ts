@@ -697,6 +697,7 @@ function attachmentImageItem(source: AttachmentSource, fileName: string, origin?
     url: '', alt: fileName, file, source: origin,
     preview: preview.load, full: full.load, kept: keptOriginal(source, full),
     release: () => { preview.release(); full.release() },
+    fileSource: attachmentFileRef(source) ? source : undefined,
     resource: source.kind === 'item' ? { kind: 'file', target: { kind: 'file', itemId: source.itemId } } : undefined,
   }
   return item
@@ -734,7 +735,7 @@ export function registerAttachmentImage(thumb: HTMLImageElement, source: Attachm
     return bytes.blob
   })
   const resource = source.kind === 'item' ? { kind: 'file' as const, target: { kind: 'file' as const, itemId: source.itemId } } : undefined
-  const unregister = registerFullImage(thumb, { full: reader.load, kept: keptOriginal(source, reader) }, resource, file, origin, size)
+  const unregister = registerFullImage(thumb, { full: reader.load, kept: keptOriginal(source, reader), ...(attachmentFileRef(source) ? { fileSource: source } : {}) }, resource, file, origin, size)
   return () => { unregister(); reader.release() }
 }
 

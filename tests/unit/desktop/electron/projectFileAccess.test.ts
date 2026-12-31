@@ -649,7 +649,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     await second.dispose()
     const cloudRef = { item_id: 'remote' }, target = join(home, 'Downloads', 'saved.bin')
     await mkdir(dirname(target))
-    const reader = { actor, ref: cloudRef }
+    const reader = actor.accountId
     expect(await access.download(cloudRef, actor, async () => null, null)).toEqual({ saved: false })
     expect(await savedCopy(home, reader, sha)).toBeNull()
     await expect(stat(target)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -662,8 +662,7 @@ describe('what the window reads over the network is kept in this machine\'s file
     await access.download(cloudRef, actor, async () => target, null)
     expect(await savedCopy(home, reader, sha)).toBe(target)
     expect(await savedCopy(home, reader, '0'.repeat(64))).toBeNull()
-    expect(await savedCopy(home, { actor, ref: { item_id: 'other' } }, sha)).toBeNull()
-    expect(await savedCopy(home, { ...reader, actor: { ...actor, accountId: 'other' } }, sha)).toBeNull()
+    expect(await savedCopy(home, 'other', sha)).toBeNull()
     // The person's own file, not the cache's read-only one.
     expect((await stat(target)).mode & 0o200).toBe(0o200)
     expect(await readdir(dirname(target))).toEqual(['saved.bin'])
@@ -677,6 +676,11 @@ describe('what the window reads over the network is kept in this machine\'s file
     expect(await access.download(cloudRef, actor, async () => again, { bytes: (await access.here(sha))!, sha256: sha })).toEqual({ saved: true })
     expect(digest(await readFile(again))).toBe(sha)
     expect(await savedCopy(home, reader, sha)).toBe(again)
+    // Downloaded through a message's reference, it is on this computer for its folder item too: one record per content.
+    const viaMessage = join(home, 'Downloads', 'via-message.bin')
+    await access.download({ message_id: 'm1' } as never, actor, async () => viaMessage, { bytes: (await access.here(sha))!, sha256: sha })
+    expect(await savedCopy(home, reader, sha)).toBe(viaMessage)
+    await access.download(cloudRef, actor, async () => again, { bytes: (await access.here(sha))!, sha256: sha })
     await rm(again)
     expect(await savedCopy(home, reader, sha)).toBeNull()
     await writeFile(again, 'unrelated')

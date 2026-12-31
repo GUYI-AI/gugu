@@ -68,6 +68,7 @@ vi.mock('@main/core/workspaces/workspace-runtime', () => ({
 
 const { removeAppFile, forwardTargets, downloadAppFile, saveBytesAs, entryPath, revealAppFile, listAppFiles, writeAppFileChunk, readAppFileText, appOpenInApps, openAppFileIn, appFileHerePath, openWithTarget, watchAppFile, watchAppFolder, FORWARD_MAX_BYTES } = await import('./app-files');
 const { appFileDraft, draftHere } = await import('./app-files');
+const { setFolderFileActions } = await import('./folder-file-actions');
 const { setWindowWorkspaceRequest } = await import('./app-workspace-account');
 const { events } = await import('@main/lib/events');
 const { appFileHeardElsewhereChannel, appFileWatchElsewhereChannel, workingCopyMovedChannel } = await import('@shared/events/appEvents');
@@ -741,6 +742,16 @@ describe('saving a file', () => {
     await downloadAppFile(handed, { ref: { workspace, id: file } }, null, undefined, (at) => { saved = at; });
     expect(saved).toBe(f.dialogFile);
     expect(fs.readFileSync(f.dialogFile, 'utf8')).toBe('outside');
+  });
+
+  it('a file an App page saves is remembered as on this computer, like the menu\'s Download', async () => {
+    const recorded: string[] = [];
+    setFolderFileActions(async () => [], async () => [], async (at) => { recorded.push(at); });
+    const file = path.join(outside, 'kept.txt');
+    fs.writeFileSync(file, 'kept');
+    const handed = { pageId: 7, extensionId: 'reader', handed: { workspace, id: file }, personOpened: true } as never;
+    await downloadAppFile(handed, { ref: { workspace, id: file } }, null);
+    expect(recorded).toEqual([f.dialogFile]);
   });
 });
 

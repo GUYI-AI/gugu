@@ -119,12 +119,12 @@ export class LiveWindowConversation {
             element.dataset.liveWindowPicture = descriptor.id;
             picture = { descriptor, source: { id: descriptor.id, kind: descriptor.type === 'task-page' ? 'browser' : 'computer',
               deviceId: this.context.deviceId, sessionId: this.context.sessionId, agentId: this.context.agentId,
-              title: descriptor.title, size: descriptor.size, activity: descriptor.activity, status: 'finished' },
+              title: descriptor.title, size: null, activity: descriptor.activity, status: 'finished' },
               element, present: true, epoch: 0, view: null, viewPainted: false, watchClosed: false, opening: null, frozenView: null, zoom: { scale: 1, x: 0, y: 0 } };
             this.pictures.set(descriptor.id, picture);
           }
           picture.present = true; picture.descriptor = descriptor;
-          picture.source = { ...picture.source, title: descriptor.title, size: descriptor.size ?? picture.source.size, activity: descriptor.activity };
+          picture.source = { ...picture.source, title: descriptor.title, activity: descriptor.activity };
         }
         for (const [id, picture] of this.pictures) if (!picture.present) {
           this.freeze(picture); void picture.frozenView?.close().catch(this.report); picture.element.remove(); this.pictures.delete(id);
@@ -197,6 +197,9 @@ export class LiveWindowConversation {
                 if (picture.frozenView === previous) picture.frozenView = null;
                 void previous?.close().catch(this.report);
               }
+              // @@@size-is-the-painted-picture - A source has a size only once this view holds a picture of it, so nothing
+              // draws a box for one with nothing in it. ❌ The descriptor's size: that is the host's last frame, kept
+              // after its window is gone, when no new frame ever comes.
               picture.source = { ...picture.source, size: { width: frame.width, height: frame.height } };
               this.publish();
             }
