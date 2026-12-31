@@ -3,6 +3,7 @@ import { recordedContextUsage } from '@renderer/features/sessions/acp/recorded-c
 import { machineRpc } from './sessionpage-rpc'
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
 import { usePhoneSessionRetirement } from '@/mobile/local-agent/usePhoneSessionRetirement'
+import { AgentDetailsSheet } from '../agentsettings/AgentDetailsSheet'
 import { PhoneSessionSidebarControls } from '../../mobile/chat/PhoneSessionSidebarControls'
 import { usePhoneSessionSidebar } from '../../mobile/chat/usePhoneSessionSidebar'
 import { PhoneSessionBrowser, PHONE_SESSION_BROWSER } from './PhoneSessionBrowser'
@@ -253,6 +254,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
   const centeredHeader = mobile && appKind === null
   const contextUsage = usePhoneTitleUsage(device.device_id, session.projectId, session.conversationId, local,
     centeredHeader && !!detailsAgentId && answering && !phoneHost && session.runtime === 'acp', foregroundWorking)
+  const [openDetailsId, setOpenDetailsId] = useState<string | null>(null)
+  const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null)
+  const settingsId = mobile && !retiring.closedNotice ? detailsAgentId : null
   const menuDetails = mobile ? null : detailsAgentId
   const appNavigation = !phoneHost ? {
     appKind,
@@ -294,6 +298,7 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       {...sessionHeader}
       centeredHeader={centeredHeader}
       contextUsage={contextUsage}
+      onOpenDetails={settingsId ? () => setOpenDetailsId(settingsId) : undefined}
       detailsAgentId={centeredHeader ? detailsAgentId : null}
       title={<PhoneLiveWindowTitle name={shownName} />}
       subtitle={headerSubtitle}
@@ -316,9 +321,9 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       <div className={appKind === PHONE_SESSION_BROWSER ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
       {(
         <SessionConversation
-          permissionsInWork={mobile}
+          permissionsInWork={settingsId ? 'details' : mobile}
           closedNotice={retiring.closedNotice}
-          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
+          composerControls={mobile ? (modelControl, model) => <PhoneSessionSidebarControls key={`${session.conversationId}:${innerSidebarEntry ?? ""}`} settingsHost={settingsId ? settingsHost : undefined} sidebar={sidebar} modelControl={modelControl} model={model} liveControl={<PhoneLiveWindowControl live={live} />} nativeSkills={phoneHost ? <PhoneSessionSkills menuBar deviceId={device.device_id} sessionId={session.conversationId} online={online} busy={attention === 'running' || attention === 'waiting' || !!pendingFirstPrompt || cancelling} /> : undefined} /> : undefined}
           agentName={shownName}
           agentUserId={agentUserId}
           harness={session.harness}
@@ -361,6 +366,8 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
       </div>
       </PhoneLiveWindowSurface>
       {appKind === PHONE_SESSION_BROWSER && <PhoneSessionBrowser key={`${device.device_id}:${session.conversationId}`} deviceId={device.device_id} sessionId={session.conversationId} onSent={() => setAppKind(null)} />}
+      {settingsId && openDetailsId === settingsId && <AgentDetailsSheet agentId={settingsId} onClose={() => setOpenDetailsId(null)}
+        settings={<div ref={setSettingsHost} data-testid="agent-details-configuration" />} />}
       <SessionActions menu={sessionMenu} onArchived={onBack} appItems={appItems} canManage={canManage} detailsAgentId={menuDetails} />
     </AgentWatchScreen>
     )}

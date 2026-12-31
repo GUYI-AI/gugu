@@ -27,13 +27,13 @@ export function CreationRoleSetting() {
 const pickerLayout = { side: 'top', align: 'end', sideOffset: 8, className: 'creation-picker-popup' } as const;
 
 /** The existing picker remains the full-width hit target, including the label. */
-export function CreationSetting({ field, children }: { field: keyof typeof labels; children?: ReactNode }) {
+export function CreationSetting({ field, missing, children }: { field: keyof typeof labels; missing?: boolean; children?: ReactNode }) {
   const { translate } = useSessionMessages();
   const required = field === 'place' || field === 'harness' || field === 'model';
   const label = translate(labels[field]);
   return (
     <div className="creation-field" data-field={field} data-required={required || undefined} role="group" aria-label={label}>
-      <span className="creation-field-label">{label}{required && <span className="creation-required">*</span>}</span>
+      <span className="creation-field-label">{label}{required && missing && <span className="creation-required">*</span>}</span>
       {field === 'role' ? <button type="button" disabled title={translate('session.positionPending')}>
         <Buildings aria-hidden />{translate('session.positionEmpty')}
       </button> : children ? (

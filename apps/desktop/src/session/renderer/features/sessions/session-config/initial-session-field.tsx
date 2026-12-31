@@ -643,8 +643,8 @@ export function InitialSessionField({
           renderSelectors={selectorHost === undefined ? undefined : ({ agent, model, permission }) =>
             <>
               {selectorHost.primary && createPortal(<>
-                <CreationSetting field="harness">{agent}</CreationSetting>
-                <CreationSetting field="model">{model}</CreationSetting>
+                <CreationSetting field="harness" missing={!state.provider}>{agent}</CreationSetting>
+                <CreationSetting field="model" missing={!composerSelectedOptionId(state) && (!state.provider || !state.modelKnown || !modelOptions)}>{model}</CreationSetting>
               </>, selectorHost.primary)}
               {selectorHost.access && createPortal(<CreationSetting field="access">{permission}</CreationSetting>, selectorHost.access)}
             </>}

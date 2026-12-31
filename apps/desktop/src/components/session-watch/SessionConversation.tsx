@@ -114,7 +114,7 @@ type SessionConversationProps = {
   timelineUnavailable?: boolean
   onStop: () => void; stopping: boolean; footerNotice?: ReactNode; composerControls?: (modelControl: ReactNode, model: ExistingSessionModel) => ReactNode; onLoadOlder: (until?: string) => Promise<void>; onHeldShown?: (itemId: string) => void
   /** The phone's Work controls hold the permissions while their row shows; the key below the draft takes over while it is folded (phone-chat-dock.css). */
-  permissionsInWork?: boolean
+  permissionsInWork?: boolean | 'details'
   onAtBottom?: () => void; emptyNote?: ReactNode
   /** Drawn where the composer is, for a conversation that takes no more input. */
   closedNotice?: ReactNode
@@ -287,12 +287,11 @@ function useApplySessionDraft(editor: EditorRef, draft: SessionConversationProps
   }, [draft, onDraftApplied, draftText, setDraftText, editor])
 }
 
-function composerWorkControlsPermissions(mobile: boolean, permissionsInWork: boolean,
+function composerWorkControlsPermissions(mobile: boolean, permissionsInWork: boolean | 'details',
   composerControls: SessionConversationProps['composerControls'], options: ConversationOptions,
 ) {
-  const workOwnsPermissions = mobile && permissionsInWork && !!composerControls
-    && !!options.props.onPermissionModeChange && Object.keys(options.props.permissionModeOptions ?? {}).length > 0
-  return workOwnsPermissions
+  return mobile && !!composerControls && !!options.props.onPermissionModeChange
+    && Object.keys(options.props.permissionModeOptions ?? {}).length > 0 && permissionsInWork
 }
 
 function useSessionComposerQueue(timeline: AgentWatchTimeline,
@@ -655,7 +654,7 @@ function retrySessionConversationInput(id: string, { deviceId, sessionId, local 
 }
 
 function renderWorkComposerHeader(modelControl: ReactNode, composerControls: NonNullable<SessionConversationProps['composerControls']>,
-  options: ConversationOptions, workOwnsPermissions: boolean, workView: ExistingSessionModel['workView'],
+  options: ConversationOptions, workOwnsPermissions: boolean | 'details', workView: ExistingSessionModel['workView'],
 ) {
   return composerControls(modelControl, { workView,
         options: options.props.modelOptions, selected: options.props.selectedModel, onPick: options.props.onModelChange, onOpen: options.props.onModelMenuOpen,
@@ -715,7 +714,7 @@ function renderSessionComposer(
     addFiles: ReturnType<typeof sessionAttachmentActions>['addFiles']
     quotes: SessionQuotes
     options: ConversationOptions
-    workOwnsPermissions: boolean
+    workOwnsPermissions: boolean | 'details'
     workView: ExistingSessionModel['workView']
     slash: ReturnType<typeof useMobileSlashMenu>
     composerDraft: ConversationDraft
@@ -741,7 +740,8 @@ function renderSessionComposer(
     <input ref={input} type="file" hidden multiple onChange={event => { addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
     {phoneTray.photoInputs}
     {quotes.composer.preview}
-    <AgentConversationComposer {...options.props} {...queue.props} {...(composerControls ? {} : lockedHarness(harness))}
+    <AgentConversationComposer {...options.props} {...queue.props}
+      {...(workOwnsPermissions === 'details' ? { permissionModeOptions: undefined } : {})} {...(composerControls ? {} : lockedHarness(harness))}
       // Work holds the permissions only when it can change them; then the key below the draft gives way to it (phone-chat-dock.css).
       className={workOwnsPermissions ? 'gg-work-permissions' : undefined}
       renderPhoneHeader={composerControls ? modelControl => renderWorkComposerHeader(modelControl, composerControls, options, workOwnsPermissions, workView) : undefined}

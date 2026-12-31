@@ -86,7 +86,7 @@ const Conversation = observer((props: {sessionId: string; entry: string | null})
   <SessionConversation
   timeline={emptyAgentWatchTimeline()} deviceId="qa-device" sessionId={props.sessionId} agentName="Codex" harness="codex" nativeRecord sessionRuntime="acp" hostReachable={!actions.offline} draft={actions.sourceDraft}
   respondingItemId={null} onRespond={vi.fn()} onSend={actions.send} agentWorking={false} onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()}
-  composerControls={(modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} />}
+  composerControls={(modelControl, model) => <PhoneSessionSidebarControls settingsHost={props.sessionId === 'solo' ? null : undefined} sidebar={sidebar} modelControl={modelControl} model={model} />}
  /></AgentWatchScreen>
 })
 async function mount(sessionId:string,entry:string|null,full=false,width=390,theme:'light'|'dark'='dark', topicMemberships: ChatItem[] = [], isolatedSlashRun = false, height = 844){
@@ -309,10 +309,11 @@ it('reads on first open; native skill, provider command and saved prompt share t
  expect(actions.send.mock.calls[0]![0].trim()).toBe('$ts-check')
 })
 
-it.each([['model', /GLM-5.3/, 'room-task'], ['effort', /高/, 'room-task'], ['model', /GLM-5.3/, 'other'], ['effort', /高/, 'other']] as const)('/%s opens its Work choices, tapped or sent; with words after it, it goes to the agent', async (name, choice, sessionId) => {
+it.each([['model', /GLM-5.3/, 'room-task'], ['effort', /高/, 'room-task'], ['model', /GLM-5.3/, 'solo'], ['effort', /高/, 'solo']] as const)('/%s opens its Work choices, tapped or sent; with words after it, it goes to the agent', async (name, choice, sessionId) => {
  actions.efforts = { low: { name: '低' }, high: { name: '高' } }
  actions.advertised = ['model', 'effort', 'mcp', 'review'].map(one => ({ name: one, token: `/${one}`, description: 'agent: ' + one }))
  await mount(sessionId, sessionId === 'room-task' ? 'chat:room' : null, true, 390, 'dark', [], true)
+ if (sessionId === 'solo') expect(document.querySelector('[data-session-work]')).toBeNull()
  const sheet = page.getByTestId('agent-watch-create-controls-sheet')
  await page.elementLocator(editable()).click()
  await userEvent.keyboard('/')
@@ -320,7 +321,7 @@ it.each([['model', /GLM-5.3/, 'room-task'], ['effort', /高/, 'room-task'], ['mo
  expect([...menu()!.querySelectorAll('[role="option"]')].map(one => one.textContent)).toEqual(['/model模型', '/effort思考', expect.stringContaining('review')])
  await page.getByRole('option', { name: `/${name}` }).click()
  await expect.element(sheet.getByRole('radio', { name: choice })).toBeVisible()
- await sheet.getByRole('button', { name: '关闭' }).click()
+ await sheet.getByRole('button', { name: '关闭', exact: true }).click()
  await until('the choices are closed', () => sheet.query() === null)
  expect(editable().textContent).toBe('')
  await page.elementLocator(editable()).click()
@@ -329,7 +330,7 @@ it.each([['model', /GLM-5.3/, 'room-task'], ['effort', /高/, 'room-task'], ['mo
  await expect.element(sheet.getByRole('radio', { name: choice })).toBeVisible()
  await until('the typed command is cleared', () => editable().textContent === '')
  expect(actions.send).not.toHaveBeenCalled()
- await sheet.getByRole('button', { name: '关闭' }).click()
+ await sheet.getByRole('button', { name: '关闭', exact: true }).click()
  await until('the choices are closed again', () => sheet.query() === null)
  await page.elementLocator(editable()).click()
  await userEvent.keyboard(`/${name} high`)

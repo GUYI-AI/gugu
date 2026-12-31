@@ -690,6 +690,8 @@ const CreateOnMachine = observer(function CreateOnMachine({
   const targetBusy = creating || (submittedAttempt !== null && !otherGroupAttempt)
   const engine = options?.harnesses.find(item => item.id === harness)
   const hasTarget = deviceId && online && !(optionsError && !options)
+  const missingEngine = !phone && !engine
+  const missingModel = !selection.model && (missingEngine || !models || readingModelDefault)
   const canSetPermission = !phone && engine && createPermissionModes(engine, models, modelsState, selection).length > 0
   const controls = <>
     {errorNotice}
@@ -703,7 +705,7 @@ const CreateOnMachine = observer(function CreateOnMachine({
     {placeNotice}
     {expertNotice && <p role="status" className="gg-aw-create-blocker">{expertNotice}</p>}
     <div className="agent-creation-settings" data-testid="phone-task-target-caption">
-      <CreationSetting field="place">
+      <CreationSetting field="place" missing={!deviceId}>
         <ButtonPrimitive className={agentPlaceTriggerClassName} data-testid="phone-task-target-place"
           aria-label={folder.waiting ? translateSessionMessage('groupAgent.chooseFolder') : placeLabel(folder.where) ?? translateSessionMessage('groupAgent.chooseFolder')}
           data-collision-path={folder.collisionParent ? '' : undefined} aria-expanded={folder.control.open}
@@ -714,14 +716,14 @@ const CreateOnMachine = observer(function CreateOnMachine({
               {folder.where?.folder && <span className="gg-phone-target-device truncate">{folder.where.device}</span>}</>}
         </ButtonPrimitive>
       </CreationSetting>
-      <CreationSetting field="harness">
+      <CreationSetting field="harness" missing={missingEngine}>
         {hasTarget && <ButtonPrimitive data-testid="phone-task-target-harness" aria-haspopup="dialog"
           disabled={targetBusy || phone || !options} onClick={() => openAgentSheet.current?.('harness')}>
           <PhoneAgentsGlyph />
           <span className="truncate">{engine?.name ?? (phone ? tFlow('phoneAgent') : '—')}</span>
         </ButtonPrimitive>}
       </CreationSetting>
-      <CreationSetting field="model">
+      <CreationSetting field="model" missing={!hasTarget || missingModel}>
         {hasTarget && <ButtonPrimitive data-testid="phone-task-target-model" aria-haspopup="dialog"
           disabled={targetBusy} onClick={() => openAgentSheet.current?.()}>
           <Sparkles aria-hidden />

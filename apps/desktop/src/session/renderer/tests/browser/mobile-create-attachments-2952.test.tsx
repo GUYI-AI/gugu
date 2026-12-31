@@ -268,7 +268,8 @@ it.each(['light', 'dark'] as const)('%s: the phone omits starter chips and names
   expect([...surface.querySelectorAll('.creation-field')].map(row => row.getAttribute('data-field')))
     .toEqual(['place', 'harness', 'model', 'expert', 'access'])
   expect(surface.querySelector('[data-field="harness"]')?.getAttribute('aria-label')).toBe('智能体引擎')
-  expect(surface.querySelectorAll('.creation-required')).toHaveLength(3)
+  expect(surface.querySelectorAll('[data-required]')).toHaveLength(3)
+  expect(surface.querySelector('.creation-required')).toBeNull()
   const bar = surface.querySelector<HTMLElement>('[data-phone-inline-tools] [data-slot="composer-bar"]')!
   const bounds = bar.getBoundingClientRect()
   let edge = bounds.left

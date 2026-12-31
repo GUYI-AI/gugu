@@ -35,6 +35,7 @@ export function AgentWatchScreen({
   subtitle,
   titleLeading,
   detailsAgentId,
+  onOpenDetails,
   headerTestId,
   bodyFill,
   bodyRef,
@@ -54,6 +55,7 @@ export function AgentWatchScreen({
   subtitle?: ReactNode
   titleLeading?: ReactNode
   detailsAgentId?: string | null
+  onOpenDetails?: () => void
   headerTestId?: string
   /**
    * body 交给内容自己铺满、自己滚（时间线页用）。
@@ -79,7 +81,7 @@ export function AgentWatchScreen({
         title={detailsAgentId ? (
           <ButtonPrimitive type="button" className="gg-aw-open-details window-no-drag-region"
             data-phone-header-capsule="" aria-label={t('agentWatch.sessions.agentDetails')} data-testid="agent-watch-title-details"
-            onClick={() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentDetails, { detail: { agentUserId: detailsAgentId } }))}>
+            onClick={onOpenDetails ?? (() => window.dispatchEvent(new CustomEvent(UI_EVENTS.openAgentDetails, { detail: { agentUserId: detailsAgentId } })))}>
             {title}
             <MessageProvider locale={i18n.language} translate={translateSessionMessage}>
               <ContextUsageIndicator compact usage={contextUsage && { ...contextUsage, costSource: 'unknown' }} />

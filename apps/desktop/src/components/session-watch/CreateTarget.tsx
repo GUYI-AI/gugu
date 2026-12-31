@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { translateSessionMessage } from '@renderer/localization/locale-store'
 import { autoReviewReason } from '@renderer/features/sessions/acp/auto-review-permission-hint'
 import { useImperativeHandle, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -40,7 +41,9 @@ export type CreationConfiguration = {
  * The sheets behind a phone composer's Agent choices, and an existing session's model-and-device key below the input. A new
  * Agent has no key there: its place and its agent and model are the words above the input (owner 12-24).
  */
-export function CreateTarget({ machine, machineLabel: label, busy, configuration, newAgent, existingSession, controlsExtra, nativeSkills, liveControl, scopeChatId, conversationKey }: {
+export function CreateTarget({ settingsHost, machine, machineLabel: label, busy, configuration, newAgent, existingSession, controlsExtra, nativeSkills, liveControl, scopeChatId, conversationKey }: {
+  /** Undefined retains Work for sessions without a title details page. Null means details are closed. */
+  settingsHost?: HTMLDivElement | null
   machine: CreateMachine | undefined
   machineLabel: (device: CreateMachine['device']) => string; busy: boolean
   configuration?: CreationConfiguration; scopeChatId?: string | null
@@ -89,37 +92,40 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
     ? existingSession ? t('modelDevice') : t('agentAndModel')
     : t(view === 'harness' ? 'agent' : view)
   const select = (next: CreateSelection, modelPicked?: boolean) => { configuration?.onChange(next, modelPicked); setView('device') }
+  const inDetails = settingsHost !== undefined
+  const finishPick = () => setView(inDetails ? null : 'device')
   const workOpen = view !== null
+  const summary = <>
+    {existingSession && !existingSession.hideDevice && <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} />}
+    {(!phone || existingSession) && <Summary dimension="harness" title={t('agent')} value={existingSession?.agentName ?? selectedHarness?.name ?? tf('noMachine')} readOnly={!!existingSession} disabled={!configuration?.options} onClick={() => setView('harness')} />}
+    <Summary dimension="model" title={t('model')} value={phoneModelName(activeModelId ?? '', modelLabel || tm('agentWatch.create.modelDefault'), t)}
+      disabled={existingSession ? !Object.keys(existingModel?.options ?? {}).length : !configuration?.options} onClick={openModels} />
+    {existingModel && <PhoneThinkingOptions {...existingModel} disabled={busy} onOpenEffort={() => setView('effort')} />}
+    {!existingSession && configuration && <PhoneThinkingOptions {...thinking} disabled={busy} onOpenEffort={() => setView('effort')}
+      onEffortChange={effort => configuration.onChange({ ...configuration.selection, effort })}
+      onFastModeChange={fastMode => configuration.onChange({ ...configuration.selection, fastMode })} />}
+    {existingPermissions.length > 0 && <Summary dimension="permission" title={t('permission')}
+      value={existingModel?.detachedPermissionLabel?.name ?? existingModel?.permissionModeOptions?.[existingModel.selectedPermissionMode ?? '']?.name ?? t('permission')}
+      disabled={busy} onClick={() => setView('permission')} />}
+    {!phone && !!selectedHarness?.permissionModes.length && <Summary dimension="permission" title={t('permission')} value={configuration?.selection.permissionMode ? tm(`agentWatch.create.permission.${configuration.selection.permissionMode}.name`) : tm('agentWatch.create.modelDefault')} onClick={() => setView('permission')} />}
+    {nativeSkills}
+  </>
   return <>
     <div className="gg-phone-create-controls" data-testid="agent-watch-create-target">
       <PhoneComposerControlRow conversationKey={conversationKey ?? scopeChatId ?? undefined}>
         {controlsExtra}
-        {menu.includes('work') && <PhoneComposerControl
+        {!inDetails && menu.includes('work') && <PhoneComposerControl
           data-session-work="" label={t('modelDevice')} icon={<PhoneWorkGlyph />}
           active={workOpen} disabled={busy} menuExpanded={workOpen}
           testId="agent-watch-create-model-device" buttonRef={modelButton} onClick={() => setView('device')} />}
         {liveControl}
       </PhoneComposerControlRow>
     </div>
-    {/* New agent choices open full-width sheets; a session's chip keeps the small menu above it. */}
-    <PhoneComposerSheet open={workOpen} onClose={() => setView(null)} title={title}
-      onBack={workOpen && view !== 'device' ? () => setView('device') : undefined}
-      anchor={newAgent ? undefined : modelButton} taskPicker={newAgent} testId="agent-watch-create-controls-sheet">
-      {view === 'device' && <>
-        {existingSession && !existingSession.hideDevice && <Summary dimension="machine" title={t('device')} value={machineName} readOnly onClick={() => {}} />}
-        {(!phone || existingSession) && <Summary dimension="harness" title={t('agent')} value={existingSession?.agentName ?? selectedHarness?.name ?? tf('noMachine')} readOnly={!!existingSession} disabled={!configuration?.options} onClick={() => setView('harness')} />}
-        <Summary dimension="model" title={t('model')} value={phoneModelName(activeModelId ?? '', modelLabel || tm('agentWatch.create.modelDefault'), t)}
-          disabled={existingSession ? !Object.keys(existingModel?.options ?? {}).length : !configuration?.options} onClick={openModels} />
-        {existingModel && <PhoneThinkingOptions {...existingModel} disabled={busy} onOpenEffort={() => setView('effort')} />}
-        {!existingSession && configuration && <PhoneThinkingOptions {...thinking} disabled={busy} onOpenEffort={() => setView('effort')}
-          onEffortChange={effort => configuration.onChange({ ...configuration.selection, effort })}
-          onFastModeChange={fastMode => configuration.onChange({ ...configuration.selection, fastMode })} />}
-        {existingPermissions.length > 0 && <Summary dimension="permission" title={t('permission')}
-          value={existingModel?.detachedPermissionLabel?.name ?? existingModel?.permissionModeOptions?.[existingModel.selectedPermissionMode ?? '']?.name ?? t('permission')}
-          disabled={busy} onClick={() => setView('permission')} />}
-        {!phone && !!selectedHarness?.permissionModes.length && <Summary dimension="permission" title={t('permission')} value={configuration?.selection.permissionMode ? tm(`agentWatch.create.permission.${configuration.selection.permissionMode}.name`) : tm('agentWatch.create.modelDefault')} onClick={() => setView('permission')} />}
-        {nativeSkills}
-      </>}
+    {settingsHost && createPortal(summary, settingsHost)}
+    <PhoneComposerSheet container={settingsHost} open={workOpen} onClose={() => setView(null)} title={title}
+      onBack={!inDetails && workOpen && view !== 'device' ? () => setView('device') : undefined}
+      anchor={newAgent || inDetails ? undefined : modelButton} taskPicker={newAgent} testId="agent-watch-create-controls-sheet">
+      {view === 'device' && summary}
       {!existingSession && view === 'harness' && configuration?.options && <div role="radiogroup">
         {configuration.options.harnesses.map((one) => { const reason = harnessBlockReason(one); return <Choice key={one.id} id={one.id} dimension="harness" name={one.name}
           selected={configuration.selection.harness === one.id} disabled={!harnessUsable(one)} description={reason ? tm(`agentWatch.create.harnessStatus.${reason}`) : null}
@@ -127,18 +133,18 @@ export function CreateTarget({ machine, machineLabel: label, busy, configuration
       </div>}
       {view === 'model' && configuration && <ModelChoices sessionOptions={existingModel?.options ?? undefined} models={configuration.models} state={configuration.modelsState} selection={existingSession ? { ...configuration.selection, model: existingModel?.selected ?? null } : configuration.selection}
         harnessName={phone ? tf('phoneAgent') : selectedHarness?.name ?? configuration.selection.harness ?? ''} platformOnly={phone || selectedHarness?.chatAvailable === true && !selectedHarness.watchable}
-        onPick={(model) => { if (existingSession) { if (model !== null) existingModel?.onPick?.(model); setView('device') } else select({ ...configuration.selection, model }, true) }} onLeave={() => setView(null)}
+        onPick={(model) => { if (existingSession) { if (model !== null) existingModel?.onPick?.(model); finishPick() } else select({ ...configuration.selection, model }, true) }} onLeave={() => setView(null)}
         machine={!machine || machine.device.is_current_device ? null : machine.device.device_id} />}
       {view === 'effort' && thinking && <PhoneThinkingOptions {...thinking} fastMode={undefined} disabled={busy}
         onEffortChange={effort => {
           if (existingSession) existingModel?.onEffortChange?.(effort)
           else if (configuration) configuration.onChange({ ...configuration.selection, effort })
-          setView('device')
+          finishPick()
         }} />}
       {view === 'permission' && existingPermissions.length > 0 ? <div role="radiogroup" aria-label={t('permission')}>
         {existingPermissions.map(([id, option]) => <Choice key={id} id={id} dimension="permission" name={option.name} description={option.disabled ? translateSessionMessage('taskConfig.reviewUnavailable') : option.description}
           selected={existingModel?.selectedPermissionMode === id} disabled={busy || option.disabled}
-          onClick={() => { existingModel?.onPermissionModeChange?.(id); setView('device') }} />)}
+          onClick={() => { existingModel?.onPermissionModeChange?.(id); finishPick() }} />)}
         {existingModel?.permissionMenuFooter}
       </div> : view === 'permission' && configuration && <><div role="radiogroup">
         <Choice id="" dimension="permission" name={tm('agentWatch.create.modelDefault')} selected={!configuration.selection.permissionMode} onClick={() => select({ ...configuration.selection, permissionMode: null })} />

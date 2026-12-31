@@ -11,7 +11,7 @@ vi.mock('@renderer/localization/locale-store', () => ({ translateSessionMessage:
 vi.mock('@/components/ui/Illustration', () => ({ Illustration: () => null }));
 
 const { edition } = await import('@gugu/edition/renderer');
-const { AgentCreationBody, CreationRoleSetting } = await import('./agent-creation-body');
+const { AgentCreationBody, CreationRoleSetting, CreationSetting } = await import('./agent-creation-body');
 const { composerDrafts } = await import('./composer-drafts');
 
 const FOLDER = ['groupAgent.explainFolder', 'groupAgent.writeProgress', 'groupAgent.summarizeFile'];
@@ -89,6 +89,14 @@ it('keeps creation settings visible instead of suggesting prompts on desktop', a
   expect(settings?.isConnected).toBe(true);
   expect(row()).toBeNull();
   act(() => { composerDrafts.set(key, ''); });
+});
+
+it.each(['place', 'harness', 'model'] as const)('only marks %s while its required value is missing', async field => {
+  await act(async () => root.render(<CreationSetting field={field} missing />));
+  expect(host.querySelector('.creation-required')?.textContent).toBe('*');
+  await act(async () => root.render(<CreationSetting field={field} missing={false} />));
+  expect(host.querySelector('.creation-required')).toBeNull();
+  expect(host.querySelector('[data-required]')).not.toBeNull();
 });
 
 it.each([false, true])('shows a position only for managed accounts (managed=%s)', async managed => {

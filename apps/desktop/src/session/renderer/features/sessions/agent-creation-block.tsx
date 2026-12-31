@@ -161,6 +161,7 @@ function useAgentFolderChoice({ memoryKey, draftKey, chatId, required = false, i
   });
   return {
     choice,
+    deviceId,
     hasFolder,
     remote,
     host: context?.host ?? machineLibraryHost(null),
@@ -296,7 +297,7 @@ export const AgentCreationBlock = observer(function AgentCreationBlock({
       // On the line of the words in the box below, as the chips are (sessionComposerChipRowClassName).
       notice={<MemoryReadFailed shown={place.readFailed} retry={place.retryReads} className="px-[23px] text-start" />}
       controls={showSettings ? <>
-        <CreationSetting field="place">{place.folderPicker(lastUsedLabel)}</CreationSetting>
+        <CreationSetting field="place" missing={!place.deviceId}>{place.folderPicker(lastUsedLabel)}</CreationSetting>
         <div ref={setSelectorHost} className="contents" />
         <CreationSetting field="expert">{carried.picker}</CreationSetting>
         <CreationRoleSetting />

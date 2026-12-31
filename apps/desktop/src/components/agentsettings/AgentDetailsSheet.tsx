@@ -32,7 +32,7 @@ export type AgentDetailsSheetPage = 'instructions' | 'groups' | 'webhooks'
  * My agent's 详情 on its own: a full page on a phone, a dialog on desktop when the agent has no conversation to draw it
  * beside. 指令 / 所在的群 / Webhook open as pages of their own over it.
  */
-export function AgentDetailsSheet({ agentId, onClose }: { agentId: string; onClose: () => void }) {
+export function AgentDetailsSheet({ agentId, onClose, settings }: { settings?: ReactNode; agentId: string; onClose: () => void }) {
   const { t } = useTranslation('agents')
   const [page, setPage] = useState<AgentDetailsSheetPage | null>(null)
   const mobile = useMobileShell()
@@ -65,13 +65,14 @@ export function AgentDetailsSheet({ agentId, onClose }: { agentId: string; onClo
         ) : page === 'instructions' ? <AgentInstructionsPage agent={held} nav={nav} onBack={back} />
           : page === 'groups' ? <AgentGroupsPage agent={held} onBack={back} onOpened={onClose} />
             : page === 'webhooks' ? <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4"><AgentWebhookPane agent={held} onBack={back} /></div>
-              : <DetailsRoot agent={held} details={details} mobile={mobile} onPage={setPage} onClose={onClose} />}
+              : <DetailsRoot settings={settings} agent={held} details={details} mobile={mobile} onPage={setPage} onClose={onClose} />}
       </div>
     </Sheet>
   )
 }
 
-function DetailsRoot({ agent, details, mobile, onPage, onClose }: {
+function DetailsRoot({ agent, details, mobile, onPage, onClose, settings }: {
+  settings?: ReactNode
   agent: ContactWithProfile; details: AgentDetails; mobile: boolean; onPage: (page: AgentDetailsSheetPage) => void; onClose: () => void
 }) {
   const { t } = useTranslation('agents')
@@ -108,6 +109,7 @@ function DetailsRoot({ agent, details, mobile, onPage, onClose }: {
             {status.text}
           </div>
         </div>
+        {settings}
         <PageRow testId="agent-details-instructions" label={t('settings.instructions.title')} onClick={() => onPage('instructions')} />
         <PageRow testId="agent-details-groups" label={t('details.groups.title')} disabled={details.groups === 0} onClick={() => onPage('groups')}
           end={typeof details.groups !== 'number' ? undefined : details.groups ? t('details.groups.count', { count: details.groups }) : t('details.groups.none')} />

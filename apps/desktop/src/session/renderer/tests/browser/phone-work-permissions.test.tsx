@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { Sheet } from '@/components/ui/Sheet'
 import { afterEach, expect, it, vi } from 'vitest'
 import { bindDocumentKeys } from '@renderer/lib/commands/keyboard-dispatcher'
 import { page, userEvent } from 'vitest/browser'
@@ -54,12 +56,16 @@ let bodyClass = ''
 let bodyStyle: string | null = null
 const Conversation = observer(({ withWork = true, standalone }: { withWork?: boolean; standalone: boolean }) => {
   const sidebar = usePhoneSessionSidebar({ sessionId: 'room-task', entry: standalone ? null : 'chat:room' })
-  return <AgentWatchScreen title="权限验收任务" testId="permission-phone-work" bodyFill><SessionConversation
+  const [shown, setShown] = useState(false)
+  const [settingsHost, setHost] = useState<HTMLDivElement | null>(null)
+  return <AgentWatchScreen detailsAgentId={standalone ? 'room-agent' : null} onOpenDetails={() => setShown(true)} title="权限验收任务" testId="permission-phone-work" bodyFill><SessionConversation
     timeline={emptyAgentWatchTimeline()} deviceId="qa-permission-device" sessionId="room-task" agentName={host.selected === 'plan' ? 'Claude' : 'Codex'} harness={host.selected === 'plan' ? 'claude' : 'codex'} nativeRecord sessionRuntime="acp"
     respondingItemId={null} onRespond={vi.fn()} onSend={vi.fn()} agentWorking={false}
-    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} permissionsInWork
-    composerControls={withWork ? (modelControl, model) => <PhoneSessionSidebarControls sidebar={sidebar} modelControl={modelControl} model={model} /> : undefined}
-  /></AgentWatchScreen>
+    onStop={vi.fn()} stopping={false} onLoadOlder={vi.fn()} permissionsInWork={standalone ? 'details' : true}
+    composerControls={withWork ? (modelControl, model) => <PhoneSessionSidebarControls settingsHost={standalone ? settingsHost : undefined} sidebar={sidebar} modelControl={modelControl} model={model} /> : undefined}
+  />
+  {shown && <Sheet fullScreenMobile focusFrame onClose={() => setShown(false)} ariaLabel="详情"><div ref={setHost} /></Sheet>}
+  </AgentWatchScreen>
 })
 async function mount({ withWork = true, width = 390, standalone = false }: { withWork?: boolean; width?: number; standalone?: boolean } = {}) {
   followRendererSession('SIGNED_IN', 'owner')
@@ -82,6 +88,7 @@ async function mount({ withWork = true, width = 390, standalone = false }: { wit
   Object.assign(harness.container.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', padding: '16px' })
   await renderWithAppProviders(harness, <LocalizationProvider><SessionUiTheme theme="dark"><Conversation standalone={standalone} withWork={withWork} /></SessionUiTheme></LocalizationProvider>,
     { auth: { id: 'owner' }, chat: { chats }, contacts: { contacts: [] } })
+  if (standalone) return
   await until('native mode options read', () => host.supported
     ? !!document.querySelector('[data-slot="composer-permission-mode"]') || !!document.querySelector('[data-testid="agent-watch-create-model-device"]')
     : !!document.querySelector('[data-testid="agent-watch-create-model-device"]'))
@@ -101,9 +108,10 @@ const bottomPermission = () => document.querySelector<HTMLButtonElement>('[data-
 const bottomPermissionShown = () => bottomPermission()?.checkVisibility() === true
 const workShown = () => document.querySelector('[data-testid="agent-watch-create-model-device"]')?.checkVisibility() === true
 
-async function openPermissions() {
-  await page.getByTestId('agent-watch-create-model-device').click()
+async function openPermissions(standalone = false) {
+  await page.getByTestId(standalone ? 'agent-watch-title-details' : 'agent-watch-create-model-device').click()
   await expect.element(page.getByRole('button', { name: /思考强度.*超高/ })).toBeVisible()
+  if (standalone) expect(document.querySelector('[data-dimension="machine"]')).not.toBeNull()
   const drill = page.getByRole('button', { name: /权限.*完全访问/ })
   await expect.element(drill).toHaveTextContent('完全访问')
   expect(bottomPermissionShown()).toBe(false)
@@ -123,10 +131,13 @@ it('shows the active Plan mode in Work without making it a permission tier', asy
   expect(host.set).not.toHaveBeenCalled()
 })
 
-it.each([false, true])('can lower full access from Work (standalone: %s)', async standalone => {
+it.each([false, true])('can lower full access from the title details or fallback Work menu (standalone: %s)', async standalone => {
   await mount({ standalone })
-  if (standalone) expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull()
-  await openPermissions()
+  if (standalone) {
+    expect(document.querySelector('[data-testid="phone-room-topics"]')).toBeNull()
+    expect(workShown()).toBe(false)
+  }
+  await openPermissions(standalone)
   const selected = page.getByRole('radio', { name: /完全访问/ })
   await expect.element(selected).toHaveAttribute('aria-checked', 'true')
   if (!standalone) await page.screenshot({ path: '__screenshots__/phone-work-permission-options.png' })
