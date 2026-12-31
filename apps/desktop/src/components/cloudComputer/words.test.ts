@@ -6,7 +6,7 @@ import { cloudComputerErrorText } from './words'
 
 const refusal = (code: string) => new CloudComputerError(409, code, '服务端原话')
 const codes = ['busy', 'unavailable', 'not_open', 'not_found', 'already_exists', 'account_unsupported', 'account_banned', 'plan_required',
-  'credits_exhausted', 'expired', 'refund_due', 'refund_pending', 'membership_expired', 'unauthorized', 'network']
+  'credits_exhausted', 'expired', 'refund_due', 'refund_pending', 'membership_expired', 'unauthorized', 'network', 'target_changed', 'delete_unconfirmed']
 
 describe('cloudComputerErrorText', () => {
   it('words every known refusal from its code, in each language', () => {
