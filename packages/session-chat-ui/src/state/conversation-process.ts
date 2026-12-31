@@ -1,6 +1,7 @@
+import { isUnsettledSend } from '@gugu/session-core/session-record/reply-process';
 import { replyRoleOf } from '@gugu/session-core/session-record/turn-reply';
 import { processHookNotice } from '@session-chat/lib/hook-notice';
-import type { ChatItem, ChatMessage } from '@session-chat/model';
+import type { ChatItem, ChatMessage, TranscriptItem } from '@session-chat/model';
 
 /** A spoken reply excludes the confirmed send bubbles projected by sent-replies.ts. */
 function isSpoken(item: ChatItem): item is ChatMessage {
@@ -43,7 +44,8 @@ export function conversationOutput(items: readonly ChatItem[], live = false): { 
     sent,
     ...(stopReason ? { stopReason } : {}),
     rest: items.filter(item => !out.has(item) && !sentCalls.has(item.id)
-      && !isEmptyConversationMessage(item))
+      && !isEmptyConversationMessage(item)
+      && !(live && 'toolCallId' in item && isUnsettledSend(item as TranscriptItem)))
       .map(item => isSpoken(item) ? { ...item, conversationNarration: true } : item),
     // A send still counts as work when its output is already in a bubble.
     steps: items.filter(item => (item.kind === 'tool' || 'toolCallId' in item)

@@ -100,3 +100,28 @@ it('plays nothing while a running turn is scrolled out of view and back, or an o
   await settle();
   expect(await started(() => view.scrollToBottom())).toEqual({ moved: 0, faded: 0 });
 });
+
+it('never counts a send as a tool step, not even before its receipt', async () => {
+  const { host, state, settle } = await mount();
+  const running = { ...send, status: 'running', outputText: '' };
+  const counted: string[] = [];
+  const thought = { kind: 'thinking', id: 'th', seq: 0, text: 'Looking.', status: 'done', startedAt: Date.now(), durationMs: 1000 };
+  // The thought keeps the process line out of the exchange's fold, so its tally stays on screen.
+  for (const items of [[thought, tool('done')], [thought, tool('done'), running]]) {
+    state.transcript.activeTurn.set(live(items), 'generating');
+    await settle();
+    counted.push(...[...host.querySelectorAll<HTMLElement>('[data-row-kind="tool-run"]')].map(row => row.innerText.trim()));
+  }
+  expect(counted.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(counted), counted.join(' | ')).toEqual(new Set([counted[0]]));
+});
+
+it('draws an agent session delivery as activity from its first frame, before any directory knows the sender', async () => {
+  const { host, state, settle } = await mount();
+  const unknown = 'session:22222222-2222-4222-8222-222222222222';
+  state.transcript.activeTurn.set(live([{ kind: 'message', id: 'pong', seq: 0, role: 'user', text:
+    `<gugu_delivery route="session-direct" from="Helper" from_id="${unknown}" msg="msg:pong"><![CDATA[PONG]]></gugu_delivery>` }]), 'generating');
+  await settle();
+  expect(host.querySelector('[data-agent-activity]')).not.toBeNull();
+  expect(host.querySelector('[data-user-card]')).toBeNull();
+});

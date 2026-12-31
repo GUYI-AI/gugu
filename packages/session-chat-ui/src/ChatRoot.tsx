@@ -1630,7 +1630,7 @@ export function ChatRoot(props: ChatRootProps) {
     emitViewportProtection(nextVisible);
     seeRows();
     rowTransitions.frame({
-      model: state(), settled: committedBuild()!.indexById, settledUnits: committedUnits(), live: activeUnits(),
+      model: state(), settled: committedBuild()!, settledUnits: committedUnits(), live: activeUnits(),
       folded: (unit) => !!unit.activityFold && unit.kind !== 'agent-activity' && !viewState().isCollapsed(unit.activityFold),
     });
 

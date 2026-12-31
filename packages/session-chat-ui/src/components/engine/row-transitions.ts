@@ -17,14 +17,17 @@ import { defaultReducedMotion } from './tween-defaults';
 
 /** The curve of `easeOutCubic`, which the height tween uses. */
 const EASING = 'cubic-bezier(0.215, 0.61, 0.355, 1)';
+const GLIDE = 'row-glide';
+/** A process line that becomes the head of its bubble is the same line to the reader, under another id. */
+const identity = (id: string): string => id.replace(/:head$/, '');
 
 const LOOKUP = /^(id|data-(index|item-id|row-kind|collapse-id|msg-id|message-.*|folded-read-ids|agent-conversation-message|agent-activity|user-card|gg-copy|conversation-.*|rv-.*|testid))$/;
 
 export type RowList = {
   /** The conversation on screen; a different one is not a change of this one. */
   model: object;
-  /** Index of the settled rows by unit id. A new object exactly when the settled rows changed. */
-  settled: ReadonlyMap<string, number>;
+  /** A new object exactly when the settled rows changed. */
+  settled: object;
   settledUnits: readonly RenderUnit[];
   /** The rows of the running turn. */
   live: readonly RenderUnit[];
@@ -32,8 +35,18 @@ export type RowList = {
   folded: (unit: RenderUnit) => boolean;
 };
 
-/** A row as a frame painted it. The nodes stay intact after the list drops them, so a copy can be taken then. */
-type Painted = { element: HTMLElement; top: number; height: number; content: Element | null; style: string; clip: string };
+/**
+ * A row as a frame placed it: `top` is where the layout put it, `offset` how far the running transition had it from
+ * there. The two are kept apart, so a position is never recorded mid-flight and then read as where the row lives.
+ * The nodes stay intact after the list drops them, so a copy can be taken then.
+ */
+type Painted = { element: HTMLElement; top: number; offset: number; height: number; content: Element | null; style: string; clip: string };
+
+/** How far the running glide has this row from its layout position. */
+const offsetOf = (element: HTMLElement): number => {
+  if (!element.getAnimations().length) return 0;
+  return Number.parseFloat(getComputedStyle(element).translate.split(' ')[1] ?? '') || 0;
+};
 
 export type RowTransitions = {
   /** Call at the end of every frame, once the rows are placed and the scroll position is projected. */
@@ -46,8 +59,17 @@ export function createRowTransitions(host: {
   viewport: () => HTMLElement | undefined;
   shown: () => boolean;
 }): RowTransitions {
-  let model: object | undefined, settled: RowList['settled'] | undefined, liveKey = '', live: ReadonlySet<string> = new Set();
+  let model: object | undefined, settled: object | undefined, liveKey = '';
+  // The row ids of the list as last seen: what a row has to be in to count as already part of the conversation.
+  let settledIds: ReadonlySet<string> = new Set(), live: ReadonlySet<string> = new Set();
   let painted = new Map<string, Painted>();
+  // The fading pictures of rows that left, each with the screen position it keeps while the list moves under it.
+  const leaving = new Map<HTMLElement, number>();
+
+  const pin = (): void => {
+    const origin = leaving.size ? host.canvas()?.getBoundingClientRect().top : undefined;
+    if (origin !== undefined) for (const [copy, top] of leaving) copy.style.transform = `translateY(${top - origin}px)`;
+  };
 
   const paint = (): void => {
     const next = new Map<string, Painted>();
@@ -56,25 +78,30 @@ export function createRowTransitions(host: {
       if (!rect.height) continue;
       // A closing fold unmounts what the row drew, so hold on to it and to the styles that showed it.
       const content = element.firstElementChild?.firstElementChild ?? null;
-      next.set(id, { element, top: rect.top, height: rect.height, content,
+      const offset = offsetOf(element);
+      next.set(identity(id), { element, top: rect.top - offset, offset, height: rect.height, content,
         style: content?.getAttribute('style') ?? '', clip: content?.firstElementChild?.getAttribute('style') ?? '' });
     }
     painted = next;
   };
 
   const frame = (list: RowList): void => {
-    if (!host.shown()) { painted = new Map(); model = undefined; return; }
+    // Nothing is drawn, or the document has no animations to play (a test DOM).
+    if (!host.shown() || !('getAnimations' in Element.prototype)) { painted = new Map(); model = undefined; return; }
     // The running turn is short, and a streamed token changes neither its ids nor the settled rows.
     const key = list.live.map(unit => `${unit.id}${list.folded(unit) ? '-' : ''}`).join('\n');
-    const changed = model === list.model && (settled !== list.settled || liveKey !== key);
-    const wasSettled = settled, wasLive = live;
+    const sameModel = model === list.model, grown = settled !== list.settled;
+    const changed = sameModel && (grown || liveKey !== key);
+    const wasSettled = settledIds, wasLive = live;
     model = list.model; settled = list.settled; liveKey = key;
-    if (changed || wasSettled !== list.settled) live = new Set(list.live.map(unit => unit.id));
-    const known = (id: string) => wasSettled!.has(id) || wasLive.has(id);
+    if (grown) settledIds = new Set(list.settledUnits.map(unit => identity(unit.id)));
+    if (grown || changed) live = new Set(list.live.map(unit => identity(unit.id)));
+    const known = (id: string) => wasSettled.has(id) || wasLive.has(id);
     // Settled history that changes with no turn running, or grows at its top, is a load and not an event.
     const loaded = !(wasLive.size || list.live.length)
-      || (wasSettled !== list.settled && !!wasSettled?.size && !!list.settledUnits[0] && !known(list.settledUnits[0].id));
+      || (grown && !!wasSettled.size && !!list.settledUnits[0] && !known(identity(list.settledUnits[0].id)));
     if (changed && !loaded && !defaultReducedMotion()) play(painted, known);
+    pin();
     paint();
   };
 
@@ -83,9 +110,12 @@ export function createRowTransitions(host: {
     if (!canvas || !viewport) return;
     const limit = viewport.clientHeight;
     const after = [...host.rows]
-      .map(([id, element]) => ({ id, element, rect: element.getBoundingClientRect() }))
-      .filter(row => row.rect.height)
-      .sort((a, b) => a.rect.top - b.rect.top);
+      .map(([id, element]) => {
+        const rect = element.getBoundingClientRect(), offset = offsetOf(element);
+        return { id: identity(id), element, offset, top: rect.top - offset, height: rect.height };
+      })
+      .filter(row => row.height)
+      .sort((a, b) => a.top - b.top);
     const stayed = after.filter(row => before.has(row.id));
     // No drawn row survived: the conversation was replaced, not changed.
     if (!stayed.length) return;
@@ -93,9 +123,10 @@ export function createRowTransitions(host: {
     const timing: KeyframeAnimationOptions = { duration: collapseAnimationDefaults.durationMs, easing: EASING };
     let shift = 0;
     let seenStaying = false;
-    for (const { id, element, rect } of after) {
+    for (const { id, element, offset, top } of after) {
       const old = before.get(id);
-      if (old) { shift = old.top - rect.top; seenStaying = true; }
+      // From where it is on screen now (the old place plus what is left of its glide) to where the layout has it.
+      if (old) { shift = old.top + offset - top; seenStaying = true; }
       // New to the conversation, and not above everything that was there (an older page).
       else if (!known(id)) {
         if (seenStaying) element.animate([{ opacity: 0 }, { opacity: 1 }], timing);
@@ -103,19 +134,20 @@ export function createRowTransitions(host: {
       }
       // A row that was off screen moves with the row above it.
       if (Math.abs(shift) >= 1 && Math.abs(shift) <= limit) {
-        element.animate([{ translate: `0 ${shift}px` }, { translate: '0 0' }], timing);
+        // One glide per row: the new one starts where the old one is, and replaces it.
+        for (const running of element.getAnimations()) if (running.id === GLIDE) running.cancel();
+        element.animate([{ translate: `0 ${shift}px` }, { translate: '0 0' }], { ...timing, id: GLIDE });
       }
     }
 
-    const origin = canvas.getBoundingClientRect().top;
     const drawn = new Set(after.map(row => row.id));
     for (const [id, old] of before) {
       if (drawn.has(id)) continue;
       const copy = copyOf(old);
-      copy.style.transform = `translateY(${old.top - origin}px)`;
+      leaving.set(copy, old.top + old.offset);
       canvas.appendChild(copy);
       const fade = copy.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, fill: 'forwards' });
-      fade.onfinish = fade.oncancel = () => copy.remove();
+      fade.onfinish = fade.oncancel = () => { leaving.delete(copy); copy.remove(); };
     }
   };
 

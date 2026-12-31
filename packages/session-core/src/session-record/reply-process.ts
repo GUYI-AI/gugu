@@ -162,6 +162,17 @@ export function messageSendTargetOf(item: TranscriptItem, inputs?: TurnInputs): 
   return typeof args?.chat_id === 'string' && args.chat_id.trim() ? chatSendTarget(args, item, inputs) : null;
 }
 
+const SENDING_TOOLS: ReadonlySet<string> = new Set([...FILE_SEND_TOOLS, 'widget_send', 'session_message']);
+
+/**
+ * A send still in flight, known by the tool it calls: what it is does not wait for its receipt. A surface that draws a
+ * delivered send as a message never draws it as a tool step first and then takes it back out.
+ */
+export function isUnsettledSend(item: TranscriptItem): boolean {
+  return item.kind === 'mcp-tool-call' && item.status !== 'done' && item.status !== 'error' && !item.parentToolCallId
+    && isGuguServer(item.server) && SENDING_TOOLS.has(catalogCall(item.tool, item.rawInput)?.tool ?? item.tool);
+}
+
 /** A top-level send with readable text. Failed, nested or truncated sends stay as tool rows. */
 export function agentSendOf(item: TranscriptItem, inputs?: TurnInputs): AgentSend | null {
   if (!('toolCallId' in item) || item.status === 'error') return null;

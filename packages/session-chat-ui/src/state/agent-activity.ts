@@ -43,9 +43,11 @@ export function incomingActivity(item: ChatMessage, ctx: ActivityContext, live =
   if (!segments?.length || segments.some(part => {
     const facts = part.facts;
     if (!facts?.fromId) return true;
-    // Legacy session-direct envelopes omit from_type. The existing identity directory/roster
-    // may still prove the sender is an agent; absence of both facts remains unknown and visible.
-    return facts.fromType ? facts.fromType !== 'agent' : ctx.actor?.(facts.fromId)?.type !== 'agent';
+    // Session-direct envelopes omit from_type, and only an agent's session sends on that route: the delivery says what
+    // it is, so it never lands as a person's bubble and turns into activity once a directory answers.
+    // Elsewhere the identity directory may prove it; absence of both facts remains unknown and visible.
+    return facts.fromType ? facts.fromType !== 'agent'
+      : facts.route !== 'session-direct' && ctx.actor?.(facts.fromId)?.type !== 'agent';
   })) return null;
   const actors = segments.map(part => actor(part.facts!.fromId!, ctx, part.facts!.from));
   if (actors.some(value => !value)) return null;

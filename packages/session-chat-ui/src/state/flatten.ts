@@ -16,7 +16,7 @@ import { continuedActivityHeader, foldActivityUnits, hasUnconfirmedSend, incomin
  */
 
 import { isDeliveryEnvelope } from '@gugu/core/local/agent/deliveryEnvelope';
-import { agentSendOf, turnInputs, type TurnInputs } from '@gugu/session-core/session-record/reply-process';
+import { agentSendOf, isUnsettledSend, turnInputs, type TurnInputs } from '@gugu/session-core/session-record/reply-process';
 import { conversationGaps, resolveSeamGap } from '@session-chat/core/spacing';
 import type { FoldGate, ItemSegmenter, Margin, RenderUnit, SegmentCtx } from '@session-chat/core/units';
 import { hasConversationActions, RUN_LOG_GAP, runLogType } from '@session-chat/components/rows/message/conversation-body';
@@ -433,7 +433,8 @@ function projectGroup(group: DisplayTurnGroup | undefined, ctx: SegmentCtx, segm
           if (summary) processItem({ ...summary, id: `${block.id}:file-changes` }, undefined, owner);
           hasArtifacts = summary !== null;
         };
-        if (!output.reply && activityEvent && !ops.length) {
+        // A send in flight is no step, but its segment still has to carry the exchange's line.
+        if (!output.reply && activityEvent && !ops.length && !(block.live && block.items.some(item => isUnsettledSend(item as TranscriptItem)))) {
           emitOutputs();
           emitArtifacts();
           activityEvent = undefined;
