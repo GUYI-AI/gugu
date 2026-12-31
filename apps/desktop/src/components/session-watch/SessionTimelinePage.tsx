@@ -1,3 +1,4 @@
+import { replica, useReplica } from '@/lib/replica'
 import { recordedContextUsage } from '@renderer/features/sessions/acp/recorded-context-usage'
 import { machineRpc } from './sessionpage-rpc'
 import { wakeCreditPrompt } from '@/lib/billing/creditExhaustion'
@@ -368,19 +369,20 @@ export const SessionTimelinePage = observer(function SessionTimelinePage({
 // PeekSessionTimeline draws this page through the registry: importing it there would close a cycle back through SessionAppFrame.
 registerSessionTimelinePage(SessionTimelinePage)
 
-// Read the host's saved usage on entry and after each turn, never on streaming deltas.
+const phoneTitleUsage = replica({
+  name: 'phoneTitleUsage',
+  scope: 'account',
+  networkMode: 'always',
+  fresh: 0,
+  read: async (_owner: string, deviceId: string, projectId: string, sessionId: string, local: boolean) => {
+    const [record] = await machineRpc(deviceId, local).sessions.getUnarchivedSession(projectId, sessionId)
+    const usage = recordedContextUsage(record, null)
+    return usage ? { used: usage.contextUsed, size: usage.contextSize } : null
+  },
+})
+
+// Keep the last reading during a turn and refresh once when the host finishes.
 function usePhoneTitleUsage(deviceId: string, projectId: string, sessionId: string, local: boolean, enabled: boolean, working: boolean) {
-  const [reading, setReading] = useState<{ key: string; used: number; size: number } | null>(null)
-  const key = JSON.stringify([deviceId, projectId, sessionId])
-  useEffect(() => {
-    if (!enabled || working) return
-    let active = true
-    void machineRpc(deviceId, local).sessions.getUnarchivedSession(projectId, sessionId).then(([record]) => {
-      if (!active) return
-      const usage = recordedContextUsage(record, null)
-      setReading(usage ? { key, used: usage.contextUsed, size: usage.contextSize } : null)
-    }, () => { if (active) setReading(null) })
-    return () => { active = false }
-  }, [deviceId, projectId, sessionId, local, enabled, working, key])
-  return enabled && reading?.key === key ? reading : null
+  const reading = useReplica(phoneTitleUsage, enabled ? [deviceId, projectId, sessionId, local] : null, { read: !working })
+  return reading.state === 'value' ? reading.value : null
 }
