@@ -12,13 +12,15 @@ type RedactionReplacement = string | ((substring: string, ...args: string[]) => 
 const SECRET_KEY_NAMES =
   'authorization|api[_-]?key|token|password|passphrase|secret|access[_-]?token|refresh[_-]?token|client[_-]?secret|(?:set-)?cookie';
 
+/** The words that mark a name as holding a secret, for log lines, reports and object fields alike. */
+const SECRET_WORDS =
+  'token|secret|password|passwd|passphrase|pwd|authorization|cookie|credential|signature|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret[_-]?key|private[_-]?key|session[_-]?key';
+
 /**
- * A longer name that ends in a secret word: `DB_PASSWORD`, `github_token`, `openai_api_key`.
- * Both repeats are bounded: a hyphen starts a new match, so an unbounded one reads a long hyphenated
- * line once per hyphen, and every log line passes through here.
+ * A name that ends in a secret word, in any casing: `DB_PASSWORD`, `sessionToken`, `X-Amz-Signature`.
+ * The repeat is bounded: a hyphen starts a new match, and every log line passes through here.
  */
-const PREFIXED_SECRET_NAMES =
-  '(?:[a-z0-9]{1,32}[_-]){1,8}(?:api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key|token|password|passphrase|secret)';
+const SECRET_NAMES = `[a-z0-9_-]{0,64}?(?:${SECRET_WORDS})`;
 
 /** `_KEY` alone marks a secret only in an environment variable: `primary_key` and `cache_key` are not. */
 const ENV_KEY_NAMES = '(?:[A-Z0-9]+_)+KEY';
@@ -77,7 +79,7 @@ const TOKEN_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
 ];
 
 const SECRET_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
-  ...assignmentPatterns(`${SECRET_KEY_NAMES}|${PREFIXED_SECRET_NAMES}`, 'gi'),
+  ...assignmentPatterns(SECRET_NAMES, 'gi'),
   ...assignmentPatterns(ENV_KEY_NAMES, 'g'),
   // A query parameter named just `key` carries a credential; `plt` is the one on a page Google addresses to one account.
   [/([?&](?:key|plt)=)[^&#\s"'\\]+/gi, '$1[REDACTED]'],
@@ -114,10 +116,6 @@ function applyRedactions(value: string, patterns: Array<[RegExp, RedactionReplac
   );
 }
 
-/** A name that ends in a secret word, in any casing: `sessionToken`, `sessionHostToken`, `X-Amz-Signature`. */
-const REPORT_NAMES =
-  '[a-z0-9_-]{0,64}?(?:token|secret|password|passwd|passphrase|pwd|authorization|cookie|credential|signature|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret[_-]?key|private[_-]?key|session[_-]?key)';
-
 /**
  * For a report a person sends to be diagnosed: keys and tokens go, everything else stays as it was (addresses,
  * paths, emails and the rest of a URL). A query value ends at the next parameter.
@@ -128,17 +126,26 @@ const REPORT_PATTERNS: Array<[RegExp, RedactionReplacement]> = [
   // A scheme word followed by anything but an ordinary word.
   [/\b(bearer|basic)(\s+)(?![a-z]{1,15}(?![a-z0-9._~+/=-]))[a-z0-9._~+/=-]{8,}/gi, '$1$2[REDACTED]'],
   [/\b([a-z][a-z0-9+.-]{0,32}:\/\/[^\s:/?#@"']*):[^\s@/?#"']+@/gi, '$1:[REDACTED]@'],
-  [new RegExp(`([?&#](?:${REPORT_NAMES}|key|sig|plt)=)[^&#\\s"'\\\\]+`, 'gi'), '$1[REDACTED]'],
-  jsonPattern(REPORT_NAMES, 'gi'),
+  [new RegExp(`([?&#](?:${SECRET_NAMES}|key|sig|plt)=)[^&#\\s"'\\\\]+`, 'gi'), '$1[REDACTED]'],
+  jsonPattern(SECRET_NAMES, 'gi'),
   [
-    new RegExp(`${NAME_START}(${REPORT_NAMES})(\\s*[:=]\\s*)(\\\\*["'])${NOT_A_CLOSING_QUOTE}[^\\r\\n]*?\\4`, 'gi'),
+    new RegExp(`${NAME_START}(${SECRET_NAMES})(\\s*[:=]\\s*)(\\\\*["'])${NOT_A_CLOSING_QUOTE}[^\\r\\n]*?\\4`, 'gi'),
     '$1$2$3$4[REDACTED]$4',
   ],
   [
-    new RegExp(`(^|\\\\[nrt]|[^A-Za-z0-9_?&#-])(${REPORT_NAMES})(\\s*[:=]\\s*)(?:(?:bearer|basic|token)\\s+)?(?!\\\\+["'])[^\\s,"'}]+`, 'gi'),
+    new RegExp(`(^|\\\\[nrt]|[^A-Za-z0-9_?&#-])(${SECRET_NAMES})(\\s*[:=]\\s*)(?:(?:bearer|basic|token)\\s+)?(?!\\\\+["'])[^\\s,"'}]+`, 'gi'),
     '$1$2$3[REDACTED]',
   ],
+  ...assignmentPatterns(ENV_KEY_NAMES, 'g'),
 ];
+
+const SECRET_FIELD_NAME = new RegExp(SECRET_WORDS, 'i');
+const ENV_KEY_FIELD_NAME = new RegExp(`^${ENV_KEY_NAMES}$`);
+
+/** Whether an object field of this name holds a secret. */
+export function isSecretName(name: string): boolean {
+  return SECRET_FIELD_NAME.test(name) || ENV_KEY_FIELD_NAME.test(name);
+}
 
 export function redactReport(value: string): string {
   return applyRedactions(value, REPORT_PATTERNS);
