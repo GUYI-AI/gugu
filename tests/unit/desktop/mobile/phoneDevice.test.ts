@@ -50,6 +50,7 @@ import { createPhoneActionProvider, mergeCallRecord } from '../../../../apps/des
 import { getLocaleSnapshot, setLocalePreference } from '../../../../apps/desktop/src/i18n'
 import { phoneDeviceRow, phoneLabel, tierOfPackage } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceRow'
 import { connectPhoneActionGroupChoice, effectiveGrants, phoneDeviceId, phoneInstallId, phoneSettingsSaved, readPhoneDeviceSettings } from '../../../../apps/desktop/src/mobile/phone-device/phoneDeviceSettings'
+import { edition } from '@gugu/edition/renderer'
 import { deviceRpcChannelName } from '@gugu/core/cloud/deviceRpcProtocol'
 import { backgroundWatchFacts, claimBackgroundWatch } from '../../../../apps/desktop/src/mobile/backgroundWatchClaims'
 
@@ -180,6 +181,24 @@ describe('动作在手机上怎么做', () => {
     await expect(phoneActionByName('alarm.set')!.run({ hour: 7, minute: 30 })).rejects.toMatchObject({ code: 'execution_failed', message: '设闹钟要咕咕在前台' })
     native.locationCurrent.mockRejectedValue(Object.assign(new Error('没有定位权限'), { code: 'os_permission' }))
     await expect(phoneActionByName('location.current')!.run({})).rejects.toMatchObject({ code: 'os_permission' })
+  })
+
+  it('取位置前先问团队:没开、问不到都不碰系统定位;没有团队规则照旧', async () => {
+    const fix = { latitude: 39.9, longitude: 116.4, accuracy_m: 20, coordinate_system: 'WGS84', fixed_at_ms: 0, cached: false, address: null }
+    native.locationCurrent.mockReset().mockResolvedValue(fix)
+    const shell = edition.shell as { locationAllowed?: () => Promise<boolean> }, before = shell.locationAllowed
+    try {
+      for (const answer of [async () => false, async () => { throw new Error('offline') }]) {
+        shell.locationAllowed = answer
+        await expect(phoneActionByName('location.current')!.run({})).rejects.toMatchObject({ code: 'not_granted' })
+      }
+      expect(native.locationCurrent).not.toHaveBeenCalled()
+      for (const answer of [async () => true, undefined]) {
+        shell.locationAllowed = answer
+        await expect(phoneActionByName('location.current')!.run({})).resolves.toMatchObject({ latitude: 39.9 })
+      }
+      expect(native.locationCurrent).toHaveBeenCalledTimes(2)
+    } finally { shell.locationAllowed = before }
   })
 
   it('读通知按 App 名筛', async () => {

@@ -141,6 +141,8 @@ export interface RendererEdition {
         install: (listing: string) => Promise<string>
       }>
     } | null
+    /** Whether the signed-in account's organization lets this phone's location be read. Throws when that cannot be told. */
+    locationAllowed?: () => Promise<boolean>
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
     start: () => () => void
     /** Drawn over every signed-in page. */

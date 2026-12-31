@@ -1,5 +1,6 @@
 import { edition } from '@gugu/edition/main'
 import { installAgentPolicy } from '../edition-api/lib/agentPolicy'
+import { installLocationPolicy } from '../edition-api/lib/locationPolicy'
 import { registerAgentVoiceCall } from './agent-voice-call'
 import { createVoiceCallGateway } from './agent-voice-call/gateway'
 import { oneVoiceCall } from './agent-voice-call/one-call'
@@ -1263,6 +1264,7 @@ function sendUiEvent<T>(event: EventDefinition<T>, ...payload: T extends void ? 
   state.mainWindow?.webContents.send(event.name, ...payload)
 }
 installAgentPolicy(desktopAuthProvider, edition.agentPolicy)
+installLocationPolicy(desktopAuthProvider, edition.locationAllowed)
 installSessionTitleNaming(desktopAuthProvider)
 const statusLines = installSessionStatusLines(desktopAuthProvider)
 const { tellRenamedAgentsSession } = installSessionIdentityEvents({

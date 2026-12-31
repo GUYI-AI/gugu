@@ -8,6 +8,8 @@ import type { CatalogTool } from '../../electron/mcp/gugu-catalog-tools'
 export type AgentPolicy = { accountId: string; sandbox: boolean; network?: 'ask'|'deny'|'allow'; commandRules?: import('../lib/commandRules').CommandRule[]; beforeCommand?: boolean; afterCommand?: boolean; deniedPrograms: string[]; deniedFolders?: string[]; writableMounts?: string[]; skillSources?: string[] | null; integrations: string[] | null }
 export interface MainEdition {
   readonly agentPolicy?: (auth: RuntimeAuth) => Promise<AgentPolicy | undefined>
+  /** Whether this account's organization lets this computer's location be read. Throws when that cannot be told. */
+  readonly locationAllowed?: (auth: RuntimeAuth) => Promise<boolean>
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   readonly funding: EditionFunding
