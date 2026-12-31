@@ -77,7 +77,8 @@ it.each([1, 1.25, 1.5, 2])('at %sx system text nothing in the phone chat is cut 
   expect(notice.bottom).toBeLessThanOrEqual(bar.bottom)
   expect(notice.left).toBeGreaterThanOrEqual(bar.left)
   expect(notice.right).toBeLessThanOrEqual(keys.left)
-  if (scale <= 1.25) expect(notice.height).toBe(24)
+  // One line in its 24px capsule, or two where long words or larger text need them beside the keys.
+  expect(notice.height).toBeLessThanOrEqual(Math.max(24, 2 * parseFloat(getComputedStyle(of('.composer-notification-label')).lineHeight)) + 1)
   if (scale <= 1.25) expect(of('.composer-notification-label').scrollWidth).toBeLessThanOrEqual(of('.composer-notification-label').clientWidth)
 })
 

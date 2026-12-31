@@ -56,10 +56,11 @@ export function growPhoneEditor(root: HTMLElement, compact: DOMRect, direction: 
       keys.push(key.animate([{ [side]: side === 'left' ? '4px' : '76px', bottom: '4px' }, { [side]: end[side], bottom: end.bottom }], timing));
     }
   }
-  // The line that says who is notified keeps its place in that row, beside the editor key (composer-notification.css: bottom 6px, left 44px,
-  // and 40px further where the attach key is in the card).
+  // The line that says who is notified keeps its place in that row, beside the editor key (composer-notification.css: left 44px, bottom 6px; where
+  // the attach key is in the card, left 84px and held by its middle one caption line up).
   const place = line && getComputedStyle(line);
-  const notice = place ? [line.animate([{ left: root.hasAttribute('data-phone-inline-tools') ? '84px' : '44px', bottom: '6px' }, { left: place.left, bottom: place.bottom }], timing)] : [];
+  const inline = root.hasAttribute('data-phone-inline-tools');
+  const notice = place ? [line.animate([{ left: inline ? '84px' : '44px', bottom: inline ? 'var(--lh-caption)' : '6px' }, { left: place.left, bottom: place.bottom }], timing)] : [];
   return [bar.animate([
     { left: `${compact.left}px`, top: `${compact.top}px`, width: `${compact.width}px`, height: `${compact.height}px`, padding: '0px', borderRadius: '20px' },
     { left: full.left, top: full.top, width: full.width, height: full.height, padding: full.padding, borderRadius: full.borderRadius },
