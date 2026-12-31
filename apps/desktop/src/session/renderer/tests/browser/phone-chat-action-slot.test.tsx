@@ -396,7 +396,8 @@ it.each([
   const expand = u.get('[data-phone-editor-toggle]')
   expect(expand.querySelector('svg path')!.getAttribute('d')).toBe('M15 3h6v6')
   expect(expand.querySelector('svg')!.getBoundingClientRect().width).toBe(20)
-  expect(expand.getBoundingClientRect().left - u.input.getBoundingClientRect().left).toBeCloseTo(4, 0)
+  // The plus has the start of the key row inside the card.
+  expect(expand.getBoundingClientRect().left - u.input.getBoundingClientRect().left).toBeCloseTo(40, 0)
   expect(expand.getBoundingClientRect().bottom).toBeCloseTo(u.input.getBoundingClientRect().bottom - 4, 0)
   await page.elementLocator(expand).click()
   await until('same toggle expands the editor', () => expand.getAttribute('aria-expanded') === 'true')
