@@ -29,6 +29,8 @@ import {
   failureText, removeLibrarySkill, SKILL_CATEGORIES, SkillMarketError, skillFace, skillPlace, useSkillMarket,
   type MarketSkill, type MarketSkillDetail,
 } from './skill-market'
+import { useMarketClosed } from '@/components/appSlot/marketShelf'
+import { MarketClosedNote } from '@renderer/features/apps/panel/market-closed-note'
 import './skill-market.css'
 
 type Translate = SessionTranslate
@@ -271,6 +273,7 @@ const SkillContent = observer(function SkillContent({ id, hostKey, onOpen, aside
   const operation = useSkillOperation(hostKey, id)
   // The phone's 「选择要安装的电脑」 sheet opens once the check let it through.
   const checked = !!detail && !!pick && !!operation.done
+  const shut = useMarketClosed('skill', id)
   useEffect(() => { if (checked) { setOperation(operationKey(hostKey, id)); pick() } }, [checked])
   if (!detail) return <SkillLayout id={id} />
   const had = pick ? null : installedAs(mine, detail)
@@ -301,11 +304,11 @@ const SkillContent = observer(function SkillContent({ id, hostKey, onOpen, aside
     key === 'apps.inspecting' ? translate('skillMarket.checking') : translate(key as never, values as never)) as Translate
   const actions = (
     <div className="mk-acts" aria-busy={pending ? 'true' : undefined}>
-      {stop === 'risk' && !pending
+      {shut && had !== 'same' ? <MarketClosedNote text={shut} /> : stop === 'risk' && !pending
         ? <Button type="button" size="lg" variant="outline" className="mk-primary-action" onClick={() => go(true)} data-testid="skill-force">{translate('skillMarket.installAnyway')}</Button>
         : <AppLifecycleButton primary state={life} pending={pending} retry={stop === 'offline'} translate={translateButton} onClick={() => go()} testId="skill-action" />}
       {had === 'same' && <Button type="button" variant="outline" size="lg" disabled={!!pending} onClick={uninstall} data-testid="skill-uninstall">{translate('apps.uninstallAction')}</Button>}
-      {aside?.(detail)}
+      {!shut && aside?.(detail)}
       {summary}
     </div>
   )

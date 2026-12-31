@@ -8,6 +8,7 @@ export type AppsApi = Pick<
   | 'revoked'
   | 'market'
   | 'marketEntry'
+  | 'installShelfApp'
   | 'marketUpdates'
   | 'marketRefresh'
   | 'marketListing'

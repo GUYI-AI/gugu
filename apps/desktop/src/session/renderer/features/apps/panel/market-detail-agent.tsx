@@ -18,6 +18,8 @@ import { useConfirmAgentUninstall } from '@renderer/features/settings/agents-pag
 import { useLibraryHost } from '@renderer/features/library/library-host';
 import { deviceScopeNotice } from '@renderer/features/remote-hosts/device-scope-notice';
 import { DeviceScopeNoticeLine } from '@renderer/features/remote-hosts/device-scope-picker';
+import { useMarketClosed } from '@/components/appSlot/marketShelf';
+import { MarketClosedNote } from './market-closed-note';
 import { marketAgentDescription } from './market-agent-description';
 
 type Tab = 'program' | 'advanced';
@@ -36,6 +38,7 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
   const host = useLibraryHost();
   const agent = reading.state === 'value' ? reading.value : null;
   const notice = deviceScopeNotice({ remote: host.remote, error: refreshFailure(reading), hasData: !!agent }, translate);
+  const shut = useMarketClosed('agent', agentId);
   const readOnly = host.remote?.online === false || !!notice?.readOnly;
 
   const renderPanel = (installation?: AgentInstallationHeader) => (
@@ -80,7 +83,7 @@ export function MarketAgentDetail({ agentId, titleId, devices, tab, onTabChange 
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-y-contain px-6 pb-6">
         {notice && <DeviceScopeNoticeLine notice={{ ...notice, inHeading: false }} onRetry={async () => { await managementAgent.reread(host.remote?.deviceId ?? null, agentId); }} />}
-        {installation ? <fieldset disabled={readOnly} className="contents" data-read-only={readOnly || undefined}>
+        {installation && shut && !installation.installed ? <MarketClosedNote text={shut} /> : installation ? <fieldset disabled={readOnly} className="contents" data-read-only={readOnly || undefined}>
           <Tabs.Panel value="program" className="space-y-2">{installation.program}</Tabs.Panel>
           <Tabs.Panel value="advanced">{installation.advanced}</Tabs.Panel>
         </fieldset> : <p role="status" className="text-sm text-foreground-muted">{translate(

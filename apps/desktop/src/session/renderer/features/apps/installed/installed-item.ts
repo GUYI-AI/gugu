@@ -10,6 +10,8 @@ export type InstalledItem = {
   id: string
   name: string
   version?: string | null
+  /** A small word after the name: where it came from. */
+  mark?: string
   /** What the search reads besides the name: a text's whole body, of which the row shows one line at most. */
   searchText?: string
   icon: (size: number) => ReactNode

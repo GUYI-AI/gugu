@@ -17,6 +17,8 @@ import { useCloudComputersTab } from '@/lib/billing/myCloudComputer'
 import { queryClient } from '@/lib/replica'
 import { cloudSnapshotOf, useCloudComputer } from '@/lib/cloudComputer'
 import { useDevicesStore } from '@/store/devicesContext'
+import { useMarketShelf } from '@/components/appSlot/marketShelf'
+import { PhoneMarketShelf } from './PhoneMarketShelf'
 import { PhoneMarketAgents, PhoneMarketLocalAgents } from './PhoneMarketAgents'
 import { PhoneMarketConnections } from './PhoneMarketConnections'
 import { PhoneMarketRemoteApps } from './PhoneMarketRemoteApps'
@@ -31,6 +33,7 @@ import './phone-market.css'
 const AREAS = ['agents', 'experts', 'apps', 'connectors', 'skills'] as const
 /** 云电脑是账号的、没有「已安装」那一面,只在市场里多一栏。 */
 type Area = typeof AREAS[number] | 'computer'
+const SHELF_KINDS = { agents: 'agent', experts: 'expert', apps: 'app', connectors: 'connector', skills: 'skill' } as const
 
 interface Props {
   initialArea: Area
@@ -43,6 +46,7 @@ interface Props {
 }
 
 export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, showMarketTabs, installedOpen, onCloseInstalled, onCreateAgent }: Props) {
+  const { t } = useTranslation('main')
   const [choice, setArea] = useState(initialArea)
   const [requestedApp, setRequestedApp] = useState(() => appDetail ? { link: appDetail, installed: true } : undefined)
   useEffect(() => { if (appDetail) setRequestedApp({ link: appDetail, installed: true }) }, [appDetail])
@@ -57,17 +61,25 @@ export function PhoneMarketplace({ initialArea, appDetail, onHandledAppDetail, s
   const computersTab = useCloudComputersTab()
   const area = choice === 'computer' && !computersTab ? 'agents' : choice
   const areas: readonly Area[] = computersTab ? [...AREAS, 'computer'] : AREAS
+  const shelf = useMarketShelf()
+  const [onShelf, setOnShelf] = useState(false)
+  const shelfShown = !!shelf && onShelf && area !== 'computer'
   const catalogHost = desktopDevices.find(device => device.is_online) ?? desktopDevices[0] ?? null
   return <QueryClientProvider client={queryClient}>
     <div className="phone-market" data-testid="phone-market">
       <MarketAreas areas={areas} area={area} onAreaChange={setArea} showTabs={showMarketTabs}>
-        {area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={desktopDevices} installed={false} />}
-        {area === 'experts' && <PhoneExpertMarket installedOnly={false} onCreateAgent={onCreateAgent} />}
-        {(area === 'apps' || requestedApp) && <MobileAppsSection mode={area === 'apps' ? 'market' : 'detail'} devices={desktopDevices}
+        {shelf && area !== 'computer' && <div className="px-4 py-2">
+          <SegmentedTabs ariaLabel={t('settings.nav.apps')} value={onShelf ? 'shelf' : 'market'} onChange={value => setOnShelf(value === 'shelf')}
+            items={[{ value: 'market', label: t('settings.nav.apps') }, { value: 'shelf', label: shelf.label }]} />
+        </div>}
+        {shelfShown && <PhoneMarketShelf key={area} shelf={shelf} tab={SHELF_KINDS[area]} devices={desktopDevices} catalogHost={catalogHost} onCreateAgent={onCreateAgent} />}
+        {!shelfShown && area === 'agents' && <PhoneMarketAgents device={catalogHost} targets={desktopDevices} installed={false} />}
+        {!shelfShown && area === 'experts' && <PhoneExpertMarket installedOnly={false} onCreateAgent={onCreateAgent} />}
+        {(area === 'apps' && !shelfShown || requestedApp) && <MobileAppsSection mode={area === 'apps' && !shelfShown ? 'market' : 'detail'} devices={desktopDevices}
           appDetail={requestedApp?.link} openInstalledDetail={requestedApp?.installed}
           onHandledAppDetail={onHandledAppDetail} onCloseRequestedDetail={requestedApp ? () => setRequestedApp(undefined) : undefined} />}
-        {area === 'connectors' && <PhoneMarketConnections mode="market" devices={desktopDevices} installedDeviceId={null} />}
-        {area === 'skills' && <PhoneSkillMarket devices={desktopDevices} />}
+        {!shelfShown && area === 'connectors' && <PhoneMarketConnections mode="market" devices={desktopDevices} installedDeviceId={null} />}
+        {!shelfShown && area === 'skills' && <PhoneSkillMarket devices={desktopDevices} />}
         {area === 'computer' && <CloudComputerPane />}
       </MarketAreas>
     </div>

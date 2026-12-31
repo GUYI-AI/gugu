@@ -108,6 +108,56 @@ export interface EditionRequests {
   refresh: () => Promise<void>
 }
 
+/** The kinds of thing a market has, one per tab. */
+export type ShelfKind = 'agent' | 'app' | 'connector' | 'skill' | 'expert'
+
+export interface ShelfChoice {
+  kind: ShelfKind
+  /** Which one it is, the same in every version of it. */
+  app: string
+  name: string
+  version: string
+  /** Of this account or computer, not the market's. */
+  installed: boolean
+  needs: string[]
+  summary?: string
+  icon?: string | null
+  /** A skill of this computer's library: its folder. */
+  skill?: string
+}
+
+/** A shelf beside the market's own on every tab of the market. */
+export interface MarketShelf {
+  label: string
+  /**
+   * New things come from this shelf only: `label` stands where the market's install buttons were. `allows`: the market
+   * page itself is how this one is installed (an agent on the shelf), so it keeps its button.
+   */
+  only: { label: string; allows: (kind: ShelfKind, id: string) => boolean } | null
+  /** Installed without being clicked, one after another. `asked`: the person asked for it and was let have it. */
+  preinstall: { id: string; kind: ShelfKind; asked: boolean }[]
+  onResult: (id: string, result: string) => void
+  read: (id: string) => Promise<{ team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean }>
+  installExpert: (id: string) => Promise<string>
+  /** Whether something installed came from this shelf (`publisher`: an App's; `id`: an App's, or an expert's market id). `fixed`: it cannot be removed. */
+  mark: (item: { kind: 'app' | 'expert'; id: string; publisher?: string }) => { label: string; fixed: boolean } | null
+  Page: ComponentType<{
+    tab: ShelfKind
+    query: string
+    phone?: boolean
+    /** The Apps on this device. */
+    installed?: { id: string; version: string }[]
+    /** `device`: one of `computers`, or this device. */
+    install: (listing: string, device?: string) => Promise<string>
+    /** The phone's: the computers a skill, a connector or a desktop App can go to. */
+    computers?: { id: string; label: string; online: boolean }[]
+    /** An agent's own page, which installs it. */
+    openAgent?: (id: string) => void
+    /** Starts a new agent with this expert (its market id); absent where none can be started. */
+    useExpert?: (marketId: string, prompt?: string) => void
+  }>
+}
+
 /**
  * What the product shell asks of an edition in the renderer, grouped by surface. The shell asks by capability and never
  * which edition it is. The `use…` members are hooks: the shell calls them unconditionally.
@@ -116,10 +166,13 @@ export interface RendererEdition {
   /** Which edition this is, for diagnostics only. ❌ Do not branch on it. */
   readonly id: string
   shell: {
-    connectShelf?: (host:{
-      choices: () => Promise<{app:string;name:string;version:string;installed:boolean;kind:string;needs:string[]}[]>
-      capture: (source:{app:string;version:string;installed:boolean})=>Promise<string>
-      versions: (app:string)=>Promise<string[]>
+    connectShelf?: (host: {
+      /** What can be put on the extra shelf from here: the market's, and what this account and computer have of their own. */
+      choices: () => Promise<ShelfChoice[]>
+      /** The content of one, base64: an App's package, or an expert's JSON as an account installs it. Null: none is kept (an agent). */
+      capture: (source: ShelfChoice) => Promise<string | null>
+      /** An App's versions in the market, and what each says it changes. */
+      versions: (app: string) => Promise<{ version: string; notes: string | null }[]>
     }) => () => void
     connectDirectory?: (host: {
       devices: () => {id:string; name:string; online:boolean}[]
@@ -128,19 +181,7 @@ export interface RendererEdition {
       open?: (id:string) => Promise<{ files: File[]; read: () => Promise<File[]> } | null>
     }) => () => void
     /** An optional additional shelf, using the same installation and consent path as the main market. */
-    useMarketShelf?: () => {
-      label: string
-      preinstall: string[]
-      onResult: (id: string, result: string) => void
-      read: (id: string) => Promise<{ team: string; name: string; app: string; version: string; archive: string; digest: string; preinstall: boolean }>
-      Page: ComponentType<{
-        query: string
-        installed?: { id: string; version: string }[]
-        choices?: { app: string; name: string; version: string; installed: boolean; kind?: string; needs?:string[] }[]
-        capture: (source: { app: string; version: string; installed: boolean }) => Promise<string>
-        install: (listing: string) => Promise<string>
-      }>
-    } | null
+    useMarketShelf?: () => MarketShelf | null
     /** Whether the signed-in account's organization lets this phone's location be read. Throws when that cannot be told. */
     locationAllowed?: () => Promise<boolean>
     /** Starts what the edition listens to for as long as the window lives; returns the stop. */
